@@ -1157,7 +1157,7 @@ describe('LibraryView', () => {
         // The panel's pickers need the app's tooltip provider, which the root layout supplies.
         renderWithTooltips(LibraryView, {
           options: {},
-          destination: { kind: 'library' },
+          destination: { kind: 'library' as const },
           syncUrl: false,
           title: 'Library',
         });
@@ -1184,7 +1184,7 @@ describe('LibraryView', () => {
       try {
         renderWithTooltips(LibraryView, {
           options: { visibility: AssetVisibility.Timeline },
-          destination: { kind: 'library' },
+          destination: { kind: 'library' as const },
           syncUrl: false,
           title: 'Library',
         });

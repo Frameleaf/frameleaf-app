@@ -5,13 +5,13 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { ImmichAdminModule } from '../../dist/app.module.js';
+import { FrameleafAdminModule } from '../../dist/app.module.js';
 import { DatabaseBackupService } from '../../dist/services/database-backup.service.js';
 
 const { CommandFactory } = createRequire(import.meta.url)('nest-commander');
 
 test('admin CLI database restore checks replacement API health and rejects failed startup', async (t) => {
-  const app = await CommandFactory.createWithoutRunning(ImmichAdminModule, {
+  const app = await CommandFactory.createWithoutRunning(FrameleafAdminModule, {
     logger: ['error', 'warn'],
     abortOnError: false,
   });

@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { Link, Section, Text } from 'react-email';
-import { ImmichButton } from 'src/emails/components/button.component.js';
+import { FrameleafButton } from 'src/emails/components/button.component.js';
 import { EmailMessage, useEmailText } from 'src/emails/components/email-locale.js';
-import ImmichLayout from 'src/emails/components/immich.layout.js';
+import FrameleafLayout from 'src/emails/components/frameleaf.layout.js';
 import { SignInReminderEmailProps } from 'src/repositories/email.repository.js';
 
 /** FL-541: an administrator reminds someone to link their Frameleaf account to sign in away from home. */
@@ -15,7 +15,7 @@ export const SignInReminderEmail = ({
 }: SignInReminderEmailProps) => {
   const t = useEmailText();
   return (
-    <ImmichLayout baseUrl={baseUrl} showBranding={showBranding} preview={t('sign_in_reminder_preview')}>
+    <FrameleafLayout baseUrl={baseUrl} showBranding={showBranding} preview={t('sign_in_reminder_preview')}>
       <Text className="m-0">
         <EmailMessage id="greeting" values={{ name: <strong>{displayName}</strong> }} />
       </Text>
@@ -23,7 +23,7 @@ export const SignInReminderEmail = ({
       <Text>{t('sign_in_reminder_body', { senderName })}</Text>
 
       <Section className="flex justify-center my-6">
-        <ImmichButton href={link}>{t('link_frameleaf_account')}</ImmichButton>
+        <FrameleafButton href={link}>{t('link_frameleaf_account')}</FrameleafButton>
       </Section>
 
       <Text className="text-xs">
@@ -31,7 +31,7 @@ export const SignInReminderEmail = ({
         <br />
         <Link href={link}>{link}</Link>
       </Text>
-    </ImmichLayout>
+    </FrameleafLayout>
   );
 };
 

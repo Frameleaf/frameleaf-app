@@ -1,133 +1,136 @@
-import { defineConfig, devices, PlaywrightTestConfig } from '@playwright/test';
+import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 import dotenv from 'dotenv';
 import { cpus } from 'node:os';
 import { resolve } from 'node:path';
 
-dotenv.config({ quiet: true, path: resolve(import.meta.dirname, '.env') });
+dotenv.config({ path: resolve(import.meta.dirname, '.env'), quiet: true });
+
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
+
+const parsePort = (raw: string | undefined, fallback: number): number => {
+  const parsed = Number(raw ?? fallback);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65_535) {
+    throw new Error('PLAYWRIGHT_DB_PORT must be an integer between 1 and 65535');
+  }
+  return parsed;
+};
 
 export const playwrightHost = process.env.PLAYWRIGHT_HOST ?? '127.0.0.1';
 export const playwrightDbHost = process.env.PLAYWRIGHT_DB_HOST ?? '127.0.0.1';
-export const playwrightDbPort = Number(process.env.PLAYWRIGHT_DB_PORT ?? 5435);
-if (!Number.isInteger(playwrightDbPort) || playwrightDbPort < 1 || playwrightDbPort > 65535) {
-  throw new Error('PLAYWRIGHT_DB_PORT must be an integer between 1 and 65535');
-}
+export const playwrightDbPort = parsePort(process.env.PLAYWRIGHT_DB_PORT, 5435);
 export const playwriteBaseUrl = process.env.PLAYWRIGHT_BASE_URL ?? `http://${playwrightHost}:2285`;
 export const playwriteSlowMo = Number.parseInt(process.env.PLAYWRIGHT_SLOW_MO ?? '0');
 export const playwrightDisableWebserver = process.env.PLAYWRIGHT_DISABLE_WEBSERVER;
 
-process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
+const isCi = Boolean(process.env.CI);
+const cpuCount = cpus().length;
 
-// FL-1148: CI runs the ui project as two jobs split by file. ui-1 takes the timeline and memory specs
-// (about half the ui time, mostly timeline.e2e-spec.ts); ui-2 takes every other file. ui-2 is the
-// complement of ui-1, so each spec runs exactly once. ui-1's pattern stays unanchored like the root
-// testMatch below, so a .e2e-spec.tsx file in those folders is not dropped. Unset runs the whole project.
-const uiShard = process.env.PLAYWRIGHT_UI_SHARD;
-const uiShardOneDirs = /[/\\](timeline|memory)[/\\]/;
-const uiShardSelection = uiShard
-  ? {
-      'ui-1': { testMatch: new RegExp(String.raw`${uiShardOneDirs.source}.*\.e2e-spec\.ts`) },
-      'ui-2': { testIgnore: uiShardOneDirs },
-    }[uiShard]
-  : {};
-if (!uiShardSelection) {
-  throw new Error(`PLAYWRIGHT_UI_SHARD must be ui-1 or ui-2, got ${uiShard}`);
-}
+const resolveUiShardFilter = (shardName: string | undefined) => {
+  if (!shardName) {
+    return {};
+  }
+  // Split UI runs into timeline/memory specs (ui-1) and all remaining specs (ui-2).
+  const heavySuitesPattern = /[/\\](timeline|memory)[/\\]/;
+  if (shardName === 'ui-1') {
+    return { testMatch: new RegExp(String.raw`${heavySuitesPattern.source}.*\.e2e-spec\.ts`) };
+  }
+  if (shardName === 'ui-2') {
+    return { testIgnore: heavySuitesPattern };
+  }
+  throw new Error(`PLAYWRIGHT_UI_SHARD must be ui-1 or ui-2, got ${shardName}`);
+};
 
-const config: PlaywrightTestConfig = {
-  testDir: './src/specs/server',
-  testMatch: /.*\.e2e-spec\.ts/,
-  fullyParallel: false,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 4 : 0,
-  // FL-1281: hooks share this budget, and a database reset can take up to 24 s on a slow runner.
-  timeout: 60_000,
-  reporter: 'html',
-  use: {
-    baseURL: playwriteBaseUrl,
-    trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
-    launchOptions: {
-      slowMo: playwriteSlowMo,
-    },
-  },
+const buildProjectList = (): NonNullable<PlaywrightTestConfig['projects']> => {
+  const desktopChrome = { ...devices['Desktop Chrome'] };
+  const studioFirefoxWorkers = isCi ? 2 : Math.max(1, Math.round(cpuCount * 0.5));
 
-  workers: process.env.CI ? 4 : Math.round(cpus().length * 0.75),
-
-  projects: [
+  const projects: NonNullable<PlaywrightTestConfig['projects']> = [
     {
       name: 'web',
-      use: { ...devices['Desktop Chrome'] },
       testDir: './src/specs/web',
+      use: desktopChrome,
       workers: 1,
     },
     {
       name: 'ui',
-      use: { ...devices['Desktop Chrome'] },
       testDir: './src/ui/specs',
-      ...uiShardSelection,
+      use: desktopChrome,
       fullyParallel: true,
-      workers: process.env.CI ? 3 : Math.max(1, Math.round(cpus().length * 0.75) - 1),
+      workers: isCi ? 3 : Math.max(1, Math.round(cpuCount * 0.75) - 1),
+      ...resolveUiShardFilter(process.env.PLAYWRIGHT_UI_SHARD),
     },
     {
       name: 'maintenance',
-      use: { ...devices['Desktop Chrome'] },
       testDir: './src/specs/maintenance/web',
+      use: desktopChrome,
       workers: 1,
     },
-    // FL-112 (STU-405): additional Studio-only browser evidence lanes. A bare `playwright test`
-    // (e.g. `mise run //e2e:test-web`) runs every project with no `--project` filter, so naming a
-    // project here is NOT by itself opt-in - it would run alongside `ui` on every unscoped
-    // invocation. These two are gated behind PLAYWRIGHT_STUDIO_FIREFOX so they only exist in the
-    // project list when explicitly requested (the two new package.json scripts set it); an unscoped
-    // local or CI run is unaffected either way. Playwright WebKit is explicitly not accepted as
-    // Safari/iPad evidence for this story - real hardware is required for that axis - so no Studio
-    // WebKit lane is added here. Firefox is not installed by any CI/devcontainer `playwright install`
-    // today (both call sites pin `chromium` only) - install it first (`playwright install firefox`)
-    // before running either new script.
-    // FL-1832: the iPad touch specs in Playwright's WebKit with an iPad profile. The `ui` project runs
-    // the same files in Chromium with touch on; this lane needs `playwright install webkit`, so it
-    // exists only when PLAYWRIGHT_IPAD_WEBKIT is set.
-    ...(process.env.PLAYWRIGHT_IPAD_WEBKIT
-      ? [
-          {
-            name: 'ui-ipad-webkit',
-            use: { ...devices['iPad Pro 11'], serviceWorkers: 'block' as const },
-            testDir: './src/ui/specs',
-            testMatch: /.*-touch\.e2e-spec\.ts/,
-            workers: 1,
-          },
-        ]
-      : []),
-    ...(process.env.PLAYWRIGHT_STUDIO_FIREFOX
-      ? [
-          {
-            name: 'studio-firefox',
-            use: { ...devices['Desktop Firefox'] },
-            testDir: './src/ui/specs/studio',
-            fullyParallel: true,
-            workers: process.env.CI ? 2 : Math.max(1, Math.round(cpus().length * 0.5)),
-          },
-          {
-            name: 'studio-firefox-tablet',
-            use: { ...devices['Desktop Firefox'], viewport: { width: 1024, height: 768 } },
-            testDir: './src/ui/specs/studio',
-            fullyParallel: true,
-            workers: process.env.CI ? 2 : Math.max(1, Math.round(cpus().length * 0.5)),
-          },
-        ]
-      : []),
-  ],
+  ];
 
-  /* Run your local dev server before starting the tests */
-  webServer: {
-    command: 'docker compose up --build --renew-anon-volumes --force-recreate --remove-orphans',
-    url: 'http://127.0.0.1:2285',
-    stdout: 'pipe',
-    stderr: 'pipe',
-    reuseExistingServer: true,
-  },
+  // Opt-in browser lanes only register when explicitly requested so unscoped runs stay unaffected.
+  if (process.env.PLAYWRIGHT_IPAD_WEBKIT) {
+    projects.push({
+      name: 'ui-ipad-webkit',
+      testDir: './src/ui/specs',
+      testMatch: /.*-touch\.e2e-spec\.ts/,
+      use: { ...devices['iPad Pro 11'], serviceWorkers: 'block' as const },
+      workers: 1,
+    });
+  }
+
+  if (process.env.PLAYWRIGHT_STUDIO_FIREFOX) {
+    const desktopFirefox = { ...devices['Desktop Firefox'] };
+    projects.push(
+      {
+        name: 'studio-firefox',
+        testDir: './src/ui/specs/studio',
+        use: desktopFirefox,
+        fullyParallel: true,
+        workers: studioFirefoxWorkers,
+      },
+      {
+        name: 'studio-firefox-tablet',
+        testDir: './src/ui/specs/studio',
+        use: { ...desktopFirefox, viewport: { width: 1024, height: 768 } },
+        fullyParallel: true,
+        workers: studioFirefoxWorkers,
+      },
+    );
+  }
+
+  return projects;
 };
-if (playwrightDisableWebserver) {
-  delete config.webServer;
-}
-export default defineConfig(config);
+
+const playwrightConfig: PlaywrightTestConfig = {
+  testDir: './src/specs/server',
+  testMatch: /.*\.e2e-spec\.ts/,
+  fullyParallel: false,
+  forbidOnly: isCi,
+  retries: isCi ? 4 : 0,
+  // Hooks share the test budget; database resets on loaded runners need headroom.
+  timeout: 60_000,
+  workers: isCi ? 4 : Math.round(cpuCount * 0.75),
+  reporter: 'html',
+  use: {
+    baseURL: playwriteBaseUrl,
+    screenshot: 'only-on-failure',
+    trace: 'on-first-retry',
+    launchOptions: {
+      slowMo: playwriteSlowMo,
+    },
+  },
+  projects: buildProjectList(),
+  ...(playwrightDisableWebserver
+    ? {}
+    : {
+        webServer: {
+          command: 'docker compose up --build --renew-anon-volumes --force-recreate --remove-orphans',
+          url: 'http://127.0.0.1:2285',
+          reuseExistingServer: true,
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      }),
+};
+
+export default defineConfig(playwrightConfig);

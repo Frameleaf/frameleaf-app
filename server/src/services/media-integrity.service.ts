@@ -10,7 +10,6 @@ import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { designFileHasSignature } from 'src/utils/design-preview.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { JPEG_MARKER_WINDOW, findJpegMarker, isJpegFileName } from 'src/utils/file-problem.js';
 import { hasFontSignature } from 'src/utils/font-file.js';
@@ -38,7 +37,7 @@ const hasJpegMarker = async (path: string): Promise<boolean | undefined> => {
 // FL-1353: how long a check may go without progress (bytes hashed, packets read), not how long it may run:
 // a 50 GB video takes minutes and is fine. Native operations retain their concurrency slot after timeout.
 const validationTimeout = () => {
-  const value = Number(readAliasedEnv('FRAMELEAF_MEDIA_VALIDATION_TIMEOUT_MS') ?? 120_000);
+  const value = Number(process.env.FRAMELEAF_MEDIA_VALIDATION_TIMEOUT_MS || 120_000);
   return Number.isFinite(value) ? Math.min(86_400_000, Math.max(10_000, Math.trunc(value))) : 120_000;
 };
 /**
@@ -47,7 +46,7 @@ const validationTimeout = () => {
  * so long ffprobe packet scans never starve photos.
  */
 const validationConcurrency = () => {
-  const configured = readAliasedEnv('FRAMELEAF_MEDIA_VALIDATION_CONCURRENCY');
+  const configured = process.env.FRAMELEAF_MEDIA_VALIDATION_CONCURRENCY || undefined;
   if (configured !== undefined) {
     const value = Number(configured);
     if (Number.isFinite(value)) {

@@ -519,7 +519,7 @@ export class TagSync {
               "assetId" = v."assetId"::uuid,
               "sourceId" = v."sourceId"::uuid,
               action = 'upsert',
-              "eventId" = immich_uuid_v7(),
+              "eventId" = uuidv7(),
               delivered = false,
               acknowledged = false
               ${orderedKinds.has(kind) ? sql`, "deliveryOrder" = null` : sql``}
@@ -530,7 +530,7 @@ export class TagSync {
       for (const keys of chunk(toDeleteKeys, 1000)) {
         await tx
           .updateTable('session_tag_sync_state')
-          .set({ action: 'delete', eventId: sql`immich_uuid_v7()`, delivered: false, acknowledged: false })
+          .set({ action: 'delete', eventId: sql`uuidv7()`, delivered: false, acknowledged: false })
           .$if(orderedKinds.has(kind), (qb) => qb.set({ deliveryOrder: null }))
           .where('sessionId', '=', sessionId)
           .where('kind', '=', kind)

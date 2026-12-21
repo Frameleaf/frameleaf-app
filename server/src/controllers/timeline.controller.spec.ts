@@ -4,28 +4,45 @@ import { TimelineService } from 'src/services/timeline.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(TimelineController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(TimelineService);
+function createTimelineHarness() {
+  const timelineService = mockBaseService(TimelineService);
+  let context: ControllerContext;
+
+  const init = async () => {
+    context = await controllerSetup(TimelineController, [{ provide: TimelineService, useValue: timelineService }]);
+  };
+
+  const dispose = () => context.close();
+  const reset = () => {
+    timelineService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
+
+  return { client, dispose, init, reset, timelineService };
+}
+
+describe('TimelineController', () => {
+  const harness = createTimelineHarness();
 
   beforeAll(async () => {
-    ctx = await controllerSetup(TimelineController, [{ provide: TimelineService, useValue: service }]);
-    return () => ctx.close();
+    await harness.init();
+    return () => harness.dispose();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    ctx.reset();
+    harness.reset();
   });
 
   describe('GET /timeline/buckets', () => {
-    it('should parse bbox query string into an object', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('parses four-coordinate bbox query string into west/south/east/north', async () => {
+      const response = await harness
+        .client()
         .get('/timeline/buckets')
         .query({ bbox: '11.075683,49.416711,11.117589,49.454875' });
 
-      expect(status).toBe(200);
-      expect(service.getTimeBuckets).toHaveBeenCalledWith(
+      expect(response.status).toBe(200);
+      expect(harness.timelineService.getTimeBuckets).toHaveBeenCalledWith(
         undefined,
         expect.objectContaining({
           bbox: { west: 11.075683, south: 49.416711, east: 11.117589, north: 49.454875 },
@@ -33,45 +50,40 @@ describe(TimelineController.name, () => {
       );
     });
 
-    it('should parse recently added date type', async () => {
-      const { status } = await request(ctx.getHttpServer()).get('/timeline/buckets').query({ dateType: 'added' });
+    it('forwards dateType=added query filter', async () => {
+      const response = await harness.client().get('/timeline/buckets').query({ dateType: 'added' });
 
-      expect(status).toBe(200);
-      expect(service.getTimeBuckets).toHaveBeenCalledWith(
+      expect(response.status).toBe(200);
+      expect(harness.timelineService.getTimeBuckets).toHaveBeenCalledWith(
         undefined,
-        expect.objectContaining({
-          dateType: 'added',
-        }),
+        expect.objectContaining({ dateType: 'added' }),
       );
     });
 
-    it('should reject invalid date type', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get('/timeline/buckets')
-        .query({ dateType: 'modified' });
+    it.each([
+      {
+        label: 'unknown dateType',
+        query: { dateType: 'modified' },
+        path: ['dateType'],
+        message: 'Invalid option: expected one of "added"|"taken"',
+      },
+      {
+        label: 'bbox with fewer than four coordinates',
+        query: { bbox: '1,2,3' },
+        path: ['bbox'],
+        message: 'bbox must have 4 comma-separated numbers: west,south,east,north',
+      },
+      {
+        label: 'bbox with non-numeric coordinate',
+        query: { bbox: '1,2,3,invalid' },
+        path: ['bbox'],
+        message: 'bbox parts must be valid numbers',
+      },
+    ])('rejects $label', async ({ query, path, message }) => {
+      const response = await harness.client().get('/timeline/buckets').query(query);
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['dateType'], message: 'Invalid option: expected one of "added"|"taken"' }]),
-      );
-    });
-
-    it('should reject incomplete bbox query string', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/timeline/buckets').query({ bbox: '1,2,3' });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([
-          { path: ['bbox'], message: 'bbox must have 4 comma-separated numbers: west,south,east,north' },
-        ]),
-      );
-    });
-
-    it('should reject invalid bbox query string', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get('/timeline/buckets')
-        .query({ bbox: '1,2,3,invalid' });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['bbox'], message: 'bbox parts must be valid numbers' }]));
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path, message }]));
     });
   });
 
@@ -83,57 +95,64 @@ describe(TimelineController.name, () => {
       '-000001-01-01',
       '2026-01-01T00:00:00Z',
       '2026-01-01T00:00:00+05:30',
-    ])('should accept valid time bucket %s', async (timeBucket) => {
-      const { status } = await request(ctx.getHttpServer()).get('/timeline/bucket').query({ timeBucket });
-      expect(status).toBe(200);
+    ])('accepts valid timeBucket format %s', async (timeBucket) => {
+      const response = await harness.client().get('/timeline/bucket').query({ timeBucket });
+
+      expect(response.status).toBe(200);
     });
 
-    it.each(['foo', '2026', '2026-02-30', '2026-13-01'])('should reject invalid time bucket %s', async (timeBucket) => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/timeline/bucket').query({ timeBucket });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['timeBucket'], message: 'Invalid time bucket format' }]));
+    it.each(['foo', '2026', '2026-02-30', '2026-13-01'])('rejects malformed timeBucket %s', async (timeBucket) => {
+      const response = await harness.client().get('/timeline/bucket').query({ timeBucket });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
+        errorDto.validationError([{ path: ['timeBucket'], message: 'Invalid time bucket format' }]),
+      );
     });
   });
 
-  describe('GET /timeline/highlights (FL-33)', () => {
-    it('defaults to months and coerces the highlight count', async () => {
-      const { status } = await request(ctx.getHttpServer()).get('/timeline/highlights').query({ highlightCount: '3' });
+  describe('GET /timeline/highlights', () => {
+    it('defaults grouping to month and coerces numeric highlightCount', async () => {
+      const response = await harness.client().get('/timeline/highlights').query({ highlightCount: '3' });
 
-      expect(status).toBe(200);
-      expect(service.getTimelineHighlights).toHaveBeenCalledWith(
+      expect(response.status).toBe(200);
+      expect(harness.timelineService.getTimelineHighlights).toHaveBeenCalledWith(
         undefined,
         expect.objectContaining({ grouping: 'month', highlightCount: 3 }),
       );
     });
 
-    it('rejects an unknown grouping and too many highlights', async () => {
-      const grouping = await request(ctx.getHttpServer()).get('/timeline/highlights').query({ grouping: 'day' });
-      expect(grouping.status).toBe(400);
+    it.each([
+      { label: 'unsupported grouping', query: { grouping: 'day' } },
+      { label: 'highlightCount above limit', query: { highlightCount: '13' } },
+    ])('rejects $label', async ({ query }) => {
+      const response = await harness.client().get('/timeline/highlights').query(query);
 
-      const count = await request(ctx.getHttpServer()).get('/timeline/highlights').query({ highlightCount: '13' });
-      expect(count.status).toBe(400);
+      expect(response.status).toBe(400);
     });
   });
 
-  describe('dates that cannot be right (FL-1410)', () => {
-    it('takes datesToCheck on the buckets and refuses a value it does not know', async () => {
-      const exclude = await request(ctx.getHttpServer()).get('/timeline/buckets').query({ datesToCheck: 'exclude' });
-      expect(exclude.status).toBe(200);
-      expect(service.getTimeBuckets).toHaveBeenCalledWith(
+  describe('dates-to-check filtering', () => {
+    it('accepts datesToCheck=exclude on buckets and rejects unrecognized modes', async () => {
+      const accepted = await harness.client().get('/timeline/buckets').query({ datesToCheck: 'exclude' });
+      expect(accepted.status).toBe(200);
+      expect(harness.timelineService.getTimeBuckets).toHaveBeenCalledWith(
         undefined,
         expect.objectContaining({ datesToCheck: 'exclude' }),
       );
 
-      const unknown = await request(ctx.getHttpServer()).get('/timeline/buckets').query({ datesToCheck: 'some' });
-      expect(unknown.status).toBe(400);
+      const rejected = await harness.client().get('/timeline/buckets').query({ datesToCheck: 'some' });
+      expect(rejected.status).toBe(400);
     });
 
-    it('GET /timeline/dates-to-check takes the buckets’ filters, and not datesToCheck itself', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('forwards bucket filters on GET /timeline/dates-to-check while stripping datesToCheck', async () => {
+      const response = await harness
+        .client()
         .get('/timeline/dates-to-check')
         .query({ isFavorite: 'true', datesToCheck: 'exclude' });
-      expect(status).toBe(200);
-      expect(service.getDatesToCheck).toHaveBeenCalledWith(undefined, { isFavorite: true });
+
+      expect(response.status).toBe(200);
+      expect(harness.timelineService.getDatesToCheck).toHaveBeenCalledWith(undefined, { isFavorite: true });
     });
   });
 });

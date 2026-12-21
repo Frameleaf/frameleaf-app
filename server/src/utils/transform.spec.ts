@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
-import { AssetEditAction, AssetEditActionItem, MirrorAxis } from 'src/dtos/editing.dto.js';
-import { AssetOcrResponseDto } from 'src/dtos/ocr.dto.js';
+import { expect, suite as describe, test as it } from 'vitest';
+import type { AssetEditActionItem } from 'src/dtos/editing.dto.js';
+import type { AssetOcrResponseDto } from 'src/dtos/ocr.dto.js';
+import { AssetEditAction, MirrorAxis } from 'src/dtos/editing.dto.js';
 import {
   createAffineMatrix,
   getOutputDimensions,
@@ -10,428 +11,380 @@ import {
   transformPoints,
 } from 'src/utils/transform.js';
 
-describe('transformFaceBoundingBox', () => {
-  const baseFace = {
-    boundingBoxX1: 100,
-    boundingBoxY1: 100,
-    boundingBoxX2: 200,
-    boundingBoxY2: 200,
-    imageWidth: 1000,
-    imageHeight: 800,
-  };
+const CANVAS_SIZE = { width: 1000, height: 800 };
 
-  const baseDimensions = { width: 1000, height: 800 };
-
-  describe('with no edits', () => {
-    it('should return unchanged bounding box', () => {
-      const result = transformFaceBoundingBox(baseFace, [], baseDimensions);
-      expect(result).toBe(baseFace);
-    });
-  });
-
-  describe('with crop edit', () => {
-    it('should adjust bounding box for crop offset', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 50, y: 50, width: 400, height: 300 } },
-      ];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.boundingBoxX1).toBe(50);
-      expect(result.boundingBoxY1).toBe(50);
-      expect(result.boundingBoxX2).toBe(150);
-      expect(result.boundingBoxY2).toBe(150);
-      expect(result.imageWidth).toBe(400);
-      expect(result.imageHeight).toBe(300);
-    });
-
-    it('should handle face partially outside crop area', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 150, y: 150, width: 400, height: 300 } },
-      ];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.boundingBoxX1).toBe(-50);
-      expect(result.boundingBoxY1).toBe(-50);
-      expect(result.boundingBoxX2).toBe(50);
-      expect(result.boundingBoxY2).toBe(50);
-    });
-  });
-
-  describe('with rotate edit', () => {
-    it('should rotate 90 degrees clockwise', () => {
-      const edits: AssetEditActionItem[] = [{ action: AssetEditAction.Rotate, parameters: { angle: 90 } }];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.imageWidth).toBe(800);
-      expect(result.imageHeight).toBe(1000);
-
-      expect(result.boundingBoxX1).toBe(600);
-      expect(result.boundingBoxY1).toBe(100);
-      expect(result.boundingBoxX2).toBe(700);
-      expect(result.boundingBoxY2).toBe(200);
-    });
-
-    it('should rotate 180 degrees', () => {
-      const edits: AssetEditActionItem[] = [{ action: AssetEditAction.Rotate, parameters: { angle: 180 } }];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.imageWidth).toBe(1000);
-      expect(result.imageHeight).toBe(800);
-
-      expect(result.boundingBoxX1).toBe(800);
-      expect(result.boundingBoxY1).toBe(600);
-      expect(result.boundingBoxX2).toBe(900);
-      expect(result.boundingBoxY2).toBe(700);
-    });
-
-    it('should rotate 270 degrees', () => {
-      const edits: AssetEditActionItem[] = [{ action: AssetEditAction.Rotate, parameters: { angle: 270 } }];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.imageWidth).toBe(800);
-      expect(result.imageHeight).toBe(1000);
-    });
-  });
-
-  describe('with mirror edit', () => {
-    it('should mirror horizontally', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-      ];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.boundingBoxX1).toBe(800);
-      expect(result.boundingBoxY1).toBe(100);
-      expect(result.boundingBoxX2).toBe(900);
-      expect(result.boundingBoxY2).toBe(200);
-      expect(result.imageWidth).toBe(1000);
-      expect(result.imageHeight).toBe(800);
-    });
-
-    it('should mirror vertically', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } },
-      ];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.boundingBoxX1).toBe(100);
-      expect(result.boundingBoxY1).toBe(600);
-      expect(result.boundingBoxX2).toBe(200);
-      expect(result.boundingBoxY2).toBe(700);
-      expect(result.imageWidth).toBe(1000);
-      expect(result.imageHeight).toBe(800);
-    });
-  });
-
-  describe('with combined edits', () => {
-    it('should apply crop then rotate', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 50, y: 50, width: 400, height: 300 } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.imageWidth).toBe(300);
-      expect(result.imageHeight).toBe(400);
-    });
-
-    it('should apply crop then mirror', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 500, height: 400 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } },
-      ];
-      const result = transformFaceBoundingBox(baseFace, edits, baseDimensions);
-
-      expect(result.boundingBoxX1).toBe(100);
-      expect(result.boundingBoxX2).toBe(200);
-      expect(result.boundingBoxY1).toBe(200);
-      expect(result.boundingBoxY2).toBe(300);
-    });
-  });
-
-  describe('with scaled dimensions', () => {
-    it('should scale face to match different image dimensions', () => {
-      const scaledDimensions = { width: 500, height: 400 }; // Half the original size
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 50, y: 50, width: 200, height: 150 } },
-      ];
-      const result = transformFaceBoundingBox(baseFace, edits, scaledDimensions);
-
-      expect(result.boundingBoxX1).toBe(0);
-      expect(result.boundingBoxY1).toBe(0);
-      expect(result.boundingBoxX2).toBe(50);
-      expect(result.boundingBoxY2).toBe(50);
-    });
-
-    it('should always return whole numbers', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 50, y: 50, width: 250, height: 250 } },
-      ];
-
-      expect(transformFaceBoundingBox(baseFace, edits, { width: 1000, height: 400 })).toMatchObject({
-        boundingBoxX1: 50,
-        boundingBoxY1: 0,
-        boundingBoxX2: 150,
-        boundingBoxY2: 50,
-      });
-
-      expect(transformFaceBoundingBox(baseFace, edits, { width: 1001, height: 401 })).toMatchObject({
-        boundingBoxX1: 50,
-        boundingBoxY1: 0,
-        boundingBoxX2: 150,
-        boundingBoxY2: 50,
-      });
-
-      expect(transformFaceBoundingBox(baseFace, edits, { width: 999, height: 399 })).toMatchObject({
-        boundingBoxX1: 49,
-        boundingBoxY1: -0,
-        boundingBoxX2: 149,
-        boundingBoxY2: 49,
-      });
-    });
-  });
+const cropAction = (x: number, y: number, width: number, height: number): AssetEditActionItem => ({
+  action: AssetEditAction.Crop,
+  parameters: { x, y, width, height },
 });
 
-describe('transformOcrBoundingBox', () => {
-  const baseOcr: AssetOcrResponseDto = {
-    id: 'ocr-1',
-    assetId: 'asset-1',
-    x1: 0.1,
-    y1: 0.1,
-    x2: 0.2,
-    y2: 0.1,
-    x3: 0.2,
-    y3: 0.2,
-    x4: 0.1,
-    y4: 0.2,
-    boxScore: 0.9,
-    textScore: 0.85,
-    text: 'Test OCR',
-  };
-
-  const baseDimensions = { width: 1000, height: 800 };
-
-  describe('with no edits', () => {
-    it('should return unchanged bounding box', () => {
-      const result = transformOcrBoundingBox(baseOcr, [], baseDimensions);
-      expect(result).toBe(baseOcr);
-    });
-  });
-
-  describe('with crop edit', () => {
-    it('should adjust normalized coordinates for crop', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 100, y: 80, width: 400, height: 320 } },
-      ];
-      const result = transformOcrBoundingBox(baseOcr, edits, baseDimensions);
-
-      // Original OCR: (0.1,0.1)-(0.2,0.2) on 1000x800 = (100,80)-(200,160)
-      // After crop offset (100,80): (0,0)-(100,80)
-      // Normalized to 400x320: (0,0)-(0.25,0.25)
-      expect(result.x1).toBeCloseTo(0, 5);
-      expect(result.y1).toBeCloseTo(0, 5);
-      expect(result.x2).toBeCloseTo(0.25, 5);
-      expect(result.y2).toBeCloseTo(0, 5);
-      expect(result.x3).toBeCloseTo(0.25, 5);
-      expect(result.y3).toBeCloseTo(0.25, 5);
-      expect(result.x4).toBeCloseTo(0, 5);
-      expect(result.y4).toBeCloseTo(0.25, 5);
-    });
-  });
-
-  describe('with rotate edit', () => {
-    it('should rotate normalized coordinates 90 degrees and reorder points', () => {
-      const edits: AssetEditActionItem[] = [{ action: AssetEditAction.Rotate, parameters: { angle: 90 } }];
-      const result = transformOcrBoundingBox(baseOcr, edits, baseDimensions);
-
-      expect(result.id).toBe(baseOcr.id);
-      expect(result.text).toBe(baseOcr.text);
-      expect(result.x1).toBeCloseTo(0.8, 5);
-      expect(result.y1).toBeCloseTo(0.1, 5);
-      expect(result.x2).toBeCloseTo(0.9, 5);
-      expect(result.y2).toBeCloseTo(0.1, 5);
-      expect(result.x3).toBeCloseTo(0.9, 5);
-      expect(result.y3).toBeCloseTo(0.2, 5);
-      expect(result.x4).toBeCloseTo(0.8, 5);
-      expect(result.y4).toBeCloseTo(0.2, 5);
-    });
-
-    it('should order corners by the sum of several rotations', () => {
-      const twice: AssetEditActionItem[] = [
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ];
-      const once: AssetEditActionItem[] = [{ action: AssetEditAction.Rotate, parameters: { angle: 180 } }];
-      const result = transformOcrBoundingBox(baseOcr, twice, baseDimensions);
-      const expected = transformOcrBoundingBox(baseOcr, once, baseDimensions);
-      for (const key of ['x1', 'y1', 'x2', 'y2', 'x3', 'y3', 'x4', 'y4'] as const) {
-        expect(result[key]).toBeCloseTo(expected[key], 5);
-      }
-    });
-
-    it('should rotate 180 degrees and reorder points', () => {
-      const edits: AssetEditActionItem[] = [{ action: AssetEditAction.Rotate, parameters: { angle: 180 } }];
-      const result = transformOcrBoundingBox(baseOcr, edits, baseDimensions);
-
-      expect(result.x1).toBeCloseTo(0.8, 5);
-      expect(result.y1).toBeCloseTo(0.8, 5);
-      expect(result.x2).toBeCloseTo(0.9, 5);
-      expect(result.y2).toBeCloseTo(0.8, 5);
-      expect(result.x3).toBeCloseTo(0.9, 5);
-      expect(result.y3).toBeCloseTo(0.9, 5);
-      expect(result.x4).toBeCloseTo(0.8, 5);
-      expect(result.y4).toBeCloseTo(0.9, 5);
-    });
-
-    it('should rotate 270 degrees and reorder points', () => {
-      const edits: AssetEditActionItem[] = [{ action: AssetEditAction.Rotate, parameters: { angle: 270 } }];
-      const result = transformOcrBoundingBox(baseOcr, edits, baseDimensions);
-
-      expect(result.id).toBe(baseOcr.id);
-      expect(result.text).toBe(baseOcr.text);
-      expect(result.x1).toBeCloseTo(0.1, 5);
-      expect(result.y1).toBeCloseTo(0.8, 5);
-      expect(result.x2).toBeCloseTo(0.2, 5);
-      expect(result.y2).toBeCloseTo(0.8, 5);
-      expect(result.x3).toBeCloseTo(0.2, 5);
-      expect(result.y3).toBeCloseTo(0.9, 5);
-      expect(result.x4).toBeCloseTo(0.1, 5);
-      expect(result.y4).toBeCloseTo(0.9, 5);
-    });
-  });
-
-  describe('with mirror edit', () => {
-    it('should mirror horizontally', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-      ];
-      const result = transformOcrBoundingBox(baseOcr, edits, baseDimensions);
-
-      expect(result.x1).toBeCloseTo(0.9, 5);
-      expect(result.y1).toBeCloseTo(0.1, 5);
-    });
-
-    it('should mirror vertically', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } },
-      ];
-      const result = transformOcrBoundingBox(baseOcr, edits, baseDimensions);
-
-      expect(result.x1).toBeCloseTo(0.1, 5);
-      expect(result.y1).toBeCloseTo(0.9, 5);
-    });
-  });
-
-  describe('with combined edits', () => {
-    it('should preserve OCR metadata through transforms', () => {
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 500, height: 400 } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ];
-      const result = transformOcrBoundingBox(baseOcr, edits, baseDimensions);
-
-      expect(result.id).toBe(baseOcr.id);
-      expect(result.assetId).toBe(baseOcr.assetId);
-      expect(result.boxScore).toBe(baseOcr.boxScore);
-      expect(result.textScore).toBe(baseOcr.textScore);
-      expect(result.text).toBe(baseOcr.text);
-    });
-  });
+const rotateAction = (angle: number): AssetEditActionItem => ({
+  action: AssetEditAction.Rotate,
+  parameters: { angle },
 });
 
-describe('transformPoints', () => {
-  it('keeps no-transform point references but never mutates inputs through crop, rotation, mirror or inverse', () => {
-    const points = Object.freeze([Object.freeze({ x: -0, y: 20 }), Object.freeze({ x: 40, y: -30 })]);
-    const input = [...points];
-    const dimensions = { width: 100, height: 80 };
-    const unchanged = transformPoints(input, [], dimensions);
-    expect(unchanged.points).not.toBe(input);
-    expect(unchanged.points[0]).toBe(points[0]);
-    expect(Object.is(unchanged.points[0].x, -0)).toBe(true);
-    const ignored: AssetEditActionItem[] = [{ action: AssetEditAction.Straighten, parameters: { angle: 12 } }];
-    expect(transformPoints(input, ignored, dimensions).points[0]).toBe(points[0]);
-    const edits: AssetEditActionItem[] = [
-      { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      { action: AssetEditAction.Crop, parameters: { x: 10, y: 5, width: 60, height: 40 } },
-      { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-      { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } },
-    ];
-    for (const inverse of [false, true]) {
-      const result = transformPoints(input, edits, dimensions, { inverse });
-      expect(result.points[0]).not.toBe(points[0]);
-      expect(result.points[1]).not.toBe(points[1]);
-    }
-    expect(points[0]).toEqual({ x: -0, y: 20 });
-    expect(points[1]).toEqual({ x: 40, y: -30 });
-  });
+const mirrorAction = (axis: MirrorAxis): AssetEditActionItem => ({
+  action: AssetEditAction.Mirror,
+  parameters: { axis },
+});
 
-  it('matches exact base coordinates, integer face quantization, OCR ordering and affine matrices for seeded recipes', () => {
-    let seed = 0x51_f1_5e;
-    const random = () => {
-      seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
-      return seed / 2 ** 32;
+describe('coordinate transformation utilities', () => {
+  describe('transformFaceBoundingBox', () => {
+    const sampleFace = {
+      boundingBoxX1: 100,
+      boundingBoxY1: 100,
+      boundingBoxX2: 200,
+      boundingBoxY2: 200,
+      imageWidth: 1000,
+      imageHeight: 800,
     };
-    const hash = createHash('sha256');
-    for (let sample = 0; sample < 256; sample++) {
-      const dimensions = { width: 1 + Math.floor(random() * 8192), height: 1 + Math.floor(random() * 8192) };
-      const recipe: AssetEditActionItem[] = [
-        { action: AssetEditAction.Rotate, parameters: { angle: (sample % 4) * 90 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-        {
-          action: AssetEditAction.Crop,
-          parameters: {
-            x: Math.floor(random() * 80),
-            y: Math.floor(random() * 80),
-            width: 1 + Math.floor(random() * 4096),
-            height: 1 + Math.floor(random() * 4096),
-          },
-        },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } },
-        { action: AssetEditAction.Straighten, parameters: { angle: 7.5 } },
-      ];
-      const edits = recipe.slice(sample % 6);
-      const points = Array.from({ length: sample % 17 }, () => ({
-        x: (random() - 0.25) * dimensions.width,
-        y: (random() - 0.25) * dimensions.height,
-      }));
-      const face = {
-        boundingBoxX1: random() * 400,
-        boundingBoxX2: random() * 1000,
-        boundingBoxY1: random() * 400,
-        boundingBoxY2: random() * 1000,
-        imageWidth: 1001,
-        imageHeight: 997,
-      };
-      const ocr: AssetOcrResponseDto = {
-        id: 'box',
-        assetId: 'asset',
-        x1: 0.1,
-        y1: 0.2,
-        x2: 0.4,
-        y2: 0.21,
-        x3: 0.41,
-        y3: 0.6,
-        x4: 0.11,
-        y4: 0.59,
-        boxScore: 0.8,
-        textScore: 0.9,
-        text: 'geometry',
-      };
-      hash.update(
-        JSON.stringify(
-          [
-            transformPoints(points, edits, dimensions),
-            transformPoints(points, edits, dimensions, { inverse: true }),
-            transformFaceBoundingBox(face, edits, dimensions),
-            transformOcrBoundingBox(ocr, edits, dimensions),
-            getOutputDimensions(edits, dimensions),
-            createAffineMatrix(edits, { pointSpace: dimensions, targetSpace: { width: 777, height: 555 } }),
-          ],
-          (_, value) => (typeof value === 'number' && Object.is(value, -0) ? '-0' : value),
-        ),
+
+    it('returns the original face object reference when edits are empty', () => {
+      expect(transformFaceBoundingBox(sampleFace, [], CANVAS_SIZE)).toBe(sampleFace);
+    });
+
+    describe('crop edits', () => {
+      it('shifts coordinates by crop origin and updates output image dimensions', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [cropAction(50, 50, 400, 300)], CANVAS_SIZE);
+        expect(transformed).toMatchObject({
+          boundingBoxX1: 50,
+          boundingBoxY1: 50,
+          boundingBoxX2: 150,
+          boundingBoxY2: 150,
+          imageWidth: 400,
+          imageHeight: 300,
+        });
+      });
+
+      it('produces negative coordinates when the face extends outside the crop origin', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [cropAction(150, 150, 400, 300)], CANVAS_SIZE);
+        expect(transformed).toMatchObject({
+          boundingBoxX1: -50,
+          boundingBoxY1: -50,
+          boundingBoxX2: 50,
+          boundingBoxY2: 50,
+        });
+      });
+    });
+
+    describe('rotation edits', () => {
+      it('rotates coordinates and swaps dimensions at 90 degrees clockwise', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [rotateAction(90)], CANVAS_SIZE);
+        expect(transformed).toMatchObject({
+          imageWidth: 800,
+          imageHeight: 1000,
+          boundingBoxX1: 600,
+          boundingBoxY1: 100,
+          boundingBoxX2: 700,
+          boundingBoxY2: 200,
+        });
+      });
+
+      it('rotates coordinates while keeping dimensions at 180 degrees', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [rotateAction(180)], CANVAS_SIZE);
+        expect(transformed).toMatchObject({
+          imageWidth: 1000,
+          imageHeight: 800,
+          boundingBoxX1: 800,
+          boundingBoxY1: 600,
+          boundingBoxX2: 900,
+          boundingBoxY2: 700,
+        });
+      });
+
+      it('swaps output dimensions at 270 degrees', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [rotateAction(270)], CANVAS_SIZE);
+        expect(transformed).toMatchObject({ imageWidth: 800, imageHeight: 1000 });
+      });
+    });
+
+    describe('mirror edits', () => {
+      it('reflects x-coordinates for horizontal mirroring', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [mirrorAction(MirrorAxis.Horizontal)], CANVAS_SIZE);
+        expect(transformed).toMatchObject({
+          boundingBoxX1: 800,
+          boundingBoxY1: 100,
+          boundingBoxX2: 900,
+          boundingBoxY2: 200,
+          imageWidth: 1000,
+          imageHeight: 800,
+        });
+      });
+
+      it('reflects y-coordinates for vertical mirroring', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [mirrorAction(MirrorAxis.Vertical)], CANVAS_SIZE);
+        expect(transformed).toMatchObject({
+          boundingBoxX1: 100,
+          boundingBoxY1: 600,
+          boundingBoxX2: 200,
+          boundingBoxY2: 700,
+          imageWidth: 1000,
+          imageHeight: 800,
+        });
+      });
+    });
+
+    describe('chained edits', () => {
+      it('applies crop followed by 90-degree rotation', () => {
+        const transformed = transformFaceBoundingBox(
+          sampleFace,
+          [cropAction(50, 50, 400, 300), rotateAction(90)],
+          CANVAS_SIZE,
+        );
+        expect(transformed).toMatchObject({ imageWidth: 300, imageHeight: 400 });
+      });
+
+      it('applies crop followed by vertical mirror', () => {
+        const transformed = transformFaceBoundingBox(
+          sampleFace,
+          [cropAction(0, 0, 500, 400), mirrorAction(MirrorAxis.Vertical)],
+          CANVAS_SIZE,
+        );
+        expect(transformed).toMatchObject({
+          boundingBoxX1: 100,
+          boundingBoxX2: 200,
+          boundingBoxY1: 200,
+          boundingBoxY2: 300,
+        });
+      });
+    });
+
+    describe('rescaled target dimensions', () => {
+      it('rescales face coordinates when target dimensions differ from stored image dimensions', () => {
+        const transformed = transformFaceBoundingBox(sampleFace, [cropAction(50, 50, 200, 150)], {
+          width: 500,
+          height: 400,
+        });
+        expect(transformed).toMatchObject({
+          boundingBoxX1: 0,
+          boundingBoxY1: 0,
+          boundingBoxX2: 50,
+          boundingBoxY2: 50,
+        });
+      });
+
+      it('truncates transformed face coordinates to whole integers', () => {
+        const edits = [cropAction(50, 50, 250, 250)];
+
+        expect(transformFaceBoundingBox(sampleFace, edits, { width: 1000, height: 400 })).toMatchObject({
+          boundingBoxX1: 50,
+          boundingBoxY1: 0,
+          boundingBoxX2: 150,
+          boundingBoxY2: 50,
+        });
+        expect(transformFaceBoundingBox(sampleFace, edits, { width: 1001, height: 401 })).toMatchObject({
+          boundingBoxX1: 50,
+          boundingBoxY1: 0,
+          boundingBoxX2: 150,
+          boundingBoxY2: 50,
+        });
+        expect(transformFaceBoundingBox(sampleFace, edits, { width: 999, height: 399 })).toMatchObject({
+          boundingBoxX1: 49,
+          boundingBoxY1: -0,
+          boundingBoxX2: 149,
+          boundingBoxY2: 49,
+        });
+      });
+    });
+  });
+
+  describe('transformOcrBoundingBox', () => {
+    const sampleOcr: AssetOcrResponseDto = {
+      id: 'ocr-1',
+      assetId: 'asset-1',
+      x1: 0.1,
+      y1: 0.1,
+      x2: 0.2,
+      y2: 0.1,
+      x3: 0.2,
+      y3: 0.2,
+      x4: 0.1,
+      y4: 0.2,
+      boxScore: 0.9,
+      textScore: 0.85,
+      text: 'Test OCR',
+    };
+
+    const expectCornersClose = (
+      actual: AssetOcrResponseDto,
+      expected: [number, number, number, number, number, number, number, number],
+    ) => {
+      const [x1, y1, x2, y2, x3, y3, x4, y4] = expected;
+      expect(actual.x1).toBeCloseTo(x1, 5);
+      expect(actual.y1).toBeCloseTo(y1, 5);
+      expect(actual.x2).toBeCloseTo(x2, 5);
+      expect(actual.y2).toBeCloseTo(y2, 5);
+      expect(actual.x3).toBeCloseTo(x3, 5);
+      expect(actual.y3).toBeCloseTo(y3, 5);
+      expect(actual.x4).toBeCloseTo(x4, 5);
+      expect(actual.y4).toBeCloseTo(y4, 5);
+    };
+
+    it('returns the original OCR object reference when edits are empty', () => {
+      expect(transformOcrBoundingBox(sampleOcr, [], CANVAS_SIZE)).toBe(sampleOcr);
+    });
+
+    it('renormalizes OCR corners into the cropped frame', () => {
+      const transformed = transformOcrBoundingBox(sampleOcr, [cropAction(100, 80, 400, 320)], CANVAS_SIZE);
+      expectCornersClose(transformed, [0, 0, 0.25, 0, 0.25, 0.25, 0, 0.25]);
+    });
+
+    describe('rotations', () => {
+      it('rotates normalized corners by 90 degrees and reorders vertices', () => {
+        const transformed = transformOcrBoundingBox(sampleOcr, [rotateAction(90)], CANVAS_SIZE);
+        expect(transformed.id).toBe(sampleOcr.id);
+        expect(transformed.text).toBe(sampleOcr.text);
+        expectCornersClose(transformed, [0.8, 0.1, 0.9, 0.1, 0.9, 0.2, 0.8, 0.2]);
+      });
+
+      it('produces identical vertex ordering for consecutive 90-degree rotations vs a single 180-degree rotation', () => {
+        const twoQuarterTurns = transformOcrBoundingBox(sampleOcr, [rotateAction(90), rotateAction(90)], CANVAS_SIZE);
+        const halfTurn = transformOcrBoundingBox(sampleOcr, [rotateAction(180)], CANVAS_SIZE);
+        for (const coord of ['x1', 'y1', 'x2', 'y2', 'x3', 'y3', 'x4', 'y4'] as const) {
+          expect(twoQuarterTurns[coord]).toBeCloseTo(halfTurn[coord], 5);
+        }
+      });
+
+      it('rotates normalized corners by 180 degrees and reorders vertices', () => {
+        const transformed = transformOcrBoundingBox(sampleOcr, [rotateAction(180)], CANVAS_SIZE);
+        expectCornersClose(transformed, [0.8, 0.8, 0.9, 0.8, 0.9, 0.9, 0.8, 0.9]);
+      });
+
+      it('rotates normalized corners by 270 degrees and reorders vertices', () => {
+        const transformed = transformOcrBoundingBox(sampleOcr, [rotateAction(270)], CANVAS_SIZE);
+        expect(transformed.id).toBe(sampleOcr.id);
+        expect(transformed.text).toBe(sampleOcr.text);
+        expectCornersClose(transformed, [0.1, 0.8, 0.2, 0.8, 0.2, 0.9, 0.1, 0.9]);
+      });
+    });
+
+    describe('mirrors', () => {
+      it('reflects normalized x-coordinates on horizontal mirror', () => {
+        const transformed = transformOcrBoundingBox(sampleOcr, [mirrorAction(MirrorAxis.Horizontal)], CANVAS_SIZE);
+        expect(transformed.x1).toBeCloseTo(0.9, 5);
+        expect(transformed.y1).toBeCloseTo(0.1, 5);
+      });
+
+      it('reflects normalized y-coordinates on vertical mirror', () => {
+        const transformed = transformOcrBoundingBox(sampleOcr, [mirrorAction(MirrorAxis.Vertical)], CANVAS_SIZE);
+        expect(transformed.x1).toBeCloseTo(0.1, 5);
+        expect(transformed.y1).toBeCloseTo(0.9, 5);
+      });
+    });
+
+    it('preserves OCR metadata fields across chained transforms', () => {
+      const transformed = transformOcrBoundingBox(
+        sampleOcr,
+        [cropAction(0, 0, 500, 400), rotateAction(90)],
+        CANVAS_SIZE,
       );
-    }
-    // Recorded from base 2a16d4bd; exact float order matters before face truncation.
-    expect(hash.digest('hex')).toBe('720a12a54effed9f34c0a35066a7a65216f4c698662d475758334df8d0692a1d');
+      expect(transformed).toMatchObject({
+        id: sampleOcr.id,
+        assetId: sampleOcr.assetId,
+        boxScore: sampleOcr.boxScore,
+        textScore: sampleOcr.textScore,
+        text: sampleOcr.text,
+      });
+    });
+  });
+
+  describe('transformPoints', () => {
+    it('preserves input references on no-op transforms and never mutates frozen inputs across forward/inverse chains', () => {
+      const frozenPoints = Object.freeze([Object.freeze({ x: -0, y: 20 }), Object.freeze({ x: 40, y: -30 })]);
+      const inputList = [...frozenPoints];
+      const bounds = { width: 100, height: 80 };
+
+      const noOpResult = transformPoints(inputList, [], bounds);
+      expect(noOpResult.points).not.toBe(inputList);
+      expect(noOpResult.points[0]).toBe(frozenPoints[0]);
+      expect(Object.is(noOpResult.points[0].x, -0)).toBe(true);
+
+      const straightenOnly: AssetEditActionItem[] = [{ action: AssetEditAction.Straighten, parameters: { angle: 12 } }];
+      expect(transformPoints(inputList, straightenOnly, bounds).points[0]).toBe(frozenPoints[0]);
+
+      const fullChain: AssetEditActionItem[] = [
+        rotateAction(90),
+        cropAction(10, 5, 60, 40),
+        mirrorAction(MirrorAxis.Horizontal),
+        mirrorAction(MirrorAxis.Vertical),
+      ];
+      for (const inverse of [false, true]) {
+        const output = transformPoints(inputList, fullChain, bounds, { inverse });
+        expect(output.points[0]).not.toBe(frozenPoints[0]);
+        expect(output.points[1]).not.toBe(frozenPoints[1]);
+      }
+
+      expect(frozenPoints[0]).toEqual({ x: -0, y: 20 });
+      expect(frozenPoints[1]).toEqual({ x: 40, y: -30 });
+    });
+
+    it('reproduces exact seeded geometry digest across points, faces, OCR boxes, output sizes, and affine matrices', () => {
+      let state = 0x51_f1_5e;
+      const nextUnitFloat = () => {
+        state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+        return state / 2 ** 32;
+      };
+
+      const digest = createHash('sha256');
+      for (let idx = 0; idx < 256; idx++) {
+        const space = { width: 1 + Math.floor(nextUnitFloat() * 8192), height: 1 + Math.floor(nextUnitFloat() * 8192) };
+        const fullRecipe: AssetEditActionItem[] = [
+          rotateAction((idx % 4) * 90),
+          mirrorAction(MirrorAxis.Horizontal),
+          cropAction(
+            Math.floor(nextUnitFloat() * 80),
+            Math.floor(nextUnitFloat() * 80),
+            1 + Math.floor(nextUnitFloat() * 4096),
+            1 + Math.floor(nextUnitFloat() * 4096),
+          ),
+          mirrorAction(MirrorAxis.Vertical),
+          { action: AssetEditAction.Straighten, parameters: { angle: 7.5 } },
+        ];
+        const edits = fullRecipe.slice(idx % 6);
+        const pts = Array.from({ length: idx % 17 }, () => ({
+          x: (nextUnitFloat() - 0.25) * space.width,
+          y: (nextUnitFloat() - 0.25) * space.height,
+        }));
+        const faceBox = {
+          boundingBoxX1: nextUnitFloat() * 400,
+          boundingBoxX2: nextUnitFloat() * 1000,
+          boundingBoxY1: nextUnitFloat() * 400,
+          boundingBoxY2: nextUnitFloat() * 1000,
+          imageWidth: 1001,
+          imageHeight: 997,
+        };
+        const ocrBox: AssetOcrResponseDto = {
+          id: 'box',
+          assetId: 'asset',
+          x1: 0.1,
+          y1: 0.2,
+          x2: 0.4,
+          y2: 0.21,
+          x3: 0.41,
+          y3: 0.6,
+          x4: 0.11,
+          y4: 0.59,
+          boxScore: 0.8,
+          textScore: 0.9,
+          text: 'geometry',
+        };
+
+        digest.update(
+          JSON.stringify(
+            [
+              transformPoints(pts, edits, space),
+              transformPoints(pts, edits, space, { inverse: true }),
+              transformFaceBoundingBox(faceBox, edits, space),
+              transformOcrBoundingBox(ocrBox, edits, space),
+              getOutputDimensions(edits, space),
+              createAffineMatrix(edits, { pointSpace: space, targetSpace: { width: 777, height: 555 } }),
+            ],
+            (_k, val) => (typeof val === 'number' && Object.is(val, -0) ? '-0' : val),
+          ),
+        );
+      }
+
+      expect(digest.digest('hex')).toBe('720a12a54effed9f34c0a35066a7a65216f4c698662d475758334df8d0692a1d');
+    });
   });
 });

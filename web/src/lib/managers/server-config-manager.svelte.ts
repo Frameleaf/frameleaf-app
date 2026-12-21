@@ -2,7 +2,8 @@ import { getServerConfig, type ServerConfigDto } from '@frameleaf/sdk';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
 class ServerConfigManager {
-  #value?: ServerConfigDto = $state();
+  #config = $state<ServerConfigDto>();
+  #inFlight?: Promise<void>;
 
   constructor() {
     eventManager.on({
@@ -10,35 +11,40 @@ class ServerConfigManager {
     });
   }
 
-  #loading?: Promise<void>;
-
-  async init() {
-    this.#loading ??= this.loadServerConfig().finally(() => (this.#loading = undefined));
-    await this.#loading;
+  async init(): Promise<void> {
+    await this.#coalescedLoad();
   }
 
   /**
-   * The server config, loaded once if nothing has loaded it yet: a page's loader can run before the
-   * root layout's has, and must not skip the decisions (like the setup redirect) that read it.
+   * Ensures server configuration is loaded once before returning it, allowing page loaders that run
+   * ahead of the root layout to inspect config-driven decisions (such as first-run setup redirects).
    */
   async ready(): Promise<ServerConfigDto> {
-    if (!this.#value) {
-      this.#loading ??= this.loadServerConfig().finally(() => (this.#loading = undefined));
-      await this.#loading;
+    if (!this.#config) {
+      await this.#coalescedLoad();
     }
+
     return this.value;
   }
 
-  get value() {
-    if (!this.#value) {
+  get value(): ServerConfigDto {
+    if (!this.#config) {
       throw new Error('Server config manager must be initialized first');
     }
 
-    return this.#value;
+    return this.#config;
   }
 
-  async loadServerConfig() {
-    this.#value = await getServerConfig();
+  async loadServerConfig(): Promise<void> {
+    this.#config = await getServerConfig();
+  }
+
+  #coalescedLoad(): Promise<void> {
+    this.#inFlight ??= this.loadServerConfig().finally(() => {
+      this.#inFlight = undefined;
+    });
+
+    return this.#inFlight;
   }
 }
 

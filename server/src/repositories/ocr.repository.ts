@@ -15,6 +15,12 @@ export class OcrRepository {
     this.db = publicationDatabase(this.db);
   }
 
+  private async runOrDeferAdoption(apply: (db: Kysely<DB>) => Promise<void>): Promise<void> {
+    if (!deferJobAdoption(apply)) {
+      await apply(this.db);
+    }
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getById(id: string) {
     return this.db.selectFrom('asset_ocr').selectAll('asset_ocr').where('asset_ocr.id', '=', id).executeTakeFirst();
@@ -22,20 +28,20 @@ export class OcrRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   getByAssetId(id: string, options?: { isVisible?: boolean }) {
-    const isVisible = options === undefined ? true : options.isVisible;
+    const visibilityFilter = options === undefined ? true : options.isVisible;
 
     return this.db
       .selectFrom('asset_ocr')
       .selectAll('asset_ocr')
       .where('asset_ocr.assetId', '=', id)
-      .$if(isVisible !== undefined, (qb) => qb.where('asset_ocr.isVisible', '=', isVisible!))
+      .$if(visibilityFilter !== undefined, (qb) => qb.where('asset_ocr.isVisible', '=', visibilityFilter!))
       .execute();
   }
 
   deleteAll() {
-    return this.db.transaction().execute(async (trx: Kysely<DB>) => {
-      await sql`truncate ${sql.table('asset_ocr')}`.execute(trx);
-      await sql`truncate ${sql.table('ocr_search')}`.execute(trx);
+    return this.db.transaction().execute(async (tx: Kysely<DB>) => {
+      await sql`truncate ${sql.table('asset_ocr')}`.execute(tx);
+      await sql`truncate ${sql.table('ocr_search')}`.execute(tx);
     });
   }
 
@@ -62,31 +68,31 @@ export class OcrRepository {
     ],
   })
   async upsert(assetId: string, ocrDataList: Insertable<AssetOcrTable>[], searchText: string) {
-    const adopt = async (db: Kysely<DB>) => {
-      let query = db.with('deleted_ocr', (db) => db.deleteFrom('asset_ocr').where('assetId', '=', assetId));
+    await this.runOrDeferAdoption(async (db) => {
+      const baseCte = db.with('deleted_ocr', (cte) => cte.deleteFrom('asset_ocr').where('assetId', '=', assetId));
+
       if (ocrDataList.length > 0) {
-        (query as any) = query
-          .with('inserted_ocr', (db) => db.insertInto('asset_ocr').values(ocrDataList))
-          .with('inserted_search', (db) =>
-            db
+        await baseCte
+          .with('inserted_ocr', (cte) => cte.insertInto('asset_ocr').values(ocrDataList))
+          .with('inserted_search', (cte) =>
+            cte
               .insertInto('ocr_search')
               .values({ assetId, text: searchText })
               .onConflict((oc) => oc.column('assetId').doUpdateSet((eb) => ({ text: eb.ref('excluded.text') }))),
-          );
-      } else {
-        (query as any) = query.with('deleted_search', (db) =>
-          db.deleteFrom('ocr_search').where('assetId', '=', assetId),
-        );
+          )
+          .selectNoFrom(sql`1`.as('dummy'))
+          .execute();
+        return;
       }
 
-      await query.selectNoFrom(sql`1`.as('dummy')).execute();
-    };
-    if (!deferJobAdoption(adopt)) {
-      await adopt(this.db);
-    }
+      await baseCte
+        .with('deleted_search', (cte) => cte.deleteFrom('ocr_search').where('assetId', '=', assetId))
+        .selectNoFrom(sql`1`.as('dummy'))
+        .execute();
+    });
   }
 
-  /** FL-967: the owner's decisions about a print back's text, which its search text is built from. */
+  /** Returns the owner's document text decisions for an asset in chronological order. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getDocumentEdits(assetId: string) {
     return this.db
@@ -97,15 +103,12 @@ export class OcrRepository {
       .execute();
   }
 
-  /** FL-967: files a print back's text under its front. Part of the OCR job's publication when it runs in one. */
+  /** Updates the searchable text stored for a print-back asset, participating in deferred job adoption. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   async setPrintBackSearchText(backAssetId: string, searchText: string): Promise<void> {
-    const adopt = async (db: Kysely<DB>) => {
+    await this.runOrDeferAdoption(async (db) => {
       await db.updateTable('asset_print_back').set({ searchText }).where('backAssetId', '=', backAssetId).execute();
-    };
-    if (!deferJobAdoption(adopt)) {
-      await adopt(this.db);
-    }
+    });
   }
 
   @GenerateSql({ params: [DummyValue.UUID, [], []] })
@@ -114,43 +117,40 @@ export class OcrRepository {
     visible: AssetOcrResponseDto[],
     hidden: AssetOcrResponseDto[],
   ): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
+    await this.db.transaction().execute(async (tx) => {
       if (visible.length > 0) {
-        await trx
+        await tx
           .updateTable('asset_ocr')
           .set({ isVisible: true })
           .where(
             'asset_ocr.id',
             'in',
-            visible.map((i) => i.id),
+            visible.map((row) => row.id),
           )
           .execute();
       }
 
       if (hidden.length > 0) {
-        await trx
+        await tx
           .updateTable('asset_ocr')
           .set({ isVisible: false })
           .where(
             'asset_ocr.id',
             'in',
-            hidden.map((i) => i.id),
+            hidden.map((row) => row.id),
           )
           .execute();
       }
 
-      // FL-63: the searchable text is rebuilt from every line that is visible now, tokenized the way
-      // `upsert` writes it. Built from `visible` alone it lost the lines this edit did not touch (an
-      // edit without a crop passes only the lines it restored), so a rotated photo stopped being
-      // found by its text, and a later crop could still be found by text it no longer shows.
-      const lines = await trx
+      // Rebuild searchable text from all currently visible OCR entries using the same tokenizer as `upsert`.
+      const visibleLines = await tx
         .selectFrom('asset_ocr')
         .select('asset_ocr.text')
         .where('asset_ocr.assetId', '=', assetId)
         .where('asset_ocr.isVisible', '=', true)
         .execute();
-      const searchText = lines.flatMap((line) => tokenizeForSearch(line.text)).join(' ');
-      await trx.updateTable('ocr_search').set({ text: searchText }).where('assetId', '=', assetId).execute();
+      const rebuiltSearchText = visibleLines.flatMap((entry) => tokenizeForSearch(entry.text)).join(' ');
+      await tx.updateTable('ocr_search').set({ text: rebuiltSearchText }).where('assetId', '=', assetId).execute();
     });
   }
 }

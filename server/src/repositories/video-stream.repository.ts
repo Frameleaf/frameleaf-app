@@ -14,16 +14,16 @@ import { withAudioStream, withVideoFormat, withVideoPackets, withVideoStream } f
 export class VideoStreamRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
-  createSession(session: Insertable<VideoStreamSessionTable>) {
-    return this.db.insertInto('video_stream_session').values(session).returning(['id']).executeTakeFirstOrThrow();
+  createSession(record: Insertable<VideoStreamSessionTable>) {
+    return this.db.insertInto('video_stream_session').values(record).returning(['id']).executeTakeFirstOrThrow();
   }
 
-  createVariant(variant: Insertable<VideoStreamVariantTable>) {
-    return this.db.insertInto('video_stream_variant').values(variant).returning(['id']).executeTakeFirstOrThrow();
+  createVariant(record: Insertable<VideoStreamVariantTable>) {
+    return this.db.insertInto('video_stream_variant').values(record).returning(['id']).executeTakeFirstOrThrow();
   }
 
-  async createSegment(segment: Insertable<VideoStreamSegmentTable>) {
-    await this.db.insertInto('video_stream_segment').values(segment).execute();
+  async createSegment(record: Insertable<VideoStreamSegmentTable>) {
+    await this.db.insertInto('video_stream_segment').values(record).execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -73,12 +73,12 @@ export class VideoStreamRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async getForMainPlaylist(id: string) {
-    return this.streamAsset(id).executeTakeFirst();
+    return this.selectVideoStreamBase(id).executeTakeFirst();
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
   async getForMediaPlaylist(id: string, sessionId: string) {
-    return this.streamAsset(id)
+    return this.selectVideoStreamBase(id)
       .innerJoin('video_stream_session', 'asset.id', 'video_stream_session.assetId')
       .where('video_stream_session.id', '=', sessionId)
       .where('video_stream_session.expiresAt', '>', new Date())
@@ -87,7 +87,7 @@ export class VideoStreamRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async getForTranscoding(id: string) {
-    return this.streamAsset(id)
+    return this.selectVideoStreamBase(id)
       .leftJoin('asset_audio', 'asset.id', 'asset_audio.assetId')
       .select((eb) => [
         'asset.originalPath',
@@ -97,11 +97,11 @@ export class VideoStreamRepository {
       .executeTakeFirst();
   }
 
-  private streamAsset(id: string) {
+  private selectVideoStreamBase(assetId: string) {
     return this.db
       .selectFrom('asset')
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
-      .where('asset.id', '=', id)
+      .where('asset.id', '=', assetId)
       .innerJoin('asset_video', 'asset.id', 'asset_video.assetId')
       .innerJoin('asset_keyframe', 'asset.id', 'asset_keyframe.assetId')
       .select((eb) => [

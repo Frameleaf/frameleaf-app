@@ -1,7 +1,4 @@
-import { cleanup, render } from '@testing-library/svelte';
-import { DateTime } from 'luxon';
-import GithubLink from '../../../../packages/ui/dist/components/GithubLink/GithubLink.svelte';
-import Link from '../../../../packages/ui/dist/components/Link/Link.svelte';
+import { GithubLink, Link } from '@frameleaf/ui';
 import {
   asGithubLink,
   asQueryString,
@@ -11,7 +8,9 @@ import {
   navigateTo,
   resolveMetadata,
   resolveUrl,
-} from '../../../../packages/ui/dist/utilities/common.js';
+} from '@frameleaf/ui/common';
+import { cleanup, render } from '@testing-library/svelte';
+import { DateTime } from 'luxon';
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: navigation.goto }));

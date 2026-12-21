@@ -18,7 +18,6 @@ uploads
 coverage
 
 packages/**/build
-packages/justified-layout-wasm/target/
 
 vite.config.js.timestamp-*
 .pnpm-store

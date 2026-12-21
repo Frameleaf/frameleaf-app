@@ -5,28 +5,36 @@ import { SystemConfigService } from 'src/services/system-config.service.js';
 
 @Controller()
 export class AppController {
-  constructor(private service: SystemConfigService) {}
+  constructor(private readonly configService: SystemConfigService) {}
+
+  // =========================================================================
+  // Well-Known Discovery Endpoints
+  // =========================================================================
 
   @ApiExcludeEndpoint()
   @Get('.well-known/frameleaf')
   @Authenticated({ public: true })
   getFrameleafWellKnown() {
-    return this.service.getWellKnown();
+    return this.configService.getWellKnown();
   }
 
-  // Keep discovery working for installed clients during the rename.
+  /** Compatibility discovery path retained for existing installed clients. */
   @ApiExcludeEndpoint()
   @Get('.well-known/immich')
   @Authenticated({ public: true })
   getImmichWellKnown() {
-    return this.service.getWellKnown();
+    return this.configService.getWellKnown();
   }
+
+  // =========================================================================
+  // Public Custom Stylesheet
+  // =========================================================================
 
   @ApiExcludeEndpoint()
   @Get('custom.css')
   @Authenticated({ public: true })
   @Header('Content-Type', 'text/css')
   getCustomCss() {
-    return this.service.getCustomCss();
+    return this.configService.getCustomCss();
   }
 }

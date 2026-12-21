@@ -34,20 +34,23 @@ import {
 } from 'src/utils/library-fingerprint.js';
 import { resetMediaOperationsAfterRestore } from 'src/utils/media-operation-restore.js';
 
-const CLIP_TABLES = ['smart_search', 'smart_search_description', 'video_moment_frame_embedding'] as const;
+export type HeldLock = {
+  backendPid: number;
+  verify: () => Promise<boolean>;
+  release: () => Promise<void>;
+};
 
 export const getVectorExtension = (_runner?: Kysely<DB>): Promise<VectorExtension> =>
   Promise.resolve(DatabaseExtension.Vector);
 
-/** A session advisory lock held on its own reserved connection. */
-export type HeldLock = { backendPid: number; verify: () => Promise<boolean>; release: () => Promise<void> };
+const CLIP_EMBEDDING_TABLES = ['smart_search', 'smart_search_description', 'video_moment_frame_embedding'] as const;
 
-/**
- * Every column that stores an absolute media path, so a media-location move rebases them all. A path left on the old
- * prefix is not counted as a reference after the move, and its file can be reported as untracked and deleted.
- * Relative or external paths (library import paths, takeout entry names) are not listed.
- */
-const MEDIA_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
+const VECTOR_DIM_SCHEMA = z
+  .int()
+  .min(1)
+  .max(2 ** 16);
+
+const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['asset', ['originalPath', 'libraryPath']],
   ['asset_file', ['path']],
   ['asset_companion_file', ['path']],
@@ -84,21 +87,18 @@ const MEDIA_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['studio_generated_resource', ['path']],
   ['studio_hdr_intermediate', ['path']],
 ];
-const MEDIA_PATH_ARRAY_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+
+const ARRAY_PATH_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ['asset_checksum', 'verifiedPaths'],
   ['cloud_backup_selection', 'folders'],
 ];
-const MEDIA_PATH_JSON_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+
+const JSON_PATH_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ['video_edit_version', 'files'],
   ['photography_workflow', 'value'],
 ];
 
-/**
- * Locks whose waiters must not give up after the pool's lock_timeout: startup and schema/vector
- * maintenance locks can legitimately run longer than 5 s while sibling workers start up, and
- * every other worker must wait for them rather than fail with `55P03`.
- */
-const UNBOUNDED_WAIT_LOCKS: ReadonlySet<DatabaseLock> = new Set([
+const LONG_WAIT_LOCKS: ReadonlySet<DatabaseLock> = new Set([
   DatabaseLock.Migrations,
   DatabaseLock.GeodataImport,
   DatabaseLock.MediaLocation,
@@ -106,11 +106,19 @@ const UNBOUNDED_WAIT_LOCKS: ReadonlySet<DatabaseLock> = new Set([
   DatabaseLock.CLIPDimSize,
 ]);
 
+const isWindowsPath = (candidate: string): boolean => /^[a-z]:/i.test(candidate) || candidate.startsWith('\\\\');
+
+const trimTrailingSeparator = (folder: string, allowBackslash: boolean): string =>
+  folder.endsWith('/') || (allowBackslash && folder.endsWith('\\')) ? folder.slice(0, -1) : folder;
+
+const isSupportedClipDimension = (dimension: number): boolean =>
+  Object.values(CLIP_MODEL_INFO).some(({ dimSize }) => dimSize === dimension) ||
+  (Number.isSafeInteger(dimension) && dimension >= CUSTOM_CLIP_DIM_SIZE.min && dimension <= CUSTOM_CLIP_DIM_SIZE.max);
+
 @Injectable()
 export class DatabaseRepository {
-  private readonly asyncLock = new AsyncLock();
-  /** The database session (backend pid) each lock was last taken on with `tryLock`. */
-  private readonly lockSessions = new Map<DatabaseLock, number>();
+  private readonly processLocks = new AsyncLock();
+  private readonly sessionLockPids = new Map<DatabaseLock, number>();
 
   constructor(
     @InjectKysely() private db: Kysely<DB>,
@@ -129,7 +137,6 @@ export class DatabaseRepository {
   }
 
   async getMetricsQueueCounts() {
-    // Use the durable job table. Scheduled and held work is excluded from the waiting count.
     const { rows } = await sql<{ queue: string; waiting: number; active: number; failed: number }>`
       select q.name as queue,
         count(j.id) filter (where j.state in ('pending', 'waiting') and j."availableAt" <= now()
@@ -143,7 +150,7 @@ export class DatabaseRepository {
     return rows.map(({ queue, ...counts }) => ({ queue, counts }));
   }
 
-  async shutdown() {
+  async shutdown(): Promise<void> {
     await this.db.destroy();
   }
 
@@ -180,7 +187,7 @@ export class DatabaseRepository {
   }
 
   async prewarm(_index: VectorIndex): Promise<void> {
-    // HNSW pages are populated on demand by PostgreSQL's shared buffer cache.
+    // HNSW pages are loaded on demand by PostgreSQL shared buffers.
   }
 
   async reindexVectorsIfNeeded(names: VectorIndex[]): Promise<void> {
@@ -188,66 +195,59 @@ export class DatabaseRepository {
       SELECT indexdef, indexname FROM pg_indexes
       WHERE schemaname = 'public' AND indexname = ANY(${names}::text[])
     `.execute(this.db);
-    for (const name of names) {
-      if (rows.every((row) => row.indexname !== name || !row.indexdef.toLowerCase().includes('using hnsw'))) {
-        await this.reindexVectors(name);
+
+    for (const indexName of names) {
+      const hasHnsw = rows.some(
+        (row) => row.indexname === indexName && row.indexdef.toLowerCase().includes('using hnsw'),
+      );
+      if (!hasHnsw) {
+        await this.rebuildVectorIndex(indexName);
       }
     }
   }
 
-  private async reindexVectors(indexName: VectorIndex): Promise<void> {
-    const table = VECTOR_INDEX_TABLES[indexName];
-    const exists = await sql<{
-      present: boolean;
-    }>`SELECT to_regclass(${'public.' + table}) IS NOT NULL AS present`.execute(this.db);
-    if (!exists.rows[0]?.present) return;
-    await this.db.transaction().execute(async (tx) => {
-      await sql`DROP INDEX IF EXISTS ${sql.id(indexName)}`.execute(tx);
-      await sql.raw(vectorIndexQuery({ vectorExtension: DatabaseExtension.Vector, table, indexName })).execute(tx);
-    });
-  }
-
   getMigrations() {
-    return sql<{
-      name: string;
-      timestamp: string;
-    }>`SELECT name, timestamp FROM public.frameleaf_migrations ORDER BY name`
+    return sql<{ name: string; timestamp: string }>`
+      SELECT name, timestamp FROM public.frameleaf_migrations ORDER BY name
+    `
       .execute(this.db)
       .then(({ rows }) => rows);
   }
 
   async getSchemaDrift() {
-    const source = getFrameleafSchema();
+    const expected = getFrameleafSchema();
     const { database } = this.configRepository.getEnv();
-    const target = await schemaFromDatabase({
+    const actual = await schemaFromDatabase({
       connection: database.config,
       overrides: false,
       excludeMigrationTables: true,
     });
-    if (target.warnings.length > 0) throw new Error(`Canonical schema reader warnings: ${target.warnings.join('; ')}`);
 
-    // Configuration resizes these stores together; only their supported vector width is runtime managed.
-    const embeddings = CLIP_TABLES.map((name) =>
-      target.tables.find((table) => table.name === name)?.columns.find((column) => column.name === 'embedding'),
+    if (actual.warnings.length > 0) {
+      throw new Error(`Canonical schema reader warnings: ${actual.warnings.join('; ')}`);
+    }
+
+    const actualColumns = CLIP_EMBEDDING_TABLES.map((tableName) =>
+      actual.tables.find((table) => table.name === tableName)?.columns.find((col) => col.name === 'embedding'),
     );
-    const dimension = embeddings[0]?.length;
+    const activeDimension = actualColumns[0]?.length;
+
     if (
-      dimension !== undefined &&
-      (Object.values(CLIP_MODEL_INFO).some(({ dimSize }) => dimSize === dimension) ||
-        (Number.isSafeInteger(dimension) &&
-          dimension >= CUSTOM_CLIP_DIM_SIZE.min &&
-          dimension <= CUSTOM_CLIP_DIM_SIZE.max)) &&
-      embeddings.every((column) => column?.type === 'vector' && column.length === dimension)
+      activeDimension !== undefined &&
+      isSupportedClipDimension(activeDimension) &&
+      actualColumns.every((col) => col?.type === 'vector' && col.length === activeDimension)
     ) {
-      for (const name of CLIP_TABLES) {
-        const column = source.tables
-          .find((table) => table.name === name)
-          ?.columns.find(({ name }) => name === 'embedding');
-        if (column) column.length = dimension;
+      for (const tableName of CLIP_EMBEDDING_TABLES) {
+        const expectedCol = expected.tables
+          .find((table) => table.name === tableName)
+          ?.columns.find((col) => col.name === 'embedding');
+        if (expectedCol) {
+          expectedCol.length = activeDimension;
+        }
       }
     }
 
-    const drift = schemaDiff(source, target, {
+    return schemaDiff(expected, actual, {
       tables: { ignoreExtra: false },
       constraints: { ignoreExtra: false },
       indexes: { ignoreExtra: false },
@@ -257,8 +257,6 @@ export class DatabaseRepository {
       parameters: { ignoreExtra: true },
       extensions: { ignoreExtra: true },
     });
-
-    return drift;
   }
 
   async getDimensionSize(table: string, column = 'embedding'): Promise<number> {
@@ -272,80 +270,73 @@ export class DatabaseRepository {
         AND f.attname = ${column}::text
     `.execute(this.db);
 
-    const dimSize = rows[0]?.dimsize;
-    if (
-      !z
-        .int()
-        .min(1)
-        .max(2 ** 16)
-        .safeParse(dimSize).success
-    ) {
+    const parsedSize = rows[0]?.dimsize;
+    if (!VECTOR_DIM_SCHEMA.safeParse(parsedSize).success) {
       this.logger.warn(`Could not retrieve dimension size of column '${column}' in table '${table}', assuming 512`);
       return 512;
     }
-    return dimSize;
+
+    return parsedSize;
   }
 
   async setDimensionSize(dimSize: number): Promise<void> {
-    if (
-      !z
-        .int()
-        .min(1)
-        .max(2 ** 16)
-        .safeParse(dimSize).success
-    ) {
+    if (!VECTOR_DIM_SCHEMA.safeParse(dimSize).success) {
       throw new Error(`Invalid CLIP dimension size: ${dimSize}`);
     }
 
-    const { rows: clipTables } = await sql<{ tableName: string }>`
+    const { rows: existingTables } = await sql<{ tableName: string }>`
       SELECT table_name as "tableName"
       FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_name = ANY(${CLIP_TABLES})
+      WHERE table_schema = 'public' AND table_name = ANY(${CLIP_EMBEDDING_TABLES})
     `.execute(this.db);
-    const tables = clipTables.map(({ tableName }) => tableName);
+    const tables = existingTables.map(({ tableName }) => tableName);
 
-    // this is done in two transactions to handle concurrent writes
     await this.db
       .transaction()
       .setIsolationLevel('read committed')
-      .execute(async (trx) => {
-        await this.lockClipIndex(trx);
+      .execute(async (tx) => {
+        await this.acquireClipIndexLock(tx);
         for (const table of tables) {
-          const constraint = `${table}_dim_size_constraint`;
-          await sql`delete from ${sql.table(table)}`.execute(trx);
-          await sql`alter table ${sql.table(table)} drop constraint if exists ${sql.raw(constraint)}`.execute(trx);
-          await sql`alter table ${sql.table(table)} add constraint ${sql.raw(constraint)} check (array_length(embedding::real[], 1) = ${sql.lit(dimSize)})`.execute(
-            trx,
-          );
+          const checkName = `${table}_dim_size_constraint`;
+          await sql`delete from ${sql.table(table)}`.execute(tx);
+          await sql`alter table ${sql.table(table)} drop constraint if exists ${sql.raw(checkName)}`.execute(tx);
+          await sql`
+            alter table ${sql.table(table)} add constraint ${sql.raw(checkName)}
+            check (array_length(embedding::real[], 1) = ${sql.lit(dimSize)})
+          `.execute(tx);
         }
-        // Every vector table is empty only when all three exist, which they do outside a partial test schema.
-        if (tables.length === CLIP_TABLES.length) await this.resetClipIndex(trx);
+        if (tables.length === CLIP_EMBEDDING_TABLES.length) {
+          await this.resetDesktopClipIndex(tx);
+        }
       });
 
     const vectorExtension = await this.getVectorExtension();
     await this.db
       .transaction()
       .setIsolationLevel('read committed')
-      .execute(async (trx) => {
-        await this.lockClipIndex(trx);
+      .execute(async (tx) => {
+        await this.acquireClipIndexLock(tx);
+
         if (tables.includes('smart_search')) {
-          await sql`drop index if exists clip_index`.execute(trx);
+          await sql`drop index if exists clip_index`.execute(tx);
         }
         if (tables.includes('smart_search_description')) {
-          await sql`drop index if exists clip_description_index`.execute(trx);
+          await sql`drop index if exists clip_description_index`.execute(tx);
         }
+
         for (const table of tables) {
-          const constraint = `${table}_dim_size_constraint`;
-          await trx.schema
+          const checkName = `${table}_dim_size_constraint`;
+          await tx.schema
             .alterTable(table)
             .alterColumn('embedding', (col) => col.setDataType(sql.raw(`vector(${dimSize})`)))
             .execute();
-          await sql`alter table ${sql.table(table)} drop constraint if exists ${sql.raw(constraint)}`.execute(trx);
+          await sql`alter table ${sql.table(table)} drop constraint if exists ${sql.raw(checkName)}`.execute(tx);
         }
+
         if (tables.includes('smart_search')) {
           await sql
             .raw(vectorIndexQuery({ vectorExtension, table: 'smart_search', indexName: VectorIndex.Clip }))
-            .execute(trx);
+            .execute(tx);
         }
         if (tables.includes('smart_search_description')) {
           await sql
@@ -356,7 +347,7 @@ export class DatabaseRepository {
                 indexName: 'clip_description_index',
               }),
             )
-            .execute(trx);
+            .execute(tx);
         }
       });
 
@@ -369,34 +360,13 @@ export class DatabaseRepository {
     await this.db
       .transaction()
       .setIsolationLevel('read committed')
-      .execute(async (trx) => {
-        await this.lockClipIndex(trx);
-        await sql`truncate ${sql.table('smart_search')}, ${sql.table('smart_search_description')}, ${sql.table('video_moment_frame_embedding')}`.execute(
-          trx,
-        );
-        await this.resetClipIndex(trx);
+      .execute(async (tx) => {
+        await this.acquireClipIndexLock(tx);
+        await sql`
+          truncate ${sql.table('smart_search')}, ${sql.table('smart_search_description')}, ${sql.table('video_moment_frame_embedding')}
+        `.execute(tx);
+        await this.resetDesktopClipIndex(tx);
       });
-  }
-
-  /**
-   * A search model change empties the library's vectors, and the desktop vector index goes back to unadmitted
-   * with them: it was admitted for the old model's embedding space. The first desktop granted the new model
-   * admits its space again. Serialized with that admission (`DesktopClipIndexRepository.admit`); call it in
-   * the transaction that removed the vectors, so no producer is still in use.
-   */
-  private async resetClipIndex(tx: Transaction<DB>): Promise<void> {
-    await this.lockClipIndex(tx);
-    await sql`INSERT INTO desktop_clip_index (scope, "revisionId", space) VALUES ('unadmitted', uuid_generate_v4(), NULL)
-      ON CONFLICT (scope) DO NOTHING`.execute(tx);
-    await sql`UPDATE desktop_clip_producer SET scope = 'unadmitted' WHERE scope <> 'unadmitted'`.execute(tx);
-    await sql`DELETE FROM desktop_clip_index WHERE scope = 'clip'`.execute(tx);
-    await sql`DELETE FROM desktop_clip_producer WHERE key <> 'legacy'`.execute(tx);
-    await sql`INSERT INTO desktop_clip_producer (key) VALUES ('legacy') ON CONFLICT (key) DO NOTHING`.execute(tx);
-  }
-
-  /** Serialize destructive vector resets with desktop index admission. */
-  private async lockClipIndex(tx: Transaction<DB>): Promise<void> {
-    await sql`SELECT pg_advisory_xact_lock(912741, 1)`.execute(tx);
   }
 
   async vacuum({ analyze = false, table }: { analyze?: boolean; table?: keyof DB } = {}): Promise<void> {
@@ -412,9 +382,8 @@ export class DatabaseRepository {
     return sql`REINDEX TABLE ${sql.raw(concurrently ? 'CONCURRENTLY' : '')} ${sql.raw(table)}`.execute(this.db);
   }
 
-  /** Reject source databases before performing any DDL. Import uses a distinct read-only connection. */
   async assertFrameleafDatabase(): Promise<void> {
-    const result = await sql<{ ownLedger: boolean; foreignTables: boolean }>`
+    const { rows } = await sql<{ ownLedger: boolean; foreignTables: boolean }>`
       SELECT to_regclass('public.frameleaf_migrations') IS NOT NULL AS "ownLedger",
         EXISTS (
           SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -422,7 +391,8 @@ export class DatabaseRepository {
             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
         ) AS "foreignTables"
     `.execute(this.db);
-    if (result.rows[0]?.foreignTables && !result.rows[0]?.ownLedger) {
+
+    if (rows[0]?.foreignTables && !rows[0]?.ownLedger) {
       throw new Error(
         'Frameleaf requires an empty PostgreSQL 19 database. Use import-immich with a separate read-only source; existing Immich or legacy Frameleaf databases cannot be adopted.',
       );
@@ -437,24 +407,42 @@ export class DatabaseRepository {
       destinationId: string;
       activation: unknown;
       activationSha256: unknown;
-    }>`SELECT 'immich' AS family, status, NULL::jsonb AS binding, NULL::text AS "destinationId",
+    }>`
+      SELECT 'immich' AS family, status, NULL::jsonb AS binding, NULL::text AS "destinationId",
         NULL::jsonb AS activation, NULL::text AS "activationSha256"
       FROM public.frameleaf_immich_import
-      UNION ALL SELECT 'library', status, binding, reviewed_plan->>'destinationId', activation, activation_sha256
-        FROM public.frameleaf_library_import`.execute(this.db);
+      UNION ALL
+      SELECT 'library', status, binding, reviewed_plan->>'destinationId', activation, activation_sha256
+      FROM public.frameleaf_library_import
+    `.execute(this.db);
+
     try {
-      const { rows: orphaned } = await sql`SELECT 1 FROM public."user" u
+      const { rows: orphanedOwners } = await sql`
+        SELECT 1 FROM public."user" u
         WHERE u."importOperationId" IS NOT NULL AND NOT EXISTS (
-          SELECT 1 FROM public.frameleaf_library_import i WHERE i.operation_id=u."importOperationId" AND i.status='activated')
-        LIMIT 1`.execute(this.db);
-      if (orphaned.length > 0) throw new Error('Imported owner recovery evidence is missing');
-      for (const row of rows) {
-        if (row.status !== 'activated') throw new Error('Import has not activated');
-        if (row.family === 'immich') continue;
-        if (row.family !== 'library') throw new Error('Unknown import journal');
+          SELECT 1 FROM public.frameleaf_library_import i
+          WHERE i.operation_id=u."importOperationId" AND i.status='activated'
+        )
+        LIMIT 1
+      `.execute(this.db);
+
+      if (orphanedOwners.length > 0) {
+        throw new Error('Imported owner recovery evidence is missing');
+      }
+
+      for (const entry of rows) {
+        if (entry.status !== 'activated') {
+          throw new Error('Import has not activated');
+        }
+        if (entry.family === 'immich') {
+          continue;
+        }
+        if (entry.family !== 'library') {
+          throw new Error('Unknown import journal');
+        }
         readLibraryImportActivation(
-          { payload: row.activation, sha256: row.activationSha256 },
-          { binding: parseLibraryImportBinding(row.binding), destinationId: row.destinationId },
+          { payload: entry.activation, sha256: entry.activationSha256 },
+          { binding: parseLibraryImportBinding(entry.binding), destinationId: entry.destinationId },
         );
       }
     } catch {
@@ -466,60 +454,53 @@ export class DatabaseRepository {
     await this.db.transaction().execute(async (tx) => {
       await resetQueueAfterRestore(tx);
       await resetMediaOperationsAfterRestore(tx);
-      await sql`TRUNCATE public.frameleaf_rate_limit, public.frameleaf_upload_lease, public.socket_io_attachments, public.frameleaf_websocket_worker`.execute(
-        tx,
-      );
+      await sql`
+        TRUNCATE public.frameleaf_rate_limit, public.frameleaf_upload_lease, public.socket_io_attachments, public.frameleaf_websocket_worker
+      `.execute(tx);
     });
   }
 
-  /**
-   * FL-954: the version this database last ran, from the upgrade history. Null on a database that has
-   * no history yet. Read before the migrations run, so it does not assume the table is there.
-   */
   async getRecordedVersion(): Promise<string | null> {
-    if (!(await this.hasTable('version_history'))) return null;
-    const { rows } = await sql<{
-      version: string;
-    }>`SELECT "version" FROM public.version_history ORDER BY "createdAt" DESC LIMIT 1`.execute(this.db);
+    if (!(await this.tableExists('version_history'))) {
+      return null;
+    }
+    const { rows } = await sql<{ version: string }>`
+      SELECT "version" FROM public.version_history ORDER BY "createdAt" DESC LIMIT 1
+    `.execute(this.db);
     return rows[0]?.version ?? null;
   }
 
-  /**
-   * FL-954: the database half of the library fingerprint: photos and videos by type, owner and library,
-   * when the newest was added, the row counts of the key tables, and for each storage root the files by
-   * top-level folder. Counts only, each one a single pass, so it stays in seconds on a large library.
-   * It runs before the migrations as well as after, so it names only columns every release has had.
-   * Null when there is no asset table yet (a new server).
-   */
   async getLibraryFingerprintCounts(rootPaths: string[]): Promise<LibraryFingerprintCounts | null> {
     const tables: Record<string, number | null> = {};
-    for (const name of FINGERPRINT_TABLES) {
-      if (await this.hasTable(name)) {
-        const { rows } = await sql<{
-          count: string;
-        }>`SELECT count(*)::text AS count FROM public.${sql.id(name)}`.execute(this.db);
-        tables[name] = Number(rows[0].count);
+    for (const tableName of FINGERPRINT_TABLES) {
+      if (await this.tableExists(tableName)) {
+        const { rows } = await sql<{ count: string }>`
+          SELECT count(*)::text AS count FROM public.${sql.id(tableName)}
+        `.execute(this.db);
+        tables[tableName] = Number(rows[0].count);
       } else {
-        tables[name] = null;
+        tables[tableName] = null;
       }
     }
-    if (tables.asset === null) return null;
 
-    const grouped = async (key: RawBuilder<unknown>) => {
-      const { rows } = await sql<{
-        key: string;
-        count: string;
-      }>`SELECT ${key} AS key, count(*)::text AS count FROM public.asset GROUP BY 1`.execute(this.db);
-      return Object.fromEntries(rows.map((row) => [row.key, Number(row.count)]));
+    if (tables.asset === null) {
+      return null;
+    }
+
+    const countByExpression = async (expression: RawBuilder<unknown>) => {
+      const { rows } = await sql<{ key: string; count: string }>`
+        SELECT ${expression} AS key, count(*)::text AS count FROM public.asset GROUP BY 1
+      `.execute(this.db);
+      return Object.fromEntries(rows.map((entry) => [entry.key, Number(entry.count)]));
     };
-    const { rows: newest } = await sql<{
-      newest: Date | string | null;
-    }>`SELECT max("createdAt") AS newest FROM public.asset`.execute(this.db);
+
+    const { rows: newestRows } = await sql<{ newest: Date | string | null }>`
+      SELECT max("createdAt") AS newest FROM public.asset
+    `.execute(this.db);
 
     const roots: LibraryFingerprintCounts['roots'] = [];
-    for (const path of rootPaths) {
-      const prefix = `${path}/`;
-      // the part of the path after the root: its first segment is the top-level folder, when there is one
+    for (const rootPath of rootPaths) {
+      const prefix = `${rootPath}/`;
       const { rows } = await sql<{ folder: string; count: string }>`
         SELECT CASE WHEN position('/' IN rest) > 0 THEN split_part(rest, '/', 1) ELSE '' END AS folder,
           count(*)::text AS count
@@ -530,298 +511,261 @@ export class DatabaseRepository {
         ) AS inside
         GROUP BY 1
         ORDER BY count(*) DESC, 1
-        LIMIT ${MAX_FOLDERS_PER_ROOT + 1}`.execute(this.db);
+        LIMIT ${MAX_FOLDERS_PER_ROOT + 1}
+      `.execute(this.db);
+
       if (rows.length > MAX_FOLDERS_PER_ROOT) {
-        const { rows: all } = await sql<{
-          count: string;
-        }>`SELECT count(*)::text AS count FROM public.asset WHERE starts_with("originalPath", ${prefix}::text)`.execute(
-          this.db,
-        );
-        roots.push({ path, assets: Number(all[0].count), folders: null });
+        const { rows: totalRows } = await sql<{ count: string }>`
+          SELECT count(*)::text AS count FROM public.asset WHERE starts_with("originalPath", ${prefix}::text)
+        `.execute(this.db);
+        roots.push({ path: rootPath, assets: Number(totalRows[0].count), folders: null });
         continue;
       }
-      const folders = Object.fromEntries(rows.map((row) => [row.folder, Number(row.count)]));
-      roots.push({ path, assets: Object.values(folders).reduce((sum, count) => sum + count, 0), folders });
+
+      const folders = Object.fromEntries(rows.map((entry) => [entry.folder, Number(entry.count)]));
+      const totalInRoot = Object.values(folders).reduce((acc, value) => acc + value, 0);
+      roots.push({ path: rootPath, assets: totalInRoot, folders });
     }
 
     return {
       total: tables.asset,
-      newestAt: newest[0]?.newest ? new Date(newest[0].newest).toISOString() : null,
-      byType: await grouped(sql`"type"::text`),
-      byOwner: await grouped(sql`"ownerId"::text`),
-      byLibrary: await grouped(sql`coalesce("libraryId"::text, '')`),
+      newestAt: newestRows[0]?.newest ? new Date(newestRows[0].newest).toISOString() : null,
+      byType: await countByExpression(sql`"type"::text`),
+      byOwner: await countByExpression(sql`"ownerId"::text`),
+      byLibrary: await countByExpression(sql`coalesce("libraryId"::text, '')`),
       tables,
       roots,
     };
   }
 
-  private async hasTable(name: string): Promise<boolean> {
-    const { rows } = await sql<{
-      present: boolean;
-    }>`SELECT to_regclass(${`public."${name}"`}) IS NOT NULL AS present`.execute(this.db);
-    return rows[0]?.present ?? false;
-  }
-
   async runMigrations(): Promise<void> {
     await this.assertFrameleafDatabase();
-    for (const name of await adoptLegacyLedger(this.db)) this.logger.log(`Frameleaf migration ${name}: Success`);
-    const migrationFolder = fileURLToPath(new URL('../schema/migrations/', import.meta.url));
-    const loader = { import: (path: string) => import(pathToFileURL(path).href) };
-    await adoptMigrationRenames(this.db, migrationFolder, loader);
+
+    for (const adoptedName of await adoptLegacyLedger(this.db)) {
+      this.logger.log(`Frameleaf migration ${adoptedName}: Success`);
+    }
+
+    const migrationDir = fileURLToPath(new URL('../schema/migrations/', import.meta.url));
+    const moduleLoader = { import: (filePath: string) => import(pathToFileURL(filePath).href) };
+    await adoptMigrationRenames(this.db, migrationDir, moduleLoader);
+
     const migrator = new Migrator({
       db: this.db,
       migrationTableName: 'frameleaf_migrations',
       migrationLockTableName: 'frameleaf_migrations_lock',
-      provider: createMigrationProvider(migrationFolder, loader),
+      provider: createMigrationProvider(migrationDir, moduleLoader),
     });
+
     const { error, results } = await migrator.migrateToLatest();
-    if (error) throw error;
-    for (const result of results ?? [])
-      this.logger.log(`Frameleaf migration ${result.migrationName}: ${result.status}`);
+    if (error) {
+      throw error;
+    }
+
+    for (const entry of results ?? []) {
+      this.logger.log(`Frameleaf migration ${entry.migrationName}: ${entry.status}`);
+    }
   }
 
   async migrateFilePaths(sourceFolder: string, targetFolder: string): Promise<void> {
-    const isWindows = (value: string) => /^[a-z]:/i.test(value) || value.startsWith('\\\\');
-    const windowsSource = isWindows(sourceFolder);
-    if (sourceFolder.endsWith('/') || (windowsSource && sourceFolder.endsWith('\\'))) {
-      sourceFolder = sourceFolder.slice(0, -1);
-    }
-    if (targetFolder.endsWith('/') || (isWindows(targetFolder) && targetFolder.endsWith('\\'))) {
-      targetFolder = targetFolder.slice(0, -1);
-    }
+    const sourceIsWindows = isWindowsPath(sourceFolder);
+    const cleanSource = trimTrailingSeparator(sourceFolder, sourceIsWindows);
+    const cleanTarget = trimTrailingSeparator(targetFolder, isWindowsPath(targetFolder));
+    const separators = sourceIsWindows ? ['/', '\\'] : ['/'];
 
-    const replacement = (value: RawBuilder<unknown>) =>
-      sql<string>`${targetFolder} || substring(${value} from char_length(${sourceFolder}) + 1)`;
-    const separators = ['/', ...(windowsSource ? ['\\'] : [])];
-    const matches = (value: RawBuilder<unknown>) => {
-      if (!sourceFolder) {
-        return sql<boolean>`starts_with(${value}, ${'/'})`;
+    const rewriteExpr = (expr: RawBuilder<unknown>) =>
+      sql<string>`${cleanTarget} || substring(${expr} from char_length(${cleanSource}) + 1)`;
+
+    const matchExpr = (expr: RawBuilder<unknown>) => {
+      if (!cleanSource) {
+        return sql<boolean>`starts_with(${expr}, ${'/'})`;
       }
-      return sql<boolean>`(${value} = ${sourceFolder} OR ${sql.join(
-        separators.map((separator) => sql<boolean>`starts_with(${value}, ${sourceFolder + separator})`),
-        sql` OR `,
-      )})`;
+      const prefixChecks = separators.map((sep) => sql<boolean>`starts_with(${expr}, ${cleanSource + sep})`);
+      return sql<boolean>`(${expr} = ${cleanSource} OR ${sql.join(prefixChecks, sql` OR `)})`;
     };
-    // JSON documents hold paths as string values: rewrite each string that starts with the old folder.
-    // ponytail: a text-level rewrite, so an escaped quote right before such a path inside a longer string is rewritten too.
-    const jsonString = (folder: string, separator: string) => JSON.stringify(folder + separator).slice(0, -1);
+
+    const jsonPrefix = (folder: string, separator: string) => JSON.stringify(folder + separator).slice(0, -1);
 
     await this.db.transaction().execute(async (tx) => {
-      for (const [table, columns] of MEDIA_PATH_COLUMNS) {
+      for (const [table, columns] of SCALAR_PATH_COLUMNS) {
         for (const column of columns) {
-          const value = sql.ref(column);
-          await sql`UPDATE ${sql.table(table)} SET ${value} = ${replacement(value)} WHERE ${matches(value)}`.execute(
-            tx,
-          );
+          const ref = sql.ref(column);
+          await sql`UPDATE ${sql.table(table)} SET ${ref} = ${rewriteExpr(ref)} WHERE ${matchExpr(ref)}`.execute(tx);
         }
       }
 
-      for (const [table, column] of MEDIA_PATH_ARRAY_COLUMNS) {
-        const value = sql.ref(column);
-        const element = sql.ref('element');
-        await sql`UPDATE ${sql.table(table)}
-          SET ${value} = ARRAY(
-            SELECT CASE WHEN ${matches(element)} THEN ${replacement(element)} ELSE element END
-            FROM unnest(${value}) WITH ORDINALITY AS item(element, position) ORDER BY position
+      for (const [table, column] of ARRAY_PATH_COLUMNS) {
+        const ref = sql.ref(column);
+        const elementRef = sql.ref('element');
+        await sql`
+          UPDATE ${sql.table(table)}
+          SET ${ref} = ARRAY(
+            SELECT CASE WHEN ${matchExpr(elementRef)} THEN ${rewriteExpr(elementRef)} ELSE element END
+            FROM unnest(${ref}) WITH ORDINALITY AS item(element, position) ORDER BY position
           )
-          WHERE EXISTS (SELECT 1 FROM unnest(${value}) AS item(element) WHERE ${matches(element)})`.execute(tx);
+          WHERE EXISTS (SELECT 1 FROM unnest(${ref}) AS item(element) WHERE ${matchExpr(elementRef)})
+        `.execute(tx);
       }
 
-      for (const [table, column] of MEDIA_PATH_JSON_COLUMNS) {
+      for (const [table, column] of JSON_PATH_COLUMNS) {
         for (const separator of separators) {
-          const value = sql.ref(column);
-          const prefix = jsonString(sourceFolder, separator);
-          await sql`UPDATE ${sql.table(table)}
-            SET ${value} = replace(${value}::text, ${prefix}, ${jsonString(targetFolder, separator)})::jsonb
-            WHERE strpos(${value}::text, ${prefix}) > 0`.execute(tx);
+          const ref = sql.ref(column);
+          const oldToken = jsonPrefix(cleanSource, separator);
+          const newToken = jsonPrefix(cleanTarget, separator);
+          await sql`
+            UPDATE ${sql.table(table)}
+            SET ${ref} = replace(${ref}::text, ${oldToken}, ${newToken})::jsonb
+            WHERE strpos(${ref}::text, ${oldToken}) > 0
+          `.execute(tx);
         }
       }
     });
   }
 
-  /** Takes `lock`, waiting without the pool's lock_timeout for the locks in `UNBOUNDED_WAIT_LOCKS`. */
   async withLock<R>(lock: DatabaseLock, callback: () => Promise<R>): Promise<R> {
-    return this.asyncLock.acquire(DatabaseLock[lock], () =>
+    return this.processLocks.acquire(DatabaseLock[lock], () =>
       this.db.connection().execute(async (connection) => {
         try {
-          await this.acquireLock(lock, connection);
+          await this.lockAdvisory(lock, connection);
           return await callback();
         } finally {
-          await this.releaseLock(lock, connection);
+          await this.unlockAdvisory(lock, connection);
         }
       }),
     );
   }
 
-  /**
-   * Whether the canonical Frameleaf schema has been installed. A worker that does not migrate (the edge worker) asks this
-   * while holding `DatabaseLock.Migrations`, so a boot that is still migrating is waited for.
-   */
   async isSchemaReady(): Promise<boolean> {
     const { rows } = await sql<{ ready: boolean }>`
       SELECT to_regclass('public.system_metadata') IS NOT NULL
         AND to_regclass('public.frameleaf_migrations') IS NOT NULL AS ready
     `.execute(this.db);
-    return !!rows[0]?.ready;
+    return rows[0]?.ready;
   }
 
   async tryLock(lock: DatabaseLock): Promise<boolean> {
     return this.db.connection().execute(async (connection) => {
       const { rows } = await sql<{ pid: number | null }>`
-        SELECT CASE WHEN pg_try_advisory_lock(${lock}) THEN pg_backend_pid() END AS pid`.execute(connection);
+        SELECT CASE WHEN pg_try_advisory_lock(${lock}) THEN pg_backend_pid() END AS pid
+      `.execute(connection);
+
       const pid = rows[0].pid;
       if (pid === null) {
         return false;
       }
-      this.lockSessions.set(lock, pid);
+
+      this.sessionLockPids.set(lock, pid);
       return true;
     });
   }
 
-  /** Whether the session a lock was taken on with `tryLock` still holds it: the pool may have closed it since. */
   async holdsLock(lock: DatabaseLock): Promise<boolean> {
-    const pid = this.lockSessions.get(lock);
+    const pid = this.sessionLockPids.get(lock);
     if (pid === undefined) {
       return false;
     }
+
     const { rows } = await sql<{ held: boolean }>`
       SELECT EXISTS (
         SELECT 1 FROM pg_locks
         WHERE locktype = 'advisory' AND objid = ${lock} AND pid = ${pid} AND granted
-      ) AS held`.execute(this.db);
-    return !!rows[0]?.held;
+      ) AS held
+    `.execute(this.db);
+
+    return rows[0]?.held;
   }
 
-  /**
-   * FL-165: take a session advisory lock on a connection reserved for as long as it is held, so the
-   * pool can never hand that session to other work or close it unnoticed. Resolves null when another
-   * session holds the lock. `verify` asks, on the same connection, whether this session still holds
-   * it (false when the connection was lost); `release` unlocks and returns the connection.
-   */
   async holdLock(lock: DatabaseLock): Promise<HeldLock | null> {
-    let settle!: (held: HeldLock | null) => void;
-    const result = new Promise<HeldLock | null>((resolve) => (settle = resolve));
-    let finish!: () => void;
-    const done = new Promise<void>((resolve) => (finish = resolve));
-    const reserved = this.db
+    const { promise: handlePromise, resolve: resolveHandle } = Promise.withResolvers<HeldLock | null>();
+    const { promise: releasePromise, resolve: signalRelease } = Promise.withResolvers<void>();
+
+    const sessionTask = this.db
       .connection()
       .execute(async (connection) => {
         try {
-          if (!(await this.acquireTryLock(lock, connection))) {
-            settle(null);
+          const acquired = await this.tryAcquireAdvisory(lock, connection);
+          if (!acquired) {
+            resolveHandle(null);
             return;
           }
-          let lost = false;
+
+          let expired = false;
           const { rows } = await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(connection);
-          settle({
+
+          resolveHandle({
             backendPid: rows[0].pid,
             verify: async () => {
-              if (lost) {
+              if (expired) {
                 return false;
               }
               try {
-                const { rows } = await sql<{ held: boolean }>`
+                const { rows: checkRows } = await sql<{ held: boolean }>`
                   SELECT EXISTS (
                     SELECT 1 FROM pg_locks
                     WHERE locktype = 'advisory' AND objid = ${lock} AND pid = pg_backend_pid() AND granted
-                  ) AS held`.execute(connection);
-                lost = !rows[0]?.held;
+                  ) AS held
+                `.execute(connection);
+                expired = !checkRows[0]?.held;
               } catch {
-                lost = true;
+                expired = true;
               }
-              if (lost) {
-                finish();
+
+              if (expired) {
+                signalRelease();
               }
-              return !lost;
+              return !expired;
             },
             release: async () => {
-              finish();
-              await reserved;
+              signalRelease();
+              await sessionTask;
             },
           });
-          await done;
+
+          await releasePromise;
         } finally {
-          // Never return a still-locked session to the pool, including failed initial PID lookup.
-          await this.releaseLock(lock, connection).catch(() => {});
+          await this.unlockAdvisory(lock, connection).catch(() => {});
         }
       })
       .catch((error: unknown) => {
         this.logger.warn(`A held database lock ended: ${error}`);
-        settle(null);
+        resolveHandle(null);
       });
-    return result;
+
+    return handlePromise;
   }
 
   isBusy(lock: DatabaseLock): boolean {
-    return this.asyncLock.isBusy(DatabaseLock[lock]);
+    return this.processLocks.isBusy(DatabaseLock[lock]);
   }
 
   async wait(lock: DatabaseLock): Promise<void> {
-    await this.asyncLock.acquire(DatabaseLock[lock], () => {});
+    await this.processLocks.acquire(DatabaseLock[lock], () => {});
   }
 
-  /**
-   * Per-asset advisory lock. Serializes concurrent read-modify-write of
-   * `asset_metadata` blobs so two jobs (e.g. background NSFW detection and a
-   * user review action) can't clobber each other. Uses a single dedicated lock
-   * class (the negative number namespace) and the lower 32 bits of the UUID's
-   * hashtext for the key, so it doesn't collide with the integer DatabaseLock
-   * enum values above.
-   *
-   * The lock is acquired via `pg_advisory_xact_lock` inside a transaction so
-   * it auto-releases on commit/rollback. The transaction object is passed to
-   * the callback — callers must do their lock-protected reads/writes through
-   * it (otherwise those queries run on different pooled connections and
-   * can deadlock once N parallel callers exhaust the pool with held locks).
-   * Side effects that don't need to be atomic with the metadata RMW (tag
-   * application, job queueing, ML inference) should be performed outside the
-   * callback to keep the lock window — and therefore the held connection —
-   * as short as possible.
-   */
   async withAssetMetadataLock<R>(assetId: string, callback: (kysely: Kysely<DB>) => Promise<R>): Promise<R> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${assetId})::int)`.execute(trx);
-      return callback(trx);
+    return this.db.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${assetId})::int)`.execute(tx);
+      return callback(tx);
     });
   }
 
-  /**
-   * FL-34: `withAssetMetadataLock` for several assets, such as every member of a stack or live photo
-   * that one review writes. The per-asset locks are taken one at a time in id order, so two such
-   * callers cannot deadlock, and before any row lock the callback takes, the order every metadata
-   * writer follows.
-   */
   async withAssetMetadataLocks<R>(assetIds: string[], callback: (kysely: Kysely<DB>) => Promise<R>): Promise<R> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.db.transaction().execute(async (tx) => {
       for (const assetId of [...new Set(assetIds)].toSorted()) {
-        await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${assetId})::int)`.execute(trx);
+        await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${assetId})::int)`.execute(tx);
       }
-      return callback(trx);
+      return callback(tx);
     });
   }
 
-  /**
-   * FL-195: one sidecar write per asset at a time, across workers, in its own lock class (-3). Two
-   * writes of the same sidecar (three quick tag edits queue three) collide in exiftool's temporary
-   * file, and the loser can leave no sidecar behind. Like `withAssetMetadataLock`, callers must run
-   * their queries through the transaction passed in: a holder that also needed a second pooled
-   * connection could deadlock once the sidecar queue's concurrency reached the pool size.
-   */
   async withAssetSidecarLock<R>(assetId: string, callback: (kysely: Transaction<DB>) => Promise<R>): Promise<R> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`SELECT pg_advisory_xact_lock(-3, hashtext(${assetId})::int)`.execute(trx);
-      return callback(trx);
+    return this.db.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(-3, hashtext(${assetId})::int)`.execute(tx);
+      return callback(tx);
     });
   }
 
-  /**
-   * Non-transactional session-lock counterpart of `withAssetSidecarLock`, sharing lock class (-3):
-   * reserves a single pooled connection and holds `pg_advisory_lock(-3, hashtext(assetId)::int)` across
-   * external `exiftool` disk I/O so no PostgreSQL transaction/snapshot stays open while still serializing
-   * with transactional `withAssetSidecarLock` callers and avoiding pool exhaustion.
-   */
   async withAssetSidecarSessionLock<R>(assetId: string, callback: (kysely: Kysely<DB>) => Promise<R>): Promise<R> {
-    return this.asyncLock.acquire(`AssetSidecar:${assetId}`, () =>
+    return this.processLocks.acquire(`AssetSidecar:${assetId}`, () =>
       this.db.connection().execute(async (connection) => {
         try {
           await sql`SELECT pg_advisory_lock(-3, hashtext(${assetId})::int)`.execute(connection);
@@ -835,40 +779,29 @@ export class DatabaseRepository {
     );
   }
 
-  /**
-   * Per-library advisory lock for folder-album syncs and edits, sharded by `libraryId` under
-   * `DatabaseLock.LibraryFolderAlbums` so independent libraries never block each other.
-   */
   async withLibraryFolderAlbumsLock<R>(libraryId: string, callback: () => Promise<R>): Promise<R> {
-    return this.asyncLock.acquire(`LibraryFolderAlbums:${libraryId}`, () =>
+    return this.processLocks.acquire(`LibraryFolderAlbums:${libraryId}`, () =>
       this.db.connection().execute(async (connection) => {
         try {
-          await sql`SELECT pg_advisory_lock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${libraryId})::int)`.execute(
-            connection,
-          );
+          await sql`
+            SELECT pg_advisory_lock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${libraryId})::int)
+          `.execute(connection);
           return await callback();
         } finally {
           await withDatabaseCleanup(() =>
-            sql`SELECT pg_advisory_unlock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${libraryId})::int)`.execute(
-              connection,
-            ),
+            sql`
+              SELECT pg_advisory_unlock(${DatabaseLock.LibraryFolderAlbums}::int, hashtext(${libraryId})::int)
+            `.execute(connection),
           );
         }
       }),
     );
   }
 
-  /**
-   * FL-67: per-account lock around a read-check-write of the stored preferences, so a revision
-   * check and the write it guards are atomic. Two saves from different tabs can no longer both pass
-   * the check against the same revision and overwrite each other. Same shape as
-   * `withAssetMetadataLock`, in its own lock class (-2); callers read and write through the
-   * transaction passed to the callback.
-   */
   async withUserPreferencesLock<R>(userId: string, callback: (kysely: Transaction<DB>) => Promise<R>): Promise<R> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`SELECT pg_advisory_xact_lock(-2, hashtext(${userId})::int)`.execute(trx);
-      return callback(trx);
+    return this.db.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(-2, hashtext(${userId})::int)`.execute(tx);
+      return callback(tx);
     });
   }
 
@@ -879,7 +812,6 @@ export class DatabaseRepository {
     return rows.length > 0;
   }
 
-  /** Commit the daily limit together with one channel's durable notice. */
   async publishSignInNotice<R>(key: string, publish: (db: Transaction<DB>) => Promise<R>): Promise<R | undefined> {
     return this.db.transaction().execute(async (tx) => {
       const { rows } = await sql`
@@ -889,19 +821,16 @@ export class DatabaseRepository {
         WHERE notice.expires_at <= statement_timestamp()
         RETURNING key
       `.execute(tx);
-      if (rows.length > 0) return publish(tx);
+
+      if (rows.length > 0) {
+        return publish(tx);
+      }
+      return;
     });
   }
 
-  /**
-   * FL-721: one change of a person's Locked key file at a time across every process (the API's
-   * settings and PIN hooks, and the job worker that finishes turning encryption off). Held as a
-   * session-scoped advisory lock in its own class (-721), keyed from the user id, on a reserved
-   * connection with NO open transaction so `idle_in_transaction_session_timeout` cannot drop the
-   * lock during long scrypt or file-sealing runs while `callback` runs its own queries.
-   */
   async withLockedKeyFileLock<R>(userId: string, callback: () => Promise<R>): Promise<R> {
-    return this.asyncLock.acquire(`LockedKeyFile:${userId}`, () =>
+    return this.processLocks.acquire(`LockedKeyFile:${userId}`, () =>
       this.db.connection().execute(async (connection) => {
         try {
           await sql`SET lock_timeout = '120s'`.execute(connection);
@@ -920,15 +849,52 @@ export class DatabaseRepository {
     );
   }
 
-  private async acquireLock(lock: DatabaseLock, connection: Kysely<DB>): Promise<void> {
-    if (!UNBOUNDED_WAIT_LOCKS.has(lock)) {
+  private async rebuildVectorIndex(indexName: VectorIndex): Promise<void> {
+    const table = VECTOR_INDEX_TABLES[indexName];
+    const { rows } = await sql<{ present: boolean }>`
+      SELECT to_regclass(${`public.${table}`}) IS NOT NULL AS present
+    `.execute(this.db);
+
+    if (!rows[0]?.present) {
+      return;
+    }
+
+    await this.db.transaction().execute(async (tx) => {
+      await sql`DROP INDEX IF EXISTS ${sql.id(indexName)}`.execute(tx);
+      await sql.raw(vectorIndexQuery({ vectorExtension: DatabaseExtension.Vector, table, indexName })).execute(tx);
+    });
+  }
+
+  private async resetDesktopClipIndex(tx: Transaction<DB>): Promise<void> {
+    await this.acquireClipIndexLock(tx);
+    await sql`
+      INSERT INTO desktop_clip_index (scope, "revisionId", space)
+      VALUES ('unadmitted', uuid_generate_v4(), NULL)
+      ON CONFLICT (scope) DO NOTHING
+    `.execute(tx);
+    await sql`UPDATE desktop_clip_producer SET scope = 'unadmitted' WHERE scope <> 'unadmitted'`.execute(tx);
+    await sql`DELETE FROM desktop_clip_index WHERE scope = 'clip'`.execute(tx);
+    await sql`DELETE FROM desktop_clip_producer WHERE key <> 'legacy'`.execute(tx);
+    await sql`INSERT INTO desktop_clip_producer (key) VALUES ('legacy') ON CONFLICT (key) DO NOTHING`.execute(tx);
+  }
+
+  private async acquireClipIndexLock(tx: Transaction<DB>): Promise<void> {
+    await sql`SELECT pg_advisory_xact_lock(912741, 1)`.execute(tx);
+  }
+
+  private async tableExists(tableName: string): Promise<boolean> {
+    const { rows } = await sql<{ present: boolean }>`
+      SELECT to_regclass(${`public."${tableName}"`}) IS NOT NULL AS present
+    `.execute(this.db);
+    return rows[0]?.present ?? false;
+  }
+
+  private async lockAdvisory(lock: DatabaseLock, connection: Kysely<DB>): Promise<void> {
+    if (!LONG_WAIT_LOCKS.has(lock)) {
       await sql`SELECT pg_advisory_lock(${lock})`.execute(connection);
       return;
     }
-    // FL-646: the pool's session lock_timeout (5 s) also bounds advisory-lock waits. On a fresh or slow database the
-    // first worker holds the migration lock for longer than that, and the other worker's wait was cancelled with
-    // "canceling statement due to lock timeout" (55P03). Wait on this reserved session until the holder finishes (or its
-    // session ends), then restore the pool default before the session does anything else.
+
     await sql`SET lock_timeout = 0`.execute(connection);
     try {
       await sql`SELECT pg_advisory_lock(${lock})`.execute(connection);
@@ -937,14 +903,14 @@ export class DatabaseRepository {
     }
   }
 
-  private async acquireTryLock(lock: DatabaseLock, connection: Kysely<DB>): Promise<boolean> {
-    const { rows } = await sql<{
-      pg_try_advisory_lock: boolean;
-    }>`SELECT pg_try_advisory_lock(${lock})`.execute(connection);
+  private async tryAcquireAdvisory(lock: DatabaseLock, connection: Kysely<DB>): Promise<boolean> {
+    const { rows } = await sql<{ pg_try_advisory_lock: boolean }>`
+      SELECT pg_try_advisory_lock(${lock})
+    `.execute(connection);
     return rows[0].pg_try_advisory_lock;
   }
 
-  private async releaseLock(lock: DatabaseLock, connection: Kysely<DB>): Promise<void> {
+  private async unlockAdvisory(lock: DatabaseLock, connection: Kysely<DB>): Promise<void> {
     await withDatabaseCleanup(() => sql`SELECT pg_advisory_unlock(${lock})`.execute(connection));
   }
 }

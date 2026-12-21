@@ -4,6 +4,10 @@ import z from 'zod';
 import { ClusterGroupRequestTable } from 'src/schema/tables/cluster-group-request.table.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
+// ============================================================================
+// Request & Response Schemas
+// ============================================================================
+
 const ClusterGroupRequestCreateSchema = z
   .object({
     userId: z.uuidv4().describe('User to invite into the cluster group'),
@@ -18,6 +22,10 @@ const ClusterGroupRequestResponseSchema = z
     createdAt: isoDatetimeToDate.describe('Creation date'),
   })
   .meta({ id: 'ClusterGroupRequestResponseDto' });
+
+// ============================================================================
+// DTO Classes & Mappers
+// ============================================================================
 
 export class ClusterGroupRequestCreateDto extends createZodDto(ClusterGroupRequestCreateSchema) {}
 export class ClusterGroupRequestResponseDto extends createZodDto(ClusterGroupRequestResponseSchema) {}

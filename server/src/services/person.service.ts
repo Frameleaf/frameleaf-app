@@ -3,6 +3,7 @@ import { isUndefined, omitBy } from 'lodash-es';
 import type { Insertable, Selectable, Updateable } from 'kysely';
 import type { Person } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type {
   FaceBoxPixels,
@@ -22,7 +23,6 @@ import type { JobItem, JobOf } from 'src/types.js';
 import { EYE_SCORE_VERSION } from 'src/constants.js';
 import { Chunked, OnEvent, OnJob } from 'src/decorators.js';
 import { BulkIdErrorReason, BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
-import { SystemConfig } from 'src/dtos/config.dto.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import {
   AssetFaceBoxDto,
@@ -107,8 +107,8 @@ import { CloudLibraryQueueWriter, cloudLibraryDestination } from 'src/utils/clou
 import { type LifeDatePrecision, asDateString, asDateTimeString, isLifeDatePeriodStart } from 'src/utils/date.js';
 import { checkFaceVisibility } from 'src/utils/editor.js';
 import {
-  FaceBoundingBoxRow,
-  NormalizedBox,
+  type FaceBoundingBoxRow,
+  type NormalizedBox,
   anchorBox,
   fractionBox,
   matchAnchoredFaces,
@@ -128,9 +128,32 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { isFacialRecognitionEnabled } from 'src/utils/misc.js';
 import { homeMlDestinationId } from 'src/utils/ml-destination.js';
 import { getPreferences } from 'src/utils/preferences.js';
-import { Point, transformFaceBoundingBox, transformPoints } from 'src/utils/transform.js';
+import { type Point, transformFaceBoundingBox, transformPoints } from 'src/utils/transform.js';
 
-const personKey = ({ ownerId, personGroupId }: PersonId) => `${ownerId}/${personGroupId}`;
+function personKey(identity: PersonId): string {
+  return `${identity.ownerId}/${identity.personGroupId}`;
+}
+
+function computeBoxOverlapRatio(
+  existing: { boundingBoxX1: number; boundingBoxY1: number; boundingBoxX2: number; boundingBoxY2: number },
+  candidate: BoundingBox,
+): number {
+  const overlapLeft = Math.max(existing.boundingBoxX1, candidate.x1);
+  const overlapTop = Math.max(existing.boundingBoxY1, candidate.y1);
+  const overlapRight = Math.min(existing.boundingBoxX2, candidate.x2);
+  const overlapBottom = Math.min(existing.boundingBoxY2, candidate.y2);
+
+  const overlapWidth = Math.max(0, overlapRight - overlapLeft);
+  const overlapHeight = Math.max(0, overlapBottom - overlapTop);
+  const intersectionArea = overlapWidth * overlapHeight;
+
+  const existingArea =
+    (existing.boundingBoxX2 - existing.boundingBoxX1) * (existing.boundingBoxY2 - existing.boundingBoxY1);
+  const candidateArea = (candidate.x2 - candidate.x1) * (candidate.y2 - candidate.y1);
+  const unionArea = existingArea + candidateArea - intersectionArea;
+
+  return intersectionArea / unionArea;
+}
 
 const staleFaceRemoval = () =>
   new ConflictException('This face changed in another view. Reload it before removing it.');
@@ -226,13 +249,10 @@ const MERGE_CANDIDATES_RETRY_DELAYS_MS = [2000, 5000, 15_000] as const;
 
 @Injectable()
 export class PersonService extends BaseService {
-  /** Per-owner timestamp of the last debounced merge-candidates enqueue from facial recognition. */
   private readonly mergeCandidatesQueuedAt = new Map<string, number>();
-  /** Bounded pending retry timers for failed post-commit merge-candidate enqueues, keyed by ownerId. */
   private readonly mergeCandidatesRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private shuttingDown = false;
 
-  /** FL-455: photos whose face detection is routed to Frameleaf Cloud wait here for a batch. */
   private readonly cloudLibraryQueue = new CloudLibraryQueueWriter(
     () => ({ databaseRepository: this.databaseRepository, systemMetadataRepository: this.systemMetadataRepository }),
     (message) => this.logger.warn(message),
@@ -253,53 +273,61 @@ export class PersonService extends BaseService {
   }
 
   async getAll(auth: AuthDto, dto: PersonSearchDto): Promise<PeopleResponseDto> {
-    const { withHidden = false, closestAssetId, closestPersonId, page, size, name, sort } = dto;
-    let closestFaceAssetId = closestAssetId;
-    const pagination = {
-      take: size,
-      skip: (page - 1) * size,
+    const withHidden = dto.withHidden ?? false;
+    let anchorFaceAssetId = dto.closestAssetId;
+    const pageWindow = {
+      take: dto.size,
+      skip: (dto.page - 1) * dto.size,
     };
 
-    if (closestPersonId) {
-      const person = isSuppressedWhileLocked(auth, 'person', closestPersonId)
+    if (dto.closestPersonId) {
+      const target = isSuppressedWhileLocked(auth, 'person', dto.closestPersonId)
         ? undefined
-        : await this.personRepository.getByGroupId({ ownerId: auth.user.id, personGroupId: closestPersonId });
-      if (!person?.faceAssetId) {
+        : await this.personRepository.getByGroupId({
+            ownerId: auth.user.id,
+            personGroupId: dto.closestPersonId,
+          });
+      if (!target?.faceAssetId) {
         throw new NotFoundException('Person not found');
       }
-      closestFaceAssetId = person.faceAssetId;
+      anchorFaceAssetId = target.faceAssetId;
     }
-    const privacyOptions = getHiddenContentQueryOptions(auth);
-    // FL-1789: both read the stored summaries, brought up to date once for the request
-    const viewerKey = await this.personRepository.syncSummaries(auth.user.id, privacyOptions);
-    const { items, hasNextPage } = await this.personRepository.getAllForUser(
-      pagination,
-      auth.user.id,
-      { withHidden, closestFaceAssetId, ...(name && { name }), ...(sort && { sort }), ...privacyOptions },
-      viewerKey,
-    );
-    const { total, hidden } = await this.personRepository.getListedTotals(auth.user.id, privacyOptions, viewerKey);
 
-    // FL-1408 (M9): with nobody found yet, say whether face recognition is still working through
-    // this account's photos, so the page does not read "no people" halfway through a first scan
-    const scanning =
-      total === 0 &&
-      hidden === 0 &&
-      isFacialRecognitionEnabled((await this.getConfig({ withCache: true })).machineLearning) &&
-      (await this.assetJobRepository.hasFacesToDetect(auth.user.id));
+    const hiddenOpts = getHiddenContentQueryOptions(auth);
+    const summaryKey = await this.personRepository.syncSummaries(auth.user.id, hiddenOpts);
+    const { items, hasNextPage } = await this.personRepository.getAllForUser(
+      pageWindow,
+      auth.user.id,
+      {
+        withHidden,
+        closestFaceAssetId: anchorFaceAssetId,
+        ...(dto.name ? { name: dto.name } : {}),
+        ...(dto.sort ? { sort: dto.sort } : {}),
+        ...hiddenOpts,
+      },
+      summaryKey,
+    );
+    const totals = await this.personRepository.getListedTotals(auth.user.id, hiddenOpts, summaryKey);
+
+    let scanning = false;
+    if (totals.total === 0 && totals.hidden === 0) {
+      const cfg = await this.getConfig({ withCache: true });
+      if (isFacialRecognitionEnabled(cfg.machineLearning)) {
+        scanning = await this.assetJobRepository.hasFacesToDetect(auth.user.id);
+      }
+    }
 
     return {
-      people: items.map((person) => ({
-        ...mapPerson(person),
-        // FL-874: every person listed here is the caller's own, so are their categories
-        categoryIds: person.categoryIds,
-        assetCount: Number(person.assetCount),
-        lastSeenAt: person.lastSeenAt ? new Date(person.lastSeenAt).toISOString() : null,
+      people: items.map((entry) => ({
+        ...mapPerson(entry),
+        categoryIds: entry.categoryIds,
+        assetCount: Number(entry.assetCount),
+        lastSeenAt: entry.lastSeenAt ? new Date(entry.lastSeenAt).toISOString() : null,
       })),
       hasNextPage,
-      total,
-      hidden,
-      ...(scanning && { scanning }),
+      total: totals.total,
+      hidden: totals.hidden,
+      ...(scanning ? { scanning: true } : {}),
     };
   }
 
@@ -1071,161 +1099,172 @@ export class PersonService extends BaseService {
 
   async reassignFaces(auth: AuthDto, personGroupId: string, dto: AssetFaceUpdateDto): Promise<PersonResponseDto[]> {
     await this.requirePerson(auth, Permission.PersonUpdate, personGroupId);
-    const person = await this.findOrFail(auth, personGroupId);
-    const isNew = !(await this.personRepository.hasFaces(person.personGroupId));
-    const result: PersonResponseDto[] = [];
-    const changeFeaturePhoto = new Map<string, PersonId>();
-    const corrections: FaceCorrectionInput[] = [];
-    const assetIds: string[] = [];
+    const targetPerson = await this.findOrFail(auth, personGroupId);
+    const targetHadNoFaces = !(await this.personRepository.hasFaces(targetPerson.personGroupId));
+
+    const updatedResponses: PersonResponseDto[] = [];
+    const featureRefreshQueue = new Map<string, PersonId>();
+    const pendingCorrections: FaceCorrectionInput[] = [];
+    const touchedAssetIds: string[] = [];
+
     await this.partnerOriginRepository.withOriginEdit(
       'asset',
-      dto.data.map(({ assetId }) => assetId),
+      dto.data.map((entry) => entry.assetId),
       [],
       async () => {
-        for (const data of dto.data) {
-          const faces = await this.personRepository.getFacesByIds(
-            [{ personGroupId: data.personId, assetId: data.assetId }],
+        for (const item of dto.data) {
+          const matchingFaces = await this.personRepository.getFacesByIds(
+            [{ personGroupId: item.personId, assetId: item.assetId }],
             { viewingUserId: auth.user.id },
           );
 
-          for (const face of faces) {
+          for (const face of matchingFaces) {
             await this.requireAccess({ auth, permission: Permission.PersonCreate, ids: [face.id] });
-            if (person.faceAssetId === null) {
-              changeFeaturePhoto.set(personKey(person), person);
+            if (targetPerson.faceAssetId === null) {
+              featureRefreshQueue.set(personKey(targetPerson), targetPerson);
             }
             if (face.person && face.person.faceAssetId === face.id) {
-              changeFeaturePhoto.set(personKey(face.person), face.person);
+              featureRefreshQueue.set(personKey(face.person), face.person);
             }
 
-            await this.personRepository.reassignFace(face.id, person.personGroupId);
-            corrections.push({
+            await this.personRepository.reassignFace(face.id, targetPerson.personGroupId);
+            pendingCorrections.push({
               ownerId: auth.user.id,
               actorId: auth.user.id,
-              action: isNew ? 'new-person' : 'reassign',
+              action: targetHadNoFaces ? 'new-person' : 'reassign',
               faceId: face.id,
               fromPersonId: face.personGroupId,
-              toPersonId: person.personGroupId,
+              toPersonId: targetPerson.personGroupId,
               fromPersonName: face.person?.name ?? null,
-              toPersonName: person.name,
+              toPersonName: targetPerson.name,
             });
-            assetIds.push(face.assetId);
+            touchedAssetIds.push(face.assetId);
           }
 
-          result.push(mapPerson(person));
+          updatedResponses.push(mapPerson(targetPerson));
         }
-        await this.recordFaceCorrections(corrections);
+
+        await this.recordFaceCorrections(pendingCorrections);
         await this.partnerOriginRepository.markOverridden(
           'asset',
-          [...new Set(assetIds)],
+          [...new Set(touchedAssetIds)],
           [AssetOriginField.Faces],
           auth.user.id,
         );
       },
     );
-    if (changeFeaturePhoto.size > 0) {
-      await this.createNewFeaturePhoto(changeFeaturePhoto.values().toArray());
+
+    if (featureRefreshQueue.size > 0) {
+      await this.createNewFeaturePhoto(featureRefreshQueue.values().toArray());
     }
-    await this.refreshIdentities(auth.user.id, { assetIds });
-    await this.noteFaceEdit(assetIds);
-    return result;
+    await this.refreshIdentities(auth.user.id, { assetIds: touchedAssetIds });
+    await this.noteFaceEdit(touchedAssetIds);
+    return updatedResponses;
   }
 
   async reassignFacesById(auth: AuthDto, personGroupId: string, dto: FaceDto): Promise<PersonResponseDto> {
     await this.requirePerson(auth, Permission.PersonUpdate, personGroupId);
     await this.requireAccess({ auth, permission: Permission.PersonCreate, ids: [dto.id] });
-    const face = await this.personRepository.getFaceById(dto.id, { viewingUserId: auth.user.id });
-    const person = await this.findOrFail(auth, personGroupId);
-    const isNew = !(await this.personRepository.hasFaces(person.personGroupId));
 
-    await this.partnerOriginRepository.withOriginEdit('asset', [face.assetId], [], async () => {
-      await this.personRepository.reassignFace(face.id, person.personGroupId);
+    const faceRecord = await this.personRepository.getFaceById(dto.id, { viewingUserId: auth.user.id });
+    const destinationPerson = await this.findOrFail(auth, personGroupId);
+    const destinationHadNoFaces = !(await this.personRepository.hasFaces(destinationPerson.personGroupId));
+
+    await this.partnerOriginRepository.withOriginEdit('asset', [faceRecord.assetId], [], async () => {
+      await this.personRepository.reassignFace(faceRecord.id, destinationPerson.personGroupId);
       await this.recordFaceCorrections([
         {
           ownerId: auth.user.id,
           actorId: auth.user.id,
-          action: isNew ? 'new-person' : 'reassign',
-          faceId: face.id,
-          fromPersonId: face.personGroupId,
-          toPersonId: person.personGroupId,
-          fromPersonName: face.person?.name ?? null,
-          toPersonName: person.name,
+          action: destinationHadNoFaces ? 'new-person' : 'reassign',
+          faceId: faceRecord.id,
+          fromPersonId: faceRecord.personGroupId,
+          toPersonId: destinationPerson.personGroupId,
+          fromPersonName: faceRecord.person?.name ?? null,
+          toPersonName: destinationPerson.name,
         },
       ]);
       await this.partnerOriginRepository.markOverridden(
         'asset',
-        [face.assetId],
+        [faceRecord.assetId],
         [AssetOriginField.Faces],
         auth.user.id,
       );
     });
-    if (person.faceAssetId === null) {
-      await this.createNewFeaturePhoto([person]);
-    }
-    if (face.person && face.person.faceAssetId === face.id) {
-      await this.createNewFeaturePhoto([face.person]);
-    }
-    await this.refreshIdentities(auth.user.id, { assetIds: [face.assetId] });
-    await this.noteFaceEdit([face.assetId]);
 
-    return mapPerson(await this.findOrFail(auth, personGroupId));
+    if (destinationPerson.faceAssetId === null) {
+      await this.createNewFeaturePhoto([destinationPerson]);
+    }
+    if (faceRecord.person && faceRecord.person.faceAssetId === faceRecord.id) {
+      await this.createNewFeaturePhoto([faceRecord.person]);
+    }
+
+    await this.refreshIdentities(auth.user.id, { assetIds: [faceRecord.assetId] });
+    await this.noteFaceEdit([faceRecord.assetId]);
+
+    const refreshed = await this.findOrFail(auth, personGroupId);
+    return mapPerson(refreshed);
   }
 
   async getFacesById(auth: AuthDto, dto: FaceSearchDto): Promise<AssetFaceResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [dto.id] });
     if (dto.withHidden) {
-      // FL-38: hiding a face is its owner's decision, so only the owner lists hidden faces
       await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [dto.id] });
     }
-    const faces = await this.personRepository.getFaces(dto.id, {
+
+    const faceRows = await this.personRepository.getFaces(dto.id, {
       viewingUserId: auth.user.id,
       isVisible: true,
       withHidden: dto.withHidden,
     });
-    const asset = await this.assetRepository.getForFaces(dto.id);
-    const assetDimensions = getDimensions(asset);
+    const assetRow = await this.assetRepository.getForFaces(dto.id);
+    const dimensions = getDimensions(assetRow);
 
-    return faces.map((face) => mapFaces(face, auth, asset.edits, assetDimensions));
+    return faceRows.map((row) => mapFaces(row, auth, assetRow.edits, dimensions));
   }
 
-  async createNewFeaturePhoto(changeFeaturePhoto: PersonId[]) {
-    await this.jobRepository.queueAll(await this.chooseFeaturePhotos(changeFeaturePhoto));
+  async createNewFeaturePhoto(targets: PersonId[]): Promise<void> {
+    const thumbnailJobs = await this.chooseFeaturePhotos(targets);
+    await this.jobRepository.queueAll(thumbnailJobs);
   }
 
-  /** Gives each person a new main photo and returns the thumbnail jobs, for a caller that queues them itself. */
-  async chooseFeaturePhotos(changeFeaturePhoto: PersonId[]): Promise<JobItem[]> {
-    this.logger.debug(
-      `Changing feature photos for ${changeFeaturePhoto.length} ${changeFeaturePhoto.length > 1 ? 'people' : 'person'}`,
-    );
+  async chooseFeaturePhotos(targets: PersonId[]): Promise<JobItem[]> {
+    const label = targets.length > 1 ? 'people' : 'person';
+    this.logger.debug(`Changing feature photos for ${targets.length} ${label}`);
 
-    const jobs: JobItem[] = [];
-    for (const { ownerId, personGroupId } of changeFeaturePhoto) {
-      const assetFace = await this.personRepository.getBestFace(personGroupId, ownerId);
-
-      if (assetFace) {
-        // FL-1383: chosen here, not by the owner, so a better face may replace it later
+    const queuedJobs: JobItem[] = [];
+    for (const target of targets) {
+      const bestFace = await this.personRepository.getBestFace(target.personGroupId, target.ownerId);
+      if (bestFace) {
         await this.personRepository.update({
-          ownerId,
-          personGroupId,
-          faceAssetId: assetFace.id,
+          ownerId: target.ownerId,
+          personGroupId: target.personGroupId,
+          faceAssetId: bestFace.id,
           isFeaturedFaceManual: false,
         });
-        jobs.push({ name: JobName.PersonGenerateThumbnail, data: { ownerId, personGroupId } });
+        queuedJobs.push({
+          name: JobName.PersonGenerateThumbnail,
+          data: { ownerId: target.ownerId, personGroupId: target.personGroupId },
+        });
       } else {
-        // No face qualifies (FL-795: e.g. every one left is archived and the owner leaves archived photos
-        // out of People), so the person shows none rather than keeping a face that has moved or gone.
-        await this.personRepository.update({ ownerId, personGroupId, faceAssetId: null, thumbnailPath: '' });
+        await this.personRepository.update({
+          ownerId: target.ownerId,
+          personGroupId: target.personGroupId,
+          faceAssetId: null,
+          thumbnailPath: '',
+        });
       }
     }
 
-    return jobs;
+    return queuedJobs;
   }
 
   async getById(auth: AuthDto, personGroupId: string): Promise<PersonResponseDto> {
     await this.requirePerson(auth, Permission.PersonRead, personGroupId);
-    const person = await this.mapOwnPerson(auth, await this.findOrFail(auth, personGroupId));
-    // FL-842: only this single-person read carries the family, so no list pays for it
+    const rawPerson = await this.findOrFail(auth, personGroupId);
+    const mapped = await this.mapOwnPerson(auth, rawPerson);
     const relationships = await BaseService.create(PersonRelationshipService, this).forPerson(auth, personGroupId);
-    return { ...person, relationships };
+    return { ...mapped, relationships };
   }
 
   /**
@@ -1287,11 +1326,11 @@ export class PersonService extends BaseService {
 
   async getStatistics(auth: AuthDto, personGroupId: string): Promise<PersonStatisticsResponseDto> {
     await this.requirePerson(auth, Permission.PersonRead, personGroupId);
-    // the count reaches the person's shared-album media too (FL-446: never another owner's Locked-rule match)
-    return this.personRepository.getStatistics(personGroupId, auth.user.id, {
+    const queryOpts = {
       ...getHiddenContentQueryOptions(auth),
       ...getOthersRulesQueryOptions(auth),
-    });
+    };
+    return this.personRepository.getStatistics(personGroupId, auth.user.id, queryOpts);
   }
 
   async getThumbnail(
@@ -1300,148 +1339,155 @@ export class PersonService extends BaseService {
     dto: PersonThumbnailDto = {},
   ): Promise<FileDownloadResponse> {
     await this.requirePerson(auth, Permission.PersonRead, personGroupId);
-    const person = await this.personRepository.getByGroupId({ ownerId: auth.user.id, personGroupId });
-    if (!person || !person.thumbnailPath) {
+
+    const record = await this.personRepository.getByGroupId({ ownerId: auth.user.id, personGroupId });
+    if (!record || !record.thumbnailPath) {
+      throw new NotFoundException();
+    }
+    if (record.faceAssetId && !(await this.featuredAssetId(auth, record))) {
       throw new NotFoundException();
     }
 
-    if (person.faceAssetId && !(await this.featuredAssetId(auth, person))) {
-      throw new NotFoundException();
-    }
-
+    const versionMatches = Boolean(dto.updatedAt && dto.updatedAt === asDateTimeString(record.updatedAt));
     return new FileDownloadResponse({
-      path: person.thumbnailPath,
-      contentType: mimeTypes.lookup(person.thumbnailPath),
-      // FL-1788: the web puts the person's updatedAt in the URL, so a match names this exact thumbnail.
-      // The web service worker still revalidates it after a Lock or a page load, as for asset thumbnails.
-      cacheControl:
-        dto.updatedAt && dto.updatedAt === asDateTimeString(person.updatedAt)
-          ? CacheControl.PrivateImmutable
-          : CacheControl.PrivateWithoutCache,
+      path: record.thumbnailPath,
+      contentType: mimeTypes.lookup(record.thumbnailPath),
+      cacheControl: versionMatches ? CacheControl.PrivateImmutable : CacheControl.PrivateWithoutCache,
     });
   }
 
   async create(auth: AuthDto, dto: PersonCreateDto): Promise<PersonResponseDto> {
-    const group = await this.personRepository.createGroup(auth.user.id);
-    const person = await this.personRepository.create({
+    const newGroup = await this.personRepository.createGroup(auth.user.id);
+    const inserted = await this.personRepository.create({
       ownerId: auth.user.id,
-      personGroupId: group.id,
+      personGroupId: newGroup.id,
       name: dto.name,
       birthDate: dto.birthDate,
       isHidden: dto.isHidden,
       isFavorite: dto.isFavorite,
       color: dto.color,
     });
-
-    return mapPerson(person);
+    return mapPerson(inserted);
   }
 
   async update(auth: AuthDto, personGroupId: string, dto: PersonUpdateDto): Promise<PersonResponseDto> {
     await this.requirePerson(auth, Permission.PersonUpdate, personGroupId);
 
-    const current = await this.findOrFail(auth, personGroupId);
-    const { ownerId } = current;
-    const { name, birthDate, isHidden, featureFaceAssetId: assetId, isFavorite, color, deathDate } = dto;
-    // FL-1814: a date sent without a precision is an exact day; a precision is only taken with its date
-    const birthDatePrecision = PersonService.lifeDatePrecision(birthDate, dto.birthDatePrecision, 'birthDate');
-    const deathDatePrecision = PersonService.lifeDatePrecision(deathDate, dto.deathDatePrecision, 'deathDate');
-    // FL-941: an empty note clears it
-    const notes = dto.notes === undefined ? undefined : dto.notes?.trim() ? dto.notes : null;
-    const currentProfile = await this.personRepository.getProfile(current);
-    if (birthDate !== undefined || deathDate !== undefined) {
-      // FL-864: the date of passing is never before the date of birth, whichever of the two is being set
+    const existing = await this.findOrFail(auth, personGroupId);
+    const ownerId = existing.ownerId;
+    const featureAssetId = dto.featureFaceAssetId;
+
+    const birthDatePrecision = PersonService.lifeDatePrecision(dto.birthDate, dto.birthDatePrecision, 'birthDate');
+    const deathDatePrecision = PersonService.lifeDatePrecision(dto.deathDate, dto.deathDatePrecision, 'deathDate');
+    const normalizedNotes = dto.notes === undefined ? undefined : dto.notes?.trim() ? dto.notes : null;
+
+    const existingProfile = await this.personRepository.getProfile(existing);
+    if (dto.birthDate !== undefined || dto.deathDate !== undefined) {
       PersonService.requireLifeDatesInOrder(
-        birthDate === undefined ? current.birthDate : birthDate,
-        deathDate === undefined ? (currentProfile?.deathDate ?? null) : deathDate,
+        dto.birthDate === undefined ? existing.birthDate : dto.birthDate,
+        dto.deathDate === undefined ? (existingProfile?.deathDate ?? null) : dto.deathDate,
       );
     }
-    // TODO: set by faceId directly
-    let faceId: string | undefined;
-    if (assetId) {
-      await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [assetId] });
-      const face = await this.personRepository.getForFeatureFaceUpdate({ personGroupId, assetId });
-      if (!face) {
+
+    let selectedFaceId: string | undefined;
+    if (featureAssetId) {
+      await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [featureAssetId] });
+      const candidateFace = await this.personRepository.getForFeatureFaceUpdate({
+        personGroupId,
+        assetId: featureAssetId,
+      });
+      if (!candidateFace) {
         throw new BadRequestException('Invalid assetId for feature face or asset is offline');
       }
-
-      // A Locked photo is never a featured face (FL-53). The caller's own is refused plainly; anyone
-      // else's gets the generic answer, so it never reveals that another person's photo is Locked.
-      if (isLockedAssetRow({ visibility: face.visibility })) {
-        if (face.ownerId === auth.user.id) {
-          throw new BadRequestException('A Locked photo cannot be a featured photo');
-        }
-        throw new BadRequestException('Invalid assetId for feature face or asset is offline');
+      if (isLockedAssetRow({ visibility: candidateFace.visibility })) {
+        const message =
+          candidateFace.ownerId === auth.user.id
+            ? 'A Locked photo cannot be a featured photo'
+            : 'Invalid assetId for feature face or asset is offline';
+        throw new BadRequestException(message);
       }
-
-      faceId = face.id;
+      selectedFaceId = candidateFace.id;
     }
 
-    // FL-856: a new link is checked, and a share with the previous account settled, before anything is saved
-    const { linkedUserId } = dto;
-    await BaseService.create(PersonLinkService, this).prepareLinkChange(auth, current, dto);
+    await BaseService.create(PersonLinkService, this).prepareLinkChange(auth, existing, dto);
 
     const partnerPeople = BaseService.create(PartnerPeopleService, this);
-    let profile = currentProfile;
-    const person = await this.partnerOriginRepository.withPersonOrigin(ownerId, personGroupId, async () => {
-      const person = await this.personRepository.update({
+    let latestProfile = existingProfile;
+
+    const saved = await this.partnerOriginRepository.withPersonOrigin(ownerId, personGroupId, async () => {
+      const manualFeatured =
+        selectedFaceId && selectedFaceId !== existing.faceAssetId ? { isFeaturedFaceManual: true } : {};
+      const updatedRow = await this.personRepository.update({
         ownerId,
         personGroupId,
-        faceAssetId: faceId,
-        // FL-1383: a featured photo the owner picked is theirs to keep (a bulk edit sends the current one back)
-        ...(faceId && faceId !== current.faceAssetId && { isFeaturedFaceManual: true }),
-        name,
-        birthDate,
-        isHidden,
-        isFavorite,
-        color,
-        linkedUserId,
+        faceAssetId: selectedFaceId,
+        ...manualFeatured,
+        name: dto.name,
+        birthDate: dto.birthDate,
+        isHidden: dto.isHidden,
+        isFavorite: dto.isFavorite,
+        color: dto.color,
+        linkedUserId: dto.linkedUserId,
       });
-      if (
-        deathDate !== undefined ||
-        notes !== undefined ||
+
+      const hasProfileUpdate =
+        dto.deathDate !== undefined ||
+        normalizedNotes !== undefined ||
         birthDatePrecision !== undefined ||
-        deathDatePrecision !== undefined
-      ) {
-        profile = await this.personRepository.upsertProfile(
+        deathDatePrecision !== undefined;
+
+      if (hasProfileUpdate) {
+        latestProfile = await this.personRepository.upsertProfile(
           { ownerId, personGroupId },
-          { deathDate, notes, birthDatePrecision, deathDatePrecision },
+          {
+            deathDate: dto.deathDate,
+            notes: normalizedNotes,
+            birthDatePrecision,
+            deathDatePrecision,
+          },
         );
       }
+
       await partnerPeople.noteEdit(ownerId, personGroupId, dto);
-      return person;
+      return updatedRow;
     });
 
-    if (
-      (['name', 'birthDate', 'isHidden', 'isFavorite', 'color', 'faceAssetId'] as const).some((key) =>
-        key === 'birthDate'
-          ? asDateString(current.birthDate) !== asDateString(person.birthDate)
-          : current[key] !== person[key],
-      )
-    ) {
+    const coreFieldsChanged =
+      existing.name !== saved.name ||
+      asDateString(existing.birthDate) !== asDateString(saved.birthDate) ||
+      existing.isHidden !== saved.isHidden ||
+      existing.isFavorite !== saved.isFavorite ||
+      existing.color !== saved.color ||
+      existing.faceAssetId !== saved.faceAssetId;
+
+    if (coreFieldsChanged) {
       await this.eventRepository.emit('PersonChanged', { ownerId, personGroupId });
     }
-    // FL-1974: a person who gets their first name can start an automation for each of their photos
-    if (!current.name && person.name) {
+    if (!existing.name && saved.name) {
       await this.eventRepository.emit('PersonNamed', { ownerId, personGroupId });
     }
 
-    if (assetId) {
-      await this.jobRepository.queue({ name: JobName.PersonGenerateThumbnail, data: { ownerId, personGroupId } });
+    if (featureAssetId) {
+      await this.jobRepository.queue({
+        name: JobName.PersonGenerateThumbnail,
+        data: { ownerId, personGroupId },
+      });
     }
 
-    // FL-326: an edit of a partner's person copy stops that detail following, and the person's own copies
-    // follow the new name, birth date and hidden state
     if (PartnerPeopleService.touchesFollowedFields(dto)) {
       await partnerPeople.propagatePerson(ownerId, personGroupId);
     }
 
-    // FL-57: a new name, or hiding or showing the person, changes the names generated text may use
-    if ((name !== undefined && name !== current.name) || (isHidden !== undefined && isHidden !== current.isHidden)) {
-      await this.queueFaceSidecars(await this.workflowPersonAssets(ownerId, [personGroupId]));
+    const identityTextChanged =
+      (dto.name !== undefined && dto.name !== existing.name) ||
+      (dto.isHidden !== undefined && dto.isHidden !== existing.isHidden);
+    if (identityTextChanged) {
+      const affectedAssets = await this.workflowPersonAssets(ownerId, [personGroupId]);
+      await this.queueFaceSidecars(affectedAssets);
       await this.refreshIdentities(ownerId, { personGroupIds: [personGroupId] });
     }
 
-    return this.mapOwnPerson(auth, person, profile ?? { deathDate: null, notes: null });
+    return this.mapOwnPerson(auth, saved, latestProfile ?? { deathDate: null, notes: null });
   }
 
   /**
@@ -1488,83 +1534,80 @@ export class PersonService extends BaseService {
   }
 
   async updateAll(auth: AuthDto, dto: PeopleUpdateDto): Promise<BulkIdResponseDto[]> {
-    const results: BulkIdResponseDto[] = [];
-    for (const person of dto.people) {
+    const outcomes: BulkIdResponseDto[] = [];
+
+    for (const entry of dto.people) {
       try {
-        await this.update(auth, person.id, {
-          isHidden: person.isHidden,
-          name: person.name,
-          birthDate: person.birthDate,
-          featureFaceAssetId: person.featureFaceAssetId,
-          isFavorite: person.isFavorite,
-          deathDate: person.deathDate,
-          notes: person.notes,
-          // FL-1814: the bulk update takes how sure each date is, as the single update does
-          birthDatePrecision: person.birthDatePrecision,
-          deathDatePrecision: person.deathDatePrecision,
+        await this.update(auth, entry.id, {
+          isHidden: entry.isHidden,
+          name: entry.name,
+          birthDate: entry.birthDate,
+          featureFaceAssetId: entry.featureFaceAssetId,
+          isFavorite: entry.isFavorite,
+          deathDate: entry.deathDate,
+          notes: entry.notes,
+          birthDatePrecision: entry.birthDatePrecision,
+          deathDatePrecision: entry.deathDatePrecision,
         });
-        results.push({ id: person.id, success: true });
+        outcomes.push({ id: entry.id, success: true });
       } catch (error: any) {
-        this.logger.error(`Unable to update ${person.id} : ${error}`, error?.stack);
-        results.push({ id: person.id, success: false, error: BulkIdErrorReason.UNKNOWN });
+        this.logger.error(`Unable to update ${entry.id} : ${error}`, error?.stack);
+        outcomes.push({ id: entry.id, success: false, error: BulkIdErrorReason.UNKNOWN });
       }
     }
-    return results;
+
+    return outcomes;
   }
 
-  async deleteAll(auth: AuthDto, { ids }: BulkIdsDto): Promise<void> {
-    await this.requireAccess({ auth, permission: Permission.PersonDelete, ids });
-    await this.removeAllPersonGroups(ids, auth.user.id);
+  async deleteAll(auth: AuthDto, dto: BulkIdsDto): Promise<void> {
+    await this.requireAccess({ auth, permission: Permission.PersonDelete, ids: dto.ids });
+    await this.removeAllPersonGroups(dto.ids, auth.user.id);
   }
 
   @Chunked()
-  private async removeAllPersonGroups(groupIds: string[], ownerId?: string) {
+  private async removeAllPersonGroups(groupIds: string[], ownerId?: string): Promise<void> {
     if (groupIds.length === 0) {
       return;
     }
 
-    const affected = ownerId ? await this.workflowPersonAssets(ownerId, groupIds) : [];
-    const people = await this.personRepository.delete(groupIds, ownerId);
-    await this.emitAssetsChanged(affected);
-    await this.queueFaceSidecars(affected);
-    await this.cleanupRemovedPeople(people, ownerId);
+    const impactedAssets = ownerId ? await this.workflowPersonAssets(ownerId, groupIds) : [];
+    const deletedRows = await this.personRepository.delete(groupIds, ownerId);
+
+    await this.emitAssetsChanged(impactedAssets);
+    await this.queueFaceSidecars(impactedAssets);
+    await this.cleanupRemovedPeople(deletedRows, ownerId);
   }
 
-  private async cleanupRemovedPeople(people: { thumbnailPath: string }[], ownerId?: string) {
-    await Promise.all(people.map((person) => this.storageRepository.unlink(person.thumbnailPath)));
+  private async cleanupRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
+    await Promise.all(removed.map((row) => this.storageRepository.unlink(row.thumbnailPath)));
     await this.personRepository.deleteEmptyGroups();
-    // deleting, merging away and cleaning up people all come through here: merge-suggestion answers
-    // follow their anchor faces to whoever holds them now, or go (FL-57)
     await this.reanchorMergeVerdicts(ownerId);
-    this.logger.debug(`Deleted ${people.length} people`);
+    this.logger.debug(`Deleted ${removed.length} people`);
   }
 
   @OnJob({ name: JobName.PersonCleanup, queue: QueueName.BackgroundTask })
-  async handlePersonCleanup({ mergeCandidatesOwnerId }: JobOf<JobName.PersonCleanup> = {}): Promise<JobStatus> {
-    if (mergeCandidatesOwnerId) {
-      // FL-1790: answers about people recognition has since rebuilt follow them first
-      await this.reanchorMergeVerdicts(mergeCandidatesOwnerId);
+  async handlePersonCleanup(job: JobOf<JobName.PersonCleanup> = {}): Promise<JobStatus> {
+    if (job.mergeCandidatesOwnerId) {
+      const ownerId = job.mergeCandidatesOwnerId;
+      await this.reanchorMergeVerdicts(ownerId);
       const { machineLearning } = await this.getConfig({ withCache: true });
       await this.duringForkWrites('work out merge suggestions', () =>
-        this.personRepository.refreshMergeCandidates(
-          mergeCandidatesOwnerId,
-          machineLearning.facialRecognition.maxDistance,
-        ),
+        this.personRepository.refreshMergeCandidates(ownerId, machineLearning.facialRecognition.maxDistance),
       );
       return JobStatus.Success;
     }
 
-    // each step can leave the next one something to clean up, so the order matters
-    const people = await this.personRepository.getAllWithoutFaces();
-    await this.removeAllPersonGroups(people.map((person) => person.personGroupId));
+    const facelessPeople = await this.personRepository.getAllWithoutFaces();
+    await this.removeAllPersonGroups(facelessPeople.map((row) => row.personGroupId));
 
-    const personGroups = await this.personRepository.deleteEmptyGroups();
-    const clusterGroups = await this.personRepository.deleteOrphanedClusterGroups();
+    const emptyGroupsDeleted = await this.personRepository.deleteEmptyGroups();
+    const orphanedClustersDeleted = await this.personRepository.deleteOrphanedClusterGroups();
+    this.logger.debug(
+      `Deleted ${emptyGroupsDeleted} empty person groups and ${orphanedClustersDeleted} orphaned cluster groups`,
+    );
 
-    this.logger.debug(`Deleted ${personGroups} empty person groups and ${clusterGroups} orphaned cluster groups`);
-
-    // FL-1789: stored counts of viewer variants nobody has read for a month
-    await this.personRepository.deleteSummariesComputedBefore(new Date(Date.now() - SUMMARY_ABANDONED_AFTER_MS));
+    const staleCutoff = new Date(Date.now() - SUMMARY_ABANDONED_AFTER_MS);
+    await this.personRepository.deleteSummariesComputedBefore(staleCutoff);
     await this.refreshPoorMainPhotos();
     await this.refreshMergeCandidates();
     await this.refreshSplitCandidates();
@@ -1705,28 +1748,23 @@ export class PersonService extends BaseService {
   }
 
   @OnJob({ name: JobName.AssetDetectFacesQueueAll, queue: QueueName.FaceDetection })
-  async handleQueueDetectFaces({
-    force,
-    includeSetAside,
-  }: JobOf<JobName.AssetDetectFacesQueueAll>): Promise<JobStatus> {
+  async handleQueueDetectFaces(job: JobOf<JobName.AssetDetectFacesQueueAll>): Promise<JobStatus> {
     const { machineLearning } = await this.getConfig({ withCache: false });
     if (!isFacialRecognitionEnabled(machineLearning)) {
       deferJobUntilDependency('workload-disabled');
       return JobStatus.Skipped;
     }
 
-    // FL-934: photos in a folder their owner left out are never queued; they count as done so nothing waits
     await this.personRepository.markFaceFolderExcludedDetected();
 
-    // Per-asset publication refreshes ML faces while retaining explicit decisions.
+    const selection = this.assetJobRepository.selectionForDetectFacesJob(job.force).clearOrderBy();
     await this.jobRepository.queueSelection(
       JobName.AssetDetectFaces,
-      // paged by id: an inner sort would be redone over every remaining row for each page
-      this.assetJobRepository.selectionForDetectFacesJob(force).clearOrderBy(),
-      ...processingSetAsideOverride(force, includeSetAside),
+      selection,
+      ...processingSetAsideOverride(job.force, job.includeSetAside),
     );
 
-    if (force === undefined) {
+    if (job.force === undefined) {
       await this.jobRepository.queue({ name: JobName.PersonCleanup });
     }
 
@@ -1884,110 +1922,105 @@ export class PersonService extends BaseService {
   }
 
   @OnJob({ name: JobName.AssetDetectFaces, queue: QueueName.FaceDetection })
-  async handleDetectFaces({
-    id,
-    preserveImportedFaces,
-    onThisServer,
-  }: JobOf<JobName.AssetDetectFaces>): Promise<JobStatus> {
+  async handleDetectFaces(job: JobOf<JobName.AssetDetectFaces>): Promise<JobStatus> {
+    const { id: assetId, preserveImportedFaces, onThisServer } = job;
     const { machineLearning } = await this.getConfig({ withCache: true });
     if (!isFacialRecognitionEnabled(machineLearning)) {
       deferJobUntilDependency('workload-disabled');
       return JobStatus.Skipped;
     }
 
-    await this.jobRepository.guardAssetSource(id);
-    const asset = await this.assetJobRepository.getForDetectFacesJob(id);
+    await this.jobRepository.guardAssetSource(assetId);
+    const asset = await this.assetJobRepository.getForDetectFacesJob(assetId);
     if (!asset) {
-      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
+      const removed = await this.assetJobRepository.isGone(assetId);
+      return removed ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
 
-    // Before the preview: a hidden asset (a Live Photo's motion part) never gets one.
     if (asset.visibility === AssetVisibility.Hidden) {
       return JobStatus.Skipped;
     }
 
-    // FL-934: its owner left its folder out of face recognition, so it is not read here, on Frameleaf Cloud or
-    // on a computer's Frameleaf Desktop; marked done so the overnight check does not queue it again
     if (asset.isFaceFolderExcluded) {
       await this.assetRepository.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: new Date() });
       return JobStatus.Skipped;
     }
 
-    // A partner copy that follows its source's faces takes them from the source (`PartnerPropagate`), so a
-    // picture shared between libraries is detected once. One with none yet asks for them: the source may have
-    // finished before this copy was made.
-    // FL-934: exclusions follow each copy's owner, so a copy whose source's owner left that folder out finds its
-    // own faces (the source has none to give).
-    const origin = await this.partnerOriginRepository.getOrigin('asset', id);
-    if (
-      origin?.sourceId &&
-      origin.following &&
-      !origin.overriddenFields.includes(AssetOriginField.Faces) &&
-      (await this.partnerOriginRepository.getLiveSourceId(id)) &&
-      !(await this.personRepository.getFaceFolderExcludedAssetIds([origin.sourceId])).has(origin.sourceId)
-    ) {
+    const origin = await this.partnerOriginRepository.getOrigin('asset', assetId);
+    const inheritsPartnerFaces =
+      Boolean(origin?.sourceId && origin.following && !origin.overriddenFields.includes(AssetOriginField.Faces)) &&
+      Boolean(await this.partnerOriginRepository.getLiveSourceId(assetId)) &&
+      !(await this.personRepository.getFaceFolderExcludedAssetIds([origin!.sourceId!])).has(origin!.sourceId!);
+
+    if (inheritsPartnerFaces) {
       if (asset.faces.length === 0) {
-        await this.propagateFaces([origin.sourceId]);
+        await this.propagateFaces([origin!.sourceId!]);
       } else {
         await this.assetRepository.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: new Date() });
       }
       return JobStatus.Skipped;
     }
 
-    const previewFile = asset.files[0];
-    if (!previewFile) {
-      if (await this.jobRepository.previewMayArrive(id)) deferJobUntilDependency('source-unavailable');
-      // The thumbnail step ended without a preview (handed to Library care, or RAW support) and already lists
-      // the photo there; faces are found when a later preview's follow-ups run, so this is no failure of its own.
+    const preview = asset.files[0];
+    if (!preview) {
+      if (await this.jobRepository.previewMayArrive(assetId)) {
+        deferJobUntilDependency('source-unavailable');
+      }
       return JobStatus.Skipped;
     }
 
-    // FL-455: routed to Frameleaf Cloud, the photo waits for a batch (an imported face set is always
-    // regenerated here); a Frameleaf Cloud result that was refused is made here instead (`onThisServer`)
     if (
       !onThisServer &&
       !preserveImportedFaces &&
       (await cloudLibraryDestination(this.mlDestinationRepository, MlWorkload.Face))
     ) {
-      const owner = await this.assetJobRepository.getForImageEnrichment(asset.id);
-      // FL-1484: someone who keeps their photos at home never has faces found on Frameleaf Cloud
-      if (owner && !(await this.keepsPhotosHome(owner.ownerId))) {
-        await this.cloudLibraryQueue.add({ assetId: asset.id, ownerId: owner.ownerId, workload: 'face' });
+      const ownerInfo = await this.assetJobRepository.getForImageEnrichment(asset.id);
+      if (ownerInfo && !(await this.keepsPhotosHome(ownerInfo.ownerId))) {
+        await this.cloudLibraryQueue.add({
+          assetId: asset.id,
+          ownerId: ownerInfo.ownerId,
+          workload: 'face',
+        });
         return JobStatus.Skipped;
       }
     }
-    const ownerId = await this.assetJobRepository.getOwnerId(asset.id);
 
-    const selection = onThisServer
+    const ownerId = await this.assetJobRepository.getOwnerId(asset.id);
+    const destination = onThisServer
       ? await this.selectMlDestination({
           workload: MlWorkload.Face,
-          jobId: id,
+          jobId: assetId,
           jobName: JobName.AssetDetectFaces,
           destinationId: await homeMlDestinationId(this.mlDestinationRepository, MlWorkload.Face),
           ownerId,
         })
       : await this.selectRoutedMlDestination({
           workload: MlWorkload.Face,
-          jobId: id,
+          jobId: assetId,
           jobName: JobName.AssetDetectFaces,
           ownerId,
         });
-    const { imageHeight, imageWidth, faces } = await this.machineLearningRepository.detectFaces(
-      selection,
-      previewFile.path,
-      {
-        ...machineLearning.facialRecognition,
-        ...(machineLearning.eyeScores.enabled && { eyeScores: true }),
-      },
-    );
-    this.logger.debug(`${faces.length} faces detected in ${previewFile.path}`);
+
+    const detectionParams = {
+      ...machineLearning.facialRecognition,
+      ...(machineLearning.eyeScores.enabled ? { eyeScores: true } : {}),
+    };
+    const detected = await this.machineLearningRepository.detectFaces(destination, preview.path, detectionParams);
+    this.logger.debug(`${detected.faces.length} faces detected in ${preview.path}`);
 
     await this.publishDetectedFaces(
       asset.id,
-      { previewPath: previewFile.path, checksum: asset.checksum.toString('hex'), imageWidth, imageHeight, faces },
+      {
+        previewPath: preview.path,
+        checksum: asset.checksum.toString('hex'),
+        imageWidth: detected.imageWidth,
+        imageHeight: detected.imageHeight,
+        faces: detected.faces,
+      },
       preserveImportedFaces,
       { adoptInlineEyeScores: machineLearning.eyeScores.enabled },
     );
+
     return JobStatus.Success;
   }
 
@@ -2068,9 +2101,9 @@ export class PersonService extends BaseService {
         return { ...box, isVisible: !cropped };
       };
 
-      for (const face of currentAsset.faces) {
-        if (face.sourceType === SourceType.MachineLearning) {
-          mlFaceIds.add(face.id);
+      for (const existingFace of currentAsset.faces) {
+        if (existingFace.sourceType === SourceType.MachineLearning) {
+          mlFaceIds.add(existingFace.id);
         }
       }
 
@@ -2083,7 +2116,7 @@ export class PersonService extends BaseService {
               const heightScale = face.imageHeight / imageHeight;
               return {
                 faceId: face.id,
-                overlap: this.iou(face, {
+                overlap: computeBoxOverlapRatio(face, {
                   x1: boundingBox.x1 * widthScale,
                   y1: boundingBox.y1 * heightScale,
                   x2: boundingBox.x2 * widthScale,
@@ -2194,17 +2227,15 @@ export class PersonService extends BaseService {
 
       if (facesToAdd.length > 0) {
         this.logger.log(`Detected ${facesToAdd.length} new faces in asset ${id}`);
-        // a face that took over a person's decision is not left to recognition
-        const jobs = facesToAdd
-          .filter((face) => !reapplied.has(face.id))
-          .map((face) => ({ name: JobName.FacialRecognition, data: { id: face.id } }) as const);
-        await this.jobRepository.queueAll(jobs);
+        const recognitionJobs = facesToAdd
+          .filter((entry) => !reapplied.has(entry.id))
+          .map((entry) => ({ name: JobName.FacialRecognition, data: { id: entry.id } }) as const);
+        await this.jobRepository.queueAll(recognitionJobs);
       } else if (embeddings.length > 0) {
         this.logger.log(`Added ${embeddings.length} face embeddings for asset ${id}`);
       }
 
       await this.assetRepository.upsertJobStatus({ assetId: currentAsset.id, facesRecognizedAt: new Date() });
-      // with the faces, so a copy never takes the set they replace
       await this.propagateFaces([id]);
     });
     await afterJobCommit(() => this.eventRepository.emit('AssetAnalysed', { assetId: id }));
@@ -2280,29 +2311,8 @@ export class PersonService extends BaseService {
     return reapplied;
   }
 
-  private iou(
-    face: { boundingBoxX1: number; boundingBoxY1: number; boundingBoxX2: number; boundingBoxY2: number },
-    newBox: BoundingBox,
-  ): number {
-    const x1 = Math.max(face.boundingBoxX1, newBox.x1);
-    const y1 = Math.max(face.boundingBoxY1, newBox.y1);
-    const x2 = Math.min(face.boundingBoxX2, newBox.x2);
-    const y2 = Math.min(face.boundingBoxY2, newBox.y2);
-
-    const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
-    const area1 = (face.boundingBoxX2 - face.boundingBoxX1) * (face.boundingBoxY2 - face.boundingBoxY1);
-    const area2 = (newBox.x2 - newBox.x1) * (newBox.y2 - newBox.y1);
-    const union = area1 + area2 - intersection;
-
-    return intersection / union;
-  }
-
   @OnJob({ name: JobName.FacialRecognitionQueueAll, queue: QueueName.FacialRecognition })
-  async handleQueueRecognizeFaces({
-    force,
-    nightly,
-    clusterGroupId,
-  }: JobOf<JobName.FacialRecognitionQueueAll>): Promise<JobStatus> {
+  async handleQueueRecognizeFaces(job: JobOf<JobName.FacialRecognitionQueueAll>): Promise<JobStatus> {
     const { machineLearning } = await this.getConfig({ withCache: false });
     if (!isFacialRecognitionEnabled(machineLearning)) {
       deferJobUntilDependency('workload-disabled');
@@ -2311,13 +2321,13 @@ export class PersonService extends BaseService {
 
     await this.jobRepository.waitForQueueCompletion(QueueName.ThumbnailGeneration, QueueName.FaceDetection);
 
-    if (nightly) {
-      const [state, latestFaceDate] = await Promise.all([
+    if (job.nightly) {
+      const [savedState, newestFaceAt] = await Promise.all([
         this.systemMetadataRepository.get(SystemMetadataKey.FacialRecognitionState),
         this.personRepository.getLatestFaceDate(),
       ]);
 
-      if (state?.lastRun && latestFaceDate && state.lastRun > latestFaceDate) {
+      if (savedState?.lastRun && newestFaceAt && savedState.lastRun > newestFaceAt) {
         this.logger.debug('Skipping facial recognition nightly since no face has been added since the last run');
         return JobStatus.Skipped;
       }
@@ -2325,31 +2335,31 @@ export class PersonService extends BaseService {
 
     await this.databaseRepository.prewarm(VectorIndex.Face);
 
-    const lastRun = new Date().toISOString();
+    const runTimestamp = new Date().toISOString();
+    const filter = job.force
+      ? { clusterGroupId: job.clusterGroupId, sourceType: SourceType.MachineLearning }
+      : { personGroupId: null, clusterGroupId: job.clusterGroupId, sourceType: SourceType.MachineLearning };
 
-    const faces = this.personRepository.selectionForFaces(
-      force
-        ? { clusterGroupId, sourceType: SourceType.MachineLearning }
-        : { personGroupId: null, clusterGroupId, sourceType: SourceType.MachineLearning },
-    );
-    await this.jobRepository.queueSelection(
-      JobName.FacialRecognition,
-      faces.clearSelect().select(['asset_face.id', 'asset_face.assetId as rootItemKey']),
-      {
-        deferred: false,
-        force: !!force,
-      },
-    );
+    const faceQuery = this.personRepository
+      .selectionForFaces(filter)
+      .clearSelect()
+      .select(['asset_face.id', 'asset_face.assetId as rootItemKey']);
+
+    await this.jobRepository.queueSelection(JobName.FacialRecognition, faceQuery, {
+      deferred: false,
+      force: Boolean(job.force),
+    });
 
     await publishJobResult(async () => {
-      await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun });
+      await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun: runTimestamp });
     });
 
     return JobStatus.Success;
   }
 
   @OnJob({ name: JobName.FacialRecognition, queue: QueueName.FacialRecognition })
-  async handleRecognizeFaces({ id, deferred, force }: JobOf<JobName.FacialRecognition>): Promise<JobStatus> {
+  async handleRecognizeFaces(job: JobOf<JobName.FacialRecognition>): Promise<JobStatus> {
+    const { id, deferred, force } = job;
     const { machineLearning } = await this.getConfig({ withCache: true });
     if (!isFacialRecognitionEnabled(machineLearning)) {
       deferJobUntilDependency('workload-disabled');
@@ -2363,9 +2373,6 @@ export class PersonService extends BaseService {
     };
     type FaceSearchMatch = Awaited<ReturnType<SearchRepository['searchFaces']>>[number];
 
-    // For normal (non-forced) queued recognition, load the face and run the initial HNSW vector scan
-    // OUTSIDE `deferJobAdoption` / `complete()` so `job`, `asset`, and `asset_face` rows are never held
-    // `FOR UPDATE` during HNSW scans (and skipped/isolated/non-core faces take zero row locks).
     let prefetched: { face: FaceForRecognition; matches: FaceSearchMatch[]; isCore: boolean } | undefined;
     if (!force && queueExecution.getStore()) {
       const loaded = await this.personRepository.getFaceForFacialRecognitionJob(id);
@@ -2389,22 +2396,24 @@ export class PersonService extends BaseService {
         this.logger.debug(`Face ${id} carries an explicit decision, skipping`);
         return JobStatus.Skipped;
       }
+
       const face: FaceForRecognition = { ...loaded, asset: loaded.asset, faceSearch: loaded.faceSearch };
+      const frConfig = machineLearning.facialRecognition;
       const matches = await this.searchRepository.searchFaces({
         clusterGroupId: face.asset.clusterGroupId,
         embedding: face.faceSearch.embedding,
-        maxDistance: machineLearning.facialRecognition.maxDistance,
-        numResults: machineLearning.facialRecognition.minFaces,
+        maxDistance: frConfig.maxDistance,
+        numResults: frConfig.minFaces,
         minBirthDate: new Date(face.asset.fileCreatedAt),
       });
-      if (machineLearning.facialRecognition.minFaces > 1 && matches.length <= 1) {
+
+      if (frConfig.minFaces > 1 && matches.length <= 1) {
         this.logger.debug(`Face ${id} only matched the face itself, skipping`);
         return JobStatus.Skipped;
       }
+
       this.logger.debug(`Face ${id} has ${matches.length} matches`);
-      const isCore =
-        matches.length >= machineLearning.facialRecognition.minFaces &&
-        face.asset.visibility === AssetVisibility.Timeline;
+      const isCore = matches.length >= frConfig.minFaces && face.asset.visibility === AssetVisibility.Timeline;
       if (!isCore && !deferred) {
         this.logger.debug(`Deferring non-core face ${id} for later processing`);
         await this.jobRepository.queue({
@@ -2630,199 +2639,217 @@ export class PersonService extends BaseService {
   }
 
   @OnJob({ name: JobName.PersonFileMigration, queue: QueueName.Migration })
-  async handlePersonMigration({ ownerId, personGroupId }: JobOf<JobName.PersonFileMigration>): Promise<JobStatus> {
-    const person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
-    if (!person) {
+  async handlePersonMigration(job: JobOf<JobName.PersonFileMigration>): Promise<JobStatus> {
+    const existing = await this.personRepository.getByGroupId({
+      ownerId: job.ownerId,
+      personGroupId: job.personGroupId,
+    });
+    if (!existing) {
       return jobFailed('This person was removed before their files were moved');
     }
 
-    await this.storageCore.movePersonFile(person, PersonPathType.Face);
-
+    await this.storageCore.movePersonFile(existing, PersonPathType.Face);
     return JobStatus.Success;
   }
 
   async mergePerson(auth: AuthDto, personGroupId: string, dto: MergePersonDto): Promise<BulkIdResponseDto[]> {
-    // The route names the person the others merge into; that person answers like any other single read
     await this.requirePerson(auth, Permission.PersonMerge, personGroupId);
     return this.mergePeople(auth, { ids: [personGroupId, ...dto.ids] });
   }
 
-  async mergePeople(auth: AuthDto, { ids }: MergePersonDto): Promise<BulkIdResponseDto[]> {
-    if (ids.length < 2) {
+  async mergePeople(auth: AuthDto, dto: MergePersonDto): Promise<BulkIdResponseDto[]> {
+    const groupIds = dto.ids;
+    if (groupIds.length < 2) {
       throw new BadRequestException('At least two people are required for merging');
     }
-
-    if (new Set(ids).size !== ids.length) {
+    if (new Set(groupIds).size !== groupIds.length) {
       throw new BadRequestException('Cannot merge a person into themselves');
     }
 
-    const results: BulkIdResponseDto[] = [];
+    const outcomes: BulkIdResponseDto[] = [];
+    const permittedGroupIds = await this.checkAccess({
+      auth,
+      permission: Permission.PersonMerge,
+      ids: groupIds,
+    });
 
-    const allowedIds = await this.checkAccess({ auth, permission: Permission.PersonMerge, ids });
-
-    const peopleMap: Record<string, Selectable<PersonTable>[]> = {};
-
-    for (const mergePerson of await this.personRepository.getForMergePerson(ids)) {
-      if (!peopleMap[mergePerson.personGroupId]) {
-        peopleMap[mergePerson.personGroupId] = [];
-      }
-      peopleMap[mergePerson.personGroupId].push(mergePerson);
+    const rowsByGroupId = new Map<string, Selectable<PersonTable>[]>();
+    const mergeRows = await this.personRepository.getForMergePerson(groupIds);
+    for (const row of mergeRows) {
+      const list = rowsByGroupId.get(row.personGroupId) ?? [];
+      list.push(row);
+      rowsByGroupId.set(row.personGroupId, list);
     }
 
-    const targetPeople: Record<string, Selectable<PersonTable>> = {};
-    for (const mergeId of ids) {
-      const hasAccess = allowedIds.has(mergeId);
-      if (!hasAccess) {
-        results.push({ id: mergeId, success: false, error: BulkIdErrorReason.NO_PERMISSION });
+    const survivorByOwner = new Map<string, Selectable<PersonTable>>();
+
+    for (const candidateGroupId of groupIds) {
+      if (!permittedGroupIds.has(candidateGroupId)) {
+        outcomes.push({ id: candidateGroupId, success: false, error: BulkIdErrorReason.NO_PERMISSION });
         continue;
       }
 
-      for (const mergePerson of peopleMap[mergeId]) {
-        if (!targetPeople[mergePerson.ownerId]) {
-          targetPeople[mergePerson.ownerId] = mergePerson;
+      const groupMembers = rowsByGroupId.get(candidateGroupId) ?? [];
+      for (const sourcePerson of groupMembers) {
+        const survivorPerson = survivorByOwner.get(sourcePerson.ownerId);
+        if (!survivorPerson) {
+          survivorByOwner.set(sourcePerson.ownerId, sourcePerson);
           continue;
         }
 
-        const targetPerson = targetPeople[mergePerson.ownerId];
-
-        if (
-          mergePerson.ownerId !== auth.user.id &&
-          ((targetPerson.name && mergePerson.name) || (targetPerson.birthDate && mergePerson.birthDate))
-        ) {
+        const otherOwnerConflict =
+          sourcePerson.ownerId !== auth.user.id &&
+          ((Boolean(survivorPerson.name) && Boolean(sourcePerson.name)) ||
+            (Boolean(survivorPerson.birthDate) && Boolean(sourcePerson.birthDate)));
+        if (otherOwnerConflict) {
           continue;
         }
 
-        const changes: Updateable<Person> = omitBy(
+        const inheritedFields: Updateable<Person> = omitBy(
           {
-            name: mergePerson.name && !targetPerson.name ? mergePerson.name : undefined,
-            birthDate: mergePerson.birthDate && !targetPerson.birthDate ? mergePerson.birthDate : undefined,
+            name: sourcePerson.name && !survivorPerson.name ? sourcePerson.name : undefined,
+            birthDate: sourcePerson.birthDate && !survivorPerson.birthDate ? sourcePerson.birthDate : undefined,
           },
           isUndefined,
         );
 
-        const mergeName = mergePerson.name || mergePerson.personGroupId;
-        const mergeData: UpdateFacesData = {
-          oldPersonGroupId: mergeId,
-          newPersonGroupId: targetPerson.personGroupId,
-          ownerId: targetPerson.ownerId,
-          // FL-57: a merge is an explicit decision; a recognition rebuild keeps these faces together
+        const sourceLabel = sourcePerson.name || sourcePerson.personGroupId;
+        const survivorLabel = survivorPerson.name || survivorPerson.personGroupId;
+        const reassignment: UpdateFacesData = {
+          oldPersonGroupId: candidateGroupId,
+          newPersonGroupId: survivorPerson.personGroupId,
+          ownerId: survivorPerson.ownerId,
           corrected: true,
         };
-        this.logger.log(`Merging ${mergeName} into ${targetPerson.name || targetPerson.personGroupId}`);
+        this.logger.log(`Merging ${sourceLabel} into ${survivorLabel}`);
 
         try {
-          const affected = await this.workflowPersonAssets(targetPerson.ownerId, [mergeId, targetPerson.personGroupId]);
-          const relationships = BaseService.create(PersonRelationshipService, this);
-          let relationshipsChanged = false as boolean;
-          let updated: Selectable<PersonTable> | undefined;
-          const people = await this.personRepository.withMergeWrite(async () => {
-            // FL-1814: the name and date of birth taken over are written with the rest of the merge, so a failed
-            // merge leaves neither behind and a retry starts from the survivor as it was
-            if (Object.keys(changes).length > 0) {
-              updated = await this.personRepository.update({
-                ownerId: targetPerson.ownerId,
-                personGroupId: targetPerson.personGroupId,
-                ...changes,
+          const impactedAssets = await this.workflowPersonAssets(survivorPerson.ownerId, [
+            candidateGroupId,
+            survivorPerson.personGroupId,
+          ]);
+          const relationshipService = BaseService.create(PersonRelationshipService, this);
+          let relationshipsUpdated = false;
+          let refreshedSurvivor: Selectable<PersonTable> | undefined;
+
+          const deletedRows = await this.personRepository.withMergeWrite(async () => {
+            if (Object.keys(inheritedFields).length > 0) {
+              refreshedSurvivor = await this.personRepository.update({
+                ownerId: survivorPerson.ownerId,
+                personGroupId: survivorPerson.personGroupId,
+                ...inheritedFields,
               });
             }
-            const survivor = await this.personRepository.getByGroupId({
-              ownerId: targetPerson.ownerId,
-              personGroupId: targetPerson.personGroupId,
+
+            const liveSurvivor = await this.personRepository.getByGroupId({
+              ownerId: survivorPerson.ownerId,
+              personGroupId: survivorPerson.personGroupId,
             });
-            const removed = await this.personRepository.getByGroupId({
-              ownerId: targetPerson.ownerId,
-              personGroupId: mergeId,
+            const liveSource = await this.personRepository.getByGroupId({
+              ownerId: survivorPerson.ownerId,
+              personGroupId: candidateGroupId,
             });
-            if (!survivor || !removed) throw new ConflictException('Person changed during merge');
-            // FL-864, FL-941: the survivor keeps its own date of passing and notes and takes what it lacks from
-            // the merged-away person, before that person (and their profile) is deleted
-            const [survivorProfile, removedProfile] = await Promise.all([
-              this.personRepository.getProfile(survivor),
-              this.personRepository.getProfile(removed),
-            ]);
-            // FL-1814: a date of birth taken over brings its precision with it
-            const profileChanges = mergeProfiles(
-              survivor.birthDate,
-              survivorProfile,
-              removedProfile,
-              changes.birthDate !== undefined,
-            );
-            if (profileChanges) {
-              await this.personRepository.upsertProfile(survivor, profileChanges);
+            if (!liveSurvivor || !liveSource) {
+              throw new ConflictException('Person changed during merge');
             }
-            await this.personRepository.reassignFaces(mergeData);
+
+            const [survivorProf, sourceProf] = await Promise.all([
+              this.personRepository.getProfile(liveSurvivor),
+              this.personRepository.getProfile(liveSource),
+            ]);
+            const mergedProfilePatch = mergeProfiles(
+              liveSurvivor.birthDate,
+              survivorProf,
+              sourceProf,
+              inheritedFields.birthDate !== undefined,
+            );
+            if (mergedProfilePatch) {
+              await this.personRepository.upsertProfile(liveSurvivor, mergedProfilePatch);
+            }
+
+            await this.personRepository.reassignFaces(reassignment);
             await this.personRepository.repointPartnerPersonLinks(
-              targetPerson.ownerId,
-              mergeId,
-              targetPerson.personGroupId,
+              survivorPerson.ownerId,
+              candidateGroupId,
+              survivorPerson.personGroupId,
             );
-            // FL-874: the person who stays is also in the merged-away person's categories
-            await this.personRepository.copyCategoryMembers(targetPerson.ownerId, mergeId, targetPerson.personGroupId);
-            // FL-842: the person who stays keeps the merged-away person's relationships too
-            relationshipsChanged = await relationships.onMerge(
-              targetPerson.ownerId,
-              mergeId,
-              targetPerson.personGroupId,
+            await this.personRepository.copyCategoryMembers(
+              survivorPerson.ownerId,
+              candidateGroupId,
+              survivorPerson.personGroupId,
             );
-            return this.personRepository.delete([mergeId], targetPerson.ownerId);
-          }, targetPerson.ownerId);
-          if (updated) {
-            targetPeople[mergePerson.ownerId] = updated;
-          }
-          await this.emitAssetsChanged(affected);
-          await this.queueFaceSidecars(affected);
-          await this.cleanupRemovedPeople(people, targetPerson.ownerId);
-          if (relationshipsChanged) {
-            // the merge is done: a partner's copies catching up must not report it as failed
-            await relationships.afterMerge(targetPerson.ownerId, targetPerson.personGroupId).catch((error: any) => {
-              this.logger.error(`Unable to update copied relationships after a merge: ${error}`, error?.stack);
-            });
+            relationshipsUpdated = await relationshipService.onMerge(
+              survivorPerson.ownerId,
+              candidateGroupId,
+              survivorPerson.personGroupId,
+            );
+
+            return this.personRepository.delete([candidateGroupId], survivorPerson.ownerId);
+          }, survivorPerson.ownerId);
+
+          if (refreshedSurvivor) {
+            survivorByOwner.set(sourcePerson.ownerId, refreshedSurvivor);
           }
 
-          this.logger.log(`Merged ${mergeName} into ${targetPerson.name || targetPerson.personGroupId}`);
-          results.push({ id: mergeId, success: true });
+          await this.emitAssetsChanged(impactedAssets);
+          await this.queueFaceSidecars(impactedAssets);
+          await this.cleanupRemovedPeople(deletedRows, survivorPerson.ownerId);
+
+          if (relationshipsUpdated) {
+            await relationshipService
+              .afterMerge(survivorPerson.ownerId, survivorPerson.personGroupId)
+              .catch((error: any) => {
+                this.logger.error(`Unable to update copied relationships after a merge: ${error}`, error?.stack);
+              });
+          }
+
+          this.logger.log(`Merged ${sourceLabel} into ${survivorLabel}`);
+          outcomes.push({ id: candidateGroupId, success: true });
         } catch (error: any) {
-          this.logger.error(`Unable to merge ${mergeId} into ${targetPerson.personGroupId}: ${error}`, error?.stack);
-          results.push({ id: mergeId, success: false, error: BulkIdErrorReason.UNKNOWN });
+          this.logger.error(
+            `Unable to merge ${candidateGroupId} into ${survivorPerson.personGroupId}: ${error}`,
+            error?.stack,
+          );
+          outcomes.push({ id: candidateGroupId, success: false, error: BulkIdErrorReason.UNKNOWN });
           continue;
         }
 
-        // FL-1022: a video the merge brings under (or out of) the owner's Locked rules takes its copies along
         try {
-          await this.propagateFaces(
-            await this.personRepository.getVideoIdsForPerson(targetPerson.ownerId, targetPerson.personGroupId),
-            AssetOriginField.Visibility,
+          const videoIds = await this.personRepository.getVideoIdsForPerson(
+            survivorPerson.ownerId,
+            survivorPerson.personGroupId,
           );
+          await this.propagateFaces(videoIds, AssetOriginField.Visibility);
         } catch (error: any) {
-          this.logger.error(`Unable to update video copies after merging ${mergeId}: ${error}`, error?.stack);
+          this.logger.error(`Unable to update video copies after merging ${candidateGroupId}: ${error}`, error?.stack);
         }
 
-        // FL-57: the merge is kept in the correction history, and generated text naming either person is
-        // brought up to date; neither undoes the merge when it fails
         try {
+          const currentSurvivor = survivorByOwner.get(sourcePerson.ownerId)!;
           await this.recordFaceCorrections([
             {
-              ownerId: targetPerson.ownerId,
+              ownerId: survivorPerson.ownerId,
               actorId: auth.user.id,
               action: 'merge',
-              fromPersonId: mergeId,
-              toPersonId: targetPerson.personGroupId,
-              fromPersonName: mergePerson.name,
-              toPersonName: targetPeople[mergePerson.ownerId].name,
+              fromPersonId: candidateGroupId,
+              toPersonId: survivorPerson.personGroupId,
+              fromPersonName: sourcePerson.name,
+              toPersonName: currentSurvivor.name,
             },
           ]);
-          await this.refreshIdentities(targetPerson.ownerId, { personGroupIds: [targetPerson.personGroupId] });
+          await this.refreshIdentities(survivorPerson.ownerId, {
+            personGroupIds: [survivorPerson.personGroupId],
+          });
         } catch (error: any) {
-          this.logger.error(`Unable to record the merge of ${mergeId}: ${error}`, error?.stack);
+          this.logger.error(`Unable to record the merge of ${candidateGroupId}: ${error}`, error?.stack);
         }
       }
     }
 
-    return results;
+    return outcomes;
   }
 
   private async findOrFail(auth: AuthDto, personGroupId: string) {
-    // A 404 like the access check's, so a person removed between the two reads looks missing too
     const person = await this.personRepository.getByGroupId({ ownerId: auth.user.id, personGroupId });
     if (!person) {
       throw new NotFoundException('Person not found');
@@ -2830,11 +2857,6 @@ export class PersonService extends BaseService {
     return person;
   }
 
-  /**
-   * The access check for a route that names one person (FL-37). A missing person, someone else's,
-   * and one suppressed while the session is not unlocked (owner decision, September 22, 2026) all
-   * answer the same 404; the access query itself leaves the suppressed person out.
-   */
   private requirePerson(auth: AuthDto, permission: Permission, personGroupId: string) {
     return requireEntityAccess(this.accessRepository, { auth, permission, ids: [personGroupId] }, 'Person');
   }
@@ -2845,38 +2867,38 @@ export class PersonService extends BaseService {
       this.requirePerson(auth, Permission.PersonRead, dto.personId),
     ]);
 
-    const [asset, person] = await Promise.all([
+    const [assetRow, personRow] = await Promise.all([
       this.assetRepository.getById(dto.assetId, { edits: true, exifInfo: true }),
       this.findOrFail(auth, dto.personId),
     ]);
 
-    if (!asset) {
+    if (!assetRow) {
       throw new NotFoundException('Asset not found');
     }
 
-    // FL-38: a box drawn on an image that has since changed would land in the wrong place
-    await this.requireFaceSource(asset, dto.assetId, dto.expectedSourceRevision);
+    await this.requireFaceSource(assetRow, dto.assetId, dto.expectedSourceRevision);
 
-    const id = this.cryptoRepository.randomUUID();
-    await this.partnerOriginRepository.withOriginEdit('asset', [asset.id], [], async () => {
+    const faceId = this.cryptoRepository.randomUUID();
+    const storedBox = this.toStoredFaceBox(assetRow, dto);
+
+    await this.partnerOriginRepository.withOriginEdit('asset', [assetRow.id], [], async () => {
       await this.personRepository.createAssetFace({
-        id,
-        personGroupId: person.personGroupId,
+        id: faceId,
+        personGroupId: personRow.personGroupId,
         assetId: dto.assetId,
-        ...this.toStoredFaceBox(asset, dto),
+        ...storedBox,
         sourceType: SourceType.Manual,
       });
-      await this.partnerOriginRepository.markOverridden('asset', [asset.id], [AssetOriginField.Faces], auth.user.id);
+      await this.partnerOriginRepository.markOverridden('asset', [assetRow.id], [AssetOriginField.Faces], auth.user.id);
     });
 
-    if (!person.faceAssetId) {
-      await this.createNewFeaturePhoto([person]);
+    if (!personRow.faceAssetId) {
+      await this.createNewFeaturePhoto([personRow]);
     }
-    // FL-57: a new face of a named person can change what generated text should say
-    await this.refreshIdentities(asset.ownerId, { assetIds: [asset.id] });
-    await this.noteFaceEdit([asset.id]);
+    await this.refreshIdentities(assetRow.ownerId, { assetIds: [assetRow.id] });
+    await this.noteFaceEdit([assetRow.id]);
 
-    return this.mapStoredFace(auth, id);
+    return this.mapStoredFace(auth, faceId);
   }
 
   /** FL-38: the revision a face tagger draws against (see `getFaceSourceRevision`). */
@@ -3158,64 +3180,65 @@ export class PersonService extends BaseService {
     asset: NonNullable<Awaited<ReturnType<typeof this.assetRepository.getById>>>,
     dto: Pick<AssetFaceBoxDto, 'imageWidth' | 'imageHeight' | 'x' | 'y' | 'width' | 'height'>,
   ): FaceBoxPixels {
-    const edits = asset.edits || [];
-    let imageWidth = dto.imageWidth;
-    let imageHeight = dto.imageHeight;
-    let topLeft: Point = { x: dto.x, y: dto.y };
-    let bottomRight: Point = { x: dto.x + dto.width, y: dto.y + dto.height };
+    const activeEdits = asset.edits ?? [];
+    let targetWidth = dto.imageWidth;
+    let targetHeight = dto.imageHeight;
+    let startCorner: Point = { x: dto.x, y: dto.y };
+    let endCorner: Point = { x: dto.x + dto.width, y: dto.y + dto.height };
 
-    // the coordinates received from the client are based on the edited preview image
-    // we need to convert them to the coordinate space of the original unedited image
-    if (edits.length > 0) {
-      if (!asset.width || !asset.height || !asset.exifInfo?.exifImageWidth || !asset.exifInfo?.exifImageHeight) {
+    if (activeEdits.length > 0) {
+      const hasValidDims =
+        Boolean(asset.width) &&
+        Boolean(asset.height) &&
+        Boolean(asset.exifInfo?.exifImageWidth) &&
+        Boolean(asset.exifInfo?.exifImageHeight);
+      if (!hasValidDims) {
         throw new BadRequestException('Asset does not have valid dimensions');
       }
 
-      // convert from preview to full dimensions
-      const scaleFactor = asset.width / dto.imageWidth;
-      topLeft = { x: topLeft.x * scaleFactor, y: topLeft.y * scaleFactor };
-      bottomRight = { x: bottomRight.x * scaleFactor, y: bottomRight.y * scaleFactor };
+      const previewToFullScale = asset.width! / dto.imageWidth;
+      const scaledCorners: [Point, Point] = [
+        { x: startCorner.x * previewToFullScale, y: startCorner.y * previewToFullScale },
+        { x: endCorner.x * previewToFullScale, y: endCorner.y * previewToFullScale },
+      ];
 
-      const [invertedTopLeft, invertedBottomRight] = transformPoints(
-        [topLeft, bottomRight],
-        edits,
-        { width: asset.width, height: asset.height },
+      const [unmappedStart, unmappedEnd] = transformPoints(
+        scaledCorners,
+        activeEdits,
+        { width: asset.width!, height: asset.height! },
         { inverse: true },
       ).points;
 
-      // make sure topLeft is top-left and bottomRight is bottom-right
-      topLeft = {
-        x: Math.min(invertedTopLeft.x, invertedBottomRight.x),
-        y: Math.min(invertedTopLeft.y, invertedBottomRight.y),
+      startCorner = {
+        x: Math.min(unmappedStart.x, unmappedEnd.x),
+        y: Math.min(unmappedStart.y, unmappedEnd.y),
       };
-      bottomRight = {
-        x: Math.max(invertedTopLeft.x, invertedBottomRight.x),
-        y: Math.max(invertedTopLeft.y, invertedBottomRight.y),
+      endCorner = {
+        x: Math.max(unmappedStart.x, unmappedEnd.x),
+        y: Math.max(unmappedStart.y, unmappedEnd.y),
       };
 
-      // now coordinates are in original image space
-      const originalDimensions = getDimensions(asset.exifInfo);
-      imageWidth = originalDimensions.width;
-      imageHeight = originalDimensions.height;
+      const sourceSize = getDimensions(asset.exifInfo!);
+      targetWidth = sourceSize.width;
+      targetHeight = sourceSize.height;
     }
 
     return {
-      imageWidth,
-      imageHeight,
-      boundingBoxX1: Math.round(topLeft.x),
-      boundingBoxX2: Math.round(bottomRight.x),
-      boundingBoxY1: Math.round(topLeft.y),
-      boundingBoxY2: Math.round(bottomRight.y),
+      imageWidth: targetWidth,
+      imageHeight: targetHeight,
+      boundingBoxX1: Math.round(startCorner.x),
+      boundingBoxX2: Math.round(endCorner.x),
+      boundingBoxY1: Math.round(startCorner.y),
+      boundingBoxY2: Math.round(endCorner.y),
     };
   }
 
-  /** A stored face (hidden or not) as the client sees it, in the displayed image's space. */
   private async mapStoredFace(auth: AuthDto, id: string): Promise<AssetFaceResponseDto> {
-    const face = await this.personRepository.getFaceForCorrection(id, { viewingUserId: auth.user.id });
-    if (!face) {
+    const row = await this.personRepository.getFaceForCorrection(id, { viewingUserId: auth.user.id });
+    if (!row) {
       throw new NotFoundException('Face not found');
     }
-    const asset = await this.assetRepository.getForFaces(face.assetId);
-    return mapFaces(face, auth, asset.edits, getDimensions(asset));
+    const assetRow = await this.assetRepository.getForFaces(row.assetId);
+    return mapFaces(row, auth, assetRow.edits, getDimensions(assetRow));
   }
 }

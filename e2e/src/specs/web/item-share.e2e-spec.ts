@@ -77,7 +77,7 @@ test('shares one item with a person and removes it when the owner revokes access
       getAssetInfo({ id: privateAsset.id }, { headers: asBearerAuth(recipient.accessToken) }),
     ).rejects.toMatchObject({ status: 400 });
     await tile.click();
-    const viewer = recipientPage.locator('#immich-asset-viewer');
+    const viewer = recipientPage.locator('#frameleaf-asset-viewer');
     await expect(viewer).toHaveAttribute('data-asset-id', shared.id);
 
     await share.click();

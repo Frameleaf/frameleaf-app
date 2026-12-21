@@ -10,155 +10,166 @@ import { get } from 'svelte/store';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
 
-class NotificationStore {
+/**
+ * Account-scoped reactive store for unread notifications.
+ * Coordinates concurrent reads and optimistic writes so stale reads never resurrect
+ * dismissed/read items and account switches retire in-flight requests cleanly.
+ */
+class NotificationManager {
   notifications = $state<NotificationDto[]>([]);
-  #refresh: AbortController | undefined;
-  #session = 0;
-  #userId: string | undefined;
-  #writes = new Set<Promise<void>>();
-  /** FL-1796: this account's list was asked for; the socket (`on_notification`) keeps it current. */
-  #asked = false;
+  #activeRefresh: AbortController | undefined;
+  #pendingWrites = new Set<Promise<void>>();
+  #accountEpoch = 0;
+  #activeUserId: string | undefined;
+  #loadedOnce = false;
 
   constructor() {
     eventManager.on({
       AuthLogin: ({ userId }) => {
         this.clear();
-        this.#userId = userId;
+        this.#activeUserId = userId;
         return this.refresh();
       },
-      AuthLogout: () => this.clear(),
-      // pushes sent while the socket was down were missed: read the list again
+      AuthLogout: () => {
+        this.clear();
+      },
       WebsocketConnect: () => {
-        if (this.#asked) {
+        if (this.#loadedOnce) {
           void this.refresh();
         }
       },
       AuthUserLoaded: ({ id }) => {
-        if (id === this.#userId) {
+        if (id === this.#activeUserId) {
           return;
         }
         this.clear();
-        this.#userId = id;
+        this.#activeUserId = id;
       },
     });
   }
 
-  /**
-   * FL-1796: read the list once per account. The top bar asks on every mount; after the first
-   * answer the server's pushes keep the list current, so later mounts ask nothing.
-   */
-  load() {
-    return this.#asked ? Promise.resolve() : this.refresh();
+  /** Fetches notifications once per account; subsequent updates arrive over the websocket. */
+  load(): Promise<void> {
+    return this.#loadedOnce ? Promise.resolve() : this.refresh();
   }
 
-  async refresh() {
-    this.#asked = true;
-    this.#cancelRefresh();
-    const request = new AbortController();
-    this.#refresh = request;
+  /** Cancels any previous read, waits for in-flight writes to settle, and loads unread notifications. */
+  async refresh(): Promise<void> {
+    this.#loadedOnce = true;
+    this.#abortActiveRefresh();
+
+    const controller = new AbortController();
+    this.#activeRefresh = controller;
+
     try {
-      if (this.#writes.size > 0) {
-        await Promise.all(this.#writes);
-        if (this.#refresh !== request) {
+      if (this.#pendingWrites.size > 0) {
+        await Promise.all(this.#pendingWrites);
+        if (this.#activeRefresh !== controller) {
           return;
         }
       }
-      const notifications = await getNotifications({ unread: true }, { signal: request.signal });
-      if (this.#refresh === request) {
-        this.notifications = notifications;
+
+      const unread = await getNotifications({ unread: true }, { signal: controller.signal });
+      if (this.#activeRefresh === controller) {
+        this.notifications = unread;
       }
     } catch (error) {
-      if (this.#refresh === request) {
-        // a failed first read is asked again by the next mount
-        this.#asked = false;
+      if (this.#activeRefresh === controller) {
+        this.#loadedOnce = false;
         handleError(error, get(t)('errors.failed_to_load_notifications'));
       }
     } finally {
-      if (this.#refresh === request) {
-        this.#refresh = undefined;
+      if (this.#activeRefresh === controller) {
+        this.#activeRefresh = undefined;
       }
     }
   }
 
-  #cancelRefresh() {
-    const request = this.#refresh;
-    this.#refresh = undefined;
-    request?.abort();
+  markAsRead = async (id: string): Promise<void> => {
+    const finishWrite = this.#beginMutation();
+    this.notifications = this.notifications.filter((item) => item.id !== id);
+    try {
+      await updateNotification({
+        id,
+        notificationUpdateDto: { readAt: new Date().toISOString() },
+      });
+    } finally {
+      finishWrite();
+    }
+  };
+
+  markAllAsRead = async (): Promise<void> => {
+    const finishWrite = this.#beginMutation();
+    const ids = this.notifications.map((item) => item.id);
+    this.notifications = [];
+    try {
+      await updateNotifications({
+        notificationUpdateAllDto: { ids, readAt: new Date().toISOString() },
+      });
+    } finally {
+      finishWrite();
+    }
+  };
+
+  dismiss = async (id: string): Promise<void> => {
+    const originalIndex = this.notifications.findIndex((item) => item.id === id);
+    if (originalIndex === -1) {
+      return;
+    }
+
+    const finishWrite = this.#beginMutation();
+    const mutationEpoch = this.#accountEpoch;
+    const removed = this.notifications[originalIndex];
+    this.notifications = this.notifications.filter((item) => item.id !== id);
+
+    try {
+      await deleteNotification({ id });
+    } catch (error) {
+      if (mutationEpoch === this.#accountEpoch && this.notifications.every((item) => item.id !== id)) {
+        const restored = [...this.notifications];
+        restored.splice(Math.min(originalIndex, restored.length), 0, removed);
+        this.notifications = restored;
+      }
+      throw error;
+    } finally {
+      finishWrite();
+    }
+  };
+
+  clear = (): void => {
+    this.#abortActiveRefresh();
+    this.#accountEpoch += 1;
+    this.#activeUserId = undefined;
+    this.#pendingWrites.clear();
+    this.#loadedOnce = false;
+    this.notifications = [];
+  };
+
+  #abortActiveRefresh(): void {
+    const active = this.#activeRefresh;
+    this.#activeRefresh = undefined;
+    active?.abort();
   }
 
-  #beginWrite() {
-    // A read already in flight could bring back what this write removes, so it is dropped here and
-    // read again once the write is done (in the same account, unless a newer read started meanwhile).
-    const cancelled = this.#refresh !== undefined;
-    const session = this.#session;
-    this.#cancelRefresh();
-    let complete!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      complete = resolve;
+  #beginMutation(): () => void {
+    const interruptedRefresh = this.#activeRefresh !== undefined;
+    const mutationEpoch = this.#accountEpoch;
+    this.#abortActiveRefresh();
+
+    let resolveWrite!: () => void;
+    const writeBarrier = new Promise<void>((resolve) => {
+      resolveWrite = resolve;
     });
-    this.#writes.add(pending);
+    this.#pendingWrites.add(writeBarrier);
+
     return () => {
-      this.#writes.delete(pending);
-      complete();
-      if (cancelled && session === this.#session && this.#refresh === undefined) {
+      this.#pendingWrites.delete(writeBarrier);
+      resolveWrite();
+      if (interruptedRefresh && mutationEpoch === this.#accountEpoch && this.#activeRefresh === undefined) {
         void this.refresh();
       }
     };
   }
-
-  markAsRead = async (id: string) => {
-    const complete = this.#beginWrite();
-    this.notifications = this.notifications.filter((notification) => notification.id !== id);
-    try {
-      await updateNotification({ id, notificationUpdateDto: { readAt: new Date().toISOString() } });
-    } finally {
-      complete();
-    }
-  };
-
-  markAllAsRead = async () => {
-    const complete = this.#beginWrite();
-    const ids = this.notifications.map(({ id }) => id);
-    this.notifications = [];
-    try {
-      await updateNotifications({ notificationUpdateAllDto: { ids, readAt: new Date().toISOString() } });
-    } finally {
-      complete();
-    }
-  };
-
-  dismiss = async (id: string) => {
-    const index = this.notifications.findIndex((notification) => notification.id === id);
-    if (index === -1) {
-      return;
-    }
-    const complete = this.#beginWrite();
-    const session = this.#session;
-    const dismissed = this.notifications[index];
-    this.notifications = this.notifications.filter((notification) => notification.id !== id);
-    try {
-      await deleteNotification({ id });
-    } catch (error) {
-      // Restore only this row in the account that started the request.
-      if (session === this.#session && this.notifications.every((notification) => notification.id !== id)) {
-        const next = [...this.notifications];
-        next.splice(Math.min(index, next.length), 0, dismissed);
-        this.notifications = next;
-      }
-      throw error;
-    } finally {
-      complete();
-    }
-  };
-
-  clear = () => {
-    this.#cancelRefresh();
-    this.#session++;
-    this.#userId = undefined;
-    this.#writes.clear();
-    this.#asked = false;
-    this.notifications = [];
-  };
 }
 
-export const notificationManager = new NotificationStore();
+export const notificationManager = new NotificationManager();

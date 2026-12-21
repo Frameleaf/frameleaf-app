@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { QueueExecution } from 'src/queue/types.js';
-import type { OnThisDayData } from 'src/types.js';
 import {
   JobName,
   JobStatus,
@@ -20,6 +19,7 @@ import {
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { MemoryService, onThisDayPushDay } from 'src/services/memory.service.js';
+import { type OnThisDayData } from 'src/types.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import {
@@ -33,15 +33,17 @@ import { AssetFactory } from 'test/factories/asset.factory.js';
 import { MemoryFactory } from 'test/factories/memory.factory.js';
 import { getForMemory } from 'test/mappers.js';
 import { factory, newUuid, newUuids } from 'test/small.factory.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import { type ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(MemoryService.name, () => {
-  let sut: MemoryService;
-  let mocks: ServiceMocks;
+describe('MemoryService', () => {
+  let mocks!: ServiceMocks;
+  let sut!: MemoryService;
   let highlights: Record<string, ReturnType<typeof vi.fn>>;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(MemoryService));
+  const resetMemorySuite = () => {
+    const testCtx = newTestService(MemoryService);
+    sut = testCtx.sut;
+    mocks = testCtx.mocks;
     // FL-194: highlight videos are delegated to their own service, injected as a property
     highlights = {
       create: vi.fn(),
@@ -76,20 +78,23 @@ describe(MemoryService.name, () => {
     mocks.memory.getSpaceYearInReviewCandidates.mockResolvedValue([]);
     mocks.memory.getSpaceMemorySources.mockResolvedValue(new Set());
     mocks.albumUser.filterVisibleSpaceAssetIds.mockImplementation((_spaceId, ids) => Promise.resolve(new Set(ids)));
+  };
+  beforeEach(resetMemorySuite);
+
+  it('instantiates cleanly', () => {
+    expect(sut).toBeInstanceOf(MemoryService);
   });
 
-  it('should be defined', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('onMemoryCleanup', () => {
-    it('should clean up memories', async () => {
-      mocks.memory.cleanup.mockResolvedValue([]);
+  describe('memory cleanup pass', () => {
+    it('runs memory cleanup and checks reclaimable exports', async () => {
+      const memRepo = mocks.memory;
+      memRepo.cleanup.mockResolvedValue([]);
       // The same cleanup also reclaims finished and stale highlight exports (FL-62).
-      mocks.memory.getReclaimableExports.mockResolvedValue([]);
-      await sut.onMemoriesCleanup();
-      expect(mocks.memory.cleanup).toHaveBeenCalled();
-      expect(mocks.memory.getReclaimableExports).toHaveBeenCalled();
+      memRepo.getReclaimableExports.mockResolvedValue([]);
+      const cleanupResult = await sut.onMemoriesCleanup();
+      expect(cleanupResult).toBeUndefined();
+      expect(memRepo.cleanup).toHaveBeenCalledTimes(1);
+      expect(memRepo.getReclaimableExports).toHaveBeenCalledTimes(1);
     });
 
     it('removes export archives whose run is gone with its memory or owner', async () => {
@@ -141,7 +146,7 @@ describe(MemoryService.name, () => {
     });
   });
 
-  describe('search', () => {
+  describe('memory search', () => {
     it('lists each item slim, with no full asset, when asked (FL-1793)', async () => {
       const [userId] = newUuids();
       const asset = AssetFactory.create();
@@ -166,25 +171,23 @@ describe(MemoryService.name, () => {
       ]);
     });
 
-    it('should search memories with assets', async () => {
-      const [userId] = newUuids();
+    it('returns memories along with their linked assets', async () => {
+      const [ownerId] = newUuids();
+      const linkedAsset = AssetFactory.create();
+      const populatedMemory = MemoryFactory.from({ ownerId }).asset(linkedAsset).build();
+      const emptyMemory = MemoryFactory.create({ ownerId });
+      const memRepo = mocks.memory;
+      memRepo.search.mockResolvedValue([getForMemory(populatedMemory), getForMemory(emptyMemory)]);
+      memRepo.statistics.mockResolvedValue({ total: 2 });
 
-      const asset = AssetFactory.create();
-      const memory1 = MemoryFactory.from({ ownerId: userId }).asset(asset).build();
-      const memory2 = MemoryFactory.create({ ownerId: userId });
-      mocks.memory.search.mockResolvedValue([getForMemory(memory1), getForMemory(memory2)]);
-      mocks.memory.statistics.mockResolvedValue({ total: 2 });
+      const found = await sut.search(factory.auth({ user: { id: ownerId } }), {});
+      const matched = found.find((entry) => entry.id === populatedMemory.id);
+      expect(matched).toBeDefined();
+      expect(matched?.assets.some((item) => item.id === linkedAsset.id)).toBe(true);
 
-      await expect(sut.search(factory.auth({ user: { id: userId } }), {})).resolves.toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            id: memory1.id,
-            assets: expect.arrayContaining([expect.objectContaining({ id: asset.id })]),
-          }),
-        ]),
-      );
-      mocks.memory.search.mockResolvedValue([]);
-      await expect(sut.search(factory.auth(), {})).resolves.toEqual([]);
+      memRepo.search.mockResolvedValue([]);
+      const emptyFound = await sut.search(factory.auth(), {});
+      expect(emptyFound).toEqual([]);
     });
 
     // FL-1394: a client titles the memory "One year ago in Jasper" from these
@@ -212,9 +215,11 @@ describe(MemoryService.name, () => {
       ]);
     });
 
-    it('should map empty result', async () => {
-      mocks.memory.search.mockResolvedValue([]);
-      await expect(sut.search(factory.auth(), {})).resolves.toEqual([]);
+    it('returns an empty list when no memories match', async () => {
+      const memRepo = mocks.memory;
+      memRepo.search.mockResolvedValue([]);
+      const result = await sut.search(factory.auth(), {});
+      expect(result).toHaveLength(0);
     });
     describe('pet stories (FL-58)', () => {
       const petStory = (userId: string, petId: string) => {
@@ -1061,170 +1066,161 @@ describe(MemoryService.name, () => {
     });
   });
 
-  describe('get', () => {
-    it('should throw an error when no access', async () => {
-      await expect(sut.get(factory.auth(), 'not-found')).rejects.toBeInstanceOf(BadRequestException);
+  describe('fetching a single memory', () => {
+    it('rejects requests lacking owner permission', async () => {
+      await expect(sut.get(factory.auth(), 'missing-memory')).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('should throw an error when the memory is not found', async () => {
-      const [memoryId] = newUuids();
+    it('rejects when permitted memory record does not exist', async () => {
+      const targetId = newUuid();
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([targetId]));
+      mocks.memory.get.mockResolvedValue(undefined);
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memoryId]));
-      mocks.memory.get.mockResolvedValue(void 0);
-
-      await expect(sut.get(factory.auth(), memoryId)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(sut.get(factory.auth(), targetId)).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('should get a memory by id', async () => {
-      const userId = newUuid();
-      const memory = MemoryFactory.create({ ownerId: userId });
+    it('returns the requested memory after verifying ownership', async () => {
+      const ownerId = newUuid();
+      const record = MemoryFactory.create({ ownerId });
+      mocks.memory.get.mockResolvedValue(getForMemory(record));
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
 
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
+      const response = await sut.get(factory.auth({ user: { id: ownerId } }), record.id);
 
-      await expect(sut.get(factory.auth({ user: { id: userId } }), memory.id)).resolves.toMatchObject({
-        id: memory.id,
-      });
-
-      expect(mocks.memory.get).toHaveBeenCalledWith(memory.id);
+      expect(response).toMatchObject({ id: record.id });
+      expect(mocks.memory.get).toHaveBeenCalledWith(record.id);
       expect(mocks.access.memory.checkOwnerAccess).toHaveBeenCalledWith(
-        memory.ownerId,
-        new Set([memory.id]),
+        record.ownerId,
+        new Set([record.id]),
         undefined,
         undefined,
       );
     });
 
     it('should hide private NSFW memory assets when requested', async () => {
-      const userId = newUuid();
-      const memory = MemoryFactory.create({ ownerId: userId });
+      const ownerId = newUuid();
+      const record = MemoryFactory.create({ ownerId });
+      mocks.memory.get.mockResolvedValue(getForMemory(record));
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
 
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
+      const response = await sut.get({ ...factory.auth({ user: { id: ownerId } }), hideNsfwAssets: true }, record.id);
 
-      await expect(
-        sut.get({ ...factory.auth({ user: { id: userId } }), hideNsfwAssets: true }, memory.id),
-      ).resolves.toMatchObject({
-        id: memory.id,
-      });
-
-      expect(mocks.memory.get).toHaveBeenCalledWith(memory.id, {
+      expect(response).toMatchObject({ id: record.id });
+      expect(mocks.memory.get).toHaveBeenCalledWith(record.id, {
         excludeNsfw: true,
         excludePersonIds: [],
         excludePetIds: [],
       });
       expect(mocks.access.memory.checkOwnerAccess).toHaveBeenCalledWith(
-        memory.ownerId,
-        new Set([memory.id]),
+        record.ownerId,
+        new Set([record.id]),
         true,
         undefined,
       );
     });
   });
 
-  describe('create', () => {
-    it('should skip assets the user does not have access to', async () => {
-      const [assetId, userId] = newUuids();
-      const memory = MemoryFactory.create({ ownerId: userId });
+  describe('creating memories', () => {
+    it('omits asset IDs the caller does not own', async () => {
+      const [unownedAssetId, ownerId] = newUuids();
+      const draft = MemoryFactory.create({ ownerId });
+      const mapped = getForMemory(draft);
+      const memRepo = mocks.memory;
+      memRepo.create.mockResolvedValue(mapped);
+      memRepo.get.mockResolvedValue(mapped);
 
-      mocks.memory.create.mockResolvedValue(getForMemory(memory));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
+      const created = await sut.create(factory.auth({ user: { id: ownerId } }), {
+        type: draft.type,
+        data: draft.data as OnThisDayData,
+        memoryAt: draft.memoryAt,
+        isSaved: draft.isSaved,
+        assetIds: [unownedAssetId],
+      });
 
-      await expect(
-        sut.create(factory.auth({ user: { id: userId } }), {
-          type: memory.type,
-          data: memory.data as OnThisDayData,
-          memoryAt: memory.memoryAt,
-          isSaved: memory.isSaved,
-          assetIds: [assetId],
-        }),
-      ).resolves.toMatchObject({ assets: [] });
-
-      expect(mocks.memory.create).toHaveBeenCalledWith(
-        {
-          type: memory.type,
-          data: memory.data,
-          ownerId: memory.ownerId,
-          memoryAt: memory.memoryAt,
-          isSaved: memory.isSaved,
-        },
-        new Set(),
-      );
+      expect(created).toMatchObject({ assets: [] });
+      const expectedPayload = {
+        type: draft.type,
+        data: draft.data,
+        ownerId: draft.ownerId,
+        memoryAt: draft.memoryAt,
+        isSaved: draft.isSaved,
+      };
+      expect(memRepo.create).toHaveBeenCalledWith(expectedPayload, new Set<string>());
     });
 
-    it('should create a memory', async () => {
-      const [assetId, userId] = newUuids();
-      const asset = AssetFactory.create({ id: assetId, ownerId: userId });
-      const memory = MemoryFactory.from().asset(asset).build();
+    it('persists a memory together with permitted assets', async () => {
+      const [ownedAssetId, ownerId] = newUuids();
+      const ownedAsset = AssetFactory.create({ id: ownedAssetId, ownerId });
+      const draft = MemoryFactory.from().asset(ownedAsset).build();
+      const mapped = getForMemory(draft);
+      const memRepo = mocks.memory;
 
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.memory.create.mockResolvedValue(getForMemory(memory));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([ownedAsset.id]));
+      memRepo.create.mockResolvedValue(mapped);
+      memRepo.get.mockResolvedValue(mapped);
 
-      await expect(
-        sut.create(factory.auth({ user: { id: userId } }), {
-          type: memory.type,
-          data: memory.data as OnThisDayData,
-          assetIds: memory.assets.map((asset) => asset.id),
-          memoryAt: memory.memoryAt,
-        }),
-      ).resolves.toBeDefined();
+      const created = await sut.create(factory.auth({ user: { id: ownerId } }), {
+        type: draft.type,
+        data: draft.data as OnThisDayData,
+        assetIds: draft.assets.map(({ id }) => id),
+        memoryAt: draft.memoryAt,
+      });
 
-      expect(mocks.memory.create).toHaveBeenCalledWith(
-        expect.objectContaining({ ownerId: userId }),
-        new Set([assetId]),
-      );
+      expect(created).toBeDefined();
+      expect(memRepo.create).toHaveBeenCalledWith(expect.objectContaining({ ownerId }), new Set([ownedAssetId]));
     });
 
-    it('should create a memory without assets', async () => {
-      const memory = MemoryFactory.create();
+    it('persists a memory when no asset IDs are provided', async () => {
+      const draft = MemoryFactory.create();
+      const mapped = getForMemory(draft);
+      const memRepo = mocks.memory;
+      memRepo.create.mockResolvedValue(mapped);
+      memRepo.get.mockResolvedValue(mapped);
 
-      mocks.memory.create.mockResolvedValue(getForMemory(memory));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
+      const created = await sut.create(factory.auth(), {
+        type: draft.type,
+        data: draft.data as OnThisDayData,
+        memoryAt: draft.memoryAt,
+      });
 
-      await expect(
-        sut.create(factory.auth(), {
-          type: memory.type,
-          data: memory.data as OnThisDayData,
-          memoryAt: memory.memoryAt,
-        }),
-      ).resolves.toBeDefined();
+      expect(created).toBeDefined();
     });
   });
 
-  describe('update', () => {
-    it('should require access', async () => {
-      await expect(sut.update(factory.auth(), 'not-found', { isSaved: true })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-
-      expect(mocks.memory.update).not.toHaveBeenCalled();
+  describe('updating memories', () => {
+    it('rejects update when ownership check fails', async () => {
+      const memRepo = mocks.memory;
+      const call = sut.update(factory.auth(), 'missing-memory', { isSaved: true });
+      await expect(call).rejects.toBeInstanceOf(BadRequestException);
+      expect(memRepo.update).not.toHaveBeenCalled();
     });
 
-    it('should update a memory', async () => {
-      const memory = MemoryFactory.create();
+    it('applies field changes for an owned memory', async () => {
+      const record = MemoryFactory.create();
+      const mapped = getForMemory(record);
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+      memRepo.get.mockResolvedValue(mapped);
+      memRepo.update.mockResolvedValue(mapped);
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
-      mocks.memory.update.mockResolvedValue(getForMemory(memory));
+      const updated = await sut.update(factory.auth(), record.id, { isSaved: true });
 
-      await expect(sut.update(factory.auth(), memory.id, { isSaved: true })).resolves.toBeDefined();
-
-      expect(mocks.memory.update).toHaveBeenCalledWith(memory.id, expect.objectContaining({ isSaved: true }));
+      expect(updated).toBeDefined();
+      expect(memRepo.update).toHaveBeenCalledWith(record.id, expect.objectContaining({ isSaved: true }));
     });
 
     it('should hide private NSFW assets from updated memory responses when requested', async () => {
-      const memory = MemoryFactory.create();
+      const record = MemoryFactory.create();
+      const mapped = getForMemory(record);
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+      memRepo.get.mockResolvedValue(mapped);
+      memRepo.update.mockResolvedValue(mapped);
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
-      mocks.memory.update.mockResolvedValue(getForMemory(memory));
+      const updated = await sut.update({ ...factory.auth(), hideNsfwAssets: true }, record.id, { isSaved: true });
 
-      await expect(
-        sut.update({ ...factory.auth(), hideNsfwAssets: true }, memory.id, { isSaved: true }),
-      ).resolves.toBeDefined();
-
-      expect(mocks.memory.update).toHaveBeenCalledWith(memory.id, expect.objectContaining({ isSaved: true }), {
+      expect(updated).toBeDefined();
+      expect(memRepo.update).toHaveBeenCalledWith(record.id, expect.objectContaining({ isSaved: true }), {
         excludeNsfw: true,
         excludePersonIds: [],
         excludePetIds: [],
@@ -1232,141 +1228,136 @@ describe(MemoryService.name, () => {
     });
   });
 
-  describe('remove', () => {
-    it('should require access', async () => {
-      await expect(sut.remove(factory.auth(), newUuid())).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.memory.delete).not.toHaveBeenCalled();
+  describe('removing memories', () => {
+    it('rejects deletion when ownership check fails', async () => {
+      const memRepo = mocks.memory;
+      const call = sut.remove(factory.auth(), newUuid());
+      await expect(call).rejects.toBeInstanceOf(BadRequestException);
+      expect(memRepo.delete).not.toHaveBeenCalled();
     });
 
-    it('should delete a memory', async () => {
-      const memoryId = newUuid();
+    it('deletes an owned memory by ID', async () => {
+      const targetId = newUuid();
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([targetId]));
+      memRepo.delete.mockResolvedValue();
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memoryId]));
-      mocks.memory.delete.mockResolvedValue();
-
-      await expect(sut.remove(factory.auth(), memoryId)).resolves.toBeUndefined();
-
-      expect(mocks.memory.delete).toHaveBeenCalledWith(memoryId);
+      await expect(sut.remove(factory.auth(), targetId)).resolves.toBeUndefined();
+      expect(memRepo.delete).toHaveBeenCalledWith(targetId);
     });
 
     it('removes the private archives of its exports with the memory', async () => {
       const auth = factory.auth();
-      const memoryId = newUuid();
-      const ready = newUuid();
-      const running = newUuid();
+      const targetId = newUuid();
+      const finishedRunId = newUuid();
+      const activeRunId = newUuid();
+      const memRepo = mocks.memory;
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memoryId]));
-      mocks.memory.searchExports.mockResolvedValue([
-        { id: ready, ownerId: auth.user.id, path: `/data/exports/${ready}.zip` },
-        { id: running, ownerId: auth.user.id, path: null },
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([targetId]));
+      memRepo.searchExports.mockResolvedValue([
+        { id: finishedRunId, ownerId: auth.user.id, path: `/data/exports/${finishedRunId}.zip` },
+        { id: activeRunId, ownerId: auth.user.id, path: null },
       ] as any);
-      mocks.memory.delete.mockResolvedValue();
+      memRepo.delete.mockResolvedValue();
 
-      await sut.remove(auth, memoryId);
+      await sut.remove(auth, targetId);
 
-      expect(mocks.memory.searchExports).toHaveBeenCalledWith(auth.user.id, { memoryId });
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(`/data/exports/${ready}.zip`);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(expect.stringContaining(`${running}.zip.partial`));
-      expect(mocks.memory.delete).toHaveBeenCalledWith(memoryId);
+      expect(memRepo.searchExports).toHaveBeenCalledWith(auth.user.id, { memoryId: targetId });
+      expect(mocks.storage.unlink).toHaveBeenCalledWith(`/data/exports/${finishedRunId}.zip`);
+      expect(mocks.storage.unlink).toHaveBeenCalledWith(expect.stringContaining(`${activeRunId}.zip.partial`));
+      expect(memRepo.delete).toHaveBeenCalledWith(targetId);
     });
   });
 
-  describe('addAssets', () => {
-    it('should require memory access', async () => {
-      const [memoryId, assetId] = newUuids();
-
-      await expect(sut.addAssets(factory.auth(), memoryId, { ids: [assetId] })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-
-      expect(mocks.memory.addAssetIds).not.toHaveBeenCalled();
+  describe('adding assets to a memory', () => {
+    it('rejects when caller lacks permission on the memory', async () => {
+      const [targetMemoryId, candidateAssetId] = newUuids();
+      const memRepo = mocks.memory;
+      const call = sut.addAssets(factory.auth(), targetMemoryId, { ids: [candidateAssetId] });
+      await expect(call).rejects.toBeInstanceOf(BadRequestException);
+      expect(memRepo.addAssetIds).not.toHaveBeenCalled();
     });
 
-    it('should require asset access', async () => {
-      const assetId = newUuid();
-      const memory = MemoryFactory.create();
+    it('reports no_permission for assets the caller cannot access', async () => {
+      const forbiddenAssetId = newUuid();
+      const record = MemoryFactory.create();
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+      memRepo.get.mockResolvedValue(getForMemory(record));
+      memRepo.getAssetIds.mockResolvedValue(new Set());
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
-      mocks.memory.getAssetIds.mockResolvedValue(new Set());
+      const outcomes = await sut.addAssets(factory.auth(), record.id, { ids: [forbiddenAssetId] });
 
-      await expect(sut.addAssets(factory.auth(), memory.id, { ids: [assetId] })).resolves.toEqual([
-        { error: 'no_permission', id: assetId, success: false },
-      ]);
-
-      expect(mocks.memory.addAssetIds).not.toHaveBeenCalled();
+      expect(outcomes).toEqual([{ error: 'no_permission', id: forbiddenAssetId, success: false }]);
+      expect(memRepo.addAssetIds).not.toHaveBeenCalled();
     });
 
-    it('should skip assets already in the memory', async () => {
-      const asset = AssetFactory.create();
-      const memory = MemoryFactory.from().asset(asset).build();
+    it('reports duplicate when the asset is already linked to the memory', async () => {
+      const existingAsset = AssetFactory.create();
+      const record = MemoryFactory.from().asset(existingAsset).build();
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+      memRepo.get.mockResolvedValue(getForMemory(record));
+      memRepo.getAssetIds.mockResolvedValue(new Set([existingAsset.id]));
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
-      mocks.memory.getAssetIds.mockResolvedValue(new Set([asset.id]));
+      const outcomes = await sut.addAssets(factory.auth(), record.id, { ids: [existingAsset.id] });
 
-      await expect(sut.addAssets(factory.auth(), memory.id, { ids: [asset.id] })).resolves.toEqual([
-        { error: 'duplicate', id: asset.id, success: false },
-      ]);
-
-      expect(mocks.memory.addAssetIds).not.toHaveBeenCalled();
+      expect(outcomes).toEqual([{ error: 'duplicate', id: existingAsset.id, success: false }]);
+      expect(memRepo.addAssetIds).not.toHaveBeenCalled();
     });
 
-    it('should add assets', async () => {
-      const assetId = newUuid();
-      const memory = MemoryFactory.create();
+    it('attaches permitted new assets to the memory', async () => {
+      const newAssetId = newUuid();
+      const record = MemoryFactory.create();
+      const mapped = getForMemory(record);
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([newAssetId]));
+      memRepo.get.mockResolvedValue(mapped);
+      memRepo.update.mockResolvedValue(mapped);
+      memRepo.getAssetIds.mockResolvedValue(new Set());
+      memRepo.addAssetIds.mockResolvedValue();
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
-      mocks.memory.get.mockResolvedValue(getForMemory(memory));
-      mocks.memory.update.mockResolvedValue(getForMemory(memory));
-      mocks.memory.getAssetIds.mockResolvedValue(new Set());
-      mocks.memory.addAssetIds.mockResolvedValue();
+      const outcomes = await sut.addAssets(factory.auth(), record.id, { ids: [newAssetId] });
 
-      await expect(sut.addAssets(factory.auth(), memory.id, { ids: [assetId] })).resolves.toEqual([
-        { id: assetId, success: true },
-      ]);
-
-      expect(mocks.memory.addAssetIds).toHaveBeenCalledWith(memory.id, [assetId]);
+      expect(outcomes).toEqual([{ id: newAssetId, success: true }]);
+      expect(memRepo.addAssetIds).toHaveBeenCalledWith(record.id, [newAssetId]);
     });
   });
 
-  describe('removeAssets', () => {
-    it('should require memory access', async () => {
-      await expect(sut.removeAssets(factory.auth(), 'not-found', { ids: ['asset1'] })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-
-      expect(mocks.memory.removeAssetIds).not.toHaveBeenCalled();
+  describe('removing assets from a memory', () => {
+    it('rejects when caller lacks permission on the memory', async () => {
+      const memRepo = mocks.memory;
+      const call = sut.removeAssets(factory.auth(), 'missing-memory', { ids: ['asset-1'] });
+      await expect(call).rejects.toBeInstanceOf(BadRequestException);
+      expect(memRepo.removeAssetIds).not.toHaveBeenCalled();
     });
 
-    it('should skip assets not in the memory', async () => {
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set(['memory1']));
-      mocks.memory.getAssetIds.mockResolvedValue(new Set());
+    it('reports not_found for assets absent from the memory', async () => {
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set(['memory-1']));
+      memRepo.getAssetIds.mockResolvedValue(new Set());
 
-      await expect(sut.removeAssets(factory.auth(), 'memory1', { ids: ['not-found'] })).resolves.toEqual([
-        { error: 'not_found', id: 'not-found', success: false },
-      ]);
+      const outcomes = await sut.removeAssets(factory.auth(), 'memory-1', { ids: ['absent-asset'] });
 
-      expect(mocks.memory.removeAssetIds).not.toHaveBeenCalled();
+      expect(outcomes).toEqual([{ error: 'not_found', id: 'absent-asset', success: false }]);
+      expect(memRepo.removeAssetIds).not.toHaveBeenCalled();
     });
 
-    it('should remove assets', async () => {
-      const memory = MemoryFactory.create();
-      const asset = AssetFactory.create();
+    it('detaches existing assets from the memory', async () => {
+      const record = MemoryFactory.create();
+      const linkedAsset = AssetFactory.create();
+      const memRepo = mocks.memory;
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([linkedAsset.id]));
+      memRepo.getAssetIds.mockResolvedValue(new Set([linkedAsset.id]));
+      memRepo.removeAssetIds.mockResolvedValue();
+      memRepo.update.mockResolvedValue(getForMemory(record));
 
-      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.memory.getAssetIds.mockResolvedValue(new Set([asset.id]));
-      mocks.memory.removeAssetIds.mockResolvedValue();
-      mocks.memory.update.mockResolvedValue(getForMemory(memory));
+      const outcomes = await sut.removeAssets(factory.auth(), record.id, { ids: [linkedAsset.id] });
 
-      await expect(sut.removeAssets(factory.auth(), memory.id, { ids: [asset.id] })).resolves.toEqual([
-        { id: asset.id, success: true },
-      ]);
-
-      expect(mocks.memory.removeAssetIds).toHaveBeenCalledWith(memory.id, [asset.id]);
+      expect(outcomes).toEqual([{ id: linkedAsset.id, success: true }]);
+      expect(memRepo.removeAssetIds).toHaveBeenCalledWith(record.id, [linkedAsset.id]);
     });
   });
 

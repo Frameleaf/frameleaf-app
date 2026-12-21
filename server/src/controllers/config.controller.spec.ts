@@ -9,66 +9,65 @@ import { SystemConfigService } from 'src/services/system-config.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
 
-/** Returns a full config that passes Zod validation (required URLs and min lengths). */
-function validConfig() {
-  const config = cloneDeep(defaults) as typeof defaults & {
+const buildValidConfig = () => {
+  const cfg = cloneDeep(defaults) as typeof defaults & {
     oauth: { mobileRedirectUri: string };
     notifications: { smtp: { from: string; transport: { host: string } } };
     server: { externalDomain: string };
   };
-  config.oauth.mobileRedirectUri ||= 'https://example.com';
-  config.server.externalDomain ||= 'https://example.com';
-  config.notifications.smtp.from ||= 'noreply@example.com';
-  config.notifications.smtp.transport.host ||= 'localhost';
-  return config;
-}
+  cfg.oauth.mobileRedirectUri ||= 'https://example.com';
+  cfg.server.externalDomain ||= 'https://example.com';
+  cfg.notifications.smtp.from ||= 'noreply@example.com';
+  cfg.notifications.smtp.transport.host ||= 'localhost';
+  return cfg;
+};
 
-describe('config controllers', () => {
+describe('Config controllers', () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(SystemConfigService);
+  const configService = mockBaseService(SystemConfigService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
     ctx = await controllerSetup(
       [ConfigAdminController, ConfigUserController, ConfigPublicController],
-      [{ provide: SystemConfigService, useValue: service }],
+      [{ provide: SystemConfigService, useValue: configService }],
     );
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    configService.resetAllMocks();
     ctx.reset();
   });
 
-  describe('GET /admin/config', () => {
-    it('should return the full config', async () => {
-      service.getAdminConfig.mockResolvedValue(validConfig());
+  describe('admin config read and write', () => {
+    it('returns full configuration on GET /admin/config', async () => {
+      configService.getAdminConfig.mockResolvedValue(buildValidConfig());
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/admin/config');
+      const res = await client().get('/admin/config');
 
-      expect(status).toBe(200);
-      expect(body.oauth.clientSecret).toBeDefined();
-      expect(body.job.thumbnailGeneration).toBeDefined();
-    });
-  });
-
-  describe('PUT /admin/config', () => {
-    it('should accept a valid config', async () => {
-      service.updateAdminConfig.mockImplementation((dto) => Promise.resolve(dto));
-
-      const { status } = await request(ctx.getHttpServer()).put('/admin/config').send(validConfig());
-
-      expect(status).toBe(200);
+      expect(res.status).toBe(200);
+      expect(res.body.oauth.clientSecret).toBeDefined();
+      expect(res.body.job.thumbnailGeneration).toBeDefined();
     });
 
-    it('should reject an invalid config', async () => {
-      const config = validConfig();
-      config.nightlyTasks.startTime = 'invalid';
+    it('accepts a valid configuration payload on PUT /admin/config', async () => {
+      configService.updateAdminConfig.mockImplementation((dto) => Promise.resolve(dto));
 
-      const { status, body } = await request(ctx.getHttpServer()).put('/admin/config').send(config);
+      const res = await client().put('/admin/config').send(buildValidConfig());
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      expect(res.status).toBe(200);
+    });
+
+    it('rejects invalid nightlyTasks.startTime on PUT /admin/config', async () => {
+      const cfg = buildValidConfig();
+      cfg.nightlyTasks.startTime = 'invalid';
+
+      const res = await client().put('/admin/config').send(cfg);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         errorDto.validationError([
           {
             path: ['nightlyTasks', 'startTime'],
@@ -76,68 +75,64 @@ describe('config controllers', () => {
           },
         ]),
       );
-      expect(service.updateAdminConfig).not.toHaveBeenCalled();
+      expect(configService.updateAdminConfig).not.toHaveBeenCalled();
     });
   });
 
-  describe('credentials (FL-67)', () => {
-    it('should list whether each credential is stored', async () => {
-      service.getCredentials.mockResolvedValue([{ name: ConfigCredential.SmtpPassword, configured: true }]);
+  describe('admin credentials endpoints', () => {
+    it('lists stored credential status flags', async () => {
+      configService.getCredentials.mockResolvedValue([{ name: ConfigCredential.SmtpPassword, configured: true }]);
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/admin/config/credentials');
+      const res = await client().get('/admin/config/credentials');
 
-      expect(status).toBe(200);
-      expect(body).toEqual([{ name: 'smtp-password', configured: true }]);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([{ name: 'smtp-password', configured: true }]);
     });
 
-    it('should replace a credential with the value sent', async () => {
-      service.setCredential.mockResolvedValue({ name: ConfigCredential.OAuthClientSecret, configured: true });
+    it('updates a named credential', async () => {
+      configService.setCredential.mockResolvedValue({ name: ConfigCredential.OAuthClientSecret, configured: true });
 
-      const { status, body } = await request(ctx.getHttpServer())
-        .put('/admin/config/credentials/oauth-client-secret')
-        .send({ value: 'new-secret' });
+      const res = await client().put('/admin/config/credentials/oauth-client-secret').send({ value: 'new-secret' });
 
-      expect(status).toBe(200);
-      expect(body).toEqual({ name: 'oauth-client-secret', configured: true });
-      expect(service.setCredential).toHaveBeenCalledWith(undefined, ConfigCredential.OAuthClientSecret, {
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ name: 'oauth-client-secret', configured: true });
+      expect(configService.setCredential).toHaveBeenCalledWith(undefined, ConfigCredential.OAuthClientSecret, {
         value: 'new-secret',
       });
     });
 
-    it('should reject a blank credential value', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put('/admin/config/credentials/smtp-password')
-        .send({ value: ' '.repeat(3) });
+    it.each([
+      {
+        label: 'whitespace-only secret',
+        path: '/admin/config/credentials/smtp-password',
+        payload: { value: ' '.repeat(3) },
+      },
+      {
+        label: 'unrecognized credential key',
+        path: '/admin/config/credentials/database-password',
+        payload: { value: 'secret' },
+      },
+    ])('rejects credential update with $label', async ({ path, payload }) => {
+      const res = await client().put(path).send(payload);
 
-      expect(status).toBe(400);
-      expect(service.setCredential).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(configService.setCredential).not.toHaveBeenCalled();
     });
 
-    it('should reject an unknown credential name', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put('/admin/config/credentials/database-password')
-        .send({ value: 'secret' });
+    it('clears a stored credential on DELETE', async () => {
+      configService.clearCredential.mockResolvedValue({ name: ConfigCredential.OAuthClientSecret, configured: false });
 
-      expect(status).toBe(400);
-      expect(service.setCredential).not.toHaveBeenCalled();
-    });
+      const res = await client().delete('/admin/config/credentials/oauth-client-secret');
 
-    it('should clear a credential', async () => {
-      service.clearCredential.mockResolvedValue({ name: ConfigCredential.OAuthClientSecret, configured: false });
-
-      const { status, body } = await request(ctx.getHttpServer()).delete(
-        '/admin/config/credentials/oauth-client-secret',
-      );
-
-      expect(status).toBe(200);
-      expect(body).toEqual({ name: 'oauth-client-secret', configured: false });
-      expect(service.clearCredential).toHaveBeenCalledWith(undefined, ConfigCredential.OAuthClientSecret);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ name: 'oauth-client-secret', configured: false });
+      expect(configService.clearCredential).toHaveBeenCalledWith(undefined, ConfigCredential.OAuthClientSecret);
     });
   });
 
-  describe('GET /admin/config/history (FL-66)', () => {
-    it('should return the settings change history', async () => {
-      const history = {
+  describe('admin config history and optimistic revisioning', () => {
+    it('returns recorded configuration history entries', async () => {
+      const historyPayload = {
         entries: [
           {
             id: 'entry-1',
@@ -152,107 +147,94 @@ describe('config controllers', () => {
           },
         ],
       };
-      service.getConfigHistory.mockResolvedValue(history);
+      configService.getConfigHistory.mockResolvedValue(historyPayload);
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/admin/config/history');
+      const res = await client().get('/admin/config/history');
 
-      expect(status).toBe(200);
-      expect(body).toEqual(history);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(historyPayload);
     });
-  });
 
-  describe('GET /admin/config/revision (FL-66)', () => {
-    it('should return the saved config with its revision', async () => {
-      service.getAdminConfigWithRevision.mockResolvedValue({ config: validConfig(), revision: 'abc123' });
+    it('returns current configuration along with its revision token', async () => {
+      configService.getAdminConfigWithRevision.mockResolvedValue({ config: buildValidConfig(), revision: 'abc123' });
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/admin/config/revision');
+      const res = await client().get('/admin/config/revision');
 
-      expect(status).toBe(200);
-      expect(body.revision).toBe('abc123');
-      expect(body.config.trash).toEqual(defaults.trash);
+      expect(res.status).toBe(200);
+      expect(res.body.revision).toBe('abc123');
+      expect(res.body.config.trash).toEqual(defaults.trash);
     });
-  });
 
-  describe('PUT /admin/config/revision (FL-66)', () => {
-    it('should pass the config and the expected revision to the service', async () => {
-      service.updateAdminConfigWithRevision.mockImplementation(({ config }) =>
+    it('forwards config and expectedRevision on PUT /admin/config/revision', async () => {
+      configService.updateAdminConfigWithRevision.mockImplementation(({ config }) =>
         Promise.resolve({ config, revision: 'next' }),
       );
 
-      const { status, body } = await request(ctx.getHttpServer())
+      const res = await client()
         .put('/admin/config/revision')
-        .send({ config: validConfig(), expectedRevision: 'abc123' });
+        .send({ config: buildValidConfig(), expectedRevision: 'abc123' });
 
-      expect(status).toBe(200);
-      expect(body.revision).toBe('next');
-      expect(service.updateAdminConfigWithRevision).toHaveBeenCalledWith(
+      expect(res.status).toBe(200);
+      expect(res.body.revision).toBe('next');
+      expect(configService.updateAdminConfigWithRevision).toHaveBeenCalledWith(
         expect.objectContaining({ expectedRevision: 'abc123' }),
         undefined,
       );
     });
 
-    it('should require the revision the changes were made against', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put('/admin/config/revision')
-        .send({ config: validConfig() });
+    it('rejects PUT /admin/config/revision when expectedRevision is omitted', async () => {
+      const res = await client().put('/admin/config/revision').send({ config: buildValidConfig() });
 
-      expect(status).toBe(400);
-      expect(service.updateAdminConfigWithRevision).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(configService.updateAdminConfigWithRevision).not.toHaveBeenCalled();
     });
 
-    it('should validate the config the same way as PUT /admin/config', async () => {
-      const config = validConfig();
-      config.nightlyTasks.startTime = 'invalid';
+    it('applies full schema validation to config on PUT /admin/config/revision', async () => {
+      const cfg = buildValidConfig();
+      cfg.nightlyTasks.startTime = 'invalid';
 
-      const { status } = await request(ctx.getHttpServer())
-        .put('/admin/config/revision')
-        .send({ config, expectedRevision: 'abc123' });
+      const res = await client().put('/admin/config/revision').send({ config: cfg, expectedRevision: 'abc123' });
 
-      expect(status).toBe(400);
-      expect(service.updateAdminConfigWithRevision).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(configService.updateAdminConfigWithRevision).not.toHaveBeenCalled();
     });
   });
 
-  describe('GET /config', () => {
-    it('should return the properties visible to logged in users', async () => {
-      service.getUserConfig.mockResolvedValue(mapUserConfig(validConfig()));
+  describe('user and public config projections', () => {
+    it('exposes only authenticated-user fields on GET /config', async () => {
+      configService.getUserConfig.mockResolvedValue(mapUserConfig(buildValidConfig()));
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/config');
+      const res = await client().get('/config');
 
-      expect(status).toBe(200);
-      expect(body.image).toEqual({
+      expect(res.status).toBe(200);
+      expect(res.body.image).toEqual({
         thumbnail: { size: defaults.image.thumbnail.size },
         preview: { size: defaults.image.preview.size },
         fullsize: { enabled: defaults.image.fullsize.enabled },
       });
-      expect(body.oauth.clientSecret).toBeUndefined();
-      expect(body.job).toBeUndefined();
+      expect(res.body.oauth.clientSecret).toBeUndefined();
+      expect(res.body.job).toBeUndefined();
     });
-  });
 
-  describe('GET /public/config', () => {
-    it('should return the properties visible to everyone', async () => {
-      service.getPublicConfig.mockResolvedValue(mapPublicConfig(validConfig()));
+    it('exposes only public server and OAuth fields on GET /public/config', async () => {
+      configService.getPublicConfig.mockResolvedValue(mapPublicConfig(buildValidConfig()));
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/public/config');
+      const res = await client().get('/public/config');
 
-      expect(status).toBe(200);
-      // FL-71 (CC-4): the server name is shown to everyone, like the login page message.
-      // FL-426: and how the sign-in page shows that message.
-      expect(body.server).toEqual({
+      expect(res.status).toBe(200);
+      expect(res.body.server).toEqual({
         name: defaults.server.name,
-        // FL-1886: the server's own logo is on the sign-in page too
         logo: defaults.server.logo,
         loginPageMessage: defaults.server.loginPageMessage,
         loginPageMessageFormat: defaults.server.loginPageMessageFormat,
       });
-      expect(body.oauth).toEqual({
+      expect(res.body.oauth).toEqual({
         autoLaunch: defaults.oauth.autoLaunch,
         buttonText: defaults.oauth.buttonText,
         enabled: defaults.oauth.enabled,
       });
-      expect(body.image).toBeUndefined();
-      expect(body.trash).toBeUndefined();
+      expect(res.body.image).toBeUndefined();
+      expect(res.body.trash).toBeUndefined();
     });
   });
 });

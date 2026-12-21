@@ -7,7 +7,7 @@ import { getKyselyConfig } from 'src/utils/database.js';
 
 // Independent of baseline boot: the production model's expressions must be executable PostgreSQL.
 it('creates compound, multi-column and ordered indexes from the canonical model', async () => {
-  const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   endpoint.pathname = '/postgres';
   const admin = postgres(endpoint.href, { max: 1, onnotice: () => {} });
   const name = `baseline_indexes_${randomUUID().replaceAll('-', '')}`;

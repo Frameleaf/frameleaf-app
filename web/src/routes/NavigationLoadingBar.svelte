@@ -1,52 +1,42 @@
 <script lang="ts">
-  /**
-   * The route-change progress line: 2px of the accent on a transparent track at the very top of
-   * the window. It waits a moment before showing so fast navigations never flash it, and fades
-   * out when the page arrives rather than vanishing. Under Reduce Motion the line does not creep:
-   * it appears part-way and fades.
-   */
   import { motionFade, prefersReducedMotion } from '$lib/frameleaf/motion';
   import { DURATION } from '$lib/frameleaf/tokens';
   import { onMount } from 'svelte';
   import { cubicOut } from 'svelte/easing';
-  import { tweened } from 'svelte/motion';
+  import { Tween } from 'svelte/motion';
 
-  let showing = $state(false);
+  const SHOW_DELAY_MS = 100;
+  const TARGET_PERCENT = 90;
 
-  // delay showing any progress for a little bit so very fast loads
-  // do not cause flicker
-  const delay = 100;
-
-  const progress = tweened(0, {
-    duration: 1000,
-    easing: cubicOut,
-  });
-
-  function animate() {
-    showing = true;
-    void progress.set(90, prefersReducedMotion() ? { duration: 0 } : undefined);
-  }
+  let visible = $state(false);
+  const progress = new Tween(0, { duration: 1000, easing: cubicOut });
 
   onMount(() => {
-    const timer = setTimeout(animate, delay);
-    return () => clearTimeout(timer);
+    const timerId = setTimeout(() => {
+      visible = true;
+      void progress.set(TARGET_PERCENT, prefersReducedMotion() ? { duration: 0 } : undefined);
+    }, SHOW_DELAY_MS);
+
+    return () => clearTimeout(timerId);
   });
 </script>
 
-{#if showing}
+{#if visible}
   <div class="fl-nav-progress" aria-hidden="true" out:motionFade|global={{ duration: DURATION.fade }}>
-    <span style:width={`${$progress}%`}></span>
+    <span style:width={`${progress.current}%`}></span>
   </div>
 {/if}
 
 <style>
   .fl-nav-progress {
     position: fixed;
-    inset: 0 0 auto 0;
+    inset-block-start: 0;
+    inset-inline: 0;
     z-index: var(--fl-z-toast);
     height: 2px;
     pointer-events: none;
   }
+
   span {
     display: block;
     height: 100%;

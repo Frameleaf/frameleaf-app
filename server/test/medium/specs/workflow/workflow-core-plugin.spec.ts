@@ -42,35 +42,49 @@ vi.mock('src/utils/public-fetch.js', async (importOriginal) => ({
   fetchAutomationHop: vi.fn(),
 }));
 
-let isInitialized = false;
+const CORE_PLUGIN_DIR = '../packages/plugin-core';
+const CORE_MANIFEST_PATH = `${CORE_PLUGIN_DIR}/manifest.json`;
 
-class WorkflowTestContext extends MediumTestContext<typeof WorkflowExecutionService> {
+type StepSpec = {
+  method: string;
+  config?: WorkflowStepConfig;
+};
+
+type WorkflowSpec = {
+  ownerId: string;
+  trigger: WorkflowTrigger;
+  steps: StepSpec[];
+};
+
+let pluginSynced = false;
+
+class CorePluginHarness extends MediumTestContext<typeof WorkflowExecutionService> {
   constructor(database: Kysely<DB>) {
     super(WorkflowExecutionService, {
       database,
       real: [
         AccessRepository,
         AlbumRepository,
-        // the plugin's album search reads the stored counts (FL-1297)
+        // Album search reads materialized album summary counts (FL-1297).
         AlbumSummaryRepository,
         AssetRepository,
         ClassificationRepository,
         CryptoRepository,
         DatabaseRepository,
-        // the plugin's album search marks supporters among album members
+        // Album search marks supporter badges among album members.
         FrameleafUserLicenseRepository,
         LoggingRepository,
-        // locking sends the update to the owner's unlocked sessions only (FL-1767)
+        // Asset lock notifications are routed only to unlocked owner sessions (FL-1767).
         SessionRepository,
-        // a located item is named after the viewer's own places (FL-949)
+        // Located assets resolve viewer-scoped place labels (FL-949).
         MapRepository,
         PartnerRepository,
-        // assetLock moves an asset into the Locked folder, which re-picks face thumbnails (FL-53)
+        // Moving an asset into the Locked folder triggers face thumbnail re-selection (FL-53).
         PersonRepository,
         PluginRepository,
-        // a step that reads an item with coordinates asks the place pack where it was taken (FL-353)
+        // Coordinate lookups query the place pack for reverse geocoding (FL-353).
         SearchRepository,
-        // album search leaves out smart albums their owner hid (FL-522)
+        // Album search omits owner-hidden smart albums (FL-522).
         SmartAlbumRepository,
         StorageRepository,
         UserRepository,
@@ -80,15 +94,16 @@ class WorkflowTestContext extends MediumTestContext<typeof WorkflowExecutionServ
     });
   }
 
-  async init() {
-    if (isInitialized) {
+  async bootstrapPlugin() {
+    if (pluginSynced) {
       return;
     }
 
-    const mockData = mockEnvData({});
-    mockData.resourcePaths.corePlugin = '../packages/plugin-core';
-    mockData.plugins.external.allow = false;
-    this.getMock(ConfigRepository).getEnv.mockReturnValue(mockData);
+    const env = mockEnvData({});
+    env.resourcePaths.corePlugin = CORE_PLUGIN_DIR;
+    env.plugins.external.allow = false;
+
+    this.getMock(ConfigRepository).getEnv.mockReturnValue(env);
     this.getMock(SystemMetadataRepository).get.mockResolvedValue({
       machineLearning: { imageDescription: { enabled: false }, nsfwDetection: { enabled: false } },
     });
@@ -98,644 +113,617 @@ class WorkflowTestContext extends MediumTestContext<typeof WorkflowExecutionServ
     clearConfigCache();
     await this.sut.onPluginSync();
     await this.sut.onPluginLoad();
-
-    isInitialized = true;
+    pluginSynced = true;
   }
 }
 
-type WorkflowTemplate = {
-  ownerId: string;
-  trigger: WorkflowTrigger;
-  steps: WorkflowTemplateStep[];
-};
+let harness: CorePluginHarness;
 
-type WorkflowTemplateStep = {
-  method: string;
-  config?: WorkflowStepConfig;
-};
+async function registerWorkflow(spec: WorkflowSpec) {
+  const workflowRepo = harness.get(WorkflowRepository);
+  const pluginRepo = harness.get(PluginRepository);
+  const availableMethods = await pluginRepo.getForValidation();
 
-const createWorkflow = async (template: WorkflowTemplate) => {
-  const workflowRepo = ctx.get(WorkflowRepository);
-  const pluginRepo = ctx.get(PluginRepository);
-
-  const methods = await pluginRepo.getForValidation();
-  const steps = template.steps.map((step) => {
-    const pluginMethod = resolveMethod(methods, step.method);
+  const resolvedSteps = spec.steps.map((step) => {
+    const pluginMethod = resolveMethod(availableMethods, step.method);
     if (!pluginMethod) {
       throw new Error(`Plugin method not found: ${step.method}`);
     }
-
     return { ...step, pluginMethod };
   });
 
   const definition = toDefinition({
-    trigger: template.trigger,
-    steps: template.steps.map((step) => ({
+    trigger: spec.trigger,
+    steps: spec.steps.map((step) => ({
       method: step.method,
       config: (step.config ?? null) as Record<string, unknown> | null,
     })),
   });
+
   return workflowRepo.create(
     {
       enabled: true,
-      name: 'Test workflow',
-      description: 'A workflow to test the core plugin',
-      ownerId: template.ownerId,
-      trigger: template.trigger,
+      name: 'Core plugin test workflow',
+      description: 'Medium test workflow for core plugin actions and filters',
+      ownerId: spec.ownerId,
+      trigger: spec.trigger,
     },
     definition,
-    steps.map((step, order) => ({
-      id: definition.steps[order]!.id,
-      order,
+    resolvedSteps.map((step, index) => ({
+      id: definition.steps[index]!.id,
+      order: index,
       enabled: true,
       pluginMethodId: step.pluginMethod.id,
       config: step.config,
     })),
   );
-};
+}
 
-let ctx: WorkflowTestContext;
+async function runAssetWorkflow(workflowId: string, assetId: string) {
+  return harness.sut.handleAssetTrigger({ workflowId, assetId });
+}
+
+function readAsset(assetId: string) {
+  return harness.get(AssetRepository).getById(assetId);
+}
 
 beforeAll(async () => {
   const db = await getKyselyDB();
-  ctx = new WorkflowTestContext(db);
-  await ctx.init();
+  harness = new CorePluginHarness(db);
+  await harness.bootstrapPlugin();
 }, 30_000);
 
-describe('core plugin', () => {
-  describe('validation', () => {
-    it('should have a valid manifest.json', () => {
-      const buffer = readFileSync('../packages/plugin-core/manifest.json');
-      const result = PluginManifestDto.schema.safeParse(JSON.parse(buffer.toString()));
-      if (!result.success) {
-        const issues =
-          'error' in result
-            ? result.error.issues.map((issue) => `  - [${issue.path.join('.')}] ${issue.message}`).join('\n')
+describe('workflow core plugin', () => {
+  describe('manifest schema and template integrity', () => {
+    it('passes manifest validation with unique template names and valid SmartAlbum step references', () => {
+      const parsed = PluginManifestDto.schema.safeParse(JSON.parse(readFileSync(CORE_MANIFEST_PATH, 'utf8')));
+      if (!parsed.success) {
+        const formattedIssues =
+          'error' in parsed
+            ? parsed.error.issues.map((issue) => `  - [${issue.path.join('.')}] ${issue.message}`).join('\n')
             : '';
-        const message = `Invalid packages/plugin-core/manifest.json:\n${issues}`;
-        expect(result.success, message).toBe(true);
+        expect(parsed.success, `Invalid packages/plugin-core/manifest.json:\n${formattedIssues}`).toBe(true);
       }
 
-      expect(result.success).toBe(true);
+      expect(parsed.success).toBe(true);
 
-      const manifest = result.data!;
-      const methods = new Set(manifest.methods.map((method) => `${manifest.name}#${method.name}`));
-      expect(new Set(manifest.templates.map((template) => template.name)).size).toBe(manifest.templates.length);
+      const manifest = parsed.data!;
+      const declaredMethods = new Set(manifest.methods.map((method) => `${manifest.name}#${method.name}`));
+      const uniqueTemplateNames = new Set(manifest.templates.map((template) => template.name));
+      expect(uniqueTemplateNames.size).toBe(manifest.templates.length);
+
       for (const template of manifest.templates) {
         if (!template.uiHints.includes('SmartAlbum')) {
           continue;
         }
         expect(template.steps.length).toBeGreaterThan(0);
-        expect(template.steps.every((step) => methods.has(step.method))).toBe(true);
+        expect(template.steps.every((step) => declaredMethods.has(step.method))).toBe(true);
       }
     });
   });
 
-  describe('assetArchive', () => {
-    it('should archive an asset', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+  describe('assetArchive action', () => {
+    it('moves a timeline asset into archive visibility', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetArchive' }],
+        steps: [{ method: 'frameleaf-plugin-core#assetArchive' }],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
-        visibility: AssetVisibility.Archive,
-      });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ visibility: AssetVisibility.Archive });
     });
 
-    it('should unarchive an asset', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Archive });
+    it('restores an archived asset to the timeline when inverse is enabled', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id, visibility: AssetVisibility.Archive });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetArchive', config: { inverse: true } }],
+        steps: [{ method: 'frameleaf-plugin-core#assetArchive', config: { inverse: true } }],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
-        visibility: AssetVisibility.Timeline,
-      });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ visibility: AssetVisibility.Timeline });
     });
   });
 
-  describe('assetLock', () => {
-    it('should lock an asset', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+  describe('assetLock action', () => {
+    it('records an asset lock while keeping timeline visibility (FL-34)', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetLock' }],
+        steps: [{ method: 'frameleaf-plugin-core#assetLock' }],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-
-      // a lock record (FL-34), never a stored `locked` visibility
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({
         visibility: AssetVisibility.Timeline,
         isLocked: true,
       });
     });
 
-    it('should not expose or unlock a locked asset through an automatic workflow', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
+    it('skips automatic unlock workflows for already locked assets', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetLock', config: { inverse: true } }],
+        steps: [{ method: 'frameleaf-plugin-core#assetLock', config: { inverse: true } }],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBe(
-        JobStatus.Skipped,
-      );
-
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isLocked: true });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBe(JobStatus.Skipped);
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ isLocked: true });
     });
   });
 
-  describe('assetFavorite', () => {
-    it('should favorite an asset', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+  describe('assetFavorite action', () => {
+    it('marks an asset as favorite', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetFavorite' }],
+        steps: [{ method: 'frameleaf-plugin-core#assetFavorite' }],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: true });
     });
 
-    it('should unfavorite an asset', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
+    it('clears favorite status when inverse is enabled', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id, isFavorite: true });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetFavorite', config: { inverse: true } }],
+        steps: [{ method: 'frameleaf-plugin-core#assetFavorite', config: { inverse: true } }],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: false });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: false });
     });
   });
 
-  describe('screenshots collection template', () => {
-    it('collects matching uploads, reuses the owned album, and preserves visibility', async () => {
-      const manifest = PluginManifestDto.schema.parse(
-        JSON.parse(readFileSync('../packages/plugin-core/manifest.json', 'utf8')),
-      );
+  describe('screenshots-collection-smart-album template', () => {
+    it('routes matching uploads into an existing owned album without changing visibility', async () => {
+      const manifest = PluginManifestDto.schema.parse(JSON.parse(readFileSync(CORE_MANIFEST_PATH, 'utf8')));
       const template = manifest.templates.find(({ name }) => name === 'screenshots-collection-smart-album')!;
-      const { user } = await ctx.newUser();
-      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Screenshots' });
-      const workflow = await createWorkflow({
+
+      const { user } = await harness.newUser();
+      const { album } = await harness.newAlbum({ ownerId: user.id, albumName: 'Screenshots' });
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: template.trigger,
-        steps: template.steps.map((step) => ({ ...step, config: (step.config ?? {}) as WorkflowStepConfig })),
+        steps: template.steps.map((step) => ({
+          ...step,
+          config: (step.config ?? {}) as WorkflowStepConfig,
+        })),
       });
-      const { asset: screenshot } = await ctx.newAsset({ ownerId: user.id, originalFileName: 'SCREENSHOT-1.png' });
-      const { asset: photo } = await ctx.newAsset({ ownerId: user.id, originalFileName: 'holiday.jpg' });
-      for (const asset of [screenshot, photo]) {
-        await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id });
-        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
-          visibility: AssetVisibility.Timeline,
-        });
+
+      const { asset: screenshotAsset } = await harness.newAsset({
+        ownerId: user.id,
+        originalFileName: 'SCREENSHOT-1.png',
+      });
+      const { asset: holidayAsset } = await harness.newAsset({
+        ownerId: user.id,
+        originalFileName: 'holiday.jpg',
+      });
+
+      for (const candidate of [screenshotAsset, holidayAsset]) {
+        await runAssetWorkflow(workflow.id, candidate.id);
+        await expect(readAsset(candidate.id)).resolves.toMatchObject({ visibility: AssetVisibility.Timeline });
       }
-      await expect(ctx.get(AlbumRepository).getAll(user.id)).resolves.toHaveLength(1);
-      await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [screenshot.id, photo.id])).resolves.toEqual(
-        new Set([screenshot.id]),
+
+      const albumRepo = harness.get(AlbumRepository);
+      await expect(albumRepo.getAll(user.id)).resolves.toHaveLength(1);
+      await expect(albumRepo.getAssetIds(album.id, [screenshotAsset.id, holidayAsset.id])).resolves.toEqual(
+        new Set([screenshotAsset.id]),
       );
     });
   });
 
-  describe('assetAddToAlbums', () => {
-    it('should create an album by name', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
+  describe('assetAddToAlbums action', () => {
+    it('creates a named album on demand and persists its ID into the workflow step config', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id, isFavorite: true });
 
-      const workflow = await createWorkflow({
-        ownerId: user.id,
-        trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: [], albumName: 'Screenshots' } }],
-      });
-
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-
-      const albums = await ctx.get(AlbumRepository).getAll(user.id);
-      expect(albums).toHaveLength(1);
-
-      const album = albums[0]!;
-      expect(album.albumName).toEqual('Screenshots');
-
-      const updated = await ctx.get(WorkflowRepository).get(workflow.id);
-      expect(updated?.steps[0].config).toEqual({ albumIds: [album.id], albumName: 'Screenshots' });
-
-      await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toContain(asset.id);
-    });
-
-    it('should not use the name when there is an albumId', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
-      const { album } = await ctx.newAlbum({ ownerId: user.id });
-
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
-          { method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: [album.id], albumName: 'Screenshots' } },
+          { method: 'frameleaf-plugin-core#assetAddToAlbums', config: { albumIds: [], albumName: 'Screenshots' } },
         ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
 
-      // counted after the run: the step must not create a "Screenshots" album beside the chosen one
-      const albums = await ctx.get(AlbumRepository).getAll(user.id);
-      expect(albums).toHaveLength(1);
-      expect(albums[0].albumName).toEqual(album.albumName);
-      await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toContain(asset.id);
+      const albumRepo = harness.get(AlbumRepository);
+      const userAlbums = await albumRepo.getAll(user.id);
+      expect(userAlbums).toHaveLength(1);
+
+      const createdAlbum = userAlbums[0]!;
+      expect(createdAlbum.albumName).toBe('Screenshots');
+
+      const persistedWorkflow = await harness.get(WorkflowRepository).get(workflow.id);
+      expect(persistedWorkflow?.steps[0].config).toEqual({
+        albumIds: [createdAlbum.id],
+        albumName: 'Screenshots',
+      });
+      await expect(albumRepo.getAssetIds(createdAlbum.id, [asset.id])).resolves.toContain(asset.id);
     });
 
-    it('should add an asset to an album', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
-      const { album } = await ctx.newAlbum({ ownerId: user.id });
+    it('uses explicit albumIds and ignores albumName when both are configured', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id, isFavorite: true });
+      const { album } = await harness.newAlbum({ ownerId: user.id });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: [album.id] } }],
+        steps: [
+          {
+            method: 'frameleaf-plugin-core#assetAddToAlbums',
+            config: { albumIds: [album.id], albumName: 'Screenshots' },
+          },
+        ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
 
-      await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toContain(asset.id);
+      const albumRepo = harness.get(AlbumRepository);
+      const userAlbums = await albumRepo.getAll(user.id);
+      expect(userAlbums).toHaveLength(1);
+      expect(userAlbums[0].albumName).toBe(album.albumName);
+      await expect(albumRepo.getAssetIds(album.id, [asset.id])).resolves.toContain(asset.id);
     });
 
-    it('should add an asset to multiple albums', async () => {
-      const { user } = await ctx.newUser();
-      const [{ asset }, { album: album1 }, { album: album2 }] = await Promise.all([
-        ctx.newAsset({ ownerId: user.id, isFavorite: true }),
-        ctx.newAlbum({ ownerId: user.id }),
-        ctx.newAlbum({ ownerId: user.id }),
+    it('adds an asset to a single target album', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id, isFavorite: true });
+      const { album } = await harness.newAlbum({ ownerId: user.id });
+
+      const workflow = await registerWorkflow({
+        ownerId: user.id,
+        trigger: WorkflowTrigger.AssetCreate,
+        steps: [{ method: 'frameleaf-plugin-core#assetAddToAlbums', config: { albumIds: [album.id] } }],
+      });
+
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(harness.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toContain(asset.id);
+    });
+
+    it('adds an asset to every album listed in albumIds', async () => {
+      const { user } = await harness.newUser();
+      const [{ asset }, { album: firstAlbum }, { album: secondAlbum }] = await Promise.all([
+        harness.newAsset({ ownerId: user.id, isFavorite: true }),
+        harness.newAlbum({ ownerId: user.id }),
+        harness.newAlbum({ ownerId: user.id }),
       ]);
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: [album1.id, album2.id] } }],
+        steps: [
+          {
+            method: 'frameleaf-plugin-core#assetAddToAlbums',
+            config: { albumIds: [firstAlbum.id, secondAlbum.id] },
+          },
+        ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
 
-      await expect(ctx.get(AlbumRepository).getAssetIds(album1.id, [asset.id])).resolves.toContain(asset.id);
-      await expect(ctx.get(AlbumRepository).getAssetIds(album2.id, [asset.id])).resolves.toContain(asset.id);
+      const albumRepo = harness.get(AlbumRepository);
+      await expect(albumRepo.getAssetIds(firstAlbum.id, [asset.id])).resolves.toContain(asset.id);
+      await expect(albumRepo.getAssetIds(secondAlbum.id, [asset.id])).resolves.toContain(asset.id);
     });
 
-    it('should require album access', async () => {
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
-      const { user: user1 } = await ctx.newUser();
-      const { user: user2 } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user1.id, isFavorite: true });
-      const { album } = await ctx.newAlbum({ ownerId: user2.id });
+    it('fails the workflow when the owner lacks access to the target album', async () => {
+      harness.getMock(JobRepository).queue.mockResolvedValue();
+      const { user: assetOwner } = await harness.newUser();
+      const { user: albumOwner } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: assetOwner.id, isFavorite: true });
+      const { album } = await harness.newAlbum({ ownerId: albumOwner.id });
 
-      const workflow = await createWorkflow({
-        ownerId: user1.id,
+      const workflow = await registerWorkflow({
+        ownerId: assetOwner.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: [album.id] } }],
+        steps: [{ method: 'frameleaf-plugin-core#assetAddToAlbums', config: { albumIds: [album.id] } }],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBe(
-        JobStatus.Failed,
-      );
-
-      await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.not.toContain(asset.id);
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBe(JobStatus.Failed);
+      await expect(harness.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.not.toContain(asset.id);
     });
   });
 
   describe('assetLocationFilter', () => {
-    it('should favorite an asset within a given radius', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, latitude: 49.27335322114536, longitude: -123.10387144078764 });
+    const vancouverCenter = { latitude: 49.28882167994929, longitude: -123.1111530988137 };
 
-      const workflow = await createWorkflow({
+    it('passes assets whose coordinates fall inside the configured radius', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
+      await harness.newExif({ assetId: asset.id, latitude: 49.27335322114536, longitude: -123.10387144078764 });
+
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetMetadataExtraction,
         steps: [
           {
-            method: 'immich-plugin-core#assetLocationFilter',
-            config: { coordinate: { latitude: 49.28882167994929, longitude: -123.1111530988137, radius: 2 } },
+            method: 'frameleaf-plugin-core#assetLocationFilter',
+            config: { coordinate: { ...vancouverCenter, radius: 2 } },
           },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: true });
     });
 
-    it('should not favorite asset outside a given radius', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, latitude: 49.26126605257035, longitude: -123.24895939078196 });
+    it('stops the workflow for assets outside the configured radius', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
+      await harness.newExif({ assetId: asset.id, latitude: 49.26126605257035, longitude: -123.24895939078196 });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetMetadataExtraction,
         steps: [
           {
-            method: 'immich-plugin-core#assetLocationFilter',
-            config: { coordinate: { latitude: 49.28882167994929, longitude: -123.1111530988137, radius: 10 } },
+            method: 'frameleaf-plugin-core#assetLocationFilter',
+            config: { coordinate: { ...vancouverCenter, radius: 10 } },
           },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: false });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: false });
     });
 
-    it('should favorite asset by location name', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, city: 'Vancouver' });
+    it('matches assets by city name in the region filter', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
+      await harness.newExif({ assetId: asset.id, city: 'Vancouver' });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetMetadataExtraction,
         steps: [
           {
-            method: 'immich-plugin-core#assetLocationFilter',
+            method: 'frameleaf-plugin-core#assetLocationFilter',
             config: { region: { city: 'Vancouver' } },
           },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: true });
     });
   });
 
   describe('assetFileFilter', () => {
-    it('should match assets case-insensitively', async () => {
-      const { user } = await ctx.newUser();
-      const [{ asset: asset1 }, { asset: asset2 }] = await Promise.all([
-        ctx.newAsset({ ownerId: user.id, originalFileName: 'exampleFile.png' }),
-        ctx.newAsset({ ownerId: user.id, originalFileName: 'anotherfile.jpg' }),
+    it('evaluates contains patterns case-insensitively on filenames', async () => {
+      const { user } = await harness.newUser();
+      const [{ asset: mixedCase }, { asset: lowerCase }] = await Promise.all([
+        harness.newAsset({ ownerId: user.id, originalFileName: 'exampleFile.png' }),
+        harness.newAsset({ ownerId: user.id, originalFileName: 'anotherfile.jpg' }),
       ]);
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
-          {
-            method: 'immich-plugin-core#assetFileFilter',
-            config: { matchType: 'contains', pattern: 'File' },
-          },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFileFilter', config: { matchType: 'contains', pattern: 'File' } },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await expect(
-        ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset1.id }),
-      ).resolves.toBeUndefined();
-      await expect(
-        ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset2.id }),
-      ).resolves.toBeUndefined();
-      await expect(ctx.get(AssetRepository).getById(asset1.id)).resolves.toMatchObject({ isFavorite: true });
-      await expect(ctx.get(AssetRepository).getById(asset2.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(runAssetWorkflow(workflow.id, mixedCase.id)).resolves.toBeUndefined();
+      await expect(runAssetWorkflow(workflow.id, lowerCase.id)).resolves.toBeUndefined();
+      await expect(readAsset(mixedCase.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(readAsset(lowerCase.id)).resolves.toMatchObject({ isFavorite: true });
     });
 
-    it('should match assets by regex', async () => {
-      const { user } = await ctx.newUser();
-      const [{ asset: asset1 }, { asset: asset2 }] = await Promise.all([
-        ctx.newAsset({ ownerId: user.id, originalFileName: 'exampleFile.png' }),
-        ctx.newAsset({ ownerId: user.id, originalFileName: 'anotherfile.jpg' }),
+    it('evaluates regular expressions against original filenames', async () => {
+      const { user } = await harness.newUser();
+      const [{ asset: pngAsset }, { asset: jpgAsset }] = await Promise.all([
+        harness.newAsset({ ownerId: user.id, originalFileName: 'exampleFile.png' }),
+        harness.newAsset({ ownerId: user.id, originalFileName: 'anotherfile.jpg' }),
       ]);
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
-          {
-            method: 'immich-plugin-core#assetFileFilter',
-            config: { matchType: 'regex', pattern: '.+png' },
-          },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFileFilter', config: { matchType: 'regex', pattern: '.+png' } },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await expect(
-        ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset1.id }),
-      ).resolves.toBeUndefined();
-      await expect(
-        ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset2.id }),
-      ).resolves.toBeUndefined();
-      await expect(ctx.get(AssetRepository).getById(asset1.id)).resolves.toMatchObject({ isFavorite: true });
-      await expect(ctx.get(AssetRepository).getById(asset2.id)).resolves.toMatchObject({ isFavorite: false });
+      await expect(runAssetWorkflow(workflow.id, pngAsset.id)).resolves.toBeUndefined();
+      await expect(runAssetWorkflow(workflow.id, jpgAsset.id)).resolves.toBeUndefined();
+      await expect(readAsset(pngAsset.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(readAsset(jpgAsset.id)).resolves.toMatchObject({ isFavorite: false });
     });
 
-    it('should filter assets by path if specified', async () => {
-      const { user } = await ctx.newUser();
-      const [{ asset: asset1 }, { asset: asset2 }] = await Promise.all([
-        ctx.newAsset({ ownerId: user.id, originalPath: '/library/folder/file1.png' }),
-        ctx.newAsset({ ownerId: user.id, originalPath: '/library/file2.png' }),
+    it('matches against originalPath when usePath is enabled', async () => {
+      const { user } = await harness.newUser();
+      const [{ asset: nestedAsset }, { asset: rootAsset }] = await Promise.all([
+        harness.newAsset({ ownerId: user.id, originalPath: '/library/folder/file1.png' }),
+        harness.newAsset({ ownerId: user.id, originalPath: '/library/file2.png' }),
       ]);
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
           {
-            method: 'immich-plugin-core#assetFileFilter',
+            method: 'frameleaf-plugin-core#assetFileFilter',
             config: { matchType: 'contains', pattern: 'folder', usePath: true },
           },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await expect(
-        ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset1.id }),
-      ).resolves.toBeUndefined();
-      await expect(
-        ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset2.id }),
-      ).resolves.toBeUndefined();
-      await expect(ctx.get(AssetRepository).getById(asset1.id)).resolves.toMatchObject({ isFavorite: true });
-      await expect(ctx.get(AssetRepository).getById(asset2.id)).resolves.toMatchObject({ isFavorite: false });
+      await expect(runAssetWorkflow(workflow.id, nestedAsset.id)).resolves.toBeUndefined();
+      await expect(runAssetWorkflow(workflow.id, rootAsset.id)).resolves.toBeUndefined();
+      await expect(readAsset(nestedAsset.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(readAsset(rootAsset.id)).resolves.toMatchObject({ isFavorite: false });
     });
   });
 
   describe('assetTypeFilter', () => {
-    it('should favorite asset if it is a video', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+    it('passes assets matching an allowed media type', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id, type: AssetType.Video });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
-          {
-            method: 'immich-plugin-core#assetTypeFilter',
-            config: { allowedTypes: ['VIDEO'] },
-          },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'] } },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: true });
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
+      await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: true });
     });
   });
 
   describe('assetTagFilter', () => {
     it.each([
-      { matching: 'any', tags: ['00000000-0000-4000-8000-000000000001'], expected: false },
-      { matching: 'all', tags: ['00000000-0000-4000-8000-000000000001'], expected: false },
-      { matching: 'none', tags: ['00000000-0000-4000-8000-000000000001'], expected: true },
-      { matching: 'any', tags: [], expected: false },
-    ])('does not match absent tags with $matching', async ({ matching, tags, expected }) => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const workflow = await createWorkflow({
-        ownerId: user.id,
-        trigger: WorkflowTrigger.AssetCreate,
-        steps: [
-          { method: 'immich-plugin-core#assetTagFilter', config: { matching, tags } },
-          { method: 'immich-plugin-core#assetFavorite' },
-        ],
-      });
+      { matching: 'any', tags: ['00000000-0000-4000-8000-000000000001'], expectedFavorite: false },
+      { matching: 'all', tags: ['00000000-0000-4000-8000-000000000001'], expectedFavorite: false },
+      { matching: 'none', tags: ['00000000-0000-4000-8000-000000000001'], expectedFavorite: true },
+      { matching: 'any', tags: [], expectedFavorite: false },
+    ])(
+      'handles untagged assets with matching="$matching" and $tags.length configured tag(s)',
+      async ({ matching, tags, expectedFavorite }) => {
+        const { user } = await harness.newUser();
+        const { asset } = await harness.newAsset({ ownerId: user.id });
 
-      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id });
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: expected });
-    });
+        const workflow = await registerWorkflow({
+          ownerId: user.id,
+          trigger: WorkflowTrigger.AssetCreate,
+          steps: [
+            { method: 'frameleaf-plugin-core#assetTagFilter', config: { matching, tags } },
+            { method: 'frameleaf-plugin-core#assetFavorite' },
+          ],
+        });
+
+        await runAssetWorkflow(workflow.id, asset.id);
+        await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: expectedFavorite });
+      },
+    );
   });
 
   describe('assetDateFilter', () => {
-    it('should favorite assets created during the first 7 days of a specific year and month', async () => {
-      const { user } = await ctx.newUser();
-      const [{ asset: asset1 }, { asset: asset2 }, { asset: asset3 }] = await Promise.all([
-        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-01') }),
-        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-07T23:59:59Z') }),
-        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-08T00:00:00Z') }),
+    it('matches assets strictly within a non-recurring date window', async () => {
+      const { user } = await harness.newUser();
+      const [{ asset: onStart }, { asset: atEnd }, { asset: afterEnd }] = await Promise.all([
+        harness.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-01') }),
+        harness.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-07T23:59:59Z') }),
+        harness.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-08T00:00:00Z') }),
       ]);
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
           {
-            method: 'immich-plugin-core#assetDateFilter',
+            method: 'frameleaf-plugin-core#assetDateFilter',
             config: {
               startDate: { day: 1, month: 4, year: 2000 },
               endDate: { day: 7, month: 4, year: 2000 },
               recurring: false,
             },
           },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset1.id });
-      await expect(ctx.get(AssetRepository).getById(asset1.id)).resolves.toMatchObject({ isFavorite: true });
-
-      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset2.id });
-      await expect(ctx.get(AssetRepository).getById(asset2.id)).resolves.toMatchObject({ isFavorite: true });
-
-      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset3.id });
-      await expect(ctx.get(AssetRepository).getById(asset3.id)).resolves.toMatchObject({ isFavorite: false });
+      for (const [asset, shouldFavorite] of [
+        [onStart, true],
+        [atEnd, true],
+        [afterEnd, false],
+      ] as const) {
+        await runAssetWorkflow(workflow.id, asset.id);
+        await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: shouldFavorite });
+      }
     });
 
-    it('should match recurring dates regardless of the year', async () => {
-      const { user } = await ctx.newUser();
-      const [{ asset: asset1 }, { asset: asset2 }, { asset: asset3 }] = await Promise.all([
-        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2026-03-01') }),
-        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('1998-12-21') }),
-        ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-08T00:00:00Z') }),
+    it('evaluates year-wrapping recurring date ranges across arbitrary years', async () => {
+      const { user } = await harness.newUser();
+      const [{ asset: marchAsset }, { asset: decemberAsset }, { asset: aprilAsset }] = await Promise.all([
+        harness.newAsset({ ownerId: user.id, localDateTime: new Date('2026-03-01') }),
+        harness.newAsset({ ownerId: user.id, localDateTime: new Date('1998-12-21') }),
+        harness.newAsset({ ownerId: user.id, localDateTime: new Date('2000-04-08T00:00:00Z') }),
       ]);
-      await ctx.newAsset({ ownerId: user.id, localDateTime: new Date('2010-06-15') });
+      await harness.newAsset({ ownerId: user.id, localDateTime: new Date('2010-06-15') });
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
           {
-            method: 'immich-plugin-core#assetDateFilter',
+            method: 'frameleaf-plugin-core#assetDateFilter',
             config: {
               startDate: { day: 12, month: 12, year: 2000 },
               endDate: { day: 30, month: 3, year: 2001 },
               recurring: true,
             },
           },
-          {
-            method: 'immich-plugin-core#assetFavorite',
-          },
+          { method: 'frameleaf-plugin-core#assetFavorite' },
         ],
       });
 
-      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset1.id });
-      await expect(ctx.get(AssetRepository).getById(asset1.id)).resolves.toMatchObject({ isFavorite: true });
-
-      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset2.id });
-      await expect(ctx.get(AssetRepository).getById(asset2.id)).resolves.toMatchObject({ isFavorite: true });
-
-      await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset3.id });
-      await expect(ctx.get(AssetRepository).getById(asset3.id)).resolves.toMatchObject({ isFavorite: false });
+      for (const [asset, shouldFavorite] of [
+        [marchAsset, true],
+        [decemberAsset, true],
+        [aprilAsset, false],
+      ] as const) {
+        await runAssetWorkflow(workflow.id, asset.id);
+        await expect(readAsset(asset.id)).resolves.toMatchObject({ isFavorite: shouldFavorite });
+      }
     });
   });
 
-  describe('webhook', () => {
-    it('should trigger a webhook on asset upload', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      // FL-1420: an unsigned step's hops go through the automation address guard
+  describe('webhook action', () => {
+    afterEach(() => {
+      vi.mocked(fetchAutomationHop).mockReset();
+    });
+
+    it('dispatches outbound POST requests via the automation hop guard (FL-1420)', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
       vi.mocked(fetchAutomationHop).mockResolvedValue(new Response('') as never);
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
         steps: [
           {
-            method: 'immich-plugin-core#webhook',
+            method: 'frameleaf-plugin-core#webhook',
             config: { url: 'https://hooks.example.test/upload', method: 'POST' },
           },
         ],
       });
 
-      await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
+      await expect(runAssetWorkflow(workflow.id, asset.id)).resolves.toBeUndefined();
       expect(fetchAutomationHop).toHaveBeenCalledWith(
         'https://hooks.example.test/upload',
         expect.objectContaining({ method: 'POST' }),
@@ -743,28 +731,25 @@ describe('core plugin', () => {
       );
     });
 
-    it('never sends an unsigned webhook to the server itself (FL-1420)', async () => {
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const actual = await vi.importActual<typeof import('src/utils/public-fetch.js')>('src/utils/public-fetch.js');
-      vi.mocked(fetchAutomationHop).mockImplementation(actual.fetchAutomationHop);
+    it('blocks unsigned webhook delivery to localhost (FL-1420)', async () => {
+      const { user } = await harness.newUser();
+      const { asset } = await harness.newAsset({ ownerId: user.id });
+      const realModule = await vi.importActual<typeof import('src/utils/public-fetch.js')>('src/utils/public-fetch.js');
+      vi.mocked(fetchAutomationHop).mockImplementation(realModule.fetchAutomationHop);
 
-      const workflow = await createWorkflow({
+      const workflow = await registerWorkflow({
         ownerId: user.id,
         trigger: WorkflowTrigger.AssetCreate,
-        steps: [{ method: 'immich-plugin-core#webhook', config: { url: 'http://localhost', method: 'POST' } }],
+        steps: [{ method: 'frameleaf-plugin-core#webhook', config: { url: 'http://localhost', method: 'POST' } }],
       });
 
       try {
-        await ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id });
+        await runAssetWorkflow(workflow.id, asset.id);
       } catch {
-        // a refused step may fail the run; what matters is that nothing was sent
+        // Refusing a blocked destination may reject the trigger call; verify the hop itself threw.
       }
-      expect(vi.mocked(fetchAutomationHop).mock.results).toEqual([expect.objectContaining({ type: 'throw' })]);
-    });
 
-    afterEach(() => {
-      vi.mocked(fetchAutomationHop).mockReset();
+      expect(vi.mocked(fetchAutomationHop).mock.results).toEqual([expect.objectContaining({ type: 'throw' })]);
     });
   });
 });

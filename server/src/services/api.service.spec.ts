@@ -3,41 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiService, render } from 'src/services/api.service.js';
 import { stripBasePath } from 'src/utils/base-path.js';
-
-describe(ApiService.name, () => {
-  describe('render', () => {
-    it('should correctly render open graph tags', () => {
-      const output = render('<!-- metadata:tags -->', {
-        title: 'title',
-        description: 'description',
-        imageUrl: 'https://demo.immich.app/api/assets/123',
-      });
-      expect(output).toContain('<meta property="og:title" content="title" />');
-      expect(output).toContain('<meta property="og:description" content="description" />');
-      expect(output).toContain('<meta property="og:image" content="https://demo.immich.app/api/assets/123" />');
-    });
-
-    it('should escape html tags', () => {
-      expect(
-        render('<!-- metadata:tags -->', {
-          title: "<script>console.log('hello')</script>Test",
-          description: 'description',
-        }),
-      ).toContain(
-        '<meta property="og:title" content="&lt;script&gt;console.log(&#39;hello&#39;)&lt;/script&gt;Test" />',
-      );
-    });
-
-    it('should escape quotes', () => {
-      expect(
-        render('<!-- metadata:tags -->', {
-          title: `0;url=https://example.com" http-equiv="refresh`,
-          description: 'description',
-        }),
-      ).toContain('<meta property="og:title" content="0;url=https://example.com&quot; http-equiv=&quot;refresh" />');
-    });
-  });
-
+// ApiService unit suite
+describe('ApiService', runApiServiceSpecs);
+function runApiServiceSpecs() {
   describe('ssr', () => {
     const site = {
       metadataTags: vi.fn((slug: string) =>
@@ -154,4 +122,38 @@ describe(ApiService.name, () => {
       });
     });
   });
-});
+
+  describe('render() metadata tags', runRenderSpecs);
+}
+
+function runRenderSpecs() {
+  const placeholder = '<!-- metadata:tags -->';
+
+  it('injects Open Graph title, description, and image meta elements', () => {
+    const html = render(placeholder, {
+      title: 'Album Title',
+      description: 'Shared memories',
+      imageUrl: 'https://photos.example/api/assets/123',
+    });
+
+    expect(html).toContain('<meta property="og:title" content="Album Title" />');
+    expect(html).toContain('<meta property="og:description" content="Shared memories" />');
+    expect(html).toContain('<meta property="og:image" content="https://photos.example/api/assets/123" />');
+  });
+
+  it.each([
+    {
+      label: 'HTML tags and single quotes',
+      rawTitle: "<script>console.log('hello')</script>Test",
+      escapedTitle: '&lt;script&gt;console.log(&#39;hello&#39;)&lt;/script&gt;Test',
+    },
+    {
+      label: 'double quotes in attributes',
+      rawTitle: '0;url=https://example.com" http-equiv="refresh',
+      escapedTitle: '0;url=https://example.com&quot; http-equiv=&quot;refresh',
+    },
+  ])('escapes $label inside rendered meta attributes', ({ rawTitle, escapedTitle }) => {
+    const html = render(placeholder, { title: rawTitle, description: 'summary' });
+    expect(html).toContain(`<meta property="og:title" content="${escapedTitle}" />`);
+  });
+}

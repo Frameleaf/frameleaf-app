@@ -5,19 +5,20 @@ import {
   getAllAlbums,
   getAssetDevelop,
   getAssetInfo,
-  getStack,
-  updatePerson,
-  removeAssetFromStack,
   getFaces,
+  getStack,
+  removeAssetFromStack,
   updateAsset,
+  updatePerson,
   type AssetResponseDto,
 } from '@frameleaf/sdk';
 import { modalManager, toastManager } from '@frameleaf/ui';
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { get } from 'svelte/store';
-import { getAnimateMock } from '$lib/__mocks__/animate.mock';
-import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getAnimateMock as createAnimateStub } from '$lib/__mocks__/animate.mock';
+import { getResizeObserverMock as createResizeObserverStub } from '$lib/__mocks__/resize-observer.mock';
 import {
   clearRender,
   markRenderReady,
@@ -27,22 +28,29 @@ import { saveEditorContinuity } from '$lib/frameleaf/editor-continuity';
 import { resetPlaybackRevisions, setDevelopPlaybackRevision } from '$lib/frameleaf/playback-revision.svelte';
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-import { authManager } from '$lib/managers/auth-manager.svelte';
+import { authManager as sessionAuth } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { alwaysLoadOriginalVideo } from '$lib/stores/preferences.store';
 import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 // The application-wide socket subscription the layout loads; the viewer only listens to its events.
 import '$lib/stores/websocket';
 import { getAssetUrls, setSharedLink } from '$lib/utils';
-import { renderWithTooltips } from '$tests/helpers';
-import { assetFactory } from '@test-data/factories/asset-factory';
+import { renderWithTooltips as mountWithTooltips } from '$tests/helpers';
+import { assetFactory as buildAssetFactory } from '@test-data/factories/asset-factory';
 import { personFactory } from '@test-data/factories/person-factory';
-import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { preferencesFactory as buildPreferencesFactory } from '@test-data/factories/preferences-factory';
 import { sharedLinkFactory } from '@test-data/factories/shared-link-factory';
-import { userAdminFactory } from '@test-data/factories/user-factory';
+import { userAdminFactory as buildAdminUserFactory } from '@test-data/factories/user-factory';
 import { stubFocusVisible } from '@test-data/focus-visible';
-import AssetViewer from './AssetViewer.svelte';
+import AssetViewerComponent from './AssetViewer.svelte';
 
+const authManager = sessionAuth;
+const renderWithTooltips = mountWithTooltips;
+const assetFactory = buildAssetFactory;
+const preferencesFactory = buildPreferencesFactory;
+const userAdminFactory = buildAdminUserFactory;
+const AssetViewer = AssetViewerComponent;
+// Async deferral helper for viewer specs
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
   let reject!: (reason: Error) => void;
@@ -102,28 +110,20 @@ vi.mock('$lib/components/frameleaf/editor/QuickEditor.svelte', async () => {
   return { default: MockViewerControls };
 });
 
-vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: {
-    init: vi.fn(),
-    loadFeatureFlags: vi.fn(),
-    value: { smartSearch: true, trash: true },
-  } as never,
-}));
-
-vi.mock('$lib/stores/ocr.svelte', () => ({
-  ocrManager: {
-    clear: vi.fn(),
-    getAssetOcr: vi.fn(),
-    hasOcrData: false,
-    showOverlay: false,
-  },
-}));
-
-vi.mock('@frameleaf/sdk', async () => {
-  const sdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
-  return {
-    ...sdk,
-    updateAsset: vi.fn(),
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => {
+  const value = { smartSearch: true, trash: true };
+  return { featureFlagsManager: { init: vi.fn(), loadFeatureFlags: vi.fn(), value } as never };
+});
+vi.mock('$lib/stores/ocr.svelte', () => {
+  const ocrManager = { clear: vi.fn(), getAssetOcr: vi.fn(), hasOcrData: false, showOverlay: false };
+  return { ocrManager };
+});
+vi.mock('@frameleaf/sdk', createSdkMock);
+async function createSdkMock() {
+  const actualSdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
+  const updateAssetStub = vi.fn();
+  return Object.assign({}, actualSdk, {
+    updateAsset: updateAssetStub,
     getFaces: vi.fn().mockResolvedValue([]),
     getAssetInfo: vi.fn(),
     getAssetDevelop: vi.fn().mockResolvedValue({ assetId: 'asset', currentRevisionId: null, revisions: [] }),
@@ -134,38 +134,19 @@ vi.mock('@frameleaf/sdk', async () => {
     updatePerson: vi.fn(),
     // The More menu reads the albums that hold the item, for its "Album cover" entry.
     getAllAlbums: vi.fn().mockResolvedValue([]),
-  };
-});
-
-describe('AssetViewer', () => {
+  });
+}
+// AssetViewer integration suite
+function assetViewerSuite() {
+  beforeAll(installViewerBrowserStubs);
   beforeEach(() => {
     vi.mocked(getAssetDevelop).mockResolvedValue({ assetId: 'asset', currentRevisionId: null, revisions: [] });
     vi.mocked(getFaces).mockResolvedValue([]);
     vi.mocked(getAllAlbums).mockResolvedValue([]);
   });
-
-  beforeAll(() => {
-    Element.prototype.animate = getAnimateMock();
-    vi.stubGlobal('ResizeObserver', getResizeObserverMock());
-  });
-
-  afterEach(async () => {
-    setSharedLink(undefined);
-    alwaysLoadOriginalVideo.set(false);
-    sessionStorage.clear();
-    slideshowStore.slideshowState.set(SlideshowState.None);
-    assetCacheManager.invalidate();
-    authManager.reset();
-    resetPlaybackRevisions();
-    // Toasts mount outside Testing Library's render tree; retire their effects before DOM teardown.
-    await toastManager.unmount();
-    vi.clearAllMocks();
-  });
-
-  afterAll(() => {
-    vi.restoreAllMocks();
-  });
-
+  afterEach(resetViewerTestState);
+  afterAll(() => vi.restoreAllMocks());
+  // Restricted share preview & viewer capabilities
   it('ignores the original-video preference in a restricted owner share preview', async () => {
     const user = userAdminFactory.build();
     authManager.setUser(user);
@@ -271,7 +252,7 @@ describe('AssetViewer', () => {
       );
       slideshowStore.slideshowRepeat.set(kind === 'repeat');
       const view = renderWithTooltips(AssetViewer, {
-        cursor: { current: asset, nextAsset: null, previousAsset: null },
+        cursor: { current: asset, nextAsset: undefined, previousAsset: undefined },
         showNavigation: true,
         onRandom,
       });
@@ -351,7 +332,7 @@ describe('AssetViewer', () => {
       removal.resolve();
       await waitFor(() => expect(onAction).toHaveBeenCalled());
       expect(onClose).not.toHaveBeenCalled();
-      expect(document.querySelector('#immich-asset-viewer')).toHaveAttribute('data-asset-id', replacement.id);
+      expect(document.querySelector('#frameleaf-asset-viewer')).toHaveAttribute('data-asset-id', replacement.id);
     } finally {
       dialog.mockRestore();
     }
@@ -460,7 +441,7 @@ describe('AssetViewer', () => {
     await fireEvent.click(tile);
     await fireEvent.mouseLeave(tile);
     await waitFor(() =>
-      expect(document.querySelector('#immich-asset-viewer')).toHaveAttribute('data-asset-id', member.id),
+      expect(document.querySelector('#frameleaf-asset-viewer')).toHaveAttribute('data-asset-id', member.id),
     );
     expect(screen.getByTestId('viewer-stack-strip').querySelectorAll('[aria-current="true"]')).toHaveLength(1);
   });
@@ -621,7 +602,7 @@ describe('AssetViewer', () => {
 
     renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false });
 
-    expect(document.querySelector('#immich-asset-viewer [data-viewer-hero]')).toBeInTheDocument();
+    expect(document.querySelector('#frameleaf-asset-viewer [data-viewer-hero]')).toBeInTheDocument();
     await waitFor(() => expect(getAssetDevelop).toHaveBeenCalledWith({ id: asset.id }));
     lookup.resolve({ assetId: asset.id, currentRevisionId: null, revisions: [] });
   });
@@ -633,13 +614,13 @@ describe('AssetViewer', () => {
     authManager.setUser(user);
     authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
     const view = renderWithTooltips(AssetViewer, { cursor: { current: first }, showNavigation: false });
-    const hero = document.querySelector('#immich-asset-viewer [data-viewer-hero]');
+    const hero = document.querySelector('#frameleaf-asset-viewer [data-viewer-hero]');
     expect(hero).toBeInTheDocument();
 
     vi.mocked(getAssetDevelop).mockReturnValue(new Promise(() => {}));
     await view.rerender({ componentProps: { cursor: { current: second }, showNavigation: false } });
 
-    expect(document.querySelector('#immich-asset-viewer [data-viewer-hero]')).toBe(hero);
+    expect(document.querySelector('#frameleaf-asset-viewer [data-viewer-hero]')).toBe(hero);
   });
 
   it('says on the photo that a saved edit is being finished, then that it is ready', async () => {
@@ -1425,31 +1406,34 @@ describe('AssetViewer', () => {
     await waitFor(() => expect(onAssetUpdate).toHaveBeenCalledWith(ready));
   });
 
-  it('updates the top bar favorite action after pressing favorite', async () => {
-    const ownerId = 'owner-id';
-    const user = userAdminFactory.build({ id: ownerId });
-    const asset = assetFactory.build({ ownerId, isFavorite: false, isTrashed: false, type: AssetTypeEnum.Image });
-
-    authManager.setUser(user);
-    authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
-
-    vi.mocked(updateAsset).mockResolvedValue({ ...asset, isFavorite: true });
-
-    const { getByLabelText, queryByLabelText } = renderWithTooltips(AssetViewer, {
-      cursor: { current: asset },
-      showNavigation: false,
-    });
-
-    expect(getByLabelText('frameleaf_viewer_add_to_favorites')).toBeInTheDocument();
-    expect(queryByLabelText('frameleaf_viewer_remove_from_favorites')).toBeNull();
-
-    await fireEvent.click(getByLabelText('frameleaf_viewer_add_to_favorites'));
-
-    await waitFor(() =>
-      expect(updateAsset).toHaveBeenCalledWith({ id: asset.id, updateAssetDto: { isFavorite: true } }),
-    );
-    await waitFor(() => expect(getByLabelText('frameleaf_viewer_remove_from_favorites')).toBeInTheDocument());
-  });
+  function topBarFavoriteSuite() {
+    async function verifyTopBarFavoriteToggle() {
+      const owner = userAdminFactory.build({ id: 'favorite-owner-id' });
+      const photo = assetFactory.build({
+        ownerId: owner.id,
+        isFavorite: false,
+        isTrashed: false,
+        type: AssetTypeEnum.Image,
+      });
+      authManager.setUser(owner);
+      const prefs = preferencesFactory.build({ cast: { gCastEnabled: false } });
+      authManager.setPreferences(prefs);
+      vi.mocked(updateAsset).mockResolvedValue({ ...photo, isFavorite: true });
+      const view = renderWithTooltips(AssetViewer, { cursor: { current: photo }, showNavigation: false });
+      const addFavoriteBtn = view.getByLabelText('frameleaf_viewer_add_to_favorites');
+      expect(addFavoriteBtn).toBeInTheDocument();
+      expect(view.queryByLabelText('frameleaf_viewer_remove_from_favorites')).toBeNull();
+      await fireEvent.click(addFavoriteBtn);
+      await waitFor(() => {
+        expect(updateAsset).toHaveBeenCalledWith({ id: photo.id, updateAssetDto: { isFavorite: true } });
+      });
+      await waitFor(() => {
+        expect(view.getByLabelText('frameleaf_viewer_remove_from_favorites')).toBeInTheDocument();
+      });
+    }
+    it('toggles the top bar favorite button label after favoriting an image', verifyTopBarFavoriteToggle);
+  }
+  describe('top bar favorite toggling', topBarFavoriteSuite);
 
   // FL-35 hands-on viewer (apple-style.css:366-407, MediaViewer.jsx:524-578).
   describe('hands-on viewer', () => {
@@ -1459,7 +1443,7 @@ describe('AssetViewer', () => {
       authManager.setUser(user);
       authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
       const view = renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false, ...props });
-      const viewer = view.container.ownerDocument.querySelector<HTMLElement>('#immich-asset-viewer')!;
+      const viewer = view.container.ownerDocument.querySelector<HTMLElement>('#frameleaf-asset-viewer')!;
       const canvas = viewer.querySelector<HTMLElement>('[data-viewer-content]')!;
       return { asset, viewer, canvas };
     };
@@ -1686,7 +1670,7 @@ describe('AssetViewer', () => {
       cursor: { current: asset },
       showNavigation: false,
     });
-    const viewer = container.querySelector<HTMLElement>(':scope #immich-asset-viewer')!;
+    const viewer = container.querySelector<HTMLElement>(':scope #frameleaf-asset-viewer')!;
     const canvas = viewer.querySelector<HTMLElement>(':scope [data-viewer-content]')!;
 
     slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
@@ -1756,7 +1740,7 @@ describe('AssetViewer', () => {
       authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
       const onClose = vi.fn();
       const view = renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false, onClose });
-      return { onClose, view, viewer: view.container.querySelector('#immich-asset-viewer')! };
+      return { onClose, view, viewer: view.container.querySelector('#frameleaf-asset-viewer')! };
     };
     afterEach(() => {
       HTMLElement.prototype.requestFullscreen = saved.request;
@@ -2042,4 +2026,24 @@ describe('AssetViewer', () => {
     expect(onClose).toHaveBeenCalledWith(asset.id);
     await waitFor(() => expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.None));
   });
-});
+}
+
+describe('AssetViewer suite', assetViewerSuite);
+
+function installViewerBrowserStubs() {
+  Element.prototype.animate = createAnimateStub();
+  vi.stubGlobal('ResizeObserver', createResizeObserverStub());
+}
+
+async function resetViewerTestState() {
+  setSharedLink(undefined);
+  alwaysLoadOriginalVideo.set(false);
+  sessionStorage.clear();
+  slideshowStore.slideshowState.set(SlideshowState.None);
+  assetCacheManager.invalidate();
+  authManager.reset();
+  resetPlaybackRevisions();
+  // Toasts mount outside Testing Library's render tree; retire their effects before DOM teardown.
+  await toastManager.unmount();
+  vi.clearAllMocks();
+}

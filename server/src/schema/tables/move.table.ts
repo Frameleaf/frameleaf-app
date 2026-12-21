@@ -1,25 +1,35 @@
-import { Column, PrimaryGeneratedColumn, Table, Unique } from '@frameleaf/sql-tools';
-import type { Generated } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import type { PathType } from 'src/enum.js';
 
-@Table('move_history')
-// path lock (per entity)
-@Unique({ name: 'UQ_entityId_pathType', columns: ['entityId', 'pathType'] })
-// new path lock (global)
-@Unique({ name: 'UQ_newPath', columns: ['newPath'] })
-export class MoveTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+/** Per-entity path move lock. */
+const ENTITY_PATH_TYPE_UNIQUE: sql.UniqueOptions = {
+  name: 'UQ_entityId_pathType',
+  columns: ['entityId', 'pathType'],
+};
 
-  @Column({ type: 'uuid' })
+/** Global destination path uniqueness lock. */
+const DESTINATION_PATH_UNIQUE: sql.UniqueOptions = {
+  name: 'UQ_newPath',
+  columns: ['newPath'],
+};
+
+/** Frameleaf 1.4.0 transactional journal for in-flight storage path migrations. */
+@sql.Table({ name: 'move_history' })
+@sql.Unique(ENTITY_PATH_TYPE_UNIQUE)
+@sql.Unique(DESTINATION_PATH_UNIQUE)
+export class MoveTable {
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
+
+  @sql.Column({ type: 'uuid' })
   entityId!: string;
 
-  @Column({ type: 'character varying' })
+  @sql.Column({ type: 'character varying' })
   pathType!: PathType;
 
-  @Column({ type: 'character varying' })
+  @sql.Column({ type: 'character varying' })
   oldPath!: string;
 
-  @Column({ type: 'character varying' })
+  @sql.Column({ type: 'character varying' })
   newPath!: string;
 }

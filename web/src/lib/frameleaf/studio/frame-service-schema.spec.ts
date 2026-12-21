@@ -155,7 +155,7 @@ describe('one explicitly versioned Studio service schema', () => {
   });
   it('keeps canonical DTO properties/enums bound to the canonical OpenAPI checkpoint', () => {
     const spec = JSON.parse(
-      readFileSync(resolve(import.meta.dirname, '../../../../../open-api/immich-openapi-specs.json'), 'utf8'),
+      readFileSync(resolve(import.meta.dirname, '../../../../../open-api/frameleaf-openapi.json'), 'utf8'),
     );
     const schemas = spec.components.schemas;
     expect(Object.keys(schemas.StudioSourceResolutionRequestDto.properties).sort()).toEqual([

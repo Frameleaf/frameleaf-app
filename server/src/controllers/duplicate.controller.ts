@@ -12,7 +12,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Duplicates)
 @Controller('duplicates')
 export class DuplicateController {
-  constructor(private service: DuplicateService) {}
+  constructor(private readonly duplicateService: DuplicateService) {}
+
+  // =========================================================================
+  // Duplicate Group Discovery
+  // =========================================================================
 
   @Get()
   @Authenticated({ permission: Permission.DuplicateRead })
@@ -22,7 +26,23 @@ export class DuplicateController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getAssetDuplicates(@Auth() auth: AuthDto): Promise<DuplicateResponseDto[]> {
-    return this.service.getDuplicates(auth);
+    return this.duplicateService.getDuplicates(auth);
+  }
+
+  // =========================================================================
+  // Duplicate Resolution & Dismissal
+  // =========================================================================
+
+  @Post('resolve')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.DuplicateDelete })
+  @Endpoint({
+    summary: 'Resolve duplicate groups',
+    description: 'Resolve duplicate groups by synchronizing metadata across assets and deleting/trashing duplicates.',
+    history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
+  })
+  resolveDuplicates(@Auth() auth: AuthDto, @Body() payload: DuplicateResolveDto): Promise<BulkIdResponseDto[]> {
+    return this.duplicateService.resolve(auth, payload);
   }
 
   @Delete()
@@ -33,8 +53,8 @@ export class DuplicateController {
     description: 'Delete multiple duplicate assets specified by their IDs.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteDuplicates(@Auth() auth: AuthDto, @Body() dto: BulkIdsDto): Promise<void> {
-    return this.service.deleteAll(auth, dto);
+  deleteDuplicates(@Auth() auth: AuthDto, @Body() payload: BulkIdsDto): Promise<void> {
+    return this.duplicateService.deleteAll(auth, payload);
   }
 
   @Delete(':id')
@@ -45,19 +65,7 @@ export class DuplicateController {
     description: 'Dismiss a duplicate group by its ID, unlinking all assets in the group without deleting them.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteDuplicate(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
-  }
-
-  @Post('resolve')
-  @HttpCode(HttpStatus.OK)
-  @Authenticated({ permission: Permission.DuplicateDelete })
-  @Endpoint({
-    summary: 'Resolve duplicate groups',
-    description: 'Resolve duplicate groups by synchronizing metadata across assets and deleting/trashing duplicates.',
-    history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
-  })
-  resolveDuplicates(@Auth() auth: AuthDto, @Body() dto: DuplicateResolveDto): Promise<BulkIdResponseDto[]> {
-    return this.service.resolve(auth, dto);
+  deleteDuplicate(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.duplicateService.delete(auth, params.id);
   }
 }

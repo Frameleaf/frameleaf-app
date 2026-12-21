@@ -139,7 +139,7 @@ describe('PostgreSQL readiness before gateway startup', () => {
 
 describe('OpenAPI specification at startup', () => {
   it.each([ApiService, MaintenanceWorkerService])(
-    'serves the specification without writing the tracked file in development (%o)',
+    'serves the specification without writing the tracked file (%o)',
     async (ssr) => {
       const { app, providers } = setup();
       const configRepository = providers.get(ConfigRepository) as { isDev: () => boolean };

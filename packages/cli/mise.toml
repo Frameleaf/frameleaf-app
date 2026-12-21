@@ -50,5 +50,5 @@ run = [
 
 [tasks.checklist]
 run = [
- { task = ":ci-unit" },
+  { task = ":ci-unit" },
 ]

@@ -1,152 +1,161 @@
 <script lang="ts">
   /**
-   * The information panel's inline description editor (FL-36).
-   *
-   * Ported from `DescriptionEditor` in `design/frameleaf/template/src/MediaViewer.jsx`: a
-   * heading with the provenance badge, and a growing text area that commits on blur or
-   * Enter and reverts to the stored description on Escape. The write is the production `updateAsset` change
-   * endpoint — the same one the enrichment card's Accept uses — so a description never
-   * exists only in the panel.
-   *
-   * AI provenance (September 24, MediaViewer.jsx:2574-2592, media-viewer.css:1212-1224): an AI-written
-   * description carries the indigo sparkle and an "AI" badge whose title names the model and, when
-   * the server reported one, its confidence; an owner-written one says "Yours".
-   *
-   * A failed save keeps the typed text on screen and says what can be done about it:
-   * retry replays the same value, a stale asset is reloaded rather than overwritten, and a
-   * rejected or forbidden value gets no false promise of a retry.
+   * Information panel inline description editor with AI/manual provenance badge (FL-36).
+   * Commits on blur or Enter, reverts on Escape, and surfaces inline retry/reload recovery on errors.
    */
-  import { shortcuts } from '$lib/actions/shortcut';
+  import { shortcuts, type ShortcutOptions } from '$lib/actions/shortcut';
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
   import type { DescriptionReview } from '$lib/frameleaf/info-panel';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { getAssetInfo, updateAsset, type AssetResponseDto } from '@frameleaf/sdk';
   import { Icon, Textarea, toastManager } from '@frameleaf/ui';
   import { mdiPencilOutline, mdiShimmer } from '@mdi/js';
-  import { onDestroy, type Snippet } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { fromAction } from 'svelte/attachments';
 
-  interface Props {
+  type DetailPanelDescriptionProps = {
     asset: AssetResponseDto;
     isOwner: boolean;
-    /** How the stored description got there, from the enrichment card's review. */
+    /** Provenance metadata reported by the enrichment card. */
     review?: DescriptionReview | null;
     onAssetRefresh?: (asset: AssetResponseDto) => void;
-    /** FL-707 item 13: the description's AI evidence (who wrote it, rewrite, clear), under the editor. */
+    /** FL-707 item 13: AI evidence controls rendered below the description editor. */
     evidence?: Snippet;
+  };
+
+  const { asset, isOwner, review = null, onAssetRefresh, evidence }: DetailPanelDescriptionProps = $props();
+
+  const fieldId = $props.id();
+
+  const provenanceSource = $derived(review?.source ?? 'none');
+  const confidencePercent = $derived(review?.confidencePercent ?? null);
+  const aiModelSummary = $derived.by(() => {
+    const segments: string[] = [];
+    if (review?.modelName) {
+      segments.push(review.modelName);
+    }
+    if (confidencePercent !== null) {
+      segments.push($t('frameleaf_info_confidence', { values: { percent: confidencePercent } }));
+    }
+    return segments.join(' · ');
+  });
+  const aiTooltip = $derived(
+    aiModelSummary ? `${$t('frameleaf_info_written_by_ai')} · ${aiModelSummary}` : $t('frameleaf_info_written_by_ai'),
+  );
+
+  // Writable derived resets automatically whenever asset or its stored description updates.
+  let draftText = $derived(asset.exifInfo?.description ?? '');
+  let editError = $state<InlineEditFailure | null>(null);
+  let saving = $state(false);
+
+  let mounted = true;
+  let viewEpoch = 0;
+  let trackedAssetId: string | undefined;
+
+  $effect(() => () => {
+    mounted = false;
+  });
+
+  $effect.pre(() => {
+    const currentId = asset.id;
+    if (currentId === trackedAssetId) {
+      return;
+    }
+    trackedAssetId = currentId;
+    viewEpoch += 1;
+    editError = null;
+    saving = false;
+  });
+
+  function guardActiveView() {
+    const epoch = viewEpoch;
+    const isSameSession = authManager.captureSession();
+    return () => mounted && epoch === viewEpoch && isSameSession();
   }
 
-  let { asset, isOwner, review = null, onAssetRefresh, evidence }: Props = $props();
+  async function commitDescription(nextText: string) {
+    const isStillCurrent = guardActiveView();
+    saving = true;
 
-  const inputId = $props.id();
-  const source = $derived(review?.source ?? 'none');
-  /** "Written by AI · model · 87% confident", as the template's badge title. */
-  const confidence = $derived(review?.confidencePercent ?? null);
-  /** The model and its confidence; the visible "AI" already says who wrote it. */
-  const aiModelDetail = $derived(
-    [
-      review?.modelName,
-      confidence === null ? null : $t('frameleaf_info_confidence', { values: { percent: confidence } }),
-    ]
-      .filter(Boolean)
-      .join(' · '),
-  );
-  const aiDetail = $derived([$t('frameleaf_info_written_by_ai'), aiModelDetail].filter(Boolean).join(' · '));
-
-  let description = $derived(asset.exifInfo?.description ?? '');
-  let failure = $state<InlineEditFailure | null>(null);
-  let isSaving = $state(false);
-
-  let alive = true;
-  let generation = 0;
-  let previousAssetId: string | undefined;
-  onDestroy(() => {
-    alive = false;
-  });
-  $effect.pre(() => {
-    if (asset.id === previousAssetId) {
-      return;
-    }
-    previousAssetId = asset.id;
-    generation++;
-    failure = null;
-    isSaving = false;
-  });
-  const captureView = () => {
-    const owner = generation;
-    const isCurrentSession = authManager.captureSession();
-    return () => alive && owner === generation && isCurrentSession();
-  };
-
-  const save = async (value: string) => {
-    const isCurrent = captureView();
-    isSaving = true;
     try {
-      if (!(await saveThroughSpace(asset, { description: value }))) {
-        await updateAsset({ id: asset.id, updateAssetDto: { description: value } });
+      const savedViaSpace = await saveThroughSpace(asset, { description: nextText });
+      if (!savedViaSpace) {
+        await updateAsset({ id: asset.id, updateAssetDto: { description: nextText } });
       }
-      if (!isCurrent()) {
+      if (!isStillCurrent()) {
         return;
       }
-      failure = null;
+      editError = null;
       toastManager.primary($t('asset_description_updated'));
-      // The viewer holds the saved text at once, as rating and tags do, not only once the socket echo lands.
-      onAssetRefresh?.({ ...asset, exifInfo: { ...asset.exifInfo, description: value } });
+      onAssetRefresh?.({ ...asset, exifInfo: { ...asset.exifInfo, description: nextText } });
     } catch (error) {
-      if (!isCurrent()) {
+      if (!isStillCurrent()) {
         return;
       }
-      failure = classifyInlineEditError(error);
+      editError = classifyInlineEditError(error);
       handleError(error, $t('cannot_update_the_description'));
     } finally {
-      if (isCurrent()) {
-        isSaving = false;
+      if (isStillCurrent()) {
+        saving = false;
       }
     }
-  };
+  }
 
-  const handleFocusOut = async () => {
-    const currentDescription = asset.exifInfo?.description ?? '';
-    if (description === currentDescription) {
+  async function handleBlur() {
+    const stored = asset.exifInfo?.description ?? '';
+    if (draftText === stored) {
       return;
     }
-    await save(description);
-  };
+    await commitDescription(draftText);
+  }
 
-  /** A stale asset is reloaded, never rewritten: the panel takes whatever is stored now. */
-  const reload = async () => {
-    const isCurrent = captureView();
+  async function reloadAsset() {
+    const isStillCurrent = guardActiveView();
     try {
-      const updated = await getAssetInfo({ id: asset.id });
-      if (!isCurrent()) {
+      const refreshed = await getAssetInfo({ id: asset.id });
+      if (!isStillCurrent()) {
         return;
       }
-      failure = null;
-      onAssetRefresh?.(updated);
+      editError = null;
+      onAssetRefresh?.(refreshed);
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         handleError(error, $t('frameleaf_info_error_reload_failed'));
       }
     }
-  };
+  }
+
+  const recoveryAction = $derived(editError ? inlineEditRecovery(editError) : null);
+
+  const editorShortcuts = (): ShortcutOptions<HTMLElement | Window>[] => [
+    { shortcut: { key: 'Enter', ctrl: true }, onShortcut: (event) => event.currentTarget.blur() },
+    { shortcut: { key: 'Enter' }, onShortcut: (event) => event.currentTarget.blur() },
+    {
+      shortcut: { key: 'Escape' },
+      onShortcut: (event) => {
+        draftText = asset.exifInfo?.description ?? '';
+        event.currentTarget.blur();
+      },
+    },
+  ];
 </script>
 
 {#if isOwner}
   <section data-testid="frameleaf-info-description">
     <div class="fl-info-heading-row">
-      <h3 class="fl-info-heading"><label for={inputId}>{$t('frameleaf_info_description')}</label></h3>
-      {#if source === 'generated'}
-        <span class="fl-provenance fl-provenance-ai" title={aiDetail} data-testid="frameleaf-description-provenance">
+      <h3 class="fl-info-heading"><label for={fieldId}>{$t('frameleaf_info_description')}</label></h3>
+      {#if provenanceSource === 'generated'}
+        <span class="fl-provenance fl-provenance-ai" title={aiTooltip} data-testid="frameleaf-description-provenance">
           <Icon icon={mdiShimmer} size="12" aria-hidden />
           {$t('frameleaf_info_description_ai')}
-          {#if aiModelDetail}<span class="sr-only">· {aiModelDetail}</span>{/if}
+          {#if aiModelSummary}<span class="sr-only">· {aiModelSummary}</span>{/if}
         </span>
-      {:else if source === 'manual'}
+      {:else if provenanceSource === 'manual'}
         <span
           class="fl-provenance"
           title={$t('frameleaf_info_written_by_you')}
@@ -157,36 +166,29 @@
         </span>
       {/if}
     </div>
+
     <Textarea
-      id={inputId}
-      bind:value={description}
-      class="max-h-40 resize-none border-b border-gray-500 bg-transparent ps-0 ring-0 outline-none focus:border-b-2 focus:border-immich-primary focus:ring-0 dark:bg-transparent dark:focus:border-immich-dark-primary"
+      id={fieldId}
+      bind:value={draftText}
+      class="max-h-40 resize-none border-b border-gray-500 bg-transparent ps-0 ring-0 outline-none focus:border-b-2 focus:border-primary focus:ring-0 dark:bg-transparent"
       rows={1}
       grow
       shape="rectangle"
-      onfocusout={handleFocusOut}
       placeholder={$t('add_a_description')}
       data-testid="autogrow-textarea"
-      {@attach fromAction(shortcuts, () => [
-        { shortcut: { key: 'Enter', ctrl: true }, onShortcut: (e) => e.currentTarget.blur() },
-        { shortcut: { key: 'Enter' }, onShortcut: (e) => e.currentTarget.blur() },
-        {
-          shortcut: { key: 'Escape' },
-          onShortcut: (e) => {
-            description = asset.exifInfo?.description ?? '';
-            e.currentTarget.blur();
-          },
-        },
-      ])}
+      onfocusout={handleBlur}
+      {@attach fromAction(shortcuts, editorShortcuts)}
     />
-    {#if failure}
+
+    {#if editError}
       <ViewerInlineEditError
-        {failure}
-        busy={isSaving}
-        onRetry={inlineEditRecovery(failure) === 'retry' ? () => handlePromiseError(save(description)) : undefined}
-        onReload={inlineEditRecovery(failure) === 'reload' ? () => handlePromiseError(reload()) : undefined}
+        failure={editError}
+        busy={saving}
+        onRetry={recoveryAction === 'retry' ? () => handlePromiseError(commitDescription(draftText)) : undefined}
+        onReload={recoveryAction === 'reload' ? () => handlePromiseError(reloadAsset()) : undefined}
       />
     {/if}
+
     {@render evidence?.()}
   </section>
 {:else}
@@ -195,13 +197,12 @@
       <h3 class="fl-info-heading">{$t('frameleaf_info_description')}</h3>
     </div>
     <p class="w-full text-base wrap-break-word whitespace-pre-line text-black dark:text-white">
-      {description || $t('frameleaf_viewer_no_description')}
+      {draftText || $t('frameleaf_viewer_no_description')}
     </p>
   </section>
 {/if}
 
 <style>
-  /* The description badge (media-viewer.css:1212-1224): AI on the reserved indigo, "Yours" plain. */
   .fl-provenance {
     display: inline-flex;
     align-items: center;

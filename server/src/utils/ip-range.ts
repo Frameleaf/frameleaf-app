@@ -1,29 +1,27 @@
 import validator from 'validator';
 import z from 'zod';
 
-export type IsIPRangeOptions = { requireCIDR?: boolean };
+export type IsIPRangeOptions = {
+  requireCIDR?: boolean;
+};
 
-function isIPOrRange(value: string, options?: IsIPRangeOptions): boolean {
-  const { requireCIDR = true } = options ?? {};
+const INVALID_IP_RANGE_MESSAGE = 'Must be an ip address or ip address range';
 
-  if (validator.isIPRange(value)) {
+const matchesIPOrCIDR = (entry: string, requireCIDR: boolean): boolean => {
+  if (validator.isIPRange(entry)) {
     return true;
   }
 
-  return !requireCIDR && validator.isIP(value);
-}
+  return !requireCIDR && validator.isIP(entry);
+};
 
 /**
- * Zod schema that validates an array of strings as IP addresses or IP/CIDR ranges.
- * When requireCIDR is true (default), plain IPs are rejected; only CIDR ranges are allowed.
- *
- * @example
- * z.string().optional().transform(...).pipe(IsIPRange())
- * @example
- * z.string().optional().transform(...).pipe(IsIPRange({ requireCIDR: false }))
+ * Builds a Zod schema validating string arrays as CIDR ranges (or plain IPs when `requireCIDR` is false).
  */
 export function IsIPRange(options?: IsIPRangeOptions) {
+  const requireCIDR = options?.requireCIDR ?? true;
+
   return z
     .array(z.string())
-    .refine((arr) => arr.every((item) => isIPOrRange(item, options)), 'Must be an ip address or ip address range');
+    .refine((entries) => entries.every((entry) => matchesIPOrCIDR(entry, requireCIDR)), INVALID_IP_RANGE_MESSAGE);
 }

@@ -79,15 +79,19 @@ import { UUIDParamDto } from 'src/validation.js';
 @Controller('people')
 export class PersonController {
   constructor(
-    private service: PersonService,
-    private faceFolderExclusionService: FaceFolderExclusionService,
-    private logger: LoggingRepository,
-    private categoryService: PersonCategoryService,
-    private relationshipService: PersonRelationshipService,
-    private linkService: PersonLinkService,
+    private readonly personService: PersonService,
+    private readonly faceFolderExclusionService: FaceFolderExclusionService,
+    private readonly logger: LoggingRepository,
+    private readonly categoryService: PersonCategoryService,
+    private readonly relationshipService: PersonRelationshipService,
+    private readonly linkService: PersonLinkService,
   ) {
     this.logger.setContext(PersonController.name);
   }
+
+  // ---------------------------------------------------------------------------
+  // People Collection & Bulk Operations
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.PersonRead })
@@ -96,8 +100,8 @@ export class PersonController {
     description: 'Retrieve a list of all people.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getAllPeople(@Auth() auth: AuthDto, @Query() options: PersonSearchDto): Promise<PeopleResponseDto> {
-    return this.service.getAll(auth, options);
+  getAllPeople(@Auth() auth: AuthDto, @Query() query: PersonSearchDto): Promise<PeopleResponseDto> {
+    return this.personService.getAll(auth, query);
   }
 
   @Get('picker')
@@ -108,8 +112,8 @@ export class PersonController {
       'Retrieve the people list with only what a picker or a filter needs to draw a row: id, name, thumbnail version and photo count. Takes the same name search, order and pages as the people list.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  getPeoplePicker(@Auth() auth: AuthDto, @Query() options: PeoplePickerSearchDto): Promise<PeoplePickerResponseDto> {
-    return this.service.getPicker(auth, options);
+  getPeoplePicker(@Auth() auth: AuthDto, @Query() query: PeoplePickerSearchDto): Promise<PeoplePickerResponseDto> {
+    return this.personService.getPicker(auth, query);
   }
 
   @Post()
@@ -119,8 +123,8 @@ export class PersonController {
     description: 'Create a new person that can have multiple faces assigned to them.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createPerson(@Auth() auth: AuthDto, @Body() dto: PersonCreateDto): Promise<PersonResponseDto> {
-    return this.service.create(auth, dto);
+  createPerson(@Auth() auth: AuthDto, @Body() body: PersonCreateDto): Promise<PersonResponseDto> {
+    return this.personService.create(auth, body);
   }
 
   @Put()
@@ -130,8 +134,8 @@ export class PersonController {
     description: 'Bulk update multiple people at once.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  updatePeople(@Auth() auth: AuthDto, @Body() dto: PeopleUpdateDto): Promise<BulkIdResponseDto[]> {
-    return this.service.updateAll(auth, dto);
+  updatePeople(@Auth() auth: AuthDto, @Body() body: PeopleUpdateDto): Promise<BulkIdResponseDto[]> {
+    return this.personService.updateAll(auth, body);
   }
 
   @Delete()
@@ -142,13 +146,14 @@ export class PersonController {
     description: 'Bulk delete a list of people at once.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deletePeople(@Auth() auth: AuthDto, @Body() dto: BulkIdsDto): Promise<void> {
-    return this.service.deleteAll(auth, dto);
+  deletePeople(@Auth() auth: AuthDto, @Body() body: BulkIdsDto): Promise<void> {
+    return this.personService.deleteAll(auth, body);
   }
 
-  // NOTE: this must be declared before `getPerson(:id)` below — both are GET and Nest
-  // matches routes in declaration order, so a later position here would make
-  // `/people/merge-suggestions` fall through to `:id` and fail UUID validation.
+  // ---------------------------------------------------------------------------
+  // Guided Merge & Split Suggestions (declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
+
   @Get('merge-suggestions')
   @Authenticated({ permission: Permission.PersonRead })
   @Endpoint({
@@ -158,7 +163,7 @@ export class PersonController {
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   getMergeSuggestions(@Auth() auth: AuthDto): Promise<MergeSuggestionsResponseDto> {
-    return this.service.getMergeSuggestions(auth);
+    return this.personService.getMergeSuggestions(auth);
   }
 
   @Put('merge-suggestions/verdicts')
@@ -171,9 +176,9 @@ export class PersonController {
   })
   setMergeVerdict(
     @Auth() auth: AuthDto,
-    @Body() dto: PersonMergeVerdictCreateDto,
+    @Body() body: PersonMergeVerdictCreateDto,
   ): Promise<PersonMergeVerdictResponseDto> {
-    return this.service.setMergeVerdict(auth, dto);
+    return this.personService.setMergeVerdict(auth, body);
   }
 
   @Delete('merge-suggestions/verdicts')
@@ -185,11 +190,10 @@ export class PersonController {
       'Remove the recorded verdict for a pair of people, so the pair can be suggested again. The same person id twice undoes "ignore" for that person.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  deleteMergeVerdict(@Auth() auth: AuthDto, @Body() dto: PersonMergeVerdictDeleteDto): Promise<void> {
-    return this.service.deleteMergeVerdict(auth, dto);
+  deleteMergeVerdict(@Auth() auth: AuthDto, @Body() body: PersonMergeVerdictDeleteDto): Promise<void> {
+    return this.personService.deleteMergeVerdict(auth, body);
   }
 
-  // Declared before `getPerson(:id)`, like the merge suggestions above.
   @Get('split-suggestions')
   @Authenticated({ permission: Permission.PersonRead })
   @Endpoint({
@@ -199,7 +203,7 @@ export class PersonController {
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   getSplitSuggestions(@Auth() auth: AuthDto): Promise<SplitSuggestionsResponseDto> {
-    return this.service.getSplitSuggestions(auth);
+    return this.personService.getSplitSuggestions(auth);
   }
 
   @Put('split-suggestions/verdicts')
@@ -212,9 +216,9 @@ export class PersonController {
   })
   setSplitVerdict(
     @Auth() auth: AuthDto,
-    @Body() dto: PersonSplitVerdictCreateDto,
+    @Body() body: PersonSplitVerdictCreateDto,
   ): Promise<PersonSplitVerdictResponseDto> {
-    return this.service.setSplitVerdict(auth, dto);
+    return this.personService.setSplitVerdict(auth, body);
   }
 
   @Delete('split-suggestions/verdicts')
@@ -225,12 +229,14 @@ export class PersonController {
     description: 'Remove a "same" or "later" answer, so the person can be suggested again.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  deleteSplitVerdict(@Auth() auth: AuthDto, @Body() dto: PersonSplitVerdictDeleteDto): Promise<void> {
-    return this.service.deleteSplitVerdict(auth, dto);
+  deleteSplitVerdict(@Auth() auth: AuthDto, @Body() body: PersonSplitVerdictDeleteDto): Promise<void> {
+    return this.personService.deleteSplitVerdict(auth, body);
   }
 
-  // FL-981: declared before `getPerson(:id)`, like the merge suggestions above, so `/people/family-tree` is never
-  // read as a person id.
+  // ---------------------------------------------------------------------------
+  // Family Tree, Categories, Face Exclusions & Corrections (ahead of `:id`)
+  // ---------------------------------------------------------------------------
+
   @Get('family-tree')
   @Authenticated({ permission: Permission.PersonRead })
   @Endpoint({
@@ -243,12 +249,10 @@ export class PersonController {
       'With no relationships recorded the tree is empty and `rootId` is null.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  getFamilyTree(@Auth() auth: AuthDto, @Query() dto: FamilyTreeSearchDto): Promise<FamilyTreeResponseDto> {
-    return this.relationshipService.getFamilyTree(auth, dto);
+  getFamilyTree(@Auth() auth: AuthDto, @Query() query: FamilyTreeSearchDto): Promise<FamilyTreeResponseDto> {
+    return this.relationshipService.getFamilyTree(auth, query);
   }
 
-  // FL-874: declared before `getPerson(:id)` and the other `:id` routes, like the merge suggestions above, so
-  // `/people/categories` is never read as a person id.
   @Get('categories')
   @Authenticated({ permission: Permission.PersonRead })
   @Endpoint({
@@ -272,9 +276,9 @@ export class PersonController {
   })
   createPersonCategory(
     @Auth() auth: AuthDto,
-    @Body() dto: PersonCategoryCreateDto,
+    @Body() body: PersonCategoryCreateDto,
   ): Promise<PersonCategoryResponseDto> {
-    return this.categoryService.create(auth, dto);
+    return this.categoryService.create(auth, body);
   }
 
   @Patch('categories/:id')
@@ -286,10 +290,10 @@ export class PersonController {
   })
   updatePersonCategory(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: PersonCategoryUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: PersonCategoryUpdateDto,
   ): Promise<PersonCategoryResponseDto> {
-    return this.categoryService.update(auth, id, dto);
+    return this.categoryService.update(auth, params.id, body);
   }
 
   @Delete('categories/:id')
@@ -300,11 +304,10 @@ export class PersonController {
     description: "Delete one of the caller's categories. The people in it are not changed.",
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  deletePersonCategory(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.categoryService.delete(auth, id);
+  deletePersonCategory(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.categoryService.delete(auth, params.id);
   }
 
-  // FL-934: declared before `getPerson(:id)`, like the merge suggestions above.
   @Get('face-exclusions')
   @Authenticated({ permission: Permission.PersonRead })
   @Endpoint({
@@ -327,9 +330,9 @@ export class PersonController {
   })
   previewFaceFolderExclusion(
     @Auth() auth: AuthDto,
-    @Query() dto: FaceFolderExclusionPreviewQueryDto,
+    @Query() query: FaceFolderExclusionPreviewQueryDto,
   ): Promise<FaceFolderExclusionPreviewResponseDto> {
-    return this.faceFolderExclusionService.preview(auth, dto);
+    return this.faceFolderExclusionService.preview(auth, query);
   }
 
   @Post('face-exclusions')
@@ -345,9 +348,9 @@ export class PersonController {
   })
   createFaceFolderExclusion(
     @Auth() auth: AuthDto,
-    @Body() dto: FaceFolderExclusionCreateDto,
+    @Body() body: FaceFolderExclusionCreateDto,
   ): Promise<FaceFolderExclusionCreateResponseDto> {
-    return this.faceFolderExclusionService.create(auth, dto);
+    return this.faceFolderExclusionService.create(auth, body);
   }
 
   @Delete('face-exclusions/:id')
@@ -359,8 +362,8 @@ export class PersonController {
       'Find faces in your photos in this folder again, except where a folder you still leave out covers them: a subfolder of it, or a folder it is in.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  deleteFaceFolderExclusion(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.faceFolderExclusionService.delete(auth, id);
+  deleteFaceFolderExclusion(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.faceFolderExclusionService.delete(auth, params.id);
   }
 
   @Post('corrections/:id/undo')
@@ -373,9 +376,13 @@ export class PersonController {
       'left it (same original, same place, same person). Otherwise 409 with a `reason`.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  undoCorrection(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PersonCorrectionDto> {
-    return this.service.undoCorrection(auth, id);
+  undoCorrection(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PersonCorrectionDto> {
+    return this.personService.undoCorrection(auth, params.id);
   }
+
+  // ---------------------------------------------------------------------------
+  // Individual Person CRUD & Attributes
+  // ---------------------------------------------------------------------------
 
   @Get(':id')
   @Authenticated({ permission: Permission.PersonRead })
@@ -384,8 +391,8 @@ export class PersonController {
     description: 'Retrieve a person by id.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getPerson(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PersonResponseDto> {
-    return this.service.getById(auth, id);
+  getPerson(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PersonResponseDto> {
+    return this.personService.getById(auth, params.id);
   }
 
   @Put(':id')
@@ -401,10 +408,10 @@ export class PersonController {
   })
   updatePerson(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: PersonUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: PersonUpdateDto,
   ): Promise<PersonResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.personService.update(auth, params.id, body);
   }
 
   @Patch(':id')
@@ -412,10 +419,10 @@ export class PersonController {
   @Authenticated({ permission: Permission.PersonUpdate })
   updatePersonV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: PersonUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: PersonUpdateDto,
   ): Promise<PersonResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.personService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -426,8 +433,8 @@ export class PersonController {
     description: 'Delete an individual person.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deletePerson(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
+  deletePerson(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.personService.delete(auth, params.id);
   }
 
   @Put(':id/categories')
@@ -441,11 +448,15 @@ export class PersonController {
   })
   setPersonCategories(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: PersonCategoriesSetDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: PersonCategoriesSetDto,
   ): Promise<PersonCategoriesResponseDto> {
-    return this.categoryService.setPersonCategories(auth, id, dto);
+    return this.categoryService.setPersonCategories(auth, params.id, body);
   }
+
+  // ---------------------------------------------------------------------------
+  // Person Sharing & Relationships
+  // ---------------------------------------------------------------------------
 
   @Get(':id/share')
   @Authenticated({ permission: Permission.PersonRead })
@@ -457,8 +468,8 @@ export class PersonController {
       "caller's Locked rules hide are never counted or shared.",
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  getPersonShare(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PersonShareResponseDto> {
-    return this.linkService.getShare(auth, id);
+  getPersonShare(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PersonShareResponseDto> {
+    return this.linkService.getShare(auth, params.id);
   }
 
   @Post(':id/share')
@@ -472,8 +483,8 @@ export class PersonController {
       "and items the caller's Locked rules hide never are. Answers 400 when the person is not linked, or is the caller.",
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  createPersonShare(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PersonShareResponseDto> {
-    return this.linkService.createShare(auth, id);
+  createPersonShare(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PersonShareResponseDto> {
+    return this.linkService.createShare(auth, params.id);
   }
 
   @Delete(':id/share')
@@ -486,8 +497,8 @@ export class PersonController {
       'is removed; the photos stay in the library.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  deletePersonShare(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.linkService.deleteShare(auth, id);
+  deletePersonShare(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.linkService.deleteShare(auth, params.id);
   }
 
   @Get(':id/relationships')
@@ -501,9 +512,9 @@ export class PersonController {
   })
   getPersonRelationships(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
+    @Param() params: UUIDParamDto,
   ): Promise<PersonRelationshipsResponseDto> {
-    return this.relationshipService.get(auth, id);
+    return this.relationshipService.get(auth, params.id);
   }
 
   @Post(':id/relationships')
@@ -518,10 +529,10 @@ export class PersonController {
   })
   createPersonRelationship(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: PersonRelationshipCreateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: PersonRelationshipCreateDto,
   ): Promise<PersonRelationshipsResponseDto> {
-    return this.relationshipService.create(auth, id, dto);
+    return this.relationshipService.create(auth, params.id, body);
   }
 
   @Delete(':id/relationships/:relatedPersonId')
@@ -532,12 +543,13 @@ export class PersonController {
     description: "Remove whatever relationship is recorded between two of the caller's people. Photos are not changed.",
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  deletePersonRelationship(
-    @Auth() auth: AuthDto,
-    @Param() { id, relatedPersonId }: PersonRelationshipParamDto,
-  ): Promise<void> {
-    return this.relationshipService.remove(auth, id, relatedPersonId);
+  deletePersonRelationship(@Auth() auth: AuthDto, @Param() params: PersonRelationshipParamDto): Promise<void> {
+    return this.relationshipService.remove(auth, params.id, params.relatedPersonId);
   }
+
+  // ---------------------------------------------------------------------------
+  // History, Statistics, Media & Face Actions
+  // ---------------------------------------------------------------------------
 
   @Get(':id/corrections')
   @Authenticated({ permission: Permission.PersonRead })
@@ -551,10 +563,10 @@ export class PersonController {
   })
   getCorrectionHistory(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: PersonCorrectionSearchDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: PersonCorrectionSearchDto,
   ): Promise<PersonCorrectionsResponseDto> {
-    return this.service.getCorrectionHistory(auth, id, dto);
+    return this.personService.getCorrectionHistory(auth, params.id, query);
   }
 
   @Get(':id/statistics')
@@ -564,15 +576,13 @@ export class PersonController {
     description: 'Retrieve statistics about a specific person.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getPersonStatistics(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PersonStatisticsResponseDto> {
-    return this.service.getStatistics(auth, id);
+  getPersonStatistics(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PersonStatisticsResponseDto> {
+    return this.personService.getStatistics(auth, params.id);
   }
 
   @Get(':id/thumbnail')
-  // FL-436: person thumbnails are always written as JPEG
   @FileResponse('image/jpeg')
   @Authenticated({ permission: Permission.PersonRead })
-  // FL-161: shown by the dozen on the people pages; counted against the higher media ceiling
   @RemoteMediaCeiling()
   @Endpoint({
     summary: 'Get person thumbnail',
@@ -583,10 +593,10 @@ export class PersonController {
     @Res() res: Response,
     @Next() next: NextFunction,
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: PersonThumbnailDto,
-  ) {
-    await sendFile(res, next, () => this.service.getThumbnail(auth, id, dto), this.logger);
+    @Param() params: UUIDParamDto,
+    @Query() query: PersonThumbnailDto,
+  ): Promise<void> {
+    await sendFile(res, next, () => this.personService.getThumbnail(auth, params.id, query), this.logger);
   }
 
   @Put(':id/reassign')
@@ -598,10 +608,10 @@ export class PersonController {
   })
   reassignFaces(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AssetFaceUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: AssetFaceUpdateDto,
   ): Promise<PersonResponseDto[]> {
-    return this.service.reassignFaces(auth, id, dto);
+    return this.personService.reassignFaces(auth, params.id, body);
   }
 
   @Post('merge')
@@ -613,27 +623,7 @@ export class PersonController {
       'Merge an ordered list of people together into a single person. The final name and birth date are always the first defined value, following the order. Also automatically merges people for other users in the cluster group, skipping people that would result in overriding a previously set name or birth date.',
     history: new HistoryBuilder().added('v3.2.1').stable('v3.2.1'),
   })
-  mergePeople(@Auth() auth: AuthDto, @Body() dto: MergePersonDto): Promise<BulkIdResponseDto[]> {
-    return this.service.mergePeople(auth, dto);
-  }
-
-  @Post(':id/merge')
-  @Authenticated({ permission: Permission.PersonMerge })
-  @HttpCode(HttpStatus.OK)
-  @Endpoint({
-    summary: 'Merge people',
-    description: 'Merge a list of people into the person specified in the path parameter.',
-    history: new HistoryBuilder()
-      .added('v1')
-      .beta('v1')
-      .stable('v2')
-      .deprecated('v3.2.1', { replacementId: 'mergePeople' }),
-  })
-  mergePersonLegacy(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: MergePersonDto,
-  ): Promise<BulkIdResponseDto[]> {
-    return this.service.mergePerson(auth, id, dto);
+  mergePeople(@Auth() auth: AuthDto, @Body() body: MergePersonDto): Promise<BulkIdResponseDto[]> {
+    return this.personService.mergePeople(auth, body);
   }
 }

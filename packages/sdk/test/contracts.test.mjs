@@ -13,7 +13,7 @@ const response = (value) =>
 test("every OpenAPI operation is exported by the generated JavaScript client", async () => {
   const spec = JSON.parse(
     await readFile(
-      new URL("../../../open-api/immich-openapi-specs.json", import.meta.url),
+      new URL("../../../open-api/frameleaf-openapi.json", import.meta.url),
     ),
   );
   for (const path of Object.values(spec.paths)) {

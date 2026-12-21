@@ -1,62 +1,65 @@
-# CLI container builds. Publication to ghcr.io/frameleaf/frameleaf-cli is a manual dispatch with publish
-# selected on the exact current main, gated by FRAMELEAF_ENABLE_CLI_PUBLISH=true. Releases are created
-# with the workflow token, which never triggers this workflow, so there is no release trigger; release
-# promotion refuses to promote until frameleaf-cli:latest exists (FL-191).
-# Both native architectures build once, smoke-test their exported image, and retain an OCI archive.
-# Publication copies those exact qualified bytes by digest; signing and provenance precede latest.
-name: CLI Build
+# Frameleaf 1.4.0 native CLI container build and gated publication pipeline.
+# Both architectures build and smoke-test into OCI archives; manual dispatch with publish=true on
+# refs/heads/main (gated by FRAMELEAF_ENABLE_CLI_PUBLISH=true) copies qualified digests, signs,
+# attests provenance, and updates ghcr.io/frameleaf/frameleaf-cli:latest (FL-191).
+name: Frameleaf CLI Build
 'on':
-  pull_request:
-    branches:
-      - main
+  pull_request: # read-only native build verification
+    branches: [main]
     paths:
-      - packages/cli/**
-      - packages/sdk/**
-      - pnpm-lock.yaml
-      - .github/workflows/cli.yml
-  push:
-    branches:
-      - main
+      [
+        packages/cli/**,
+        packages/sdk/**,
+        pnpm-lock.yaml,
+        .github/workflows/cli.yml,
+      ]
+  push: # mainline build verification
+    branches: [main]
     paths:
-      - packages/cli/**
-      - packages/sdk/**
-      - pnpm-lock.yaml
-      - .github/workflows/cli.yml
-  workflow_dispatch:
+      [
+        packages/cli/**,
+        packages/sdk/**,
+        pnpm-lock.yaml,
+        .github/workflows/cli.yml,
+      ]
+  workflow_dispatch: # optional gated publication on main
     inputs:
       publish:
         description: Publish the exact current main CLI image (requires FRAMELEAF_ENABLE_CLI_PUBLISH)
         type: boolean
         required: true
         default: false
-permissions:
-  contents: read
+permissions: { contents: read }
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-jobs:
+  {
+    group: '${{ github.workflow }}-${{ github.ref }}',
+    cancel-in-progress: "${{ github.event_name == 'pull_request' }}",
+  }
+jobs: # native build, gated publish, and Docker Hub mirror
   build:
     name: CLI container build (${{ matrix.architecture }})
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    permissions:
-      contents: read
+    permissions: { contents: read }
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
-            architecture: amd64
-            node-architecture: x64
-          - runner: ubuntu-24.04-arm
-            architecture: arm64
-            node-architecture: arm64
-    steps:
+          - {
+              runner: ubuntu-24.04,
+              architecture: amd64,
+              node-architecture: x64,
+            }
+          - {
+              runner: ubuntu-24.04-arm,
+              architecture: arm64,
+              node-architecture: arm64,
+            }
+    steps: # checkout, native build, smoke verification, archive upload
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Prepare archives
@@ -64,7 +67,7 @@ jobs:
       - name: Build without publishing
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
+        with: # export OCI and Docker archives without pushing
           context: .
           file: packages/cli/Dockerfile
           platforms: linux/${{ matrix.architecture }}
@@ -165,16 +168,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    steps:
+      { contents: read, packages: write, id-token: write, attestations: write }
+    steps: # branch guard, receipt validation, digest push, signing, provenance, latest tag
       - name: Checkout release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
       - name: Verify release commit is the current delivery branch
         env:
           CANDIDATE_SHA: ${{ github.sha }}
@@ -204,8 +202,7 @@ jobs:
       - name: Install ORAS (checksum-pinned)
         run: .github/install-oras.sh
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-        with:
-          cosign-release: v3.1.3
+        with: { cosign-release: v3.1.3 }
       - name: Verify and publish only qualified digests
         id: publish
         env:
@@ -284,7 +281,7 @@ jobs:
         # GitHub-only attestation store; on Forgejo the cosign signature stands alone (FL-1678).
         if: github.server_url == 'https://github.com'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
+        with: # register signed digest provenance
           subject-name: ghcr.io/frameleaf/frameleaf-cli
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
@@ -305,7 +302,7 @@ jobs:
           oras logout ghcr.io
       - name: Retain publication binding
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: # preserve publication receipt
           name: cli-publication
           path: ${{ runner.temp }}/cli-publication.json
           if-no-files-found: error
@@ -314,12 +311,9 @@ jobs:
   mirror:
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
-    permissions:
-      contents: read
-      packages: read
+    permissions: { contents: read, packages: read }
     uses: ./.github/workflows/mirror-images.yml
-    with:
-      refs: frameleaf-cli:latest
+    with: { refs: 'frameleaf-cli:latest' }
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

@@ -151,7 +151,7 @@ function fixture(spec = VARIANTS[0]) {
 }
 
 test("every supported image variant has an explicit native build contract", () => {
-  assert.equal(VARIANTS.length, 7);
+  assert.equal(VARIANTS.length, 5);
   for (const spec of VARIANTS) {
     const env = {
       IMAGE: spec.image,
@@ -941,10 +941,10 @@ test("install bundle keeps :latest in Compose and env and preserves data configu
     const composeFixture = [
       "services:",
       "  frameleaf-server:",
-      "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+      "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}",
       "    volumes: ['${UPLOAD_LOCATION}:/data']",
       "  frameleaf-machine-learning:",
-      "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+      "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}",
       "    volumes: ['model-cache:/cache']",
       "  database:",
       `    image: ${databaseImage}`,
@@ -1577,7 +1577,7 @@ async function dependencyRoot(databaseImage) {
       ? [
           "services:",
           "  frameleaf-server:",
-          "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+          "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}",
           "  database:",
           `    image: ${databaseImage}`,
           "",
@@ -1691,16 +1691,16 @@ test("promotion rejects stale pins, upstream images and unpinned third-party ima
       [
         "ghcr.io",
         "immich-app",
-        "frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+        "frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}",
       ].join("/"),
       /must not pull upstream images/,
     ],
     [
-      "docker.io/example/server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+      "docker.io/example/server:${FRAMELEAF_VERSION:-latest}",
       /only the Frameleaf server and ML images may follow the release version/,
     ],
     [
-      "ghcr.io/frameleaf/frameleaf-postgres:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+      "ghcr.io/frameleaf/frameleaf-postgres:${FRAMELEAF_VERSION:-latest}",
       /only the Frameleaf server and ML images may follow the release version/,
     ],
   ]) {

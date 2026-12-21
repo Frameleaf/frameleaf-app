@@ -1,68 +1,71 @@
 <script lang="ts">
-  import { placeNamesLine } from '$lib/utils/place-names';
-  import { formatLuxon } from '$lib/frameleaf/date-format';
-  import { formatApproximateDate } from '$lib/frameleaf/approximate-date';
-  import { SlideshowMetadataOverlayMode, slideshowStore } from '$lib/stores/slideshow.store';
-  import { fromISODateTime, fromISODateTimeUTC } from '$lib/utils/timeline-util';
   import type { AssetResponseDto } from '@frameleaf/sdk';
   import { Text } from '@frameleaf/ui';
   import { DateTime } from 'luxon';
+  import { formatApproximateDate } from '$lib/frameleaf/approximate-date';
+  import { formatLuxon } from '$lib/frameleaf/date-format';
+  import { SlideshowMetadataOverlayMode, slideshowStore } from '$lib/stores/slideshow.store';
+  import { placeNamesLine } from '$lib/utils/place-names';
+  import { fromISODateTime, fromISODateTimeUTC } from '$lib/utils/timeline-util';
 
-  type Props = {
+  interface Props {
     asset: AssetResponseDto;
-  };
+  }
 
   const { asset }: Props = $props();
 
   const { slideshowShowMetadataOverlay, slideshowMetadataOverlayMode } = slideshowStore;
+  const OVERLAY_SCRIM_ALPHA = 0.7;
 
-  const opacity = 0.7;
+  const caption = $derived(asset.exifInfo?.description?.trim() ?? '');
+  const descriptionOnly = $derived($slideshowMetadataOverlayMode === SlideshowMetadataOverlayMode.DescriptionOnly);
 
-  const description = $derived(asset.exifInfo?.description?.trim() || '');
+  const formattedDate = $derived.by(() => {
+    const approximate = formatApproximateDate(asset.localDateTime, asset.dateAccuracy, undefined, { heading: true });
+    if (approximate) {
+      return approximate;
+    }
+    const exif = asset.exifInfo;
+    const moment =
+      exif?.timeZone && exif.dateTimeOriginal
+        ? fromISODateTime(exif.dateTimeOriginal, exif.timeZone)
+        : fromISODateTimeUTC(asset.localDateTime);
+    return formatLuxon(moment, DateTime.DATE_MED_WITH_WEEKDAY);
+  });
 
-  const dateTime = $derived(
-    asset.exifInfo?.timeZone && asset.exifInfo.dateTimeOriginal
-      ? fromISODateTime(asset.exifInfo.dateTimeOriginal, asset.exifInfo.timeZone)
-      : fromISODateTimeUTC(asset.localDateTime),
-  );
-  // FL-936: a photo dated to a year or a decade never shows a made-up day
-  const dateString = $derived(
-    formatApproximateDate(asset.localDateTime, asset.dateAccuracy, undefined, { heading: true }) ??
-      formatLuxon(dateTime, DateTime.DATE_MED_WITH_WEEKDAY),
-  );
+  const placeSummary = $derived(placeNamesLine(asset.exifInfo));
 
-  const locationString = $derived(placeNamesLine(asset.exifInfo));
-
-  const shouldShow = $derived.by(() => {
+  const visible = $derived.by(() => {
     if (!$slideshowShowMetadataOverlay) {
       return false;
     }
-    if ($slideshowMetadataOverlayMode === SlideshowMetadataOverlayMode.DescriptionOnly) {
-      return !!description;
+    if (descriptionOnly) {
+      return caption.length > 0;
     }
-    return !!description || !!dateString || !!locationString;
+    return Boolean(caption || formattedDate || placeSummary);
   });
+
+  const scrimGradient = `linear-gradient(to top, rgba(0, 0, 0, ${OVERLAY_SCRIM_ALPHA}) 0%, rgba(0, 0, 0, ${OVERLAY_SCRIM_ALPHA * 0.8}) 100%)`;
 </script>
 
-<!-- FL-36: the caption clears the viewer footer, which stays on screen while a slideshow plays -->
-{#if shouldShow}
+{#if visible}
   <div class="absolute inset-x-0 bottom-0 z-10">
     <div
       class="w-full px-6 pt-4"
       style:padding-bottom="calc(var(--fl-viewer-footer-height, 60px) + 16px)"
-      style="background: linear-gradient(to top, rgba(0, 0, 0, {opacity}) 0%, rgba(0, 0, 0, {opacity * 0.8}) 100%);"
+      style:background={scrimGradient}
     >
       <div class="flex flex-col gap-2 text-white">
-        {#if description}
-          <Text fontWeight="medium" class="leading-relaxed wrap-break-word whitespace-pre-wrap">{description}</Text>
+        {#if caption}
+          <Text fontWeight="medium" class="leading-relaxed wrap-break-word whitespace-pre-wrap">{caption}</Text>
         {/if}
-        {#if $slideshowMetadataOverlayMode !== SlideshowMetadataOverlayMode.DescriptionOnly}
+        {#if !descriptionOnly}
           <div class="flex flex-col gap-1 text-sm opacity-90">
-            {#if dateString}
-              <Text>{dateString}</Text>
+            {#if formattedDate}
+              <Text>{formattedDate}</Text>
             {/if}
-            {#if locationString}
-              <Text>{locationString}</Text>
+            {#if placeSummary}
+              <Text>{placeSummary}</Text>
             {/if}
           </div>
         {/if}

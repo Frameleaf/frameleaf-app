@@ -1,10 +1,5 @@
 <script lang="ts">
-  /**
-   * Server & updates › Custom styling (FL-368, after the approved prototype
-   * `settings-v2/server/server-updates.jsx`): named for what it is, with a switch so styling can be
-   * turned off without deleting the text (`theme.customCssEnabled`), and who it is for and the risk
-   * said in one notice.
-   */
+  import { t } from 'svelte-i18n';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
@@ -14,40 +9,50 @@
   import SettingActions from '$lib/components/frameleaf/settings/SettingActions.svelte';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { t } from 'svelte-i18n';
 
-  const disabled = $derived(featureFlagsManager.value.configFile);
-  const settingsDraft = requireSystemConfigDraft();
-  const theme = $derived(settingsDraft.draft.theme);
-  // A server from before the switch does not send it: styling is in use, as it always was.
-  const enabled = $derived(theme.customCssEnabled ?? true);
+  const draftStore = requireSystemConfigDraft();
+  const isLockedByConfigFile = $derived(featureFlagsManager.value.configFile);
+  const themeConfig = $derived(draftStore.draft.theme);
+  const customStylingActive = $derived(themeConfig.customCssEnabled ?? true);
+
+  function updateCustomCssEnabled(active: boolean) {
+    draftStore.draft.theme.customCssEnabled = active;
+  }
+
+  function updateCustomCssSource(cssSource: string) {
+    draftStore.draft.theme.customCss = cssSource;
+  }
 </script>
 
 <KitPage>
-  <Notice title={$t('frameleaf_srvadv_styling_who')}>{$t('frameleaf_srvadv_styling_risk')}</Notice>
+  <Notice title={$t('frameleaf_srvadv_styling_who')}>
+    {$t('frameleaf_srvadv_styling_risk')}
+  </Notice>
 
   <Section title={$t('frameleaf_srvadv_styling_section')}>
     <Row
       label={$t('frameleaf_srvadv_styling_use')}
-      help={enabled ? $t('frameleaf_srvadv_styling_use_on') : $t('frameleaf_srvadv_styling_use_off')}
+      help={customStylingActive ? $t('frameleaf_srvadv_styling_use_on') : $t('frameleaf_srvadv_styling_use_off')}
     >
       <Switch
         label={$t('frameleaf_srvadv_styling_use')}
-        checked={enabled}
-        held={disabled}
-        onChange={(value) => (settingsDraft.draft.theme.customCssEnabled = value)}
+        checked={customStylingActive}
+        held={isLockedByConfigFile}
+        onChange={updateCustomCssEnabled}
       />
     </Row>
+
     <Row label={$t('frameleaf_srvadv_styling_sheet')} help={$t('frameleaf_srvadv_styling_sheet_help')} />
+
     <TextArea
       code
       rows={12}
       label={$t('frameleaf_srvadv_styling_sheet')}
-      value={theme.customCss}
-      {disabled}
-      onChange={(value) => (settingsDraft.draft.theme.customCss = value)}
+      value={themeConfig.customCss}
+      disabled={isLockedByConfigFile}
+      onChange={updateCustomCssSource}
     />
   </Section>
 
-  <SettingActions keys={['theme']} {disabled} />
+  <SettingActions keys={['theme']} disabled={isLockedByConfigFile} />
 </KitPage>

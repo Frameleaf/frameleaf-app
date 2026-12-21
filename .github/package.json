@@ -1,9 +1,11 @@
 {
-  "scripts": {
-    "format": "prettier --cache --check .",
-    "format:fix": "prettier --cache --write --list-different ."
-  },
+  "description": "Frameleaf GitHub directory formatting toolchain",
   "devDependencies": {
     "prettier": "^3.9.10"
+  },
+  "private": true,
+  "scripts": {
+    "format": "prettier --check --cache .",
+    "format:fix": "prettier --write --list-different --cache ."
   }
 }

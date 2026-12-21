@@ -5,46 +5,46 @@ import { maintenanceStore } from '$lib/stores/maintenance.store';
 import { websocketStore } from '$lib/stores/websocket';
 import { withBase } from '$lib/utils/base-path';
 
-export function maintenanceCreateUrl(url: URL) {
-  // CLD-004: a licence link code (or an old key) is never carried on into another address
-  const target = isLicenseRelay(url.pathname + url.search) ? url.pathname : url.pathname + url.search;
-  return new URL(Route.maintenanceMode({ continue: target }), url.origin).href;
+const RETRY_DELAY_MS = 1000;
+
+export type MaintenanceAuthResult = 'signed-in' | 'rejected' | 'anonymous';
+
+export function maintenanceCreateUrl(url: URL): string {
+  // CLD-004: strip query parameters from license relay links before forwarding into maintenance
+  const fullPath = `${url.pathname}${url.search}`;
+  const continueTarget = isLicenseRelay(fullPath) ? url.pathname : fullPath;
+  return new URL(Route.maintenanceMode({ continue: continueTarget }), url.origin).href;
 }
 
 export function maintenanceReturnUrl(searchParams: URLSearchParams) {
   return Route.continue(searchParams.get('continue'), withBase('/'));
 }
 
-export function maintenanceShouldRedirect(maintenanceMode: boolean, currentUrl: URL | Location) {
-  return maintenanceMode !== currentUrl.pathname.startsWith(Route.maintenanceMode());
+export function maintenanceShouldRedirect(maintenanceMode: boolean, currentUrl: URL | Location): boolean {
+  const onMaintenancePage = currentUrl.pathname.startsWith(Route.maintenanceMode());
+  return maintenanceMode !== onMaintenancePage;
 }
 
 /**
- * The maintenance token the address carries: in the fragment (`#token=…`, which the browser never
- * sends, so it stays out of server and proxy access logs) or, for links the server still issues, in
- * the query.
+ * Extracts a maintenance token, preferring the URL fragment (`#token=...`) so it stays
+ * out of server/proxy logs while remaining compatible with query-based links (`?token=...`).
  */
-export const maintenanceTokenOf = (url: Pick<URL, 'hash' | 'search'>): string | undefined =>
-  new URLSearchParams(url.hash.replace(/^#/, '')).get('token') ??
-  new URLSearchParams(url.search).get('token') ??
-  undefined;
+export const maintenanceTokenOf = (url: Pick<URL, 'hash' | 'search'>): string | undefined => {
+  const hashToken = new URLSearchParams(url.hash.replace(/^#/, '')).get('token');
+  if (hashToken !== null) {
+    return hashToken;
+  }
+  return new URLSearchParams(url.search).get('token') ?? undefined;
+};
 
 /**
- * Signs in to maintenance with the address's `token`, or the cookie a previous sign-in left.
- * Resolves `rejected` only when the address carried a token the server refused (expired after its
- * 4 hours, or from an earlier maintenance session), so the page can say so (FL-81); without a token a
- * refusal just means the visitor is not an administrator.
+ * Authenticates against the maintenance endpoint using either the URL token or existing cookie.
+ * Returns `rejected` only when an explicit token was supplied and refused (FL-81).
  */
-export const loadMaintenanceAuth = async (): Promise<'signed-in' | 'rejected' | 'anonymous'> => {
+export const loadMaintenanceAuth = async (): Promise<MaintenanceAuthResult> => {
   const token = maintenanceTokenOf(location);
-
   try {
-    const auth = await maintenanceLogin({
-      maintenanceLoginDto: {
-        token,
-      },
-    });
-
+    const auth = await maintenanceLogin({ maintenanceLoginDto: { token } });
     maintenanceStore.auth.set(auth);
     return 'signed-in';
   } catch {
@@ -52,27 +52,26 @@ export const loadMaintenanceAuth = async (): Promise<'signed-in' | 'rejected' | 
   }
 };
 
-export const loadMaintenanceStatus = async () => {
+const isServerUnavailableError = (error: unknown): boolean => {
+  const code = (error as { status?: number } | null | undefined)?.status;
+  return typeof code === 'number' && code >= 500 && code < 600;
+};
+
+export const loadMaintenanceStatus = async (): Promise<void> => {
   while (true) {
     try {
       const status = await getMaintenanceStatus();
       maintenanceStore.status.set(status);
 
       if (status.action === MaintenanceAction.End && !status.active) {
-        websocketStore.serverRestarting.set({
-          isMaintenanceMode: false,
-        });
+        websocketStore.serverRestarting.set({ isMaintenanceMode: false });
       }
-
-      break;
+      return;
     } catch (error) {
-      const status = (error as { status: number })?.status;
-      if (status && status >= 500 && status < 600) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        continue;
+      if (!isServerUnavailableError(error)) {
+        throw error;
       }
-
-      throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
   }
 };

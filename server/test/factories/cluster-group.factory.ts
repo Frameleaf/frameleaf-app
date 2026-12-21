@@ -1,27 +1,35 @@
-import { Selectable } from 'kysely';
-import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
-import { ClusterGroupLike } from 'test/factories/types.js';
+import type { Selectable } from 'kysely';
+import type { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
+import type { ClusterGroupLike } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createClusterGroupRow(overrides: ClusterGroupLike): Selectable<ClusterGroupTable> {
+  return {
+    id: newUuid(),
+    name: null,
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class ClusterGroupFactory {
-  private constructor(private readonly value: Selectable<ClusterGroupTable>) {}
+  readonly #row: Selectable<ClusterGroupTable>;
 
-  static create(dto: ClusterGroupLike = {}) {
-    return ClusterGroupFactory.from(dto).build();
+  private constructor(row: Selectable<ClusterGroupTable>) {
+    this.#row = row;
   }
 
-  static from(dto: ClusterGroupLike = {}) {
-    return new ClusterGroupFactory({
-      id: newUuid(),
-      name: null,
-      createdAt: newDate(),
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      ...dto,
-    });
+  static from(overrides: ClusterGroupLike = {}): ClusterGroupFactory {
+    return new ClusterGroupFactory(createClusterGroupRow(overrides));
   }
 
-  build() {
-    return { ...this.value };
+  static create(overrides: ClusterGroupLike = {}) {
+    return ClusterGroupFactory.from(overrides).build();
+  }
+
+  build(): Selectable<ClusterGroupTable> {
+    return { ...this.#row };
   }
 }

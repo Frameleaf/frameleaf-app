@@ -1,83 +1,81 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import StarRating from '$lib/elements/StarRating.svelte';
+import { describe, expect, it, vi } from 'vitest';
+import StarRatingControl from '$lib/elements/StarRating.svelte';
 
-describe('StarRating component', () => {
-  it('renders correctly', () => {
-    const component = render(StarRating, {
-      count: 3,
-      rating: 2,
-      readOnly: false,
-      onRating: vi.fn(),
-    });
-    const container = component.getByTestId('star-container') as HTMLImageElement;
-    expect(container.className).toBe('flex flex-row');
+const StarRating = StarRatingControl;
 
-    const radioButtons = component.getAllByRole('radio') as HTMLInputElement[];
-    expect(radioButtons.length).toBe(3);
-    const labels = component.getAllByTestId('star') as HTMLLabelElement[];
-    expect(labels.length).toBe(3);
-    const labelText = component.getAllByText('rating_count') as HTMLSpanElement[];
-    expect(labelText.length).toBe(3);
-    // clearing belongs to whoever shows the stars (the viewer's rating row has its own Clear)
-    expect(component.queryByRole('button')).toBeNull();
+const mountRating = (readOnly: boolean) => render(StarRating, { count: 3, rating: 2, readOnly, onRating: vi.fn() });
 
-    // Check the initial state
-    expect(radioButtons[0].checked).toBe(false);
-    expect(radioButtons[1].checked).toBe(true);
-    expect(radioButtons[2].checked).toBe(false);
+function queryRadios(view: ReturnType<typeof mountRating>) {
+  return view.getAllByRole('radio') as HTMLInputElement[];
+}
 
-    // Check the radio button attributes
-    for (const [index, radioButton] of radioButtons.entries()) {
-      expect(radioButton.id).toBe(labels[index].htmlFor);
-      expect(radioButton.name).toBe('stars');
-      expect(radioButton.value).toBe((index + 1).toString());
-      expect(radioButton.disabled).toBe(false);
-      expect(radioButton.className).toBe('sr-only');
-    }
+function queryStarLabels(view: ReturnType<typeof mountRating>) {
+  return view.getAllByTestId('star') as HTMLLabelElement[];
+}
 
-    // Check the label attributes: the set stars carry `filled` (the viewer's warm star colour).
-    for (const [index, label] of labels.entries()) {
-      expect(label.className).toBe(index < 2 ? 'cursor-pointer filled' : 'cursor-pointer');
-      expect(label.tabIndex).toBe(-1);
-    }
-  });
+function verifyInteractiveStars() {
+  const view = mountRating(false);
 
-  it('renders correctly with readOnly', () => {
-    const component = render(StarRating, {
-      count: 3,
-      rating: 2,
-      readOnly: true,
-      onRating: vi.fn(),
-    });
-    const radioButtons = component.getAllByRole('radio') as HTMLInputElement[];
-    expect(radioButtons.length).toBe(3);
-    const labels = component.getAllByTestId('star') as HTMLLabelElement[];
-    expect(labels.length).toBe(3);
-    const clearButton = component.queryByRole('button');
-    expect(clearButton).toBeNull();
+  const wrapper = view.getByTestId('star-container');
+  expect(wrapper.className).toBe('flex flex-row');
 
-    // Check the initial state
-    expect(radioButtons[0].checked).toBe(false);
-    expect(radioButtons[1].checked).toBe(true);
-    expect(radioButtons[2].checked).toBe(false);
+  const radios = queryRadios(view);
+  const starLabels = queryStarLabels(view);
+  const screenReaderTexts = view.getAllByText('rating_count');
 
-    // Check the radio button attributes
-    for (const [index, radioButton] of radioButtons.entries()) {
-      expect(radioButton.id).toBe(labels[index].htmlFor);
-      expect(radioButton.disabled).toBe(true);
-    }
+  expect(radios).toHaveLength(3);
+  expect(starLabels).toHaveLength(3);
+  expect(screenReaderTexts).toHaveLength(3);
+  // clearing belongs to whoever shows the stars (the viewer's rating row has its own Clear)
+  expect(view.queryByRole('button')).toBeNull();
 
-    // Check the label attributes
-    for (const [index, label] of labels.entries()) {
-      expect(label.className).toBe(index < 2 ? 'filled' : '');
-    }
-  });
-});
+  expect(radios.map((input) => input.checked)).toEqual([false, true, false]);
 
-it('cancels a pending rating when the control is removed', async () => {
+  for (let idx = 0; idx < radios.length; idx += 1) {
+    const input = radios[idx];
+    expect(input.id).toBe(starLabels[idx].htmlFor);
+    expect(input.name).toBe('stars');
+    expect(input.value).toBe(String(idx + 1));
+    expect(input.disabled).toBe(false);
+    expect(input.className).toBe('sr-only');
+  }
+
+  // Check the label attributes: the set stars carry `filled` (the viewer's warm star colour).
+  for (let idx = 0; idx < starLabels.length; idx += 1) {
+    const labelEl = starLabels[idx];
+    expect(labelEl.className).toBe(idx < 2 ? 'cursor-pointer filled' : 'cursor-pointer');
+    expect(labelEl.tabIndex).toBe(-1);
+  }
+}
+
+function verifyReadOnlyStars() {
+  const view = mountRating(true);
+
+  const radios = queryRadios(view);
+  const starLabels = queryStarLabels(view);
+
+  expect(radios).toHaveLength(3);
+  expect(starLabels).toHaveLength(3);
+  expect(view.queryByRole('button')).toBeNull();
+  expect(radios.map((input) => input.checked)).toEqual([false, true, false]);
+
+  for (let idx = 0; idx < radios.length; idx += 1) {
+    expect(radios[idx].id).toBe(starLabels[idx].htmlFor);
+    expect(radios[idx].disabled).toBe(true);
+  }
+
+  for (let idx = 0; idx < starLabels.length; idx += 1) {
+    expect(starLabels[idx].className).toBe(idx < 2 ? 'filled' : '');
+  }
+}
+
+async function verifyPendingRatingCanceledOnUnmount() {
   vi.useFakeTimers();
+
   const onRating = vi.fn();
   const component = render(StarRating, { rating: 2, onRating });
+
   try {
     await fireEvent.change(component.getAllByRole('radio')[3], { target: { checked: true } });
     component.unmount();
@@ -86,4 +84,14 @@ it('cancels a pending rating when the control is removed', async () => {
   } finally {
     vi.useRealTimers();
   }
-});
+}
+
+function starRatingSuite() {
+  it('renders interactive star radio inputs, linked labels, and filled states', verifyInteractiveStars);
+
+  it('disables star inputs and drops pointer cursors in read-only mode', verifyReadOnlyStars);
+
+  it('cancels a pending rating when the control is removed', verifyPendingRatingCanceledOnUnmount);
+}
+
+describe('StarRating', starRatingSuite);

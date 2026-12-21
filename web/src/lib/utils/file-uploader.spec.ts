@@ -1,25 +1,85 @@
 import {
-  LibraryScope,
-  AssetVisibility,
   AssetMediaStatus,
+  AssetVisibility,
+  LibraryScope,
   type AssetMediaResponseDto,
   type UserAdminResponseDto,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { addMessages } from 'svelte-i18n';
-import { get } from 'svelte/store';
+import { get as readStore } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import * as lockedAccess from '$lib/frameleaf/locked-access';
-import { authManager } from '$lib/managers/auth-manager.svelte';
-import { uploadManager } from '$lib/managers/upload-manager.svelte';
+import { authManager as auth } from '$lib/managers/auth-manager.svelte';
+import { uploadManager as uploads } from '$lib/managers/upload-manager.svelte';
 import * as albumService from '$lib/services/album.service';
-import { uploadAssetsStore } from '$lib/stores/upload';
-import { UploadState } from '$lib/types';
-import * as utils from '$lib/utils';
-import { preferencesFactory } from '@test-data/factories/preferences-factory';
-import { cancelRemainingUploads, fileUploadHandler, retryFailedUploads, uploadExecutionQueue } from './file-uploader';
+import { uploadAssetsStore as uploadQueueStore } from '$lib/stores/upload';
+import { UploadState as QueueState } from '$lib/types';
+import * as requestUtils from '$lib/utils';
+import { preferencesFactory as buildPreferences } from '@test-data/factories/preferences-factory';
+import {
+  cancelRemainingUploads,
+  fileUploadHandler as handleFileUploads,
+  retryFailedUploads,
+  uploadExecutionQueue,
+} from './file-uploader';
 
+const fileUploadHandler = handleFileUploads;
+const get = readStore;
+const authManager = auth;
+const uploadManager = uploads;
+const uploadAssetsStore = uploadQueueStore;
+const UploadState = QueueState;
+const utils = requestUtils;
+const preferencesFactory = buildPreferences;
+const sampleFile = new File(['content'], 'test.jpg', { type: 'image/jpeg' });
+const sampleUser = { id: 'user-123', email: 'test@example.com' } as UserAdminResponseDto;
+const uploadFailure = new Error('Upload failed');
+const createdResponse = { id: 'mock-id', status: AssetMediaStatus.Created } as AssetMediaResponseDto;
+const resetUploadFixture = () => {
+  vi.clearAllMocks();
+  vi.spyOn(uploads, 'getExtensions').mockReturnValue(['.jpg']);
+  uploadQueueStore.reset();
+  auth.reset();
+};
+function uploadsForAudienceSuite({ audience, authenticated }: { audience: string; authenticated: boolean }) {
+  function seedAudience() {
+    if (authenticated) {
+      auth.setUser(sampleUser);
+    }
+  }
+  beforeEach(seedAudience);
+  async function marksCompletedTransferDone() {
+    vi.spyOn(requestUtils, 'uploadRequest').mockResolvedValue({ status: 200, data: createdResponse });
+    await handleFileUploads({ files: [sampleFile] });
+    const queued = readStore(uploadQueueStore);
+    expect(queued).toHaveLength(1);
+    expect(queued[0].state).toBe(QueueState.DONE);
+  }
+  async function recordsRejectedTransferError() {
+    vi.spyOn(requestUtils, 'uploadRequest').mockRejectedValue(uploadFailure);
+    await handleFileUploads({ files: [sampleFile] });
+    const queued = readStore(uploadQueueStore);
+    expect(queued).toHaveLength(1);
+    expect(queued[0].state).toBe(QueueState.ERROR);
+  }
+  it(`marks a completed transfer as DONE (${audience})`, marksCompletedTransferDone);
+  it(`records a rejected transfer as ERROR (${audience})`, recordsRejectedTransferError);
+}
+async function suppressesErrorsAfterMidRequestLogout() {
+  auth.setUser(sampleUser);
+  auth.setPreferences(buildPreferences.build());
+  function rejectAfterReset() {
+    auth.reset();
+    return Promise.reject(uploadFailure);
+  }
+  vi.spyOn(requestUtils, 'uploadRequest').mockImplementationOnce(rejectAfterReset);
+  await handleFileUploads({ files: [sampleFile] });
+  const queued = readStore(uploadQueueStore);
+  expect(queued).toHaveLength(1);
+  expect(queued[0].state).toBe(QueueState.STARTED);
+}
 describe('unsupported files', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -64,53 +124,16 @@ describe('unsupported files', () => {
     expect(get(uploadAssetsStore)).toHaveLength(0);
   });
 });
-
-describe('fileUploader error handling', () => {
-  const mockFile = new File(['content'], 'test.jpg', { type: 'image/jpeg' });
-  const mockUserObject = { id: 'user-123', email: 'test@example.com' } as UserAdminResponseDto;
-  const mockError = new Error('Upload failed');
-  const mockUploadResponse = { id: 'mock-id', status: AssetMediaStatus.Created } as AssetMediaResponseDto;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.spyOn(uploadManager, 'getExtensions').mockReturnValue(['.jpg']);
-    uploadAssetsStore.reset();
-    authManager.reset();
-  });
-
-  for (const [name, mockUser] of [
-    ['logged-in users', true],
-    ['anonymous users', false],
-  ] as const) {
-    describe(`for ${name}`, () => {
-      beforeEach(() => {
-        if (mockUser) {
-          authManager.setUser(mockUserObject);
-        }
-      });
-
-      it(`should transition successful uploads to done`, async () => {
-        vi.spyOn(utils, 'uploadRequest').mockResolvedValue({ status: 200, data: mockUploadResponse });
-
-        await fileUploadHandler({ files: [mockFile] });
-
-        const items = get(uploadAssetsStore);
-        expect(items.length).toBe(1);
-        expect(items[0].state).toBe(UploadState.DONE);
-      });
-
-      it('should capture errors', async () => {
-        vi.spyOn(utils, 'uploadRequest').mockRejectedValue(mockError);
-
-        await fileUploadHandler({ files: [mockFile] });
-
-        const items = get(uploadAssetsStore);
-        expect(items.length).toBe(1);
-        expect(items[0].state).toBe(UploadState.ERROR);
-      });
-    });
-  }
-
+function fileUploadSuite() {
+  const mockFile = sampleFile;
+  const mockUserObject = sampleUser;
+  const mockError = uploadFailure;
+  const mockUploadResponse = createdResponse;
+  beforeEach(resetUploadFixture);
+  describe.each([
+    { audience: 'authenticated users', authenticated: true },
+    { audience: 'unauthenticated users', authenticated: false },
+  ])('when uploading for $audience', uploadsForAudienceSuite);
   // FL-2127: the panel closed itself about a second after the last file, before it could be read
   it('keeps a finished upload listed until it is dismissed', async () => {
     vi.useFakeTimers();
@@ -125,21 +148,7 @@ describe('fileUploader error handling', () => {
       vi.useRealTimers();
     }
   });
-
-  it('should suppress errors on logout', async () => {
-    authManager.setUser(mockUserObject);
-    authManager.setPreferences(preferencesFactory.build());
-    vi.spyOn(utils, 'uploadRequest').mockImplementationOnce(() => {
-      authManager.reset();
-      return Promise.reject(mockError);
-    });
-
-    await fileUploadHandler({ files: [mockFile] });
-
-    const items = get(uploadAssetsStore);
-    expect(items.length).toBe(1);
-    expect(items[0].state).toBe(UploadState.STARTED);
-  });
+  it('leaves the upload in STARTED when the session logs out mid-request', suppressesErrorsAfterMidRequestLogout);
 
   it('should mark duplicate uploads without an asset id as duplicated', async () => {
     vi.spyOn(utils, 'uploadRequest').mockResolvedValue({
@@ -625,4 +634,5 @@ describe('fileUploader error handling', () => {
     expect(addSpy).toHaveBeenCalledWith(['album-b'], [mockUploadResponse.id], { notify: false });
     expect(get(uploadAssetsStore).every((item) => item.state === UploadState.DONE)).toBe(true);
   });
-});
+}
+describe('fileUploadHandler queue, retries, and error handling', fileUploadSuite);

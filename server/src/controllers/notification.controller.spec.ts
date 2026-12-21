@@ -5,31 +5,32 @@ import { errorDto } from 'test/medium/responses.js';
 import { factory } from 'test/small.factory.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
 
-// A UUID v5: the importers derive notification ids so that re-running an import doesn't repeat them.
-const importedId = '26dfe682-8885-5051-b518-176a1140f1b7';
+const deterministicNotificationId = '26dfe682-8885-5051-b518-176a1140f1b7';
 
 describe(NotificationController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(NotificationService);
+  const notificationService = mockBaseService(NotificationService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
-    ctx = await controllerSetup(NotificationController, [{ provide: NotificationService, useValue: service }]);
+    ctx = await controllerSetup(NotificationController, [
+      { provide: NotificationService, useValue: notificationService },
+    ]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    notificationService.resetAllMocks();
     ctx.reset();
   });
 
   describe('GET /notifications', () => {
-    it(`should reject an invalid notification level`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get(`/notifications`)
-        .query({ level: 'invalid' })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(
+    it('rejects an unrecognized notification level filter', async () => {
+      const res = await client().get('/notifications').query({ level: 'invalid' }).set('Authorization', 'Bearer token');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         errorDto.validationError([
           { path: ['level'], message: expect.stringContaining('Invalid option: expected one of') },
         ]),
@@ -38,79 +39,80 @@ describe(NotificationController.name, () => {
   });
 
   describe('PUT /notifications', () => {
-    describe('ids', () => {
-      it('should require a list', async () => {
-        const { status, body } = await request(ctx.getHttpServer()).put(`/notifications`).send({ ids: true });
-        expect(status).toBe(400);
-        expect(body).toEqual(
-          errorDto.validationError([{ path: ['ids'], message: 'Invalid input: expected array, received boolean' }]),
-        );
-      });
+    it.each([
+      {
+        label: 'non-array ids value',
+        payload: { ids: true },
+        expected: [{ path: ['ids'], message: 'Invalid input: expected array, received boolean' }],
+      },
+      {
+        label: 'non-string element inside ids array',
+        payload: { ids: [true] },
+        expected: [{ path: ['ids', 0], message: 'Invalid input: expected string, received boolean' }],
+      },
+    ])('rejects bulk update with $label', async ({ payload, expected }) => {
+      const res = await client().put('/notifications').send(payload);
 
-      it('should require uuids', async () => {
-        const { status, body } = await request(ctx.getHttpServer())
-          .put(`/notifications`)
-          .send({ ids: [true] });
-        expect(status).toBe(400);
-        expect(body).toEqual(
-          errorDto.validationError([{ path: ['ids', 0], message: 'Invalid input: expected string, received boolean' }]),
-        );
-      });
-
-      it('should accept valid uuids', async () => {
-        const id = factory.uuid();
-        await request(ctx.getHttpServer())
-          .put(`/notifications`)
-          .send({ ids: [id] });
-        expect(service.updateAll).toHaveBeenCalledWith(undefined, expect.objectContaining({ ids: [id] }));
-      });
-
-      it('should accept the deterministic ids the importers write', async () => {
-        const { status } = await request(ctx.getHttpServer())
-          .put(`/notifications`)
-          .send({ ids: [importedId] });
-        expect(status).toBe(204);
-        expect(service.updateAll).toHaveBeenCalledWith(undefined, expect.objectContaining({ ids: [importedId] }));
-      });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError(expected));
     });
-  });
 
-  describe('DELETE /notifications', () => {
-    it('should accept the deterministic ids the importers write', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .delete(`/notifications`)
-        .send({ ids: [importedId] });
-      expect(status).toBe(204);
-      expect(service.deleteAll).toHaveBeenCalledWith(undefined, { ids: [importedId] });
-    });
-  });
-
-  describe('DELETE /notifications/:id', () => {
-    it('should accept the deterministic ids the importers write', async () => {
-      const { status } = await request(ctx.getHttpServer()).delete(`/notifications/${importedId}`);
-      expect(status).toBe(204);
-      expect(service.delete).toHaveBeenCalledWith(undefined, importedId);
-    });
-  });
-
-  describe('GET /notifications/:id', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get(`/notifications/123`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
-
-  describe('PUT /notifications/:id', () => {
-    it('should accept a null readAt', async () => {
+    it('forwards random v4 UUIDs to updateAll', async () => {
       const id = factory.uuid();
-      await request(ctx.getHttpServer()).put(`/notifications/${id}`).send({ readAt: null });
-      expect(service.update).toHaveBeenCalledWith(undefined, id, expect.objectContaining({ readAt: null }));
+
+      await client()
+        .put('/notifications')
+        .send({ ids: [id] });
+
+      expect(notificationService.updateAll).toHaveBeenCalledWith(undefined, expect.objectContaining({ ids: [id] }));
     });
 
-    it('should accept the deterministic ids the importers write', async () => {
-      await request(ctx.getHttpServer()).put(`/notifications/${importedId}`).send({ readAt: null });
-      expect(service.update).toHaveBeenCalledWith(undefined, importedId, expect.objectContaining({ readAt: null }));
+    it('accepts deterministic v5 notification UUIDs on bulk update', async () => {
+      const res = await client()
+        .put('/notifications')
+        .send({ ids: [deterministicNotificationId] });
+
+      expect(res.status).toBe(204);
+      expect(notificationService.updateAll).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ ids: [deterministicNotificationId] }),
+      );
+    });
+  });
+
+  describe('DELETE /notifications and DELETE /notifications/:id', () => {
+    it('accepts deterministic v5 UUIDs on bulk delete', async () => {
+      const res = await client()
+        .delete('/notifications')
+        .send({ ids: [deterministicNotificationId] });
+
+      expect(res.status).toBe(204);
+      expect(notificationService.deleteAll).toHaveBeenCalledWith(undefined, { ids: [deterministicNotificationId] });
+    });
+
+    it('accepts deterministic v5 UUIDs on single delete', async () => {
+      const res = await client().delete(`/notifications/${deterministicNotificationId}`);
+
+      expect(res.status).toBe(204);
+      expect(notificationService.delete).toHaveBeenCalledWith(undefined, deterministicNotificationId);
+    });
+  });
+
+  describe('GET and PUT /notifications/:id', () => {
+    it('rejects a non-UUID id on GET /notifications/:id', async () => {
+      const res = await client().get('/notifications/bad-id');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    });
+
+    it.each([
+      { label: 'random v4 UUID', id: factory.uuid() },
+      { label: 'deterministic v5 UUID', id: deterministicNotificationId },
+    ])('forwards null readAt on PUT /notifications/:id for $label', async ({ id }) => {
+      await client().put(`/notifications/${id}`).send({ readAt: null });
+
+      expect(notificationService.update).toHaveBeenCalledWith(undefined, id, expect.objectContaining({ readAt: null }));
     });
   });
 });

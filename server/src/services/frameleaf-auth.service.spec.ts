@@ -1246,8 +1246,8 @@ describe(FrameleafAuthService.name, () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.spyOn(
-        OAuthRepository.prototype as unknown as { getVerification: () => Promise<unknown> },
-        'getVerification',
+        OAuthRepository.prototype as unknown as { resolveJwtVerification: () => Promise<unknown> },
+        'resolveJwtVerification',
       ).mockResolvedValue({
         issuer: fixture('valid').issuer,
         key: createLocalJWKSet(jwks),

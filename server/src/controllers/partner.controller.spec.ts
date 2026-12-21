@@ -6,72 +6,84 @@ import { PartnerService } from 'src/services/partner.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, automock, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(PartnerController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(PartnerService);
-  const noticeService = mockBaseService(PartnerLockedNoticeService);
+function createPartnerHarness() {
+  const partnerService = mockBaseService(PartnerService);
+  const lockedNoticeService = mockBaseService(PartnerLockedNoticeService);
+  let context: ControllerContext;
 
-  beforeAll(async () => {
-    ctx = await controllerSetup(PartnerController, [
-      { provide: PartnerService, useValue: service },
-      { provide: PartnerLockedNoticeService, useValue: noticeService },
+  const init = async () => {
+    context = await controllerSetup(PartnerController, [
+      { provide: PartnerService, useValue: partnerService },
+      { provide: PartnerLockedNoticeService, useValue: lockedNoticeService },
       { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
     ]);
-    return () => ctx.close();
+  };
+
+  const dispose = () => context.close();
+  const reset = () => {
+    partnerService.resetAllMocks();
+    lockedNoticeService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
+  const authenticate = () => context.authenticate;
+
+  return { authenticate, client, dispose, init, lockedNoticeService, partnerService, reset };
+}
+
+describe('PartnerController', () => {
+  const harness = createPartnerHarness();
+  const authHeader = 'Bearer token';
+
+  beforeAll(async () => {
+    await harness.init();
+    return () => harness.dispose();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    noticeService.resetAllMocks();
-    ctx.reset();
+    harness.reset();
   });
 
-  describe('GET /partners/locked-notice', () => {
-    it('should be an authenticated route', async () => {
-      await request(ctx.getHttpServer()).get('/partners/locked-notice');
-      expect(ctx.authenticate).toHaveBeenCalled();
+  describe('locked notice routes', () => {
+    it('enforces authentication on GET /partners/locked-notice', async () => {
+      await harness.client().get('/partners/locked-notice');
+
+      expect(harness.authenticate()).toHaveBeenCalled();
     });
 
-    it('is not read as a partner id', async () => {
-      noticeService.getNotice.mockResolvedValue({ show: true, flaggedAt: '2026-10-03T00:00:00.000Z' });
-      const { status, body } = await request(ctx.getHttpServer())
-        .get('/partners/locked-notice')
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(200);
-      expect(body).toEqual({ show: true, flaggedAt: '2026-10-03T00:00:00.000Z' });
-    });
-  });
+    it('matches GET /partners/locked-notice ahead of dynamic partner ID routes', async () => {
+      const notice = { show: true, flaggedAt: '2026-10-03T00:00:00.000Z' };
+      harness.lockedNoticeService.getNotice.mockResolvedValue(notice);
 
-  describe('PUT /partners/locked-notice', () => {
-    it('dismisses the notice instead of updating a partner', async () => {
-      noticeService.dismiss.mockResolvedValue({ show: false, flaggedAt: '2026-10-03T00:00:00.000Z' });
-      const { status } = await request(ctx.getHttpServer())
-        .put('/partners/locked-notice')
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(200);
-      expect(noticeService.dismiss).toHaveBeenCalled();
-      expect(service.update).not.toHaveBeenCalled();
+      const response = await harness.client().get('/partners/locked-notice').set('Authorization', authHeader);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(notice);
+    });
+
+    it('routes PUT /partners/locked-notice to dismiss without invoking partner updates', async () => {
+      harness.lockedNoticeService.dismiss.mockResolvedValue({
+        show: false,
+        flaggedAt: '2026-10-03T00:00:00.000Z',
+      });
+
+      const response = await harness.client().put('/partners/locked-notice').set('Authorization', authHeader);
+
+      expect(response.status).toBe(200);
+      expect(harness.lockedNoticeService.dismiss).toHaveBeenCalled();
+      expect(harness.partnerService.update).not.toHaveBeenCalled();
     });
   });
 
   describe('GET /partners', () => {
-    it(`should require a direction`, async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get(`/partners`).set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([
-          { path: ['direction'], message: expect.stringContaining('Invalid option: expected one of') },
-        ]),
-      );
-    });
+    it.each([
+      { label: 'missing direction', query: {} },
+      { label: 'unsupported direction value', query: { direction: 'invalid' } },
+    ])('rejects $label with a validation error', async ({ query }) => {
+      const response = await harness.client().get('/partners').query(query).set('Authorization', authHeader);
 
-    it(`should require direction to be an enum`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get(`/partners`)
-        .query({ direction: 'invalid' })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
         errorDto.validationError([
           { path: ['direction'], message: expect.stringContaining('Invalid option: expected one of') },
         ]),
@@ -79,35 +91,34 @@ describe(PartnerController.name, () => {
     });
   });
 
-  describe('POST /partners', () => {
-    it(`should require sharedWithId to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post(`/partners`)
+  describe('partner UUID validation', () => {
+    it('rejects non-UUID sharedWithId on POST /partners', async () => {
+      const response = await harness
+        .client()
+        .post('/partners')
         .send({ sharedWithId: 'invalid' })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['sharedWithId'], message: 'Invalid UUID' }]));
-    });
-  });
+        .set('Authorization', authHeader);
 
-  describe('PUT /partners/:id', () => {
-    it(`should require id to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/partners/invalid`)
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path: ['sharedWithId'], message: 'Invalid UUID' }]));
+    });
+
+    it('rejects non-UUID partner id on PUT /partners/:id', async () => {
+      const response = await harness
+        .client()
+        .put('/partners/invalid')
         .send({ inTimeline: true })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
+        .set('Authorization', authHeader);
 
-  describe('DELETE /partners/:id', () => {
-    it(`should require id to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .delete(`/partners/invalid`)
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    });
+
+    it('rejects non-UUID partner id on DELETE /partners/:id', async () => {
+      const response = await harness.client().delete('/partners/invalid').set('Authorization', authHeader);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
   });
 });

@@ -1,20 +1,26 @@
-import { BadRequestException } from '@nestjs/common';
+import * as nestCommon from '@nestjs/common';
 import { BEST_PHOTOS_MIN_SCORE } from 'src/dtos/best-photos.dto.js';
 import { AssetLockReason, AssetVisibility, ImageEnrichmentFilter, TimeBucketDateType } from 'src/enum.js';
-import { TimelineService } from 'src/services/timeline.service.js';
+import { TimelineService as TimelineSvc } from 'src/services/timeline.service.js';
 import { TimelineDatesToCheck } from 'src/utils/date-sanity.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
+import * as authFixtureMod from 'test/fixtures/auth.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(TimelineService.name, () => {
-  let sut: TimelineService;
-  let mocks: ServiceMocks;
+const { BadRequestException } = nestCommon;
+const { authStub } = authFixtureMod;
+describe('TimelineService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: TimelineSvc, mocks: ServiceMocks;
+  let service: TimelineSvc, deps: ServiceMocks;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(TimelineService));
-    mocks.partner.getAll.mockResolvedValue([]);
-  });
+  const initHarness = () => {
+    const harness = newTestService(TimelineSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+    deps.partner.getAll.mockResolvedValue([]);
+  };
 
+  beforeEach(initHarness);
   it('checks every subtree root before running timeline queries', async () => {
     await expect(
       sut.getTimeBuckets(authStub.user1, { filter: { albumSubtreeIds: { any: ['root'] } } }),
@@ -23,7 +29,8 @@ describe(TimelineService.name, () => {
     expect(mocks.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.user1.user.id, new Set(['root']));
   });
 
-  describe('getTimeBuckets', () => {
+  describe('timeline bucket listing', suiteBlock_2);
+  function suiteBlock_2() {
     it('rejects sorted asset lookup when a shared link hides EXIF', async () => {
       const auth = { ...authStub.admin, sharedLink: { showExif: false } } as typeof authStub.admin;
       await expect(
@@ -66,20 +73,13 @@ describe(TimelineService.name, () => {
       });
     });
 
-    it("should return buckets if userId and albumId aren't set", async () => {
-      mocks.asset.getTimeBuckets.mockResolvedValue([{ timeBucket: 'bucket', count: 1 }]);
-
-      await expect(sut.getTimeBuckets(authStub.admin, {})).resolves.toEqual(
-        expect.arrayContaining([{ timeBucket: 'bucket', count: 1 }]),
-      );
-      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
-        {
-          userIds: [authStub.admin.user.id],
-        },
-        authStub.admin,
-      );
-    });
-
+    it('defaults to the caller userId when neither userId nor albumId is provided', specCase_3);
+    async function specCase_3() {
+      const bucketRow = { timeBucket: 'bucket', count: 1 };
+      mocks.asset.getTimeBuckets.mockResolvedValue([bucketRow]);
+      await expect(sut.getTimeBuckets(authStub.admin, {})).resolves.toEqual(expect.arrayContaining([bucketRow]));
+      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith({ userIds: [authStub.admin.user.id] }, authStub.admin);
+    }
     it('lists trash only to its owner, in an album too', async () => {
       mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-id']));
       mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set(['album-id']));
@@ -122,26 +122,14 @@ describe(TimelineService.name, () => {
       );
     });
 
-    it('should pass bbox options to repository when all bbox fields are provided', async () => {
-      mocks.asset.getTimeBuckets.mockResolvedValue([{ timeBucket: 'bucket', count: 1 }]);
-
-      await sut.getTimeBuckets(authStub.admin, {
-        bbox: {
-          west: -70,
-          south: -30,
-          east: 120,
-          north: 55,
-        },
-      });
-
-      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
-        {
-          userIds: [authStub.admin.user.id],
-          bbox: { west: -70, south: -30, east: 120, north: 55 },
-        },
-        authStub.admin,
-      );
-    });
+    it('forwards complete geographic bounding box filters to the repository', specCase_4);
+    async function specCase_4() {
+      const bounds = { west: -70, south: -30, east: 120, north: 55 };
+      const caller = authStub.admin;
+      deps.asset.getTimeBuckets.mockResolvedValue([{ timeBucket: 'bucket', count: 1 }]);
+      await service.getTimeBuckets(caller, { bbox: bounds });
+      expect(deps.asset.getTimeBuckets).toHaveBeenCalledWith({ userIds: [caller.user.id], bbox: bounds }, caller);
+    }
 
     it('should pass the bucket date type to the repository', async () => {
       mocks.asset.getTimeBuckets.mockResolvedValue([{ timeBucket: 'bucket', count: 1 }]);
@@ -156,8 +144,7 @@ describe(TimelineService.name, () => {
         authStub.admin,
       );
     });
-  });
-
+  }
   describe('pet filter', () => {
     const petId = '00000000-0000-4000-8000-00000000000a';
 
@@ -254,7 +241,8 @@ describe(TimelineService.name, () => {
     });
   });
 
-  describe('getTimeBucket', () => {
+  describe('single time bucket lookup', suiteBlock_5);
+  function suiteBlock_5() {
     it('rejects a changed page snapshot instead of overlapping adjacent pages', async () => {
       mocks.asset.getTimeBucket.mockResolvedValue({
         assets: JSON.stringify({ startCursor: 'new', endCursor: 'last' }),
@@ -322,57 +310,51 @@ describe(TimelineService.name, () => {
       );
     });
 
-    it('should return the assets for a album time bucket if user has album.read', async () => {
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-id']));
-      const json = `[{ id: ['asset-id'] }]`;
-      mocks.asset.getTimeBucket.mockResolvedValue({ assets: json });
+    it('returns bucket assets for an authorized album', specCase_6);
+    async function specCase_6() {
+      const payload = `[{ id: ['asset-id'] }]`;
+      const caller = authStub.admin;
+      const bucketKey = 'bucket';
+      deps.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-id']));
+      deps.asset.getTimeBucket.mockResolvedValue({ assets: payload });
 
-      await expect(sut.getTimeBucket(authStub.admin, { timeBucket: 'bucket', albumId: 'album-id' })).resolves.toEqual(
-        json,
+      const result = await service.getTimeBucket(caller, { timeBucket: bucketKey, albumId: 'album-id' });
+      expect(result).toEqual(payload);
+      expect(deps.access.album.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set(['album-id']));
+      expect(deps.asset.getTimeBucket).toHaveBeenCalledWith(
+        bucketKey,
+        { timeBucket: bucketKey, albumId: 'album-id', othersRulesViewerId: caller.user.id },
+        caller,
       );
+    }
 
-      expect(mocks.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['album-id']));
-      expect(mocks.asset.getTimeBucket).toHaveBeenCalledWith(
-        'bucket',
-        {
-          timeBucket: 'bucket',
-          albumId: 'album-id',
-          othersRulesViewerId: authStub.admin.user.id,
-        },
-        authStub.admin,
-      );
-    });
+    it('returns bucket assets for the caller archive visibility', specCase_7);
+    async function specCase_7() {
+      const payload = `[{ id: ['asset-id'] }]`;
+      const caller = authStub.admin;
+      const bucketKey = 'bucket';
+      deps.asset.getTimeBucket.mockResolvedValue({ assets: payload });
 
-    it('should return the assets for a archive time bucket if user has archive.read', async () => {
-      const json = `[{ id: ['asset-id'] }]`;
-      mocks.asset.getTimeBucket.mockResolvedValue({ assets: json });
-
-      await expect(
-        sut.getTimeBucket(authStub.admin, {
-          timeBucket: 'bucket',
-          visibility: AssetVisibility.Archive,
-          userId: authStub.admin.user.id,
-        }),
-      ).resolves.toEqual(json);
-      expect(mocks.asset.getTimeBucket).toHaveBeenCalledWith(
-        'bucket',
-        expect.objectContaining({
-          timeBucket: 'bucket',
-          visibility: AssetVisibility.Archive,
-          userIds: [authStub.admin.user.id],
-        }),
-        authStub.admin,
-      );
-    });
-
-    it("never reads a partner's timeline: what they share arrives as the viewer's own copies (FL-326)", async () => {
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getTimeBucket(authStub.admin, { timeBucket: 'bucket', userId: authStub.user1.user.id }),
-      ).rejects.toThrow(BadRequestException);
-      expect(mocks.asset.getTimeBucket).not.toHaveBeenCalled();
-    });
+      const result = await service.getTimeBucket(caller, {
+        timeBucket: bucketKey,
+        visibility: AssetVisibility.Archive,
+        userId: caller.user.id,
+      });
+      expect(result).toEqual(payload);
+      const expectedFilter = expect.objectContaining({
+        timeBucket: bucketKey,
+        visibility: AssetVisibility.Archive,
+        userIds: [caller.user.id],
+      });
+      expect(deps.asset.getTimeBucket).toHaveBeenCalledWith(bucketKey, expectedFilter, caller);
+    }
+    it('refuses reading another user timeline directly (FL-326)', specCase_8);
+    async function specCase_8() {
+      deps.partner.getAll.mockResolvedValue([]);
+      const attempt = service.getTimeBucket(authStub.admin, { timeBucket: 'bucket', userId: authStub.user1.user.id });
+      await expect(attempt).rejects.toThrow(BadRequestException);
+      expect(deps.asset.getTimeBucket).not.toHaveBeenCalled();
+    }
 
     it("should not look up partners for the viewer's own timeline", async () => {
       mocks.asset.getTimeBucket.mockResolvedValue({ assets: '[]' });
@@ -386,49 +368,42 @@ describe(TimelineService.name, () => {
       expect(mocks.partner.getAll).not.toHaveBeenCalled();
     });
 
-    it('should check permissions to read tag', async () => {
-      const json = `[{ id: ['asset-id'] }]`;
-      mocks.asset.getTimeBucket.mockResolvedValue({ assets: json });
-      mocks.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-123']));
-
-      await expect(
-        sut.getTimeBucket(authStub.admin, {
-          timeBucket: 'bucket',
-          userId: authStub.admin.user.id,
-          tagId: 'tag-123',
-        }),
-      ).resolves.toEqual(json);
-      expect(mocks.asset.getTimeBucket).toHaveBeenCalledWith(
-        'bucket',
-        {
-          tagId: 'tag-123',
-          timeBucket: 'bucket',
-          userIds: [authStub.admin.user.id],
-        },
-        authStub.admin,
+    it('verifies tag ownership before querying a tagged time bucket', specCase_9);
+    async function specCase_9() {
+      const payload = `[{ id: ['asset-id'] }]`;
+      const caller = authStub.admin;
+      const bucketKey = 'bucket';
+      deps.asset.getTimeBucket.mockResolvedValue({ assets: payload });
+      deps.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-123']));
+      const result = await service.getTimeBucket(caller, {
+        timeBucket: bucketKey,
+        userId: caller.user.id,
+        tagId: 'tag-123',
+      });
+      expect(result).toEqual(payload);
+      expect(deps.asset.getTimeBucket).toHaveBeenCalledWith(
+        bucketKey,
+        { tagId: 'tag-123', timeBucket: bucketKey, userIds: [caller.user.id] },
+        caller,
       );
-    });
+    }
 
-    it('should return the assets for a library time bucket if user has library.read', async () => {
-      const json = `[{ id: ['asset-id'] }]`;
-      mocks.asset.getTimeBucket.mockResolvedValue({ assets: json });
+    it('returns bucket assets for the caller own library', specCase_10);
+    async function specCase_10() {
+      const payload = `[{ id: ['asset-id'] }]`;
+      const caller = authStub.admin;
+      const bucketKey = 'bucket';
+      deps.asset.getTimeBucket.mockResolvedValue({ assets: payload });
 
-      await expect(
-        sut.getTimeBucket(authStub.admin, {
-          timeBucket: 'bucket',
-          userId: authStub.admin.user.id,
-        }),
-      ).resolves.toEqual(json);
-      expect(mocks.asset.getTimeBucket).toHaveBeenCalledWith(
-        'bucket',
-        expect.objectContaining({
-          timeBucket: 'bucket',
-          userIds: [authStub.admin.user.id],
-        }),
-        authStub.admin,
+      const result = await service.getTimeBucket(caller, { timeBucket: bucketKey, userId: caller.user.id });
+      expect(result).toEqual(payload);
+      expect(deps.asset.getTimeBucket).toHaveBeenCalledWith(
+        bucketKey,
+        expect.objectContaining({ timeBucket: bucketKey, userIds: [caller.user.id] }),
+        caller,
       );
-    });
-  });
+    }
+  }
 
   describe('Locked media in album timelines (FL-32)', () => {
     const elevated = authStub.adminWithElevatedPermission;
@@ -1028,4 +1003,4 @@ describe(TimelineService.name, () => {
       );
     });
   });
-});
+}

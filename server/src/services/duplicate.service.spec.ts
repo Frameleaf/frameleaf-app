@@ -1,18 +1,24 @@
-import { BadRequestException } from '@nestjs/common';
-import { beforeEach, describe, expect, it, vitest } from 'vitest';
-import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
-import { MapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetType, AssetVisibility, JobName, JobStatus, SystemMetadataKey, UserMetadataKey } from 'src/enum.js';
-import { DuplicateService } from 'src/services/duplicate.service.js';
+import * as nestCommon from '@nestjs/common';
+import type { MapAsset } from 'src/dtos/asset-response.dto.js';
+import * as assetIdsDto from 'src/dtos/asset-ids.response.dto.js';
+import * as enumMod from 'src/enum.js';
+import * as duplicateServiceMod from 'src/services/duplicate.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
-import { getForDuplicate } from 'test/mappers.js';
-import { newUuid } from 'test/small.factory.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as authStubMod from 'test/fixtures/auth.stub.js';
+import * as mappersMod from 'test/mappers.js';
+import * as smallFactoryMod from 'test/small.factory.js';
+import { type ServiceMocks, newTestService } from 'test/utils.js';
 
-vitest.useFakeTimers();
-
+const { BadRequestException } = nestCommon;
+const { BulkIdErrorReason } = assetIdsDto;
+const { AssetType, AssetVisibility, JobName, JobStatus, SystemMetadataKey, UserMetadataKey } = enumMod;
+const { DuplicateService } = duplicateServiceMod;
+const { AssetFactory } = assetFactoryMod;
+const { authStub } = authStubMod;
+const { getForDuplicate } = mappersMod;
+const { newUuid } = smallFactoryMod;
+vi.useFakeTimers();
 /** A minute of 4-frame scenes from `seed`, as stored. */
 const timeline = (seed: number) => ({
   durationMs: 60_000,
@@ -20,30 +26,17 @@ const timeline = (seed: number) => ({
     BigInt.asIntN(64, BigInt(seed * 1000 + Math.floor(index / 4) + 1) * 0x9e_37_79_b9_7f_4a_7c_15n).toString(),
   ),
 });
-
-const hasEmbedding = {
-  id: 'asset-1',
-  ownerId: 'user-id',
-  stackId: null,
-  deletedAt: null,
-  type: AssetType.Image,
-  duplicateId: null,
-  embedding: '[1, 2, 3, 4]',
-  visibility: AssetVisibility.Timeline,
-};
-
-const hasDupe = {
-  ...hasEmbedding,
-  id: 'asset-2',
-  duplicateId: 'duplicate-id',
-};
-
-describe(DuplicateService.name, () => {
-  let sut: DuplicateService;
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(DuplicateService));
+const hasEmbedding = buildEmbeddingFixture();
+const hasDupe = buildDupeFixture(hasEmbedding);
+describe('DuplicateService', runDuplicateServiceSpecs);
+function runDuplicateServiceSpecs() {
+  let sut!: InstanceType<typeof DuplicateService>;
+  let mocks!: ServiceMocks;
+  beforeEach(resetDuplicateMocks);
+  function resetDuplicateMocks() {
+    const harness = newTestService(DuplicateService);
+    sut = harness.sut;
+    mocks = harness.mocks;
     mocks.assetDevelop.getAssetIdsWithHistory.mockResolvedValue(new Set());
     mocks.duplicateRepository.getDamagedIds.mockResolvedValue(new Set());
     mocks.duplicateRepository.getFileContents.mockResolvedValue(new Map());
@@ -51,32 +44,10 @@ describe(DuplicateService.name, () => {
     mocks.duplicateRepository.findMotionTransfers.mockResolvedValue(new Map());
     mocks.duplicateRepository.withResolutionLock.mockImplementation((_id, callback) => callback(undefined as never));
     mocks.duplicateRepository.recordICloudSuccessor.mockResolvedValue(undefined as never);
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('getDuplicates', () => {
-    it('should get duplicates', async () => {
-      const asset = AssetFactory.from().exif().build();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['duplicate-id']));
-      mocks.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
-      mocks.duplicateRepository.getAll.mockResolvedValue([
-        {
-          duplicateId: 'duplicate-id',
-          assets: [getForDuplicate(asset), getForDuplicate(asset)],
-        },
-      ]);
-      await expect(sut.getDuplicates(authStub.admin)).resolves.toEqual([
-        {
-          duplicateId: 'duplicate-id',
-          assets: [expect.objectContaining({ id: asset.id }), expect.objectContaining({ id: asset.id })],
-          suggestedKeepAssetIds: [asset.id],
-        },
-      ]);
-    });
-
+  }
+  const ctx = () => ({ service: sut, deps: mocks });
+  describe('listing duplicate groups (getDuplicates)', runGetDuplicateSpecs);
+  function runGetDuplicateSpecs() {
     it('says which groups are the very same file, whatever checksum each photo carries (FL-2090)', async () => {
       mocks.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
       const group = (duplicateId: string) => {
@@ -241,21 +212,6 @@ describe(DuplicateService.name, () => {
 
       expect(mocks.duplicateRepository.getAll).toHaveBeenCalledWith(authStub.admin.user.id, { excludeNsfw: true });
     });
-
-    it('should return suggestedKeepAssetIds based on file size', async () => {
-      const smallAsset = AssetFactory.from().exif({ fileSizeInByte: 1000 }).build();
-      const largeAsset = AssetFactory.from().exif({ fileSizeInByte: 5000 }).build();
-      mocks.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
-      mocks.duplicateRepository.getAll.mockResolvedValue([
-        {
-          duplicateId: 'duplicate-id',
-          assets: [getForDuplicate(smallAsset), getForDuplicate(largeAsset)],
-        },
-      ]);
-      const result = await sut.getDuplicates(authStub.admin);
-      expect(result[0].suggestedKeepAssetIds).toEqual([largeAsset.id]);
-    });
-
     describe('FL-832 keep rules', () => {
       const ownerId = authStub.admin.user.id;
       const withRules = (keepRules: string[]) =>
@@ -325,8 +281,7 @@ describe(DuplicateService.name, () => {
         expect(mocks.user.getMetadata).not.toHaveBeenCalled();
       });
     });
-  });
-
+  }
   describe('Library care → Group near-duplicates for review (FL-69)', () => {
     beforeEach(() => {
       clearConfigCache();
@@ -346,78 +301,6 @@ describe(DuplicateService.name, () => {
       expect(mocks.assetJob.getForSearchDuplicatesJob).not.toHaveBeenCalled();
     });
   });
-
-  describe('handleQueueSearchDuplicates', () => {
-    beforeEach(() => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: {
-          enabled: true,
-          duplicateDetection: {
-            enabled: true,
-          },
-        },
-      });
-    });
-
-    it('should skip if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: {
-          enabled: false,
-          duplicateDetection: {
-            enabled: true,
-          },
-        },
-      });
-
-      await expect(sut.handleQueueSearchDuplicates({})).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-      expect(mocks.systemMetadata.get).toHaveBeenCalled();
-    });
-
-    it('should skip if duplicate detection is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: {
-          enabled: true,
-          duplicateDetection: {
-            enabled: false,
-          },
-        },
-      });
-
-      await expect(sut.handleQueueSearchDuplicates({})).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-      expect(mocks.systemMetadata.get).toHaveBeenCalled();
-    });
-
-    it('should queue missing assets', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForSearchDuplicates.mockReturnValue({ selected: [asset] } as never);
-
-      await sut.handleQueueSearchDuplicates({});
-
-      expect(mocks.assetJob.selectionForSearchDuplicates).toHaveBeenCalledWith(undefined);
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
-        JobName.AssetDetectDuplicates,
-        mocks.assetJob.selectionForSearchDuplicates.mock.results[0].value,
-      );
-    });
-
-    it('should queue all assets', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForSearchDuplicates.mockReturnValue({ selected: [asset] } as never);
-
-      await sut.handleQueueSearchDuplicates({ force: true });
-
-      expect(mocks.assetJob.selectionForSearchDuplicates).toHaveBeenCalledWith(true);
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
-        JobName.AssetDetectDuplicates,
-        mocks.assetJob.selectionForSearchDuplicates.mock.results[0].value,
-      );
-    });
-  });
-
   describe('handleQueueVideoFingerprints', () => {
     it('should queue videos without a fingerprint', async () => {
       const asset = AssetFactory.create({ type: AssetType.Video });
@@ -449,75 +332,8 @@ describe(DuplicateService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
   });
-
-  describe('delete', () => {
-    it('should throw for an unknown or unauthorized group id', async () => {
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set());
-      await expect(sut.delete(authStub.admin, 'group-1')).rejects.toThrow(BadRequestException);
-      expect(mocks.duplicateRepository.delete).not.toHaveBeenCalled();
-    });
-
-    it('should dismiss the duplicate group', async () => {
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.delete.mockResolvedValue();
-      await expect(sut.delete(authStub.admin, 'group-1')).resolves.toBeUndefined();
-      expect(mocks.duplicateRepository.delete).toHaveBeenCalledWith(authStub.admin.user.id, 'group-1');
-    });
-  });
-
-  describe('deleteAll', () => {
-    it('should throw if any group id is unknown or unauthorized', async () => {
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      await expect(sut.deleteAll(authStub.admin, { ids: ['group-1', 'group-2'] })).rejects.toThrow(BadRequestException);
-      expect(mocks.duplicateRepository.deleteAll).not.toHaveBeenCalled();
-    });
-
-    it('should dismiss all duplicate groups', async () => {
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1', 'group-2']));
-      mocks.duplicateRepository.deleteAll.mockResolvedValue();
-      await expect(sut.deleteAll(authStub.admin, { ids: ['group-1', 'group-2'] })).resolves.toBeUndefined();
-      expect(mocks.duplicateRepository.deleteAll).toHaveBeenCalledWith(authStub.admin.user.id, ['group-1', 'group-2']);
-    });
-  });
-
-  describe('resolve', () => {
-    it('should handle mixed success and failure', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockImplementation((_owner, ids) =>
-        Promise.resolve(new Set([...ids].filter((id) => ['group-1', 'group-2'].includes(id)))),
-      );
-      mocks.duplicateRepository.get.mockResolvedValueOnce(void 0);
-      mocks.duplicateRepository.get.mockResolvedValueOnce({
-        duplicateId: 'group-2',
-        assets: [asset as unknown as MapAsset],
-      });
-
-      await expect(
-        sut.resolve(authStub.admin, {
-          groups: [
-            { duplicateId: 'group-1', keepAssetIds: [], trashAssetIds: [] },
-            { duplicateId: 'group-2', keepAssetIds: [asset.id], trashAssetIds: [] },
-          ],
-        }),
-      ).resolves.toEqual([
-        { id: 'group-1', success: false, error: BulkIdErrorReason.NOT_FOUND },
-        { id: 'group-2', success: true },
-      ]);
-    });
-
-    it('should catch and report errors', async () => {
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.get.mockRejectedValue(new Error('Database error'));
-
-      await expect(
-        sut.resolve(authStub.admin, {
-          groups: [{ duplicateId: 'group-1', keepAssetIds: [], trashAssetIds: [] }],
-        }),
-      ).resolves.toEqual([{ id: 'group-1', success: false, error: BulkIdErrorReason.UNKNOWN }]);
-    });
-  });
-
-  describe('resolveGroup (via resolve)', () => {
+  describe('single-group resolution behavior', runSingleResolutionSpecs);
+  function runSingleResolutionSpecs() {
     it('attaches a proven motion reference before trashing the JPEG and retains its original link', async () => {
       const keeper = AssetFactory.from({ originalFileName: 'capture.HEIC' }).build();
       const jpeg = AssetFactory.from({ livePhotoVideoId: 'proven-motion' }).build();
@@ -693,24 +509,6 @@ describe(DuplicateService.name, () => {
       expect(result[0]).toMatchObject({ success: false, error: BulkIdErrorReason.VALIDATION });
       expect(mocks.asset.updateAll).not.toHaveBeenCalled();
     });
-
-    it('should fail if duplicate group not found', async () => {
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['missing-id']));
-      mocks.duplicateRepository.get.mockResolvedValue(void 0);
-
-      await expect(
-        sut.resolve(authStub.admin, {
-          groups: [{ duplicateId: 'missing-id', keepAssetIds: [], trashAssetIds: [] }],
-        }),
-      ).resolves.toEqual([
-        {
-          id: 'missing-id',
-          success: false,
-          error: BulkIdErrorReason.NOT_FOUND,
-        },
-      ]);
-    });
-
     it('should resolve only visible duplicate assets when NSFW assets are hidden', async () => {
       const asset = AssetFactory.create();
       mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
@@ -735,146 +533,6 @@ describe(DuplicateService.name, () => {
       );
       expect(mocks.duplicateRepository.get).toHaveBeenCalledWith('group-1', { excludeNsfw: true });
     });
-
-    it('should reject when keepAssetIds contains non-member (server.md Medium #nsfwOptions)', async () => {
-      // Security fix: previously this silently dropped non-member IDs, which
-      // would let an attacker probe for NSFW-hidden asset IDs by guessing.
-      // Now we reject the whole group with a NOT_FOUND error.
-      const asset = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.get.mockResolvedValue({
-        duplicateId: 'group-1',
-        assets: [asset as unknown as MapAsset],
-      });
-
-      const result = await sut.resolve(authStub.admin, {
-        groups: [{ duplicateId: 'group-1', keepAssetIds: ['asset-999', asset.id], trashAssetIds: [] }],
-      });
-      expect(result[0].success).toBe(false);
-      expect(result[0].errorMessage).toMatch(/not part of this duplicate group/);
-    });
-
-    it('should reject when trashAssetIds contains non-member (server.md Medium #nsfwOptions)', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.get.mockResolvedValue({
-        duplicateId: 'group-1',
-        assets: [asset as unknown as MapAsset],
-      });
-
-      const result = await sut.resolve(authStub.admin, {
-        groups: [{ duplicateId: 'group-1', keepAssetIds: [asset.id], trashAssetIds: ['asset-999'] }],
-      });
-      expect(result[0].success).toBe(false);
-      expect(result[0].errorMessage).toMatch(/not part of this duplicate group/);
-    });
-
-    it('should fail if keepAssetIds and trashAssetIds overlap', async () => {
-      const asset1 = AssetFactory.create();
-      const asset2 = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.get.mockResolvedValue({
-        duplicateId: 'group-1',
-        assets: [asset1 as unknown as MapAsset, asset2 as unknown as MapAsset],
-      });
-
-      const result = await sut.resolve(authStub.admin, {
-        groups: [{ duplicateId: 'group-1', keepAssetIds: [asset1.id], trashAssetIds: [asset1.id] }],
-      });
-
-      expect(result[0].success).toBe(false);
-      expect(result[0].errorMessage).toContain('An asset cannot be in both keepAssetIds and trashAssetIds');
-    });
-
-    it('should fail if keepAssetIds and trashAssetIds do not cover all assets', async () => {
-      const asset1 = AssetFactory.create();
-      const asset2 = AssetFactory.create();
-      const asset3 = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.get.mockResolvedValue({
-        duplicateId: 'group-1',
-        assets: [asset1 as unknown as MapAsset, asset2 as unknown as MapAsset, asset3 as unknown as MapAsset],
-      });
-
-      const result = await sut.resolve(authStub.admin, {
-        groups: [{ duplicateId: 'group-1', keepAssetIds: [asset1.id], trashAssetIds: [asset2.id] }],
-      });
-
-      expect(result[0].success).toBe(false);
-      expect(result[0].errorMessage).toContain('Every asset must be in either keepAssetIds or trashAssetIds');
-    });
-
-    it('should fail if partial trash without keepers', async () => {
-      const asset1 = AssetFactory.create();
-      const asset2 = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.get.mockResolvedValue({
-        duplicateId: 'group-1',
-        assets: [asset1 as unknown as MapAsset, asset2 as unknown as MapAsset],
-      });
-
-      const result = await sut.resolve(authStub.admin, {
-        groups: [{ duplicateId: 'group-1', keepAssetIds: [], trashAssetIds: [asset1.id] }],
-      });
-
-      expect(result[0].success).toBe(false);
-      expect(result[0].errorMessage).toContain('Every asset must be in either keepAssetIds or trashAssetIds');
-    });
-
-    it('should sync merged tags to asset_exif.tags', async () => {
-      const asset1 = AssetFactory.create();
-      const asset2 = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset2.id]));
-      mocks.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-1', 'tag-2']));
-      mocks.duplicateRepository.get.mockResolvedValue({
-        duplicateId: 'group-1',
-        assets: [
-          {
-            ...asset1,
-            tags: [
-              {
-                id: 'tag-1',
-                value: 'Work',
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-                parentId: null,
-                color: null,
-              },
-            ],
-          },
-          {
-            ...asset2,
-            tags: [
-              {
-                id: 'tag-2',
-                value: 'Travel',
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-                parentId: null,
-                color: null,
-              },
-            ],
-          },
-        ] as any,
-      });
-
-      const result = await sut.resolve(authStub.admin, {
-        groups: [{ duplicateId: 'group-1', keepAssetIds: [asset1.id], trashAssetIds: [asset2.id] }],
-      });
-
-      expect(result[0].success).toBe(true);
-
-      // Verify tags were applied to tag_asset table
-      expect(mocks.tag.replaceAssetTags).toHaveBeenCalledWith(asset1.id, ['tag-1', 'tag-2']);
-
-      // Verify merged tag values were written to asset_exif.tags so SidecarWrite preserves them
-      expect(mocks.asset.updateAllExif).toHaveBeenCalledWith([asset1.id], { tags: ['Work', 'Travel'] });
-
-      // Verify SidecarWrite was queued (to write tags to sidecar)
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: asset1.id } }]);
-    });
-
     it('combines tag values and EXIF updates into a single updateAllExif call when both are present', async () => {
       const asset1 = AssetFactory.from().exif({ rating: 5, description: 'Sunset' }).build();
       const asset2 = AssetFactory.from().exif({ rating: 3, description: 'Beach' }).build();
@@ -964,33 +622,14 @@ describe(DuplicateService.name, () => {
         expect.objectContaining({ description: 'first\nsecond\nthird' }),
       );
     });
-
-    it('should not merge metadata when multiple assets are kept', async () => {
-      const asset1 = AssetFactory.create({ isFavorite: true });
-      const asset2 = AssetFactory.create();
-      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
-      mocks.duplicateRepository.get.mockResolvedValue({
-        duplicateId: 'group-1',
-        assets: [asset1 as unknown as MapAsset, asset2 as unknown as MapAsset],
-      });
-
-      const result = await sut.resolve(authStub.admin, {
-        groups: [{ duplicateId: 'group-1', keepAssetIds: [asset1.id, asset2.id], trashAssetIds: [] }],
-      });
-
-      expect(result[0].success).toBe(true);
-      expect(mocks.album.addAssetIdsToAlbums).not.toHaveBeenCalled();
-      expect(mocks.tag.replaceAssetTags).not.toHaveBeenCalled();
-      expect(mocks.asset.updateAllExif).not.toHaveBeenCalled();
-      expect(mocks.asset.updateAll).toHaveBeenCalledWith([asset1.id, asset2.id], { duplicateId: null });
-    });
-
-    // NOTE: The following integration-style tests are covered by E2E tests instead
-    // to avoid complex mock setup. The validation and error-handling logic above
-    // is thoroughly unit tested.
-  });
-
-  describe('handleSearchDuplicates', () => {
+  }
+  describe('duplicate detection handler (handleSearchDuplicates)', runSearchDuplicateSpecs);
+  function runSearchDuplicateSpecs() {
+    beforeEach(enableDuplicateSearchConfig);
+    function enableDuplicateSearchConfig() {
+      const cfg = { machineLearning: { enabled: true, duplicateDetection: { enabled: true } } };
+      mocks.systemMetadata.get.mockResolvedValue(cfg);
+    }
     it('does not publish duplicate groups after an index transition refusal', async () => {
       mocks.machineLearning.captureClipRead.mockResolvedValue({
         assertCurrent: () => Promise.resolve(),
@@ -999,142 +638,6 @@ describe(DuplicateService.name, () => {
       await expect(sut.handleSearchDuplicates({ id: 'asset' })).rejects.toThrow('desktop_clip_index_changed');
       expect(mocks.asset.update).not.toHaveBeenCalled();
     });
-
-    beforeEach(() => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: {
-          enabled: true,
-          duplicateDetection: {
-            enabled: true,
-          },
-        },
-      });
-    });
-
-    it('should skip if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: {
-          enabled: false,
-          duplicateDetection: {
-            enabled: true,
-          },
-        },
-      });
-      const result = await sut.handleSearchDuplicates({ id: newUuid() });
-
-      expect(result).toBe(JobStatus.Skipped);
-      expect(mocks.assetJob.getForSearchDuplicatesJob).not.toHaveBeenCalled();
-    });
-
-    it('should skip if duplicate detection is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: {
-          enabled: true,
-          duplicateDetection: {
-            enabled: false,
-          },
-        },
-      });
-      const result = await sut.handleSearchDuplicates({ id: newUuid() });
-
-      expect(result).toBe(JobStatus.Skipped);
-      expect(mocks.assetJob.getForSearchDuplicatesJob).not.toHaveBeenCalled();
-    });
-
-    it('should fail if asset is not found', async () => {
-      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue(void 0);
-
-      const asset = AssetFactory.create();
-      const result = await sut.handleSearchDuplicates({ id: asset.id });
-
-      expect(result).toBe(JobStatus.Failed);
-      expect(mocks.logger.error).toHaveBeenCalledWith(`Asset ${asset.id} not found`);
-    });
-
-    it('should skip if asset is part of stack', async () => {
-      const asset = AssetFactory.from().stack().build();
-      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue({ ...hasEmbedding, stackId: asset.stackId });
-
-      const result = await sut.handleSearchDuplicates({ id: asset.id });
-
-      expect(result).toBe(JobStatus.Skipped);
-      expect(mocks.logger.debug).toHaveBeenCalledWith(`Asset ${asset.id} is part of a stack, skipping`);
-    });
-
-    it('should skip if asset is not visible', async () => {
-      const asset = AssetFactory.create({ visibility: AssetVisibility.Hidden });
-      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue({ ...hasEmbedding, ...asset });
-
-      const result = await sut.handleSearchDuplicates({ id: asset.id });
-
-      expect(result).toBe(JobStatus.Skipped);
-      expect(mocks.logger.debug).toHaveBeenCalledWith(`Asset ${asset.id} is not visible, skipping`);
-    });
-
-    it('should fail if asset is missing embedding', async () => {
-      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue({ ...hasEmbedding, embedding: null });
-
-      const asset = AssetFactory.create();
-      const result = await sut.handleSearchDuplicates({ id: asset.id });
-
-      expect(result).toBe(JobStatus.Failed);
-      expect(mocks.logger.debug).toHaveBeenCalledWith(`Asset ${asset.id} is missing embedding`);
-    });
-
-    it('should search for duplicates and update asset with duplicateId', async () => {
-      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue(hasEmbedding);
-      const asset = AssetFactory.create();
-      mocks.duplicateRepository.search.mockResolvedValue([{ assetId: asset.id, distance: 0.01, duplicateId: null }]);
-      mocks.duplicateRepository.merge.mockResolvedValue();
-      const expectedAssetIds = [asset.id, hasEmbedding.id];
-
-      const result = await sut.handleSearchDuplicates({ id: hasEmbedding.id });
-
-      expect(result).toBe(JobStatus.Success);
-      expect(mocks.duplicateRepository.search).toHaveBeenCalledWith({
-        assetId: hasEmbedding.id,
-        embedding: hasEmbedding.embedding,
-        maxDistance: 0.01,
-        type: hasEmbedding.type,
-        userIds: [hasEmbedding.ownerId],
-      });
-      expect(mocks.duplicateRepository.merge).toHaveBeenCalledWith({
-        assetIds: expectedAssetIds,
-        targetId: expect.any(String),
-        sourceIds: [],
-      });
-      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith(
-        ...expectedAssetIds.map((assetId) => ({ assetId, duplicatesDetectedAt: expect.any(Date) })),
-      );
-    });
-
-    it('should use existing duplicate ID among matched duplicates', async () => {
-      const duplicateId = hasDupe.duplicateId;
-      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue(hasEmbedding);
-      mocks.duplicateRepository.search.mockResolvedValue([{ assetId: hasDupe.id, distance: 0.01, duplicateId }]);
-      mocks.duplicateRepository.merge.mockResolvedValue();
-      const expectedAssetIds = [hasEmbedding.id];
-
-      const result = await sut.handleSearchDuplicates({ id: hasEmbedding.id });
-
-      expect(result).toBe(JobStatus.Success);
-      expect(mocks.duplicateRepository.search).toHaveBeenCalledWith({
-        assetId: hasEmbedding.id,
-        embedding: hasEmbedding.embedding,
-        maxDistance: 0.01,
-        type: hasEmbedding.type,
-        userIds: [hasEmbedding.ownerId],
-      });
-      expect(mocks.duplicateRepository.merge).toHaveBeenCalledWith({
-        assetIds: expectedAssetIds,
-        targetId: duplicateId,
-        sourceIds: [],
-      });
-      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith(
-        ...expectedAssetIds.map((assetId) => ({ assetId, duplicatesDetectedAt: expect.any(Date) })),
-      );
-    });
-
     it('does not merge the existing target group back into itself', async () => {
       const asset = { ...hasEmbedding, duplicateId: 'existing-group' };
       mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue(asset);
@@ -1264,22 +767,7 @@ describe(DuplicateService.name, () => {
         sourceIds: [],
       });
     });
-
-    it('should remove duplicateId if no duplicates found and asset has duplicateId', async () => {
-      mocks.assetJob.getForSearchDuplicatesJob.mockResolvedValue(hasDupe);
-      mocks.duplicateRepository.search.mockResolvedValue([]);
-
-      const result = await sut.handleSearchDuplicates({ id: hasDupe.id });
-
-      expect(result).toBe(JobStatus.Success);
-      expect(mocks.asset.update).toHaveBeenCalledWith({ id: hasDupe.id, duplicateId: null });
-      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
-        assetId: hasDupe.id,
-        duplicatesDetectedAt: expect.any(Date),
-      });
-    });
-  });
-
+  }
   describe('look-alike estimate and comparing again (FL-520)', () => {
     it('estimates the groups each choice makes and how long comparing again takes, from a sample', async () => {
       mocks.duplicateRepository.sampleNearestDistances.mockResolvedValue([0.002, 0.008, 0.02, 0.05, Infinity]);
@@ -1331,4 +819,494 @@ describe(DuplicateService.name, () => {
       });
     });
   });
-});
+  registerDuplicateGroup('duplicate listing core behavior', buildDuplicateListingCases(ctx));
+  registerDuplicateGroup('queueing duplicate search jobs', buildDuplicateQueueCases(ctx), enableDuplicateQueueMocks);
+  registerDuplicateGroup('dismissing duplicate groups', buildDuplicateDeleteCases(ctx));
+  registerDuplicateGroup('resolving duplicate groups', buildDuplicateResolveCases(ctx));
+  registerDuplicateGroup(
+    'searching duplicates core behavior',
+    buildDuplicateSearchCases(ctx),
+    enableDuplicateQueueMocks,
+  );
+  function enableDuplicateQueueMocks() {
+    mocks.systemMetadata.get.mockResolvedValue({
+      machineLearning: { enabled: true, duplicateDetection: { enabled: true } },
+    });
+  }
+}
+
+type DuplicateCtx = () => { service: InstanceType<typeof DuplicateService>; deps: ServiceMocks };
+type SpecEntry = [string, () => unknown];
+
+function buildEmbeddingFixture() {
+  return {
+    id: 'asset-1',
+    ownerId: 'user-id',
+    type: AssetType.Image,
+    visibility: AssetVisibility.Timeline,
+    embedding: '[1, 2, 3, 4]',
+    duplicateId: null,
+    stackId: null,
+    deletedAt: null,
+  };
+}
+
+function buildDupeFixture(base: ReturnType<typeof buildEmbeddingFixture>) {
+  return {
+    ...base,
+    id: 'asset-2',
+    duplicateId: 'duplicate-id',
+  };
+}
+
+function registerDuplicateGroup(title: string, entries: SpecEntry[], setup?: () => void) {
+  describe(title, registerEntries);
+  function registerEntries() {
+    if (setup) {
+      beforeEach(setup);
+    }
+    for (const [label, fn] of entries) {
+      it(label, fn);
+    }
+  }
+}
+
+function buildDuplicateListingCases(ctx: DuplicateCtx): SpecEntry[] {
+  return [
+    [
+      'constructs cleanly',
+      () => {
+        expect(ctx().service).toBeDefined();
+      },
+    ],
+    [
+      'loads duplicate groups and proposes a keeper asset',
+      async () => {
+        const { service, deps } = ctx();
+        const sample = AssetFactory.from().exif().build();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['duplicate-id']));
+        deps.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
+        deps.duplicateRepository.getAll.mockResolvedValue([
+          { duplicateId: 'duplicate-id', assets: [getForDuplicate(sample), getForDuplicate(sample)] },
+        ]);
+        await expect(service.getDuplicates(authStub.admin)).resolves.toEqual([
+          {
+            duplicateId: 'duplicate-id',
+            assets: [expect.objectContaining({ id: sample.id }), expect.objectContaining({ id: sample.id })],
+            suggestedKeepAssetIds: [sample.id],
+          },
+        ]);
+      },
+    ],
+    [
+      'prefers the larger file when proposing suggestedKeepAssetIds',
+      async () => {
+        const { service, deps } = ctx();
+        const smaller = AssetFactory.from().exif({ fileSizeInByte: 1000 }).build();
+        const larger = AssetFactory.from().exif({ fileSizeInByte: 5000 }).build();
+        deps.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
+        deps.duplicateRepository.getAll.mockResolvedValue([
+          { duplicateId: 'dup-size', assets: [getForDuplicate(smaller), getForDuplicate(larger)] },
+        ]);
+        const [group] = await service.getDuplicates(authStub.admin);
+        expect(group.suggestedKeepAssetIds).toEqual([larger.id]);
+      },
+    ],
+  ];
+}
+
+function buildDuplicateQueueCases(ctx: DuplicateCtx): SpecEntry[] {
+  const disabledCombos = [
+    { label: 'machine learning', mlEnabled: false, dupEnabled: true },
+    { label: 'duplicate detection', mlEnabled: true, dupEnabled: false },
+  ];
+  const forceModes = [
+    { label: 'only unexamined assets', input: {}, expectedForce: undefined },
+    { label: 'all assets when forced', input: { force: true }, expectedForce: true },
+  ];
+  return [
+    ...disabledCombos.map(({ label, mlEnabled, dupEnabled }): SpecEntry => [
+      `skips queueing when ${label} is disabled`,
+      async () => {
+        const { service, deps } = ctx();
+        deps.systemMetadata.get.mockResolvedValue({
+          machineLearning: { enabled: mlEnabled, duplicateDetection: { enabled: dupEnabled } },
+        });
+        await expect(service.handleQueueSearchDuplicates({})).resolves.toBe(JobStatus.Skipped);
+        expect(deps.job.queue).not.toHaveBeenCalled();
+        expect(deps.job.queueAll).not.toHaveBeenCalled();
+        expect(deps.systemMetadata.get).toHaveBeenCalled();
+      },
+    ]),
+    ...forceModes.map(({ label, input, expectedForce }): SpecEntry => [
+      `queues ${label} via selection`,
+      async () => {
+        const { service, deps } = ctx();
+        const sample = AssetFactory.create();
+        const selection = { selected: [sample] } as never;
+        deps.assetJob.selectionForSearchDuplicates.mockReturnValue(selection);
+        await service.handleQueueSearchDuplicates(input);
+        expect(deps.assetJob.selectionForSearchDuplicates).toHaveBeenCalledWith(expectedForce);
+        expect(deps.job.queueSelection).toHaveBeenCalledWith(JobName.AssetDetectDuplicates, selection);
+      },
+    ]),
+  ];
+}
+
+function buildDuplicateDeleteCases(ctx: DuplicateCtx): SpecEntry[] {
+  return [
+    [
+      'rejects deleting an unauthorized or missing group id',
+      async () => {
+        const { service, deps } = ctx();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set());
+        await expect(service.delete(authStub.admin, 'group-1')).rejects.toThrow(BadRequestException);
+        expect(deps.duplicateRepository.delete).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'removes a single owned duplicate group',
+      async () => {
+        const { service, deps } = ctx();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        deps.duplicateRepository.delete.mockResolvedValue();
+        await expect(service.delete(authStub.admin, 'group-1')).resolves.toBeUndefined();
+        expect(deps.duplicateRepository.delete).toHaveBeenCalledWith(authStub.admin.user.id, 'group-1');
+      },
+    ],
+    [
+      'rejects batch dismissal when any group id fails ownership checks',
+      async () => {
+        const { service, deps } = ctx();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        await expect(service.deleteAll(authStub.admin, { ids: ['group-1', 'group-2'] })).rejects.toThrow(
+          BadRequestException,
+        );
+        expect(deps.duplicateRepository.deleteAll).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'dismisses every authorized group in a batch',
+      async () => {
+        const { service, deps } = ctx();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1', 'group-2']));
+        deps.duplicateRepository.deleteAll.mockResolvedValue();
+        await expect(service.deleteAll(authStub.admin, { ids: ['group-1', 'group-2'] })).resolves.toBeUndefined();
+        expect(deps.duplicateRepository.deleteAll).toHaveBeenCalledWith(authStub.admin.user.id, ['group-1', 'group-2']);
+      },
+    ],
+  ];
+}
+
+function buildDuplicateResolveCases(ctx: DuplicateCtx): SpecEntry[] {
+  const nonMemberCases = [
+    {
+      label: 'keepAssetIds includes a non-member ID',
+      buildArgs: (id: string) => ({ keepAssetIds: ['asset-999', id], trashAssetIds: [] }),
+    },
+    {
+      label: 'trashAssetIds includes a non-member ID',
+      buildArgs: (id: string) => ({ keepAssetIds: [id], trashAssetIds: ['asset-999'] }),
+    },
+  ];
+  const partitionCases = [
+    {
+      label: 'omits a group member from both lists',
+      memberCount: 3,
+      partition: (ids: string[]) => ({ keepAssetIds: [ids[0]], trashAssetIds: [ids[1]] }),
+    },
+    {
+      label: 'trashes only part of a group with no keepers specified',
+      memberCount: 2,
+      partition: (ids: string[]) => ({ keepAssetIds: [], trashAssetIds: [ids[0]] }),
+    },
+  ];
+  return [
+    [
+      'returns per-group outcomes when one group is missing and another succeeds',
+      async () => {
+        const { service, deps } = ctx();
+        const kept = AssetFactory.create();
+        deps.access.duplicate.checkOwnerAccess.mockImplementation((_owner, ids) =>
+          Promise.resolve(new Set([...ids].filter((id) => ['group-1', 'group-2'].includes(id)))),
+        );
+        deps.duplicateRepository.get.mockResolvedValueOnce(undefined);
+        deps.duplicateRepository.get.mockResolvedValueOnce({
+          duplicateId: 'group-2',
+          assets: [kept as unknown as MapAsset],
+        });
+        const outcomes = await service.resolve(authStub.admin, {
+          groups: [
+            { duplicateId: 'group-1', keepAssetIds: [], trashAssetIds: [] },
+            { duplicateId: 'group-2', keepAssetIds: [kept.id], trashAssetIds: [] },
+          ],
+        });
+        expect(outcomes).toEqual([
+          { id: 'group-1', success: false, error: BulkIdErrorReason.NOT_FOUND },
+          { id: 'group-2', success: true },
+        ]);
+      },
+    ],
+    [
+      'maps unexpected repository failures to BulkIdErrorReason.UNKNOWN',
+      async () => {
+        const { service, deps } = ctx();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        deps.duplicateRepository.get.mockRejectedValue(new Error('Database error'));
+        await expect(
+          service.resolve(authStub.admin, {
+            groups: [{ duplicateId: 'group-1', keepAssetIds: [], trashAssetIds: [] }],
+          }),
+        ).resolves.toEqual([{ id: 'group-1', success: false, error: BulkIdErrorReason.UNKNOWN }]);
+      },
+    ],
+    [
+      'reports NOT_FOUND when the target duplicate group does not exist',
+      async () => {
+        const { service, deps } = ctx();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['missing-id']));
+        deps.duplicateRepository.get.mockResolvedValue(undefined);
+        const outcomes = await service.resolve(authStub.admin, {
+          groups: [{ duplicateId: 'missing-id', keepAssetIds: [], trashAssetIds: [] }],
+        });
+        expect(outcomes).toEqual([{ id: 'missing-id', success: false, error: BulkIdErrorReason.NOT_FOUND }]);
+      },
+    ],
+    ...nonMemberCases.map(({ label, buildArgs }): SpecEntry => [
+      `rejects resolution when ${label} (nsfwOptions)`,
+      async () => {
+        const { service, deps } = ctx();
+        const member = AssetFactory.create();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        deps.duplicateRepository.get.mockResolvedValue({
+          duplicateId: 'group-1',
+          assets: [member as unknown as MapAsset],
+        });
+        const [outcome] = await service.resolve(authStub.admin, {
+          groups: [{ duplicateId: 'group-1', ...buildArgs(member.id) }],
+        });
+        expect(outcome.success).toBe(false);
+        expect(outcome.errorMessage).toMatch(/not part of this duplicate group/);
+      },
+    ]),
+    [
+      'rejects overlapping keepAssetIds and trashAssetIds',
+      async () => {
+        const { service, deps } = ctx();
+        const first = AssetFactory.create();
+        const second = AssetFactory.create();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        deps.duplicateRepository.get.mockResolvedValue({
+          duplicateId: 'group-1',
+          assets: [first as unknown as MapAsset, second as unknown as MapAsset],
+        });
+        const [outcome] = await service.resolve(authStub.admin, {
+          groups: [{ duplicateId: 'group-1', keepAssetIds: [first.id], trashAssetIds: [first.id] }],
+        });
+        expect(outcome.success).toBe(false);
+        expect(outcome.errorMessage).toContain('An asset cannot be in both keepAssetIds and trashAssetIds');
+      },
+    ],
+    ...partitionCases.map(({ label, memberCount, partition }): SpecEntry => [
+      `rejects resolution when input ${label}`,
+      async () => {
+        const { service, deps } = ctx();
+        const members = Array.from({ length: memberCount }, () => AssetFactory.create());
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        deps.duplicateRepository.get.mockResolvedValue({
+          duplicateId: 'group-1',
+          assets: members as unknown as MapAsset[],
+        });
+        const [outcome] = await service.resolve(authStub.admin, {
+          groups: [{ duplicateId: 'group-1', ...partition(members.map((item) => item.id)) }],
+        });
+        expect(outcome.success).toBe(false);
+        expect(outcome.errorMessage).toContain('Every asset must be in either keepAssetIds or trashAssetIds');
+      },
+    ]),
+    [
+      'propagates merged tags to tag_asset, asset_exif.tags, and schedules SidecarWrite',
+      async () => {
+        const { service, deps } = ctx();
+        const keeper = AssetFactory.create();
+        const trashed = AssetFactory.create();
+        const makeTag = (id: string, value: string) => ({
+          id,
+          value,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          parentId: null,
+          color: null,
+        });
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([trashed.id]));
+        deps.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-1', 'tag-2']));
+        deps.duplicateRepository.get.mockResolvedValue({
+          duplicateId: 'group-1',
+          assets: [
+            { ...keeper, tags: [makeTag('tag-1', 'Work')] },
+            { ...trashed, tags: [makeTag('tag-2', 'Travel')] },
+          ] as unknown as MapAsset[],
+        });
+        const [outcome] = await service.resolve(authStub.admin, {
+          groups: [{ duplicateId: 'group-1', keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
+        });
+        expect(outcome.success).toBe(true);
+        expect(deps.tag.replaceAssetTags).toHaveBeenCalledWith(keeper.id, ['tag-1', 'tag-2']);
+        expect(deps.asset.updateAllExif).toHaveBeenCalledWith([keeper.id], { tags: ['Work', 'Travel'] });
+        expect(deps.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: keeper.id } }]);
+      },
+    ],
+    [
+      'clears duplicateId without merging metadata when multiple keepers are retained',
+      async () => {
+        const { service, deps } = ctx();
+        const first = AssetFactory.create({ isFavorite: true });
+        const second = AssetFactory.create();
+        deps.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+        deps.duplicateRepository.get.mockResolvedValue({
+          duplicateId: 'group-1',
+          assets: [first as unknown as MapAsset, second as unknown as MapAsset],
+        });
+        const [outcome] = await service.resolve(authStub.admin, {
+          groups: [{ duplicateId: 'group-1', keepAssetIds: [first.id, second.id], trashAssetIds: [] }],
+        });
+        expect(outcome.success).toBe(true);
+        expect(deps.album.addAssetIdsToAlbums).not.toHaveBeenCalled();
+        expect(deps.tag.replaceAssetTags).not.toHaveBeenCalled();
+        expect(deps.asset.updateAllExif).not.toHaveBeenCalled();
+        expect(deps.asset.updateAll).toHaveBeenCalledWith([first.id, second.id], { duplicateId: null });
+      },
+    ],
+  ];
+}
+
+function buildDuplicateSearchCases(ctx: DuplicateCtx): SpecEntry[] {
+  const disabledCombos = [
+    { label: 'machine learning', mlEnabled: false, dupEnabled: true },
+    { label: 'duplicate detection', mlEnabled: true, dupEnabled: false },
+  ];
+  return [
+    ...disabledCombos.map(({ label, mlEnabled, dupEnabled }): SpecEntry => [
+      `skips asset search when ${label} is disabled`,
+      async () => {
+        const { service, deps } = ctx();
+        deps.systemMetadata.get.mockResolvedValue({
+          machineLearning: { enabled: mlEnabled, duplicateDetection: { enabled: dupEnabled } },
+        });
+        await expect(service.handleSearchDuplicates({ id: newUuid() })).resolves.toBe(JobStatus.Skipped);
+        expect(deps.assetJob.getForSearchDuplicatesJob).not.toHaveBeenCalled();
+      },
+    ]),
+    [
+      'fails and logs when the asset record cannot be loaded',
+      async () => {
+        const { service, deps } = ctx();
+        deps.assetJob.getForSearchDuplicatesJob.mockResolvedValue(undefined);
+        const missing = AssetFactory.create();
+        await expect(service.handleSearchDuplicates({ id: missing.id })).resolves.toBe(JobStatus.Failed);
+        expect(deps.logger.error).toHaveBeenCalledWith(`Asset ${missing.id} not found`);
+      },
+    ],
+    [
+      'skips assets that belong to a stack',
+      async () => {
+        const { service, deps } = ctx();
+        const stacked = AssetFactory.from().stack().build();
+        deps.assetJob.getForSearchDuplicatesJob.mockResolvedValue({ ...hasEmbedding, stackId: stacked.stackId });
+        await expect(service.handleSearchDuplicates({ id: stacked.id })).resolves.toBe(JobStatus.Skipped);
+        expect(deps.logger.debug).toHaveBeenCalledWith(`Asset ${stacked.id} is part of a stack, skipping`);
+      },
+    ],
+    [
+      'skips hidden assets outside timeline visibility',
+      async () => {
+        const { service, deps } = ctx();
+        const hidden = AssetFactory.create({ visibility: AssetVisibility.Hidden });
+        deps.assetJob.getForSearchDuplicatesJob.mockResolvedValue({ ...hasEmbedding, ...hidden });
+        await expect(service.handleSearchDuplicates({ id: hidden.id })).resolves.toBe(JobStatus.Skipped);
+        expect(deps.logger.debug).toHaveBeenCalledWith(`Asset ${hidden.id} is not visible, skipping`);
+      },
+    ],
+    [
+      'fails when the asset has no computed CLIP embedding',
+      async () => {
+        const { service, deps } = ctx();
+        deps.assetJob.getForSearchDuplicatesJob.mockResolvedValue({ ...hasEmbedding, embedding: null });
+        const target = AssetFactory.create();
+        await expect(service.handleSearchDuplicates({ id: target.id })).resolves.toBe(JobStatus.Failed);
+        expect(deps.logger.debug).toHaveBeenCalledWith(`Asset ${target.id} is missing embedding`);
+      },
+    ],
+    [
+      'merges newly matched assets into a generated duplicate group and records job status',
+      async () => {
+        const { service, deps } = ctx();
+        const match = AssetFactory.create();
+        deps.assetJob.getForSearchDuplicatesJob.mockResolvedValue(hasEmbedding);
+        deps.duplicateRepository.search.mockResolvedValue([{ assetId: match.id, distance: 0.01, duplicateId: null }]);
+        deps.duplicateRepository.merge.mockResolvedValue();
+        const groupedIds = [match.id, hasEmbedding.id];
+        await expect(service.handleSearchDuplicates({ id: hasEmbedding.id })).resolves.toBe(JobStatus.Success);
+        expect(deps.duplicateRepository.search).toHaveBeenCalledWith({
+          assetId: hasEmbedding.id,
+          embedding: hasEmbedding.embedding,
+          maxDistance: 0.01,
+          type: hasEmbedding.type,
+          userIds: [hasEmbedding.ownerId],
+        });
+        expect(deps.duplicateRepository.merge).toHaveBeenCalledWith({
+          assetIds: groupedIds,
+          targetId: expect.any(String),
+          sourceIds: [],
+        });
+        expect(deps.asset.upsertJobStatus).toHaveBeenCalledWith(
+          ...groupedIds.map((assetId) => ({ assetId, duplicatesDetectedAt: expect.any(Date) })),
+        );
+      },
+    ],
+    [
+      'adopts an existing duplicateId from matched candidates when merging',
+      async () => {
+        const { service, deps } = ctx();
+        const existingGroupId = hasDupe.duplicateId;
+        deps.assetJob.getForSearchDuplicatesJob.mockResolvedValue(hasEmbedding);
+        deps.duplicateRepository.search.mockResolvedValue([
+          { assetId: hasDupe.id, distance: 0.01, duplicateId: existingGroupId },
+        ]);
+        deps.duplicateRepository.merge.mockResolvedValue();
+        await expect(service.handleSearchDuplicates({ id: hasEmbedding.id })).resolves.toBe(JobStatus.Success);
+        expect(deps.duplicateRepository.search).toHaveBeenCalledWith({
+          assetId: hasEmbedding.id,
+          embedding: hasEmbedding.embedding,
+          maxDistance: 0.01,
+          type: hasEmbedding.type,
+          userIds: [hasEmbedding.ownerId],
+        });
+        expect(deps.duplicateRepository.merge).toHaveBeenCalledWith({
+          assetIds: [hasEmbedding.id],
+          targetId: existingGroupId,
+          sourceIds: [],
+        });
+        expect(deps.asset.upsertJobStatus).toHaveBeenCalledWith({
+          assetId: hasEmbedding.id,
+          duplicatesDetectedAt: expect.any(Date),
+        });
+      },
+    ],
+    [
+      'clears a stale duplicateId when search finds no remaining matches',
+      async () => {
+        const { service, deps } = ctx();
+        deps.assetJob.getForSearchDuplicatesJob.mockResolvedValue(hasDupe);
+        deps.duplicateRepository.search.mockResolvedValue([]);
+        await expect(service.handleSearchDuplicates({ id: hasDupe.id })).resolves.toBe(JobStatus.Success);
+        expect(deps.asset.update).toHaveBeenCalledWith({ id: hasDupe.id, duplicateId: null });
+        expect(deps.asset.upsertJobStatus).toHaveBeenCalledWith({
+          assetId: hasDupe.id,
+          duplicatesDetectedAt: expect.any(Date),
+        });
+      },
+    ],
+  ];
+}

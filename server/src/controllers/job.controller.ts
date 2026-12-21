@@ -27,23 +27,27 @@ import { RunningJobService } from 'src/services/running-job.service.js';
 @Controller('jobs')
 export class JobController {
   constructor(
-    private service: JobService,
-    private queueService: QueueService,
-    private runningJobService: RunningJobService,
+    private readonly jobService: JobService,
+    private readonly queueService: QueueService,
+    private readonly runningJobService: RunningJobService,
   ) {}
+
+  // =========================================================================
+  // Durable Job Runs & Failure Review
+  // =========================================================================
 
   @Get('runs')
   @Authenticated({ permission: Permission.JobRead, admin: true })
   @Endpoint({ summary: 'List durable job runs', history: new HistoryBuilder().added('v3').alpha('v3') })
-  getJobRuns(@Query() dto: JobRunSearchDto): Promise<JobRunPageDto> {
-    return this.service.getRuns(dto);
+  getJobRuns(@Query() query: JobRunSearchDto): Promise<JobRunPageDto> {
+    return this.jobService.getRuns(query);
   }
 
   @Get('runs/:id/items')
   @Authenticated({ permission: Permission.JobRead, admin: true })
   @Endpoint({ summary: 'Inspect selected job run items', history: new HistoryBuilder().added('v3').alpha('v3') })
-  getJobRunItems(@Param() { id }: JobRunIdParamDto, @Query() dto: JobRunItemSearchDto): Promise<JobRunItemPageDto> {
-    return this.service.getRunItems(id, dto);
+  getJobRunItems(@Param() params: JobRunIdParamDto, @Query() query: JobRunItemSearchDto): Promise<JobRunItemPageDto> {
+    return this.jobService.getRunItems(params.id, query);
   }
 
   @Get('runs/:id/failures')
@@ -57,10 +61,10 @@ export class JobController {
   })
   getJobRunFailures(
     @Auth() auth: AuthDto,
-    @Param() { id }: JobRunIdParamDto,
-    @Query() { foldNightly }: JobRunFailuresSearchDto,
+    @Param() params: JobRunIdParamDto,
+    @Query() query: JobRunFailuresSearchDto,
   ): Promise<JobRunFailuresDto> {
-    return this.service.getRunFailures(auth, id, foldNightly);
+    return this.jobService.getRunFailures(auth, params.id, query.foldNightly);
   }
 
   @Post('runs/:id/failures')
@@ -75,11 +79,11 @@ export class JobController {
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
   actOnJobRunFailures(
-    @Param() { id }: JobRunIdParamDto,
-    @Body() dto: JobRunFailureActionDto,
-    @Query() { foldNightly }: JobRunFailuresSearchDto,
+    @Param() params: JobRunIdParamDto,
+    @Body() payload: JobRunFailureActionDto,
+    @Query() query: JobRunFailuresSearchDto,
   ): Promise<JobRunFailureActionResponseDto> {
-    return this.service.actOnRunFailures(id, dto, foldNightly);
+    return this.jobService.actOnRunFailures(params.id, payload, query.foldNightly);
   }
 
   @Post('runs/:id/release')
@@ -93,8 +97,24 @@ export class JobController {
       'Start the work a run holds back: the first setup of an import, or a paused setup. An import can be released once it is activated. Releasing a run with nothing held does nothing.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  releaseJobRun(@Param() { id }: JobRunIdParamDto): Promise<void> {
-    return this.service.releaseRun(id);
+  releaseJobRun(@Param() params: JobRunIdParamDto): Promise<void> {
+    return this.jobService.releaseRun(params.id);
+  }
+
+  // =========================================================================
+  // Active Work Summary, Manual Jobs & Legacy Queue Commands
+  // =========================================================================
+
+  @Get('running')
+  @Authenticated()
+  @Endpoint({
+    summary: 'Get running jobs',
+    description:
+      'Everything running in the background that the signed-in account may see, in one answer: its own unfinished media operations (paused ones included) and highlight exports, and for administrators every server job queue that has work, with the progress of its current run. Non-administrators always receive an empty queue list.',
+    history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
+  })
+  getRunningJobs(@Auth() auth: AuthDto): Promise<RunningJobsResponseDto> {
+    return this.runningJobService.getRunning(auth);
   }
 
   @Get()
@@ -108,20 +128,6 @@ export class JobController {
     return this.queueService.getAllLegacy(auth);
   }
 
-  // FL-104 / FL-72: the one summary the notifications panel polls. Owner-scoped for everybody;
-  // the queue counts in it are for administrators only, decided by the service.
-  @Get('running')
-  @Authenticated()
-  @Endpoint({
-    summary: 'Get running jobs',
-    description:
-      'Everything running in the background that the signed-in account may see, in one answer: its own unfinished media operations (paused ones included) and highlight exports, and for administrators every server job queue that has work, with the progress of its current run. Non-administrators always receive an empty queue list.',
-    history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
-  })
-  getRunningJobs(@Auth() auth: AuthDto): Promise<RunningJobsResponseDto> {
-    return this.runningJobService.getRunning(auth);
-  }
-
   @Post()
   @Authenticated({ permission: Permission.JobCreate, admin: true })
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -131,8 +137,8 @@ export class JobController {
       'Run a specific job. Most jobs are queued automatically, but this endpoint allows for manual creation of a handful of jobs, including various cleanup tasks, as well as creating a new database backup.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createJob(@Body() dto: JobCreateDto): Promise<void> {
-    return this.service.create(dto);
+  createJob(@Body() payload: JobCreateDto): Promise<void> {
+    return this.jobService.create(payload);
   }
 
   @Put(':name')
@@ -144,9 +150,9 @@ export class JobController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2').deprecated('v2.4.0'),
   })
   runQueueCommandLegacy(
-    @Param() { name }: QueueNameParamDto,
-    @Body() dto: QueueCommandDto,
+    @Param() params: QueueNameParamDto,
+    @Body() payload: QueueCommandDto,
   ): Promise<QueueResponseLegacyDto> {
-    return this.queueService.runCommandLegacy(name, dto);
+    return this.queueService.runCommandLegacy(params.name, payload);
   }
 }

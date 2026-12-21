@@ -1,19 +1,19 @@
-import { Column, CreateDateColumn, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { PrimaryGeneratedUuidV7Column } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
 
-@Table('memory_asset_audit')
+/** Frameleaf 1.4.0 deletion audit log for memory-asset membership rows. */
+@sql.Table({ name: 'memory_asset_audit' })
 export class MemoryAssetAuditTable {
-  @PrimaryGeneratedUuidV7Column()
-  id!: Generated<string>;
+  @schema.PrimaryGeneratedUuidV7Column()
+  id!: sql.Generated<string>;
 
-  @ForeignKeyColumn(() => MemoryTable, { type: 'uuid', onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+  @sql.ForeignKeyColumn(() => MemoryTable, { type: 'uuid', onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   memoryId!: string;
 
-  @Column({ type: 'uuid', index: true })
+  @sql.Column({ type: 'uuid', index: true })
   assetId!: string;
 
-  @CreateDateColumn({ default: () => 'clock_timestamp()', index: true })
-  deletedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'clock_timestamp()', index: true })
+  deletedAt!: sql.Generated<sql.Timestamp>;
 }

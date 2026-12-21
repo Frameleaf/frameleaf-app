@@ -1,61 +1,26 @@
-# Configurations for hardware-accelerated machine learning
-
-# If using Unraid or another platform that doesn't allow multiple Compose files,
-# you can inline the config for a backend by copying its contents
-# into the frameleaf-machine-learning service in the docker-compose.yml file.
-
-# See https://help.frameleaf.app/features/ml-hardware-acceleration for info on usage.
-
+# Frameleaf 1.4.0 hardware-acceleration overlays for machine learning.
+# On platforms that only accept a single Compose file (such as Unraid), copy the chosen
+# service keys directly into frameleaf-machine-learning in docker-compose.yml.
+# Documentation: https://help.frameleaf.app/features/ml-hardware-acceleration
 services:
-  armnn:
-    devices:
-      - /dev/mali0:/dev/mali0
-    volumes:
-      - /lib/firmware/mali_csffw.bin:/lib/firmware/mali_csffw.bin:ro # Mali firmware for your chipset (not always required depending on the driver)
-      - /usr/lib/libmali.so:/usr/lib/libmali.so:ro # Mali driver for your chipset (always required)
-  
-  rknn:
-    security_opt:
-      - systempaths=unconfined
-      - apparmor=unconfined
-    devices:
-      - /dev/dri:/dev/dri
-
-  cpu: {}
+  cpu: { }
 
   cuda:
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities:
-                - gpu
+    deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu'] }] } } }
 
   rocm:
-    group_add:
-      - video
-    devices:
-      - /dev/dri:/dev/dri
-      - /dev/kfd:/dev/kfd
+    group_add: ['video']
+    devices: ['/dev/dri:/dev/dri', '/dev/kfd:/dev/kfd']
 
   openvino:
-    device_cgroup_rules:
-      - 'c 189:* rmw'
-    devices:
-      - /dev/dri:/dev/dri
+    device_cgroup_rules: ['c 189:* rmw']
+    devices: ['/dev/dri:/dev/dri']
 
-  # An Intel Core Ultra with an NPU (/dev/accel exists): the NPU runs smart search and faces, the GPU the rest.
+  # Intel Core Ultra systems exposing /dev/accel offload smart search and faces to the NPU.
   openvino-npu:
-    device_cgroup_rules:
-      - 'c 189:* rmw'
-    devices:
-      - /dev/dri:/dev/dri
-      - /dev/accel:/dev/accel
+    device_cgroup_rules: ['c 189:* rmw']
+    devices: ['/dev/dri:/dev/dri', '/dev/accel:/dev/accel']
 
   openvino-wsl:
-    devices:
-      - /dev/dxg:/dev/dxg
-    volumes:
-      - /usr/lib/wsl:/usr/lib/wsl
+    devices: ['/dev/dxg:/dev/dxg']
+    volumes: ['/usr/lib/wsl:/usr/lib/wsl']

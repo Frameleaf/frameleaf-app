@@ -5,43 +5,50 @@ import { DateTime } from 'luxon';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 import { fromISODateTimeUTCToObject, fromTimelinePlainDateTime } from '$lib/utils/timeline-util';
 
-export const assetFactory = Sync.makeFactory<AssetResponseDto>({
-  id: Sync.each(() => faker.string.uuid()),
-  createdAt: Sync.each(() => faker.date.past().toISOString()),
-  ownerId: Sync.each(() => faker.string.uuid()),
-  libraryId: Sync.each(() => faker.string.uuid()),
-  type: Sync.each(() => faker.helpers.enumValue(AssetTypeEnum)),
-  originalPath: Sync.each(() => faker.system.filePath()),
-  originalFileName: Sync.each(() => faker.system.fileName()),
-  originalMimeType: Sync.each(() => faker.system.mimeType()),
-  thumbhash: Sync.each(() => faker.string.alphanumeric(28)),
-  fileCreatedAt: Sync.each(() => faker.date.past().toISOString()),
-  fileModifiedAt: Sync.each(() => faker.date.past().toISOString()),
-  localDateTime: Sync.each(() => faker.date.past().toISOString()),
-  updatedAt: Sync.each(() => faker.date.past().toISOString()),
-  isFavorite: Sync.each(() => faker.datatype.boolean()),
+const MILLISECONDS_PER_HOUR = 3_600_000;
+const GOLDEN_STEP = 0.618034;
+
+const pastIsoTimestamp = () => faker.date.past().toISOString();
+const pastTimelineDate = () => fromISODateTimeUTCToObject(pastIsoTimestamp());
+
+const buildAssetDefaults = (): Sync.Builder<AssetResponseDto> => ({
+  id: faker.string.uuid(),
+  ownerId: faker.string.uuid(),
+  libraryId: faker.string.uuid(),
+  type: faker.helpers.enumValue(AssetTypeEnum),
+  visibility: AssetVisibility.Timeline,
+  originalPath: faker.system.filePath(),
+  originalFileName: faker.system.fileName(),
+  originalMimeType: faker.system.mimeType(),
+  thumbhash: faker.string.alphanumeric(28),
+  checksum: faker.string.alphanumeric(28),
+  createdAt: pastIsoTimestamp(),
+  updatedAt: pastIsoTimestamp(),
+  fileCreatedAt: pastIsoTimestamp(),
+  fileModifiedAt: pastIsoTimestamp(),
+  localDateTime: pastIsoTimestamp(),
+  isFavorite: faker.datatype.boolean(),
+  isOffline: faker.datatype.boolean(),
+  hasMetadata: faker.datatype.boolean(),
   isArchived: false,
   isTrashed: false,
+  isEdited: false,
   duration: null,
-  checksum: Sync.each(() => faker.string.alphanumeric(28)),
-  isOffline: Sync.each(() => faker.datatype.boolean()),
-  hasMetadata: Sync.each(() => faker.datatype.boolean()),
-  visibility: AssetVisibility.Timeline,
   width: faker.number.int({ min: 100, max: 1000 }),
   height: faker.number.int({ min: 100, max: 1000 }),
-  isEdited: false,
 });
 
-export const timelineAssetFactory = Sync.makeFactory<TimelineAsset>({
-  id: Sync.each(() => faker.string.uuid()),
-  ratio: Sync.each((i) => 0.2 + ((i * 0.618034) % 3.8)), // deterministic random float between 0.2 and 4.0
-  ownerId: Sync.each(() => faker.string.uuid()),
+const buildTimelineAssetDefaults = (): Sync.Builder<TimelineAsset> => ({
+  id: faker.string.uuid(),
+  ownerId: faker.string.uuid(),
+  // Deterministic aspect ratios distributed across [0.2, 4.0)
+  ratio: Sync.each((sequence) => 0.2 + ((sequence * GOLDEN_STEP) % 3.8)),
   tags: [],
-  thumbhash: Sync.each(() => faker.string.alphanumeric(28)),
-  localDateTime: Sync.each(() => fromISODateTimeUTCToObject(faker.date.past().toISOString())),
-  createdAt: Sync.each(() => fromISODateTimeUTCToObject(faker.date.past().toISOString())),
-  fileCreatedAt: Sync.each(() => fromISODateTimeUTCToObject(faker.date.past().toISOString())),
-  isFavorite: Sync.each(() => faker.datatype.boolean()),
+  thumbhash: faker.string.alphanumeric(28),
+  localDateTime: pastTimelineDate(),
+  createdAt: pastTimelineDate(),
+  fileCreatedAt: pastTimelineDate(),
+  isFavorite: faker.datatype.boolean(),
   visibility: AssetVisibility.Timeline,
   isTrashed: false,
   isImage: true,
@@ -49,57 +56,39 @@ export const timelineAssetFactory = Sync.makeFactory<TimelineAsset>({
   duration: null,
   stack: null,
   projectionType: null,
-  livePhotoVideoId: Sync.each(() => faker.string.uuid()),
+  livePhotoVideoId: faker.string.uuid(),
   city: faker.location.city(),
   country: faker.location.country(),
   people: [faker.person.fullName()],
 });
 
-export const toResponseDto = (...timelineAsset: TimelineAsset[]) => {
-  const bucketAssets: TimeBucketAssetResponseDto = {
-    city: [],
-    country: [],
-    duration: [],
-    id: [],
-    visibility: [],
-    isFavorite: [],
-    isImage: [],
-    isTrashed: [],
-    livePhotoVideoId: [],
-    fileCreatedAt: [],
-    createdAt: [],
-    localOffsetHours: [],
-    ownerId: [],
-    projectionType: [],
-    ratio: [],
-    stack: [],
-    thumbhash: [],
-  };
-  for (const asset of timelineAsset) {
-    const fileCreatedAt = fromTimelinePlainDateTime(asset.fileCreatedAt).toISO();
-    bucketAssets.city?.push(asset.city);
-    bucketAssets.country?.push(asset.country);
-    bucketAssets.duration.push(asset.duration!);
-    bucketAssets.id.push(asset.id);
-    bucketAssets.visibility.push(asset.visibility);
-    bucketAssets.isFavorite.push(asset.isFavorite);
-    bucketAssets.isImage.push(asset.isImage);
-    bucketAssets.isTrashed.push(asset.isTrashed);
-    bucketAssets.livePhotoVideoId.push(asset.livePhotoVideoId!);
-    bucketAssets.fileCreatedAt.push(fileCreatedAt);
-    bucketAssets.localOffsetHours.push(
-      // both as UTC components, so host time zone and DST don't change the offset
-      (DateTime.fromObject(asset.localDateTime, { zone: 'UTC' }).toMillis() -
-        DateTime.fromObject(asset.fileCreatedAt, { zone: 'UTC' }).toMillis()) /
-        3_600_000,
-    );
-    bucketAssets.createdAt.push(fromTimelinePlainDateTime(asset.createdAt).toISO());
-    bucketAssets.ownerId.push(asset.ownerId);
-    bucketAssets.projectionType.push(asset.projectionType!);
-    bucketAssets.ratio.push(asset.ratio);
-    bucketAssets.stack?.push(asset.stack ? [asset.stack.id, asset.stack.assetCount.toString()] : null);
-    bucketAssets.thumbhash.push(asset.thumbhash!);
-  }
-
-  return bucketAssets;
+const computeUtcOffsetHours = (asset: TimelineAsset): number => {
+  // Interpret both wall-clock records in UTC so host timezone and DST rules cannot skew the delta.
+  const localMillis = DateTime.fromObject(asset.localDateTime, { zone: 'UTC' }).toMillis();
+  const createdMillis = DateTime.fromObject(asset.fileCreatedAt, { zone: 'UTC' }).toMillis();
+  return (localMillis - createdMillis) / MILLISECONDS_PER_HOUR;
 };
+
+export const assetFactory = Sync.makeFactory<AssetResponseDto>(buildAssetDefaults);
+
+export const timelineAssetFactory = Sync.makeFactory<TimelineAsset>(buildTimelineAssetDefaults);
+
+export const toResponseDto = (...assets: TimelineAsset[]): TimeBucketAssetResponseDto => ({
+  id: assets.map((asset) => asset.id),
+  ownerId: assets.map((asset) => asset.ownerId),
+  city: assets.map((asset) => asset.city),
+  country: assets.map((asset) => asset.country),
+  duration: assets.map((asset) => asset.duration!),
+  visibility: assets.map((asset) => asset.visibility),
+  isFavorite: assets.map((asset) => asset.isFavorite),
+  isImage: assets.map((asset) => asset.isImage),
+  isTrashed: assets.map((asset) => asset.isTrashed),
+  livePhotoVideoId: assets.map((asset) => asset.livePhotoVideoId!),
+  fileCreatedAt: assets.map((asset) => fromTimelinePlainDateTime(asset.fileCreatedAt).toISO()),
+  createdAt: assets.map((asset) => fromTimelinePlainDateTime(asset.createdAt).toISO()),
+  localOffsetHours: assets.map((asset) => computeUtcOffsetHours(asset)),
+  projectionType: assets.map((asset) => asset.projectionType!),
+  ratio: assets.map((asset) => asset.ratio),
+  stack: assets.map((asset) => (asset.stack ? [asset.stack.id, String(asset.stack.assetCount)] : null)),
+  thumbhash: assets.map((asset) => asset.thumbhash!),
+});

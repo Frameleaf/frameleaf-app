@@ -1,13 +1,15 @@
 <script lang="ts">
-  interface Props {
-    buttons?: import('svelte').Snippet;
-    children?: import('svelte').Snippet;
-  }
+  import type { Snippet } from 'svelte';
 
-  let { buttons, children }: Props = $props();
+  type LayoutStubProps = {
+    buttons?: Snippet;
+    children?: Snippet;
+  };
+
+  const { buttons, children }: LayoutStubProps = $props();
 </script>
 
 <section>
-  {@render buttons?.()}
-  {@render children?.()}
+  {#if buttons}{@render buttons()}{/if}
+  {#if children}{@render children()}{/if}
 </section>

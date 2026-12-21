@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const ts = require("../server/node_modules/typescript");
 const root = path.resolve(__dirname, "..");
 const out = path.join(root, "internal-docs/api-reference");
-const specPath = "open-api/immich-openapi-specs.json";
+const specPath = "open-api/frameleaf-openapi.json";
 const raw = fs.readFileSync(path.join(root, specPath), "utf8");
 const spec = JSON.parse(raw);
 const revision =
@@ -237,7 +237,7 @@ const renderOp = (op) => {
       h.path === op.route,
   );
   return (
-    `## ${op.operation.operationId}\n\n\`${op.method.toUpperCase()} /api${op.route}\`\n\n[Controller implementation](${source(h.file, h.line)}).\n\n${op.operation.summary ? op.operation.summary.replace(/[<>{}]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "{": "&#123;", "}": "&#125;" })[c]) + "\n\n" : ""}Permission: \`${op.operation["x-immich-permission"] || "See authentication declaration"}\`. Admin only: \`${Boolean(op.operation["x-immich-admin-only"])}\`.\n\n${links(op.operation) ? "Models: " + links(op.operation) + ".\n\n" : ""}Controller access declarations:\n\n\`\`\`typescript\n${h.decorators.join("\n")}\n\`\`\`\n\nComplete operation contract${op.pathParameters ? " (including path-level parameters)" : ""}:\n` +
+    `## ${op.operation.operationId}\n\n\`${op.method.toUpperCase()} /api${op.route}\`\n\n[Controller implementation](${source(h.file, h.line)}).\n\n${op.operation.summary ? op.operation.summary.replace(/[<>{}]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "{": "&#123;", "}": "&#125;" })[c]) + "\n\n" : ""}Permission: \`${op.operation["x-frameleaf-permission"] || "See authentication declaration"}\`. Admin only: \`${Boolean(op.operation["x-frameleaf-admin-only"])}\`.\n\n${links(op.operation) ? "Models: " + links(op.operation) + ".\n\n" : ""}Controller access declarations:\n\n\`\`\`typescript\n${h.decorators.join("\n")}\n\`\`\`\n\nComplete operation contract${op.pathParameters ? " (including path-level parameters)" : ""}:\n` +
     fence(
       op.pathParameters
         ? {
@@ -312,7 +312,7 @@ pages.set(
           `- [Models ${i + 1}: ${names[0]} through ${names.at(-1)}](models-${String(i + 1).padStart(2, "0")}.md)`,
       )
       .join("\n") +
-    "\n\n[HTTP aliases and discovery](http-aliases.md). The complete machine-readable contract lives in `open-api/immich-openapi-specs.json`; `coverage.json` maps every operation and model to its page and records source hashes.\n\n## Keeping this reference current\n\nRun `mise open-api` after changing API definitions, then `API_REFERENCE_REVISION=<source-commit> node scripts/generate-api-reference.cjs`. The source revision is retained in the coverage manifest for subsequent checks. Run `node scripts/generate-api-reference.cjs --check` to verify exact contract coverage and generated content. The TypeScript SDK is in `packages/sdk`; JSON schema references retain their original names. Source-derived access declarations supplement the generated wire contract; model JSON is normative for required fields and validation. This snapshot does not assert that the branch has been deployed.\n",
+    "\n\n[HTTP aliases and discovery](http-aliases.md). The complete machine-readable contract lives in `open-api/frameleaf-openapi.json`; `coverage.json` maps every operation and model to its page and records source hashes.\n\n## Keeping this reference current\n\nRun `mise open-api` after changing API definitions, then `API_REFERENCE_REVISION=<source-commit> node scripts/generate-api-reference.cjs`. The source revision is retained in the coverage manifest for subsequent checks. Run `node scripts/generate-api-reference.cjs --check` to verify exact contract coverage and generated content. The TypeScript SDK is in `packages/sdk`; JSON schema references retain their original names. Source-derived access declarations supplement the generated wire contract; model JSON is normative for required fields and validation. This snapshot does not assert that the branch has been deployed.\n",
 );
 pages.set("coverage.json", JSON.stringify(manifest, null, 2) + "\n");
 fs.mkdirSync(out, { recursive: true });

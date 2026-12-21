@@ -17,8 +17,6 @@ from frameleaf_ml.producer_binding import BoundPredictor
 def binding(synthetic_clip_cache, monkeypatch):
     name, cache, hashes = synthetic_clip_cache
     monkeypatch.setattr(settings, "cache_folder", cache.parent.parent)
-    monkeypatch.setattr(settings, "ann", False)
-    monkeypatch.setattr(settings, "rknn", False)
     monkeypatch.setattr(settings, "model_downloads", True)
     identity = {
         "protocolVersion": 1,

@@ -1,9 +1,10 @@
 ---
 sidebar_position: 70
+title: All-In-One
 ---
 
-# All-In-One [Community]
+# All-In-One Containers
 
-There is no all-in-one container image for Frameleaf. Community all-in-one images install other software, not Frameleaf.
+Frameleaf does not publish a single-container all-in-one image. Third-party all-in-one images package other projects rather than Frameleaf.
 
-Install with [Docker Compose](/install/docker-compose) instead, using the files from a [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases).
+Deploy Frameleaf via [Docker Compose](/install/docker-compose) using the official Compose bundle attached to each [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases).

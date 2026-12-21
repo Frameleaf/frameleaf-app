@@ -374,8 +374,6 @@ async def qualify(
         raise ValueError("native_memory_insufficient")
     settings.model_downloads = False
     settings.cache_folder = cache_dir.resolve()
-    settings.ann = False
-    settings.rknn = False
     fixture = fixture_root / spec.fixture_file
     if (
         fixture.is_symlink()

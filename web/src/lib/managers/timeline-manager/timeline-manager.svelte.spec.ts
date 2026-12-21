@@ -7,8 +7,9 @@ import {
   type AssetResponseDto,
   type TimeBucketAssetResponseDto,
 } from '@frameleaf/sdk';
-import { tick } from 'svelte';
-import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import * as svelteRuntime from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sdkMock as apiMock } from '$lib/__mocks__/sdk.mock';
 import { justifiedRows } from '$lib/frameleaf/justified-rows';
 import { cellGrid, cellGridOptions } from '$lib/frameleaf/library-grid';
 import {
@@ -17,34 +18,88 @@ import {
   setSessionLockPending,
   waitForSessionLockRefreshes,
 } from '$lib/frameleaf/session-access.svelte';
-import { eventManager } from '$lib/managers/event-manager.svelte';
-import { getTimelineMonthByDate } from '$lib/managers/timeline-manager/internal/search-support.svelte';
-import { AbortError } from '$lib/utils';
-import { fromISODateTimeUTCToObject } from '$lib/utils/timeline-util';
-import { assetFactory, timelineAssetFactory, toResponseDto } from '@test-data/factories/asset-factory';
+import * as eventBus from '$lib/managers/event-manager.svelte';
+import * as searchSupport from '$lib/managers/timeline-manager/internal/search-support.svelte';
+import * as libUtils from '$lib/utils';
+import { justifiedLayout } from '$lib/utils/layout-utils';
+import * as timelineUtil from '$lib/utils/timeline-util';
+import * as assetFactoryModule from '@test-data/factories/asset-factory';
 import { FLOW_SETTLE_MS } from './internal/flow-support.svelte';
-import { TimelineManager } from './timeline-manager.svelte';
+import * as managerModule from './timeline-manager.svelte';
 import type { TimelineMonth } from './timeline-month.svelte';
-import type { TimelineAsset } from './types';
+import type { TimelineAsset as AssetItem } from './types';
+
+type TimelineAsset = AssetItem;
+type TimelineManager = managerModule.TimelineManager;
+const { TimelineManager } = managerModule;
+const { tick } = svelteRuntime;
+const sdkMock = apiMock;
+const { eventManager } = eventBus;
+const { getTimelineMonthByDate } = searchSupport;
+const { AbortError } = libUtils;
+const { fromISODateTimeUTCToObject } = timelineUtil;
+const { assetFactory, timelineAssetFactory, toResponseDto } = assetFactoryModule;
 
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: { value: { nsfwHiding: true } },
 }));
 
-async function getAssets(timelineManager: TimelineManager) {
-  const assets = [];
-  for await (const asset of timelineManager.assetsIterator()) {
-    assets.push(asset);
+const getAssets = async (manager: TimelineManager): Promise<TimelineAsset[]> => {
+  const collected: TimelineAsset[] = [];
+  for await (const item of manager.assetsIterator()) {
+    collected.push(item);
   }
-  return assets;
-}
+  return collected;
+};
 
-function deriveLocalDateTimeFromFileCreatedAt(arg: TimelineAsset): TimelineAsset {
-  return {
-    ...arg,
-    localDateTime: arg.fileCreatedAt,
-  };
-}
+const deriveLocalDateTimeFromFileCreatedAt = (item: TimelineAsset): TimelineAsset => ({
+  ...item,
+  localDateTime: item.fileCreatedAt,
+});
+
+const datedAsset = (iso: string, overrides: Partial<TimelineAsset> = {}): TimelineAsset =>
+  deriveLocalDateTimeFromFileCreatedAt(
+    timelineAssetFactory.build({
+      fileCreatedAt: fromISODateTimeUTCToObject(iso),
+      ...overrides,
+    }),
+  );
+
+const datedAssets = (iso: string, count: number, overrides: Partial<TimelineAsset> = {}): TimelineAsset[] =>
+  timelineAssetFactory
+    .buildList(count, { fileCreatedAt: fromISODateTimeUTCToObject(iso), ...overrides })
+    .map((item) => deriveLocalDateTimeFromFileCreatedAt(item));
+
+const DEFAULT_VIEWPORT = { width: 1588, height: 1000 };
+
+const buildBucketResponses = (byBucket: Record<string, TimelineAsset[]>): Record<string, TimeBucketAssetResponseDto> =>
+  Object.fromEntries(Object.entries(byBucket).map(([bucket, items]) => [bucket, toResponseDto(...items)]));
+
+const createEmptyManager = async (viewport = DEFAULT_VIEWPORT): Promise<TimelineManager> => {
+  const manager = new TimelineManager();
+  apiMock.getTimeBuckets.mockResolvedValue([]);
+  await manager.updateViewport(viewport);
+  return manager;
+};
+
+const createSeededManager = async (
+  entries: Array<[timeBucket: string, count: number]>,
+  responses: Record<string, TimeBucketAssetResponseDto>,
+  viewport = DEFAULT_VIEWPORT,
+  options: { withTick?: boolean; rejectAssetInfo?: boolean } = {},
+): Promise<TimelineManager> => {
+  const manager = new TimelineManager();
+  apiMock.getTimeBuckets.mockResolvedValue(entries.map(([timeBucket, count]) => ({ count, timeBucket })));
+  apiMock.getTimeBucket.mockImplementation(({ timeBucket }) => Promise.resolve(responses[timeBucket]));
+  if (options.rejectAssetInfo) {
+    apiMock.getAssetInfo.mockRejectedValue(new Error('Asset not found'));
+  }
+  await manager.updateViewport(viewport);
+  if (options.withTick) {
+    await tick();
+  }
+  return manager;
+};
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
@@ -113,12 +168,14 @@ const expectOneGrid = (timelineManager: TimelineManager, run: TimelineMonth[]) =
   return grid;
 };
 
-describe('TimelineManager', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    // Live upserts can request a month even when the fixture only seeds it through events.
-    sdkMock.getTimeBucket.mockResolvedValue(toResponseDto());
-  });
+const resetTimelineMocks = () => {
+  vi.resetAllMocks();
+  // Live upserts can request a month even when the fixture only seeds it through events.
+  sdkMock.getTimeBucket.mockResolvedValue(toResponseDto());
+};
+
+describe('TimelineManager suite', () => {
+  beforeEach(resetTimelineMocks);
 
   it('C2 RED: a bucket refresh cannot install a pre-Trash projection after a live removal', async () => {
     sdkMock.getTimeBuckets.mockResolvedValueOnce([{ count: 1, timeBucket: '2024-01-01' }]);
@@ -351,49 +408,32 @@ describe('TimelineManager', () => {
     });
   });
 
-  describe('init', () => {
-    let timelineManager: TimelineManager;
-    const bucketAssets: Record<string, TimelineAsset[]> = {
-      '2024-03-01T00:00:00.000Z': timelineAssetFactory.buildList(1).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-03-01T00:00:00.000Z'),
-        }),
-      ),
-      '2024-02-01T00:00:00.000Z': timelineAssetFactory.buildList(100).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-02-01T00:00:00.000Z'),
-        }),
-      ),
-      '2024-01-01T00:00:00.000Z': timelineAssetFactory.buildList(3).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-01T00:00:00.000Z'),
-        }),
-      ),
-    };
-
-    const bucketAssetsResponse: Record<string, TimeBucketAssetResponseDto> = Object.fromEntries(
-      Object.entries(bucketAssets).map(([key, assets]) => [key, toResponseDto(...assets)]),
-    );
-
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([
-        { count: 1, timeBucket: '2024-03-01' },
-        { count: 100, timeBucket: '2024-02-01' },
-        { count: 3, timeBucket: '2024-01-01' },
-      ]);
-
-      sdkMock.getTimeBucket.mockImplementation(({ timeBucket }) => Promise.resolve(bucketAssetsResponse[timeBucket]));
-      await timelineManager.updateViewport({ width: 1588, height: 1000 });
-      await tick();
+  describe('initialization and layout sizing', () => {
+    let timelineManager!: TimelineManager;
+    const bucketAssets: Record<string, TimelineAsset[]> = Object.freeze({
+      '2024-03-01T00:00:00.000Z': datedAssets('2024-03-01T00:00:00.000Z', 1),
+      '2024-02-01T00:00:00.000Z': datedAssets('2024-02-01T00:00:00.000Z', 100),
+      '2024-01-01T00:00:00.000Z': datedAssets('2024-01-01T00:00:00.000Z', 3),
     });
+    const bucketAssetsResponse = buildBucketResponses(bucketAssets);
 
-    it('should load months in viewport', () => {
-      expect(sdkMock.getTimeBuckets).toHaveBeenCalledOnce();
-      expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(2);
+    const setupInitManager = async () => {
+      timelineManager = await createSeededManager(
+        [
+          ['2024-03-01', 1],
+          ['2024-02-01', 100],
+          ['2024-01-01', 3],
+        ],
+        bucketAssetsResponse,
+        { width: 1588, height: 1000 },
+        { withTick: true },
+      );
+    };
+    beforeEach(setupInitManager);
+
+    it('fetches buckets once and loads only months intersecting the viewport', () => {
+      expect(apiMock.getTimeBuckets).toHaveBeenCalledOnce();
+      expect(apiMock.getTimeBucket).toHaveBeenCalledTimes(2);
     });
 
     it('loads a month in view again after live changes kept overtaking its load', async () => {
@@ -510,107 +550,97 @@ describe('TimelineManager', () => {
       expect(timelineManager).toMatchObject({ viewportWidth: 1200, viewportHeight: 900, suspendTransitions: true });
     });
 
-    it('calculates month height', () => {
-      const plainMonths = timelineManager.months.map((month) => ({
-        year: month.yearMonth.year,
-        month: month.yearMonth.month,
-        height: month.height,
+    it('computes per-month heights from justified layout and estimates', () => {
+      const expectedFebruaryHeight =
+        timelineManager.headerHeight +
+        justifiedLayout(bucketAssets['2024-02-01T00:00:00.000Z'], timelineManager.justifiedLayoutOptions)
+          .containerHeight;
+      const monthHeights = timelineManager.months.map(({ yearMonth, height }) => ({
+        year: yearMonth.year,
+        month: yearMonth.month,
+        height,
       }));
-
-      expect(plainMonths).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ year: 2024, month: 3, height: 283 }),
-          expect.objectContaining({ year: 2024, month: 2, height: 7711 }),
-          expect.objectContaining({ year: 2024, month: 1, height: 283 }),
-        ]),
-      );
+      expect(monthHeights).toEqual([
+        { year: 2024, month: 3, height: 283 },
+        { year: 2024, month: 2, height: expectedFebruaryHeight },
+        { year: 2024, month: 1, height: 283 },
+      ]);
     });
 
-    it('calculates timeline height', () => {
-      expect(timelineManager.totalViewerHeight).toBe(8337);
+    it('sums month heights and bottom padding for totalViewerHeight', () => {
+      const expectedFebruaryHeight =
+        timelineManager.headerHeight +
+        justifiedLayout(bucketAssets['2024-02-01T00:00:00.000Z'], timelineManager.justifiedLayoutOptions)
+          .containerHeight;
+      expect(timelineManager.totalViewerHeight).toBeCloseTo(283 * 2 + expectedFebruaryHeight + 60);
     });
   });
 
-  describe('loadTimelineMonth', () => {
-    let timelineManager: TimelineManager;
-    const bucketAssets: Record<string, TimelineAsset[]> = {
-      '2024-01-03T00:00:00.000Z': timelineAssetFactory.buildList(1).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-03-01T00:00:00.000Z'),
-        }),
-      ),
-      '2024-01-01T00:00:00.000Z': timelineAssetFactory.buildList(3).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-01T00:00:00.000Z'),
-        }),
-      ),
-    };
-    const bucketAssetsResponse: Record<string, TimeBucketAssetResponseDto> = Object.fromEntries(
-      Object.entries(bucketAssets).map(([key, assets]) => [key, toResponseDto(...assets)]),
-    );
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([
-        { count: 1, timeBucket: '2024-03-01T00:00:00.000Z' },
-        { count: 3, timeBucket: '2024-01-01T00:00:00.000Z' },
+  describe('month bucket loading and cancellation', () => {
+    let manager!: TimelineManager;
+    const responses = buildBucketResponses({
+      '2024-03-01T00:00:00.000Z': datedAssets('2024-03-01T00:00:00.000Z', 1),
+      '2024-01-01T00:00:00.000Z': datedAssets('2024-01-01T00:00:00.000Z', 3),
+    });
+
+    const setupAbortableManager = async () => {
+      manager = new TimelineManager();
+      apiMock.getTimeBuckets.mockResolvedValue([
+        { timeBucket: '2024-03-01T00:00:00.000Z', count: 1 },
+        { timeBucket: '2024-01-01T00:00:00.000Z', count: 3 },
       ]);
-      sdkMock.getTimeBucket.mockImplementation(
-        async ({ timeBucket }, { signal }: Parameters<typeof sdkMock.getTimeBucket>[1] = {}) => {
-          await new Promise((resolve) => setTimeout(resolve, 0));
+      apiMock.getTimeBucket.mockImplementation(
+        async ({ timeBucket }, { signal }: Parameters<typeof apiMock.getTimeBucket>[1] = {}) => {
+          await settle();
           if (signal?.aborted) {
             throw new AbortError();
           }
-          return bucketAssetsResponse[timeBucket];
+          return responses[timeBucket];
         },
       );
-      await timelineManager.updateViewport({ width: 1588, height: 0 });
+      await manager.updateViewport({ width: 1588, height: 0 });
+    };
+    beforeEach(setupAbortableManager);
+
+    it('loads an unloaded month on demand', async () => {
+      const jan = getTimelineMonthByDate(manager, { year: 2024, month: 1 });
+      expect(jan?.getAssets()).toHaveLength(0);
+      await manager.loadTimelineMonth({ year: 2024, month: 1 });
+      expect(apiMock.getTimeBucket).toHaveBeenCalledOnce();
+      expect(jan?.getAssets()).toHaveLength(3);
     });
 
-    it('loads a month', async () => {
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets().length).toEqual(0);
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-      expect(sdkMock.getTimeBucket).toHaveBeenCalledOnce();
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets().length).toEqual(3);
+    it('no-ops when asked to load a non-existent month', async () => {
+      await manager.loadTimelineMonth({ year: 2023, month: 1 });
+      expect(apiMock.getTimeBucket).not.toHaveBeenCalled();
     });
 
-    it('ignores invalid months', async () => {
-      await timelineManager.loadTimelineMonth({ year: 2023, month: 1 });
-      expect(sdkMock.getTimeBucket).not.toHaveBeenCalled();
+    it('aborts an in-flight load via cancel and reloads cleanly afterward', async () => {
+      const jan = getTimelineMonthByDate(manager, { year: 2024, month: 1 })!;
+      void manager.loadTimelineMonth({ year: 2024, month: 1 });
+      const cancelSpy = vi.spyOn(jan.loader!.cancelToken!, 'abort');
+      jan.cancel();
+      expect(cancelSpy).toHaveBeenCalledOnce();
+      await manager.loadTimelineMonth({ year: 2024, month: 1 });
+      expect(jan.getAssets()).toHaveLength(3);
     });
 
-    it('cancels month loading', async () => {
-      const month = getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })!;
-      void timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-      const abortSpy = vi.spyOn(month!.loader!.cancelToken!, 'abort');
-      month?.cancel();
-      expect(abortSpy).toHaveBeenCalledOnce();
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets().length).toEqual(3);
+    it('coalesces concurrent and repeat loads for an already-loaded month', async () => {
+      const janKey = { year: 2024, month: 1 };
+      await Promise.all([manager.loadTimelineMonth(janKey), manager.loadTimelineMonth(janKey)]);
+      expect(apiMock.getTimeBucket).toHaveBeenCalledOnce();
+      await manager.loadTimelineMonth(janKey);
+      expect(apiMock.getTimeBucket).toHaveBeenCalledOnce();
     });
 
-    it('prevents loading months multiple times', async () => {
-      await Promise.all([
-        timelineManager.loadTimelineMonth({ year: 2024, month: 1 }),
-        timelineManager.loadTimelineMonth({ year: 2024, month: 1 }),
-      ]);
-      expect(sdkMock.getTimeBucket).toHaveBeenCalledOnce();
-
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-      expect(sdkMock.getTimeBucket).toHaveBeenCalledOnce();
-    });
-
-    it('allows loading a canceled month', async () => {
-      const month = getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })!;
-      const loadPromise = timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-
-      month.cancel();
-      await loadPromise;
-      expect(month?.getAssets().length).toEqual(0);
-
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-      expect(month!.getAssets().length).toEqual(3);
+    it('leaves a canceled month empty until loaded again', async () => {
+      const jan = getTimelineMonthByDate(manager, { year: 2024, month: 1 })!;
+      const pending = manager.loadTimelineMonth({ year: 2024, month: 1 });
+      jan.cancel();
+      await pending;
+      expect(jan.getAssets()).toHaveLength(0);
+      await manager.loadTimelineMonth({ year: 2024, month: 1 });
+      expect(jan.getAssets()).toHaveLength(3);
     });
   });
 
@@ -708,227 +738,144 @@ describe('TimelineManager', () => {
     });
   });
 
-  describe('upsertAssets', () => {
-    let timelineManager: TimelineManager;
+  describe('upsertAssets insertion and ordering', () => {
+    let manager!: TimelineManager;
+    const initManager = async () => {
+      manager = await createEmptyManager();
+    };
+    beforeEach(initManager);
 
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-
-      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+    it('starts with no months or assets', () => {
+      expect(manager.months).toHaveLength(0);
+      expect(manager.assetCount).toBe(0);
     });
 
-    it('is empty initially', () => {
-      expect(timelineManager.months.length).toEqual(0);
-      expect(timelineManager.assetCount).toEqual(0);
+    it('creates a new month when upserting the first asset for that period', () => {
+      const item = datedAsset('2024-01-20T12:00:00.000Z');
+      manager.upsertAssets([item]);
+      expect(manager.months).toHaveLength(1);
+      expect(manager.assetCount).toBe(1);
+      expect(manager.months[0].getAssets()).toHaveLength(1);
+      expect(manager.months[0].yearMonth).toMatchObject({ year: 2024, month: 1 });
+      expect(manager.months[0].getFirstAsset()?.id).toBe(item.id);
     });
 
-    it('adds assets to new month', () => {
-      const asset = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-      timelineManager.upsertAssets([asset]);
-
-      expect(timelineManager.months.length).toEqual(1);
-      expect(timelineManager.assetCount).toEqual(1);
-      expect(timelineManager.months[0].getAssets().length).toEqual(1);
-      expect(timelineManager.months[0].yearMonth.year).toEqual(2024);
-      expect(timelineManager.months[0].yearMonth.month).toEqual(1);
-      expect(timelineManager.months[0].getFirstAsset().id).toEqual(asset.id);
+    it('appends additional assets into an already-created month', () => {
+      const [first, second] = datedAssets('2024-01-20T12:00:00.000Z', 2);
+      manager.upsertAssets([first]);
+      manager.upsertAssets([second]);
+      expect(manager.months).toHaveLength(1);
+      expect(manager.assetCount).toBe(2);
+      expect(manager.months[0].getAssets()).toHaveLength(2);
+      expect(manager.months[0].yearMonth).toMatchObject({ year: 2024, month: 1 });
     });
 
-    it('adds assets to existing month', () => {
-      const [assetOne, assetTwo] = timelineAssetFactory
-        .buildList(2, {
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        })
-        .map((asset) => deriveLocalDateTimeFromFileCreatedAt(asset));
-      timelineManager.upsertAssets([assetOne]);
-      timelineManager.upsertAssets([assetTwo]);
-
-      expect(timelineManager.months.length).toEqual(1);
-      expect(timelineManager.assetCount).toEqual(2);
-      expect(timelineManager.months[0].getAssets().length).toEqual(2);
-      expect(timelineManager.months[0].yearMonth.year).toEqual(2024);
-      expect(timelineManager.months[0].yearMonth.month).toEqual(1);
+    it('keeps assets within a month sorted newest-first', () => {
+      const jan20 = datedAsset('2024-01-20T12:00:00.000Z');
+      const jan15 = datedAsset('2024-01-15T12:00:00.000Z');
+      const jan16 = datedAsset('2024-01-16T12:00:00.000Z');
+      manager.upsertAssets([jan20, jan15, jan16]);
+      const jan = getTimelineMonthByDate(manager, { year: 2024, month: 1 });
+      expect(jan?.getAssets().map((item) => item.id)).toEqual([jan20.id, jan16.id, jan15.id]);
     });
 
-    it('orders assets in months by descending date', () => {
-      const assetOne = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-      const assetTwo = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-15T12:00:00.000Z'),
-        }),
-      );
-      const assetThree = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-16T12:00:00.000Z'),
-        }),
-      );
-      timelineManager.upsertAssets([assetOne, assetTwo, assetThree]);
-
-      const month = getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 });
-      expect(month).not.toBeNull();
-      expect(month?.getAssets().length).toEqual(3);
-      expect(month?.getAssets()[0].id).toEqual(assetOne.id);
-      expect(month?.getAssets()[1].id).toEqual(assetThree.id);
-      expect(month?.getAssets()[2].id).toEqual(assetTwo.id);
+    it('keeps months sorted newest-first across years', () => {
+      manager.upsertAssets([
+        datedAsset('2024-01-20T12:00:00.000Z'),
+        datedAsset('2024-04-20T12:00:00.000Z'),
+        datedAsset('2023-01-20T12:00:00.000Z'),
+      ]);
+      expect(manager.months.map(({ yearMonth }) => [yearMonth.year, yearMonth.month])).toEqual([
+        [2024, 4],
+        [2024, 1],
+        [2023, 1],
+      ]);
     });
 
-    it('orders months by descending date', () => {
-      const assetOne = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-      const assetTwo = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-04-20T12:00:00.000Z'),
-        }),
-      );
-      const assetThree = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2023-01-20T12:00:00.000Z'),
-        }),
-      );
-      timelineManager.upsertAssets([assetOne, assetTwo, assetThree]);
-
-      expect(timelineManager.months.length).toEqual(3);
-      expect(timelineManager.months[0].yearMonth.year).toEqual(2024);
-      expect(timelineManager.months[0].yearMonth.month).toEqual(4);
-
-      expect(timelineManager.months[1].yearMonth.year).toEqual(2024);
-      expect(timelineManager.months[1].yearMonth.month).toEqual(1);
-
-      expect(timelineManager.months[2].yearMonth.year).toEqual(2023);
-      expect(timelineManager.months[2].yearMonth.month).toEqual(1);
+    it('invokes upsertAssets and tracks count for a single asset', () => {
+      const spy = vi.spyOn(manager, 'upsertAssets');
+      const item = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build());
+      manager.upsertAssets([item]);
+      expect(spy).toHaveBeenCalledWith([item]);
+      expect(manager.assetCount).toBe(1);
     });
 
-    it('updates existing asset', () => {
-      const updateAssetsSpy = vi.spyOn(timelineManager, 'upsertAssets');
-      const asset = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build());
-      timelineManager.upsertAssets([asset]);
-
-      expect(updateAssetsSpy).toHaveBeenCalledWith([asset]);
-      expect(timelineManager.assetCount).toEqual(1);
+    it('drops newly upserted assets that do not carry the active tagId', async () => {
+      await manager.updateOptions({ tagId: 'tag-1' });
+      const tagged = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ tags: ['tag-1'] }));
+      const other = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ tags: ['tag-2'] }));
+      manager.upsertAssets([tagged, other]);
+      expect(await getAssets(manager)).toEqual([tagged]);
     });
 
-    it('ignores new assets that do not match the tag filter', async () => {
-      await timelineManager.updateOptions({ tagId: 'tag-1' });
-
-      const matching = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ tags: ['tag-1'] }));
-      const unrelated = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ tags: ['tag-2'] }));
-
-      timelineManager.upsertAssets([matching, unrelated]);
-
-      expect(await getAssets(timelineManager)).toEqual([matching]);
-    });
-
-    it('ignores trashed assets when isTrashed is true', async () => {
-      const asset = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ isTrashed: false }));
-      const trashedAsset = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ isTrashed: true }));
-
-      const timelineManager = new TimelineManager();
-      await timelineManager.updateOptions({ isTrashed: true });
-      timelineManager.upsertAssets([asset, trashedAsset]);
-      expect(await getAssets(timelineManager)).toEqual([trashedAsset]);
+    it('retains only trashed assets when isTrashed option is enabled', async () => {
+      const active = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ isTrashed: false }));
+      const trashed = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ isTrashed: true }));
+      const trashManager = new TimelineManager();
+      await trashManager.updateOptions({ isTrashed: true });
+      trashManager.upsertAssets([active, trashed]);
+      expect(await getAssets(trashManager)).toEqual([trashed]);
     });
   });
 
-  describe('upsertAssets - updating existing', () => {
-    let timelineManager: TimelineManager;
+  describe('upsertAssets updates and option filtering', () => {
+    let timelineManager!: TimelineManager;
+    const initFilterManager = async () => {
+      timelineManager = await createEmptyManager();
+    };
+    beforeEach(initFilterManager);
 
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-
-      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+    it('updates fields on an existing asset in place', () => {
+      const initial = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ isFavorite: false }));
+      timelineManager.upsertAssets([initial]);
+      expect(timelineManager.assetCount).toBe(1);
+      expect(timelineManager.months[0].getFirstAsset()?.isFavorite).toBe(false);
+      timelineManager.upsertAssets([{ ...initial, isFavorite: true }]);
+      expect(timelineManager.assetCount).toBe(1);
+      expect(timelineManager.months[0].getFirstAsset()?.isFavorite).toBe(true);
     });
 
-    it('updates an asset', () => {
-      const asset = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ isFavorite: false }));
-      const updatedAsset = { ...asset, isFavorite: true };
-
-      timelineManager.upsertAssets([asset]);
-      expect(timelineManager.assetCount).toEqual(1);
-      expect(timelineManager.months[0].getFirstAsset().isFavorite).toEqual(false);
-
-      timelineManager.upsertAssets([updatedAsset]);
-      expect(timelineManager.assetCount).toEqual(1);
-      expect(timelineManager.months[0].getFirstAsset().isFavorite).toEqual(true);
+    it('relocates an asset to its new month when its timestamp changes', () => {
+      const original = datedAsset('2024-01-20T12:00:00.000Z');
+      const nextDate = fromISODateTimeUTCToObject('2024-03-20T12:00:00.000Z');
+      const moved = deriveLocalDateTimeFromFileCreatedAt({ ...original, fileCreatedAt: nextDate });
+      timelineManager.upsertAssets([original]);
+      expect(timelineManager.months).toHaveLength(1);
+      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets()).toHaveLength(1);
+      timelineManager.upsertAssets([moved]);
+      expect(timelineManager.months).toHaveLength(2);
+      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets()).toHaveLength(0);
+      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 })?.getAssets()).toHaveLength(1);
     });
 
-    it('asset moves months when asset date changes', () => {
-      const asset = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-      const updatedAsset = deriveLocalDateTimeFromFileCreatedAt({
-        ...asset,
-        fileCreatedAt: fromISODateTimeUTCToObject('2024-03-20T12:00:00.000Z'),
-      });
-
-      timelineManager.upsertAssets([asset]);
-      expect(timelineManager.months.length).toEqual(1);
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })).not.toBeUndefined();
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets().length).toEqual(1);
-
-      timelineManager.upsertAssets([updatedAsset]);
-      expect(timelineManager.months.length).toEqual(2);
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })).not.toBeUndefined();
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets().length).toEqual(0);
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 })).not.toBeUndefined();
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 })?.getAssets().length).toEqual(1);
+    it('clones yearMonth independently from asset.localDateTime', () => {
+      const item = datedAsset('2024-01-20T12:00:00.000Z');
+      timelineManager.upsertAssets([item]);
+      const monthBucket = getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })!;
+      expect(monthBucket.yearMonth.month).toBe(1);
+      item.localDateTime.month = 3;
+      item.localDateTime.day = 20;
+      expect(monthBucket.yearMonth.month).toBe(1);
     });
 
-    it('yearMonth is not a shared reference with asset.localDateTime (reference bug)', () => {
-      const asset = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-
-      timelineManager.upsertAssets([asset]);
-      const januaryMonth = getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })!;
-      const monthYearMonth = januaryMonth.yearMonth;
-
-      const originalMonth = monthYearMonth.month;
-      expect(originalMonth).toEqual(1);
-
-      // Simulating updateObject
-      asset.localDateTime.month = 3;
-      asset.localDateTime.day = 20;
-
-      expect(monthYearMonth.month).toEqual(originalMonth);
-      expect(monthYearMonth.month).toEqual(1);
-    });
-
-    it('asset is removed during upsert when TimelineManager if visibility changes', async () => {
-      await timelineManager.updateOptions({
-        visibility: AssetVisibility.Archive,
-      });
-      const fixture = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          visibility: AssetVisibility.Archive,
-        }),
-      );
-
-      timelineManager.upsertAssets([fixture]);
-      expect(timelineManager.assetCount).toEqual(1);
-
-      const updated = Object.freeze({ ...fixture, visibility: AssetVisibility.Timeline });
-      timelineManager.upsertAssets([updated]);
-      expect(timelineManager.assetCount).toEqual(0);
-
-      timelineManager.upsertAssets([{ ...fixture, visibility: AssetVisibility.Archive }]);
-      expect(timelineManager.assetCount).toEqual(1);
+    it.each([
+      [
+        'visibility',
+        { visibility: AssetVisibility.Archive },
+        { visibility: AssetVisibility.Archive },
+        { visibility: AssetVisibility.Timeline },
+      ],
+      ['isFavorite', { isFavorite: true }, { isFavorite: true }, { isFavorite: false }],
+      ['isTrashed', { isTrashed: true }, { isTrashed: true }, { isTrashed: false }],
+    ])('removes and re-inserts an asset when %s stops or resumes matching', async (_field, opts, match, mismatch) => {
+      await timelineManager.updateOptions(opts);
+      const item = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build(match));
+      timelineManager.upsertAssets([item]);
+      expect(timelineManager.assetCount).toBe(1);
+      timelineManager.upsertAssets([Object.freeze({ ...item, ...mismatch })]);
+      expect(timelineManager.assetCount).toBe(0);
+      timelineManager.upsertAssets([{ ...item, ...match }]);
+      expect(timelineManager.assetCount).toBe(1);
     });
 
     it('keeps other media types out of live updates to a filtered timeline (FL-40)', async () => {
@@ -943,118 +890,54 @@ describe('TimelineManager', () => {
         expect(timelineManager.isExcluded(excluded)).toBe(true);
         timelineManager.upsertAssetsFromLiveEvent([matching, excluded]);
         expect(timelineManager.assetCount).toBe(1);
-        expect(timelineManager.months[0].getFirstAsset().id).toBe(matching.id);
+        expect(timelineManager.months[0].getFirstAsset()?.id).toBe(matching.id);
       }
     });
+  });
 
-    it('asset is removed during upsert when TimelineManager if isFavorite changes', async () => {
-      await timelineManager.updateOptions({
-        isFavorite: true,
-      });
-      const fixture = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          isFavorite: true,
-        }),
-      );
+  describe('AssetUpdate event handling', () => {
+    let manager!: TimelineManager;
+    const initAlbumManager = async () => {
+      manager = await createEmptyManager();
+      await manager.updateOptions({ albumId: 'album-id' });
+    };
+    beforeEach(initAlbumManager);
+    afterEach(() => manager.destroy());
 
-      timelineManager.upsertAssets([fixture]);
-      expect(timelineManager.assetCount).toEqual(1);
-
-      const updated = Object.freeze({ ...fixture, isFavorite: false });
-      timelineManager.upsertAssets([updated]);
-      expect(timelineManager.assetCount).toEqual(0);
-
-      timelineManager.upsertAssets([{ ...fixture, isFavorite: true }]);
-      expect(timelineManager.assetCount).toEqual(1);
+    it('drops AssetUpdate events for assets not present in an album timeline', () => {
+      const unknownDto = assetFactory.build();
+      eventManager.emit('AssetUpdate', unknownDto);
+      expect(manager.assetCount).toBe(0);
+      expect(manager.months).toHaveLength(0);
     });
 
-    it('asset is removed during upsert when TimelineManager if isTrashed changes', async () => {
-      await timelineManager.updateOptions({
-        isTrashed: true,
+    it('applies AssetUpdate changes to an asset already in the timeline', () => {
+      const iso = '2024-01-20T12:00:00.000Z';
+      const existing = datedAsset(iso, { isFavorite: false, createdAt: fromISODateTimeUTCToObject(iso) });
+      manager.upsertAssets([existing]);
+      const dto = assetFactory.build({
+        createdAt: iso,
+        fileCreatedAt: iso,
+        id: existing.id,
+        isFavorite: !existing.isFavorite,
+        isTrashed: existing.isTrashed,
+        localDateTime: iso,
+        ownerId: existing.ownerId,
+        visibility: existing.visibility,
       });
-      const fixture = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          isTrashed: true,
-        }),
-      );
-
-      timelineManager.upsertAssets([fixture]);
-      expect(timelineManager.assetCount).toEqual(1);
-
-      const updated = Object.freeze({ ...fixture, isTrashed: false });
-      timelineManager.upsertAssets([updated]);
-      expect(timelineManager.assetCount).toEqual(0);
-
-      timelineManager.upsertAssets([{ ...fixture, isTrashed: true }]);
-      expect(timelineManager.assetCount).toEqual(1);
+      eventManager.emit('AssetUpdate', dto);
+      expect(manager.assetCount).toBe(1);
+      expect(manager.months[0].getFirstAsset()?.isFavorite).toBe(true);
     });
   });
 
-  describe('AssetUpdate events', () => {
-    let timelineManager: TimelineManager;
-
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-
-      await timelineManager.updateViewport({ width: 1588, height: 1000 });
-      await timelineManager.updateOptions({ albumId: 'album-id' });
-    });
-
-    afterEach(() => {
-      timelineManager.destroy();
-    });
-
-    it('ignores unknown assets for album timelines', () => {
-      eventManager.emit('AssetUpdate', assetFactory.build());
-
-      expect(timelineManager.assetCount).toEqual(0);
-      expect(timelineManager.months).toHaveLength(0);
-    });
-
-    it('updates existing assets in the timeline', () => {
-      const date = '2024-01-20T12:00:00.000Z';
-      const existing = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          isFavorite: false,
-          fileCreatedAt: fromISODateTimeUTCToObject(date),
-          createdAt: fromISODateTimeUTCToObject(date),
-        }),
-      );
-
-      timelineManager.upsertAssets([existing]);
-      eventManager.emit(
-        'AssetUpdate',
-        assetFactory.build({
-          id: existing.id,
-          ownerId: existing.ownerId,
-          localDateTime: date,
-          fileCreatedAt: date,
-          createdAt: date,
-          isFavorite: true,
-          isTrashed: existing.isTrashed,
-          visibility: existing.visibility,
-        }),
-      );
-
-      expect(timelineManager.assetCount).toEqual(1);
-      expect(timelineManager.months[0].getFirstAsset().isFavorite).toEqual(true);
-    });
-  });
-
-  describe('live event asset insertion', () => {
-    let timelineManager: TimelineManager;
-
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-
-      await timelineManager.updateViewport({ width: 1588, height: 1000 });
-    });
-
-    afterEach(() => {
-      timelineManager.destroy();
-    });
+  describe('live event insertion rules', () => {
+    let timelineManager!: TimelineManager;
+    const initLiveManager = async () => {
+      timelineManager = await createEmptyManager();
+    };
+    beforeEach(initLiveManager);
+    afterEach(() => timelineManager.destroy());
 
     it('reloads for the first new upload at once, then once for the rest of the run (FL-2127)', async () => {
       sdkMock.getTimelineDatesToCheck.mockResolvedValue({ count: 0, timeBuckets: [], years: [], pages: [] });
@@ -1078,34 +961,17 @@ describe('TimelineManager', () => {
       }
     });
 
-    it('does not insert live event assets with a different owner into a user-scoped timeline', async () => {
-      await timelineManager.updateOptions({ userId: 'partner-id', visibility: AssetVisibility.Timeline });
-
-      const asset = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          ownerId: 'current-user-id',
-          visibility: AssetVisibility.Timeline,
-        }),
+    it.each([
+      ['different owner', 'current-user-id', 0],
+      ['matching owner', 'partner-id', 1],
+    ])('filters live events by owner in a user-scoped timeline (%s)', async (_label, ownerId, expectedCount) => {
+      const scope = { userId: 'partner-id', visibility: AssetVisibility.Timeline };
+      await timelineManager.updateOptions(scope);
+      const item = deriveLocalDateTimeFromFileCreatedAt(
+        timelineAssetFactory.build({ ownerId, visibility: AssetVisibility.Timeline }),
       );
-
-      timelineManager.upsertAssetsFromLiveEvent([asset]);
-
-      expect(timelineManager.assetCount).toEqual(0);
-    });
-
-    it('inserts live event assets for the matching owner into a user-scoped timeline', async () => {
-      await timelineManager.updateOptions({ userId: 'partner-id', visibility: AssetVisibility.Timeline });
-
-      const asset = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          ownerId: 'partner-id',
-          visibility: AssetVisibility.Timeline,
-        }),
-      );
-
-      timelineManager.upsertAssetsFromLiveEvent([asset]);
-
-      expect(timelineManager.assetCount).toEqual(1);
+      timelineManager.upsertAssetsFromLiveEvent([item]);
+      expect(timelineManager.assetCount).toBe(expectedCount);
     });
 
     // LIB-P3: a new upload has no quality score yet, so only the server can say it is a best photo.
@@ -1131,91 +997,55 @@ describe('TimelineManager', () => {
       }
     });
 
-    it('does not insert unknown live event assets into album timelines', async () => {
-      await timelineManager.updateOptions({ albumId: 'album-id' });
-
-      const asset = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build());
-
-      timelineManager.upsertAssetsFromLiveEvent([asset]);
-
-      expect(timelineManager.assetCount).toEqual(0);
+    it('rejects unknown live event assets for album-scoped timelines', async () => {
+      const albumScope = { albumId: 'album-id' };
+      await timelineManager.updateOptions(albumScope);
+      timelineManager.upsertAssetsFromLiveEvent([deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build())]);
+      expect(timelineManager.assetCount).toBe(0);
     });
 
-    it('updates existing live event assets in scoped timelines', async () => {
-      await timelineManager.updateOptions({ albumId: 'album-id' });
-
-      const asset = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          isFavorite: false,
-        }),
-      );
-
-      timelineManager.upsertAssets([asset]);
-      expect(timelineManager.assetCount).toEqual(1);
-      expect(timelineManager.months[0].getFirstAsset().isFavorite).toEqual(false);
-
-      timelineManager.upsertAssetsFromLiveEvent([
-        {
-          ...asset,
-          isFavorite: true,
-        },
-      ]);
-
-      expect(timelineManager.assetCount).toEqual(1);
-      expect(timelineManager.months[0].getFirstAsset().isFavorite).toEqual(true);
+    it('updates an already-loaded asset via live event inside an album timeline', async () => {
+      const albumScope = { albumId: 'album-id' };
+      await timelineManager.updateOptions(albumScope);
+      const item = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ isFavorite: false }));
+      timelineManager.upsertAssets([item]);
+      expect(timelineManager.months[0].getFirstAsset()?.isFavorite).toBe(false);
+      timelineManager.upsertAssetsFromLiveEvent([{ ...item, isFavorite: true }]);
+      expect(timelineManager.assetCount).toBe(1);
+      expect(timelineManager.months[0].getFirstAsset()?.isFavorite).toBe(true);
     });
   });
 
-  describe('removeAssets', () => {
-    let timelineManager: TimelineManager;
+  describe('removeAssets mutations', () => {
+    let manager!: TimelineManager;
+    const initRemoveManager = async () => {
+      manager = await createEmptyManager();
+    };
+    beforeEach(initRemoveManager);
 
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-
-      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+    it('ignores unknown or blank asset IDs', () => {
+      manager.upsertAssets(datedAssets('2024-01-20T12:00:00.000Z', 2));
+      manager.removeAssets(['', 'invalid', '4c7d9acc']);
+      expect(manager.assetCount).toBe(2);
+      expect(manager.months).toHaveLength(1);
+      expect(manager.months[0].getAssets()).toHaveLength(2);
     });
 
-    it('ignores invalid IDs', () => {
-      timelineManager.upsertAssets(
-        timelineAssetFactory
-          .buildList(2, {
-            fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-          })
-          .map((asset) => deriveLocalDateTimeFromFileCreatedAt(asset)),
-      );
-      timelineManager.removeAssets(['', 'invalid', '4c7d9acc']);
-
-      expect(timelineManager.assetCount).toEqual(2);
-      expect(timelineManager.months.length).toEqual(1);
-      expect(timelineManager.months[0].getAssets().length).toEqual(2);
+    it('removes a single asset while leaving siblings intact', () => {
+      const [first, second] = datedAssets('2024-01-20T12:00:00.000Z', 2);
+      manager.upsertAssets([first, second]);
+      manager.removeAssets([first.id]);
+      expect(manager.assetCount).toBe(1);
+      expect(manager.months).toHaveLength(1);
+      expect(manager.months[0].getAssets()).toHaveLength(1);
     });
 
-    it('removes asset from month', () => {
-      const [assetOne, assetTwo] = timelineAssetFactory
-        .buildList(2, {
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        })
-        .map((asset) => deriveLocalDateTimeFromFileCreatedAt(asset));
-      timelineManager.upsertAssets([assetOne, assetTwo]);
-      timelineManager.removeAssets([assetOne.id]);
-
-      expect(timelineManager.assetCount).toEqual(1);
-      expect(timelineManager.months.length).toEqual(1);
-      expect(timelineManager.months[0].getAssets().length).toEqual(1);
-    });
-
-    it('does not remove month when empty', () => {
-      const assets = timelineAssetFactory
-        .buildList(2, {
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        })
-        .map((asset) => deriveLocalDateTimeFromFileCreatedAt(asset));
-      timelineManager.upsertAssets(assets);
-      timelineManager.removeAssets(assets.map((asset) => asset.id));
-
-      expect(timelineManager.assetCount).toEqual(0);
-      expect(timelineManager.months.length).toEqual(1);
+    it('keeps the month bucket present after its last asset is removed', () => {
+      const items = datedAssets('2024-01-20T12:00:00.000Z', 2);
+      manager.upsertAssets(items);
+      manager.removeAssets(items.map((item) => item.id));
+      expect(manager.assetCount).toBe(0);
+      expect(manager.months).toHaveLength(1);
     });
   });
 
@@ -1347,127 +1177,89 @@ describe('TimelineManager', () => {
     });
   });
 
-  describe('firstAsset', () => {
-    let timelineManager: TimelineManager;
+  describe('getFirstAsset lookup', () => {
+    let manager!: TimelineManager;
+    const initFirstAssetManager = async () => {
+      manager = await createEmptyManager({ width: 0, height: 0 });
+    };
+    beforeEach(initFirstAssetManager);
 
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-      await timelineManager.updateViewport({ width: 0, height: 0 });
+    it('returns undefined when the timeline has no assets', () => {
+      expect(manager.getFirstAsset()).toBeUndefined();
     });
 
-    it('empty store returns null', () => {
-      expect(timelineManager.getFirstAsset()).toBeUndefined();
-    });
-
-    it('populated store returns first asset', () => {
-      const assetOne = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-      const assetTwo = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-15T12:00:00.000Z'),
-        }),
-      );
-      timelineManager.upsertAssets([assetOne, assetTwo]);
-      expect(timelineManager.getFirstAsset()).toEqual(assetOne);
+    it('returns the newest asset across populated items', () => {
+      const newer = datedAsset('2024-01-20T12:00:00.000Z');
+      const older = datedAsset('2024-01-15T12:00:00.000Z');
+      manager.upsertAssets([newer, older]);
+      expect(manager.getFirstAsset()).toEqual(newer);
     });
   });
 
-  describe('getLaterAsset', () => {
-    let timelineManager: TimelineManager;
-    const bucketAssets: Record<string, TimelineAsset[]> = {
-      '2024-03-01T00:00:00.000Z': timelineAssetFactory.buildList(1).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-03-01T00:00:00.000Z'),
-        }),
-      ),
-      '2024-02-01T00:00:00.000Z': timelineAssetFactory.buildList(6).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-02-01T00:00:00.000Z'),
-        }),
-      ),
-      '2024-01-01T00:00:00.000Z': timelineAssetFactory.buildList(3).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-01T00:00:00.000Z'),
-        }),
-      ),
+  describe('getLaterAsset navigation', () => {
+    let manager!: TimelineManager;
+    const responses = buildBucketResponses({
+      '2024-03-01T00:00:00.000Z': datedAssets('2024-03-01T00:00:00.000Z', 1),
+      '2024-02-01T00:00:00.000Z': datedAssets('2024-02-01T00:00:00.000Z', 6),
+      '2024-01-01T00:00:00.000Z': datedAssets('2024-01-01T00:00:00.000Z', 3),
+    });
+
+    const initLaterManager = async () => {
+      manager = await createSeededManager(
+        [
+          ['2024-03-01T00:00:00.000Z', 1],
+          ['2024-02-01T00:00:00.000Z', 6],
+          ['2024-01-01T00:00:00.000Z', 3],
+        ],
+        responses,
+        { width: 1588, height: 1000 },
+        { rejectAssetInfo: true },
+      );
     };
-    const bucketAssetsResponse: Record<string, TimeBucketAssetResponseDto> = Object.fromEntries(
-      Object.entries(bucketAssets).map(([key, assets]) => [key, toResponseDto(...assets)]),
-    );
+    beforeEach(initLaterManager);
 
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([
-        { count: 1, timeBucket: '2024-03-01T00:00:00.000Z' },
-        { count: 6, timeBucket: '2024-02-01T00:00:00.000Z' },
-        { count: 3, timeBucket: '2024-01-01T00:00:00.000Z' },
-      ]);
-      sdkMock.getTimeBucket.mockImplementation(({ timeBucket }) => Promise.resolve(bucketAssetsResponse[timeBucket]));
-      sdkMock.getAssetInfo.mockRejectedValue(new Error('Asset not found'));
-      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+    it('returns undefined without throwing for an unknown asset id', async () => {
+      const unknown = { id: 'invalid' } as AssetResponseDto;
+      await expect(manager.getLaterAsset(unknown)).resolves.toBeUndefined();
     });
 
-    it('returns null for invalid assetId', async () => {
-      expect(() => timelineManager.getLaterAsset({ id: 'invalid' } as AssetResponseDto)).not.toThrow();
-      expect(await timelineManager.getLaterAsset({ id: 'invalid' } as AssetResponseDto)).toBeUndefined();
+    it('steps to the preceding item within the same month', async () => {
+      await manager.loadTimelineMonth({ year: 2024, month: 1 });
+      const [first, second] = getTimelineMonthByDate(manager, { year: 2024, month: 1 })!.getAssets();
+      await expect(manager.getLaterAsset(second)).resolves.toEqual(first);
     });
 
-    it('returns previous assetId', async () => {
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-      const month = getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 });
-
-      const a = month!.getAssets()[0];
-      const b = month!.getAssets()[1];
-      const previous = await timelineManager.getLaterAsset(b);
-      expect(previous).toEqual(a);
+    it('crosses month boundaries to the next newer month', async () => {
+      await manager.loadTimelineMonth({ year: 2024, month: 2 });
+      await manager.loadTimelineMonth({ year: 2024, month: 3 });
+      const febFirst = getTimelineMonthByDate(manager, { year: 2024, month: 2 })!.getAssets()[0];
+      const marFirst = getTimelineMonthByDate(manager, { year: 2024, month: 3 })!.getAssets()[0];
+      await expect(manager.getLaterAsset(febFirst)).resolves.toEqual(marFirst);
     });
 
-    it('returns previous assetId spanning multiple months', async () => {
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 2 });
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 3 });
-
-      const month = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 });
-      const previousMonth = getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 });
-      const a = month!.getAssets()[0];
-      const b = previousMonth!.getAssets()[0];
-      const previous = await timelineManager.getLaterAsset(a);
-      expect(previous).toEqual(b);
+    it('reuses already-loaded adjacent months without re-executing their loaders', async () => {
+      await manager.loadTimelineMonth({ year: 2024, month: 2 });
+      const feb = getTimelineMonthByDate(manager, { year: 2024, month: 2 })!;
+      const mar = getTimelineMonthByDate(manager, { year: 2024, month: 3 })!;
+      const febSpy = vi.spyOn(feb.loader!, 'execute');
+      const marSpy = vi.spyOn(mar.loader!, 'execute');
+      await expect(manager.getLaterAsset(feb.getFirstAsset()!)).resolves.toEqual(mar.getFirstAsset());
+      expect(febSpy).not.toHaveBeenCalled();
+      expect(marSpy).not.toHaveBeenCalled();
     });
 
-    it('loads previous month', async () => {
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 2 });
-      const month = getTimelineMonthByDate(timelineManager, { year: 2024, month: 2 });
-      const previousMonth = getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 });
-      const a = month!.getFirstAsset();
-      const b = previousMonth!.getFirstAsset();
-      const loadTimelineMonthSpy = vi.spyOn(month!.loader!, 'execute');
-      const previousMonthSpy = vi.spyOn(previousMonth!.loader!, 'execute');
-      const previous = await timelineManager.getLaterAsset(a);
-      expect(previous).toEqual(b);
-      expect(loadTimelineMonthSpy).not.toHaveBeenCalled();
-      expect(previousMonthSpy).not.toHaveBeenCalled();
+    it('skips assets removed after loading', async () => {
+      for (const month of [1, 2, 3]) {
+        await manager.loadTimelineMonth({ year: 2024, month });
+      }
+      const [first, second, third] = await getAssets(manager);
+      manager.removeAssets([second.id]);
+      await expect(manager.getLaterAsset(third)).resolves.toEqual(first);
     });
 
-    it('skips removed assets', async () => {
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 2 });
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 3 });
-
-      const [assetOne, assetTwo, assetThree] = await getAssets(timelineManager);
-      timelineManager.removeAssets([assetTwo.id]);
-      expect(await timelineManager.getLaterAsset(assetThree)).toEqual(assetOne);
-    });
-
-    it('returns null when no more assets', async () => {
-      await timelineManager.loadTimelineMonth({ year: 2024, month: 3 });
-      expect(await timelineManager.getLaterAsset(timelineManager.months[0].getFirstAsset())).toBeUndefined();
+    it('returns undefined when already at the newest asset in the timeline', async () => {
+      await manager.loadTimelineMonth({ year: 2024, month: 3 });
+      await expect(manager.getLaterAsset(manager.months[0].getFirstAsset()!)).resolves.toBeUndefined();
     });
   });
 
@@ -1549,98 +1341,59 @@ describe('TimelineManager', () => {
     });
   });
 
-  describe('getTimelineMonthIndexByAssetId', () => {
-    let timelineManager: TimelineManager;
+  describe('month lookup by asset id', () => {
+    let manager!: TimelineManager;
+    const initLookupManager = async () => {
+      manager = await createEmptyManager({ width: 0, height: 0 });
+    };
+    beforeEach(initLookupManager);
 
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-
-      await timelineManager.updateViewport({ width: 0, height: 0 });
+    it('returns undefined for invalid or missing year-month keys', () => {
+      expect(getTimelineMonthByDate(manager, { year: -1, month: -1 })).toBeUndefined();
+      expect(getTimelineMonthByDate(manager, { year: 2024, month: 3 })).toBeUndefined();
     });
 
-    it('returns null for invalid months', () => {
-      expect(getTimelineMonthByDate(timelineManager, { year: -1, month: -1 })).toBeUndefined();
-      expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 })).toBeUndefined();
+    it('resolves the owning month for each upserted asset', () => {
+      const janAsset = datedAsset('2024-01-20T12:00:00.000Z');
+      const febAsset = datedAsset('2024-02-15T12:00:00.000Z');
+      manager.upsertAssets([janAsset, febAsset]);
+      expect(manager.getTimelineMonthByAssetId(febAsset.id)?.yearMonth).toMatchObject({ year: 2024, month: 2 });
+      expect(manager.getTimelineMonthByAssetId(janAsset.id)?.yearMonth).toMatchObject({ year: 2024, month: 1 });
     });
 
-    it('returns the month index', () => {
-      const assetOne = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-      const assetTwo = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-02-15T12:00:00.000Z'),
-        }),
-      );
-      timelineManager.upsertAssets([assetOne, assetTwo]);
-
-      expect(timelineManager.getTimelineMonthByAssetId(assetTwo.id)?.yearMonth.year).toEqual(2024);
-      expect(timelineManager.getTimelineMonthByAssetId(assetTwo.id)?.yearMonth.month).toEqual(2);
-      expect(timelineManager.getTimelineMonthByAssetId(assetOne.id)?.yearMonth.year).toEqual(2024);
-      expect(timelineManager.getTimelineMonthByAssetId(assetOne.id)?.yearMonth.month).toEqual(1);
-    });
-
-    it('ignores removed months', () => {
-      const assetOne = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-20T12:00:00.000Z'),
-        }),
-      );
-      const assetTwo = deriveLocalDateTimeFromFileCreatedAt(
-        timelineAssetFactory.build({
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-02-15T12:00:00.000Z'),
-        }),
-      );
-      timelineManager.upsertAssets([assetOne, assetTwo]);
-
-      timelineManager.removeAssets([assetTwo.id]);
-      expect(timelineManager.getTimelineMonthByAssetId(assetOne.id)?.yearMonth.year).toEqual(2024);
-      expect(timelineManager.getTimelineMonthByAssetId(assetOne.id)?.yearMonth.month).toEqual(1);
+    it('continues resolving remaining assets after another month is emptied', () => {
+      const janAsset = datedAsset('2024-01-20T12:00:00.000Z');
+      const febAsset = datedAsset('2024-02-15T12:00:00.000Z');
+      manager.upsertAssets([janAsset, febAsset]);
+      manager.removeAssets([febAsset.id]);
+      expect(manager.getTimelineMonthByAssetId(janAsset.id)?.yearMonth).toMatchObject({ year: 2024, month: 1 });
     });
   });
 
-  describe('getRandomAsset', () => {
-    let timelineManager: TimelineManager;
-    const bucketAssets: Record<string, TimelineAsset[]> = {
-      '2024-03-01T00:00:00.000Z': timelineAssetFactory.buildList(1).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-03-01T00:00:00.000Z'),
-        }),
-      ),
-      '2024-02-01T00:00:00.000Z': timelineAssetFactory.buildList(10).map((asset, idx) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          // here we make sure that not all assets are on the first day of the month
-          fileCreatedAt: fromISODateTimeUTCToObject(`2024-02-0${idx < 7 ? 1 : 2}T00:00:00.000Z`),
-        }),
-      ),
-      '2024-01-01T00:00:00.000Z': timelineAssetFactory.buildList(3).map((asset) =>
-        deriveLocalDateTimeFromFileCreatedAt({
-          ...asset,
-          fileCreatedAt: fromISODateTimeUTCToObject('2024-01-01T00:00:00.000Z'),
-        }),
-      ),
-    };
-
-    const bucketAssetsResponse: Record<string, TimeBucketAssetResponseDto> = Object.fromEntries(
-      Object.entries(bucketAssets).map(([key, assets]) => [key, toResponseDto(...assets)]),
-    );
-
-    beforeEach(async () => {
-      timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([
-        { count: 1, timeBucket: '2024-03-01' },
-        { count: 10, timeBucket: '2024-02-01' },
-        { count: 3, timeBucket: '2024-01-01' },
-      ]);
-
-      sdkMock.getTimeBucket.mockImplementation(({ timeBucket }) => Promise.resolve(bucketAssetsResponse[timeBucket]));
-      await timelineManager.updateViewport({ width: 1588, height: 0 });
+  describe('getRandomAsset indexing', () => {
+    let timelineManager!: TimelineManager;
+    const responses = buildBucketResponses({
+      '2024-03-01T00:00:00.000Z': datedAssets('2024-03-01T00:00:00.000Z', 1),
+      // Spread February assets across two days within the same month bucket.
+      '2024-02-01T00:00:00.000Z': [
+        ...datedAssets('2024-02-01T00:00:00.000Z', 7),
+        ...datedAssets('2024-02-02T00:00:00.000Z', 3),
+      ],
+      '2024-01-01T00:00:00.000Z': datedAssets('2024-01-01T00:00:00.000Z', 3),
     });
+
+    const initRandomManager = async () => {
+      timelineManager = await createSeededManager(
+        [
+          ['2024-03-01', 1],
+          ['2024-02-01', 10],
+          ['2024-01-01', 3],
+        ],
+        responses,
+        { width: 1588, height: 0 },
+      );
+    };
+    beforeEach(initRandomManager);
 
     it.each([-1, 0.5, NaN, Infinity, 14])('rejects an invalid index without loading: %s', async (index) => {
       const load = vi.spyOn(timelineManager, 'loadTimelineMonth');
@@ -1656,97 +1409,78 @@ describe('TimelineManager', () => {
       await expect(timelineManager.getRandomAsset(0)).resolves.toBeUndefined();
     });
 
-    it('gets all assets once', async () => {
-      const assetCount = timelineManager.assetCount;
-      expect(assetCount).toBe(14);
-      const discoveredAssets: Set<string> = new Set();
-      for (let idx = 0; idx < assetCount; idx++) {
-        const asset = await timelineManager.getRandomAsset(idx);
-        expect(asset).toBeDefined();
-        const id = asset!.id;
-        expect(discoveredAssets.has(id)).toBeFalsy();
-        discoveredAssets.add(id);
+    it('visits every asset across indices 0..count-1 without duplicates', async () => {
+      const total = timelineManager.assetCount;
+      expect(total).toBe(14);
+      const seenIds = new Set<string>();
+      for (let idx = 0; idx < total; idx++) {
+        const picked = await timelineManager.getRandomAsset(idx);
+        expect(picked).toBeDefined();
+        expect(seenIds.has(picked!.id)).toBe(false);
+        seenIds.add(picked!.id);
       }
-
-      expect(discoveredAssets.size).toBe(assetCount);
+      expect(seenIds.size).toBe(total);
     });
   });
 
-  describe('showAssetOwners', () => {
-    const LS_KEY = 'album-show-asset-owners';
+  describe('showAssetOwners preference', () => {
+    const storageKey = 'album-show-asset-owners';
+    const clearOwnerPref = () => {
+      globalThis.localStorage?.removeItem(storageKey);
+    };
+    beforeEach(clearOwnerPref);
 
-    beforeEach(() => {
-      // ensure clean state
-      globalThis.localStorage?.removeItem(LS_KEY);
+    it('defaults to false and updates via setShowAssetOwners', () => {
+      const manager = new TimelineManager();
+      expect(manager.showAssetOwners).toBe(false);
+      manager.setShowAssetOwners(true);
+      expect(manager.showAssetOwners).toBe(true);
+      manager.setShowAssetOwners(false);
+      expect(manager.showAssetOwners).toBe(false);
     });
 
-    it('defaults to false', () => {
-      const timelineManager = new TimelineManager();
-      expect(timelineManager.showAssetOwners).toBe(false);
+    it('flips value when toggleShowAssetOwners is called', () => {
+      const manager = new TimelineManager();
+      expect(manager.showAssetOwners).toBe(false);
+      manager.toggleShowAssetOwners();
+      expect(manager.showAssetOwners).toBe(true);
+      manager.toggleShowAssetOwners();
+      expect(manager.showAssetOwners).toBe(false);
     });
 
-    it('setShowAssetOwners updates value', () => {
-      const timelineManager = new TimelineManager();
-      timelineManager.setShowAssetOwners(true);
-      expect(timelineManager.showAssetOwners).toBe(true);
-      timelineManager.setShowAssetOwners(false);
-      expect(timelineManager.showAssetOwners).toBe(false);
-    });
-
-    it('toggleShowAssetOwners flips value', () => {
-      const timelineManager = new TimelineManager();
-      expect(timelineManager.showAssetOwners).toBe(false);
-      timelineManager.toggleShowAssetOwners();
-      expect(timelineManager.showAssetOwners).toBe(true);
-      timelineManager.toggleShowAssetOwners();
-      expect(timelineManager.showAssetOwners).toBe(false);
-    });
-
-    it('persists across instances via localStorage', () => {
-      const a = new TimelineManager();
-      a.setShowAssetOwners(true);
-      const b = new TimelineManager();
-      expect(b.showAssetOwners).toBe(true);
+    it('persists the toggle state across fresh instances via localStorage', () => {
+      const writer = new TimelineManager();
+      writer.setShowAssetOwners(true);
+      const reader = new TimelineManager();
+      expect(reader.showAssetOwners).toBe(true);
     });
   });
 
-  describe('retrieveRange', () => {
+  describe('retrieveRange with Added dateType', () => {
     it('uses createdAt ordering in the Recently Added view (dateType=Added)', async () => {
-      // Simulate the "Recently Added" bug: two assets whose localDateTime order is
-      // the reverse of their createdAt (upload) order. Before the fix, retrieveRange
-      // compared localDateTime and selected the wrong range direction.
-      const timelineManager = new TimelineManager();
-      sdkMock.getTimeBuckets.mockResolvedValue([]);
-      await timelineManager.updateOptions({ dateType: TimeBucketDateType.Added });
+      // Two assets whose capture order reverses their upload order must select by createdAt.
+      const manager = new TimelineManager();
+      apiMock.getTimeBuckets.mockResolvedValue([]);
+      await manager.updateOptions({ dateType: TimeBucketDateType.Added });
 
-      // assetA was taken recently (2024) but uploaded first (2025-01)
-      const assetA = timelineAssetFactory.build({
-        localDateTime: fromISODateTimeUTCToObject('2024-06-01T00:00:00.000Z'),
-        createdAt: fromISODateTimeUTCToObject('2025-01-20T00:00:00.000Z'),
-        fileCreatedAt: fromISODateTimeUTCToObject('2025-01-20T00:00:00.000Z'),
-      });
-      // assetB was taken long ago (2018) but uploaded second (2025-02)
-      const assetB = timelineAssetFactory.build({
-        localDateTime: fromISODateTimeUTCToObject('2018-03-15T00:00:00.000Z'),
-        createdAt: fromISODateTimeUTCToObject('2025-02-10T00:00:00.000Z'),
-        fileCreatedAt: fromISODateTimeUTCToObject('2025-02-10T00:00:00.000Z'),
-      });
-      // assetC is an unrelated asset that should not appear in the selection
-      const assetC = timelineAssetFactory.build({
-        localDateTime: fromISODateTimeUTCToObject('2022-01-01T00:00:00.000Z'),
-        createdAt: fromISODateTimeUTCToObject('2025-03-01T00:00:00.000Z'),
-        fileCreatedAt: fromISODateTimeUTCToObject('2025-03-01T00:00:00.000Z'),
-      });
+      const buildAddedAsset = (takenIso: string, addedIso: string) =>
+        timelineAssetFactory.build({
+          localDateTime: fromISODateTimeUTCToObject(takenIso),
+          createdAt: fromISODateTimeUTCToObject(addedIso),
+          fileCreatedAt: fromISODateTimeUTCToObject(addedIso),
+        });
 
-      timelineManager.upsertAssets([assetA, assetB, assetC]);
+      const uploadedFirst = buildAddedAsset('2024-06-01T00:00:00.000Z', '2025-01-20T00:00:00.000Z');
+      const uploadedSecond = buildAddedAsset('2018-03-15T00:00:00.000Z', '2025-02-10T00:00:00.000Z');
+      const uploadedThird = buildAddedAsset('2022-01-01T00:00:00.000Z', '2025-03-01T00:00:00.000Z');
+      manager.upsertAssets([uploadedFirst, uploadedSecond, uploadedThird]);
 
-      // Shift-click from assetB (uploaded most recently) to assetA — the range
-      // between them in the "Recently Added" timeline should contain only those two.
-      const range = await timelineManager.retrieveRange({ id: assetB.id }, { id: assetA.id });
-      const ids = range.map((a) => a.id);
-      expect(ids).toContain(assetA.id);
-      expect(ids).toContain(assetB.id);
-      expect(ids).not.toContain(assetC.id);
+      const selectedIds = (await manager.retrieveRange({ id: uploadedSecond.id }, { id: uploadedFirst.id })).map(
+        (item) => item.id,
+      );
+      expect(selectedIds).toContain(uploadedFirst.id);
+      expect(selectedIds).toContain(uploadedSecond.id);
+      expect(selectedIds).not.toContain(uploadedThird.id);
     });
   });
   describe('grouping', () => {

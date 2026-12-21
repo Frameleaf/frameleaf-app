@@ -1,5 +1,18 @@
-# Frameleaf SQL tools
+# @frameleaf/sql-tools
 
-Frozen vendor of `@immich/sql-tools` 0.6.3, distributed under the included MIT license. Frameleaf owns subsequent changes in this directory; there is no upstream synchronization.
+Frameleaf's Kysely-based PostgreSQL 19 schema management, catalog reader, schema diff engine, and canonical migration tooling.
 
-The checked-in JavaScript and declaration files are the complete published implementation. The server and schema CLI use this workspace package. Preserve the original license and attribution.
+## Features
+
+- Decorator-driven schema model registration (`@Table`, `@Column`, `@ForeignKeyColumn`, `@Index`, `@Unique`, `@Check`, `@Trigger`, etc.) and Kysely column type helpers (`Generated`, `Timestamp`, `Int8`).
+- Live PostgreSQL 19 catalog reader (`schemaFromDatabase`) capturing tables, columns, identity generation, `pgvector` typmod dimensions, sequences, constraints, indexes, triggers, functions, enums, extensions, and parameters.
+- Schema comparison and DDL generation (`schemaDiff`, `schemaDiffToSql`, `schemaDiffToHuman`) with topological dependency ordering and PostgreSQL 19 deparser canonicalization.
+- Canonical `ORDER`/`RENAMES`-verified Kysely migration provider (`createMigrationProvider`, `adoptMigrationRenames`), `Migrator`, and the `sql-tools` CLI.
+
+## Development
+
+```bash
+pnpm run build
+pnpm run check
+pnpm run test
+```

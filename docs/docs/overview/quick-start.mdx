@@ -1,89 +1,78 @@
 ---
+title: Quick Start
+description: Stand up a Frameleaf server with Docker Compose, create your admin account, and back up your first photos.
 sidebar_position: 2
 ---
 
-# Quick start
+import DockerComposeSteps from '/docs/partials/_docker-compose-install-steps.mdx';
+import RegisterAdminUser from '/docs/partials/_register-admin.md';
+import MobileAppDownload from '/docs/partials/_mobile-app-download.md';
+import MobileAppLogin from '/docs/partials/_mobile-app-login.md';
+import MobileAppBackup from '/docs/partials/_mobile-app-backup.md';
 
-Here is a quick, no-choices path to install Frameleaf and take it for a test drive.
-Once you've tried it, you might use one of the many other ways
-to install and use it.
+# Quick Start
 
-## Requirements
+Follow this streamlined guide to deploy Frameleaf with Docker Compose and verify web and mobile uploads. Once you have tested the basics, explore the other installation and storage guides in the sidebar.
 
-- A system with at least 6GB of RAM and 2 CPU cores.
-- [Docker](https://docs.docker.com/engine/install/)
+## Hardware & Software Prerequisites
 
-> For a more detailed list of requirements, see the [requirements page](/install/requirements).
+- Host machine with at least **6 GB RAM** and **2 CPU cores**
+- [Docker Engine and Docker Compose](https://docs.docker.com/engine/install/)
+
+> For full platform and filesystem compatibility notes, review the [Requirements](/install/requirements) page.
 
 ---
 
-## Set up the server
-
-import DockerComposeSteps from '/docs/partials/_docker-compose-install-steps.mdx';
+## Deploy the Server
 
 <DockerComposeSteps />
 
 ---
 
-## Try the web app
-
-import RegisterAdminUser from '/docs/partials/_register-admin.md';
+## Create the Administrator Account
 
 <RegisterAdminUser />
 
-Try uploading a picture from your browser: select **Upload** and choose a file.
+Confirm uploads work by clicking **Upload** in the web interface and selecting a sample image.
 
 ---
 
-## Try the mobile app
+## Connect the Mobile App
 
-### Download the Mobile App
-
-import MobileAppDownload from '/docs/partials/_mobile-app-download.md';
+### Install Frameleaf on Mobile
 
 <MobileAppDownload />
 
-### Login to the Mobile App
-
-import MobileAppLogin from '/docs/partials/_mobile-app-login.md';
+### Sign In to Your Server
 
 <MobileAppLogin />
 
-In the mobile app, you should see the photo you uploaded from the web UI.
+After signing in, the sample photo uploaded from the browser appears in your mobile timeline.
 
-### Transfer Photos from Your Mobile Device
-
-import MobileAppBackup from '/docs/partials/_mobile-app-backup.md';
+### Start Your First Mobile Backup
 
 <MobileAppBackup />
 
-The backup time differs depending on how many photos are on your mobile device. Large uploads may
-take quite a while.
-To quickly get going, choose only a few albums under **Backup choices** first.
+Initial upload duration depends on library size. To test quickly, select just one or two albums under **Backup choices** first.
 
-To see Frameleaf processing your photos, select **Settings** in the sidebar to open the Command Center, then open **Computers & background work → Background work**.
+Monitor thumbnail generation, metadata extraction, and ML indexing in the web app via **Settings → Computers & background work → Background work**.
 
 ---
 
-## Review the database backup and restore process
+## Set Up Backups Early
 
-Frameleaf has built-in database backups. You can refer to the
-[database backup](/administration/backup-and-restore) for more information.
+Frameleaf includes automated database snapshots; read the [Backup and Restore](/administration/backup-and-restore) guide to configure and test recovery.
 
 :::danger
-The database only contains metadata and user information. You must setup manual backups of the images and videos stored in `UPLOAD_LOCATION`.
+Database snapshots store metadata, user accounts, and settings—not your original photo and video files. Maintain separate backups of `UPLOAD_LOCATION` and any mounted external libraries.
 :::
 
 ---
 
-## Where to go from here?
+## Next Steps
 
-You may decide you'd like to install the server a different way; the Install category on the left menu provides many options.
-
-You may decide you'd like to add the _rest_ of your photos from Google Photos, even those not on your mobile device, via Google Takeout. Use [Import Google Photos](/features/google-photos-import) for this.
-
-You may want to [upload photos from your own archive](/features/command-line-interface).
-
-You may want to incorporate a pre-existing archive of photos from an [External Library](/features/libraries); there's a [guide](/guides/external-library) for that.
-
-You may want your mobile device to [back photos up to your server automatically](/features/mobile-backup).
+- Browse alternative deployment methods under **Install** in the navigation menu.
+- Bring over an existing Google Photos archive using [Import Google Photos](/features/google-photos-import).
+- Bulk-upload local folders with the [Command-Line Interface](/features/command-line-interface).
+- Index existing read-only or read-write photo directories through an [External Library](/features/libraries) (see the [External Library guide](/guides/external-library)).
+- Enable automatic background uploads in the [Mobile Backup](/features/mobile-backup) guide.

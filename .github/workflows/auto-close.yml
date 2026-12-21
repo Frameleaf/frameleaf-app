@@ -1,17 +1,17 @@
-# Inherited automatic PR closing policy is not the Frameleaf contribution policy.
-# No scheduled/event-driven mutations or foreign credentials are retained.
-name: Auto-close PRs
+# Frameleaf 1.4.0 inert workflow stub.
+# Automatic PR closing is disabled under Frameleaf contribution policy.
+name: Disabled — Auto-close PRs
 'on':
   workflow_dispatch: null
-permissions: {}
-jobs:
+permissions: {} # no repository permissions granted
+jobs: # single inert status job
   disabled:
-    name: Legacy automation is disabled
+    name: Disabled automation
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' }}
     runs-on: ubuntu-24.04
-    permissions: {}
-    steps:
-      - name: Explain the retired automation
-        run:
-          printf '%s\n' 'Inherited automatic PR closing policy is not the Frameleaf contribution policy.' 'No external action
-          was taken. Configure an owned replacement in a reviewed change before enabling automation.'
+    permissions: {} # no job permissions granted
+    steps: # informational notice only
+      - name: Report disabled workflow status
+        run: >-
+          printf '%s\n' 'Automatic PR closing is disabled under Frameleaf contribution policy.'
+          'No external action was taken. Configure an owned replacement in a reviewed change before enabling.'

@@ -12,7 +12,7 @@ describe(redactPrivateLog.name, () => {
     ['privateKey: -----BEGIN PRIVATE KEY-----\nreally-private-key\n-----END PRIVATE KEY-----', 'really-private-key'],
     ['https://example.org/s3?X-Amz-Credential=private-url&other=also-private', 'also-private'],
     ['Failed login for somebody@example.org', 'somebody@example.org'],
-    ['x-immich-share-key: private-share-key', 'private-share-key'],
+    ['x-frameleaf-share-key: private-share-key', 'private-share-key'],
     ['x-frameleaf-share-key=private-share-key', 'private-share-key'],
     ['{"shareKey":"private-share-key"}', 'private-share-key'],
     ['sharedLinkKey=private-share-key', 'private-share-key'],

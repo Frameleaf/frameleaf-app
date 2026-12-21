@@ -1,12 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, NotFoundException, Post, Req } from '@nestjs/common';
-import { ApiNotFoundResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { RemoteConnectionsResponseDto } from 'src/dtos/frameleaf-remote-access.dto.js';
 import {
   ReleaseEventV1,
   ServerAboutResponseDto,
-  ServerApkLinksDto,
   ServerAppReleasesResponseDto,
   ServerConfigDto,
   ServerFeaturesDto,
@@ -34,10 +33,14 @@ import { type IdentityOriginRequest, identityRequestOrigin } from 'src/utils/fra
 @Controller('server')
 export class ServerController {
   constructor(
-    private service: ServerService,
-    private systemMetadataService: SystemMetadataService,
-    private versionService: VersionService,
+    private readonly serverService: ServerService,
+    private readonly systemMetadataService: SystemMetadataService,
+    private readonly versionService: VersionService,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Server Metadata, Storage & Statistics
+  // ---------------------------------------------------------------------------
 
   @Get('about')
   @Authenticated({ permission: Permission.ServerAbout })
@@ -47,24 +50,7 @@ export class ServerController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getAboutInfo(): Promise<ServerAboutResponseDto> {
-    return this.service.getAboutInfo();
-  }
-
-  @Get('apk-links')
-  @Authenticated({ permission: Permission.ServerApkLinks })
-  @ApiNotFoundResponse({ description: 'The Frameleaf apps come from the App Store and Google Play only' })
-  @Endpoint({
-    summary: 'Get APK links',
-    description:
-      'Deprecated (FL-1200): the Android app is distributed only through Google Play, so this always answers 404. Use app-releases for the store listings.',
-    history: new HistoryBuilder()
-      .added('v1')
-      .beta('v1')
-      .stable('v2')
-      .deprecated('v3.2.0', { replacementId: 'getAppReleases' }),
-  })
-  getApkLinks(): ServerApkLinksDto {
-    throw new NotFoundException('The Frameleaf apps come from the App Store and Google Play only');
+    return this.serverService.getAboutInfo();
   }
 
   @Get('app-releases')
@@ -76,7 +62,7 @@ export class ServerController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getAppReleases(): ServerAppReleasesResponseDto {
-    return this.service.getAppReleases();
+    return this.serverService.getAppReleases();
   }
 
   @Get('storage')
@@ -87,7 +73,7 @@ export class ServerController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getStorage(): Promise<ServerStorageResponseDto> {
-    return this.service.getStorage();
+    return this.serverService.getStorage();
   }
 
   @Get('connections')
@@ -99,8 +85,23 @@ export class ServerController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getServerConnections(): Promise<RemoteConnectionsResponseDto> {
-    return this.service.getConnections();
+    return this.serverService.getConnections();
   }
+
+  @Get('statistics')
+  @Authenticated({ permission: Permission.ServerStatistics, admin: true })
+  @Endpoint({
+    summary: 'Get statistics',
+    description: 'Retrieve statistics about the entire Frameleaf instance such as asset counts.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  getServerStatistics(): Promise<ServerStatsResponseDto> {
+    return this.serverService.getStatistics();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Health, Identity Verification & Capabilities
+  // ---------------------------------------------------------------------------
 
   @Get('ping')
   @Authenticated({ public: true })
@@ -109,8 +110,11 @@ export class ServerController {
     description: 'Pong',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  pingServer(@Req() request: Request): Promise<ServerPingResponse> {
-    return this.service.ping({ headers: request.headers, peer: request.socket.remoteAddress });
+  pingServer(@Req() req: Request): Promise<ServerPingResponse> {
+    return this.serverService.ping({
+      headers: req.headers,
+      peer: req.socket.remoteAddress,
+    });
   }
 
   @Get('identity')
@@ -122,7 +126,7 @@ export class ServerController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getServerIdentity(): Promise<ServerIdentityResponseDto> {
-    return this.service.getIdentity();
+    return this.serverService.getIdentity();
   }
 
   @Post('identity/challenge')
@@ -136,12 +140,57 @@ export class ServerController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   serverIdentityChallenge(
-    @Req() request: Request,
-    @Body() dto: ServerIdentityChallengeDto,
+    @Req() req: Request,
+    @Body() body: ServerIdentityChallengeDto,
   ): Promise<ServerIdentityChallengeResponseDto> {
-    const origin = identityRequestOrigin(request as FrameleafRequest & IdentityOriginRequest);
-    return this.service.identityChallenge(dto.nonce, origin);
+    const requestOrigin = identityRequestOrigin(req as FrameleafRequest & IdentityOriginRequest);
+    return this.serverService.identityChallenge(body.nonce, requestOrigin);
   }
+
+  @Get('media-types')
+  @Authenticated({ public: true })
+  @Endpoint({
+    summary: 'Get supported media types',
+    description: 'Retrieve all media types supported by the server.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  getSupportedMediaTypes(): ServerMediaTypesResponseDto {
+    return this.serverService.getSupportedMediaTypes();
+  }
+
+  @Get('features')
+  @Authenticated({ public: true })
+  @Endpoint({
+    summary: 'Get features',
+    description: 'Retrieve available features supported by this server.',
+    history: new HistoryBuilder()
+      .added('v1')
+      .beta('v1')
+      .stable('v2')
+      .deprecated('v3.2.0', { replacementId: 'getPublicConfig' }),
+  })
+  getServerFeatures(): Promise<ServerFeaturesDto> {
+    return this.serverService.getFeatures();
+  }
+
+  @Get('config')
+  @Authenticated({ public: true })
+  @Endpoint({
+    summary: 'Get config',
+    description: 'Retrieve the current server configuration.',
+    history: new HistoryBuilder()
+      .added('v1')
+      .beta('v1')
+      .stable('v2')
+      .deprecated('v3.2.0', { replacementId: 'getPublicConfig' }),
+  })
+  getServerConfig(@Req() req: Request): Promise<ServerConfigDto> {
+    return this.serverService.getSystemConfig(requestVia(req));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Versioning & Release Checks
+  // ---------------------------------------------------------------------------
 
   @Get('version')
   @Authenticated({ public: true })
@@ -163,58 +212,6 @@ export class ServerController {
   })
   getVersionHistory(): Promise<ServerVersionHistoryResponseDto[]> {
     return this.versionService.getVersionHistory();
-  }
-
-  @Get('features')
-  @Authenticated({ public: true })
-  @Endpoint({
-    summary: 'Get features',
-    description: 'Retrieve available features supported by this server.',
-    history: new HistoryBuilder()
-      .added('v1')
-      .beta('v1')
-      .stable('v2')
-      .deprecated('v3.2.0', { replacementId: 'getPublicConfig' }),
-  })
-  getServerFeatures(): Promise<ServerFeaturesDto> {
-    return this.service.getFeatures();
-  }
-
-  @Get('config')
-  @Authenticated({ public: true })
-  @Endpoint({
-    summary: 'Get config',
-    description: 'Retrieve the current server configuration.',
-    history: new HistoryBuilder()
-      .added('v1')
-      .beta('v1')
-      .stable('v2')
-      .deprecated('v3.2.0', { replacementId: 'getPublicConfig' }),
-  })
-  getServerConfig(@Req() request: Request): Promise<ServerConfigDto> {
-    return this.service.getSystemConfig(requestVia(request));
-  }
-
-  @Get('statistics')
-  @Authenticated({ permission: Permission.ServerStatistics, admin: true })
-  @Endpoint({
-    summary: 'Get statistics',
-    description: 'Retrieve statistics about the entire Frameleaf instance such as asset counts.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  getServerStatistics(): Promise<ServerStatsResponseDto> {
-    return this.service.getStatistics();
-  }
-
-  @Get('media-types')
-  @Authenticated({ public: true })
-  @Endpoint({
-    summary: 'Get supported media types',
-    description: 'Retrieve all media types supported by the server.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  getSupportedMediaTypes(): ServerMediaTypesResponseDto {
-    return this.service.getSupportedMediaTypes();
   }
 
   @Get('version-check')

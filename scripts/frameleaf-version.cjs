@@ -40,13 +40,13 @@ function versionFiles(root, version) {
     assert.match(body, pattern, `Missing ML version: ${name}`);
     files.set(name, body.replace(pattern, `$1${pythonVersion}$2`));
   }
-  const spec = "open-api/immich-openapi-specs.json";
+  const spec = "open-api/frameleaf-openapi.json";
   const body = fs.readFileSync(path.join(root, spec), "utf8");
   const document = JSON.parse(body);
   assert.equal(document.info.title, "Frameleaf");
   document.info.version = version;
   files.set(spec, JSON.stringify(document, null, 2));
-  const sdk = "packages/sdk/src/fetch-client.ts";
+  const sdk = "packages/sdk/src/generated/index.ts";
   const client = fs.readFileSync(path.join(root, sdk), "utf8");
   assert.match(client, / \* Frameleaf\n \* [^\n]+\n/);
   files.set(sdk, client.replace(/( \* Frameleaf\n \* )[^\n]+/, `$1${version}`));

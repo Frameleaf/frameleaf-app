@@ -1,4 +1,5 @@
 {
+  "position": 5,
   "label": "Developer",
-  "position": 5
+  "collapsible": true
 }

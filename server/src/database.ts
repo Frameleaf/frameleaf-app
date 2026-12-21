@@ -24,6 +24,47 @@ import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { PluginTable } from 'src/schema/tables/plugin.table.js';
 
+// ---------------------------------------------------------------------------
+// Identity, session & API key projections
+// ---------------------------------------------------------------------------
+
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  avatarColor: UserAvatarColor | null;
+  profileImagePath: string;
+  profileChangedAt: Date;
+};
+
+export type UserAdmin = User & {
+  clusterGroupId: string;
+  storageLabel: string | null;
+  shouldChangePassword: boolean;
+  isAdmin: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+  oauthId: string | null;
+  quotaSizeInBytes: number | null;
+  quotaUsageInBytes: number;
+  uploadsPaused: boolean;
+  /** Internal enrollment flag excluded from public user responses. */
+  importClaimPending: boolean;
+  /** Account sign-in username when configured (FL-790). */
+  username: string | null;
+  /** Account classification: `standard`, `child`, or `guest` (FL-814). */
+  accountKind: string;
+  /** Optional expiration timestamp for guest/child accounts (FL-814). */
+  accessEndsAt: Date | null;
+  /** Guardian account IDs for child accounts when hydrated (FL-814). */
+  guardianIds?: string[];
+  status: UserStatus;
+  metadata: UserMetadataItem[];
+  /** Indicates whether the account has Locked-folder encryption enabled (FL-721). */
+  lockedEncryption?: boolean;
+};
+
 export type AuthUser = {
   id: string;
   isAdmin: boolean;
@@ -31,18 +72,69 @@ export type AuthUser = {
   email: string;
   quotaUsageInBytes: number;
   quotaSizeInBytes: number | null;
-  /** FL-538: new uploads are paused for this account (absent on an auth built without it). */
+  /** Pauses incoming uploads for the account when set (FL-538). */
   uploadsPaused?: boolean;
-  /** FL-814: `standard`, `child` or `guest` (absent on an auth built without it, which is a standard account). */
+  /** Account classification (`standard`, `child`, or `guest`); omitted implies `standard` (FL-814). */
   accountKind?: string;
-  /** FL-2100: an administrator asked for a new password (present on a session's auth only). */
+  /** Signals a pending admin-requested password change on session auth (FL-2100). */
   shouldChangePassword?: boolean;
 };
 
-export type AlbumUser = {
-  user: ShallowDehydrateObject<User>;
-  role: AlbumUserRole;
+export type AuthApiKey = {
+  id: string;
+  permissions: Permission[];
 };
+
+export type ApiKey = {
+  id: string;
+  name: string;
+  userId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  permissions: Permission[];
+};
+
+export type AuthSession = {
+  id: string;
+  hasElevatedPermission: boolean;
+  /** Unified sign-in metadata recorded at session creation, if present. */
+  signIn?: {
+    methods: string[];
+    level: 'verified' | 'basic';
+    source: 'local' | 'frameleaf';
+    legacy: boolean;
+    authTime?: Date | string;
+  } | null;
+};
+
+export type Session = {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  expiresAt: Date | null;
+  deviceOS: string;
+  deviceType: string;
+  appVersion: string | null;
+  pinExpiresAt: Date | null;
+  isPendingSyncReset: boolean;
+};
+
+export type Partner = {
+  sharedById: string;
+  sharedBy: ShallowDehydrateObject<User>;
+  sharedWithId: string;
+  sharedWith: ShallowDehydrateObject<User>;
+  createdAt: Date;
+  createId: string;
+  updatedAt: Date;
+  updateId: string;
+  inTimeline: boolean;
+  shareLocation: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Media, storage, EXIF & library projections
+// ---------------------------------------------------------------------------
 
 export type AssetFile = {
   renditionIdentity?: string | null;
@@ -53,13 +145,61 @@ export type AssetFile = {
   isEdited: boolean;
 };
 
+export type Asset = {
+  id: string;
+  checksum: Buffer<ArrayBufferLike>;
+  checksumAlgorithm: ChecksumAlgorithm;
+  fileCreatedAt: Date;
+  fileModifiedAt: Date;
+  isExternal: boolean;
+  visibility: AssetVisibility;
+  libraryId: string | null;
+  livePhotoVideoId: string | null;
+  localDateTime: Date;
+  dateAccuracy?: string | null;
+  originalFileName: string;
+  originalPath: string;
+  /** Logical library path when the asset shares a deduplicated physical file (FL-417). */
+  libraryPath?: string | null;
+  physicalOriginalFileId?: string | null;
+  ownerId: string;
+  type: AssetType;
+};
+
+export type StorageAsset = {
+  id: string;
+  ownerId: string;
+  files: AssetFile[];
+};
+
+export type Stack = {
+  id: string;
+  primaryAssetId: string;
+  owner?: ShallowDehydrateObject<User>;
+  ownerId: string;
+  assets: ShallowDehydrateObject<MapAsset>[];
+  assetCount?: number;
+  /** True when created by automatic burst stacking (FL-953). */
+  isAutomatic?: boolean;
+};
+
+/**
+ * Public EXIF projection omitting sync bookkeeping, lock arrays, Date Doctor offsets (FL-912),
+ * and library-report-only capture details (FL-1196).
+ */
+export type Exif = Omit<
+  Selectable<AssetExifTable>,
+  'updatedAt' | 'updateId' | 'lockedProperties' | 'offsetTimeOriginal' | 'offsetTime' | keyof CaptureDetails
+> &
+  Partial<Pick<Selectable<AssetExifTable>, 'title' | 'artist' | 'copyright'>>;
+
 export type Library = {
   readOnly: boolean;
-  /** FL-838: the library keeps an album for each of its folders. */
+  /** Synchronizes folder-backed albums for this library (FL-838). */
   folderAlbums: boolean;
-  /** FL-1837: which folders become albums; null or left out, an album for every folder. */
+  /** Optional filter selecting which library folders map to albums (FL-1837). */
   folderAlbumOptions?: FolderAlbumOptions | null;
-  /** FL-980: when the library's thumbnails are made; left out, ahead. */
+  /** Thumbnail generation strategy for this library (FL-980). */
   thumbnailMode?: LibraryThumbnailMode;
   id: string;
   ownerId: string;
@@ -72,13 +212,21 @@ export type Library = {
   deletedAt: Date | null;
   refreshedAt: Date | null;
   assets?: MapAsset[];
-  /** Items in the library, counted as its statistics' total. */
+  /** Total asset count matching library statistics when included. */
   assetCount?: number;
 };
 
-export type AuthApiKey = {
-  id: string;
-  permissions: Permission[];
+// ---------------------------------------------------------------------------
+// Albums, shared links, activity & plugins
+// ---------------------------------------------------------------------------
+
+export type Album = Selectable<AlbumTable> & {
+  assets: ShallowDehydrateObject<Selectable<AssetTable>>[];
+};
+
+export type AlbumUser = {
+  user: ShallowDehydrateObject<User>;
+  role: AlbumUserRole;
 };
 
 export type Activity = {
@@ -86,7 +234,7 @@ export type Activity = {
   createdAt: Date;
   updatedAt: Date;
   albumId: string;
-  /** Null on a comment from another household (FL-1012): `user` then describes that person by name only. */
+  /** Null for cross-household comments where `user` carries only the remote author name (FL-1012). */
   userId: string | null;
   remoteAuthorId?: string | null;
   user: ShallowDehydrateObject<User>;
@@ -96,13 +244,116 @@ export type Activity = {
   updateId: string;
 };
 
-export type ApiKey = {
+export type AuthSharedLink = {
   id: string;
-  name: string;
+  expiresAt: Date | null;
   userId: string;
+  albumId: string | null;
+  showExif: boolean;
+  allowUpload: boolean;
+  allowDownload: boolean;
+  password: string | null;
+  /** Restricts downloads to web-sized renditions when enabled (FL-826). */
+  webSizeOnly?: boolean;
+  /** Exposes descendant sub-albums and their assets when enabled. */
+  includeSubAlbums?: boolean;
+  /** Restricts the link to uploads only with no read access (FL-887). */
+  uploadOnly?: boolean;
+  askUploaderName?: boolean;
+  uploadLimit?: number | null;
+};
+
+export type SharedLinkSubAlbum = {
+  id: string;
+  parentId: string | null;
+  albumName: string;
+  description: string | null;
+  kind: AlbumKind;
+  albumThumbnailAssetId: string | null;
+  assetCount: number;
+  order: AssetOrder;
+  isCustomOrder: boolean;
+  icon: string | null;
+  color: string | null;
+};
+
+export type SharedLink = {
+  id: string;
+  /** Album record including the album's own owner (which may differ from the link creator). */
+  album?: (ShallowDehydrateObject<Album> & { owner?: { id: string } }) | null;
+  albumId: string | null;
+  allowDownload: boolean;
+  allowUpload: boolean;
+  assets: ShallowDehydrateObject<MapAsset>[];
   createdAt: Date;
+  description: string | null;
+  expiresAt: Date | null;
+  key: Buffer;
+  password: string | null;
+  showExif: boolean;
+  type: SharedLinkType;
+  userId: string;
+  slug: string | null;
+  /** Link owner's display name when hydrated by `SharedLinkRepository.get`. */
+  owner?: { name: string } | null;
+  /** Summary asset count populated by `SharedLinkRepository.getAll`. */
+  assetCount?: number | null;
+  coverAssets?: { id: string }[];
+  webSizeOnly?: boolean;
+  includeSubAlbums?: boolean;
+  subAlbums?: SharedLinkSubAlbum[];
+  uploadOnly?: boolean;
+  askUploaderName?: boolean;
+  uploadLimit?: number | null;
+  uploadCount?: number;
+};
+
+export type Plugin = Selectable<PluginTable>;
+
+// ---------------------------------------------------------------------------
+// People, faces, tags, places & memories
+// ---------------------------------------------------------------------------
+
+export type Person = {
+  createdAt: Date;
+  personGroupId: string;
+  ownerId: string;
   updatedAt: Date;
-  permissions: Permission[];
+  updateId: string;
+  isFavorite: boolean;
+  name: string;
+  birthDate: Date | null;
+  color: string | null;
+  faceAssetId: string | null;
+  isFeaturedFaceManual: boolean;
+  isHidden: boolean;
+  thumbnailPath: string;
+  /** Linked user account ID when associated (FL-856). */
+  linkedUserId?: string | null;
+};
+
+export type AssetFace = {
+  id: string;
+  deletedAt: Date | null;
+  assetId: string;
+  boundingBoxX1: number;
+  boundingBoxX2: number;
+  boundingBoxY1: number;
+  boundingBoxY2: number;
+  imageHeight: number;
+  imageWidth: number;
+  personGroupId: string | null;
+  sourceType: SourceType;
+  person?: ShallowDehydrateObject<Person> | null;
+  updatedAt: Date;
+  updateId: string;
+  isVisible: boolean;
+  /** Face correction timestamp when selected (FL-57). */
+  correctedAt?: Date | null;
+  /** Eye-quality metrics when selected (FL-863). */
+  eyesOpen?: number | null;
+  eyeSharpness?: number | null;
+  eyeScoreVersion?: number | null;
 };
 
 export type Tag = {
@@ -112,6 +363,20 @@ export type Tag = {
   updatedAt: Date;
   color: string | null;
   parentId: string | null;
+};
+
+export type Place = {
+  admin1Code: string | null;
+  admin1Name: string | null;
+  admin2Code: string | null;
+  admin2Name: string | null;
+  alternateNames: string | null;
+  countryCode: string;
+  id: number;
+  latitude: number;
+  longitude: number;
+  modificationDate: Date;
+  name: string;
 };
 
 export type Memory = {
@@ -127,17 +392,17 @@ export type Memory = {
   data: Record<string, unknown>;
   ownerId: string;
   isSaved: boolean;
-  /** FL-880: the occasion a person recap was made for, when it was */
+  /** Occasion label for person recap memories (FL-880). */
   occasion?: string | null;
-  /** FL-829: the shared space a memory of other members' items was made from */
+  /** Shared space ID when a memory draws from space members' items (FL-829). */
   sourceSpaceId?: string | null;
-  /** FL-829: that space, by its current name, as memory reads select it */
+  /** Current space identity hydrated on memory reads (FL-829). */
   sourceSpace?: { id: string; name: string } | null;
-  /** each item with the city it was taken in, which names an "on this day" memory (FL-1394) */
+  /** Memory assets with optional capture city for "on this day" titles (FL-1394). */
   assets: (ShallowDehydrateObject<MapAsset> & { city?: string | null })[];
 };
 
-/** a private highlight export run (FL-62) */
+/** Highlight video export job projection (FL-62). */
 export type MemoryExport = {
   id: string;
   ownerId: string;
@@ -162,272 +427,39 @@ export type MemoryExport = {
   updatedAt: Date;
 };
 
-export type Asset = {
-  id: string;
-  checksum: Buffer<ArrayBufferLike>;
-  checksumAlgorithm: ChecksumAlgorithm;
-  fileCreatedAt: Date;
-  fileModifiedAt: Date;
-  isExternal: boolean;
-  visibility: AssetVisibility;
-  libraryId: string | null;
-  livePhotoVideoId: string | null;
-  localDateTime: Date;
-  dateAccuracy?: string | null;
-  originalFileName: string;
-  originalPath: string;
-  /** FL-417: the photo's own path while it shares a file kept elsewhere */
-  libraryPath?: string | null;
-  physicalOriginalFileId?: string | null;
-  ownerId: string;
-  type: AssetType;
-};
-
-export type User = {
-  id: string;
-  name: string;
-  email: string;
-  avatarColor: UserAvatarColor | null;
-  profileImagePath: string;
-  profileChangedAt: Date;
-};
-
-export type UserAdmin = User & {
-  clusterGroupId: string;
-  storageLabel: string | null;
-  shouldChangePassword: boolean;
-  isAdmin: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt: Date | null;
-  oauthId: string | null;
-  quotaSizeInBytes: number | null;
-  quotaUsageInBytes: number;
-  uploadsPaused: boolean;
-  /** Private account-enrolment state; not part of public user status. */
-  importClaimPending: boolean;
-  /** FL-790: the account's sign-in name, when it has one. */
-  username: string | null;
-  /** FL-814: `standard`, `child` or `guest`. */
-  accountKind: string;
-  /** FL-814: when this account's access ends; null for no end. */
-  accessEndsAt: Date | null;
-  /** FL-814: a child's guardians, when they were read. */
-  guardianIds?: string[];
-  status: UserStatus;
-  metadata: UserMetadataItem[];
-  /** FL-721: whether the person has Locked encryption on (a `locked_encryption` row exists). */
-  lockedEncryption?: boolean;
-};
-
-export type StorageAsset = {
-  id: string;
-  ownerId: string;
-  files: AssetFile[];
-};
-
-export type Stack = {
-  id: string;
-  primaryAssetId: string;
-  owner?: ShallowDehydrateObject<User>;
-  ownerId: string;
-  assets: ShallowDehydrateObject<MapAsset>[];
-  assetCount?: number;
-  /** FL-953: made by automatic burst stacking */
-  isAutomatic?: boolean;
-};
-
-export type AuthSharedLink = {
-  id: string;
-  expiresAt: Date | null;
-  userId: string;
-  albumId: string | null;
-  showExif: boolean;
-  allowUpload: boolean;
-  allowDownload: boolean;
-  password: string | null;
-  /** FL-826: downloads through the link are web size only (`shared_link_option`; absent is off). */
-  webSizeOnly?: boolean;
-  /** Include all sub-albums and their media below the shared album or collection (`shared_link_option`; absent is off). */
-  includeSubAlbums?: boolean;
-  /** FL-887: the link only takes uploads; no read through it returns anything (absent is off). */
-  uploadOnly?: boolean;
-  askUploaderName?: boolean;
-  uploadLimit?: number | null;
-};
-
-export type SharedLinkSubAlbum = {
-  id: string;
-  parentId: string | null;
-  albumName: string;
-  description: string | null;
-  kind: AlbumKind;
-  albumThumbnailAssetId: string | null;
-  assetCount: number;
-  order: AssetOrder;
-  isCustomOrder: boolean;
-  icon: string | null;
-  color: string | null;
-};
-
-export type SharedLink = {
-  id: string;
-  /** `owner` is the album's owner, who can be someone other than the link's. */
-  album?: (ShallowDehydrateObject<Album> & { owner?: { id: string } }) | null;
-  albumId: string | null;
-  allowDownload: boolean;
-  allowUpload: boolean;
-  assets: ShallowDehydrateObject<MapAsset>[];
-  createdAt: Date;
-  description: string | null;
-  expiresAt: Date | null;
-  key: Buffer;
-  password: string | null;
-  showExif: boolean;
-  type: SharedLinkType;
-  userId: string;
-  slug: string | null;
-  /** Only the link owner's display name is loaded; see `SharedLinkRepository.get`. */
-  owner?: { name: string } | null;
-  /** Loaded by `SharedLinkRepository.getAll`, which does not load a link's contents. */
-  assetCount?: number | null;
-  coverAssets?: { id: string }[];
-  /** FL-826: downloads through the link are web size only (`shared_link_option`; absent is off). */
-  webSizeOnly?: boolean;
-  /** Include all sub-albums and their media below the shared album or collection (`shared_link_option`; absent is off). */
-  includeSubAlbums?: boolean;
-  /** Reachable sub-albums when `includeSubAlbums` is enabled on an album link. */
-  subAlbums?: SharedLinkSubAlbum[];
-  /** FL-887: upload-only links (absent is off) and how many items came in through the link. */
-  uploadOnly?: boolean;
-  askUploaderName?: boolean;
-  uploadLimit?: number | null;
-  uploadCount?: number;
-};
-
-export type Album = Selectable<AlbumTable> & {
-  assets: ShallowDehydrateObject<Selectable<AssetTable>>[];
-};
-
-export type AuthSession = {
-  id: string;
-  hasElevatedPermission: boolean;
-  /** How the session was made (unified sign-in); none for a session older than the record. */
-  signIn?: {
-    methods: string[];
-    level: 'verified' | 'basic';
-    source: 'local' | 'frameleaf';
-    legacy: boolean;
-    authTime?: Date | string;
-  } | null;
-};
-
-export type Partner = {
-  sharedById: string;
-  sharedBy: ShallowDehydrateObject<User>;
-  sharedWithId: string;
-  sharedWith: ShallowDehydrateObject<User>;
-  createdAt: Date;
-  createId: string;
-  updatedAt: Date;
-  updateId: string;
-  inTimeline: boolean;
-  shareLocation: boolean;
-};
-
-export type Place = {
-  admin1Code: string | null;
-  admin1Name: string | null;
-  admin2Code: string | null;
-  admin2Name: string | null;
-  alternateNames: string | null;
-  countryCode: string;
-  id: number;
-  latitude: number;
-  longitude: number;
-  modificationDate: Date;
-  name: string;
-};
-
-export type Session = {
-  id: string;
-  createdAt: Date;
-  updatedAt: Date;
-  expiresAt: Date | null;
-  deviceOS: string;
-  deviceType: string;
-  appVersion: string | null;
-  pinExpiresAt: Date | null;
-  isPendingSyncReset: boolean;
-};
+// ---------------------------------------------------------------------------
+// Reusable Kysely column projections
+// ---------------------------------------------------------------------------
 
 /**
- * FL-1196's capture details stay out: only the library's own reports read them. So do FL-912's two EXIF offsets,
- * which only the Date & Time Doctor reads.
+ * Username-only accounts may store a null email; coalesce to an empty string so API responses
+ * and client contracts always receive a non-null string (FL-790).
  */
-export type Exif = Omit<
-  Selectable<AssetExifTable>,
-  'updatedAt' | 'updateId' | 'lockedProperties' | 'offsetTimeOriginal' | 'offsetTime' | keyof CaptureDetails
-> &
-  Partial<Pick<Selectable<AssetExifTable>, 'title' | 'artist' | 'copyright'>>;
-
-export type Person = {
-  createdAt: Date;
-  personGroupId: string;
-  ownerId: string;
-  updatedAt: Date;
-  updateId: string;
-  isFavorite: boolean;
-  name: string;
-  birthDate: Date | null;
-  color: string | null;
-  faceAssetId: string | null;
-  isFeaturedFaceManual: boolean;
-  isHidden: boolean;
-  thumbnailPath: string;
-  /** FL-856: the account this person is linked to, if any */
-  linkedUserId?: string | null;
-};
-
-export type AssetFace = {
-  id: string;
-  deletedAt: Date | null;
-  assetId: string;
-  boundingBoxX1: number;
-  boundingBoxX2: number;
-  boundingBoxY1: number;
-  boundingBoxY2: number;
-  imageHeight: number;
-  imageWidth: number;
-  personGroupId: string | null;
-  sourceType: SourceType;
-  person?: ShallowDehydrateObject<Person> | null;
-  updatedAt: Date;
-  updateId: string;
-  isVisible: boolean;
-  /** FL-57 correction stamp; optional because not every face query selects it. */
-  correctedAt?: Date | null;
-  /** FL-863 eye scores; optional because not every face query selects them. */
-  eyesOpen?: number | null;
-  eyeSharpness?: number | null;
-  eyeScoreVersion?: number | null;
-};
-
-export type Plugin = Selectable<PluginTable>;
-
-/**
- * FL-790: an account may have no email (it signs in with a username). Every user read sends an empty string
- * then, because responses and the native apps treat `email` as a string that is always there.
- */
-const userEmail = sql<string>`coalesce("email", '')`.as('email');
-const userColumns = ['id', 'name', userEmail, 'avatarColor', 'profileImagePath', 'profileChangedAt'] as const;
-const userWithPrefixColumns = [
+const coalescedEmail = sql<string>`coalesce("email", '')`.as('email');
+const baseUserProjection = [
+  'id',
+  'name',
+  coalescedEmail,
+  'avatarColor',
+  'profileImagePath',
+  'profileChangedAt',
+] as const;
+const aliasedUser2Projection = [
   'user2.id',
   'user2.name',
   sql<string>`coalesce("user2"."email", '')`.as('email'),
   'user2.avatarColor',
   'user2.profileImagePath',
   'user2.profileChangedAt',
+] as const;
+
+const baseAssetFileProjection = [
+  'asset_file.id',
+  'asset_file.path',
+  'asset_file.type',
+  'asset_file.physicalFileId',
+  'asset_file.renditionIdentity',
+  'asset_file.isEdited',
 ] as const;
 
 export const columns = {
@@ -513,24 +545,8 @@ export const columns = {
     'asset.isExternal',
     'asset.isEdited',
   ],
-  assetFiles: [
-    'asset_file.id',
-    'asset_file.path',
-    'asset_file.type',
-    'asset_file.physicalFileId',
-    'asset_file.renditionIdentity',
-    'asset_file.isEdited',
-  ],
-  assetFilesForThumbnail: [
-    'asset_file.id',
-    'asset_file.path',
-    'asset_file.type',
-    'asset_file.physicalFileId',
-    'asset_file.renditionIdentity',
-    'asset_file.isEdited',
-    'asset_file.isProgressive',
-    'asset_file.isTransparent',
-  ],
+  assetFiles: [...baseAssetFileProjection],
+  assetFilesForThumbnail: [...baseAssetFileProjection, 'asset_file.isProgressive', 'asset_file.isTransparent'],
   authUser: [
     'user.id',
     'user.name',
@@ -543,10 +559,10 @@ export const columns = {
   ],
   authApiKey: ['api_key.id', 'api_key.permissions'],
   authSession: ['session.id', 'session.updatedAt', 'session.pinExpiresAt', 'session.appVersion'],
-  user: userColumns,
-  userWithPrefix: userWithPrefixColumns,
+  user: baseUserProjection,
+  userWithPrefix: aliasedUser2Projection,
   userAdmin: [
-    ...userColumns,
+    ...baseUserProjection,
     'clusterGroupId',
     'createdAt',
     'updatedAt',
@@ -644,7 +660,16 @@ export const columns = {
   ],
   syncAlbumUser: ['album_user.albumId as albumId', 'album_user.userId as userId', 'album_user.role'],
   syncStack: ['stack.id', 'stack.createdAt', 'stack.updatedAt', 'stack.primaryAssetId', 'stack.ownerId'],
-  syncUser: ['id', 'name', userEmail, 'avatarColor', 'deletedAt', 'updateId', 'profileImagePath', 'profileChangedAt'],
+  syncUser: [
+    'id',
+    'name',
+    coalescedEmail,
+    'avatarColor',
+    'deletedAt',
+    'updateId',
+    'profileImagePath',
+    'profileChangedAt',
+  ],
   stack: ['stack.id', 'stack.primaryAssetId', 'ownerId'],
   syncAssetFace: [
     'asset_face.id',
@@ -753,7 +778,10 @@ export const columns = {
   ],
 } as const;
 
-export type LockableProperty = (typeof lockableProperties)[number];
+// ---------------------------------------------------------------------------
+// Owner-locked EXIF metadata properties
+// ---------------------------------------------------------------------------
+
 export const lockableProperties = [
   'description',
   'title',
@@ -765,15 +793,14 @@ export const lockableProperties = [
   'rating',
   'timeZone',
   'tags',
-  // FL-36 (V-24): a place name the owner typed; reverse geocoding never overwrites it.
   'city',
   'state',
   'country',
 ] as const;
 
+export type LockableProperty = (typeof lockableProperties)[number];
+
 /**
- * FL-36: the place names the owner can set (V-24). The sidecar has no field for them, so unlike the
- * other locks they are kept after the sidecar is written; they are released when the owner moves the
- * item without naming its place, so geocoding names the new spot.
+ * Place-name locks kept across sidecar writes and released when coordinates move without an explicit place (FL-36).
  */
 export const placeProperties = ['city', 'state', 'country'] as const satisfies readonly LockableProperty[];

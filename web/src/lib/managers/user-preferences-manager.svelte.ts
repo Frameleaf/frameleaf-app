@@ -6,54 +6,56 @@ export type MemoriesPreferences = {
   onlyFavorites: boolean;
 };
 
+// FL-62: show upcoming memories by default.
+const DEFAULT_MEMORIES_PREFERENCES: MemoriesPreferences = {
+  showUpcoming: true,
+  onlyFavorites: false,
+};
+
 class UserPreferencesManager {
-  #showDetailPanel = new PersistedLocalStorage<boolean>('asset-viewer-state', false);
-  #showAssetPath = new PersistedLocalStorage<boolean>('asset-viewer-show-path', false);
-  #showAssetOwners = new PersistedLocalStorage<boolean>('album-show-asset-owners', false);
-  // FL-62: Show upcoming is on by default, as in the template (discovery-data.mjs emptyMemoryOverrides).
-  #defaultMemories: MemoriesPreferences = { showUpcoming: true, onlyFavorites: false };
-  #memories = new PersistedLocalStorage<MemoriesPreferences>(
+  #detailPanel = new PersistedLocalStorage<boolean>('asset-viewer-state', false);
+  #assetPath = new PersistedLocalStorage<boolean>('asset-viewer-show-path', false);
+  #assetOwners = new PersistedLocalStorage<boolean>('album-show-asset-owners', false);
+  #memoriesPrefs = new PersistedLocalStorage<MemoriesPreferences>(
     'memories-settings',
-    { ...this.#defaultMemories },
-    {
-      upgrade: 'merge',
-    },
+    { ...DEFAULT_MEMORIES_PREFERENCES },
+    { upgrade: 'merge' },
   );
 
-  get showDetailPanel() {
-    return this.#showDetailPanel.current;
+  get showDetailPanel(): boolean {
+    return this.#detailPanel.current;
   }
 
-  set showDetailPanel(value: boolean) {
-    this.#showDetailPanel.current = value;
+  set showDetailPanel(enabled: boolean) {
+    this.#detailPanel.current = enabled;
   }
 
-  get showAssetPath() {
-    return this.#showAssetPath.current;
+  get showAssetPath(): boolean {
+    return this.#assetPath.current;
   }
 
-  set showAssetPath(value: boolean) {
-    this.#showAssetPath.current = value;
+  set showAssetPath(enabled: boolean) {
+    this.#assetPath.current = enabled;
   }
 
-  get showAssetOwners() {
-    return this.#showAssetOwners.current;
+  get showAssetOwners(): boolean {
+    return this.#assetOwners.current;
   }
 
-  set showAssetOwners(value: boolean) {
-    this.#showAssetOwners.current = value;
+  set showAssetOwners(enabled: boolean) {
+    this.#assetOwners.current = enabled;
   }
 
-  get memories() {
-    return this.#memories.current;
+  get memories(): MemoriesPreferences {
+    return this.#memoriesPrefs.current;
   }
 
-  set memories(value: MemoriesPreferences) {
-    this.#memories.current = value;
+  set memories(preferences: MemoriesPreferences) {
+    this.#memoriesPrefs.current = preferences;
   }
 
-  hasMemoryPreferences() {
-    return !isEqual(this.memories, this.#defaultMemories);
+  hasMemoryPreferences(): boolean {
+    return !isEqual(this.memories, DEFAULT_MEMORIES_PREFERENCES);
   }
 }
 

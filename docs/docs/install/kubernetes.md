@@ -1,12 +1,13 @@
 ---
 sidebar_position: 40
+title: Kubernetes
 ---
 
-# Kubernetes
+# Kubernetes Support
 
-Frameleaf doesn't support Kubernetes yet: there is no Frameleaf Helm chart, and charts made for other distributions pull images that aren't Frameleaf's.
+Kubernetes deployment is not officially supported for Frameleaf yet. There is no official Frameleaf chart, and third-party charts target other container distributions rather than Frameleaf.
 
-Install with Docker Compose instead, using the files from a [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases):
+Use the official Compose bundle from a [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases) with one of these supported guides instead:
 
-- [Docker Compose](/install/docker-compose), the recommended installation.
-- [Unraid](/install/unraid), [Synology](/install/synology) or [Portainer](/install/portainer), which run the same Compose files.
+- [Docker Compose](/install/docker-compose) (recommended)
+- [Unraid](/install/unraid), [Synology](/install/synology), or [Portainer](/install/portainer)

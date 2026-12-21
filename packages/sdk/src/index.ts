@@ -1,12 +1,23 @@
-import { mergeHeaders } from '@oazapfts/runtime/headers';
-import { explode, query } from '@oazapfts/runtime/query';
-import { joinUrl } from '@oazapfts/runtime/util';
-import type { streamServerLogs as generatedStreamServerLogs } from './fetch-client.js';
-import { defaults, uploadTakeoutArchiveChunk as generatedUploadTakeoutArchiveChunk } from './fetch-client.js';
+import {
+  createFrameleafTransport,
+  defaults,
+  encodeQuery,
+  HttpError,
+  joinUrl,
+  mergeHeaders,
+  servers,
+  type ClientDefaults,
+  type FrameleafTransport,
+  type RequestOpts,
+} from './runtime.js';
+import type { streamServerLogs as generatedStreamServerLogs } from './generated/operations/server.js';
+import { uploadTakeoutArchiveChunk as generatedUploadTakeoutArchiveChunk } from './generated/operations/assets.js';
+import * as generatedOperations from './generated/operations/index.js';
 import { MalformedResponseError } from './fetch-errors.js';
+import { listDurableJobRunItems, listDurableJobRuns } from './job-runs.js';
 
-export * from './fetch-client.js';
-export { mergePersonLegacy as mergePerson } from './fetch-client.js';
+export * from './runtime.js';
+export * from './generated/index.js';
 export * from './fetch-errors.js';
 export * from './job-runs.js';
 export * from './resumable-upload.js';
@@ -15,17 +26,22 @@ export const streamServerLogs = (
   { level, q, since, worker }: Parameters<typeof generatedStreamServerLogs>[0],
   opts?: Parameters<typeof generatedStreamServerLogs>[1],
 ): Promise<Response> => {
-  const { baseUrl, fetch: request = fetch, ...init } = { ...defaults, ...opts };
-  const headers = new Headers(mergeHeaders(defaults.headers, opts?.headers));
+  const { isolateDefaults, ...restOpts } = opts ?? {};
+  const { baseUrl, fetch: request = fetch, ...init } = isolateDefaults
+    ? { baseUrl: servers.server1, ...restOpts }
+    : { ...defaults, ...restOpts };
+  const headers = new Headers(
+    isolateDefaults ? mergeHeaders(restOpts.headers) : mergeHeaders(defaults.headers, restOpts.headers),
+  );
   headers.set('Accept', 'text/event-stream');
-  return request(joinUrl(baseUrl, `/admin/logs/stream${query(explode({ level, q, since, worker }))}`), {
+  return request(joinUrl(baseUrl, `/admin/logs/stream${encodeQuery({ level, q, since, worker })}`), {
     ...init,
     headers,
   });
 };
 
-// Raw Blob operations do not get a content type from oazapfts. Keep this default
-// outside generated code, with the usual global-then-per-request header precedence.
+// Raw Blob operations do not impose a fixed Content-Type in generated code.
+// Keep the octet-stream default here with global-then-per-request header precedence.
 export const uploadTakeoutArchiveChunk: typeof generatedUploadTakeoutArchiveChunk = (params, opts) =>
   generatedUploadTakeoutArchiveChunk(params, {
     ...opts,
@@ -127,6 +143,132 @@ export const setFetch = (impl: typeof fetch) => {
 };
 
 defaults.fetch = jsonOnly();
+
+export interface FrameleafClientOptions extends Partial<ClientDefaults> {
+  apiKey?: string;
+}
+
+type GeneratedOperationsMap = typeof generatedOperations;
+
+export type FrameleafClient = Omit<
+  GeneratedOperationsMap,
+  'streamServerLogs' | 'uploadTakeoutArchiveChunk'
+> & {
+  readonly defaults: ClientDefaults;
+  readonly transport: FrameleafTransport;
+  getBaseUrl: () => string;
+  setBaseUrl: (baseUrl: string) => void;
+  setApiKey: (apiKey: string) => void;
+  setHeader: (key: string, value: string) => void;
+  setHeaders: (headers: Record<string, string>) => void;
+  setFetch: (impl: typeof fetch) => void;
+  streamServerLogs: typeof streamServerLogs;
+  uploadTakeoutArchiveChunk: typeof uploadTakeoutArchiveChunk;
+  listDurableJobRuns: typeof listDurableJobRuns;
+  listDurableJobRunItems: typeof listDurableJobRunItems;
+};
+
+export function createFrameleafClient(options: FrameleafClientOptions = {}): FrameleafClient {
+  const { apiKey, headers: initialHeaders, fetch: customFetch, baseUrl, ...rest } = options;
+  const mergedHeaders = mergeHeaders(
+    initialHeaders,
+    apiKey !== undefined ? { 'x-api-key': apiKey } : undefined,
+  );
+  const transport = createFrameleafTransport({
+    ...rest,
+    baseUrl: baseUrl ?? servers.server1,
+    headers: mergedHeaders,
+    fetch: customFetch ? jsonOnly(customFetch) : jsonOnly(),
+  });
+  const clientDefaults = transport.defaults;
+
+  const mergeCallOpts = (callOpts?: RequestOpts): RequestOpts => ({
+    ...clientDefaults,
+    ...callOpts,
+    isolateDefaults: true,
+    baseUrl: callOpts?.baseUrl ?? clientDefaults.baseUrl,
+    fetch: callOpts?.fetch ?? clientDefaults.fetch,
+    headers: mergeHeaders(clientDefaults.headers, callOpts?.headers),
+  });
+
+  const baseClient = {
+    defaults: clientDefaults,
+    transport,
+    getBaseUrl: () => clientDefaults.baseUrl,
+    setBaseUrl: (nextBaseUrl: string) => {
+      clientDefaults.baseUrl = nextBaseUrl;
+    },
+    setApiKey: (nextApiKey: string) => {
+      clientDefaults.headers = clientDefaults.headers || {};
+      clientDefaults.headers['x-api-key'] = nextApiKey;
+    },
+    setHeader: (key: string, value: string) => {
+      assertNoApiKey(key);
+      clientDefaults.headers = clientDefaults.headers || {};
+      clientDefaults.headers[key] = value;
+    },
+    setHeaders: (nextHeaders: Record<string, string>) => {
+      clientDefaults.headers = clientDefaults.headers || {};
+      for (const [key, value] of Object.entries(nextHeaders)) {
+        assertNoApiKey(key);
+        clientDefaults.headers[key] = value;
+      }
+    },
+    setFetch: (impl: typeof fetch) => {
+      clientDefaults.fetch = jsonOnly(impl);
+    },
+    streamServerLogs: (
+      params: Parameters<typeof streamServerLogs>[0],
+      opts?: Parameters<typeof streamServerLogs>[1],
+    ) => streamServerLogs(params, mergeCallOpts(opts)),
+    uploadTakeoutArchiveChunk: (
+      params: Parameters<typeof uploadTakeoutArchiveChunk>[0],
+      opts?: Parameters<typeof uploadTakeoutArchiveChunk>[1],
+    ) =>
+      generatedUploadTakeoutArchiveChunk(params, {
+        ...mergeCallOpts(opts),
+        headers: mergeHeaders(
+          { 'Content-Type': 'application/octet-stream' },
+          clientDefaults.headers,
+          opts?.headers,
+        ),
+      }),
+    listDurableJobRuns: (
+      params?: Parameters<typeof listDurableJobRuns>[0],
+      opts?: RequestOpts,
+    ) => listDurableJobRuns(params, mergeCallOpts(opts)),
+    listDurableJobRunItems: (
+      params: Parameters<typeof listDurableJobRunItems>[0],
+      opts?: RequestOpts,
+    ) => listDurableJobRunItems(params, mergeCallOpts(opts)),
+  };
+
+  const boundCache = new Map<string | symbol, unknown>();
+
+  return new Proxy(baseClient as unknown as FrameleafClient, {
+    get(target, prop, receiver) {
+      if (prop in target) {
+        return Reflect.get(target, prop, receiver);
+      }
+      if (boundCache.has(prop)) {
+        return boundCache.get(prop);
+      }
+      const op = (generatedOperations as Record<string | symbol, unknown>)[prop];
+      if (typeof op === 'function') {
+        const bound =
+          op.length <= 1
+            ? (callOpts?: RequestOpts) => (op as (opts?: RequestOpts) => unknown)(mergeCallOpts(callOpts))
+            : (params: unknown, callOpts?: RequestOpts) =>
+                (op as (params: unknown, opts?: RequestOpts) => unknown)(params, mergeCallOpts(callOpts));
+        boundCache.set(prop, bound);
+        return bound;
+      }
+      return undefined;
+    },
+  });
+}
+
+export { HttpError };
 
 export const getAssetOriginalPath = (id: string) => `/assets/${id}/original`;
 

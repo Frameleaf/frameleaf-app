@@ -1,64 +1,75 @@
 import { Injectable } from '@nestjs/common';
 import { fork } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { IMMICH_SERVER_START } from 'src/constants.js';
+import { FRAMELEAF_SERVER_START } from 'src/constants.js';
 
-/**
- * The environment of the throwaway API server the health check starts. FL-294: the deprecated
- * IMMICH_HOST and IMMICH_PORT are dropped, since an old-name port would conflict with the one set here.
- */
-export const healthCheckEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
-  const { IMMICH_HOST: _host, IMMICH_PORT: _port, IMMICH_LOG_LEVEL: _logLevel, ...rest } = env;
-  // The child must emit its readiness marker even when the admin CLI keeps the parent quiet.
-  return { ...rest, FRAMELEAF_HOST: '127.0.0.1', FRAMELEAF_PORT: '33001', FRAMELEAF_LOG_LEVEL: 'log' };
-};
+const HEALTH_CHECK_TIMEOUT_MS = 180_000;
+const HEALTH_CHECK_HOST = '127.0.0.1';
+const HEALTH_CHECK_PORT = '33001';
+
+export const healthCheckEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...env,
+  FRAMELEAF_HOST: HEALTH_CHECK_HOST,
+  FRAMELEAF_PORT: HEALTH_CHECK_PORT,
+  FRAMELEAF_LOG_LEVEL: 'log',
+});
 
 @Injectable()
 export class MaintenanceHealthRepository {
   checkApiHealth(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const basePath = dirname(import.meta.filename);
-      const workerFile = join(basePath, '..', 'workers', `api.js`);
+      const currentDir = dirname(import.meta.filename);
+      const apiWorkerPath = join(currentDir, '..', 'workers', 'api.js');
 
-      const worker = fork(workerFile, [], {
-        execArgv: process.execArgv.filter((arg) => !arg.startsWith('--inspect')),
+      const child = fork(apiWorkerPath, [], {
+        execArgv: process.execArgv.filter((flag) => !flag.startsWith('--inspect')),
         env: healthCheckEnv(process.env),
         stdio: ['ignore', 'pipe', 'ignore', 'ipc'],
       });
 
-      let output = '';
-      let settled = false;
-      const finish = (error?: Error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (error) reject(error);
-        else resolve();
-      };
-      const timer = setTimeout(() => {
-        finish(new Error('Server health check failed, took too long to start.'));
-        worker.kill('SIGTERM');
-      }, 180_000);
+      let trailingBuffer = '';
+      let completed = false;
 
-      worker.stdout?.on('data', (data) => {
-        if (settled || worker.exitCode !== null) {
+      const settle = (error?: Error) => {
+        if (completed) {
+          return;
+        }
+        completed = true;
+        clearTimeout(timeoutId);
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+
+      const timeoutId = setTimeout(() => {
+        settle(new Error('Server health check failed, took too long to start.'));
+        child.kill('SIGTERM');
+      }, HEALTH_CHECK_TIMEOUT_MS);
+
+      child.stdout?.on('data', (chunk) => {
+        if (completed || child.exitCode !== null) {
           return;
         }
 
-        output += data;
-
-        if (output.includes(IMMICH_SERVER_START)) {
-          finish();
-          worker.kill('SIGTERM');
+        trailingBuffer += String(chunk);
+        if (trailingBuffer.includes(FRAMELEAF_SERVER_START)) {
+          settle();
+          child.kill('SIGTERM');
+          return;
         }
-        // Only this suffix can combine with the next chunk to complete the readiness marker.
-        output = output.slice(-(IMMICH_SERVER_START.length - 1));
+
+        trailingBuffer = trailingBuffer.slice(-(FRAMELEAF_SERVER_START.length - 1));
       });
 
-      worker.on('exit', (code, signal) =>
-        finish(new Error(`Server health check failed, server exited with ${signal ?? code}`)),
-      );
-      worker.on('error', (error) => finish(new Error(`Server health check failed, process threw: ${error}`)));
+      child.on('exit', (code, signal) => {
+        settle(new Error(`Server health check failed, server exited with ${signal ?? code}`));
+      });
+
+      child.on('error', (error) => {
+        settle(new Error(`Server health check failed, process threw: ${error}`));
+      });
     });
   }
 }

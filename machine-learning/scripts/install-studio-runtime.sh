@@ -7,7 +7,7 @@
 #   FL-107: HDR10/HLG masters also need libx265 and the libzimg `zscale` filter (both in the distro
 #   builds); admission writes and decodes back a master per transfer before offering it.
 # - A Chromium-family browser with H.264/AAC (Studio's engine encodes through WebCodecs):
-#   Debian bases (CPU, OpenVINO, ArmNN, RKNN) use Debian's chromium; the Ubuntu-based CUDA and ROCm
+#   Debian bases (CPU, OpenVINO) use Debian's chromium; the Ubuntu-based CUDA and ROCm
 #   bases (amd64 only) use Google Chrome, whose builds carry the same codecs.
 # - Generic fonts (DejaVu): without them fontconfig maps serif and monospace to the installed title
 #   families, and the engine cannot tell whether a title's font was really applied.

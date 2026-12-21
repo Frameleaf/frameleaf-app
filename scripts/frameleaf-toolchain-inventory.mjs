@@ -55,7 +55,6 @@ const PROBES = {
     commands: ["openapi-generator-cli"],
     args: ["version"],
   },
-  "npm:oazapfts": { commands: ["oazapfts"], args: ["--version"] },
   pnpm: { commands: ["pnpm"], args: ["--version"], safe: false },
   python: { commands: ["python3", "python"], args: ["--version"], safe: true },
   uv: { commands: ["uv"], args: ["--version"], safe: true },

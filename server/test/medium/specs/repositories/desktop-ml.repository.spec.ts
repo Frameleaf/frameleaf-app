@@ -161,7 +161,7 @@ it('wakes a waiter in another process when work is made and when its result arri
   const {
     rows: [{ name }],
   } = await sql<{ name: string }>`select current_database() name`.execute(db);
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${name}`;
   const config = {
     getEnv: () => ({ database: { config: { connectionType: 'url', url: url.href } } }),

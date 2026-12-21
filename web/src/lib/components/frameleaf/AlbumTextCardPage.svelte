@@ -52,7 +52,7 @@
   });
   // When the card goes, focus stays in the viewer rather than falling to the page body.
   $effect(() => () => {
-    const viewer = article?.closest<HTMLElement>('#immich-asset-viewer');
+    const viewer = article?.closest<HTMLElement>('#frameleaf-asset-viewer');
     if (
       viewer &&
       (!document.activeElement || document.activeElement === document.body || article?.contains(document.activeElement))

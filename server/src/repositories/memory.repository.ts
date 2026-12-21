@@ -27,7 +27,6 @@ import {
   MemoryType,
   PetObservationState,
 } from 'src/enum.js';
-
 import { DB } from 'src/schema/index.js';
 import { MemoryExportTable } from 'src/schema/tables/memory-export.table.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
@@ -43,59 +42,86 @@ import {
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isNotLocked, isOnTimelineWhateverLock, isTimelineVisible, revealedLockScope } from 'src/utils/locked.js';
-/**
- * FL-62: the owner's own curation narrows what a search returns — memories they hid, and their
- * "show less" rules. Every field is optional and only changes the query when it is set.
- */
+
+/** Owner-level curation and "show less" exclusions applied to memory queries. */
 export type MemoryCurationFilter = {
-  /** leave these memories out (the ones the owner hid) */
+  /** Memory ids hidden by the owner. */
   excludeIds?: string[];
-  /** only these memories (the hidden list) */
+  /** Restrict results exclusively to these memory ids. */
   onlyIds?: string[];
-  /** memory types the owner asked for less of */
+  /** Memory types suppressed via show-less preferences. */
   excludeTypes?: string[];
-  /** `MM-dd` days the owner asked for less of (on this day and birthdays) */
+  /** `MM-DD` calendar dates suppressed for on-this-day, birthday, and occasion memories. */
   excludeDates?: string[];
-  /** people and pets the owner asked for less of: their birthdays and recaps */
+  /** Person or pet subject ids suppressed from birthdays and recaps. */
   excludeSubjectIds?: string[];
-  /** people the owner asked for less of: photos of them leave every memory */
+  /** Person group ids whose photos are excluded from all memory asset lists. */
   excludePersonIds?: string[];
-  /** pets the owner asked for less of: photos of them leave every memory */
+  /** Pet ids whose photos are excluded from all memory asset lists. */
   excludePetIds?: string[];
 };
-type MemoryPrivacyOptions = HiddenContentQueryOptions & MemoryCurationFilter;
+
 export type MemoryShowLessRow = {
   kind: string;
   value: string;
   createdAt: Date;
 };
+
 export type MemoryCurationRow = {
   memoryId: string;
   hiddenAt: Date | null;
   title: string | null;
   assetOrder: string[] | null;
 };
-const hasItems = (values?: string[]): values is string[] => !!values && values.length > 0;
-const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-/**
- * FL-62: which of a memory's items any read of it may return: the viewer's hidden-content filter,
- * never a photo of a person or pet the owner hid, and never one of a person or pet the owner asked to
- * see less of. Search and every single-memory read (get, update, create) share it, so hiding,
- * restoring or renaming a memory can never bring such an item back.
- */
-/**
- * FL-195: a memory keeps its Locked items (they hold their place), but one whose every item is hidden
- * from this session — locked and not revealed to it, or hidden content — is left out entirely, so its
- * title, date and count never show while the session is locked. With a hidden-content filter an item
- * must also be on the timeline and not trashed to count, as before; otherwise a memory of only trashed
- * or archived items is unaffected.
- */
-const withoutPrivateOnlyMemories = (eb: ExpressionBuilder<DB, 'memory'>, options: MemoryPrivacyOptions) => {
-  const strict = !!getHiddenContentFilter(options);
+
+/** A person or pet whose birthday or passing anniversary falls on a memory generation date. */
+export type BirthdaySubject = {
+  subject: 'person' | 'pet';
+  id: string;
+  name: string;
+  /** `YYYY-MM-DD`, or null when matched solely by date of passing. */
+  birthDate: string | null;
+  /** `YYYY-MM-DD`, or null when unset or for pets. */
+  deathDate?: string | null;
+  /** Set when birth date is known only to month or year precision. */
+  birthDatePrecision?: string | null;
+  deathDatePrecision?: string | null;
+};
+
+type MemoryPrivacyOptions = HiddenContentQueryOptions & MemoryCurationFilter;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SLIM_MEMORY_ASSET_COLUMNS = [
+  'asset.id',
+  'asset.type',
+  'asset.thumbhash',
+  'asset.fileCreatedAt',
+  'asset.localDateTime',
+  'asset.width',
+  'asset.height',
+  'asset.visibility',
+] as const;
+
+const isNonEmpty = (values?: string[]): values is string[] => Boolean(values && values.length > 0);
+const filterUuids = (ids: string[]): string[] => ids.filter((id) => UUID_PATTERN.test(id));
+
+const selectAssetCity = (eb: ExpressionBuilder<DB, 'asset'>) =>
+  eb.selectFrom('asset_exif').select('asset_exif.city').whereRef('asset_exif.assetId', '=', 'asset.id').as('city');
+
+const selectSourceSpace = () =>
+  sql<{ id: string; name: string } | null>`(
+    select json_build_object('id', source_space.id, 'name', source_space."albumName")
+    from album as source_space
+    where source_space.id = "memory"."sourceSpaceId"
+  )`.as('sourceSpace');
+
+const excludeFullyPrivateMemories = (eb: ExpressionBuilder<DB, 'memory'>, options: MemoryPrivacyOptions) => {
+  const hasStrictPrivacy = Boolean(getHiddenContentFilter(options));
   return eb.or([
-    eb.not((eb) =>
-      eb.exists(
-        eb
+    eb.not((subEb) =>
+      subEb.exists(
+        subEb
           .selectFrom('memory_asset')
           .select('memory_asset.memoriesId')
           .whereRef('memory_asset.memoriesId', '=', 'memory.id'),
@@ -109,44 +135,21 @@ const withoutPrivateOnlyMemories = (eb: ExpressionBuilder<DB, 'memory'>, options
         .whereRef('memory_asset.memoriesId', '=', 'memory.id')
         .where(revealedLockScope(options.revealLockedOwnerId, 'asset'))
         .where(libraryScopePredicate(LibraryScope.Personal))
-        .$if(strict, (qb) =>
+        .$if(hasStrictPrivacy, (qb) =>
           qb.where(isTimelineVisible('asset', options.revealLockedOwnerId)).where('asset.deletedAt', 'is', null),
         )
         .$call((qb) => withHiddenContentFilter(qb, options))
-        // Inside an OR, Postgres would hash this subquery over every memory item and asset in the
-        // library (most of a page's time at a million items); OFFSET 0 keeps it a per-memory lookup.
         .offset(0),
     ),
   ]);
 };
-/** FL-1793: the asset columns behind `MemorySlimAssetDto`. */
-const memorySlimAssetColumns = [
-  'asset.id',
-  'asset.type',
-  'asset.thumbhash',
-  'asset.fileCreatedAt',
-  'asset.localDateTime',
-  'asset.width',
-  'asset.height',
-  'asset.visibility',
-] as const;
-/** FL-1394: the city each item was taken in, which names an "on this day" memory ("One year ago in Jasper"). */
-const memoryAssetCity = (eb: ExpressionBuilder<DB, 'asset'>) =>
-  eb.selectFrom('asset_exif').select('asset_exif.city').whereRef('asset_exif.assetId', '=', 'asset.id').as('city');
-/** FL-829: the shared space a memory was made from, by its current name; null for the owner's own memories. */
-const memorySourceSpace = () =>
-  sql<{ id: string; name: string } | null>`(
-    select json_build_object('id', source_space.id, 'name', source_space."albumName")
-    from album as source_space
-    where source_space.id = "memory"."sourceSpaceId"
-  )`.as('sourceSpace');
-const withMemoryAssetFilters = <O>(
+
+const applyMemoryAssetVisibilityFilters = <O>(
   qb: SelectQueryBuilder<DB, 'asset' | 'memory_asset', O>,
   options: MemoryPrivacyOptions,
 ) =>
   withHiddenContentFilter(qb, options)
     .where(libraryScopePredicate(LibraryScope.Personal))
-    // FL-829: an item of a space's memory only while the space still shows it
     .where(memoryItemStillInSpace())
     .where((eb) =>
       eb.not(
@@ -158,15 +161,12 @@ const withMemoryAssetFilters = <O>(
                 .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
                 .onRef('person.ownerId', '=', 'asset.ownerId'),
             )
-            .select((eb) => eb.val(1).as('one'))
+            .select((innerEb) => innerEb.val(1).as('one'))
             .whereRef('asset_face.assetId', '=', 'asset.id')
             .where('person.isHidden', '=', true),
         ),
       ),
     )
-    // FL-62: a photo of a pet its owner hid stays out of memories, as a photo of a hidden person
-    // does. Only the owner's confirmed observations count; literals keep the parameter list
-    // unchanged.
     .where((eb) =>
       eb.not(
         eb.exists(
@@ -182,9 +182,6 @@ const withMemoryAssetFilters = <O>(
         ),
       ),
     )
-    // FL-57: a birthday or recap shows only the photos that still show its person or pet, so a face
-    // moved to someone else leaves it and comes back when the move is undone. Other memories are
-    // untouched. Literals keep the parameter list unchanged.
     .where(
       sql<boolean>`(
         "memory"."type" not in (${sql.lit(MemoryType.Birthday)}, ${sql.lit(MemoryType.PersonRecap)})
@@ -203,9 +200,8 @@ const withMemoryAssetFilters = <O>(
         ))
       )`,
     )
-    // FL-62: people and pets the owner asked to see less of leave every memory's photos.
-    .$if(hasItems(options.excludePersonIds), (qb) =>
-      qb.where((eb) =>
+    .$if(isNonEmpty(options.excludePersonIds), (query) =>
+      query.where((eb) =>
         eb.not(
           eb.exists(
             eb
@@ -215,15 +211,15 @@ const withMemoryAssetFilters = <O>(
                   .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
                   .onRef('person.ownerId', '=', 'asset.ownerId'),
               )
-              .select((eb) => eb.val(1).as('one'))
+              .select((innerEb) => innerEb.val(1).as('one'))
               .whereRef('asset_face.assetId', '=', 'asset.id')
               .where('asset_face.personGroupId', 'in', options.excludePersonIds!),
           ),
         ),
       ),
     )
-    .$if(hasItems(options.excludePetIds), (qb) =>
-      qb.where((eb) =>
+    .$if(isNonEmpty(options.excludePetIds), (query) =>
+      query.where((eb) =>
         eb.not(
           eb.exists(
             eb
@@ -236,121 +232,107 @@ const withMemoryAssetFilters = <O>(
         ),
       ),
     );
-/** FL-62, FL-864: a person or pet whose birthday, or whose date of passing, falls on a day memories are made for. */
-export type BirthdaySubject = {
-  subject: 'person' | 'pet';
-  id: string;
-  name: string;
-  /** 'YYYY-MM-DD'; null for a person matched only by their date of passing */
-  birthDate: string | null;
-  /** 'YYYY-MM-DD' (FL-864); null when none is set, and always for a pet */
-  deathDate?: string | null;
-  /** FL-1814: set when the date is known only to its month or year; there is then no day to remember */
-  birthDatePrecision?: string | null;
-  deathDatePrecision?: string | null;
-};
+
 @Injectable()
 export class MemoryRepository implements IBulkAsset {
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
   ) {}
+
   async cleanup() {
     await this.db
       .deleteFrom('memory_asset')
       .using('asset')
       .whereRef('memory_asset.assetId', '=', 'asset.id')
-      // Stored visibility only, as upstream: a locked asset (FL-34) keeps its place in its memories and
-      // every memory read hides it while it is locked, so unlocking it brings it back, as for albums.
       .where('asset.visibility', '!=', AssetVisibility.Timeline)
       .execute();
+
     return this.db
       .deleteFrom('memory')
       .where('createdAt', '<', DateTime.now().minus({ days: 30 }).toJSDate())
       .where('isSaved', '=', false)
       .execute();
   }
+
   searchBuilder(ownerId: string, dto: MemorySearchDto, options: MemoryPrivacyOptions = {}) {
-    return (
-      this.db
-        .selectFrom('memory')
-        .$if(dto.isSaved !== undefined, (qb) => qb.where('isSaved', '=', dto.isSaved!))
-        .$if(dto.type !== undefined, (qb) => qb.where('type', '=', dto.type!))
-        .$if(dto.for !== undefined, (qb) =>
-          qb
-            .where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', dto.for!)]))
-            .where((where) => where.or([where('hideAt', 'is', null), where('hideAt', '>=', dto.for!)])),
-        )
-        .$if(dto.isUpcoming !== undefined, (qb) => {
-          const now = DateTime.now().toJSDate();
-          return dto.isUpcoming
-            ? qb.where('showAt', '>', now)
-            : qb.where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', now)]));
-        })
-        .where('deletedAt', dto.isTrashed ? 'is not' : 'is', null)
-        // FL-829: only for a client that asks, as it must say whose items these are; one named by id is always read
-        .$if(!dto.includeSpaces && dto.id === undefined, (qb) => qb.where('memory.sourceSpaceId', 'is', null))
-        .where('ownerId', '=', ownerId)
-        .$if(options.onlyIds !== undefined, (qb) =>
-          hasItems(options.onlyIds) ? qb.where('memory.id', 'in', options.onlyIds) : qb.where(sql<boolean>`false`),
-        )
-        .$if(hasItems(options.excludeIds), (qb) => qb.where('memory.id', 'not in', options.excludeIds!))
-        .$if(hasItems(options.excludeTypes), (qb) =>
-          qb.where('memory.type', 'not in', options.excludeTypes! as MemoryType[]),
-        )
-        .$if(hasItems(options.excludeDates), (qb) =>
-          qb.where((eb) =>
-            eb.not(
-              eb.and([
-                // FL-880: a Mother's Day or Father's Day memory belongs to its date too
-                eb.or([
-                  eb('memory.type', 'in', [MemoryType.OnThisDay, MemoryType.Birthday]),
-                  eb('memory.occasion', 'is not', null),
-                ]),
-                eb(sql`to_char("memory"."memoryAt" at time zone 'UTC', 'MM-DD')`, 'in', options.excludeDates!),
+    return this.db
+      .selectFrom('memory')
+      .$if(dto.isSaved !== undefined, (qb) => qb.where('isSaved', '=', dto.isSaved!))
+      .$if(dto.type !== undefined, (qb) => qb.where('type', '=', dto.type!))
+      .$if(dto.for !== undefined, (qb) =>
+        qb
+          .where((eb) => eb.or([eb('showAt', 'is', null), eb('showAt', '<=', dto.for!)]))
+          .where((eb) => eb.or([eb('hideAt', 'is', null), eb('hideAt', '>=', dto.for!)])),
+      )
+      .$if(dto.isUpcoming !== undefined, (qb) => {
+        const now = DateTime.now().toJSDate();
+        return dto.isUpcoming
+          ? qb.where('showAt', '>', now)
+          : qb.where((eb) => eb.or([eb('showAt', 'is', null), eb('showAt', '<=', now)]));
+      })
+      .where('deletedAt', dto.isTrashed ? 'is not' : 'is', null)
+      .$if(!dto.includeSpaces && dto.id === undefined, (qb) => qb.where('memory.sourceSpaceId', 'is', null))
+      .where('ownerId', '=', ownerId)
+      .$if(options.onlyIds !== undefined, (qb) =>
+        isNonEmpty(options.onlyIds) ? qb.where('memory.id', 'in', options.onlyIds) : qb.where(sql<boolean>`false`),
+      )
+      .$if(isNonEmpty(options.excludeIds), (qb) => qb.where('memory.id', 'not in', options.excludeIds!))
+      .$if(isNonEmpty(options.excludeTypes), (qb) =>
+        qb.where('memory.type', 'not in', options.excludeTypes! as MemoryType[]),
+      )
+      .$if(isNonEmpty(options.excludeDates), (qb) =>
+        qb.where((eb) =>
+          eb.not(
+            eb.and([
+              eb.or([
+                eb('memory.type', 'in', [MemoryType.OnThisDay, MemoryType.Birthday]),
+                eb('memory.occasion', 'is not', null),
               ]),
-            ),
-          ),
-        )
-        .$if(hasItems(options.excludeSubjectIds), (qb) =>
-          qb.where((eb) =>
-            eb.or([
-              // FL-58 pet stories name their pet as `petId`
-              eb(sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`, 'is', null),
-              eb(
-                sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`,
-                'not in',
-                options.excludeSubjectIds!,
-              ),
+              eb(sql`to_char("memory"."memoryAt" at time zone 'UTC', 'MM-DD')`, 'in', options.excludeDates!),
             ]),
           ),
-        )
-        .where((eb) =>
-          eb.exists(
-            eb
-              .selectFrom('memory_asset')
-              .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
-              .select('memory_asset.memoriesId')
-              .whereRef('memory_asset.memoriesId', '=', 'memory.id')
-              .where(isTimelineVisible('asset', options.revealLockedOwnerId))
-              .where('asset.deletedAt', 'is', null)
-              .$call((qb) => withMemoryAssetFilters(qb, options)),
-          ),
-        )
-        .where((eb) => withoutPrivateOnlyMemories(eb, options))
-        .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options))
-        .where(memoryInCurrentSpace())
-    );
+        ),
+      )
+      .$if(isNonEmpty(options.excludeSubjectIds), (qb) =>
+        qb.where((eb) =>
+          eb.or([
+            eb(sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`, 'is', null),
+            eb(
+              sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`,
+              'not in',
+              options.excludeSubjectIds!,
+            ),
+          ]),
+        ),
+      )
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('memory_asset')
+            .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+            .select('memory_asset.memoriesId')
+            .whereRef('memory_asset.memoriesId', '=', 'memory.id')
+            .where(isTimelineVisible('asset', options.revealLockedOwnerId))
+            .where('asset.deletedAt', 'is', null)
+            .$call((qb) => applyMemoryAssetVisibilityFilters(qb, options)),
+        ),
+      )
+      .where((eb) => excludeFullyPrivateMemories(eb, options))
+      .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options))
+      .where(memoryInCurrentSpace());
   }
+
   @GenerateSql(
     { params: [DummyValue.UUID, {}, { excludeNsfw: true }] },
     { name: 'date filter', params: [DummyValue.UUID, { for: DummyValue.DATE }, { excludeNsfw: true }] },
   )
   statistics(ownerId: string, dto: MemorySearchDto, options: MemoryPrivacyOptions = {}) {
     return this.searchBuilder(ownerId, dto, options)
-      .select((qb) => qb.fn.countAll<number>().as('total'))
+      .select((eb) => eb.fn.countAll<number>().as('total'))
       .executeTakeFirstOrThrow();
   }
+
   @GenerateSql(
     { params: [DummyValue.UUID, {}, { excludeNsfw: true }] },
     { name: 'date filter', params: [DummyValue.UUID, { for: DummyValue.DATE }, { excludeNsfw: true }] },
@@ -364,20 +346,19 @@ export class MemoryRepository implements IBulkAsset {
         jsonArrayFrom(
           eb
             .selectFrom('asset')
-            // FL-1793: a list asks for `slim` and gets only what `mapMemory` puts in `slimAssets`
             .$if(!dto.slim, (qb) => qb.selectAll('asset'))
-            .$if(!!dto.slim, (qb) => qb.select(memorySlimAssetColumns))
-            .select(memoryAssetCity)
+            .$if(Boolean(dto.slim), (qb) => qb.select(SLIM_MEMORY_ASSET_COLUMNS))
+            .select(selectAssetCity)
             .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
             .whereRef('memory_asset.memoriesId', '=', 'memory.id')
             .where(isTimelineVisible('asset', options.revealLockedOwnerId))
             .where('asset.deletedAt', 'is', null)
-            .$call((qb) => withMemoryAssetFilters(qb, options))
+            .$call((qb) => applyMemoryAssetVisibilityFilters(qb, options))
             .orderBy('asset.fileCreatedAt', 'asc'),
         ).as('assets'),
       )
       .selectAll('memory')
-      .select(memorySourceSpace())
+      .select(selectSourceSpace())
       .$call((qb) => {
         if (dto.order === AssetOrderWithRandom.Random) {
           return qb.orderBy(sql`RANDOM()`);
@@ -392,45 +373,51 @@ export class MemoryRepository implements IBulkAsset {
       .$if(dto.page !== undefined && dto.size !== undefined, (qb) => qb.offset((dto.page! - 1) * dto.size!))
       .execute();
   }
+
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
   get(id: string, options: MemoryPrivacyOptions = {}) {
-    return this.getByIdBuilder(id, options).executeTakeFirst();
+    return this.buildGetByIdQuery(id, options).executeTakeFirst();
   }
+
   async create(memory: Insertable<MemoryTable>, assetIds: Set<string>) {
-    const id = await this.db.transaction().execute(async (tx) => {
+    const createdId = await this.db.transaction().execute(async (tx) => {
       const { id } = await tx.insertInto('memory').values(memory).returning('id').executeTakeFirstOrThrow();
       if (assetIds.size > 0) {
-        const values = [...assetIds].map((assetId) => ({ memoriesId: id, assetId }));
-        await tx.insertInto('memory_asset').values(values).execute();
+        const links = [...assetIds].map((assetId) => ({ memoriesId: id, assetId }));
+        await tx.insertInto('memory_asset').values(links).execute();
       }
       return id;
     });
-    // generation's own read-back: whatever the memory holds (FL-195 follow-up); sessions re-read it
-    return this.getByIdBuilder(id, {}, { system: true }).executeTakeFirstOrThrow();
+
+    return this.buildGetByIdQuery(createdId, {}, { system: true }).executeTakeFirstOrThrow();
   }
+
   @GenerateSql({ params: [DummyValue.UUID, { ownerId: DummyValue.UUID, isSaved: true }, { excludeNsfw: true }] })
   async update(id: string, memory: Updateable<MemoryTable>, options: MemoryPrivacyOptions = {}) {
     await this.db.updateTable('memory').set(memory).where('id', '=', id).execute();
-    return this.getByIdBuilder(id, options).executeTakeFirstOrThrow();
+    return this.buildGetByIdQuery(id, options).executeTakeFirstOrThrow();
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async delete(id: string) {
     await this.db.deleteFrom('memory').where('id', '=', id).execute();
   }
+
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   @ChunkedSet({ paramIndex: 1 })
   async getAssetIds(id: string, assetIds: string[]) {
     if (assetIds.length === 0) {
       return new Set<string>();
     }
-    const results = await this.db
+    const rows = await this.db
       .selectFrom('memory_asset')
       .select(['assetId'])
       .where('memoriesId', '=', id)
       .where('assetId', 'in', assetIds)
       .execute();
-    return new Set(results.map(({ assetId }) => assetId));
+    return new Set(rows.map(({ assetId }) => assetId));
   }
+
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   async addAssetIds(id: string, assetIds: string[]) {
     if (assetIds.length === 0) {
@@ -441,6 +428,7 @@ export class MemoryRepository implements IBulkAsset {
       .values(assetIds.map((assetId) => ({ memoriesId: id, assetId })))
       .execute();
   }
+
   @Chunked({ paramIndex: 1 })
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   async removeAssetIds(id: string, assetIds: string[]) {
@@ -449,58 +437,41 @@ export class MemoryRepository implements IBulkAsset {
     }
     await this.db.deleteFrom('memory_asset').where('memoriesId', '=', id).where('assetId', 'in', assetIds).execute();
   }
-  /**
-   * FL-873: the items of the owner's On this day memories of one calendar day (`yyyy-MM-dd`, the owner's
-   * own), best first by Best Photos score, for a notification. The memories are the ones the owner's own
-   * memories list shows (`searchBuilder` with the same `options`: hidden memories, "show less" rules, a
-   * memory with one Locked or rule-hidden item), and the items the ones it shows of them.
-   */
+
+  /** Selects top-ranked items across the owner's visible "on this day" memories for a UTC day (`yyyy-MM-dd`). */
   getOnThisDayItems(ownerId: string, day: string, options: MemoryPrivacyOptions, limit = 5) {
-    const memories = this.searchBuilder(ownerId, { type: MemoryType.OnThisDay }, options)
-      // an On this day memory shows from the start of its day, which is kept as that day in UTC
+    const visibleMemories = this.searchBuilder(ownerId, { type: MemoryType.OnThisDay }, options)
       .where('memory.showAt', '=', new Date(`${day}T00:00:00.000Z`))
-      // FL-829: memories from shared spaces are not announced (notifications for them are a later story)
       .where('memory.sourceSpaceId', 'is', null)
       .select('memory.id');
-    return (
-      this.db
-        // each photo once, however many of the day's memories hold it
-        .selectFrom('asset')
-        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
-        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-        .select(['asset.id', 'asset.localDateTime', 'asset_exif.city'])
-        // the photos of each year's day, for "Moraine Lake · 14 photos"
-        .select(
-          sql<number>`(count(*) over (partition by date_part('year', asset."localDateTime")))::int`.as('yearCount'),
-        )
-        .where('asset.deletedAt', 'is', null)
-        .where('asset.visibility', '=', AssetVisibility.Timeline)
-        .where(isNotLocked('asset'))
-        .where('asset.id', 'in', (eb) =>
-          withMemoryAssetFilters(
-            eb
-              .selectFrom('memory_asset')
-              .innerJoin('memory', 'memory.id', 'memory_asset.memoriesId')
-              .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
-              .select('asset.id')
-              .where('memory_asset.memoriesId', 'in', memories),
-            options,
-          ),
-        )
-        .orderBy(sql`coalesce(asset_best_photo_score.score, 0)`, 'desc')
-        .orderBy('asset.id')
-        .limit(limit)
-        .execute()
-    );
+
+    return this.db
+      .selectFrom('asset')
+      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select(['asset.id', 'asset.localDateTime', 'asset_exif.city'])
+      .select(sql<number>`(count(*) over (partition by date_part('year', asset."localDateTime")))::int`.as('yearCount'))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', '=', AssetVisibility.Timeline)
+      .where(isNotLocked('asset'))
+      .where('asset.id', 'in', (eb) =>
+        applyMemoryAssetVisibilityFilters(
+          eb
+            .selectFrom('memory_asset')
+            .innerJoin('memory', 'memory.id', 'memory_asset.memoriesId')
+            .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+            .select('asset.id')
+            .where('memory_asset.memoriesId', 'in', visibleMemories),
+          options,
+        ),
+      )
+      .orderBy(sql`coalesce(asset_best_photo_score.score, 0)`, 'desc')
+      .orderBy('asset.id')
+      .limit(limit)
+      .execute();
   }
-  /**
-   * The `memoryAt` instants of the owner's existing memories of one type in a window, used
-   * to avoid regenerating a story that already exists. Deleted memories count: a story the
-   * owner threw away must not come straight back on the next generation pass.
-   */
-  // No @GenerateSql here: the committed snapshots under server/src/queries are generated
-  // against a live database, which this slice could not run. The integration owner can add
-  // the decorator and regenerate in the same pass as the migration.
+
+  /** Lists existing `memoryAt` timestamps for an owner and memory type (including soft-deleted rows) in a window. */
   async getExistingMemoryDates(ownerId: string, type: MemoryType, from: Date, to: Date): Promise<Date[]> {
     const rows = await this.db
       .selectFrom('memory')
@@ -509,12 +480,12 @@ export class MemoryRepository implements IBulkAsset {
       .where('type', '=', type)
       .where('memoryAt', '>=', from)
       .where('memoryAt', '<=', to)
-      // FL-829: a memory made from a shared space is not the owner's own one
       .where('sourceSpaceId', 'is', null)
       .execute();
     return rows.map(({ memoryAt }) => memoryAt);
   }
-  /** FL-970: whether this owner already has the weekly recap of the week starting this Monday ('yyyy-MM-dd'). */
+
+  /** Reports whether an owner already has a weekly recap for the Monday key `week` (`yyyy-MM-dd`). */
   async hasWeeklyRecap(ownerId: string, week: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('memory')
@@ -523,45 +494,36 @@ export class MemoryRepository implements IBulkAsset {
       .where(sql`"memory"."data"->'recap'->>'week'`, '=', week)
       .limit(1)
       .executeTakeFirst();
-    return !!row;
+    return Boolean(row);
   }
-  /**
-   * FL-970: what a weekly recap may pick from. The owner's own photos and videos taken (owner's local time)
-   * inside the window, as their open timeline shows them to a locked session: never Locked, matched by a
-   * Locked rule, sensitive, archived, hidden, trashed or not yet Active. Best Photos score first; an item
-   * that has no score yet ranks last. No @GenerateSql, as above.
-   */
+
+  /** Fetches open-timeline personal media candidates in `[from, to]` ordered by best-photo score for weekly recaps. */
   getWeeklyRecapCandidates(
     ownerId: string,
     from: Date,
     to: Date,
     options: HiddenContentQueryOptions,
   ): Promise<{ id: string; localDateTime: Date; score: number | null }[]> {
-    return (
-      this.db
-        .selectFrom('asset')
-        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
-        .select(['asset.id', 'asset.localDateTime', 'asset_best_photo_score.score'])
-        .where('asset.ownerId', '=', ownerId)
-        .where(isTimelineVisible('asset'))
-        .where(libraryScopePredicate(LibraryScope.Personal))
-        .where('asset.deletedAt', 'is', null)
-        .where('asset.status', '=', AssetStatus.Active)
-        .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
-        // FL-936: a photo dated to a year or a decade is of no week
-        .where('asset.dateAccuracy', 'is', null)
-        .where('asset.localDateTime', '>=', from)
-        .where('asset.localDateTime', '<=', to)
-        .$call((qb) => withHiddenContentFilter(qb, options))
-        .orderBy('asset_best_photo_score.score', (ob) => ob.desc().nullsLast())
-        .orderBy('asset.localDateTime', 'asc')
-        .execute()
-    );
+    return this.db
+      .selectFrom('asset')
+      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+      .select(['asset.id', 'asset.localDateTime', 'asset_best_photo_score.score'])
+      .where('asset.ownerId', '=', ownerId)
+      .where(isTimelineVisible('asset'))
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.status', '=', AssetStatus.Active)
+      .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+      .where('asset.dateAccuracy', 'is', null)
+      .where('asset.localDateTime', '>=', from)
+      .where('asset.localDateTime', '<=', to)
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .orderBy('asset_best_photo_score.score', (ob) => ob.desc().nullsLast())
+      .orderBy('asset.localDateTime', 'asc')
+      .execute();
   }
-  /**
-   * FL-829: the shared spaces this owner already has a memory of this type from, shown from this instant, so a
-   * second generation pass does not make another. No @GenerateSql, as above.
-   */
+
+  /** Returns shared space ids that already generated a memory of `type` at `showAt` for `ownerId`. */
   async getSpaceMemorySources(ownerId: string, type: MemoryType, showAt: Date): Promise<Set<string>> {
     const rows = await this.db
       .selectFrom('memory')
@@ -573,19 +535,20 @@ export class MemoryRepository implements IBulkAsset {
       .execute();
     return new Set(rows.map(({ sourceSpaceId }) => sourceSpaceId!));
   }
-  /** FL-1408: whether this owner has a memory of their own of any kind, shown or not. No @GenerateSql, as above. */
+
+  /** Reports whether the owner has any personal (non-space) memory row. */
   async hasAny(ownerId: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('memory')
       .select('id')
       .where('ownerId', '=', ownerId)
-      // FL-829: a space's memories say nothing about the owner's own library
       .where('sourceSpaceId', 'is', null)
       .limit(1)
       .executeTakeFirst();
-    return !!row;
+    return Boolean(row);
   }
-  /** FL-1408: when the first photo or video still in this owner's library arrived. No @GenerateSql, as above. */
+
+  /** Returns the earliest `createdAt` timestamp among the owner's non-deleted assets. */
   async getFirstAssetCreatedAt(ownerId: string): Promise<Date | null> {
     const row = await this.db
       .selectFrom('asset')
@@ -595,13 +558,8 @@ export class MemoryRepository implements IBulkAsset {
       .executeTakeFirst();
     return row?.first ?? null;
   }
-  /**
-   * FL-829: other members' items, from each shared space this user belongs to and has left on for memories,
-   * taken on this calendar day in an earlier year. One query for every space, at most `perSpace` items from each,
-   * newest first. These are candidates only: what the space itself shows (Locked, sensitive, rule-hidden) is
-   * decided afterwards by the space's own visibility query. The user's own items are left out, as their own
-   * "on this day" memory already has them. No @GenerateSql, as above.
-   */
+
+  /** Fetches up to `perSpace` prior-year "on this day" candidate items from other members in enabled shared spaces. */
   async getSpaceOnThisDayCandidates(
     userId: string,
     { year, month, day }: { year: number; month: number; day: number },
@@ -619,7 +577,6 @@ export class MemoryRepository implements IBulkAsset {
         WHERE album_asset."albumId" = space.id
           AND asset."ownerId" <> ${userId}::uuid
           AND asset."deletedAt" IS NULL
-          -- a memory never shows archived or sensitive items, so they don't take a place in the limit
           AND ${isTimelineVisible('asset')}
           AND asset.is_nsfw IS NOT TRUE
           AND ${libraryScopePredicate(LibraryScope.Personal)}
@@ -639,11 +596,8 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
     return rows;
   }
-  /**
-   * FL-829: a spread of other members' items across one calendar year, from each shared space this user belongs
-   * to and has left on for memories, for that space's year in review. One query for every space; at most `perDay`
-   * items from any one local day and `perMonth` from any one month of each space. Candidates only, as above.
-   */
+
+  /** Fetches a calendar-year spread of candidate items from other members in enabled shared spaces. */
   async getSpaceYearInReviewCandidates(
     userId: string,
     year: number,
@@ -671,7 +625,6 @@ export class MemoryRepository implements IBulkAsset {
           AND space."deletedAt" IS NULL
           AND asset."ownerId" <> ${userId}::uuid
           AND asset."deletedAt" IS NULL
-          -- a memory never shows archived or sensitive items, so they don't take a place in the limit
           AND ${isTimelineVisible('asset')}
           AND asset.is_nsfw IS NOT TRUE
           AND ${libraryScopePredicate(LibraryScope.Personal)}
@@ -693,18 +646,15 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
     return rows;
   }
-  /**
-   * FL-829: memories made from a shared space their owner is no longer in. Reads already hide them the moment
-   * the owner leaves (`memoryInCurrentSpace`); this removes them, saved ones too, since none of their items can
-   * be opened any more. A space switched off for memories keeps its memories, hidden, so switching it back on
-   * brings them back. No @GenerateSql, as above.
-   */
+
+  /** Deletes space-sourced memories previously identified for owners who left their source space. */
   async removeLeftSpaceMemories(ids: string[]): Promise<void> {
     if (ids.length > 0) {
       await this.db.deleteFrom('memory').where('id', 'in', ids).execute();
     }
   }
-  /** FL-829: the memories `removeLeftSpaceMemories` is for, read first so their highlight videos can go too. */
+
+  /** Finds space-sourced memories whose owners are no longer members of the originating space. */
   async getLeftSpaceMemories(): Promise<{ id: string; ownerId: string }[]> {
     const { rows } = await sql<{ id: string; ownerId: string }>`
       SELECT memory.id, memory."ownerId" FROM public.memory
@@ -716,44 +666,36 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
     return rows;
   }
-  /**
-   * Pet stories (FL-58): the photos the owner confirmed each of their named, visible pets in, captured
-   * (owner's local time) inside the window. Timeline photos only, so archived and hidden photos never
-   * reach a story; Locked ones do (FL-195 follow-up), and the story is then hidden while the session is
-   * locked. Only the owner's own pets and own assets are read.
-   */
-  // No @GenerateSql: like getEventStoryCandidates, the snapshot needs a live database.
+
+  /** Lists confirmed photos of an owner's named, visible pets captured within `[from, to]`. */
   getPetStoryCandidates(ownerId: string, from: Date, to: Date) {
-    return (
-      this.db
-        .selectFrom('pet_observation')
-        .innerJoin('pet', 'pet.id', 'pet_observation.petId')
-        .innerJoin('asset', 'asset.id', 'pet_observation.assetId')
-        .select([
-          'pet.id as petId',
-          'pet.name as name',
-          'pet.species as species',
-          'asset.id as assetId',
-          'asset.localDateTime as localDateTime',
-        ])
-        .where('pet.ownerId', '=', ownerId)
-        .where('pet.isHidden', '=', false)
-        .where('pet.name', '!=', '')
-        .where('pet_observation.state', '=', PetObservationState.Confirmed)
-        .where('asset.ownerId', '=', ownerId)
-        // FL-195 follow-up: Locked items make stories too; the story is then hidden while locked
-        .where(isOnTimelineWhateverLock('asset'))
-        .where(libraryScopePredicate(LibraryScope.Personal))
-        .where('asset.deletedAt', 'is', null)
-        // FL-936: a story is of a month; a photo dated to a year or a decade is of none
-        .where('asset.dateAccuracy', 'is', null)
-        .where('asset.localDateTime', '>=', from)
-        .where('asset.localDateTime', '<=', to)
-        .orderBy('asset.localDateTime', 'asc')
-        .execute()
-    );
+    return this.db
+      .selectFrom('pet_observation')
+      .innerJoin('pet', 'pet.id', 'pet_observation.petId')
+      .innerJoin('asset', 'asset.id', 'pet_observation.assetId')
+      .select([
+        'pet.id as petId',
+        'pet.name as name',
+        'pet.species as species',
+        'asset.id as assetId',
+        'asset.localDateTime as localDateTime',
+      ])
+      .where('pet.ownerId', '=', ownerId)
+      .where('pet.isHidden', '=', false)
+      .where('pet.name', '!=', '')
+      .where('pet_observation.state', '=', PetObservationState.Confirmed)
+      .where('asset.ownerId', '=', ownerId)
+      .where(isOnTimelineWhateverLock('asset'))
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.dateAccuracy', 'is', null)
+      .where('asset.localDateTime', '>=', from)
+      .where('asset.localDateTime', '<=', to)
+      .orderBy('asset.localDateTime', 'asc')
+      .execute();
   }
-  /** `petId:month` of every pet story the owner already has in the window, deleted ones included. */
+
+  /** Returns existing `petId:month` keys for pet stories in `[from, to]`. */
   async getPetStoryKeys(ownerId: string, from: Date, to: Date): Promise<Set<string>> {
     const rows = await this.db
       .selectFrom('memory')
@@ -765,9 +707,10 @@ export class MemoryRepository implements IBulkAsset {
       .execute();
     return new Set(rows.map(({ petId, month }) => `${petId}:${month}`));
   }
-  /** The owner's pets a set of pet stories name, as they are now. */
+
+  /** Loads current pet metadata for the owner's pet story subject ids. */
   getStoryPets(ownerId: string, ids: string[]) {
-    const petIds = ids.filter((id) => isUuid(id));
+    const petIds = filterUuids(ids);
     if (petIds.length === 0) {
       return Promise.resolve([]);
     }
@@ -778,9 +721,10 @@ export class MemoryRepository implements IBulkAsset {
       .where('pet.id', 'in', petIds)
       .execute();
   }
-  /** FL-57: the owner's people a set of birthdays and recaps name, as they are now (FL-864: with their dates). */
+
+  /** Loads current person names, visibility, and birth/passing dates for story subject ids. */
   getStoryPeople(ownerId: string, ids: string[]) {
-    const personGroupIds = ids.filter((id) => isUuid(id));
+    const personGroupIds = filterUuids(ids);
     if (personGroupIds.length === 0) {
       return Promise.resolve([]);
     }
@@ -802,31 +746,28 @@ export class MemoryRepository implements IBulkAsset {
       .where('person.personGroupId', 'in', personGroupIds)
       .execute();
   }
-  /**
-   * FL-195 follow-up: which of these items are hidden from a session with these options
-   * (`hiddenFromSession`); an item that no longer exists is not.
-   */
+
+  /** Identifies which asset ids among `assetIds` are hidden from a session under `options`. */
   @GenerateSql({ params: [[DummyValue.UUID], { excludeNsfw: true }] })
   async getHiddenItemIds(assetIds: string[], options: HiddenContentQueryOptions = {}): Promise<Set<string>> {
-    const ids = assetIds.filter((id) => isUuid(id));
-    if (ids.length === 0) {
+    const validIds = filterUuids(assetIds);
+    if (validIds.length === 0) {
       return new Set();
     }
     const rows = await this.db
       .selectFrom('asset')
       .select('asset.id')
-      .where('asset.id', 'in', ids)
+      .where('asset.id', 'in', validIds)
       .where(hiddenFromSession(options, 'asset'))
       .execute();
     return new Set(rows.map(({ id }) => id));
   }
-  // Private highlight exports (FL-62). These live here rather than in their own repository
-  // so the memory service keeps a single collaborator and `BaseService`'s shared dependency
-  // list is untouched.
+
   async createExport(entry: Insertable<MemoryExportTable>) {
     return this.db.insertInto('memory_export').values(entry).returningAll().executeTakeFirstOrThrow();
   }
-  /** Every export read is owner-scoped by construction; there is no unscoped getter. */
+
+  /** Reads an export row scoped strictly to `ownerId`. */
   getExport(id: string, ownerId: string) {
     return this.db
       .selectFrom('memory_export')
@@ -835,10 +776,12 @@ export class MemoryRepository implements IBulkAsset {
       .where('ownerId', '=', ownerId)
       .executeTakeFirst();
   }
-  /** The worker's own read: it has no `AuthDto`, so it reads by id and reports the owner. */
+
+  /** Reads an export row by id for background worker execution. */
   getExportForJob(id: string) {
     return this.db.selectFrom('memory_export').selectAll().where('id', '=', asUuid(id)).executeTakeFirst();
   }
+
   searchExports(
     ownerId: string,
     {
@@ -858,6 +801,7 @@ export class MemoryRepository implements IBulkAsset {
       .orderBy('createdAt', 'desc')
       .execute();
   }
+
   async updateExport(id: string, update: Updateable<MemoryExportTable>) {
     return this.db
       .updateTable('memory_export')
@@ -866,39 +810,37 @@ export class MemoryRepository implements IBulkAsset {
       .returningAll()
       .executeTakeFirst();
   }
-  /**
-   * Moves a run from `pending` to `running` in one statement. A duplicate delivery of the
-   * same queue job, or a worker that restarts while the row still says `running`, therefore
-   * cannot produce two writers for one archive: only the update that matches `pending` wins.
-   */
+
+  /** Atomically transitions a pending export run to running, ensuring a single writer wins. */
   async claimExport(id: string) {
+    const now = new Date();
     return this.db
       .updateTable('memory_export')
       .set({
         status: MemoryExportStatus.Running,
-        startedAt: new Date(),
+        startedAt: now,
         processedAssets: 0,
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where('id', '=', asUuid(id))
       .where('status', '=', MemoryExportStatus.Pending)
       .returningAll()
       .executeTakeFirst();
   }
-  /**
-   * Records the owner's cancel request. It only applies to a run that has not reached a
-   * terminal state, and the worker is what actually finishes the run as cancelled.
-   */
+
+  /** Marks an active or pending export run with a cancellation timestamp. */
   async requestExportCancel(id: string, ownerId: string) {
+    const now = new Date();
     return this.db
       .updateTable('memory_export')
-      .set({ cancelRequestedAt: new Date(), updatedAt: new Date() })
+      .set({ cancelRequestedAt: now, updatedAt: now })
       .where('id', '=', asUuid(id))
       .where('ownerId', '=', ownerId)
       .where('status', 'in', [MemoryExportStatus.Pending, MemoryExportStatus.Running])
       .returningAll()
       .executeTakeFirst();
   }
+
   async deleteExport(id: string, ownerId: string) {
     return this.db
       .deleteFrom('memory_export')
@@ -907,7 +849,8 @@ export class MemoryRepository implements IBulkAsset {
       .returningAll()
       .executeTakeFirst();
   }
-  /** Which of these export ids still have a run row; the rest are archives left by a cascade. */
+
+  /** Returns the subset of export ids that still exist in `memory_export`. */
   async getExistingExportIds(ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) {
       return new Set();
@@ -915,7 +858,8 @@ export class MemoryRepository implements IBulkAsset {
     const rows = await this.db.selectFrom('memory_export').select('id').where('id', 'in', ids).execute();
     return new Set(rows.map(({ id }) => id));
   }
-  /** Highlight runs (FL-194) of the unsaved memories the next `cleanup` deletes. */
+
+  /** Lists highlight export rows belonging to unsaved memories due for expiration cleanup. */
   getHighlightsOfExpiredMemories() {
     return this.db
       .selectFrom('memory_export')
@@ -926,7 +870,8 @@ export class MemoryRepository implements IBulkAsset {
       .where('memory.isSaved', '=', false)
       .execute();
   }
-  /** Runs whose archive has outlived its window, and runs abandoned by a lost worker. */
+
+  /** Finds expired ready exports and stale archive runs eligible for reclamation. */
   getReclaimableExports(now: Date, staleBefore: Date) {
     return this.db
       .selectFrom('memory_export')
@@ -937,49 +882,14 @@ export class MemoryRepository implements IBulkAsset {
           eb.and([
             eb('status', 'in', [MemoryExportStatus.Pending, MemoryExportStatus.Running, MemoryExportStatus.Cancelling]),
             eb('updatedAt', '<=', staleBefore),
-            // a highlight renders as a Studio export, whose lease and sweep recover a lost worker (FL-194)
             eb('format', '=', MemoryExportFormat.Archive),
           ]),
         ]),
       )
       .execute();
   }
-  /**
-   * One memory as a session sees it. `system` is the generator's own read-back of a memory it just
-   * wrote, with every item it holds, Locked or not; it never answers a session.
-   */
-  private getByIdBuilder(id: string, options: MemoryPrivacyOptions = {}, { system = false } = {}) {
-    return this.db
-      .selectFrom('memory')
-      .selectAll('memory')
-      .select(memorySourceSpace())
-      .select((eb) =>
-        jsonArrayFrom(
-          eb
-            .selectFrom('asset')
-            .selectAll('asset')
-            .select(memoryAssetCity)
-            .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
-            .whereRef('memory_asset.memoriesId', '=', 'memory.id')
-            .orderBy('asset.fileCreatedAt', 'asc')
-            .where(system ? isOnTimelineWhateverLock('asset') : isTimelineVisible('asset', options.revealLockedOwnerId))
-            .where('asset.deletedAt', 'is', null)
-            .$call((qb) => withMemoryAssetFilters(qb, options)),
-        ).as('assets'),
-      )
-      .where('id', '=', id)
-      .where('deletedAt', 'is', null)
-      .$if(!system, (qb) =>
-        qb
-          .where((eb) => withoutPrivateOnlyMemories(eb, options))
-          .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options))
-          .where(memoryInCurrentSpace()),
-      );
-  }
-  /**
-   * FL-62: the owner's curation of these memories (hidden, their own title, their item order).
-   * Only the owner's own rows are read; a row for a memory that is gone is never looked up.
-   */
+
+  /** Loads owner curation overrides (hidden flag, custom title, item order) for `memoryIds`. */
   async getCurations(ownerId: string, memoryIds: string[]): Promise<Map<string, MemoryCurationRow>> {
     if (memoryIds.length === 0) {
       return new Map();
@@ -991,21 +901,18 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
     return new Map(rows.map((row) => [row.memoryId, row]));
   }
-  /** FL-62: the ids of the memories the owner hid. */
+
+  /** Returns all memory ids hidden by `ownerId`. */
   async getHiddenMemoryIds(ownerId: string): Promise<string[]> {
-    const { rows } = await sql<{
-      memoryId: string;
-    }>`
+    const { rows } = await sql<{ memoryId: string }>`
       SELECT "memoryId"::text AS "memoryId"
       FROM public.memory_curation
       WHERE "ownerId" = ${ownerId}::uuid AND "hiddenAt" IS NOT NULL
     `.execute(this.db);
     return rows.map(({ memoryId }) => memoryId);
   }
-  /**
-   * FL-62: saves the owner's curation of one memory. Only the given fields change; `undefined`
-   * keeps the stored value. Like every fork-owned writer, it refuses while a handoff runs.
-   */
+
+  /** Upserts partial curation fields for a memory owned by `ownerId`. */
   async setCuration(
     ownerId: string,
     memoryId: string,
@@ -1016,10 +923,11 @@ export class MemoryRepository implements IBulkAsset {
     },
   ): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
-      const setHidden = patch.hidden !== undefined;
-      const setTitle = patch.title !== undefined;
-      const setOrder = patch.assetOrder !== undefined;
+      const hasHidden = patch.hidden !== undefined;
+      const hasTitle = patch.title !== undefined;
+      const hasOrder = patch.assetOrder !== undefined;
       const hiddenAt = patch.hidden ? new Date() : null;
+
       await sql`
         INSERT INTO public.memory_curation ("memoryId", "ownerId", "hiddenAt", title, "assetOrder")
         VALUES (
@@ -1030,15 +938,16 @@ export class MemoryRepository implements IBulkAsset {
           ${patch.assetOrder ?? null}::uuid[]
         )
         ON CONFLICT ("memoryId") DO UPDATE SET
-          "hiddenAt" = CASE WHEN ${setHidden}::boolean THEN excluded."hiddenAt" ELSE memory_curation."hiddenAt" END,
-          title = CASE WHEN ${setTitle}::boolean THEN excluded.title ELSE memory_curation.title END,
-          "assetOrder" = CASE WHEN ${setOrder}::boolean THEN excluded."assetOrder" ELSE memory_curation."assetOrder" END,
+          "hiddenAt" = CASE WHEN ${hasHidden}::boolean THEN excluded."hiddenAt" ELSE memory_curation."hiddenAt" END,
+          title = CASE WHEN ${hasTitle}::boolean THEN excluded.title ELSE memory_curation.title END,
+          "assetOrder" = CASE WHEN ${hasOrder}::boolean THEN excluded."assetOrder" ELSE memory_curation."assetOrder" END,
           "updatedAt" = clock_timestamp()
         WHERE memory_curation."ownerId" = excluded."ownerId"
       `.execute(tx);
     });
   }
-  /** FL-62: curation rows whose memory no longer exists, removed by the memories cleanup job. */
+
+  /** Removes orphaned curation records whose parent memory no longer exists. */
   async cleanupCurations(): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
       await sql`
@@ -1047,7 +956,8 @@ export class MemoryRepository implements IBulkAsset {
       `.execute(tx);
     });
   }
-  /** FL-62: the owner's "show less" rules, oldest first. */
+
+  /** Lists an account's "show less" memory rules ordered oldest first. */
   async getShowLess(userId: string): Promise<MemoryShowLessRow[]> {
     const { rows } = await sql<MemoryShowLessRow>`
       SELECT kind, value, "createdAt"
@@ -1057,6 +967,7 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
     return rows;
   }
+
   async addShowLess(userId: string, kind: string, value: string): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
       await sql`
@@ -1066,6 +977,7 @@ export class MemoryRepository implements IBulkAsset {
       `.execute(tx);
     });
   }
+
   async removeShowLess(userId: string, kind: string, value: string): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
       await sql`
@@ -1074,10 +986,8 @@ export class MemoryRepository implements IBulkAsset {
       `.execute(tx);
     });
   }
-  /**
-   * FL-62: the owner's named people and pets, not hidden, whose birth date falls on one of these
-   * `MM-DD` days, and (FL-864) the people whose date of passing does. Only the owner's own rows are read.
-   */
+
+  /** Finds an owner's visible named people and pets whose full-precision birth or passing date matches `monthDays`. */
   async getBirthdaySubjects(ownerId: string, monthDays: string[]): Promise<BirthdaySubject[]> {
     if (monthDays.length === 0) {
       return [];
@@ -1091,7 +1001,6 @@ export class MemoryRepository implements IBulkAsset {
       LEFT JOIN person_profile
         ON person_profile."ownerId" = person."ownerId" AND person_profile."personId" = person."personGroupId"
       WHERE person."ownerId" = ${ownerId}::uuid AND person."isHidden" = false AND person.name <> ''
-        -- FL-1814: a date known only to the month or the year has no day to remember
         AND (
           (to_char(person."birthDate", 'MM-DD') = ANY(${monthDays}::text[])
             AND person_profile."birthDatePrecision" IS NULL)
@@ -1107,12 +1016,8 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
     return rows;
   }
-  /**
-   * FL-62: the owner's own timeline photos and videos of one of their people or pets, oldest
-   * first, optionally within a local-time window. Only items with a preview, never archived or
-   * trashed ones; Locked ones count too (FL-195 follow-up), and the memory is then hidden while the
-   * session is locked. A person counts only through the owner's own person row.
-   */
+
+  /** Lists timeline previewed assets depicting one of the owner's people or pets, optionally within a date window. */
   getSubjectAssets(
     ownerId: string,
     subject: 'person' | 'pet',
@@ -1121,14 +1026,8 @@ export class MemoryRepository implements IBulkAsset {
       from: Date;
       to: Date;
     },
-    /** FL-880: only items on the open timeline, never Locked ones (a Locked item still stores `timeline`) */
     timelineOnly = false,
-  ): Promise<
-    {
-      id: string;
-      localDateTime: Date;
-    }[]
-  > {
+  ): Promise<{ id: string; localDateTime: Date }[]> {
     return this.db
       .selectFrom('asset')
       .select(['asset.id', 'asset.localDateTime'])
@@ -1138,8 +1037,8 @@ export class MemoryRepository implements IBulkAsset {
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where('asset.deletedAt', 'is', null)
       .where((eb) =>
-        eb.exists((qb) =>
-          qb
+        eb.exists((subEb) =>
+          subEb
             .selectFrom('asset_file')
             .whereRef('asset_file.assetId', '=', 'asset.id')
             .where('asset_file.type', '=', AssetFileType.Preview),
@@ -1147,8 +1046,8 @@ export class MemoryRepository implements IBulkAsset {
       )
       .where((eb) =>
         subject === 'person'
-          ? eb.exists((qb) =>
-              qb
+          ? eb.exists((subEb) =>
+              subEb
                 .selectFrom('asset_face')
                 .innerJoin('person', (join) =>
                   join
@@ -1160,8 +1059,8 @@ export class MemoryRepository implements IBulkAsset {
                 .where('asset_face.isVisible', '=', true)
                 .where('asset_face.personGroupId', '=', subjectId),
             )
-          : eb.exists((qb) =>
-              qb
+          : eb.exists((subEb) =>
+              subEb
                 .selectFrom('pet_observation')
                 .innerJoin('pet', 'pet.id', 'pet_observation.petId')
                 .whereRef('pet_observation.assetId', '=', 'asset.id')
@@ -1170,39 +1069,22 @@ export class MemoryRepository implements IBulkAsset {
                 .where('pet.id', '=', subjectId),
             ),
       )
-      .$if(!!window, (qb) =>
+      .$if(Boolean(window), (qb) =>
         qb.where('asset.localDateTime', '>=', window!.from).where('asset.localDateTime', '<', window!.to),
       )
       .orderBy('asset.localDateTime', 'asc')
       .limit(5000)
       .execute();
   }
-  /**
-   * FL-62: the owner's named, visible people and pets with at least `minAssets` of the owner's
-   * timeline items in a local-time window, most items first.
-   */
+
+  /** Ranks an owner's visible named people and pets with at least `minAssets` timeline items inside `window`. */
   async getRecapSubjects(
     ownerId: string,
-    window: {
-      from: Date;
-      to: Date;
-    },
+    window: { from: Date; to: Date },
     minAssets: number,
     limit: number,
-  ): Promise<
-    {
-      subject: 'person' | 'pet';
-      id: string;
-      name: string;
-      count: number;
-    }[]
-  > {
-    const { rows } = await sql<{
-      subject: 'person' | 'pet';
-      id: string;
-      name: string;
-      count: number;
-    }>`
+  ): Promise<{ subject: 'person' | 'pet'; id: string; name: string; count: number }[]> {
+    const { rows } = await sql<{ subject: 'person' | 'pet'; id: string; name: string; count: number }>`
       SELECT * FROM (
         SELECT 'person' AS subject, person."personGroupId"::text AS id, person.name, count(DISTINCT asset.id)::int AS count
         FROM person
@@ -1232,10 +1114,8 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
     return rows;
   }
-  /**
-   * FL-62: the owner's memories of one type whose data names this subject, for duplicate suppression. A
-   * birthday and the anniversary of a passing (FL-864) in the same year are told apart by `deathAnniversary`.
-   */
+
+  /** Checks whether an owner already has a non-occasion subject memory for `(type, subjectId, year, deathAnniversary)`. */
   async hasSubjectMemory(
     ownerId: string,
     type: MemoryType,
@@ -1251,13 +1131,13 @@ export class MemoryRepository implements IBulkAsset {
       .where(sql`"memory"."data"->>'subjectId'`, '=', subjectId)
       .where(sql`("memory"."data"->>'year')::int`, '=', year)
       .where(sql`coalesce(("memory"."data"->>'deathAnniversary')::boolean, false)`, '=', deathAnniversary)
-      // FL-880: a Mother's Day memory is a recap too, and must not stand in for the person's yearly one
       .where('memory.occasion', 'is', null)
       .limit(1)
       .executeTakeFirst();
-    return !!row;
+    return Boolean(row);
   }
-  /** FL-880: whether this owner already has this occasion's memory of this person this year, deleted or not. */
+
+  /** Checks whether an owner already has an occasion recap for `(occasion, subjectId, year)`. */
   async hasOccasionMemory(ownerId: string, occasion: string, subjectId: string, year: number): Promise<boolean> {
     const row = await this.db
       .selectFrom('memory')
@@ -1269,28 +1149,60 @@ export class MemoryRepository implements IBulkAsset {
       .where(sql`("memory"."data"->>'year')::int`, '=', year)
       .limit(1)
       .executeTakeFirst();
-    return !!row;
+    return Boolean(row);
   }
-  /** FL-62: names of the owner's own people or pets among these ids; another owner's never match. */
+
+  /** Maps valid owner-scoped person or pet ids to their current display names. */
   async getOwnSubjectNames(ownerId: string, subject: 'person' | 'pet', ids: string[]): Promise<Map<string, string>> {
-    const valid = ids.filter((id) => isUuid(id));
-    if (valid.length === 0) {
+    const validIds = filterUuids(ids);
+    if (validIds.length === 0) {
       return new Map();
     }
+
     const rows =
       subject === 'person'
         ? await this.db
             .selectFrom('person')
             .select(['person.personGroupId as id', 'person.name'])
             .where('person.ownerId', '=', ownerId)
-            .where('person.personGroupId', 'in', valid)
+            .where('person.personGroupId', 'in', validIds)
             .execute()
         : await this.db
             .selectFrom('pet')
             .select(['pet.id', 'pet.name'])
             .where('pet.ownerId', '=', ownerId)
-            .where('pet.id', 'in', valid)
+            .where('pet.id', 'in', validIds)
             .execute();
+
     return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
+  private buildGetByIdQuery(id: string, options: MemoryPrivacyOptions = {}, { system = false } = {}) {
+    return this.db
+      .selectFrom('memory')
+      .selectAll('memory')
+      .select(selectSourceSpace())
+      .select((eb) =>
+        jsonArrayFrom(
+          eb
+            .selectFrom('asset')
+            .selectAll('asset')
+            .select(selectAssetCity)
+            .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
+            .whereRef('memory_asset.memoriesId', '=', 'memory.id')
+            .orderBy('asset.fileCreatedAt', 'asc')
+            .where(system ? isOnTimelineWhateverLock('asset') : isTimelineVisible('asset', options.revealLockedOwnerId))
+            .where('asset.deletedAt', 'is', null)
+            .$call((qb) => applyMemoryAssetVisibilityFilters(qb, options)),
+        ).as('assets'),
+      )
+      .where('id', '=', id)
+      .where('deletedAt', 'is', null)
+      .$if(!system, (qb) =>
+        qb
+          .where((eb) => excludeFullyPrivateMemories(eb, options))
+          .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options))
+          .where(memoryInCurrentSpace()),
+      );
   }
 }

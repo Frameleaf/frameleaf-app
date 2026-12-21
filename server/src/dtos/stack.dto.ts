@@ -5,6 +5,10 @@ import { AssetResponseSchema, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { getLockedOwnerId, isLockedAssetRow } from 'src/utils/locked-visibility.js';
 
+// ============================================================================
+// Stack Request & Response Schemas
+// ============================================================================
+
 const StackSearchSchema = z
   .object({
     primaryAssetId: z.uuidv4().optional().describe('Filter by primary asset ID'),
@@ -28,42 +32,58 @@ const StackResponseSchema = z
     id: z.uuidv4().describe('Stack ID'),
     primaryAssetId: z.uuidv4().describe('Primary asset ID'),
     assets: z.array(AssetResponseSchema),
-    // always sent; optional in the schema so clients built before FL-953 keep compiling
+    // Always emitted at runtime; kept optional in the schema for backward client compatibility.
     isAutomatic: z.boolean().optional().describe('Whether automatic burst stacking made this stack'),
   })
   .describe('Stack response')
   .meta({ id: 'StackResponseDto' });
+
+// ============================================================================
+// DTO Classes
+// ============================================================================
 
 export class StackSearchDto extends createZodDto(StackSearchSchema) {}
 export class StackCreateDto extends createZodDto(StackCreateSchema) {}
 export class StackUpdateDto extends createZodDto(StackUpdateSchema) {}
 export class StackResponseDto extends createZodDto(StackResponseSchema) {}
 
-export const mapStack = (stack: Stack, { auth }: { auth?: AuthDto }) => {
-  // Defense in depth (FL-34): the stack reads already leave out Locked media the viewer may not see,
-  // including any stack whose primary is Locked. A Locked member still never maps for anyone but its
-  // owner in an elevated session.
-  const lockedOwnerId = auth ? getLockedOwnerId(auth) : undefined;
-  const primary: Stack['assets'] = [];
-  const others: Stack['assets'] = [];
-  const assets = stack.assets;
-  const length = assets.length;
-  for (let index = 0; index < length; index++) {
-    // Match native filter's treatment of sparse arrays.
-    if (!(index in assets)) {
+// ============================================================================
+// Mappers
+// ============================================================================
+
+function collectVisibleStackAssets(stack: Stack, auth?: AuthDto): Stack['assets'] {
+  const elevatedOwnerId = auth ? getLockedOwnerId(auth) : undefined;
+  const primaryAssets: Stack['assets'] = [];
+  const memberAssets: Stack['assets'] = [];
+
+  for (let i = 0; i < stack.assets.length; i++) {
+    // Preserve sparse-array skipping semantics.
+    if (!(i in stack.assets)) {
       continue;
     }
-    const asset = assets[index];
-    if (isLockedAssetRow(asset) && asset.ownerId !== lockedOwnerId) {
+
+    const item = stack.assets[i];
+    if (isLockedAssetRow(item) && item.ownerId !== elevatedOwnerId) {
       continue;
     }
-    (asset.id === stack.primaryAssetId ? primary : others).push(asset);
+
+    if (item.id === stack.primaryAssetId) {
+      primaryAssets.push(item);
+    } else {
+      memberAssets.push(item);
+    }
   }
+
+  return [...primaryAssets, ...memberAssets];
+}
+
+export const mapStack = (stack: Stack, { auth }: { auth?: AuthDto }) => {
+  const orderedAssets = collectVisibleStackAssets(stack, auth);
 
   return {
     id: stack.id,
     primaryAssetId: stack.primaryAssetId,
-    assets: [...primary, ...others].map((asset) => mapAsset(asset, { auth })),
+    assets: orderedAssets.map((asset) => mapAsset(asset, { auth })),
     isAutomatic: stack.isAutomatic ?? false,
   };
 };

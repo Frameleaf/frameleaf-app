@@ -39,9 +39,13 @@ import { sendFile } from 'src/utils/file.js';
 @Controller('search')
 export class SearchController {
   constructor(
-    private service: SearchService,
-    private logger: LoggingRepository,
+    private readonly searchService: SearchService,
+    private readonly logger: LoggingRepository,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Metadata, Facets, Histograms & Asset Queries
+  // ---------------------------------------------------------------------------
 
   @Post('metadata')
   @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
@@ -51,8 +55,8 @@ export class SearchController {
     description: 'Search for assets based on various metadata criteria.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchAssets(@Auth() auth: AuthDto, @Body() dto: MetadataSearchDto): Promise<SearchResponseDto> {
-    return this.service.searchMetadata(auth, dto);
+  searchAssets(@Auth() auth: AuthDto, @Body() body: MetadataSearchDto): Promise<SearchResponseDto> {
+    return this.searchService.searchMetadata(auth, body);
   }
 
   @Post('statistics')
@@ -63,8 +67,11 @@ export class SearchController {
     description: 'Retrieve statistical data about assets based on search criteria, such as the total matching count.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchAssetStatistics(@Auth() auth: AuthDto, @Body() dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
-    return this.service.searchStatistics(auth, dto);
+  searchAssetStatistics(
+    @Auth() auth: AuthDto,
+    @Body() body: StatisticsSearchDto,
+  ): Promise<SearchStatisticsResponseDto> {
+    return this.searchService.searchStatistics(auth, body);
   }
 
   @Post('facets')
@@ -76,8 +83,8 @@ export class SearchController {
       "Count the assets a metadata search body matches by people, media type, places, cameras, lenses, rating, favorites and tags. People and tags are the caller's own.",
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  searchFacets(@Auth() auth: AuthDto, @Body() dto: SearchFacetsDto): Promise<SearchFacetsResponseDto> {
-    return this.service.searchFacets(auth, dto);
+  searchFacets(@Auth() auth: AuthDto, @Body() body: SearchFacetsDto): Promise<SearchFacetsResponseDto> {
+    return this.searchService.searchFacets(auth, body);
   }
 
   @Post('histogram')
@@ -89,20 +96,8 @@ export class SearchController {
       'Count the assets a metadata search body matches per local capture day, month or year. The buckets add up to the POST /search/statistics total for the same body.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  searchHistogram(@Auth() auth: AuthDto, @Body() dto: SearchHistogramDto): Promise<SearchHistogramResponseDto> {
-    return this.service.searchHistogram(auth, dto);
-  }
-
-  @Post('smart/statistics')
-  @Authenticated({ permission: Permission.AssetRead })
-  @HttpCode(HttpStatus.OK)
-  @Endpoint({
-    summary: 'Smart search statistics',
-    description: 'How many results a smart search body has, counted up to 1000 and flagged when capped.',
-    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
-  })
-  searchSmartStatistics(@Auth() auth: AuthDto, @Body() dto: SmartSearchDto): Promise<SmartSearchStatisticsResponseDto> {
-    return this.service.searchSmartStatistics(auth, dto);
+  searchHistogram(@Auth() auth: AuthDto, @Body() body: SearchHistogramDto): Promise<SearchHistogramResponseDto> {
+    return this.searchService.searchHistogram(auth, body);
   }
 
   @Post('random')
@@ -113,8 +108,8 @@ export class SearchController {
     description: 'Retrieve a random selection of assets based on the provided criteria.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchRandom(@Auth() auth: AuthDto, @Body() dto: RandomSearchDto): Promise<AssetResponseDto[]> {
-    return this.service.searchRandom(auth, dto);
+  searchRandom(@Auth() auth: AuthDto, @Body() body: RandomSearchDto): Promise<AssetResponseDto[]> {
+    return this.searchService.searchRandom(auth, body);
   }
 
   @Post('large-assets')
@@ -125,9 +120,13 @@ export class SearchController {
     description: 'Search for assets that are considered large based on specified criteria.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchLargeAssets(@Auth() auth: AuthDto, @Query() dto: LargeAssetSearchDto): Promise<AssetResponseDto[]> {
-    return this.service.searchLargeAssets(auth, dto);
+  searchLargeAssets(@Auth() auth: AuthDto, @Query() query: LargeAssetSearchDto): Promise<AssetResponseDto[]> {
+    return this.searchService.searchLargeAssets(auth, query);
   }
+
+  // ---------------------------------------------------------------------------
+  // Semantic & Natural Language Search
+  // ---------------------------------------------------------------------------
 
   @Post('smart')
   @Authenticated({ permission: Permission.AssetRead })
@@ -137,8 +136,23 @@ export class SearchController {
     description: 'Perform a smart search for assets by using machine learning vectors to determine relevance.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchSmart(@Auth() auth: AuthDto, @Body() dto: SmartSearchDto): Promise<SearchResponseDto> {
-    return this.service.searchSmart(auth, dto);
+  searchSmart(@Auth() auth: AuthDto, @Body() body: SmartSearchDto): Promise<SearchResponseDto> {
+    return this.searchService.searchSmart(auth, body);
+  }
+
+  @Post('smart/statistics')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Smart search statistics',
+    description: 'How many results a smart search body has, counted up to 1000 and flagged when capped.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  searchSmartStatistics(
+    @Auth() auth: AuthDto,
+    @Body() body: SmartSearchDto,
+  ): Promise<SmartSearchStatisticsResponseDto> {
+    return this.searchService.searchSmartStatistics(auth, body);
   }
 
   @Post('ask')
@@ -149,9 +163,13 @@ export class SearchController {
     description: 'Interpret a natural language query locally and search assets with existing search primitives.',
     history: new HistoryBuilder().added('v2.7.0'),
   })
-  askSearch(@Auth() auth: AuthDto, @Body() dto: AskSearchDto): Promise<AskSearchResponseDto> {
-    return this.service.askSearch(auth, dto);
+  askSearch(@Auth() auth: AuthDto, @Body() body: AskSearchDto): Promise<AskSearchResponseDto> {
+    return this.searchService.askSearch(auth, body);
   }
+
+  // ---------------------------------------------------------------------------
+  // Explore, People, Places, Landmarks & Typeahead Suggestions
+  // ---------------------------------------------------------------------------
 
   @Get('explore')
   @Authenticated({ permission: Permission.AssetRead })
@@ -161,7 +179,7 @@ export class SearchController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getExploreData(@Auth() auth: AuthDto): Promise<SearchExploreResponseDto[]> {
-    return this.service.getExploreData(auth);
+    return this.searchService.getExploreData(auth);
   }
 
   @Get('person')
@@ -171,8 +189,8 @@ export class SearchController {
     description: 'Search for people by name.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchPerson(@Auth() auth: AuthDto, @Query() dto: SearchPeopleDto): Promise<PersonResponseDto[]> {
-    return this.service.searchPerson(auth, dto);
+  searchPerson(@Auth() auth: AuthDto, @Query() query: SearchPeopleDto): Promise<PersonResponseDto[]> {
+    return this.searchService.searchPerson(auth, query);
   }
 
   @Get('places')
@@ -182,8 +200,8 @@ export class SearchController {
     description: 'Search for places by name.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchPlaces(@Auth() auth: AuthDto, @Query() dto: SearchPlacesDto): Promise<PlacesResponseDto[]> {
-    return this.service.searchPlaces(auth, dto);
+  searchPlaces(@Auth() auth: AuthDto, @Query() query: SearchPlacesDto): Promise<PlacesResponseDto[]> {
+    return this.searchService.searchPlaces(auth, query);
   }
 
   @Get('cities')
@@ -195,7 +213,7 @@ export class SearchController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getAssetsByCity(@Auth() auth: AuthDto): Promise<AssetResponseDto[]> {
-    return this.service.getAssetsByCity(auth);
+    return this.searchService.getAssetsByCity(auth);
   }
 
   @Get('cities/counts')
@@ -207,7 +225,7 @@ export class SearchController {
     history: new HistoryBuilder().added('v3'),
   })
   getCityAssetCounts(@Auth() auth: AuthDto): Promise<SearchCityCountResponseDto[]> {
-    return this.service.getCityAssetCounts(auth);
+    return this.searchService.getCityAssetCounts(auth);
   }
 
   @Get('landmarks')
@@ -219,7 +237,7 @@ export class SearchController {
     history: new HistoryBuilder().added('v3'),
   })
   getVisitedLandmarks(@Auth() auth: AuthDto): Promise<SearchLandmarkResponseDto[]> {
-    return this.service.getVisitedLandmarks(auth);
+    return this.searchService.getVisitedLandmarks(auth);
   }
 
   @Get('landmarks/:id/icon')
@@ -231,8 +249,12 @@ export class SearchController {
       "Retrieve a landmark's own brand icon as a square PNG. Only landmarks whose `icon` is present have one; for the rest this is 404 and the client shows the icon for the landmark's kind.",
     history: new HistoryBuilder().added('v3'),
   })
-  async getLandmarkIcon(@Res() res: Response, @Next() next: NextFunction, @Param() { id }: LandmarkIconParamDto) {
-    await sendFile(res, next, () => Promise.resolve(this.service.getLandmarkIcon(id)), this.logger);
+  async getLandmarkIcon(
+    @Res() res: Response,
+    @Next() next: NextFunction,
+    @Param() params: LandmarkIconParamDto,
+  ): Promise<void> {
+    await sendFile(res, next, () => Promise.resolve(this.searchService.getLandmarkIcon(params.id)), this.logger);
   }
 
   @Get('suggestions')
@@ -243,8 +265,8 @@ export class SearchController {
       'Retrieve search suggestions based on partial input. This endpoint is used for typeahead search features.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getSearchSuggestions(@Auth() auth: AuthDto, @Query() dto: SearchSuggestionRequestDto): Promise<string[]> {
-    // TODO fix open api generation to indicate that results can be nullable
-    return this.service.getSearchSuggestions(auth, dto) as Promise<string[]>;
+  getSearchSuggestions(@Auth() auth: AuthDto, @Query() query: SearchSuggestionRequestDto): Promise<string[]> {
+    // Response schema models suggestions as string[]; nullable entries are handled by clients.
+    return this.searchService.getSearchSuggestions(auth, query) as Promise<string[]>;
   }
 }

@@ -10,7 +10,6 @@ import { buddyBackupCommand } from 'src/utils/buddy-backup-offline.js';
 import { BuddyRecoveryFiles, readBuddyRecovery } from 'src/utils/buddy-backup-recovery.js';
 import { finalizeBuddyBootBinding, loadBuddyBootBinding } from 'src/utils/buddy-boot-binding.js';
 import { type BuddyBootConfiguration, stageBuddyBootConfiguration } from 'src/utils/buddy-boot-configuration.js';
-import { ENV_ALIASES } from 'src/utils/env-aliases.js';
 import { EnvSchema } from 'src/utils/environment-schema.js';
 
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -98,7 +97,6 @@ describe('Replacement-local Buddy boot authority', () => {
 
   beforeEach(async () => {
     for (const key of Object.keys(EnvSchema.shape)) vi.stubEnv(key, undefined);
-    for (const { legacy } of ENV_ALIASES) vi.stubEnv(legacy, undefined);
     root = await realpath(await mkdtemp(join(tmpdir(), 'buddy-boot-binding-')));
     await chmod(root, 0o700);
     identity = join(root, 'identity');
@@ -155,9 +153,8 @@ describe('Replacement-local Buddy boot authority', () => {
     expect(JSON.stringify(process.env) === JSON.stringify({ ...before, FRAMELEAF_PORT: '2391' })).toBe(true);
   });
 
-  it.each(['process', 'thread'] as const)('passes validated and cleared values to fresh %s workers', async (kind) => {
-    vi.stubEnv('FRAMELEAF_PORT', undefined);
-    vi.stubEnv('IMMICH_PORT', '2491');
+  it.each(['process', 'thread'] as const)('passes validated values to fresh %s workers', async (kind) => {
+    vi.stubEnv('FRAMELEAF_PORT', '2491');
     await loadBuddyBootBinding();
     const workerFile = join(root, 'observe-environment.mjs');
     await writeFile(
@@ -165,7 +162,6 @@ describe('Replacement-local Buddy boot authority', () => {
       `import { parentPort } from 'node:worker_threads';
 const result = {
   selected: process.env.FRAMELEAF_PORT === '2391',
-  aliasCleared: process.env.IMMICH_PORT === undefined,
   replacementSecret: process.env.DB_PASSWORD === 'synthetic-replacement-database-secret',
 };
 if (parentPort) {
@@ -192,7 +188,7 @@ if (parentPort) {
           once(worker, 'message', { signal }),
           once(worker, 'exit', { signal }),
         ]);
-        expect(result).toEqual({ selected: true, aliasCleared: true, replacementSecret: true });
+        expect(result).toEqual({ selected: true, replacementSecret: true });
         expect(code).toBe(0);
       } finally {
         if (worker instanceof Worker) await worker.terminate();
@@ -283,22 +279,18 @@ if (parentPort) {
     expect(process.env.FRAMELEAF_PORT).toBe('2391');
   });
 
-  it('preserves effective local aliases in keep mode and removes them in replace/unset mode', async () => {
-    vi.stubEnv('FRAMELEAF_PORT', undefined);
-    vi.stubEnv('IMMICH_PORT', '2284');
+  it('preserves effective local values in keep mode and updates or clears them in replace/unset mode', async () => {
+    vi.stubEnv('FRAMELEAF_PORT', '2284');
     await prepare('keep');
     await loadBuddyBootBinding();
-    expect(process.env.IMMICH_PORT).toBe('2284');
-    expect(process.env.FRAMELEAF_PORT).toBeUndefined();
-    vi.stubEnv('IMMICH_PORT', undefined);
+    expect(process.env.FRAMELEAF_PORT).toBe('2284');
+    vi.stubEnv('FRAMELEAF_PORT', undefined);
     await loadBuddyBootBinding();
     expect(process.env.FRAMELEAF_PORT).toBe('2391');
-    vi.stubEnv('FRAMELEAF_PORT', undefined);
-    vi.stubEnv('IMMICH_PORT', '2284');
+    vi.stubEnv('FRAMELEAF_PORT', '2284');
     await prepare('replace');
     await loadBuddyBootBinding();
     expect(process.env.FRAMELEAF_PORT).toBe('2391');
-    expect(process.env.IMMICH_PORT).toBeUndefined();
     configuration.entries = [{ key: 'FRAMELEAF_PORT', state: 'unset' }];
     await prepare('replace');
     await loadBuddyBootBinding();
@@ -457,9 +449,9 @@ if (parentPort) {
       await saveBinding();
     };
 
-    it('admits the original roots after fenced completion and clears the media alias on ordinary boot', async () => {
+    it('admits the original roots after fenced completion and replaces the media location on ordinary boot', async () => {
       await prepareMounts();
-      vi.stubEnv('IMMICH_MEDIA_LOCATION', join(root, 'replacement-media'));
+      vi.stubEnv('FRAMELEAF_MEDIA_LOCATION', join(root, 'replacement-media'));
       await marker();
       await saveBinding({ state: 'request' });
       const before = JSON.stringify(process.env);
@@ -473,7 +465,6 @@ if (parentPort) {
       await rm(join(identity, 'buddy', 'recovery-active.json'));
       await loadBuddyBootBinding();
       expect(process.env.FRAMELEAF_MEDIA_LOCATION).toBe(join(root, 'media'));
-      expect(process.env.IMMICH_MEDIA_LOCATION).toBeUndefined();
       expect(process.env.FRAMELEAF_PORT).toBe('2391');
       expect(process.env.FRAMELEAF_IDENTITY_DIR).toBe(identity);
       expect(process.env.DB_PASSWORD).toBe('synthetic-replacement-database-secret');
@@ -481,13 +472,13 @@ if (parentPort) {
       expect(process.env.FRAMELEAF_MEDIA_LOCATION).toBe(join(root, 'media'));
     });
 
-    it('keeps an effective local media alias only when it names the original root', async () => {
+    it('keeps an effective local media location only when it names the original root', async () => {
       await prepareMounts('keep');
-      vi.stubEnv('IMMICH_MEDIA_LOCATION', join(root, 'media'));
+      vi.stubEnv('FRAMELEAF_MEDIA_LOCATION', join(root, 'media'));
       const before = JSON.stringify(process.env);
       await loadBuddyBootBinding();
       expect(JSON.stringify(process.env)).toBe(before);
-      vi.stubEnv('IMMICH_MEDIA_LOCATION', join(root, 'wrong-root'));
+      vi.stubEnv('FRAMELEAF_MEDIA_LOCATION', join(root, 'wrong-root'));
       const wrong = JSON.stringify(process.env);
       await expect(loadBuddyBootBinding()).rejects.toThrow('Invalid replacement-local Buddy boot authority');
       expect(JSON.stringify(process.env)).toBe(wrong);
@@ -665,8 +656,8 @@ if (parentPort) {
       'restores the admitted profile for fresh %s workers and restarts',
       async (kind) => {
         await prepareWorkers();
-        vi.stubEnv('IMMICH_WORKERS_INCLUDE', 'api');
-        vi.stubEnv('IMMICH_WORKERS_EXCLUDE', 'edge');
+        vi.stubEnv('FRAMELEAF_WORKERS_INCLUDE', 'api');
+        vi.stubEnv('FRAMELEAF_WORKERS_EXCLUDE', 'edge');
         const before = { ...process.env };
         await loadBuddyBootBinding();
         const expected: NodeJS.ProcessEnv = {
@@ -674,8 +665,6 @@ if (parentPort) {
           FRAMELEAF_WORKERS_INCLUDE: 'api,microservices,edge',
           FRAMELEAF_WORKERS_EXCLUDE: 'api',
         };
-        delete expected.IMMICH_WORKERS_INCLUDE;
-        delete expected.IMMICH_WORKERS_EXCLUDE;
         expect(JSON.stringify(process.env) === JSON.stringify(expected)).toBe(true);
         const workerFile = join(root, 'observe-worker-profile.mjs');
         await writeFile(
@@ -723,11 +712,11 @@ if (parentPort) {
 
     it('keeps the whole local worker profile when either local input is present', async () => {
       await prepareWorkers('keep');
-      vi.stubEnv('IMMICH_WORKERS_INCLUDE', 'api');
+      vi.stubEnv('FRAMELEAF_WORKERS_INCLUDE', 'api');
       const before = JSON.stringify(process.env);
       await loadBuddyBootBinding();
       expect(JSON.stringify(process.env)).toBe(before);
-      vi.stubEnv('IMMICH_WORKERS_INCLUDE', undefined);
+      vi.stubEnv('FRAMELEAF_WORKERS_INCLUDE', undefined);
       await loadBuddyBootBinding();
       expect(process.env.FRAMELEAF_WORKERS_INCLUDE).toBe('api,microservices,edge');
       expect(process.env.FRAMELEAF_WORKERS_EXCLUDE).toBe('api');
@@ -737,12 +726,12 @@ if (parentPort) {
       configuration.entries.push(...workerKeys.map((key) => ({ key, state: 'unset' as const })));
       await prepare('replace', workerKeys, 'server');
       await saveBinding({ workerService: 'supervisor' });
-      vi.stubEnv('IMMICH_WORKERS_INCLUDE', 'api');
-      vi.stubEnv('IMMICH_WORKERS_EXCLUDE', 'edge');
+      vi.stubEnv('FRAMELEAF_WORKERS_INCLUDE', 'api');
+      vi.stubEnv('FRAMELEAF_WORKERS_EXCLUDE', 'edge');
       await loadBuddyBootBinding();
       const { parseWorkerSelection } = await import('src/utils/environment-values.js');
       expect(parseWorkerSelection(process.env)).toEqual(['api', 'microservices', 'edge']);
-      for (const key of [...workerKeys, 'IMMICH_WORKERS_INCLUDE', 'IMMICH_WORKERS_EXCLUDE']) {
+      for (const key of workerKeys) {
         expect(process.env[key]).toBeUndefined();
       }
     });

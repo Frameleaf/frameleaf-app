@@ -1,79 +1,52 @@
 ---
 sidebar_position: 10
+title: Requirements
 ---
 
-# Requirements
+# System Requirements
 
-Hardware and software requirements for Frameleaf:
+Review these hardware, operating system, and Docker prerequisites before deploying Frameleaf.
 
-## Hardware
+## Host hardware and operating system
 
-- **OS**: Recommended Linux or \*nix 64-bit operating system (Ubuntu, Debian, etc).
-  - Non-Linux OSes tend to provide a poor Docker experience and are strongly discouraged.
-    Our ability to assist with setup or troubleshooting on non-Linux OSes will be severely reduced.
-    If you still want to try to use a non-Linux OS, you can set it up as follows:
-    - Windows: [Docker Desktop on Windows](https://docs.docker.com/desktop/install/windows-install/) or [WSL 2](https://docs.docker.com/desktop/wsl/).
-    - macOS: [Docker Desktop on Mac](https://docs.docker.com/desktop/install/mac-install/).
-  - Frameleaf runs well in a virtualized environment when running in a full virtual machine.
-    The use of Docker in LXC containers is [not recommended](https://pve.proxmox.com/wiki/Linux_Container), but may be possible for advanced users.
-    If you have issues, we recommend that you switch to a supported VM deployment.
-- **RAM**: Minimum 6GB, recommended 8GB.
-- **CPU**: Minimum 2 cores, recommended 4 cores.
-  - Frameleaf runs on the `amd64` and `arm64` platforms.
-    The machine learning container on `amd64` requires the `>= x86-64-v2` [microarchitecture level](https://en.wikipedia.org/wiki/X86-64#Microarchitecture_levels).
-    Most CPUs released since ~2012 support this microarchitecture.
-    If you are using a virtual machine, ensure you have selected a [supported microarchitecture](https://pve.proxmox.com/pve-docs/chapter-qm.html#_qemu_cpu_types).
-- **Storage**: Recommended Unix-compatible filesystem (EXT4, ZFS, APFS, etc.) with support for user/group ownership and permissions.
-  - The generation of thumbnails and transcoded video can increase the size of the photo library by 10-20% on average.
+- **Operating system** — a 64-bit Linux distribution (such as Debian or Ubuntu) is strongly recommended.
+  - Running Docker on Windows or macOS introduces extra filesystem and networking layers and offers limited troubleshooting options; if required, use [Docker Desktop for Windows](https://docs.docker.com/desktop/install/windows-install/) (or [WSL 2](https://docs.docker.com/desktop/wsl/)) or [Docker Desktop for Mac](https://docs.docker.com/desktop/install/mac-install/).
+  - Full virtual machines work well. Running Docker inside LXC containers is [discouraged by Proxmox](https://pve.proxmox.com/wiki/Linux_Container) and unsupported if issues arise—prefer a dedicated VM.
+- **Memory (RAM)** — minimum **6 GB**, recommended **8 GB or more**. On 4 GB hosts, disable machine-learning features to keep uploads responsive.
+- **Processor (CPU)** — minimum **2 cores**, recommended **4+ cores** on `amd64` or `arm64`.
+  - On `amd64`, the machine-learning container requires at least [`x86-64-v2`](https://en.wikipedia.org/wiki/X86-64#Microarchitecture_levels) (most CPUs released since ~2012). Inside a hypervisor, expose a [compatible VM CPU type](https://pve.proxmox.com/pve-docs/chapter-qm.html#_qemu_cpu_types) such as `host` or `x86-64-v2-AES`.
+- **Storage** — a POSIX filesystem supporting Unix ownership and permissions (`ext4`, `ZFS`, `XFS`, `Btrfs`, `APFS`). Budget roughly 10–20% extra capacity above your original media size for thumbnails and transcoded playback copies.
 
-:::note RAM requirements
-For a smooth experience, especially during asset upload, Frameleaf requires at least 6GB of RAM.
-For systems with only 4GB of RAM, Frameleaf can be run with machine learning features disabled.
+:::tip[PostgreSQL 19 storage and memory]
+Keep `DB_DATA_LOCATION` on local SSD storage—never on an SMB/NFS network share. Typical database footprints are 1–3 GB, and if you apply Docker memory limits, allocate at least 2 GB of RAM to PostgreSQL.
 :::
 
-:::tip Postgres setup
-Good performance and a stable connection to the Postgres database is critical to a smooth Frameleaf experience.
-The Postgres database files are typically between 1-3 GB in size.
-For this reason, the Postgres database (`DB_DATA_LOCATION`) should ideally use local SSD storage, and never a network share of any kind.
-Additionally, if Docker resource limits are used, the Postgres database requires at least 2GB of RAM.
-Windows users may run into issues with non-Unix-compatible filesystems, see below for more details.
-:::
+## Container runtime
 
-## Software
+Frameleaf requires [Docker](https://docs.docker.com/get-started/get-docker/) with the **Docker Compose v2 plugin** (**v2.24.4 or newer**, required for optional `.env.ml` loading and `!override` tags in `docker-compose.ml-isolated.yml`):
 
-Frameleaf requires [**Docker**](https://docs.docker.com/get-started/get-docker/) with the **Docker Compose plugin**:
+- **Docker Engine** — recommended for Linux servers and WSL 2.
+- **Docker Desktop** — available for Windows and macOS (not recommended on Linux).
 
-- **Docker Engine**: This CLI variant is designed for Linux servers (or Windows via WSL2).
-- **Docker Desktop**: This GUI variant is **not recommended** for Linux, but is available for Windows or macOS.
+Both installers bundle Compose v2, or you can [install the Compose plugin standalone](https://docs.docker.com/compose/install/). Always invoke `docker compose` (with a space)—legacy `docker-compose` v1 is [retired](https://docs.docker.com/retired/#docker-compose-v1-replaced-by-compose-v2) and incompatible with Frameleaf's Compose files.
 
-The Compose plugin will be installed by both Docker Engine and Desktop by following the linked installation guides; it can also be [separately installed](https://docs.docker.com/compose/install/). Use Docker Compose 2.24.4 or later: the Compose files load the optional `.env.ml` file, and the `docker-compose.ml-isolated.yml` overlay uses the `!override` tag, which older versions cannot read.
-
-:::note
-Frameleaf requires the command `docker compose`; the similarly named `docker-compose` is [deprecated](https://docs.docker.com/retired/#docker-compose-v1-replaced-by-compose-v2) and is no longer supported by Frameleaf.
-:::
-
-### Special requirements for Windows users
+## Windows and WSL 2 database volume note
 
 <details>
-<summary>Database storage on Windows systems</summary>
+<summary>Using a named Docker volume for PostgreSQL on Windows</summary>
 
-The Frameleaf Postgres database (`DB_DATA_LOCATION`) must be located on a filesystem that supports user/group
-ownership and permissions (EXT2/3/4, ZFS, APFS, BTRFS, XFS, etc.). It will not work on any filesystem formatted in NTFS or ex/FAT/32.
-It will not work in WSL (Windows Subsystem for Linux) when using a mounted host directory (commonly under `/mnt`).
-If this is an issue, you can change the bind mount to a Docker volume instead as follows:
+PostgreSQL (`DB_DATA_LOCATION`) requires POSIX ownership and permission semantics and fails on NTFS, exFAT, FAT32, or Windows host folders mounted under `/mnt/...` inside WSL 2. Switch `DB_DATA_LOCATION` to a named Docker volume instead:
 
-Make the following change to `.env`:
-
-```diff
+```diff title=".env"
 - DB_DATA_LOCATION=./postgres
 + DB_DATA_LOCATION=pgdata
 ```
 
-Add the following line to the bottom of `docker-compose.yml`:
+Declare the named volume at the bottom of `docker-compose.yml`:
 
-```diff
-volumes:
-  model-cache:
+```diff title="docker-compose.yml"
+ volumes:
+   model-cache:
 +  pgdata:
 ```
 

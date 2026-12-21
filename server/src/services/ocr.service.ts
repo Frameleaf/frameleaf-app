@@ -1,16 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import type { OCR } from 'src/repositories/machine-learning.repository.js';
 import type { JobOf } from 'src/types.js';
 import { OnJob } from 'src/decorators.js';
 import { AssetVisibility, JobName, JobStatus, MlWorkload, QueueName } from 'src/enum.js';
 import { PHOTO_NOT_READY, jobFailed, publishJobResult } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
-import { OCR } from 'src/repositories/machine-learning.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { tokenizeForSearch } from 'src/utils/database.js';
 import {
-  DocumentRegion,
+  type DocumentRegion,
   cropBoxOf,
   hasReadableText,
   isRegionInsideCrop,
@@ -19,136 +19,163 @@ import {
 } from 'src/utils/documents.js';
 import { isOcrEnabled } from 'src/utils/misc.js';
 
+type VisibilityPredicate = (region: DocumentRegion) => boolean;
+
+type ParsedOcrLine = DocumentRegion & {
+  assetId: string;
+  boxScore: number;
+  textScore: number;
+  text: string;
+  isVisible?: boolean;
+};
+
+const QUAD_COORDINATE_COUNT = 8;
+
+const extractQuadRegion = (coords: number[], lineIndex: number): DocumentRegion => {
+  const start = lineIndex * QUAD_COORDINATE_COUNT;
+  return {
+    x1: coords[start],
+    y1: coords[start + 1],
+    x2: coords[start + 2],
+    y2: coords[start + 3],
+    x3: coords[start + 4],
+    y3: coords[start + 5],
+    x4: coords[start + 6],
+    y4: coords[start + 7],
+  };
+};
+
+const buildOcrRecords = (
+  assetId: string,
+  payload: OCR,
+  visibilityCheck?: VisibilityPredicate,
+): { records: ParsedOcrLine[]; searchText: string } => {
+  const records: ParsedOcrLine[] = [];
+  const indexedTokens: string[] = [];
+
+  for (let idx = 0; idx < payload.text.length; idx++) {
+    const lineText = payload.text[idx];
+    if (!hasReadableText(lineText)) {
+      continue;
+    }
+
+    const region = extractQuadRegion(payload.box, idx);
+    const visible = visibilityCheck ? visibilityCheck(region) : true;
+    const entry: ParsedOcrLine = {
+      assetId,
+      ...region,
+      boxScore: payload.boxScore[idx],
+      textScore: payload.textScore[idx],
+      text: lineText,
+      ...(visibilityCheck ? { isVisible: visible } : {}),
+    };
+
+    records.push(entry);
+    if (visible) {
+      indexedTokens.push(...tokenizeForSearch(lineText));
+    }
+  }
+
+  return { records, searchText: indexedTokens.join(' ') };
+};
+
 @Injectable()
 export class OcrService extends BaseService {
   @OnJob({ name: JobName.OcrQueueAll, queue: QueueName.Ocr })
-  async handleQueueOcr({ force, includeSetAside }: JobOf<JobName.OcrQueueAll>): Promise<JobStatus> {
+  async handleQueueOcr(job: JobOf<JobName.OcrQueueAll>): Promise<JobStatus> {
     const { machineLearning } = await this.getConfig({ withCache: false });
     if (!isOcrEnabled(machineLearning)) {
       deferJobUntilDependency('workload-disabled');
       return JobStatus.Skipped;
     }
 
+    const selection = this.assetJobRepository.selectionForOcrJob(job.force);
     await this.jobRepository.queueSelection(
       JobName.Ocr,
-      this.assetJobRepository.selectionForOcrJob(force),
-      ...processingSetAsideOverride(force, includeSetAside),
+      selection,
+      ...processingSetAsideOverride(job.force, job.includeSetAside),
     );
 
     return JobStatus.Success;
   }
 
   @OnJob({ name: JobName.Ocr, queue: QueueName.Ocr })
-  async handleOcr({ id }: JobOf<JobName.Ocr>): Promise<JobStatus> {
+  async handleOcr(job: JobOf<JobName.Ocr>): Promise<JobStatus> {
+    const assetId = job.id;
     const { machineLearning, smartAlbums } = await this.getConfig({ withCache: true });
     if (!isOcrEnabled(machineLearning)) {
       deferJobUntilDependency('workload-disabled');
       return JobStatus.Skipped;
     }
 
-    await this.jobRepository.guardAssetSource(id);
-    const asset = await this.assetJobRepository.getForOcr(id);
-    if (!asset) {
-      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
+    await this.jobRepository.guardAssetSource(assetId);
+    const target = await this.assetJobRepository.getForOcr(assetId);
+    if (!target) {
+      const removed = await this.assetJobRepository.isGone(assetId);
+      return removed ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
-    // Hidden first: a Live Photo's motion part never gets a preview, so waiting for one would never end
-    if (asset.visibility === AssetVisibility.Hidden && !asset.isPrintBack) {
-      return JobStatus.Skipped;
-    }
-    if (!asset.previewFile) {
-      // like search and faces: once this run's thumbnail step ended without a preview, none is coming
-      if (await this.jobRepository.previewMayArrive(id)) deferJobUntilDependency('source-unavailable');
+
+    if (target.visibility === AssetVisibility.Hidden && !target.isPrintBack) {
       return JobStatus.Skipped;
     }
 
-    const selection = await this.selectRoutedMlDestination({
-      workload: MlWorkload.Ocr,
-      jobId: id,
-      jobName: JobName.Ocr,
-      // FL-1484: the photo's owner may keep their photos at home
-      ownerId: await this.assetJobRepository.getOwnerId(id),
-    });
-    const ocrResults = await this.machineLearningRepository.ocr(selection, asset.previewFile, machineLearning.ocr);
-    // Decided before the publication, which a queue job defers past this handler. A crop is not
-    // weighed here: the album's own check reads the stored, visible lines.
-    const isDocument = looksLikeDocument(ocrResults.text.map((text) => ({ text })));
-    await publishJobResult(async () => {
-      const { ocrDataList, searchText } = this.parseOcrResults(id, ocrResults, await this.getCropVisibility(id));
-      // FL-967: a back's text is filed under its front, with the owner's corrections, and never under the back
-      await this.ocrRepository.upsert(id, ocrDataList, asset.isPrintBack ? '' : searchText);
-      if (asset.isPrintBack) {
-        const lines = ocrDataList
-          .filter((line) => line.isVisible !== false)
-          .map((line, index) => ({ ...line, id: `read-${index}` }));
-        const edits = await this.ocrRepository.getDocumentEdits(id);
-        await this.ocrRepository.setPrintBackSearchText(id, printBackSearchText(lines, edits));
+    if (!target.previewFile) {
+      if (await this.jobRepository.previewMayArrive(assetId)) {
+        deferJobUntilDependency('source-unavailable');
       }
-      await this.assetRepository.upsertJobStatus({ assetId: id, ocrAt: new Date() });
+      return JobStatus.Skipped;
+    }
+
+    const ownerId = await this.assetJobRepository.getOwnerId(assetId);
+    const destination = await this.selectRoutedMlDestination({
+      workload: MlWorkload.Ocr,
+      jobId: assetId,
+      jobName: JobName.Ocr,
+      ownerId,
     });
-    // The Documents album only takes a photo whose text was read as a page. One described before
-    // its text was read is looked at again now.
-    if (isDocument && smartAlbums.enabled && smartAlbums.builtIn.documents.enabled) {
+
+    const detected = await this.machineLearningRepository.ocr(destination, target.previewFile, machineLearning.ocr);
+    const matchesDocument = looksLikeDocument(detected.text.map((line) => ({ text: line })));
+
+    await publishJobResult(async () => {
+      const visibilityCheck = await this.buildCropVisibilityCheck(assetId);
+      const { records, searchText } = buildOcrRecords(assetId, detected, visibilityCheck);
+
+      await this.ocrRepository.upsert(assetId, records, target.isPrintBack ? '' : searchText);
+      if (target.isPrintBack) {
+        await this.syncPrintBackIndex(assetId, records);
+      }
+      await this.assetRepository.upsertJobStatus({ assetId, ocrAt: new Date() });
+    });
+
+    if (matchesDocument && smartAlbums.enabled && smartAlbums.builtIn.documents.enabled) {
       await this.jobRepository.collectFollowups(() =>
-        this.jobRepository.queue({ name: JobName.SmartAlbumReevaluate, data: { id, kind: 'documents' } }),
+        this.jobRepository.queue({
+          name: JobName.SmartAlbumReevaluate,
+          data: { id: assetId, kind: 'documents' },
+        }),
       );
     }
 
-    this.logger.debug(`Processed ${ocrResults.text.length} OCR result(s) for ${id}`);
+    this.logger.debug(`Processed ${detected.text.length} OCR result(s) for ${assetId}`);
     return JobStatus.Success;
   }
 
-  /**
-   * FL-63: the preview is read uncropped, so a cropped photo's lines are checked against the crop as
-   * they are stored, the way an edit checks them (`checkOcrVisibility`). Reading a cropped photo again
-   * must not make the text the crop removed visible or searchable again.
-   */
-  private async getCropVisibility(id: string) {
-    const asset = await this.assetRepository.getForOcr(id);
-    const crop = asset ? cropBoxOf(asset.edits) : undefined;
-    if (!asset || !crop) {
-      return;
-    }
-    const dimensions = getDimensions(asset);
-    return (region: DocumentRegion) => isRegionInsideCrop(region, dimensions, crop);
+  private async syncPrintBackIndex(assetId: string, records: ParsedOcrLine[]): Promise<void> {
+    const visibleLines = records
+      .filter((entry) => entry.isVisible !== false)
+      .map((entry, idx) => ({ ...entry, id: `read-${idx}` }));
+    const edits = await this.ocrRepository.getDocumentEdits(assetId);
+    await this.ocrRepository.setPrintBackSearchText(assetId, printBackSearchText(visibleLines, edits));
   }
 
-  private parseOcrResults(
-    id: string,
-    { box, boxScore, text, textScore }: OCR,
-    isVisible?: (region: DocumentRegion) => boolean,
-  ) {
-    const ocrDataList = [];
-    const searchTokens = [];
-    for (let i = 0; i < text.length; i++) {
-      const rawText = text[i];
-      if (!hasReadableText(rawText)) {
-        continue;
-      }
-      const boxOffset = i * 8;
-      const region = {
-        x1: box[boxOffset],
-        y1: box[boxOffset + 1],
-        x2: box[boxOffset + 2],
-        y2: box[boxOffset + 3],
-        x3: box[boxOffset + 4],
-        y3: box[boxOffset + 5],
-        x4: box[boxOffset + 6],
-        y4: box[boxOffset + 7],
-      };
-      const visible = isVisible ? isVisible(region) : true;
-      ocrDataList.push({
-        assetId: id,
-        ...region,
-        boxScore: boxScore[i],
-        textScore: textScore[i],
-        text: rawText,
-        ...(isVisible && { isVisible: visible }),
-      });
-      if (visible) {
-        searchTokens.push(...tokenizeForSearch(rawText));
-      }
+  private async buildCropVisibilityCheck(assetId: string): Promise<VisibilityPredicate | undefined> {
+    const asset = await this.assetRepository.getForOcr(assetId);
+    const cropBox = asset ? cropBoxOf(asset.edits) : undefined;
+    if (!asset || !cropBox) {
+      return undefined;
     }
-
-    return { ocrDataList, searchText: searchTokens.join(' ') };
+    const size = getDimensions(asset);
+    return (region: DocumentRegion) => isRegionInsideCrop(region, size, cropBox);
   }
 }

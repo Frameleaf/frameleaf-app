@@ -1,127 +1,84 @@
 ---
 sidebar_position: 85
+title: Synology
 ---
 
-# Synology [Community]
+# Installing Frameleaf on Synology DSM (Community)
 
-:::note
-This is a community contribution and not officially supported by Frameleaf, but included here for convenience.
-
-Community support should be directed to Synology-specific support platforms.
+:::note[Community guide]
+This Docker Compose walkthrough for Synology Container Manager is community-maintained and provided for convenience. Direct Synology-specific questions to Synology community channels.
 :::
 
-Frameleaf can easily be installed on a Synology NAS using Container Manager within DSM. If you have not installed Container Manager already, you can install it in the Packages Center. Refer to the [Container Manager docs](https://kb.synology.com/en-us/DSM/help/ContainerManager/docker_desc?version=7) for more information on using Container Manager.
+Deploy Frameleaf on DSM using Synology's **Container Manager** package from Package Center (see [Synology's Container Manager documentation](https://kb.synology.com/en-us/DSM/help/ContainerManager/docker_desc?version=7)).
 
-## Step 1 - Download the required files
+## Step 1: prepare folders and release files
 
-Create a directory of your choice (e.g. `./frameleaf`) to house Frameleaf. In general, it's best practice to have all Docker-based applications running under the `./docker` directory, so in this case, your directory structure will look like `./docker/frameleaf`.
-
-Now create a `./postgres19` and `./library` directory as sub-directories of the `./docker/frameleaf`.
-
-When you're all done, you should have the following:
+Create a dedicated project directory under `./docker/frameleaf` with two subdirectories for PostgreSQL 19 and your media library:
 
 - `./docker/frameleaf/postgres19`
 - `./docker/frameleaf/library`
 
-Download [`docker-compose.yml`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.yml) and [`example.env`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/example.env) to your computer. Upload the files to the `./docker/frameleaf` directory, and rename `example.env` to `.env`. Note: If you plan to use the Synology Text editor to edit the `.env` file on the NAS within File Station, you will need to rename it to a temporary name (e.g. `example.txt`) in order to see 'Open with Text Editor' in the file context menu. Once saved, rename it back to `.env`.
+Download [`docker-compose.yml`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.yml) and [`example.env`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/example.env) from the latest Frameleaf release, upload both into `./docker/frameleaf`, and rename `example.env` to `.env`. (If editing directly inside DSM File Station, temporarily name the file `example.txt` so **Open with Text Editor** appears, then rename it back to `.env` after saving.)
 
-## Step 2 - Populate the .env file with custom values
+## Step 2: customize `.env`
 
-Follow [Step 2 in Docker Compose](/install/docker-compose#step-2---populate-the-env-file-with-custom-values) for instructions on customizing the `.env` file, and then return back to this guide to continue.
+Configure your storage paths, timezone, and database password following [Docker Compose Step 2](/install/docker-compose#step-2---populate-the-env-file-with-custom-values), then continue below.
 
-## Step 3 - Create a new project in Container Manager
+## Step 3: create the Container Manager project
 
-Open Container Manager, and select the "**Project**" action on the left navigation bar and then click "**Create**".
-![Create project](../../static/img/synology-container-manager-create-project.png)
+1. Launch **Container Manager**, choose **Project** in the sidebar, and select **Create**.
 
-In the settings of your new project, set "**Project name**" to a name you'll remember, such as _frameleaf_. When setting the "**Path**", select the `./docker/frameleaf` directory you created earlier. Doing so will prompt a message to use the existing `docker-compose.yml` already present in the directory for your project. Click "**OK**" to continue.
+![Container Manager Create Project](../../static/img/synology-container-manager-create-project.png)
 
-![Set path](../../static/img/synology-container-manager-set-path.png)
+2. Enter a **Project name** such as `frameleaf` and set **Path** to `./docker/frameleaf`. Confirm **OK** when prompted to import the existing `docker-compose.yml`.
 
-The following screen will give you the option to further customize your `docker-compose.yml` file. Keep the canonical PostgreSQL 19 image and parent data mount from the release bundle.
+![Container Manager Set Path](../../static/img/synology-container-manager-set-path.png)
 
-Skip the section asking to set-up a portal for Web Station, and then complete the wizard which will build and start the containers for your project.
+3. Retain the canonical PostgreSQL 19 image and parent data mount from the release Compose file, skip the Web Station portal prompt, and finish the wizard to build and launch the stack.
+4. Once running, open **Container**, right-click `frameleaf_server`, select **Details**, and record the container's **IP Address** under **Network** for the firewall step below.
 
-Once your containers are running, navigate to the "**Container**" section of Container Manager, right-click on the server container ("**frameleaf_server**"), and choose the "**Details**".
+## Step 4: allow container traffic in DSM Firewall {#step-4---configure-firewall-settings}
 
-Scroll to the bottom of the "**Details**" section and find the `IP Address` listed in the `Network` section. Take note of the container's IP address as you will need it for **Step 4**.
+Open **Control Panel → Security → Firewall** and select **Edit Rules**:
 
-## Step 4 - Configure Firewall Settings
+![Synology Firewall rules](../../static/img/synology-firewall-rules.png)
 
-Once your project completes the build process, your containers will start. In order to be able to access Frameleaf from your browser, you need to configure the firewall settings for your Synology NAS to allow communication between the Frameleaf containers.
+Add two allow rules:
 
-Open "**Control Panel**" on your Synology NAS, and select "**Security**". Navigate to "**Firewall**"
+1. A **Source IP** rule permitting the `frameleaf_server` container IP recorded in Step 3:
 
-![Firewall rules](../../static/img/synology-firewall-rules.png)
+![Container source IP firewall rule](../../static/img/synology-ipaddress-firewall-rule.png)
 
-Click "**Edit Rules**" and add the following firewall rules:
+2. A **Ports** rule permitting TCP port `2283` (or your customized host port):
 
-- Add a "**Source IP**" rule for the IP address of your container that you obtained in Step 3 above
+![Port 2283 firewall rule](../../static/img/synology-custom-port-firewall-rule.png)
 
-![IP address rule](../../static/img/synology-ipaddress-firewall-rule.png)
+## Next steps
 
-- Add a "**Ports**" rule for the port specified in the `docker-compose.yml`, which should be `2283`
-
-![Custom port rule](../../static/img/synology-custom-port-firewall-rule.png)
-
-## Next Steps
-
-Read the [Post Installation](/install/post-install.mdx) steps and [upgrade instructions](/install/upgrading.md).
+Complete [Post Installation](/install/post-install.mdx) and review the [upgrade guide](/install/upgrading.md).
 
 <details>
-  <summary>Updating Frameleaf using Container Manager</summary>
+<summary>Upgrading Frameleaf in Container Manager</summary>
 
-Check the post installation and upgrade instructions at the links above before proceeding with this section.
+1. **Back up first** — verify current backups of your database and media paths from `.env` (you do not need to delete files inside `./docker/frameleaf` unless release notes specify otherwise).
+2. **Read release notes** — review [Frameleaf releases](https://github.com/Frameleaf/frameleaf-app/releases) before pulling new images.
+3. **Stop and clean old containers** — open **Container Manager → Project**, select your Frameleaf project, click **Stop**, then select **Action → Clean**, and remove stale images under **Image → Remove Unused Images**.
+4. **Rebuild the project** — return to **Project**, choose Frameleaf, and select **Action → Build** to pull and start the updated images.
+5. **Refresh the firewall IP if needed** — without a pinned bridge subnet, rebuilding may assign `frameleaf_server` a new container IP (causing the container to exit shortly after launch). Check **Container → `frameleaf_server` → General → Network** and update the DSM Firewall rule accordingly, or configure a [fixed subnet](#set-fixed-subnet) below.
 
-## Step 1. Backup
+![Checking mismatched firewall rules](../../static/img/synology-fw-rules.png)
 
-Ensure your photos and videos are backed up. Your `.env` settings will define where they are stored. There is no need to delete any files or folders within the `docker` folder when doing a release upgrade unless instructed in the release notes.
-
-## Step 2. Check release notes
-
-Always check the [release notes](https://github.com/Frameleaf/frameleaf-app/releases) before proceeding with an update!
-
-## Step 3. Stop containers & clean up
-
-1. Open **Container Manager**, select **Project** in the left navigation bar, then select your Frameleaf project in the list.
-2. Select **Stop** at the top right of the project page and wait for all containers to stop.
-3. Select **Action**, then **Clean**. This removes the containers.
-4. Select **Image** in the left navigation bar, then select **Remove Unused Images**.
-
-## Step 4. Build
-
-Go to **Project**, select your Frameleaf project, then select **Action** and **Build**. This will download, unpack, install and start the containers.
-
-## Step 5. Update firewall rule
-
-Without a fixed subnet, the default behavior is to automatically start the containers once installed. If `frameleaf_server` runs for a few seconds and then stops, it may be because the firewall rule no longer matches the server IP address.
-
-Go to the **Container** section. Click on `frameleaf_server`, stay on the **General** tab, and scroll down to the **Network** section to find the **IP address**.
-
-Go to Synology **Control Panel**. Select **Security** and **Firewall**.
-
-![Firewall](../../static/img/synology-fw-rules.png)
-
-In this example, the IP addresses mismatch and the firewall rule needs to be edited to match above.
-
-![Edit IP](../../static/img/synology-fw-ipedit.png)
-
-To prevent future firewall issues, you may set a fixed subnet. [See Set Fixed Subnet](#set-fixed-subnet) for instructions.
+![Editing container IP in Synology Firewall](../../static/img/synology-fw-ipedit.png)
 
 </details>
 
 <details id="set-fixed-subnet">
-  <summary>Set Fixed Subnet</summary>
+<summary>Pinning a fixed Docker subnet</summary>
 
-Docker by default assigns dynamic subnets to bridge networks which can change when rebuilding containers and can cause firewall rules to break. To avoid this, define a fixed subnet in your `docker-compose.yml`:
+Assigning a static bridge subnet prevents container IPs from shifting across upgrades:
 
-## Step 1. Determine current subnet
-
-Go to the **Container** section. Click on `frameleaf_server`, stay on the **General** tab, and scroll down to the **Network** section. The **IP address** and **Gateway** show the subnet the container currently uses.
-
-## Step 2. Add network configuration
-
-Add the following network configuration at the end of your `docker-compose.yml` file:
+1. Inspect `frameleaf_server` under **Container → General → Network** to view its current **IP address** and **Gateway**.
+2. Append a named bridge network to `docker-compose.yml` (adjusting the CIDR if your NAS already uses `172.20.0.0/16`):
 
 ```yaml
 networks:
@@ -133,34 +90,23 @@ networks:
           gateway: 172.20.0.1
 ```
 
-If your docker container is running on a different subnet then update accordingly.
-
-## Step 3. Add network to each service
-
-Add the network to each service (frameleaf-server, frameleaf-machine-learning, database):
+3. Attach `frameleaf-network` to `frameleaf-server`, `frameleaf-machine-learning`, and `database`:
 
 ```yaml
 services:
   frameleaf-server:
-    # other config options
     networks:
       - frameleaf-network
 
   frameleaf-machine-learning:
-    # other config options
     networks:
       - frameleaf-network
 
   database:
-    # other config options
     networks:
       - frameleaf-network
 ```
 
-Save your changes. Synology will ask if you want to save changes only or rebuild containers. Select rebuild containers.
-
-## Step 4. Update Firewall Rules, if necessary
-
-If your firewall rules were not already set for this subnet, the firewall rules will need to be updated. See [Step 4 - Configure Firewall Settings](#step-4---configure-firewall-settings).
+4. Save and rebuild the project, then update your DSM Firewall rules if the subnet changed (see [Step 4](#step-4---configure-firewall-settings)).
 
 </details>

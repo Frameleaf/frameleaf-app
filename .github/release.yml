@@ -1,33 +1,11 @@
-changelog:
+# Frameleaf 1.4.0 GitHub Release notes category mapping
+changelog: # auto-generated release sections
   categories:
-    - title: 🚨 Breaking Changes
-      labels:
-        - changelog:breaking-change
-
-    - title: 🫥 Deprecated Changes
-      labels:
-        - changelog:deprecated
-
-    - title: 🔒 Security
-      labels:
-        - changelog:security
-
-    - title: 🚀 Features
-      labels:
-        - changelog:feature
-
-    - title: 🌟 Enhancements
-      labels:
-        - changelog:enhancement
-
-    - title: 🐛 Bug fixes
-      labels:
-        - changelog:bugfix
-
-    - title: 📚 Documentation
-      labels:
-        - changelog:documentation
-
-    - title: 🌐 Translations
-      labels:
-        - changelog:translation
+    - { title: '🚨 Breaking Changes', labels: ['changelog:breaking-change'] }
+    - { title: '🫥 Deprecations', labels: ['changelog:deprecated'] }
+    - { title: '🔒 Security Fixes', labels: ['changelog:security'] }
+    - { title: '🚀 New Features', labels: ['changelog:feature'] }
+    - { title: '🌟 Improvements', labels: ['changelog:enhancement'] }
+    - { title: '🐛 Bug Fixes', labels: ['changelog:bugfix'] }
+    - { title: '📚 Documentation Updates', labels: ['changelog:documentation'] }
+    - { title: '🌐 Localization Updates', labels: ['changelog:translation'] }

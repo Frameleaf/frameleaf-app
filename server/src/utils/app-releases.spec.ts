@@ -24,7 +24,7 @@ describe('parseAppReleases (FL-1195)', () => {
 });
 
 describe('parseHelpLinks (FL-135)', () => {
-  it('hides every help link that is not configured, never falling back upstream', () => {
+  it('hides every help link that is not configured', () => {
     expect(parseHelpLinks({})).toEqual({
       documentationUrl: undefined,
       supportUrl: undefined,
@@ -33,16 +33,19 @@ describe('parseHelpLinks (FL-135)', () => {
     });
   });
 
-  it('prefers the Frameleaf names and requires https for them', () => {
+  it('parses the Frameleaf help link names and requires https for them', () => {
     expect(
       parseHelpLinks({
         FRAMELEAF_DOCS_URL: 'https://docs.frameleaf.example/',
-        IMMICH_THIRD_PARTY_DOCUMENTATION_URL: 'https://old.example/docs',
         FRAMELEAF_SUPPORT_URL: 'https://help.frameleaf.example',
+        FRAMELEAF_BUG_FEATURE_URL: 'https://issues.frameleaf.example/',
+        FRAMELEAF_SOURCE_URL: 'https://source.frameleaf.example/',
       }),
-    ).toMatchObject({
+    ).toEqual({
       documentationUrl: 'https://docs.frameleaf.example',
       supportUrl: 'https://help.frameleaf.example',
+      bugFeatureUrl: 'https://issues.frameleaf.example',
+      sourceUrl: 'https://source.frameleaf.example',
     });
     // an insecure address must be refused
     expect(() => parseHelpLinks({ FRAMELEAF_DOCS_URL: 'http://docs.example' })).toThrow(
@@ -51,15 +54,5 @@ describe('parseHelpLinks (FL-135)', () => {
     expect(() => parseHelpLinks({ FRAMELEAF_SUPPORT_URL: 'https://user:secret@help.example' })).toThrow(
       'FRAMELEAF_SUPPORT_URL: must not contain credentials',
     );
-  });
-
-  it('keeps an inherited https link and leaves out one that is not https', () => {
-    expect(
-      parseHelpLinks({
-        IMMICH_THIRD_PARTY_SUPPORT_URL: 'https://support.example',
-        // an insecure address must be refused
-        IMMICH_THIRD_PARTY_DOCUMENTATION_URL: 'http://docs.example',
-      }),
-    ).toMatchObject({ supportUrl: 'https://support.example', documentationUrl: undefined });
   });
 });

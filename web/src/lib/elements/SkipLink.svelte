@@ -1,69 +1,51 @@
 <script lang="ts">
-  import { getTabbable } from '$lib/utils/focus-util';
   import { Button } from '@frameleaf/ui';
   import { t } from 'svelte-i18n';
+  import { getTabbable } from '$lib/utils/focus-util';
+
+  type Breakpoint = 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 
   interface Props {
-    /**
-     * Target for the skip link to move focus to.
-     */
+    /** CSS selector for the landmark container to receive focus. */
     target?: string;
-    /**
-     * Text for the skip link button.
-     */
+    /** Custom button label; defaults to the localized skip-to-content string. */
     text?: string;
-    /**
-     * Breakpoint at which the skip link is visible. Defaults to always being visible.
-     */
-    breakpoint?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+    /** Minimum responsive breakpoint at which the skip link is rendered. */
+    breakpoint?: Breakpoint;
   }
 
-  let { target = 'main', text = $t('skip_to_content'), breakpoint }: Props = $props();
-
-  let isFocused = $state(false);
-
-  const moveFocus = () => {
-    const targetEl = document.querySelector<HTMLElement>(target);
-    if (targetEl) {
-      const element = getTabbable(targetEl)[0];
-      if (element) {
-        element.focus();
-      }
-    }
+  const BREAKPOINT_CLASSES: Record<Breakpoint, string> = {
+    sm: 'hidden sm:block',
+    md: 'hidden md:block',
+    lg: 'hidden lg:block',
+    xl: 'hidden xl:block',
+    '2xl': 'hidden 2xl:block',
   };
 
-  const getBreakpoint = () => {
-    if (!breakpoint) {
-      return '';
+  let { target = 'main', text, breakpoint }: Props = $props();
+
+  let focused = $state(false);
+
+  const label = $derived(text ?? $t('skip_to_content'));
+  const visibilityClass = $derived(breakpoint ? BREAKPOINT_CLASSES[breakpoint] : '');
+
+  const jumpToTarget = () => {
+    const landmark = document.querySelector<HTMLElement>(target);
+    if (!landmark) {
+      return;
     }
-    switch (breakpoint) {
-      case 'sm': {
-        return 'hidden sm:block';
-      }
-      case 'md': {
-        return 'hidden md:block';
-      }
-      case 'lg': {
-        return 'hidden lg:block';
-      }
-      case 'xl': {
-        return 'hidden xl:block';
-      }
-      case '2xl': {
-        return 'hidden 2xl:block';
-      }
-    }
+    getTabbable(landmark)[0]?.focus();
   };
 </script>
 
-<div class="absolute inset-s-2 top-2 transition-transform {isFocused ? 'translate-y-0' : 'sr-only -translate-y-10'}">
+<div class="absolute inset-s-2 top-2 transition-transform {focused ? 'translate-y-0' : 'sr-only -translate-y-10'}">
   <Button
     size="small"
-    onclick={moveFocus}
-    class={getBreakpoint()}
-    onfocus={() => (isFocused = true)}
-    onblur={() => (isFocused = false)}
+    onclick={jumpToTarget}
+    class={visibilityClass}
+    onfocus={() => (focused = true)}
+    onblur={() => (focused = false)}
   >
-    {text}
+    {label}
   </Button>
 </div>

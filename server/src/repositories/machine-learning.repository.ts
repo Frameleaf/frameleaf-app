@@ -115,6 +115,7 @@ export enum ModelType {
 export type ModelPayload = { imagePath: string } | { text: string };
 
 type ModelOptions = { modelName: string };
+type VisualResponse = { imageHeight: number; imageWidth: number };
 
 export type FaceDetectionOptions = ModelOptions & { minScore: number; eyeScores?: boolean };
 export type OcrOptions = ModelOptions & {
@@ -131,10 +132,9 @@ export type NsfwDetectionOptions = ModelOptions & {
   threshold: number;
   device: string;
 };
-type VisualResponse = { imageHeight: number; imageWidth: number };
+
 export type ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: ModelOptions } };
 export type ClipVisualResponse = { [ModelTask.SEARCH]: string } & VisualResponse;
-
 export type ClipTextualRequest = { [ModelTask.SEARCH]: { [ModelType.TEXTUAL]: ModelOptions } };
 export type ClipTextualResponse = { [ModelTask.SEARCH]: string };
 
@@ -153,10 +153,6 @@ export type OcrRequest = {
 };
 export type OcrResponse = { [ModelTask.OCR]: OCR } & VisualResponse;
 
-const nsfwAnswerSchema = z.object({
-  score: z.number().min(0).max(1),
-  labels: z.record(z.string(), z.number()).default({}),
-});
 export type NsfwDetectionResult = {
   isNsfw: boolean;
   score: number;
@@ -165,11 +161,6 @@ export type NsfwDetectionResult = {
 
 export type ImageDescriptionResult = {
   description: string;
-  /**
-   * FL-36: the model's confidence in the description, 0 to 1, when the destination reports one.
-   * The bundled service does not (its people and safety signals carry only low/medium/high labels,
-   * which are never turned into a number); stored only when present, null otherwise.
-   */
   confidence?: number | null;
   people: Array<{
     count: number;
@@ -207,19 +198,12 @@ export type ImageDescriptionRequest = {
     };
   };
 };
-/** `device`: where the worker ran it (FL-427); older workers and Frameleaf Cloud leave it out. */
+
 export type ImageDescriptionResponse = {
   [ModelTask.IMAGE_DESCRIPTION]: ImageDescriptionResult & { device?: string };
 } & VisualResponse;
 
-/** A description, the model that answered it and the device the worker ran it on (null when it did not say). */
 export type ImageDescriptionRun = { result: ImageDescriptionResult; model: string; device: string | null };
-
-// The result is stored with the asset, so the worker's `device` is split off it here.
-const describedBy = (
-  { device, ...result }: ImageDescriptionResponse[ModelTask.IMAGE_DESCRIPTION],
-  model: string,
-): ImageDescriptionRun => ({ result, model, device: device ?? null });
 
 export type NsfwDetectionRequest = {
   [ModelTask.NSFW_DETECTION]: {
@@ -252,7 +236,6 @@ export type PetRecognitionRequest = {
   };
 };
 
-/** FL-1880: one animal the worker placed in a photo, with the identity embedding of its crop. */
 export interface DetectedPet {
   boundingBox: BoundingBox;
   species: string;
@@ -268,6 +251,7 @@ export type MachineLearningRequest =
   | OcrRequest
   | ImageDescriptionRequest
   | NsfwDetectionRequest;
+
 export type TextEncodingOptions = ModelOptions & { language?: string };
 
 export type MachineLearningHardwareResponse = {
@@ -286,30 +270,12 @@ export const defaultMachineLearningHardware: MachineLearningHardwareResponse = {
   preferredAcceleration: MachineLearningHardwareAcceleration.Auto,
 };
 
-const isFlorenceImageDescriptionModel = (modelName: string) => {
-  const cleanModelName = modelName.trim().toLowerCase().split('/').at(-1) ?? '';
-  return cleanModelName.startsWith('florence-2-');
-};
-
-/**
- * A resolved place to send one request: the URL and, for authenticated workers, the bearer. The
- * Frameleaf Cloud destination resolves to `FRAMELEAF_CLOUD_ENDPOINT` (`cloud: true`): it has no URL
- * of its own, so a check of it is delegated to the cloud processing service (FL-159).
- */
 export type MlEndpoint = { url: string; authToken?: string; cloud?: true; assertAuthority?: () => Promise<void> };
 
-/** The sentinel the Frameleaf Cloud destination resolves to; never fetched as a URL. */
 export const FRAMELEAF_CLOUD_ENDPOINT: MlEndpoint = Object.freeze({ url: 'frameleaf-cloud:gateway', cloud: true });
 
-/** Checks Frameleaf Cloud for the destination (registered by `CloudMlService`). */
 export type CloudMlProber = (options: { maxAgeMs: number }) => Promise<MlEndpointProbe>;
 
-/**
- * FL-159: Frameleaf Cloud runs work as cloud jobs (estimate, confirm, upload, result), never through
- * the `/predict` or restoration protocols of local and LAN workers. Until cloud jobs are submitted
- * (CLD-202, CLD-203) a request bound to it fails in place with this error: it is never sent to
- * another destination.
- */
 export class CloudJobsUnavailableError extends Error {
   constructor(what: string) {
     super(`Frameleaf Cloud runs ${what} as a cloud job, which this server does not submit yet; nothing was sent`);
@@ -317,7 +283,6 @@ export class CloudJobsUnavailableError extends Error {
   }
 }
 
-/** What one request cost, recorded per destination for FL-115's accounting. */
 export type MlUsage = {
   bytesSent: number;
   bytesReceived: number;
@@ -325,18 +290,8 @@ export type MlUsage = {
   outcome: 'success' | 'failure';
 };
 
-/**
- * The result of an explicit, admitted selection (FL-110). Every inference call takes one of
- * these as its first argument: there is no "current URL" inside the repository any more,
- * so a call cannot reach a destination the caller did not name. `record` is the accounting
- * hook the selection owner installs; the repository calls it exactly once per request.
- */
 export type DesktopPoolOptions = {
   jobId?: string | null;
-  /**
-   * FL-456: take the job only when one of the owner's Frameleaf Desktop helpers is online and qualified
-   * for its model now; otherwise hand it back so the next place in the processing order can take it.
-   */
   requireReady?: boolean;
   modelName: string;
   workloadKey?: string;
@@ -344,19 +299,13 @@ export type DesktopPoolOptions = {
   runtimeOptions?: Record<string, unknown>;
   ocr?: MachineLearningConfig['ocr'];
   face?: MachineLearningConfig['facialRecognition'];
-  /** FD-31: the description model the settings name, for a description job's own request. */
   description?: { modelName: string };
   assertConfig: (tx?: Transaction<DB>) => Promise<void>;
-  /** FL-1058: a gallery guest's selfie for this photographer, outside any queued job. */
   guestOwnerId?: string;
-  /** Interactive/background owner ID when no source authority is bound on AsyncLocalStorage. */
   ownerId?: string;
-  /**
-   * The photo or video this work is from. Without it (and with none recorded by the running job) the work is
-   * only for the owner's own computers, never one that works on everyone's photos.
-   */
   sourceAssetId?: string;
 };
+
 export type DesktopPoolSelector = (selection: MlSelection, options: DesktopPoolOptions) => Promise<MlSelection>;
 
 export type DesktopTaskRunner = (params: {
@@ -370,7 +319,6 @@ export type DesktopTaskRunner = (params: {
 }) => Promise<unknown>;
 
 export type MlSelection = {
-  /** Internal admitted background pool; never reconstructed from an API response. */
   desktopFace?: (payload: ModelPayload, entries: unknown, runtimeOptions?: Record<string, unknown>) => Promise<unknown>;
   desktopOcr?: (payload: ModelPayload, entries: unknown, runtimeOptions?: Record<string, unknown>) => Promise<unknown>;
   desktopDescription?: (
@@ -384,21 +332,10 @@ export type MlSelection = {
   kind: MlDestinationKind;
   workload: MlWorkload;
   endpoint: MlEndpoint;
-  /**
-   * FL-146, FL-183: the catalogue model SKU a Frameleaf Cloud job names (the routed choice, else the
-   * catalogue's default for its group); null for this server and home-network workers, which use
-   * the local settings.
-   */
   cloudModelId?: string | null;
   record: (usage: MlUsage) => void;
 };
 
-/**
- * What a probe learned about one endpoint. `workloads` is what the worker itself claims to
- * serve (`GET /capabilities`). A worker that answers `/ping` but has no capabilities route
- * is a predict container from before that route existed; it is credited with the library
- * workloads and nothing else, so it can never be admitted for restoration or Studio work.
- */
 export type MlEndpointProbe = {
   reachable: boolean;
   workloads: MlWorkload[];
@@ -406,16 +343,96 @@ export type MlEndpointProbe = {
   latencyMs: number;
   probedAt: Date;
   error: string | null;
-  /** FL-159: what a Frameleaf Cloud check learned; absent for local and LAN workers. */
   cloud?: CloudProbeFacts | null;
-  /**
-   * FL-955: the photo operations this worker can run, proved like a restoration workload. Kept apart
-   * from `workloads`, whose values reach API responses that installed native apps decode strictly.
-   */
   photoOperations?: RestorationPhotoOperation[];
 };
 
-type CapabilitiesResponse = { workloads?: unknown };
+export const ML_PROBE_FRESHNESS_MS = 10_000;
+export const RESTORATION_REQUEST_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+export const MODEL_RUNTIME_UNAVAILABLE_TTL_MS = 10 * 60 * 1000;
+
+export const TRANSCRIBE_MODEL_NAME = 'frameleaf-transcribe';
+export const MUSIC_MODEL_NAME = 'frameleaf-music';
+export const TRANSLATE_MODEL_NAME = 'frameleaf-translate';
+export const VOICE_CLEANUP_MODEL_NAME = 'frameleaf-voice-cleanup';
+export const SUBJECT_MATTE_MODEL_NAME = 'frameleaf-florence2-sam2.1';
+export const INPAINT_MODEL_NAME = 'frameleaf-inpaint';
+export const SCAN_SPLIT_MODEL_NAME = 'frameleaf-scan-split';
+
+export class TranscriptionUnavailableError extends Error {}
+export class MusicUnavailableError extends Error {}
+export class TranslationUnavailableError extends Error {}
+export class AssistantPlannerUnavailableError extends Error {}
+export class VoiceCleanupUnavailableError extends Error {}
+export class CutoutUnavailableError extends Error {}
+export class CutoutWorkerError extends Error {}
+export class InpaintUnavailableError extends Error {}
+export class ScanSplitUnavailableError extends Error {}
+export class EyeScoresUnavailableError extends Error {}
+export class MachineLearningModelRuntimeUnavailableError extends Error {}
+export class CustomClipModelRefusedError extends Error {}
+export class MachineLearningBindingRefusedError extends Error {}
+export class MachineLearningTransportError extends Error {}
+
+export class GenerativeEditUnavailableError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+export class RestorationWorkerError extends Error {
+  constructor(
+    readonly code: RestorationWorkerErrorCode | 'unreachable' | 'protocol-error',
+    readonly status: number | null,
+    message: string,
+    readonly modelId: string | null = null,
+  ) {
+    super(message);
+    this.name = 'RestorationWorkerError';
+  }
+}
+
+class MlWorkerBusyError extends Error {
+  constructor() {
+    super('Machine learning worker is busy; try again shortly');
+    this.name = 'MlWorkerBusyError';
+  }
+}
+
+export type GenerativeEditRequest = {
+  params: Record<string, unknown>;
+  image: Buffer;
+  mask?: Buffer;
+  reference?: Buffer;
+  referenceMask?: Buffer;
+};
+export type GenerativeEditResult = { png: Buffer; width: number; height: number; seed: number; model: string };
+export type GenerativeEditStatus = { available: boolean; reason: string | null };
+export type ScanSplitPrint = { quad: [number, number][]; rotation: number; confidence: number };
+
+export type SubjectMatteOptions = {
+  seedKind: 'face' | 'subject';
+  seedBox: [number, number, number, number] | null;
+  points: Array<{ frame: number; x: number; y: number; label: 0 | 1 }>;
+  matteWidth: number;
+  matteHeight: number;
+};
+
+export type AssistantPlanRequest = {
+  question: string;
+  language: string;
+  today: string;
+  catalog: { people: string[]; pets: string[]; albums: string[]; tags: string[]; places: string[] };
+  toolSchema: Record<string, unknown>;
+};
+
+const nsfwAnswerSchema = z.object({
+  score: z.number().min(0).max(1),
+  labels: z.record(z.string(), z.number()).default({}),
+});
 
 const renderNodeSchema = z.object({
   node: z.string().max(40),
@@ -445,13 +462,11 @@ const hostSchema = z.object({
   root: z.boolean(),
 });
 
-// FL-428: only limits visible to the worker, not host capacity/free memory or admission proof.
 const mlResourceLimitSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('limited'), value: z.number().min(0).max(Number.MAX_SAFE_INTEGER) }),
   z.object({ status: z.enum(['unlimited', 'unavailable']), value: z.null() }),
 ]);
 
-/** FL-159: what the container reached for AI work (`machine-learning/frameleaf_ml/hardware_report.py`). */
 const mlContainerSchema = z.object({
   image: z.string().max(40),
   backend: z.string().max(40),
@@ -473,7 +488,6 @@ const mlContainerSchema = z.object({
     nvidia: z.boolean(),
     nvidiaRequested: z.boolean(),
   }),
-  // Absent from an older ML image; the check then reports those facts as not known.
   host: hostSchema.nullable().optional(),
   resources: z.object({ memoryBytes: mlResourceLimitSchema, cpuCores: mlResourceLimitSchema }).optional(),
   computeCapability: z.string().max(10).nullable().optional(),
@@ -489,44 +503,11 @@ const diagnosticHardwareSchema = MachineLearningHardwareResponseDto.schema.exten
   cudaDeviceCount: z.int().min(0).max(1024),
 });
 
-/**
- * FL-159: the container report of `GET /hardware`, or null for a worker that does not send one (an
- * older image) or sends one this server cannot read.
- */
 export const parseMlContainerReport = (body: unknown): MlContainerReport | null => {
   const container = (body as { container?: unknown } | null)?.container;
   const parsed = mlContainerSchema.safeParse(container);
   return parsed.success ? parsed.data : null;
 };
-
-const RESTORATION_WORKLOAD_SET: ReadonlySet<MlWorkload> = new Set([
-  MlWorkload.RestorationFaithful,
-  MlWorkload.RestorationCreative,
-  MlWorkload.Interpolation,
-]);
-
-const isMlWorkload = (value: unknown): value is MlWorkload =>
-  typeof value === 'string' && (Object.values(MlWorkload) as string[]).includes(value);
-
-/** How long an admission probe stays fresh before the next request re-probes the endpoint. */
-export const ML_PROBE_FRESHNESS_MS = 10_000;
-
-/** Longest a single restoration request may take, whatever signal the caller passes. */
-export const RESTORATION_REQUEST_TIMEOUT_MS = 6 * 60 * 60 * 1000;
-
-/**
- * A restoration worker refused or failed an inference. `code` is the worker's own code,
- * `unreachable` when the request never got an answer, or `protocol-error` when the answer
- * could not be trusted (missing or mismatched result, or a file that failed its hash).
- */
-/**
- * The model Studio captions ask for (owner decision 2026-10-09: Whisper). The worker maps it to its own
- * choice: whisper-large-v3-turbo on a CUDA GPU, whisper-small otherwise, or what its administrator set.
- */
-export const TRANSCRIBE_MODEL_NAME = 'frameleaf-transcribe';
-
-/** The worker cannot transcribe: no `/transcribe` route, no Whisper runtime or the model is unavailable. */
-export class TranscriptionUnavailableError extends Error {}
 
 const transcriptWordSchema = z.object({
   start: z.number().min(0).max(1e6),
@@ -534,7 +515,6 @@ const transcriptWordSchema = z.object({
   text: z.string().max(512),
 });
 
-/** One line of a worker's `/transcribe` stream (machine-learning/frameleaf_ml/main.py). */
 export const transcriptStreamItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('info'),
@@ -557,21 +537,11 @@ export const transcriptStreamItemSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('done') }),
   z.object({ type: z.literal('error'), message: z.string().max(512) }),
 ]);
+
 export type TranscriptStreamItem = z.infer<typeof transcriptStreamItemSchema>;
 export type TranscriptSegment = Extract<TranscriptStreamItem, { type: 'segment' }>;
 export type TranscriptInfo = Extract<TranscriptStreamItem, { type: 'info' }>;
 
-/** A stream line above this is not a transcript; the whole answer is bounded too. */
-const TRANSCRIPT_LINE_BYTES = 256 * 1024;
-const TRANSCRIPT_TOTAL_BYTES = 64 * 1024 * 1024;
-
-/** The music model Make a movie asks for (FL-561, owner decision 2026-10-26: MusicGen small). */
-export const MUSIC_MODEL_NAME = 'frameleaf-music';
-
-/** The worker cannot make music: no `/music` route (an older worker) or the model is unavailable. */
-export class MusicUnavailableError extends Error {}
-
-/** One line of a worker's `/music` stream (machine-learning/frameleaf_ml/main.py). */
 export const musicStreamItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('progress'),
@@ -588,26 +558,11 @@ export const musicStreamItemSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), message: z.string().max(512) }),
 ]);
 
-/** A music line above this is not music; the whole answer is bounded too (three minutes of WAV, base64). */
-const MUSIC_LINE_BYTES = 1024 * 1024;
-const MUSIC_TOTAL_BYTES = 64 * 1024 * 1024;
-
-/** The translation model Studio captions ask for (FL-641, owner decision 2026-10-29: M2M100 418M). */
-export const TRANSLATE_MODEL_NAME = 'frameleaf-translate';
-
-/** The worker cannot translate: no `/translate` route (an older worker), no runtime or no model. */
-export class TranslationUnavailableError extends Error {}
-
-/** A worker's `/translate` answer (machine-learning/frameleaf_ml/main.py). */
 const translationResultSchema = z.object({
   model: z.string().max(128),
   translations: z.array(z.string().max(8192)).max(2000),
 });
 
-/** FL-847: the worker has no Library Assistant planner (no route, model, runtime or memory for one). */
-export class AssistantPlannerUnavailableError extends Error {}
-
-/** A worker's `/assistant/plan` answer (machine-learning/frameleaf_ml/main.py). Arguments are checked by the caller. */
 const assistantPlanSchema = z.union([
   z.strictObject({
     tool: z.literal('search_library'),
@@ -617,27 +572,9 @@ const assistantPlanSchema = z.union([
   z.strictObject({ clarify: z.string().min(1).max(300) }),
 ]);
 export type AssistantPlanAnswer = z.infer<typeof assistantPlanSchema>;
-export type AssistantPlanRequest = {
-  question: string;
-  language: string;
-  today: string;
-  catalog: { people: string[]; pets: string[]; albums: string[]; tags: string[]; places: string[] };
-  toolSchema: Record<string, unknown>;
-};
-const ASSISTANT_PLAN_BYTES = 64 * 1024;
-
-/** A translation answer above this is not caption text. */
-const TRANSLATION_TOTAL_BYTES = 16 * 1024 * 1024;
-
-/** The speech clean-up model Studio's "Clean up voice" asks for (FL-637: DeepFilterNet3 on the CPU). */
-export const VOICE_CLEANUP_MODEL_NAME = 'frameleaf-voice-cleanup';
-
-/** The worker cannot clean up voices: no `/voice-cleanup` route (an older worker) or no model. */
-export class VoiceCleanupUnavailableError extends Error {}
 
 const VoiceNoiseSchema = z.enum(['wind', 'hum', 'background', 'echo']);
 
-/** One line of a worker's `/voice-cleanup` stream (machine-learning/frameleaf_ml/main.py). */
 export const voiceCleanupStreamItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('progress'),
@@ -660,19 +597,6 @@ export const voiceCleanupStreamItemSchema = z.discriminatedUnion('type', [
 ]);
 export type VoiceCleanupAnalysis = { noises: Array<z.infer<typeof VoiceNoiseSchema>>; humHz: 50 | 60 | null };
 
-/** Ten minutes and two seconds of 48 kHz mono 16-bit WAV, as base64, bounds a clean-up answer. */
-const VOICE_LINE_BYTES = 1024 * 1024;
-const VOICE_TOTAL_BYTES = 80 * 1024 * 1024;
-
-/** FL-639: the worker cannot cut out a subject: no `/subject-matte` route (an older worker) or no pinned model. */
-export class CutoutUnavailableError extends Error {}
-/** The worker could not follow the subject, in words a person can read (no subject on the first frame). */
-export class CutoutWorkerError extends Error {}
-
-/** The model the cut-out asks for: the pinned Florence-2 + SAM2.1 snapshots photo masks use. */
-export const SUBJECT_MATTE_MODEL_NAME = 'frameleaf-florence2-sam2.1';
-
-/** One line of a worker's `/subject-matte` stream (machine-learning/frameleaf_ml/main.py). */
 export const subjectMatteStreamItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('progress'),
@@ -685,107 +609,55 @@ export const subjectMatteStreamItemSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), message: z.string().max(512) }),
 ]);
 
-const SUBJECT_MATTE_LINE_BYTES = 1024 * 1024 + 256;
-const SUBJECT_MATTE_TOTAL_BYTES = 128 * 1024 * 1024;
+const clipBatchResponseSchema = z.object({
+  results: z.array(
+    z.object({
+      [ModelTask.SEARCH]: z.string(),
+      imageHeight: z.number(),
+      imageWidth: z.number(),
+    }),
+  ),
+});
 
-export type SubjectMatteOptions = {
-  seedKind: 'face' | 'subject';
-  seedBox: [number, number, number, number] | null;
-  points: Array<{ frame: number; x: number; y: number; label: 0 | 1 }>;
-  matteWidth: number;
-  matteHeight: number;
-};
+const scanSplitResponseSchema = z.object({
+  'scan-split': z
+    .array(
+      z.object({
+        quad: z.array(z.tuple([z.number(), z.number()])).length(4),
+        rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+        confidence: z.number().min(0).max(1),
+      }),
+    )
+    .max(50),
+  imageWidth: z.int().min(1),
+  imageHeight: z.int().min(1),
+});
 
-/** The inpainting model the Clean Up Remove fill asks for: LaMa big-lama on the ML worker (owner decision 2026-10-08). */
-export const INPAINT_MODEL_NAME = 'frameleaf-inpaint';
-
-/** No local worker can fill an area: ML is off, remote-only, or its worker cannot get the inpainting model. */
-export class InpaintUnavailableError extends Error {}
-/** FL-871: no instance-local worker can make generative edits now; `reason` is the worker's own when it gave one. */
-export class GenerativeEditUnavailableError extends Error {
-  constructor(
-    message: string,
-    readonly reason: string | null = null,
-  ) {
-    super(message);
-  }
-}
-
-/** FL-871: one generative edit for the worker's `POST /generative-edit` (FL-823). Pictures are PNGs. */
-export type GenerativeEditRequest = {
-  params: Record<string, unknown>;
-  image: Buffer;
-  mask?: Buffer;
-  reference?: Buffer;
-  referenceMask?: Buffer;
-};
-export type GenerativeEditResult = { png: Buffer; width: number; height: number; seed: number; model: string };
-/** The worker's report for the `generative-edit` task in `/capabilities`. */
-export type GenerativeEditStatus = { available: boolean; reason: string | null };
-
-// The first edit downloads the 33 GB model before it generates; a 16 GB card then takes minutes at 4 megapixels.
-const GENERATIVE_EDIT_DEADLINE_MS = 60 * 60 * 1000;
-// A whole-photo edit comes back at the photo's size: at most 8,192 pixels a side as an RGB PNG.
-// ponytail: JSON + base64 costs a few copies of this in memory; a raw image/png answer is the upgrade if it bites.
-const GENERATIVE_EDIT_MAX_RESPONSE_BYTES = 256 * 1024 * 1024;
-
-/** FL-923: the worker task that finds the prints on a flatbed scan. It is plain image processing: no model file. */
-export const SCAN_SPLIT_MODEL_NAME = 'frameleaf-scan-split';
-
-/** FL-923: no local worker can look for prints: ML is off, remote-only, or its worker is older than the task. */
-export class ScanSplitUnavailableError extends Error {}
-
-/** FL-923: one print found on a scan, its corners in the pixels of the image that was sent. */
-export type ScanSplitPrint = { quad: [number, number][]; rotation: number; confidence: number };
-
-/** FL-863: the local worker can't score eyes now (an older worker without the route, or no landmark model). */
-export class EyeScoresUnavailableError extends Error {}
-
-export class RestorationWorkerError extends Error {
-  constructor(
-    readonly code: RestorationWorkerErrorCode | 'unreachable' | 'protocol-error',
-    readonly status: number | null,
-    message: string,
-    readonly modelId: string | null = null,
-  ) {
-    super(message);
-    this.name = 'RestorationWorkerError';
-  }
-}
-
-/** The worker answered that it lacks the library this model needs (FL-676); it will never run the model. */
-export class MachineLearningModelRuntimeUnavailableError extends Error {}
-
-/** The worker refused a person's own Hugging Face search model; the message is written for them. */
-export class CustomClipModelRefusedError extends Error {}
-
-/**
- * The worker would not produce under the model identity it was sent (`/predict-bound` → 409
- * `model_identity_unavailable`): its own build is not the runtime revision that identity names, or it does
- * not hold exactly those model files.
- */
-export class MachineLearningBindingRefusedError extends Error {}
-
-/** No answer from the worker at all (refused, reset or dropped connection), as opposed to an error it returned. */
-export class MachineLearningTransportError extends Error {}
-
-/** How long a worker's "can't run this model" answer is trusted before the model is asked for again. */
-export const MODEL_RUNTIME_UNAVAILABLE_TTL_MS = 10 * 60 * 1000;
-/** Maximum images sent in a single `/predict-batch` request (matches `MAX_PREDICT_BATCH_IMAGES` in ML). */
+const TRANSCRIPT_LINE_LIMIT = 256 * 1024;
+const TRANSCRIPT_TOTAL_LIMIT = 64 * 1024 * 1024;
+const MUSIC_LINE_LIMIT = 1024 * 1024;
+const MUSIC_TOTAL_LIMIT = 64 * 1024 * 1024;
+const TRANSLATION_TOTAL_LIMIT = 16 * 1024 * 1024;
+const ASSISTANT_PLAN_LIMIT = 64 * 1024;
+const VOICE_LINE_LIMIT = 1024 * 1024;
+const VOICE_TOTAL_LIMIT = 80 * 1024 * 1024;
+const SUBJECT_MATTE_LINE_LIMIT = 1024 * 1024 + 256;
+const SUBJECT_MATTE_TOTAL_LIMIT = 128 * 1024 * 1024;
+const GENERATIVE_EDIT_TIMEOUT_MS = 60 * 60 * 1000;
+const GENERATIVE_EDIT_RESPONSE_LIMIT = 256 * 1024 * 1024;
 const MAX_PREDICT_BATCH_IMAGES = 16;
-/** Maximum text prompts sent in a single `/predict-text-batch` request. */
 const MAX_PREDICT_BATCH_TEXTS = 64;
+const TRANSPORT_DEFERRAL_ATTEMPTS = 4;
+const MAX_BOUND_INPUT_BYTES = 16 * 1024 * 1024;
+const DIAGNOSTIC_JSON_LIMIT = 32 * 1024;
 
-/** Internal sentinel thrown when a worker answers 503 `ml_worker_busy` so callers defer in their own queue context. */
-class MlWorkerBusyError extends Error {
-  constructor() {
-    super('Machine learning worker is busy; try again shortly');
-    this.name = 'MlWorkerBusyError';
-  }
-}
+const RESTORATION_WORKLOADS: ReadonlySet<MlWorkload> = new Set([
+  MlWorkload.RestorationFaithful,
+  MlWorkload.RestorationCreative,
+  MlWorkload.Interpolation,
+]);
 
-/** Fast single-image tasks eligible for same-image cross-task `/predict` coalescing. */
-const COALESCEABLE_IMAGE_TASKS: ReadonlySet<string> = new Set([
+const COALESCEABLE_TASKS: ReadonlySet<string> = new Set([
   ModelTask.SEARCH,
   ModelTask.FACIAL_RECOGNITION,
   ModelTask.OCR,
@@ -793,35 +665,113 @@ const COALESCEABLE_IMAGE_TASKS: ReadonlySet<string> = new Set([
   ModelTask.PET_RECOGNITION,
 ]);
 
+const BUNDLED_WORKER_HOSTS = new Set([
+  'frameleaf-machine-learning',
+  'immich-machine-learning',
+  '127.0.0.1',
+  '[::1]',
+  'localhost',
+]);
+
+const LOCAL_KEY_ALLOWED_HOSTS = new Set([
+  'frameleaf-machine-learning',
+  'immich-machine-learning',
+  'localhost',
+  '127.0.0.1',
+  '::1',
+]);
+
+const UNAVAILABLE_STATUSES = new Set([404, 422, 501, 503]);
+
 type CoalesceMeta = {
   selection: MlSelection;
   config: MachineLearningRequest;
 };
 
-const endpointCoalesceKey = (endpoint: MlEndpoint): string =>
-  JSON.stringify([endpoint.url, endpoint.authToken ?? null]);
+type CapabilitiesPayload = { workloads?: unknown };
 
-const combineAbortSignals = (a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined => {
-  if (!a) return b;
-  if (!b) return a;
-  return AbortSignal.any([a, b]);
+const splitDescriptionRun = (
+  { device, ...result }: ImageDescriptionResponse[ModelTask.IMAGE_DESCRIPTION],
+  model: string,
+): ImageDescriptionRun => ({ result, model, device: device ?? null });
+
+const isFlorenceModel = (modelName: string): boolean => {
+  const leaf = modelName.trim().toLowerCase().split('/').at(-1) ?? '';
+  return leaf.startsWith('florence-2-');
 };
 
-const extractCoalesceMetadata = (
+const isMlWorkload = (value: unknown): value is MlWorkload =>
+  typeof value === 'string' && (Object.values(MlWorkload) as string[]).includes(value);
+
+const isCloudOwnedHost = (hostname: string): boolean => /(^|\.)frameleaf\.(app|cloud)$/i.test(hostname);
+
+const isHttpOrHttps = (protocol: string): boolean => protocol === 'http:' || protocol === 'https:';
+
+const ensureTrailingSlash = (url: string): string => (url.endsWith('/') ? url : `${url}/`);
+
+const endpointKey = (endpoint: MlEndpoint): string => JSON.stringify([endpoint.url, endpoint.authToken ?? null]);
+
+const mergeAbortSignals = (first?: AbortSignal, second?: AbortSignal): AbortSignal | undefined => {
+  if (!first) return second;
+  if (!second) return first;
+  return AbortSignal.any([first, second]);
+};
+
+const isTransportError = (error: unknown): boolean =>
+  error instanceof TypeError && (error.message === 'fetch failed' || error.message === 'terminated');
+
+const parseErrorDetail = (body: string): unknown => {
+  try {
+    return (JSON.parse(body) as { detail?: unknown } | null)?.detail;
+  } catch {
+    return undefined;
+  }
+};
+
+const safeJsonParse = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const canSendDownloadKeyTo = (rawUrl: string): boolean => {
+  const parsed = URL.parse(rawUrl);
+  if (!parsed || parsed.username || parsed.password) {
+    return false;
+  }
+  if (parsed.protocol === 'https:') {
+    return true;
+  }
+  if (parsed.protocol !== 'http:') {
+    return false;
+  }
+  const host = parsed.hostname.replaceAll(/^\[|\]$/g, '');
+  if (LOCAL_KEY_ALLOWED_HOSTS.has(host)) {
+    return true;
+  }
+  if (isIPv4(host)) {
+    return /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  }
+  return !host.includes('.') && !host.includes(':');
+};
+
+const inspectCoalesceEligibility = (
   config: MachineLearningRequest,
 ): { taskKey: string; clipModelName: string | null } | null => {
-  const keys = Object.keys(config);
-  if (keys.length !== 1) return null;
-  const taskKey = keys[0];
-  if (!COALESCEABLE_IMAGE_TASKS.has(taskKey)) return null;
+  const taskKeys = Object.keys(config);
+  if (taskKeys.length !== 1) return null;
+  const taskKey = taskKeys[0];
+  if (!COALESCEABLE_TASKS.has(taskKey)) return null;
 
   let clipModelName: string | null = null;
   if (taskKey === ModelTask.SEARCH) {
-    const taskEntry = (config as Record<string, unknown>)[ModelTask.SEARCH];
-    if (taskEntry && typeof taskEntry === 'object' && !Array.isArray(taskEntry)) {
-      const typeKeys = Object.keys(taskEntry);
-      if (typeKeys.length === 1 && typeKeys[0] === ModelType.VISUAL) {
-        const visual = (taskEntry as Record<string, unknown>)[ModelType.VISUAL];
+    const entry = (config as Record<string, unknown>)[ModelTask.SEARCH];
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const subKeys = Object.keys(entry);
+      if (subKeys.length === 1 && subKeys[0] === ModelType.VISUAL) {
+        const visual = (entry as Record<string, unknown>)[ModelType.VISUAL];
         if (
           visual &&
           typeof visual === 'object' &&
@@ -835,60 +785,88 @@ const extractCoalesceMetadata = (
       }
     }
   }
+
   return { taskKey, clipModelName };
 };
-const clipBatchResponseSchema = z.object({
-  results: z.array(
-    z.object({
-      [ModelTask.SEARCH]: z.string(),
-      imageHeight: z.number(),
-      imageWidth: z.number(),
-    }),
-  ),
-});
-/** Up to this many claims, a description job whose worker dropped the connection waits instead of failing. */
-const TRANSPORT_DEFERRAL_ATTEMPTS = 4;
 
-/** undici's errors for a refused, reset or dropped connection (before or while the answer arrives). */
-const isConnectionFailure = (error: unknown) =>
-  error instanceof TypeError && (error.message === 'fetch failed' || error.message === 'terminated');
-
-const readDetail = (body: string): unknown => {
+const readBoundedBuffer = async (
+  response: Response,
+  maxBytes: number,
+  emptyError: string,
+  tooLargeError: string,
+  onBytes?: (added: number) => void,
+): Promise<Buffer> => {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error(emptyError);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    return (JSON.parse(body) as { detail?: unknown } | null)?.detail;
-  } catch {
-    return undefined;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      onBytes?.(value.byteLength);
+      if (total > maxBytes) {
+        throw new Error(tooLargeError);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks);
+};
+
+const consumeNdjsonStream = async (
+  response: Response,
+  options: {
+    maxLineBytes: number;
+    maxTotalBytes: number;
+    emptyError: string;
+    lineTooLongError: string;
+    totalTooLargeError: string;
+    isFinished: () => boolean;
+    onBytes: (added: number) => void;
+    onLine: (line: Buffer) => Promise<void> | void;
+  },
+): Promise<void> => {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error(options.emptyError);
+  }
+  let buffer = Buffer.alloc(0);
+  let totalRead = 0;
+  try {
+    while (!options.isFinished()) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalRead += value.byteLength;
+      options.onBytes(value.byteLength);
+      if (totalRead > options.maxTotalBytes) {
+        throw new Error(options.totalTooLargeError);
+      }
+      buffer = Buffer.concat([buffer, value]);
+      let newlineIdx = buffer.indexOf(10);
+      while (newlineIdx !== -1 && !options.isFinished()) {
+        const line = buffer.subarray(0, newlineIdx);
+        if (line.length > options.maxLineBytes) {
+          throw new Error(options.lineTooLongError);
+        }
+        await options.onLine(line);
+        buffer = buffer.subarray(newlineIdx + 1);
+        newlineIdx = buffer.indexOf(10);
+      }
+      if (buffer.length > options.maxLineBytes) {
+        throw new Error(options.lineTooLongError);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
   }
 };
 
-/**
- * FL-1825: the model download key goes over https, or over http only to the bundled container, the loopback
- * address or a private network address, never in plain text across the internet.
- */
-const keyMayTravelTo = (url: string) => {
-  const parsed = URL.parse(url);
-  if (!parsed || parsed.username || parsed.password) {
-    return false;
-  }
-  if (parsed.protocol === 'https:') {
-    return true;
-  }
-  const host = parsed.hostname.replaceAll(/^\[|\]$/g, '');
-  if (parsed.protocol !== 'http:') {
-    return false;
-  }
-  if (['frameleaf-machine-learning', 'immich-machine-learning', 'localhost', '127.0.0.1', '::1'].includes(host)) {
-    return true;
-  }
-  // Private ranges only for an IPv4 literal: a name such as 10.ml.example.com can resolve anywhere.
-  if (isIPv4(host)) {
-    return /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
-  }
-  // A single-label name (a container or a host on the home network), never a dotted name or an IPv6 literal.
-  return !host.includes('.') && !host.includes(':');
-};
-
-/** The same URL and credentials; endpoints are compared by value, never by object identity. */
 export const sameEndpoint = (a: MlEndpoint | null, b: MlEndpoint | null) =>
   !!a && !!b && a.url === b.url && (a.authToken ?? null) === (b.authToken ?? null);
 
@@ -896,39 +874,27 @@ export const sameEndpoint = (a: MlEndpoint | null, b: MlEndpoint | null) =>
 export class MachineLearningRepository implements RestorationInference, OnModuleDestroy {
   private _config?: MachineLearningConfig;
   private desktopPoolSelector: DesktopPoolSelector | null = null;
-  /** Destination and admitted key → the equivalent key that destination's AI last answered under. */
-  private servedIdentity = new Map<string, string>();
-  /** FL-159: the Frameleaf Cloud check, registered by the cloud processing service. */
+  private readonly servedIdentities = new Map<string, string>();
   private cloudProber: CloudMlProber | null = null;
-  private probeCache = new Map<
+  private readonly probeCache = new Map<
     string,
     { authToken?: string; authorityIdentity?: string; hardwareChecked: boolean; probe: MlEndpointProbe }
   >();
-  private probesInFlight = new Map<string, Promise<MlEndpointProbe>>();
-  /** `${endpoint url}\n${model}` -> when the worker's "this container can't run it" answer expires. */
-  private modelsWithoutRuntime = new Map<string, number>();
-  /** Endpoint URL -> when a worker's 404/405 for `/predict-batch` expires before probing again. */
-  private batchUnsupported = new Map<string, number>();
-  /** Endpoint URL -> when a worker's 404/405 for `/predict-text-batch` expires before probing again. */
-  private textBatchUnsupported = new Map<string, number>();
+  private readonly inFlightProbes = new Map<string, Promise<MlEndpointProbe>>();
+  private readonly unavailableRuntimeUntil = new Map<string, number>();
+  private readonly imageBatchUnsupportedUntil = new Map<string, number>();
+  private readonly textBatchUnsupportedUntil = new Map<string, number>();
   private modelDownloadKey: string | null = null;
+
   private readonly coalescer = new MlRequestCoalescer<CoalesceMeta>(
     {
-      canBatchClip: (_endpointKey, sample) => !this.isBatchUnsupported(sample.selection.endpoint.url),
-      executeSingle: (item) => this.executeCoalescedSingle(item),
-      executeSameImageBatch: (imagePath, items) => this.executeCoalescedSameImageBatch(imagePath, items),
-      executeClipBatch: (modelName, items) => this.executeCoalescedClipBatch(modelName, items),
+      canBatchClip: (_key, sample) => !this.isImageBatchUnsupported(sample.selection.endpoint.url),
+      executeSingle: (item) => this.runCoalescedSingle(item),
+      executeSameImageBatch: (imagePath, items) => this.runCoalescedSameImageBatch(imagePath, items),
+      executeClipBatch: (modelName, items) => this.runCoalescedClipBatch(modelName, items),
     },
     { maxClipBatchSize: MAX_PREDICT_BATCH_IMAGES },
   );
-
-  private get config(): MachineLearningConfig {
-    if (!this._config) {
-      throw new Error('Machine learning repository not been setup');
-    }
-
-    return this._config;
-  }
 
   constructor(
     private logger: LoggingRepository,
@@ -940,9 +906,37 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     this.logger.setContext(MachineLearningRepository.name);
   }
 
+  private get config(): MachineLearningConfig {
+    if (!this._config) {
+      throw new Error('Machine learning repository not been setup');
+    }
+    return this._config;
+  }
+
   private async authorize(endpoint: MlEndpoint) {
     await endpoint.assertAuthority?.();
     return this.authority?.assertEndpointAuthority(endpoint);
+  }
+
+  private async loadEffectiveMlConfig(tx?: Transaction<DB>): Promise<MachineLearningConfig> {
+    if (this.configRepo && this.metadataRepo) {
+      const loaded = await readConfig({
+        configRepo: this.configRepo,
+        metadataRepo: tx ? new SystemMetadataRepository(tx) : this.metadataRepo,
+        logger: this.logger,
+      });
+      return loaded.machineLearning;
+    }
+    return this.config;
+  }
+
+  private async verifyLocalUrlPersisted(url: string | undefined): Promise<void> {
+    if (this.configRepo && this.metadataRepo) {
+      const current = await this.loadEffectiveMlConfig();
+      if (!current.enabled || !url || !current.urls.includes(url)) {
+        throw recoveryMlRefusal();
+      }
+    }
   }
 
   setup(config: MachineLearningConfig) {
@@ -954,49 +948,52 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     this.coalescer.clear();
   }
 
-  private isBatchUnsupported(url: string): boolean {
-    const unsupportedUntil = this.batchUnsupported.get(url);
-    return unsupportedUntil !== undefined && unsupportedUntil > Date.now();
+  private isImageBatchUnsupported(url: string): boolean {
+    const expiry = this.imageBatchUnsupportedUntil.get(url);
+    return expiry !== undefined && expiry > Date.now();
   }
 
-  private markBatchUnsupported(url: string): void {
-    if (this.batchUnsupported.size >= 256) this.batchUnsupported.clear();
-    this.batchUnsupported.set(url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
+  private markImageBatchUnsupported(url: string): void {
+    if (this.imageBatchUnsupportedUntil.size >= 256) {
+      this.imageBatchUnsupportedUntil.clear();
+    }
+    this.imageBatchUnsupportedUntil.set(url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
   }
 
-  /** The deployment's own ML URLs from the admin configuration; these back `local` destinations. */
   getLocalUrls(): string[] {
     return [...this.config.urls];
   }
 
-  /** Only the bundled or loopback worker can supply diagnostics for this server's log. */
   async readBundledWorkerLogs(since: string): Promise<string | undefined> {
     const authToken = process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim();
-    const endpoint = this.getLocalUrls()
-      .map((url) => URL.parse(url))
+    const matched = this.getLocalUrls()
+      .map((raw) => URL.parse(raw))
       .find(
-        (url) =>
-          url &&
-          (url.protocol === 'https:' || (!authToken && url.protocol === 'http:')) &&
-          !url.username &&
-          !url.password &&
-          ['frameleaf-machine-learning', 'immich-machine-learning', '127.0.0.1', '[::1]', 'localhost'].includes(
-            url.hostname,
-          ),
+        (parsed) =>
+          parsed &&
+          (parsed.protocol === 'https:' || (!authToken && parsed.protocol === 'http:')) &&
+          !parsed.username &&
+          !parsed.password &&
+          BUNDLED_WORKER_HOSTS.has(parsed.hostname),
       );
-    if (!endpoint) return;
-    const url = new URL(endpoint.origin);
-    url.pathname = `${endpoint.pathname.replace(/\/$/u, '')}/logs`;
-    url.searchParams.set('since', since);
+    if (!matched) {
+      return undefined;
+    }
+
+    const logUrl = new URL(matched.origin);
+    logUrl.pathname = `${matched.pathname.replace(/\/$/u, '')}/logs`;
+    logUrl.searchParams.set('since', since);
+
     const { response, body } = await fetchJobText(
-      url,
+      logUrl,
       {
         redirect: 'error',
-        headers: this.authHeaders({ url: endpoint.origin, authToken }),
+        headers: this.buildAuthHeaders({ url: matched.origin, authToken }),
       },
       3000,
       64 * 1024 ** 2,
     );
+
     return response.ok ? body : undefined;
   }
 
@@ -1034,29 +1031,29 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         })
         .parse(candidate);
       const encoded = parsed.base64 ?? parsed.png;
-      if (!encoded) throw new Error('Desktop semantic mask result is empty');
+      if (!encoded) {
+        throw new Error('Desktop semantic mask result is empty');
+      }
       return Buffer.from(encoded, 'base64');
     }
     return this.semanticMaskLocal(canvas, target, signal);
   }
 
-  /** Semantic proposals are instance-local only, independent of Cloud destinations and routing. */
   async semanticMaskLocal(canvas: Buffer, target: 'subject' | 'sky', signal?: AbortSignal): Promise<Buffer> {
-    if (!this.config.enabled) throw new Error('Local machine learning is disabled');
-    const url = this.getLocalUrls()[0];
-    if (this.configRepo && this.metadataRepo) {
-      const current = await readConfig({
-        configRepo: this.configRepo,
-        metadataRepo: this.metadataRepo,
-        logger: this.logger,
-      });
-      if (!current.machineLearning.enabled || !current.machineLearning.urls.includes(url)) throw recoveryMlRefusal();
+    if (!this.config.enabled) {
+      throw new Error('Local machine learning is disabled');
     }
+    const url = this.getLocalUrls()[0];
+    await this.verifyLocalUrlPersisted(url);
     await this.authorize({ url });
-    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) throw new Error('Configure a local semantic mask worker');
-    const endpoint = new URL('predict', url.endsWith('/') ? url : `${url}/`);
-    if (!['http:', 'https:'].includes(endpoint.protocol) || /(^|\.)frameleaf\.(app|cloud)$/i.test(endpoint.hostname))
+    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) {
+      throw new Error('Configure a local semantic mask worker');
+    }
+    const endpoint = new URL('predict', ensureTrailingSlash(url));
+    if (!isHttpOrHttps(endpoint.protocol) || isCloudOwnedHost(endpoint.hostname)) {
       throw new Error('Semantic masks require an instance-local worker');
+    }
+
     const form = new FormData();
     form.append(
       'entries',
@@ -1065,6 +1062,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }),
     );
     form.append('image', new Blob([new Uint8Array(canvas)]));
+
     const deadline = AbortSignal.timeout(120_000);
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -1072,24 +1070,17 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       redirect: 'error',
       signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
     });
-    if (!response.ok) throw new Error(`Local semantic mask worker unavailable (${response.status})`);
-    // Bound the streamed response before JSON/base64 allocation; never include media or model text in errors.
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('Empty local semantic mask result');
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > 8 * 1024 * 1024) throw new Error('Local semantic mask result is too large');
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel();
+    if (!response.ok) {
+      throw new Error(`Local semantic mask worker unavailable (${response.status})`);
     }
-    const result = z
+
+    const bodyBuffer = await readBoundedBuffer(
+      response,
+      8 * 1024 * 1024,
+      'Empty local semantic mask result',
+      'Local semantic mask result is too large',
+    );
+    const parsed = z
       .object({
         'semantic-mask': z.object({
           png: z
@@ -1101,9 +1092,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           height: z.int().min(1).max(2048),
         }),
       })
-      .parse(JSON.parse(Buffer.concat(chunks).toString()));
+      .parse(JSON.parse(bodyBuffer.toString()));
+
     await this.authorize({ url });
-    return Buffer.from(result['semantic-mask'].png, 'base64');
+    return Buffer.from(parsed['semantic-mask'].png, 'base64');
   }
 
   async faceEyeScores(
@@ -1120,29 +1112,22 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         config: { boxes },
         runtimeOptions: { computeEyeScore: true },
       });
-      const score = z.number().min(0).max(1).nullable();
+      const scoreSchema = z.number().min(0).max(1).nullable();
       const { faces } = z
-        .object({ faces: z.array(z.object({ eyesOpen: score, eyeSharpness: score })).length(boxes.length) })
+        .object({ faces: z.array(z.object({ eyesOpen: scoreSchema, eyeSharpness: scoreSchema })).length(boxes.length) })
         .parse(raw);
       return faces;
     }
     return this.faceEyeScoresLocal(imagePath, boxes, signal);
   }
 
-  /**
-   * FL-863: eyes open and eye sharpness for faces already found, from their boxes in `imagePath`'s pixels.
-   * Always the instance-local worker (`POST /face-eye-scores`): the landmark step takes a few milliseconds a
-   * face, and Desktop and Cloud face producers don't serve it. A worker without the route (404) or without
-   * the landmark model (503) surfaces as `EyeScoresUnavailableError`.
-   */
-  /** Whether an instance-local ML worker is configured to run eye-score landmarks. */
   hasLocalEyeScoreWorker(): boolean {
     if (!this.config.enabled) return false;
     const url = this.getLocalUrls()[0];
     if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) return false;
-    const endpoint = URL.parse('face-eye-scores', url.endsWith('/') ? url : `${url}/`);
+    const endpoint = URL.parse('face-eye-scores', ensureTrailingSlash(url));
     if (!endpoint) return false;
-    return ['http:', 'https:'].includes(endpoint.protocol) && !/(^|\.)frameleaf\.(app|cloud)$/i.test(endpoint.hostname);
+    return isHttpOrHttps(endpoint.protocol) && !isCloudOwnedHost(endpoint.hostname);
   }
 
   async faceEyeScoresLocal(
@@ -1150,32 +1135,41 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     boxes: Array<[number, number, number, number]>,
     signal?: AbortSignal,
   ): Promise<Array<{ eyesOpen: number | null; eyeSharpness: number | null }>> {
-    if (!this.config.enabled) throw new EyeScoresUnavailableError('Local machine learning is disabled');
+    if (!this.config.enabled) {
+      throw new EyeScoresUnavailableError('Local machine learning is disabled');
+    }
     const url = this.getLocalUrls()[0];
-    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) throw new EyeScoresUnavailableError('No local worker');
+    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) {
+      throw new EyeScoresUnavailableError('No local worker');
+    }
     await this.authorize({ url });
-    const endpoint = new URL('face-eye-scores', url.endsWith('/') ? url : `${url}/`);
-    if (!['http:', 'https:'].includes(endpoint.protocol) || /(^|\.)frameleaf\.(app|cloud)$/i.test(endpoint.hostname))
+    const endpoint = new URL('face-eye-scores', ensureTrailingSlash(url));
+    if (!isHttpOrHttps(endpoint.protocol) || isCloudOwnedHost(endpoint.hostname)) {
       throw new EyeScoresUnavailableError('Eye scores require an instance-local worker');
+    }
+
     const form = new FormData();
     form.append('boxes', JSON.stringify(boxes));
     form.append('image', await openAsBlob(imagePath));
+
     const deadline = AbortSignal.timeout(60_000);
     const response = await fetch(endpoint, {
       method: 'POST',
       body: form,
       redirect: 'error',
-      headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+      headers: this.buildAuthHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
       signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
     });
     if (!response.ok) {
-      if ([404, 422, 501, 503].includes(response.status))
+      if (UNAVAILABLE_STATUSES.has(response.status)) {
         throw new EyeScoresUnavailableError(`Local eye scores unavailable (${response.status})`);
+      }
       throw new Error(`Local eye scores failed (${response.status})`);
     }
-    const score = z.number().min(0).max(1).nullable();
+
+    const scoreSchema = z.number().min(0).max(1).nullable();
     const { faces } = z
-      .object({ faces: z.array(z.object({ eyesOpen: score, eyeSharpness: score })).length(boxes.length) })
+      .object({ faces: z.array(z.object({ eyesOpen: scoreSchema, eyeSharpness: scoreSchema })).length(boxes.length) })
       .parse(await response.json());
     return faces;
   }
@@ -1201,72 +1195,56 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         })
         .parse(candidate);
       const encoded = parsed.base64 ?? parsed.png;
-      if (!encoded) throw new Error('Desktop inpainting result is empty');
+      if (!encoded) {
+        throw new Error('Desktop inpainting result is empty');
+      }
       return Buffer.from(encoded, 'base64');
     }
     return this.inpaintLocal(image, mask, signal);
   }
 
-  /**
-   * Clean Up Remove (native API): ask the instance-local ML worker to fill the masked part of `image`.
-   * `image` is an RGB PNG of the area with surrounding context; `mask` a greyscale PNG of the same size,
-   * white where content is removed. The worker answers `{ inpaint: { png, width, height } }` with an RGB
-   * PNG of the same size. The worker serves it with LaMa (big-lama), fetched from the model source on first
-   * use; a worker that cannot get the model answers 503 and an older one 422, which surface as
-   * `InpaintUnavailableError`.
-   */
   async inpaintLocal(image: Buffer, mask: Buffer, signal?: AbortSignal): Promise<Buffer> {
-    if (!this.config.enabled) throw new InpaintUnavailableError('Local machine learning is disabled');
-    const url = this.getLocalUrls()[0];
-    if (this.configRepo && this.metadataRepo) {
-      const current = await readConfig({
-        configRepo: this.configRepo,
-        metadataRepo: this.metadataRepo,
-        logger: this.logger,
-      });
-      if (!current.machineLearning.enabled || !current.machineLearning.urls.includes(url)) throw recoveryMlRefusal();
+    if (!this.config.enabled) {
+      throw new InpaintUnavailableError('Local machine learning is disabled');
     }
+    const url = this.getLocalUrls()[0];
+    await this.verifyLocalUrlPersisted(url);
     await this.authorize({ url });
-    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) throw new InpaintUnavailableError('No local inpainting worker');
-    const endpoint = new URL('predict', url.endsWith('/') ? url : `${url}/`);
-    if (!['http:', 'https:'].includes(endpoint.protocol) || /(^|\.)frameleaf\.(app|cloud)$/i.test(endpoint.hostname))
+    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) {
+      throw new InpaintUnavailableError('No local inpainting worker');
+    }
+    const endpoint = new URL('predict', ensureTrailingSlash(url));
+    if (!isHttpOrHttps(endpoint.protocol) || isCloudOwnedHost(endpoint.hostname)) {
       throw new InpaintUnavailableError('Inpainting requires an instance-local worker');
+    }
+
     const form = new FormData();
     form.append('entries', JSON.stringify({ inpaint: { visual: { modelName: INPAINT_MODEL_NAME, options: {} } } }));
     form.append('image', new Blob([new Uint8Array(image)]));
     form.append('mask', new Blob([new Uint8Array(mask)]));
+
     const deadline = AbortSignal.timeout(120_000);
     const response = await fetch(endpoint, {
       method: 'POST',
       body: form,
-      // the bundled worker's auth and, from FL-1825, the model download key (the inpaint model downloads too)
-      headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+      headers: this.buildAuthHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
       redirect: 'error',
       signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
     });
     if (!response.ok) {
-      // an unknown task (422), a missing model (503) or no such route (404): nothing can fill today
-      if ([404, 422, 501, 503].includes(response.status))
+      if (UNAVAILABLE_STATUSES.has(response.status)) {
         throw new InpaintUnavailableError(`Local inpainting worker unavailable (${response.status})`);
+      }
       throw new Error(`Local inpainting worker failed (${response.status})`);
     }
-    // Bound the streamed response before JSON/base64 allocation; never include media in errors.
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('Empty local inpainting result');
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > 24 * 1024 * 1024) throw new Error('Local inpainting result is too large');
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel();
-    }
-    const result = z
+
+    const bodyBuffer = await readBoundedBuffer(
+      response,
+      24 * 1024 * 1024,
+      'Empty local inpainting result',
+      'Local inpainting result is too large',
+    );
+    const parsed = z
       .object({
         inpaint: z.object({
           png: z
@@ -1277,9 +1255,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           height: z.int().min(1).max(4096),
         }),
       })
-      .parse(JSON.parse(Buffer.concat(chunks).toString()));
+      .parse(JSON.parse(bodyBuffer.toString()));
+
     await this.authorize({ url });
-    return Buffer.from(result.inpaint.png, 'base64');
+    return Buffer.from(parsed.inpaint.png, 'base64');
   }
 
   async scanSplit(
@@ -1294,95 +1273,62 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         input: image,
         priority: 10,
       });
-      const point = z.tuple([z.number(), z.number()]);
-      const result = z
-        .object({
-          'scan-split': z
-            .array(
-              z.object({
-                quad: z.array(point).length(4),
-                rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-                confidence: z.number().min(0).max(1),
-              }),
-            )
-            .max(50),
-          imageWidth: z.int().min(1),
-          imageHeight: z.int().min(1),
-        })
-        .parse(raw);
-      return { prints: result['scan-split'], width: result.imageWidth, height: result.imageHeight };
+      const parsed = scanSplitResponseSchema.parse(raw);
+      return { prints: parsed['scan-split'], width: parsed.imageWidth, height: parsed.imageHeight };
     }
     return this.scanSplitLocal(image, signal);
   }
 
-  /**
-   * FL-923: ask the instance-local ML worker where the prints lie on a flatbed scan. `image` is an upright
-   * JPEG or PNG of the scan; the worker answers `{ "scan-split": [{ quad, rotation, confidence }], imageWidth,
-   * imageHeight }` with each quad's corners (top-left, top-right, bottom-right, bottom-left) in that image's
-   * pixels. The task needs no model, so only a worker that is off, remote or older than the task (422) is
-   * unavailable, which surfaces as `ScanSplitUnavailableError`.
-   */
   async scanSplitLocal(
     image: Buffer,
     signal?: AbortSignal,
   ): Promise<{ prints: ScanSplitPrint[]; width: number; height: number }> {
-    if (!this.config.enabled) throw new ScanSplitUnavailableError('Local machine learning is disabled');
+    if (!this.config.enabled) {
+      throw new ScanSplitUnavailableError('Local machine learning is disabled');
+    }
     const url = this.getLocalUrls()[0];
-    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) throw new ScanSplitUnavailableError('No local worker');
+    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) {
+      throw new ScanSplitUnavailableError('No local worker');
+    }
     await this.authorize({ url });
-    const endpoint = new URL('predict', url.endsWith('/') ? url : `${url}/`);
-    if (!['http:', 'https:'].includes(endpoint.protocol) || /(^|\.)frameleaf\.(app|cloud)$/i.test(endpoint.hostname))
+    const endpoint = new URL('predict', ensureTrailingSlash(url));
+    if (!isHttpOrHttps(endpoint.protocol) || isCloudOwnedHost(endpoint.hostname)) {
       throw new ScanSplitUnavailableError('Splitting a scan requires an instance-local worker');
+    }
+
     const form = new FormData();
     form.append(
       'entries',
       JSON.stringify({ 'scan-split': { visual: { modelName: SCAN_SPLIT_MODEL_NAME, options: {} } } }),
     );
     form.append('image', new Blob([new Uint8Array(image)]));
+
     const deadline = AbortSignal.timeout(60_000);
     const response = await fetch(endpoint, {
       method: 'POST',
       body: form,
       redirect: 'error',
-      headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+      headers: this.buildAuthHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
       signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
     });
     if (!response.ok) {
-      // an unknown task (422), no such route (404) or a worker that is starting (503): nothing can look today
-      if ([404, 422, 501, 503].includes(response.status))
+      if (UNAVAILABLE_STATUSES.has(response.status)) {
         throw new ScanSplitUnavailableError(`Local scan splitting unavailable (${response.status})`);
+      }
       throw new Error(`Local scan splitting failed (${response.status})`);
     }
-    const point = z.tuple([z.number(), z.number()]);
-    const result = z
-      .object({
-        'scan-split': z
-          .array(
-            z.object({
-              quad: z.array(point).length(4),
-              rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-              confidence: z.number().min(0).max(1),
-            }),
-          )
-          .max(50),
-        imageWidth: z.int().min(1),
-        imageHeight: z.int().min(1),
-      })
-      .parse(await response.json());
-    return { prints: result['scan-split'], width: result.imageWidth, height: result.imageHeight };
+
+    const parsed = scanSplitResponseSchema.parse(await response.json());
+    return { prints: parsed['scan-split'], width: parsed.imageWidth, height: parsed.imageHeight };
   }
 
-  /**
-   * Studio captions (protocol 15.1): send one clip's audio, a 16 kHz mono 16-bit PCM WAV at `wavPath`, to
-   * exactly the admitted local or LAN destination and read its `/transcribe` stream. `onSegment` is
-   * called as each segment arrives, so the caller can report progress; aborting `signal` closes the
-   * connection, which stops the worker at its next segment. Answers the stream's `info` and segments.
-   */
   async transcriptionIdentity(
     selection: MlSelection,
     modelName: string = TRANSCRIBE_MODEL_NAME,
   ): Promise<{ model: string; fingerprint: string }> {
-    if (selection.endpoint.cloud) throw new TranscriptionUnavailableError('Speech requires a local or LAN worker');
+    if (selection.endpoint.cloud) {
+      throw new TranscriptionUnavailableError('Speech requires a local or LAN worker');
+    }
     if (selection.desktopTask) {
       const resolvedModel = modelName || 'whisper-small';
       return {
@@ -1390,9 +1336,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         fingerprint: createHash('sha256').update(`desktop-v3:${resolvedModel}`).digest('hex'),
       };
     }
+
     await this.authorize(selection.endpoint);
     const response = await fetch(new URL('transcribe/info', selection.endpoint.url), {
-      headers: this.authHeaders(selection.endpoint),
+      headers: this.buildAuthHeaders(selection.endpoint),
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     });
@@ -1400,6 +1347,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       await response.body?.cancel();
       throw new TranscriptionUnavailableError('The worker cannot report its speech model');
     }
+
     const identity = z
       .object({ model: z.string().max(128), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) })
       .parse(await this.readDiagnosticJson(response));
@@ -1417,9 +1365,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
+
+    const started = Date.now();
+    const { size: bytesSent } = await stat(wavPath);
+
     if (selection.desktopTask) {
-      const started = Date.now();
-      const { size: bytesSent } = await stat(wavPath);
       let outcome: MlUsage['outcome'] = 'failure';
       const desktopModel = options.modelName ?? 'whisper-small';
       try {
@@ -1463,19 +1413,14 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         outcome = 'success';
         return parsed;
       } finally {
-        selection.record({
-          bytesSent,
-          bytesReceived: 0,
-          durationMs: Date.now() - started,
-          outcome,
-        });
+        selection.record({ bytesSent, bytesReceived: 0, durationMs: Date.now() - started, outcome });
       }
     }
-    const started = Date.now();
-    const { size: bytesSent } = await stat(wavPath);
+
     let bytesReceived = 0;
-    const record = (outcome: MlUsage['outcome']) =>
+    const recordUsage = (outcome: MlUsage['outcome']) =>
       selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
+
     const form = new FormData();
     const entryOptions = { wordTimestamps: true, ...(options.language && { language: options.language }) };
     form.append(
@@ -1486,93 +1431,74 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     let info: TranscriptInfo | undefined;
     const segments: TranscriptSegment[] = [];
+    let finished = false;
+
     try {
       await this.authorize(selection.endpoint);
       const response = await fetch(new URL('transcribe', selection.endpoint.url), {
         method: 'POST',
-        headers: this.authHeaders(selection.endpoint),
+        headers: this.buildAuthHeaders(selection.endpoint),
         body: form,
         redirect: 'error',
         signal,
       });
       if (!response.ok) {
-        if (response.status === 503) await this.checkWorkerCapacity(response);
+        if (response.status === 503) await this.checkWorkerBusy(response);
         else await response.body?.cancel();
-        // no such route (404), an older worker that does not know the task (422), no runtime or model (503)
-        if ([404, 422, 501, 503].includes(response.status)) {
+        if (UNAVAILABLE_STATUSES.has(response.status)) {
           throw new TranscriptionUnavailableError(`The worker cannot transcribe (${response.status})`);
         }
         throw new Error(`The transcription worker answered ${response.status}`);
       }
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error('The transcription worker sent no answer');
-      }
-      let pending = Buffer.alloc(0);
-      let finished = false;
-      const handle = (line: Buffer) => {
-        if (line.length > TRANSCRIPT_LINE_BYTES) throw new Error('A transcript line is too long');
-        if (line.length === 0) {
-          return;
-        }
-        const item = transcriptStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
-        switch (item.type) {
-          case 'info': {
-            info ??= item;
 
-            break;
+      await consumeNdjsonStream(response, {
+        maxLineBytes: TRANSCRIPT_LINE_LIMIT,
+        maxTotalBytes: TRANSCRIPT_TOTAL_LIMIT,
+        emptyError: 'The transcription worker sent no answer',
+        lineTooLongError: 'A transcript line is too long',
+        totalTooLargeError: 'The transcript is too large',
+        isFinished: () => finished,
+        onBytes: (added) => {
+          bytesReceived += added;
+        },
+        onLine: (line) => {
+          if (line.length === 0) return;
+          const item = transcriptStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
+          switch (item.type) {
+            case 'info': {
+              info ??= item;
+              break;
+            }
+            case 'segment': {
+              if (!info) throw new Error('The transcription worker sent a segment before its info');
+              segments.push(item);
+              onSegment(item);
+              break;
+            }
+            case 'error': {
+              throw new Error(`The transcription worker failed: ${item.message}`);
+            }
+            default: {
+              finished = true;
+            }
           }
-          case 'segment': {
-            if (!info) throw new Error('The transcription worker sent a segment before its info');
-            segments.push(item);
-            onSegment(item);
+        },
+      });
 
-            break;
-          }
-          case 'error': {
-            throw new Error(`The transcription worker failed: ${item.message}`);
-          }
-          default: {
-            finished = true;
-          }
-        }
-      };
-      try {
-        while (!finished) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          bytesReceived += value.byteLength;
-          if (bytesReceived > TRANSCRIPT_TOTAL_BYTES) throw new Error('The transcript is too large');
-          pending = Buffer.concat([pending, value]);
-          let newline = pending.indexOf(10);
-          while (newline !== -1 && !finished) {
-            handle(pending.subarray(0, newline));
-            pending = pending.subarray(newline + 1);
-            newline = pending.indexOf(10);
-          }
-          if (pending.length > TRANSCRIPT_LINE_BYTES) throw new Error('A transcript line is too long');
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
       if (!finished || !info) {
         throw new Error('The transcription worker stopped before it finished');
       }
       await this.authorize(selection.endpoint);
     } catch (error) {
       this.probeCache.delete(selection.endpoint.url);
-      record('failure');
+      recordUsage('failure');
       throw error;
     }
-    record('success');
+
+    recordUsage('success');
     return { info, segments };
   }
 
-  /**
-   * Make a movie (FL-561): new music from `prompt` on the selected worker, written to `wavPath` as the
-   * 16-bit mono WAV the worker sends. Only the prompt leaves this server. Progress is the worker's
-   * decoder steps; aborting `signal` closes the connection, which stops the worker.
-   */
   async generateMusic(
     selection: MlSelection,
     options: { prompt: string; durationSeconds: number; seed: number },
@@ -1583,9 +1509,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
+
+    const started = Date.now();
+    let bytesReceived = 0;
+
     if (selection.desktopTask) {
-      const started = Date.now();
-      let bytesReceived = 0;
       let outcome: MlUsage['outcome'] = 'failure';
       try {
         const raw = await selection.desktopTask({
@@ -1597,19 +1525,14 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           priority: 10,
           timeoutMs: 600_000,
         });
-        const parsed = z
-          .object({
-            base64: z.string().min(1),
-            seconds: z.number().positive(),
-          })
-          .parse(raw);
-        const bytes = Buffer.from(parsed.base64, 'base64');
-        bytesReceived = bytes.length;
-        const out = await open(wavPath, 'w');
+        const parsed = z.object({ base64: z.string().min(1), seconds: z.number().positive() }).parse(raw);
+        const audioBytes = Buffer.from(parsed.base64, 'base64');
+        bytesReceived = audioBytes.length;
+        const handle = await open(wavPath, 'w');
         try {
-          await out.writeFile(bytes);
+          await handle.writeFile(audioBytes);
         } finally {
-          await out.close();
+          await handle.close();
         }
         onProgress(1, 1);
         outcome = 'success';
@@ -1618,10 +1541,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         selection.record({ bytesSent: 0, bytesReceived, durationMs: Date.now() - started, outcome });
       }
     }
-    const started = Date.now();
-    let bytesReceived = 0;
-    const record = (outcome: MlUsage['outcome']) =>
+
+    const recordUsage = (outcome: MlUsage['outcome']) =>
       selection.record({ bytesSent: 0, bytesReceived, durationMs: Date.now() - started, outcome });
+
     const form = new FormData();
     form.append(
       'entries',
@@ -1634,78 +1557,66 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         },
       }),
     );
-    const file = await open(wavPath, 'w');
+
+    const outputHandle = await open(wavPath, 'w');
     let seconds: number | undefined;
     let finished = false;
+
     try {
       await this.authorize(selection.endpoint);
       const response = await fetch(new URL('music', selection.endpoint.url), {
         method: 'POST',
-        headers: this.authHeaders(selection.endpoint),
+        headers: this.buildAuthHeaders(selection.endpoint),
         body: form,
         redirect: 'error',
         signal,
       });
       if (!response.ok) {
-        if (response.status === 503) await this.checkWorkerCapacity(response);
+        if (response.status === 503) await this.checkWorkerBusy(response);
         else await response.body?.cancel();
-        // no such route (404), an older worker that does not know the task (422), no model (503)
-        if ([404, 422, 501, 503].includes(response.status)) {
+        if (UNAVAILABLE_STATUSES.has(response.status)) {
           throw new MusicUnavailableError(`The worker cannot make music (${response.status})`);
         }
         throw new Error(`The music worker answered ${response.status}`);
       }
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error('The music worker sent no answer');
-      }
-      let pending = Buffer.alloc(0);
-      const handle = async (line: Buffer) => {
-        if (line.length > MUSIC_LINE_BYTES * 2) throw new Error('A music line is too long');
-        if (line.length === 0) {
-          return;
-        }
-        const item = musicStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
-        switch (item.type) {
-          case 'progress': {
-            onProgress(item.done, item.total);
-            break;
+
+      await consumeNdjsonStream(response, {
+        maxLineBytes: MUSIC_LINE_LIMIT * 2,
+        maxTotalBytes: MUSIC_TOTAL_LIMIT,
+        emptyError: 'The music worker sent no answer',
+        lineTooLongError: 'A music line is too long',
+        totalTooLargeError: 'The music is too large',
+        isFinished: () => finished,
+        onBytes: (added) => {
+          bytesReceived += added;
+        },
+        onLine: async (line) => {
+          if (line.length === 0) return;
+          const item = musicStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
+          switch (item.type) {
+            case 'progress': {
+              onProgress(item.done, item.total);
+              break;
+            }
+            case 'info': {
+              seconds = item.seconds;
+              break;
+            }
+            case 'audio': {
+              if (seconds === undefined) throw new Error('The music worker sent audio before its info');
+              await outputHandle.write(Buffer.from(item.data, 'base64'));
+              break;
+            }
+            case 'error': {
+              throw new Error(`The music worker failed: ${item.message}`);
+            }
+            default: {
+              finished = true;
+            }
           }
-          case 'info': {
-            seconds = item.seconds;
-            break;
-          }
-          case 'audio': {
-            if (seconds === undefined) throw new Error('The music worker sent audio before its info');
-            await file.write(Buffer.from(item.data, 'base64'));
-            break;
-          }
-          case 'error': {
-            throw new Error(`The music worker failed: ${item.message}`);
-          }
-          default: {
-            finished = true;
-          }
-        }
-      };
-      try {
-        while (!finished) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          bytesReceived += value.byteLength;
-          if (bytesReceived > MUSIC_TOTAL_BYTES) throw new Error('The music is too large');
-          pending = Buffer.concat([pending, value]);
-          let newline = pending.indexOf(10);
-          while (newline !== -1 && !finished) {
-            await handle(pending.subarray(0, newline));
-            pending = pending.subarray(newline + 1);
-            newline = pending.indexOf(10);
-          }
-          if (pending.length > MUSIC_LINE_BYTES * 2) throw new Error('A music line is too long');
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
+        },
+      });
+
       if (!finished || seconds === undefined) {
         throw new Error('The music worker stopped before it finished');
       }
@@ -1713,20 +1624,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       if (!(error instanceof MusicUnavailableError)) {
         this.probeCache.delete(selection.endpoint.url);
       }
-      record('failure');
+      recordUsage('failure');
       throw error;
     } finally {
-      await file.close();
+      await outputHandle.close();
     }
-    record('success');
+
+    recordUsage('success');
     return { seconds };
   }
 
-  /**
-   * Studio captions in other languages (FL-641): send caption lines, as text only, to exactly the admitted
-   * local or home-network worker and read one translation per line, in order. Nothing else of the project
-   * leaves this server.
-   */
   async translateCaptions(
     selection: MlSelection,
     options: { source: string; target: string; lines: readonly string[] },
@@ -1735,16 +1642,18 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
+
+    const started = Date.now();
+    let bytesReceived = 0;
+
     if (selection.desktopTask) {
-      const started = Date.now();
-      const body = JSON.stringify({ source: options.source, target: options.target, lines: options.lines });
-      let bytesReceived = 0;
+      const payload = JSON.stringify({ source: options.source, target: options.target, lines: options.lines });
       let outcome: MlUsage['outcome'] = 'failure';
       try {
         const raw = await selection.desktopTask({
           workload: 'speech-translate',
           modelName: 'm2m100-418m',
-          input: { text: body },
+          input: { text: payload },
           runtimeOptions: { language: options.source, targetLanguage: options.target },
           priority: 10,
         });
@@ -1754,23 +1663,23 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         return parsed;
       } finally {
         selection.record({
-          bytesSent: Buffer.byteLength(body),
+          bytesSent: Buffer.byteLength(payload),
           bytesReceived,
           durationMs: Date.now() - started,
           outcome,
         });
       }
     }
-    const started = Date.now();
+
     const body = JSON.stringify(options.lines);
-    let bytesReceived = 0;
-    const record = (outcome: MlUsage['outcome']) =>
+    const recordUsage = (outcome: MlUsage['outcome']) =>
       selection.record({
         bytesSent: Buffer.byteLength(body),
         bytesReceived,
         durationMs: Date.now() - started,
         outcome,
       });
+
     const form = new FormData();
     form.append(
       'entries',
@@ -1781,42 +1690,37 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }),
     );
     form.append('lines', body);
-    let result: z.infer<typeof translationResultSchema>;
+
+    let parsed: z.infer<typeof translationResultSchema>;
     try {
       await this.authorize(selection.endpoint);
       const response = await fetch(new URL('translate', selection.endpoint.url), {
         method: 'POST',
-        headers: this.authHeaders(selection.endpoint),
+        headers: this.buildAuthHeaders(selection.endpoint),
         body: form,
         redirect: 'error',
         signal,
       });
       if (!response.ok) {
-        if (response.status === 503) await this.checkWorkerCapacity(response);
+        if (response.status === 503) await this.checkWorkerBusy(response);
         else await response.body?.cancel();
-        // no such route (404), an older worker that does not know the task (422), no runtime or model (503)
-        if ([404, 422, 501, 503].includes(response.status)) {
+        if (UNAVAILABLE_STATUSES.has(response.status)) {
           throw new TranslationUnavailableError(`The worker cannot translate (${response.status})`);
         }
         throw new Error(`The translation worker answered ${response.status}`);
       }
-      // Bound the answer while it is read, before any JSON allocation.
-      const reader = response.body?.getReader();
-      if (!reader) throw new Error('The translation worker sent no answer');
-      const chunks: Uint8Array[] = [];
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          bytesReceived += value.byteLength;
-          if (bytesReceived > TRANSLATION_TOTAL_BYTES) throw new Error('The translation is too large');
-          chunks.push(value);
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
-      result = translationResultSchema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      if (result.translations.length !== options.lines.length) {
+
+      const rawBuffer = await readBoundedBuffer(
+        response,
+        TRANSLATION_TOTAL_LIMIT,
+        'The translation worker sent no answer',
+        'The translation is too large',
+        (added) => {
+          bytesReceived += added;
+        },
+      );
+      parsed = translationResultSchema.parse(JSON.parse(rawBuffer.toString('utf8')));
+      if (parsed.translations.length !== options.lines.length) {
         throw new Error('The translation worker did not answer every line');
       }
       await this.authorize(selection.endpoint);
@@ -1824,18 +1728,14 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       if (!(error instanceof TranslationUnavailableError)) {
         this.probeCache.delete(selection.endpoint.url);
       }
-      record('failure');
+      recordUsage('failure');
       throw error;
     }
-    record('success');
-    return result;
+
+    recordUsage('success');
+    return parsed;
   }
 
-  /**
-   * Library Assistant (FL-847/FL-885): send one question and the names the person may see, as text only, to
-   * the admitted local or home-network worker and read back one `search_library` tool call or a clarifying
-   * question. No photo, path or id leaves this server.
-   */
   async planAssistantSearch(
     selection: MlSelection,
     request: AssistantPlanRequest,
@@ -1844,15 +1744,17 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (selection.endpoint.cloud) {
       throw new AssistantPlannerUnavailableError('The Library Assistant planner does not run in Frameleaf Cloud yet');
     }
+
+    const started = Date.now();
+    const serialized = JSON.stringify(request);
+    let bytesReceived = 0;
+
     if (selection.desktopTask) {
-      const body = JSON.stringify(request);
-      const started = Date.now();
-      let bytesReceived = 0;
       let outcome: MlUsage['outcome'] = 'failure';
       try {
         const raw = await selection.desktopTask({
           workload: 'assistant-plan',
-          input: { text: body },
+          input: { text: serialized },
           priority: 10,
           timeoutMs: 30_000,
         });
@@ -1862,79 +1764,72 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         return parsed;
       } finally {
         selection.record({
-          bytesSent: Buffer.byteLength(body),
+          bytesSent: Buffer.byteLength(serialized),
           bytesReceived,
           durationMs: Date.now() - started,
           outcome,
         });
       }
     }
-    const started = Date.now();
-    const body = JSON.stringify(request);
-    let bytesReceived = 0;
-    const record = (outcome: MlUsage['outcome']) =>
+
+    const recordUsage = (outcome: MlUsage['outcome']) =>
       selection.record({
-        bytesSent: Buffer.byteLength(body),
+        bytesSent: Buffer.byteLength(serialized),
         bytesReceived,
         durationMs: Date.now() - started,
         outcome,
       });
+
     try {
       await this.authorize(selection.endpoint);
       const response = await fetch(new URL('assistant/plan', selection.endpoint.url), {
         method: 'POST',
-        headers: { ...this.authHeaders(selection.endpoint), 'Content-Type': 'application/json' },
-        body,
+        headers: { ...this.buildAuthHeaders(selection.endpoint), 'Content-Type': 'application/json' },
+        body: serialized,
         redirect: 'error',
         signal,
       });
       if (!response.ok) {
         await response.body?.cancel();
-        // no such route (an older worker), no planner model, runtime or memory, or a plan it could not make
-        if ([404, 422, 501, 503].includes(response.status)) {
+        if (UNAVAILABLE_STATUSES.has(response.status)) {
           throw new AssistantPlannerUnavailableError(`The worker cannot plan (${response.status})`);
         }
         throw new Error(`The planner worker answered ${response.status}`);
       }
+
       const text = await response.text();
       bytesReceived = Buffer.byteLength(text);
-      if (bytesReceived > ASSISTANT_PLAN_BYTES) {
+      if (bytesReceived > ASSISTANT_PLAN_LIMIT) {
         throw new Error('The plan is too large');
       }
-      const answer = assistantPlanSchema.parse(JSON.parse(text));
-      record('success');
-      return answer;
+      const plan = assistantPlanSchema.parse(JSON.parse(text));
+      recordUsage('success');
+      return plan;
     } catch (error) {
-      record('failure');
+      recordUsage('failure');
       throw error;
     }
   }
 
-  /** Clean up voice (FL-637): what is in the sound of `wavPath` (48 kHz mono 16-bit WAV). */
   async analyzeVoice(selection: MlSelection, wavPath: string, signal: AbortSignal): Promise<VoiceCleanupAnalysis> {
-    let analysis: VoiceCleanupAnalysis | undefined;
-    await this.voiceCleanup(
+    let foundAnalysis: VoiceCleanupAnalysis | undefined;
+    await this.runVoiceCleanup(
       selection,
       wavPath,
       { mode: 'analyze' },
       null,
       signal,
       () => {},
-      (found) => {
-        analysis = found;
+      (analysis) => {
+        foundAnalysis = analysis;
       },
     );
-    if (!analysis) {
+    if (!foundAnalysis) {
       throw new Error('The voice clean-up worker sent no analysis');
     }
-    return analysis;
+    return foundAnalysis;
   }
 
-  /**
-   * Clean up voice (FL-637): the cleaned sound of `wavPath` (48 kHz mono 16-bit WAV), written to
-   * `outPath` as the 48 kHz mono 16-bit WAV the worker sends. Progress is the worker's frames done;
-   * aborting `signal` closes the connection, which stops the worker at its next run of the model.
-   */
   async cleanVoice(
     selection: MlSelection,
     wavPath: string,
@@ -1949,14 +1844,14 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       noises: options.noises,
       ...(options.humHz && { humHz: options.humHz }),
     };
-    const seconds = await this.voiceCleanup(selection, wavPath, entryOptions, outPath, signal, onProgress, () => {});
+    const seconds = await this.runVoiceCleanup(selection, wavPath, entryOptions, outPath, signal, onProgress, () => {});
     if (seconds === undefined) {
       throw new Error('The voice clean-up worker sent no audio');
     }
     return { seconds };
   }
 
-  private async voiceCleanup(
+  private async runVoiceCleanup(
     selection: MlSelection,
     wavPath: string,
     options: Record<string, unknown>,
@@ -1968,10 +1863,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
+
+    const started = Date.now();
+    const { size: bytesSent } = await stat(wavPath);
+    let bytesReceived = 0;
+
     if (selection.desktopTask) {
-      const started = Date.now();
-      const { size: bytesSent } = await stat(wavPath);
-      let bytesReceived = 0;
       let outcome: MlUsage['outcome'] = 'failure';
       try {
         const raw = await selection.desktopTask({
@@ -1995,19 +1892,15 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           outcome = 'success';
           return parsed.seconds ?? 0;
         }
-        const parsed = z
-          .object({
-            base64: z.string().min(1),
-            seconds: z.number().positive(),
-          })
-          .parse(raw);
+
+        const parsed = z.object({ base64: z.string().min(1), seconds: z.number().positive() }).parse(raw);
         const audioBytes = Buffer.from(parsed.base64, 'base64');
         bytesReceived = audioBytes.length;
-        const out = await open(outPath, 'w');
+        const handle = await open(outPath, 'w');
         try {
-          await out.writeFile(audioBytes);
+          await handle.writeFile(audioBytes);
         } finally {
-          await out.close();
+          await handle.close();
         }
         onProgress(1, 1);
         outcome = 'success';
@@ -2016,120 +1909,104 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
       }
     }
-    const started = Date.now();
-    const { size: bytesSent } = await stat(wavPath);
-    let bytesReceived = 0;
-    const record = (outcome: MlUsage['outcome']) =>
+
+    const recordUsage = (outcome: MlUsage['outcome']) =>
       selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
+
     const form = new FormData();
     form.append(
       'entries',
       JSON.stringify({ 'voice-cleanup': { audio: { modelName: VOICE_CLEANUP_MODEL_NAME, options } } }),
     );
     form.append('audio', await openAsBlob(wavPath, { type: 'audio/wav' }), 'audio.wav');
-    const file = outPath ? await open(outPath, 'w') : null;
+
+    const outputHandle = outPath ? await open(outPath, 'w') : null;
     let seconds: number | undefined;
     let wroteAudio = false;
     let finished = false;
+
     try {
       await this.authorize(selection.endpoint);
       const response = await fetch(new URL('voice-cleanup', selection.endpoint.url), {
         method: 'POST',
-        headers: this.authHeaders(selection.endpoint),
+        headers: this.buildAuthHeaders(selection.endpoint),
         body: form,
         redirect: 'error',
         signal,
       });
       if (!response.ok) {
-        if (response.status === 503) await this.checkWorkerCapacity(response);
+        if (response.status === 503) await this.checkWorkerBusy(response);
         else await response.body?.cancel();
-        // no such route (404), an older worker that does not know the task (422), no model (503)
-        if ([404, 422, 501, 503].includes(response.status)) {
+        if (UNAVAILABLE_STATUSES.has(response.status)) {
           throw new VoiceCleanupUnavailableError(`The worker cannot clean up voices (${response.status})`);
         }
         throw new Error(`The voice clean-up worker answered ${response.status}`);
       }
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error('The voice clean-up worker sent no answer');
-      }
-      let pending = Buffer.alloc(0);
-      const handle = async (line: Buffer) => {
-        if (line.length > VOICE_LINE_BYTES * 2) throw new Error('A voice clean-up line is too long');
-        if (line.length === 0) {
-          return;
-        }
-        const item = voiceCleanupStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
-        switch (item.type) {
-          case 'progress': {
-            onProgress(item.done, item.total);
-            break;
+
+      await consumeNdjsonStream(response, {
+        maxLineBytes: VOICE_LINE_LIMIT * 2,
+        maxTotalBytes: VOICE_TOTAL_LIMIT,
+        emptyError: 'The voice clean-up worker sent no answer',
+        lineTooLongError: 'A voice clean-up line is too long',
+        totalTooLargeError: 'The cleaned sound is too large',
+        isFinished: () => finished,
+        onBytes: (added) => {
+          bytesReceived += added;
+        },
+        onLine: async (line) => {
+          if (line.length === 0) return;
+          const item = voiceCleanupStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
+          switch (item.type) {
+            case 'progress': {
+              onProgress(item.done, item.total);
+              break;
+            }
+            case 'analysis': {
+              onAnalysis({ noises: item.noises, humHz: item.humHz });
+              break;
+            }
+            case 'info': {
+              seconds = item.seconds;
+              break;
+            }
+            case 'audio': {
+              if (seconds === undefined || !outputHandle) {
+                throw new Error('The voice clean-up worker sent audio out of turn');
+              }
+              wroteAudio = true;
+              await outputHandle.write(Buffer.from(item.data, 'base64'));
+              break;
+            }
+            case 'error': {
+              throw new Error(`The voice clean-up worker failed: ${item.message}`);
+            }
+            default: {
+              finished = true;
+            }
           }
-          case 'analysis': {
-            onAnalysis({ noises: item.noises, humHz: item.humHz });
-            break;
-          }
-          case 'info': {
-            seconds = item.seconds;
-            break;
-          }
-          case 'audio': {
-            if (seconds === undefined || !file) throw new Error('The voice clean-up worker sent audio out of turn');
-            wroteAudio = true;
-            await file.write(Buffer.from(item.data, 'base64'));
-            break;
-          }
-          case 'error': {
-            throw new Error(`The voice clean-up worker failed: ${item.message}`);
-          }
-          default: {
-            finished = true;
-          }
-        }
-      };
-      try {
-        while (!finished) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          bytesReceived += value.byteLength;
-          if (bytesReceived > VOICE_TOTAL_BYTES) throw new Error('The cleaned sound is too large');
-          pending = Buffer.concat([pending, value]);
-          let newline = pending.indexOf(10);
-          while (newline !== -1 && !finished) {
-            await handle(pending.subarray(0, newline));
-            pending = pending.subarray(newline + 1);
-            newline = pending.indexOf(10);
-          }
-          if (pending.length > VOICE_LINE_BYTES * 2) throw new Error('A voice clean-up line is too long');
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
+        },
+      });
+
       if (!finished) {
         throw new Error('The voice clean-up worker stopped before it finished');
       }
-      if (file && !wroteAudio) {
+      if (outputHandle && !wroteAudio) {
         throw new Error('The voice clean-up worker sent no audio');
       }
     } catch (error) {
       if (!(error instanceof VoiceCleanupUnavailableError)) {
         this.probeCache.delete(selection.endpoint.url);
       }
-      record('failure');
+      recordUsage('failure');
       throw error;
     } finally {
-      await file?.close();
+      await outputHandle?.close();
     }
-    record('success');
+
+    recordUsage('success');
     return seconds;
   }
 
-  /**
-   * FL-639: send a clip's frames (JPEG files, in order) to exactly the admitted home destination and read
-   * its `/subject-matte` stream. `onFrame` gets each frame's matte (a grayscale PNG) as it arrives and
-   * `onProgress` the frames followed; aborting `signal` closes the connection, which stops the worker at
-   * its next frame. Frameleaf Cloud never gets the frames.
-   */
   async subjectMatte(
     selection: MlSelection,
     framePaths: readonly string[],
@@ -2141,24 +2018,26 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
+
+    const started = Date.now();
+    let bytesSent = 0;
+    let bytesReceived = 0;
+
     if (selection.desktopTask) {
-      const started = Date.now();
-      let bytesSent = 0;
-      let bytesReceived = 0;
       let outcome: MlUsage['outcome'] = 'failure';
       try {
-        const frames: string[] = [];
+        const encodedFrames: string[] = [];
         for (const framePath of framePaths) {
           const data = await readFile(framePath);
           bytesSent += data.length;
-          frames.push(data.toString('base64'));
+          encodedFrames.push(data.toString('base64'));
         }
         const raw = await selection.desktopTask({
           workload: 'subject-matte',
           modelName: SUBJECT_MATTE_MODEL_NAME,
           input: {
             text: JSON.stringify({
-              frames,
+              frames: encodedFrames,
               options: {
                 seedKind: options.seedKind,
                 ...(options.seedBox && { seedBox: options.seedBox }),
@@ -2186,6 +2065,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             base64: z.string().min(1).optional(),
           })
           .parse(raw);
+
         if (parsed.frames) {
           for (const frame of parsed.frames) {
             const encoded = frame.base64 ?? frame.png;
@@ -2209,11 +2089,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
       }
     }
-    const started = Date.now();
-    let bytesSent = 0;
-    let bytesReceived = 0;
-    const record = (outcome: MlUsage['outcome']) =>
+
+    const recordUsage = (outcome: MlUsage['outcome']) =>
       selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
+
     const form = new FormData();
     form.append(
       'entries',
@@ -2237,76 +2116,65 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       bytesSent += blob.size;
       form.append('frames', blob, `${String(index).padStart(5, '0')}.jpg`);
     }
+
     let finished = false;
-    const seen = new Set<number>();
+    const seenFrames = new Set<number>();
+
     try {
       await this.authorize(selection.endpoint);
       const response = await fetch(new URL('subject-matte', selection.endpoint.url), {
         method: 'POST',
-        headers: this.authHeaders(selection.endpoint),
+        headers: this.buildAuthHeaders(selection.endpoint),
         body: form,
         redirect: 'error',
         signal,
       });
       if (!response.ok) {
-        if (response.status === 503) await this.checkWorkerCapacity(response);
+        if (response.status === 503) await this.checkWorkerBusy(response);
         else await response.body?.cancel();
-        // no such route (404), an older worker that does not know the task (422), no runtime or model (503)
-        if ([404, 422, 501, 503].includes(response.status)) {
+        if (UNAVAILABLE_STATUSES.has(response.status)) {
           throw new CutoutUnavailableError(`The worker cannot cut out a subject (${response.status})`);
         }
         throw new Error(`The cut-out worker answered ${response.status}`);
       }
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error('The cut-out worker sent no answer');
-      }
-      let pending = Buffer.alloc(0);
-      const handle = async (line: Buffer) => {
-        if (line.length === 0) {
-          return;
-        }
-        const item = subjectMatteStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
-        switch (item.type) {
-          case 'progress': {
-            onProgress(item.done, item.total);
-            break;
-          }
-          case 'frame': {
-            if (item.index >= framePaths.length || seen.has(item.index)) {
-              throw new Error('The cut-out worker sent an unexpected frame');
+
+      await consumeNdjsonStream(response, {
+        maxLineBytes: SUBJECT_MATTE_LINE_LIMIT,
+        maxTotalBytes: SUBJECT_MATTE_TOTAL_LIMIT,
+        emptyError: 'The cut-out worker sent no answer',
+        lineTooLongError: 'A cut-out line is too long',
+        totalTooLargeError: 'The cut-out is too large',
+        isFinished: () => finished,
+        onBytes: (added) => {
+          bytesReceived += added;
+        },
+        onLine: async (line) => {
+          if (line.length === 0) return;
+          const item = subjectMatteStreamItemSchema.parse(JSON.parse(line.toString('utf8')));
+          switch (item.type) {
+            case 'progress': {
+              onProgress(item.done, item.total);
+              break;
             }
-            seen.add(item.index);
-            await onFrame(item.index, Buffer.from(item.png, 'base64'));
-            break;
+            case 'frame': {
+              if (item.index >= framePaths.length || seenFrames.has(item.index)) {
+                throw new Error('The cut-out worker sent an unexpected frame');
+              }
+              seenFrames.add(item.index);
+              await onFrame(item.index, Buffer.from(item.png, 'base64'));
+              break;
+            }
+            case 'error': {
+              throw new CutoutWorkerError(item.message);
+            }
+            default: {
+              finished = true;
+            }
           }
-          case 'error': {
-            throw new CutoutWorkerError(item.message);
-          }
-          default: {
-            finished = true;
-          }
-        }
-      };
-      try {
-        while (!finished) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          bytesReceived += value.byteLength;
-          if (bytesReceived > SUBJECT_MATTE_TOTAL_BYTES) throw new Error('The cut-out is too large');
-          pending = Buffer.concat([pending, value]);
-          let newline = pending.indexOf(10);
-          while (newline !== -1 && !finished) {
-            await handle(pending.subarray(0, newline));
-            pending = pending.subarray(newline + 1);
-            newline = pending.indexOf(10);
-          }
-          if (pending.length > SUBJECT_MATTE_LINE_BYTES) throw new Error('A cut-out line is too long');
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
-      if (!finished || seen.size !== framePaths.length) {
+        },
+      });
+
+      if (!finished || seenFrames.size !== framePaths.length) {
         throw new Error('The cut-out worker stopped before it finished');
       }
       await this.authorize(selection.endpoint);
@@ -2314,77 +2182,72 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       if (!(error instanceof CutoutUnavailableError || error instanceof CutoutWorkerError)) {
         this.probeCache.delete(selection.endpoint.url);
       }
-      record('failure');
+      recordUsage('failure');
       throw error;
     }
-    record('success');
+
+    recordUsage('success');
   }
 
-  /** FL-159: register the Frameleaf Cloud check that `probe` delegates to for the cloud destination. */
   setCloudProber(prober: CloudMlProber | null) {
     this.cloudProber = prober;
   }
 
-  private refuseBusyWorker() {
+  private throwBusyWorker(): never {
     deferJobUntilDependency('destination-capacity');
     throw new ServiceUnavailableException('Machine learning worker is busy; try again shortly');
   }
 
-  private async checkWorkerCapacity(response: Response) {
+  private async checkWorkerBusy(response: Response) {
     const body = await this.readDiagnosticJson(response).catch(() => null);
-    if (z.object({ detail: z.literal('ml_worker_busy') }).safeParse(body).success) this.refuseBusyWorker();
+    if (z.object({ detail: z.literal('ml_worker_busy') }).safeParse(body).success) {
+      this.throwBusyWorker();
+    }
   }
 
-  private authHeaders(endpoint: MlEndpoint): Record<string, string> {
+  private buildAuthHeaders(endpoint: MlEndpoint): Record<string, string> {
     const headers: Record<string, string> = endpoint.authToken ? { Authorization: `Bearer ${endpoint.authToken}` } : {};
-    // FL-1825: only this server's own ML service gets the Hugging Face key (empty: none saved); never a
-    // home-network computer, a desktop or Frameleaf Cloud.
-    if (!endpoint.cloud && this._config?.urls.includes(endpoint.url) && keyMayTravelTo(endpoint.url)) {
+    if (!endpoint.cloud && this._config?.urls.includes(endpoint.url) && canSendDownloadKeyTo(endpoint.url)) {
       headers[MODEL_DOWNLOAD_KEY_HEADER] = this.modelDownloadKey ?? '';
     }
     return headers;
   }
 
-  /** FL-1825: the saved Hugging Face key, or null; set by the model download key service. */
   setModelDownloadKey(key: string | null) {
     this.modelDownloadKey = key;
   }
 
-  /** The instance-local worker this server may send photos to, or the reason there is none. */
-  private async localWorker(): Promise<{ url: string; base: URL }> {
-    if (!this.config.enabled) throw new GenerativeEditUnavailableError('Machine learning is turned off', 'disabled');
-    const url = this.getLocalUrls()[0];
-    if (this.configRepo && this.metadataRepo) {
-      const current = await readConfig({
-        configRepo: this.configRepo,
-        metadataRepo: this.metadataRepo,
-        logger: this.logger,
-      });
-      if (!current.machineLearning.enabled || !current.machineLearning.urls.includes(url)) throw recoveryMlRefusal();
+  private async resolveLocalGenerativeWorker(): Promise<{ url: string; base: URL }> {
+    if (!this.config.enabled) {
+      throw new GenerativeEditUnavailableError('Machine learning is turned off', 'disabled');
     }
+    const url = this.getLocalUrls()[0];
+    await this.verifyLocalUrlPersisted(url);
     await this.authorize({ url });
-    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url)
+    if (!url || url === FRAMELEAF_CLOUD_ENDPOINT.url) {
       throw new GenerativeEditUnavailableError('No machine learning worker on this server', 'no-local-worker');
-    const base = new URL(url.endsWith('/') ? url : `${url}/`);
-    if (!['http:', 'https:'].includes(base.protocol) || /(^|\.)frameleaf\.(app|cloud)$/i.test(base.hostname))
+    }
+    const base = new URL(ensureTrailingSlash(url));
+    if (!isHttpOrHttps(base.protocol) || isCloudOwnedHost(base.hostname)) {
       throw new GenerativeEditUnavailableError('Generative edits run on this server only', 'no-local-worker');
+    }
     return { url, base };
   }
 
-  /** FL-871: whether the instance-local worker reports the `generative-edit` task available (FL-823). */
   async generativeEditStatusLocal(): Promise<GenerativeEditStatus> {
     try {
-      const { url, base } = await this.localWorker();
+      const { url, base } = await this.resolveLocalGenerativeWorker();
       const response = await fetch(new URL('capabilities', base), {
-        headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
-        signal: AbortSignal.timeout(Math.min(5000, Math.max(250, this.timeout()))),
+        headers: this.buildAuthHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+        signal: AbortSignal.timeout(Math.min(5000, Math.max(250, this.probeTimeoutMs()))),
         redirect: 'error',
       });
       if (!response.ok) {
         await response.body?.cancel();
         return { available: false, reason: 'unreachable' };
       }
-      const body = z
+
+      const parsed = z
         .object({
           tasks: z
             .object({
@@ -2395,11 +2258,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             .optional(),
         })
         .safeParse(await this.readDiagnosticJson(response));
-      const task = body.success ? body.data.tasks?.['generative-edit'] : undefined;
-      if (!task) return { available: false, reason: 'not-supported' };
+
+      const task = parsed.success ? parsed.data.tasks?.['generative-edit'] : undefined;
+      if (!task) {
+        return { available: false, reason: 'not-supported' };
+      }
       return { available: task.available, reason: task.available ? null : (task.reason ?? 'unavailable') };
     } catch (error) {
-      if (error instanceof GenerativeEditUnavailableError) return { available: false, reason: error.reason };
+      if (error instanceof GenerativeEditUnavailableError) {
+        return { available: false, reason: error.reason };
+      }
       return { available: false, reason: 'unreachable' };
     }
   }
@@ -2427,7 +2295,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           ...(input.params.seed !== undefined ? { seed: input.params.seed } : {}),
         },
         priority: 10,
-        timeoutMs: GENERATIVE_EDIT_DEADLINE_MS,
+        timeoutMs: GENERATIVE_EDIT_TIMEOUT_MS,
       });
       const parsed = z
         .object({
@@ -2443,7 +2311,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         })
         .parse(raw);
       const encoded = parsed.base64 ?? parsed.png;
-      if (!encoded) throw new Error('Desktop generative edit result is empty');
+      if (!encoded) {
+        throw new Error('Desktop generative edit result is empty');
+      }
       return {
         png: Buffer.from(encoded, 'base64'),
         width: parsed.width,
@@ -2455,88 +2325,76 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return this.generativeEditLocal(input, signal);
   }
 
-  /**
-   * FL-871: one generative edit on the instance-local worker (FL-823). Nothing is sent anywhere else. A worker
-   * below the hardware floor, without the task or without the model answers 404, 422 or 503: those surface as
-   * `GenerativeEditUnavailableError`; any other failure is a plain error.
-   */
   async generativeEditLocal(input: GenerativeEditRequest, signal?: AbortSignal): Promise<GenerativeEditResult> {
-    const { url, base } = await this.localWorker();
+    const { url, base } = await this.resolveLocalGenerativeWorker();
     const endpoint = new URL('generative-edit', base);
     const form = new FormData();
     form.append('params', JSON.stringify(input.params));
-    for (const [name, data] of [
+
+    const parts: ReadonlyArray<[string, Buffer | undefined]> = [
       ['image', input.image],
       ['mask', input.mask],
       ['reference', input.reference],
       ['referenceMask', input.referenceMask],
-    ] as const) {
-      if (data) form.append(name, new Blob([new Uint8Array(data)]));
+    ];
+    for (const [field, data] of parts) {
+      if (data) {
+        form.append(field, new Blob([new Uint8Array(data)]));
+      }
     }
-    const deadline = AbortSignal.timeout(GENERATIVE_EDIT_DEADLINE_MS);
+
+    const deadline = AbortSignal.timeout(GENERATIVE_EDIT_TIMEOUT_MS);
     let response: Response;
     try {
       response = await fetch(endpoint, {
         method: 'POST',
         body: form,
-        headers: this.authHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
+        headers: this.buildAuthHeaders({ url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() }),
         redirect: 'error',
         signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
       });
     } catch (error) {
-      // A stopped job is passed on; a worker that is down or refuses the connection says so plainly.
       if (signal?.aborted) throw error;
       throw new GenerativeEditUnavailableError('The machine learning worker did not answer', 'unreachable');
     }
+
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
       const reason = typeof detail?.reason === 'string' ? detail.reason.slice(0, 64) : null;
-      if ([404, 422, 501, 503].includes(response.status))
+      if (UNAVAILABLE_STATUSES.has(response.status)) {
         throw new GenerativeEditUnavailableError(
           `This server cannot make generative edits now (${response.status})`,
           reason,
         );
-      const message = typeof detail?.detail === 'string' ? `: ${detail.detail.slice(0, 200)}` : '';
-      throw new Error(`The generative edit failed (${response.status})${message}`);
-    }
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('Empty generative edit result');
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > GENERATIVE_EDIT_MAX_RESPONSE_BYTES) throw new Error('The generative edit result is too large');
-        chunks.push(value);
       }
-    } finally {
-      await reader.cancel();
+      const messageSuffix = typeof detail?.detail === 'string' ? `: ${detail.detail.slice(0, 200)}` : '';
+      throw new Error(`The generative edit failed (${response.status})${messageSuffix}`);
     }
-    const result = z
+
+    const bodyBuffer = await readBoundedBuffer(
+      response,
+      GENERATIVE_EDIT_RESPONSE_LIMIT,
+      'Empty generative edit result',
+      'The generative edit result is too large',
+    );
+    const parsed = z
       .object({
-        // Decoded once below and checked as a PNG by the caller; no second pass over a string this large.
         png: z.string().min(1),
         width: z.int().min(1).max(16_384),
         height: z.int().min(1).max(16_384),
         seed: z.int().min(0),
         model: z.string().min(1).max(120),
       })
-      .parse(JSON.parse(Buffer.concat(chunks).toString()));
+      .parse(JSON.parse(bodyBuffer.toString()));
+
     await this.authorize({ url });
-    return { ...result, png: Buffer.from(result.png, 'base64') };
+    return { ...parsed, png: Buffer.from(parsed.png, 'base64') };
   }
 
-  private timeout(): number {
+  private probeTimeoutMs(): number {
     return this.config.availabilityChecks.timeout;
   }
 
-  /**
-   * Check one endpoint: `/ping` for reachability, `/capabilities` for the workloads it
-   * serves and `/hardware` for its acceleration. A result younger than `maxAgeMs` is
-   * reused so a burst of jobs does not turn into a burst of probes.
-   */
   async probe(
     endpoint: MlEndpoint,
     { maxAgeMs = 0, includeHardware = true }: { maxAgeMs?: number; includeHardware?: boolean } = {},
@@ -2554,9 +2412,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           cloud: null,
         };
       }
-      const result = await this.cloudProber({ maxAgeMs });
+      const cloudProbe = await this.cloudProber({ maxAgeMs });
       await this.authorize(endpoint);
-      return result;
+      return cloudProbe;
     }
 
     const cached = this.probeCache.get(endpoint.url);
@@ -2571,120 +2429,129 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       return cached.probe;
     }
 
-    const key = JSON.stringify([endpoint.url, endpoint.authToken, authorityIdentity, includeHardware]);
-    let operation = this.probesInFlight.get(key);
-    if (!operation) {
-      operation = this.probeLocal(endpoint, authorityIdentity, includeHardware);
-      this.probesInFlight.set(key, operation);
+    const flightKey = JSON.stringify([endpoint.url, endpoint.authToken, authorityIdentity, includeHardware]);
+    let inFlight = this.inFlightProbes.get(flightKey);
+    if (!inFlight) {
+      inFlight = this.executeLocalProbe(endpoint, authorityIdentity, includeHardware);
+      this.inFlightProbes.set(flightKey, inFlight);
     }
+
     try {
-      const result = await operation;
-      // Sharing a network observation never shares another caller's permission to use it.
-      if ((await this.authorize(endpoint)) !== authorityIdentity) throw recoveryMlRefusal();
+      const result = await inFlight;
+      if ((await this.authorize(endpoint)) !== authorityIdentity) {
+        throw recoveryMlRefusal();
+      }
       return result;
     } finally {
-      if (this.probesInFlight.get(key) === operation) this.probesInFlight.delete(key);
+      if (this.inFlightProbes.get(flightKey) === inFlight) {
+        this.inFlightProbes.delete(flightKey);
+      }
     }
   }
 
-  private async probeLocal(
+  private async executeLocalProbe(
     endpoint: MlEndpoint,
     authorityIdentity: string | undefined,
     includeHardware: boolean,
   ): Promise<MlEndpointProbe> {
-    const timeout = Math.min(5000, Math.max(250, this.timeout()));
+    const timeout = Math.min(5000, Math.max(250, this.probeTimeoutMs()));
     const started = Date.now();
     const probedAt = new Date(started);
-    const finish = async (probe: Omit<MlEndpointProbe, 'latencyMs' | 'probedAt'>): Promise<MlEndpointProbe> => {
-      if ((await this.authorize(endpoint)) !== authorityIdentity) throw recoveryMlRefusal();
-      const result = { ...probe, latencyMs: Date.now() - started, probedAt };
+
+    const finalize = async (probe: Omit<MlEndpointProbe, 'latencyMs' | 'probedAt'>): Promise<MlEndpointProbe> => {
+      if ((await this.authorize(endpoint)) !== authorityIdentity) {
+        throw recoveryMlRefusal();
+      }
+      const completed: MlEndpointProbe = { ...probe, latencyMs: Date.now() - started, probedAt };
       this.probeCache.set(endpoint.url, {
         authToken: endpoint.authToken,
         authorityIdentity,
         hardwareChecked: includeHardware,
-        probe: result,
+        probe: completed,
       });
-      return result;
+      return completed;
     };
-    const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+    const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
     try {
       await this.authorize(endpoint);
-      const ping = await fetch(new URL('ping', endpoint.url), {
-        headers: this.authHeaders(endpoint),
+      const pingResponse = await fetch(new URL('ping', endpoint.url), {
+        headers: this.buildAuthHeaders(endpoint),
         signal: AbortSignal.timeout(timeout),
         redirect: 'error',
       });
-      await ping.body?.cancel();
-      if (!ping.ok) {
-        return finish({ reachable: false, workloads: [], hardware: null, error: `ping returned ${ping.status}` });
+      await pingResponse.body?.cancel();
+      if (!pingResponse.ok) {
+        return finalize({
+          reachable: false,
+          workloads: [],
+          hardware: null,
+          error: `ping returned ${pingResponse.status}`,
+        });
       }
     } catch (error) {
-      return finish({ reachable: false, workloads: [], hardware: null, error: describe(error) });
+      return finalize({ reachable: false, workloads: [], hardware: null, error: describeError(error) });
     }
 
     let workloads: MlWorkload[];
     let claimsPhotoOperation = false;
     try {
       await this.authorize(endpoint);
-      const response = await fetch(new URL('capabilities', endpoint.url), {
-        headers: this.authHeaders(endpoint),
+      const capResponse = await fetch(new URL('capabilities', endpoint.url), {
+        headers: this.buildAuthHeaders(endpoint),
         signal: AbortSignal.timeout(timeout),
         redirect: 'error',
       });
-      if (response.ok) {
-        const body = (await this.readDiagnosticJson(response)) as CapabilitiesResponse;
+      if (capResponse.ok) {
+        const body = (await this.readDiagnosticJson(capResponse)) as CapabilitiesPayload;
         workloads = Array.isArray(body.workloads) ? body.workloads.filter(isMlWorkload) : [];
         claimsPhotoOperation =
           Array.isArray(body.workloads) &&
           Object.values(PHOTO_OPERATION_WORKLOADS).some((name) => (body.workloads as unknown[]).includes(name));
-      } else if (response.status === 404) {
-        await response.body?.cancel();
+      } else if (capResponse.status === 404) {
+        await capResponse.body?.cancel();
         workloads = [...LIBRARY_ML_WORKLOADS];
       } else {
-        await response.body?.cancel();
-        return finish({
+        await capResponse.body?.cancel();
+        return finalize({
           reachable: true,
           workloads: [],
           hardware: null,
-          error: `capabilities returned ${response.status}`,
+          error: `capabilities returned ${capResponse.status}`,
         });
       }
     } catch (error) {
-      return finish({ reachable: true, workloads: [], hardware: null, error: describe(error) });
+      return finalize({ reachable: true, workloads: [], hardware: null, error: describeError(error) });
     }
 
     let hardware: MachineLearningHardwareResponse | null = null;
     if (includeHardware) {
       try {
         await this.authorize(endpoint);
-        const response = await fetch(new URL('hardware', endpoint.url), {
-          headers: this.authHeaders(endpoint),
+        const hwResponse = await fetch(new URL('hardware', endpoint.url), {
+          headers: this.buildAuthHeaders(endpoint),
           signal: AbortSignal.timeout(timeout),
           redirect: 'error',
         });
-        if (response.ok) {
-          hardware = diagnosticHardwareSchema.parse(await this.readDiagnosticJson(response));
+        if (hwResponse.ok) {
+          hardware = diagnosticHardwareSchema.parse(await this.readDiagnosticJson(hwResponse));
         } else {
-          await response.body?.cancel();
+          await hwResponse.body?.cancel();
         }
       } catch {
-        // Hardware is informational; a worker without the route is still admissible.
+        // Hardware metadata is optional for admission.
       }
     }
 
-    // FL-42: a worker's own `/capabilities` list is a diagnostic claim, not admission proof. A
-    // restoration workload counts only when the worker's model report backs it with a model that is
-    // available, has verified weights (a fingerprint) and a qualification record. Otherwise the claim
-    // is dropped and admission refuses the workload as not served.
-    if (workloads.some((workload) => RESTORATION_WORKLOAD_SET.has(workload))) {
-      const verified = await this.verifiedRestorationWorkloads(endpoint);
-      workloads = workloads.filter((workload) => !RESTORATION_WORKLOAD_SET.has(workload) || verified.has(workload));
+    if (workloads.some((workload) => RESTORATION_WORKLOADS.has(workload))) {
+      const verified = await this.fetchVerifiedRestorationWorkloads(endpoint);
+      workloads = workloads.filter((workload) => !RESTORATION_WORKLOADS.has(workload) || verified.has(workload));
     }
-    // FL-955: the same rule for the photo operations, which never join `workloads`.
-    const photoOperations = claimsPhotoOperation ? await this.verifiedPhotoOperationsOf(endpoint) : [];
 
-    return finish({
+    const photoOperations = claimsPhotoOperation ? await this.fetchVerifiedPhotoOperations(endpoint) : [];
+
+    return finalize({
       reachable: true,
       workloads,
       hardware,
@@ -2693,8 +2560,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     });
   }
 
-  /** Restoration workloads backed by an available, weight-verified and qualified model (FL-42). */
-  private async verifiedRestorationWorkloads(endpoint: MlEndpoint): Promise<Set<MlWorkload>> {
+  private async fetchVerifiedRestorationWorkloads(endpoint: MlEndpoint): Promise<Set<MlWorkload>> {
     try {
       const report = await this.getRestorationModels(endpoint);
       return new Set(
@@ -2710,7 +2576,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
   }
 
-  private async verifiedPhotoOperationsOf(endpoint: MlEndpoint): Promise<RestorationPhotoOperation[]> {
+  private async fetchVerifiedPhotoOperations(endpoint: MlEndpoint): Promise<RestorationPhotoOperation[]> {
     try {
       return (await this.getRestorationModels(endpoint)).photoOperations ?? [];
     } catch {
@@ -2719,113 +2585,93 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   }
 
   private async readDiagnosticJson(response: Response): Promise<unknown> {
-    const reader = response.body?.getReader();
-    if (!reader) {
-      throw new Error('Missing diagnostic response');
-    }
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
-        size += value.byteLength;
-        if (size > 32 * 1024) {
-          throw new Error('Diagnostic response exceeds 32 KiB');
-        }
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel();
-    }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const buffer = await readBoundedBuffer(
+      response,
+      DIAGNOSTIC_JSON_LIMIT,
+      'Missing diagnostic response',
+      'Diagnostic response exceeds 32 KiB',
+    );
+    return JSON.parse(buffer.toString('utf8'));
   }
 
-  private redact(config: MachineLearningRequest): string {
-    // Redact assembled prompt text to avoid leaking identity hints and admin-configured
-    // vocabulary into logs, while preserving model name and acceleration for debugging.
-    const sanitizedConfig = JSON.parse(JSON.stringify(config));
-    for (const task of Object.values<any>(sanitizedConfig)) {
+  private redactRequest(config: MachineLearningRequest): string {
+    const cloned = JSON.parse(JSON.stringify(config));
+    for (const task of Object.values<any>(cloned)) {
       for (const entry of Object.values<any>(task ?? {})) {
         if (entry?.options?.external_prompt !== undefined) {
           entry.options.external_prompt = '[redacted]';
         }
       }
     }
-    return JSON.stringify(sanitizedConfig);
+    return JSON.stringify(cloned);
   }
 
-  /**
-   * Send one request to the selected endpoint and nothing else. A failure is reported to
-   * the caller naming the destination; it is never retried against another URL, because
-   * the destination was the caller's explicit choice and moving the media elsewhere would
-   * silently change where it goes.
-   */
   private async predict<T>(
     selection: MlSelection,
     payload: ModelPayload,
     config: MachineLearningRequest,
     bound?: { binding: Record<string, unknown>; parse: (value: unknown) => T; path?: 'predict-face-bound' },
-    /** Ends the request early, as well as the queue deadline and the job's own signal. */
     signal?: AbortSignal,
   ): Promise<T> {
-    if (selection.desktopClip || selection.desktopOcr || selection.desktopFace || selection.desktopDescription)
+    if (selection.desktopClip || selection.desktopOcr || selection.desktopFace || selection.desktopDescription) {
       throw new Error('desktop_bound_profile_required');
+    }
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
 
-    const coalescable = !bound && 'imagePath' in payload ? extractCoalesceMetadata(config) : null;
+    const coalesceInfo = !bound && 'imagePath' in payload ? inspectCoalesceEligibility(config) : null;
     try {
-      if (coalescable && 'imagePath' in payload) {
+      if (coalesceInfo && 'imagePath' in payload) {
         return await this.coalescer.submit<T>({
-          endpointKey: endpointCoalesceKey(selection.endpoint),
+          endpointKey: endpointKey(selection.endpoint),
           imagePath: payload.imagePath,
-          taskKey: coalescable.taskKey,
-          clipModelName: coalescable.clipModelName,
-          signal: combineAbortSignals(signal, jobSignal()),
+          taskKey: coalesceInfo.taskKey,
+          clipModelName: coalesceInfo.clipModelName,
+          signal: mergeAbortSignals(signal, jobSignal()),
           meta: { selection, config },
         });
       }
       return await this.predictDirect<T>(selection, payload, config, bound, signal);
     } catch (error) {
       if (error instanceof MlWorkerBusyError) {
-        this.refuseBusyWorker();
+        this.throwBusyWorker();
       }
       deferForLockedKey(error);
       throw error;
     }
   }
 
-  private raceAbort<R>(promise: Promise<R>, signal?: AbortSignal, onAbort?: () => void): Promise<R> {
-    if (!signal) return promise;
+  private raceWithAbort<R>(promise: Promise<R>, signal?: AbortSignal, onAbort?: () => void): Promise<R> {
+    if (!signal) {
+      return promise;
+    }
     if (signal.aborted) {
       void promise.catch(() => {});
       onAbort?.();
       return Promise.reject(abortReasonOf(signal));
     }
-    return new Promise<R>((resolve, reject) => {
+
+    return new Promise<R>((resolvePromise, rejectPromise) => {
       const handleAbort = () => {
         void promise.catch(() => {});
         onAbort?.();
-        reject(abortReasonOf(signal));
+        rejectPromise(abortReasonOf(signal));
       };
       signal.addEventListener('abort', handleAbort, { once: true });
       promise
         .then((value) => {
           signal.removeEventListener('abort', handleAbort);
-          resolve(value);
+          resolvePromise(value);
         })
         .catch((error) => {
           signal.removeEventListener('abort', handleAbort);
-          reject(error);
+          rejectPromise(error);
         });
     });
   }
 
-  private attachCoalesceItemAbortListeners(
+  private attachCoalesceAbortWatchers(
     items: readonly CoalesceItem<CoalesceMeta>[],
     started: number,
   ): { detachItem: (item: CoalesceItem<CoalesceMeta>) => void; detachAll: () => void } {
@@ -2844,6 +2690,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       signal.addEventListener('abort', onAbort, { once: true });
       cleanups.set(item, () => signal.removeEventListener('abort', onAbort));
     }
+
     return {
       detachItem: (item) => {
         const cleanup = cleanups.get(item);
@@ -2873,57 +2720,56 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     let abortedDuringPrep = false;
     let formData: FormData;
     let bytesSent: number;
+
     try {
-      formData = await this.raceAbort(this.getFormData(payload, config), signal, () => {
+      formData = await this.raceWithAbort(this.buildPredictFormData(payload, config), signal, () => {
         abortedDuringPrep = true;
       });
       if (bound) {
         formData.set('binding', JSON.stringify(bound.binding));
-        const input = formData.get('image') ?? formData.get('text');
-        const size = input instanceof Blob ? input.size : Buffer.byteLength(input ?? '');
-        if (!size || size > 16 * 1024 * 1024) throw new Error('producer_input_invalid');
+        const inputField = formData.get('image') ?? formData.get('text');
+        const inputSize = inputField instanceof Blob ? inputField.size : Buffer.byteLength(inputField ?? '');
+        if (!inputSize || inputSize > MAX_BOUND_INPUT_BYTES) {
+          throw new Error('producer_input_invalid');
+        }
       }
-      bytesSent = await this.raceAbort(this.measure(payload), signal, () => {
+      bytesSent = await this.raceWithAbort(this.measurePayload(payload), signal, () => {
         abortedDuringPrep = true;
       });
     } catch (error) {
       if (abortedDuringPrep) {
         this.probeCache.delete(selection.endpoint.url);
-        selection.record({
-          bytesSent: 0,
-          bytesReceived: 0,
-          durationMs: Date.now() - started,
-          outcome: 'failure',
-        });
+        selection.record({ bytesSent: 0, bytesReceived: 0, durationMs: Date.now() - started, outcome: 'failure' });
         throw new Error(
-          `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Machine learning request '${this.redactRequest(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
           { cause: error },
         );
       }
       throw error;
     }
 
-    const usage = (outcome: MlUsage['outcome'], bytesReceived: number, sent = bytesSent): MlUsage => ({
+    const makeUsage = (outcome: MlUsage['outcome'], bytesReceived: number, sent = bytesSent): MlUsage => ({
       bytesSent: sent,
       bytesReceived,
       durationMs: Date.now() - started,
       outcome,
     });
 
-    let fetchAttempted = false;
+    let fetchDispatched = false;
     let response: Response;
     let body: string;
+
     try {
-      await this.raceAbort(this.authorize(selection.endpoint), signal);
+      await this.raceWithAbort(this.authorize(selection.endpoint), signal);
       if (signal?.aborted) {
         throw abortReasonOf(signal);
       }
-      fetchAttempted = true;
+      fetchDispatched = true;
       ({ response, body } = await fetchJobText(
         new URL(bound?.path ?? (bound ? 'predict-bound' : 'predict'), selection.endpoint.url),
         {
           method: 'POST',
-          headers: this.authHeaders(selection.endpoint),
+          headers: this.buildAuthHeaders(selection.endpoint),
           body: formData,
           redirect: 'error',
           ...(signal && { signal }),
@@ -2931,74 +2777,69 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         undefined,
         bound ? 4 * 1024 * 1024 : undefined,
       ));
-      await this.raceAbort(this.authorize(selection.endpoint), signal);
+      await this.raceWithAbort(this.authorize(selection.endpoint), signal);
     } catch (error: Error | unknown) {
       this.probeCache.delete(selection.endpoint.url);
-      selection.record(usage('failure', 0, fetchAttempted ? bytesSent : 0));
-      const message = `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
-      // Only a lost connection is a transport failure. An aborted job (its own deadline or cancellation),
-      // an oversized or unreadable answer, or a revoked authority stays an ordinary failure.
-      throw isConnectionFailure(error)
+      selection.record(makeUsage('failure', 0, fetchDispatched ? bytesSent : 0));
+      const message = `Machine learning request '${this.redactRequest(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+      throw isTransportError(error)
         ? new MachineLearningTransportError(message, { cause: error })
         : new Error(message, { cause: error });
     }
 
     if (!response.ok) {
-      selection.record(usage('failure', body.length));
-      if (response.status === 422 && readDetail(body) === 'model_runtime_unavailable') {
+      selection.record(makeUsage('failure', body.length));
+      const detail = parseErrorDetail(body);
+      if (response.status === 422 && detail === 'model_runtime_unavailable') {
         throw new MachineLearningModelRuntimeUnavailableError(
-          `Machine learning request '${this.redact(config)}' to ${target} names a model this worker can't run`,
+          `Machine learning request '${this.redactRequest(config)}' to ${target} names a model this worker can't run`,
         );
       }
-      if (bound && response.status === 409 && readDetail(body) === 'model_identity_unavailable') {
+      if (bound && response.status === 409 && detail === 'model_identity_unavailable') {
         throw new MachineLearningBindingRefusedError(
           `model_identity_unavailable: the AI at ${target} does not serve this model under any runtime revision ` +
             `the model catalogue has for it (its build is not one of them, or its model files differ), so it ` +
-            `cannot do '${this.redact(config)}'. Its build and this server's catalogue must come from one release.`,
+            `cannot do '${this.redactRequest(config)}'. Its build and this server's catalogue must come from one release.`,
         );
       }
-      if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
+      if (response.status === 503 && detail === 'ml_worker_busy') {
         throw new MlWorkerBusyError();
       }
       throw new Error(
-        `Machine learning request '${this.redact(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
+        `Machine learning request '${this.redactRequest(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
       );
     }
 
     if (bound) {
-      let result: T;
+      let parsed: T;
       try {
-        result = bound.parse(JSON.parse(body));
+        parsed = bound.parse(JSON.parse(body));
       } catch {
-        selection.record(usage('failure', body.length));
+        selection.record(makeUsage('failure', body.length));
         throw new Error('producer_result_invalid');
       }
-      selection.record(usage('success', body.length));
-      return result;
+      selection.record(makeUsage('success', body.length));
+      return parsed;
     }
-    selection.record(usage('success', body.length));
+
+    selection.record(makeUsage('success', body.length));
     return JSON.parse(body) as T;
   }
 
   private rejectCoalescedAbort(item: CoalesceItem<CoalesceMeta>, reason: unknown, started: number): void {
     if (item.settled) return;
     const { selection, config } = item.request.meta;
-    selection.record({
-      bytesSent: 0,
-      bytesReceived: 0,
-      durationMs: Date.now() - started,
-      outcome: 'failure',
-    });
+    selection.record({ bytesSent: 0, bytesReceived: 0, durationMs: Date.now() - started, outcome: 'failure' });
     const target = `${selection.kind} destination ${selection.destinationId}`;
     item.reject(
       new Error(
-        `Machine learning request '${this.redact(config)}' to ${target} failed: ${reason instanceof Error ? reason.message : String(reason)}`,
+        `Machine learning request '${this.redactRequest(config)}' to ${target} failed: ${reason instanceof Error ? reason.message : String(reason)}`,
         { cause: reason },
       ),
     );
   }
 
-  private rejectCoalescedAuthorizeFailure(
+  private rejectCoalescedAuthFailure(
     item: CoalesceItem<CoalesceMeta>,
     error: unknown,
     bytesSent: number,
@@ -3007,22 +2848,17 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (item.settled) return;
     const { selection, config } = item.request.meta;
     this.probeCache.delete(selection.endpoint.url);
-    selection.record({
-      bytesSent,
-      bytesReceived: 0,
-      durationMs,
-      outcome: 'failure',
-    });
+    selection.record({ bytesSent, bytesReceived: 0, durationMs, outcome: 'failure' });
     const target = `${selection.kind} destination ${selection.destinationId}`;
     item.reject(
       new Error(
-        `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
+        `Machine learning request '${this.redactRequest(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
         { cause: error },
       ),
     );
   }
 
-  private async executeCoalescedSingle(item: CoalesceItem<CoalesceMeta>): Promise<void> {
+  private async runCoalescedSingle(item: CoalesceItem<CoalesceMeta>): Promise<void> {
     if (item.settled) return;
     const { selection, config } = item.request.meta;
     try {
@@ -3035,90 +2871,84 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
   }
 
-  private async executeCoalescedSameImageBatch(imagePath: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
+  private async runCoalescedSameImageBatch(imagePath: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
     await queueExecution.exit(async () => {
       const started = Date.now();
-      const { detachItem, detachAll } = this.attachCoalesceItemAbortListeners(items, started);
-      const replaySingle = (item: CoalesceItem<CoalesceMeta>) => {
+      const { detachItem, detachAll } = this.attachCoalesceAbortWatchers(items, started);
+      const replayOne = (item: CoalesceItem<CoalesceMeta>) => {
         detachItem(item);
-        return this.executeCoalescedSingle(item);
+        return this.runCoalescedSingle(item);
       };
 
       try {
-        const live = items.filter((item) => !item.settled);
-        if (live.length === 0) return;
-        if (live.length === 1) {
-          await replaySingle(live[0]);
+        const active = items.filter((item) => !item.settled);
+        if (active.length === 0) return;
+        if (active.length === 1) {
+          await replayOne(active[0]);
           return;
         }
 
-        // FL-721 (spec §8.2): decrypt a sealed image once in memory for this exact path only.
-        // Runs outside any job's ambient queueExecution so locked-key deferral is registered
-        // in each caller's own predict() catch block.
         let fileBuffer: Buffer;
         try {
           fileBuffer = await readPlainFile(imagePath);
         } catch (error) {
-          for (const item of live) {
+          for (const item of active) {
             if (!item.settled) item.reject(error);
           }
           return;
         }
 
-        // Authorize each caller concurrently after file I/O so revocation during decryption prevents upload
-        // and one slow authority check does not block sibling callers.
-        const authorized: CoalesceItem<CoalesceMeta>[] = [];
+        const authorizedSet = new Set<CoalesceItem<CoalesceMeta>>();
         await Promise.all(
-          live.map(async (item) => {
+          active.map(async (item) => {
             if (item.settled) return;
             try {
               await this.authorize(item.request.meta.selection.endpoint);
             } catch (error) {
-              if (item.settled) return;
-              this.rejectCoalescedAuthorizeFailure(item, error, 0, Date.now() - started);
+              if (!item.settled) {
+                this.rejectCoalescedAuthFailure(item, error, 0, Date.now() - started);
+              }
               return;
             }
             if (!item.settled) {
-              authorized.push(item);
+              authorizedSet.add(item);
             }
           }),
         );
 
-        // Synchronous pass right before FormData construction excludes callers settled during authorize().
-        const ready = live.filter((item) => !item.settled && authorized.includes(item));
+        const ready = active.filter((item) => !item.settled && authorizedSet.has(item));
         if (ready.length === 0) return;
         if (ready.length === 1) {
-          await replaySingle(ready[0]);
+          await replayOne(ready[0]);
           return;
         }
 
         const bytesSent = fileBuffer.byteLength;
-        const mergedConfig: Record<string, unknown> = {};
+        const mergedEntries: Record<string, unknown> = {};
         for (const item of ready) {
-          mergedConfig[item.request.taskKey] = (item.request.meta.config as Record<string, unknown>)[
+          mergedEntries[item.request.taskKey] = (item.request.meta.config as Record<string, unknown>)[
             item.request.taskKey
           ];
         }
+
         const formData = new FormData();
-        formData.append('entries', JSON.stringify(mergedConfig));
+        formData.append('entries', JSON.stringify(mergedEntries));
         formData.append('image', new Blob([new Uint8Array(fileBuffer)]));
 
         const endpoint = ready[0].request.meta.selection.endpoint;
         const requestStarted = Date.now();
-        // Per-item settlement is handled by `attachCoalesceItemAbortListeners`; this controller
-        // aborts the shared fetch only if every caller in `ready` cancels.
-        const { signal: batchSignal, cleanup: cleanupFetchAbort } = createBatchAbortSignal(ready, () => {});
+        const { signal: batchSignal, cleanup: cleanupAbort } = createBatchAbortSignal(ready, () => {});
 
-        const recordBatchFailure = (
+        const recordSharedFailure = (
           callers: readonly CoalesceItem<CoalesceMeta>[],
           bytesReceived: number,
           durationMs: number,
         ) => {
-          for (const [index, item] of callers.entries()) {
+          for (const [idx, item] of callers.entries()) {
             if (item.settled) continue;
             item.request.meta.selection.record({
-              bytesSent: distributeBytes(bytesSent, index, callers.length),
-              bytesReceived: distributeBytes(bytesReceived, index, callers.length),
+              bytesSent: distributeBytes(bytesSent, idx, callers.length),
+              bytesReceived: distributeBytes(bytesReceived, idx, callers.length),
               durationMs,
               outcome: 'failure',
             });
@@ -3128,12 +2958,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         let response: Response;
         let body: string;
         try {
-          if (batchSignal.aborted) {
-            return;
-          }
+          if (batchSignal.aborted) return;
           ({ response, body } = await fetchJobText(new URL('predict', endpoint.url), {
             method: 'POST',
-            headers: this.authHeaders(endpoint),
+            headers: this.buildAuthHeaders(endpoint),
             body: formData,
             redirect: 'error',
             signal: batchSignal,
@@ -3143,26 +2971,26 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           if (remaining.length === 0) return;
           this.probeCache.delete(endpoint.url);
           const durationMs = Date.now() - requestStarted;
-          for (const [index, item] of remaining.entries()) {
+          for (const [idx, item] of remaining.entries()) {
             if (item.settled) continue;
             const { selection, config } = item.request.meta;
             selection.record({
-              bytesSent: distributeBytes(bytesSent, index, remaining.length),
+              bytesSent: distributeBytes(bytesSent, idx, remaining.length),
               bytesReceived: 0,
               durationMs,
               outcome: 'failure',
             });
             const target = `${selection.kind} destination ${selection.destinationId}`;
-            const message = `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+            const message = `Machine learning request '${this.redactRequest(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
             item.reject(
-              isConnectionFailure(error)
+              isTransportError(error)
                 ? new MachineLearningTransportError(message, { cause: error })
                 : new Error(message, { cause: error }),
             );
           }
           return;
         } finally {
-          cleanupFetchAbort();
+          cleanupAbort();
         }
 
         const remaining = ready.filter((item) => !item.settled);
@@ -3170,23 +2998,24 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
         if (!response.ok) {
           const durationMs = Date.now() - requestStarted;
-          if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
+          if (response.status === 503 && parseErrorDetail(body) === 'ml_worker_busy') {
             await Promise.all(
-              remaining.map(async (item, index) => {
+              remaining.map(async (item, idx) => {
                 if (item.settled) return;
                 const { selection } = item.request.meta;
-                const shareSent = distributeBytes(bytesSent, index, remaining.length);
+                const sentShare = distributeBytes(bytesSent, idx, remaining.length);
                 try {
                   await this.authorize(selection.endpoint);
                 } catch (error) {
-                  if (item.settled) return;
-                  this.rejectCoalescedAuthorizeFailure(item, error, shareSent, durationMs);
+                  if (!item.settled) {
+                    this.rejectCoalescedAuthFailure(item, error, sentShare, durationMs);
+                  }
                   return;
                 }
                 if (item.settled) return;
                 selection.record({
-                  bytesSent: shareSent,
-                  bytesReceived: distributeBytes(body.length, index, remaining.length),
+                  bytesSent: sentShare,
+                  bytesReceived: distributeBytes(body.length, idx, remaining.length),
                   durationMs,
                   outcome: 'failure',
                 });
@@ -3196,9 +3025,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             return;
           }
 
-          // Record the failed merged attempt before replaying each caller individually.
-          recordBatchFailure(remaining, body.length, durationMs);
-          await Promise.allSettled(remaining.filter((item) => !item.settled).map((item) => replaySingle(item)));
+          recordSharedFailure(remaining, body.length, durationMs);
+          await Promise.allSettled(remaining.filter((item) => !item.settled).map((item) => replayOne(item)));
           return;
         }
 
@@ -3210,45 +3038,47 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           }
           parsed = raw as Record<string, unknown>;
         } catch {
-          recordBatchFailure(remaining, body.length, Date.now() - requestStarted);
-          await Promise.allSettled(remaining.filter((item) => !item.settled).map((item) => replaySingle(item)));
+          recordSharedFailure(remaining, body.length, Date.now() - requestStarted);
+          await Promise.allSettled(remaining.filter((item) => !item.settled).map((item) => replayOne(item)));
           return;
         }
 
-        // Allocate the merged attempt across every submitted caller: present tasks resolve after
-        // per-caller reauthorization, while missing tasks record their failed merged share and replay.
         const durationMs = Date.now() - requestStarted;
         await Promise.allSettled(
-          remaining.map(async (item, index) => {
+          remaining.map(async (item, idx) => {
             if (item.settled) return;
             const taskKey = item.request.taskKey;
             const { selection } = item.request.meta;
-            const shareSent = distributeBytes(bytesSent, index, remaining.length);
-            const shareReceived = distributeBytes(body.length, index, remaining.length);
+            const sentShare = distributeBytes(bytesSent, idx, remaining.length);
+            const receivedShare = distributeBytes(body.length, idx, remaining.length);
+
             if (!Object.hasOwn(parsed, taskKey) || parsed[taskKey] === undefined) {
               selection.record({
-                bytesSent: shareSent,
-                bytesReceived: shareReceived,
+                bytesSent: sentShare,
+                bytesReceived: receivedShare,
                 durationMs,
                 outcome: 'failure',
               });
-              await replaySingle(item);
+              await replayOne(item);
               return;
             }
+
             try {
               await this.authorize(selection.endpoint);
             } catch (error) {
-              if (item.settled) return;
-              this.rejectCoalescedAuthorizeFailure(item, error, shareSent, durationMs);
+              if (!item.settled) {
+                this.rejectCoalescedAuthFailure(item, error, sentShare, durationMs);
+              }
               return;
             }
             if (item.settled) return;
+
             const slice: Record<string, unknown> = { [taskKey]: parsed[taskKey] };
             if ('imageWidth' in parsed) slice.imageWidth = parsed.imageWidth;
             if ('imageHeight' in parsed) slice.imageHeight = parsed.imageHeight;
             selection.record({
-              bytesSent: shareSent,
-              bytesReceived: shareReceived,
+              bytesSent: sentShare,
+              bytesReceived: receivedShare,
               durationMs,
               outcome: 'success',
             });
@@ -3261,55 +3091,52 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     });
   }
 
-  private async executeCoalescedClipBatch(modelName: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
+  private async runCoalescedClipBatch(modelName: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
     await queueExecution.exit(async () => {
       const started = Date.now();
-      const { detachItem, detachAll } = this.attachCoalesceItemAbortListeners(items, started);
-      const replaySingle = (item: CoalesceItem<CoalesceMeta>) => {
+      const { detachItem, detachAll } = this.attachCoalesceAbortWatchers(items, started);
+      const replayOne = (item: CoalesceItem<CoalesceMeta>) => {
         detachItem(item);
-        return this.executeCoalescedSingle(item);
+        return this.runCoalescedSingle(item);
       };
 
       try {
-        const live = items.filter((item) => !item.settled);
-        if (live.length === 0) return;
-        if (live.length === 1) {
-          await replaySingle(live[0]);
+        const active = items.filter((item) => !item.settled);
+        if (active.length === 0) return;
+        if (active.length === 1) {
+          await replayOne(active[0]);
           return;
         }
 
-        const endpoint = live[0].request.meta.selection.endpoint;
-        if (this.isBatchUnsupported(endpoint.url)) {
-          await Promise.allSettled(live.map((item) => replaySingle(item)));
+        const endpoint = active[0].request.meta.selection.endpoint;
+        if (this.isImageBatchUnsupported(endpoint.url)) {
+          await Promise.allSettled(active.map((item) => replayOne(item)));
           return;
         }
 
-        // Read each image independently outside any job's ambient queueExecution so one missing
-        // or locked file never fails or defers healthy siblings.
-        const readable: Array<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }> = [];
-        for (const item of live) {
+        const loaded: Array<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }> = [];
+        for (const item of active) {
           if (item.settled) continue;
           try {
-            // FL-721 (spec §8.2): a sealed image is decrypted in memory
             const buffer = await readPlainFile(item.request.imagePath);
             if (!item.settled) {
-              readable.push({ item, buffer });
+              loaded.push({ item, buffer });
             }
           } catch (error) {
             if (!item.settled) item.reject(error);
           }
         }
 
-        // Authorize each caller concurrently after file I/O so revocation during reads prevents upload.
         const authorizedSet = new Set<CoalesceItem<CoalesceMeta>>();
         await Promise.all(
-          readable.map(async ({ item }) => {
+          loaded.map(async ({ item }) => {
             if (item.settled) return;
             try {
               await this.authorize(item.request.meta.selection.endpoint);
             } catch (error) {
-              if (item.settled) return;
-              this.rejectCoalescedAuthorizeFailure(item, error, 0, Date.now() - started);
+              if (!item.settled) {
+                this.rejectCoalescedAuthFailure(item, error, 0, Date.now() - started);
+              }
               return;
             }
             if (!item.settled) {
@@ -3318,35 +3145,36 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           }),
         );
 
-        // Synchronous pass right before FormData construction excludes callers canceled during file I/O or authorize().
-        const ready = readable.filter(({ item }) => !item.settled && authorizedSet.has(item));
+        const ready = loaded.filter(({ item }) => !item.settled && authorizedSet.has(item));
         if (ready.length === 0) return;
         if (ready.length === 1) {
-          await replaySingle(ready[0].item);
+          await replayOne(ready[0].item);
           return;
         }
 
         const batchConfig: ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
         const formData = new FormData();
         formData.append('entries', JSON.stringify(batchConfig));
-        for (const [index, { buffer }] of ready.entries()) {
-          formData.append('images', new Blob([new Uint8Array(buffer)]), `frame-${index}.jpg`);
+        for (const [idx, { buffer }] of ready.entries()) {
+          formData.append('images', new Blob([new Uint8Array(buffer)]), `frame-${idx}.jpg`);
         }
 
-        const readyItems = ready.map((entry) => entry.item);
         const requestStarted = Date.now();
-        const { signal: batchSignal, cleanup: cleanupFetchAbort } = createBatchAbortSignal(readyItems, () => {});
+        const { signal: batchSignal, cleanup: cleanupAbort } = createBatchAbortSignal(
+          ready.map((entry) => entry.item),
+          () => {},
+        );
 
-        const recordBatchFailure = (
-          callers: ReadonlyArray<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }>,
+        const recordBatchFailures = (
+          entries: ReadonlyArray<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }>,
           bytesReceived: number,
           durationMs: number,
         ) => {
-          for (const [index, { item, buffer }] of callers.entries()) {
+          for (const [idx, { item, buffer }] of entries.entries()) {
             if (item.settled) continue;
             item.request.meta.selection.record({
               bytesSent: buffer.byteLength,
-              bytesReceived: distributeBytes(bytesReceived, index, callers.length),
+              bytesReceived: distributeBytes(bytesReceived, idx, entries.length),
               durationMs,
               outcome: 'failure',
             });
@@ -3356,12 +3184,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         let response: Response;
         let body: string;
         try {
-          if (batchSignal.aborted) {
-            return;
-          }
+          if (batchSignal.aborted) return;
           ({ response, body } = await fetchJobText(new URL('predict-batch', endpoint.url), {
             method: 'POST',
-            headers: this.authHeaders(endpoint),
+            headers: this.buildAuthHeaders(endpoint),
             body: formData,
             redirect: 'error',
             signal: batchSignal,
@@ -3381,16 +3207,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
               outcome: 'failure',
             });
             const target = `${selection.kind} destination ${selection.destinationId}`;
-            const message = `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+            const message = `Machine learning request '${this.redactRequest(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
             item.reject(
-              isConnectionFailure(error)
+              isTransportError(error)
                 ? new MachineLearningTransportError(message, { cause: error })
                 : new Error(message, { cause: error }),
             );
           }
           return;
         } finally {
-          cleanupFetchAbort();
+          cleanupAbort();
         }
 
         const remaining = ready.filter(({ item }) => !item.settled);
@@ -3398,22 +3224,23 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
         if (!response.ok) {
           const durationMs = Date.now() - requestStarted;
-          if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
+          if (response.status === 503 && parseErrorDetail(body) === 'ml_worker_busy') {
             await Promise.all(
-              remaining.map(async ({ item, buffer }, index) => {
+              remaining.map(async ({ item, buffer }, idx) => {
                 if (item.settled) return;
                 const { selection } = item.request.meta;
                 try {
                   await this.authorize(selection.endpoint);
                 } catch (error) {
-                  if (item.settled) return;
-                  this.rejectCoalescedAuthorizeFailure(item, error, buffer.byteLength, durationMs);
+                  if (!item.settled) {
+                    this.rejectCoalescedAuthFailure(item, error, buffer.byteLength, durationMs);
+                  }
                   return;
                 }
                 if (item.settled) return;
                 selection.record({
                   bytesSent: buffer.byteLength,
-                  bytesReceived: distributeBytes(body.length, index, remaining.length),
+                  bytesReceived: distributeBytes(body.length, idx, remaining.length),
                   durationMs,
                   outcome: 'failure',
                 });
@@ -3424,11 +3251,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           }
 
           if (response.status === 404 || response.status === 405) {
-            this.markBatchUnsupported(endpoint.url);
+            this.markImageBatchUnsupported(endpoint.url);
           }
-          // Record the failed batch attempt before isolating per-image failures via /predict.
-          recordBatchFailure(remaining, body.length, durationMs);
-          await Promise.allSettled(remaining.filter(({ item }) => !item.settled).map(({ item }) => replaySingle(item)));
+          recordBatchFailures(remaining, body.length, durationMs);
+          await Promise.allSettled(remaining.filter(({ item }) => !item.settled).map(({ item }) => replayOne(item)));
           return;
         }
 
@@ -3439,31 +3265,32 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             throw new Error('batch result length mismatch');
           }
         } catch {
-          recordBatchFailure(remaining, body.length, Date.now() - requestStarted);
-          await Promise.allSettled(remaining.filter(({ item }) => !item.settled).map(({ item }) => replaySingle(item)));
+          recordBatchFailures(remaining, body.length, Date.now() - requestStarted);
+          await Promise.allSettled(remaining.filter(({ item }) => !item.settled).map(({ item }) => replayOne(item)));
           return;
         }
 
         const durationMs = Date.now() - requestStarted;
         await Promise.all(
-          ready.map(async ({ item, buffer }, index) => {
+          ready.map(async ({ item, buffer }, idx) => {
             if (item.settled) return;
             const { selection } = item.request.meta;
             try {
               await this.authorize(selection.endpoint);
             } catch (error) {
-              if (item.settled) return;
-              this.rejectCoalescedAuthorizeFailure(item, error, buffer.byteLength, durationMs);
+              if (!item.settled) {
+                this.rejectCoalescedAuthFailure(item, error, buffer.byteLength, durationMs);
+              }
               return;
             }
             if (item.settled) return;
             selection.record({
               bytesSent: buffer.byteLength,
-              bytesReceived: distributeBytes(body.length, index, ready.length),
+              bytesReceived: distributeBytes(body.length, idx, ready.length),
               durationMs,
               outcome: 'success',
             });
-            item.resolve(parsed.results[index]);
+            item.resolve(parsed.results[idx]);
           }),
         );
       } finally {
@@ -3472,7 +3299,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     });
   }
 
-  private async measure(payload: ModelPayload): Promise<number> {
+  private async measurePayload(payload: ModelPayload): Promise<number> {
     if ('imagePath' in payload) {
       const { size } = await stat(payload.imagePath);
       return size;
@@ -3487,14 +3314,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       profile.embeddingDimensions !== 512 ||
       profile.spec.fixtureKind !== 'image' ||
       profile.modelKey !== profile.spec.modelKey
-    )
+    ) {
       throw new Error('producer_input_invalid');
+    }
+
     const { protocolVersion, modelKey, entries, models, preprocessingSha256 } = profile.spec;
     return this.predict(selection, { imagePath }, entries as MachineLearningRequest, {
       path: 'predict-face-bound',
       binding: { protocolVersion, modelKey, entries, models, preprocessingSha256 },
       parse: (value) => {
-        const response = z
+        const envelope = z
           .strictObject({
             protocolVersion: z.literal(1),
             modelKey: z.literal(profile.modelKey),
@@ -3502,7 +3331,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             result: z.unknown(),
           })
           .parse(value);
-        return parseBoundFaceResult(response.result);
+        return parseBoundFaceResult(envelope.result);
       },
     });
   }
@@ -3516,9 +3345,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     signal?.throwIfAborted();
     const baseRequest = faceEntries({ modelName, minScore });
     let response: FacialRecognitionResponse;
+
     if (selection.desktopFace) {
-      const size = await this.measure({ imagePath });
-      if (!size || size > 16 * 1024 * 1024) throw new Error('desktop_input_size_invalid');
+      const size = await this.measurePayload({ imagePath });
+      if (!size || size > MAX_BOUND_INPUT_BYTES) {
+        throw new Error('desktop_input_size_invalid');
+      }
       const started = Date.now();
       let received = 0;
       let outcome: 'success' | 'failure' = 'failure';
@@ -3546,12 +3378,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             },
           }
         : baseRequest;
+
       try {
-        response = await this.predictOrWait<FacialRecognitionResponse>(selection, { imagePath }, request, signal);
+        response = await this.predictWithTransportDeferral<FacialRecognitionResponse>(
+          selection,
+          { imagePath },
+          request,
+          signal,
+        );
       } catch (error) {
-        // Older or offline HTTP workers can fail with 400/422/500/503 when the optional landmark model
-        // for inline eye scores cannot be loaded. Retry once without eyeScores so face detection continues.
-        const canRetryWithoutEyeScores =
+        const shouldRetryWithoutEyeScores =
           eyeScores === true &&
           !signal?.aborted &&
           error instanceof Error &&
@@ -3560,28 +3396,36 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           !(error instanceof MachineLearningModelRuntimeUnavailableError) &&
           !(error instanceof MachineLearningBindingRefusedError) &&
           /failed with status (?:400|422|500|503):/.test(error.message);
-        if (!canRetryWithoutEyeScores) {
+        if (!shouldRetryWithoutEyeScores) {
           throw error;
         }
-        response = await this.predictOrWait<FacialRecognitionResponse>(selection, { imagePath }, baseRequest, signal);
+        response = await this.predictWithTransportDeferral<FacialRecognitionResponse>(
+          selection,
+          { imagePath },
+          baseRequest,
+          signal,
+        );
       }
     }
+
     signal?.throwIfAborted();
-    const isValidEyeScore = (value: unknown): value is number | null =>
+    const isValidScore = (value: unknown): value is number | null =>
       value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1);
+
     const faces = response[ModelTask.FACIAL_RECOGNITION].map((face) => {
       const { eyesOpen, eyeSharpness, ...rest } = face;
       if (
         eyeScores === true &&
         eyesOpen !== undefined &&
         eyeSharpness !== undefined &&
-        isValidEyeScore(eyesOpen) &&
-        isValidEyeScore(eyeSharpness)
+        isValidScore(eyesOpen) &&
+        isValidScore(eyeSharpness)
       ) {
         return { ...rest, eyesOpen, eyeSharpness };
       }
       return rest;
     });
+
     return {
       imageHeight: response.imageHeight,
       imageWidth: response.imageWidth,
@@ -3608,7 +3452,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       assertConfig?: (tx?: Transaction<DB>) => Promise<void>;
     },
   ): Promise<MlSelection> {
-    if (!this.desktopPoolSelector) return selection;
+    if (!this.desktopPoolSelector) {
+      return selection;
+    }
     return this.desktopPoolSelector(selection, {
       jobId: options.jobId,
       ownerId: options.ownerId,
@@ -3623,10 +3469,13 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     });
   }
 
-  /** FL-1058: the owner's own Frameleaf Desktop helpers take a gallery guest's selfie, outside the queue. */
   selectGuestFacePool(selection: MlSelection, ownerId: string, requireReady = false): Promise<MlSelection> {
-    if (selection.workload !== MlWorkload.Face) return Promise.resolve(selection);
-    if (!this.desktopPoolSelector) throw new Error('desktop_pool_authority_unavailable');
+    if (selection.workload !== MlWorkload.Face) {
+      return Promise.resolve(selection);
+    }
+    if (!this.desktopPoolSelector) {
+      throw new Error('desktop_pool_authority_unavailable');
+    }
     const face = structuredClone(this.config.facialRecognition);
     return this.desktopPoolSelector(selection, {
       guestOwnerId: ownerId,
@@ -3641,19 +3490,20 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     selection: MlSelection,
     jobId?: string | null,
     requireReady = false,
-    /** Whose work this is, for work outside a queued job that recorded its photo. */
     origin: Pick<DesktopPoolOptions, 'ownerId' | 'sourceAssetId'> = {},
   ): Promise<MlSelection> {
     const allowLiveClipText = !jobId && selection.workload === MlWorkload.Clip;
-    // An enrichment plan describes photos outside the queue and says which photo each one is.
     const allowPlanDescription = !!origin.sourceAssetId && selection.workload === MlWorkload.Enrichment;
     if (
       (!queueExecution.getStore() && !allowLiveClipText && !allowPlanDescription) ||
       ![MlWorkload.Clip, MlWorkload.Ocr, MlWorkload.Face, MlWorkload.Enrichment].includes(selection.workload)
-    )
+    ) {
       return selection;
-    if (!this.desktopPoolSelector) throw new Error('desktop_pool_authority_unavailable');
-    // FD-31: only a description request reaches here for enrichment (`MlSelectionRequest.description`).
+    }
+    if (!this.desktopPoolSelector) {
+      throw new Error('desktop_pool_authority_unavailable');
+    }
+
     if (selection.workload === MlWorkload.Enrichment) {
       const modelName = this.config.imageDescription.modelName;
       return this.desktopPoolSelector(selection, {
@@ -3665,9 +3515,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         assertConfig: (tx?: Transaction<DB>) => this.assertDesktopDescriptionConfig(selection, modelName, tx),
       });
     }
+
     const ocr = selection.workload === MlWorkload.Ocr ? structuredClone(this.config.ocr) : undefined;
     const face = selection.workload === MlWorkload.Face ? structuredClone(this.config.facialRecognition) : undefined;
     const modelName = face?.modelName ?? ocr?.modelName ?? this.config.clip.modelName;
+
     return this.desktopPoolSelector(selection, {
       jobId,
       ...(allowLiveClipText && origin.ownerId && { ownerId: origin.ownerId }),
@@ -3689,23 +3541,15 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     modelName: string,
     tx?: Transaction<DB>,
   ): Promise<void> {
-    const current =
-      this.configRepo && this.metadataRepo
-        ? (
-            await readConfig({
-              configRepo: this.configRepo,
-              metadataRepo: tx ? new SystemMetadataRepository(tx) : this.metadataRepo,
-              logger: this.logger,
-            })
-          ).machineLearning
-        : this.config;
+    const current = await this.loadEffectiveMlConfig(tx);
     if (
       !current.enabled ||
       !current.clip.enabled ||
       current.clip.modelName !== modelName ||
       (selection.kind === MlDestinationKind.Local && !current.urls.includes(selection.endpoint.url))
-    )
+    ) {
       throw new Error('desktop_pool_config_changed');
+    }
   }
 
   async assertDesktopDescriptionConfig(
@@ -3713,23 +3557,15 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     modelName: string,
     tx?: Transaction<DB>,
   ): Promise<void> {
-    const current =
-      this.configRepo && this.metadataRepo
-        ? (
-            await readConfig({
-              configRepo: this.configRepo,
-              metadataRepo: tx ? new SystemMetadataRepository(tx) : this.metadataRepo,
-              logger: this.logger,
-            })
-          ).machineLearning
-        : this.config;
+    const current = await this.loadEffectiveMlConfig(tx);
     if (
       !current.enabled ||
       !current.imageDescription.enabled ||
       current.imageDescription.modelName !== modelName ||
       (selection.kind === MlDestinationKind.Local && !current.urls.includes(selection.endpoint.url))
-    )
+    ) {
       throw new Error('desktop_pool_config_changed');
+    }
   }
 
   async assertDesktopOcrConfig(
@@ -3738,25 +3574,18 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     tx?: Transaction<DB>,
     expected?: MachineLearningConfig['ocr'],
   ): Promise<void> {
-    const current =
-      this.configRepo && this.metadataRepo
-        ? (
-            await readConfig({
-              configRepo: this.configRepo,
-              metadataRepo: tx ? new SystemMetadataRepository(tx) : this.metadataRepo,
-              logger: this.logger,
-            })
-          ).machineLearning
-        : this.config;
+    const current = await this.loadEffectiveMlConfig(tx);
+    const configMatches = expected
+      ? canonicalJson(current.ocr) === canonicalJson(expected)
+      : canonicalJson(ocrEntries(current.ocr)) === canonicalJson(entries);
     if (
       !current.enabled ||
       !current.ocr.enabled ||
-      (expected
-        ? canonicalJson(current.ocr) !== canonicalJson(expected)
-        : canonicalJson(ocrEntries(current.ocr)) !== canonicalJson(entries)) ||
+      !configMatches ||
       (selection.kind === MlDestinationKind.Local && !current.urls.includes(selection.endpoint.url))
-    )
+    ) {
       throw new Error('desktop_pool_config_changed');
+    }
   }
 
   async assertDesktopFaceConfig(
@@ -3765,29 +3594,24 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     tx?: Transaction<DB>,
     expected?: MachineLearningConfig['facialRecognition'],
   ): Promise<void> {
-    const current =
-      this.configRepo && this.metadataRepo
-        ? (
-            await readConfig({
-              configRepo: this.configRepo,
-              metadataRepo: tx ? new SystemMetadataRepository(tx) : this.metadataRepo,
-              logger: this.logger,
-            })
-          ).machineLearning
-        : this.config;
+    const current = await this.loadEffectiveMlConfig(tx);
+    const configMatches = expected
+      ? canonicalJson(current.facialRecognition) === canonicalJson(expected)
+      : canonicalJson(faceEntries(current.facialRecognition)) === canonicalJson(entries);
     if (
       !current.enabled ||
       !current.facialRecognition.enabled ||
-      (expected
-        ? canonicalJson(current.facialRecognition) !== canonicalJson(expected)
-        : canonicalJson(faceEntries(current.facialRecognition)) !== canonicalJson(entries)) ||
+      !configMatches ||
       (selection.kind === MlDestinationKind.Local && !current.urls.includes(selection.endpoint.url))
-    )
+    ) {
       throw new Error('desktop_pool_config_changed');
+    }
   }
 
   async captureClipRead() {
-    if (this.clipIndex) return this.clipIndex.captureRead();
+    if (this.clipIndex) {
+      return this.clipIndex.captureRead();
+    }
     return {
       assertCurrent: () => Promise.resolve(),
       publish: <T>(write: () => Promise<T>) => write(),
@@ -3799,42 +3623,30 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return selected ? `${selected.binding.revisionId}:${selected.profile.modelKey}` : 'legacy';
   }
 
-  /**
-   * A search model the admitted desktop index does not hold is still allowed: saving it empties the library's
-   * vectors, as any model change does, and returns the index to unadmitted for the new model's space
-   * (`DatabaseRepository.deleteAllSearchEmbeddings`). Only an index that cannot be read stops the save.
-   */
   async assertClipModel(modelName: string): Promise<void> {
     try {
       await this.clipIndex?.selectProfile(modelName, 'image');
     } catch (error) {
-      if (!(error instanceof Error) || error.message !== 'desktop_clip_profile_unavailable') throw error;
+      if (!(error instanceof Error) || error.message !== 'desktop_clip_profile_unavailable') {
+        throw error;
+      }
     }
   }
 
-  /** The desktop vector index is admitted for another model than the saved one, so its vectors must go. */
   async clipIndexStale(modelName: string): Promise<boolean> {
     const admitted = await this.clipIndex?.modelName();
     return admitted !== undefined && admitted !== modelName;
   }
 
-  /**
-   * The producer key a Frameleaf Cloud vector of the image encoder `modelKey` is stored under, so the library
-   * keeps one key (`DesktopClipIndexRepository.storageKey`); undefined when it must not be stored.
-   */
   async cloudClipStorageKey(modelKey: string): Promise<string | undefined> {
     return this.clipIndex ? this.clipIndex.storageKey(modelKey) : modelKey;
   }
 
-  /**
-   * Ask the worker to check a person's own Hugging Face search model and report its embedding size.
-   * A model the worker refused throws `CustomClipModelRefusedError` with its explanation for the person.
-   */
   async getCustomClipDimSize(selection: MlSelection, modelName: string): Promise<number> {
     await this.authorize(selection.endpoint);
     const response = await fetch(new URL('clip/custom-model', selection.endpoint.url), {
       method: 'POST',
-      headers: { ...this.authHeaders(selection.endpoint), 'content-type': 'application/json' },
+      headers: { ...this.buildAuthHeaders(selection.endpoint), 'content-type': 'application/json' },
       body: JSON.stringify({ modelName }),
       signal: AbortSignal.timeout(60_000),
       redirect: 'error',
@@ -3851,12 +3663,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       .parse(await response.json()).dimSize;
   }
 
-  /**
-   * One request of a step that records processing failures (search, faces, text). A worker that dropped the
-   * connection (restarting, out of memory) makes the job wait and try again a few times, as descriptions do
-   * (FL-676), instead of counting toward setting the photo aside as unreadable.
-   */
-  private async predictOrWait<T>(
+  private async predictWithTransportDeferral<T>(
     selection: MlSelection,
     payload: ModelPayload,
     request: MachineLearningRequest,
@@ -3874,34 +3681,27 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
   async encodeImage(selection: MlSelection, imagePath: string, { modelName }: MachineLearningConfig['clip']) {
     const selected = this.clipIndex ? await this.clipIndex.selectProfile(modelName, 'image') : undefined;
-    if (selected) return this.encodeAdmittedClip(selection, { imagePath }, selected);
-    const request = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
-    const response = await this.predictOrWait<ClipVisualResponse>(selection, { imagePath }, request);
-    if (this.clipIndex && (await this.clipIndex.getActive())) throw new Error('desktop_clip_index_changed');
-    return this.withLocalClipKey(modelName, response[ModelTask.SEARCH]);
+    if (selected) {
+      return this.encodeAdmittedClip(selection, { imagePath }, selected);
+    }
+    const request: ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
+    const response = await this.predictWithTransportDeferral<ClipVisualResponse>(selection, { imagePath }, request);
+    if (this.clipIndex && (await this.clipIndex.getActive())) {
+      throw new Error('desktop_clip_index_changed');
+    }
+    return this.attachLocalClipKey(modelName, response[ModelTask.SEARCH]);
   }
 
-  /**
-   * FL-2056: a vector from this server's own AI is stored under the producer key a Frameleaf Cloud vector of the same
-   * pinned model gets (`cloudClipStorageKey`), so both read as one index and Need a date, landmark inference and
-   * album suggestions compare them. A model the release does not pin (a person's own) has no key and stays legacy.
-   */
-  private async withLocalClipKey(modelName: string, embedding: string): Promise<ClipEmbedding> {
+  private async attachLocalClipKey(modelName: string, embedding: string): Promise<ClipEmbedding> {
     const modelKey = await this.localClipStorageKey(modelName);
     return modelKey ? { embedding, modelKey } : embedding;
   }
 
-  /** FL-2056: the producer key this server's own AI's vectors of `modelName` are stored under; undefined: none. */
   async localClipStorageKey(modelName: string): Promise<string | undefined> {
     const pinned = localPinnedProfile(MlWorkload.Clip, modelName);
     return pinned ? this.cloudClipStorageKey(pinned.modelKey) : undefined;
   }
 
-  /**
-   * Encode multiple images with CLIP in batched `/predict-batch` requests (up to 16 images per HTTP call),
-   * falling back cleanly to per-image `encodeImage` for desktop/cloud destinations, admitted desktop CLIP
-   * indices (which require `/predict-bound`), or older workers that answer 404/405 to `/predict-batch`.
-   */
   async encodeImages(
     selection: MlSelection,
     imagePaths: readonly string[],
@@ -3912,30 +3712,26 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (imagePaths.length === 0) return [];
     if (imagePaths.length === 1) return [await this.encodeImage(selection, imagePaths[0], clipConfig)];
 
-    const fallbackSequential = async (paths: readonly string[]) => {
+    const runSequentially = async (paths: readonly string[]) => {
       const results: ClipEmbedding[] = [];
-      for (const [index, imagePath] of paths.entries()) {
+      for (const [idx, path] of paths.entries()) {
         signal?.throwIfAborted();
-        if (index > 0) {
+        if (idx > 0) {
           await onProgress?.();
           signal?.throwIfAborted();
         }
-        results.push(await this.encodeImage(selection, imagePath, clipConfig));
+        results.push(await this.encodeImage(selection, path, clipConfig));
       }
       return results;
     };
 
     if (selection.desktopClip || selection.endpoint.cloud) {
-      return fallbackSequential(imagePaths);
+      return runSequentially(imagePaths);
     }
 
     const selected = await this.clipIndex?.selectProfile(clipConfig.modelName, 'image');
-    if (selected) {
-      return fallbackSequential(imagePaths);
-    }
-
-    if (this.isBatchUnsupported(selection.endpoint.url)) {
-      return fallbackSequential(imagePaths);
+    if (selected || this.isImageBatchUnsupported(selection.endpoint.url)) {
+      return runSequentially(imagePaths);
     }
 
     const embeddings: ClipEmbedding[] = [];
@@ -3950,19 +3746,20 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         embeddings.push(await this.encodeImage(selection, chunk[0], clipConfig));
         continue;
       }
-      const batchResult = await this.predictClipBatch(selection, chunk, clipConfig.modelName, signal);
+      const batchResult = await this.sendClipImageBatch(selection, chunk, clipConfig.modelName, signal);
       if (batchResult === 'unsupported') {
-        embeddings.push(...(await fallbackSequential(imagePaths.slice(offset))));
+        embeddings.push(...(await runSequentially(imagePaths.slice(offset))));
         return embeddings;
       }
       for (const embedding of batchResult) {
-        embeddings.push(await this.withLocalClipKey(clipConfig.modelName, embedding));
+        embeddings.push(await this.attachLocalClipKey(clipConfig.modelName, embedding));
       }
     }
+
     return embeddings;
   }
 
-  private async predictClipBatch(
+  private async sendClipImageBatch(
     selection: MlSelection,
     imagePaths: readonly string[],
     modelName: string,
@@ -3971,16 +3768,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const config: ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
     const formData = new FormData();
     formData.append('entries', JSON.stringify(config));
+
     let bytesSent = 0;
-    for (const [index, imagePath] of imagePaths.entries()) {
-      // FL-721 (spec §8.2): a sealed image is decrypted in memory
+    for (const [idx, imagePath] of imagePaths.entries()) {
       const fileBuffer = await readPlainFile(imagePath);
       bytesSent += fileBuffer.byteLength;
-      formData.append('images', new Blob([new Uint8Array(fileBuffer)]), `frame-${index}.jpg`);
+      formData.append('images', new Blob([new Uint8Array(fileBuffer)]), `frame-${idx}.jpg`);
     }
 
     const started = Date.now();
-    const usage = (outcome: MlUsage['outcome'], bytesReceived: number): MlUsage => ({
+    const makeUsage = (outcome: MlUsage['outcome'], bytesReceived: number): MlUsage => ({
       bytesSent,
       bytesReceived,
       durationMs: Date.now() - started,
@@ -3994,7 +3791,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       await this.authorize(selection.endpoint);
       ({ response, body } = await fetchJobText(new URL('predict-batch', selection.endpoint.url), {
         method: 'POST',
-        headers: this.authHeaders(selection.endpoint),
+        headers: this.buildAuthHeaders(selection.endpoint),
         body: formData,
         redirect: 'error',
         ...(signal && { signal }),
@@ -4002,9 +3799,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       await this.authorize(selection.endpoint);
     } catch (error: Error | unknown) {
       this.probeCache.delete(selection.endpoint.url);
-      selection.record(usage('failure', 0));
-      const message = `Machine learning batch request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
-      if (isConnectionFailure(error)) {
+      selection.record(makeUsage('failure', 0));
+      const message = `Machine learning batch request '${this.redactRequest(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+      if (isTransportError(error)) {
         deferJobOnTransientFailure('destination-unavailable', TRANSPORT_DEFERRAL_ATTEMPTS);
         throw new MachineLearningTransportError(message, { cause: error });
       }
@@ -4013,26 +3810,21 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     if (!response.ok) {
       if (response.status === 404 || response.status === 405) {
-        this.markBatchUnsupported(selection.endpoint.url);
+        this.markImageBatchUnsupported(selection.endpoint.url);
         return 'unsupported';
       }
-      selection.record(usage('failure', body.length));
-      if (response.status === 422 && readDetail(body) === 'model_runtime_unavailable') {
+      selection.record(makeUsage('failure', body.length));
+      const detail = parseErrorDetail(body);
+      if (response.status === 422 && detail === 'model_runtime_unavailable') {
         throw new MachineLearningModelRuntimeUnavailableError(
-          `Machine learning request '${this.redact(config)}' to ${target} names a model this worker can't run`,
+          `Machine learning request '${this.redactRequest(config)}' to ${target} names a model this worker can't run`,
         );
       }
-      if (response.status === 503) {
-        let detail: unknown;
-        try {
-          detail = JSON.parse(body)?.detail;
-        } catch {
-          // Unknown errors retain the ordinary failure path.
-        }
-        if (detail === 'ml_worker_busy') this.refuseBusyWorker();
+      if (response.status === 503 && detail === 'ml_worker_busy') {
+        this.throwBusyWorker();
       }
       throw new Error(
-        `Machine learning batch request '${this.redact(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
+        `Machine learning batch request '${this.redactRequest(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
       );
     }
 
@@ -4043,78 +3835,83 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         throw new Error('batch result length mismatch');
       }
     } catch (error) {
-      selection.record(usage('failure', body.length));
+      selection.record(makeUsage('failure', body.length));
       throw new Error(
-        `Machine learning batch request '${this.redact(config)}' to ${target} returned an invalid response`,
+        `Machine learning batch request '${this.redactRequest(config)}' to ${target} returned an invalid response`,
         { cause: error },
       );
     }
 
-    if (await this.clipIndex?.getActive()) throw new Error('desktop_clip_index_changed');
-    selection.record(usage('success', body.length));
-    return parsed.results.map((item) => item[ModelTask.SEARCH]);
+    if (await this.clipIndex?.getActive()) {
+      throw new Error('desktop_clip_index_changed');
+    }
+    selection.record(makeUsage('success', body.length));
+    return parsed.results.map((entry) => entry[ModelTask.SEARCH]);
   }
 
-  /**
-   * Smart search once a desktop has been granted it: every vector is made under a catalogue identity of the
-   * admitted embedding space, by a desktop or by this server's own AI. There is no asking by model name.
-   *
-   * The index was admitted under the keys of the first desktop's runtime revision. This server's AI is one
-   * build and answers only under the key of its own revision, so it is asked under each revision's key of
-   * the same encoder until it serves one, and that one is remembered for the destination. The vector is
-   * stored under the admitted key either way: the keys name one embedding space, and the library keeps one
-   * producer key. When the AI serves none of them (its build is not a catalogue runtime revision, or its
-   * model files differ) the request fails, by name, and nothing is written.
-   */
   private async encodeAdmittedClip(
     selection: MlSelection,
     payload: ModelPayload,
     selected: { binding: DesktopClipIndexBinding; profile: DesktopModelProfile; equivalents?: DesktopModelProfile[] },
   ) {
-    const finish = async <T>(result: T) => {
+    const assertAndReturn = async <T>(value: T) => {
       await this.clipIndex!.assertCurrent(selected.binding);
-      return result;
+      return value;
     };
-    // A desktop is asked under the key its task was made for; the broker finds the desktop that holds it.
-    if (selection.desktopClip) return finish(await this.encodeBoundClip(selection, payload, selected.profile));
-    const memory = `${selection.endpoint.url}\u{0}${selected.profile.modelKey}`;
-    const served = this.servedIdentity.get(memory);
-    const profiles = [selected.profile, ...(selected.equivalents ?? [])].toSorted(
-      (a, b) => Number(b.modelKey === served) - Number(a.modelKey === served),
+
+    if (selection.desktopClip) {
+      return assertAndReturn(await this.encodeBoundClip(selection, payload, selected.profile));
+    }
+
+    const cacheKey = `${selection.endpoint.url}\u{0}${selected.profile.modelKey}`;
+    const rememberedKey = this.servedIdentities.get(cacheKey);
+    const candidates = [selected.profile, ...(selected.equivalents ?? [])].toSorted(
+      (a, b) => Number(b.modelKey === rememberedKey) - Number(a.modelKey === rememberedKey),
     );
-    let refusal: MachineLearningBindingRefusedError | undefined;
-    for (const profile of profiles) {
+
+    let firstRefusal: MachineLearningBindingRefusedError | undefined;
+    for (const candidate of candidates) {
       try {
-        const result = await this.encodeBoundClip(selection, payload, profile);
-        if (this.servedIdentity.size > 256) this.servedIdentity.clear();
-        this.servedIdentity.set(memory, profile.modelKey);
-        return finish({ ...result, modelKey: selected.profile.modelKey });
+        const result = await this.encodeBoundClip(selection, payload, candidate);
+        if (this.servedIdentities.size > 256) {
+          this.servedIdentities.clear();
+        }
+        this.servedIdentities.set(cacheKey, candidate.modelKey);
+        return assertAndReturn({ ...result, modelKey: selected.profile.modelKey });
       } catch (error) {
-        if (!(error instanceof MachineLearningBindingRefusedError)) throw error;
-        refusal ??= error;
+        if (!(error instanceof MachineLearningBindingRefusedError)) {
+          throw error;
+        }
+        firstRefusal ??= error;
       }
     }
-    this.servedIdentity.delete(memory);
+
+    this.servedIdentities.delete(cacheKey);
     this.logger.warn(
-      `Smart search on ${selection.kind} destination ${selection.destinationId} failed: ${refusal!.message}`,
+      `Smart search on ${selection.kind} destination ${selection.destinationId} failed: ${firstRefusal!.message}`,
     );
-    throw refusal!;
+    throw firstRefusal!;
   }
 
   async encodeBoundClip(selection: MlSelection, payload: ModelPayload, profile: DesktopModelProfile) {
-    const image = 'imagePath' in payload;
+    const isImagePayload = 'imagePath' in payload;
     if (
       ![MlWorkload.Clip, MlWorkload.PetRecognition].includes(selection.workload) ||
-      image === 'text' in payload ||
-      image !== (profile.spec.fixtureKind === 'image') ||
+      isImagePayload === 'text' in payload ||
+      isImagePayload !== (profile.spec.fixtureKind === 'image') ||
       profile.modelKey !== profile.spec.modelKey
-    )
+    ) {
       throw new Error('producer_input_invalid');
-    const size = await this.measure(payload);
-    if (!size || size > 16 * 1024 * 1024) throw new Error('producer_input_invalid');
+    }
+
+    const size = await this.measurePayload(payload);
+    if (!size || size > MAX_BOUND_INPUT_BYTES) {
+      throw new Error('producer_input_invalid');
+    }
+
     const { protocolVersion, modelKey, entries, models, preprocessingSha256 } = profile.spec;
-    const parse = (value: unknown) => {
-      const parsed = z
+    const parseEnvelope = (value: unknown) => {
+      const envelope = z
         .strictObject({
           protocolVersion: z.union([z.literal(1), z.literal(3)]),
           modelKey: z.literal(profile.modelKey),
@@ -4122,8 +3919,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           result: z.unknown(),
         })
         .parse(value);
-      return parseBoundClipResult(parsed.result, profile);
+      return parseBoundClipResult(envelope.result, profile);
     };
+
     if (selection.desktopClip) {
       const started = Date.now();
       let received = 0;
@@ -4131,16 +3929,17 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       try {
         const result = await selection.desktopClip(payload, profile);
         received = Buffer.byteLength(JSON.stringify(result));
-        const value = parse({ protocolVersion, modelKey, preprocessingSha256, result });
+        const parsed = parseEnvelope({ protocolVersion, modelKey, preprocessingSha256, result });
         outcome = 'success';
-        return value;
+        return parsed;
       } finally {
         selection.record({ bytesSent: size, bytesReceived: received, durationMs: Date.now() - started, outcome });
       }
     }
+
     return this.predict(selection, payload, entries as MachineLearningRequest, {
       binding: { protocolVersion, modelKey, entries, models, preprocessingSha256 },
-      parse,
+      parse: parseEnvelope,
     });
   }
 
@@ -4149,11 +3948,6 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return typeof result === 'string' ? result : result.embedding;
   }
 
-  /**
-   * Encode multiple text prompts with CLIP in batched `/predict-text-batch` requests (up to 64 prompts per HTTP call),
-   * falling back cleanly to per-prompt `encodeText` for desktop/cloud destinations, admitted desktop CLIP
-   * indices, or older workers that answer 404/405 to `/predict-text-batch`.
-   */
   async encodeTextBatch(
     selection: MlSelection,
     texts: readonly string[],
@@ -4163,11 +3957,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (texts.length === 0) return [];
     if (texts.length === 1) return [await this.encodeText(selection, texts[0], options)];
 
-    const fallbackSequential = async (items: readonly string[]) => {
+    const runSequentially = async (items: readonly string[]) => {
       const results: string[] = [];
-      for (const text of items) {
+      for (const item of items) {
         signal?.throwIfAborted();
-        results.push(await this.encodeText(selection, text, options));
+        results.push(await this.encodeText(selection, item, options));
       }
       return results;
     };
@@ -4176,14 +3970,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       throw new CloudJobsUnavailableError('search text');
     }
     if (selection.desktopClip) {
-      return fallbackSequential(texts);
+      return runSequentially(texts);
     }
+
     const selected = await this.clipIndex?.selectProfile(options.modelName, 'text', options.language);
-    if (selected) {
-      return fallbackSequential(texts);
-    }
-    if ((this.textBatchUnsupported.get(selection.endpoint.url) ?? 0) > Date.now()) {
-      return fallbackSequential(texts);
+    if (selected || (this.textBatchUnsupportedUntil.get(selection.endpoint.url) ?? 0) > Date.now()) {
+      return runSequentially(texts);
     }
 
     const embeddings: string[] = [];
@@ -4194,18 +3986,21 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         embeddings.push(await this.encodeText(selection, chunk[0], options));
         continue;
       }
-      const batchResult = await this.predictClipTextBatch(selection, chunk, options, signal);
+      const batchResult = await this.sendClipTextBatch(selection, chunk, options, signal);
       if (batchResult === 'unsupported') {
-        embeddings.push(...(await fallbackSequential(texts.slice(offset))));
+        embeddings.push(...(await runSequentially(texts.slice(offset))));
         return embeddings;
       }
-      if (await this.clipIndex?.getActive()) throw new Error('desktop_clip_index_changed');
+      if (await this.clipIndex?.getActive()) {
+        throw new Error('desktop_clip_index_changed');
+      }
       embeddings.push(...batchResult);
     }
+
     return embeddings;
   }
 
-  private async predictClipTextBatch(
+  private async sendClipTextBatch(
     selection: MlSelection,
     texts: readonly string[],
     { language, modelName }: TextEncodingOptions,
@@ -4219,7 +4014,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const bytesSent = Buffer.byteLength(serializedTexts);
 
     const started = Date.now();
-    const usage = (outcome: MlUsage['outcome'], bytesReceived: number): MlUsage => ({
+    const makeUsage = (outcome: MlUsage['outcome'], bytesReceived: number): MlUsage => ({
       bytesSent,
       bytesReceived,
       durationMs: Date.now() - started,
@@ -4233,7 +4028,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       await this.authorize(selection.endpoint);
       ({ response, body } = await fetchJobText(new URL('predict-text-batch', selection.endpoint.url), {
         method: 'POST',
-        headers: this.authHeaders(selection.endpoint),
+        headers: this.buildAuthHeaders(selection.endpoint),
         body: formData,
         redirect: 'error',
         ...(signal && { signal }),
@@ -4241,9 +4036,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       await this.authorize(selection.endpoint);
     } catch (error: Error | unknown) {
       this.probeCache.delete(selection.endpoint.url);
-      selection.record(usage('failure', 0));
-      const message = `Machine learning text batch request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
-      if (isConnectionFailure(error)) {
+      selection.record(makeUsage('failure', 0));
+      const message = `Machine learning text batch request '${this.redactRequest(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+      if (isTransportError(error)) {
         deferJobOnTransientFailure('destination-unavailable', TRANSPORT_DEFERRAL_ATTEMPTS);
         throw new MachineLearningTransportError(message, { cause: error });
       }
@@ -4252,26 +4047,21 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     if (!response.ok) {
       if (response.status === 404 || response.status === 405) {
-        this.textBatchUnsupported.set(selection.endpoint.url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
+        this.textBatchUnsupportedUntil.set(selection.endpoint.url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
         return 'unsupported';
       }
-      selection.record(usage('failure', body.length));
-      if (response.status === 422 && readDetail(body) === 'model_runtime_unavailable') {
+      selection.record(makeUsage('failure', body.length));
+      const detail = parseErrorDetail(body);
+      if (response.status === 422 && detail === 'model_runtime_unavailable') {
         throw new MachineLearningModelRuntimeUnavailableError(
-          `Machine learning request '${this.redact(config)}' to ${target} names a model this worker can't run`,
+          `Machine learning request '${this.redactRequest(config)}' to ${target} names a model this worker can't run`,
         );
       }
-      if (response.status === 503) {
-        let detail: unknown;
-        try {
-          detail = JSON.parse(body)?.detail;
-        } catch {
-          // Unknown errors retain the ordinary failure path.
-        }
-        if (detail === 'ml_worker_busy') this.refuseBusyWorker();
+      if (response.status === 503 && detail === 'ml_worker_busy') {
+        this.throwBusyWorker();
       }
       throw new Error(
-        `Machine learning text batch request '${this.redact(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
+        `Machine learning text batch request '${this.redactRequest(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
       );
     }
 
@@ -4279,28 +4069,37 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     try {
       parsed = JSON.parse(body) as Record<string, unknown>;
     } catch (error) {
-      selection.record(usage('failure', body.length));
+      selection.record(makeUsage('failure', body.length));
       throw new Error(`Invalid JSON from machine learning text batch request to ${target}`, { cause: error });
     }
-    const items = parsed[ModelTask.SEARCH];
-    if (!Array.isArray(items) || items.length !== texts.length || items.some((item) => typeof item !== 'string')) {
-      selection.record(usage('failure', body.length));
+
+    const embeddings = parsed[ModelTask.SEARCH];
+    if (
+      !Array.isArray(embeddings) ||
+      embeddings.length !== texts.length ||
+      embeddings.some((entry) => typeof entry !== 'string')
+    ) {
+      selection.record(makeUsage('failure', body.length));
       throw new Error(`Invalid text batch response from ${target}`);
     }
-    selection.record(usage('success', body.length));
-    return items;
+
+    selection.record(makeUsage('success', body.length));
+    return embeddings;
   }
 
   async encodeTextWithProvenance(selection: MlSelection, text: string, { language, modelName }: TextEncodingOptions) {
-    // FL-455: search text is always encoded on this network, never on Frameleaf Cloud
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError('search text');
     }
     const selected = await this.clipIndex?.selectProfile(modelName, 'text', language);
-    if (selected) return this.encodeAdmittedClip(selection, { text }, selected);
+    if (selected) {
+      return this.encodeAdmittedClip(selection, { text }, selected);
+    }
     const request = { [ModelTask.SEARCH]: { [ModelType.TEXTUAL]: { modelName, options: { language } } } };
     const response = await this.predict<ClipTextualResponse>(selection, { text }, request);
-    if (await this.clipIndex?.getActive()) throw new Error('desktop_clip_index_changed');
+    if (await this.clipIndex?.getActive()) {
+      throw new Error('desktop_clip_index_changed');
+    }
     return response[ModelTask.SEARCH];
   }
 
@@ -4312,8 +4111,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const request = ocrEntries({ modelName, minDetectionScore, minRecognitionScore, maxResolution });
     if (selection.desktopOcr) {
       const started = Date.now();
-      const size = await this.measure({ imagePath });
-      if (!size || size > 16 * 1024 * 1024) throw new Error('desktop_input_size_invalid');
+      const size = await this.measurePayload({ imagePath });
+      if (!size || size > MAX_BOUND_INPUT_BYTES) {
+        throw new Error('desktop_input_size_invalid');
+      }
       let received = 0;
       let outcome: 'success' | 'failure' = 'failure';
       try {
@@ -4324,15 +4125,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           maxResolution,
         });
         const result = await selection.desktopOcr({ imagePath }, request, runtimeOptions);
-        const response = parseBoundOcrResult(result);
+        const parsed = parseBoundOcrResult(result);
         received = Buffer.byteLength(JSON.stringify(result));
         outcome = 'success';
-        return response.ocr;
+        return parsed.ocr;
       } finally {
         selection.record({ bytesSent: size, bytesReceived: received, durationMs: Date.now() - started, outcome });
       }
     }
-    const response = await this.predictOrWait<OcrResponse>(selection, { imagePath }, request);
+
+    const response = await this.predictWithTransportDeferral<OcrResponse>(selection, { imagePath }, request);
     return response[ModelTask.OCR];
   }
 
@@ -4347,10 +4149,6 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return (await this.describeImageRun(selection, imagePath, options, nsfw, prompt, desktopPromptParams)).result;
   }
 
-  /**
-   * `describeImage`, also saying which model answered (the configured one or its fallback) and
-   * where the worker ran it, for the hardware benchmark (FL-427).
-   */
   async describeImageRun(
     selection: MlSelection,
     imagePath: string,
@@ -4359,29 +4157,22 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     prompt?: string,
     desktopPromptParams?: Record<string, unknown>,
   ): Promise<ImageDescriptionRun> {
-    const buildRequest = (effectiveModelName: string) => ({
+    const createRequest = (effectiveModel: string) => ({
       [ModelTask.IMAGE_DESCRIPTION]: {
         [ModelType.VISUAL]: {
-          modelName: effectiveModelName,
+          modelName: effectiveModel,
           options: { acceleration, device, nsfw, external_prompt: prompt },
         },
       },
     });
 
-    // The fallback model is retried on the same destination only, and never on a cloud
-    // destination: the admin picked one primary model for cloud work. Florence runs on torch, which
-    // the CPU and CUDA images ship and the OpenVINO image doesn't; on a CPU-only worker it is the
-    // only description model that loads.
-    const florenceUnavailable =
-      acceleration === MachineLearningHardwareAcceleration.OpenVino &&
-      !!fallbackModelName &&
-      isFlorenceImageDescriptionModel(fallbackModelName);
     if (selection.desktopDescription) {
-      // FD-31 + v3: a desktop runs the catalogue's GGUF build of the configured model with structured runtimeOptions.
       const profile = desktopDescriptionProfile(modelName);
       const started = Date.now();
-      const size = await this.measure({ imagePath });
-      if (!size || size > 16 * 1024 * 1024) throw new Error('desktop_input_size_invalid');
+      const size = await this.measurePayload({ imagePath });
+      if (!size || size > MAX_BOUND_INPUT_BYTES) {
+        throw new Error('desktop_input_size_invalid');
+      }
       let received = 0;
       let outcome: 'success' | 'failure' = 'failure';
       try {
@@ -4391,8 +4182,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             Boolean(desktopPromptParams.extra) ||
             (Array.isArray(desktopPromptParams.names) && desktopPromptParams.names.length > 0) ||
             (desktopPromptParams.length !== undefined && desktopPromptParams.length !== 'medium'));
-        const shouldSendRuntimeOptions = profile.spec.protocolVersion === 3 || hasCustomParams || nsfw !== undefined;
-        const runtimeOptions = shouldSendRuntimeOptions
+        const includeRuntimeOptions = profile.spec.protocolVersion === 3 || hasCustomParams || nsfw !== undefined;
+        const runtimeOptions = includeRuntimeOptions
           ? desktopDescriptionRuntimeOptions({
               ...desktopPromptParams,
               ...(nsfw !== undefined ? { nsfwContext: { isNsfw: nsfw.isNsfw } } : {}),
@@ -4404,98 +4195,99 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           descriptionEntries(profile.modelName),
           runtimeOptions,
         );
-        const response = parseBoundDescriptionResult(result);
+        const parsed = parseBoundDescriptionResult(result);
         received = Buffer.byteLength(JSON.stringify(result));
         outcome = 'success';
-        return { result: structuredClone(response[DESCRIPTION_TASK]), model: modelName, device: null };
+        return { result: structuredClone(parsed[DESCRIPTION_TASK]), model: modelName, device: null };
       } finally {
         selection.record({ bytesSent: size, bytesReceived: received, durationMs: Date.now() - started, outcome });
       }
     }
-    // A Frameleaf Cloud job names only the cloud model admission resolved (the routed SKU or the
-    // catalogue's default, FL-183), never the local description setting (FL-146) or a model name.
+
     if (selection.kind === MlDestinationKind.FrameleafCloud) {
       if (!selection.cloudModelId) {
         throw new CloudJobsUnavailableError(selection.workload);
       }
-      const body = await this.predict<ImageDescriptionResponse>(
+      const response = await this.predict<ImageDescriptionResponse>(
         selection,
         { imagePath },
-        buildRequest(selection.cloudModelId),
+        createRequest(selection.cloudModelId),
       );
-      return describedBy(body[ModelTask.IMAGE_DESCRIPTION], selection.cloudModelId);
+      return splitDescriptionRun(response[ModelTask.IMAGE_DESCRIPTION], selection.cloudModelId);
     }
-    const candidateModels: string[] = [modelName];
-    if (fallbackModelName && fallbackModelName !== modelName && !florenceUnavailable) {
-      candidateModels.push(fallbackModelName);
+
+    const skipFlorence =
+      acceleration === MachineLearningHardwareAcceleration.OpenVino &&
+      !!fallbackModelName &&
+      isFlorenceModel(fallbackModelName);
+
+    const candidates: string[] = [modelName];
+    if (fallbackModelName && fallbackModelName !== modelName && !skipFlorence) {
+      candidates.push(fallbackModelName);
     }
-    // FL-676: a worker that said it can't run the configured model (the CPU image has no OpenVINO
-    // GenAI for Qwen) is not asked again for a while; its photos go straight to the fallback.
-    // The answer holds for one worker, model and acceleration: switching to CUDA must ask again.
-    const runtimeKey = (model: string) => `${selection.endpoint.url}\n${acceleration}\n${model}`;
-    const lacksRuntime = (model: string) => (this.modelsWithoutRuntime.get(runtimeKey(model)) ?? 0) > Date.now();
-    const skipped = candidateModels.length > 1 && lacksRuntime(modelName);
-    if (skipped) {
-      candidateModels.shift();
+
+    const runtimeCacheKey = (model: string) => `${selection.endpoint.url}\n${acceleration}\n${model}`;
+    const isRuntimeMissing = (model: string) =>
+      (this.unavailableRuntimeUntil.get(runtimeCacheKey(model)) ?? 0) > Date.now();
+    const skippedPrimary = candidates.length > 1 && isRuntimeMissing(modelName);
+    if (skippedPrimary) {
+      candidates.shift();
     }
 
     let lastError: unknown;
-    // The latest lost connection, unless a later candidate got a real answer (a runtime refusal does not
-    // count: it says nothing about the model that could not be reached).
-    let transportError: MachineLearningTransportError | undefined;
-    for (const candidateModel of candidateModels) {
+    let transportFailure: MachineLearningTransportError | undefined;
+
+    for (const candidate of candidates) {
       try {
-        const body = await this.predict<ImageDescriptionResponse>(
+        const response = await this.predict<ImageDescriptionResponse>(
           selection,
           { imagePath },
-          buildRequest(candidateModel),
+          createRequest(candidate),
         );
-        if (candidateModel !== modelName && !skipped) {
+        if (candidate !== modelName && !skippedPrimary) {
           this.logger.warn(
-            `Image description model '${modelName}' failed on destination ${selection.destinationId}; succeeded with fallback model '${candidateModel}'`,
+            `Image description model '${modelName}' failed on destination ${selection.destinationId}; succeeded with fallback model '${candidate}'`,
           );
         }
-        return describedBy(body[ModelTask.IMAGE_DESCRIPTION], candidateModel);
+        return splitDescriptionRun(response[ModelTask.IMAGE_DESCRIPTION], candidate);
       } catch (error) {
-        if (error instanceof JobDependencyUnavailable || error instanceof ServiceUnavailableException) throw error;
+        if (error instanceof JobDependencyUnavailable || error instanceof ServiceUnavailableException) {
+          throw error;
+        }
         lastError = error;
         if (error instanceof MachineLearningTransportError) {
-          transportError = error;
+          transportFailure = error;
         } else if (!(error instanceof MachineLearningModelRuntimeUnavailableError)) {
-          transportError = undefined;
+          transportFailure = undefined;
         }
+
         if (error instanceof MachineLearningModelRuntimeUnavailableError) {
-          this.modelsWithoutRuntime.set(runtimeKey(candidateModel), Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
+          this.unavailableRuntimeUntil.set(runtimeCacheKey(candidate), Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
+          const fallbackNote =
+            candidate === modelName && candidates.length > 1 ? `; using '${candidates.at(-1)}' there instead` : '';
           this.logger.warn(
-            `Image description model '${candidateModel}' can't run on destination ${selection.destinationId} (its runtime isn't installed there)` +
-              (candidateModel === modelName && candidateModels.length > 1
-                ? `; using '${candidateModels.at(-1)}' there instead`
-                : ''),
+            `Image description model '${candidate}' can't run on destination ${selection.destinationId} (its runtime isn't installed there)${fallbackNote}`,
           );
           continue;
         }
+
         this.logger.warn(
-          `Image description request to destination ${selection.destinationId} (model='${candidateModel}') failed: ${error instanceof Error ? error.message : error}`,
+          `Image description request to destination ${selection.destinationId} (model='${candidate}') failed: ${error instanceof Error ? error.message : error}`,
         );
       }
     }
 
-    if (transportError) {
-      // The worker dropped or refused the connection (it was restarting or overloaded). The job
-      // waits and tries again a few times before it counts as a failure (FL-676).
+    if (transportFailure) {
       deferJobOnTransientFailure('destination-unavailable', TRANSPORT_DEFERRAL_ATTEMPTS);
-      throw transportError;
+      throw transportFailure;
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
 
-  /**
-   * FL-1880: whether this destination can be sent a photo for the `pet-recognition` task. Frameleaf Cloud
-   * and Frameleaf Desktop helpers take named, catalogued work only; pet recognition keeps its whole-photo
-   * reading there.
-   */
   canDetectPets(selection: MlSelection): boolean {
-    if (selection.desktopTask) return true;
+    if (selection.desktopTask) {
+      return true;
+    }
     return !(
       selection.endpoint.cloud ||
       selection.desktopClip ||
@@ -4505,11 +4297,6 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     );
   }
 
-  /**
-   * FL-1880: each pet in one image, most certain first, with a box in that image's pixels and the identity
-   * embedding of its crop. The worker answers `{ "pet-recognition": [{ boundingBox, species, score,
-   * embedding }], imageWidth, imageHeight }`; a photo with no cat, dog, bird or horse answers an empty list.
-   */
   async detectPets(
     selection: MlSelection,
     imagePath: string,
@@ -4521,7 +4308,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         [ModelType.RECOGNITION]: { modelName: identityModel },
       },
     };
-    const coordinate = z.number().min(0).max(100_000);
+    const coord = z.number().min(0).max(100_000);
+    const boxSchema = z.object({ x1: coord, y1: coord, x2: coord, y2: coord });
+
     const raw = selection.desktopTask
       ? await selection.desktopTask({
           workload: 'animal-detect',
@@ -4529,26 +4318,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           input: { imagePath },
           config: request,
         })
-      : await this.predictOrWait<unknown>(selection, { imagePath }, request);
-    const petEntrySchema = z.object({
-      boundingBox: z.object({ x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }),
-      species: z.string().max(32),
-      score: z.number().min(0).max(1),
-      embedding: z.string().max(64 * 1024),
-    });
-    const rawObject = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null;
-    if (
-      selection.desktopTask &&
-      rawObject &&
-      Array.isArray(rawObject.animals) &&
-      !rawObject[ModelTask.PET_RECOGNITION]
-    ) {
+      : await this.predictWithTransportDeferral<unknown>(selection, { imagePath }, request);
+
+    const rawObj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null;
+    if (selection.desktopTask && rawObj && Array.isArray(rawObj.animals) && !rawObj[ModelTask.PET_RECOGNITION]) {
       const detected = z
         .object({
           animals: z
             .array(
               z.object({
-                boundingBox: z.object({ x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }),
+                boundingBox: boxSchema,
                 species: z.string().max(32),
                 score: z.number().min(0).max(1),
                 embedding: z
@@ -4561,7 +4340,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           imageWidth: z.int().min(1),
           imageHeight: z.int().min(1),
         })
-        .parse(rawObject);
+        .parse(rawObj);
+
       const pets: DetectedPet[] = [];
       for (const animal of detected.animals) {
         let embedding = animal.embedding;
@@ -4572,12 +4352,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             input: { imagePath },
             config: { boundingBox: animal.boundingBox },
           });
-          const embedParsed = z
-            .object({
-              embedding: z.string().max(64 * 1024),
-            })
-            .parse(embedRaw);
-          embedding = embedParsed.embedding;
+          embedding = z.object({ embedding: z.string().max(64 * 1024) }).parse(embedRaw).embedding;
         }
         pets.push({
           boundingBox: animal.boundingBox,
@@ -4586,32 +4361,40 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           embedding,
         });
       }
-      return {
-        pets,
-        imageWidth: detected.imageWidth,
-        imageHeight: detected.imageHeight,
-      };
+      return { pets, imageWidth: detected.imageWidth, imageHeight: detected.imageHeight };
     }
-    const response = z
+
+    const parsed = z
       .object({
-        [ModelTask.PET_RECOGNITION]: z.array(petEntrySchema).max(32),
+        [ModelTask.PET_RECOGNITION]: z
+          .array(
+            z.object({
+              boundingBox: boxSchema,
+              species: z.string().max(32),
+              score: z.number().min(0).max(1),
+              embedding: z.string().max(64 * 1024),
+            }),
+          )
+          .max(32),
         imageWidth: z.int().min(1),
         imageHeight: z.int().min(1),
       })
       .parse(raw);
+
     return {
-      pets: response[ModelTask.PET_RECOGNITION],
-      imageWidth: response.imageWidth,
-      imageHeight: response.imageHeight,
+      pets: parsed[ModelTask.PET_RECOGNITION],
+      imageWidth: parsed.imageWidth,
+      imageHeight: parsed.imageHeight,
     };
   }
 
   async detectNsfw(selection: MlSelection, imagePath: string, { modelName, threshold, device }: NsfwDetectionOptions) {
-    const request = {
+    const request: NsfwDetectionRequest = {
       [ModelTask.NSFW_DETECTION]: {
         [ModelType.CLASSIFICATION]: { modelName, options: { threshold, device } },
       },
     };
+
     if (selection.desktopTask) {
       const raw = await selection.desktopTask({
         workload: 'nsfw-detection',
@@ -4619,21 +4402,15 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         input: { imagePath },
         config: request,
       });
-      // Checked like any other answer: an empty one must never read as "not sensitive". A desktop uses its
-      // model's own threshold, so the one in the settings decides here.
       const answer = (raw as Partial<NsfwDetectionResponse> | null)?.[ModelTask.NSFW_DETECTION] ?? raw;
       const { score, labels } = nsfwAnswerSchema.parse(answer);
       return { isNsfw: score >= threshold, score, labels };
     }
+
     const response = await this.predict<NsfwDetectionResponse>(selection, { imagePath }, request);
     return response[ModelTask.NSFW_DETECTION];
   }
 
-  /**
-   * What a restoration worker reports about its models (FL-114): each model's state, every
-   * reason it is unavailable and the throughput its qualification measured. Metadata only; no
-   * media is sent. Workload names the server does not know are dropped.
-   */
   async getRestorationModels(
     endpoint: MlEndpoint,
     candidate?: { modelId: typeof LOCAL_RIFE_CANDIDATE_ID; fingerprint: string | null; signal: AbortSignal },
@@ -4642,16 +4419,18 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (endpoint.cloud) {
       throw new Error('Frameleaf Cloud models come from its catalogue, not a restoration worker');
     }
+
     const url = new URL('restoration/models', endpoint.url);
-    const timeout = AbortSignal.timeout(this.timeout());
+    const timeout = AbortSignal.timeout(this.probeTimeoutMs());
     if (candidate) {
       url.searchParams.set('modelId', candidate.modelId);
       if (candidate.fingerprint) {
         url.searchParams.set('modelFingerprint', candidate.fingerprint);
       }
     }
+
     const response = await fetch(url, {
-      headers: this.authHeaders(endpoint),
+      headers: this.buildAuthHeaders(endpoint),
       signal: candidate ? AbortSignal.any([candidate.signal, timeout]) : timeout,
       redirect: 'error',
     });
@@ -4661,6 +4440,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (!response.ok) {
       throw new Error(`restoration models returned ${response.status}`);
     }
+
     const report = RestorationCapabilityReportSchema.parse(await response.json());
     await this.authorize(endpoint);
     const { photoModels, ...rest } = report;
@@ -4672,19 +4452,6 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     };
   }
 
-  /**
-   * Run one restoration inference on the selected destination (FL-114). This is the
-   * `RestorationInference` FL-115's restoration worker calls for every still, preview clip and
-   * video chunk.
-   *
-   * The selection must come from `selectRestorationDestination` (`src/utils/restoration.ts`):
-   * anything else is refused, and a cloud destination is refused unless the person confirmed
-   * it for this request. The source is only read, and FL-115 uploads only the crop, clip or
-   * chunk the job needs. The restored file is a new file: `outputPath` is created exclusively,
-   * so an existing file (the original included) can never be replaced, and it is kept only
-   * when its size and sha256 match the worker's result. A failure names the destination and is
-   * never retried anywhere else.
-   */
   async restore(
     selection: RestorationSelection,
     input: RestorationInferenceInput,
@@ -4694,9 +4461,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     if (!admission) {
       throw new Error('A restoration runs only on a destination admitted by selectRestorationDestination');
     }
-    const expected = workloadForMode(options.mode);
-    if (selection.workload !== expected) {
-      throw new Error(`A ${options.mode} restoration needs a ${expected} selection, not ${selection.workload}`);
+    const expectedWorkload = workloadForMode(options.mode);
+    if (selection.workload !== expectedWorkload) {
+      throw new Error(`A ${options.mode} restoration needs a ${expectedWorkload} selection, not ${selection.workload}`);
     }
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
@@ -4714,16 +4481,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const payload = RestorationWorkerRequestSchema.parse({
       protocol: RESTORATION_PROTOCOL,
       requestId: `${options.jobId}:${basename(outputPath)}`.slice(0, 200),
-      // FL-933: a photo operation is named instead of a mode, never beside one
       ...(options.operation ? { operation: options.operation } : { mode: options.mode }),
-      // FL-955: sent only when asked for, so a worker from before it is never handed an unknown field
       ...(options.allowHandTinted && { allowHandTinted: true }),
-      // FL-423: the chosen model, which the worker runs exactly or refuses; left out, the worker chooses
       ...(options.modelId && { modelId: options.modelId }),
       ...(options.modelFingerprint && { modelFingerprint: options.modelFingerprint }),
       kind: input.kind,
       scale: options.operation ? 1 : options.upscale,
-      // A photo operation returns its own pixel grid and ignores this box, whatever the photo's size.
       maxWidth: Math.max(options.operation ? 16 : 0, Math.min(options.maxWidth, RESTORATION_MAX_OUTPUT_EDGE)),
       maxHeight: Math.max(options.operation ? 16 : 0, Math.min(options.maxHeight, RESTORATION_MAX_OUTPUT_EDGE)),
       keepGrain: options.keepGrain,
@@ -4733,40 +4496,36 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         height: input.height,
         durationMs: input.kind === 'video' ? Math.max(1, Math.round(input.durationSeconds * 1000)) : null,
       },
-      // FL-162 Smooth motion on a local or LAN restoration worker (RIFE)
       ...(options.interpolationFactor && {
         interpolationFactor: options.interpolationFactor,
         trailingContextFrame: options.trailingContextFrame ?? false,
       }),
     });
 
-    // Exclusive create: fails when anything already exists at the path.
-    const output = await open(outputPath, 'wx');
+    const outputHandle = await open(outputPath, 'wx');
     const target = `${selection.kind} destination ${selection.destinationId}`;
-    const body = JSON.stringify(payload);
+    const serializedRequest = JSON.stringify(payload);
     const signal = AbortSignal.any([options.signal, AbortSignal.timeout(RESTORATION_REQUEST_TIMEOUT_MS)]);
     const started = Date.now();
     let attempted = false;
-    let keep = false;
+    let keepOutput = false;
     let bytesSent = 0;
     let bytesReceived = 0;
     let response: Response | undefined;
 
     try {
-      // A file-backed Blob streams the source instead of reading a whole video into memory.
-      // At runtime it is the global Blob; the cast only bridges the node and DOM typings.
-      const media = await openAsBlob(sourcePath);
-      bytesSent = media.size + Buffer.byteLength(body);
+      const mediaBlob = await openAsBlob(sourcePath);
+      bytesSent = mediaBlob.size + Buffer.byteLength(serializedRequest);
       const form = new FormData();
-      form.append('request', body);
-      form.append('media', media as unknown as Blob, basename(sourcePath));
+      form.append('request', serializedRequest);
+      form.append('media', mediaBlob as unknown as Blob, basename(sourcePath));
 
       attempted = true;
       try {
         await this.authorize(selection.endpoint);
         response = await fetch(new URL('restoration/restore', selection.endpoint.url), {
           method: 'POST',
-          headers: this.authHeaders(selection.endpoint),
+          headers: this.buildAuthHeaders(selection.endpoint),
           body: form,
           signal,
           redirect: 'error',
@@ -4783,13 +4542,13 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       if (!response.ok) {
         const text = await response.text();
         bytesReceived = Buffer.byteLength(text);
-        const refusal = RestorationWorkerErrorSchema.safeParse(this.parseJson(text));
-        if (refusal.success) {
+        const parsedRefusal = RestorationWorkerErrorSchema.safeParse(safeJsonParse(text));
+        if (parsedRefusal.success) {
           throw new RestorationWorkerError(
-            refusal.data.code,
+            parsedRefusal.data.code,
             response.status,
-            `Restoration ${payload.requestId} on ${target} was refused (${refusal.data.code}): ${refusal.data.message}`,
-            refusal.data.modelId ?? null,
+            `Restoration ${payload.requestId} on ${target} was refused (${parsedRefusal.data.code}): ${parsedRefusal.data.message}`,
+            parsedRefusal.data.modelId ?? null,
           );
         }
         throw new RestorationWorkerError(
@@ -4799,27 +4558,25 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         );
       }
 
-      const result = this.parseRestorationResult(response, payload, target);
+      const result = this.parseRestorationHeader(response, payload, target);
       if (!response.body) {
         throw new RestorationWorkerError('protocol-error', response.status, `Restoration ${target} sent no file`);
       }
 
-      const hash = createHash('sha256');
+      const digest = createHash('sha256');
       await pipeline(
         Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>),
         async function* (chunks: AsyncIterable<Uint8Array>) {
           for await (const chunk of chunks) {
-            hash.update(chunk);
+            digest.update(chunk);
             bytesReceived += chunk.length;
             yield chunk;
           }
         },
-        // The stream closes the handle when it finishes or fails. With `autoClose: false` the
-        // `close()` in `finally` never settled after a completed write, and the restoration hung.
-        output.createWriteStream(),
+        outputHandle.createWriteStream(),
       );
 
-      const sha256 = hash.digest('hex');
+      const sha256 = digest.digest('hex');
       if (bytesReceived !== result.output.bytes || sha256 !== result.output.sha256) {
         throw new RestorationWorkerError(
           'protocol-error',
@@ -4831,17 +4588,18 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }
 
       await this.authorize(selection.endpoint);
-      keep = true;
+      keepOutput = true;
       selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome: 'success' });
+
+      const fingerprintSuffix =
+        result.model.id === LOCAL_RIFE_CANDIDATE_ID ? result.model.fingerprint : result.model.fingerprint.slice(0, 12);
+
       return {
         outputPath,
         width: result.output.width,
         height: result.output.height,
         modelName: result.model.id,
-        // Keep legacy version strings compatible with existing previews.
-        modelVersion: `${result.model.revision.slice(0, 12)}+${
-          result.model.id === LOCAL_RIFE_CANDIDATE_ID ? result.model.fingerprint : result.model.fingerprint.slice(0, 12)
-        }`,
+        modelVersion: `${result.model.revision.slice(0, 12)}+${fingerprintSuffix}`,
       };
     } catch (error) {
       if (response?.body && !response.bodyUsed) {
@@ -4852,31 +4610,22 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }
       throw error;
     } finally {
-      await output.close().catch((error: unknown) => {
+      await outputHandle.close().catch((error: unknown) => {
         this.logger.warn(`Could not close restoration output ${outputPath}: ${error}`);
       });
-      if (!keep) {
-        // Only ever the file this call created exclusively above.
+      if (!keepOutput) {
         await rm(outputPath, { force: true });
       }
     }
   }
 
-  private parseJson(text: string): unknown {
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-
-  private parseRestorationResult(
+  private parseRestorationHeader(
     response: Response,
     payload: RestorationWorkerRequest,
     target: string,
   ): RestorationWorkerResult {
-    const header = response.headers.get(RESTORATION_RESULT_HEADER);
-    if (!header) {
+    const rawHeader = response.headers.get(RESTORATION_RESULT_HEADER);
+    if (!rawHeader) {
       throw new RestorationWorkerError(
         'protocol-error',
         response.status,
@@ -4885,7 +4634,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
 
     const parsed = RestorationWorkerResultSchema.safeParse(
-      this.parseJson(Buffer.from(header, 'base64url').toString('utf8')),
+      safeJsonParse(Buffer.from(rawHeader, 'base64url').toString('utf8')),
     );
     if (!parsed.success) {
       throw new RestorationWorkerError(
@@ -4898,15 +4647,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const result = parsed.data;
     const pinnedFingerprint = payload.modelFingerprint ?? null;
     const namedModel = payload.modelId ?? null;
-    if (
-      result.requestId !== payload.requestId ||
-      (result.mode ?? undefined) !== payload.mode ||
-      (result.model.mode ?? undefined) !== payload.mode ||
-      (result.operation ?? undefined) !== payload.operation ||
-      (result.model.operation ?? undefined) !== payload.operation ||
-      (pinnedFingerprint !== null && result.model.fingerprint !== pinnedFingerprint) ||
-      (namedModel !== null && result.model.id !== namedModel)
-    ) {
+    const matchesRequest =
+      result.requestId === payload.requestId &&
+      (result.mode ?? undefined) === payload.mode &&
+      (result.model.mode ?? undefined) === payload.mode &&
+      (result.operation ?? undefined) === payload.operation &&
+      (result.model.operation ?? undefined) === payload.operation &&
+      (pinnedFingerprint === null || result.model.fingerprint === pinnedFingerprint) &&
+      (namedModel === null || result.model.id === namedModel);
+
+    if (!matchesRequest) {
       throw new RestorationWorkerError(
         'protocol-error',
         response.status,
@@ -4917,16 +4667,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return result;
   }
 
-  /** Hardware of one explicit endpoint; the defaults when it does not answer. */
   async getHardware(endpoint: MlEndpoint): Promise<MachineLearningHardwareResponse> {
     await this.authorize(endpoint);
     if (endpoint.cloud) {
       return defaultMachineLearningHardware;
     }
+
     try {
       const response = await fetch(new URL('hardware', endpoint.url), {
-        headers: this.authHeaders(endpoint),
-        signal: AbortSignal.timeout(Math.min(5000, Math.max(250, this.timeout()))),
+        headers: this.buildAuthHeaders(endpoint),
+        signal: AbortSignal.timeout(Math.min(5000, Math.max(250, this.probeTimeoutMs()))),
         redirect: 'error',
       });
       if (response.ok) {
@@ -4947,28 +4697,26 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     return defaultMachineLearningHardware;
   }
-  /**
-   * FL-159: the container report of a worker's `GET /hardware`, for Hardware & GPU. Null when the
-   * worker does not answer or sends no report.
-   */
+
   async getContainerHardware(endpoint: MlEndpoint): Promise<MlContainerReport | null> {
     await this.authorize(endpoint);
     if (endpoint.cloud) {
       return null;
     }
+
     try {
       const response = await fetch(new URL('hardware', endpoint.url), {
-        headers: this.authHeaders(endpoint),
-        signal: AbortSignal.timeout(Math.min(10_000, Math.max(250, this.timeout()))),
+        headers: this.buildAuthHeaders(endpoint),
+        signal: AbortSignal.timeout(Math.min(10_000, Math.max(250, this.probeTimeoutMs()))),
         redirect: 'error',
       });
       if (!response.ok) {
         await response.body?.cancel();
         return null;
       }
-      const result = parseMlContainerReport(await this.readDiagnosticJson(response));
+      const report = parseMlContainerReport(await this.readDiagnosticJson(response));
       await this.authorize(endpoint);
-      return result;
+      return report;
     } catch (error: unknown) {
       this.logger.warn(
         `Machine learning hardware request to "${endpoint.url}" failed: ${error instanceof Error ? error.message : error}`,
@@ -4977,12 +4725,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
   }
 
-  private async getFormData(payload: ModelPayload, config: MachineLearningRequest): Promise<FormData> {
+  private async buildPredictFormData(payload: ModelPayload, config: MachineLearningRequest): Promise<FormData> {
     const formData = new FormData();
     formData.append('entries', JSON.stringify(config));
 
     if ('imagePath' in payload) {
-      // FL-721 (spec §8.2): a sealed image is decrypted in memory
       const fileBuffer = await readPlainFile(payload.imagePath);
       formData.append('image', new Blob([new Uint8Array(fileBuffer)]));
     } else if ('text' in payload) {

@@ -1,3 +1,4 @@
+import { DesktopPlatform } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import en from '../../../../../../i18n/en.json';
 const mac = {
   id: 'd1111111-1111-1111-1111-111111111111',
   name: 'Studio Mac',
-  platform: 'macos' as const,
+  platform: DesktopPlatform.Macos,
   ready: true,
   lastSeenAt: null,
   ownerName: 'Taylor',

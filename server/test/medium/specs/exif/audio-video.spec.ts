@@ -8,60 +8,77 @@ import { eiffelTower, train, waterfall } from 'test/fixtures/media.stub.js';
 import { ExifTestContext, testAssetsDir } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let database: Kysely<DB>;
+const PINNED_FFMPEG_PATTERN = /version (?:n)?8\.1\.3/;
+const VIDEO_FIXTURES = [eiffelTower, waterfall, train];
 
-// Metadata fixtures are measured with the Jellyfin FFmpeg version pinned in mise.toml.
-const EXPECTED_FFMPEG_VERSION_RE = /version (?:n)?8\.1\.3/;
-const ffprobeVersion = (() => {
+function detectFfprobeSkipReason(): string | null {
+  let versionOutput: string;
   try {
-    return execFileSync('ffprobe', ['-version'], { encoding: 'utf8' });
+    versionOutput = execFileSync('ffprobe', ['-version'], { encoding: 'utf8' });
   } catch {
-    return '';
+    versionOutput = '';
   }
-})();
-const wrongFfmpegSkipReason = EXPECTED_FFMPEG_VERSION_RE.test(ffprobeVersion)
-  ? null
-  : `requires jellyfin-ffmpeg 8.1.3 (see mise.toml). Detected: ${
-      ffprobeVersion.split('\n', 1)[0] || '(ffprobe not found)'
-    }. Install via mise or run \`mise run ci-medium\`.`;
+
+  if (PINNED_FFMPEG_PATTERN.test(versionOutput)) {
+    return null;
+  }
+
+  const detectedHeader = versionOutput.split('\n', 1)[0] || '(ffprobe not found)';
+  return `requires jellyfin-ffmpeg 8.1.3 (see mise.toml). Detected: ${detectedHeader}. Install via mise or run \`mise run ci-medium\`.`;
+}
+
+const skipReason = detectFfprobeSkipReason();
+
+let db: Kysely<DB>;
+
+async function loadExtractedMediaStreams(database: Kysely<DB>, assetId: string) {
+  return database
+    .selectFrom('asset')
+    .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+    .innerJoin('asset_video', 'asset.id', 'asset_video.assetId')
+    .innerJoin('asset_keyframe', 'asset.id', 'asset_keyframe.assetId')
+    .leftJoin('asset_audio', 'asset.id', 'asset_audio.assetId')
+    .where('asset.id', '=', assetId)
+    .select((eb) => withVideoStream(eb).$notNull().as('videoStream'))
+    .select((eb) => withAudioStream(eb).as('audioStream'))
+    .select((eb) => withVideoPackets(eb).$notNull().as('packets'))
+    .select((eb) => withVideoFormat(eb).$notNull().as('format'))
+    .executeTakeFirst();
+}
 
 beforeAll(async () => {
-  if (wrongFfmpegSkipReason) {
-    console.warn(`[audio-video.spec] SKIP — ${wrongFfmpegSkipReason}`);
+  if (skipReason) {
+    console.warn(`[audio-video.spec] SKIP — ${skipReason}`);
   }
-  database = await getKyselyDB();
+  db = await getKyselyDB();
 });
 
-const fixtures = [eiffelTower, waterfall, train];
+describe.skipIf(skipReason !== null)('audio and video metadata probing', () => {
+  it.each(VIDEO_FIXTURES)(
+    'persists video, keyframe, container format, and audio stream facts for $originalPath',
+    async (fixture) => {
+      const context = new ExifTestContext(db);
+      const { user } = await context.newUser();
+      const mediaPath = resolve(testAssetsDir, 'videos', fixture.originalPath);
+      const { asset } = await context.newAsset({
+        ownerId: user.id,
+        originalPath: mediaPath,
+        type: AssetType.Video,
+      });
 
-describe.skipIf(wrongFfmpegSkipReason !== null)('video metadata extraction', () => {
-  it.each(fixtures)('$originalPath', async ({ originalPath: path, videoStream, audioStream, packets, format }) => {
-    const ctx = new ExifTestContext(database);
-    const { user } = await ctx.newUser();
-    const originalPath = resolve(testAssetsDir, 'videos', path);
-    const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath, type: AssetType.Video });
+      await context.sut.handleMetadataExtraction({ id: asset.id });
 
-    await ctx.sut.handleMetadataExtraction({ id: asset.id });
+      const persisted = await loadExtractedMediaStreams(db, asset.id);
+      const { audioStream: persistedAudio, ...videoAndContainer } = persisted ?? {};
 
-    const result = await database
-      .selectFrom('asset')
-      .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
-      .innerJoin('asset_video', 'asset.id', 'asset_video.assetId')
-      .innerJoin('asset_keyframe', 'asset.id', 'asset_keyframe.assetId')
-      .leftJoin('asset_audio', 'asset.id', 'asset_audio.assetId')
-      .where('asset.id', '=', asset.id)
-      .select((eb) => withVideoStream(eb).$notNull().as('videoStream'))
-      .select((eb) => withAudioStream(eb).as('audioStream'))
-      .select((eb) => withVideoPackets(eb).$notNull().as('packets'))
-      .select((eb) => withVideoFormat(eb).$notNull().as('format'))
-      .executeTakeFirst();
+      expect(videoAndContainer).toEqual({
+        videoStream: fixture.videoStream,
+        packets: fixture.packets,
+        format: fixture.format,
+      });
 
-    const { audioStream: probedAudioStream, ...others } = result ?? {};
-    expect(others).toEqual({ videoStream, packets, format });
-
-    // FL-102: the channel count, layout and sample rate come back with the audio stream, pinned
-    // per fixture (stream-header facts, measured with ffprobe: stereo AAC at 44.1/48/44.1 kHz).
-    // A null here means the probe or the persistence dropped them.
-    expect(probedAudioStream).toEqual(audioStream);
-  });
+      // FL-102: channel count, layout, and sample rate must survive probing and persistence.
+      expect(persistedAudio).toEqual(fixture.audioStream);
+    },
+  );
 });

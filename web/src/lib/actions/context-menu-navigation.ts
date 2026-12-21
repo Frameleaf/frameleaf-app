@@ -2,156 +2,139 @@ import { tick } from 'svelte';
 import type { Action } from 'svelte/action';
 import { shortcuts } from '$lib/actions/shortcut';
 
-interface Options {
-  /**
-   * A function that is called when the dropdown should be closed.
-   */
+interface ContextMenuNavigationOptions {
+  /** Invoked when keyboard interaction requests closing the menu. */
   closeDropdown: () => void;
-  /**
-   * The container element that with direct children that should be navigated.
-   */
+  /** Menu list container whose direct menuitem children are navigable. */
   container?: HTMLElement;
-  /**
-   * Indicates if the dropdown is open.
-   */
+  /** Whether the dropdown menu is currently open. */
   isOpen: boolean;
-  /**
-   * Override the default behavior for the escape key.
-   */
+  /** Custom Escape handler; replaces the default close behavior when supplied. */
   onEscape?: (event: KeyboardEvent) => void;
-  /**
-   * A function that is called when the dropdown should be opened.
-   */
+  /** Invoked when arrow navigation opens a closed dropdown before advancing. */
   openDropdown?: (event: KeyboardEvent) => void;
-  /**
-   * The id of the currently selected element.
-   */
+  /** Element ID of the currently highlighted menuitem. */
   selectedId: string | undefined;
-  /**
-   * A function that is called when the selection changes, to notify consumers of the new selected id.
-   */
+  /** Reports the newly highlighted menuitem ID (or `undefined` when cleared). */
   selectionChanged: (id: string | undefined) => void;
 }
 
-export const contextMenuNavigation: Action<HTMLElement, Options> = (node, options: Options) => {
-  let isOpen = options.isOpen;
-  let generation = 0;
-  let destroyed = false;
-  const getCurrentElement = () => {
-    const { container, selectedId } = options;
-    return container ? getItems(container).find((item) => item.id === selectedId) : undefined;
+const MENU_ITEM_SELECTOR = '[role^="menuitem"]';
+
+const collectMenuItems = (container: HTMLElement): HTMLElement[] =>
+  [...container.children].filter((child): child is HTMLElement => child.matches(MENU_ITEM_SELECTOR));
+
+const findItemById = (container: HTMLElement | undefined, id: string | undefined): HTMLElement | undefined =>
+  container && id !== undefined ? collectMenuItems(container).find((item) => item.id === id) : undefined;
+
+const highlightItem = (item: HTMLElement, onSelect: (id: string | undefined) => void) => {
+  item.scrollIntoView({ block: 'nearest' });
+  onSelect(item.id);
+};
+
+export const contextMenuNavigation: Action<HTMLElement, ContextMenuNavigationOptions> = (node, initialOptions) => {
+  let current = initialOptions;
+  let previouslyOpen = initialOptions.isOpen;
+  let sessionVersion = 0;
+  let disposed = false;
+
+  const invalidateSession = () => {
+    sessionVersion += 1;
   };
 
-  /**
-   * The rows the keys move through: the options only. A grouped menu also holds heading rows and
-   * separators, which have no id and are never a choice.
-   */
-  const getItems = (container: HTMLElement) =>
-    [...container.children].filter((child) => child.matches('[role^="menuitem"]')) as HTMLElement[];
-
-  const close = () => {
-    generation++;
-    const { closeDropdown, selectionChanged } = options;
-    selectionChanged(undefined);
-    closeDropdown();
+  const dismissMenu = () => {
+    invalidateSession();
+    current.selectionChanged(undefined);
+    current.closeDropdown();
   };
 
-  const moveSelection = async (direction: 'up' | 'down', event: KeyboardEvent) => {
-    const owner = generation;
-    const currentContainer = options.isOpen ? options.container : undefined;
-    const { openDropdown } = options;
-    if (openDropdown) {
-      openDropdown(event);
+  const stepSelection = async (delta: -1 | 1, event: KeyboardEvent) => {
+    const capturedVersion = sessionVersion;
+    const priorContainer = current.isOpen ? current.container : undefined;
+
+    if (current.openDropdown) {
+      current.openDropdown(event);
       await tick();
     }
-    if (destroyed || owner !== generation || !options.isOpen) {
+
+    if (disposed || capturedVersion !== sessionVersion || !current.isOpen) {
       return;
     }
 
-    const { container, selectedId, selectionChanged } = options;
-    if (!container || (currentContainer && currentContainer !== container)) {
-      return;
-    }
-    const children = getItems(container);
-    if (children.length === 0) {
+    const { container, selectedId, selectionChanged } = current;
+    if (!container || (priorContainer && priorContainer !== container)) {
       return;
     }
 
-    const currentIndex = children.findIndex((item) => item.id === selectedId);
-    let newIndex = currentIndex + (direction === 'up' ? -1 : 1);
-    if (newIndex < 0) {
-      newIndex = children.length - 1;
-    } else if (newIndex >= children.length) {
-      newIndex = 0;
+    const items = collectMenuItems(container);
+    if (items.length === 0) {
+      return;
     }
-    const selectedNode = children[newIndex];
-    selectedNode.scrollIntoView({ block: 'nearest' });
-    selectionChanged(selectedNode.id);
+
+    const activeIndex = items.findIndex((item) => item.id === selectedId);
+    const nextIndex =
+      activeIndex + delta < 0 ? items.length - 1 : activeIndex + delta >= items.length ? 0 : activeIndex + delta;
+
+    highlightItem(items[nextIndex], selectionChanged);
   };
 
-  /** Home and End belong to an open menu only; a closed one leaves them to the page. */
-  const moveToEdge = (edge: 'first' | 'last', event: KeyboardEvent) => {
-    const { selectionChanged, container, isOpen } = options;
-    if (!isOpen || !container) {
+  const jumpToBoundary = (edge: 'start' | 'end', event: KeyboardEvent) => {
+    if (!current.isOpen || !current.container) {
       return;
     }
     event.preventDefault();
 
-    const selectedNode = getItems(container).at(edge === 'first' ? 0 : -1);
-    if (!selectedNode) {
-      return;
+    const target = collectMenuItems(current.container).at(edge === 'start' ? 0 : -1);
+    if (target) {
+      highlightItem(target, current.selectionChanged);
     }
-    selectedNode.scrollIntoView({ block: 'nearest' });
-
-    selectionChanged(selectedNode.id);
   };
 
-  const onEscape = (event: KeyboardEvent) => {
-    const { onEscape } = options;
-    if (onEscape) {
-      onEscape(event);
+  const handleEscape = (event: KeyboardEvent) => {
+    if (current.onEscape) {
+      current.onEscape(event);
       return;
     }
     event.stopPropagation();
-    close();
+    dismissMenu();
   };
 
-  const handleClick = (event: KeyboardEvent) => {
-    const { selectedId, isOpen, closeDropdown } = options;
-    if (isOpen && !selectedId) {
-      generation++;
-      closeDropdown();
+  const handleActivate = (event: KeyboardEvent) => {
+    if (current.isOpen && !current.selectedId) {
+      invalidateSession();
+      current.closeDropdown();
       return;
     }
-    if (!selectedId) {
-      void moveSelection('down', event);
+
+    if (!current.selectedId) {
+      void stepSelection(1, event);
       return;
     }
-    const currentEl = getCurrentElement();
-    currentEl?.click();
+
+    findItemById(current.container, current.selectedId)?.click();
   };
 
-  const { destroy } = shortcuts(node, [
-    { shortcut: { key: 'ArrowUp' }, onShortcut: (event) => moveSelection('up', event) },
-    { shortcut: { key: 'ArrowDown' }, onShortcut: (event) => moveSelection('down', event) },
-    { shortcut: { key: 'Home' }, onShortcut: (event) => moveToEdge('first', event), preventDefault: false },
-    { shortcut: { key: 'End' }, onShortcut: (event) => moveToEdge('last', event), preventDefault: false },
-    { shortcut: { key: 'Escape' }, onShortcut: (event) => onEscape(event), preventDefault: false },
-    { shortcut: { key: ' ' }, onShortcut: (event) => handleClick(event) },
-    { shortcut: { key: 'Enter' }, onShortcut: (event) => handleClick(event) },
+  const shortcutBinding = shortcuts(node, [
+    { shortcut: { key: 'ArrowUp' }, onShortcut: (event) => stepSelection(-1, event) },
+    { shortcut: { key: 'ArrowDown' }, onShortcut: (event) => stepSelection(1, event) },
+    { shortcut: { key: 'Home' }, onShortcut: (event) => jumpToBoundary('start', event), preventDefault: false },
+    { shortcut: { key: 'End' }, onShortcut: (event) => jumpToBoundary('end', event), preventDefault: false },
+    { shortcut: { key: 'Escape' }, onShortcut: handleEscape, preventDefault: false },
+    { shortcut: { key: ' ' }, onShortcut: handleActivate },
+    { shortcut: { key: 'Enter' }, onShortcut: handleActivate },
   ]);
 
   return {
-    update(newOptions) {
-      if (isOpen && !newOptions.isOpen) {
-        generation++;
+    update(nextOptions) {
+      if (previouslyOpen && !nextOptions.isOpen) {
+        invalidateSession();
       }
-      isOpen = newOptions.isOpen;
-      options = newOptions;
+      previouslyOpen = nextOptions.isOpen;
+      current = nextOptions;
     },
     destroy() {
-      destroyed = true;
-      destroy?.();
+      disposed = true;
+      shortcutBinding.destroy?.();
     },
   };
 };

@@ -2,187 +2,215 @@ import { wrapper } from '@frameleaf/plugin-sdk';
 import { AssetVisibility } from '@frameleaf/sdk';
 import type { Manifest } from '../dist/index.d.ts';
 
-type MatchValueConfig = {
+// Extism maps exported JS functions positionally; only manifest workflow methods may be exported.
+
+type TextMatchConfig = {
   pattern: string;
   matchType?: 'contains' | 'exact' | 'regex' | 'startsWith';
   caseSensitive?: boolean;
 };
 
-// Only the plugin methods may be exported from this module: the Extism JS runtime resolves a call
-// by the position of the export, so any other export shifts every method onto its neighbour.
+type BacktrackingRisk = 'quantifier' | 'alternation';
 
-/** The longest regular expression a filter takes; file names and EXIF values need nothing near it. */
-const MAX_REGEX_PATTERN_LENGTH = 256;
+type GroupFrame = {
+  hasInnerQuantifier: boolean;
+  hasAmbiguousAlternation: boolean;
+  contentStart: number;
+  separatorIndices: number[];
+  isAssertion: boolean;
+};
 
-/** `{n}`, `{n,}` or `{n,m}` at `index`: a counted quantifier (anything else there is a literal brace). */
-const countedQuantifierAt = (pattern: string, index: number) => /^\{\d+(?:,\d*)?\}/.test(pattern.slice(index));
+const MAX_REGEX_LENGTH = 256;
+const EARTH_DIAMETER_KM = 12_742;
+const RADIANS_PER_DEGREE = Math.PI / 180;
+const REGEX_META_CHARS = '.[](){}*+?^$|';
 
-/** The text an alternative matches when it is plain literal characters, or `undefined` when it is not. */
-const literalAlternative = (alternative: string, caseInsensitive: boolean): string | undefined => {
-  let text = '';
-  for (let index = 0; index < alternative.length; index++) {
-    const char = alternative[index];
-    if (char === '\\') {
-      const escaped = alternative[index + 1];
-      // `\d`, `\w`, `\b`, `\1`, `\x41` and the like are classes, anchors or codes, not one fixed character.
-      if (escaped === undefined || /[\dA-Za-z]/.test(escaped)) {
+function createGroupFrame(contentStart: number): GroupFrame {
+  return {
+    hasInnerQuantifier: false,
+    hasAmbiguousAlternation: false,
+    contentStart,
+    separatorIndices: [],
+    isAssertion: false,
+  };
+}
+
+function isCountedQuantifier(pattern: string, offset: number): boolean {
+  return /^\{\d+(?:,\d*)?\}/.test(pattern.slice(offset));
+}
+
+function extractPlainLiteral(branch: string, ignoreCase: boolean): string | undefined {
+  let literal = '';
+  for (let i = 0; i < branch.length; i++) {
+    const ch = branch[i];
+    if (ch === '\\') {
+      const next = branch[i + 1];
+      if (next === undefined || /[\dA-Za-z]/.test(next)) {
         return undefined;
       }
-      text += escaped;
-      index++;
-    } else if ('.[](){}*+?^$|'.includes(char)) {
+      literal += next;
+      i++;
+    } else if (REGEX_META_CHARS.includes(ch)) {
       return undefined;
     } else {
-      text += char;
+      literal += ch;
     }
   }
-  return caseInsensitive ? text.toLowerCase() : text;
-};
+  return ignoreCase ? literal.toLowerCase() : literal;
+}
 
-/**
- * Whether a group's alternatives can match the same text in more than one way, as in `(a|a)`, `(a|aa)`
- * or `(a|)`. Alternatives of plain literal text where none starts with another, such as `(jpg|png)` or
- * `(jpg|jpeg)`, split any input in at most one way, so repeating them stays linear. Any other group
- * with a `|` counts as ambiguous, which only matters when the group is repeated.
- */
-const ambiguousAlternation = (alternatives: string[], caseInsensitive: boolean): boolean => {
+function hasOverlappingAlternatives(branches: string[], ignoreCase: boolean): boolean {
   const literals: string[] = [];
-  for (const alternative of alternatives) {
-    const text = literalAlternative(alternative, caseInsensitive);
-    if (text === undefined) {
+  for (const branch of branches) {
+    const plain = extractPlainLiteral(branch, ignoreCase);
+    if (plain === undefined) {
       return true;
     }
-    literals.push(text);
+    literals.push(plain);
   }
-  return literals.some((text, index) =>
-    literals.some((other, otherIndex) => otherIndex !== index && other.startsWith(text)),
+  return literals.some((item, idx) =>
+    literals.some((candidate, otherIdx) => otherIdx !== idx && candidate.startsWith(item)),
   );
-};
-
-type GroupScan = {
-  quantifierInside: boolean;
-  ambiguous: boolean;
-  bodyStart: number;
-  bars: number[];
-  assertion: boolean;
-};
-
-const newGroupScan = (bodyStart: number): GroupScan => ({
-  quantifierInside: false,
-  ambiguous: false,
-  bodyStart,
-  bars: [],
-  assertion: false,
-});
+}
 
 /**
- * Why a pattern could backtrack exponentially, or `undefined` when it cannot in these shapes:
- * `quantifier` for a quantified group that holds a quantifier, as in `(a+)+`, `(a*)*`, `(\d?){2,}` or
- * `((a+)b)+`, and `alternation` for a quantified group whose alternatives overlap, as in `(a|a)+$` or
- * `((a|aa)b)*`. Both make a backtracking matcher try an exponential number of ways to split the input.
- * The workflow owner writes the pattern and anyone can upload a file name for it to run against, and
- * the plugin runtime has no backtracking limit, so such patterns are refused up front. Escapes and
- * character classes are skipped; `(?` opens a non-capturing group or an assertion, not a quantifier.
+ * Statically rejects regular expression patterns whose structure permits exponential backtracking
+ * (quantified groups containing inner quantifiers or overlapping alternations).
  */
-const unboundedBacktracking = (pattern: string, caseInsensitive: boolean): 'quantifier' | 'alternation' | undefined => {
-  const enclosing: GroupScan[] = [];
-  let current = newGroupScan(0);
-  let inClass = false;
-  for (let index = 0; index < pattern.length; index++) {
-    const char = pattern[index];
-    if (char === '\\') {
-      index++;
-    } else if (inClass) {
-      inClass = char !== ']';
-    } else if (char === '[') {
-      inClass = true;
-    } else if (char === '(') {
-      enclosing.push(current);
-      current = newGroupScan(index + 1);
-      if (pattern[index + 1] === '?') {
-        // `(?:` and `(?<name>` start the alternatives after their opener; lookarounds are never treated as literal.
-        const named = /^\?<[A-Za-z_$][\w$]*>/.exec(pattern.slice(index + 1));
-        const opener = named ? named[0].length : pattern[index + 2] === ':' ? 2 : 0;
-        current.assertion = opener === 0;
-        index += opener === 0 ? 1 : opener;
-        current.bodyStart = index + 1;
+function detectBacktrackingRisk(pattern: string, ignoreCase: boolean): BacktrackingRisk | undefined {
+  const stack: GroupFrame[] = [];
+  let frame = createGroupFrame(0);
+  let insideCharClass = false;
+
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (insideCharClass) {
+      if (ch === ']') {
+        insideCharClass = false;
       }
-    } else if (char === '|') {
-      current.bars.push(index);
-    } else if (char === ')') {
-      const inner = current;
-      current = enclosing.pop() ?? newGroupScan(0);
-      const next = pattern[index + 1];
-      const quantified = next === '*' || next === '+' || (next === '{' && countedQuantifierAt(pattern, index + 1));
-      let ambiguous = inner.ambiguous;
-      if (inner.bars.length > 0) {
-        const bounds = [inner.bodyStart - 1, ...inner.bars, index];
-        const alternatives = bounds.slice(1).map((end, part) => pattern.slice(bounds[part] + 1, end));
-        ambiguous ||= inner.assertion || ambiguousAlternation(alternatives, caseInsensitive);
+      continue;
+    }
+    if (ch === '[') {
+      insideCharClass = true;
+      continue;
+    }
+    if (ch === '(') {
+      stack.push(frame);
+      frame = createGroupFrame(i + 1);
+      if (pattern[i + 1] === '?') {
+        const namedGroup = /^\?<[A-Za-z_$][\w$]*>/.exec(pattern.slice(i + 1));
+        const prefixLen = namedGroup ? namedGroup[0].length : pattern[i + 2] === ':' ? 2 : 0;
+        frame.isAssertion = prefixLen === 0;
+        i += prefixLen === 0 ? 1 : prefixLen;
+        frame.contentStart = i + 1;
       }
-      if (quantified && inner.quantifierInside) {
+      continue;
+    }
+    if (ch === '|') {
+      frame.separatorIndices.push(i);
+      continue;
+    }
+    if (ch === ')') {
+      const closed = frame;
+      frame = stack.pop() ?? createGroupFrame(0);
+
+      const following = pattern[i + 1];
+      const isRepeated =
+        following === '*' ||
+        following === '+' ||
+        (following === '{' && isCountedQuantifier(pattern, i + 1));
+
+      let isAmbiguous = closed.hasAmbiguousAlternation;
+      if (closed.separatorIndices.length > 0) {
+        const cuts = [closed.contentStart - 1, ...closed.separatorIndices, i];
+        const branches = cuts.slice(1).map((end, idx) => pattern.slice(cuts[idx] + 1, end));
+        isAmbiguous ||= closed.isAssertion || hasOverlappingAlternatives(branches, ignoreCase);
+      }
+
+      if (isRepeated && closed.hasInnerQuantifier) {
         return 'quantifier';
       }
-      if (quantified && ambiguous) {
+      if (isRepeated && isAmbiguous) {
         return 'alternation';
       }
-      current.quantifierInside ||= inner.quantifierInside || quantified;
-      current.ambiguous ||= ambiguous;
-    } else if (char === '*' || char === '+' || char === '?' || (char === '{' && countedQuantifierAt(pattern, index))) {
-      current.quantifierInside = true;
+
+      frame.hasInnerQuantifier ||= closed.hasInnerQuantifier || isRepeated;
+      frame.hasAmbiguousAlternation ||= isAmbiguous;
+      continue;
+    }
+    if (ch === '*' || ch === '+' || ch === '?' || (ch === '{' && isCountedQuantifier(pattern, i))) {
+      frame.hasInnerQuantifier = true;
     }
   }
-  return undefined;
-};
 
-/** The filter's regular expression, or a RangeError for one that could run for an unbounded time. */
-const filterRegExp = (pattern: string, flags: string) => {
-  if (pattern.length > MAX_REGEX_PATTERN_LENGTH) {
-    throw new RangeError(`Regular-expression patterns are limited to ${MAX_REGEX_PATTERN_LENGTH} characters`);
+  return undefined;
+}
+
+function compileSafeRegExp(pattern: string, flags: string): RegExp {
+  if (pattern.length > MAX_REGEX_LENGTH) {
+    throw new RangeError(`Regular-expression patterns are limited to ${MAX_REGEX_LENGTH} characters`);
   }
-  const reason = unboundedBacktracking(pattern, flags.includes('i'));
-  if (reason === 'quantifier') {
+  const risk = detectBacktrackingRisk(pattern, flags.includes('i'));
+  if (risk === 'quantifier') {
     throw new RangeError(
       'Regular-expression patterns must not quantify a group that holds a quantifier (such as (a+)+), which can take unbounded time',
     );
   }
-  if (reason === 'alternation') {
+  if (risk === 'alternation') {
     throw new RangeError(
       'Regular-expression patterns must not quantify a group whose alternatives overlap (such as (a|a)+), which can take unbounded time',
     );
   }
   return new RegExp(pattern, flags);
-};
+}
 
-const matchValueResult = (value: string, config: MatchValueConfig) => {
+function evaluateTextMatch(value: string, config: TextMatchConfig) {
   const { pattern, matchType = 'contains', caseSensitive = false } = config;
+
   if (matchType === 'regex') {
     if (typeof value !== 'string' || typeof pattern !== 'string') {
       throw new TypeError('Regular-expression inputs must be strings');
     }
-    return { workflow: { continue: filterRegExp(pattern, caseSensitive ? '' : 'i').test(value) } };
+    const regex = compileSafeRegExp(pattern, caseSensitive ? '' : 'i');
+    return { workflow: { continue: regex.test(value) } };
   }
-  const searchName = caseSensitive ? value : value.toLowerCase();
-  const searchPattern = caseSensitive ? pattern : pattern.toLowerCase();
+
+  const haystack = caseSensitive ? value : value.toLowerCase();
+  const needle = caseSensitive ? pattern : pattern.toLowerCase();
 
   switch (matchType) {
     case 'contains': {
-      return { workflow: { continue: searchName.includes(searchPattern) } };
+      return { workflow: { continue: haystack.includes(needle) } };
     }
-
     case 'exact': {
-      return { workflow: { continue: searchName === searchPattern } };
+      return { workflow: { continue: haystack === needle } };
     }
-
     case 'startsWith': {
-      return { workflow: { continue: searchName.startsWith(searchPattern) } };
+      return { workflow: { continue: haystack.startsWith(needle) } };
     }
-
     default: {
       return {};
     }
   }
-};
+}
+
+function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const dLat = (lat1 - lat2) * RADIANS_PER_DEGREE;
+  const dLon = (lon1 - lon2) * RADIANS_PER_DEGREE;
+  const sinHalfLat = Math.sin(dLat / 2);
+  const sinHalfLon = Math.sin(dLon / 2);
+  const a =
+    sinHalfLat * sinHalfLat +
+    Math.cos(lat1 * RADIANS_PER_DEGREE) *
+      Math.cos(lat2 * RADIANS_PER_DEGREE) *
+      sinHalfLon *
+      sinHalfLon;
+  return EARTH_DIAMETER_KM * Math.asin(Math.sqrt(a));
+}
 
 const methods = wrapper<Manifest>({
   assetAddTags: ({ config, data, functions }) => {
@@ -197,107 +225,97 @@ const methods = wrapper<Manifest>({
       if (!config.albumName) {
         return {};
       }
+      const existing = functions
+        .searchAlbums({ isOwned: true })
+        .find((album) => album.albumName === config.albumName);
 
-      const existing = functions.searchAlbums({ isOwned: true }).find((album) => album.albumName === config.albumName);
       if (!existing) {
-        const created = functions.createAlbum({ albumName: config.albumName, assetIds: [assetId] });
+        const created = functions.createAlbum({
+          albumName: config.albumName,
+          assetIds: [assetId],
+        });
         config.albumIds.push(created.id);
         return {};
       }
-
       config.albumIds.push(existing.id);
     }
 
     if (config.albumIds.length === 1) {
       functions.addAssetsToAlbum(config.albumIds[0], [assetId]);
-      return {};
+    } else {
+      functions.addAssetsToAlbums({ albumIds: config.albumIds, assetIds: [assetId] });
     }
-
-    functions.addAssetsToAlbums({ albumIds: config.albumIds, assetIds: [assetId] });
     return {};
   },
 
   assetArchive: ({ config, data }) => {
-    if (!config.inverse && data.asset.visibility !== AssetVisibility.Archive) {
+    const current = data.asset.visibility;
+    if (!config.inverse && current !== AssetVisibility.Archive) {
       return { changes: { asset: { visibility: AssetVisibility.Archive } } };
     }
-
-    if (config.inverse && data.asset.visibility === AssetVisibility.Archive) {
+    if (config.inverse && current === AssetVisibility.Archive) {
       return { changes: { asset: { visibility: AssetVisibility.Timeline } } };
     }
-
     return {};
   },
 
   assetFavorite: ({ config, data }) => {
-    const target = config.inverse ? false : true;
-    if (target !== data.asset.isFavorite) {
-      return {
-        changes: {
-          asset: { isFavorite: target },
-        },
-      };
+    const desired = !config.inverse;
+    if (desired !== data.asset.isFavorite) {
+      return { changes: { asset: { isFavorite: desired } } };
     }
+    return undefined;
   },
 
-  assetFileFilter: ({ data, config }) =>
-    matchValueResult(config.usePath ? data.asset.originalPath : data.asset.originalFileName, config),
+  assetFileFilter: ({ config, data }) =>
+    evaluateTextMatch(
+      config.usePath ? data.asset.originalPath : data.asset.originalFileName,
+      config,
+    ),
 
   assetLocationFilter: ({ config, data }) => {
+    const exif = data.asset.exifInfo;
     if (
-      (config.region?.country && config.region.country !== data.asset.exifInfo?.country) ||
-      (config.region?.state && config.region.state !== data.asset.exifInfo?.state) ||
-      (config.region?.city && config.region.city !== data.asset.exifInfo?.city)
+      (config.region?.country && config.region.country !== exif?.country) ||
+      (config.region?.state && config.region.state !== exif?.state) ||
+      (config.region?.city && config.region.city !== exif?.city)
     ) {
       return { workflow: { continue: false } };
     }
 
-    const configLat = config.coordinate?.latitude;
-    const configLon = config.coordinate?.longitude;
-
-    if (configLat === undefined || configLon === undefined) {
+    const targetLat = config.coordinate?.latitude;
+    const targetLon = config.coordinate?.longitude;
+    if (targetLat === undefined || targetLon === undefined) {
       return { workflow: { continue: true } };
     }
 
-    const assetLat = data.asset.exifInfo?.latitude;
-    const assetLon = data.asset.exifInfo?.longitude;
-
+    const assetLat = exif?.latitude;
+    const assetLon = exif?.longitude;
     if (assetLat === undefined || assetLat === null || assetLon === undefined || assetLon === null) {
       return { workflow: { continue: false } };
     }
 
-    const earthDiameter = 12742;
-    const deg = Math.PI / 180;
-    const delta = Math.asin(
-      Math.sqrt(
-        Math.pow(Math.sin((assetLat * deg - configLat * deg) / 2), 2) +
-          Math.cos(assetLat * deg) *
-            Math.cos(configLat * deg) *
-            Math.pow(Math.sin((assetLon * deg - configLon * deg) / 2), 2),
-      ),
-    );
-
-    return { workflow: { continue: earthDiameter * delta <= (config.coordinate?.radius ?? 0) } };
+    const distanceKm = haversineDistanceKm(assetLat, assetLon, targetLat, targetLon);
+    return { workflow: { continue: distanceKm <= (config.coordinate?.radius ?? 0) } };
   },
 
   assetExifFilter: ({ config, data }) => {
-    const value = data.asset.exifInfo?.[config.property];
-    // A missing field is no value, not the text "undefined" for a pattern to match.
-    if (value === null || value === undefined) {
+    const rawValue = data.asset.exifInfo?.[config.property];
+    if (rawValue === null || rawValue === undefined) {
       return { workflow: { continue: false } };
     }
-
-    return matchValueResult(String(value), config);
+    return evaluateTextMatch(String(rawValue), config);
   },
 
   assetDateFilter: ({ config, data }) => {
     const assetDate = new Date(data.asset.localDateTime);
-    let startDate = new Date(config.startDate.year, config.startDate.month - 1, config.startDate.day);
-    let endDate = new Date(config.endDate.year, config.endDate.month - 1, config.endDate.day + 1);
+    const startDate = new Date(config.startDate.year, config.startDate.month - 1, config.startDate.day);
+    const endDate = new Date(config.endDate.year, config.endDate.month - 1, config.endDate.day + 1);
 
     if (config.recurring) {
-      startDate.setFullYear(assetDate.getFullYear());
-      endDate.setFullYear(assetDate.getFullYear());
+      const year = assetDate.getFullYear();
+      startDate.setFullYear(year);
+      endDate.setFullYear(year);
 
       if (endDate < startDate) {
         if (assetDate > endDate) {
@@ -312,52 +330,52 @@ const methods = wrapper<Manifest>({
   },
 
   assetLock: ({ config, data }) => {
-    if (!config.inverse && data.asset.visibility !== AssetVisibility.Locked) {
+    const current = data.asset.visibility;
+    if (!config.inverse && current !== AssetVisibility.Locked) {
       return { changes: { asset: { visibility: AssetVisibility.Locked } } };
     }
-
-    if (config.inverse && data.asset.visibility === AssetVisibility.Locked) {
+    if (config.inverse && current === AssetVisibility.Locked) {
       return { changes: { asset: { visibility: AssetVisibility.Timeline } } };
     }
-
     return {};
   },
 
   assetMissingTimeZoneFilter: ({ config, data }) => {
-    const hasTimeZone = !!data.asset?.exifInfo?.timeZone;
-    const needsTimeZone = config.inverse ? true : false;
-    return { workflow: { continue: hasTimeZone === needsTimeZone } };
+    const hasZone = Boolean(data.asset?.exifInfo?.timeZone);
+    const requireZone = Boolean(config.inverse);
+    return { workflow: { continue: hasZone === requireZone } };
   },
 
   assetTagFilter: ({ config, data }) => {
-    const tags = new Set(data.asset.tags.map((tag) => tag.id));
-    let continueWorkflow = true;
+    const existingTagIds = new Set(data.asset.tags.map((tag) => tag.id));
+    let matched = true;
+
     switch (config.matching) {
       case 'any': {
-        continueWorkflow = config.tags.some((tag) => tags.has(tag));
+        matched = config.tags.some((id) => existingTagIds.has(id));
         break;
       }
       case 'all': {
-        continueWorkflow = config.tags.every((tag) => tags.has(tag));
+        matched = config.tags.every((id) => existingTagIds.has(id));
         break;
       }
       case 'none': {
-        continueWorkflow = !config.tags.some((tag) => tags.has(tag));
+        matched = !config.tags.some((id) => existingTagIds.has(id));
         break;
       }
     }
-    return { workflow: { continue: continueWorkflow } };
+
+    return { workflow: { continue: matched } };
   },
 
-  assetTypeFilter: ({ config, data }) => {
-    return { workflow: { continue: config.allowedTypes.includes(data.asset.type) } };
-  },
+  assetTypeFilter: ({ config, data }) => ({
+    workflow: { continue: config.allowedTypes.includes(data.asset.type) },
+  }),
 
   assetVisibility: ({ config }) => ({
     changes: { asset: { visibility: config.visibility as AssetVisibility } },
   }),
 
-  // FL-1971: library basics
   assetRemoveFromAlbums: ({ config, data, functions }) => {
     for (const albumId of config.albumIds) {
       functions.removeAssetsFromAlbum(albumId, [data.asset.id]);
@@ -366,9 +384,9 @@ const methods = wrapper<Manifest>({
   },
 
   assetRemoveTags: ({ config, data, functions }) => {
-    const has = new Set(data.asset.tags.map((tag) => tag.id));
+    const assignedTagIds = new Set(data.asset.tags.map((tag) => tag.id));
     for (const tagId of config.tags) {
-      if (has.has(tagId)) {
+      if (assignedTagIds.has(tagId)) {
         functions.removeTagFromAssets(tagId, [data.asset.id]);
       }
     }
@@ -376,21 +394,30 @@ const methods = wrapper<Manifest>({
   },
 
   assetSetRating: ({ config, data }) => {
-    const rating = Math.min(5, Math.max(0, Math.round(config.rating)));
-    return data.asset.exifInfo?.rating === rating ? {} : { changes: { asset: { exifInfo: { rating } } } };
+    const clamped = Math.min(5, Math.max(0, Math.round(config.rating)));
+    return data.asset.exifInfo?.rating === clamped
+      ? {}
+      : { changes: { asset: { exifInfo: { rating: clamped } } } };
   },
 
   assetSetDescription: ({ config, data }) => {
-    const current = data.asset.exifInfo?.description ?? '';
-    const description =
-      config.mode === 'append' && current
-        ? `${current}${current.endsWith('\n') ? '' : '\n'}${config.description}`
+    const existing = data.asset.exifInfo?.description ?? '';
+    const nextDescription =
+      config.mode === 'append' && existing
+        ? `${existing}${existing.endsWith('\n') ? '' : '\n'}${config.description}`
         : config.description;
-    return description === current ? {} : { changes: { asset: { exifInfo: { description } } } };
+
+    return nextDescription === existing
+      ? {}
+      : { changes: { asset: { exifInfo: { description: nextDescription } } } };
   },
 
   assetStack: ({ config, data, functions }) => {
-    functions.stackSimilar({ assetId: data.asset.id, match: config.match, seconds: config.seconds });
+    functions.stackSimilar({
+      assetId: data.asset.id,
+      match: config.match,
+      seconds: config.seconds,
+    });
     return {};
   },
 
@@ -401,7 +428,6 @@ const methods = wrapper<Manifest>({
     return {};
   },
 
-  // FL-1972: sharing and messages
   assetShare: ({ config, data, functions }) => {
     if (config.userIds.length > 0) {
       functions.shareAssets([data.asset.id], config.userIds);
@@ -410,7 +436,6 @@ const methods = wrapper<Manifest>({
   },
 
   assetAddToSpaces: ({ config, data, functions }) => {
-    // a shared space is an album of the kind "space"
     if (config.spaceIds.length > 0) {
       functions.addAssetsToAlbums({ albumIds: config.spaceIds, assetIds: [data.asset.id] });
     }
@@ -418,12 +443,20 @@ const methods = wrapper<Manifest>({
   },
 
   notifyMe: ({ config, functions, workflow }) => {
-    functions.notifyOwner({ workflowId: workflow.id, title: config.title, message: config.message });
+    functions.notifyOwner({
+      workflowId: workflow.id,
+      title: config.title,
+      message: config.message,
+    });
     return {};
   },
 
   emailMe: ({ config, functions, workflow }) => {
-    functions.emailOwner({ workflowId: workflow.id, title: config.subject, message: config.message });
+    functions.emailOwner({
+      workflowId: workflow.id,
+      title: config.subject,
+      message: config.message,
+    });
     return {};
   },
 
@@ -443,16 +476,15 @@ const methods = wrapper<Manifest>({
   },
 
   assetShiftTime: ({ config, data, functions }) => {
-    const minutes = Math.round((config.hours ?? 0) * 60 + (config.minutes ?? 0));
-    const from = data.asset.exifInfo?.dateTimeOriginal ?? data.asset.fileCreatedAt;
-    if (minutes !== 0 && from) {
-      functions.shiftAssetTime([{ id: data.asset.id, from: String(from) }], minutes);
+    const offsetMinutes = Math.round((config.hours ?? 0) * 60 + (config.minutes ?? 0));
+    const originTimestamp = data.asset.exifInfo?.dateTimeOriginal ?? data.asset.fileCreatedAt;
+    if (offsetMinutes !== 0 && originTimestamp) {
+      functions.shiftAssetTime([{ id: data.asset.id, from: String(originTimestamp) }], offsetMinutes);
     }
     return {};
   },
 
   assetApplyPreset: ({ config, data, functions }) => {
-    // presets develop photos; a video is left as it is
     const [presetId] = config.presetIds ?? [];
     if (presetId && data.asset.type === 'IMAGE') {
       functions.applyPreset(data.asset.id, presetId);
@@ -461,7 +493,6 @@ const methods = wrapper<Manifest>({
   },
 
   assetAddToBoards: ({ config, data, functions }) => {
-    // a Board is an album kept in Boards
     if (config.boardIds.length > 0) {
       functions.addAssetsToAlbums({ albumIds: config.boardIds, assetIds: [data.asset.id] });
     }
@@ -475,25 +506,17 @@ const methods = wrapper<Manifest>({
 
   webhook: ({ config, data, functions, type, trigger }) => {
     const headers: Record<string, string> = {};
-
     if (config.headerName && config.headerValue) {
       headers[config.headerName] = config.headerValue;
     }
-
     headers['Content-Type'] = 'application/json';
 
     functions.httpRequest(config.url, {
       method: config.method ?? 'POST',
-      body: JSON.stringify({
-        type,
-        trigger,
-        data,
-      }),
+      body: JSON.stringify({ type, trigger, data }),
       headers,
-      // FL-819: the server signs the message; the secret itself is never sent
-      ...(config.secret && { signingSecret: config.secret }),
+      ...(config.secret ? { signingSecret: config.secret } : {}),
     });
-
     return {};
   },
 });
@@ -528,9 +551,7 @@ const {
   assetApplyPreset,
   assetAddToBoards,
   backUpToCloud,
-
-  // should be empty. ensures that every field is destructured
-  ...rest
+  ...unexportedMethods
 } = methods;
 
 export {
@@ -565,4 +586,4 @@ export {
   backUpToCloud,
 };
 
-'All methods must be destructured and exported' satisfies string & typeof rest;
+'All methods must be destructured and exported' satisfies string & typeof unexportedMethods;

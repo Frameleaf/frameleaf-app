@@ -11,22 +11,54 @@ import { rebaseIndexHtml, requestBasePath } from 'src/utils/base-path.js';
 import { OpenGraphTags } from 'src/utils/misc.js';
 import { STUDIO_APP_PAGES } from 'src/utils/photography-site.js';
 
-export const render = (index: string, meta: OpenGraphTags) => {
-  const [title, description, imageUrl] = [meta.title, meta.description, meta.imageUrl].map((item) =>
-    item ? escape(item) : '',
-  );
+const METADATA_PLACEHOLDER = '<!-- metadata:tags -->';
+const SHARE_KEY_ROUTE = /^\/share\/(.+)$/;
+const SHARE_SLUG_ROUTE = /^\/s\/(.+)$/;
+const STUDIO_SITE_ROUTE = /^\/studio\/([a-z0-9-]{1,48})\/?$/;
+const ALLOW_CONSENT_ROUTE = /^\/auth\/allow-(app|extension)\/?$/;
 
-  const tags = `
-    <title>${title}</title>
-    <meta name="description" content="${description}" />
+const escapeAttr = (value: string | undefined): string => (value ? escape(value) : '');
 
-    <!-- Facebook Meta Tags -->
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="${title}" />
-    <meta property="og:description" content="${description}" />
-    ${imageUrl ? `<meta property="og:image" content="${imageUrl}" />` : ''}`;
+export const render = (index: string, meta: OpenGraphTags): string => {
+  const safeTitle = escapeAttr(meta.title);
+  const safeDescription = escapeAttr(meta.description);
+  const safeImageUrl = escapeAttr(meta.imageUrl);
 
-  return index.replace('<!-- metadata:tags -->', () => tags);
+  const lines = [
+    '',
+    `    <title>${safeTitle}</title>`,
+    `    <meta name="description" content="${safeDescription}" />`,
+    '',
+    '    <!-- Open Graph Meta Tags -->',
+    '    <meta property="og:type" content="website" />',
+    `    <meta property="og:title" content="${safeTitle}" />`,
+    `    <meta property="og:description" content="${safeDescription}" />`,
+    `    ${safeImageUrl ? `<meta property="og:image" content="${safeImageUrl}" />` : ''}`,
+  ];
+
+  const markup = lines.join('\n');
+  return index.replace(METADATA_PLACEHOLDER, () => markup);
+};
+
+const shouldBypassSsr = (request: Request, excludePaths: string[]): boolean => {
+  const verb = request.method.toLowerCase();
+  if (verb !== 'get' && verb !== 'head') {
+    return true;
+  }
+  if (request.url.startsWith('/api')) {
+    return true;
+  }
+  return excludePaths.some((prefix) => request.url.startsWith(prefix));
+};
+
+const applySecurityHeaders = (pathname: string, res: Response): void => {
+  if (ALLOW_CONSENT_ROUTE.test(pathname)) {
+    res.header('X-Frame-Options', 'DENY');
+    res.append('Content-Security-Policy', "frame-ancestors 'none'");
+  }
+  if (pathname === '/link') {
+    res.header('Referrer-Policy', 'no-referrer');
+  }
 };
 
 @Injectable()
@@ -43,93 +75,78 @@ export class ApiService {
 
   ssr(excludePaths: string[]) {
     const { resourcePaths, basePath } = this.configRepository.getEnv();
-
-    let rootIndex = '';
-    try {
-      rootIndex = readFileSync(resourcePaths.web.indexHtml).toString();
-    } catch {
-      this.logger.warn(`Unable to open ${resourcePaths.web.indexHtml}, skipping SSR.`);
-    }
-    // FL-962: the same page with its assets and SvelteKit's base under FRAMELEAF_BASE_PATH
-    const basedIndex = rebaseIndexHtml(rootIndex, basePath);
+    const rootDocument = this.loadIndexDocument(resourcePaths.web.indexHtml);
+    const prefixedDocument = rebaseIndexHtml(rootDocument, basePath);
 
     return async (request: Request, res: Response, next: NextFunction) => {
-      const method = request.method.toLowerCase();
-      if (
-        request.url.startsWith('/api') ||
-        (method !== 'get' && method !== 'head') ||
-        excludePaths.some((item) => request.url.startsWith(item))
-      ) {
+      if (shouldBypassSsr(request, excludePaths)) {
         return next();
       }
 
-      const responseType = request.accepts('text/html');
-      if (!responseType) {
+      const contentType = request.accepts('text/html');
+      if (!contentType) {
         throw new NotAcceptableException(
           `The route ${request.path} was requested as ${request.header('accept')}, but only returns text/html`,
         );
       }
 
-      let status = 200;
-      const prefix = requestBasePath(request);
-      const index = prefix ? basedIndex : rootIndex;
-      let html = index;
+      const activeBasePath = requestBasePath(request);
+      const template = activeBasePath ? prefixedDocument : rootDocument;
+      const originBase = request.host ? `${request.protocol}://${request.host}${activeBasePath}` : undefined;
 
-      const defaultDomain = request.host ? `${request.protocol}://${request.host}${prefix}` : undefined;
+      const { status, meta } = await this.resolveMetadata(request, originBase);
+      const body = meta ? render(template, meta) : template;
 
-      let meta: OpenGraphTags | null = null;
-
-      const shareKey = request.url.match(/^\/share\/(.+)$/);
-      if (shareKey) {
-        try {
-          const key = shareKey[1];
-          const auth = await this.authService.validateSharedLinkKey(key);
-          meta = await this.sharedLinkService.getMetadataTags(auth, defaultDomain);
-        } catch {
-          status = 404;
-        }
-      }
-
-      const shareSlug = request.url.match(/^\/s\/(.+)$/);
-      if (shareSlug) {
-        try {
-          const slug = shareSlug[1];
-          const auth = await this.authService.validateSharedLinkSlug(slug);
-          meta = await this.sharedLinkService.getMetadataTags(auth, defaultDomain);
-        } catch {
-          status = 404;
-        }
-      }
-
-      // FL-702: studio websites carry their own title, description and share image (FL-701 item 16).
-      // FL-711: /studio/projects is the app's Studio project library, not a website.
-      const studio = request.path.match(/^\/studio\/([a-z0-9-]{1,48})\/?$/);
-      if (studio && !STUDIO_APP_PAGES.has(studio[1])) {
-        try {
-          meta = await this.siteService.metadataTags(studio[1], defaultDomain);
-        } catch {
-          status = 404;
-        }
-      }
-
-      if (meta) {
-        html = render(index, meta);
-      }
-
-      // FL-780 (TM-4): the pages where a person allows an app or the browser extension are never shown
-      // inside another site's frame, so a hidden frame cannot trick a click on Allow. Appended, so any
-      // Helmet policy stays in force alongside it.
-      if (/^\/auth\/allow-(app|extension)\/?$/.test(request.path)) {
-        res.header('X-Frame-Options', 'DENY');
-        res.append('Content-Security-Policy', "frame-ancestors 'none'");
-      }
-
-      if (request.path === '/link') {
-        // CLD-004: the page strips anything in its address at once; until then no referrer carries it
-        res.header('Referrer-Policy', 'no-referrer');
-      }
-
-      res.status(status).type(responseType).header('Cache-Control', 'no-store').send(html);
+      applySecurityHeaders(request.path, res);
+      res.status(status).type(contentType).header('Cache-Control', 'no-store').send(body);
     };
+  }
+
+  private loadIndexDocument(filePath: string): string {
+    try {
+      return readFileSync(filePath).toString();
+    } catch {
+      this.logger.warn(`Unable to open ${filePath}, skipping SSR.`);
+      return '';
+    }
+  }
+
+  private async resolveMetadata(
+    request: Request,
+    originBase: string | undefined,
+  ): Promise<{ status: number; meta: OpenGraphTags | null }> {
+    let status = 200;
+    let meta: OpenGraphTags | null = null;
+
+    const keyMatch = SHARE_KEY_ROUTE.exec(request.url);
+    if (keyMatch) {
+      try {
+        const auth = await this.authService.validateSharedLinkKey(keyMatch[1]);
+        meta = await this.sharedLinkService.getMetadataTags(auth, originBase);
+      } catch {
+        status = 404;
+      }
+    }
+
+    const slugMatch = SHARE_SLUG_ROUTE.exec(request.url);
+    if (slugMatch) {
+      try {
+        const auth = await this.authService.validateSharedLinkSlug(slugMatch[1]);
+        meta = await this.sharedLinkService.getMetadataTags(auth, originBase);
+      } catch {
+        status = 404;
+      }
+    }
+
+    const studioMatch = STUDIO_SITE_ROUTE.exec(request.path);
+    if (studioMatch && !STUDIO_APP_PAGES.has(studioMatch[1])) {
+      try {
+        meta = await this.siteService.metadataTags(studioMatch[1], originBase);
+      } catch {
+        status = 404;
+      }
+    }
+
+    return { status, meta };
   }
 }

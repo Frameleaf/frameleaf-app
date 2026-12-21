@@ -35,9 +35,9 @@ test("NAS packaging accepts one complete version-matched release bundle", async 
             ? [
                 "services:",
                 "  frameleaf-server:",
-                "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+                "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}",
                 "  frameleaf-machine-learning:",
-                "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+                "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}",
                 "  database:",
                 `    image: ghcr.io/frameleaf/frameleaf-postgres:19beta4-pgvector0.8.7@sha256:${"c".repeat(64)}`,
                 "",
@@ -152,9 +152,9 @@ test("NAS packaging accepts one complete version-matched release bundle", async 
         await fs.writeFile(
           file,
           valid.replace(
-            `ghcr.io/frameleaf/${image}:\${FRAMELEAF_VERSION:-\${IMMICH_VERSION:-latest}}`,
+            `ghcr.io/frameleaf/${image}:\${FRAMELEAF_VERSION:-latest}`,
             `ghcr.io/frameleaf/${image}:wrong`,
-          ) + `# \${FRAMELEAF_VERSION:-\${IMMICH_VERSION:-latest}}\n`,
+          ) + `# \${FRAMELEAF_VERSION:-latest}\n`,
         );
         await refreshSums();
         await assert.rejects(
@@ -189,9 +189,9 @@ test("the verifier accepts any digest-pinned frameleaf-postgres build the releas
             ? [
                 "services:",
                 "  frameleaf-server:",
-                "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+                "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}",
                 "  frameleaf-machine-learning:",
-                "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+                "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}",
                 "  database:",
                 `    image: ${ga}`,
                 "",

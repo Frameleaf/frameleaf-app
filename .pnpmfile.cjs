@@ -1,21 +1,26 @@
-module.exports = {
-  hooks: {
-    readPackage: (pkg) => {
-      if (pkg.name !== "exiftool-vendored") {
-        return pkg;
-      }
-      // Production images omit optional dependencies, but still need the platform binary.
-      const binaryPackage =
-        process.platform === "win32"
-          ? "exiftool-vendored.exe"
-          : "exiftool-vendored.pl";
-      const version = pkg.optionalDependencies?.[binaryPackage];
-      if (version) {
-        pkg.dependencies ??= {};
-        pkg.dependencies[binaryPackage] = version;
-        delete pkg.optionalDependencies[binaryPackage];
-      }
-      return pkg;
-    },
-  },
-};
+// Frameleaf 1.4.0 pnpm package resolution hook.
+// Production server containers omit optional dependencies, so promote the
+// platform-specific exiftool runtime package into regular dependencies.
+function promoteExiftoolPlatformPackage(pkg) {
+  if (!pkg || pkg.name !== "exiftool-vendored") {
+    return pkg;
+  }
+
+  const targetBinary =
+    process.platform === "win32"
+      ? "exiftool-vendored.exe"
+      : "exiftool-vendored.pl";
+  const resolvedVersion = pkg.optionalDependencies?.[targetBinary];
+
+  if (!resolvedVersion) {
+    return pkg;
+  }
+
+  pkg.dependencies = pkg.dependencies ?? {};
+  pkg.dependencies[targetBinary] = resolvedVersion;
+  delete pkg.optionalDependencies[targetBinary];
+
+  return pkg;
+}
+
+module.exports = { hooks: { readPackage: promoteExiftoolPlatformPackage } };

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { QueueExecution } from 'src/queue/types.js';
-import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
+import * as assetIdsMod from 'src/dtos/asset-ids.response.dto.js';
 import { SystemConfig, UserVisibility } from 'src/dtos/config.dto.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { PERSON_NOTES_MAX_LENGTH, PeopleUpdateDto, PersonUpdateDto, mapFaces, mapPerson } from 'src/dtos/person.dto.js';
@@ -22,121 +22,138 @@ import { EYE_SCORE_VERSION, PersonService } from 'src/services/person.service.js
 import { getFaceSourceRevision } from 'src/utils/face-source.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
-import { AssetFaceFactory } from 'test/factories/asset-face.factory.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { PersonGroupFactory } from 'test/factories/person-group.factory.js';
-import { PersonFactory } from 'test/factories/person.factory.js';
-import { UserFactory } from 'test/factories/user.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
+import * as assetFaceFactoryMod from 'test/factories/asset-face.factory.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as personGroupFactoryMod from 'test/factories/person-group.factory.js';
+import * as personFactoryMod from 'test/factories/person.factory.js';
+import * as userFactoryMod from 'test/factories/user.factory.js';
+import * as authFixtureMod from 'test/fixtures/auth.stub.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
-import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
-import {
-  getAsDetectedFace,
-  getForAsset,
-  getForAssetFace,
-  getForDetectedFaces,
-  getForFaceSearch,
-  getForFacialRecognitionJob,
-} from 'test/mappers.js';
-import { newDate, newUuid } from 'test/small.factory.js';
+import * as configStubMod from 'test/fixtures/system-config.stub.js';
+import * as testMappersMod from 'test/mappers.js';
+import * as smallFactoryMod from 'test/small.factory.js';
 import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
-/** A selection mock the service may call `clearOrderBy()` on before queuing it. */
-const orderable = <T extends object>(value: T) => {
-  const query: T & { clearOrderBy: () => unknown } = { ...value, clearOrderBy: () => query };
-  return query;
+const { BulkIdErrorReason } = assetIdsMod;
+const { AssetFaceFactory } = assetFaceFactoryMod;
+const { AssetFactory } = assetFactoryMod;
+const { AuthFactory } = authFactoryMod;
+const { PersonFactory } = personFactoryMod;
+const { PersonGroupFactory } = personGroupFactoryMod;
+const { UserFactory } = userFactoryMod;
+const { authStub } = authFixtureMod;
+const { systemConfigStub } = configStubMod;
+const { getAsDetectedFace, getForAsset, getForAssetFace } = testMappersMod;
+const { getForDetectedFaces, getForFaceSearch, getForFacialRecognitionJob } = testMappersMod;
+const { newDate, newUuid } = smallFactoryMod;
+
+/** Wraps a query selection fixture with a chainable `clearOrderBy()` stub. */
+const orderable = <T extends object>(selection: T) => {
+  const handle: T & { clearOrderBy: () => unknown } = { ...selection, clearOrderBy: () => handle };
+  return handle;
 };
 
-describe(PersonService.name, () => {
-  let sut: PersonService;
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(PersonService));
+const emptyProfileFields = {
+  deathDate: null,
+  notes: null,
+  birthDatePrecision: null,
+  deathDatePrecision: null,
+};
+const idleJobCounts = { active: 1, waiting: 0, paused: 0, completed: 0, failed: 0, delayed: 0 };
+const wrapFaceSelection = (selected: unknown[]) => ({
+  clearSelect: () => ({ select: () => ({ selected }) }),
+});
+describe('PersonService suite', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: PersonService, mocks: ServiceMocks;
+  let service: PersonService, deps: ServiceMocks;
+  const initHarness = () => {
+    const harness = newTestService(PersonService);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
     // FL-57 defaults: no recorded decisions, and recognition's assignment lands
-    mocks.person.getReferenceFaces.mockResolvedValue([]);
-    mocks.person.getAssetIdsForPeople.mockResolvedValue([]);
-    mocks.person.getOrphanedFaceCorrections.mockResolvedValue([]);
-    mocks.person.getFaceDecisionChecksums.mockResolvedValue(new Map());
-    mocks.person.moveDetectedFace.mockResolvedValue([]);
+    deps.person.getReferenceFaces.mockResolvedValue([]);
+    deps.person.getAssetIdsForPeople.mockResolvedValue([]);
+    deps.person.getOrphanedFaceCorrections.mockResolvedValue([]);
+    deps.person.getFaceDecisionChecksums.mockResolvedValue(new Map());
+    deps.person.moveDetectedFace.mockResolvedValue([]);
     // imported faces arrive without an embedding
-    mocks.person.getUnembeddedFaceIds.mockImplementation((ids) => Promise.resolve(new Set(ids)));
-    mocks.person.recordFaceCorrections.mockResolvedValue([]);
+    deps.person.getUnembeddedFaceIds.mockImplementation((ids) => Promise.resolve(new Set(ids)));
+    deps.person.recordFaceCorrections.mockResolvedValue([]);
     // FL-326: no person copies follow anyone unless a test says so
-    mocks.partnerOrigin.getPersonFollowers.mockResolvedValue([]);
-    mocks.partnerOrigin.withOriginEdit.mockImplementation(async (_kind, _ids, _fields, write) => write());
-    mocks.partnerOrigin.withPersonOrigin.mockImplementation(async (_owner, _group, write) => write(undefined));
-    mocks.person.hasFaces.mockResolvedValue(true);
-    mocks.person.reassignFaces.mockResolvedValue(1);
-    mocks.person.withMergeWrite.mockImplementation(async (write) => write());
-    mocks.person.reanchorMergeVerdicts.mockResolvedValue(0);
-  });
+    deps.partnerOrigin.getPersonFollowers.mockResolvedValue([]);
+    deps.partnerOrigin.withOriginEdit.mockImplementation(async (_kind, _ids, _fields, write) => write());
+    deps.partnerOrigin.withPersonOrigin.mockImplementation(async (_owner, _group, write) => write(undefined));
+    deps.person.hasFaces.mockResolvedValue(true);
+    deps.person.reassignFaces.mockResolvedValue(1);
+    deps.person.withMergeWrite.mockImplementation(async (write) => write());
+    deps.person.reanchorMergeVerdicts.mockResolvedValue(0);
+  };
 
-  it('should be defined', () => {
-    expect(sut).toBeDefined();
-  });
+  beforeEach(initHarness);
 
-  describe('getAll', () => {
-    it('should get all hidden and visible people with thumbnails', async () => {
-      const auth = AuthFactory.create();
-      const [person, hiddenPerson] = [PersonFactory.create(), PersonFactory.create({ isHidden: true })];
-      const family = newUuid();
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
 
-      mocks.person.getAllForUser.mockResolvedValue({
+  describe('listing people (getAll)', suiteBlock_3);
+  function suiteBlock_3() {
+    it('returns both visible and hidden people alongside categories and counts', specCase_4);
+    async function specCase_4() {
+      const caller = AuthFactory.create();
+      const visibleEntry = PersonFactory.create();
+      const hiddenEntry = PersonFactory.create({ isHidden: true });
+      const categoryId = newUuid();
+
+      const pagePayload = {
+        hasNextPage: false,
         items: [
           {
-            ...person,
-            categoryIds: [family],
-            deathDate: null,
-            notes: null,
-            birthDatePrecision: null,
-            deathDatePrecision: null,
+            ...visibleEntry,
+            ...emptyProfileFields,
+            categoryIds: [categoryId],
             assetCount: 3,
             lastSeenAt: new Date('2026-01-02T03:04:05.000Z'),
           },
           {
-            ...hiddenPerson,
+            ...hiddenEntry,
+            ...emptyProfileFields,
             categoryIds: [],
-            deathDate: null,
-            notes: null,
-            birthDatePrecision: null,
-            deathDatePrecision: null,
             assetCount: 1,
             lastSeenAt: new Date('2025-06-07T08:09:10.000Z'),
           },
         ],
-        hasNextPage: false,
-      });
-      mocks.person.getListedTotals.mockResolvedValue({ total: 2, hidden: 1 });
-      await expect(sut.getAll(auth, { withHidden: true, page: 1, size: 10 })).resolves.toEqual({
-        hasNextPage: false,
-        total: 2,
-        hidden: 1,
-        people: [
-          expect.objectContaining({
-            id: person.personGroupId,
-            isHidden: false,
-            categoryIds: [family],
-            assetCount: 3,
-            lastSeenAt: '2026-01-02T03:04:05.000Z',
-          }),
-          expect.objectContaining({
-            id: hiddenPerson.personGroupId,
-            isHidden: true,
-            categoryIds: [],
-            assetCount: 1,
-            lastSeenAt: '2025-06-07T08:09:10.000Z',
-          }),
-        ],
-      });
-      expect(mocks.person.getAllForUser).toHaveBeenCalledWith(
+      };
+      deps.person.getAllForUser.mockResolvedValue(pagePayload);
+      deps.person.getListedTotals.mockResolvedValue({ total: 2, hidden: 1 });
+
+      const listing = await service.getAll(caller, { withHidden: true, page: 1, size: 10 });
+      expect(listing).toMatchObject({ hasNextPage: false, hidden: 1, total: 2 });
+      expect(listing.people).toEqual([
+        expect.objectContaining({
+          id: visibleEntry.personGroupId,
+          isHidden: false,
+          categoryIds: [categoryId],
+          assetCount: 3,
+          lastSeenAt: '2026-01-02T03:04:05.000Z',
+        }),
+        expect.objectContaining({
+          assetCount: 1,
+          categoryIds: [],
+          id: hiddenEntry.personGroupId,
+          isHidden: true,
+          lastSeenAt: '2025-06-07T08:09:10.000Z',
+        }),
+      ]);
+      expect(deps.person.getAllForUser).toHaveBeenCalledWith(
         { skip: 0, take: 10 },
-        auth.user.id,
+        caller.user.id,
         { withHidden: true },
         undefined,
       );
-    });
+    }
 
     it('passes a name search and a sort to the list, bringing the counts up to date once (FL-1789)', async () => {
       const auth = AuthFactory.create();
@@ -158,7 +175,8 @@ describe(PersonService.name, () => {
       expect(mocks.person.getNumberOfPeople).not.toHaveBeenCalled();
     });
 
-    it('lists people for a picker with only what a row needs (FL-1789)', async () => {
+    it('lists people for a picker with only what a row needs (FL-1789)', specCase_5);
+    async function specCase_5() {
       const auth = AuthFactory.create();
       const person = PersonFactory.create({ name: 'Ada', updatedAt: new Date('2026-11-26T10:00:00.000Z') });
       mocks.person.getPickerPage.mockResolvedValue({
@@ -170,13 +188,9 @@ describe(PersonService.name, () => {
         people: [{ id: person.personGroupId, name: 'Ada', updatedAt: '2026-11-26T10:00:00.000Z', assetCount: 7 }],
         hasNextPage: true,
       });
-      expect(mocks.person.getPickerPage).toHaveBeenCalledWith({ skip: 0, take: 100 }, auth.user.id, {
-        withHidden: false,
-        name: 'ad',
-        sort: 'name',
-      });
-    });
-
+      const pickerFilter = { withHidden: false, name: 'ad', sort: 'name' };
+      expect(mocks.person.getPickerPage).toHaveBeenCalledWith({ skip: 0, take: 100 }, auth.user.id, pickerFilter);
+    }
     // FL-1408 (M9): an empty People page can say the first scan is still running
     it('says face recognition is still working when nobody has been found and photos still wait', async () => {
       const auth = AuthFactory.create();
@@ -216,57 +230,47 @@ describe(PersonService.name, () => {
       expect(mocks.assetJob.hasFacesToDetect).not.toHaveBeenCalled();
     });
 
-    it('should get all visible people and favorites should be first in the array', async () => {
-      const auth = AuthFactory.create();
-      const [isFavorite, person] = [PersonFactory.create({ isFavorite: true }), PersonFactory.create()];
-
-      mocks.person.getAllForUser.mockResolvedValue({
+    it('returns visible people ordered with favorites first', specCase_6);
+    async function specCase_6() {
+      const caller = AuthFactory.create();
+      const starred = PersonFactory.create({ isFavorite: true });
+      const regular = PersonFactory.create();
+      const orderedPage = {
+        hasNextPage: false,
         items: [
           {
-            ...isFavorite,
+            ...starred,
+            ...emptyProfileFields,
             categoryIds: [],
-            deathDate: null,
-            notes: null,
-            birthDatePrecision: null,
-            deathDatePrecision: null,
             assetCount: 2,
             lastSeenAt: new Date('2026-01-01T00:00:00.000Z'),
           },
           {
-            ...person,
+            ...regular,
+            ...emptyProfileFields,
             categoryIds: [],
-            deathDate: null,
-            notes: null,
-            birthDatePrecision: null,
-            deathDatePrecision: null,
             assetCount: 5,
             lastSeenAt: new Date('2026-01-01T00:00:00.000Z'),
           },
         ],
-        hasNextPage: false,
-      });
-      mocks.person.getListedTotals.mockResolvedValue({ total: 2, hidden: 1 });
-      await expect(sut.getAll(auth, { withHidden: false, page: 1, size: 10 })).resolves.toEqual({
-        hasNextPage: false,
-        total: 2,
-        hidden: 1,
-        people: [
-          expect.objectContaining({
-            id: isFavorite.personGroupId,
-            isFavorite: true,
-          }),
-          expect.objectContaining({ id: person.personGroupId, isFavorite: false }),
-        ],
-      });
-      expect(mocks.person.getAllForUser).toHaveBeenCalledWith(
+      };
+      deps.person.getAllForUser.mockResolvedValue(orderedPage);
+      deps.person.getListedTotals.mockResolvedValue({ total: 2, hidden: 1 });
+
+      const listing = await service.getAll(caller, { withHidden: false, page: 1, size: 10 });
+      expect(listing).toMatchObject({ hasNextPage: false, total: 2, hidden: 1 });
+      expect(listing.people).toEqual([
+        expect.objectContaining({ id: starred.personGroupId, isFavorite: true }),
+        expect.objectContaining({ id: regular.personGroupId, isFavorite: false }),
+      ]);
+      expect(deps.person.getAllForUser).toHaveBeenCalledWith(
         { skip: 0, take: 10 },
-        auth.user.id,
+        caller.user.id,
         { withHidden: false },
         undefined,
       );
-    });
-  });
-
+    }
+  }
   describe('setMergeVerdict', () => {
     const low = '00000000-0000-4000-8000-000000000001';
     const high = '00000000-0000-4000-8000-000000000002';
@@ -670,22 +674,26 @@ describe(PersonService.name, () => {
     });
   });
 
-  describe('getById', () => {
-    it('should require person.read permission', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      await expect(sut.getById(auth, person.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
+  describe('fetching a single person (getById)', suiteBlock_7);
+  function suiteBlock_7() {
+    it('enforces owner read access on getById', specCase_8);
+    async function specCase_8() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      deps.person.getByGroupId.mockResolvedValue(target);
+      await expect(service.getById(caller, target.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
 
-    it('should throw not found when person is not found', async () => {
-      const auth = AuthFactory.create();
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set(['unknown']));
-      await expect(sut.getById(auth, 'unknown')).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set(['unknown']));
-    });
+    it('throws NotFoundException when the person record is missing', specCase_9);
+    async function specCase_9() {
+      const caller = AuthFactory.create();
+      const missingId = 'missing-person';
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([missingId]));
 
+      await expect(service.getById(caller, missingId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([missingId]));
+    }
     it("returns the owner's categories for their own person (FL-874)", async () => {
       const auth = AuthFactory.create();
       const person = PersonFactory.create({ ownerId: auth.user.id });
@@ -733,23 +741,21 @@ describe(PersonService.name, () => {
       ]);
     });
 
-    it('should get a person by id', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      await expect(sut.getById(auth, person.personGroupId)).resolves.toEqual(
-        expect.objectContaining({ id: person.personGroupId }),
-      );
-      expect(mocks.person.getByGroupId).toHaveBeenCalledWith({
-        ownerId: auth.user.id,
-        personGroupId: person.personGroupId,
+    it('returns the mapped person DTO for an authorized lookup', specCase_10);
+    async function specCase_10() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      const result = await service.getById(caller, target.personGroupId);
+      expect(result).toEqual(expect.objectContaining({ id: target.personGroupId }));
+      expect(deps.person.getByGroupId).toHaveBeenCalledWith({
+        ownerId: caller.user.id,
+        personGroupId: target.personGroupId,
       });
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-  });
-
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
+  }
   // FL-37: the featured-photo picker marks the photo the person's featured face is in
   describe('featuredAssetId', () => {
     const setup = (asset: { deletedAt?: Date | null; visibility?: AssetVisibility } | undefined) => {
@@ -841,7 +847,8 @@ describe(PersonService.name, () => {
     });
   });
 
-  describe('getThumbnail', () => {
+  describe('serving thumbnails (getThumbnail)', suiteBlock_11);
+  function suiteBlock_11() {
     it('withholds a stale thumbnail whose featured face is outside personal media', async () => {
       const person = PersonFactory.create({ faceAssetId: newUuid() });
       const auth = AuthFactory.create();
@@ -850,51 +857,52 @@ describe(PersonService.name, () => {
       mocks.person.getFeaturedAsset.mockResolvedValue(undefined);
       await expect(sut.getThumbnail(auth, person.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
     });
-    it('should require person.read permission', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
+    it('rejects thumbnail downloads without owner read access', specCase_12);
+    async function specCase_12() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      deps.person.getByGroupId.mockResolvedValue(target);
+      await expect(service.getThumbnail(caller, target.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.storage.createReadStream).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
+    it('throws NotFoundException when thumbnail lookup misses the person', specCase_13);
+    async function specCase_13() {
+      const caller = AuthFactory.create();
+      const missingId = 'missing-thumb';
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([missingId]));
+      await expect(service.getThumbnail(caller, missingId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.storage.createReadStream).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([missingId]));
+    }
+    it('throws NotFoundException when thumbnailPath is empty', specCase_14);
+    async function specCase_14() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create({ thumbnailPath: '' });
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      await expect(service.getThumbnail(caller, target.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.storage.createReadStream).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
 
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      await expect(sut.getThumbnail(auth, person.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.storage.createReadStream).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
+    it('returns a JPEG FileDownloadResponse for an existing thumbnail', specCase_15);
+    async function specCase_15() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
 
-    it('should throw an error when personId is invalid', async () => {
-      const auth = AuthFactory.create();
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
 
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set(['unknown']));
-      await expect(sut.getThumbnail(auth, 'unknown')).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.storage.createReadStream).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set(['unknown']));
-    });
-
-    it('should throw an error when person has no thumbnail', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create({ thumbnailPath: '' });
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      await expect(sut.getThumbnail(auth, person.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.storage.createReadStream).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-
-    it('should serve the thumbnail', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      await expect(sut.getThumbnail(auth, person.personGroupId)).resolves.toEqual(
-        new FileDownloadResponse({
-          path: person.thumbnailPath,
-          contentType: 'image/jpeg',
-          cacheControl: CacheControl.PrivateWithoutCache,
-        }),
-      );
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
+      const response = await service.getThumbnail(caller, target.personGroupId);
+      const expected = new FileDownloadResponse({
+        cacheControl: CacheControl.PrivateWithoutCache,
+        contentType: 'image/jpeg',
+        path: target.thumbnailPath,
+      });
+      expect(response).toEqual(expected);
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
 
     it('serves it as immutable only when the URL carries the current updatedAt (FL-1788)', async () => {
       const auth = AuthFactory.create();
@@ -909,9 +917,9 @@ describe(PersonService.name, () => {
       await expect(cacheControlFor('2026-11-25T10:00:00.000Z')).resolves.toBe(CacheControl.PrivateWithoutCache);
       await expect(cacheControlFor()).resolves.toBe(CacheControl.PrivateWithoutCache);
     });
-  });
-
-  describe('update', () => {
+  }
+  describe('updating a person (update)', suiteBlock_16);
+  function suiteBlock_16() {
     describe('linking to an account (FL-856)', () => {
       const setup = (linkedUserId: string | null = null) => {
         const auth = AuthFactory.create();
@@ -1103,47 +1111,41 @@ describe(PersonService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 
-    it('should require person.write permission', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      await expect(sut.update(auth, person.personGroupId, { name: 'Person 1' })).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
-      expect(mocks.person.update).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-
-    it('should throw an error when personId is invalid', async () => {
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set());
-      await expect(sut.update(authStub.admin, 'person-1', { name: 'Person 1' })).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
-      expect(mocks.person.update).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['person-1']));
-    });
-
-    it("should update a person's name", async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create({ name: 'Person 1' });
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.update.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-
-      await expect(sut.update(auth, person.personGroupId, { name: 'Person 1' })).resolves.toEqual(
-        expect.objectContaining({ id: person.personGroupId, name: 'Person 1' }),
-      );
-
-      expect(mocks.person.update).toHaveBeenCalledWith({
-        ownerId: person.ownerId,
-        personGroupId: person.personGroupId,
-        name: 'Person 1',
+    it('enforces owner write permission before updating', specCase_17);
+    async function specCase_17() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      deps.person.getByGroupId.mockResolvedValue(target);
+      const deniedAttempt = service.update(caller, target.personGroupId, { name: 'Renamed Person' });
+      await expect(deniedAttempt).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.person.update).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
+    it('rejects updates for an unknown person identifier', specCase_18);
+    async function specCase_18() {
+      const missingId = 'missing-person-id';
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set());
+      const missingAttempt = service.update(authStub.admin, missingId, { name: 'Renamed Person' });
+      await expect(missingAttempt).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.person.update).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set([missingId]));
+    }
+    it('persists a name change for an authorized owner', specCase_19);
+    async function specCase_19() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create({ name: 'Renamed Person' });
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.person.update.mockResolvedValue(target);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      const updated = await service.update(caller, target.personGroupId, { name: 'Renamed Person' });
+      expect(updated).toEqual(expect.objectContaining({ id: target.personGroupId, name: 'Renamed Person' }));
+      expect(deps.person.update).toHaveBeenCalledWith({
+        ownerId: target.ownerId,
+        personGroupId: target.personGroupId,
+        name: 'Renamed Person',
       });
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
     it("records the owner's edit on a partner copy and pushes it to that person's own copies (FL-326)", async () => {
       const auth = AuthFactory.create();
       const person = PersonFactory.create({ name: 'Emma' });
@@ -1196,114 +1198,94 @@ describe(PersonService.name, () => {
       expect(mocks.partnerOrigin.getPersonFollowers).not.toHaveBeenCalled();
     });
 
-    it("should update a person's date of birth", async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create({ birthDate: new Date('1976-06-30') });
+    it('persists birthDate without queueing background jobs', specCase_20);
+    async function specCase_20() {
+      const caller = AuthFactory.create();
+      const dob = '1978-04-19';
+      const target = PersonFactory.create({ birthDate: new Date(dob) });
 
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.update.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.person.update.mockResolvedValue(target);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
 
-      await expect(sut.update(auth, person.personGroupId, { birthDate: '1976-06-30' })).resolves.toEqual({
-        id: person.personGroupId,
-        name: person.name,
-        birthDate: '1976-06-30',
-        thumbnailPath: person.thumbnailPath,
-        isHidden: false,
-        isFavorite: false,
-        updatedAt: expect.any(String),
+      const updated = await service.update(caller, target.personGroupId, { birthDate: dob });
+      const expectedFlags = { isHidden: false, isFavorite: false };
+      const expectedDto = {
+        ...expectedFlags,
+        id: target.personGroupId,
+        name: target.name,
+        birthDate: dob,
+        thumbnailPath: target.thumbnailPath,
         featuredAssetId: null,
         deathDate: null,
         birthDatePrecision: null,
         deathDatePrecision: null,
-      });
-      expect(mocks.person.update).toHaveBeenCalledWith({
-        ownerId: person.ownerId,
-        personGroupId: person.personGroupId,
-        birthDate: '1976-06-30',
-      });
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-
-    it('should update a person visibility', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create({ isHidden: true });
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.update.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-
-      await expect(sut.update(auth, person.personGroupId, { isHidden: true })).resolves.toEqual(
-        expect.objectContaining({ isHidden: true }),
-      );
-
-      expect(mocks.person.update).toHaveBeenCalledWith({
-        ownerId: person.ownerId,
-        personGroupId: person.personGroupId,
-        isHidden: true,
-      });
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-
-    it('should update a person favorite status', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create({ isFavorite: true });
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.update.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-
-      await expect(sut.update(auth, person.personGroupId, { isFavorite: true })).resolves.toEqual(
-        expect.objectContaining({ isFavorite: true }),
-      );
-
-      expect(mocks.person.update).toHaveBeenCalledWith({
-        ownerId: person.ownerId,
-        personGroupId: person.personGroupId,
-        isFavorite: true,
-      });
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-
-    it("should update a person's thumbnailPath", async () => {
-      const face = AssetFaceFactory.create();
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.update.mockResolvedValue(person);
-      mocks.person.getForFeatureFaceUpdate.mockResolvedValue({
-        id: face.id,
-        ownerId: auth.user.id,
+        updatedAt: expect.any(String),
+      };
+      expect(updated).toEqual(expectedDto);
+      const expectedUpdate = { ownerId: target.ownerId, personGroupId: target.personGroupId, birthDate: dob };
+      expect(deps.person.update).toHaveBeenCalledWith(expectedUpdate);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
+    const flagUpdateCases = [
+      { field: 'isHidden', patch: { isHidden: true } },
+      { field: 'isFavorite', patch: { isFavorite: true } },
+    ];
+    for (const { field, patch } of flagUpdateCases) {
+      it(`persists boolean flag ${field} on update`, runFlagUpdateCase);
+      async function runFlagUpdateCase() {
+        const caller = AuthFactory.create();
+        const target = PersonFactory.create(patch);
+        deps.person.getByGroupId.mockResolvedValue(target);
+        deps.person.update.mockResolvedValue(target);
+        deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+        const expectedPatch = expect.objectContaining(patch);
+        await expect(service.update(caller, target.personGroupId, patch)).resolves.toEqual(expectedPatch);
+        const expectedWrite = { ownerId: target.ownerId, personGroupId: target.personGroupId, ...patch };
+        expect(deps.person.update).toHaveBeenCalledWith(expectedWrite);
+        expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(
+          caller.user.id,
+          new Set([target.personGroupId]),
+        );
+      }
+    }
+    it('updates featureFaceAssetId, marks it manual, and queues thumbnail regeneration', specCase_21);
+    async function specCase_21() {
+      const selectedFace = AssetFaceFactory.create();
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.person.update.mockResolvedValue(target);
+      deps.person.getForFeatureFaceUpdate.mockResolvedValue({
+        id: selectedFace.id,
+        ownerId: caller.user.id,
         visibility: AssetVisibility.Timeline,
       });
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([face.assetId]));
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-
-      await expect(sut.update(auth, person.personGroupId, { featureFaceAssetId: face.assetId })).resolves.toEqual(
-        expect.objectContaining({ id: person.personGroupId }),
-      );
-
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([selectedFace.assetId]));
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      await expect(
+        service.update(caller, target.personGroupId, { featureFaceAssetId: selectedFace.assetId }),
+      ).resolves.toEqual(expect.objectContaining({ id: target.personGroupId }));
       // FL-1383: a featured photo the owner picked is marked, so a better-looking face never replaces it
-      expect(mocks.person.update).toHaveBeenCalledWith({
-        ownerId: person.ownerId,
-        personGroupId: person.personGroupId,
-        faceAssetId: face.id,
+      const expectedFeaturePatch = {
+        ownerId: target.ownerId,
+        personGroupId: target.personGroupId,
+        faceAssetId: selectedFace.id,
         isFeaturedFaceManual: true,
-      });
-      expect(mocks.person.getForFeatureFaceUpdate).toHaveBeenCalledWith({
-        assetId: face.assetId,
-        personGroupId: person.personGroupId,
-      });
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.PersonGenerateThumbnail,
-        data: { ownerId: person.ownerId, personGroupId: person.personGroupId },
-      });
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-
+      };
+      expect(deps.person.update).toHaveBeenCalledWith(expectedFeaturePatch);
+      const lookupArgs = { assetId: selectedFace.assetId, personGroupId: target.personGroupId };
+      expect(deps.person.getForFeatureFaceUpdate).toHaveBeenCalledWith(lookupArgs);
+      const thumbJobName = JobName.PersonGenerateThumbnail;
+      const expectedThumbJob = {
+        name: thumbJobName,
+        data: { ownerId: target.ownerId, personGroupId: target.personGroupId },
+      };
+      expect(deps.job.queue).toHaveBeenCalledWith(expectedThumbJob);
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
     it("should refuse the caller's own Locked photo as a featured face (FL-53)", async () => {
       const auth = AuthFactory.create();
       const face = AssetFaceFactory.create();
@@ -1345,21 +1327,18 @@ describe(PersonService.name, () => {
       expect(mocks.person.update).not.toHaveBeenCalled();
     });
 
-    it('should throw an error when the face feature assetId is invalid', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-
-      await expect(sut.update(auth, person.personGroupId, { featureFaceAssetId: '-1' })).rejects.toThrow(
-        BadRequestException,
-      );
-      expect(mocks.person.update).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-  });
-
+    it('rejects an invalid featureFaceAssetId with BadRequestException', specCase_22);
+    async function specCase_22() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      const pending = service.update(caller, target.personGroupId, { featureFaceAssetId: '-1' });
+      await expect(pending).rejects.toThrow(BadRequestException);
+      expect(deps.person.update).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));
+    }
+  }
   // FL-864: date of passing; FL-941: private notes. Both live in `person_profile`.
   describe('date of passing and notes', () => {
     const setup = (
@@ -1626,19 +1605,21 @@ describe(PersonService.name, () => {
     });
   });
 
-  describe('updateAll', () => {
-    it('should throw an error when personId is invalid', async () => {
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set());
+  describe('bulk updates (updateAll)', suiteBlock_23);
+  function suiteBlock_23() {
+    it('reports UNKNOWN error entries for inaccessible person IDs', specCase_24);
+    async function specCase_24() {
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set());
 
-      await expect(sut.updateAll(authStub.admin, { people: [{ id: 'person-1', name: 'Person 1' }] })).resolves.toEqual([
-        { error: BulkIdErrorReason.UNKNOWN, id: 'person-1', success: false },
-      ]);
-      expect(mocks.person.update).not.toHaveBeenCalled();
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['person-1']));
-    });
-  });
+      const outcomes = await service.updateAll(authStub.admin, { people: [{ id: 'person-1', name: 'Person 1' }] });
+      expect(outcomes).toEqual([{ error: BulkIdErrorReason.UNKNOWN, id: 'person-1', success: false }]);
+      expect(deps.person.update).not.toHaveBeenCalled();
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['person-1']));
+    }
+  }
 
-  describe('reassignFaces', () => {
+  describe('face reassignment (reassignFaces)', suiteBlock_25);
+  function suiteBlock_25() {
     it.each(['bulk', 'single'] as const)('admits %s reassignment before face writes', async (action) => {
       const face = AssetFaceFactory.create();
       const person = PersonFactory.create();
@@ -1661,104 +1642,106 @@ describe(PersonService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 
-    it('should throw an error if user has no access to the person', async () => {
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set());
+    it('rejects reassignment when the caller lacks access to the target person', specCase_26);
+    async function specCase_26() {
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set());
+      const request = { data: [{ personId: 'face-ref-1', assetId: '' }] };
 
-      await expect(
-        sut.reassignFaces(AuthFactory.create(), 'person-id', {
-          data: [{ personId: 'asset-face-1', assetId: '' }],
-        }),
-      ).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-    });
+      const pending = service.reassignFaces(AuthFactory.create(), 'person-ref', request);
+      await expect(pending).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+    }
 
-    it('should reassign a face', async () => {
-      const face = AssetFaceFactory.create();
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
+    it('reassigns a face and schedules thumbnail generation for the target person', specCase_27);
+    async function specCase_27() {
+      const targetFace = AssetFaceFactory.create();
+      const caller = AuthFactory.create();
+      const destination = PersonFactory.create();
 
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.access.person.checkFaceOwnerAccess.mockResolvedValue(new Set([face.id]));
-      mocks.person.getFacesByIds.mockResolvedValue([getForAssetFace(face)]);
-      mocks.person.reassignFace.mockResolvedValue(1);
-      mocks.person.getBestFace.mockResolvedValue({ id: newUuid(), poor: false });
-      mocks.person.refreshFaces.mockResolvedValue();
-      mocks.person.reassignFace.mockResolvedValue(5);
-      mocks.person.update.mockResolvedValue(person);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([destination.personGroupId]));
+      deps.person.getByGroupId.mockResolvedValue(destination);
+      deps.access.person.checkFaceOwnerAccess.mockResolvedValue(new Set([targetFace.id]));
+      deps.person.getFacesByIds.mockResolvedValue([getForAssetFace(targetFace)]);
+      deps.person.reassignFace.mockResolvedValue(5);
+      deps.person.getBestFace.mockResolvedValue({ id: newUuid(), poor: false });
+      deps.person.refreshFaces.mockResolvedValue();
+      deps.person.update.mockResolvedValue(destination);
 
-      await expect(
-        sut.reassignFaces(auth, person.personGroupId, {
-          data: [{ personId: person.personGroupId, assetId: face.assetId }],
-        }),
-      ).resolves.toBeDefined();
+      const response = await service.reassignFaces(caller, destination.personGroupId, {
+        data: [{ personId: destination.personGroupId, assetId: targetFace.assetId }],
+      });
+      expect(response).toBeDefined();
+      const thumbJobName = JobName.PersonGenerateThumbnail;
+      const queuedJobs = [
+        { data: { ownerId: destination.ownerId, personGroupId: destination.personGroupId }, name: thumbJobName },
+      ];
+      expect(deps.job.queueAll).toHaveBeenCalledWith(queuedJobs);
+    }
+  }
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        {
-          name: JobName.PersonGenerateThumbnail,
-          data: { ownerId: person.ownerId, personGroupId: person.personGroupId },
-        },
-      ]);
-    });
-  });
+  describe('legacy migration handler (handlePersonMigration)', suiteBlock_28);
+  function suiteBlock_28() {
+    it('returns Failed because person files are not migrated', specCase_29);
+    async function specCase_29() {
+      const outcome = await service.handlePersonMigration(PersonFactory.create());
+      expect(outcome).toBe(JobStatus.Failed);
+    }
+  }
 
-  describe('handlePersonMigration', () => {
-    it('should not move person files', async () => {
-      await expect(sut.handlePersonMigration(PersonFactory.create())).resolves.toBe(JobStatus.Failed);
-    });
-  });
+  describe('fetching asset faces (getFacesById)', suiteBlock_30);
+  function suiteBlock_30() {
+    it('returns mapped face bounding boxes for an accessible asset', specCase_31);
+    async function specCase_31() {
+      const caller = AuthFactory.create();
+      const detected = AssetFaceFactory.create();
+      const photo = AssetFactory.from({ id: detected.assetId }).exif().build();
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([photo.id]));
+      deps.person.getFaces.mockResolvedValue([getForAssetFace(detected)]);
+      deps.asset.getForFaces.mockResolvedValue({ edits: [], ...photo.exifInfo });
 
-  describe('getFacesById', () => {
-    it('should get the bounding boxes for an asset', async () => {
-      const auth = AuthFactory.create();
-      const face = AssetFaceFactory.create();
-      const asset = AssetFactory.from({ id: face.assetId }).exif().build();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.person.getFaces.mockResolvedValue([getForAssetFace(face)]);
-      mocks.asset.getForFaces.mockResolvedValue({ edits: [], ...asset.exifInfo });
-      await expect(sut.getFacesById(auth, { id: face.assetId })).resolves.toStrictEqual([
-        mapFaces(getForAssetFace(face), auth),
-      ]);
-    });
+      const result = await service.getFacesById(caller, { id: detected.assetId });
+      expect(result).toStrictEqual([mapFaces(getForAssetFace(detected), caller)]);
+    }
 
-    it('should reject if the user has not access to the asset', async () => {
-      const face = AssetFaceFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
-      mocks.person.getFaces.mockResolvedValue([getForAssetFace(face)]);
-      await expect(sut.getFacesById(AuthFactory.create(), { id: face.assetId })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-    });
-  });
+    it('throws BadRequestException when the caller lacks access to the asset', specCase_32);
+    async function specCase_32() {
+      const detected = AssetFaceFactory.create();
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+      deps.person.getFaces.mockResolvedValue([getForAssetFace(detected)]);
 
-  describe('createFace', () => {
-    it('refuses face placement while a develop revision owns the displayed preview', async () => {
-      const auth = AuthFactory.create();
+      const attempt = service.getFacesById(AuthFactory.create(), { id: detected.assetId });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+    }
+  }
+
+  describe('manual face creation (createFace)', suiteBlock_33);
+  function suiteBlock_33() {
+    it('refuses face placement while a develop revision owns the displayed preview', specCase_1);
+    async function specCase_1() {
+      const caller = AuthFactory.create();
       const asset = AssetFactory.create();
-      const person = PersonFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-      mocks.asset.getCurrentDevelop.mockResolvedValue({ id: 'current-develop' } as never);
-      mocks.person.getByGroupId.mockResolvedValue(person);
-
-      await expect(
-        sut.createFace(auth, {
-          assetId: asset.id,
-          personId: person.personGroupId,
-          imageWidth: 200,
-          imageHeight: 150,
-          x: 50,
-          y: 25,
-          width: 10,
-          height: 20,
-          expectedSourceRevision: getFaceSourceRevision(getForAsset(asset)),
-        }),
-      ).rejects.toBeInstanceOf(ConflictException);
-      expect(mocks.person.createAssetFace).not.toHaveBeenCalled();
-      await expect(sut.getFaceSource(auth, { id: asset.id })).rejects.toBeInstanceOf(ConflictException);
-    });
+      const subject = PersonFactory.create();
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([subject.personGroupId]));
+      deps.asset.getById.mockResolvedValue(getForAsset(asset));
+      deps.asset.getCurrentDevelop.mockResolvedValue({ id: 'current-develop' } as never);
+      deps.person.getByGroupId.mockResolvedValue(subject);
+      const createAttempt = service.createFace(caller, {
+        assetId: asset.id,
+        personId: subject.personGroupId,
+        imageWidth: 200,
+        imageHeight: 150,
+        x: 50,
+        y: 25,
+        width: 10,
+        height: 20,
+        expectedSourceRevision: getFaceSourceRevision(getForAsset(asset)),
+      });
+      await expect(createAttempt).rejects.toBeInstanceOf(ConflictException);
+      expect(deps.person.createAssetFace).not.toHaveBeenCalled();
+      await expect(service.getFaceSource(caller, { id: asset.id })).rejects.toBeInstanceOf(ConflictException);
+    }
 
     it('maps a revision-checked crop and rotation box to the original pixels', async () => {
       const auth = AuthFactory.create();
@@ -1812,150 +1795,128 @@ describe(PersonService.name, () => {
       );
     });
 
-    it('should create a manual face and initialize the person feature photo creation', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.create();
-      const person = PersonFactory.create({ faceAssetId: null });
-      const featureFace = AssetFaceFactory.create({
-        assetId: asset.id,
-        personGroupId: person.personGroupId,
-        sourceType: SourceType.Manual,
+    const manualFaceInput = (assetId: string, personId: string) => ({
+      assetId,
+      personId,
+      imageHeight: 500,
+      imageWidth: 400,
+      x: 15,
+      y: 25,
+      width: 90,
+      height: 105,
+    });
+    it('creates a manual face and selects a featured face when none exists', specCase_34);
+    async function specCase_34() {
+      const caller = AuthFactory.create();
+      const photo = AssetFactory.create();
+      const target = PersonFactory.create({ faceAssetId: null });
+      const manualSource = SourceType.Manual;
+      const createdFace = AssetFaceFactory.create({
+        assetId: photo.id,
+        personGroupId: target.personGroupId,
+        sourceType: manualSource,
       });
 
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.getBestFace.mockResolvedValue({ id: featureFace.id, poor: false });
-      mocks.person.update.mockResolvedValue({ ...person, faceAssetId: featureFace.id });
-      mocks.person.getFaceForCorrection.mockResolvedValue(getForAssetFace(featureFace));
-      mocks.asset.getForFaces.mockResolvedValue({
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([photo.id]));
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      deps.asset.getById.mockResolvedValue(getForAsset(photo));
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.person.getBestFace.mockResolvedValue({ id: createdFace.id, poor: false });
+      deps.person.update.mockResolvedValue({ ...target, faceAssetId: createdFace.id });
+      deps.person.getFaceForCorrection.mockResolvedValue(getForAssetFace(createdFace));
+      deps.asset.getForFaces.mockResolvedValue({
         edits: [],
         exifImageHeight: 500,
         exifImageWidth: 400,
         orientation: null,
       });
-
-      await expect(
-        sut.createFace(auth, {
-          assetId: asset.id,
-          personId: person.personGroupId,
-          imageHeight: 500,
-          imageWidth: 400,
-          x: 10,
-          y: 20,
-          width: 100,
-          height: 110,
-        }),
-      ).resolves.toEqual(expect.objectContaining({ id: featureFace.id, sourceType: SourceType.Manual }));
-
-      expect(mocks.asset.getById).toHaveBeenCalledWith(asset.id, { edits: true, exifInfo: true });
-      expect(mocks.person.createAssetFace).toHaveBeenCalledWith({
+      const saved = await service.createFace(caller, manualFaceInput(photo.id, target.personGroupId));
+      expect(saved).toEqual(expect.objectContaining({ id: createdFace.id, sourceType: manualSource }));
+      expect(deps.asset.getById).toHaveBeenCalledWith(photo.id, { edits: true, exifInfo: true });
+      const expectedBox = { boundingBoxX1: 15, boundingBoxX2: 105, boundingBoxY1: 25, boundingBoxY2: 130 };
+      const frameDims = { imageHeight: 500, imageWidth: 400 };
+      const expectedFaceRow = {
+        assetId: photo.id,
+        ...expectedBox,
+        ...frameDims,
         id: 'random-uuid',
-        assetId: asset.id,
-        personGroupId: person.personGroupId,
-        imageHeight: 500,
-        imageWidth: 400,
-        boundingBoxX1: 10,
-        boundingBoxX2: 110,
-        boundingBoxY1: 20,
-        boundingBoxY2: 130,
-        sourceType: SourceType.Manual,
-      });
-      expect(mocks.person.getBestFace).toHaveBeenCalledWith(person.personGroupId, person.ownerId);
-      expect(mocks.person.update).toHaveBeenCalledWith({
-        ownerId: person.ownerId,
-        personGroupId: person.personGroupId,
-        faceAssetId: featureFace.id,
+        personGroupId: target.personGroupId,
+        sourceType: manualSource,
+      };
+      expect(deps.person.createAssetFace).toHaveBeenCalledWith(expectedFaceRow);
+      expect(deps.person.getBestFace).toHaveBeenCalledWith(target.personGroupId, target.ownerId);
+      const expectedPersonPatch = {
+        faceAssetId: createdFace.id,
         isFeaturedFaceManual: false,
-      });
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        {
-          name: JobName.PersonGenerateThumbnail,
-          data: { ownerId: person.ownerId, personGroupId: person.personGroupId },
-        },
-      ]);
-    });
+        ownerId: target.ownerId,
+        personGroupId: target.personGroupId,
+      };
+      expect(deps.person.update).toHaveBeenCalledWith(expectedPersonPatch);
+      const thumbJob = {
+        data: { ownerId: target.ownerId, personGroupId: target.personGroupId },
+        name: JobName.PersonGenerateThumbnail,
+      };
+      expect(deps.job.queueAll).toHaveBeenCalledWith([thumbJob]);
+    }
 
-    it('should not update the person feature photo if one already exists', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.create();
-      const person = PersonFactory.create({ faceAssetId: newUuid() });
+    it('keeps the existing featured photo when adding another manual face', specCase_35);
+    async function specCase_35() {
+      const caller = AuthFactory.create();
+      const photo = AssetFactory.create();
+      const target = PersonFactory.create({ faceAssetId: newUuid() });
 
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.getFaceForCorrection.mockResolvedValue(
-        getForAssetFace(AssetFaceFactory.create({ assetId: asset.id, sourceType: SourceType.Manual })),
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([photo.id]));
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      deps.asset.getById.mockResolvedValue(getForAsset(photo));
+      deps.person.getByGroupId.mockResolvedValue(target);
+      deps.person.getFaceForCorrection.mockResolvedValue(
+        getForAssetFace(AssetFaceFactory.create({ assetId: photo.id, sourceType: SourceType.Manual })),
       );
-      mocks.asset.getForFaces.mockResolvedValue({
+      deps.asset.getForFaces.mockResolvedValue({
         edits: [],
         exifImageHeight: 500,
         exifImageWidth: 400,
         orientation: null,
       });
-
-      await expect(
-        sut.createFace(auth, {
-          assetId: asset.id,
-          personId: person.personGroupId,
-          imageHeight: 500,
-          imageWidth: 400,
-          x: 10,
-          y: 20,
-          width: 100,
-          height: 110,
-        }),
-      ).resolves.toEqual(expect.objectContaining({ sourceType: SourceType.Manual }));
-
-      expect(mocks.person.createAssetFace).toHaveBeenCalledOnce();
-      expect(mocks.person.getBestFace).not.toHaveBeenCalled();
-      expect(mocks.person.update).not.toHaveBeenCalled();
+      const saved = await service.createFace(caller, manualFaceInput(photo.id, target.personGroupId));
+      expect(saved).toEqual(expect.objectContaining({ sourceType: SourceType.Manual }));
+      expect(deps.person.createAssetFace).toHaveBeenCalledOnce();
+      expect(deps.person.getBestFace).not.toHaveBeenCalled();
+      expect(deps.person.update).not.toHaveBeenCalled();
       // FL-927: only the face sidecar refresh is queued, no feature photo job
-      expect(mocks.job.queueAll).toHaveBeenCalledExactlyOnceWith([
-        { name: JobName.SidecarWrite, data: { id: asset.id, facesOnly: true } },
-      ]);
-    });
+      const sidecarJobs = [{ name: JobName.SidecarWrite, data: { id: photo.id, facesOnly: true } }];
+      expect(deps.job.queueAll).toHaveBeenCalledExactlyOnceWith(sidecarJobs);
+    }
 
-    it('should reject creating a face on an asset the user does not own', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.create();
-      const person = PersonFactory.create({ faceAssetId: null });
+    it('rejects manual face creation on an asset not owned by the caller', specCase_36);
+    async function specCase_36() {
+      const caller = AuthFactory.create();
+      const photo = AssetFactory.create();
+      const target = PersonFactory.create({ faceAssetId: null });
 
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
 
-      await expect(
-        sut.createFace(auth, {
-          assetId: asset.id,
-          personId: person.personGroupId,
-          imageHeight: 500,
-          imageWidth: 400,
-          x: 10,
-          y: 20,
-          width: 100,
-          height: 110,
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      const attempt = service.createFace(caller, manualFaceInput(photo.id, target.personGroupId));
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.person.createAssetFace).not.toHaveBeenCalled();
+    }
+  }
 
-      expect(mocks.person.createAssetFace).not.toHaveBeenCalled();
-    });
-  });
+  describe('featured photo selection (createNewFeaturePhoto)', suiteBlock_37);
+  function suiteBlock_37() {
+    it('queues thumbnail regeneration when a qualifying best face is found', specCase_38);
+    async function specCase_38() {
+      const target = PersonFactory.create();
+      deps.person.getBestFace.mockResolvedValue({ id: newUuid(), poor: false });
 
-  describe('createNewFeaturePhoto', () => {
-    it('should change person feature photo', async () => {
-      const person = PersonFactory.create();
-
-      mocks.person.getBestFace.mockResolvedValue({ id: newUuid(), poor: false });
-      await sut.createNewFeaturePhoto([person]);
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        {
-          name: JobName.PersonGenerateThumbnail,
-          data: { ownerId: person.ownerId, personGroupId: person.personGroupId },
-        },
-      ]);
-    });
+      await service.createNewFeaturePhoto([target]);
+      const thumbJob = {
+        data: { ownerId: target.ownerId, personGroupId: target.personGroupId },
+        name: JobName.PersonGenerateThumbnail,
+      };
+      expect(deps.job.queueAll).toHaveBeenCalledWith([thumbJob]);
+    }
 
     it('clears the featured face when no other face qualifies, e.g. only archived ones are left (FL-795)', async () => {
       const person = PersonFactory.create();
@@ -1972,91 +1933,96 @@ describe(PersonService.name, () => {
       });
       expect(mocks.job.queueAll).toHaveBeenCalledWith([]);
     });
-  });
+  }
 
-  describe('reassignFacesById', () => {
-    it('reassigns a face and refreshes its generated identity text', async () => {
-      const face = AssetFaceFactory.create();
-      const person = PersonFactory.create();
-      const auth = AuthFactory.create();
+  describe('single-face reassignment (reassignFacesById)', suiteBlock_39);
+  function suiteBlock_39() {
+    it('moves a face by id and queues identity text and merge candidate refreshes', specCase_40);
+    async function specCase_40() {
+      const targetFace = AssetFaceFactory.create();
+      const destination = PersonFactory.create();
+      const caller = AuthFactory.create();
 
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      mocks.access.person.checkFaceOwnerAccess.mockResolvedValue(new Set([face.id]));
-      mocks.person.getFaceById.mockResolvedValue(getForAssetFace(face));
-      mocks.person.reassignFace.mockResolvedValue(1);
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      await expect(sut.reassignFacesById(auth, person.personGroupId, { id: face.id })).resolves.toEqual({
-        birthDate: person.birthDate,
-        isHidden: person.isHidden,
-        isFavorite: person.isFavorite,
-        id: person.personGroupId,
-        name: person.name,
-        thumbnailPath: person.thumbnailPath,
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([destination.personGroupId]));
+      deps.access.person.checkFaceOwnerAccess.mockResolvedValue(new Set([targetFace.id]));
+      deps.person.getFaceById.mockResolvedValue(getForAssetFace(targetFace));
+      deps.person.reassignFace.mockResolvedValue(1);
+      deps.person.getByGroupId.mockResolvedValue(destination);
+
+      const result = await service.reassignFacesById(caller, destination.personGroupId, { id: targetFace.id });
+      expect(result).toEqual({
+        birthDate: destination.birthDate,
+        id: destination.personGroupId,
+        isFavorite: destination.isFavorite,
+        isHidden: destination.isHidden,
+        name: destination.name,
+        thumbnailPath: destination.thumbnailPath,
         updatedAt: expect.any(String),
       });
-
-      expect(mocks.person.reassignFace).toHaveBeenCalledWith(face.id, person.personGroupId);
-      expect(mocks.job.queue).toHaveBeenCalledWith({
+      expect(deps.person.reassignFace).toHaveBeenCalledWith(targetFace.id, destination.personGroupId);
+      expect(deps.job.queue).toHaveBeenCalledWith({
+        data: { ownerId: caller.user.id, assetIds: [targetFace.assetId] },
         name: JobName.PersonIdentityRefresh,
-        data: { ownerId: auth.user.id, assetIds: [face.assetId] },
       });
       // FL-1790: a moved face asks for the owner's merge suggestions to be worked out again
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([
-        { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: auth.user.id } },
+      expect(deps.job.queueOutsideRun).toHaveBeenCalledWith([
+        { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: caller.user.id } },
       ]);
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([]);
-    });
+      expect(deps.job.queueAll).toHaveBeenCalledWith([]);
+    }
 
-    it('should fail if user has not the correct permissions on the asset', async () => {
-      const face = AssetFaceFactory.create();
-      const person = PersonFactory.create();
+    it('rejects single-face reassignment when the caller lacks asset permission', specCase_41);
+    async function specCase_41() {
+      const targetFace = AssetFaceFactory.create();
+      const destination = PersonFactory.create();
 
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      mocks.person.getFaceById.mockResolvedValue(getForAssetFace(face));
-      mocks.person.reassignFace.mockResolvedValue(1);
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      await expect(
-        sut.reassignFacesById(AuthFactory.create(), person.personGroupId, {
-          id: face.id,
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      deps.access.person.checkOwnerAccess.mockResolvedValue(new Set([destination.personGroupId]));
+      deps.person.getFaceById.mockResolvedValue(getForAssetFace(targetFace));
+      deps.person.reassignFace.mockResolvedValue(1);
+      deps.person.getByGroupId.mockResolvedValue(destination);
 
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-    });
-  });
+      const attempt = service.reassignFacesById(AuthFactory.create(), destination.personGroupId, { id: targetFace.id });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+    }
+  }
 
-  describe('createPerson', () => {
-    it('should create a new person in a new group', async () => {
-      const auth = AuthFactory.create();
-      const group = PersonGroupFactory.create();
+  describe('creating people (create)', suiteBlock_42);
+  function suiteBlock_42() {
+    it('creates a person inside a newly allocated person group', specCase_43);
+    async function specCase_43() {
+      const caller = AuthFactory.create();
+      const createdGroup = PersonGroupFactory.create();
 
-      mocks.person.createGroup.mockResolvedValue(group);
-      mocks.person.create.mockResolvedValue(PersonFactory.create({ personGroupId: group.id }));
-      await expect(sut.create(auth, {})).resolves.toBeDefined();
+      deps.person.createGroup.mockResolvedValue(createdGroup);
+      deps.person.create.mockResolvedValue(PersonFactory.create({ personGroupId: createdGroup.id }));
 
-      expect(mocks.person.createGroup).toHaveBeenCalledWith(auth.user.id);
-      expect(mocks.person.create).toHaveBeenCalledWith({ ownerId: auth.user.id, personGroupId: group.id });
-    });
-  });
+      await expect(service.create(caller, {})).resolves.toBeDefined();
+      expect(deps.person.createGroup).toHaveBeenCalledWith(caller.user.id);
+      expect(deps.person.create).toHaveBeenCalledWith({ ownerId: caller.user.id, personGroupId: createdGroup.id });
+    }
+  }
 
-  describe('handlePersonCleanup', () => {
-    it('should delete people without faces', async () => {
-      const person = PersonFactory.create();
+  describe('person cleanup job (handlePersonCleanup)', suiteBlock_44);
+  function suiteBlock_44() {
+    it('removes faceless people, unlinks their thumbnails, and cleans empty groups', specCase_45);
+    async function specCase_45() {
+      const orphan = PersonFactory.create();
 
-      mocks.person.getAllWithoutFaces.mockResolvedValue([person]);
-      mocks.person.delete.mockResolvedValue([person]);
-      mocks.person.getPeopleWithPoorMainPhoto.mockResolvedValue([]);
-      mocks.person.getPersonOwnerIds.mockResolvedValue([]);
-      mocks.person.getPeopleForSplitCheck.mockResolvedValue([]);
+      deps.person.getAllWithoutFaces.mockResolvedValue([orphan]);
+      deps.person.delete.mockResolvedValue([orphan]);
+      deps.person.getPeopleWithPoorMainPhoto.mockResolvedValue([]);
+      deps.person.getPersonOwnerIds.mockResolvedValue([]);
+      deps.person.getPeopleForSplitCheck.mockResolvedValue([]);
 
-      await sut.handlePersonCleanup();
+      await service.handlePersonCleanup();
 
-      expect(mocks.person.delete).toHaveBeenCalledWith([person.personGroupId], undefined);
-      expect(mocks.person.deleteEmptyGroups).toHaveBeenCalledWith();
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(person.thumbnailPath);
-      expect(mocks.person.reanchorMergeVerdicts).toHaveBeenCalledWith(undefined);
-    });
+      expect(deps.person.delete).toHaveBeenCalledWith([orphan.personGroupId], undefined);
+      expect(deps.person.deleteEmptyGroups).toHaveBeenCalledWith();
+      expect(deps.storage.unlink).toHaveBeenCalledWith(orphan.thumbnailPath);
+      expect(deps.person.reanchorMergeVerdicts).toHaveBeenCalledWith(undefined);
+    }
 
     it("works out one owner's merge suggestions again when asked to, and nothing else (FL-1790)", async () => {
       const ownerId = newUuid();
@@ -2247,7 +2213,7 @@ describe(PersonService.name, () => {
         expect(mocks.person.refreshMergeCandidates).toHaveBeenCalledWith('owner-1', 0.5);
       });
     });
-  });
+  }
 
   describe('split candidates (FL-1385)', () => {
     const lastRun = '2026-11-10T00:00:00.000Z';
@@ -2772,7 +2738,8 @@ describe(PersonService.name, () => {
     });
   });
 
-  describe('merge-suggestion verdict cleanup (FL-57)', () => {
+  describe('merge-suggestion verdict cleanup (FL-57)', suiteBlock_46);
+  function suiteBlock_46() {
     it("should drop the owner's stale verdicts when a person is deleted", async () => {
       const auth = AuthFactory.create();
       const person = PersonFactory.create({ ownerId: auth.user.id });
@@ -2789,12 +2756,12 @@ describe(PersonService.name, () => {
       expect(mocks.person.deleteForkPeopleData).toHaveBeenCalledWith('user-1');
     });
 
-    it('should skip the cleanup during a database handoff', async () => {
+    it('should skip the cleanup during a database handoff', specCase_47);
+    async function specCase_47() {
       mocks.person.deleteForkPeopleData.mockRejectedValue(new ConflictException('handoff'));
       await expect(sut.onUserDelete(UserFactory.create({ id: 'user-1' }))).resolves.toBeUndefined();
-    });
-  });
-
+    }
+  }
   describe('face model change', () => {
     const config = (modelName: string, enabled = true) =>
       ({ machineLearning: { enabled, facialRecognition: { enabled, modelName } } }) as SystemConfig;
@@ -2849,309 +2816,249 @@ describe(PersonService.name, () => {
     });
   });
 
-  describe('handleQueueDetectFaces', () => {
-    it('should skip if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+  describe('queueing face detection (handleQueueDetectFaces)', suiteBlock_48);
+  function suiteBlock_48() {
+    it('skips queueing when machine learning is turned off', specCase_49);
+    async function specCase_49() {
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+      const status = await service.handleQueueDetectFaces({});
+      expect(status).toBe(JobStatus.Skipped);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.assetJob.selectionForDetectFacesJob).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).not.toHaveBeenCalled();
+      expect(deps.systemMetadata.get).toHaveBeenCalled();
+    }
 
-      await expect(sut.handleQueueDetectFaces({})).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.assetJob.selectionForDetectFacesJob).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
-      expect(mocks.systemMetadata.get).toHaveBeenCalled();
-    });
+    it('queues missing assets when force is false', specCase_50);
+    async function specCase_50() {
+      const candidate = AssetFactory.create();
+      deps.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [candidate] }) as never);
 
-    it('should queue missing assets', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [asset] }) as never);
+      await service.handleQueueDetectFaces({ force: false });
 
-      await sut.handleQueueDetectFaces({ force: false });
-
-      expect(mocks.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(false);
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
+      expect(deps.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(false);
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(
         JobName.AssetDetectFaces,
-        mocks.assetJob.selectionForDetectFacesJob.mock.results[0].value,
+        deps.assetJob.selectionForDetectFacesJob.mock.results[0].value,
       );
-    });
+    }
 
-    it('should queue all assets', async () => {
-      const asset = AssetFactory.create();
-      const person = PersonFactory.create();
+    it('queues every asset when forced without tearing down existing people', specCase_51);
+    async function specCase_51() {
+      const candidate = AssetFactory.create();
+      const existing = PersonFactory.create();
 
-      mocks.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [asset] }) as never);
-      mocks.person.getAllWithoutFaces.mockResolvedValue([person]);
-      mocks.person.delete.mockResolvedValue([person]);
+      deps.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [candidate] }) as never);
+      deps.person.getAllWithoutFaces.mockResolvedValue([existing]);
+      deps.person.delete.mockResolvedValue([existing]);
 
-      await sut.handleQueueDetectFaces({ force: true });
+      await service.handleQueueDetectFaces({ force: true });
 
-      expect(mocks.person.deleteFaces).not.toHaveBeenCalled();
-      expect(mocks.person.delete).not.toHaveBeenCalled();
-      expect(mocks.person.deleteEmptyGroups).not.toHaveBeenCalled();
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-      expect(mocks.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(true);
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
+      expect(deps.person.deleteFaces).not.toHaveBeenCalled();
+      expect(deps.person.delete).not.toHaveBeenCalled();
+      expect(deps.person.deleteEmptyGroups).not.toHaveBeenCalled();
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+      expect(deps.storage.unlink).not.toHaveBeenCalled();
+      expect(deps.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(true);
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(
         JobName.AssetDetectFaces,
-        mocks.assetJob.selectionForDetectFacesJob.mock.results[0].value,
+        deps.assetJob.selectionForDetectFacesJob.mock.results[0].value,
       );
-    });
-
-    it('should refresh all assets', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [asset] }) as never);
-
-      await sut.handleQueueDetectFaces({ force: undefined });
-
-      expect(mocks.person.deleteGroups).not.toHaveBeenCalled();
-      expect(mocks.person.deleteFaces).not.toHaveBeenCalled();
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-      expect(mocks.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(undefined);
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
+    }
+    it('refreshes assets and schedules person cleanup when force is omitted', specCase_52);
+    async function specCase_52() {
+      const candidate = AssetFactory.create();
+      deps.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [candidate] }) as never);
+      await service.handleQueueDetectFaces({ force: undefined });
+      expect(deps.person.deleteGroups).not.toHaveBeenCalled();
+      expect(deps.person.deleteFaces).not.toHaveBeenCalled();
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+      expect(deps.storage.unlink).not.toHaveBeenCalled();
+      expect(deps.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(undefined);
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(
         JobName.AssetDetectFaces,
-        mocks.assetJob.selectionForDetectFacesJob.mock.results[0].value,
+        deps.assetJob.selectionForDetectFacesJob.mock.results[0].value,
       );
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PersonCleanup });
-    });
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.PersonCleanup });
+    }
 
-    it('preserves existing people and explicit face decisions when forced', async () => {
-      const asset = AssetFactory.create();
-      const face = AssetFaceFactory.from().person().build();
-      const person = PersonFactory.create();
+    it('preserves existing people and explicit face decisions when forced', specCase_53);
+    async function specCase_53() {
+      const candidate = AssetFactory.create();
+      const assignedFace = AssetFaceFactory.from().person().build();
+      const existing = PersonFactory.create();
 
-      mocks.person.getAll.mockReturnValue(makeStream([face.person!, person]));
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [face] }) }),
-      } as never);
-      mocks.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [asset] }) as never);
-      mocks.person.getAllWithoutFaces.mockResolvedValue([person]);
-      mocks.person.delete.mockResolvedValue([person]);
-      mocks.person.deleteFaces.mockResolvedValue();
+      deps.person.getAll.mockReturnValue(makeStream([assignedFace.person!, existing]));
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([assignedFace]) as never);
+      deps.assetJob.selectionForDetectFacesJob.mockReturnValue(orderable({ selected: [candidate] }) as never);
+      deps.person.getAllWithoutFaces.mockResolvedValue([existing]);
+      deps.person.delete.mockResolvedValue([existing]);
+      deps.person.deleteFaces.mockResolvedValue();
 
-      await sut.handleQueueDetectFaces({ force: true });
+      await service.handleQueueDetectFaces({ force: true });
 
-      expect(mocks.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(true);
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
+      expect(deps.assetJob.selectionForDetectFacesJob).toHaveBeenCalledWith(true);
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(
         JobName.AssetDetectFaces,
-        mocks.assetJob.selectionForDetectFacesJob.mock.results[0].value,
+        deps.assetJob.selectionForDetectFacesJob.mock.results[0].value,
       );
-      expect(mocks.person.delete).not.toHaveBeenCalled();
-      expect(mocks.person.deleteEmptyGroups).not.toHaveBeenCalled();
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-    });
-  });
+      expect(deps.person.delete).not.toHaveBeenCalled();
+      expect(deps.person.deleteEmptyGroups).not.toHaveBeenCalled();
+      expect(deps.storage.unlink).not.toHaveBeenCalled();
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+    }
+  }
 
-  describe('handleQueueRecognizeFaces', () => {
-    it('should skip if machine learning is disabled', async () => {
-      mocks.job.getJobCounts.mockResolvedValue({
-        active: 1,
-        waiting: 0,
-        paused: 0,
-        completed: 0,
-        failed: 0,
-        delayed: 0,
+  describe('queueing face recognition (handleQueueRecognizeFaces)', suiteBlock_54);
+  function suiteBlock_54() {
+    it('skips queueing recognition when machine learning is turned off', specCase_55);
+    async function specCase_55() {
+      deps.job.getJobCounts.mockResolvedValue(idleJobCounts);
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+
+      await expect(service.handleQueueRecognizeFaces({})).resolves.toBe(JobStatus.Skipped);
+      expect(deps.person.selectionForFaces).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).not.toHaveBeenCalled();
+      expect(deps.systemMetadata.get).toHaveBeenCalled();
+      expect(deps.systemMetadata.set).not.toHaveBeenCalled();
+    }
+
+    it('materializes its own selection even when other recognition work is waiting', specCase_56);
+    async function specCase_56() {
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([]) as never);
+      await expect(service.handleQueueRecognizeFaces({})).resolves.toBe(JobStatus.Success);
+      expect(deps.job.queueSelection).toHaveBeenCalledOnce();
+      expect(deps.job.getJobCounts).not.toHaveBeenCalled();
+    }
+
+    it('queues unassigned ML faces when force is not set', specCase_57);
+    async function specCase_57() {
+      const pendingFace = AssetFaceFactory.create();
+      deps.job.getJobCounts.mockResolvedValue(idleJobCounts);
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([pendingFace]) as never);
+      deps.person.getAllWithoutFaces.mockResolvedValue([]);
+
+      await service.handleQueueRecognizeFaces({});
+
+      const unassignedMl = { personGroupId: null, sourceType: SourceType.MachineLearning };
+      expect(deps.person.selectionForFaces).toHaveBeenCalledWith(unassignedMl);
+      const defaultOpts = { deferred: false, force: false };
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), defaultOpts);
+      const anyStamp = expect.any(String);
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
+        lastRun: anyStamp,
       });
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
-
-      await expect(sut.handleQueueRecognizeFaces({})).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.person.selectionForFaces).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
-      expect(mocks.systemMetadata.get).toHaveBeenCalled();
-      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
-    });
-
-    it('materializes its own selection even when other recognition work is waiting', async () => {
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [] }) }),
-      } as never);
-      await expect(sut.handleQueueRecognizeFaces({})).resolves.toBe(JobStatus.Success);
-      expect(mocks.job.queueSelection).toHaveBeenCalledOnce();
-      expect(mocks.job.getJobCounts).not.toHaveBeenCalled();
-    });
-
-    it('should queue missing assets', async () => {
-      const face = AssetFaceFactory.create();
-      mocks.job.getJobCounts.mockResolvedValue({
-        active: 1,
-        waiting: 0,
-        paused: 0,
-        completed: 0,
-        failed: 0,
-        delayed: 0,
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+    }
+    it('queues all ML faces when forced', specCase_58);
+    async function specCase_58() {
+      const pendingFace = AssetFaceFactory.create();
+      deps.job.getJobCounts.mockResolvedValue(idleJobCounts);
+      deps.person.getAll.mockReturnValue(makeStream());
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([pendingFace]) as never);
+      deps.person.getAllWithoutFaces.mockResolvedValue([]);
+      await service.handleQueueRecognizeFaces({ force: true });
+      const mlSource = SourceType.MachineLearning;
+      const forcedSelection = { clusterGroupId: undefined, sourceType: mlSource };
+      expect(deps.person.selectionForFaces).toHaveBeenCalledWith(forcedSelection);
+      const forcedOpts = { deferred: false, force: true };
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), forcedOpts);
+      const anyStamp = expect.any(String);
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
+        lastRun: anyStamp,
       });
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [face] }) }),
-      } as never);
-      mocks.person.getAllWithoutFaces.mockResolvedValue([]);
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+    }
 
-      await sut.handleQueueRecognizeFaces({});
+    it('runs nightly recognition when new faces arrived since the prior run', specCase_59);
+    async function specCase_59() {
+      const recentFace = AssetFaceFactory.create();
+      deps.person.getLatestFaceDate.mockResolvedValue(new Date().toISOString());
+      deps.job.getJobCounts.mockResolvedValue(idleJobCounts);
+      deps.person.getAll.mockReturnValue(makeStream());
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([recentFace]) as never);
+      deps.person.getAllWithoutFaces.mockResolvedValue([]);
+      deps.person.unassignFaces.mockResolvedValue();
 
-      expect(mocks.person.selectionForFaces).toHaveBeenCalledWith({
-        personGroupId: null,
-        sourceType: SourceType.MachineLearning,
+      await service.handleQueueRecognizeFaces({ force: false, nightly: true });
+
+      expect(deps.systemMetadata.get).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState);
+      expect(deps.person.getLatestFaceDate).toHaveBeenCalledOnce();
+      const unassignedMl = { personGroupId: null, sourceType: SourceType.MachineLearning };
+      expect(deps.person.selectionForFaces).toHaveBeenCalledWith(unassignedMl);
+      const defaultOpts = { deferred: false, force: false };
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), defaultOpts);
+      const anyStamp = expect.any(String);
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
+        lastRun: anyStamp,
       });
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), {
-        deferred: false,
-        force: false,
-      });
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
-        lastRun: expect.any(String),
-      });
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-    });
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+    }
 
-    it('should queue all assets', async () => {
-      const face = AssetFaceFactory.create();
-      mocks.job.getJobCounts.mockResolvedValue({
-        active: 1,
-        waiting: 0,
-        paused: 0,
-        completed: 0,
-        failed: 0,
-        delayed: 0,
-      });
-      mocks.person.getAll.mockReturnValue(makeStream());
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [face] }) }),
-      } as never);
-      mocks.person.getAllWithoutFaces.mockResolvedValue([]);
+    it('skips nightly recognition when no new faces appeared after lastRun', specCase_60);
+    async function specCase_60() {
+      const previousRun = new Date();
 
-      await sut.handleQueueRecognizeFaces({ force: true });
+      deps.systemMetadata.get.mockResolvedValue({ lastRun: previousRun.toISOString() });
+      deps.person.getLatestFaceDate.mockResolvedValue(new Date(previousRun.getTime() - 1).toISOString());
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([AssetFaceFactory.create()]) as never);
+      deps.person.getAllWithoutFaces.mockResolvedValue([]);
 
-      expect(mocks.person.selectionForFaces).toHaveBeenCalledWith({
-        clusterGroupId: undefined,
-        sourceType: SourceType.MachineLearning,
-      });
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), {
-        deferred: false,
-        force: true,
-      });
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
-        lastRun: expect.any(String),
-      });
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-    });
+      await service.handleQueueRecognizeFaces({ force: true, nightly: true });
 
-    it('should run nightly if new face has been added since last run', async () => {
-      const face = AssetFaceFactory.create();
-      mocks.person.getLatestFaceDate.mockResolvedValue(new Date().toISOString());
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [face] }) }),
-      } as never);
-      mocks.job.getJobCounts.mockResolvedValue({
-        active: 1,
-        waiting: 0,
-        paused: 0,
-        completed: 0,
-        failed: 0,
-        delayed: 0,
-      });
-      mocks.person.getAll.mockReturnValue(makeStream());
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [face] }) }),
-      } as never);
-      mocks.person.getAllWithoutFaces.mockResolvedValue([]);
-      mocks.person.unassignFaces.mockResolvedValue();
+      expect(deps.systemMetadata.get).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState);
+      expect(deps.person.getLatestFaceDate).toHaveBeenCalledOnce();
+      expect(deps.person.selectionForFaces).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).not.toHaveBeenCalled();
+      expect(deps.systemMetadata.set).not.toHaveBeenCalled();
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+    }
 
-      await sut.handleQueueRecognizeFaces({ force: false, nightly: true });
+    it('retains existing people and assignments during forced recognition queueing', specCase_61);
+    async function specCase_61() {
+      const assignedFace = AssetFaceFactory.from().person().build();
+      const existing = PersonFactory.create();
 
-      expect(mocks.systemMetadata.get).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState);
-      expect(mocks.person.getLatestFaceDate).toHaveBeenCalledOnce();
-      expect(mocks.person.selectionForFaces).toHaveBeenCalledWith({
-        personGroupId: null,
-        sourceType: SourceType.MachineLearning,
-      });
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), {
-        deferred: false,
-        force: false,
-      });
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState, {
-        lastRun: expect.any(String),
-      });
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-    });
+      deps.job.getJobCounts.mockResolvedValue(idleJobCounts);
+      deps.person.getAll.mockReturnValue(makeStream([assignedFace.person!, existing]));
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([assignedFace]) as never);
+      deps.person.getAllWithoutFaces.mockResolvedValue([existing]);
+      deps.person.delete.mockResolvedValue([existing]);
+      deps.person.unassignFaces.mockResolvedValue();
 
-    it('should skip nightly if no new face has been added since last run', async () => {
-      const lastRun = new Date();
+      await service.handleQueueRecognizeFaces({ force: true });
 
-      mocks.systemMetadata.get.mockResolvedValue({ lastRun: lastRun.toISOString() });
-      mocks.person.getLatestFaceDate.mockResolvedValue(new Date(lastRun.getTime() - 1).toISOString());
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [AssetFaceFactory.create()] }) }),
-      } as never);
-      mocks.person.getAllWithoutFaces.mockResolvedValue([]);
-
-      await sut.handleQueueRecognizeFaces({ force: true, nightly: true });
-
-      expect(mocks.systemMetadata.get).toHaveBeenCalledWith(SystemMetadataKey.FacialRecognitionState);
-      expect(mocks.person.getLatestFaceDate).toHaveBeenCalledOnce();
-      expect(mocks.person.selectionForFaces).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
-      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-    });
-
-    it('preserves existing people when recognition is forced', async () => {
-      const face = AssetFaceFactory.from().person().build();
-      const person = PersonFactory.create();
-
-      mocks.job.getJobCounts.mockResolvedValue({
-        active: 1,
-        waiting: 0,
-        paused: 0,
-        completed: 0,
-        failed: 0,
-        delayed: 0,
-      });
-      mocks.person.getAll.mockReturnValue(makeStream([face.person!, person]));
-      mocks.person.selectionForFaces.mockReturnValue({
-        clearSelect: () => ({ select: () => ({ selected: [face] }) }),
-      } as never);
-      mocks.person.getAllWithoutFaces.mockResolvedValue([person]);
-      mocks.person.delete.mockResolvedValue([person]);
-      mocks.person.unassignFaces.mockResolvedValue();
-
-      await sut.handleQueueRecognizeFaces({ force: true });
-
-      expect(mocks.person.deleteFaces).not.toHaveBeenCalled();
-      expect(mocks.person.unassignFaces).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), {
-        deferred: false,
-        force: true,
-      });
-      expect(mocks.person.delete).not.toHaveBeenCalled();
-      expect(mocks.person.deleteEmptyGroups).not.toHaveBeenCalled();
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-      expect(mocks.person.vacuum).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('handleQueueFaceEyeScores', () => {
-    it("queues a Clients shoot's photos before the rest of the library", async () => {
+      expect(deps.person.deleteFaces).not.toHaveBeenCalled();
+      expect(deps.person.unassignFaces).not.toHaveBeenCalled();
+      const forcedOpts = { deferred: false, force: true };
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(JobName.FacialRecognition, expect.anything(), forcedOpts);
+      expect(deps.person.delete).not.toHaveBeenCalled();
+      expect(deps.person.deleteEmptyGroups).not.toHaveBeenCalled();
+      expect(deps.storage.unlink).not.toHaveBeenCalled();
+      expect(deps.person.vacuum).not.toHaveBeenCalled();
+    }
+  }
+  describe('handleQueueFaceEyeScores', suiteBlock_2);
+  function suiteBlock_2() {
+    it("queues a Clients shoot's photos before the rest of the library", specCase_3);
+    async function specCase_3() {
       mocks.machineLearning.hasLocalEyeScoreWorker.mockReturnValue(true);
       mocks.assetJob.selectionForFaceEyeScores.mockImplementation(({ inShoot }) => ({ inShoot }) as never);
-
       await expect(sut.handleQueueFaceEyeScores({})).resolves.toBe(JobStatus.Success);
-
       expect(mocks.job.queueSelection.mock.calls).toEqual([
         [JobName.FaceEyeScore, { inShoot: true }, {}, undefined, `${JobName.FaceEyeScore}:shoot`],
         [JobName.FaceEyeScore, { inShoot: false }, {}, undefined, `${JobName.FaceEyeScore}:library`],
       ]);
-      expect(mocks.assetJob.selectionForFaceEyeScores).toHaveBeenCalledWith({
-        force: undefined,
-        inShoot: true,
-        version: EYE_SCORE_VERSION,
-      });
-    });
-
-    it('skips while eye scores are off', async () => {
+      const expectedEyeQuery = { force: undefined, inShoot: true, version: EYE_SCORE_VERSION };
+      expect(mocks.assetJob.selectionForFaceEyeScores).toHaveBeenCalledWith(expectedEyeQuery);
+    }
+    it('skips while eye scores are off', specCase_eyeOff);
+    async function specCase_eyeOff() {
       mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { eyeScores: { enabled: false } } });
-
       await expect(sut.handleQueueFaceEyeScores({})).resolves.toBe(JobStatus.Skipped);
       expect(mocks.job.queueSelection).not.toHaveBeenCalled();
-    });
-
+    }
     it('skips when neither a local ML worker nor a ready desktop helper can score eyes', async () => {
       mocks.machineLearning.hasLocalEyeScoreWorker.mockReturnValue(false);
       mocks.user.getList.mockResolvedValue([{ id: 'owner-1' }] as never);
@@ -3192,7 +3099,7 @@ describe(PersonService.name, () => {
       );
       expect(mocks.job.queueSelection).toHaveBeenCalledTimes(2);
     });
-  });
+  }
 
   describe('handleFaceEyeScore', () => {
     const withFaces = () =>
@@ -3344,7 +3251,8 @@ describe(PersonService.name, () => {
     });
   });
 
-  describe('handleDetectFaces', () => {
+  describe('face detection job (handleDetectFaces)', suiteBlock_62);
+  function suiteBlock_62() {
     it.each([false, true])(
       'preserves both competing identities before overlap preference (imported=%s)',
       async (preserveImportedFaces) => {
@@ -3689,107 +3597,96 @@ describe(PersonService.name, () => {
       expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
     });
 
-    it('should skip if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+    it('skips detection when machine learning is disabled', specCase_63);
+    async function specCase_63() {
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+      await expect(service.handleDetectFaces({ id: 'disabled-asset' })).resolves.toBe(JobStatus.Skipped);
+      expect(deps.assetJob.getForDetectFacesJob).not.toHaveBeenCalled();
+      expect(deps.machineLearning.detectFaces).not.toHaveBeenCalled();
+      expect(deps.person.refreshFaces).not.toHaveBeenCalled();
+      expect(deps.systemMetadata.get).toHaveBeenCalled();
+    }
+    it('skips detection when the asset has no preview file', specCase_64);
+    async function specCase_64() {
+      const withoutPreview = AssetFactory.from().exif().build();
+      deps.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(withoutPreview));
+      await service.handleDetectFaces({ id: withoutPreview.id });
+      expect(deps.machineLearning.detectFaces).not.toHaveBeenCalled();
+    }
+    it('records facesRecognizedAt when detection yields zero faces', specCase_65);
+    async function specCase_65() {
+      const before = Date.now();
+      const photo = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
+      deps.machineLearning.detectFaces.mockResolvedValue({ faces: [], imageHeight: 500, imageWidth: 400 });
+      deps.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(photo));
+      await service.handleDetectFaces({ id: photo.id });
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedModel = expect.objectContaining({ modelName: 'buffalo_l', minScore: 0.7 });
+      expect(deps.machineLearning.detectFaces).toHaveBeenCalledWith(expectedDest, photo.files[0].path, expectedModel);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+      const anyDate = expect.any(Date);
+      expect(deps.asset.upsertJobStatus).toHaveBeenCalledWith({ assetId: photo.id, facesRecognizedAt: anyDate });
+      const stamped = deps.asset.upsertJobStatus.mock.calls[0][0].facesRecognizedAt as Date;
+      expect(stamped.getTime()).toBeGreaterThan(before);
+    }
 
-      await expect(sut.handleDetectFaces({ id: 'foo' })).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.assetJob.getForDetectFacesJob).not.toHaveBeenCalled();
-      expect(mocks.machineLearning.detectFaces).not.toHaveBeenCalled();
-      expect(mocks.person.refreshFaces).not.toHaveBeenCalled();
-      expect(mocks.systemMetadata.get).toHaveBeenCalled();
-    });
+    it('persists a newly detected face and schedules facial recognition', specCase_66);
+    async function specCase_66() {
+      const photo = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
+      const detected = AssetFaceFactory.create({ assetId: photo.id });
+      deps.crypto.randomUUID.mockReturnValue(detected.id);
+      deps.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(detected));
+      deps.search.searchFaces.mockResolvedValue([getForFaceSearch(detected, 0.7)]);
+      deps.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(photo));
+      deps.person.refreshFaces.mockResolvedValue();
 
-    it('should skip when no resize path', async () => {
-      const asset = AssetFactory.from().exif().build();
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
-      await sut.handleDetectFaces({ id: asset.id });
-      expect(mocks.machineLearning.detectFaces).not.toHaveBeenCalled();
-    });
+      await service.handleDetectFaces({ id: photo.id });
 
-    it('should handle no results', async () => {
-      const start = Date.now();
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
+      const newFaces = [expect.objectContaining({ id: detected.id, assetId: photo.id })];
+      const emptyRemovals: string[] = [];
+      const newEmbeddings = [{ faceId: detected.id, embedding: '[1, 2, 3, 4]' }];
+      expect(deps.person.refreshFaces).toHaveBeenCalledWith(newFaces, emptyRemovals, newEmbeddings);
+      expect(deps.job.queueAll).toHaveBeenCalledWith([{ name: JobName.FacialRecognition, data: { id: detected.id } }]);
+      expect(deps.person.reassignFace).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
 
-      mocks.machineLearning.detectFaces.mockResolvedValue({ imageHeight: 500, imageWidth: 400, faces: [] });
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
-      await sut.handleDetectFaces({ id: asset.id });
-      expect(mocks.machineLearning.detectFaces).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        asset.files[0].path,
-        expect.objectContaining({ minScore: 0.7, modelName: 'buffalo_l' }),
-      );
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    it('removes stale faces absent from the new detection output', specCase_67);
+    async function specCase_67() {
+      const photo = AssetFactory.from().face().file({ type: AssetFileType.Preview }).exif().build();
+      deps.machineLearning.detectFaces.mockResolvedValue({ imageWidth: 400, imageHeight: 500, faces: [] });
+      deps.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(photo));
 
-      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
-        assetId: asset.id,
-        facesRecognizedAt: expect.any(Date),
-      });
-      const facesRecognizedAt = mocks.asset.upsertJobStatus.mock.calls[0][0].facesRecognizedAt as Date;
-      expect(facesRecognizedAt.getTime()).toBeGreaterThan(start);
-    });
+      await service.handleDetectFaces({ id: photo.id });
 
-    it('should create a face with no person and queue recognition job', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).exif().build();
-      const face = AssetFaceFactory.create({ assetId: asset.id });
-      mocks.crypto.randomUUID.mockReturnValue(face.id);
-      mocks.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(face));
-      mocks.search.searchFaces.mockResolvedValue([getForFaceSearch(face, 0.7)]);
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
-      mocks.person.refreshFaces.mockResolvedValue();
+      expect(deps.person.refreshFaces).toHaveBeenCalledWith([], [photo.faces[0].id], []);
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+      expect(deps.person.reassignFace).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
 
-      await sut.handleDetectFaces({ id: asset.id });
+    it('inserts new faces while dropping unmatched prior faces', specCase_68);
+    async function specCase_68() {
+      const photoId = newUuid();
+      const shiftedBox = { boundingBoxX1: 210, boundingBoxX2: 310, boundingBoxY1: 210, boundingBoxY2: 310 };
+      const freshFace = AssetFaceFactory.create({ assetId: photoId, ...shiftedBox });
+      const photo = AssetFactory.from({ id: photoId }).face().file({ type: AssetFileType.Preview }).exif().build();
+      deps.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(freshFace));
+      deps.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(photo));
+      deps.crypto.randomUUID.mockReturnValue(freshFace.id);
+      deps.person.refreshFaces.mockResolvedValue();
 
-      expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
-        [expect.objectContaining({ id: face.id, assetId: asset.id })],
-        [],
-        [{ faceId: face.id, embedding: '[1, 2, 3, 4]' }],
-      );
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.FacialRecognition, data: { id: face.id } }]);
-      expect(mocks.person.reassignFace).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
+      await service.handleDetectFaces({ id: photo.id });
 
-    it('should delete an existing face not among the new detected faces', async () => {
-      const asset = AssetFactory.from().face().file({ type: AssetFileType.Preview }).exif().build();
-      mocks.machineLearning.detectFaces.mockResolvedValue({ faces: [], imageHeight: 500, imageWidth: 400 });
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
-
-      await sut.handleDetectFaces({ id: asset.id });
-
-      expect(mocks.person.refreshFaces).toHaveBeenCalledWith([], [asset.faces[0].id], []);
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFace).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
-
-    it('should add new face and delete an existing face not among the new detected faces', async () => {
-      const assetId = newUuid();
-      const face = AssetFaceFactory.create({
-        assetId,
-        boundingBoxX1: 200,
-        boundingBoxX2: 300,
-        boundingBoxY1: 200,
-        boundingBoxY2: 300,
-      });
-      const asset = AssetFactory.from({ id: assetId }).face().file({ type: AssetFileType.Preview }).exif().build();
-      mocks.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(face));
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
-      mocks.crypto.randomUUID.mockReturnValue(face.id);
-      mocks.person.refreshFaces.mockResolvedValue();
-
-      await sut.handleDetectFaces({ id: asset.id });
-
-      expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
-        [expect.objectContaining({ id: face.id, assetId: asset.id })],
-        [asset.faces[0].id],
-        [{ faceId: face.id, embedding: '[1, 2, 3, 4]' }],
-      );
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.FacialRecognition, data: { id: face.id } }]);
-      expect(mocks.person.reassignFace).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
-
+      const addedFaces = [expect.objectContaining({ id: freshFace.id, assetId: photo.id })];
+      const removedIds = [photo.faces[0].id];
+      const embeddings = [{ faceId: freshFace.id, embedding: '[1, 2, 3, 4]' }];
+      expect(deps.person.refreshFaces).toHaveBeenCalledWith(addedFaces, removedIds, embeddings);
+      expect(deps.job.queueAll).toHaveBeenCalledWith([{ name: JobName.FacialRecognition, data: { id: freshFace.id } }]);
+      expect(deps.person.reassignFace).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
     it.each([true, false])(
       'keeps an unmatched imported face and still adds the new one (imported=%s)',
       async (imported) => {
@@ -3959,45 +3856,47 @@ describe(PersonService.name, () => {
       });
     });
 
-    it('should add embedding to matching metadata face', async () => {
-      const face = AssetFaceFactory.create({ sourceType: SourceType.Exif });
-      const asset = AssetFactory.from().face(face).file({ type: AssetFileType.Preview }).exif().build();
-      mocks.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(face));
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
-      mocks.person.refreshFaces.mockResolvedValue();
-      mocks.assetJob.getOwnerId.mockResolvedValue(asset.ownerId);
-
-      await sut.handleDetectFaces({ id: asset.id });
-
-      expect(mocks.person.refreshFaces).toHaveBeenCalledWith([], [], [{ faceId: face.id, embedding: '[1, 2, 3, 4]' }]);
+    it('attaches a fresh embedding to an overlapping EXIF face and schedules merge refresh', specCase_69);
+    async function specCase_69() {
+      const exifFace = AssetFaceFactory.create({ sourceType: SourceType.Exif });
+      const photo = AssetFactory.from().face(exifFace).file({ type: AssetFileType.Preview }).exif().build();
+      deps.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(exifFace));
+      deps.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(photo));
+      deps.person.refreshFaces.mockResolvedValue();
+      deps.assetJob.getOwnerId.mockResolvedValue(photo.ownerId);
+      await service.handleDetectFaces({ id: photo.id });
+      const emptyInserts: unknown[] = [];
+      const emptyDeletes: string[] = [];
+      const updatedEmbeds = [{ faceId: exifFace.id, embedding: '[1, 2, 3, 4]' }];
+      expect(deps.person.refreshFaces).toHaveBeenCalledWith(emptyInserts, emptyDeletes, updatedEmbeds);
       // FL-1790: a face found again has a new embedding, so the owner's stored pairs are measured again
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([
-        { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: asset.ownerId } },
+      expect(deps.job.queueOutsideRun).toHaveBeenCalledWith([
+        { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: photo.ownerId } },
       ]);
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFace).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+      expect(deps.person.reassignFace).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
 
-    it('should not add embedding to non-matching metadata face', async () => {
-      const assetId = newUuid();
-      const face = AssetFaceFactory.create({ assetId, sourceType: SourceType.Exif });
-      const asset = AssetFactory.from({ id: assetId }).file({ type: AssetFileType.Preview }).exif().build();
-      mocks.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(face));
-      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
-      mocks.crypto.randomUUID.mockReturnValue(face.id);
+    it('creates a separate face when no existing EXIF face matches the detection', specCase_70);
+    async function specCase_70() {
+      const photoId = newUuid();
+      const exifFace = AssetFaceFactory.create({ assetId: photoId, sourceType: SourceType.Exif });
+      const photo = AssetFactory.from({ id: photoId }).file({ type: AssetFileType.Preview }).exif().build();
+      deps.machineLearning.detectFaces.mockResolvedValue(getAsDetectedFace(exifFace));
+      deps.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(photo));
+      deps.crypto.randomUUID.mockReturnValue(exifFace.id);
 
-      await sut.handleDetectFaces({ id: asset.id });
+      await service.handleDetectFaces({ id: photo.id });
 
-      expect(mocks.person.refreshFaces).toHaveBeenCalledWith(
-        [expect.objectContaining({ id: face.id, assetId: asset.id })],
-        [],
-        [{ faceId: face.id, embedding: '[1, 2, 3, 4]' }],
-      );
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.FacialRecognition, data: { id: face.id } }]);
-      expect(mocks.person.reassignFace).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
+      const createdExif = [expect.objectContaining({ id: exifFace.id, assetId: photo.id })];
+      const noneRemoved: string[] = [];
+      const exifEmbeds = [{ faceId: exifFace.id, embedding: '[1, 2, 3, 4]' }];
+      expect(deps.person.refreshFaces).toHaveBeenCalledWith(createdExif, noneRemoved, exifEmbeds);
+      expect(deps.job.queueAll).toHaveBeenCalledWith([{ name: JobName.FacialRecognition, data: { id: exifFace.id } }]);
+      expect(deps.person.reassignFace).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
 
     it('requests and persists inline eye scores for both new and matched faces', async () => {
       const existingFace = AssetFaceFactory.create({
@@ -4128,9 +4027,9 @@ describe(PersonService.name, () => {
         [{ faceId: newFaceId, embedding: '[1, 2, 3, 4]' }],
       );
     });
-  });
-
-  describe('handleRecognizeFaces', () => {
+  }
+  describe('face recognition job (handleRecognizeFaces)', suiteBlock_71);
+  function suiteBlock_71() {
     it('honors a manual correction observed at acceptance even for a forced queued recognition', async () => {
       const asset = AssetFactory.create();
       const face = AssetFaceFactory.create({ assetId: asset.id });
@@ -4185,217 +4084,162 @@ describe(PersonService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 
-    it('should skip if face does not exist', async () => {
-      expect(await sut.handleRecognizeFaces({ id: 'unknown-face' })).toBe(JobStatus.Skipped);
+    it.each([
+      {
+        label: 'face record is absent',
+        prepare: () => 'unknown-face',
+      },
+      {
+        label: 'face has no linked asset',
+        prepare: () => {
+          const detached = AssetFaceFactory.create();
+          mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(detached, null));
+          return detached.id;
+        },
+      },
+      {
+        label: 'face is already assigned to a person',
+        prepare: () => {
+          const photo = AssetFactory.create();
+          const assigned = AssetFaceFactory.from({ assetId: photo.id }).person().build();
+          mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(assigned, photo));
+          return assigned.id;
+        },
+      },
+    ])('skips recognition when $label', async ({ prepare }) => {
+      const faceId = prepare();
 
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-      expect(mocks.person.create).not.toHaveBeenCalled();
+      await expect(service.handleRecognizeFaces({ id: faceId })).resolves.toBe(JobStatus.Skipped);
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+      expect(deps.person.create).not.toHaveBeenCalled();
     });
 
-    it('should skip if face does not have asset', async () => {
-      const face = AssetFaceFactory.create();
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(face, null));
+    it('matches the closest existing person and triggers merge-candidate refresh', specCase_72);
+    async function specCase_72() {
+      const photo = AssetFactory.create();
+      const queryFace = AssetFaceFactory.create({ assetId: photo.id });
+      const unassignedNeighbor = AssetFaceFactory.create();
+      const closestMatch = AssetFaceFactory.from().person({ ownerId: photo.ownerId }).build();
+      const fartherMatch = AssetFaceFactory.from().person({ ownerId: photo.ownerId }).build();
 
-      expect(await sut.handleRecognizeFaces({ id: face.id })).toBe(JobStatus.Skipped);
-
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-      expect(mocks.person.create).not.toHaveBeenCalled();
-    });
-
-    it('should skip if face already has an assigned person', async () => {
-      const asset = AssetFactory.create();
-      const face = AssetFaceFactory.from({ assetId: asset.id }).person().build();
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(face, asset));
-
-      expect(await sut.handleRecognizeFaces({ id: face.id })).toBe(JobStatus.Skipped);
-
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-      expect(mocks.person.create).not.toHaveBeenCalled();
-    });
-
-    it('should match existing person', async () => {
-      const asset = AssetFactory.create();
-
-      const [noPerson1, noPerson2, primaryFace, face] = [
-        AssetFaceFactory.create({ assetId: asset.id }),
-        AssetFaceFactory.create(),
-        AssetFaceFactory.from().person({ ownerId: asset.ownerId }).build(),
-        AssetFaceFactory.from().person({ ownerId: asset.ownerId }).build(),
-      ];
-
-      const faces = [
-        getForFaceSearch(noPerson1, 0),
-        getForFaceSearch(primaryFace, 0.2),
-        getForFaceSearch(noPerson2, 0.3),
-        getForFaceSearch(face, 0.4),
-      ];
-
-      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
-      mocks.search.searchFaces.mockResolvedValue(faces);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(noPerson1, asset));
-      mocks.person.getByGroupId.mockResolvedValue(primaryFace.person!);
-      mocks.person.create.mockResolvedValue(primaryFace.person!);
-
-      await sut.handleRecognizeFaces({ id: noPerson1.id });
-
-      // FL-1790: a recognized face asks for the owner's merge suggestions to be worked out again
-      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([
-        { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: asset.ownerId } },
+      deps.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
+      deps.search.searchFaces.mockResolvedValue([
+        getForFaceSearch(queryFace, 0),
+        getForFaceSearch(closestMatch, 0.2),
+        getForFaceSearch(unassignedNeighbor, 0.3),
+        getForFaceSearch(fartherMatch, 0.4),
       ]);
-      expect(mocks.person.create).not.toHaveBeenCalled();
+      deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(queryFace, photo));
+      deps.person.getByGroupId.mockResolvedValue(closestMatch.person!);
+      deps.person.create.mockResolvedValue(closestMatch.person!);
+      await service.handleRecognizeFaces({ id: queryFace.id });
+      // FL-1790: a recognized face asks for the owner's merge suggestions to be worked out again
+      expect(deps.job.queueOutsideRun).toHaveBeenCalledWith([
+        { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: photo.ownerId } },
+      ]);
+      expect(deps.person.create).not.toHaveBeenCalled();
       // joining a person who exists runs alongside other faces, without the creation lock
-      expect(mocks.person.lockPersonCreation).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).toHaveBeenCalledTimes(1);
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: expect.arrayContaining([noPerson1.id]),
-        newPersonGroupId: primaryFace.person!.personGroupId,
+      expect(deps.person.lockPersonCreation).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).toHaveBeenCalledTimes(1);
+      const includeQuery = {
+        faceIds: expect.arrayContaining([queryFace.id]),
+        newPersonGroupId: closestMatch.person!.personGroupId,
         onlyUndecided: true,
-      });
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: expect.not.arrayContaining([face.id]),
-        newPersonGroupId: primaryFace.person!.personGroupId,
+      };
+      const excludeFarther = {
+        faceIds: expect.not.arrayContaining([fartherMatch.id]),
+        newPersonGroupId: closestMatch.person!.personGroupId,
         onlyUndecided: true,
-      });
-    });
-
-    it('should match existing person if their birth date is unknown', async () => {
-      const asset = AssetFactory.create();
-      const [noPerson, face, faceWithBirthDate] = [
-        AssetFaceFactory.create({ assetId: asset.id }),
-        AssetFaceFactory.from().person({ ownerId: asset.ownerId }).build(),
-        AssetFaceFactory.from().person({ ownerId: asset.ownerId, birthDate: newDate() }).build(),
-      ];
-
-      const faces = [
-        getForFaceSearch(noPerson, 0),
-        getForFaceSearch(face, 0.2),
-        getForFaceSearch(faceWithBirthDate, 0.3),
-      ];
-
-      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
-      mocks.search.searchFaces.mockResolvedValue(faces);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(noPerson, asset));
-      mocks.person.getByGroupId.mockResolvedValue(face.person!);
-      mocks.person.create.mockResolvedValue(face.person!);
-
-      await sut.handleRecognizeFaces({ id: noPerson.id });
-
-      expect(mocks.person.create).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).toHaveBeenCalledTimes(1);
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: expect.arrayContaining([noPerson.id]),
-        newPersonGroupId: face.person!.personGroupId,
-        onlyUndecided: true,
-      });
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: expect.not.arrayContaining([face.id]),
-        newPersonGroupId: face.person!.personGroupId,
-        onlyUndecided: true,
-      });
-    });
-
-    it('should match existing person if their birth date is before file creation', async () => {
-      const asset = AssetFactory.create();
-      const [noPerson, face, faceWithBirthDate] = [
-        AssetFaceFactory.create({ assetId: asset.id }),
-        AssetFaceFactory.from().person({ ownerId: asset.ownerId }).build(),
-        AssetFaceFactory.from().person({ ownerId: asset.ownerId, birthDate: newDate() }).build(),
-      ];
-
-      const faces = [
-        getForFaceSearch(noPerson, 0),
-        getForFaceSearch(faceWithBirthDate, 0.2),
-        getForFaceSearch(face, 0.3),
-      ];
-
-      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
-      mocks.search.searchFaces.mockResolvedValue(faces);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(noPerson, asset));
-      mocks.person.getByGroupId.mockResolvedValue(faceWithBirthDate.person!);
-      mocks.person.create.mockResolvedValue(face.person!);
-
-      await sut.handleRecognizeFaces({ id: noPerson.id });
-
-      expect(mocks.person.create).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).toHaveBeenCalledTimes(1);
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: expect.arrayContaining([noPerson.id]),
-        newPersonGroupId: faceWithBirthDate.person!.personGroupId,
-        onlyUndecided: true,
-      });
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: expect.not.arrayContaining([face.id]),
-        newPersonGroupId: faceWithBirthDate.person!.personGroupId,
-        onlyUndecided: true,
-      });
-    });
-
-    it('should create a new person if the face is a core point with no person', async () => {
-      const asset = AssetFactory.create();
-      const [noPerson1, noPerson2] = [AssetFaceFactory.create({ assetId: asset.id }), AssetFaceFactory.create()];
-      const person = PersonFactory.create();
-
-      const faces = [getForFaceSearch(noPerson1, 0), getForFaceSearch(noPerson2, 0.3)];
-
-      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
-      mocks.search.searchFaces.mockResolvedValue(faces);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(noPerson1, asset));
-      mocks.person.createGroup.mockResolvedValue(PersonGroupFactory.create({ id: person.personGroupId }));
-      mocks.person.create.mockResolvedValue(person);
-
-      await sut.handleRecognizeFaces({ id: noPerson1.id });
-
-      expect(mocks.person.createGroup).toHaveBeenCalledWith(asset.ownerId);
+      };
+      expect(deps.person.reassignFaces).toHaveBeenCalledWith(includeQuery);
+      expect(deps.person.reassignFaces).toHaveBeenCalledWith(excludeFarther);
+    }
+    const birthDateMatchCases = [
+      { scenario: 'birth date is unknown', datedCloser: false },
+      { scenario: 'birth date precedes asset creation', datedCloser: true },
+    ];
+    for (const { scenario, datedCloser } of birthDateMatchCases) {
+      it(`matches an existing person when their ${scenario}`, runBirthDateMatchCase);
+      async function runBirthDateMatchCase() {
+        const photo = AssetFactory.create();
+        const queryFace = AssetFaceFactory.create({ assetId: photo.id });
+        const undatedFace = AssetFaceFactory.from().person({ ownerId: photo.ownerId }).build();
+        const datedFace = AssetFaceFactory.from().person({ ownerId: photo.ownerId, birthDate: newDate() }).build();
+        const preferred = datedCloser ? datedFace : undatedFace;
+        const secondary = datedCloser ? undatedFace : datedFace;
+        deps.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
+        deps.search.searchFaces.mockResolvedValue([
+          getForFaceSearch(queryFace, 0),
+          getForFaceSearch(preferred, 0.2),
+          getForFaceSearch(secondary, 0.3),
+        ]);
+        deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(queryFace, photo));
+        deps.person.getByGroupId.mockResolvedValue(preferred.person!);
+        deps.person.create.mockResolvedValue(undatedFace.person!);
+        await service.handleRecognizeFaces({ id: queryFace.id });
+        expect(deps.person.create).not.toHaveBeenCalled();
+        expect(deps.person.reassignFaces).toHaveBeenCalledTimes(1);
+        const expectedInc = {
+          faceIds: expect.arrayContaining([queryFace.id]),
+          newPersonGroupId: preferred.person!.personGroupId,
+          onlyUndecided: true,
+        };
+        const expectedExc = {
+          faceIds: expect.not.arrayContaining([undatedFace.id]),
+          newPersonGroupId: preferred.person!.personGroupId,
+          onlyUndecided: true,
+        };
+        expect(deps.person.reassignFaces).toHaveBeenCalledWith(expectedInc);
+        expect(deps.person.reassignFaces).toHaveBeenCalledWith(expectedExc);
+      }
+    }
+    it('acquires the creation lock and creates a new person for an unassigned core face', specCase_73);
+    async function specCase_73() {
+      const photo = AssetFactory.create();
+      const coreFace = AssetFaceFactory.create({ assetId: photo.id });
+      const neighbor = AssetFaceFactory.create();
+      const created = PersonFactory.create();
+      deps.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
+      deps.search.searchFaces.mockResolvedValue([getForFaceSearch(coreFace, 0), getForFaceSearch(neighbor, 0.3)]);
+      deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(coreFace, photo));
+      deps.person.createGroup.mockResolvedValue(PersonGroupFactory.create({ id: created.personGroupId }));
+      deps.person.create.mockResolvedValue(created);
+      await service.handleRecognizeFaces({ id: coreFace.id });
+      expect(deps.person.createGroup).toHaveBeenCalledWith(photo.ownerId);
       // creating waits for the cluster group's creation lock first, so a face recognised alongside it finds this person
-      expect(mocks.person.lockPersonCreation).toHaveBeenCalledOnce();
-      expect(mocks.person.lockPersonCreation.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.person.createGroup.mock.invocationCallOrder[0],
+      expect(deps.person.lockPersonCreation).toHaveBeenCalledOnce();
+      expect(deps.person.lockPersonCreation.mock.invocationCallOrder[0]).toBeLessThan(
+        deps.person.createGroup.mock.invocationCallOrder[0],
       );
-      expect(mocks.person.create).toHaveBeenCalledWith({
-        ownerId: asset.ownerId,
-        faceAssetId: noPerson1.id,
-        personGroupId: person.personGroupId,
+      expect(deps.person.create).toHaveBeenCalledWith({
+        ownerId: photo.ownerId,
+        faceAssetId: coreFace.id,
+        personGroupId: created.personGroupId,
       });
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: [noPerson1.id],
-        newPersonGroupId: person.personGroupId,
-        onlyUndecided: true,
+      const expectedAssign = { faceIds: [coreFace.id], newPersonGroupId: created.personGroupId, onlyUndecided: true };
+      expect(deps.person.reassignFaces).toHaveBeenCalledWith(expectedAssign);
+    }
+    it('joins the matched cross-user person group instead of creating a new group', specCase_74);
+    async function specCase_74() {
+      const photo = AssetFactory.create();
+      const queryFace = AssetFaceFactory.create({ assetId: photo.id });
+      const externalFace = AssetFaceFactory.from().person().build();
+      const sharedGroupId = externalFace.person!.personGroupId;
+      const localPerson = PersonFactory.create({ ownerId: photo.ownerId, personGroupId: sharedGroupId });
+      deps.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
+      deps.search.searchFaces.mockResolvedValue([getForFaceSearch(queryFace, 0), getForFaceSearch(externalFace, 0.2)]);
+      deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(queryFace, photo));
+      deps.person.create.mockResolvedValue(localPerson);
+      await service.handleRecognizeFaces({ id: queryFace.id });
+      expect(deps.person.createGroup).not.toHaveBeenCalled();
+      expect(deps.person.create).toHaveBeenCalledWith({
+        ownerId: photo.ownerId,
+        faceAssetId: queryFace.id,
+        personGroupId: sharedGroupId,
       });
-    });
-
-    it('should create a person in the matched group when the match belongs to another user', async () => {
-      const asset = AssetFactory.create();
-      const [noPerson, otherOwnerFace] = [
-        AssetFaceFactory.create({ assetId: asset.id }),
-        AssetFaceFactory.from().person().build(),
-      ];
-      const person = PersonFactory.create({
-        ownerId: asset.ownerId,
-        personGroupId: otherOwnerFace.person!.personGroupId,
-      });
-
-      const faces = [getForFaceSearch(noPerson, 0), getForFaceSearch(otherOwnerFace, 0.2)];
-
-      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
-      mocks.search.searchFaces.mockResolvedValue(faces);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(noPerson, asset));
-      mocks.person.create.mockResolvedValue(person);
-
-      await sut.handleRecognizeFaces({ id: noPerson.id });
-
-      expect(mocks.person.createGroup).not.toHaveBeenCalled();
-      expect(mocks.person.create).toHaveBeenCalledWith({
-        ownerId: asset.ownerId,
-        faceAssetId: noPerson.id,
-        personGroupId: otherOwnerFace.person!.personGroupId,
-      });
-      expect(mocks.person.reassignFaces).toHaveBeenCalledWith({
-        faceIds: [noPerson.id],
-        newPersonGroupId: otherOwnerFace.person!.personGroupId,
-        onlyUndecided: true,
-      });
-    });
-
+      const expectedAssign = { faceIds: [queryFace.id], newPersonGroupId: sharedGroupId, onlyUndecided: true };
+      expect(deps.person.reassignFaces).toHaveBeenCalledWith(expectedAssign);
+    }
     it('should not make a face on a Locked photo the thumbnail of a person it creates (FL-53)', async () => {
       const asset = AssetFactory.create({ visibility: AssetVisibility.Locked });
       const [lockedFace, otherOwnerFace] = [
@@ -4473,63 +4317,63 @@ describe(PersonService.name, () => {
       },
     );
 
-    it('should not queue face with no matches', async () => {
-      const asset = AssetFactory.create();
-      const face = AssetFaceFactory.create({ assetId: asset.id });
-      const faces = [getForFaceSearch(face, 0)];
+    it('leaves isolated faces unassigned without queueing follow-up work', specCase_75);
+    async function specCase_75() {
+      const photo = AssetFactory.create();
+      const soloFace = AssetFaceFactory.create({ assetId: photo.id });
 
-      mocks.search.searchFaces.mockResolvedValue(faces);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(face, asset));
-      mocks.person.create.mockResolvedValue(PersonFactory.create());
+      deps.search.searchFaces.mockResolvedValue([getForFaceSearch(soloFace, 0)]);
+      deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(soloFace, photo));
+      deps.person.create.mockResolvedValue(PersonFactory.create());
 
-      await sut.handleRecognizeFaces({ id: face.id });
+      await service.handleRecognizeFaces({ id: soloFace.id });
 
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.search.searchFaces).toHaveBeenCalledTimes(1);
-      expect(mocks.person.create).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.search.searchFaces).toHaveBeenCalledTimes(1);
+      expect(deps.person.create).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
 
-    it('should defer non-core faces to end of queue', async () => {
-      const asset = AssetFactory.create();
-      const [noPerson1, noPerson2] = [AssetFaceFactory.create({ assetId: asset.id }), AssetFaceFactory.create()];
+    it('defers non-core faces to the back of the recognition queue', specCase_76);
+    async function specCase_76() {
+      const photo = AssetFactory.create();
+      const candidate = AssetFaceFactory.create({ assetId: photo.id });
+      const neighbor = AssetFaceFactory.create();
 
-      const faces = [getForFaceSearch(noPerson1, 0), getForFaceSearch(noPerson2, 0.4)];
+      deps.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 3 } } });
+      deps.search.searchFaces.mockResolvedValue([getForFaceSearch(candidate, 0), getForFaceSearch(neighbor, 0.4)]);
+      deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(candidate, photo));
+      deps.person.create.mockResolvedValue(PersonFactory.create());
 
-      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 3 } } });
-      mocks.search.searchFaces.mockResolvedValue(faces);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(noPerson1, asset));
-      mocks.person.create.mockResolvedValue(PersonFactory.create());
+      await service.handleRecognizeFaces({ id: candidate.id });
 
-      await sut.handleRecognizeFaces({ id: noPerson1.id });
+      const deferredJob = { name: JobName.FacialRecognition, data: { id: candidate.id, deferred: true } };
+      expect(deps.job.queue).toHaveBeenCalledWith(deferredJob);
+      expect(deps.search.searchFaces).toHaveBeenCalledTimes(1);
+      expect(deps.person.create).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.FacialRecognition,
-        data: { id: noPerson1.id, deferred: true },
-      });
-      expect(mocks.search.searchFaces).toHaveBeenCalledTimes(1);
-      expect(mocks.person.create).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
+    it('drops deferred non-core faces when a second search finds no matching person', specCase_77);
+    async function specCase_77() {
+      const photo = AssetFactory.create();
+      const candidate = AssetFaceFactory.create({ assetId: photo.id });
+      const neighbor = AssetFaceFactory.create();
 
-    it('should not assign person to deferred non-core face with no matching person', async () => {
-      const asset = AssetFactory.create();
-      const [noPerson1, noPerson2] = [AssetFaceFactory.create({ assetId: asset.id }), AssetFaceFactory.create()];
+      deps.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 3 } } });
+      deps.search.searchFaces
+        .mockResolvedValueOnce([getForFaceSearch(candidate, 0), getForFaceSearch(neighbor, 0.4)])
+        .mockResolvedValueOnce([]);
+      deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(candidate, photo));
+      deps.person.create.mockResolvedValue(PersonFactory.create());
 
-      const faces = [getForFaceSearch(noPerson1, 0), getForFaceSearch(noPerson2, 0.4)];
+      await service.handleRecognizeFaces({ id: candidate.id, deferred: true });
 
-      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 3 } } });
-      mocks.search.searchFaces.mockResolvedValueOnce(faces).mockResolvedValueOnce([]);
-      mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(noPerson1, asset));
-      mocks.person.create.mockResolvedValue(PersonFactory.create());
-
-      await sut.handleRecognizeFaces({ id: noPerson1.id, deferred: true });
-
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.search.searchFaces).toHaveBeenCalledTimes(2);
-      expect(mocks.person.create).not.toHaveBeenCalled();
-      expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
-    });
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.search.searchFaces).toHaveBeenCalledTimes(2);
+      expect(deps.person.create).not.toHaveBeenCalled();
+      expect(deps.person.reassignFaces).not.toHaveBeenCalled();
+    }
 
     it('defers and debounces merge-candidate refreshes via afterJobCommit during queued facial recognition', async () => {
       const asset = AssetFactory.create();
@@ -4716,34 +4560,41 @@ describe(PersonService.name, () => {
       expect(mocks.search.searchFaces).toHaveBeenCalledTimes(1);
       expect(execution.adoptions).toHaveLength(0);
     });
-  });
-
-  describe('getStatistics', () => {
-    it('should get correct number of person', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
+  }
+  describe('person asset statistics (getStatistics)', suiteBlock_78);
+  function suiteBlock_78() {
+    it('returns photo, video, and total asset counts for an accessible person', specCase_79);
+    async function specCase_79() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      mocks.person.getByGroupId.mockResolvedValue(target);
       mocks.person.getStatistics.mockResolvedValue({ assets: 3, photos: 2, videos: 1 });
-      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([person.personGroupId]));
-      await expect(sut.getStatistics(auth, person.personGroupId)).resolves.toEqual({ assets: 3, photos: 2, videos: 1 });
-      expect(mocks.person.getStatistics).toHaveBeenCalledWith(person.personGroupId, auth.user.id, {
-        othersRulesViewerId: auth.user.id,
+      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([target.personGroupId]));
+      const stats = await sut.getStatistics(caller, target.personGroupId);
+      expect(stats).toEqual({ assets: 3, photos: 2, videos: 1 });
+      expect(mocks.person.getStatistics).toHaveBeenCalledWith(target.personGroupId, caller.user.id, {
+        othersRulesViewerId: caller.user.id,
       });
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
+      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(
+        caller.user.id,
+        new Set([target.personGroupId]),
+      );
+    }
+    it('rejects statistics lookup when the caller lacks owner access', specCase_80);
+    async function specCase_80() {
+      const caller = AuthFactory.create();
+      const target = PersonFactory.create();
+      mocks.person.getByGroupId.mockResolvedValue(target);
+      await expect(sut.getStatistics(caller, target.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(
+        caller.user.id,
+        new Set([target.personGroupId]),
+      );
+    }
+  }
 
-    it('should require person.read permission', async () => {
-      const auth = AuthFactory.create();
-      const person = PersonFactory.create();
-
-      mocks.person.getByGroupId.mockResolvedValue(person);
-      await expect(sut.getStatistics(auth, person.personGroupId)).rejects.toBeInstanceOf(NotFoundException);
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-  });
-
-  describe('a person suppressed while the session is locked (owner decision, September 22, 2026)', () => {
+  describe('a person suppressed while the session is locked (owner decision, September 22, 2026)', suiteBlock_81);
+  function suiteBlock_81() {
     const lockedAuth = (personGroupId: string) => {
       const auth = AuthFactory.create();
       return {
@@ -4853,7 +4704,8 @@ describe(PersonService.name, () => {
       ]);
     });
 
-    it('works normally once the session is unlocked', async () => {
+    it('works normally once the session is unlocked', specCase_82);
+    async function specCase_82() {
       const person = PersonFactory.create();
       const { hiddenContent, ...unlocked } = lockedAuth(person.personGroupId);
       const auth = { ...unlocked, hideNsfwAssets: undefined, suppressedContent: hiddenContent };
@@ -4863,35 +4715,40 @@ describe(PersonService.name, () => {
       await expect(sut.getById(auth, person.personGroupId)).resolves.toEqual(
         expect.objectContaining({ id: person.personGroupId }),
       );
-      expect(mocks.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
-    });
-  });
+      expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([person.personGroupId]));
+    }
+  }
 
-  describe('mapFace', () => {
-    it('should map a face', () => {
-      const user = UserFactory.create();
-      const auth = AuthFactory.create({ id: user.id });
-      const person = PersonFactory.create({ ownerId: user.id });
-      const face = AssetFaceFactory.from().person(person).build();
+  describe('face DTO mapping (mapFaces)', suiteBlock_83);
+  function suiteBlock_83() {
+    it('serializes face geometry, metadata, and nested person DTO', specCase_84);
+    function specCase_84() {
+      const owner = UserFactory.create();
+      const caller = AuthFactory.create({ id: owner.id });
+      const subject = PersonFactory.create({ ownerId: owner.id });
+      const detected = AssetFaceFactory.from().person(subject).build();
 
-      expect(mapFaces(getForAssetFace(face), auth)).toEqual({
-        boundingBoxX1: 100,
-        boundingBoxX2: 200,
-        boundingBoxY1: 100,
-        boundingBoxY2: 200,
-        id: face.id,
-        imageHeight: 500,
-        imageWidth: 400,
-        sourceType: SourceType.MachineLearning,
-        revision: face.updateId,
+      const dto = mapFaces(getForAssetFace(detected), caller);
+      const [x1, x2, y1, y2, imgH, imgW] = [100, 200, 100, 200, 500, 400];
+      expect(dto).toEqual({
+        boundingBoxX1: x1,
+        boundingBoxX2: x2,
+        boundingBoxY1: y1,
+        boundingBoxY2: y2,
+        imageHeight: imgH,
+        imageWidth: imgW,
+        id: detected.id,
+        sourceType: detected.sourceType,
+        revision: detected.updateId,
         correctedAt: null,
         hiddenAt: null,
-        person: mapPerson(person),
+        person: mapPerson(subject),
       });
-    });
-
-    it('should not map person if person is null', () => {
-      expect(mapFaces(getForAssetFace(AssetFaceFactory.create()), AuthFactory.create()).person).toBeNull();
-    });
-  });
-});
+    }
+    it('maps person to null when the face has no assigned person', specCase_85);
+    function specCase_85() {
+      const dto = mapFaces(getForAssetFace(AssetFaceFactory.create()), AuthFactory.create());
+      expect(dto.person).toBeNull();
+    }
+  }
+}

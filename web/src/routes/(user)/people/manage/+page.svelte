@@ -1,19 +1,6 @@
 <script lang="ts">
-  import { Route } from '$lib/route';
-  import PeopleInfiniteScroll from '../PeopleInfiniteScroll.svelte';
-  import { goto } from '$app/navigation';
-  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
-  import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
-  import Dialog from '$lib/components/frameleaf/Dialog.svelte';
-  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
-  import Theme from '$lib/components/frameleaf/Theme.svelte';
-  import ManagePersonCard from '$lib/components/frameleaf/people/ManagePersonCard.svelte';
-  import { filterPeopleByName, isUnnamedPerson, sortPeopleForManage } from '$lib/frameleaf/people';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { eventManager } from '$lib/managers/event-manager.svelte';
-  import { handleError } from '$lib/utils/handle-error';
   import { getAllPeople, updatePeople, type PersonResponseDto } from '@frameleaf/sdk';
-  import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
+  import { Icon, Theme as UiTheme, themeManager, toastManager } from '@frameleaf/ui';
   import {
     mdiAccountOffOutline,
     mdiAccountOutline,
@@ -27,280 +14,312 @@
   import { onDestroy, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { SvelteMap } from 'svelte/reactivity';
+  import { goto } from '$app/navigation';
+  import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
+  import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import Theme from '$lib/components/frameleaf/Theme.svelte';
+  import ManagePersonCard from '$lib/components/frameleaf/people/ManagePersonCard.svelte';
+  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import { filterPeopleByName, isUnnamedPerson, sortPeopleForManage } from '$lib/frameleaf/people';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
+  import { Route } from '$lib/route';
+  import { handleError } from '$lib/utils/handle-error';
+  import PeopleInfiniteScroll from '../PeopleInfiniteScroll.svelte';
   import type { PageData } from './$types';
 
-  const { data }: { data: PageData } = $props();
-  const theme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
-  let blocked = $state(false);
-  let people = $derived(blocked ? [] : data.people.people);
-  let nextPage = $state(untrack(() => (data.people.hasNextPage ? 2 : null)));
-  const overrides = new SvelteMap<string, boolean>();
-  let saving = $state(false);
-  let loadingAll = $state(false);
-  let pageFailed = $state(false);
-  /**
-   * Hidden people confirmed by saves on this page, on top of the server's count. The summary
-   * covers everyone (the server's `total`/`hidden`) until every page is loaded, then counts the
-   * loaded list itself.
-   */
-  let savedHiddenDelta = $state(0);
-  let failedCount = $state(0);
-  let search = $state('');
-  let confirmLeave = $state(false);
-  let status = $state('');
-  let retired = false;
-  let pageRequest: AbortController | undefined;
-  let pageLoad: Promise<void> | undefined;
-  let allLoad: Promise<boolean> | undefined;
-  let saveRequest: AbortController | undefined;
-  const ownerId = untrack(() => (authManager.authenticated ? authManager.user.id : undefined));
+  interface ManagePeopleProps {
+    data: PageData;
+  }
 
-  const retire = () => {
-    blocked = true;
-    pageRequest?.abort();
-    saveRequest?.abort();
-    people = [];
-    nextPage = null;
-    overrides.clear();
-    failedCount = 0;
-    pageFailed = false;
-    loadingAll = false;
-    confirmLeave = false;
-    status = '';
-  };
-  const stopAccess = eventManager.on({
-    SessionLocked: retire,
+  const { data }: ManagePeopleProps = $props();
+
+  const resolvedTheme = $derived(themeManager.value === UiTheme.Dark ? 'dark' : 'light');
+  const initialUserId = untrack(() => (authManager.authenticated ? authManager.user.id : undefined));
+
+  let accessRevoked = $state(false);
+  let loadedPeople = $derived(accessRevoked ? [] : data.people.people);
+  let upcomingPage = $state<number | null>(untrack(() => (data.people.hasNextPage ? 2 : null)));
+  const draftVisibility = new SvelteMap<string, boolean>();
+
+  let isSaving = $state(false);
+  let isLoadingRemaining = $state(false);
+  let pageLoadFailed = $state(false);
+  let persistedHiddenOffset = $state(0);
+  let unconfirmedErrors = $state(0);
+  let filterText = $state('');
+  let showDiscardDialog = $state(false);
+  let liveAnnouncement = $state('');
+
+  let destroyed = false;
+  let activePageAbort: AbortController | undefined;
+  let activeSaveAbort: AbortController | undefined;
+  let inFlightPageLoad: Promise<void> | undefined;
+  let inFlightFullLoad: Promise<boolean> | undefined;
+
+  function lockDownView() {
+    accessRevoked = true;
+    activePageAbort?.abort();
+    activeSaveAbort?.abort();
+    loadedPeople = [];
+    upcomingPage = null;
+    draftVisibility.clear();
+    unconfirmedErrors = 0;
+    pageLoadFailed = false;
+    isLoadingRemaining = false;
+    showDiscardDialog = false;
+    liveAnnouncement = '';
+  }
+
+  const detachAccessListeners = eventManager.on({
+    SessionLocked: lockDownView,
     SessionAccessChanged: ({ isElevated }) => {
       if (!isElevated) {
-        retire();
+        lockDownView();
       }
     },
-    UserPinCodeReset: retire,
-    AuthLogout: retire,
-    SessionDelete: retire,
-    AuthUserLoaded: (user) => {
-      if (user.id !== ownerId) {
-        retire();
+    UserPinCodeReset: lockDownView,
+    AuthLogout: lockDownView,
+    SessionDelete: lockDownView,
+    AuthUserLoaded: (account) => {
+      if (account.id !== initialUserId) {
+        lockDownView();
       }
     },
-  });
-  $effect(() => {
-    const currentId = authManager.authenticated ? authManager.user.id : undefined;
-    if (ownerId && currentId !== ownerId) {
-      retire();
-    }
-  });
-  onDestroy(() => {
-    retired = true;
-    retire();
-    stopAccess();
   });
 
-  const rows = $derived(sortPeopleForManage(filterPeopleByName(people, search)));
-  const pending = $derived(overrides.size);
-  const draftHiddenDelta = $derived.by(() => {
-    let delta = 0;
-    for (const isHidden of overrides.values()) {
-      delta += isHidden ? 1 : -1;
+  $effect(() => {
+    const activeUserId = authManager.authenticated ? authManager.user.id : undefined;
+    if (initialUserId && activeUserId !== initialUserId) {
+      lockDownView();
     }
-    return delta;
   });
-  const totalCount = $derived(nextPage === null ? people.length : Math.max(data.people.total, people.length));
-  const hiddenCount = $derived(
-    nextPage === null
-      ? people.filter((person) => overrides.get(person.id) ?? person.isHidden).length
-      : Math.min(totalCount, Math.max(0, data.people.hidden + savedHiddenDelta + draftHiddenDelta)),
+
+  onDestroy(() => {
+    destroyed = true;
+    lockDownView();
+    detachAccessListeners();
+  });
+
+  const sortedRows = $derived(sortPeopleForManage(filterPeopleByName(loadedPeople, filterText)));
+  const pendingCount = $derived(draftVisibility.size);
+  const isBusy = $derived(isSaving || isLoadingRemaining);
+
+  const pendingHiddenDelta = $derived.by(() => {
+    let shift = 0;
+    for (const hidden of draftVisibility.values()) {
+      shift += hidden ? 1 : -1;
+    }
+    return shift;
+  });
+
+  const totalPeopleCount = $derived(
+    upcomingPage === null ? loadedPeople.length : Math.max(data.people.total, loadedPeople.length),
   );
-  const busy = $derived(saving || loadingAll);
-  const leave = () => {
-    if (saving) {
+
+  const hiddenPeopleCount = $derived(
+    upcomingPage === null
+      ? loadedPeople.filter((item) => draftVisibility.get(item.id) ?? item.isHidden).length
+      : Math.min(totalPeopleCount, Math.max(0, data.people.hidden + persistedHiddenOffset + pendingHiddenDelta)),
+  );
+
+  function requestExit() {
+    if (isSaving) {
       return;
     }
-    if (pending) {
-      confirmLeave = true;
+    if (pendingCount > 0) {
+      showDiscardDialog = true;
     } else {
       void goto(Route.people());
     }
-  };
-  const setHiddenOverride = (person: PersonResponseDto, isHidden: boolean) => {
-    if (blocked || busy) {
+  }
+
+  function applyDraftVisibility(person: PersonResponseDto, nextHidden: boolean) {
+    if (accessRevoked || isBusy) {
       return;
     }
-    if (isHidden === person.isHidden) {
-      overrides.delete(person.id);
+    if (nextHidden === person.isHidden) {
+      draftVisibility.delete(person.id);
     } else {
-      overrides.set(person.id, isHidden);
+      draftVisibility.set(person.id, nextHidden);
     }
-  };
-  const toggle = (person: PersonResponseDto, hidden: boolean) => {
-    if (blocked || busy) {
+  }
+
+  function togglePersonCard(person: PersonResponseDto, currentlyHidden: boolean) {
+    if (accessRevoked || isBusy) {
       return;
     }
-    setHiddenOverride(person, !hidden);
-    const name = isUnnamedPerson(person) ? $t('unnamed_person') : person.name;
-    status = $t(hidden ? 'frameleaf_people_will_be_shown' : 'frameleaf_people_will_be_hidden', { values: { name } });
-  };
-  /**
-   * Hide all / Hide unnamed / Show all apply to everyone, as ManagePeople.jsx:56-84 does: the
-   * remaining pages are read first (keeping every draft), then the shortcut drafts a change for
-   * each person. Nothing is drafted when a page fails to load; Retry picks the load up again.
-   */
-  const batch = async (action: 'hide' | 'unnamed' | 'show') => {
-    if (blocked || busy) {
+    applyDraftVisibility(person, !currentlyHidden);
+    const displayName = isUnnamedPerson(person) ? $t('unnamed_person') : person.name;
+    liveAnnouncement = $t(currentlyHidden ? 'frameleaf_people_will_be_shown' : 'frameleaf_people_will_be_hidden', {
+      values: { name: displayName },
+    });
+  }
+
+  async function applyBulkShortcut(mode: 'hide' | 'unnamed' | 'show') {
+    if (accessRevoked || isBusy) {
       return;
     }
-    if (!(await loadAllPages())) {
+    if (!(await ensureAllPagesLoaded())) {
       return;
     }
-    for (const person of people) {
-      if (action !== 'unnamed' || isUnnamedPerson(person)) {
-        setHiddenOverride(person, action !== 'show');
+    for (const person of loadedPeople) {
+      if (mode !== 'unnamed' || isUnnamedPerson(person)) {
+        applyDraftVisibility(person, mode !== 'show');
       }
     }
-    status = $t(
-      action === 'show'
+    liveAnnouncement = $t(
+      mode === 'show'
         ? 'frameleaf_people_shown_draft'
-        : action === 'unnamed'
+        : mode === 'unnamed'
           ? 'frameleaf_people_unnamed_draft'
           : 'frameleaf_people_hidden_draft',
     );
-  };
-  const reset = () => {
-    if (blocked || busy) {
-      return;
-    }
-    overrides.clear();
-    failedCount = 0;
-    status = $t('frameleaf_people_changes_reverted');
-  };
+  }
 
-  const handleSaveVisibility = async () => {
-    if (blocked || retired || busy || !pending) {
+  function clearDrafts() {
+    if (accessRevoked || isBusy) {
       return;
     }
-    saving = true;
-    failedCount = 0;
-    const request = new AbortController();
-    saveRequest = request;
-    const changed = Array.from(overrides, ([id, isHidden]) => ({ id, isHidden }));
+    draftVisibility.clear();
+    unconfirmedErrors = 0;
+    liveAnnouncement = $t('frameleaf_people_changes_reverted');
+  }
+
+  async function commitVisibilityChanges() {
+    if (accessRevoked || destroyed || isBusy || pendingCount === 0) {
+      return;
+    }
+
+    isSaving = true;
+    unconfirmedErrors = 0;
+    const controller = new AbortController();
+    activeSaveAbort = controller;
+    const updates = Array.from(draftVisibility, ([id, isHidden]) => ({ id, isHidden }));
+
     try {
-      const results = await updatePeople({ peopleUpdateDto: { people: changed } }, { signal: request.signal });
-      if (request.signal.aborted || retired) {
+      const outcomes = await updatePeople({ peopleUpdateDto: { people: updates } }, { signal: controller.signal });
+      if (controller.signal.aborted || destroyed) {
         return;
       }
-      const successful = new Set(results.filter(({ success }) => success).map(({ id }) => id));
-      const confirmed = changed.filter(({ id }) => successful.has(id));
-      for (const { id, isHidden } of confirmed) {
-        const person = people.find((person) => person.id === id);
-        if (person) {
-          person.isHidden = isHidden;
+
+      const succeededIds = new Set(outcomes.filter(({ success }) => success).map(({ id }) => id));
+      const applied = updates.filter(({ id }) => succeededIds.has(id));
+
+      for (const { id, isHidden } of applied) {
+        const match = loadedPeople.find((item) => item.id === id);
+        if (match) {
+          match.isHidden = isHidden;
         }
-        overrides.delete(id);
-        savedHiddenDelta += isHidden ? 1 : -1;
+        draftVisibility.delete(id);
+        persistedHiddenOffset += isHidden ? 1 : -1;
       }
-      failedCount = changed.length - confirmed.length;
-      if (confirmed.length > 0) {
-        toastManager.primary($t('visibility_changed', { values: { count: confirmed.length } }));
+
+      unconfirmedErrors = updates.length - applied.length;
+      if (applied.length > 0) {
+        toastManager.primary($t('visibility_changed', { values: { count: applied.length } }));
       }
-      if (!failedCount) {
+      if (unconfirmedErrors === 0) {
         await goto(Route.people());
       }
     } catch (error) {
-      if (!request.signal.aborted && !retired) {
-        failedCount = changed.length;
-        handleError(error, $t('errors.unable_to_change_visibility', { values: { count: changed.length } }));
+      if (!controller.signal.aborted && !destroyed) {
+        unconfirmedErrors = updates.length;
+        handleError(error, $t('errors.unable_to_change_visibility', { values: { count: updates.length } }));
       }
     } finally {
-      if (saveRequest === request) {
-        saving = false;
-        saveRequest = undefined;
+      if (activeSaveAbort === controller) {
+        isSaving = false;
+        activeSaveAbort = undefined;
       }
     }
-  };
-  /** Reads the next page; a call while one is in flight shares it rather than asking again. */
-  const loadNextPage = (): Promise<void> => {
-    if (pageLoad) {
-      return pageLoad;
-    }
-    if (!nextPage || blocked || retired) {
-      return Promise.resolve();
-    }
-    const load = readNextPage(nextPage);
-    pageLoad = load;
-    void load.finally(() => {
-      if (pageLoad === load) {
-        pageLoad = undefined;
-      }
-    });
-    return load;
-  };
-  /**
-   * Reads every remaining page; false when a page failed or the page was retired meanwhile. A call
-   * while a run is going shares that run.
-   */
-  const loadAllPages = (): Promise<boolean> => {
-    if (nextPage === null) {
-      return Promise.resolve(!blocked && !retired);
-    }
-    allLoad ??= (async () => {
-      loadingAll = true;
-      pageFailed = false;
-      try {
-        while (nextPage !== null && !pageFailed && !blocked && !retired) {
-          await loadNextPage();
-        }
-        return nextPage === null && !pageFailed && !blocked && !retired;
-      } finally {
-        loadingAll = false;
-        allLoad = undefined;
-      }
-    })();
-    return allLoad;
-  };
-  // "Find a person" searches everyone, so a search reads the remaining pages.
-  $effect(() => {
-    if (search.trim() && nextPage !== null && !pageFailed && !blocked) {
-      untrack(() => void loadAllPages());
-    }
-  });
-  const readNextPage = async (page: number) => {
-    const request = new AbortController();
-    pageRequest = request;
-    pageFailed = false;
+  }
+
+  async function fetchSinglePage(pageNumber: number) {
+    const controller = new AbortController();
+    activePageAbort = controller;
+    pageLoadFailed = false;
+
     try {
-      const result = await getAllPeople({ withHidden: true, page }, { signal: request.signal });
-      if (request.signal.aborted || retired) {
+      const response = await getAllPeople({ withHidden: true, page: pageNumber }, { signal: controller.signal });
+      if (controller.signal.aborted || destroyed) {
         return;
       }
-      const existing = new Set(people.map(({ id }) => id));
-      const added = result.people.filter(({ id }) => {
-        if (existing.has(id)) {
+
+      const knownIds = new Set(loadedPeople.map(({ id }) => id));
+      const newRecords = response.people.filter(({ id }) => {
+        if (knownIds.has(id)) {
           return false;
         }
-        existing.add(id);
+        knownIds.add(id);
         return true;
       });
-      people = people.concat(added);
-      nextPage = result.hasNextPage ? page + 1 : null;
+
+      loadedPeople = [...loadedPeople, ...newRecords];
+      upcomingPage = response.hasNextPage ? pageNumber + 1 : null;
     } catch (error) {
-      if (!request.signal.aborted && !retired) {
-        pageFailed = true;
+      if (!controller.signal.aborted && !destroyed) {
+        pageLoadFailed = true;
         handleError(error, $t('errors.failed_to_load_people'));
       }
     } finally {
-      if (pageRequest === request) {
-        pageRequest = undefined;
+      if (activePageAbort === controller) {
+        activePageAbort = undefined;
       }
     }
-  };
+  }
+
+  function loadNextPage(): Promise<void> {
+    if (inFlightPageLoad) {
+      return inFlightPageLoad;
+    }
+    if (!upcomingPage || accessRevoked || destroyed) {
+      return Promise.resolve();
+    }
+    const task = fetchSinglePage(upcomingPage);
+    inFlightPageLoad = task;
+    void task.finally(() => {
+      if (inFlightPageLoad === task) {
+        inFlightPageLoad = undefined;
+      }
+    });
+    return task;
+  }
+
+  function ensureAllPagesLoaded(): Promise<boolean> {
+    if (upcomingPage === null) {
+      return Promise.resolve(!accessRevoked && !destroyed);
+    }
+    inFlightFullLoad ??= (async () => {
+      isLoadingRemaining = true;
+      pageLoadFailed = false;
+      try {
+        while (upcomingPage !== null && !pageLoadFailed && !accessRevoked && !destroyed) {
+          await loadNextPage();
+        }
+        return upcomingPage === null && !pageLoadFailed && !accessRevoked && !destroyed;
+      } finally {
+        isLoadingRemaining = false;
+        inFlightFullLoad = undefined;
+      }
+    })();
+    return inFlightFullLoad;
+  }
+
+  $effect(() => {
+    if (filterText.trim() && upcomingPage !== null && !pageLoadFailed && !accessRevoked) {
+      untrack(() => void ensureAllPagesLoaded());
+    }
+  });
 </script>
 
 <UserPageLayout>
-  <Theme {theme}>
+  <Theme theme={resolvedTheme}>
     <section class="pm-page" aria-label={$t('frameleaf_people_choose_who_appears')}>
       <header class="pm-header">
         <div class="pm-title">
-          <FrameleafButton label={$t('frameleaf_people_back')} onclick={leave} disabled={saving}>
+          <FrameleafButton label={$t('frameleaf_people_back')} onclick={requestExit} disabled={isSaving}>
             <Icon icon={mdiArrowLeft} size="18" />
           </FrameleafButton>
           <div>
@@ -308,128 +327,159 @@
             <p>{$t('frameleaf_people_manage_description')}</p>
           </div>
         </div>
-        {#if !blocked}
+
+        {#if !accessRevoked}
           <div class="pm-toolbar">
             <input
               type="search"
               aria-label={$t('frameleaf_people_find_a_person')}
               placeholder={$t('frameleaf_people_find_a_person')}
-              bind:value={search}
+              bind:value={filterText}
             />
             <div class="pm-batches" role="group" aria-label={$t('frameleaf_people_visibility_shortcuts')}>
-              <FrameleafButton disabled={busy || totalCount === 0} onclick={() => void batch('hide')}
-                ><Icon icon={mdiEyeOffOutline} size="18" />{$t('frameleaf_people_hide_all')}</FrameleafButton
+              <FrameleafButton
+                disabled={isBusy || totalPeopleCount === 0}
+                onclick={() => void applyBulkShortcut('hide')}
               >
-              <FrameleafButton disabled={busy || totalCount === 0} onclick={() => void batch('unnamed')}
-                ><Icon icon={mdiAccountOffOutline} size="18" />{$t('frameleaf_people_hide_unnamed')}</FrameleafButton
+                <Icon icon={mdiEyeOffOutline} size="18" />{$t('frameleaf_people_hide_all')}
+              </FrameleafButton>
+              <FrameleafButton
+                disabled={isBusy || totalPeopleCount === 0}
+                onclick={() => void applyBulkShortcut('unnamed')}
               >
-              <FrameleafButton disabled={busy || totalCount === 0} onclick={() => void batch('show')}
-                ><Icon icon={mdiEyeOutline} size="18" />{$t('frameleaf_people_show_all')}</FrameleafButton
+                <Icon icon={mdiAccountOffOutline} size="18" />{$t('frameleaf_people_hide_unnamed')}
+              </FrameleafButton>
+              <FrameleafButton
+                disabled={isBusy || totalPeopleCount === 0}
+                onclick={() => void applyBulkShortcut('show')}
               >
-              <FrameleafButton disabled={busy || !pending} label={$t('reset_people_visibility')} onclick={reset}
-                ><Icon icon={mdiRestore} size="18" />{$t('reset')}</FrameleafButton
+                <Icon icon={mdiEyeOutline} size="18" />{$t('frameleaf_people_show_all')}
+              </FrameleafButton>
+              <FrameleafButton
+                disabled={isBusy || pendingCount === 0}
+                label={$t('reset_people_visibility')}
+                onclick={clearDrafts}
               >
+                <Icon icon={mdiRestore} size="18" />{$t('reset')}
+              </FrameleafButton>
             </div>
           </div>
         {/if}
       </header>
-      {#if blocked}
+
+      {#if accessRevoked}
         <p role="status">{$t('frameleaf_people_access_changed')}</p>
         <FrameleafButton onclick={() => location.reload()}>{$t('reload')}</FrameleafButton>
       {:else}
         <p class="pm-summary">
           {$t('frameleaf_people_manage_summary', {
-            values: { shown: totalCount - hiddenCount, hidden: hiddenCount },
+            values: { shown: totalPeopleCount - hiddenPeopleCount, hidden: hiddenPeopleCount },
           })}
         </p>
+
         <div class="pm-grid">
           <PeopleInfiniteScroll
-            people={rows}
-            hasNextPage={nextPage !== null && !search.trim() && !pageFailed}
+            people={sortedRows}
+            hasNextPage={upcomingPage !== null && !filterText.trim() && !pageLoadFailed}
             {loadNextPage}
             managed
           >
             {#snippet children({ person })}
-              {@const hidden = overrides.get(person.id) ?? person.isHidden}
-              {@const changed = hidden !== person.isHidden}
-              <ManagePersonCard {person} {hidden} {changed} disabled={busy} onToggle={() => toggle(person, hidden)} />
+              {@const isHidden = draftVisibility.get(person.id) ?? person.isHidden}
+              {@const isModified = isHidden !== person.isHidden}
+              <ManagePersonCard
+                {person}
+                hidden={isHidden}
+                changed={isModified}
+                disabled={isBusy}
+                onToggle={() => togglePersonCard(person, isHidden)}
+              />
             {/snippet}
           </PeopleInfiniteScroll>
         </div>
-        {#if rows.length === 0}
-          <!-- FL-1457 (FL-1412 M13): the one empty-page pattern. -->
+
+        {#if sortedRows.length === 0}
           <EmptyState
-            icon={search.trim() ? mdiAccountSearchOutline : mdiAccountOutline}
-            message={$t(search.trim() ? 'frameleaf_people_no_match' : 'frameleaf_people_none_to_manage')}
+            icon={filterText.trim() ? mdiAccountSearchOutline : mdiAccountOutline}
+            message={$t(filterText.trim() ? 'frameleaf_people_no_match' : 'frameleaf_people_none_to_manage')}
           />
         {/if}
-        {#if pageFailed}
+
+        {#if pageLoadFailed}
           <div role="alert">
             <p>{$t('errors.failed_to_load_people')}</p>
             <FrameleafButton onclick={loadNextPage}>{$t('retry')}</FrameleafButton>
           </div>
         {/if}
+
         <footer class="pm-footer">
           <div>
-            {#if failedCount}<p role="alert">
-                {$t('errors.unable_to_change_visibility', { values: { count: failedCount } })}
-              </p>{/if}
-            <span class="pm-pending" role="status" aria-live="polite"
-              >{(loadingAll && $t('frameleaf_people_loading_everyone')) ||
-                status ||
-                $t(pending ? 'frameleaf_people_pending_changes' : 'frameleaf_people_no_pending_changes', {
-                  values: { count: pending },
-                })}</span
-            >
+            {#if unconfirmedErrors > 0}
+              <p role="alert">
+                {$t('errors.unable_to_change_visibility', { values: { count: unconfirmedErrors } })}
+              </p>
+            {/if}
+            <span class="pm-pending" role="status" aria-live="polite">
+              {(isLoadingRemaining && $t('frameleaf_people_loading_everyone')) ||
+                liveAnnouncement ||
+                $t(pendingCount > 0 ? 'frameleaf_people_pending_changes' : 'frameleaf_people_no_pending_changes', {
+                  values: { count: pendingCount },
+                })}
+            </span>
           </div>
+
           <div class="pm-footer-actions">
-            <FrameleafButton disabled={saving} onclick={leave}>{$t('cancel')}</FrameleafButton>
-            <FrameleafButton variant="primary" disabled={busy || !pending} onclick={handleSaveVisibility}>
+            <FrameleafButton disabled={isSaving} onclick={requestExit}>{$t('cancel')}</FrameleafButton>
+            <FrameleafButton
+              variant="primary"
+              disabled={isBusy || pendingCount === 0}
+              onclick={commitVisibilityChanges}
+            >
               <Icon icon={mdiCheck} size="18" />
               {$t(
-                saving
+                isSaving
                   ? 'frameleaf_settings_draft_saving'
-                  : failedCount
+                  : unconfirmedErrors > 0
                     ? 'retry'
-                    : pending
+                    : pendingCount > 0
                       ? 'frameleaf_people_save_changes_count'
                       : 'frameleaf_settings_draft_save',
-                { values: { count: pending } },
+                { values: { count: pendingCount } },
               )}
             </FrameleafButton>
           </div>
         </footer>
       {/if}
     </section>
-    <Dialog title={$t('frameleaf_people_discard_title')} closeLabel={$t('close')} bind:open={confirmLeave}>
-      <p class="pm-dialog-hint">{$t('frameleaf_people_discard_description', { values: { count: pending } })}</p>
+
+    <Dialog title={$t('frameleaf_people_discard_title')} closeLabel={$t('close')} bind:open={showDiscardDialog}>
+      <p class="pm-dialog-hint">{$t('frameleaf_people_discard_description', { values: { count: pendingCount } })}</p>
       <div class="pm-footer-actions">
-        <FrameleafButton onclick={() => (confirmLeave = false)}
-          >{$t('frameleaf_settings_draft_keep_editing')}</FrameleafButton
-        >
+        <FrameleafButton onclick={() => (showDiscardDialog = false)}>
+          {$t('frameleaf_settings_draft_keep_editing')}
+        </FrameleafButton>
         <FrameleafButton
           variant="primary"
           onclick={() => {
-            confirmLeave = false;
+            showDiscardDialog = false;
             void goto(Route.people());
-          }}>{$t('frameleaf_settings_draft_discard')}</FrameleafButton
+          }}
         >
+          {$t('frameleaf_settings_draft_discard')}
+        </FrameleafButton>
       </div>
     </Dialog>
   </Theme>
 </UserPageLayout>
 
 <style>
-  /* ManagePeople.jsx and people.css; existing services retain server authorization. */
   .pm-page {
     display: flex;
     flex-direction: column;
-    /* The page fills the scroll area (less the layout's own 8px above and below), so the sticky
-       Save bar rests on the window's bottom edge as in ManagePeople.jsx, not under the last row. */
     min-height: calc(100dvh - var(--fl-topbar-height) - var(--fl-space-4));
-    /* With the layout's own 8px, people.css's 32px. */
     padding: var(--fl-space-6) var(--fl-space-6) 0;
   }
+
   .pm-header {
     display: flex;
     align-items: center;
@@ -439,29 +489,33 @@
     padding-bottom: var(--fl-space-8);
     border-bottom: 1px solid var(--fl-border);
   }
+
   .pm-title {
     display: flex;
     align-items: flex-start;
     gap: var(--fl-space-4);
   }
+
   h1 {
     margin: 0;
     font-size: 24px;
     font-weight: 600;
   }
+
   .pm-title p {
     margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
   }
+
   .pm-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-3);
   }
+
   .pm-toolbar input {
     min-width: 0;
-    /* As tall as the Hide all / Show all buttons beside it. */
     min-height: var(--fl-control-height);
     padding: var(--fl-space-2) var(--fl-space-3);
     color: var(--fl-text);
@@ -469,22 +523,27 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
   }
+
   .pm-batches {
     display: flex;
     flex-wrap: wrap;
     gap: var(--fl-space-3) var(--fl-space-2);
   }
+
   .pm-summary {
     margin: var(--fl-space-5) 0 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
+
   .pm-dialog-hint {
     color: var(--fl-muted);
   }
+
   .pm-grid {
     padding: var(--fl-space-5) 0 110px; /* fl-tokens-allow: layout offset larger than the spacing scale */
   }
+
   .pm-footer {
     position: sticky;
     bottom: -8px;
@@ -499,47 +558,55 @@
     border-top: 1px solid var(--fl-border);
     z-index: 5;
   }
+
   .pm-pending {
     color: var(--fl-muted);
   }
+
   .pm-footer-actions {
     display: flex;
     gap: var(--fl-space-2);
   }
+
   @media (max-width: 700px) {
-    /* With the layout's own 8px, the 16px phone gutter. */
     .pm-page {
       padding: var(--fl-space-6) var(--fl-space-2) 0;
     }
+
     .pm-header {
       gap: var(--fl-space-5);
       padding-bottom: var(--fl-space-5);
     }
+
     .pm-title {
       gap: var(--fl-space-3);
     }
-    .pm-toolbar {
-      width: 100%;
-    }
-    .pm-toolbar input {
-      flex: 1 1 100%;
-    }
+
+    .pm-toolbar,
     .pm-batches {
       width: 100%;
     }
+
+    .pm-toolbar input {
+      flex: 1 1 100%;
+    }
+
     .pm-batches :global(button) {
       flex: 1 1 calc(50% - 4px);
       min-height: 44px;
     }
+
     .pm-grid {
       padding-bottom: 120px; /* fl-tokens-allow: layout offset larger than the spacing scale */
     }
+
     .pm-footer {
       flex-direction: column;
       align-items: stretch;
       margin-inline: calc(-1 * var(--fl-space-2));
       padding: var(--fl-space-3) var(--fl-space-2);
     }
+
     .pm-footer-actions :global(button) {
       flex: 1;
       min-height: 44px;

@@ -480,7 +480,6 @@ RUN node studio/tools/engine.mjs prepare && \
 FROM sdk AS web
 
 COPY ./packages/ui ./packages/ui/
-COPY ./packages/justified-layout-wasm ./packages/justified-layout-wasm/
 
 COPY ./web/package.json ./web/package.json
 RUN --mount=type=cache,id=pnpm,target=/buildcache/pnpm-store pnpm --filter 'frameleaf-web...' install --frozen-lockfile
@@ -598,8 +597,8 @@ COPY --from=server /output/server-pruned ./server
 COPY --from=server /output/server-pruned/resources/library-import/frameleaf-import-rename /usr/local/bin/frameleaf-import-rename
 COPY --from=web /usr/src/app/web/build /build/www
 COPY --from=cli /output/cli-pruned ./cli
-COPY --from=plugins /usr/src/app/packages/plugin-core/dist /build/plugins/immich-plugin-core/dist
-COPY --from=plugins /usr/src/app/packages/plugin-core/manifest.json /build/plugins/immich-plugin-core/manifest.json
+COPY --from=plugins /usr/src/app/packages/plugin-core/dist /build/plugins/frameleaf-plugin-core/dist
+COPY --from=plugins /usr/src/app/packages/plugin-core/manifest.json /build/plugins/frameleaf-plugin-core/manifest.json
 # FL-294: `frameleaf` is the CLI; `immich` stays on PATH as its deprecated alias
 RUN ln -s ../../cli/bin/frameleaf server/bin/frameleaf && ln -s ../../cli/bin/immich server/bin/immich
 COPY --from=icloud-bridge /icloud-bridge /usr/local/bin/icloud-bridge

@@ -163,7 +163,7 @@ it('updates all timeline dates and moves the existing asset to its new month aft
     fileCreatedAt: { ...january },
   });
   manager.upsertAssets([original]);
-  const stored = manager.months[0].getFirstAsset();
+  const stored = manager.months[0].getFirstAsset()!;
   const update = Object.freeze({
     ...original,
     ratio: 2,
@@ -193,7 +193,7 @@ it('removes stale people, tags and stack metadata through real timeline upserts'
     stack: { id: 'stack', assetCount: 2, primaryAssetId: 'primary' },
   });
   manager.upsertAssets([original]);
-  const stored = manager.months[0].getFirstAsset();
+  const stored = manager.months[0].getFirstAsset()!;
   manager.upsertAssets([{ ...original, tags: ['one'], people: [], stack: null }]);
   expect(stored.tags).toEqual(['one']);
   expect(stored.people).toEqual([]);

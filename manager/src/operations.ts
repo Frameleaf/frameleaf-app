@@ -2264,8 +2264,11 @@ export class Operations {
       FRAMELEAF_MANAGER_ORIGIN: installation.origin,
       FRAMELEAF_MANAGER_INSTALLATION: config.media.deploymentId,
       FRAMELEAF_IMPORT_MANAGER_OPERATION_ID: config.media.operationId,
-      ...(source.environment.IMMICH_MEDIA_LOCATION
-        ? { IMMICH_MEDIA_LOCATION: source.environment.IMMICH_MEDIA_LOCATION }
+      ...(source.environment.FRAMELEAF_MEDIA_LOCATION ?? source.environment.IMMICH_MEDIA_LOCATION
+        ? {
+            FRAMELEAF_MEDIA_LOCATION:
+              source.environment.FRAMELEAF_MEDIA_LOCATION ?? source.environment.IMMICH_MEDIA_LOCATION,
+          }
         : {}),
     };
     // Dedicated CLI container can read every reviewed media mapping, but cannot mutate any media.

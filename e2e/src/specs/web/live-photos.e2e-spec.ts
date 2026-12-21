@@ -130,7 +130,7 @@ test('reviews a separated Live Photo, confirms its link and plays motion after r
     await badge.focus();
     await page.keyboard.press('Enter');
     await expect(badge).toHaveAttribute('aria-pressed', 'true');
-    const motion = page.locator('#immich-asset-viewer video');
+    const motion = page.locator('#frameleaf-asset-viewer video');
     await expect(motion).toBeVisible();
     await expect.poll(() => motion.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0);
   });

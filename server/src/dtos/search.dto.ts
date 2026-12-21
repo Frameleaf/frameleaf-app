@@ -20,23 +20,59 @@ import { MIN_APPROXIMATE_YEAR } from 'src/utils/date.js';
 import { MEDIA_KINDS } from 'src/utils/media-kinds.js';
 import { isoDatetimeToDate, nonEmptyPartial, stringToBool } from 'src/validation.js';
 
+// ============================================================================
+// History Metadata & Reusable Schema Builders
+// ============================================================================
+
 const ADDED_V3_2 = new HistoryBuilder().added('v3.2.0').getExtensions();
 
-// fields deprecated in favor of the structured filter tree
+/** Metadata for flat fields deprecated in favor of the structured filter tree. */
 const DEPRECATED_FLAT_FIELD = {
   ...new HistoryBuilder().added('v1').stable('v2').deprecated('v3.2.0').getExtensions(),
   deprecated: true,
 };
 
 /**
- * FL-58: the flat `petIds` twin of `personIds`. It arrives after the structured filter, so it is born
- * deprecated in favour of `filter.petIds`; being marked deprecated is also what makes
- * `withShapeExclusivity` reject it next to `filter`, exactly as it rejects `personIds`.
+ * FL-58: flat `petIds` twin of `personIds`. Introduced alongside the structured filter as deprecated
+ * in favor of `filter.petIds`, so `withShapeExclusivity` rejects mixing it with `filter`.
  */
 const FLAT_PET_IDS_FIELD = {
   ...new HistoryBuilder().added('v3.2.0').deprecated('v3.2.0').getExtensions(),
   deprecated: true,
 };
+
+const doubleNumber = () => z.number().meta({ format: 'double' });
+const nonEmptyList = <T extends z.ZodType>(item: T) => z.array(item).min(1);
+const pageSizeField = () => z.int().min(1).max(1000).optional().describe('Number of results to return');
+
+const deprecatedBoolField = (description: string) =>
+  z.boolean().optional().describe(description).meta(DEPRECATED_FLAT_FIELD);
+const deprecatedDateField = (description: string) =>
+  isoDatetimeToDate.optional().describe(description).meta(DEPRECATED_FLAT_FIELD);
+const deprecatedNullableStringField = (description: string) =>
+  z.string().nullable().optional().describe(description).meta(DEPRECATED_FLAT_FIELD);
+const deprecatedStringField = (description: string, trim = false) =>
+  (trim ? z.string().trim() : z.string()).optional().describe(description).meta(DEPRECATED_FLAT_FIELD);
+const deprecatedUuidListField = (description: string) =>
+  z.array(z.uuidv4()).optional().describe(description).meta(DEPRECATED_FLAT_FIELD);
+
+const enumFilterSchema = <T extends z.core.util.EnumLike>(values: z.ZodEnum<T>, id: string) =>
+  nonEmptyPartial({
+    eq: values,
+    ne: values,
+    in: nonEmptyList(values),
+    notIn: nonEmptyList(values),
+  }).meta({ id });
+
+/**
+ * Query-string boolean wrapper for `@Query()` endpoints: parses `"true"` / `"false"` strings
+ * while preserving the source field's OpenAPI description and history metadata.
+ */
+const asQueryBoolean = (field: z.ZodType) => stringToBool.optional().meta({ ...z.globalRegistry.get(field) });
+
+// ============================================================================
+// Legacy Flat Search Base Schemas
+// ============================================================================
 
 const BaseSearchSchema = z.object({
   libraryScope: LibraryViewScopeSchema.optional(),
@@ -44,34 +80,34 @@ const BaseSearchSchema = z.object({
   suppressedOnly: z.boolean().optional().describe('Return only suppressed content. Requires an elevated session.'),
   libraryId: z.uuidv4().nullish().describe('Library ID to filter by').meta(DEPRECATED_FLAT_FIELD),
   type: AssetTypeSchema.optional().meta(DEPRECATED_FLAT_FIELD),
-  isEncoded: z.boolean().optional().describe('Filter by encoded status').meta(DEPRECATED_FLAT_FIELD),
-  isFavorite: z.boolean().optional().describe('Filter by favorite status').meta(DEPRECATED_FLAT_FIELD),
-  isMotion: z.boolean().optional().describe('Filter by motion photo status').meta(DEPRECATED_FLAT_FIELD),
-  isOffline: z.boolean().optional().describe('Filter by offline status').meta(DEPRECATED_FLAT_FIELD),
+  isEncoded: deprecatedBoolField('Filter by encoded status'),
+  isFavorite: deprecatedBoolField('Filter by favorite status'),
+  isMotion: deprecatedBoolField('Filter by motion photo status'),
+  isOffline: deprecatedBoolField('Filter by offline status'),
   visibility: AssetVisibilitySchema.optional().meta(DEPRECATED_FLAT_FIELD),
-  createdBefore: isoDatetimeToDate.optional().describe('Filter by creation date (before)').meta(DEPRECATED_FLAT_FIELD),
-  createdAfter: isoDatetimeToDate.optional().describe('Filter by creation date (after)').meta(DEPRECATED_FLAT_FIELD),
-  updatedBefore: isoDatetimeToDate.optional().describe('Filter by update date (before)').meta(DEPRECATED_FLAT_FIELD),
-  updatedAfter: isoDatetimeToDate.optional().describe('Filter by update date (after)').meta(DEPRECATED_FLAT_FIELD),
-  trashedBefore: isoDatetimeToDate.optional().describe('Filter by trash date (before)').meta(DEPRECATED_FLAT_FIELD),
-  trashedAfter: isoDatetimeToDate.optional().describe('Filter by trash date (after)').meta(DEPRECATED_FLAT_FIELD),
-  takenBefore: isoDatetimeToDate.optional().describe('Filter by taken date (before)').meta(DEPRECATED_FLAT_FIELD),
-  takenAfter: isoDatetimeToDate.optional().describe('Filter by taken date (after)').meta(DEPRECATED_FLAT_FIELD),
-  city: z.string().nullable().optional().describe('Filter by city name').meta(DEPRECATED_FLAT_FIELD),
-  state: z.string().nullable().optional().describe('Filter by state/province name').meta(DEPRECATED_FLAT_FIELD),
-  country: z.string().nullable().optional().describe('Filter by country name').meta(DEPRECATED_FLAT_FIELD),
-  make: z.string().nullable().optional().describe('Filter by camera make').meta(DEPRECATED_FLAT_FIELD),
-  model: z.string().nullable().optional().describe('Filter by camera model').meta(DEPRECATED_FLAT_FIELD),
-  lensModel: z.string().nullable().optional().describe('Filter by lens model').meta(DEPRECATED_FLAT_FIELD),
-  isNotInAlbum: z.boolean().optional().describe('Filter assets not in any album').meta(DEPRECATED_FLAT_FIELD),
-  personIds: z.array(z.uuidv4()).optional().describe('Filter by person IDs').meta(DEPRECATED_FLAT_FIELD),
+  createdBefore: deprecatedDateField('Filter by creation date (before)'),
+  createdAfter: deprecatedDateField('Filter by creation date (after)'),
+  updatedBefore: deprecatedDateField('Filter by update date (before)'),
+  updatedAfter: deprecatedDateField('Filter by update date (after)'),
+  trashedBefore: deprecatedDateField('Filter by trash date (before)'),
+  trashedAfter: deprecatedDateField('Filter by trash date (after)'),
+  takenBefore: deprecatedDateField('Filter by taken date (before)'),
+  takenAfter: deprecatedDateField('Filter by taken date (after)'),
+  city: deprecatedNullableStringField('Filter by city name'),
+  state: deprecatedNullableStringField('Filter by state/province name'),
+  country: deprecatedNullableStringField('Filter by country name'),
+  make: deprecatedNullableStringField('Filter by camera make'),
+  model: deprecatedNullableStringField('Filter by camera model'),
+  lensModel: deprecatedNullableStringField('Filter by lens model'),
+  isNotInAlbum: deprecatedBoolField('Filter assets not in any album'),
+  personIds: deprecatedUuidListField('Filter by person IDs'),
   petIds: z
     .array(z.uuidv4())
     .optional()
     .describe("Filter by the caller's own pet IDs (confirmed pet observations only)")
     .meta(FLAT_PET_IDS_FIELD),
   tagIds: z.array(z.uuidv4()).nullish().describe('Filter by tag IDs').meta(DEPRECATED_FLAT_FIELD),
-  albumIds: z.array(z.uuidv4()).optional().describe('Filter by album IDs').meta(DEPRECATED_FLAT_FIELD),
+  albumIds: deprecatedUuidListField('Filter by album IDs'),
   rating: z
     .int()
     .min(1)
@@ -88,36 +124,33 @@ const BaseSearchSchema = z.object({
         .getExtensions(),
       deprecated: true,
     }),
-  ocr: z.string().optional().describe('Filter by OCR text content').meta(DEPRECATED_FLAT_FIELD),
+  ocr: deprecatedStringField('Filter by OCR text content'),
 });
 
 const BaseSearchWithResultsSchema = BaseSearchSchema.extend({
-  withDeleted: z.boolean().optional().describe('Include deleted assets').meta(DEPRECATED_FLAT_FIELD),
+  withDeleted: deprecatedBoolField('Include deleted assets'),
   withExif: z.boolean().optional().describe('Include EXIF data in response'),
-  size: z.int().min(1).max(1000).optional().describe('Number of results to return'),
+  size: pageSizeField(),
 });
 
-/**
- * Large-asset search takes its filters as query parameters (`@Query()`), where a boolean arrives as the
- * string "true" or "false"; the body schemas' `z.boolean()` rejected it, so `withExif=true` was a 400.
- * Each boolean filter is read from its string here and keeps its own description and history, so the
- * OpenAPI document still says `boolean`.
- */
-const queryBoolean = (field: z.ZodType) => stringToBool.optional().meta({ ...z.globalRegistry.get(field) });
-const baseResults = BaseSearchWithResultsSchema.shape;
+const baseResultFields = BaseSearchWithResultsSchema.shape;
 
 const LargeAssetSearchSchema = BaseSearchWithResultsSchema.extend({
-  suppressedOnly: queryBoolean(baseResults.suppressedOnly),
-  isEncoded: queryBoolean(baseResults.isEncoded),
-  isFavorite: queryBoolean(baseResults.isFavorite),
-  isMotion: queryBoolean(baseResults.isMotion),
-  isOffline: queryBoolean(baseResults.isOffline),
-  isNotInAlbum: queryBoolean(baseResults.isNotInAlbum),
-  withDeleted: queryBoolean(baseResults.withDeleted),
-  withExif: queryBoolean(baseResults.withExif),
+  suppressedOnly: asQueryBoolean(baseResultFields.suppressedOnly),
+  isEncoded: asQueryBoolean(baseResultFields.isEncoded),
+  isFavorite: asQueryBoolean(baseResultFields.isFavorite),
+  isMotion: asQueryBoolean(baseResultFields.isMotion),
+  isOffline: asQueryBoolean(baseResultFields.isOffline),
+  isNotInAlbum: asQueryBoolean(baseResultFields.isNotInAlbum),
+  withDeleted: asQueryBoolean(baseResultFields.withDeleted),
+  withExif: asQueryBoolean(baseResultFields.withExif),
   minFileSize: z.coerce.number().int().min(0).optional().describe('Minimum file size in bytes'),
   size: z.coerce.number().int().min(1).max(1000).optional().describe('Number of results to return'),
 }).meta({ id: 'LargeAssetSearchDto' });
+
+// ============================================================================
+// Places, People, Landmarks & Suggestions
+// ============================================================================
 
 const SearchPlacesSchema = z
   .object({
@@ -135,8 +168,8 @@ const SearchPeopleSchema = z
 const PlacesResponseSchema = z
   .object({
     name: z.string().describe('Place name'),
-    latitude: z.number().meta({ format: 'double' }).describe('Latitude coordinate'),
-    longitude: z.number().meta({ format: 'double' }).describe('Longitude coordinate'),
+    latitude: doubleNumber().describe('Latitude coordinate'),
+    longitude: doubleNumber().describe('Longitude coordinate'),
     admin1name: z.string().optional().describe('Administrative level 1 name (state/province)'),
     admin2name: z.string().optional().describe('Administrative level 2 name (county/district)'),
     placeNamesLocalized: PlaceNamesLocalizedSchema.optional().describe(
@@ -146,8 +179,8 @@ const PlacesResponseSchema = z
   .meta({ id: 'PlacesResponseDto' });
 
 const SearchLandmarkResponseSchema = LandmarkSummarySchema.extend({
-  latitude: z.number().meta({ format: 'double' }).describe('Latitude of the landmark'),
-  longitude: z.number().meta({ format: 'double' }).describe('Longitude of the landmark'),
+  latitude: doubleNumber().describe('Latitude of the landmark'),
+  longitude: doubleNumber().describe('Longitude of the landmark'),
   radiusM: z
     .int()
     .min(0)
@@ -199,6 +232,10 @@ const SearchSuggestionRequestSchema = z
   })
   .meta({ id: 'SearchSuggestionRequestDto' });
 
+// ============================================================================
+// Structured Filter Primitives & Search Filter Tree
+// ============================================================================
+
 const IdFilterSchema = nonEmptyPartial({
   eq: z.uuidv4(),
   ne: z.uuidv4(),
@@ -210,78 +247,79 @@ const IdFilterNullableSchema = nonEmptyPartial({
 }).meta({ id: 'IdFilterNullable' });
 
 const IdsFilterSchema = nonEmptyPartial({
-  any: z.array(z.uuidv4()).min(1),
-  all: z.array(z.uuidv4()).min(1),
-  none: z.array(z.uuidv4()).min(1),
+  any: nonEmptyList(z.uuidv4()),
+  all: nonEmptyList(z.uuidv4()),
+  none: nonEmptyList(z.uuidv4()),
 }).meta({ id: 'IdsFilter' });
 
-const landmarkIds = z.array(z.string().regex(/^Q\d{1,18}$/)).min(1);
-const LandmarkIdsFilterSchema = nonEmptyPartial({ any: landmarkIds, none: landmarkIds }).meta({
-  id: 'LandmarkIdsFilter',
-});
+const wikidataIdList = nonEmptyList(z.string().regex(/^Q\d{1,18}$/));
+const LandmarkIdsFilterSchema = nonEmptyPartial({
+  any: wikidataIdList,
+  none: wikidataIdList,
+}).meta({ id: 'LandmarkIdsFilter' });
 
-// FL-1284: the capture kinds `asset_exif.mediaKinds` holds (`src/utils/media-kinds.ts`); a request enum only,
-// responses carry kinds as plain strings
+// FL-1284: capture kinds stored in `asset_exif.mediaKinds` (request enum; responses emit plain strings).
 const MediaKindSchema = z.enum(MEDIA_KINDS).meta({ id: 'MediaKind' });
 const mediaKindList = z.array(MediaKindSchema).min(1).max(MEDIA_KINDS.length);
-// strict, so a misspelt group is refused rather than dropped (which would widen the filter)
+
+// Strict so misspelled keys are rejected instead of stripped into a wider filter.
 const MediaKindsFilterSchema = z
   .strictObject({ any: mediaKindList, all: mediaKindList, none: mediaKindList })
   .partial()
-  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+  .refine((groups) => Object.values(groups).some((value) => value !== undefined), {
     message: 'At least one of the following fields is required: any, all, none',
   })
   .meta({ id: 'MediaKindsFilter' });
 
-const stringListShape = {
-  in: z.array(z.string()).min(1),
-  notIn: z.array(z.string()).min(1),
+const stringMembershipShape = {
+  in: nonEmptyList(z.string()),
+  notIn: nonEmptyList(z.string()),
 };
 
 const StringFilterSchema = nonEmptyPartial({
   eq: z.string(),
   ne: z.string(),
-  ...stringListShape,
+  ...stringMembershipShape,
 }).meta({ id: 'StringFilter' });
 
-const stringNullableShape = {
+const nullableStringShape = {
   eq: z.string().nullable(),
   ne: z.string().nullable(),
-  ...stringListShape,
+  ...stringMembershipShape,
 };
 
-const StringFilterNullableSchema = nonEmptyPartial(stringNullableShape).meta({ id: 'StringFilterNullable' });
+const StringFilterNullableSchema = nonEmptyPartial(nullableStringShape).meta({ id: 'StringFilterNullable' });
 
 const StringPatternFilterSchema = nonEmptyPartial({
-  ...stringNullableShape,
+  ...nullableStringShape,
   like: z.string().min(1),
   notLike: z.string().min(1),
   startsWith: z.string().min(1),
   endsWith: z.string().min(1),
 }).meta({ id: 'StringPatternFilter' });
 
-const numberRangeShape = {
-  lt: z.number().meta({ format: 'double' }),
-  lte: z.number().meta({ format: 'double' }),
-  gt: z.number().meta({ format: 'double' }),
-  gte: z.number().meta({ format: 'double' }),
-  in: z.array(z.number().meta({ format: 'double' })).min(1),
-  notIn: z.array(z.number().meta({ format: 'double' })).min(1),
+const numberComparisonShape = {
+  lt: doubleNumber(),
+  lte: doubleNumber(),
+  gt: doubleNumber(),
+  gte: doubleNumber(),
+  in: nonEmptyList(doubleNumber()),
+  notIn: nonEmptyList(doubleNumber()),
 };
 
 const NumberFilterSchema = nonEmptyPartial({
-  eq: z.number().meta({ format: 'double' }),
-  ne: z.number().meta({ format: 'double' }),
-  ...numberRangeShape,
+  eq: doubleNumber(),
+  ne: doubleNumber(),
+  ...numberComparisonShape,
 }).meta({ id: 'NumberFilter' });
 
 const NumberFilterNullableSchema = nonEmptyPartial({
-  eq: z.number().meta({ format: 'double' }).nullable(),
-  ne: z.number().meta({ format: 'double' }).nullable(),
-  ...numberRangeShape,
+  eq: doubleNumber().nullable(),
+  ne: doubleNumber().nullable(),
+  ...numberComparisonShape,
 }).meta({ id: 'NumberFilterNullable' });
 
-const dateRangeShape = {
+const dateComparisonShape = {
   gt: isoDatetimeToDate,
   gte: isoDatetimeToDate,
   lt: isoDatetimeToDate,
@@ -291,31 +329,23 @@ const dateRangeShape = {
 const DateFilterSchema = nonEmptyPartial({
   eq: isoDatetimeToDate,
   ne: isoDatetimeToDate,
-  ...dateRangeShape,
+  ...dateComparisonShape,
 }).meta({ id: 'DateFilter' });
 
 const DateFilterNullableSchema = nonEmptyPartial({
   eq: isoDatetimeToDate.nullable(),
   ne: isoDatetimeToDate.nullable(),
-  ...dateRangeShape,
+  ...dateComparisonShape,
 }).meta({ id: 'DateFilterNullable' });
 
 const BoolFilterSchema = z.object({ eq: z.boolean() }).meta({ id: 'BoolFilter' });
 
-/** FL-936: a decade by its first year: 1970 is 1970 to 1979. */
+/** FL-936: decade identified by its starting year (e.g. 1970 covers 1970–1979). */
 const DecadeFilterSchema = z
   .object({
     eq: z.int().min(MIN_APPROXIMATE_YEAR).max(9990).multipleOf(10).describe('The first year of the decade'),
   })
   .meta({ id: 'DecadeFilter' });
-
-const enumFilterSchema = <T extends z.core.util.EnumLike>(values: z.ZodEnum<T>, id: string) =>
-  nonEmptyPartial({
-    eq: values,
-    ne: values,
-    in: z.array(values).min(1),
-    notIn: z.array(values).min(1),
-  }).meta({ id });
 
 const EnumFilterAssetTypeSchema = enumFilterSchema(AssetTypeSchema, 'EnumFilterAssetType');
 const EnumFilterAssetVisibilitySchema = enumFilterSchema(AssetVisibilitySchema, 'EnumFilterAssetVisibility');
@@ -345,9 +375,10 @@ export const ColorFilterSchema = z
       .regex(/^#[a-fA-F0-9]{6}$/)
       .transform((value) => value.toLowerCase()),
     tolerance: z.enum(['tight', 'normal', 'broad']).meta({ id: 'ColorTolerance' }).default('normal'),
-    minWeight: z.number().min(0).max(1).meta({ format: 'double' }).default(0.05),
+    minWeight: doubleNumber().min(0).max(1).default(0.05),
   })
   .meta({ id: 'ColorFilter' });
+
 export type ColorFilter = z.infer<typeof ColorFilterSchema>;
 
 const searchFilterBranchShape = {
@@ -368,23 +399,20 @@ const searchFilterBranchShape = {
   isOffline: BoolFilterSchema,
   isEncoded: BoolFilterSchema,
   hasAlbums: BoolFilterSchema,
-  // FL-976: how many albums the viewer can see (owns or is a member of) hold the item; deleted albums and
-  // other people's albums the viewer is not in never count, so a shared link (no viewer) counts zero
+  // FL-976: count of non-deleted albums visible to the viewer (owner or member); zero for shared links.
   albumCount: NumberFilterSchema.describe(
     'Number of non-deleted albums the viewer owns or is a member of that contain the item',
   ),
   hasPeople: BoolFilterSchema,
   hasTags: BoolFilterSchema,
-  // FL-349: panoramas are stills whose EXIF/XMP projection (GPano ProjectionType) is equirectangular or
-  // cylindrical, or an Insta360 .insp file
+  // FL-349: equirectangular/cylindrical GPano stills or Insta360 .insp files.
   isPanorama: BoolFilterSchema,
-  // FL-349: screenshots are stills named as phones and computers name them (Screenshot_…, Screen Shot …,
-  // Bildschirmfoto …, スクリーンショット …), or a PNG with no camera make and model (how iOS saves them)
+  // FL-349: localized screenshot filenames or camera-less PNGs.
   isScreenshot: BoolFilterSchema,
   city: StringFilterNullableSchema,
   state: StringFilterNullableSchema,
   country: StringFilterNullableSchema,
-  // FL-49: cameras and lenses also match "contains" (like/notLike), as the search palette's camera: and lens: do
+  // FL-49: camera and lens fields support substring matching (like/notLike).
   make: StringPatternFilterSchema,
   model: StringPatternFilterSchema,
   lensModel: StringPatternFilterSchema,
@@ -402,37 +430,33 @@ const searchFilterBranchShape = {
     'Source pixel width divided by height; null when dimensions are unavailable',
   ),
   durationMs: NumberFilterNullableSchema.describe('Video/GIF duration in milliseconds; null for static images'),
-  // FL-1469: the photo-quality check's technical score (sharpness and exposure, 0–1); null until a photo is scored
+  // FL-1469: photo-quality technical score (sharpness and exposure, 0–1); null until scored.
   technicalScore: NumberFilterNullableSchema.describe(
     'Technical quality from the best-photo check (0 to 1); null when the photo has not been scored',
   ),
   takenAt: DateFilterSchema,
-  // FL-49: the local capture date and time (the wall clock where the photo was taken, written as UTC), the
-  // date the timeline and the search histogram bucket by; year:, month:, after: and before: narrow on it
+  // FL-49: local capture wall-clock timestamp used for timeline and histogram bucketing.
   localDateTime: DateFilterSchema,
-  // FL-936: everything taken in a decade, by local date: photos dated to a day, to a year or to the decade itself.
-  // takenAt and localDateTime ranges also count a photo dated to a year or a decade as taken throughout it
+  // FL-936: decade match covering day-, year-, and decade-precision captures.
   takenDecade: DecadeFilterSchema.describe('Taken in this decade, whether dated to a day, a year or the decade'),
   createdAt: DateFilterSchema,
   updatedAt: DateFilterSchema,
   trashedAt: DateFilterNullableSchema,
   personIds: IdsFilterSchema,
-  // FL-874: items with a face of someone in any (all, none) of the viewer's own person categories; categories are
-  // per viewer, so another account's category matches nothing, and through a shared link none does
+  // FL-874: viewer-scoped person categories; other accounts' IDs and shared links match nothing.
   personCategoryIds: IdsFilterSchema.describe(
     "The viewer's person categories (Family, Friends, Work …): items showing someone in any, all or none of them",
   ),
-  // FL-58: matches the caller's own confirmed pet observations; another account's pet id matches nothing
+  // FL-58: caller's own confirmed pet observations.
   petIds: IdsFilterSchema,
   tagIds: IdsFilterSchema,
-  // FL-353: photos and videos taken at any of (or none of) these landmarks
+  // FL-353: items captured at any or none of the specified landmarks.
   landmarkIds: LandmarkIdsFilterSchema,
-  // FL-949: taken inside any (all, none) of the viewer's own named places; places are per viewer, so another
-  // account's place matches nothing, and through a shared link none does
+  // FL-949: viewer-scoped named places; other accounts' IDs and shared links match nothing.
   namedPlaceIds: IdsFilterSchema.describe(
     "The viewer's named places (Home, Grandma's …): items taken inside any, all or none of them",
   ),
-  // FL-1284: slow motion, panoramas, bursts, portraits … as the file's metadata records them
+  // FL-1284: capture kinds recorded by file metadata (slow motion, panoramas, bursts, portraits, etc.).
   mediaKinds: MediaKindsFilterSchema,
   albumIds: IdsFilterSchema,
   checksum: StringFilterSchema,
@@ -452,7 +476,7 @@ export const SearchFilterSchema = z
   .partial()
   .extend({
     libraryScope: LibraryViewScopeSchema.optional(),
-    or: z.array(SearchFilterBranchSchema).min(1).optional(),
+    or: nonEmptyList(SearchFilterBranchSchema).optional(),
   })
   .meta({ id: 'SearchFilter' });
 
@@ -472,51 +496,57 @@ export type SearchOrder = z.infer<typeof SearchOrderSchema>;
 export type SearchFilter = z.infer<typeof SearchFilterSchema>;
 export type SearchFilterBranch = z.infer<typeof SearchFilterBranchSchema>;
 
+// ============================================================================
+// Shape Detection, Album Confinement & Exclusivity Validation
+// ============================================================================
+
 const NEW_SHAPE_FIELDS = ['filter', 'orderBy', 'cursor'] as const;
 
 export const isNewShapeRequest = (dto: Partial<Record<(typeof NEW_SHAPE_FIELDS)[number], unknown>>): boolean =>
   NEW_SHAPE_FIELDS.some((field) => dto[field] !== undefined);
 
-/** Whether every asset the branch can match is provably inside an (access-checked) album */
+/** Whether every asset matched by a branch is guaranteed to belong to an access-checked album. */
 export const isAlbumConfined = (branch: SearchFilterBranch): boolean =>
   branch.albumIds?.any !== undefined ||
   branch.albumIds?.all !== undefined ||
   branch.albumSubtreeIds?.any !== undefined ||
   branch.albumSubtreeIds?.all !== undefined;
 
-/** Whether every result of the whole filter is album-confined */
+/** Whether every asset matched by the entire filter tree is album-confined. */
 export const isFullyAlbumConfined = (filter: SearchFilter): boolean =>
-  isAlbumConfined(filter) || (!!filter.or?.length && filter.or.every((branch) => isAlbumConfined(branch)));
+  isAlbumConfined(filter) || (Boolean(filter.or?.length) && filter.or!.every((branch) => isAlbumConfined(branch)));
 
 /**
- * The structured shape and the deprecated flat search fields are mutually exclusive
- * TODO(v4): remove together with the deprecated flat fields.
+ * Prevents mixing structured search fields (`filter`, `orderBy`, `cursor`) with deprecated flat fields.
  */
 const withShapeExclusivity = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) => {
-  const deprecatedFields = Object.keys(schema.shape).filter(
-    (field) => (schema.shape[field] as z.ZodType).meta()?.deprecated,
-  );
+  const deprecatedFields = Object.entries(schema.shape)
+    .filter(([, fieldSchema]) => Boolean((fieldSchema as z.ZodType).meta()?.deprecated))
+    .map(([key]) => key);
 
   return schema.superRefine((dto, ctx) => {
-    const values = dto as Record<string, unknown>;
-    const newShapeFields = NEW_SHAPE_FIELDS.filter((field) => values[field] !== undefined);
-    if (newShapeFields.length === 0) {
+    const payload = dto as Record<string, unknown>;
+    const activeStructuredFields = NEW_SHAPE_FIELDS.filter((field) => payload[field] !== undefined);
+    if (activeStructuredFields.length === 0) {
       return;
     }
 
+    const joined = activeStructuredFields.join('/');
     for (const field of deprecatedFields) {
-      if (values[field] === undefined) {
-        continue;
+      if (payload[field] !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [field],
+          message: `Deprecated field ${field} cannot be combined with ${joined}`,
+        });
       }
-
-      ctx.addIssue({
-        code: 'custom',
-        path: [field],
-        message: `Deprecated field ${field} cannot be combined with ${newShapeFields.join('/')}`,
-      });
     }
   });
 };
+
+// ============================================================================
+// Search Request Schemas
+// ============================================================================
 
 const filterField = SearchFilterSchema.optional().meta(ADDED_V3_2);
 const cursorField = z.string().min(1).optional().describe('Cursor for the next page of results').meta(ADDED_V3_2);
@@ -532,13 +562,13 @@ const RandomSearchSchema = withShapeExclusivity(RandomSearchBaseSchema).meta({ i
 const MetadataSearchSchema = withShapeExclusivity(
   RandomSearchBaseSchema.extend({
     id: z.uuidv4().optional().describe('Filter by asset ID').meta(DEPRECATED_FLAT_FIELD),
-    description: z.string().trim().optional().describe('Filter by description text').meta(DEPRECATED_FLAT_FIELD),
-    checksum: z.string().optional().describe('Filter by file checksum').meta(DEPRECATED_FLAT_FIELD),
-    originalFileName: z.string().trim().optional().describe('Filter by original file name').meta(DEPRECATED_FLAT_FIELD),
-    originalPath: z.string().optional().describe('Filter by original file path').meta(DEPRECATED_FLAT_FIELD),
-    previewPath: z.string().optional().describe('Filter by preview file path').meta(DEPRECATED_FLAT_FIELD),
-    thumbnailPath: z.string().optional().describe('Filter by thumbnail file path').meta(DEPRECATED_FLAT_FIELD),
-    encodedVideoPath: z.string().optional().describe('Filter by encoded video file path').meta(DEPRECATED_FLAT_FIELD),
+    description: deprecatedStringField('Filter by description text', true),
+    checksum: deprecatedStringField('Filter by file checksum'),
+    originalFileName: deprecatedStringField('Filter by original file name', true),
+    originalPath: deprecatedStringField('Filter by original file path'),
+    previewPath: deprecatedStringField('Filter by preview file path'),
+    thumbnailPath: deprecatedStringField('Filter by thumbnail file path'),
+    encodedVideoPath: deprecatedStringField('Filter by encoded video file path'),
     order: AssetOrderSchema.optional().describe('Sort order').meta(DEPRECATED_FLAT_FIELD),
     page: z.int().min(1).optional().describe('Page number').meta(DEPRECATED_FLAT_FIELD),
     orderBy: SearchOrderSchema.optional().meta(ADDED_V3_2),
@@ -547,7 +577,7 @@ const MetadataSearchSchema = withShapeExclusivity(
 ).meta({ id: 'MetadataSearchDto' });
 
 const StatisticsSearchBaseSchema = BaseSearchSchema.extend({
-  description: z.string().trim().optional().describe('Filter by description text').meta(DEPRECATED_FLAT_FIELD),
+  description: deprecatedStringField('Filter by description text', true),
   filter: filterField,
 });
 
@@ -555,7 +585,7 @@ const StatisticsSearchSchema = withShapeExclusivity(StatisticsSearchBaseSchema).
 
 const SmartSearchSchema = withShapeExclusivity(
   BaseSearchWithResultsSchema.extend({
-    size: z.int().min(1).max(1000).optional().describe('Number of results to return'),
+    size: pageSizeField(),
     query: z.string().trim().optional().describe('Natural language search query'),
     queryAssetId: z.uuidv4().optional().describe('Asset ID to use as search reference'),
     language: z.string().optional().describe('Search language code'),
@@ -565,27 +595,9 @@ const SmartSearchSchema = withShapeExclusivity(
   }),
 ).meta({ id: 'SmartSearchDto' });
 
-export class RandomSearchDto extends createZodDto(RandomSearchSchema) {}
-export class LargeAssetSearchDto extends createZodDto(LargeAssetSearchSchema) {}
-export class MetadataSearchDto extends createZodDto(MetadataSearchSchema) {}
-export class StatisticsSearchDto extends createZodDto(StatisticsSearchSchema) {}
-export class SmartSearchDto extends createZodDto(SmartSearchSchema) {}
-export class SearchPlacesDto extends createZodDto(SearchPlacesSchema) {}
-export class SearchPeopleDto extends createZodDto(SearchPeopleSchema) {}
-export class PlacesResponseDto extends createZodDto(PlacesResponseSchema) {}
-export class SearchCityCountResponseDto extends createZodDto(SearchCityCountResponseSchema) {}
-export class SearchLandmarkResponseDto extends createZodDto(SearchLandmarkResponseSchema) {}
-export class SearchSuggestionRequestDto extends createZodDto(SearchSuggestionRequestSchema) {}
-
-export function mapPlaces(place: Place): PlacesResponseDto {
-  return {
-    name: place.name,
-    latitude: place.latitude,
-    longitude: place.longitude,
-    admin1name: place.admin1Name ?? undefined,
-    admin2name: place.admin2Name ?? undefined,
-  };
-}
+// ============================================================================
+// Search Response, Facet, Histogram, Explore & Ask Schemas
+// ============================================================================
 
 const SearchFacetCountResponseSchema = z
   .object({
@@ -651,17 +663,13 @@ export const SearchResponseSchema = z
   })
   .meta({ id: 'SearchResponseDto' });
 
-export class SearchResponseDto extends createZodDto(SearchResponseSchema) {}
-
 const SearchStatisticsResponseSchema = z
   .object({
     total: z.int().describe('Total number of matching assets'),
   })
   .meta({ id: 'SearchStatisticsResponseDto' });
 
-export class SearchStatisticsResponseDto extends createZodDto(SearchStatisticsResponseSchema) {}
-
-/** FL-49: facet fields the search palette refines by (`search-palette.mjs` in the design reference) */
+/** FL-49: facet fields available for search palette refinement. */
 export enum SearchFacetField {
   People = 'people',
   Type = 'type',
@@ -674,7 +682,7 @@ export enum SearchFacetField {
   IsFavorite = 'isFavorite',
   Tags = 'tags',
   Pets = 'pets',
-  /** FL-1284: capture kinds (slow-motion, panorama, burst …); counts assets that have the kind */
+  /** FL-1284: capture kinds (slow-motion, panorama, burst, etc.); counts assets carrying the kind. */
   MediaKinds = 'mediaKinds',
 }
 
@@ -682,7 +690,7 @@ export const SearchFacetFieldSchema = z.enum(SearchFacetField).meta({ id: 'Searc
 
 export const SEARCH_FACET_DEFAULT_LIMIT = 10;
 export const SEARCH_FACET_MAX_LIMIT = 100;
-/** a smart search's scope count stops here and says so */
+/** Maximum scope count returned by smart search statistics before reporting `capped: true`. */
 export const SMART_SEARCH_COUNT_CAP = 1000;
 
 const facetRequestShape = {
@@ -760,12 +768,6 @@ const SmartSearchStatisticsResponseSchema = z
   })
   .meta({ id: 'SmartSearchStatisticsResponseDto' });
 
-export class SearchFacetsDto extends createZodDto(SearchFacetsSchema) {}
-export class SearchFacetsResponseDto extends createZodDto(SearchFacetsResponseSchema) {}
-export class SearchHistogramDto extends createZodDto(SearchHistogramSchema) {}
-export class SearchHistogramResponseDto extends createZodDto(SearchHistogramResponseSchema) {}
-export class SmartSearchStatisticsResponseDto extends createZodDto(SmartSearchStatisticsResponseSchema) {}
-
 const SearchExploreItemSchema = z
   .object({
     value: z.string().describe('Explore value'),
@@ -780,13 +782,11 @@ const SearchExploreResponseSchema = z
   })
   .meta({ id: 'SearchExploreResponseDto' });
 
-export class SearchExploreResponseDto extends createZodDto(SearchExploreResponseSchema) {}
-
 const AskSearchSchema = z
   .object({
     query: z.string().trim().min(1).describe('Natural language Ask Search query'),
     page: z.int().min(1).optional().describe('Page number'),
-    size: z.int().min(1).max(1000).optional().describe('Number of results to return'),
+    size: pageSizeField(),
     language: z.string().optional().describe('Search language code'),
   })
   .meta({ id: 'AskSearchDto' });
@@ -799,7 +799,6 @@ const AskSearchPlanSchema = z
   })
   .meta({ id: 'AskSearchPlanDto' });
 
-export class AskSearchDto extends createZodDto(AskSearchSchema) {}
 const AskSearchResponseSchema = z
   .object({
     query: z.string().describe('Original Ask Search query'),
@@ -810,4 +809,38 @@ const AskSearchResponseSchema = z
   })
   .meta({ id: 'AskSearchResponseDto' });
 
+// ============================================================================
+// Exported DTO Classes & Mappers
+// ============================================================================
+
+export class RandomSearchDto extends createZodDto(RandomSearchSchema) {}
+export class LargeAssetSearchDto extends createZodDto(LargeAssetSearchSchema) {}
+export class MetadataSearchDto extends createZodDto(MetadataSearchSchema) {}
+export class StatisticsSearchDto extends createZodDto(StatisticsSearchSchema) {}
+export class SmartSearchDto extends createZodDto(SmartSearchSchema) {}
+export class SearchPlacesDto extends createZodDto(SearchPlacesSchema) {}
+export class SearchPeopleDto extends createZodDto(SearchPeopleSchema) {}
+export class PlacesResponseDto extends createZodDto(PlacesResponseSchema) {}
+export class SearchCityCountResponseDto extends createZodDto(SearchCityCountResponseSchema) {}
+export class SearchLandmarkResponseDto extends createZodDto(SearchLandmarkResponseSchema) {}
+export class SearchSuggestionRequestDto extends createZodDto(SearchSuggestionRequestSchema) {}
+export class SearchResponseDto extends createZodDto(SearchResponseSchema) {}
+export class SearchStatisticsResponseDto extends createZodDto(SearchStatisticsResponseSchema) {}
+export class SearchFacetsDto extends createZodDto(SearchFacetsSchema) {}
+export class SearchFacetsResponseDto extends createZodDto(SearchFacetsResponseSchema) {}
+export class SearchHistogramDto extends createZodDto(SearchHistogramSchema) {}
+export class SearchHistogramResponseDto extends createZodDto(SearchHistogramResponseSchema) {}
+export class SmartSearchStatisticsResponseDto extends createZodDto(SmartSearchStatisticsResponseSchema) {}
+export class SearchExploreResponseDto extends createZodDto(SearchExploreResponseSchema) {}
+export class AskSearchDto extends createZodDto(AskSearchSchema) {}
 export class AskSearchResponseDto extends createZodDto(AskSearchResponseSchema) {}
+
+export function mapPlaces(place: Place): PlacesResponseDto {
+  return {
+    name: place.name,
+    latitude: place.latitude,
+    longitude: place.longitude,
+    admin1name: place.admin1Name ?? undefined,
+    admin2name: place.admin2Name ?? undefined,
+  };
+}

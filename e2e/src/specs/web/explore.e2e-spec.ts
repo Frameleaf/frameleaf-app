@@ -122,10 +122,10 @@ test.describe('Explore', () => {
     await beach.dispatchEvent('click');
     await page.waitForURL(/\/search\?query=.*tagIds/);
     await page.locator('[data-asset-id]').first().click();
-    await expect(page.locator('#immich-asset-viewer')).toBeVisible();
+    await expect(page.locator('#frameleaf-asset-viewer')).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(page.locator('#immich-asset-viewer')).toHaveCount(0);
+    await expect(page.locator('#frameleaf-asset-viewer')).toHaveCount(0);
     await expect(page.locator('[data-asset-id]')).toHaveCount(2);
 
     await page.goBack();

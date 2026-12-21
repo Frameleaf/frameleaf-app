@@ -13,8 +13,6 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
-import type { DatabaseBackupController as _DatabaseBackupController } from 'src/controllers/database-backup.controller.js';
-import type { ServerController as _ServerController } from 'src/controllers/server.controller.js';
 import type { LoginDetails } from 'src/services/auth.service.js';
 import { DatabaseBackupDeleteDto, DatabaseBackupListResponseDto } from 'src/dtos/database-backup.dto.js';
 import {
@@ -43,9 +41,6 @@ export class MaintenanceWorkerController {
     private databaseBackupService: DatabaseBackupService,
   ) {}
 
-  /**
-   * {@link _ServerController.getServerConfig }
-   */
   @Get('server/config')
   getServerConfig(): ServerConfigDto {
     return this.service.getSystemConfig();
@@ -61,47 +56,32 @@ export class MaintenanceWorkerController {
     return this.service.getVersion();
   }
 
-  /**
-   * {@link _DatabaseBackupController.listDatabaseBackups}
-   */
   @Get('admin/database-backups')
   @MaintenanceRoute()
   listDatabaseBackups(): Promise<DatabaseBackupListResponseDto> {
     return this.databaseBackupService.listBackups();
   }
 
-  /**
-   * {@link _DatabaseBackupController.downloadDatabaseBackup}
-   */
   @Get('admin/database-backups/:filename')
   @MaintenanceRoute()
   async downloadDatabaseBackup(
     @Param() { filename }: FilenameParamDto,
     @Res() res: Response,
     @Next() next: NextFunction,
-  ) {
+  ): Promise<void> {
     await sendFile(res, next, () => this.databaseBackupService.downloadBackup(filename), this.logger);
   }
 
-  /**
-   * {@link _DatabaseBackupController.deleteDatabaseBackup}
-   */
   @Delete('admin/database-backups')
   @MaintenanceRoute()
   async deleteDatabaseBackup(@Body() dto: DatabaseBackupDeleteDto): Promise<void> {
     return this.databaseBackupService.deleteBackup(dto.backups);
   }
 
-  /**
-   * {@link _DatabaseBackupController.uploadDatabaseBackup}
-   */
   @Post('admin/database-backups/upload')
   @MaintenanceRoute()
   @UseInterceptors(FileInterceptor('file'))
-  uploadDatabaseBackup(
-    @UploadedFile()
-    file: Express.Multer.File,
-  ): Promise<void> {
+  uploadDatabaseBackup(@UploadedFile() file: Express.Multer.File): Promise<void> {
     return this.databaseBackupService.uploadBackup(file);
   }
 
@@ -133,11 +113,10 @@ export class MaintenanceWorkerController {
   @Post('admin/maintenance')
   @MaintenanceRoute()
   async setMaintenanceMode(@Body() dto: SetMaintenanceModeDto): Promise<void> {
-    // FL-81: a conflicting action is refused with 409 before the action runs in the background.
-    // claimAction stays synchronous so a restore or End reservation is taken before any await.
     this.service.claimAction(dto);
-    const ending = dto.action === MaintenanceAction.End;
-    if (ending) {
+    const isEnding = dto.action === MaintenanceAction.End;
+
+    if (isEnding) {
       try {
         await this.service.assertCanEnd();
       } catch (error) {
@@ -145,8 +124,9 @@ export class MaintenanceWorkerController {
         throw error;
       }
     }
+
     void this.service.setAction(dto).catch((error: unknown) => {
-      if (ending) {
+      if (isEnding) {
         this.service.releaseEnd();
       }
       this.logger.error(`Maintenance action ${dto.action} failed: ${error}`);

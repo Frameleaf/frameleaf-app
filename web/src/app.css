@@ -11,21 +11,8 @@
 @import '@frameleaf/ui/theme/default.css';
 
 @source "../node_modules/@frameleaf/ui";
-/* @import '../../../ui/packages/ui/dist/theme/default.css'; */
 
 @custom-variant dark (&:where(.dark, .dark *):not(.light));
-
-@theme inline {
-  --color-immich-primary: rgb(var(--immich-primary));
-  --color-immich-bg: rgb(var(--immich-bg));
-  --color-immich-fg: rgb(var(--immich-fg));
-  --color-immich-gray: rgb(var(--immich-gray));
-
-  --color-immich-dark-primary: rgb(var(--immich-dark-primary));
-  --color-immich-dark-bg: rgb(var(--immich-dark-bg));
-  --color-immich-dark-fg: rgb(var(--immich-dark-fg));
-  --color-immich-dark-gray: rgb(var(--immich-dark-gray));
-}
 
 @theme {
   /*
@@ -85,15 +72,11 @@
   --breakpoint-sidebar: 850px;
 }
 
-@utility immich-form-input {
+@utility fl-form-input {
   @apply bg-gray-100 ring-1 ring-gray-200 transition outline-none focus-within:ring-primary focus-within:ring-1 disabled:cursor-not-allowed dark:bg-gray-800 dark:ring-neutral-900 dark:focus-within:ring-primary flex w-full items-center rounded-lg disabled:bg-gray-300 disabled:text-dark dark:disabled:bg-gray-900 dark:disabled:text-gray-200 flex-1 py-2.5 text-base px-4;
 }
 
-@utility immich-form-label {
-  @apply font-medium text-gray-500 dark:text-gray-300;
-}
-
-@utility immich-scrollbar {
+@utility fl-scrollbar {
   /* width */
   scrollbar-width: thin;
 }
@@ -117,25 +100,6 @@
 }
 
 @layer base {
-  :root {
-    /*
-     * The legacy colour utilities (bg-immich-primary, dark:bg-immich-dark-bg, ...) as RGB
-     * triplets of the Frameleaf tokens: light accent, panel and text; dark accent, canvas, text
-     * and raised. tokens.spec.ts checks each triplet against brand-tokens.json.
-     */
-    /* light */
-    --immich-primary: 21 123 64;
-    --immich-bg: 255 255 255;
-    --immich-fg: 20 32 38;
-    --immich-gray: 243 245 246;
-
-    /* dark */
-    --immich-dark-primary: 34 197 94;
-    --immich-dark-bg: 16 20 22;
-    --immich-dark-fg: 232 236 238;
-    --immich-dark-gray: 33 40 45;
-  }
-
   button:not(:disabled),
   [role='button']:not(:disabled) {
     cursor: pointer;
@@ -202,24 +166,24 @@
 
   /* Track */
   html::-webkit-scrollbar-track {
-    background-color: var(--immich-ui-light-100);
+    background-color: var(--fl-raised);
     border-radius: 4px;
   }
 
   /* Handle */
   html::-webkit-scrollbar-thumb {
-    background-color: color-mix(in oklab, var(--immich-ui-light-600) 40%, transparent);
+    background-color: color-mix(in oklab, var(--fl-muted) 40%, transparent);
     border-radius: 4px;
   }
 
   /* Handle on hover */
   html::-webkit-scrollbar-thumb:hover {
-    background-color: color-mix(in oklab, var(--immich-ui-primary-500) 70%, transparent);
+    background-color: color-mix(in oklab, var(--fl-accent) 70%, transparent);
   }
 
   body {
     margin: 0;
-    color: var(--immich-ui-dark);
+    color: var(--fl-text);
     /* One text rendering for the kit pages and the Frameleaf scope (tokens.css). */
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -291,69 +255,8 @@
 }
 
 /*
- * The legacy UI kit takes the brand (review finding 116). @frameleaf/ui draws its buttons,
- * spinners, switches, inputs, modals and toasts from the --immich-ui-* variables its theme sets in
- * the `base` layer; these unlayered rules replace them with the Frameleaf tokens, which
- * tokens.css puts on the document root for exactly this. Nothing in the kit package is edited.
- *
- * Primary is a ramp around the accent: the lighter half mixes toward the panel in the light
- * theme and the darker half toward the text; the dark theme runs the other way, as the kit's own
- * dark ramp does. `text-light` on a filled button is therefore --fl-accent-text's partner:
- * white on the light accent, the canvas on the dark one, both above 4.5:1 (tokens.spec.ts).
- */
-:root,
-.light {
-  --immich-ui-primary-50: color-mix(in srgb, var(--fl-accent) 8%, var(--fl-panel));
-  --immich-ui-primary-100: color-mix(in srgb, var(--fl-accent) 15%, var(--fl-panel));
-  --immich-ui-primary-200: color-mix(in srgb, var(--fl-accent) 30%, var(--fl-panel));
-  --immich-ui-primary-300: color-mix(in srgb, var(--fl-accent) 50%, var(--fl-panel));
-  --immich-ui-primary-400: color-mix(in srgb, var(--fl-accent) 75%, var(--fl-panel));
-  --immich-ui-primary-500: var(--fl-accent);
-  --immich-ui-primary-600: color-mix(in srgb, var(--fl-accent) 85%, var(--fl-text));
-  --immich-ui-primary-700: color-mix(in srgb, var(--fl-accent) 70%, var(--fl-text));
-  --immich-ui-primary-800: color-mix(in srgb, var(--fl-accent) 55%, var(--fl-text));
-  --immich-ui-primary-900: color-mix(in srgb, var(--fl-accent) 40%, var(--fl-text));
-  --immich-ui-primary-950: color-mix(in srgb, var(--fl-accent) 25%, var(--fl-text));
-  --immich-ui-success-500: var(--fl-success);
-  --immich-ui-danger-500: var(--fl-danger);
-  --immich-ui-warning-500: var(--fl-warning);
-  --immich-ui-info-500: var(--fl-blue);
-  --immich-ui-light: var(--fl-panel);
-  --immich-ui-dark: var(--fl-text);
-  --immich-ui-muted: var(--fl-muted);
-  --immich-ui-gray: var(--fl-canvas);
-  --immich-ui-default-border: var(--fl-border);
-}
-
-.dark {
-  --immich-ui-primary-50: color-mix(in srgb, var(--fl-accent) 10%, var(--fl-canvas));
-  --immich-ui-primary-100: color-mix(in srgb, var(--fl-accent) 18%, var(--fl-canvas));
-  --immich-ui-primary-200: color-mix(in srgb, var(--fl-accent) 30%, var(--fl-canvas));
-  --immich-ui-primary-300: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-canvas));
-  --immich-ui-primary-400: color-mix(in srgb, var(--fl-accent) 70%, var(--fl-canvas));
-  --immich-ui-primary-500: var(--fl-accent);
-  --immich-ui-primary-600: color-mix(in srgb, var(--fl-accent) 85%, var(--fl-text));
-  --immich-ui-primary-700: color-mix(in srgb, var(--fl-accent) 70%, var(--fl-text));
-  --immich-ui-primary-800: color-mix(in srgb, var(--fl-accent) 50%, var(--fl-text));
-  --immich-ui-primary-900: color-mix(in srgb, var(--fl-accent) 30%, var(--fl-text));
-  --immich-ui-primary-950: color-mix(in srgb, var(--fl-accent) 15%, var(--fl-text));
-  --immich-ui-success-500: var(--fl-success);
-  --immich-ui-danger-500: var(--fl-danger);
-  --immich-ui-warning-500: var(--fl-warning);
-  --immich-ui-info-500: var(--fl-blue);
-  --immich-ui-light: var(--fl-canvas);
-  --immich-ui-dark: var(--fl-text);
-  --immich-ui-muted: var(--fl-muted);
-  --immich-ui-gray: var(--fl-panel);
-  --immich-ui-default-border: var(--fl-border);
-}
-
-/*
- * Kit buttons take the prototype's `.button` (styles.css:83-112): the control corner instead of
- * the kit's pill or 12px, and in the dark theme a filled `secondary` is the raised neutral fill
- * with a hairline, not a white block. Text buttons only; a round icon button stays a circle. The
- * kit's `outline-offset-2 transition-colors` pair with a text padding marks them; `:where` keeps
- * the rules at element weight, so a component's own corner still wins.
+ * UI kit buttons follow the Frameleaf `.button` geometry (control corner instead of pill/12px,
+ * and raised surface fill with hairline border for dark secondary buttons).
  */
 :where(button, a):where([class~='outline-offset-2'][class~='transition-colors']):where(
     .px-3,

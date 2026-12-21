@@ -1,109 +1,129 @@
 import { sql } from 'kysely';
-import { FileMigrationProvider } from 'kysely/migration';
+import { FileMigrationProvider, } from 'kysely/migration';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-/** Runtime and CLI must execute exactly the same checked-in canonical migration chain. */
+const MIGRATION_NAME_RE = /^\d{13}-[A-Za-z0-9_-]+$/;
+const MIGRATION_FILE_RE = /\.(?:js|mjs|ts|mts)$/;
+const DECLARATION_FILE_RE = /\.d\.(?:ts|mts)$/;
+async function readRenames(migrationFolder, validNames) {
+    let content = '';
+    try {
+        content = await readFile(join(migrationFolder, 'RENAMES'), 'utf8');
+    }
+    catch (error) {
+        if (error.code !== 'ENOENT')
+            throw error;
+        return [];
+    }
+    const parsed = content
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => line.split(/\s+/));
+    const invalidLine = parsed.some(([from, to, extra]) => extra !== undefined ||
+        !from ||
+        !to ||
+        !MIGRATION_NAME_RE.test(from) ||
+        validNames.includes(from) ||
+        !validNames.includes(to));
+    const duplicateFrom = new Set(parsed.map(([from]) => from)).size !== parsed.length;
+    const duplicateTo = new Set(parsed.map(([, to]) => to)).size !== parsed.length;
+    if (invalidLine || duplicateFrom || duplicateTo) {
+        throw new Error('Invalid canonical migration RENAMES');
+    }
+    return parsed.map(([from, to]) => [from, to]);
+}
+/** The single canonical migration discovery implementation used by Frameleaf runtime and CLI. */
 export const createMigrationProvider = (migrationFolder, options = {}) => ({
-  async getMigrations() {
-    const content = await readFile(join(migrationFolder, 'ORDER'), 'utf8');
-    const names = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    if (names.length === 0 || names.some((name) => !/^\d{13}-[A-Za-z0-9_-]+$/.test(name))) {
-      throw new Error('Invalid canonical migration ORDER');
-    }
-    if (new Set(names).size !== names.length || names.some((name, index) => index > 0 && name <= names[index - 1])) {
-      throw new Error('Canonical migration ORDER must be unique and ascending');
-    }
-    const filenames = (await readdir(migrationFolder)).filter((name) => /\.(?:js|mjs|ts|mts)$/.test(name) && !/\.d\.(?:ts|mts)$/.test(name));
-    const unlisted = filenames.map((name) => name.replace(/\.[^.]+$/, '')).filter((name) => !names.includes(name));
-    if (unlisted.length) throw new Error(`Canonical migration ORDER mismatch: unlisted [${unlisted.join(', ')}]`);
-    // Source runners must resolve migrations in their own module loader (e.g. Vitest's TS aliases).
-    // Native Node imports require file URLs for Windows drives and URL-significant characters.
-    const provider = new FileMigrationProvider({ fs: { readdir }, path: { join }, migrationFolder,
-      import: options.import ?? ((filename) => import(pathToFileURL(filename).href)) });
-    const migrations = await provider.getMigrations();
-    const unexpected = Object.keys(migrations).filter((name) => !names.includes(name));
-    const missing = names.filter((name) => !Object.hasOwn(migrations, name));
-    if (unexpected.length || missing.length) {
-      throw new Error(`Canonical migration ORDER mismatch: missing [${missing.join(', ')}], unlisted [${unexpected.join(', ')}]`);
-    }
-    await readRenames(migrationFolder, names);
-    return Object.fromEntries(names.map((name) => [name, migrations[name]]));
-  },
+    async getMigrations() {
+        const content = await readFile(join(migrationFolder, 'ORDER'), 'utf8');
+        const names = content
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+        if (names.length === 0 || names.some((name) => !MIGRATION_NAME_RE.test(name))) {
+            throw new Error('Invalid canonical migration ORDER');
+        }
+        if (new Set(names).size !== names.length ||
+            names.some((name, index) => index > 0 && name <= names[index - 1])) {
+            throw new Error('Canonical migration ORDER must be unique and ascending');
+        }
+        const diskFiles = (await readdir(migrationFolder)).filter((name) => MIGRATION_FILE_RE.test(name) && !DECLARATION_FILE_RE.test(name));
+        const unlisted = diskFiles.map((name) => name.replace(/\.[^.]+$/, '')).filter((name) => !names.includes(name));
+        if (unlisted.length > 0) {
+            throw new Error(`Canonical migration ORDER mismatch: unlisted [${unlisted.join(', ')}]`);
+        }
+        const provider = new FileMigrationProvider({
+            fs: { readdir },
+            path: { join },
+            migrationFolder,
+            import: options.import ?? ((filename) => import(pathToFileURL(filename).href)),
+        });
+        const loaded = await provider.getMigrations();
+        const unexpected = Object.keys(loaded).filter((name) => !names.includes(name));
+        const missing = names.filter((name) => !Object.hasOwn(loaded, name));
+        if (unexpected.length > 0 || missing.length > 0) {
+            throw new Error(`Canonical migration ORDER mismatch: missing [${missing.join(', ')}], unlisted [${unexpected.join(', ')}]`);
+        }
+        await readRenames(migrationFolder, names);
+        return Object.fromEntries(names.map((name) => [name, loaded[name]]));
+    },
 });
-
-/** Adopt explicitly renamed, unchanged migration bodies before taking a migrator connection. */
-export async function adoptMigrationRenames(db, migrationFolder, options = {}) {
-  const migrations = await createMigrationProvider(migrationFolder, options).getMigrations();
-  const names = Object.keys(migrations);
-  const renames = await readRenames(migrationFolder, names);
-  if (renames.length) await adoptRenamedMigrations(db, names, renames, migrations);
-}
-
-async function readRenames(migrationFolder, names) {
-  const content = await readFile(join(migrationFolder, 'RENAMES'), 'utf8').catch((error) => {
-    if (error.code !== 'ENOENT') throw error;
-    return '';
-  });
-  const renames = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => line.split(/\s+/));
-  if (renames.some(([from, to, extra]) => extra || !/^\d{13}-[A-Za-z0-9_-]+$/.test(from) || names.includes(from) || !names.includes(to)) ||
-    new Set(renames.map(([from]) => from)).size !== renames.length || new Set(renames.map(([, to]) => to)).size !== renames.length) {
-    throw new Error('Invalid canonical migration RENAMES');
-  }
-  return renames;
-}
-
-// Complete a validated old prefix and adopt unchanged renamed bodies atomically before strict migration.
 async function adoptRenamedMigrations(db, names, renames, migrations) {
-  const { rows: present } =
-    await sql`SELECT to_regclass('public.frameleaf_migrations') IS NOT NULL AS present`.execute(
-      db,
-    );
-  if (!present[0]?.present) return;
-  const adopt = async (tx) => {
-    await sql`LOCK TABLE public.frameleaf_migrations IN ACCESS EXCLUSIVE MODE`.execute(
-      tx,
-    );
-    const { rows } =
-      await sql`SELECT name, timestamp FROM public.frameleaf_migrations`.execute(
-        tx,
-      );
-    const aliases = new Map(renames);
-    const changed = rows.filter(({ name }) => aliases.has(name));
-    if (!changed.length) return;
-    if (rows.some((row) => !Number.isFinite(Date.parse(row.timestamp))))
-      throw new Error('Cannot adopt invalid migration timestamp');
-    const previousNames = new Map(renames.map(([from, to]) => [to, from]));
-    const historical = names.map((name) => previousNames.get(name) ?? name).sort();
-    // Match Kysely's actual timestamp/name ordering before executing any compatibility DDL.
-    const executed = rows.toSorted((a, b) => a.timestamp === b.timestamp ? a.name.localeCompare(b.name) : Date.parse(a.timestamp) - Date.parse(b.timestamp))
-      .map(({ name }) => previousNames.get(name) ?? name);
-    if (executed.some((name, index) => name !== historical[index]))
-      throw new Error('Cannot adopt noncanonical migration RENAMES history');
-    const canonicalRows = new Map(rows.map((row) => [aliases.get(row.name) ?? row.name, row]));
-    const lastApplied = Math.max(...[...canonicalRows.keys()].map((name) => names.indexOf(name)));
-    for (const [index, name] of names.slice(0, lastApplied + 1).entries()) {
-      if (canonicalRows.has(name)) continue;
-      // An old prefix may stop at the campaign before FoundFile; complete its pending predecessor atomically.
-      await migrations[name].up(tx);
-      const timestamp = canonicalRows.get(names[index - 1])?.timestamp ?? rows[0].timestamp;
-      await sql`INSERT INTO public.frameleaf_migrations (name, timestamp) VALUES (${name}, ${timestamp})`.execute(tx);
-      canonicalRows.set(name, { name, timestamp });
+    const { rows: present } = await sql `SELECT to_regclass('public.frameleaf_migrations') IS NOT NULL AS present`.execute(db);
+    if (!present[0]?.present)
+        return;
+    const adopt = async (tx) => {
+        await sql `LOCK TABLE public.frameleaf_migrations IN ACCESS EXCLUSIVE MODE`.execute(tx);
+        const { rows } = await sql `SELECT name, timestamp FROM public.frameleaf_migrations`.execute(tx);
+        const aliases = new Map(renames);
+        const changed = rows.filter(({ name }) => aliases.has(name));
+        if (changed.length === 0)
+            return;
+        if (rows.some((row) => !Number.isFinite(Date.parse(row.timestamp)))) {
+            throw new Error('Cannot adopt invalid migration timestamp');
+        }
+        const previousNames = new Map(renames.map(([from, to]) => [to, from]));
+        const historical = names.map((name) => previousNames.get(name) ?? name).sort();
+        const executed = rows
+            .toSorted((a, b) => a.timestamp === b.timestamp ? a.name.localeCompare(b.name) : Date.parse(a.timestamp) - Date.parse(b.timestamp))
+            .map(({ name }) => previousNames.get(name) ?? name);
+        if (executed.some((name, index) => name !== historical[index])) {
+            throw new Error('Cannot adopt noncanonical migration RENAMES history');
+        }
+        const canonicalRows = new Map(rows.map((row) => [aliases.get(row.name) ?? row.name, row]));
+        const lastApplied = Math.max(...[...canonicalRows.keys()].map((name) => names.indexOf(name)));
+        for (const [index, name] of names.slice(0, lastApplied + 1).entries()) {
+            if (canonicalRows.has(name))
+                continue;
+            await migrations[name].up(tx);
+            const timestamp = canonicalRows.get(names[index - 1])?.timestamp ?? rows[0].timestamp;
+            await sql `INSERT INTO public.frameleaf_migrations (name, timestamp) VALUES (${name}, ${timestamp})`.execute(tx);
+            canonicalRows.set(name, { name, timestamp });
+        }
+        const sortedChanged = [...changed].sort((a, b) => aliases.get(a.name).localeCompare(aliases.get(b.name)));
+        for (const row of sortedChanged) {
+            const targetName = aliases.get(row.name);
+            const previous = canonicalRows.get(names[names.indexOf(targetName) - 1]);
+            const timestamp = previous?.timestamp ?? row.timestamp;
+            await sql `UPDATE public.frameleaf_migrations SET name = ${targetName}, timestamp = ${timestamp} WHERE name = ${row.name}`.execute(tx);
+            row.timestamp = timestamp;
+        }
+    };
+    if (db.isTransaction) {
+        await adopt(db);
     }
-    for (const row of changed.sort((a, b) =>
-      aliases.get(a.name).localeCompare(aliases.get(b.name)),
-    )) {
-      const name = aliases.get(row.name);
-      const previous = canonicalRows.get(names[names.indexOf(name) - 1]);
-      // Kysely breaks equal timestamps by name: share the predecessor's timestamp to keep later rows ordered too.
-      const timestamp = previous?.timestamp ?? row.timestamp;
-      await sql`UPDATE public.frameleaf_migrations SET name = ${name}, timestamp = ${timestamp} WHERE name = ${row.name}`.execute(
-        tx,
-      );
-      row.timestamp = timestamp;
+    else {
+        await db.transaction().execute(adopt);
     }
-  };
-  if (db.isTransaction) await adopt(db);
-  else await db.transaction().execute(adopt);
+}
+/** Adopt explicitly renamed migration bodies atomically before starting strict migration. */
+export async function adoptMigrationRenames(db, migrationFolder, options = {}) {
+    const migrations = await createMigrationProvider(migrationFolder, options).getMigrations();
+    const names = Object.keys(migrations);
+    const renames = await readRenames(migrationFolder, names);
+    if (renames.length > 0) {
+        await adoptRenamedMigrations(db, names, renames, migrations);
+    }
 }

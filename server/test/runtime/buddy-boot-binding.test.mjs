@@ -387,39 +387,31 @@ test('fresh compiled startup consumes only a completed replacement-local selecte
     };
     await updateBootFixture('keep', configuration.entries);
     await runStartup(root, identityDir, binding, 2283);
-    await runStartup(root, identityDir, binding, 2284, { env: { FRAMELEAF_PORT: undefined, IMMICH_PORT: '2284' } });
     await runStartup(root, identityDir, binding, 2391, { env: { FRAMELEAF_PORT: undefined } });
     await updateBootFixture('replace', configuration.entries);
-    await runStartup(root, identityDir, binding, 2391, { env: { FRAMELEAF_PORT: undefined, IMMICH_PORT: '2284' } });
-    await runStartup(root, identityDir, binding, 2391, {
-      refuse: true,
-      env: { FRAMELEAF_PORT: '2283', IMMICH_PORT: '2284' },
-    });
+    await runStartup(root, identityDir, binding, 2391, { env: { FRAMELEAF_PORT: undefined } });
+    await runStartup(root, identityDir, binding, 2391, { env: { FRAMELEAF_PORT: '2283' } });
     await updateBootFixture('replace', [
       { key: 'FRAMELEAF_PORT', state: 'unset' },
       ...configuration.entries.filter((entry) => entry.key !== 'FRAMELEAF_PORT'),
     ]);
-    await runStartup(root, identityDir, binding, 2283, { env: { FRAMELEAF_PORT: undefined, IMMICH_PORT: '2284' } });
+    await runStartup(root, identityDir, binding, 2283, { env: { FRAMELEAF_PORT: undefined } });
     const restoredDocs = 'https://restored.example.test/docs';
     const localDocs = 'https://replacement.example.test/docs';
     const helpEntries = [...configuration.entries, { key: 'FRAMELEAF_DOCS_URL', state: 'value', value: restoredDocs }];
     await updateBootFixture('keep', helpEntries, ['FRAMELEAF_PORT', 'FRAMELEAF_DOCS_URL']);
     await runStartup(root, identityDir, binding, 2283, {
       docs: localDocs,
-      env: { IMMICH_THIRD_PARTY_DOCUMENTATION_URL: localDocs },
+      env: { FRAMELEAF_DOCS_URL: localDocs },
     });
     await runStartup(root, identityDir, binding, 2283, {
       docs: restoredDocs,
-      env: { IMMICH_THIRD_PARTY_DOCUMENTATION_URL: 'invalid-legacy-url' },
-    });
-    await runStartup(root, identityDir, binding, 2283, {
-      docs: localDocs,
-      env: { FRAMELEAF_DOCS_URL: localDocs, IMMICH_THIRD_PARTY_DOCUMENTATION_URL: restoredDocs },
+      env: { FRAMELEAF_DOCS_URL: undefined },
     });
     await updateBootFixture('replace', helpEntries, ['FRAMELEAF_PORT', 'FRAMELEAF_DOCS_URL']);
     await runStartup(root, identityDir, binding, 2391, {
       docs: restoredDocs,
-      env: { IMMICH_THIRD_PARTY_DOCUMENTATION_URL: localDocs },
+      env: { FRAMELEAF_DOCS_URL: localDocs },
     });
   } finally {
     await rm(root, { recursive: true, force: true });

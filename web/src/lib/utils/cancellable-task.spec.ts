@@ -1,373 +1,292 @@
-import { CancellableTask } from '$lib/utils/cancellable-task';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CancellableTask as ManagedTask } from '$lib/utils/cancellable-task';
 
-describe('CancellableTask', () => {
-  describe('execute', () => {
-    it('should execute task successfully and return LOADED', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async (_: AbortSignal) => {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      });
-
-      const result = await task.execute(taskFn, true);
-
-      expect(result).toBe('LOADED');
-      expect(task.executed).toBe(true);
-      expect(task.loading).toBe(false);
-      expect(taskFn).toHaveBeenCalledTimes(1);
+const CancellableTask = ManagedTask;
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  function executor(res: (value: T | PromiseLike<T>) => void, rej: (reason?: unknown) => void) {
+    resolve = res;
+    reject = rej;
+  }
+  const promise = new Promise<T>(executor);
+  return { promise, resolve, reject };
+}
+const createAbortError = () => new DOMException('Aborted', 'AbortError');
+const throwIfAborted = (signal: AbortSignal) => {
+  if (signal.aborted) {
+    throw createAbortError();
+  }
+};
+function executionSuite() {
+  async function completesWithLoaded() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const work = vi.fn(async (_: AbortSignal) => {
+      await gate.promise;
     });
-
-    it('should call loadedCallback when task completes successfully', async () => {
-      const loadedCallback = vi.fn();
-      const task = new CancellableTask(loadedCallback);
-      const taskFn = vi.fn(async () => {});
-
-      await task.execute(taskFn, true);
-
-      expect(loadedCallback).toHaveBeenCalledTimes(1);
+    const pending = runner.execute(work, true);
+    gate.resolve();
+    const outcome = await pending;
+    expect(outcome).toBe('LOADED');
+    expect(runner.executed).toBe(true);
+    expect(runner.loading).toBe(false);
+    expect(work).toHaveBeenCalledTimes(1);
+  }
+  async function firesLoadedCallback() {
+    const onLoaded = vi.fn();
+    const runner = new ManagedTask(onLoaded);
+    await runner.execute(async () => {}, true);
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+  }
+  async function skipsWorkWhenDone() {
+    const runner = new ManagedTask();
+    const work = vi.fn(async () => {});
+    await runner.execute(work, true);
+    const secondOutcome = await runner.execute(work, true);
+    expect(secondOutcome).toBe('DONE');
+    expect(work).toHaveBeenCalledTimes(1);
+  }
+  async function coalescesOverlappingCalls() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const work = vi.fn(async () => {
+      await gate.promise;
     });
-
-    it('should return DONE if task is already executed', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      await task.execute(taskFn, true);
-      const result = await task.execute(taskFn, true);
-
-      expect(result).toBe('DONE');
-      expect(taskFn).toHaveBeenCalledTimes(1);
+    const first = runner.execute(work, true);
+    const second = runner.execute(work, true);
+    expect(runner.loading).toBe(true);
+    gate.resolve();
+    const outcomes = await Promise.all([first, second]);
+    expect(outcomes).toEqual(['LOADED', 'WAITED']);
+    expect(work).toHaveBeenCalledTimes(1);
+  }
+  async function passesAbortSignal() {
+    const runner = new ManagedTask();
+    let receivedSignal: AbortSignal | undefined;
+    await runner.execute(async (signal) => {
+      await Promise.resolve();
+      receivedSignal = signal;
+    }, true);
+    expect(receivedSignal).toBeInstanceOf(AbortSignal);
+  }
+  async function updatesCancellableFlag() {
+    const runner = new ManagedTask();
+    expect(runner.cancellable).toBe(true);
+    const run = runner.execute(async () => {}, false);
+    expect(runner.cancellable).toBe(false);
+    await run;
+  }
+  async function preservesNonCancellableLock() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const work = vi.fn(async () => {
+      await gate.promise;
     });
-
-    it('should wait if task is already running', async () => {
-      const task = new CancellableTask();
-      let resolveTask: () => void;
-      const taskPromise = new Promise<void>((resolve) => {
-        resolveTask = resolve;
-      });
-      const taskFn = vi.fn(async () => {
-        await taskPromise;
-      });
-
-      const promise1 = task.execute(taskFn, true);
-      const promise2 = task.execute(taskFn, true);
-
-      expect(task.loading).toBe(true);
-      resolveTask!();
-
-      const [result1, result2] = await Promise.all([promise1, promise2]);
-
-      expect(result1).toBe('LOADED');
-      expect(result2).toBe('WAITED');
-      expect(taskFn).toHaveBeenCalledTimes(1);
-    });
-
-    it('should pass AbortSignal to task function', async () => {
-      const task = new CancellableTask();
-      let capturedSignal: AbortSignal | null = null;
-      const taskFn = async (signal: AbortSignal) => {
-        await Promise.resolve();
-        capturedSignal = signal;
-      };
-
-      await task.execute(taskFn, true);
-
-      expect(capturedSignal).toBeInstanceOf(AbortSignal);
-    });
-
-    it('should set cancellable flag correctly', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      expect(task.cancellable).toBe(true);
-      const promise = task.execute(taskFn, false);
-      expect(task.cancellable).toBe(false);
-      await promise;
-    });
-
-    it('should not allow transition from prevent cancel to allow cancel when task is running', async () => {
-      const task = new CancellableTask();
-      let resolveTask: () => void;
-      const taskPromise = new Promise<void>((resolve) => {
-        resolveTask = resolve;
-      });
-      const taskFn = vi.fn(async () => {
-        await taskPromise;
-      });
-
-      const promise1 = task.execute(taskFn, false);
-      expect(task.cancellable).toBe(false);
-
-      const promise2 = task.execute(taskFn, true);
-      expect(task.cancellable).toBe(false);
-
-      resolveTask!();
-      await Promise.all([promise1, promise2]);
-    });
-  });
-
-  describe('cancel', () => {
-    it('should cancel a running task', async () => {
-      const task = new CancellableTask();
-      let taskStarted = false;
-      const taskFn = async (signal: AbortSignal) => {
-        taskStarted = true;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        if (signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      const promise = task.execute(taskFn, true);
-
-      // Wait a bit to ensure task has started
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(taskStarted).toBe(true);
-
-      task.cancel();
-
-      const result = await promise;
-      expect(result).toBe('CANCELED');
-      expect(task.executed).toBe(false);
-    });
-
-    it('should call canceledCallback when task is canceled', async () => {
-      const canceledCallback = vi.fn();
-      const task = new CancellableTask(undefined, canceledCallback);
-      const taskFn = async (signal: AbortSignal) => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        if (signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      const promise = task.execute(taskFn, true);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      task.cancel();
-      await promise;
-
-      expect(canceledCallback).toHaveBeenCalledTimes(1);
-    });
-
-    it('should not cancel if task is not cancellable', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
-
-      const promise = task.execute(taskFn, false);
-      task.cancel();
-      const result = await promise;
-
-      expect(result).toBe('LOADED');
-      expect(task.executed).toBe(true);
-    });
-
-    it('should return CANCELED when concurrent caller is waiting and task is canceled', async () => {
-      const task = new CancellableTask();
-      let resolveTask: () => void;
-      const taskPromise = new Promise<void>((resolve) => {
-        resolveTask = resolve;
-      });
-      const taskFn = async (signal: AbortSignal) => {
-        await taskPromise;
-        if (signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      const promise1 = task.execute(taskFn, true);
-      const promise2 = task.execute(taskFn, true);
-
-      task.cancel();
-      resolveTask!();
-
-      const [result1, result2] = await Promise.all([promise1, promise2]);
-      expect(result1).toBe('CANCELED');
-      expect(result2).toBe('CANCELED');
-    });
-
-    it('should not cancel if task is already executed', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      await task.execute(taskFn, true);
-      expect(task.executed).toBe(true);
-
-      task.cancel();
-      expect(task.executed).toBe(true);
-    });
-  });
-
-  describe('reset', () => {
-    it('should reset task to initial state', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      await task.execute(taskFn, true);
-      expect(task.executed).toBe(true);
-
-      await task.reset();
-
-      expect(task.executed).toBe(false);
-      expect(task.cancelToken).toBe(null);
-      expect(task.loading).toBe(false);
-    });
-
-    it('should cancel running task before resetting', async () => {
-      const task = new CancellableTask();
-      const taskFn = async (signal: AbortSignal) => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        if (signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      const promise = task.execute(taskFn, true);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      const resetPromise = task.reset();
-
-      await promise;
-      await resetPromise;
-
-      expect(task.executed).toBe(false);
-      expect(task.loading).toBe(false);
-    });
-
-    it('should allow re-execution after reset', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      await task.execute(taskFn, true);
-      await task.reset();
-      const result = await task.execute(taskFn, true);
-
-      expect(result).toBe('LOADED');
-      expect(task.executed).toBe(true);
-      expect(taskFn).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  describe('waitUntilCompletion', () => {
-    it('should return DONE if task is already executed', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      await task.execute(taskFn, true);
-      const result = await task.waitUntilCompletion();
-
-      expect(result).toBe('DONE');
-    });
-
-    it('should return WAITED if task completes while waiting', async () => {
-      const task = new CancellableTask();
-      let resolveTask: () => void;
-      const taskPromise = new Promise<void>((resolve) => {
-        resolveTask = resolve;
-      });
-      const taskFn = async () => {
-        await taskPromise;
-      };
-
-      const executePromise = task.execute(taskFn, true);
-      const waitPromise = task.waitUntilCompletion();
-
-      resolveTask!();
-
-      const [, waitResult] = await Promise.all([executePromise, waitPromise]);
-
-      expect(waitResult).toBe('WAITED');
-    });
-
-    it('should return CANCELED if task is canceled', async () => {
-      const task = new CancellableTask();
-      const taskFn = async (signal: AbortSignal) => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        if (signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      const executePromise = task.execute(taskFn, true);
-      const waitPromise = task.waitUntilCompletion();
-
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      task.cancel();
-
-      const [, waitResult] = await Promise.all([executePromise, waitPromise]);
-
-      expect(waitResult).toBe('CANCELED');
-    });
-  });
-
-  describe('waitUntilExecution', () => {
-    it('should return DONE if task is already executed', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      await task.execute(taskFn, true);
-      const result = await task.waitUntilExecution();
-
-      expect(result).toBe('DONE');
-    });
-
-    it('should return WAITED if task completes successfully', async () => {
-      const task = new CancellableTask();
-      let resolveTask: () => void;
-      const taskPromise = new Promise<void>((resolve) => {
-        resolveTask = resolve;
-      });
-      const taskFn = async () => {
-        await taskPromise;
-      };
-
-      const executePromise = task.execute(taskFn, true);
-      const waitPromise = task.waitUntilExecution();
-
-      resolveTask!();
-
-      const [, waitResult] = await Promise.all([executePromise, waitPromise]);
-
-      expect(waitResult).toBe('WAITED');
-    });
-
-    it('should retry if task is canceled and wait for next execution', async () => {
-      vi.useFakeTimers();
-
-      const task = new CancellableTask();
-      let attempt = 0;
-      const taskFn = async (signal: AbortSignal) => {
-        attempt++;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        if (signal.aborted && attempt === 1) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      // Start first execution
-      const executePromise1 = task.execute(taskFn, true);
-      const waitPromise = task.waitUntilExecution();
-
-      // Cancel the first execution
-      vi.advanceTimersByTime(10);
-      task.cancel();
-      vi.advanceTimersByTime(100);
-      await executePromise1;
-
-      // Start second execution
-      const executePromise2 = task.execute(taskFn, true);
-      vi.advanceTimersByTime(100);
-
-      const [executeResult, waitResult] = await Promise.all([executePromise2, waitPromise]);
-
-      expect(executeResult).toBe('LOADED');
-      expect(waitResult).toBe('WAITED');
-      expect(attempt).toBe(2);
-
-      vi.useRealTimers();
-    });
-  });
-
-  describe('error handling', () => {
+    const first = runner.execute(work, false);
+    expect(runner.cancellable).toBe(false);
+    const second = runner.execute(work, true);
+    expect(runner.cancellable).toBe(false);
+    gate.resolve();
+    await Promise.all([first, second]);
+  }
+  it('completes an async operation with LOADED and updates state flags', completesWithLoaded);
+  it('invokes the loaded callback once upon successful completion', firesLoadedCallback);
+  it('returns DONE without re-invoking work once already executed', skipsWorkWhenDone);
+  it('coalesces overlapping execute calls and returns WAITED to the follower', coalescesOverlappingCalls);
+  it('supplies an AbortSignal instance to the task callback', passesAbortSignal);
+  it('updates the cancellable property according to the execute flag', updatesCancellableFlag);
+  it(
+    'keeps cancellable locked to false when a concurrent caller requests cancellable execution',
+    preservesNonCancellableLock,
+  );
+}
+function cancellationSuite() {
+  async function cancelsActiveRun() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    let started = false;
+    const run = runner.execute(async (signal) => {
+      started = true;
+      await gate.promise;
+      throwIfAborted(signal);
+    }, true);
+    expect(started).toBe(true);
+    runner.cancel();
+    gate.resolve();
+    expect(await run).toBe('CANCELED');
+    expect(runner.executed).toBe(false);
+  }
+  async function invokesCanceledCallback() {
+    const onCanceled = vi.fn();
+    const runner = new ManagedTask(undefined, onCanceled);
+    const gate = createDeferred();
+    const run = runner.execute(async (signal) => {
+      await gate.promise;
+      throwIfAborted(signal);
+    }, true);
+    runner.cancel();
+    gate.resolve();
+    await run;
+    expect(onCanceled).toHaveBeenCalledTimes(1);
+  }
+  async function ignoresCancelWhenNonCancellable() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const run = runner.execute(async () => {
+      await gate.promise;
+    }, false);
+    runner.cancel();
+    gate.resolve();
+    expect(await run).toBe('LOADED');
+    expect(runner.executed).toBe(true);
+  }
+  async function cancelsWaitingCallersTogether() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const work = async (signal: AbortSignal) => {
+      await gate.promise;
+      throwIfAborted(signal);
+    };
+    const first = runner.execute(work, true);
+    const second = runner.execute(work, true);
+    runner.cancel();
+    gate.resolve();
+    expect(await Promise.all([first, second])).toEqual(['CANCELED', 'CANCELED']);
+  }
+  async function ignoresCancelAfterCompletion() {
+    const runner = new ManagedTask();
+    await runner.execute(async () => {}, true);
+    expect(runner.executed).toBe(true);
+    runner.cancel();
+    expect(runner.executed).toBe(true);
+  }
+  it('cancels an active cancellable run and returns CANCELED', cancelsActiveRun);
+  it('invokes the canceled callback when an active run is canceled', invokesCanceledCallback);
+  it('ignores cancel requests when the task was started as non-cancellable', ignoresCancelWhenNonCancellable);
+  it('resolves both primary and waiting callers to CANCELED upon cancellation', cancelsWaitingCallersTogether);
+  it('leaves executed true when cancel is called after completion', ignoresCancelAfterCompletion);
+}
+function resetSuite() {
+  async function resetsCompletedState() {
+    const runner = new ManagedTask();
+    await runner.execute(async () => {}, true);
+    expect(runner.executed).toBe(true);
+    await runner.reset();
+    expect(runner.executed).toBe(false);
+    expect(runner.cancelToken).toBeNull();
+    expect(runner.loading).toBe(false);
+  }
+  async function cancelsBeforeReset() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const run = runner.execute(async (signal) => {
+      await gate.promise;
+      throwIfAborted(signal);
+    }, true);
+    const resetting = runner.reset();
+    gate.resolve();
+    await Promise.all([run, resetting]);
+    expect(runner.executed).toBe(false);
+    expect(runner.loading).toBe(false);
+  }
+  async function allowsReExecutionAfterReset() {
+    const runner = new ManagedTask();
+    const work = vi.fn(async () => {});
+    await runner.execute(work, true);
+    await runner.reset();
+    const outcome = await runner.execute(work, true);
+    expect(outcome).toBe('LOADED');
+    expect(runner.executed).toBe(true);
+    expect(work).toHaveBeenCalledTimes(2);
+  }
+  it('clears executed state, cancel token, and loading indicator', resetsCompletedState);
+  it('aborts an in-flight execution before completing reset', cancelsBeforeReset);
+  it('permits running the task again after reset', allowsReExecutionAfterReset);
+}
+function waitCompletionSuite() {
+  async function returnsDoneWhenFinished() {
+    const runner = new ManagedTask();
+    await runner.execute(async () => {}, true);
+    expect(await runner.waitUntilCompletion()).toBe('DONE');
+  }
+  async function returnsWaitedOnFinish() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const run = runner.execute(async () => {
+      await gate.promise;
+    }, true);
+    const waiting = runner.waitUntilCompletion();
+    gate.resolve();
+    const [, waitOutcome] = await Promise.all([run, waiting]);
+    expect(waitOutcome).toBe('WAITED');
+  }
+  async function returnsCanceledWhenAborted() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const run = runner.execute(async (signal) => {
+      await gate.promise;
+      throwIfAborted(signal);
+    }, true);
+    const waiting = runner.waitUntilCompletion();
+    runner.cancel();
+    gate.resolve();
+    const [, waitOutcome] = await Promise.all([run, waiting]);
+    expect(waitOutcome).toBe('CANCELED');
+  }
+  it('immediately resolves to DONE when execution has already finished', returnsDoneWhenFinished);
+  it('resolves to WAITED once an in-progress run finishes', returnsWaitedOnFinish);
+  it('resolves to CANCELED when the awaited run is canceled', returnsCanceledWhenAborted);
+}
+function waitExecutionSuite() {
+  afterEach(() => void vi.useRealTimers());
+  async function returnsDoneImmediately() {
+    const runner = new ManagedTask();
+    await runner.execute(async () => {}, true);
+    expect(await runner.waitUntilExecution()).toBe('DONE');
+  }
+  async function resolvesWaitedOnSuccess() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const run = runner.execute(async () => {
+      await gate.promise;
+    }, true);
+    const waiting = runner.waitUntilExecution();
+    gate.resolve();
+    const [, waitOutcome] = await Promise.all([run, waiting]);
+    expect(waitOutcome).toBe('WAITED');
+  }
+  async function retriesAcrossCanceledAttempt() {
+    vi.useFakeTimers();
+    const runner = new ManagedTask();
+    let runs = 0;
+    const delayMs = 100;
+    const work = async (signal: AbortSignal) => {
+      runs += 1;
+      await new Promise((done) => setTimeout(done, delayMs));
+      if (signal.aborted && runs === 1) {
+        throw createAbortError();
+      }
+    };
+    const firstRun = runner.execute(work, true);
+    const waiting = runner.waitUntilExecution();
+    vi.advanceTimersByTime(15);
+    runner.cancel();
+    vi.advanceTimersByTime(delayMs);
+    await firstRun;
+    const secondRun = runner.execute(work, true);
+    vi.advanceTimersByTime(delayMs);
+    const [secondOutcome, waitOutcome] = await Promise.all([secondRun, waiting]);
+    expect(secondOutcome).toBe('LOADED');
+    expect(waitOutcome).toBe('WAITED');
+    expect(runs).toBe(2);
+  }
+  it('immediately resolves to DONE when execution has already finished', returnsDoneImmediately);
+  it('resolves to WAITED when the current execution succeeds', resolvesWaitedOnSuccess);
+  it('keeps waiting across a canceled attempt until a subsequent attempt succeeds', retriesAcrossCanceledAttempt);
+}
+function errorHandlingOuterSuite() {
+  function postBaseErrorSuite() {
     it('keeps a newer execution running when a canceled execution fails later', async () => {
       const errorCallback = vi.fn();
       const task = new CancellableTask(undefined, undefined, errorCallback);
@@ -405,198 +324,134 @@ describe('CancellableTask', () => {
       expect(await task.execute(async () => {}, true)).toBe('LOADED');
       expect(task.executed).toBe(true);
     });
-
-    it('should return ERRORED when task throws non-abort error', async () => {
-      const task = new CancellableTask();
-      const error = new Error('Task failed');
-      const taskFn = async () => {
-        await Promise.resolve();
-        throw error;
-      };
-
-      const result = await task.execute(taskFn, true);
-
-      expect(result).toBe('ERRORED');
-      expect(task.executed).toBe(false);
-    });
-
-    it('should call errorCallback when task throws non-abort error', async () => {
-      const errorCallback = vi.fn();
-      const task = new CancellableTask(undefined, undefined, errorCallback);
-      const error = new Error('Task failed');
-      const taskFn = async () => {
-        await Promise.resolve();
-        throw error;
-      };
-
-      await task.execute(taskFn, true);
-
-      expect(errorCallback).toHaveBeenCalledTimes(1);
-      expect(errorCallback).toHaveBeenCalledWith(error);
-    });
-
-    it('should return CANCELED when task throws AbortError', async () => {
-      const task = new CancellableTask();
-      const taskFn = async () => {
-        await Promise.resolve();
-        throw new DOMException('Aborted', 'AbortError');
-      };
-
-      const result = await task.execute(taskFn, true);
-
-      expect(result).toBe('CANCELED');
-      expect(task.executed).toBe(false);
-    });
-
-    it('should allow re-execution after error', async () => {
-      const task = new CancellableTask();
-      const taskFn1 = async () => {
-        await Promise.resolve();
-        throw new Error('Failed');
-      };
-      const taskFn2 = vi.fn(async () => {});
-
-      const result1 = await task.execute(taskFn1, true);
-      expect(result1).toBe('ERRORED');
-
-      const result2 = await task.execute(taskFn2, true);
-      expect(result2).toBe('LOADED');
-      expect(task.executed).toBe(true);
-    });
-  });
-
-  describe('loading property', () => {
-    it('should return true when task is running', async () => {
-      const task = new CancellableTask();
-      let resolveTask: () => void;
-      const taskPromise = new Promise<void>((resolve) => {
-        resolveTask = resolve;
-      });
-      const taskFn = async () => {
-        await taskPromise;
-      };
-
-      expect(task.loading).toBe(false);
-
-      const promise = task.execute(taskFn, true);
-      expect(task.loading).toBe(true);
-
-      resolveTask!();
-      await promise;
-
-      expect(task.loading).toBe(false);
-    });
-  });
-
-  describe('complete promise', () => {
-    it('should resolve when task completes successfully', async () => {
-      const task = new CancellableTask();
-      const taskFn = vi.fn(async () => {});
-
-      const completePromise = task.complete;
-      await task.execute(taskFn, true);
-      await expect(completePromise).resolves.toBeUndefined();
-    });
-
-    it('should reject when task is canceled', async () => {
-      const task = new CancellableTask();
-      const taskFn = async (signal: AbortSignal) => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        if (signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      const completePromise = task.complete;
-      const promise = task.execute(taskFn, true);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      task.cancel();
-      await promise;
-
-      await expect(completePromise).rejects.toBeUndefined();
-    });
-
-    it('should reject when task errors', async () => {
-      const task = new CancellableTask();
-      const taskFn = async () => {
-        await Promise.resolve();
-        throw new Error('Failed');
-      };
-
-      const completePromise = task.complete;
-      await task.execute(taskFn, true);
-
-      await expect(completePromise).rejects.toBeUndefined();
-    });
-  });
-
-  describe('abort signal handling', () => {
-    it('should automatically call abort() on signal when task is canceled', async () => {
-      const task = new CancellableTask();
-      let capturedSignal: AbortSignal | null = null;
-      const taskFn = async (signal: AbortSignal) => {
-        capturedSignal = signal;
-        // Simulate a long-running task
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        if (signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      };
-
-      const promise = task.execute(taskFn, true);
-
-      // Wait a bit to ensure task has started
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      expect(capturedSignal).not.toBeNull();
-      expect(capturedSignal!.aborted).toBe(false);
-
-      // Cancel the task
-      task.cancel();
-
-      // Verify the signal was aborted
-      expect(capturedSignal!.aborted).toBe(true);
-
-      const result = await promise;
-      expect(result).toBe('CANCELED');
-    });
-
-    it('should detect if signal was aborted after task completes', async () => {
-      const task = new CancellableTask();
-      let controller: AbortController | null = null;
-      const taskFn = async (_: AbortSignal) => {
-        // Capture the controller to abort it externally
-        controller = task.cancelToken;
-        // Simulate some work
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        // Now abort before the function returns
-        controller?.abort();
-      };
-
-      const result = await task.execute(taskFn, true);
-
-      expect(result).toBe('CANCELED');
-      expect(task.executed).toBe(false);
-    });
-
-    it('should handle abort signal in async operations', async () => {
-      const task = new CancellableTask();
-      const taskFn = async (signal: AbortSignal) => {
-        // Simulate listening to abort signal during async operation
-        return new Promise<void>((resolve, reject) => {
-          signal.addEventListener('abort', () => {
-            reject(new DOMException('Aborted', 'AbortError'));
-          });
-          setTimeout(() => resolve(), 100);
-        });
-      };
-
-      const promise = task.execute(taskFn, true);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      task.cancel();
-
-      const result = await promise;
-      expect(result).toBe('CANCELED');
-    });
-  });
-});
+  }
+  describe('error handling and recovery', postBaseErrorSuite);
+  async function returnsErroredOnFailure() {
+    const runner = new ManagedTask();
+    const outcome = await runner.execute(() => Promise.reject(new Error('Task failed')), true);
+    expect(outcome).toBe('ERRORED');
+    expect(runner.executed).toBe(false);
+  }
+  async function forwardsErrorToCallback() {
+    const onError = vi.fn();
+    const runner = new ManagedTask(undefined, undefined, onError);
+    const failure = new Error('Task failed');
+    await runner.execute(() => Promise.reject(failure), true);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(failure);
+  }
+  async function treatsAbortErrorAsCanceled() {
+    const runner = new ManagedTask();
+    const outcome = await runner.execute(() => Promise.reject(createAbortError()), true);
+    expect(outcome).toBe('CANCELED');
+    expect(runner.executed).toBe(false);
+  }
+  async function recoversAfterError() {
+    const runner = new ManagedTask();
+    const firstOutcome = await runner.execute(() => Promise.reject(new Error('boom')), true);
+    expect(firstOutcome).toBe('ERRORED');
+    const retryWork = vi.fn(async () => {});
+    const secondOutcome = await runner.execute(retryWork, true);
+    expect(secondOutcome).toBe('LOADED');
+    expect(runner.executed).toBe(true);
+    expect(retryWork).toHaveBeenCalledOnce();
+  }
+  it('returns ERRORED and leaves executed false when a non-abort error is thrown', returnsErroredOnFailure);
+  it('forwards thrown non-abort errors to the error callback', forwardsErrorToCallback);
+  it('treats a thrown AbortError as CANCELED without marking executed', treatsAbortErrorAsCanceled);
+  it('allows a subsequent run to succeed after an error', recoversAfterError);
+}
+function loadingAndCompleteSuite() {
+  async function tracksLoadingProperty() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    expect(runner.loading).toBe(false);
+    const pending = runner.execute(async () => {
+      await gate.promise;
+    }, true);
+    expect(runner.loading).toBe(true);
+    gate.resolve();
+    await pending;
+    expect(runner.loading).toBe(false);
+  }
+  async function resolvesCompleteOnSuccess() {
+    const runner = new ManagedTask();
+    const completion = runner.complete;
+    await runner.execute(async () => {}, true);
+    await expect(completion).resolves.toBeUndefined();
+  }
+  async function rejectsCompleteOnCancel() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    const completion = runner.complete;
+    const run = runner.execute(async (signal) => {
+      await gate.promise;
+      throwIfAborted(signal);
+    }, true);
+    runner.cancel();
+    gate.resolve();
+    await run;
+    await expect(completion).rejects.toBeUndefined();
+  }
+  async function rejectsCompleteOnError() {
+    const runner = new ManagedTask();
+    const completion = runner.complete;
+    await runner.execute(() => Promise.reject(new Error('boom')), true);
+    await expect(completion).rejects.toBeUndefined();
+  }
+  it('reports loading as true only while the task promise is pending', tracksLoadingProperty);
+  it('resolves complete when the task finishes successfully', resolvesCompleteOnSuccess);
+  it('rejects complete when the task is canceled', rejectsCompleteOnCancel);
+  it('rejects complete when the task throws an error', rejectsCompleteOnError);
+}
+function abortSignalSuite() {
+  async function abortsSignalOnCancel() {
+    const runner = new ManagedTask();
+    const gate = createDeferred();
+    let observedSignal: AbortSignal | undefined;
+    const run = runner.execute(async (signal) => {
+      observedSignal = signal;
+      await gate.promise;
+      throwIfAborted(signal);
+    }, true);
+    expect(observedSignal).toBeDefined();
+    expect(observedSignal!.aborted).toBe(false);
+    runner.cancel();
+    expect(observedSignal!.aborted).toBe(true);
+    gate.resolve();
+    expect(await run).toBe('CANCELED');
+  }
+  async function detectsExternalAbort() {
+    const runner = new ManagedTask();
+    const outcome = await runner.execute(async () => {
+      const token = runner.cancelToken;
+      await Promise.resolve();
+      token?.abort();
+    }, true);
+    expect(outcome).toBe('CANCELED');
+    expect(runner.executed).toBe(false);
+  }
+  async function triggersAbortListeners() {
+    const runner = new ManagedTask();
+    const run = runner.execute(
+      (signal) =>
+        new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(createAbortError()), { once: true });
+        }),
+      true,
+    );
+    runner.cancel();
+    expect(await run).toBe('CANCELED');
+  }
+  it('aborts the signal passed to the task when cancel() is invoked', abortsSignalOnCancel);
+  it('detects external cancellation on the cancelToken before the task returns', detectsExternalAbort);
+  it('propagates abort events to listeners registered inside the task', triggersAbortListeners);
+}
+describe('CancellableTask execution and concurrency', executionSuite);
+describe('CancellableTask cancellation', cancellationSuite);
+describe('CancellableTask resetting', resetSuite);
+describe('CancellableTask waitUntilCompletion', waitCompletionSuite);
+describe('CancellableTask waitUntilExecution', waitExecutionSuite);
+describe('CancellableTask errors', errorHandlingOuterSuite);
+describe('CancellableTask loading and complete promise', loadingAndCompleteSuite);
+describe('CancellableTask AbortSignal propagation', abortSignalSuite);

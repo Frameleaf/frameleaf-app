@@ -9,6 +9,7 @@ import { chunk } from 'lodash-es';
 import type { Kysely } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { AlbumSummary } from 'src/repositories/album-summary.repository.js';
+import type { AlbumAssetCount, AlbumInfoOptions, AlbumReadOptions } from 'src/repositories/album.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { AlbumMapMarkerSearchOptions } from 'src/repositories/map.repository.js';
 import type { DB } from 'src/schema/index.js';
@@ -62,7 +63,6 @@ import {
   SharedSpaceEventType,
   SystemMetadataKey,
 } from 'src/enum.js';
-import { AlbumAssetCount, AlbumInfoOptions, AlbumReadOptions } from 'src/repositories/album.repository.js';
 import { AlbumOriginField, AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { mapTextCard } from 'src/services/album-order.service.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -84,7 +84,7 @@ import {
   viewerVersions,
 } from 'src/utils/album-folders.js';
 import {
-  AlbumTreeOf,
+  type AlbumTreeOf,
   albumOrderGroup,
   buildAlbumHierarchy,
   buildAlbumTree,
@@ -92,7 +92,7 @@ import {
   orderAlbumTree,
 } from 'src/utils/album-tree.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
-import { addAssets, removeAssets } from 'src/utils/asset.util.js';
+import { addAssets as addAssetsBulk, removeAssets as removeAssetsBulk } from 'src/utils/asset.util.js';
 import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { resolveFolderAlbumOptions } from 'src/utils/folder-albums.js';
@@ -106,7 +106,7 @@ import { scopeMatches } from 'src/utils/library-scope.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isLockedRow } from 'src/utils/locked.js';
 import { handlePromiseError } from 'src/utils/misc.js';
-import { getPreferences } from 'src/utils/preferences.js';
+import { getPreferences as readUserPreferences } from 'src/utils/preferences.js';
 import { isSharedSpace, requireInvitableRole, requireSpaceOwner, spaceOwnerId } from 'src/utils/shared-space.js';
 import { getSupporters } from 'src/utils/supporter.js';
 
@@ -159,6 +159,17 @@ const builtInKind = (kind: string | undefined): SmartAlbumBuiltInKind | null =>
 
 @Injectable()
 export class AlbumService extends BaseService {
+  private static isSharedCollection(album: {
+    kind?: unknown;
+    albumUsers?: unknown[];
+    sharedLinks?: unknown[];
+  }): boolean {
+    return (
+      asAlbumKind(album.kind as AlbumKind | undefined) === AlbumKind.Space ||
+      (album.albumUsers?.length ?? 0) > 1 ||
+      (album.sharedLinks?.length ?? 0) > 0
+    );
+  }
   /**
    * FL-1791: album covers are repaired when the items behind them change, never by a list read.
    * Trashing an item, or deleting it for good at once, replaces the covers it was (and "newest item"
@@ -408,7 +419,8 @@ export class AlbumService extends BaseService {
   }
 
   async getStatistics(auth: AuthDto): Promise<AlbumStatisticsResponseDto> {
-    return this.albumRepository.getStatistics(auth.user.id, { libraryScope: LibraryScope.Personal });
+    const scopeFilter = { libraryScope: LibraryScope.Personal as LibraryScope.Personal };
+    return this.albumRepository.getStatistics(auth.user.id, scopeFilter);
   }
 
   /** The add-to-album picker's Recent group. Counts only items this session may see. */
@@ -427,77 +439,75 @@ export class AlbumService extends BaseService {
     return { albumIds, usedAlbumIds };
   }
 
-  async getAll(
-    auth: AuthDto,
-    { assetId, suppressedOnly, ...rest }: GetAlbumsDto,
-    options?: { excludeLocked?: boolean },
-  ): Promise<AlbumResponseDto[]> {
-    const ownerId = auth.user.id;
-    const privacyOptions = this.nsfwOptions(auth, suppressedOnly);
-    // FL-522: a smart album the person hid stays out of their own album list (it keeps filling).
-    // FL-647: left out in the query too, so a `take` limit counts only albums this list shows.
-    const hidden = new Set(await this.smartAlbumRepository.getHiddenAlbumIds(ownerId));
-    // Partner sharing: the album list leaves out partner albums when the account turned them off, in the
-    // query so `take` counts only shown albums. The albums an item belongs to (`assetId`) always list them.
+  async getAll(auth: AuthDto, query: GetAlbumsDto, options?: { excludeLocked?: boolean }): Promise<AlbumResponseDto[]> {
+    const { assetId, suppressedOnly, ...filters } = query;
+    const viewerId = auth.user.id;
+    const readOpts = this.nsfwOptions(auth, suppressedOnly);
+
+    const hiddenIds = new Set(await this.smartAlbumRepository.getHiddenAlbumIds(viewerId));
     if (!assetId) {
-      for (const id of await this.hiddenPartnerAlbumIds(ownerId)) {
-        hidden.add(id);
+      for (const partnerAlbumId of await this.hiddenPartnerAlbumIds(viewerId)) {
+        hiddenIds.add(partnerAlbumId);
       }
     }
-    let albums: MapAlbumDto[] = assetId
-      ? await this.albumRepository.getByAssetId(ownerId, assetId, privacyOptions)
-      : await this.albumRepository.getAll(ownerId, {
+
+    let rows: MapAlbumDto[] = assetId
+      ? await this.albumRepository.getByAssetId(viewerId, assetId, readOpts)
+      : await this.albumRepository.getAll(viewerId, {
           libraryScope: LibraryScope.Personal,
-          ...rest,
+          ...filters,
           ...options,
-          // FL-780 (TM-5): a connected app is never told a Locked album exists (as MCP and Connect)
           ...(auth.oauthApp ? { excludeLocked: true } : {}),
-          ...(hidden.size > 0 ? { excludeIds: [...hidden] } : {}),
+          ...(hiddenIds.size > 0 ? { excludeIds: [...hiddenIds] } : {}),
         });
-    if (hidden.size > 0) {
-      albums = albums.filter((album) => !hidden.has(album.id));
+
+    if (hiddenIds.size > 0) {
+      rows = rows.filter((row) => !hiddenIds.has(row.id));
     }
     if (auth.oauthApp) {
-      albums = albums.filter((album) => !album.isLocked);
+      rows = rows.filter((row) => !row.isLocked);
     }
 
-    // FL-326: the viewer's own albums copied from a partner name the library they came from
-    const origins = await this.partnerOriginRepository.getOriginLabels(
-      'album',
-      albums.map((album) => album.id),
-      ownerId,
-    );
-    if (albums.length === 0) {
+    const rowIds = rows.map((row) => row.id);
+    const originMap = await this.partnerOriginRepository.getOriginLabels('album', rowIds, viewerId);
+    if (rows.length === 0) {
       return [];
     }
-    const albumIds = albums.map((album) => album.id);
-    const folderSources = await this.folderSources(auth, albumIds);
-    let albumMetadata: Record<string, AlbumAssetCount> = {};
-    let pending = new Set<string>();
-    if (privacyOptions.onlyHiddenContent) {
-      // The hidden-content view needs a cover chosen from what it shows, which is not stored.
-      for (const metadata of await this.albumRepository.getMetadataForIds(albumIds, privacyOptions)) {
-        albumMetadata[metadata.albumId] = metadata;
+
+    const folderSourceMap = await this.folderSources(auth, rowIds);
+    let countsById: Record<string, AlbumAssetCount> = {};
+    let pendingStats = new Set<string>();
+
+    if (readOpts.onlyHiddenContent) {
+      const freshCounts = await this.albumRepository.getMetadataForIds(rowIds, readOpts);
+      for (const entry of freshCounts) {
+        countsById[entry.albumId] = entry;
       }
     } else {
-      ({ metadata: albumMetadata, pending } = await this.readStoredMetadata(albumIds, privacyOptions));
+      const stored = await this.readStoredMetadata(rowIds, readOpts);
+      countsById = stored.metadata;
+      pendingStats = stored.pending;
     }
-    albums = await this.hideNsfwAlbumThumbnails(auth, albums, privacyOptions, albumMetadata);
 
-    const readable = await this.readableParents(auth, albums);
-    return this.withSupporters(
-      auth,
-      albums.map((album) => {
-        const item = this.withReadableParent(this.toListItem(album, albumMetadata, pending), readable);
-        const origin = origins.get(album.id);
-        return { ...item, ...(origin && { origin }), ...folderSources.get(album.id) };
-      }),
-    );
+    const sanitizedRows = await this.hideNsfwAlbumThumbnails(auth, rows, readOpts, countsById);
+    const readableParentIds = await this.readableParents(auth, sanitizedRows);
+
+    const mappedItems = sanitizedRows.map((row) => {
+      const base = this.withReadableParent(this.toListItem(row, countsById, pendingStats), readableParentIds);
+      const origin = originMap.get(row.id);
+      return {
+        ...base,
+        ...(origin ? { origin } : {}),
+        ...folderSourceMap.get(row.id),
+      };
+    });
+
+    return this.withSupporters(auth, mappedItems);
   }
 
   /** The partner albums this account turned off (`albums.showPartnerAlbums`): not listed in its album directory. */
   private async hiddenPartnerAlbumIds(ownerId: string): Promise<string[]> {
-    return getPreferences(await this.userRepository.getMetadata(ownerId)).albums.showPartnerAlbums
+    return readUserPreferences(await this.userRepository.getMetadata(ownerId)).albums.showPartnerAlbums
       ? []
       : this.partnerOriginRepository.getPartnerAlbumIds(ownerId);
   }
@@ -782,17 +792,17 @@ export class AlbumService extends BaseService {
 
   private toListItem(
     album: MapAlbumDto,
-    albumMetadata: Record<string, AlbumAssetCount>,
-    pending: Set<string>,
+    countsById: Record<string, AlbumAssetCount>,
+    pendingIds: Set<string>,
   ): AlbumResponseDto {
+    const stats = countsById[album.id];
     return {
       ...mapAlbum(album),
-      startDate: asDateTimeString(albumMetadata[album.id]?.startDate ?? undefined),
-      endDate: asDateTimeString(albumMetadata[album.id]?.endDate ?? undefined),
-      assetCount: albumMetadata[album.id]?.assetCount ?? 0,
-      // lastModifiedAssetTimestamp is only used in mobile app, please remove if not need
-      lastModifiedAssetTimestamp: asDateTimeString(albumMetadata[album.id]?.lastModifiedAssetTimestamp ?? undefined),
-      ...(pending.has(album.id) && { statsPending: true }),
+      startDate: asDateTimeString(stats?.startDate ?? undefined),
+      endDate: asDateTimeString(stats?.endDate ?? undefined),
+      assetCount: stats?.assetCount ?? 0,
+      lastModifiedAssetTimestamp: asDateTimeString(stats?.lastModifiedAssetTimestamp ?? undefined),
+      ...(pendingIds.has(album.id) ? { statsPending: true } : {}),
     };
   }
 
@@ -815,58 +825,61 @@ export class AlbumService extends BaseService {
     return origin ? { origin } : {};
   }
 
-  async get(auth: AuthDto, id: string, { suppressedOnly }: GetAlbumInfoDto = {}): Promise<AlbumResponseDto> {
+  async get(auth: AuthDto, id: string, dto: GetAlbumInfoDto = {}): Promise<AlbumResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [id] });
-    // Kept on purpose (FL-1791 moved only the list repair): one album, and the last guard that a
-    // Locked item is never answered as the cover of the album being opened.
     await this.albumRepository.updateThumbnails([id]);
-    const privacyOptions = this.nsfwOptions(auth, suppressedOnly);
-    const album = await this.findOrFail(id, auth, { withAssets: false });
-    // FL-780 (TM-5): to a connected app a Locked album is the same as one that does not exist
-    if (auth.oauthApp && album.isLocked) {
+
+    const readOpts = this.nsfwOptions(auth, dto.suppressedOnly);
+    const record = await this.findOrFail(id, auth, { withAssets: false });
+    if (auth.oauthApp && record.isLocked) {
       throw new BadRequestException('Album not found');
     }
-    const [albumMetadataForIds] = await this.albumRepository.getMetadataForIds([album.id], privacyOptions);
 
-    const hasSharedUsers = album.albumUsers && album.albumUsers.length > 1;
-    const hasSharedLink = album.sharedLinks && album.sharedLinks.length > 0;
-    const isShared = hasSharedUsers || hasSharedLink;
-    const [mappedAlbum] = await this.hideNsfwAlbumThumbnails(auth, [album], privacyOptions, {
-      [album.id]: albumMetadataForIds,
-    });
+    const [stats] = await this.albumRepository.getMetadataForIds([record.id], readOpts);
+    const shared =
+      (record.albumUsers && record.albumUsers.length > 1) || (record.sharedLinks && record.sharedLinks.length > 0);
+    const [safeRecord] = await this.hideNsfwAlbumThumbnails(auth, [record], readOpts, { [record.id]: stats });
 
-    const readable = await this.readableParents(auth, [mappedAlbum]);
-    const [withSupporters] = await this.withSupporters(auth, [mapAlbum(mappedAlbum)]);
-    // FL-83: a shared link's visitors learn a member's display name and avatar, never an email, just
-    // as they are told nothing but the link owner's name
-    const response = auth.sharedLink
+    const readableParentIds = await this.readableParents(auth, [safeRecord]);
+    const [withSupporters] = await this.withSupporters(auth, [mapAlbum(safeRecord)]);
+
+    const memberPayload = auth.sharedLink
       ? {
           ...withSupporters,
-          albumUsers: withSupporters.albumUsers.map((member) => ({ ...member, user: { ...member.user, email: '' } })),
+          albumUsers: withSupporters.albumUsers.map((entry) => ({
+            ...entry,
+            user: { ...entry.user, email: '' },
+          })),
         }
       : await this.withSubtreeMembers(withSupporters);
+
+    const contributorCounts = shared ? await this.albumRepository.getContributorCounts(record.id, readOpts) : undefined;
+    const coverFollowsNewest = (await this.albumRepository.isCoverFollowingNewest(record.id)) === true;
+    const groups = auth.sharedLink ? undefined : await this.albumUserRepository.getAlbumGroups(record.id);
+    const textCards = record.isCustomOrder
+      ? (await this.albumRepository.order.getTextCards(record.id)).map((card) => mapTextCard(card))
+      : undefined;
+    const smartState = await this.smartStateOf(auth, record.id);
+    const originField = await this.originOf(auth, record.id);
+    const isRecovered = (await this.recoveredAlbumIds()).has(record.id);
+    const folderSourceField = await this.folderSourceOf(auth, record.id);
+    const hasFolderLink = !auth.sharedLink && Boolean(await this.albumRepository.getFolderAlbumLink(record.id));
+
     return {
-      ...this.withReadableParent(response, readable),
-      startDate: asDateTimeString(albumMetadataForIds?.startDate ?? undefined),
-      endDate: asDateTimeString(albumMetadataForIds?.endDate ?? undefined),
-      assetCount: albumMetadataForIds?.assetCount ?? 0,
-      lastModifiedAssetTimestamp: asDateTimeString(albumMetadataForIds?.lastModifiedAssetTimestamp ?? undefined),
-      contributorCounts: isShared
-        ? await this.albumRepository.getContributorCounts(album.id, privacyOptions)
-        : undefined,
-      coverFollowsNewest: (await this.albumRepository.isCoverFollowingNewest(album.id)) === true,
-      // FL-777: shared links never learn which household groups an album reaches
-      ...(!auth.sharedLink && { groups: await this.albumUserRepository.getAlbumGroups(album.id) }),
-      ...(album.isCustomOrder && {
-        textCards: (await this.albumRepository.order.getTextCards(album.id)).map((card) => mapTextCard(card)),
-      }),
-      ...(await this.smartStateOf(auth, album.id)),
-      ...(await this.originOf(auth, album.id)),
-      ...((await this.recoveredAlbumIds()).has(album.id) && { recovered: true }),
-      ...(await this.folderSourceOf(auth, album.id)),
-      // every viewer's page reads the album's folder sections, not only the library owner's
-      // (not a share link's visitor: the folders are not theirs to read, and their page shows every photo together)
-      ...(!auth.sharedLink && (await this.albumRepository.getFolderAlbumLink(album.id)) && { fromFolder: true }),
+      ...this.withReadableParent(memberPayload, readableParentIds),
+      startDate: asDateTimeString(stats?.startDate ?? undefined),
+      endDate: asDateTimeString(stats?.endDate ?? undefined),
+      assetCount: stats?.assetCount ?? 0,
+      lastModifiedAssetTimestamp: asDateTimeString(stats?.lastModifiedAssetTimestamp ?? undefined),
+      contributorCounts,
+      coverFollowsNewest,
+      ...(groups !== undefined ? { groups } : {}),
+      ...(textCards !== undefined ? { textCards } : {}),
+      ...smartState,
+      ...originField,
+      ...(isRecovered ? { recovered: true } : {}),
+      ...folderSourceField,
+      ...(hasFolderLink ? { fromFolder: true } : {}),
     };
   }
 
@@ -1097,7 +1110,7 @@ export class AlbumService extends BaseService {
       this.classificationRepository.getRuleByAlbumId(albumId),
     ]);
     return {
-      isSmart: builtIn.has(albumId) || !!rule,
+      isSmart: builtIn.has(albumId) || Boolean(rule),
       smartRuleId: rule && rule.ownerId === auth.user.id ? rule.id : null,
       smartKind: builtInKind(builtIn.get(albumId)),
     };
@@ -1106,180 +1119,167 @@ export class AlbumService extends BaseService {
   async getMapMarkers(auth: AuthDto, id: string, dto: AlbumMapMarkerDto = {}): Promise<MapMarkerResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [id] });
 
-    if (auth.sharedLink && !auth.sharedLink.showExif) {
-      return [];
-    }
-
-    // FL-51: the map settings sheet narrows a signed-in viewer's album map. A shared link acts as the
-    // link's owner, so its visitors get the album's markers unfiltered: a favorites filter would
-    // otherwise tell them which items the owner has favorited.
     if (auth.sharedLink) {
+      if (!auth.sharedLink.showExif) {
+        return [];
+      }
       return this.mapRepository.getAlbumMapMarkers(id, this.nsfwOptions(auth));
     }
 
-    // As in the prototype's filterMapAssets, "Partner items" covers every item someone else owns, so
-    // switching it off keeps only the viewer's own album items. "Shared spaces" only hides the viewer's
-    // own items that reach them solely through a shared space, which an album's own markers never are,
-    // so withSharedAlbums narrows nothing here.
-    const { withPartners, withSharedAlbums: _withSharedAlbums, ...filters } = dto;
-    const options: AlbumMapMarkerSearchOptions = { ...filters, favoriteOwnerId: auth.user.id };
-    if (withPartners === false) {
-      options.onlyOwnerId = auth.user.id;
-    }
+    const { withPartners, withSharedAlbums: _ignored, ...restFilters } = dto;
+    const searchOpts: AlbumMapMarkerSearchOptions = {
+      ...restFilters,
+      favoriteOwnerId: auth.user.id,
+      ...(withPartners === false ? { onlyOwnerId: auth.user.id } : {}),
+    };
 
-    return this.localizeMarkerPlaces(
-      auth,
-      await this.mapRepository.getAlbumMapMarkers(id, { ...this.nsfwOptions(auth), ...options }),
-    );
+    const rawMarkers = await this.mapRepository.getAlbumMapMarkers(id, {
+      ...this.nsfwOptions(auth),
+      ...searchOpts,
+    });
+    return this.localizeMarkerPlaces(auth, rawMarkers);
   }
 
   async create(auth: AuthDto, dto: CreateAlbumDto): Promise<AlbumResponseDto> {
-    // FL-1499: `albums:write` makes plain albums only. Sharing, shared spaces and nesting (into a
-    // collection that may itself be shared) stay with the person.
+    const requestedKind = dto.kind ?? AlbumKind.Album;
     if (
       auth.oauthApp &&
-      ((dto.albumUsers?.length ?? 0) > 0 || (dto.kind ?? AlbumKind.Album) !== AlbumKind.Album || dto.parentId)
+      ((dto.albumUsers?.length ?? 0) > 0 || requestedKind !== AlbumKind.Album || Boolean(dto.parentId))
     ) {
       throw new ForbiddenException('Connected apps can’t share, nest or make shared spaces');
     }
 
-    const albumUsers = (dto.albumUsers || []).filter(({ userId }) => userId !== auth.user.id);
-
-    for (const { userId } of albumUsers) {
-      const exists = await this.userRepository.get(userId, {});
-      if (!exists) {
+    const invitedMembers = (dto.albumUsers ?? []).filter((member) => member.userId !== auth.user.id);
+    for (const member of invitedMembers) {
+      const targetUser = await this.userRepository.get(member.userId, {});
+      if (!targetUser) {
         this.logger.debug('Album creation failed: user not found');
         throw new BadRequestException('Invalid user');
       }
     }
 
-    const kind = dto.kind ?? AlbumKind.Album;
     if (dto.parentId) {
-      if (kind === AlbumKind.Space) {
+      if (requestedKind === AlbumKind.Space) {
         throw new BadRequestException('Shared spaces stay at the top level');
       }
-      // Nesting changes the collection, so require AlbumUpdate on it (owner or editor).
       await this.requireAccess({ auth, permission: Permission.AlbumUpdate, ids: [dto.parentId] });
       await this.requireParentAlbum(auth, dto.parentId);
     }
 
-    const allowedAssetIdsSet = await this.checkAccess({
+    const permittedAssets = await this.checkAccess({
       auth,
       permission: Permission.AssetShare,
-      ids: dto.assetIds || [],
+      ids: dto.assetIds ?? [],
     });
-    const assetIds = [...allowedAssetIdsSet].map((id) => id);
-    const isShared = albumUsers.length > 0 || kind === AlbumKind.Space;
-    const coverAssetId = await this.firstCoverCandidate(auth, assetIds, {
+    const initialAssetIds = [...permittedAssets];
+
+    const isSpace = requestedKind === AlbumKind.Space;
+    const isShared = invitedMembers.length > 0 || isSpace;
+    const coverAssetId = await this.firstCoverCandidate(auth, initialAssetIds, {
       ownerId: auth.user.id,
       shared: isShared,
     });
 
-    const userMetadata = await this.userRepository.getMetadata(auth.user.id);
-
-    // Nobody is put into a shared space without agreeing to it: the people named
-    // at creation are invited, and become members only when they accept.
-    const invitesOnly = kind === AlbumKind.Space;
-    if (invitesOnly) {
-      for (const { role } of albumUsers) {
-        requireInvitableRole(role);
+    const metadata = await this.userRepository.getMetadata(auth.user.id);
+    if (isSpace) {
+      for (const member of invitedMembers) {
+        requireInvitableRole(member.role);
       }
     }
 
-    const album = await this.albumRepository.create(
+    const ownerEntry = { userId: auth.user.id, role: AlbumUserRole.Owner };
+    const initialUsers = isSpace ? [ownerEntry] : [ownerEntry, ...invitedMembers];
+
+    const created = await this.albumRepository.create(
       {
         libraryScope: dto.libraryScope ?? LibraryScope.Personal,
         albumName: dto.albumName,
         description: dto.description,
         albumThumbnailAssetId: coverAssetId ?? null,
-        order: getPreferences(userMetadata).albums.defaultAssetOrder,
+        order: readUserPreferences(metadata).albums.defaultAssetOrder,
         parentId: dto.parentId ?? null,
         icon: dto.icon ?? null,
         color: dto.color ?? null,
-        kind,
+        kind: requestedKind,
       },
-      assetIds,
-      invitesOnly
-        ? [{ userId: auth.user.id, role: AlbumUserRole.Owner }]
-        : [{ userId: auth.user.id, role: AlbumUserRole.Owner }, ...albumUsers],
+      initialAssetIds,
+      initialUsers,
       auth.user.id,
     );
 
-    for (const { userId, role } of albumUsers) {
-      if (invitesOnly) {
+    for (const member of invitedMembers) {
+      if (isSpace) {
         await this.albumUserRepository.createInvite({
-          albumId: album.id,
-          userId,
-          role,
+          albumId: created.id,
+          userId: member.userId,
+          role: member.role,
           invitedById: auth.user.id,
         });
       }
-      await this.eventRepository.emit('AlbumInvite', { id: album.id, userId, senderName: auth.user.name });
+      await this.eventRepository.emit('AlbumInvite', {
+        id: created.id,
+        userId: member.userId,
+        senderName: auth.user.name,
+      });
     }
 
-    if (dto.parentId && assetIds.length > 0) {
+    if (dto.parentId && initialAssetIds.length > 0) {
       await this.albumRepository.updateThumbnails([dto.parentId]);
     }
 
-    // FL-326 (spec §4.4): an album or collection goes to everyone its owner shares their library with
-    if (kind !== AlbumKind.Space) {
-      await queueAlbumCopies({ partner: this.partnerRepository, job: this.jobRepository }, auth.user.id, album.id);
+    if (!isSpace) {
+      await queueAlbumCopies({ partner: this.partnerRepository, job: this.jobRepository }, auth.user.id, created.id);
     }
 
-    const [safeAlbum] = await this.hideNsfwAlbumThumbnails(auth, [album]);
-    return mapAlbum(safeAlbum);
+    const [sanitized] = await this.hideNsfwAlbumThumbnails(auth, [created]);
+    return mapAlbum(sanitized);
   }
 
   async update(auth: AuthDto, id: string, dto: UpdateAlbumDto): Promise<AlbumResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AlbumUpdate, ids: [id] });
 
-    const privacyOptions = this.nsfwOptions(auth);
-    // Locked media is left out even for an elevated owner: a cover is seen by everyone the album is
-    // shown to, so the candidates are the assets that every viewer may see.
-    const album = await this.findOrFail(id, auth, { withAssets: true, lockedOwnerId: undefined });
+    const readOpts = this.nsfwOptions(auth);
+    const existing = await this.findOrFail(id, auth, { withAssets: true, lockedOwnerId: undefined });
+    const ownerUserId = spaceOwnerId(existing);
 
-    if (dto.libraryScope !== undefined && spaceOwnerId(album) !== auth.user.id) {
+    if (dto.libraryScope !== undefined && ownerUserId !== auth.user.id) {
       throw new ForbiddenException('Only the album owner can change its library scope');
     }
-
-    if (dto.isLocked !== undefined && spaceOwnerId(album) !== auth.user.id) {
+    if (dto.isLocked !== undefined && ownerUserId !== auth.user.id) {
       throw new ForbiddenException('Only the album owner can lock or unlock it');
     }
-
     if (dto.albumThumbnailAssetId && dto.coverFollowsNewest) {
       throw new BadRequestException('Pick a cover or follow the newest item, not both');
     }
 
     if (dto.albumThumbnailAssetId) {
-      const visibleAssetIds = new Set(album.assets?.map((asset) => asset.id));
-      if (
-        !visibleAssetIds.has(dto.albumThumbnailAssetId) &&
-        !(await this.isAllowedLockedCover(auth, album, dto.albumThumbnailAssetId))
-      ) {
-        await this.requireNotOwnLockedCover(auth, dto.albumThumbnailAssetId);
-        // FL-1584: a collection (or an album holding albums) may take its cover from any album inside it.
-        if (!(await this.isNestedCover(album.id, dto.albumThumbnailAssetId))) {
+      const candidateId = dto.albumThumbnailAssetId;
+      const visibleIds = new Set(existing.assets?.map((item) => item.id));
+      const directlyAllowed =
+        visibleIds.has(candidateId) || (await this.isAllowedLockedCover(auth, existing, candidateId));
+      if (!directlyAllowed) {
+        await this.requireNotOwnLockedCover(auth, candidateId);
+        if (!(await this.isNestedCover(existing.id, candidateId))) {
           throw new BadRequestException('Invalid album thumbnail');
         }
       }
     }
 
-    if (dto.parentId !== undefined && dto.parentId !== album.parentId) {
-      await this.validateAndReparent(auth, album, dto.parentId);
+    if (dto.parentId !== undefined && dto.parentId !== existing.parentId) {
+      await this.validateAndReparent(auth, existing, dto.parentId);
     }
 
-    // FL-83 (AL-13): picking a specific item stops the cover following the newest item. Saved before
-    // the album row is written and read back, so turning it on returns the newest item as the cover.
-    const coverFollowsNewest = dto.albumThumbnailAssetId ? false : dto.coverFollowsNewest;
-    const fields = getAlbumEditFields(dto);
-    const updatedAlbum = await this.partnerOriginRepository.withOriginEdit('album', [album.id], fields, async () => {
-      if (coverFollowsNewest !== undefined) {
-        await this.albumRepository.setCoverFollowsNewest(album.id, coverFollowsNewest);
+    const nextFollowsNewest = dto.albumThumbnailAssetId ? false : dto.coverFollowsNewest;
+    const changedFields = getAlbumEditFields(dto);
+
+    const saved = await this.partnerOriginRepository.withOriginEdit('album', [existing.id], changedFields, async () => {
+      if (nextFollowsNewest !== undefined) {
+        await this.albumRepository.setCoverFollowsNewest(existing.id, nextFollowsNewest);
       }
       return this.albumRepository.update(
-        album.id,
+        existing.id,
         {
-          id: album.id,
+          id: existing.id,
           libraryScope: dto.libraryScope,
           albumName: dto.albumName,
           description: dto.description,
@@ -1297,42 +1297,44 @@ export class AlbumService extends BaseService {
       );
     });
 
-    // FL-326: an album copy's edited fields are its own from now on; copies of this album follow it
-    await recordAlbumEdit({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, [album.id], fields);
+    await recordAlbumEdit(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      [existing.id],
+      changedFields,
+    );
 
-    // FL-869: the first switch seeds the custom order from the date order shown until now; a later one appends
-    // only what arrived meanwhile, so switching back and forth keeps the arranged order.
     if (dto.isCustomOrder) {
-      await this.albumRepository.order.placeUnplaced(album.id, dto.order ?? album.order);
+      await this.albumRepository.order.placeUnplaced(existing.id, dto.order ?? existing.order);
     }
 
-    // Unlocking the album only stops new items locking; what it locked stays locked. While the album is
-    // locked, the hourly sweep re-locks an item unlocked on its own (owner decision default, FL-1269).
-    let refreshedThumbnailAssetId = updatedAlbum.albumThumbnailAssetId;
+    let finalCoverId = saved.albumThumbnailAssetId;
     if (dto.isLocked) {
-      await this.lockAlbumItems({ albumId: album.id });
-      await this.albumRepository.updateThumbnails([album.id]);
-      const refreshed = await this.albumRepository.getById(album.id, { withAssets: false }, auth.user.id);
-      if (refreshed) {
-        refreshedThumbnailAssetId = refreshed.albumThumbnailAssetId;
+      await this.lockAlbumItems({ albumId: existing.id });
+      await this.albumRepository.updateThumbnails([existing.id]);
+      const reloaded = await this.albumRepository.getById(existing.id, { withAssets: false }, auth.user.id);
+      if (reloaded) {
+        finalCoverId = reloaded.albumThumbnailAssetId;
       }
     }
 
-    // Members' open pages re-read the album (its shared order, name, cover); no email for an edit.
     await this.eventRepository.emit('AlbumUpdate', {
-      id: album.id,
-      userIds: album.albumUsers.map(({ user }) => user.id),
+      id: existing.id,
+      userIds: existing.albumUsers.map((entry) => entry.user.id),
       recipientIds: [],
     });
 
-    const [mappedAlbum] = await this.hideNsfwAlbumThumbnails(
+    const [sanitized] = await this.hideNsfwAlbumThumbnails(
       auth,
-      [{ ...updatedAlbum, albumThumbnailAssetId: refreshedThumbnailAssetId, assets: album.assets }],
-      privacyOptions,
+      [{ ...saved, albumThumbnailAssetId: finalCoverId, assets: existing.assets }],
+      readOpts,
     );
+
+    const coverFollowsNewest =
+      nextFollowsNewest ?? (await this.albumRepository.isCoverFollowingNewest(existing.id)) === true;
+
     return {
-      ...mapAlbum(mappedAlbum),
-      coverFollowsNewest: coverFollowsNewest ?? (await this.albumRepository.isCoverFollowingNewest(album.id)) === true,
+      ...mapAlbum(sanitized),
+      coverFollowsNewest,
     };
   }
 
@@ -1561,6 +1563,7 @@ export class AlbumService extends BaseService {
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AlbumDelete, ids: [id] });
     await this.findOrFail(id, auth, { withAssets: false });
+
     const { access, childIds } = await this.albumRepository.deleteCollection(id);
     await this.announceSubAlbumAccess(auth, access);
     await this.propagatePlaces(childIds);
@@ -1571,250 +1574,270 @@ export class AlbumService extends BaseService {
     id: string,
     dto: BulkIdsDto,
     sourceLinkId?: string,
-    /** FL-1814: an add the person did not make themselves (auto-add) is not a use of the album. */
-    { automatic = false }: { automatic?: boolean } = {},
+    options: { automatic?: boolean } = {},
   ): Promise<BulkIdResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AlbumAssetCreate, ids: [id] });
     const album = await this.findOrFail(id, auth, { withAssets: false });
     this.requireAppMayAddTo(auth, album);
 
-    const { results, response } = await this.partnerOriginRepository.withOriginEdit('album', [id], [], () =>
+    const { writeResults, clientResponse } = await this.partnerOriginRepository.withOriginEdit('album', [id], [], () =>
       this.albumRepository.withMembershipWrite([id], async (tx, bulk) => {
         if (sourceLinkId) {
           await this.requireSourceLink(tx, auth, id, sourceLinkId);
         }
-        const recorded = sourceLinkId
+
+        const previouslyRecorded = sourceLinkId
           ? await this.albumSourceRepository.getRecordedAssetIds(tx, id, dto.ids)
           : new Set<string>();
-        let inserted: Set<string> | undefined;
-        const sourceBulk = sourceLinkId
+
+        let insertedIds: Set<string> | undefined;
+        const guardedBulk = sourceLinkId
           ? {
               getAssetIds: bulk.getAssetIds.bind(bulk),
               removeAssetIds: bulk.removeAssetIds.bind(bulk),
               addAssetIds: async (albumId: string, assetIds: string[]) => {
-                const memberships = await bulk.addAssetIdsReturning(albumId, assetIds);
-                inserted = new Set(memberships.map(({ assetId }) => assetId));
+                const rows = await bulk.addAssetIdsReturning(albumId, assetIds);
+                insertedIds = new Set(rows.map((row) => row.assetId));
               },
             }
           : bulk;
-        const attempted = await addAssets(
+
+        const attempted = await addAssetsBulk(
           auth,
-          { access: this.accessRepository, bulk: sourceBulk },
+          { access: this.accessRepository, bulk: guardedBulk },
           { parentId: id, assetIds: dto.ids, permission: Permission.AssetShare },
         );
-        // An unfenced writer may win an absent-row insert after the utility's read. That is a
-        // duplicate, not source ownership, and must not produce addition events or follow-up jobs.
-        const results = attempted.map((result) =>
-          result.success && inserted && !inserted.has(result.id)
-            ? { id: result.id, success: false, error: BulkIdErrorReason.DUPLICATE }
-            : result,
+
+        const normalized = attempted.map((entry) =>
+          entry.success && insertedIds && !insertedIds.has(entry.id)
+            ? { id: entry.id, success: false, error: BulkIdErrorReason.DUPLICATE }
+            : entry,
         );
-        const syncOwned = results.filter(
-          ({ success, error, id }) => !success && error === BulkIdErrorReason.DUPLICATE && recorded.has(id),
+
+        const alreadyOwnedBySync = normalized.filter(
+          (entry) => !entry.success && entry.error === BulkIdErrorReason.DUPLICATE && previouslyRecorded.has(entry.id),
         );
+
         if (sourceLinkId) {
-          await this.albumSourceRepository.record(
-            tx,
-            sourceLinkId,
-            [...results.filter(({ success }) => success), ...syncOwned].map(({ id }) => id),
+          const toRecord = [...normalized.filter((entry) => entry.success), ...alreadyOwnedBySync].map(
+            (entry) => entry.id,
           );
+          await this.albumSourceRepository.record(tx, sourceLinkId, toRecord);
         }
-        if (results.some(({ success }) => success)) {
+
+        if (normalized.some((entry) => entry.success)) {
           await this.partnerOriginRepository.markOverridden('album', [id], [AlbumOriginField.Membership]);
         }
-        const owned = new Set(syncOwned.map(({ id }) => id));
+
+        const syncOwnedIdSet = new Set(alreadyOwnedBySync.map((entry) => entry.id));
         return {
-          results,
-          response: results.map((result) => (owned.has(result.id) ? { id: result.id, success: true } : result)),
+          writeResults: normalized,
+          clientResponse: normalized.map((entry) =>
+            syncOwnedIdSet.has(entry.id) ? { id: entry.id, success: true } : entry,
+          ),
         };
       }),
     );
 
-    const newAssetIds = results.filter(({ success }) => success).map(({ id }) => id);
-    // FL-869: what is added to a custom-order album goes at the end of its order.
-    if (album.isCustomOrder && newAssetIds.length > 0) {
+    const addedIds = writeResults.filter((entry) => entry.success).map((entry) => entry.id);
+    if (album.isCustomOrder && addedIds.length > 0) {
       await this.albumRepository.order.placeUnplaced(id, album.order);
     }
-    // Reads the lock as it is after the write, so an add racing a lock still locks its items.
-    await this.lockAddedItems(id, newAssetIds);
-    await this.emitAssetsChanged(newAssetIds);
-    if (newAssetIds.length > 0) {
-      await this.eventRepository.emit('AlbumAssetsAdded', { albumId: id, assetIds: newAssetIds, userId: auth.user.id });
+
+    await this.lockAddedItems(id, addedIds);
+    await this.emitAssetsChanged(addedIds);
+    if (addedIds.length > 0) {
+      await this.eventRepository.emit('AlbumAssetsAdded', {
+        albumId: id,
+        assetIds: addedIds,
+        userId: auth.user.id,
+      });
     }
-    // Putting an item in a rule's smart album by hand is a decision the rule keeps (FL-60).
-    await this.classificationRepository.recordAlbumAdditions(id, newAssetIds, auth.user.id);
-    if (newAssetIds.length > 0) {
-      const shown = await this.shownToMembers(newAssetIds);
-      const isShared =
-        asAlbumKind(album.kind) === AlbumKind.Space ||
-        (album.albumUsers?.length ?? 0) > 1 ||
-        (album.sharedLinks?.length ?? 0) > 0;
-      let cover = album.albumThumbnailAssetId;
-      if (shown.length > 0) {
-        cover ??=
-          (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })) ?? null;
+    await this.classificationRepository.recordAlbumAdditions(id, addedIds, auth.user.id);
+
+    if (addedIds.length > 0) {
+      const visibleToMembers = await this.shownToMembers(addedIds);
+      const shared = AlbumService.isSharedCollection(album);
+      let nextCover = album.albumThumbnailAssetId;
+
+      if (visibleToMembers.length > 0) {
+        nextCover ??=
+          (await this.firstCoverCandidate(auth, visibleToMembers, {
+            ownerId: spaceOwnerId(album),
+            shared,
+          })) ?? null;
         await this.albumRepository.update(
           id,
           {
             id,
             updatedAt: new Date(),
-            albumThumbnailAssetId: cover ?? undefined,
+            albumThumbnailAssetId: nextCover ?? undefined,
           },
           auth.user.id,
         );
       }
-      // adding only Locked items to any other album changes nothing its members can see (FL-137)
-      if (!cover && (shown.length > 0 || (await this.albumRepository.isMostlyLocked(id)))) {
+
+      if (!nextCover && (visibleToMembers.length > 0 || (await this.albumRepository.isMostlyLocked(id)))) {
         await this.albumRepository.updateThumbnails([id]);
-      } else if (album.parentId && shown.length > 0) {
+      } else if (album.parentId && visibleToMembers.length > 0) {
         await this.albumRepository.updateThumbnails([album.parentId]);
       }
-      // An album whose cover follows the newest item takes the newest of what was just added (FL-83).
-      await this.albumRepository.updateNewestCovers([id]);
 
-      await this.eventRepository.emit('AlbumUpdate', this.albumUpdateEvent(album, auth, shown.length > 0));
-      await this.recordSpaceAssets(
-        album,
-        auth,
-        SharedSpaceEventType.AssetsAdded,
-        results.filter(({ success }) => success).map(({ id }) => id),
-      );
-      // FL-326 (spec §4.4): membership changed by hand stops a copy following; copies of this album follow
+      await this.albumRepository.updateNewestCovers([id]);
+      await this.eventRepository.emit('AlbumUpdate', this.albumUpdateEvent(album, auth, visibleToMembers.length > 0));
+      await this.recordSpaceAssets(album, auth, SharedSpaceEventType.AssetsAdded, addedIds);
       await recordAlbumEdit(
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         [id],
         [AlbumOriginField.Membership],
       );
-      // A shared link's sync is not the person using the album either.
-      if (!sourceLinkId && !automatic) {
+
+      if (!sourceLinkId && !options.automatic) {
         await this.recordUse(auth, [id]);
       }
     }
 
-    return response;
+    return clientResponse;
   }
 
   async addAssetsToAlbums(auth: AuthDto, dto: AlbumsAddAssetsDto): Promise<AlbumsAddAssetsResponseDto> {
-    const results: AlbumsAddAssetsResponseDto = {
+    const outcome: AlbumsAddAssetsResponseDto = {
       success: false,
       error: BulkIdErrorReason.DUPLICATE,
     };
 
-    const allowedAlbumIds = await this.checkAccess({
+    const targetAlbumIds = await this.checkAccess({
       auth,
       permission: Permission.AlbumAssetCreate,
       ids: dto.albumIds,
     });
-    if (allowedAlbumIds.size === 0) {
-      results.error = BulkIdErrorReason.NO_PERMISSION;
-      return results;
+    if (targetAlbumIds.size === 0) {
+      return { success: false, error: BulkIdErrorReason.NO_PERMISSION };
     }
 
-    const allowedAssetIds = await this.checkAccess({ auth, permission: Permission.AssetShare, ids: dto.assetIds });
-    if (allowedAssetIds.size === 0) {
-      results.error = BulkIdErrorReason.NO_PERMISSION;
-      return results;
+    const shareableAssetIds = await this.checkAccess({
+      auth,
+      permission: Permission.AssetShare,
+      ids: dto.assetIds,
+    });
+    if (shareableAssetIds.size === 0) {
+      return { success: false, error: BulkIdErrorReason.NO_PERMISSION };
     }
 
-    // Checked for every target before anything is written, so one Locked album refuses the whole request.
     if (auth.oauthApp) {
-      for (const albumId of allowedAlbumIds) {
-        this.requireAppMayAddTo(auth, await this.findOrFail(albumId, auth, { withAssets: false }));
+      for (const albumId of targetAlbumIds) {
+        const albumRow = await this.findOrFail(albumId, auth, { withAssets: false });
+        this.requireAppMayAddTo(auth, albumRow);
       }
     }
 
-    const albumAssetValues: { albumId: string; assetId: string }[] = [];
-    const added: { albumId: string; album: Awaited<ReturnType<AlbumService['findOrFail']>>; assetIds: string[] }[] = [];
-    await this.partnerOriginRepository.withOriginEdit('album', [...allowedAlbumIds], [], async () => {
-      for (const albumId of allowedAlbumIds) {
-        const existingAssetIds = await this.albumRepository.getAssetIds(albumId, [...allowedAssetIds]);
-        const notPresentAssetIds = [...allowedAssetIds.difference(existingAssetIds)];
-        if (notPresentAssetIds.length === 0) {
+    const pairsToInsert: Array<{ albumId: string; assetId: string }> = [];
+    const perAlbumAdds: Array<{
+      albumId: string;
+      album: Awaited<ReturnType<AlbumService['findOrFail']>>;
+      assetIds: string[];
+    }> = [];
+
+    const allowedAlbumList = [...targetAlbumIds];
+    const allowedAssetList = [...shareableAssetIds];
+
+    await this.partnerOriginRepository.withOriginEdit('album', allowedAlbumList, [], async () => {
+      for (const albumId of targetAlbumIds) {
+        const alreadyPresent = await this.albumRepository.getAssetIds(albumId, allowedAssetList);
+        const missingAssetIds = [...shareableAssetIds.difference(alreadyPresent)];
+        if (missingAssetIds.length === 0) {
           continue;
         }
-        const album = await this.findOrFail(albumId, auth, { withAssets: false });
-        results.error = undefined;
-        results.success = true;
 
-        for (const assetId of notPresentAssetIds) {
-          albumAssetValues.push({ albumId, assetId });
+        const albumRow = await this.findOrFail(albumId, auth, { withAssets: false });
+        outcome.error = undefined;
+        outcome.success = true;
+
+        for (const assetId of missingAssetIds) {
+          pairsToInsert.push({ albumId, assetId });
         }
-        added.push({ albumId, album, assetIds: notPresentAssetIds });
+        perAlbumAdds.push({ albumId, album: albumRow, assetIds: missingAssetIds });
       }
 
-      await this.albumRepository.addAssetIdsToAlbums(albumAssetValues);
+      await this.albumRepository.addAssetIdsToAlbums(pairsToInsert);
       await this.partnerOriginRepository.markOverridden(
         'album',
-        added.map(({ albumId }) => albumId),
+        perAlbumAdds.map((entry) => entry.albumId),
         [AlbumOriginField.Membership],
       );
     });
 
-    // A locked album locks what it was given before anything decides what members see: covers and
-    // notifications only ever come from items still shown to them.
-    const events: { id: string; userIds: string[]; recipientIds: string[] }[] = [];
-    const repairThumbnailIds: string[] = [];
-    for (const { albumId, album, assetIds } of added) {
+    const updateEvents: Array<{ id: string; userIds: string[]; recipientIds: string[] }> = [];
+    const thumbnailRepairIds: string[] = [];
+
+    for (const { albumId, album, assetIds } of perAlbumAdds) {
       if (album.isCustomOrder) {
         await this.albumRepository.order.placeUnplaced(albumId, album.order);
       }
       await this.lockAddedItems(albumId, assetIds);
-      const shown = await this.shownToMembers(assetIds);
-      const isShared =
-        asAlbumKind(album.kind) === AlbumKind.Space ||
-        (album.albumUsers?.length ?? 0) > 1 ||
-        (album.sharedLinks?.length ?? 0) > 0;
-      let cover = album.albumThumbnailAssetId;
-      if (shown.length > 0) {
-        cover ??=
-          (await this.firstCoverCandidate(auth, shown, { ownerId: spaceOwnerId(album), shared: isShared })) ?? null;
+
+      const visibleToMembers = await this.shownToMembers(assetIds);
+      const shared = AlbumService.isSharedCollection(album);
+      let nextCover = album.albumThumbnailAssetId;
+
+      if (visibleToMembers.length > 0) {
+        nextCover ??=
+          (await this.firstCoverCandidate(auth, visibleToMembers, {
+            ownerId: spaceOwnerId(album),
+            shared,
+          })) ?? null;
         await this.albumRepository.update(
           albumId,
           {
             id: albumId,
             updatedAt: new Date(),
-            albumThumbnailAssetId: cover ?? undefined,
+            albumThumbnailAssetId: nextCover ?? undefined,
           },
           auth.user.id,
         );
       }
-      // adding only Locked items to any other album changes nothing its members can see (FL-137)
-      if (!cover && (shown.length > 0 || (await this.albumRepository.isMostlyLocked(albumId)))) {
-        repairThumbnailIds.push(albumId);
-      } else if (album.parentId && shown.length > 0) {
-        repairThumbnailIds.push(album.parentId);
+
+      if (!nextCover && (visibleToMembers.length > 0 || (await this.albumRepository.isMostlyLocked(albumId)))) {
+        thumbnailRepairIds.push(albumId);
+      } else if (album.parentId && visibleToMembers.length > 0) {
+        thumbnailRepairIds.push(album.parentId);
       }
-      events.push(this.albumUpdateEvent(album, auth, shown.length > 0));
+
+      updateEvents.push(this.albumUpdateEvent(album, auth, visibleToMembers.length > 0));
     }
-    if (repairThumbnailIds.length > 0) {
-      await this.albumRepository.updateThumbnails(repairThumbnailIds);
+
+    if (thumbnailRepairIds.length > 0) {
+      await this.albumRepository.updateThumbnails(thumbnailRepairIds);
     }
-    if (events.length > 0) {
-      await this.albumRepository.updateNewestCovers(events.map(({ id }) => id));
+    if (updateEvents.length > 0) {
+      await this.albumRepository.updateNewestCovers(updateEvents.map((evt) => evt.id));
     }
-    for (const { albumId, assetIds } of added) {
+
+    for (const { albumId, assetIds } of perAlbumAdds) {
       await this.classificationRepository.recordAlbumAdditions(albumId, assetIds, auth.user.id);
       await this.eventRepository.emit('AlbumAssetsAdded', { albumId, assetIds, userId: auth.user.id });
     }
-    await this.emitAssetsChanged(albumAssetValues.map((item) => item.assetId));
-    for (const event of events) {
-      await this.eventRepository.emit('AlbumUpdate', event);
+
+    await this.emitAssetsChanged(pairsToInsert.map((pair) => pair.assetId));
+
+    for (const evt of updateEvents) {
+      await this.eventRepository.emit('AlbumUpdate', evt);
     }
-    for (const { album, assetIds } of added) {
+    for (const { album, assetIds } of perAlbumAdds) {
       await this.recordSpaceAssets(album, auth, SharedSpaceEventType.AssetsAdded, assetIds);
     }
-    // FL-326 (spec §4.4): membership changed by hand stops a copy following; copies of these albums follow
+
     await recordAlbumEdit(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-      events.map(({ id }) => id),
+      updateEvents.map((evt) => evt.id),
       [AlbumOriginField.Membership],
     );
     await this.recordUse(
       auth,
-      added.map(({ albumId }) => albumId),
+      perAlbumAdds.map((entry) => entry.albumId),
     );
 
-    return results;
+    return outcome;
   }
 
   /**
@@ -1835,74 +1858,83 @@ export class AlbumService extends BaseService {
 
   async removeAssets(auth: AuthDto, id: string, dto: BulkIdsDto, sourceLinkId?: string): Promise<BulkIdResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AlbumAssetDelete, ids: [id] });
-
     const album = await this.findOrFail(id, auth, { withAssets: false });
-    const { results, response } = await this.partnerOriginRepository.withOriginEdit('album', [id], [], () =>
+
+    const { writeResults, clientResponse } = await this.partnerOriginRepository.withOriginEdit('album', [id], [], () =>
       this.albumRepository.withMembershipWrite([id], async (tx, bulk) => {
-        let ids = dto.ids;
-        let mine: Set<string> | undefined;
+        let targetAssetIds = dto.ids;
+        let claimedByThisLink: Set<string> | undefined;
+
         if (sourceLinkId) {
           await this.requireSourceLink(tx, auth, id, sourceLinkId);
-          mine = await this.albumSourceRepository.getRecordedAssetIds(tx, id, ids, sourceLinkId);
-          // Drop this link's claim first, then see whether another link still owns the same generation.
-          await this.albumSourceRepository.unrecord(tx, sourceLinkId, [...mine]);
-          const held = await this.albumSourceRepository.getRecordedAssetIds(tx, id, [...mine]);
-          ids = [...mine.difference(held)];
+          claimedByThisLink = await this.albumSourceRepository.getRecordedAssetIds(
+            tx,
+            id,
+            targetAssetIds,
+            sourceLinkId,
+          );
+          const claimedList = [...claimedByThisLink];
+          await this.albumSourceRepository.unrecord(tx, sourceLinkId, claimedList);
+          const stillClaimedElsewhere = await this.albumSourceRepository.getRecordedAssetIds(tx, id, claimedList);
+          targetAssetIds = [...claimedByThisLink.difference(stillClaimedElsewhere)];
         }
-        const results = await removeAssets(
+
+        const removed = await removeAssetsBulk(
           auth,
           { access: this.accessRepository, bulk },
-          { parentId: id, assetIds: ids, canAlwaysRemove: Permission.AlbumDelete },
+          { parentId: id, assetIds: targetAssetIds, canAlwaysRemove: Permission.AlbumDelete },
         );
-        // A refused removal must keep its claim so a later authorized attempt can remove it.
+
         if (sourceLinkId) {
-          await this.albumSourceRepository.record(
-            tx,
-            sourceLinkId,
-            results
-              .filter(({ success, error }) => !success && error === BulkIdErrorReason.NO_PERMISSION)
-              .map(({ id }) => id),
-          );
+          const refusedIds = removed
+            .filter((entry) => !entry.success && entry.error === BulkIdErrorReason.NO_PERMISSION)
+            .map((entry) => entry.id);
+          await this.albumSourceRepository.record(tx, sourceLinkId, refusedIds);
         }
-        if (results.some(({ success }) => success)) {
+
+        if (removed.some((entry) => entry.success)) {
           await this.partnerOriginRepository.markOverridden('album', [id], [AlbumOriginField.Membership]);
         }
-        const failures = new Map(results.filter(({ success }) => !success).map((result) => [result.id, result]));
-        const response = mine
+
+        const failureMap = new Map(removed.filter((entry) => !entry.success).map((entry) => [entry.id, entry]));
+        const mappedResponse = claimedByThisLink
           ? dto.ids.map((assetId) => {
-              const failure = failures.get(assetId);
-              if (failure) {
-                return failure;
+              const failed = failureMap.get(assetId);
+              if (failed) {
+                return failed;
               }
-              return mine.has(assetId)
+              return claimedByThisLink.has(assetId)
                 ? { id: assetId, success: true }
                 : { id: assetId, success: false, error: BulkIdErrorReason.NOT_FOUND };
             })
-          : results;
-        return { results, response };
+          : removed;
+
+        return { writeResults: removed, clientResponse: mappedResponse };
       }),
     );
 
-    const removedIds = results.filter(({ success }) => success).map(({ id }) => id);
+    const removedIds = writeResults.filter((entry) => entry.success).map((entry) => entry.id);
     await this.emitAssetsChanged(removedIds);
-    const isOwner = album.albumUsers.some(({ role, user }) => role === AlbumUserRole.Owner && user.id === auth.user.id);
-    await this.recordSmartAlbumRemovals(id, removedIds, auth.user.id, isOwner);
+
+    const callerIsOwner = album.albumUsers.some(
+      (entry) => entry.role === AlbumUserRole.Owner && entry.user.id === auth.user.id,
+    );
+    await this.recordSmartAlbumRemovals(id, removedIds, auth.user.id, callerIsOwner);
+
     if (removedIds.length > 0) {
-      const coverRemoved = !!album.albumThumbnailAssetId && removedIds.includes(album.albumThumbnailAssetId);
-      if (coverRemoved) {
+      const removedCover = Boolean(album.albumThumbnailAssetId && removedIds.includes(album.albumThumbnailAssetId));
+      if (removedCover) {
         await this.albumRepository.updateThumbnails([id]);
       } else {
-        // the album may no longer be mostly Locked, so one that follows its newest item may take another
         await this.albumRepository.updateNewestCovers([id]);
       }
 
       await this.eventRepository.emit('AlbumUpdate', {
         id,
-        userIds: album.albumUsers.map(({ user }) => user.id),
+        userIds: album.albumUsers.map((entry) => entry.user.id),
         recipientIds: [],
       });
       await this.recordSpaceAssets(album, auth, SharedSpaceEventType.AssetsRemoved, removedIds);
-      // FL-326 (spec §4.4): membership changed by hand stops a copy following; copies of this album follow
       await recordAlbumEdit(
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         [id],
@@ -1910,13 +1942,12 @@ export class AlbumService extends BaseService {
       );
     }
 
-    return response;
+    return clientResponse;
   }
 
-  /** Source ownership is revalidated after acquiring the ordinary membership fence. */
-  private async requireSourceLink(tx: Kysely<DB>, auth: AuthDto, albumId: string, linkId: string) {
-    const link = await this.albumSourceRepository.get(tx, auth.user.id, linkId);
-    if (!link || link.albumName === null || link.albumId !== albumId) {
+  private async requireSourceLink(tx: Kysely<DB>, auth: AuthDto, albumId: string, linkId: string): Promise<void> {
+    const sourceLink = await this.albumSourceRepository.get(tx, auth.user.id, linkId);
+    if (!sourceLink || sourceLink.albumName === null || sourceLink.albumId !== albumId) {
       throw new NotFoundException('Album source link not found');
     }
   }
@@ -1939,110 +1970,108 @@ export class AlbumService extends BaseService {
     }
   }
 
-  async addUsers(auth: AuthDto, id: string, { albumUsers, includeSubAlbums }: AddUsersDto): Promise<AlbumResponseDto> {
+  async addUsers(auth: AuthDto, id: string, dto: AddUsersDto): Promise<AlbumResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [id] });
 
     const album = await this.findOrFail(id, auth, { withAssets: false });
-    // Membership of a shared space belongs to its owner: an editor contributes
-    // photos but never decides who is in the space. And a space is only entered
-    // by accepting an invitation, so nobody is added to one here.
     const space = isSharedSpace(album);
     if (space) {
       requireSpaceOwner(album, auth.user.id);
     }
 
-    for (const { userId, role } of albumUsers) {
-      if (role === AlbumUserRole.Owner) {
+    const existingMemberIds = new Set(album.albumUsers.map((entry) => entry.user.id));
+
+    for (const candidate of dto.albumUsers) {
+      if (candidate.role === AlbumUserRole.Owner) {
         throw new BadRequestException('Cannot add another owner');
       }
-      // The DTO leaves the role off for "share with edit rights", the album default.
-      const invitedRole = role ?? AlbumUserRole.Editor;
+
+      const assignedRole = candidate.role ?? AlbumUserRole.Editor;
       if (space) {
-        requireInvitableRole(invitedRole);
+        requireInvitableRole(assignedRole);
       }
 
-      const exists = album.albumUsers.some(({ user: { id } }) => id === userId);
-      if (!exists) {
-        const user = await this.userRepository.get(userId, {});
-        if (!user) {
+      if (!existingMemberIds.has(candidate.userId)) {
+        const account = await this.userRepository.get(candidate.userId, {});
+        if (!account) {
           this.logger.debug('Adding user to album failed: user not found');
           throw new BadRequestException('Invalid user');
         }
       }
 
-      // FL-777: one locked write, so group reconciliation never interleaves; group-given access becomes direct
       const { result, subAlbums } = await this.albumUserRepository.shareDirectly({
         albumId: id,
-        userId,
-        role: invitedRole,
+        userId: candidate.userId,
+        role: assignedRole,
         invitedById: auth.user.id,
         space,
-        includeSubAlbums,
+        includeSubAlbums: dto.includeSubAlbums,
       });
+
       await this.announceSubAlbumAccess(auth, subAlbums);
       if (result === 'changed') {
-        // a group-given role the owner has now set directly: an open album page follows without a reload
-        this.sendAccessChange(album, userId, invitedRole);
+        this.sendAccessChange(album, candidate.userId, assignedRole);
       } else if (result === 'added') {
-        await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
+        await this.eventRepository.emit('AlbumInvite', {
+          id,
+          userId: candidate.userId,
+          senderName: auth.user.name,
+        });
       }
     }
 
-    const updatedAlbum = await this.findOrFail(id, auth, { withAssets: true });
-    const [mappedAlbum] = await this.hideNsfwAlbumThumbnails(auth, [updatedAlbum]);
-    return mapAlbum(mappedAlbum);
+    const refreshed = await this.findOrFail(id, auth, { withAssets: true });
+    const [sanitized] = await this.hideNsfwAlbumThumbnails(auth, [refreshed]);
+    return mapAlbum(sanitized);
   }
 
   async removeUser(auth: AuthDto, id: string, userId: string | 'me'): Promise<void> {
-    if (userId === 'me') {
-      userId = auth.user.id;
-    }
+    const targetUserId = userId === 'me' ? auth.user.id : userId;
 
-    // Anyone can leave; removing somebody else needs share rights, checked before the answer can say
-    // anything about who is in an album the caller has no access to.
-    if (auth.user.id !== userId) {
+    if (auth.user.id !== targetUserId) {
       await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [id] });
     }
 
     const album = await this.findOrFail(id, auth, { withAssets: false });
     const space = isSharedSpace(album);
 
-    const exists = album.albumUsers.find(({ user: { id } }) => id === userId);
-    if (!exists) {
-      // Someone who was invited to a shared space and never joined is withdrawn
-      // through DELETE /shared-spaces/{id}/invitations/{userId}, not here.
+    const membership = album.albumUsers.find((entry) => entry.user.id === targetUserId);
+    if (!membership) {
       throw new BadRequestException('Album not shared with user');
     }
 
-    if (
-      exists.role === AlbumUserRole.Owner &&
-      album.albumUsers.filter(({ role }) => role === AlbumUserRole.Owner).length === 1
-    ) {
+    const ownerCount = album.albumUsers.filter((entry) => entry.role === AlbumUserRole.Owner).length;
+    if (membership.role === AlbumUserRole.Owner && ownerCount === 1) {
       throw new BadRequestException('Cannot remove the last album owner');
     }
 
-    // In a shared space, removing somebody else is its owner's alone.
-    if (auth.user.id !== userId && space) {
+    if (auth.user.id !== targetUserId && space) {
       requireSpaceOwner(album, auth.user.id);
     }
 
-    const subAlbums = await this.albumUserRepository.delete({ albumId: id, userId });
-    await this.announceSubAlbumAccess(auth, subAlbums);
-    // FL-1767: a link to the album that a former member made stops working with their membership
-    for (const link of await this.sharedLinkRepository.getAll({ userId, albumId: id })) {
+    const affectedSubAlbums = await this.albumUserRepository.delete({ albumId: id, userId: targetUserId });
+    await this.announceSubAlbumAccess(auth, affectedSubAlbums);
+
+    const memberLinks = await this.sharedLinkRepository.getAll({ userId: targetUserId, albumId: id });
+    for (const link of memberLinks) {
       await this.sharedLinkRepository.remove(link.id);
     }
-    this.sendAccessChange(album, userId, null);
-    // FL-90: Studio work this member was doing through the album or space stops now.
-    await this.eventRepository.emit('AlbumUserRemove', { albumId: id, userId, removedById: auth.user.id });
+
+    this.sendAccessChange(album, targetUserId, null);
+    await this.eventRepository.emit('AlbumUserRemove', {
+      albumId: id,
+      userId: targetUserId,
+      removedById: auth.user.id,
+    });
 
     if (space) {
-      // The feed says who left on their own and who was taken out (FL-55).
+      const eventType =
+        auth.user.id === targetUserId ? SharedSpaceEventType.MemberLeft : SharedSpaceEventType.MemberRemoved;
       await this.albumUserRepository.createSpaceEvent({
         albumId: id,
         actorId: auth.user.id,
-        type: auth.user.id === userId ? SharedSpaceEventType.MemberLeft : SharedSpaceEventType.MemberRemoved,
-        targetUserId: userId,
+        type: eventType,
+        targetUserId,
       });
     }
   }
@@ -2067,51 +2096,49 @@ export class AlbumService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [id] });
 
     const album = await this.findOrFail(id, auth, { withAssets: false });
-
-    if (album.albumUsers.some(({ role, user }) => role === AlbumUserRole.Owner && user.id === userId)) {
+    const isTargetOwner = album.albumUsers.some(
+      (entry) => entry.role === AlbumUserRole.Owner && entry.user.id === userId,
+    );
+    if (isTargetOwner) {
       throw new BadRequestException('User is owner');
     }
-
-    // Ownership only changes hands through `AlbumActionsService.transfer`, which applies its rules.
     if (dto.role === AlbumUserRole.Owner) {
       throw new BadRequestException('Cannot add another owner');
     }
 
     const space = isSharedSpace(album);
     if (space) {
-      // Roles in a shared space are the owner's to set, and `owner` is not one
-      // of them: a space has exactly one owner, the person who made it.
       requireSpaceOwner(album, auth.user.id);
       requireInvitableRole(dto.role);
 
-      const invite = await this.albumUserRepository.getInvite({ albumId: id, userId });
-      if (invite) {
-        // The person has not joined yet, so the offer changes rather than a role.
+      const pendingInvite = await this.albumUserRepository.getInvite({ albumId: id, userId });
+      if (pendingInvite) {
         await this.albumUserRepository.createInvite({
           albumId: id,
           userId,
           role: dto.role,
-          invitedById: invite.invitedById ?? auth.user.id,
+          invitedById: pendingInvite.invitedById ?? auth.user.id,
         });
         return;
       }
     }
 
-    const member = album.albumUsers.find(({ user }) => user.id === userId);
-    if (!member) {
+    const membership = album.albumUsers.find((entry) => entry.user.id === userId);
+    if (!membership) {
       throw new BadRequestException('Album not shared with user');
     }
 
-    const subAlbums = await this.albumUserRepository.update(
+    const affectedSubAlbums = await this.albumUserRepository.update(
       { albumId: id, userId },
       { role: dto.role, includeSubAlbums: space ? undefined : dto.includeSubAlbums },
     );
-    await this.announceSubAlbumAccess(auth, subAlbums);
+    await this.announceSubAlbumAccess(auth, affectedSubAlbums);
     this.sendAccessChange(album, userId, dto.role);
-    if (dto.includeSubAlbums !== undefined && member.role === dto.role) {
-      return; // only the reach of the share changed, not the role
+
+    if (dto.includeSubAlbums !== undefined && membership.role === dto.role) {
+      return;
     }
-    // FL-228: the member's access changed
+
     await this.eventRepository.emit('PushNotify', {
       type: PushEventType.AccessChanged,
       userIds: [userId],
@@ -2122,8 +2149,6 @@ export class AlbumService extends BaseService {
     });
 
     if (space) {
-      // Only a member's actual role change is news; a changed offer to somebody
-      // who has not joined stays between the owner and the invitee.
       await this.albumUserRepository.createSpaceEvent({
         albumId: id,
         actorId: auth.user.id,
@@ -2176,12 +2201,17 @@ export class AlbumService extends BaseService {
     auth: AuthDto,
     type: SharedSpaceEventType.AssetsAdded | SharedSpaceEventType.AssetsRemoved,
     assetIds: string[],
-  ) {
+  ): Promise<void> {
     if (!isSharedSpace(album) || assetIds.length === 0) {
       return;
     }
 
-    await this.albumUserRepository.createSpaceEvent({ albumId: album.id, actorId: auth.user.id, type, assetIds });
+    await this.albumUserRepository.createSpaceEvent({
+      albumId: album.id,
+      actorId: auth.user.id,
+      type,
+      assetIds,
+    });
   }
 
   /**
@@ -2387,11 +2417,11 @@ export class AlbumService extends BaseService {
   }
 
   async findOrFail(id: string, auth: AuthDto, options: AlbumInfoOptions) {
-    // The caller's explicit options win, so a read can leave the viewer's Locked media out on purpose.
-    const album = await this.albumRepository.getById(id, { ...this.nsfwOptions(auth), ...options }, auth.user.id);
-    if (!album) {
+    const queryOpts = { ...this.nsfwOptions(auth), ...options };
+    const found = await this.albumRepository.getById(id, queryOpts, auth.user.id);
+    if (!found) {
       throw new BadRequestException('Album not found');
     }
-    return album;
+    return found;
   }
 }

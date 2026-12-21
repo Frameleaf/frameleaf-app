@@ -1,29 +1,31 @@
 import { on } from 'svelte/events';
 
-interface Options {
+interface FocusOutsideOptions {
   onFocusOut?: (event: FocusEvent) => void;
 }
 
-/** Forwards focus leaving the container to its current callback. */
-export function focusOutside(node: HTMLElement, options: Options = {}) {
-  const handleFocusOut = (event: FocusEvent) => {
-    const { onFocusOut } = options;
-    if (
-      onFocusOut &&
-      (!event.relatedTarget || (event.relatedTarget instanceof Node && !node.contains(event.relatedTarget)))
-    ) {
-      onFocusOut(event);
-    }
-  };
+const isDestinationOutside = (container: HTMLElement, destination: EventTarget | null): boolean =>
+  destination === null || (destination instanceof Node && !container.contains(destination));
 
-  const off = on(node, 'focusout', handleFocusOut);
+/**
+ * Calls `onFocusOut` whenever keyboard or pointer focus leaves `node`,
+ * reusing a single listener across option updates.
+ */
+export function focusOutside(node: HTMLElement, initialOptions: FocusOutsideOptions = {}) {
+  let current = initialOptions;
+
+  const detach = on(node, 'focusout', (event: FocusEvent) => {
+    if (current.onFocusOut && isDestinationOutside(node, event.relatedTarget)) {
+      current.onFocusOut(event);
+    }
+  });
 
   return {
-    update(next: Options = {}) {
-      options = next;
+    update(nextOptions: FocusOutsideOptions = {}) {
+      current = nextOptions;
     },
     destroy() {
-      off();
+      detach();
     },
   };
 }

@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { positionInTimeline } from '$lib/frameleaf/viewer-position';
-  import { FILMSTRIP_REACH, filmstripWindow } from '$lib/frameleaf/viewer-filmstrip';
-  import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
   import type { Action } from '$lib/components/asset-viewer/actions/action';
   import type { AssetCursor } from '$lib/components/asset-viewer/AssetViewer.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { AssetAction } from '$lib/constants';
+  import { FILMSTRIP_REACH, filmstripWindow } from '$lib/frameleaf/viewer-filmstrip';
+  import { positionInTimeline } from '$lib/frameleaf/viewer-position';
+  import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -18,8 +18,8 @@
   import { handleErrorAsync } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import { type AlbumResponseDto, type AssetResponseDto, type PersonResponseDto, getAssetInfo } from '@frameleaf/sdk';
-  import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
+  import { getAssetInfo, type AlbumResponseDto, type AssetResponseDto, type PersonResponseDto } from '@frameleaf/sdk';
+  import { untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -30,7 +30,7 @@
     album?: AlbumResponseDto;
     person?: PersonResponseDto;
     removeAction?: AssetAction.UNARCHIVE | AssetAction.ARCHIVE | AssetAction.SET_VISIBILITY_TIMELINE | null;
-    /** Replaces the viewer's activity side panel; a shared space mounts its own threaded comments here. */
+    /** Optional replacement for the viewer's activity side panel. */
     activityPanel?: Snippet<[AssetResponseDto]>;
   }
 
@@ -46,150 +46,142 @@
     activityPanel,
   }: Props = $props();
 
-  const getAsset = (id: string) => {
-    return handleErrorAsync(
-      () => assetCacheManager.getAsset({ ...authManager.params, id }),
-      $t('error_retrieving_asset_information'),
-    );
-  };
-
-  const getNextAsset = async (currentAsset: AssetResponseDto) => {
-    const earlierTimelineAsset = await timelineManager.getEarlierAsset(currentAsset);
-    if (!earlierTimelineAsset) {
-      return;
-    }
-    return getAsset(earlierTimelineAsset.id);
-  };
-
-  const getPreviousAsset = async (currentAsset: AssetResponseDto) => {
-    const laterTimelineAsset = await timelineManager.getLaterAsset(currentAsset);
-    if (!laterTimelineAsset) {
-      return;
-    }
-    return getAsset(laterTimelineAsset.id);
-  };
-
-  let assetCursor = $state<AssetCursor>({
+  let cursorState = $state<AssetCursor>({
     current: assetViewerManager.asset!,
     previousAsset: undefined,
     nextAsset: undefined,
   });
 
-  let cursorVersion = 0;
-  let destroyed = false;
-  const loadCloseAssets = async (currentAsset: AssetResponseDto) => {
-    const version = ++cursorVersion;
-    const [nextAsset, previousAsset] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
+  let neighborRequestSeq = 0;
+  let isDisposed = false;
+
+  const fetchCachedAsset = (assetId: string) =>
+    handleErrorAsync(
+      () => assetCacheManager.getAsset({ ...authManager.params, id: assetId }),
+      $t('error_retrieving_asset_information'),
+    );
+
+  const resolveAdjacentAsset = async (current: AssetResponseDto, direction: 'next' | 'previous') => {
+    const neighbor =
+      direction === 'next'
+        ? await timelineManager.getEarlierAsset(current)
+        : await timelineManager.getLaterAsset(current);
+    return neighbor ? fetchCachedAsset(neighbor.id) : undefined;
+  };
+
+  const refreshNeighbors = async (activeAsset: AssetResponseDto) => {
+    const seq = ++neighborRequestSeq;
+    const [nextAsset, previousAsset] = await Promise.all([
+      resolveAdjacentAsset(activeAsset, 'next'),
+      resolveAdjacentAsset(activeAsset, 'previous'),
+    ]);
 
     if (
-      version !== cursorVersion ||
-      assetViewerManager.asset?.id !== currentAsset.id ||
+      seq !== neighborRequestSeq ||
+      assetViewerManager.asset?.id !== activeAsset.id ||
       !assetViewerManager.isViewing
     ) {
       return;
     }
-    assetCursor = {
-      current: currentAsset,
+
+    cursorState = {
+      current: activeAsset,
       nextAsset,
       previousAsset,
     };
   };
 
-  //TODO: replace this with async derived in svelte 6
+  // Track only the active viewer asset so timeline mutations do not overwrite an updated asset snapshot.
   $effect(() => {
-    const asset = assetViewerManager.asset;
-    if (asset) {
-      // LIB-02: only opening another item re-runs this. The timeline reads inside the lookup made any
-      // change to it (an edited date moving the item to another month) run it again with the item as it
-      // was opened, replacing the saved one an update had just shown.
-      untrack(() => handlePromiseError(loadCloseAssets(asset)));
+    const active = assetViewerManager.asset;
+    if (active) {
+      untrack(() => handlePromiseError(refreshNeighbors(active)));
     }
   });
 
-  /**
-   * FL-35 / VIEWER-P4: the filmstrip runs through the timeline around the open asset, across month
-   * edges (`filmstripWindow`). The months it reaches are loaded through the timeline manager, the same
-   * way stepping to the next item loads them. While the strip is hidden it only needs one neighbour on
-   * each side, so its button knows there is something to show.
-   */
-  const filmstrip = $derived.by(() => {
-    const current = assetCursor.current;
-    const month = current ? timelineManager.getTimelineMonthByAssetId(current.id) : undefined;
-    if (!current || !month) {
+  const stripSlice = $derived.by(() => {
+    const active = cursorState.current;
+    const activeMonth = active ? timelineManager.getTimelineMonthByAssetId(active.id) : undefined;
+    if (!active || !activeMonth) {
       return { assets: [] as TimelineAsset[], toLoad: [] };
     }
-    return filmstripWindow(
-      timelineManager.months,
-      timelineManager.months.indexOf(month),
-      current.id,
-      $showFilmstrip ? FILMSTRIP_REACH : 1,
-    );
+    const monthIndex = timelineManager.months.indexOf(activeMonth);
+    const reach = $showFilmstrip ? FILMSTRIP_REACH : 1;
+    return filmstripWindow(timelineManager.months, monthIndex, active.id, reach);
   });
-  const filmstripAssets = $derived(filmstrip.assets);
+
+  const filmstripAssets = $derived(stripSlice.assets);
+
   $effect(() => {
-    for (const month of filmstrip.toLoad) {
-      handlePromiseError(timelineManager.loadTimelineMonth(month.yearMonth, { cancelable: false }));
+    for (const pendingMonth of stripSlice.toLoad) {
+      handlePromiseError(timelineManager.loadTimelineMonth(pendingMonth.yearMonth, { cancelable: false }));
     }
   });
 
-  // V-12: "n of N" through the whole timeline, from the month counts it already holds.
-  const position = $derived(
-    assetCursor.current ? positionInTimeline(timelineManager.months, assetCursor.current.id) : null,
+  const viewerPosition = $derived(
+    cursorState.current ? positionInTimeline(timelineManager.months, cursorState.current.id) : null,
   );
 
-  const randomAssetId = $derived(assetViewerManager.asset?.id);
-  let randomView: object | undefined;
+  const activeAssetId = $derived(assetViewerManager.asset?.id);
+  let randomContextToken: object | undefined;
+
   $effect.pre(() => {
-    randomView = { timelineManager, id: randomAssetId };
+    randomContextToken = { timelineManager, id: activeAssetId };
   });
-  const randomSession = authManager.captureSession();
-  const handleRandom = async () => {
-    const manager = timelineManager;
-    const view = randomView;
-    const current = () =>
-      !destroyed &&
-      randomSession() &&
+
+  const sessionGuard = authManager.captureSession();
+
+  const pickRandomAsset = async () => {
+    const managerSnapshot = timelineManager;
+    const tokenSnapshot = randomContextToken;
+    const isStillValid = () =>
+      !isDisposed &&
+      sessionGuard() &&
       assetViewerManager.isViewing &&
-      manager === timelineManager &&
-      view === randomView;
-    if (!current()) {
-      return;
+      managerSnapshot === timelineManager &&
+      tokenSnapshot === randomContextToken;
+
+    if (!isStillValid()) {
+      return undefined;
     }
+
     try {
-      const randomAsset = await manager.getRandomAsset();
-      if (!current() || !randomAsset) {
-        return;
+      const candidate = await managerSnapshot.getRandomAsset();
+      if (!isStillValid() || !candidate) {
+        return undefined;
       }
-      await navigate({ targetRoute: 'current', assetId: randomAsset.id });
+
+      await navigate({ targetRoute: 'current', assetId: candidate.id });
       if (
-        !destroyed &&
-        randomSession() &&
-        manager === timelineManager &&
+        !isDisposed &&
+        sessionGuard() &&
+        managerSnapshot === timelineManager &&
         assetViewerManager.isViewing &&
-        assetViewerManager.asset?.id === randomAsset.id
+        assetViewerManager.asset?.id === candidate.id
       ) {
-        return { id: randomAsset.id };
+        return { id: candidate.id };
       }
+      return undefined;
     } catch (error) {
-      if (current()) {
+      if (isStillValid()) {
         throw error;
       }
+      return undefined;
     }
   };
 
-  // FL-1834: the slideshow's ends of the collection, in screen order (Ascending starts from the last,
-  // Repeat goes back to the start of the run).
-  const getEdgeAsset = async (edge: 'first' | 'last') => {
-    const manager = timelineManager;
-    const count = manager.assetCount;
-    if (!count) {
-      return;
+  const resolveEdgeAsset = async (edge: 'first' | 'last') => {
+    const managerSnapshot = timelineManager;
+    const total = managerSnapshot.assetCount;
+    if (!total) {
+      return undefined;
     }
-    const found = await manager.getRandomAsset(edge === 'first' ? 0 : count - 1);
-    return found && manager === timelineManager ? { id: found.id } : undefined;
+    const targetIndex = edge === 'first' ? 0 : total - 1;
+    const edgeItem = await managerSnapshot.getRandomAsset(targetIndex);
+    return edgeItem && managerSnapshot === timelineManager ? { id: edgeItem.id } : undefined;
   };
 
-  const handleClose = async (assetId: string) => {
+  const closeViewer = async (assetId: string) => {
     invisible = true;
     assetViewerManager.gridScrollTarget = { at: assetId };
     await navigate({
@@ -199,97 +191,94 @@
     });
   };
 
-  const onAlbumRemoveAssets = async ({ assetIds, albumIds }: { assetIds: string[]; albumIds: string[] }) => {
+  const advanceOrClose = async (fallbackAssetId: string) => {
+    if (await navigateToAsset(cursorState.nextAsset)) {
+      return;
+    }
+    if (await navigateToAsset(cursorState.previousAsset)) {
+      return;
+    }
+    await closeViewer(fallbackAssetId);
+  };
+
+  const handleAlbumAssetsRemoved = async ({ assetIds, albumIds }: { assetIds: string[]; albumIds: string[] }) => {
     if (!album || !albumIds.includes(album.id)) {
       return;
     }
-
     timelineManager.removeAssets(assetIds);
-
-    if (!assetIds.includes(assetCursor.current.id)) {
+    if (!assetIds.includes(cursorState.current.id)) {
       return;
     }
-
-    // keep the cleanup workflow in viewer by moving to adjacent asset first
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    (await navigateToAsset(assetCursor?.nextAsset)) ||
-      (await navigateToAsset(assetCursor?.previousAsset)) ||
-      (await handleClose(assetCursor.current.id));
+    await advanceOrClose(cursorState.current.id);
   };
 
   const handleAssetSuppressed = async (asset: AssetResponseDto) => {
     timelineManager.removeAssets([asset.id]);
+    if (asset.id !== cursorState.current.id) {
+      return;
+    }
+    await advanceOrClose(asset.id);
+  };
 
-    if (asset.id !== assetCursor.current.id) {
+  const handleBeforeAction = async (action: Action) => {
+    if (action.type === AssetAction.SET_VISIBILITY_LOCKED || action.type === AssetAction.SET_VISIBILITY_TIMELINE) {
+      if (timelineManager.keepsAfterLockChange(action.type === AssetAction.SET_VISIBILITY_LOCKED)) {
+        return;
+      }
+      timelineManager.removeAssets([action.asset.id]);
+      if (assetViewerManager.asset?.id !== action.asset.id || cursorState.current.id !== action.asset.id) {
+        return;
+      }
+      await advanceOrClose(action.asset.id);
       return;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    (await navigateToAsset(assetCursor.nextAsset)) ||
-      (await navigateToAsset(assetCursor.previousAsset)) ||
-      (await handleClose(asset.id));
-  };
+    const removesFromView = [
+      removeAction,
+      AssetAction.TRASH,
+      AssetAction.RESTORE,
+      AssetAction.DELETE,
+      AssetAction.ARCHIVE,
+    ].includes(action.type);
 
-  const handlePreAction = async (action: Action) => {
-    switch (action.type) {
-      case AssetAction.SET_VISIBILITY_LOCKED:
-      case AssetAction.SET_VISIBILITY_TIMELINE: {
-        // FL-34: Lock and Unlock only take the item out of a view it no longer belongs in
-        if (timelineManager.keepsAfterLockChange(action.type === AssetAction.SET_VISIBILITY_LOCKED)) {
-          break;
-        }
-        timelineManager.removeAssets([action.asset.id]);
-        // A delayed confirmation for A must not navigate using the current B cursor.
-        if (assetViewerManager.asset?.id !== action.asset.id || assetCursor.current.id !== action.asset.id) {
-          return;
-        }
-        // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-        (await navigateToAsset(assetCursor?.nextAsset)) ||
-          (await navigateToAsset(assetCursor?.previousAsset)) ||
-          (await handleClose(action.asset.id));
-        break;
-      }
-      case removeAction:
-      case AssetAction.TRASH:
-      case AssetAction.RESTORE:
-      case AssetAction.DELETE:
-      case AssetAction.ARCHIVE: {
-        // must update manager before performing any navigation
-        timelineManager.removeAssets([action.asset.id]);
-        // A delayed confirmation for A must not navigate using the current B cursor.
-        if (assetViewerManager.asset?.id !== action.asset.id || assetCursor.current.id !== action.asset.id) {
-          return;
-        }
-
-        // find the next asset to show or close the viewer
-        // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-        (await navigateToAsset(assetCursor?.nextAsset)) ||
-          (await navigateToAsset(assetCursor?.previousAsset)) ||
-          (await handleClose(action.asset.id));
-
-        break;
-      }
-      // no default
+    if (!removesFromView || !('asset' in action)) {
+      return;
     }
+
+    timelineManager.removeAssets([action.asset.id]);
+    if (assetViewerManager.asset?.id !== action.asset.id || cursorState.current.id !== action.asset.id) {
+      return;
+    }
+    await advanceOrClose(action.asset.id);
   };
-  const handleAction = (action: Action) => {
+
+  const restackTimeline = (stack: Extract<Action, { type: AssetAction.SET_STACK_PRIMARY_ASSET }>['stack']) => {
+    updateUnstackedAssetInTimeline(
+      timelineManager,
+      stack.assets.map((item) => toTimelineAsset(item)),
+    );
+    updateStackedAssetInTimeline(timelineManager, {
+      stack,
+      toDeleteIds: stack.assets.filter((item) => item.id !== stack.primaryAssetId).map((item) => item.id),
+    });
+  };
+
+  const handleAfterAction = (action: Action) => {
     switch (action.type) {
       case AssetAction.ARCHIVE:
       case AssetAction.UNARCHIVE: {
         timelineManager.upsertAssets([action.asset]);
         break;
       }
-
       case AssetAction.STACK: {
         updateStackedAssetInTimeline(timelineManager, {
           stack: action.stack,
           toDeleteIds: action.stack.assets
-            .filter((asset) => asset.id !== action.stack.primaryAssetId)
-            .map((asset) => asset.id),
+            .filter((item) => item.id !== action.stack.primaryAssetId)
+            .map((item) => item.id),
         });
         break;
       }
-
       case AssetAction.UNSTACK: {
         updateUnstackedAssetInTimeline(timelineManager, action.assets);
         break;
@@ -297,114 +286,90 @@
       case AssetAction.REMOVE_ASSET_FROM_STACK: {
         timelineManager.upsertAssets([toTimelineAsset(action.asset)]);
         if (action.stack) {
-          //Have to unstack then restack assets in timeline in order to update the stack count in the timeline.
-          updateUnstackedAssetInTimeline(
-            timelineManager,
-            action.stack.assets.map((asset) => toTimelineAsset(asset)),
-          );
-          updateStackedAssetInTimeline(timelineManager, {
-            stack: action.stack,
-            toDeleteIds: action.stack.assets
-              .filter((asset) => asset.id !== action.stack?.primaryAssetId)
-              .map((asset) => asset.id),
-          });
+          restackTimeline(action.stack);
         }
         break;
       }
       case AssetAction.SET_STACK_PRIMARY_ASSET: {
-        //Have to unstack then restack assets in timeline in order for the currently removed new primary asset to be made visible.
-        updateUnstackedAssetInTimeline(
-          timelineManager,
-          action.stack.assets.map((asset) => toTimelineAsset(asset)),
-        );
-        updateStackedAssetInTimeline(timelineManager, {
-          stack: action.stack,
-          toDeleteIds: action.stack.assets
-            .filter((asset) => asset.id !== action.stack.primaryAssetId)
-            .map((asset) => asset.id),
-        });
+        restackTimeline(action.stack);
         break;
       }
-      // no default
+      default: {
+        break;
+      }
     }
+    assetCacheManager.invalidate();
   };
-  const handleUndoDelete = async (assets: TimelineAsset[]) => {
-    if (destroyed) {
+
+  const handleUndoDelete = async (restoredList: TimelineAsset[]) => {
+    if (isDisposed) {
       return;
     }
-    const owner = cursorVersion;
-    const viewedId = assetViewerManager.asset?.id;
-    const wasViewing = assetViewerManager.isViewing;
-    const isCurrentSession = authManager.captureSession();
-    timelineManager.upsertAssets(assets);
-    if (assets.length === 0) {
+    const seqSnapshot = neighborRequestSeq;
+    const viewedSnapshot = assetViewerManager.asset?.id;
+    const viewingSnapshot = assetViewerManager.isViewing;
+    const isSessionValid = authManager.captureSession();
+
+    timelineManager.upsertAssets(restoredList);
+    if (restoredList.length === 0) {
       return;
     }
 
-    const restoredAsset = assets[0];
-    const asset = await getAssetInfo({ ...authManager.params, id: restoredAsset.id });
+    const firstRestored = restoredList[0];
+    const detailed = await getAssetInfo({ ...authManager.params, id: firstRestored.id });
     if (
-      destroyed ||
-      owner !== cursorVersion ||
-      !isCurrentSession() ||
-      assetViewerManager.asset?.id !== viewedId ||
-      assetViewerManager.isViewing !== wasViewing
+      isDisposed ||
+      seqSnapshot !== neighborRequestSeq ||
+      !isSessionValid() ||
+      assetViewerManager.asset?.id !== viewedSnapshot ||
+      assetViewerManager.isViewing !== viewingSnapshot
     ) {
       return;
     }
-    assetViewerManager.setAsset(asset);
-    await navigate({ targetRoute: 'current', assetId: restoredAsset.id });
+
+    assetViewerManager.setAsset(detailed);
+    await navigate({ targetRoute: 'current', assetId: firstRestored.id });
   };
 
-  const handleUpdateOrUpload = (asset: AssetResponseDto) => {
-    if (asset.id === assetCursor.current.id) {
-      void loadCloseAssets(asset);
-    }
-  };
-
-  onMount(() => {
-    const unsubscribes = [
-      websocketEvents.on('on_upload_success', (asset: AssetResponseDto) => handleUpdateOrUpload(asset)),
-      websocketEvents.on('on_asset_update', (asset: AssetResponseDto) => handleUpdateOrUpload(asset)),
-    ];
-    return () => {
-      for (const unsubscribe of unsubscribes) {
-        unsubscribe();
+  $effect(() => {
+    const handleAssetSync = (updated: AssetResponseDto) => {
+      if (updated.id === cursorState.current.id) {
+        void refreshNeighbors(updated);
       }
     };
-  });
 
-  onDestroy(() => {
-    destroyed = true;
-    cursorVersion++;
-    assetCacheManager.invalidate();
+    const offUpload = websocketEvents.on('on_upload_success', handleAssetSync);
+    const offUpdate = websocketEvents.on('on_asset_update', handleAssetSync);
+
+    return () => {
+      offUpload();
+      offUpdate();
+      isDisposed = true;
+      neighborRequestSeq += 1;
+      assetCacheManager.invalidate();
+    };
   });
 </script>
 
-<OnEvents {onAlbumRemoveAssets} />
+<OnEvents onAlbumRemoveAssets={handleAlbumAssetsRemoved} />
 
 {#await import('$lib/components/asset-viewer/AssetViewer.svelte') then { default: AssetViewer }}
   <AssetViewer
     {withStacked}
-    cursor={assetCursor}
+    cursor={cursorState}
     {isShared}
     {album}
     {person}
     {activityPanel}
-    onAssetChange={(asset) => {
-      timelineManager?.upsertAssets([toTimelineAsset(asset)]);
-    }}
-    preAction={handlePreAction}
-    onAction={(action) => {
-      handleAction(action);
-      assetCacheManager.invalidate();
-    }}
+    onAssetChange={(updated) => timelineManager?.upsertAssets([toTimelineAsset(updated)])}
+    preAction={handleBeforeAction}
+    onAction={handleAfterAction}
     onUndoDelete={handleUndoDelete}
-    onRandom={handleRandom}
-    {getEdgeAsset}
+    onRandom={pickRandomAsset}
+    getEdgeAsset={resolveEdgeAsset}
     onAssetSuppressed={handleAssetSuppressed}
-    onClose={handleClose}
+    onClose={closeViewer}
     {filmstripAssets}
-    {position}
+    position={viewerPosition}
   />
 {/await}

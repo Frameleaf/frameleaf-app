@@ -1,6 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 
+// ============================================================================
+// System Metadata Schemas
+// ============================================================================
+
 const AdminOnboardingUpdateSchema = z
   .object({
     isOnboarded: z.boolean().describe('Is admin onboarded'),
@@ -22,6 +26,10 @@ const VersionCheckStateResponseSchema = z
     releaseVersion: z.string().nullable().describe('Release version'),
   })
   .meta({ id: 'VersionCheckStateResponseDto' });
+
+// ============================================================================
+// DTO Classes
+// ============================================================================
 
 export class AdminOnboardingUpdateDto extends createZodDto(AdminOnboardingUpdateSchema) {}
 export class AdminOnboardingResponseDto extends createZodDto(AdminOnboardingResponseSchema) {}

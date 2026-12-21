@@ -10,11 +10,19 @@ import { waitUntil, withDeadline } from './harness-wait.ts';
 
 test('reset joins unsafe edits while preserving bounded refusals and cleanup', async (t) => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
+  const constantsSource = source.slice(
+    source.indexOf('const LOCK_CONTENTION_PATTERN ='),
+    source.indexOf('\nconst FAILED_PARTNER_JOB_STATES ='),
+  );
+  const helpersSource = source.slice(
+    source.indexOf('const createWorkBudgetContext ='),
+    source.indexOf('\nconst buildTileHostHandler ='),
+  );
   const expression = source
-    .slice(source.indexOf('  drainQueues: async'), source.indexOf('\n\n  resetDatabase:'))
+    .slice(source.indexOf('const drainQueues = async'), source.indexOf('\n\nexport const utils = {'))
     .trim()
-    .replace(/^drainQueues: /, '')
-    .replace(/,$/, '');
+    .replace(/^const drainQueues = /, '')
+    .replace(/;$/, '');
   const cases = [
     ...['photo_edit', 'video_edit', 'video_export'].map((edit) => ({ name: edit, edit, behavior: 'retry' })),
     { name: 'unfinished edit hits the owned deadline', edit: 'video_edit', behavior: 'deadline' },
@@ -122,7 +130,7 @@ test('reset joins unsafe edits while preserving bounded refusals and cleanup', a
             }
           },
         },
-        dbUrl: 'owned-disposable-fixture',
+        databaseUrl: 'owned-disposable-fixture',
         createHash,
         randomBytes,
         randomUUID,
@@ -157,7 +165,7 @@ test('reset joins unsafe edits while preserving bounded refusals and cleanup', a
           assert.equal(edit, 'photo_version', 'started unsafe edits must not reach API cancellation');
           settled = true;
         },
-        readQueues: async () => [],
+        fetchAllQueueStates: async () => [],
         ownedWait: (description, timeout, run, signal) =>
           withDeadline(description, ['deadline', 'paused'].includes(behavior) ? 80 : timeout, run, signal),
         withDeadline,
@@ -170,7 +178,9 @@ test('reset joins unsafe edits while preserving bounded refusals and cleanup', a
         'bindings',
         `
         const { ${Object.keys(bindings).join(', ')} } = bindings;
-        let resetting = false; let resetFailure;
+        let resetInFlight = false; let priorResetError;
+        ${stripTypeScriptTypes(constantsSource)}
+        ${stripTypeScriptTypes(helpersSource)}
         return (${stripTypeScriptTypes(expression)});
       `,
       )(bindings);
@@ -223,11 +233,19 @@ test('reset joins unsafe edits while preserving bounded refusals and cleanup', a
 
 test('configuration reset authenticates without existing work, then drains admitted jobs before mutation', async (t) => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
+  const constantsSource = source.slice(
+    source.indexOf('const LOCK_CONTENTION_PATTERN ='),
+    source.indexOf('\nconst FAILED_PARTNER_JOB_STATES ='),
+  );
+  const helpersSource = source.slice(
+    source.indexOf('const createWorkBudgetContext ='),
+    source.indexOf('\nconst buildTileHostHandler ='),
+  );
   const expression = source
-    .slice(source.indexOf('  drainQueues: async'), source.indexOf('\n\n  resetDatabase:'))
+    .slice(source.indexOf('const drainQueues = async'), source.indexOf('\n\nexport const utils = {'))
     .trim()
-    .replace(/^drainQueues: /, '')
-    .replace(/,$/, '');
+    .replace(/^const drainQueues = /, '')
+    .replace(/;$/, '');
   const order = [];
   let unfinished = false;
   let paused = false;
@@ -256,13 +274,13 @@ test('configuration reset authenticates without existing work, then drains admit
         }
       },
     },
-    dbUrl: 'owned-disposable-fixture',
+    databaseUrl: 'owned-disposable-fixture',
     createHash,
     randomBytes,
     randomUUID,
     asBearerAuth: () => ({}),
     cancelMediaOperation: async () => assert.fail('no media work was admitted'),
-    readQueues: async () => [{ name: 'metadata', hasUnfinishedWork: unfinished, statistics: { failed: 0 } }],
+    fetchAllQueueStates: async () => [{ name: 'metadata', hasUnfinishedWork: unfinished, statistics: { failed: 0 } }],
     emptyQueue: async () => {
       assert.equal(paused, true);
       unfinished = false;
@@ -288,7 +306,10 @@ test('configuration reset authenticates without existing work, then drains admit
     new Function(
       'bindings',
       `const { ${Object.keys(bindings).join(', ')} } = bindings;
-    let resetting = false; let resetFailure; return (${stripTypeScriptTypes(expression)});`,
+    let resetInFlight = false; let priorResetError;
+    ${stripTypeScriptTypes(constantsSource)}
+    ${stripTypeScriptTypes(helpersSource)}
+    return (${stripTypeScriptTypes(expression)});`,
     )(bindings);
   await makeDrain()(
     async () => {
@@ -341,10 +362,10 @@ test('configuration reset authenticates without existing work, then drains admit
   // timers keep their full budgets.
   let clock = 0;
   t.mock.method(performance, 'now', () => clock);
-  const readQueues = bindings.readQueues;
-  bindings.readQueues = async () => {
+  const fetchAllQueueStates = bindings.fetchAllQueueStates;
+  bindings.fetchAllQueueStates = async () => {
     clock += 4000;
-    return readQueues();
+    return fetchAllQueueStates();
   };
   bindings.utils.resetAdminConfig = async () => {
     unfinished = true;
@@ -362,6 +383,10 @@ test('configuration reset authenticates without existing work, then drains admit
 
 test('only metadata resets request configuration reconciliation and never delete its epoch pair', async () => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
+  const resetConstants = [
+    source.slice(source.indexOf('const TABLE_NAME_PATTERN ='), source.indexOf('\nconst LOCK_CONTENTION_PATTERN =')),
+    source.slice(source.indexOf('const DEFAULT_RESET_TABLES ='), source.indexOf('\nconst SCAN_WAIT_QUEUES')),
+  ].join('\n');
   const expression = source
     .slice(source.indexOf('  resetDatabase: async'), source.indexOf('\n\n  unzip:'))
     .trim()
@@ -390,7 +415,7 @@ test('only metadata resets request configuration reconciliation and never delete
     'utils',
     'resetLockSettings',
     'retryResetTransaction',
-    `return (${stripTypeScriptTypes(expression)});`,
+    `${stripTypeScriptTypes(resetConstants)}\nreturn (${stripTypeScriptTypes(expression)});`,
   )(utils, resetLockSettings, retryResetTransaction);
   await reset(['asset']);
   assert.equal(resetConfig, false);
@@ -451,14 +476,22 @@ test('authenticated defaults and update both join the original abort signal', as
 
 test('fixture mutation uses the overall reset budget after quiescence, and still joins cleanup', async () => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
-  const start = source.indexOf('  drainQueues: async');
-  const end = source.indexOf('\n\n  resetDatabase:', start);
+  const constantsSource = source.slice(
+    source.indexOf('const LOCK_CONTENTION_PATTERN ='),
+    source.indexOf('\nconst FAILED_PARTNER_JOB_STATES ='),
+  );
+  const helpersSource = source.slice(
+    source.indexOf('const createWorkBudgetContext ='),
+    source.indexOf('\nconst buildTileHostHandler ='),
+  );
+  const start = source.indexOf('const drainQueues = async');
+  const end = source.indexOf('\n\nexport const utils = {', start);
   assert.ok(start >= 0 && end > start);
   const expression = source
     .slice(start, end)
     .trim()
-    .replace(/^drainQueues: /, '')
-    .replace(/,$/, '');
+    .replace(/^const drainQueues = /, '')
+    .replace(/;$/, '');
   const order = [];
   let operation;
   let cancellationReason;
@@ -480,7 +513,7 @@ test('fixture mutation uses the overall reset budget after quiescence, and still
         }
       },
     },
-    dbUrl: 'owned-disposable-fixture',
+    databaseUrl: 'owned-disposable-fixture',
     createHash,
     randomBytes,
     randomUUID,
@@ -493,7 +526,7 @@ test('fixture mutation uses the overall reset budget after quiescence, and still
         throw error;
       }
     },
-    readQueues: async () => [],
+    fetchAllQueueStates: async () => [],
     ownedWait: (description, _timeout, operation, signal) => withDeadline(description, 1000, operation, signal),
     withDeadline: (description, timeout, operation, signal) =>
       withDeadline(description, description === 'Quiescing test database' ? 100 : timeout, operation, signal),
@@ -506,7 +539,9 @@ test('fixture mutation uses the overall reset budget after quiescence, and still
     'bindings',
     `
     const { ${Object.keys(bindings).join(', ')} } = bindings;
-    let resetting = false; let resetFailure;
+    let resetInFlight = false; let priorResetError;
+    ${stripTypeScriptTypes(constantsSource)}
+    ${stripTypeScriptTypes(helpersSource)}
     return (${stripTypeScriptTypes(expression)});
   `,
   );
@@ -712,11 +747,19 @@ test('fixture TRUNCATE checks for a blocking autovacuum well inside its statemen
 
 test('active-job cancellation retries only confirmed statement-timeout row contention within reset ownership', async (t) => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
+  const constantsSource = source.slice(
+    source.indexOf('const LOCK_CONTENTION_PATTERN ='),
+    source.indexOf('\nconst FAILED_PARTNER_JOB_STATES ='),
+  );
+  const helpersSource = source.slice(
+    source.indexOf('const createWorkBudgetContext ='),
+    source.indexOf('\nconst buildTileHostHandler ='),
+  );
   const expression = source
-    .slice(source.indexOf('  drainQueues: async'), source.indexOf('\n\n  resetDatabase:'))
+    .slice(source.indexOf('const drainQueues = async'), source.indexOf('\n\nexport const utils = {'))
     .trim()
-    .replace(/^drainQueues: /, '')
-    .replace(/,$/, '');
+    .replace(/^const drainQueues = /, '')
+    .replace(/;$/, '');
   const contention = {
     code: '57014',
     message: 'canceling statement due to statement timeout',
@@ -798,7 +841,7 @@ test('active-job cancellation retries only confirmed statement-timeout row conte
             }
           },
         },
-        dbUrl: 'synthetic-owned-reset',
+        databaseUrl: 'synthetic-owned-reset',
         ownedWait: (description, timeout, operation, signal) => {
           assert.equal(timeout, 24_000);
           return withDeadline(description, timeout, operation, signal);
@@ -819,7 +862,10 @@ test('active-job cancellation retries only confirmed statement-timeout row conte
       const drain = new Function(
         'bindings',
         `const { ${Object.keys(bindings).join(', ')} } = bindings;
-         let resetting = false; let resetFailure; return (${stripTypeScriptTypes(expression)});`,
+         let resetInFlight = false; let priorResetError;
+         ${stripTypeScriptTypes(constantsSource)}
+         ${stripTypeScriptTypes(helpersSource)}
+         return (${stripTypeScriptTypes(expression)});`,
       )(bindings);
       const mutate = async () => {
         mutationCount++;
@@ -882,6 +928,10 @@ test('active-job cancellation retries only confirmed statement-timeout row conte
 
 test('fixture reset retries only a rolled-back deadlock within its original deadline', async (t) => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
+  const resetConstants = [
+    source.slice(source.indexOf('const TABLE_NAME_PATTERN ='), source.indexOf('\nconst LOCK_CONTENTION_PATTERN =')),
+    source.slice(source.indexOf('const DEFAULT_RESET_TABLES ='), source.indexOf('\nconst SCAN_WAIT_QUEUES')),
+  ].join('\n');
   const expression = source
     .slice(source.indexOf('  resetDatabase: async'), source.indexOf('\n\n  unzip:'))
     .trim()
@@ -933,7 +983,7 @@ test('fixture reset retries only a rolled-back deadlock within its original dead
         'utils',
         'resetLockSettings',
         'retryResetTransaction',
-        `return (${stripTypeScriptTypes(expression)});`,
+        `${stripTypeScriptTypes(resetConstants)}\nreturn (${stripTypeScriptTypes(expression)});`,
       )(bindings, resetLockSettings, retryResetTransaction);
       if (failure === 'deadlock') {
         await reset();

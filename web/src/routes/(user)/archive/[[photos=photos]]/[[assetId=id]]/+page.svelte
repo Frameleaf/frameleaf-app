@@ -1,50 +1,43 @@
 <script lang="ts">
-  import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
-  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import LibraryEmptyState from '$lib/components/frameleaf/LibraryEmptyState.svelte';
+  import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
+  import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import { AssetAction } from '$lib/constants';
   import Portal from '$lib/elements/Portal.svelte';
   import { brandedArchiveName } from '$lib/frameleaf/archive-name';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-  import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
+  import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { navigate } from '$lib/utils/navigation';
   import { AssetVisibility } from '@frameleaf/sdk';
   import { mdiArchiveArrowDownOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
-  import type { PageData } from './$types';
+  import type { PageData as ArchivePageData } from './$types';
 
-  /**
-   * Archive (FL-33 cleanup): the Frameleaf library scoped to archived items.
-   *
-   * The Frameleaf selection bar replaces the legacy select bar outright, and offers the same
-   * actions it did — unarchive, share link, select all, add to album, favorite, download, mark
-   * sensitive, move to the Locked folder and delete — from the one bulk set.
-   */
-  interface Props {
-    data: PageData;
+  const { data }: { data: ArchivePageData } = $props();
+
+  let timeline = $state<TimelineManager>() as TimelineManager;
+  let hideViewer = $state(false);
+
+  const queryOptions = { visibility: AssetVisibility.Archive };
+
+  function openAssetInViewer(item: { id: string }): void {
+    void navigate({ targetRoute: 'current', assetId: item.id });
   }
-
-  let { data }: Props = $props();
-
-  let timelineManager = $state<TimelineManager>() as TimelineManager;
-  let viewerInvisible = $state(false);
-  const options = { visibility: AssetVisibility.Archive };
 </script>
 
-<UserPageLayout scrollbar={false}>
+<PageShell scrollbar={false}>
   <LibraryView
-    bind:timelineManager
+    bind:timelineManager={timeline}
     title={data.meta.title}
-    {options}
+    options={queryOptions}
     destination={{ kind: 'archive' }}
     downloadFileName={brandedArchiveName($t('frameleaf_archive_name_archive'))}
     enableRouting
     selectAll="loaded"
-    onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
+    onOpen={openAssetInViewer}
   >
     {#snippet empty()}
-      <!-- FL-1457 (N6): the empty-page pattern's title and line (prototype EmptyState.jsx proposals). -->
       <LibraryEmptyState
         icon={mdiArchiveArrowDownOutline}
         title={$t('frameleaf_archive_empty_title')}
@@ -56,12 +49,12 @@
       <Portal target="body">
         {#if assetViewerManager.isViewing}
           <TimelineAssetViewer
-            bind:invisible={viewerInvisible}
-            {timelineManager}
+            bind:invisible={hideViewer}
+            timelineManager={timeline}
             removeAction={AssetAction.UNARCHIVE}
           />
         {/if}
       </Portal>
     {/snippet}
   </LibraryView>
-</UserPageLayout>
+</PageShell>

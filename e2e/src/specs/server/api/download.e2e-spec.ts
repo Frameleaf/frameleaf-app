@@ -4,311 +4,312 @@ import { app, tempDir, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-/** FL-826: whether these bytes start like a JPEG. */
-const isJpeg = (bytes: Buffer) => bytes[0] === 0xff && bytes[1] === 0xd8;
+// FL-826: JPEG start-of-image magic bytes.
+const startsWithJpegHeader = (buf: Buffer) => buf[0] === 0xff && buf[1] === 0xd8;
 
-describe('/download', () => {
-  let admin: LoginResponseDto;
-  let asset1: AssetMediaResponseDto;
-  let asset2: AssetMediaResponseDto;
+const postDownload = (endpoint: string, token: string | null, payload: object) => {
+  const req = request(app).post(endpoint);
+  return (token ? req.set('Authorization', `Bearer ${token}`) : req).send(payload);
+};
+
+describe('/download API', () => {
+  let owner: LoginResponseDto;
+  let firstAsset: AssetMediaResponseDto;
+  let secondAsset: AssetMediaResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-    admin = await utils.adminSetup();
-    [asset1, asset2] = await Promise.all([utils.createAsset(admin.accessToken), utils.createAsset(admin.accessToken)]);
+    owner = await utils.adminSetup();
+    [firstAsset, secondAsset] = await Promise.all([
+      utils.createAsset(owner.accessToken),
+      utils.createAsset(owner.accessToken),
+    ]);
   });
 
-  describe('POST /download/info', () => {
-    it('should download info', async () => {
-      const { status, body } = await request(app)
-        .post('/download/info')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [asset1.id] });
-
-      expect(status).toBe(201);
-      expect(body).toEqual(
+  describe('archive planning and access boundaries (POST /download/info, FL-45)', () => {
+    it('plans a download archive for requested assets', async () => {
+      const res = await postDownload('/download/info', owner.accessToken, { assetIds: [firstAsset.id] });
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual(
         expect.objectContaining({
-          archives: [expect.objectContaining({ assetIds: [asset1.id] })],
+          archives: [expect.objectContaining({ assetIds: [firstAsset.id] })],
         }),
       );
     });
-  });
 
-  // FL-45: the download API's boundaries, restrictions and revocations, checked before any file name or
-  // address is handed out.
-  describe('POST /download/info restrictions (FL-45)', () => {
-    it('splits the plan at the archive size', async () => {
-      const { status, body } = await request(app)
-        .post('/download/info')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [asset1.id, asset2.id], archiveSize: 1 });
+    it('partitions or consolidates archives according to archiveSize', async () => {
+      const splitRes = await postDownload('/download/info', owner.accessToken, {
+        assetIds: [firstAsset.id, secondAsset.id],
+        archiveSize: 1,
+      });
+      expect(splitRes.status).toBe(201);
+      expect(splitRes.body.archives).toHaveLength(2);
 
-      expect(status).toBe(201);
-      expect(body.archives).toHaveLength(2);
-      expect(
-        body.archives
-          .flatMap((archive: { assetIds: string[] }) => archive.assetIds)
-          .toSorted((a: string, b: string) => a.localeCompare(b)),
-      ).toEqual([asset1.id, asset2.id].toSorted((a, b) => a.localeCompare(b)));
-      expect(body.totalSize).toBe(
-        body.archives.reduce((sum: number, archive: { size: number }) => sum + archive.size, 0),
+      const plannedIds = splitRes.body.archives
+        .flatMap((part: { assetIds: string[] }) => part.assetIds)
+        .toSorted((a: string, b: string) => a.localeCompare(b));
+      expect(plannedIds).toEqual([firstAsset.id, secondAsset.id].toSorted((a, b) => a.localeCompare(b)));
+      expect(splitRes.body.totalSize).toBe(
+        splitRes.body.archives.reduce((acc: number, part: { size: number }) => acc + part.size, 0),
       );
+
+      const singleRes = await postDownload('/download/info', owner.accessToken, {
+        assetIds: [firstAsset.id, secondAsset.id],
+        archiveSize: 1024 ** 3,
+      });
+      expect(singleRes.body.archives).toHaveLength(1);
     });
 
-    it('keeps everything in one archive under the size', async () => {
-      const { body } = await request(app)
-        .post('/download/info')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [asset1.id, asset2.id], archiveSize: 1024 * 1024 * 1024 });
-      expect(body.archives).toHaveLength(1);
-    });
-
-    it('never plans a Locked item for a session that has not unlocked', async () => {
-      const locked = await utils.createAsset(admin.accessToken);
+    it('excludes locked items from direct plans, library plans, and archives while session is locked', async () => {
+      const lockedAsset = await utils.createAsset(owner.accessToken);
       await request(app)
-        .put(`/assets/${locked.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .put(`/assets/${lockedAsset.id}`)
+        .set('Authorization', `Bearer ${owner.accessToken}`)
         .send({ visibility: AssetVisibility.Locked });
 
-      const direct = await request(app)
-        .post('/download/info')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [locked.id] });
-      expect(direct.status).toBe(400);
+      const directPlan = await postDownload('/download/info', owner.accessToken, { assetIds: [lockedAsset.id] });
+      expect(directPlan.status).toBe(400);
 
-      const library = await request(app)
-        .post('/download/info')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ userId: admin.userId });
-      expect(library.status).toBe(201);
-      expect(library.body.archives.flatMap((archive: { assetIds: string[] }) => archive.assetIds)).not.toContain(
-        locked.id,
-      );
+      const libraryPlan = await postDownload('/download/info', owner.accessToken, { userId: owner.userId });
+      expect(libraryPlan.status).toBe(201);
+      const allIds = libraryPlan.body.archives.flatMap((part: { assetIds: string[] }) => part.assetIds);
+      expect(allIds).not.toContain(lockedAsset.id);
 
-      const archive = await request(app)
-        .post('/download/archive')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [locked.id] });
-      expect(archive.status).toBe(400);
+      const archiveRes = await postDownload('/download/archive', owner.accessToken, { assetIds: [lockedAsset.id] });
+      expect(archiveRes.status).toBe(400);
     });
 
-    // FL-326: a partner downloads their own copy, never the source, and keeps the copy after unsharing
-    it("refuses a partner's source item and keeps the recipient's copy once the partner stops sharing", async () => {
-      const partner = await utils.userSetup(admin.accessToken, {
+    // FL-326: recipients download only their own copy, never the partner source, and retain copies after unsharing.
+    it('isolates partner source downloads and retains recipient copies after unsharing', async () => {
+      const partnerSession = await utils.userSetup(owner.accessToken, {
         email: 'download-partner@example.com',
         name: 'Download Partner',
         password: 'password',
       });
-      const partnerAsset = await utils.createAsset(partner.accessToken);
-      await utils.createPartner(partner.accessToken, admin.userId);
-      const copyId = await utils.waitForPartnerCopy(admin.userId, partnerAsset.id);
+      const sourceAsset = await utils.createAsset(partnerSession.accessToken);
+      await utils.createPartner(partnerSession.accessToken, owner.userId);
+      const recipientCopyId = await utils.waitForPartnerCopy(owner.userId, sourceAsset.id);
+
       const db = await utils.connectDatabase();
-      const origin = async () => {
+      const queryOriginRows = async () => {
         const { rows } = await db.query(
           `SELECT copy.id, copy."ownerId", origin."sourceAssetId", origin."rootOwnerId", origin.following
-           FROM public.asset_origin origin JOIN public.asset copy ON copy.id = origin."assetId"
+           FROM public.asset_origin origin
+           JOIN public.asset copy ON copy.id = origin."assetId"
            WHERE origin."sourceAssetId" = $1 AND origin."ownerId" = $2`,
-          [partnerAsset.id, admin.userId],
+          [sourceAsset.id, owner.userId],
         );
         return rows;
       };
-      const expectedOrigin = {
-        id: copyId,
-        ownerId: admin.userId,
-        sourceAssetId: partnerAsset.id,
-        rootOwnerId: partner.userId,
-      };
-      expect(copyId).not.toBe(partnerAsset.id);
-      expect(await origin()).toEqual([{ ...expectedOrigin, following: true }]);
-      const { rows: receivedInventory } = await db.query(
-        'SELECT id FROM public.asset WHERE "ownerId" = $1 ORDER BY id',
-        [admin.userId],
-      );
 
-      const info = (assetIds: string[]) =>
-        request(app).post('/download/info').set('Authorization', `Bearer ${admin.accessToken}`).send({ assetIds });
-      const expectOnlyCopy = async () => {
-        const source = await info([partnerAsset.id]);
-        expect(source.status).toBe(400);
-        expect(JSON.stringify(source.body)).not.toContain('example.png');
-        const copy = await info([copyId]);
-        expect(copy.status).toBe(201);
-        expect(copy.body.archives).toEqual([expect.objectContaining({ assetIds: [copyId] })]);
-        expect(copy.body.totalSize).toBeGreaterThan(0);
-        const original = await request(app)
-          .get(`/assets/${copyId}/original`)
-          .set('Authorization', `Bearer ${admin.accessToken}`)
+      const baseOrigin = {
+        id: recipientCopyId,
+        ownerId: owner.userId,
+        sourceAssetId: sourceAsset.id,
+        rootOwnerId: partnerSession.userId,
+      };
+      expect(recipientCopyId).not.toBe(sourceAsset.id);
+      expect(await queryOriginRows()).toEqual([{ ...baseOrigin, following: true }]);
+
+      const { rows: inventoryBefore } = await db.query('SELECT id FROM public.asset WHERE "ownerId" = $1 ORDER BY id', [
+        owner.userId,
+      ]);
+
+      const verifyCopyAccessOnly = async () => {
+        const sourcePlan = await postDownload('/download/info', owner.accessToken, { assetIds: [sourceAsset.id] });
+        expect(sourcePlan.status).toBe(400);
+        expect(JSON.stringify(sourcePlan.body)).not.toContain('example.png');
+
+        const copyPlan = await postDownload('/download/info', owner.accessToken, { assetIds: [recipientCopyId] });
+        expect(copyPlan.status).toBe(201);
+        expect(copyPlan.body.archives).toEqual([expect.objectContaining({ assetIds: [recipientCopyId] })]);
+        expect(copyPlan.body.totalSize).toBeGreaterThan(0);
+
+        const copyDownload = await request(app)
+          .get(`/assets/${recipientCopyId}/original`)
+          .set('Authorization', `Bearer ${owner.accessToken}`)
           .expect(200);
-        const sourceOriginal = await request(app)
-          .get(`/assets/${partnerAsset.id}/original`)
-          .set('Authorization', `Bearer ${partner.accessToken}`)
+        const sourceDownload = await request(app)
+          .get(`/assets/${sourceAsset.id}/original`)
+          .set('Authorization', `Bearer ${partnerSession.accessToken}`)
           .expect(200);
-        expect(Buffer.isBuffer(original.body)).toBe(true);
-        expect(original.body.length).toBeGreaterThan(0);
-        expect(original.body).toEqual(sourceOriginal.body);
+        expect(Buffer.isBuffer(copyDownload.body)).toBe(true);
+        expect(copyDownload.body.length).toBeGreaterThan(0);
+        expect(copyDownload.body).toEqual(sourceDownload.body);
+
+        // Unauthorized original fetches are masked as 404 by the media file sender.
         await request(app)
-          .get(`/assets/${partnerAsset.id}/original`)
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          // Media's sendFile wrapper conceals unauthorized originals as not found.
+          .get(`/assets/${sourceAsset.id}/original`)
+          .set('Authorization', `Bearer ${owner.accessToken}`)
           .expect(404);
       };
 
-      await expectOnlyCopy();
-      await request(app)
-        .delete(`/partners/${admin.userId}`)
-        .set('Authorization', `Bearer ${partner.accessToken}`)
-        .expect(204);
-      await utils.waitForAllQueuesFinish(admin.accessToken);
-      expect(await origin()).toEqual([{ ...expectedOrigin, following: false }]);
-      await expectOnlyCopy();
+      await verifyCopyAccessOnly();
 
-      const later = await utils.createAsset(partner.accessToken);
-      expect(later.id).toEqual(expect.any(String));
-      const { rows: laterSource } = await db.query('SELECT id, "ownerId" FROM public.asset WHERE id = $1', [later.id]);
-      expect(laterSource).toEqual([{ id: later.id, ownerId: partner.userId }]);
-      // The postprocess job emits partner delivery. An empty active queue does not prove it ran.
+      await request(app)
+        .delete(`/partners/${owner.userId}`)
+        .set('Authorization', `Bearer ${partnerSession.accessToken}`)
+        .expect(204);
+      await utils.waitForAllQueuesFinish(owner.accessToken);
+      expect(await queryOriginRows()).toEqual([{ ...baseOrigin, following: false }]);
+      await verifyCopyAccessOnly();
+
+      const postUnshareAsset = await utils.createAsset(partnerSession.accessToken);
+      expect(postUnshareAsset.id).toEqual(expect.any(String));
+      const { rows: postSourceRows } = await db.query('SELECT id, "ownerId" FROM public.asset WHERE id = $1', [
+        postUnshareAsset.id,
+      ]);
+      expect(postSourceRows).toEqual([{ id: postUnshareAsset.id, ownerId: partnerSession.userId }]);
+
       await expect
         .poll(
           async () => {
-            const { rows: jobs } = await db.query<{ name: string; state: string }>(
+            const { rows: jobRows } = await db.query<{ name: string; state: string }>(
               `SELECT name, state FROM public.job
                WHERE (name IN ('AssetExtractMetadata', 'AssetMetadataPostprocess') AND data->>'id' = $1)
                   OR "dedupKey" = 'partner-copy/' || $1 || '/' || $2
                ORDER BY name, id`,
-              [later.id, admin.userId],
+              [postUnshareAsset.id, owner.userId],
             );
             return {
-              extracted: jobs.some(({ name, state }) => name === 'AssetExtractMetadata' && state === 'completed'),
-              postprocessed: jobs.some(
+              extracted: jobRows.some(({ name, state }) => name === 'AssetExtractMetadata' && state === 'completed'),
+              postprocessed: jobRows.some(
                 ({ name, state }) => name === 'AssetMetadataPostprocess' && state === 'completed',
               ),
-              unfinished: jobs.filter(({ state }) => state !== 'completed'),
+              unfinished: jobRows.filter(({ state }) => state !== 'completed'),
             };
           },
           { timeout: 20_000 },
         )
         .toEqual({ extracted: true, postprocessed: true, unfinished: [] });
-      const { rows: laterOrigins } = await db.query(
+
+      const { rows: postOrigins } = await db.query(
         'SELECT "assetId" FROM public.asset_origin WHERE "sourceAssetId" = $1 AND "ownerId" = $2',
-        [later.id, admin.userId],
+        [postUnshareAsset.id, owner.userId],
       );
-      expect(laterOrigins).toEqual([]);
-      const { rows: retainedInventory } = await db.query(
-        'SELECT id FROM public.asset WHERE "ownerId" = $1 ORDER BY id',
-        [admin.userId],
-      );
-      expect(retainedInventory).toEqual(receivedInventory);
-      expect(await origin()).toEqual([{ ...expectedOrigin, following: false }]);
-      const laterInfo = await info([later.id]);
-      expect(laterInfo.status).toBe(400);
-      await expectOnlyCopy();
+      expect(postOrigins).toEqual([]);
+
+      const { rows: inventoryAfter } = await db.query('SELECT id FROM public.asset WHERE "ownerId" = $1 ORDER BY id', [
+        owner.userId,
+      ]);
+      expect(inventoryAfter).toEqual(inventoryBefore);
+      expect(await queryOriginRows()).toEqual([{ ...baseOrigin, following: false }]);
+
+      const refusedLater = await postDownload('/download/info', owner.accessToken, { assetIds: [postUnshareAsset.id] });
+      expect(refusedLater.status).toBe(400);
+      await verifyCopyAccessOnly();
     }, 90_000);
 
-    it('refuses a public link that does not allow downloads, before naming any file', async () => {
-      const closed = await utils.createSharedLink(admin.accessToken, {
+    it('enforces allowDownload on public shared links without leaking asset identifiers', async () => {
+      const restrictedLink = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
-        assetIds: [asset1.id],
+        assetIds: [firstAsset.id],
         allowDownload: false,
       });
-      const info = await request(app)
-        .post(`/download/info?key=${closed.key}`)
-        .send({ assetIds: [asset1.id] });
-      expect(info.status).toBe(400);
-      expect(JSON.stringify(info.body)).not.toContain(asset1.id);
 
-      const archive = await request(app)
-        .post(`/download/archive?key=${closed.key}`)
-        .send({ assetIds: [asset1.id] });
-      expect(archive.status).toBe(400);
+      const deniedInfo = await postDownload(`/download/info?key=${restrictedLink.key}`, null, {
+        assetIds: [firstAsset.id],
+      });
+      expect(deniedInfo.status).toBe(400);
+      expect(JSON.stringify(deniedInfo.body)).not.toContain(firstAsset.id);
 
-      const open = await utils.createSharedLink(admin.accessToken, {
+      const deniedArchive = await postDownload(`/download/archive?key=${restrictedLink.key}`, null, {
+        assetIds: [firstAsset.id],
+      });
+      expect(deniedArchive.status).toBe(400);
+
+      const permittedLink = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
-        assetIds: [asset1.id],
+        assetIds: [firstAsset.id],
         allowDownload: true,
       });
-      const allowed = await request(app)
-        .post(`/download/info?key=${open.key}`)
-        .send({ assetIds: [asset1.id] });
-      expect(allowed.status).toBe(201);
-      expect(allowed.body.archives[0].assetIds).toEqual([asset1.id]);
+      const allowedInfo = await postDownload(`/download/info?key=${permittedLink.key}`, null, {
+        assetIds: [firstAsset.id],
+      });
+      expect(allowedInfo.status).toBe(201);
+      expect(allowedInfo.body.archives[0].assetIds).toEqual([firstAsset.id]);
     });
   });
 
-  describe('POST /download/archive', () => {
-    it('should download an archive', async () => {
-      const { status, body } = await request(app)
-        .post('/download/archive')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [asset1.id, asset2.id] });
+  describe('archive generation and output formats (POST /download/archive, FL-826)', () => {
+    it('streams a zip archive matching original asset checksums', async () => {
+      const res = await postDownload('/download/archive', owner.accessToken, {
+        assetIds: [firstAsset.id, secondAsset.id],
+      });
+      expect(res.status).toBe(200);
+      expect(Buffer.isBuffer(res.body)).toBe(true);
 
-      expect(status).toBe(200);
-      expect(body instanceof Buffer).toBe(true);
+      const zipPath = `${tempDir}/archive.zip`;
+      const extractDir = `${tempDir}/archive`;
+      await writeFile(zipPath, res.body);
+      await utils.unzip(zipPath, extractDir);
 
-      await writeFile(`${tempDir}/archive.zip`, body);
-      await utils.unzip(`${tempDir}/archive.zip`, `${tempDir}/archive`);
-      const files = [
-        { filename: 'example.png', id: asset1.id },
-        { filename: 'example+1.png', id: asset2.id },
+      const expectedFiles = [
+        { name: 'example.png', assetId: firstAsset.id },
+        { name: 'example+1.png', assetId: secondAsset.id },
       ];
-      for (const { id, filename } of files) {
-        const bytes = await readFile(`${tempDir}/archive/${filename}`);
-        const asset = await utils.getAssetInfo(admin.accessToken, id);
-        // New uploads use SHA-256; legacy fixtures may still be SHA-1. Match by length.
-        const expected = asset.checksum.length === 44 ? utils.sha256(bytes) : utils.sha1(bytes);
-        expect(expected).toBe(asset.checksum);
-      }
-    });
-  });
-  // FL-826: photos as a high-quality JPEG or a web-size JPEG; a link limited to web size always gets web
-  describe('download formats (FL-826)', () => {
-    it('converts photos in an archive to JPEGs with unique .jpg names', async () => {
-      const { status, body } = await request(app)
-        .post('/download/archive')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [asset1.id, asset2.id], format: 'jpeg' });
-
-      expect(status).toBe(200);
-      await writeFile(`${tempDir}/archive-jpeg.zip`, body);
-      await utils.unzip(`${tempDir}/archive-jpeg.zip`, `${tempDir}/archive-jpeg`);
-      for (const filename of ['example.jpg', 'example+1.jpg']) {
-        expect(isJpeg(await readFile(`${tempDir}/archive-jpeg/${filename}`))).toBe(true);
+      for (const entry of expectedFiles) {
+        const content = await readFile(`${extractDir}/${entry.name}`);
+        const info = await utils.getAssetInfo(owner.accessToken, entry.assetId);
+        const computed = info.checksum.length === 44 ? utils.sha256(content) : utils.sha1(content);
+        expect(computed).toBe(info.checksum);
       }
     });
 
-    it('downloads a single photo as a web-size JPEG', async () => {
-      const { status, headers, body } = await request(app)
-        .get(`/assets/${asset1.id}/original?format=web`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
+    it('transcodes archive entries to deduplicated JPEG files when format=jpeg', async () => {
+      const res = await postDownload('/download/archive', owner.accessToken, {
+        assetIds: [firstAsset.id, secondAsset.id],
+        format: 'jpeg',
+      });
+      expect(res.status).toBe(200);
 
-      expect(status).toBe(200);
-      expect(headers['content-type']).toBe('image/jpeg');
-      expect(isJpeg(body as Buffer)).toBe(true);
+      const zipPath = `${tempDir}/archive-jpeg.zip`;
+      const extractDir = `${tempDir}/archive-jpeg`;
+      await writeFile(zipPath, res.body);
+      await utils.unzip(zipPath, extractDir);
+
+      for (const name of ['example.jpg', 'example+1.jpg']) {
+        expect(startsWithJpegHeader(await readFile(`${extractDir}/${name}`))).toBe(true);
+      }
     });
 
-    it('rejects an unknown format', async () => {
-      const { status } = await request(app)
-        .post('/download/info')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ assetIds: [asset1.id], format: 'tiff' });
-      expect(status).toBe(400);
+    it('serves single photo originals as web-size JPEGs when format=web', async () => {
+      const res = await request(app)
+        .get(`/assets/${firstAsset.id}/original?format=web`)
+        .set('Authorization', `Bearer ${owner.accessToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('image/jpeg');
+      expect(startsWithJpegHeader(res.body as Buffer)).toBe(true);
     });
 
-    it('keeps a web-size-only link to web-size JPEGs whatever it asks for', async () => {
-      const link = await utils.createSharedLink(admin.accessToken, {
+    it('rejects unsupported download formats', async () => {
+      const res = await postDownload('/download/info', owner.accessToken, {
+        assetIds: [firstAsset.id],
+        format: 'tiff',
+      });
+      expect(res.status).toBe(400);
+    });
+
+    it('forces web-size JPEG downloads on webSizeOnly shared links regardless of requested format', async () => {
+      const webLink = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
-        assetIds: [asset1.id],
+        assetIds: [firstAsset.id],
         webSizeOnly: true,
       });
-      expect(link.webSizeOnly).toBe(true);
+      expect(webLink.webSizeOnly).toBe(true);
 
-      const { status, body } = await request(app)
-        .post(`/download/archive?key=${link.key}`)
-        .send({ assetIds: [asset1.id], format: 'original' });
+      const res = await postDownload(`/download/archive?key=${webLink.key}`, null, {
+        assetIds: [firstAsset.id],
+        format: 'original',
+      });
+      expect(res.status).toBe(200);
 
-      expect(status).toBe(200);
-      await writeFile(`${tempDir}/archive-web.zip`, body);
-      await utils.unzip(`${tempDir}/archive-web.zip`, `${tempDir}/archive-web`);
-      expect(isJpeg(await readFile(`${tempDir}/archive-web/example.jpg`))).toBe(true);
+      const zipPath = `${tempDir}/archive-web.zip`;
+      const extractDir = `${tempDir}/archive-web`;
+      await writeFile(zipPath, res.body);
+      await utils.unzip(zipPath, extractDir);
+      expect(startsWithJpegHeader(await readFile(`${extractDir}/example.jpg`))).toBe(true);
     });
   });
 });

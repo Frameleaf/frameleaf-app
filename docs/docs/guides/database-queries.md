@@ -1,173 +1,190 @@
-# Database Queries
+# Useful PostgreSQL Queries
 
-:::danger
-Keep in mind that mucking around in the database might set the Moon on fire. Avoid modifying the database directly when possible, and always have current backups.
+:::danger[Back up before touching the database]
+Direct SQL modifications can corrupt library state. Prefer read-only queries whenever possible and keep a verified backup on hand before running any write statement.
 :::
 
-:::tip
-Run `docker exec -it frameleaf_postgres psql --dbname=<DB_DATABASE_NAME> --username=<DB_USERNAME>` to connect to the database via the container directly.
+:::tip[Opening an interactive `psql` shell]
+Connect straight to the database container using the `DB_DATABASE_NAME` and `DB_USERNAME` values from your [`.env` file](/install/environment-variables#database):
 
-(Replace `<DB_DATABASE_NAME>` and `<DB_USERNAME>` with the values from your [`.env` file](/install/environment-variables#database)).
-:::
-
-## Assets
-
-### Name
-
-:::note
-The `"originalFileName"` column is the name of the file at time of upload, including the extension.
-:::
-
-```sql title="Find by original filename"
-SELECT * FROM "asset" WHERE "originalFileName" = 'PXL_20230903_232542848.jpg';
-SELECT * FROM "asset" WHERE "originalFileName" LIKE 'PXL_%'; -- all files starting with PXL_
-SELECT * FROM "asset" WHERE "originalFileName" LIKE '%_2023_%'; -- all files with _2023_ in the middle
+```bash
+docker exec -it frameleaf_postgres psql --dbname=<DB_DATABASE_NAME> --username=<DB_USERNAME>
 ```
 
-```sql title="Find by path"
+:::
+
+## Asset lookups
+
+### By original filename or storage path
+
+`"originalFileName"` records the uploaded filename including its extension.
+
+```sql title="Search by original filename"
+SELECT * FROM "asset" WHERE "originalFileName" = 'IMG_20250614_184210.jpg';
+SELECT * FROM "asset" WHERE "originalFileName" LIKE 'PXL_%';
+SELECT * FROM "asset" WHERE "originalFileName" LIKE '%_2023_%';
+```
+
+```sql title="Search by storage path"
 SELECT * FROM "asset" WHERE "originalPath" = '/data/library/admin/2023/2023-09-03/PXL_2023.jpg';
 SELECT * FROM "asset" WHERE "originalPath" LIKE '/data/library/admin/2023/%';
 ```
 
-### ID
+### By asset UUID
 
-```sql title="Find by ID"
-SELECT * FROM "asset" WHERE "id" = '9f94e60f-65b6-47b7-ae44-a4df7b57f0e9';
+```sql title="Exact or partial UUID lookup"
+SELECT * FROM "asset" WHERE "id" = '3c4d5e6f-7a8b-4c9d-8e1f-2a3b4c5d6e7f';
+SELECT * FROM "asset" WHERE "id"::text LIKE '%4c9d8e1f%';
 ```
 
-```sql title="Find by partial ID"
-SELECT * FROM "asset" WHERE "id"::text LIKE '%ab431d3a%';
+### By SHA-1 checksum
+
+Compute a local file's SHA-1 digest with `sha1sum <filename>` before querying:
+
+```sql title="Match or inspect SHA-1 digests"
+SELECT encode("checksum", 'hex') AS sha1_hex FROM "asset";
+SELECT * FROM "asset" WHERE "checksum" = decode('2fd4e1c67a2d28fced849ee1bb76e7391b93eb12', 'hex');
+SELECT * FROM "asset" WHERE "checksum" = '\x2fd4e1c67a2d28fced849ee1bb76e7391b93eb12';
 ```
 
-### Checksum
-
-:::note
-You can calculate the checksum for a particular file by using the command `sha1sum <filename>`.
-:::
-
-```sql title="Find by checksum (SHA-1)"
-SELECT encode("checksum", 'hex') FROM "asset";
-SELECT * FROM "asset" WHERE "checksum" = decode('69de19c87658c4c15d9cacb9967b8e033bf74dd1', 'hex');
-SELECT * FROM "asset" WHERE "checksum" = '\x69de19c87658c4c15d9cacb9967b8e033bf74dd1'; -- alternate notation
+```sql title="Find active assets sharing an identical checksum"
+SELECT a1."checksum", array_agg(a2."id") AS duplicate_ids
+FROM "asset" a1
+INNER JOIN "asset" a2
+  ON a1."checksum" = a2."checksum"
+  AND a1."id" <> a2."id"
+  AND a2."deletedAt" IS NULL
+WHERE a1."deletedAt" IS NULL
+GROUP BY a1."checksum";
 ```
 
-```sql title="Find duplicate assets with identical checksum (SHA-1) (excluding trashed files)"
-SELECT T1."checksum", array_agg(T2."id") ids FROM "asset" T1
-  INNER JOIN "asset" T2 ON T1."checksum" = T2."checksum" AND T1."id" != T2."id" AND T2."deletedAt" IS NULL
-  WHERE T1."deletedAt" IS NULL GROUP BY T1."checksum";
-```
+### By EXIF metadata and size
 
-### Metadata
-
-```sql title="Live photos"
+```sql title="Assets paired with Live Photo video"
 SELECT * FROM "asset" WHERE "livePhotoVideoId" IS NOT NULL;
 ```
 
-```sql title="By description"
-SELECT "asset".*, "asset_exif"."description" FROM "asset_exif"
-  JOIN "asset" ON "asset"."id" = "asset_exif"."assetId"
-  WHERE TRIM("asset_exif"."description") <> ''; -- all files with a description
-SELECT "asset".*, "asset_exif"."description" FROM "asset_exif"
-  JOIN "asset" ON "asset"."id" = "asset_exif"."assetId"
-  WHERE "asset_exif"."description" ILIKE '%string to match%'; -- search by string
+```sql title="Assets with descriptions"
+SELECT a.*, e."description"
+FROM "asset_exif" e
+JOIN "asset" a ON a."id" = e."assetId"
+WHERE TRIM(e."description") <> '';
+
+SELECT a.*, e."description"
+FROM "asset_exif" e
+JOIN "asset" a ON a."id" = e."assetId"
+WHERE e."description" ILIKE '%keyword%';
 ```
 
-```sql title="Without metadata"
-SELECT "asset".* FROM "asset"
-  LEFT JOIN "asset_exif" ON "asset"."id" = "asset_exif"."assetId"
-  WHERE "asset_exif"."assetId" IS NULL;
+```sql title="Assets missing EXIF rows"
+SELECT a.*
+FROM "asset" a
+LEFT JOIN "asset_exif" e ON a."id" = e."assetId"
+WHERE e."assetId" IS NULL;
 ```
 
-```sql title="size < 100,000 bytes, smallest to largest"
-SELECT * FROM "asset"
-  JOIN "asset_exif" ON "asset"."id" = "asset_exif"."assetId"
-  WHERE "asset_exif"."fileSizeInByte" < 100000
-  ORDER BY "asset_exif"."fileSizeInByte" ASC;
+```sql title="Small files under 100 KB"
+SELECT *
+FROM "asset" a
+JOIN "asset_exif" e ON a."id" = e."assetId"
+WHERE e."fileSizeInByte" < 100000
+ORDER BY e."fileSizeInByte" ASC;
 ```
 
-### Type
+### By media type
 
-```sql title="By type"
-SELECT * FROM "asset" WHERE "asset"."type" = 'VIDEO';
-SELECT * FROM "asset" WHERE "asset"."type" = 'IMAGE';
+```sql title="Filter and aggregate by asset type"
+SELECT * FROM "asset" WHERE "type" = 'VIDEO';
+SELECT * FROM "asset" WHERE "type" = 'IMAGE';
+
+SELECT "type", COUNT(*) AS total
+FROM "asset"
+GROUP BY "type";
+
+SELECT u."email", a."type", COUNT(*) AS total
+FROM "asset" a
+JOIN "user" u ON a."ownerId" = u."id"
+GROUP BY a."type", u."email"
+ORDER BY u."email";
 ```
 
-```sql title="Count by type"
-SELECT "asset"."type", COUNT(*) FROM "asset" GROUP BY "asset"."type";
+## Tag counts
+
+```sql title="Visible assets per tag (global and per user)"
+SELECT t."value" AS tag_name, COUNT(*) AS asset_count
+FROM "tag" t
+JOIN "tag_asset" ta ON t."id" = ta."tagId"
+JOIN "asset" a ON ta."assetId" = a."id"
+WHERE a."visibility" <> 'hidden'
+GROUP BY t."value"
+ORDER BY asset_count DESC;
+
+SELECT t."value" AS tag_name, u."email" AS user_email, COUNT(*) AS asset_count
+FROM "tag" t
+JOIN "tag_asset" ta ON t."id" = ta."tagId"
+JOIN "asset" a ON ta."assetId" = a."id"
+JOIN "user" u ON a."ownerId" = u."id"
+WHERE a."visibility" <> 'hidden'
+GROUP BY t."value", u."email"
+ORDER BY asset_count DESC;
 ```
 
-```sql title="Count by type (per user)"
-SELECT "user"."email", "asset"."type", COUNT(*) FROM "asset"
-  JOIN "user" ON "asset"."ownerId" = "user"."id"
-  GROUP BY "asset"."type", "user"."email" ORDER BY "user"."email";
-```
+## User accounts and ownership
 
-## Tags
-
-```sql title="Count by tag"
-SELECT "t"."value" AS "tag_name", COUNT(*) AS "number_assets" FROM "tag" "t"
-  JOIN "tag_asset" "ta" ON "t"."id" = "ta"."tagId" JOIN "asset" "a" ON "ta"."assetId" = "a"."id"
-  WHERE "a"."visibility" != 'hidden'
-  GROUP BY "t"."value" ORDER BY "number_assets" DESC;
-```
-
-```sql title="Count by tag (per user)"
-SELECT "t"."value" AS "tag_name", "u"."email" as "user_email", COUNT(*) AS "number_assets" FROM "tag" "t"
-  JOIN "tag_asset" "ta" ON "t"."id" = "ta"."tagId" JOIN "asset" "a" ON "ta"."assetId" = "a"."id" JOIN "user" "u" ON "a"."ownerId" = "u"."id"
-  WHERE "a"."visibility" != 'hidden'
-  GROUP BY "t"."value", "u"."email" ORDER BY "number_assets" DESC;
-```
-
-## Users
-
-```sql title="List all users"
+```sql title="Inspect users and asset owners"
 SELECT * FROM "user";
+
+SELECT u.*
+FROM "user" u
+JOIN "asset" a ON u."id" = a."ownerId"
+WHERE a."id" = 'fa310b01-2f26-4b7a-9042-d578226e021f';
 ```
 
-```sql title="Get owner info from asset ID"
-SELECT "user".* FROM "user" JOIN "asset" ON "user"."id" = "asset"."ownerId" WHERE "asset"."id" = 'fa310b01-2f26-4b7a-9042-d578226e021f';
-```
+## Removing a person cluster
 
-## Persons
+Because person names are not globally unique across accounts, look up the exact `personGroupId` and `ownerId` before deleting:
 
-Names are not unique, and other accounts can have a person with the same name. Find the exact person first, then delete it by its person group ID and owner:
+```sql title="Locate and remove a specific person cluster"
+SELECT p."personGroupId", p."ownerId", u."email", p."name"
+FROM "person" p
+JOIN "user" u ON u."id" = p."ownerId"
+WHERE p."name" = 'PersonNameHere';
 
-```sql title="Find the person to delete"
-SELECT "person"."personGroupId", "person"."ownerId", "user"."email", "person"."name" FROM "person"
-  JOIN "user" ON "user"."id" = "person"."ownerId"
-  WHERE "person"."name" = 'PersonNameHere';
-```
-
-```sql title="Delete person and unset it for the faces it was associated with"
 DELETE FROM "person"
-  WHERE "personGroupId" = 'person-group-id-from-above' AND "ownerId" = 'owner-id-from-above';
+WHERE "personGroupId" = 'person-group-id-from-above'
+  AND "ownerId" = 'owner-id-from-above';
 ```
 
-## System
+## System state and files
 
-### Config
-
-```sql title="Custom settings"
+```sql title="Inspect stored system configuration (when not using config-file)"
 SELECT "key", "value" FROM "system_metadata" WHERE "key" = 'system-config';
 ```
 
-(Only used when not using the [config file](/install/config-file))
+_(Applies only when not managing settings via a [configuration file](/install/config-file).)_
 
-### File properties
-
-```sql title="Without thumbnails"
-SELECT * FROM "asset"
-WHERE (NOT EXISTS (SELECT 1 FROM "asset_file" WHERE "asset"."id" = "asset_file"."assetId" AND "asset_file"."type" = 'thumbnail')
-    OR NOT EXISTS (SELECT 1 FROM "asset_file" WHERE "asset"."id" = "asset_file"."assetId" AND "asset_file"."type" = 'preview'))
-AND "asset"."visibility" = 'timeline';
+```sql title="Timeline assets missing thumbnails or previews"
+SELECT *
+FROM "asset" a
+WHERE (
+  NOT EXISTS (
+    SELECT 1 FROM "asset_file" af
+    WHERE af."assetId" = a."id" AND af."type" = 'thumbnail'
+  )
+  OR NOT EXISTS (
+    SELECT 1 FROM "asset_file" af
+    WHERE af."assetId" = a."id" AND af."type" = 'preview'
+  )
+)
+AND a."visibility" = 'timeline';
 ```
 
-```sql title="Failed file movements"
+```sql title="Check failed storage-template moves"
 SELECT * FROM "move_history";
 ```
 
-## Postgres internal
+## Rotating the PostgreSQL password
 
-```sql title="Change DB_PASSWORD"
-ALTER USER <DB_USERNAME> WITH ENCRYPTED PASSWORD 'newpasswordhere';
+```sql title="Update database role password"
+ALTER USER <DB_USERNAME> WITH ENCRYPTED PASSWORD 'new-strong-password';
 ```

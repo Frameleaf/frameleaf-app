@@ -16,7 +16,7 @@ let ddl: Kysely<DB>;
 beforeAll(async () => {
   db = await getKyselyDB();
   const { name } = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows[0];
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${name}`;
   // A pool like the server's (several connections, each with a lock timeout), only with a shorter timeout.
   ddl = new Kysely<DB>({

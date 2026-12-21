@@ -1,51 +1,49 @@
 # Jobs and Workers
 
-## Workers
+## Server Workers {#workers}
 
-### Architecture
+### Runtime Roles {#architecture}
 
-The `frameleaf-server` container contains multiple workers:
+A single `frameleaf-server` container hosts three logical worker roles:
 
-- `api`: responds to API requests for data and files for the web and mobile app.
-- `microservices`: handles most other work, such as thumbnail generation and video encoding, in the form of _jobs_. Simply put, a job is a request to process data in the background.
-- `edge`: serves configured remote access and passes requests to `api`. It does nothing until remote access is turned on for a linked server.
+- **`api`:** Serves HTTP and WebSocket endpoints for the web interface, mobile apps, and CLI.
+- **`microservices`:** Executes asynchronous background _jobs_ such as metadata extraction, thumbnail generation, transcoding, and indexing.
+- **`edge`:** Handles configured remote access ingress and forwards traffic to `api`. It stays idle unless remote access is enabled on a linked server.
 
-By default `edge` runs wherever `api` runs: a container started with `FRAMELEAF_WORKERS_EXCLUDE: 'api'` does not run it. To run it without the API, name it in `FRAMELEAF_WORKERS_INCLUDE`, and give that container and the API's the same `FRAMELEAF_EDGE_SECRET`.
+By default, `edge` runs alongside `api`—setting `FRAMELEAF_WORKERS_EXCLUDE: 'api'` disables both. To isolate `edge` in its own container, include it explicitly in `FRAMELEAF_WORKERS_INCLUDE` and configure the same `FRAMELEAF_EDGE_SECRET` on both the `edge` and `api` containers.
 
-### Stopping the server
+### Stopping the Server {#stopping-the-server}
 
-When the container stops (`docker compose stop`, an image upgrade or a NAS package restart), each worker stops taking new work. Running jobs and in-flight requests get a grace period to finish, 5 seconds by default (`FRAMELEAF_SHUTDOWN_GRACE_SECONDS`). The server exits by its deadline, 9 seconds by default (`FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS`). Keep the container's stop timeout longer than that deadline; provided Compose and NAS configurations use 10 seconds.
+When the server receives a shutdown signal (via `docker compose stop`, an upgrade, or a NAS restart), every worker stops claiming new work immediately. Active HTTP requests and jobs receive a configurable grace window—5 seconds by default (`FRAMELEAF_SHUTDOWN_GRACE_SECONDS`)—before the server exits at its hard deadline—9 seconds by default (`FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS`). Ensure Docker's `stop_grace_period` exceeds that deadline (Frameleaf's official Compose and NAS definitions set 10 seconds).
 
-PostgreSQL stores claims, attempts, run manifests and completed stages. Recovery permits one automatic retry of safe, repeatable media work after 30 seconds. Unsafe work, remote submissions and exhausted retries require attention. An interrupted item stays visible in the run; independent items continue. Restarting a server does not reset the retry budget.
+PostgreSQL persists job claims, attempt records, run manifests, and completed stages. Recovery automatically retries safe, idempotent media jobs once after 30 seconds; non-idempotent work, remote submissions, and exhausted retries transition to `needs_attention`. Interrupted items remain visible in run summaries without blocking sibling items, and server restarts never reset retry budgets.
 
-An expired lease immediately prevents the old attempt from publishing. Automatic recovery also requires confirmation that the handler returned, or that its executor and registered native processes stopped. Recovery allows one additional 30-second sweep for the supervisor to persist that confirmation. If it remains unavailable, the item and any linked media operation require attention, and other items continue. Inspect the worker and host processes before explicitly resubmitting those items. A whole-host interruption can leave this state when no supervisor survived to record the stop.
+Once a claim lease expires, the stale attempt is fenced from publishing results. Automatic recovery also verifies that the previous handler returned or that its executor and registered native subprocesses exited, allowing one additional 30-second sweep for supervisor confirmation. If confirmation cannot be recorded (for example after sudden host power loss), the affected item and linked media operations require manual inspection before resubmission while independent work continues normally.
 
-### Execution deadlines
+### Execution Deadlines and Admission Control {#execution-deadlines}
 
-Each microservices worker admits up to eight jobs across all queues, derived from its ten-session execution database pool with two sessions of headroom. A queue's configured concurrency remains an upper limit; the shared worker limit may make its effective concurrency lower. The worker logs this capacity at startup and visits queues in rotation when capacity becomes available. Excess work remains queued and visible in run accounting without starting an attempt or spending a processing retry. The coordinator's heartbeat and cancellation queries use an independent pool.
+Each microservices worker admits at most 8 concurrent jobs across all queues, matching its 10-connection execution pool with 2 connections reserved as headroom. Per-queue concurrency acts as an upper ceiling, and the worker rotates fairly across queues as slots open. Excess jobs stay queued in PostgreSQL without starting an attempt or consuming retries. Coordinator heartbeats and cancellation queries run on a separate connection pool.
 
-Database publication is serialized locally before acquiring a connection. Waiting for local capacity does not count as processing progress. If a claimed job cannot enter the bounded local admission queue, it is deferred as `local-capacity` before its handler runs; cancellation removes queued admission immediately. Work cancelled after its claim fence is no longer valid stays under lease recovery, with stopped-attempt evidence retained.
+Before claiming a database connection for publication, workers serialize publication locally. Waiting for local capacity does not count toward processing progress: jobs unable to enter the bounded admission queue defer immediately with `local-capacity` prior to handler invocation, and cancellation removes queued items right away. Jobs cancelled after their claim fence lapses remain under lease recovery with stop evidence preserved.
 
-The coordinator runs separately from media handlers. Claims last 60 seconds and renew every 15 seconds; reconciliation scans every 5 seconds and recovery sweeps every 30 seconds. Executor heartbeats prove responsiveness but do not count as media progress. Actual advancing bytes, frames or committed checkpoints extend the progress deadline. Repeated status messages do not.
+The coordinator operates independently of media executors. Leases last 60 seconds and renew every 15 seconds; reconciliation runs every 5 seconds and recovery sweeps every 30 seconds. Heartbeats prove liveness only—advancing the idle deadline requires measurable progress (bytes processed, frames encoded, or committed checkpoints), not repeated status pings.
 
-| Environment setting              | Default                                         | Accepted milliseconds |
-| -------------------------------- | ----------------------------------------------- | --------------------- |
-| `FRAMELEAF_JOB_DEADLINE_MS`      | 600000 (10 minutes)                             | 1000–86400000         |
-| `FRAMELEAF_ML_DEADLINE_MS`       | 1800000 (30 minutes, including response body)   | 1000–86400000         |
-| `FRAMELEAF_JOB_IDLE_DEADLINE_MS` | 600000 (10 minutes without measurable progress) | 1000–86400000         |
-| `FRAMELEAF_JOB_CANCEL_GRACE_MS`  | 10000 (10 seconds)                              | 1000–30000            |
+| Environment Variable             | Default Value                                   | Allowed Range (ms) |
+| -------------------------------- | ----------------------------------------------- | ------------------ |
+| `FRAMELEAF_JOB_DEADLINE_MS`      | `600000` (10 minutes)                           | `1000–86400000`    |
+| `FRAMELEAF_ML_DEADLINE_MS`       | `1800000` (30 minutes, including response body) | `1000–86400000`    |
+| `FRAMELEAF_JOB_IDLE_DEADLINE_MS` | `600000` (10 minutes without progress)          | `1000–86400000`    |
+| `FRAMELEAF_JOB_CANCEL_GRACE_MS`  | `10000` (10 seconds)                            | `1000–30000`       |
 
-Use the same settings in all server containers. Invalid, infinite, fractional or out-of-range values stop startup with the setting's name. Existing tighter operation-specific limits still apply. A progressing video, hash or backup can run beyond the ordinary deadline. An opaque handler has a fixed deadline. When cancellation does not stop an executor within its grace period, the supervisor terminates it before replacement work can publish results.
+Keep these deadline values identical across every server container. Invalid, non-integer, infinite, or out-of-range settings abort startup and name the offending variable. Tighter per-operation timeouts remain enforced alongside these bounds. Actively progressing video encodes, hashes, and backups may exceed the standard wall-clock deadline, whereas opaque handlers observe a strict cap. If cancellation does not halt an executor within the cancel grace period, the supervisor terminates it before any replacement attempt can publish.
 
-Generated media is prepared in an attempt-specific directory. Bounded maintenance slices run every minute and reclaim abandoned files only after a 24-hour grace period, confirmed execution stop, and checks for current media, revision, profile and backup references. Referenced files and attempts with unconfirmed termination remain protected. Detailed queue-history cleanup retains the stop evidence needed for later file cleanup.
+Derived media files are staged inside attempt-scoped directories. Minute-by-minute bounded cleanup sweeps reclaim orphaned attempt files only after a 24-hour grace window, confirmed execution stop, and verification that no live media, revision, profile, or backup records reference them. Detailed queue history retains the stop evidence needed for safe later cleanup.
 
-## Split workers
+## Splitting API and Microservices Containers {#split-workers}
 
-If you prefer to throttle or distribute the workers, you can do this using the [environment variables](/install/environment-variables) to specify which container should pick up which tasks.
+To scale or isolate background processing from web/API responsiveness, run separate `frameleaf-server` containers controlled via [worker environment variables](/install/environment-variables).
 
-For example, for a simple setup with one container for the Web/API and one for all other microservices, you can do the following:
-
-Copy the entire `frameleaf-server` block as a new service and make the following changes to the **copy**:
+Duplicate the `frameleaf-server` service block in `docker-compose.yml` to create a dedicated microservices service (omitting published HTTP ports on the worker copy):
 
 ```diff
 - frameleaf-server:
@@ -57,7 +55,7 @@ Copy the entire `frameleaf-server` block as a new service and make the following
 +   container_name: frameleaf_microservices
 ```
 
-Once you have two copies of the `frameleaf-server` service, make the following changes to each one. This will allow one container to only serve the web UI and API, and the other one to handle all other tasks.
+Then assign worker roles to each service:
 
 ```diff
 services:
@@ -72,53 +70,53 @@ services:
 +     FRAMELEAF_WORKERS_EXCLUDE: 'api'
 ```
 
-## Machine-learning and restoration workers
+## Machine Learning and Restoration Workers {#machine-learning-and-restoration-workers}
 
-Machine learning runs outside the server container, on the computers listed under **Settings → Computers & background work → Computers**, with **Where work runs** choosing which one does each kind of work. Library analysis and restoration use separate workers, and restorations never take a job queue's concurrency slot. See [Workers and endpoints](/administration/workers-and-endpoints).
+Machine learning executes outside the core server container on endpoints registered under **Settings → Computers & background work → Computers**, with routing controlled via **Where work runs**. Library analysis and restoration run on separate workers so restoration jobs never occupy standard library queue slots. Read [Workers and endpoints](/administration/workers-and-endpoints) for routing details.
 
-## Jobs
+## Background Jobs {#jobs}
 
-When a new asset is uploaded it kicks off a series of jobs, which include metadata extraction, thumbnail generation, machine learning tasks, image enrichment, and storage template migration, if enabled. To view the status of a job, open **Settings → Computers & background work → Background work**.
+Every uploaded asset triggers a coordinated pipeline covering metadata extraction, thumbnail creation, machine learning analysis, image enrichment, and storage template migration (when enabled). Monitor active and queued runs under **Settings → Computers & background work → Background work**.
 
-Additionally, some jobs (such as memories generation) run on a schedule, which is every night at midnight by default. To change when they run or turn a task on or off, open **Settings → Computers & background work → Overnight schedule**. That page has:
+Recurring maintenance tasks run on an overnight schedule (midnight by default), configurable under **Settings → Computers & background work → Overnight schedule**:
 
-- **Start time**: when the server starts running the nightly tasks (default `00:00`).
-- **Database cleanup tasks**: clean up old, expired data from the database.
-- **Generate missing thumbnails**: queue assets without thumbnails for thumbnail generation.
-- **Cluster new faces**: run facial recognition on newly detected faces.
-- **Generate memories**: create new memories from assets.
-- **Sync quota usage**: update user storage quota, based on current usage.
+- **Start time:** Daily schedule anchor (`00:00` by default).
+- **Database cleanup tasks:** Purges expired records and stale state.
+- **Generate missing thumbnails:** Queues assets lacking generated previews or thumbnails.
+- **Cluster new faces:** Runs facial clustering across newly detected face embeddings.
+- **Generate memories:** Builds retrospective memory collections.
+- **Sync quota usage:** Recomputes per-user storage totals against quotas.
 
 :::note
-Some scheduled work is set on its own page: [external library](/features/libraries) scanning in **Settings → Libraries → Folder scanning**, and database backups in **Settings → Import & protection → Backup schedule**.
+Two schedules live on dedicated settings pages: [external library](/features/libraries) scans under **Settings → Libraries → Folder scanning**, and scheduled PostgreSQL backups under **Settings → Import & protection → Backup schedule**.
 :::
 
-## Job processing order
+## Asset Processing Pipeline {#job-processing-order}
 
-The below diagram shows the job run order for newly uploaded files
+Newly ingested assets flow through queues in this dependency order:
 
 ```mermaid
 graph TD
-    A[Asset Upload] --> B[Metadata Extraction]
-    B --> C[Storage Template Migration]
-    C --> D["Thumbnail Generation (Large, small, blurred and person)"]
-    D --> E[Smart Search]
-    D --> F[Face Detection]
-    D --> G[OCR]
-    D --> H[Video Transcoding]
-    D --> K["Image Enrichment (descriptions, tags, NSFW detection)"]
-    E --> I[Duplicate Detection]
-    F --> J[Facial Recognition]
+    Upload[Asset Upload] --> Meta[Metadata Extraction]
+    Meta --> Storage[Storage Template Migration]
+    Storage --> Thumbs["Thumbnail Generation (Large, Small, Blurred, Person)"]
+    Thumbs --> Search[Smart Search]
+    Thumbs --> FaceDet[Face Detection]
+    Thumbs --> Ocr[OCR]
+    Thumbs --> Transcode[Video Transcoding]
+    Thumbs --> Enrich["Image Enrichment (Descriptions, Tags, NSFW Detection)"]
+    Search --> Dupes[Duplicate Detection]
+    FaceDet --> FaceRec[Facial Recognition]
 ```
 
-## Image Enrichment Jobs
+## Image Enrichment Queues {#image-enrichment-jobs}
 
-Image enrichment has separate backfill queues for `NSFW Detection` and `Image descriptions and tags`. Each queue can be run independently from **Settings → Computers & background work → Background work**, so you can classify NSFW images first, review the results, and then backfill generated descriptions and tags without toggling settings.
+Image enrichment exposes independent backfill queues for `NSFW Detection` and `Image descriptions and tags` under **Settings → Computers & background work → Background work**. Administrators can run NSFW classification first, inspect results, and later backfill descriptions and tags without toggling global switches.
 
-When both image descriptions and NSFW detection are enabled, newly uploaded images queue a description job after thumbnail generation. That job runs NSFW detection first when no stored NSFW result exists, then passes the result to the description model. If only NSFW detection is enabled, uploads queue the NSFW job directly.
+When both descriptions and NSFW detection are active, new uploads queue a single description job after thumbnail creation that runs NSFW classification first (if no private result exists yet) before invoking the captioning model. When only NSFW detection is enabled, uploads queue the NSFW job directly.
 
-Backfill jobs process image assets with generated previews and skip deleted, hidden, and locked assets. A normal backfill skips assets that already have a successful private result for that task. A forced backfill recalculates results, but generated descriptions and tags are still applied idempotently to avoid duplicate `AI description:` blocks or repeated tags.
+Backfill jobs scan images with existing previews while skipping trashed, hidden, and locked items. Standard backfills skip assets that already have a completed private result; forced backfills recompute outputs idempotently so `AI description:` blocks and tags are never duplicated.
 
-Temporary ML worker saturation is stored internally as `destination-capacity` and retried after 30 seconds without spending a failure retry. Public run summaries retain the existing `destination-unavailable` reason for client compatibility. Unavailable destinations retain their increasing outage backoff. The server caps ordinary inference responses at 32 MiB and bound inference responses at 4 MiB before parsing.
+Temporary ML worker saturation records an internal `destination-capacity` state and retries after 30 seconds without consuming failure retries, while surfacing `destination-unavailable` in public summaries for client compatibility. Unreachable endpoints retain exponential outage backoff. Before JSON parsing, the server bounds regular inference payloads to 32 MiB and bound inference payloads to 4 MiB.
 
-Transcription reserves space for PCM input and one float sample buffer before decoding. `MACHINE_LEARNING_TRANSCRIPTION_MAX_MEMORY_MB` sets this per-worker input budget (default 1536 MiB); it does not include Whisper model weights or runtime working memory. Saturated workers refuse new audio work temporarily. The existing four-hour WAV limit remains the format ceiling.
+Audio transcription pre-reserves memory for decoded PCM input plus one float sample buffer before decoding begins. `MACHINE_LEARNING_TRANSCRIPTION_MAX_MEMORY_MB` defines this per-worker input budget (default `1536` MiB, excluding Whisper weights and runtime overhead). Workers at budget temporarily decline new transcription jobs, while the 4-hour WAV duration cap remains enforced.

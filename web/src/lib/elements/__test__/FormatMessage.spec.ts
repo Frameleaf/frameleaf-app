@@ -1,13 +1,22 @@
-import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/svelte';
+import '@testing-library/jest-dom/vitest';
+import * as testingLibrary from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { init, locale, register, waitLocale, type Translations } from 'svelte-i18n';
-import { describe, vi } from 'vitest';
-import FormatMessage from '$lib/elements/FormatMessage.svelte';
-import FormatTagB from '$lib/elements/__test__/FormatTagB.svelte';
+import * as i18n from 'svelte-i18n';
+import type { Translations } from 'svelte-i18n';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import FormattedMessage from '$lib/elements/FormatMessage.svelte';
+import FormatTagBWrapper from '$lib/elements/__test__/FormatTagB.svelte';
+import type { InterpolationValues } from '$lib/elements/format-message';
 
-const getSanitizedHTML = (container: HTMLElement) => container.getHTML().replaceAll('<!---->', '');
-
+const { render, screen } = testingLibrary;
+const { locale, waitLocale } = i18n;
+const FormatMessage = FormattedMessage;
+const FormatTagB = FormatTagBWrapper;
+function stripHydrationComments(element: HTMLElement): string {
+  return element.getHTML().replaceAll('<!---->', '');
+}
+const getSanitizedHTML = stripHydrationComments;
+// Track IntlMessageFormat instantiations for cache reuse assertions
 const { constructors } = vi.hoisted(() => ({ constructors: vi.fn() }));
 vi.mock('intl-messageformat', async (importOriginal) => {
   const actual = await importOriginal<typeof import('intl-messageformat')>();
@@ -22,36 +31,65 @@ vi.mock('intl-messageformat', async (importOriginal) => {
   };
 });
 
-describe('FormatMessage component', () => {
-  beforeAll(async () => {
-    register('fr', () => Promise.resolve({ hello: 'Bonjour {name}' }));
-    register('en', () =>
-      Promise.resolve({
-        hello: 'Hello {name}',
-        html: 'Hello <b>{name}</b>',
-        plural: 'You have <b>{count, plural, one {# item} other {# items}}</b>',
-        xss: '<image/src/onerror=prompt(8)>',
-        plural_with_html: 'You have {count, plural, other {<b>#</b> items}}',
-        select_with_html: 'Item is {status, select, other {<b>disabled</b>}}',
-        ordinal_with_html: '{count, selectordinal, other {<b>#th</b>}} item',
-        plural_with_apostrophe: "{count, plural, other {Chris''{name} and a '{'brace'}'}}",
-        nested_select_with_html: '{count, plural, other {{status, select, on {<b>{name}</b> is on} other {off}}}}',
-        plural_with_name: '{count, plural, one {<b>{name}</b> has # item} other {<b>{name}</b> has # items}}',
-      }),
-    );
+const EN_CATALOG = {
+  hello: 'Hello {name}',
+  html: 'Hello <b>{name}</b>',
+  plural: 'You have <b>{count, plural, one {# item} other {# items}}</b>',
+  xss: '<image/src/onerror=prompt(8)>',
+  plural_with_html: 'You have {count, plural, other {<b>#</b> items}}',
+  select_with_html: 'Item is {status, select, other {<b>disabled</b>}}',
+  ordinal_with_html: '{count, selectordinal, other {<b>#th</b>}} item',
+  plural_with_apostrophe: "{count, plural, other {Chris''{name} and a '{'brace'}'}}",
+  nested_select_with_html: '{count, plural, other {{status, select, on {<b>{name}</b> is on} other {off}}}}',
+  plural_with_name: '{count, plural, one {<b>{name}</b> has # item} other {<b>{name}</b> has # items}}',
+};
 
-    await init({ fallbackLocale: 'en' });
-    await waitLocale('en');
-  });
+const setupCatalogs = async () => {
+  i18n.register('fr', () => Promise.resolve({ hello: 'Bonjour {name}' }));
+  i18n.register('en', () => Promise.resolve(EN_CATALOG));
+  await i18n.init({ fallbackLocale: 'en' });
+  await i18n.waitLocale('en');
+};
 
-  it('formats a plain text message', () => {
-    render(FormatMessage, {
-      key: 'hello' as Translations,
-      values: { name: 'test' },
-    });
-    expect(screen.getByText('Hello test')).toBeInTheDocument();
-  });
+const TAG_SNIPPET_CASES = [
+  { label: 'inline tag wrapper', key: 'html', values: { name: 'test' }, expectedHtml: 'Hello <strong>test</strong>' },
+  {
+    label: 'plural wrapped in a tag',
+    key: 'plural',
+    values: { count: 1 },
+    expectedHtml: 'You have <strong>1 item</strong>',
+  },
+  {
+    label: 'tag nested inside a plural branch',
+    key: 'plural_with_html',
+    values: { count: 10 },
+    expectedHtml: 'You have <strong>10</strong> items',
+  },
+  {
+    label: 'tag nested inside a select branch',
+    key: 'select_with_html',
+    values: { status: true },
+    expectedHtml: 'Item is <strong>disabled</strong>',
+  },
+  {
+    label: 'tag nested inside a selectordinal branch',
+    key: 'ordinal_with_html',
+    values: { count: 4 },
+    expectedHtml: '<strong>4th</strong> item',
+  },
+] as const;
 
+function formatMessageSuite() {
+  beforeAll(setupCatalogs);
+  function verifyPlainTextInterpolation() {
+    const view = render(FormatMessage, { key: 'hello' as Translations, values: { name: 'test' } });
+    expect(view.getByText('Hello test')).toBeInTheDocument();
+  }
+  function plainInterpolationSuite() {
+    it('interpolates values into a plain-text message', verifyPlainTextInterpolation);
+  }
+  describe('plain text interpolation', plainInterpolationSuite);
+  // Cache reuse and reactive recompilation behavior
   it('reuses compiled formatting steps when only interpolation values change', async () => {
     const { rerender } = render(FormatMessage, { key: 'hello' as Translations, values: { name: 'first' } });
     constructors.mockClear();
@@ -96,72 +134,55 @@ describe('FormatMessage component', () => {
     await rerender({ key: 'plural' as Translations, values: { count: 5 } });
     expect(getSanitizedHTML(container)).toBe('You have <strong>5 items</strong>');
   });
-
-  it('throws an error when locale is empty', async () => {
-    await locale.set(undefined);
-    expect(() => render(FormatMessage, { key: '' as Translations })).toThrow();
-    await locale.set('en');
-  });
-
-  it('shows raw message when value is empty', () => {
-    render(FormatMessage, {
-      key: 'hello' as Translations,
-    });
-    expect(screen.getByText('Hello {name}')).toBeInTheDocument();
-  });
-
-  it('shows message when slot is empty', () => {
-    render(FormatMessage, {
-      key: 'html' as Translations,
-      values: { name: 'test' },
-    });
-    expect(screen.getByText('Hello test')).toBeInTheDocument();
-  });
-
-  it('renders a message with html', () => {
-    const { container } = render(FormatTagB, {
-      key: 'html' as Translations,
-      values: { name: 'test' },
-    });
-    expect(getSanitizedHTML(container)).toBe('Hello <strong>test</strong>');
-  });
-
-  it('renders a message with html and plural', () => {
-    const { container } = render(FormatTagB, {
-      key: 'plural' as Translations,
-      values: { count: 1 },
-    });
-    expect(getSanitizedHTML(container)).toBe('You have <strong>1 item</strong>');
-  });
-
-  it('protects against XSS injection', () => {
-    render(FormatMessage, {
-      key: 'xss' as Translations,
-    });
-    expect(screen.getByText('<image/src/onerror=prompt(8)>')).toBeInTheDocument();
-  });
-
-  it('displays the message key when not found', () => {
-    render(FormatMessage, { key: 'invalid.key' as Translations });
-    expect(screen.getByText('invalid.key')).toBeInTheDocument();
-  });
-
-  it('supports html tags inside plurals', () => {
-    const { container } = render(FormatTagB, {
-      key: 'plural_with_html' as Translations,
-      values: { count: 10 },
-    });
-    expect(getSanitizedHTML(container)).toBe('You have <strong>10</strong> items');
-  });
-
-  it('supports html tags inside select', () => {
-    const { container } = render(FormatTagB, {
-      key: 'select_with_html' as Translations,
-      values: { status: true },
-    });
-    expect(getSanitizedHTML(container)).toBe('Item is <strong>disabled</strong>');
-  });
-
+  async function verifyThrowsWhenLocaleEmpty() {
+    await i18n.locale.set(undefined);
+    try {
+      expect(() => render(FormatMessage, { key: '' as Translations })).toThrow();
+    } finally {
+      await i18n.locale.set('en');
+    }
+  }
+  function verifyRawTemplateFallback() {
+    const view = render(FormatMessage, { key: 'hello' as Translations });
+    expect(view.getByText('Hello {name}')).toBeInTheDocument();
+  }
+  function verifyPlainTextWithoutSlot() {
+    const view = render(FormatMessage, { key: 'html' as Translations, values: { name: 'test' } });
+    expect(view.getByText('Hello test')).toBeInTheDocument();
+  }
+  function verifyXssEscaping() {
+    const view = render(FormatMessage, { key: 'xss' as Translations });
+    expect(view.getByText('<image/src/onerror=prompt(8)>')).toBeInTheDocument();
+  }
+  function verifyMissingKeyFallback() {
+    const view = render(FormatMessage, { key: 'invalid.key' as Translations });
+    expect(view.getByText('invalid.key')).toBeInTheDocument();
+  }
+  function verifyTagSnippetCase({
+    key,
+    values,
+    expectedHtml,
+  }: {
+    key: string;
+    values: InterpolationValues;
+    expectedHtml: string;
+  }) {
+    const { container } = render(FormatTagB, { key: key as Translations, values });
+    expect(stripHydrationComments(container)).toBe(expectedHtml);
+  }
+  function fallbackAndSafetySuite() {
+    it('throws when no active locale is set', verifyThrowsWhenLocaleEmpty);
+    it('falls back to the raw template when required values are omitted', verifyRawTemplateFallback);
+    it('renders tag inner text plainly when no matching snippet slot is supplied', verifyPlainTextWithoutSlot);
+    it('renders unsafe HTML-like strings as escaped text to prevent XSS', verifyXssEscaping);
+    it('falls back to printing the raw message key when no translation exists', verifyMissingKeyFallback);
+  }
+  function tagSnippetSuite() {
+    it.each(TAG_SNIPPET_CASES)('renders $label via the tag snippet', verifyTagSnippetCase);
+  }
+  describe('fallback and safety handling', fallbackAndSafetySuite);
+  describe('ICU formatting with tag snippets', tagSnippetSuite);
+  // Nested ICU branch escaping and quoting specs
   it('keeps caller text inside a plural branch as text, never as markup or message syntax', () => {
     const { container } = render(FormatTagB, {
       key: 'plural_with_name' as Translations,
@@ -182,12 +203,6 @@ describe('FormatMessage component', () => {
     });
     expect(getSanitizedHTML(container)).toBe('<strong>&lt;i&gt;x&lt;/i&gt;</strong> is on');
   });
+}
 
-  it('supports html tags inside selectordinal', () => {
-    const { container } = render(FormatTagB, {
-      key: 'ordinal_with_html' as Translations,
-      values: { count: 4 },
-    });
-    expect(getSanitizedHTML(container)).toBe('<strong>4th</strong> item');
-  });
-});
+describe('FormatMessage', formatMessageSuite);

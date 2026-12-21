@@ -66,7 +66,7 @@ const cards = () => within(screen.getByRole('tabpanel')).queryAllByRole('listite
 
 /** A template with one text blank: the web address its webhook sends to. */
 const webhook = template({
-  key: 'immich-plugin-core#webhook-new',
+  key: 'frameleaf-plugin-core#webhook-new',
   title: 'Tell my home server about new photos',
   description: 'Any photo',
   icon: 'mdiWebhook',
@@ -211,7 +211,7 @@ describe('AutomationTemplates', () => {
   it('shows the translated title and description, and hands the chosen template on', async () => {
     const onChoose = vi.fn();
     const legacy = template({
-      key: 'immich-plugin-core#screenshots-smart-album',
+      key: 'frameleaf-plugin-core#screenshots-smart-album',
       title: 'Screenshots smart album',
       description: 'Automatically add screenshots to a Screenshots album without changing their visibility',
     });

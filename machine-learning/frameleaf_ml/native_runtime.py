@@ -54,8 +54,6 @@ def configure_runtime(options: NativeRuntimeOptions, environment: Mapping[str, s
         "MACHINE_LEARNING_MODEL_DOWNLOADS": "false",
         "MACHINE_LEARNING_CACHE_FOLDER": str(options.cache_dir.resolve()),
         "MACHINE_LEARNING_WORKERS": "1",
-        "MACHINE_LEARNING_ANN": "false",
-        "MACHINE_LEARNING_RKNN": "false",
         "MACHINE_LEARNING_REQUEST_THREADS": request_threads,
         "MACHINE_LEARNING_MODEL_TTL": "0",
         "FRAMELEAF_HOST": "127.0.0.1",

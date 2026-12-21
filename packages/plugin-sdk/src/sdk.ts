@@ -5,97 +5,95 @@ import type {
   WorkflowStepConfig,
 } from 'src/types.js';
 
-type Property = {
+type SchemaProperty = {
   type: 'string' | 'boolean' | 'number';
   array?: boolean;
   enum?: string[];
 } & {
   type: 'object';
-  properties: { [K: string]: Property };
+  properties: Record<string, SchemaProperty>;
   required?: string[];
 };
 
-type RequiredProperties<
-  Properties extends { [K: string]: unknown },
-  Required extends string[] | undefined,
-  RequiredKeys extends string = Required extends undefined
+type ApplyRequiredKeys<
+  Props extends Record<string, unknown>,
+  RequiredList extends string[] | undefined,
+  RequiredKey extends string = RequiredList extends undefined
     ? never
-    : NonNullable<Required>[number],
+    : NonNullable<RequiredList>[number],
 > = {
-  properties: Pick<Properties, RequiredKeys> &
-    Partial<Omit<Properties, RequiredKeys>>;
+  properties: Pick<Props, RequiredKey> & Partial<Omit<Props, RequiredKey>>;
 };
 
-type GetConfigType<T extends Property> = 'enum' extends keyof T
-  ? NonNullable<T['enum']>[number]
-  : T['type'] extends 'boolean'
+type InferPropertyType<P extends SchemaProperty> = 'enum' extends keyof P
+  ? NonNullable<P['enum']>[number]
+  : P['type'] extends 'boolean'
     ? boolean
-    : T['type'] extends 'number'
+    : P['type'] extends 'number'
       ? number
-      : T['type'] extends 'string'
+      : P['type'] extends 'string'
         ? string
-        : T['type'] extends 'object'
-          ? ConfigValue<T>
+        : P['type'] extends 'object'
+          ? InferObjectConfig<P>
           : never;
 
-type ConfigValue<
-  T extends { properties: { [K: string]: Property }; required?: string[] },
-  Properties extends { [K: string]: Property } = T['properties'],
-> = T extends never
+type InferObjectConfig<
+  S extends { properties: Record<string, SchemaProperty>; required?: string[] },
+  Props extends Record<string, SchemaProperty> = S['properties'],
+> = S extends never
   ? never
-  : RequiredProperties<
+  : ApplyRequiredKeys<
       {
-        [K in keyof Properties]: Properties[K]['array'] extends true
-          ? Array<GetConfigType<Properties[K]>>
-          : GetConfigType<Properties[K]>;
+        [K in keyof Props]: Props[K]['array'] extends true
+          ? Array<InferPropertyType<Props[K]>>
+          : InferPropertyType<Props[K]>;
       },
-      'required' extends keyof T ? T['required'] : undefined
+      'required' extends keyof S ? S['required'] : undefined
     >['properties'];
 
-export const wrapper = <T extends Record<string, any>>(methods: {
-  [K in T['methods'][number] as K['name']]: (
+export function wrapper<TManifest extends Record<string, any>>(handlers: {
+  [M in TManifest['methods'][number] as M['name']]: (
     payload: WorkflowEventPayload<
-      K['types'][number],
-      ConfigValue<K['schema']>
+      M['types'][number],
+      InferObjectConfig<M['schema']>
     > & {
       functions: ReturnType<typeof hostFunctions>;
     },
-  ) => WorkflowResponse<K['types'][number]> | undefined;
-}) => {
-  const result: { [K in keyof typeof methods]: () => void } = {} as never;
-  for (const name of Object.keys(methods) as (keyof typeof methods)[]) {
-    result[name] = () => {
-      const input = Host.inputString();
+  ) => WorkflowResponse<M['types'][number]> | undefined;
+}): { [K in keyof typeof handlers]: () => void } {
+  const exportsMap = {} as { [K in keyof typeof handlers]: () => void };
+
+  for (const methodName of Object.keys(handlers) as Array<keyof typeof handlers>) {
+    const handler = handlers[methodName];
+    exportsMap[methodName] = () => {
+      const rawInput = Host.inputString();
 
       try {
-        const payload = JSON.parse(input) as WorkflowEventPayload<
-          typeof name,
-          (T['methods'][number]['name'] & { name: typeof name })['schema']
+        const payload = JSON.parse(rawInput) as WorkflowEventPayload<
+          typeof methodName,
+          (TManifest['methods'][number]['name'] & { name: typeof methodName })['schema']
         >;
-        const event = {
+
+        const context = {
           ...payload,
           functions: hostFunctions(payload.workflow.authToken),
         };
 
-        const eventConfigBefore = JSON.stringify(event.config);
+        const serializedConfigBefore = JSON.stringify(context.config);
+        const response = handler(context) ?? {};
 
-        const response = methods[name](event) ?? {};
-
-        // if config changed, notify host
-        if (
-          !response.config &&
-          eventConfigBefore !== JSON.stringify(event.config)
-        ) {
-          response.config = event.config as WorkflowStepConfig;
+        // Persist in-place config mutations automatically unless an explicit replacement was returned.
+        if (!response.config && serializedConfigBefore !== JSON.stringify(context.config)) {
+          response.config = context.config as WorkflowStepConfig;
         }
 
-        const output = JSON.stringify(response);
-        Host.outputString(output);
+        Host.outputString(JSON.stringify(response));
       } catch (error) {
         console.error('Plugin execution failed');
         throw error;
       }
     };
   }
-  return result;
-};
+
+  return exportsMap;
+}

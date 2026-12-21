@@ -1,19 +1,20 @@
-import * as sdk from '@frameleaf/sdk';
-import type { Mock, MockedObject } from 'vitest';
+import * as sdkNamespace from '@frameleaf/sdk';
+import { vi, type MockedObject } from 'vitest';
 
 // eslint-disable-next-line unicorn/no-top-level-side-effects
-vi.mock('@frameleaf/sdk', async (originalImport) => {
-  const module = await originalImport<typeof import('@frameleaf/sdk')>();
+vi.mock('@frameleaf/sdk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@frameleaf/sdk')>();
+  const stubbedNamespace = Object.fromEntries(
+    Object.entries(actual).map(([exportName, exportValue]) => [
+      exportName,
+      typeof exportValue === 'function' ? vi.fn() : exportValue,
+    ]),
+  );
 
-  const mocks: Record<string, Mock> = {};
-  for (const [key, value] of Object.entries(module)) {
-    if (typeof value === 'function') {
-      mocks[key] = vi.fn();
-    }
-  }
-
-  const mock = { ...module, ...mocks };
-  return { ...mock, default: mock };
+  return {
+    ...stubbedNamespace,
+    default: stubbedNamespace,
+  };
 });
 
-export const sdkMock = sdk as MockedObject<typeof sdk>;
+export const sdkMock: MockedObject<typeof sdkNamespace> = sdkNamespace as MockedObject<typeof sdkNamespace>;

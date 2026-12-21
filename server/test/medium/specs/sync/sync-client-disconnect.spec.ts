@@ -3,67 +3,64 @@ import { SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-const ASSET_COUNT = 100;
+const TOTAL_SEEDED_ASSETS = 100;
+const DISCONNECT_CHUNK_LIMIT = 5;
+const POOL_SATURATION_ATTEMPTS = 12;
 
-const setup = async () => {
-  const db = await getKyselyDB();
-  const ctx = new SyncTestContext(db);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
+class TruncatingSink extends Writable {
+  readonly receivedChunks: string[] = [];
+  readonly #maxChunks: number;
 
-  for (let i = 0; i < ASSET_COUNT; i++) {
-    await ctx.newAsset({ ownerId: auth.user.id });
-  }
-
-  return { auth, user, session, ctx };
-};
-
-// automatically destroy the stream after X lines are written
-class LineAutoClosingStream extends Writable {
-  private count: number;
-  lines: string[] = [];
-
-  constructor({ after }: { after: number }) {
+  constructor(maxChunks: number) {
     super({ highWaterMark: 1 });
-    this.count = after;
+    this.#maxChunks = maxChunks;
   }
 
-  // eslint-disable-next-line unicorn/prefer-private-class-fields
-  _write(chunk: any, _encoding: string, callback: () => void) {
-    this.lines.push(chunk.toString());
+  override _write(chunk: Buffer | string, _encoding: BufferEncoding, done: () => void): void {
+    this.receivedChunks.push(chunk.toString());
 
-    if (this.lines.length >= this.count) {
+    if (this.receivedChunks.length >= this.#maxChunks) {
       this.destroy();
       return;
     }
 
-    setImmediate(callback);
+    setImmediate(done);
   }
 }
 
-describe('client disconnect', () => {
-  it('should stop streaming when the client disconnects mid-stream', async () => {
-    const { auth, ctx } = await setup();
+const seedAccountWithAssets = async (assetCount = TOTAL_SEEDED_ASSETS) => {
+  const database = await getKyselyDB();
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
 
-    const stream = new LineAutoClosingStream({ after: 5 });
+  for (let index = 0; index < assetCount; index++) {
+    await context.newAsset({ ownerId: auth.user.id });
+  }
 
-    await expect(ctx.sut.stream(auth, stream, { types: [SyncRequestType.AssetsV2] })).resolves.toBeUndefined();
+  return { context, auth, user, session };
+};
 
-    expect(stream.lines).toHaveLength(5);
-    expect(stream.lines.length).toBeLessThan(ASSET_COUNT);
+describe('sync stream client disconnection handling', () => {
+  it('halts streaming early once the client sink closes mid-transfer', async () => {
+    const { context, auth } = await seedAccountWithAssets();
+    const sink = new TruncatingSink(DISCONNECT_CHUNK_LIMIT);
+
+    await expect(context.sut.stream(auth, sink, { types: [SyncRequestType.AssetsV2] })).resolves.toBeUndefined();
+
+    expect(sink.receivedChunks).toHaveLength(DISCONNECT_CHUNK_LIMIT);
+    expect(sink.receivedChunks.length).toBeLessThan(TOTAL_SEEDED_ASSETS);
   });
 
-  it('should release the database connection when the client disconnects', async () => {
-    const { auth, ctx } = await setup();
+  it('returns database connections to the pool after repeated mid-stream disconnects', async () => {
+    const { context, auth } = await seedAccountWithAssets();
 
-    // more than the pool size
-    for (let i = 0; i < 12; i++) {
-      const stream = new LineAutoClosingStream({ after: 5 });
-      await ctx.sut.stream(auth, stream, { types: [SyncRequestType.AssetsV2] });
+    // Exceeds the connection pool capacity to verify connections are released on abort
+    for (let attempt = 0; attempt < POOL_SATURATION_ATTEMPTS; attempt++) {
+      const sink = new TruncatingSink(DISCONNECT_CHUNK_LIMIT);
+      await context.sut.stream(auth, sink, { types: [SyncRequestType.AssetsV2] });
     }
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.UsersV1]);
-    expect(response).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 })]),
-    );
+    const events = await context.syncStream(auth, [SyncRequestType.UsersV1]);
+    expect(events).toEqual(expect.arrayContaining([expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 })]));
   });
 });

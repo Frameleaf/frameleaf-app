@@ -306,8 +306,8 @@ it('starts an import whose settings file already carries the processing choice',
     process.env.FRAMELEAF_MANAGER_INSTALLATION = 'eeeeeeeeffff';
     await service.begin();
     expect(await phase('eeeeeeeeffff')).toBe('awaiting-account'); // database settings still wait for Manager's choice
-    // Manager mounts the imported server's settings file under the legacy name and sets no ML variable.
-    process.env.IMMICH_CONFIG_FILE = '/run/frameleaf/settings.json';
+    // Manager mounts the imported server's settings file under FRAMELEAF_CONFIG_FILE and sets no ML variable.
+    process.env.FRAMELEAF_CONFIG_FILE = '/run/frameleaf/settings.json';
     process.env.FRAMELEAF_MANAGER_INSTALLATION = 'eeeeeeee0000';
     await service.begin();
     expect(await phase('eeeeeeee0000')).toBe('rescanning');

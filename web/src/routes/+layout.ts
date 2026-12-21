@@ -11,26 +11,26 @@ export const ssr = false;
 export const csr = true;
 
 export const load = (async ({ fetch, url, route }) => {
-  let error;
+  let startupError: unknown;
+
   try {
     await init(fetch);
-    // FL-1797: the messages of the part of the app being opened, before it is drawn.
-    await loadRouteMessages(route.id);
+    await loadRouteMessages(route?.id ?? null);
 
-    if (maintenanceShouldRedirect(serverConfigManager.value.maintenanceMode, url)) {
-      await goto(
-        serverConfigManager.value.maintenanceMode ? maintenanceCreateUrl(url) : maintenanceReturnUrl(url.searchParams),
-      );
+    const inMaintenance = serverConfigManager.value.maintenanceMode;
+    if (maintenanceShouldRedirect(inMaintenance, url)) {
+      const targetUrl = inMaintenance ? maintenanceCreateUrl(url) : maintenanceReturnUrl(url.searchParams);
+      await goto(targetUrl);
     }
-  } catch (initError) {
-    error = initError;
+  } catch (error) {
+    startupError = error;
   }
 
   commandPaletteManager.enable();
   languageManager.init();
 
   return {
-    error,
+    ...(startupError !== undefined && { error: startupError }),
     meta: {
       title: 'Frameleaf',
     },

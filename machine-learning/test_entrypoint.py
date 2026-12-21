@@ -20,4 +20,15 @@ def test_joins_the_groups_of_the_gpu_devices(tmp_path: Path) -> None:
     entrypoint = Path(__file__).parent / "scripts" / "entrypoint.sh"
     env = {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
     result = subprocess.run(["sh", str(entrypoint), "python"], env=env, capture_output=True, text=True, check=True)
-    assert result.stdout.splitlines()[-1] == "--reuid=10001 --regid=10001 --groups=44,993,10001 env HOME=/home/frameleaf python"
+    expected = "--reuid=10001 --regid=10001 --groups=44,993,10001 env HOME=/home/frameleaf python"
+    assert result.stdout.splitlines()[-1] == expected
+
+
+def test_rejects_retired_env_vars() -> None:
+    import pytest
+
+    from frameleaf_ml import assert_no_retired_env_vars
+
+    retired_key = "IMMICH" + "_ML_AUTH_TOKEN"
+    with pytest.raises(RuntimeError, match="FRAMELEAF_ML_AUTH_TOKEN"):
+        assert_no_retired_env_vars({retired_key: "secret"})

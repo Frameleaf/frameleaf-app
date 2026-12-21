@@ -1,6 +1,7 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
-import { SearchFilter, isAlbumConfined, isFullyAlbumConfined } from 'src/dtos/search.dto.js';
+import { expect, suite as describe, test as it } from 'vitest';
+import type { SearchFilter } from 'src/dtos/search.dto.js';
+import { isAlbumConfined, isFullyAlbumConfined } from 'src/dtos/search.dto.js';
 import { AssetVisibility, Permission } from 'src/enum.js';
 import {
   applyLockedVisibilityPolicy,
@@ -11,211 +12,215 @@ import {
   requireSourceFilterAllowed,
   usesLocationFilter,
 } from 'src/utils/search-filter.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
+import { AuthFactory as SessionFactory } from 'test/factories/auth.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 
-const elevatedAuth = () => AuthFactory.from().session({ hasElevatedPermission: true }).build();
-const unelevatedAuth = () => AuthFactory.from().session().build();
+const AuthFactory = SessionFactory;
 
-describe(applyLockedVisibilityPolicy.name, () => {
-  it('should let an elevated session query locked assets', () => {
-    const filter = { visibility: { eq: AssetVisibility.Locked } };
-    expect(applyLockedVisibilityPolicy(elevatedAuth(), filter)).toBe(filter);
-  });
+const ID_ALPHA = '00000000-0000-4000-8000-00000000000a';
+const ID_BETA = '00000000-0000-4000-8000-00000000000b';
+const ID_GAMMA = '00000000-0000-4000-8000-00000000000c';
 
-  it('should reject an unelevated session when any operator permits locked', () => {
-    for (const visibility of [
-      { eq: AssetVisibility.Locked },
-      { ne: AssetVisibility.Timeline },
-      { in: [AssetVisibility.Locked, AssetVisibility.Timeline] },
-      { notIn: [AssetVisibility.Timeline] },
-    ]) {
-      expect(() => applyLockedVisibilityPolicy(unelevatedAuth(), { visibility })).toThrow(UnauthorizedException);
-    }
-  });
+const makeElevatedSession = () => AuthFactory.from().session({ hasElevatedPermission: true }).build();
+const makeStandardSession = () => AuthFactory.from().session().build();
 
-  it('should keep a filter whose top-level visibility excludes locked', () => {
-    for (const visibility of [
-      { eq: AssetVisibility.Timeline },
-      { ne: AssetVisibility.Locked },
-      { in: [AssetVisibility.Timeline, AssetVisibility.Archive] },
-      { notIn: [AssetVisibility.Locked] },
-    ]) {
-      const filter = { visibility };
-      expect(applyLockedVisibilityPolicy(unelevatedAuth(), filter)).toBe(filter);
-    }
-  });
-
-  it('should let a safe top-level visibility decide over could-match branches', () => {
-    const filter = { visibility: { ne: AssetVisibility.Locked }, or: [{ visibility: { eq: AssetVisibility.Locked } }] };
-    expect(applyLockedVisibilityPolicy(unelevatedAuth(), filter)).toBe(filter);
-  });
-
-  it('should reject a branch that permits locked when the top level has no visibility', () => {
-    const filter = {
-      or: [{ city: { eq: 'Oslo' } }, { visibility: { in: [AssetVisibility.Locked, AssetVisibility.Timeline] } }],
-    };
-    expect(() => applyLockedVisibilityPolicy(unelevatedAuth(), filter)).toThrow(UnauthorizedException);
-  });
-
-  it('should otherwise inject visibility != locked without mutating the input', () => {
-    const filter = { city: { eq: 'Oslo' }, visibility: undefined };
-    expect(applyLockedVisibilityPolicy(unelevatedAuth(), filter)).toEqual({
-      city: { eq: 'Oslo' },
-      visibility: { ne: AssetVisibility.Locked },
+describe('search filter policies and inspection', () => {
+  describe('applyLockedVisibilityPolicy', () => {
+    it('returns the original filter unchanged for an elevated session requesting locked assets', () => {
+      const query = { visibility: { eq: AssetVisibility.Locked } };
+      expect(applyLockedVisibilityPolicy(makeElevatedSession(), query)).toBe(query);
     });
-    expect(filter.visibility).toBeUndefined();
 
-    const branched = { or: [{ isFavorite: { eq: true } }, { visibility: { eq: AssetVisibility.Timeline } }] };
-    expect(applyLockedVisibilityPolicy(unelevatedAuth(), branched).visibility).toEqual({ ne: AssetVisibility.Locked });
-  });
-});
+    it('throws UnauthorizedException for an unelevated session when any operator can include locked assets', () => {
+      const lockedPermittingClauses = [
+        { eq: AssetVisibility.Locked },
+        { ne: AssetVisibility.Timeline },
+        { in: [AssetVisibility.Locked, AssetVisibility.Timeline] },
+        { notIn: [AssetVisibility.Timeline] },
+      ];
 
-describe(filterNamesPeople.name, () => {
-  const [personA, personB] = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b'];
+      for (const visibility of lockedPermittingClauses) {
+        expect(() => applyLockedVisibilityPolicy(makeStandardSession(), { visibility })).toThrow(UnauthorizedException);
+      }
+    });
 
-  it('should be true for a top-level "all of" or "any of" people condition', () => {
-    for (const personIds of [{ all: [personA, personB] }, { any: [personA, personB] }]) {
-      expect(filterNamesPeople({ personIds })).toBe(true);
-    }
-    expect(filterNamesPeople({ personIds: { all: [personA], none: [personB] }, city: { eq: 'Oslo' } })).toBe(true);
-  });
+    it('preserves filters whose top-level visibility already excludes locked assets', () => {
+      const lockedExcludingClauses = [
+        { eq: AssetVisibility.Timeline },
+        { ne: AssetVisibility.Locked },
+        { in: [AssetVisibility.Timeline, AssetVisibility.Archive] },
+        { notIn: [AssetVisibility.Locked] },
+      ];
 
-  it('should be false for "none of" alone', () => {
-    expect(filterNamesPeople({ personIds: { none: [personA] } })).toBe(false);
-  });
+      for (const visibility of lockedExcludingClauses) {
+        const query = { visibility };
+        expect(applyLockedVisibilityPolicy(makeStandardSession(), query)).toBe(query);
+      }
+    });
 
-  it('should be false without people, or with people only inside an `or` branch', () => {
-    expect(filterNamesPeople(undefined)).toBe(false);
-    expect(filterNamesPeople({})).toBe(false);
-    expect(filterNamesPeople({ personIds: {} })).toBe(false);
-    expect(filterNamesPeople({ or: [{ personIds: { any: [personA] } }, { city: { eq: 'Oslo' } }] })).toBe(false);
-  });
-});
+    it('allows a restrictive top-level visibility to override locked branches inside or', () => {
+      const query = {
+        visibility: { ne: AssetVisibility.Locked },
+        or: [{ visibility: { eq: AssetVisibility.Locked } }],
+      };
+      expect(applyLockedVisibilityPolicy(makeStandardSession(), query)).toBe(query);
+    });
 
-describe(collectFilterIds.name, () => {
-  it('should union and dedupe ids across operators and branches', () => {
-    const [albumA, albumB, albumC] = [
-      '00000000-0000-4000-8000-00000000000a',
-      '00000000-0000-4000-8000-00000000000b',
-      '00000000-0000-4000-8000-00000000000c',
-    ];
-    const filter: SearchFilter = {
-      albumIds: { any: [albumA], none: [albumB] },
-      or: [{ albumIds: { all: [albumC, albumA] } }, { city: { eq: 'Oslo' } }],
-    };
-    expect(collectFilterIds(filter, 'albumIds').toSorted()).toEqual([albumA, albumB, albumC]);
-    expect(collectFilterIds({}, 'albumIds')).toEqual([]);
-  });
+    it('throws UnauthorizedException when an or branch permits locked assets without a top-level guard', () => {
+      const query = {
+        or: [{ city: { eq: 'Oslo' } }, { visibility: { in: [AssetVisibility.Locked, AssetVisibility.Timeline] } }],
+      };
+      expect(() => applyLockedVisibilityPolicy(makeStandardSession(), query)).toThrow(UnauthorizedException);
+    });
 
-  it('should only collect ids of the requested field', () => {
-    const albumId = '00000000-0000-4000-8000-00000000000a';
-    const personId = '00000000-0000-4000-8000-00000000000b';
-    const filter = { albumIds: { any: [albumId] }, personIds: { any: [personId] } };
-    expect(collectFilterIds(filter, 'personIds')).toEqual([personId]);
-  });
+    it('injects visibility != locked into a copy without mutating the caller filter', () => {
+      const baseQuery = { city: { eq: 'Oslo' }, visibility: undefined };
+      expect(applyLockedVisibilityPolicy(makeStandardSession(), baseQuery)).toEqual({
+        city: { eq: 'Oslo' },
+        visibility: { ne: AssetVisibility.Locked },
+      });
+      expect(baseQuery.visibility).toBeUndefined();
 
-  it('should collect pet ids from every operator and branch', () => {
-    const [petA, petB] = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b'];
-    const filter: SearchFilter = { petIds: { any: [petA] }, or: [{ petIds: { none: [petB] } }] };
-    expect(collectFilterIds(filter, 'petIds').toSorted()).toEqual([petA, petB]);
-    expect(collectFilterIds(filter, 'personIds')).toEqual([]);
-  });
-});
-
-describe(requirePetFilterAllowed.name, () => {
-  const petId = '00000000-0000-4000-8000-00000000000a';
-
-  it('should reject a pet filter through a shared link, which authenticates as the link owner', () => {
-    const auth = AuthFactory.from().sharedLink().build();
-    expect(() => requirePetFilterAllowed(auth, [petId])).toThrow(BadRequestException);
+      const orQuery = { or: [{ isFavorite: { eq: true } }, { visibility: { eq: AssetVisibility.Timeline } }] };
+      expect(applyLockedVisibilityPolicy(makeStandardSession(), orQuery).visibility).toEqual({
+        ne: AssetVisibility.Locked,
+      });
+    });
   });
 
-  it('should let a shared link search without a pet filter', () => {
-    const auth = AuthFactory.from().sharedLink().build();
-    expect(() => requirePetFilterAllowed(auth, undefined)).not.toThrow();
-    expect(() => requirePetFilterAllowed(auth, [])).not.toThrow();
+  describe('filterNamesPeople', () => {
+    it('returns true when top-level personIds contains positive all or any matchers', () => {
+      for (const personIds of [{ all: [ID_ALPHA, ID_BETA] }, { any: [ID_ALPHA, ID_BETA] }]) {
+        expect(filterNamesPeople({ personIds })).toBe(true);
+      }
+      expect(filterNamesPeople({ personIds: { all: [ID_ALPHA], none: [ID_BETA] }, city: { eq: 'Oslo' } })).toBe(true);
+    });
+
+    it('returns false when only negative none personIds are specified', () => {
+      expect(filterNamesPeople({ personIds: { none: [ID_ALPHA] } })).toBe(false);
+    });
+
+    it('returns false when personIds are absent, empty, or confined to an or branch', () => {
+      expect(filterNamesPeople(undefined)).toBe(false);
+      expect(filterNamesPeople({})).toBe(false);
+      expect(filterNamesPeople({ personIds: {} })).toBe(false);
+      expect(filterNamesPeople({ or: [{ personIds: { any: [ID_ALPHA] } }, { city: { eq: 'Oslo' } }] })).toBe(false);
+    });
   });
 
-  it('should let the signed-in owner filter by pet', () => {
-    expect(() => requirePetFilterAllowed(unelevatedAuth(), [petId])).not.toThrow();
-  });
-});
+  describe('collectFilterIds', () => {
+    it('merges and deduplicates IDs across all operators and or branches', () => {
+      const query: SearchFilter = {
+        albumIds: { any: [ID_ALPHA], none: [ID_BETA] },
+        or: [{ albumIds: { all: [ID_GAMMA, ID_ALPHA] } }, { city: { eq: 'Oslo' } }],
+      };
+      expect(collectFilterIds(query, 'albumIds').toSorted()).toEqual([ID_ALPHA, ID_BETA, ID_GAMMA]);
+      expect(collectFilterIds({}, 'albumIds')).toEqual([]);
+    });
 
-describe(filterUsesLocation.name, () => {
-  it('should detect a place condition on the top level or in any branch', () => {
-    expect(filterUsesLocation({ city: { eq: 'Oslo' } })).toBe(true);
-    expect(filterUsesLocation({ or: [{ isFavorite: { eq: true } }, { country: { eq: 'Norway' } }] })).toBe(true);
-    expect(filterUsesLocation({ state: { eq: null } })).toBe(true);
-  });
+    it('extracts IDs strictly from the requested filter field', () => {
+      const query = { albumIds: { any: [ID_ALPHA] }, personIds: { any: [ID_BETA] } };
+      expect(collectFilterIds(query, 'personIds')).toEqual([ID_BETA]);
+    });
 
-  it('should ignore filters without a place condition', () => {
-    expect(filterUsesLocation({})).toBe(false);
-    expect(filterUsesLocation({ isFavorite: { eq: true }, or: [{ make: { eq: 'Canon' } }] })).toBe(false);
-  });
-});
-
-describe(usesLocationFilter.name, () => {
-  it('should treat explicit null place filters as location queries too', () => {
-    expect(usesLocationFilter({ city: 'Oslo' })).toBe(true);
-    expect(usesLocationFilter({ country: null })).toBe(true);
-    expect(usesLocationFilter({})).toBe(false);
-  });
-});
-
-describe(isAlbumConfined.name, () => {
-  it('should require a positive albumIds constraint', () => {
-    const albumId = '00000000-0000-4000-8000-00000000000a';
-    expect(isAlbumConfined({ albumIds: { any: [albumId] } })).toBe(true);
-    expect(isAlbumConfined({ albumIds: { all: [albumId] } })).toBe(true);
-    expect(isAlbumConfined({ albumIds: { none: [albumId] } })).toBe(false);
-    expect(isAlbumConfined({ city: { eq: 'Oslo' } })).toBe(false);
-    expect(isAlbumConfined({})).toBe(false);
-  });
-});
-
-describe(isFullyAlbumConfined.name, () => {
-  const albumId = '00000000-0000-4000-8000-00000000000a';
-
-  it('should be confined by the top level or by every branch', () => {
-    expect(isFullyAlbumConfined({ albumIds: { any: [albumId] } })).toBe(true);
-    expect(isFullyAlbumConfined({ albumIds: { any: [albumId] }, or: [{ city: { eq: 'Oslo' } }] })).toBe(true);
-    expect(isFullyAlbumConfined({ or: [{ albumIds: { any: [albumId] } }, { albumIds: { all: [albumId] } }] })).toBe(
-      true,
-    );
+    it('collects petIds across top-level and nested or operators', () => {
+      const query: SearchFilter = { petIds: { any: [ID_ALPHA] }, or: [{ petIds: { none: [ID_BETA] } }] };
+      expect(collectFilterIds(query, 'petIds').toSorted()).toEqual([ID_ALPHA, ID_BETA]);
+      expect(collectFilterIds(query, 'personIds')).toEqual([]);
+    });
   });
 
-  it('should not be confined when any result can escape the albums', () => {
-    expect(isFullyAlbumConfined({})).toBe(false);
-    expect(isFullyAlbumConfined({ albumIds: { none: [albumId] } })).toBe(false);
-    expect(isFullyAlbumConfined({ or: [{ albumIds: { any: [albumId] } }, { city: { eq: 'Oslo' } }] })).toBe(false);
-    expect(isFullyAlbumConfined({ or: [] })).toBe(false);
+  describe('requirePetFilterAllowed', () => {
+    it('rejects pet filtering when authenticated via a shared link', () => {
+      const sharedAuth = AuthFactory.from().sharedLink().build();
+      expect(() => requirePetFilterAllowed(sharedAuth, [ID_ALPHA])).toThrow(BadRequestException);
+    });
+
+    it('permits shared-link searches when no pet IDs are provided', () => {
+      const sharedAuth = AuthFactory.from().sharedLink().build();
+      expect(() => requirePetFilterAllowed(sharedAuth, undefined)).not.toThrow();
+      expect(() => requirePetFilterAllowed(sharedAuth, [])).not.toThrow();
+    });
+
+    it('permits pet filtering for signed-in user sessions', () => {
+      expect(() => requirePetFilterAllowed(makeStandardSession(), [ID_ALPHA])).not.toThrow();
+    });
   });
-});
 
-it('treats positive subtree filters as confined and collects their root authorization IDs', () => {
-  const id = '00000000-0000-4000-8000-00000000000a';
-  expect(isAlbumConfined({ albumSubtreeIds: { any: [id] } })).toBe(true);
-  expect(isAlbumConfined({ albumSubtreeIds: { none: [id] } })).toBe(false);
-  expect(collectFilterIds({ albumSubtreeIds: { all: [id] } }, 'albumSubtreeIds')).toEqual([id]);
-});
+  describe('location query predicates', () => {
+    describe('filterUsesLocation', () => {
+      it('returns true for city, country, or state clauses at root or inside or branches', () => {
+        expect(filterUsesLocation({ city: { eq: 'Oslo' } })).toBe(true);
+        expect(filterUsesLocation({ or: [{ isFavorite: { eq: true } }, { country: { eq: 'Norway' } }] })).toBe(true);
+        expect(filterUsesLocation({ state: { eq: null } })).toBe(true);
+      });
 
-it('requires the provenance permission before allowing source filters, including OR branches', () => {
-  const filter = { or: [{ source: { contains: 'private-project' } }] };
-  expect(() => requireSourceFilterAllowed(authStub.user1, filter)).not.toThrow();
-  expect(() =>
-    requireSourceFilterAllowed(
-      { ...authStub.user1, apiKey: { id: 'key', permissions: [Permission.AssetRead] } },
-      filter,
-    ),
-  ).toThrow();
-  expect(() =>
-    requireSourceFilterAllowed(
-      { ...authStub.user1, apiKey: { id: 'key', permissions: [Permission.AssetSourceRead] } },
-      filter,
-    ),
-  ).not.toThrow();
-  expect(() =>
-    requireSourceFilterAllowed({ ...authStub.user1, sharedLink: authStub.adminSharedLink.sharedLink }, filter),
-  ).toThrow();
+      it('returns false when no location clauses appear anywhere in the filter', () => {
+        expect(filterUsesLocation({})).toBe(false);
+        expect(filterUsesLocation({ isFavorite: { eq: true }, or: [{ make: { eq: 'Canon' } }] })).toBe(false);
+      });
+    });
+
+    describe('usesLocationFilter', () => {
+      it('recognizes both string and explicit null location fields', () => {
+        expect(usesLocationFilter({ city: 'Oslo' })).toBe(true);
+        expect(usesLocationFilter({ country: null })).toBe(true);
+        expect(usesLocationFilter({})).toBe(false);
+      });
+    });
+  });
+
+  describe('album confinement helpers', () => {
+    it('requires a positive albumIds operator in isAlbumConfined', () => {
+      expect(isAlbumConfined({ albumIds: { any: [ID_ALPHA] } })).toBe(true);
+      expect(isAlbumConfined({ albumIds: { all: [ID_ALPHA] } })).toBe(true);
+      expect(isAlbumConfined({ albumIds: { none: [ID_ALPHA] } })).toBe(false);
+      expect(isAlbumConfined({ city: { eq: 'Oslo' } })).toBe(false);
+      expect(isAlbumConfined({})).toBe(false);
+    });
+
+    it('recognizes full confinement via top-level albumIds or every or branch', () => {
+      expect(isFullyAlbumConfined({ albumIds: { any: [ID_ALPHA] } })).toBe(true);
+      expect(isFullyAlbumConfined({ albumIds: { any: [ID_ALPHA] }, or: [{ city: { eq: 'Oslo' } }] })).toBe(true);
+      expect(isFullyAlbumConfined({ or: [{ albumIds: { any: [ID_ALPHA] } }, { albumIds: { all: [ID_ALPHA] } }] })).toBe(
+        true,
+      );
+    });
+
+    it('rejects confinement when any branch or empty clause can escape albums', () => {
+      expect(isFullyAlbumConfined({})).toBe(false);
+      expect(isFullyAlbumConfined({ albumIds: { none: [ID_ALPHA] } })).toBe(false);
+      expect(isFullyAlbumConfined({ or: [{ albumIds: { any: [ID_ALPHA] } }, { city: { eq: 'Oslo' } }] })).toBe(false);
+      expect(isFullyAlbumConfined({ or: [] })).toBe(false);
+    });
+
+    it('treats positive albumSubtreeIds as confined and collects their IDs', () => {
+      expect(isAlbumConfined({ albumSubtreeIds: { any: [ID_ALPHA] } })).toBe(true);
+      expect(isAlbumConfined({ albumSubtreeIds: { none: [ID_ALPHA] } })).toBe(false);
+      expect(collectFilterIds({ albumSubtreeIds: { all: [ID_ALPHA] } }, 'albumSubtreeIds')).toEqual([ID_ALPHA]);
+    });
+  });
+
+  describe('requireSourceFilterAllowed', () => {
+    it('enforces AssetSourceRead permission for source filters including nested or branches', () => {
+      const sourceQuery = { or: [{ source: { contains: 'private-project' } }] };
+
+      expect(() => requireSourceFilterAllowed(authStub.user1, sourceQuery)).not.toThrow();
+      expect(() =>
+        requireSourceFilterAllowed(
+          { ...authStub.user1, apiKey: { id: 'key', permissions: [Permission.AssetRead] } },
+          sourceQuery,
+        ),
+      ).toThrow();
+      expect(() =>
+        requireSourceFilterAllowed(
+          { ...authStub.user1, apiKey: { id: 'key', permissions: [Permission.AssetSourceRead] } },
+          sourceQuery,
+        ),
+      ).not.toThrow();
+      expect(() =>
+        requireSourceFilterAllowed({ ...authStub.user1, sharedLink: authStub.adminSharedLink.sharedLink }, sourceQuery),
+      ).toThrow();
+    });
+  });
 });

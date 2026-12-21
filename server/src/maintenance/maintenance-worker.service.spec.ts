@@ -1,93 +1,102 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
-import { SignJWT } from 'jose';
+import { SignJWT as JwtSigner } from 'jose';
+import { beforeEach, expect, suite, test, vi } from 'vitest';
 import { DatabaseLock, MaintenanceAction, SystemMetadataKey } from 'src/enum.js';
-import { MaintenanceHealthRepository } from 'src/maintenance/maintenance-health.repository.js';
-import { MaintenanceWebsocketRepository } from 'src/maintenance/maintenance-websocket.repository.js';
-import { MaintenanceWorkerService } from 'src/maintenance/maintenance-worker.service.js';
-import { DatabaseBackupService } from 'src/services/database-backup.service.js';
-import { AutoMocked, ServiceMocks, automock, getMocks } from 'test/utils.js';
+import { MaintenanceHealthRepository as HealthRepo } from 'src/maintenance/maintenance-health.repository.js';
+import { MaintenanceWebsocketRepository as WsRepo } from 'src/maintenance/maintenance-websocket.repository.js';
+import { MaintenanceWorkerService as WorkerSvc } from 'src/maintenance/maintenance-worker.service.js';
+import { DatabaseBackupService as BackupSvc } from 'src/services/database-backup.service.js';
+import { AutoMocked, ServiceMocks, automock as buildAutoMock, getMocks as createServiceMocks } from 'test/utils.js';
 
-describe(MaintenanceWorkerService.name, () => {
-  let sut: MaintenanceWorkerService;
-  let mocks: ServiceMocks;
-  let held = {
-    backendPid: 7123,
-    verify: vi.fn().mockResolvedValue(true),
-    release: vi.fn().mockResolvedValue(undefined),
+const MAINTENANCE_SECRET = 'secret';
+
+const buildMaintenanceState = (reason?: string) => ({
+  isMaintenanceMode: true,
+  secret: MAINTENANCE_SECRET,
+  action: {
+    action: MaintenanceAction.Start,
+    ...(reason !== undefined ? { reason } : {}),
+  },
+});
+
+const signMaintenanceToken = (claims: Record<string, unknown>, expiration = '4h') =>
+  new JwtSigner(claims)
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime(expiration)
+    .sign(new TextEncoder().encode(MAINTENANCE_SECRET));
+
+suite('MaintenanceWorkerService', () => {
+  let service: WorkerSvc;
+  let deps: ServiceMocks;
+  let lockLease: {
+    backendPid: number;
+    verify: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+    release: ReturnType<typeof vi.fn<() => Promise<void>>>;
   };
-  let maintenanceWebsocketRepositoryMock: AutoMocked<MaintenanceWebsocketRepository>;
-  let maintenanceHealthRepositoryMock: AutoMocked<MaintenanceHealthRepository>;
-  let databaseBackupServiceMock: AutoMocked<DatabaseBackupService>;
+  let wsRepo: AutoMocked<WsRepo>;
+  let healthRepo: AutoMocked<HealthRepo>;
+  let backupService: AutoMocked<BackupSvc>;
 
-  beforeEach(() => {
-    mocks = getMocks();
-    held = { backendPid: 7123, verify: vi.fn().mockResolvedValue(true), release: vi.fn().mockResolvedValue(undefined) };
-    mocks.database.holdLock.mockResolvedValue(held);
-    maintenanceWebsocketRepositoryMock = automock(MaintenanceWebsocketRepository, {
-      args: [mocks.logger],
-      strict: false,
-    });
-    maintenanceHealthRepositoryMock = automock(MaintenanceHealthRepository, {
-      args: [mocks.logger],
-      strict: false,
-    });
-    databaseBackupServiceMock = automock(DatabaseBackupService, {
-      args: [
-        mocks.logger,
-        mocks.storage,
-        mocks.config,
-        mocks.systemMetadata,
-        mocks.process,
-        mocks.database,
-        mocks.cron,
-        mocks.job,
-        maintenanceHealthRepositoryMock,
-      ],
-      strict: false,
-    });
+  const initWorker = () => {
+    deps = createServiceMocks();
+    lockLease = {
+      backendPid: 7123,
+      verify: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
+      release: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    };
+    deps.database.holdLock.mockResolvedValue(lockLease);
 
-    sut = new MaintenanceWorkerService(
-      mocks.logger as never,
-      mocks.app,
-      mocks.config,
-      mocks.systemMetadata as never,
-      maintenanceWebsocketRepositoryMock,
-      maintenanceHealthRepositoryMock,
-      mocks.storage as never,
-      mocks.process,
-      mocks.database as never,
-      databaseBackupServiceMock,
+    wsRepo = buildAutoMock(WsRepo, { args: [deps.logger], strict: false });
+    healthRepo = buildAutoMock(HealthRepo, { args: [deps.logger], strict: false });
+    const backupArgs = [
+      deps.logger,
+      deps.storage,
+      deps.config,
+      deps.systemMetadata,
+      deps.process,
+      deps.database,
+      deps.cron,
+      deps.job,
+      healthRepo,
+    ] as const;
+    backupService = buildAutoMock(BackupSvc, { args: [...backupArgs], strict: false });
+
+    service = new WorkerSvc(
+      deps.logger as never,
+      deps.app as never,
+      deps.config,
+      deps.systemMetadata as never,
+      wsRepo,
+      healthRepo,
+      deps.storage as never,
+      deps.process,
+      deps.database as never,
+      backupService,
       { restore: vi.fn(), settings: vi.fn() } as never,
     );
 
-    sut.mock({
-      active: true,
-      action: MaintenanceAction.Start,
+    service.mock({ active: true, action: MaintenanceAction.Start });
+  };
+
+  beforeEach(initWorker);
+
+  test('constructs the maintenance worker service instance', () => expect(service).toBeDefined());
+
+  suite('system config reporting', () => {
+    test('reports maintenanceMode as true without querying systemMetadata', () => {
+      expect(service.getSystemConfig()).toMatchObject({ maintenanceMode: true });
+      expect(deps.systemMetadata.get).not.toHaveBeenCalled();
     });
   });
 
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('getSystemConfig', () => {
-    it('should respond the server is in maintenance mode', () => {
-      expect(sut.getSystemConfig()).toMatchObject(
-        expect.objectContaining({
-          maintenanceMode: true,
-        }),
-      );
-
-      expect(mocks.systemMetadata.get).toHaveBeenCalledTimes(0);
-    });
-  });
-
-  describe('ssr', () => {
-    it('sends a page request to maintenance and keeps its query for the way back', () => {
+  suite('ssr middleware', () => {
+    test('redirects normal page requests to /maintenance while preserving the return query string', () => {
       const redirect = vi.fn();
-      const url = '/user-settings?area=maintenance&section=backups';
-      sut.ssr([])(
-        { url, originalUrl: url, path: '/user-settings', method: 'GET' } as never,
+      const targetUrl = '/user-settings?area=maintenance&section=backups';
+
+      service.ssr([])(
+        { url: targetUrl, originalUrl: targetUrl, path: '/user-settings', method: 'GET' } as never,
         { redirect } as never,
         vi.fn(),
       );
@@ -97,11 +106,12 @@ describe(MaintenanceWorkerService.name, () => {
       );
     });
 
-    it('keeps only the path of an auth page, never its callback code', () => {
+    test('strips callback query parameters from auth page redirects', () => {
       const redirect = vi.fn();
-      const url = '/auth/login?code=secret&state=abc';
-      sut.ssr([])(
-        { url, originalUrl: url, path: '/auth/login', method: 'GET' } as never,
+      const authUrl = '/auth/login?code=secret&state=abc';
+
+      service.ssr([])(
+        { url: authUrl, originalUrl: authUrl, path: '/auth/login', method: 'GET' } as never,
         { redirect } as never,
         vi.fn(),
       );
@@ -109,613 +119,452 @@ describe(MaintenanceWorkerService.name, () => {
       expect(redirect).toHaveBeenCalledWith(`/maintenance?${new URLSearchParams({ continue: '/auth/login' })}`);
     });
 
-    it('keeps a hostile address inside the encoded continue value', () => {
+    test('keeps protocol-relative URLs safely encoded inside the continue query parameter', () => {
       const redirect = vi.fn();
-      const url = '//evil.example/x?a=%0d%0a';
-      sut.ssr([])(
-        { url, originalUrl: url, path: '//evil.example/x', method: 'GET' } as never,
+      const hostileUrl = '//evil.example/x?a=%0d%0a';
+
+      service.ssr([])(
+        { url: hostileUrl, originalUrl: hostileUrl, path: '//evil.example/x', method: 'GET' } as never,
         { redirect } as never,
         vi.fn(),
       );
 
       const [location] = redirect.mock.calls[0];
       expect(location).toMatch(/^\/maintenance\?continue=/);
-      expect(new URLSearchParams(location.split('?', 2)[1]).get('continue')).toBe(url);
+      expect(new URLSearchParams(location.split('?', 2)[1]).get('continue')).toBe(hostileUrl);
     });
 
-    it('serves the maintenance page itself, and passes API and non-GET requests on', () => {
+    test('renders the maintenance shell directly and passes API and non-GET requests to next()', () => {
       const send = vi.fn();
-      const res = { redirect: vi.fn(), status: () => res, type: () => res, header: () => res, send };
+      const response = {
+        redirect: vi.fn(),
+        status: () => response,
+        type: () => response,
+        header: () => response,
+        send,
+      };
       const next = vi.fn();
-      const handler = sut.ssr([]);
+      const middleware = service.ssr([]);
 
-      handler(
+      middleware(
         {
           url: '/maintenance?token=x',
           originalUrl: '/maintenance?token=x',
           path: '/maintenance',
           method: 'GET',
         } as never,
-        res as never,
+        response as never,
         next,
       );
-      handler(
+      middleware(
         {
           url: '/api/server/config',
           originalUrl: '/api/server/config',
           path: '/api/server/config',
           method: 'GET',
         } as never,
-        res as never,
+        response as never,
         next,
       );
-      handler({ url: '/photos', originalUrl: '/photos', path: '/photos', method: 'POST' } as never, res as never, next);
+      middleware(
+        { url: '/photos', originalUrl: '/photos', path: '/photos', method: 'POST' } as never,
+        response as never,
+        next,
+      );
 
       expect(send).toHaveBeenCalledTimes(1);
       expect(next).toHaveBeenCalledTimes(2);
-      expect(res.redirect).not.toHaveBeenCalled();
-    });
-  });
-  describe('setStatus', () => {
-    it('should broadcast status', () => {
-      sut.setStatus({
-        active: true,
-        action: MaintenanceAction.Start,
-        task: 'abc',
-        error: 'def',
-      });
-
-      expect(maintenanceWebsocketRepositoryMock.serverSend).toHaveBeenCalled();
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledTimes(2);
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'private', {
-        active: true,
-        action: 'start',
-        task: 'abc',
-        error: 'def',
-      });
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'public', {
-        active: true,
-        action: 'start',
-        task: 'abc',
-        error: 'Something went wrong, see logs!',
-      });
+      expect(response.redirect).not.toHaveBeenCalled();
     });
   });
 
-  describe('reason (FL-81)', () => {
-    it('reports the reason from setAction on the public and private status', async () => {
-      await sut.setAction({ action: MaintenanceAction.Start, reason: 'Upgrading storage' });
+  suite('status broadcasting', () => {
+    test('broadcasts full error details privately and redacted errors publicly', () => {
+      const statusUpdate = { active: true, action: MaintenanceAction.Start, task: 'step-1', error: 'internal-detail' };
+      service.setStatus(statusUpdate);
 
-      await expect(sut.status()).resolves.toEqual(expect.objectContaining({ reason: 'Upgrading storage' }));
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledWith(
+      expect(wsRepo.serverSend).toHaveBeenCalled();
+      expect(wsRepo.clientSend).toHaveBeenCalledTimes(2);
+      const base = { active: true, action: 'start', task: 'step-1' };
+      const publicError = 'Something went wrong, see logs!';
+      expect(wsRepo.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'private', {
+        ...base,
+        error: 'internal-detail',
+      });
+      expect(wsRepo.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'public', { ...base, error: publicError });
+    });
+  });
+
+  suite('maintenance reason persistence (FL-81)', () => {
+    test('includes the reason from setAction in both status responses and public broadcasts', async () => {
+      await service.setAction({ action: MaintenanceAction.Start, reason: 'Upgrading storage' });
+
+      await expect(service.status()).resolves.toEqual(expect.objectContaining({ reason: 'Upgrading storage' }));
+      expect(wsRepo.clientSend).toHaveBeenCalledWith(
         'MaintenanceStatusV1',
         'public',
         expect.objectContaining({ reason: 'Upgrading storage' }),
       );
     });
 
-    it('keeps the reason when a later action does not send one', async () => {
-      await sut.setAction({ action: MaintenanceAction.Start, reason: 'Upgrading storage' });
-      sut.setStatus({ active: true, action: MaintenanceAction.Start, task: 'abc' });
+    test('retains an active reason across subsequent status updates that omit one', async () => {
+      await service.setAction({ action: MaintenanceAction.Start, reason: 'Upgrading storage' });
+      service.setStatus({ active: true, action: MaintenanceAction.Start, task: 'abc' });
 
-      await expect(sut.status()).resolves.toEqual(
+      await expect(service.status()).resolves.toEqual(
         expect.objectContaining({ task: 'abc', reason: 'Upgrading storage' }),
       );
     });
 
-    it('clears the reason with null and stores the change', async () => {
-      await sut.setAction({ action: MaintenanceAction.Start, reason: 'Upgrading storage' });
-      expect(mocks.systemMetadata.set).toHaveBeenLastCalledWith(SystemMetadataKey.MaintenanceMode, {
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: { action: MaintenanceAction.Start, reason: 'Upgrading storage' },
-      });
+    test('clears the reason when passed null and persists the updated metadata', async () => {
+      await service.setAction({ action: MaintenanceAction.Start, reason: 'Upgrading storage' });
+      expect(deps.systemMetadata.set).toHaveBeenLastCalledWith(
+        SystemMetadataKey.MaintenanceMode,
+        buildMaintenanceState('Upgrading storage'),
+      );
 
-      await sut.setAction({ action: MaintenanceAction.Start, reason: null });
+      await service.setAction({ action: MaintenanceAction.Start, reason: null });
 
-      await expect(sut.status()).resolves.not.toHaveProperty('reason');
-      expect(mocks.systemMetadata.set).toHaveBeenLastCalledWith(SystemMetadataKey.MaintenanceMode, {
+      await expect(service.status()).resolves.not.toHaveProperty('reason');
+      expect(deps.systemMetadata.set).toHaveBeenLastCalledWith(SystemMetadataKey.MaintenanceMode, {
         isMaintenanceMode: true,
-        secret: 'secret',
+        secret: MAINTENANCE_SECRET,
         action: { action: MaintenanceAction.Start, reason: undefined },
       });
     });
 
-    it('restores the stored reason on init', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: { action: MaintenanceAction.Start, reason: 'Moving house' },
-      });
-      await sut.init();
+    test('rehydrates a stored maintenance reason during init()', async () => {
+      deps.systemMetadata.get.mockResolvedValue(buildMaintenanceState('Moving house'));
+      await service.init();
 
-      await expect(sut.status()).resolves.toEqual(expect.objectContaining({ reason: 'Moving house' }));
+      await expect(service.status()).resolves.toEqual(expect.objectContaining({ reason: 'Moving house' }));
     });
   });
 
-  describe('logSecret', () => {
-    const RE_LOGIN_URL = /(?:^|\s)\/maintenance\?token=([A-Za-z0-9-_]*\.[A-Za-z0-9-_]*\.[A-Za-z0-9-_]*)/;
+  suite('maintenance login secret logging', () => {
+    const tokenPathPattern = /(?:^|\s)\/maintenance\?token=([A-Za-z0-9-_]*\.[A-Za-z0-9-_]*\.[A-Za-z0-9-_]*)/;
 
-    it('should log a valid login URL', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: MaintenanceAction.Start,
-        },
-      });
+    test('logs a host-independent maintenance login path carrying a valid JWT', async () => {
+      deps.systemMetadata.get.mockResolvedValue(buildMaintenanceState());
 
-      await expect(sut.logSecret()).resolves.toBeUndefined();
-      expect(mocks.logger.log).toHaveBeenCalledWith(expect.stringMatching(RE_LOGIN_URL));
+      await expect(service.logSecret()).resolves.toBeUndefined();
+      expect(deps.logger.log).toHaveBeenCalledWith(expect.stringMatching(tokenPathPattern));
 
-      const [url] = mocks.logger.log.mock.lastCall!;
-      // FL-190: without a public address the log gives a path on this server, never another host.
-      expect(url).toContain('Log in by opening this path on your server');
-      expect(url).not.toMatch(/https?:\/\//);
-      const token = RE_LOGIN_URL.exec(url)![1];
+      const [loggedLine] = deps.logger.log.mock.lastCall!;
+      expect(loggedLine).toContain('Log in by opening this path on your server');
+      expect(loggedLine).not.toMatch(/https?:\/\//);
 
-      await expect(sut.login(token)).resolves.toEqual(
-        expect.objectContaining({
-          username: 'frameleaf-admin',
-        }),
+      const extractedToken = tokenPathPattern.exec(loggedLine)![1];
+      await expect(service.login(extractedToken)).resolves.toEqual(
+        expect.objectContaining({ username: 'frameleaf-admin' }),
       );
     });
   });
 
-  describe('authenticate', () => {
-    it('should fail without a cookie', async () => {
-      await expect(sut.authenticate({})).rejects.toThrowError(new UnauthorizedException('Missing JWT Token'));
+  suite('cookie authentication', () => {
+    test('throws UnauthorizedException when no cookie header is provided', async () => {
+      await expect(service.authenticate({})).rejects.toThrowError(new UnauthorizedException('Missing JWT Token'));
     });
 
-    it('should parse cookie properly', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: MaintenanceAction.Start,
-        },
-      });
+    test('parses the frameleaf_maintenance_token cookie and rejects invalid JWTs', async () => {
+      deps.systemMetadata.get.mockResolvedValue(buildMaintenanceState());
 
-      await expect(
-        sut.authenticate({
-          cookie: 'immich_maintenance_token=invalid-jwt',
-        }),
-      ).rejects.toThrowError(new UnauthorizedException('Invalid JWT Token'));
-    });
-  });
-
-  describe('status', () => {
-    beforeEach(() => {
-      sut.mock({
-        active: true,
-        action: MaintenanceAction.Start,
-        error: 'secret value!',
-      });
-    });
-
-    it('generates private status', async () => {
-      const jwt = await new SignJWT({ _mockValue: true })
-        .setProtectedHeader({ alg: 'HS256' })
-        .setIssuedAt()
-        .setExpirationTime('4h')
-        .sign(new TextEncoder().encode('secret'));
-
-      await expect(sut.status(jwt)).resolves.toEqual(
-        expect.objectContaining({
-          error: 'secret value!',
-        }),
-      );
-    });
-
-    it('generates public status', async () => {
-      await expect(sut.status()).resolves.toEqual(
-        expect.objectContaining({
-          error: 'Something went wrong, see logs!',
-        }),
+      await expect(service.authenticate({ cookie: 'frameleaf_maintenance_token=invalid-jwt' })).rejects.toThrowError(
+        new UnauthorizedException('Invalid JWT Token'),
       );
     });
   });
 
-  describe('detectPriorInstall', () => {
-    it('generate report about prior installation', async () => {
-      mocks.storage.readdir.mockResolvedValue(['.frameleaf', 'file1', 'file2']);
-      mocks.storage.readFile.mockResolvedValue(undefined as never);
-      mocks.storage.overwriteFile.mockRejectedValue(undefined as never);
+  suite('status visibility', () => {
+    beforeEach(() => service.mock({ active: true, action: MaintenanceAction.Start, error: 'secret value!' }));
 
-      await expect(sut.detectPriorInstall()).resolves.toMatchInlineSnapshot(`
-        {
-          "storage": [
-            {
-              "files": 2,
-              "folder": "encoded-video",
-              "readable": true,
-              "writable": false,
-            },
-            {
-              "files": 2,
-              "folder": "library",
-              "readable": true,
-              "writable": false,
-            },
-            {
-              "files": 2,
-              "folder": "upload",
-              "readable": true,
-              "writable": false,
-            },
-            {
-              "files": 2,
-              "folder": "profile",
-              "readable": true,
-              "writable": false,
-            },
-            {
-              "files": 2,
-              "folder": "thumbs",
-              "readable": true,
-              "writable": false,
-            },
-            {
-              "files": 2,
-              "folder": "backups",
-              "readable": true,
-              "writable": false,
-            },
-            {
-              "files": 2,
-              "folder": "exports",
-              "readable": true,
-              "writable": false,
-            },
-          ],
-        }
-      `);
-    });
-  });
-
-  describe('login', () => {
-    it('should fail without token', async () => {
-      await expect(sut.login()).rejects.toThrowError(new UnauthorizedException('Missing JWT Token'));
+    test('returns the raw error message when called with a valid maintenance JWT', async () => {
+      const token = await signMaintenanceToken({ _mockValue: true });
+      await expect(service.status(token)).resolves.toEqual(expect.objectContaining({ error: 'secret value!' }));
     });
 
-    it('should fail with expired JWT', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: MaintenanceAction.Start,
-        },
-      });
-
-      const jwt = await new SignJWT({})
-        .setProtectedHeader({ alg: 'HS256' })
-        .setIssuedAt()
-        .setExpirationTime('0s')
-        .sign(new TextEncoder().encode('secret'));
-
-      await expect(sut.login(jwt)).rejects.toThrowError(new UnauthorizedException('Invalid JWT Token'));
-    });
-
-    it('should succeed with valid JWT', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: MaintenanceAction.Start,
-        },
-      });
-
-      const jwt = await new SignJWT({ _mockValue: true })
-        .setProtectedHeader({ alg: 'HS256' })
-        .setIssuedAt()
-        .setExpirationTime('4h')
-        .sign(new TextEncoder().encode('secret'));
-
-      await expect(sut.login(jwt)).resolves.toEqual(
-        expect.objectContaining({
-          _mockValue: true,
-        }),
+    test('redacts the error message when called without authentication', async () => {
+      await expect(service.status()).resolves.toEqual(
+        expect.objectContaining({ error: 'Something went wrong, see logs!' }),
       );
     });
   });
 
-  describe('claimAction (FL-81)', () => {
-    it('refuses every other action while a restore is running', async () => {
-      let finishRestore: () => void = () => {};
-      databaseBackupServiceMock.restoreDatabaseBackup.mockReturnValue(
-        new Promise<void>((resolve) => (finishRestore = resolve)),
-      );
-      mocks.database.holdLock.mockResolvedValueOnce(held);
+  suite('prior install detection', () => {
+    test('reports file counts and read/write capabilities across all managed folders', async () => {
+      deps.storage.readdir.mockResolvedValue(['.frameleaf', 'file1', 'file2']);
+      deps.storage.readFile.mockResolvedValue(undefined as never);
+      deps.storage.overwriteFile.mockRejectedValue(undefined as never);
 
-      const restore = { action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'development-filename.sql' };
-      sut.claimAction(restore);
-      const running = sut.setAction(restore);
+      const expectedFolders = ['encoded-video', 'library', 'upload', 'profile', 'thumbs', 'backups', 'exports'];
+      await expect(service.detectPriorInstall()).resolves.toEqual({
+        storage: expectedFolders.map((folder) => ({ files: 2, folder, readable: true, writable: false })),
+      });
+    });
+  });
 
-      for (const action of [
-        restore,
+  suite('JWT token login', () => {
+    test('rejects missing tokens', async () => {
+      await expect(service.login()).rejects.toThrowError(new UnauthorizedException('Missing JWT Token'));
+    });
+
+    test('rejects expired JWTs', async () => {
+      deps.systemMetadata.get.mockResolvedValue(buildMaintenanceState());
+      const expiredToken = await signMaintenanceToken({}, '0s');
+      await expect(service.login(expiredToken)).rejects.toThrowError(new UnauthorizedException('Invalid JWT Token'));
+    });
+
+    test('returns decoded claims for a valid JWT', async () => {
+      deps.systemMetadata.get.mockResolvedValue(buildMaintenanceState());
+      const validToken = await signMaintenanceToken({ _mockValue: true });
+      await expect(service.login(validToken)).resolves.toEqual(expect.objectContaining({ _mockValue: true }));
+    });
+  });
+
+  suite('claimAction concurrency guard (FL-81)', () => {
+    const restoreRequest = {
+      action: MaintenanceAction.RestoreDatabase,
+      restoreBackupFilename: 'development-filename.sql',
+    } as const;
+
+    test('rejects conflicting actions while a database restore is active', async () => {
+      const restoreGate = Promise.withResolvers<void>();
+      backupService.restoreDatabaseBackup.mockReturnValue(restoreGate.promise);
+      deps.database.holdLock.mockResolvedValueOnce(lockLease);
+
+      service.claimAction(restoreRequest);
+      const inFlight = service.setAction(restoreRequest);
+
+      for (const candidate of [
+        restoreRequest,
         { action: MaintenanceAction.End },
         { action: MaintenanceAction.Start },
         { action: MaintenanceAction.SelectDatabaseRestore },
       ]) {
-        expect(() => sut.claimAction(action)).toThrowError(ConflictException);
+        expect(() => service.claimAction(candidate)).toThrowError(ConflictException);
       }
 
-      finishRestore();
-      await running;
+      restoreGate.resolve();
+      await inFlight;
     });
 
-    it('allows End and another restore after a restore failed', async () => {
-      databaseBackupServiceMock.restoreDatabaseBackup.mockRejectedValue(new Error('Migration failed'));
-      mocks.database.holdLock.mockResolvedValueOnce(held);
+    test('permits End or another restore once a restore fails', async () => {
+      backupService.restoreDatabaseBackup.mockRejectedValue(new Error('Migration failed'));
+      deps.database.holdLock.mockResolvedValueOnce(lockLease);
 
-      const restore = { action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'development-filename.sql' };
-      sut.claimAction(restore);
-      await sut.setAction(restore);
+      service.claimAction(restoreRequest);
+      await service.setAction(restoreRequest);
 
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).not.toThrow();
-      sut.releaseEnd();
-      expect(() => sut.claimAction(restore)).not.toThrow();
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).not.toThrow();
+      service.releaseEnd();
+      expect(() => service.claimAction(restoreRequest)).not.toThrow();
     });
 
-    it('refuses a restore while an End request is pending, until that End is released', () => {
-      const restore = { action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'development-filename.sql' };
-      sut.claimAction({ action: MaintenanceAction.End });
-      expect(() => sut.claimAction(restore)).toThrowError(ConflictException);
-      sut.releaseEnd();
-      expect(() => sut.claimAction(restore)).not.toThrow();
+    test('blocks restore claims while an End transition is pending until releaseEnd()', () => {
+      service.claimAction({ action: MaintenanceAction.End });
+      expect(() => service.claimAction(restoreRequest)).toThrowError(ConflictException);
+      service.releaseEnd();
+      expect(() => service.claimAction(restoreRequest)).not.toThrow();
     });
 
-    it('refuses a second End while one is pending, so its cleanup cannot release the first', () => {
-      const restore = { action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'development-filename.sql' };
-      sut.claimAction({ action: MaintenanceAction.End });
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
-      expect(() => sut.claimAction(restore)).toThrowError(ConflictException);
-      sut.releaseEnd();
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).not.toThrow();
+    test('rejects overlapping End claims so cleanup cannot prematurely clear the first reservation', () => {
+      service.claimAction({ action: MaintenanceAction.End });
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
+      expect(() => service.claimAction(restoreRequest)).toThrowError(ConflictException);
+      service.releaseEnd();
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).not.toThrow();
     });
 
-    it('publishes the terminal restore error only after its reservation is released', async () => {
-      const releasing = Promise.withResolvers<void>();
-      const released = Promise.withResolvers<void>();
-      held.release.mockImplementation(() => {
-        releasing.resolve();
-        return released.promise;
+    test('emits terminal error status only after the lock lease finishes releasing', async () => {
+      const releaseStarted = Promise.withResolvers<void>();
+      const allowReleaseFinish = Promise.withResolvers<void>();
+      lockLease.release.mockImplementation(() => {
+        releaseStarted.resolve();
+        return allowReleaseFinish.promise;
       });
-      databaseBackupServiceMock.restoreDatabaseBackup.mockRejectedValue(new Error('Migration failed'));
-      const restore = { action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'development-filename.sql' };
-      sut.claimAction(restore);
-      const running = sut.setAction(restore);
+      backupService.restoreDatabaseBackup.mockRejectedValue(new Error('Migration failed'));
+
+      service.claimAction(restoreRequest);
+      const inFlight = service.setAction(restoreRequest);
 
       try {
-        await releasing.promise;
-        expect(await sut.status()).toEqual(expect.objectContaining({ task: 'ready' }));
-        expect(() => sut.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
+        await releaseStarted.promise;
+        expect(await service.status()).toEqual(expect.objectContaining({ task: 'ready' }));
+        expect(() => service.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
       } finally {
-        released.resolve();
-        await running;
+        allowReleaseFinish.resolve();
+        await inFlight;
       }
 
-      expect(await sut.status()).toEqual(
+      expect(await service.status()).toEqual(
         expect.objectContaining({ task: 'error', error: 'Something went wrong, see logs!' }),
       );
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).not.toThrow();
-      expect(held.release).toHaveBeenCalledOnce();
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).not.toThrow();
+      expect(lockLease.release).toHaveBeenCalledOnce();
     });
 
-    it('does not restore when another process holds the maintenance lock, and keeps refusing meanwhile', async () => {
-      mocks.database.holdLock.mockResolvedValueOnce(null);
+    test('skips restore and keeps rejecting actions when another process holds the maintenance lock', async () => {
+      deps.database.holdLock.mockResolvedValueOnce(null);
 
-      const restore = { action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'development-filename.sql' };
-      sut.claimAction(restore);
-      await sut.setAction(restore);
+      service.claimAction(restoreRequest);
+      await service.setAction(restoreRequest);
 
-      expect(databaseBackupServiceMock.restoreDatabaseBackup).not.toHaveBeenCalled();
-      // the other process's restore is still running until its status says otherwise
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
+      expect(backupService.restoreDatabaseBackup).not.toHaveBeenCalled();
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
     });
 
-    it('refuses actions while a restore resumed on start is running', async () => {
-      let finishRestore: () => void = () => {};
-      databaseBackupServiceMock.restoreDatabaseBackup.mockReturnValue(
-        new Promise<void>((resolve) => (finishRestore = resolve)),
-      );
-      mocks.database.holdLock.mockResolvedValueOnce(held);
+    test('blocks actions while a restore resumed on startup is running', async () => {
+      const restoreGate = Promise.withResolvers<void>();
+      backupService.restoreDatabaseBackup.mockReturnValue(restoreGate.promise);
+      deps.database.holdLock.mockResolvedValueOnce(lockLease);
 
-      const running = sut.runAction({
-        action: MaintenanceAction.RestoreDatabase,
-        restoreBackupFilename: 'development-filename.sql',
-      });
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
+      const running = service.runAction(restoreRequest);
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
 
-      finishRestore();
+      restoreGate.resolve();
       await running;
     });
 
-    it('refuses actions while another server reports a restore without an error', () => {
-      sut.mock({ active: true, action: MaintenanceAction.RestoreDatabase, task: 'restore', progress: 0.4 });
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
+    test('blocks actions while another node reports an active restore, and unblocks on error', () => {
+      service.mock({ active: true, action: MaintenanceAction.RestoreDatabase, task: 'restore', progress: 0.4 });
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).toThrowError(ConflictException);
 
-      sut.mock({ active: true, action: MaintenanceAction.RestoreDatabase, task: 'error', error: 'failed' });
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).not.toThrow();
+      service.mock({ active: true, action: MaintenanceAction.RestoreDatabase, task: 'error', error: 'failed' });
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).not.toThrow();
     });
 
-    it('lets actions through when no restore is running', () => {
-      expect(() => sut.claimAction({ action: MaintenanceAction.Start })).not.toThrow();
-      expect(() => sut.claimAction({ action: MaintenanceAction.End })).not.toThrow();
-    });
-  });
-
-  /**
-   * Actions
-   */
-
-  describe('action: start', () => {
-    it('should not do anything', async () => {
-      await sut.runAction({
-        action: MaintenanceAction.Start,
-      });
-
-      expect(mocks.logger.log).toHaveBeenCalledTimes(0);
+    test('accepts actions when idle', () => {
+      expect(() => service.claimAction({ action: MaintenanceAction.Start })).not.toThrow();
+      expect(() => service.claimAction({ action: MaintenanceAction.End })).not.toThrow();
     });
   });
 
-  describe('action: end', () => {
-    it('should set maintenance mode', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ isMaintenanceMode: false });
-      await sut.runAction({
-        action: MaintenanceAction.End,
-      });
-
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.MaintenanceMode, {
-        isMaintenanceMode: false,
-      });
-
-      expect(maintenanceWebsocketRepositoryMock.clientBroadcast).toHaveBeenCalledWith('AppRestartV1', {
-        isMaintenanceMode: false,
-      });
-
-      expect(maintenanceWebsocketRepositoryMock.serverSend).toHaveBeenCalledWith('AppRestart', {
-        isMaintenanceMode: false,
-      });
-    });
-  });
-
-  describe('action: restore database', () => {
-    beforeEach(() => {
-      mocks.database.holdLock.mockResolvedValueOnce(held);
-    });
-
-    it('should update maintenance mode state', async () => {
-      await sut.runAction({
-        action: MaintenanceAction.RestoreDatabase,
-        restoreBackupFilename: 'filename',
-      });
-
-      expect(mocks.database.holdLock).toHaveBeenCalledWith(DatabaseLock.MaintenanceOperation);
-      expect(mocks.logger.log).toHaveBeenCalledWith('Running maintenance action restore_database');
-
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.MaintenanceMode, {
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: 'start',
-        },
+  suite('runAction handlers', () => {
+    suite('MaintenanceAction.Start', () => {
+      test('is a no-op and produces no log entries', async () => {
+        await service.runAction({ action: MaintenanceAction.Start });
+        expect(deps.logger.log).not.toHaveBeenCalled();
       });
     });
 
-    it('should defer to database backup service', async () => {
-      await sut.runAction({
-        action: MaintenanceAction.RestoreDatabase,
-        restoreBackupFilename: 'development-filename.sql',
+    suite('MaintenanceAction.End', () => {
+      test('clears maintenance mode metadata and signals clients and server to restart', async () => {
+        deps.systemMetadata.get.mockResolvedValue({ isMaintenanceMode: false });
+
+        await service.runAction({ action: MaintenanceAction.End });
+
+        expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.MaintenanceMode, {
+          isMaintenanceMode: false,
+        });
+        expect(wsRepo.clientBroadcast).toHaveBeenCalledWith('AppRestartV1', { isMaintenanceMode: false });
+        expect(wsRepo.serverSend).toHaveBeenCalledWith('AppRestart', { isMaintenanceMode: false });
+      });
+    });
+
+    suite('MaintenanceAction.RestoreDatabase', () => {
+      const restoreAction = MaintenanceAction.RestoreDatabase;
+      beforeEach(() => void deps.database.holdLock.mockResolvedValueOnce(lockLease));
+
+      test('acquires the maintenance lock, logs execution, and resets stored action to start', async () => {
+        await service.runAction({ action: restoreAction, restoreBackupFilename: 'filename' });
+
+        expect(deps.database.holdLock).toHaveBeenCalledWith(DatabaseLock.MaintenanceOperation);
+        expect(deps.logger.log).toHaveBeenCalledWith('Running maintenance action restore_database');
+        expect(deps.systemMetadata.set).toHaveBeenCalledWith(
+          SystemMetadataKey.MaintenanceMode,
+          buildMaintenanceState(),
+        );
       });
 
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledWith(
-        'MaintenanceStatusV1',
-        expect.any(String),
-        {
-          active: true,
+      test('broadcasts ready progress and transitions to end after backup service completes', async () => {
+        await service.runAction({ action: restoreAction, restoreBackupFilename: 'development-filename.sql' });
+
+        const readyPayload = { active: true, action: restoreAction, task: 'ready', progress: expect.any(Number) };
+        const endPayload = { active: true, action: 'end' };
+        expect(wsRepo.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', expect.any(String), readyPayload);
+        expect(wsRepo.clientSend).toHaveBeenLastCalledWith('MaintenanceStatusV1', expect.any(String), endPayload);
+      });
+
+      test('defaults keepSafetyBackup to true and respects explicit false override', async () => {
+        const baseRestore = { restoreBackupFilename: 'development-filename.sql', action: restoreAction } as const;
+        await service.runAction(baseRestore);
+        expect(backupService.restoreDatabaseBackup).toHaveBeenLastCalledWith(
+          'development-filename.sql',
+          expect.any(Function),
+          { keepSafetyBackup: true, fence: { backendPid: lockLease.backendPid, assert: expect.any(Function) } },
+        );
+
+        deps.database.holdLock.mockResolvedValueOnce(lockLease);
+        await service.runAction({ ...baseRestore, keepSafetyBackup: false });
+        expect(backupService.restoreDatabaseBackup).toHaveBeenLastCalledWith(
+          'development-filename.sql',
+          expect.any(Function),
+          { keepSafetyBackup: false, fence: { backendPid: lockLease.backendPid, assert: expect.any(Function) } },
+        );
+      });
+
+      test('broadcasts raw restore errors privately and sanitized errors publicly', async () => {
+        backupService.restoreDatabaseBackup.mockRejectedValue('Sample error');
+
+        await service.runAction({ action: restoreAction, restoreBackupFilename: 'development-filename.sql' });
+
+        const errorBase = { active: true, action: restoreAction, task: 'error' };
+        expect(wsRepo.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'private', {
+          ...errorBase,
+          error: 'Sample error',
+        });
+        expect(wsRepo.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'public', {
+          ...errorBase,
+          error: 'Something went wrong, see logs!',
+        });
+      });
+
+      test('holds, verifies, and releases the maintenance lock lease around a normal restore', async () => {
+        let observedPid: number | undefined;
+        let releaseCountDuringRestore: number | undefined;
+
+        backupService.restoreDatabaseBackup.mockImplementation(async (_filename, _progress, options) => {
+          observedPid = options?.fence?.backendPid;
+          await options?.fence?.assert();
+          releaseCountDuringRestore = lockLease.release.mock.calls.length;
+        });
+
+        await service.runAction({
           action: MaintenanceAction.RestoreDatabase,
-          task: 'ready',
-          progress: expect.any(Number),
-        },
-      );
+          restoreBackupFilename: 'frameleaf.sql',
+        });
 
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenLastCalledWith(
-        'MaintenanceStatusV1',
-        expect.any(String),
-        {
-          active: true,
-          action: 'end',
-        },
-      );
-    });
-
-    it('keeps the safety backup unless the request says not to', async () => {
-      await sut.runAction({
-        action: MaintenanceAction.RestoreDatabase,
-        restoreBackupFilename: 'development-filename.sql',
-      });
-      expect(databaseBackupServiceMock.restoreDatabaseBackup).toHaveBeenLastCalledWith(
-        'development-filename.sql',
-        expect.any(Function),
-        { keepSafetyBackup: true, fence: { backendPid: held.backendPid, assert: expect.any(Function) } },
-      );
-
-      mocks.database.holdLock.mockResolvedValueOnce(held);
-      await sut.runAction({
-        action: MaintenanceAction.RestoreDatabase,
-        restoreBackupFilename: 'development-filename.sql',
-        keepSafetyBackup: false,
-      });
-      expect(databaseBackupServiceMock.restoreDatabaseBackup).toHaveBeenLastCalledWith(
-        'development-filename.sql',
-        expect.any(Function),
-        { keepSafetyBackup: false, fence: { backendPid: held.backendPid, assert: expect.any(Function) } },
-      );
-    });
-
-    it('should forward errors from database backup service', async () => {
-      databaseBackupServiceMock.restoreDatabaseBackup.mockRejectedValue('Sample error');
-
-      await sut.runAction({
-        action: MaintenanceAction.RestoreDatabase,
-        restoreBackupFilename: 'development-filename.sql',
+        expect(observedPid).toBe(lockLease.backendPid);
+        expect(releaseCountDuringRestore).toBe(0);
+        expect(wsRepo.clientSend).not.toHaveBeenCalledWith(
+          'MaintenanceStatusV1',
+          'private',
+          expect.objectContaining({ task: 'error' }),
+        );
+        expect(lockLease.verify).toHaveBeenCalled();
+        expect(lockLease.release).toHaveBeenCalledOnce();
+        expect(deps.database.tryLock).not.toHaveBeenCalled();
       });
 
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'private', {
-        active: true,
-        action: MaintenanceAction.RestoreDatabase,
-        error: 'Sample error',
-        task: 'error',
+      test('aborts reopening the app and emits a lock error when lock verification fails mid-restore', async () => {
+        backupService.restoreDatabaseBackup.mockImplementation(async (_filename, _progress, options) => {
+          lockLease.verify.mockResolvedValue(false);
+          await options?.fence?.assert();
+        });
+
+        await service.runAction({
+          action: MaintenanceAction.RestoreDatabase,
+          restoreBackupFilename: 'frameleaf.sql',
+        });
+
+        expect(deps.app.exitApp).not.toHaveBeenCalled();
+        expect(lockLease.release).toHaveBeenCalledOnce();
+        expect(wsRepo.clientSend).toHaveBeenCalledWith(
+          'MaintenanceStatusV1',
+          'private',
+          expect.objectContaining({ task: 'error', error: expect.stringContaining('maintenance lock') }),
+        );
       });
-
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledWith('MaintenanceStatusV1', 'public', {
-        active: true,
-        action: MaintenanceAction.RestoreDatabase,
-        error: 'Something went wrong, see logs!',
-        task: 'error',
-      });
-    });
-
-    it('holds and verifies the reserved maintenance session for an ordinary restore', async () => {
-      // recorded here and asserted below: the service reports a throw from the restore as a status, not a failure
-      let fencePid: number | undefined;
-      let releasedDuringRestore: number | undefined;
-      databaseBackupServiceMock.restoreDatabaseBackup.mockImplementation(async (_filename, _progress, options) => {
-        fencePid = options?.fence?.backendPid;
-        await options?.fence?.assert();
-        releasedDuringRestore = held.release.mock.calls.length;
-      });
-
-      await sut.runAction({ action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'frameleaf.sql' });
-
-      expect(fencePid).toBe(held.backendPid);
-      expect(releasedDuringRestore).toBe(0);
-      expect(maintenanceWebsocketRepositoryMock.clientSend).not.toHaveBeenCalledWith(
-        'MaintenanceStatusV1',
-        'private',
-        expect.objectContaining({ task: 'error' }),
-      );
-      expect(held.verify).toHaveBeenCalled();
-      expect(held.release).toHaveBeenCalledOnce();
-      expect(mocks.database.tryLock).not.toHaveBeenCalled();
-    });
-
-    it('does not reopen the application after losing the restore reservation', async () => {
-      databaseBackupServiceMock.restoreDatabaseBackup.mockImplementation(async (_filename, _progress, options) => {
-        held.verify.mockResolvedValue(false);
-        await options?.fence?.assert();
-      });
-
-      await sut.runAction({ action: MaintenanceAction.RestoreDatabase, restoreBackupFilename: 'frameleaf.sql' });
-
-      expect(mocks.app.exitApp).not.toHaveBeenCalled();
-      expect(held.release).toHaveBeenCalledOnce();
-      expect(maintenanceWebsocketRepositoryMock.clientSend).toHaveBeenCalledWith(
-        'MaintenanceStatusV1',
-        'private',
-        expect.objectContaining({ task: 'error', error: expect.stringContaining('maintenance lock') }),
-      );
     });
   });
 });

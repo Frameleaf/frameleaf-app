@@ -1,5 +1,13 @@
 export { UUID_REGEX } from './uuid';
 
+export type SharedLinkTab = 'all' | 'album' | 'individual';
+
+export interface Lang {
+  name: string;
+  code: string;
+  rtl?: boolean;
+}
+
 export enum AssetAction {
   ARCHIVE = 'archive',
   UNARCHIVE = 'unarchive',
@@ -16,8 +24,6 @@ export enum AssetAction {
   RATING = 'rating',
 }
 
-export type SharedLinkTab = 'all' | 'album' | 'individual';
-
 export enum ProjectionType {
   EQUIRECTANGULAR = 'EQUIRECTANGULAR',
   CUBEMAP = 'CUBEMAP',
@@ -27,30 +33,11 @@ export enum ProjectionType {
   CUBESTRIP_STEREO = 'CUBESTRIP_STEREO',
   CYLINDER = 'CYLINDER',
   NONE = 'NONE',
-  /** FL-968: raw two-lens 360° video (Insta360, DJI Osmo 360); the server plays a stitched copy. */
+  /** FL-968: dual-lens 360° video stitched server-side for playback. */
   DUAL_FISHEYE = 'DUAL_FISHEYE',
-  /** FL-968: raw GoPro MAX 360° video; the server plays a stitched copy. */
+  /** FL-968: equiangular cubemap 360° video stitched server-side for playback. */
   EQUIANGULAR_CUBEMAP = 'EQUIANGULAR_CUBEMAP',
 }
-
-export const dateFormats = {
-  album: {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  } satisfies Intl.DateTimeFormatOptions,
-  albumShort: {
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  } satisfies Intl.DateTimeFormatOptions,
-  settings: {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  } satisfies Intl.DateTimeFormatOptions,
-};
 
 export enum QueryParameter {
   ACTION = 'action',
@@ -71,7 +58,6 @@ export enum SessionStorageKey {
   SCROLL_POSITION = 'scrollPosition',
 }
 
-// TODO split into user settings vs system settings
 export enum OpenQueryParam {
   OAUTH = 'oauth',
   JOB = 'job',
@@ -79,25 +65,13 @@ export enum OpenQueryParam {
   NOTIFICATIONS = 'notifications',
   PURCHASE_SETTINGS = 'user-purchase-settings',
   SHARING = 'sharing',
-  /** The trash retention settings, from the Trash page (FL-47). */
+  /** FL-47: trash retention settings section. */
   TRASH = 'trash',
-  /** The image description / enrichment settings, from the Jobs manager's Enrichment tasks entry (FL-59). */
+  /** FL-59: image description and enrichment settings section. */
   IMAGE_DESCRIPTION = 'descriptions',
-  /** Originals & preservation, from Library Care's preservation verification (FL-74). */
+  /** FL-74: originals and preservation settings section. */
   PRESERVATION = 'preservation',
 }
-
-// time to load the map before displaying the loading spinner
-export const timeToLoadTheMap: number = 100;
-
-export const timeBeforeShowLoadingSpinner: number = 100;
-
-export const timeDebounceOnSearch: number = 300;
-
-export const fallbackLocale = {
-  code: 'en-US',
-  name: 'English (US)',
-};
 
 export enum QueryType {
   SMART = 'smart',
@@ -106,159 +80,6 @@ export enum QueryType {
   FULL_PATH = 'fullPath',
   OCR = 'ocr',
 }
-
-export const validQueryTypes = new Set([
-  QueryType.SMART,
-  QueryType.METADATA,
-  QueryType.DESCRIPTION,
-  QueryType.FULL_PATH,
-  QueryType.OCR,
-]);
-
-export const locales = [
-  { code: 'af-ZA', name: 'Afrikaans (South Africa)' },
-  { code: 'sq-AL', name: 'Albanian (Albania)' },
-  { code: 'ar-DZ', name: 'Arabic (Algeria)' },
-  { code: 'ar-BH', name: 'Arabic (Bahrain)' },
-  { code: 'ar-EG', name: 'Arabic (Egypt)' },
-  { code: 'ar-IQ', name: 'Arabic (Iraq)' },
-  { code: 'ar-JO', name: 'Arabic (Jordan)' },
-  { code: 'ar-KW', name: 'Arabic (Kuwait)' },
-  { code: 'ar-LB', name: 'Arabic (Lebanon)' },
-  { code: 'ar-LY', name: 'Arabic (Libya)' },
-  { code: 'ar-MA', name: 'Arabic (Morocco)' },
-  { code: 'ar-OM', name: 'Arabic (Oman)' },
-  { code: 'ar-QA', name: 'Arabic (Qatar)' },
-  { code: 'ar-SA', name: 'Arabic (Saudi Arabia)' },
-  { code: 'ar-SY', name: 'Arabic (Syria)' },
-  { code: 'ar-TN', name: 'Arabic (Tunisia)' },
-  { code: 'ar-AE', name: 'Arabic (United Arab Emirates)' },
-  { code: 'ar-YE', name: 'Arabic (Yemen)' },
-  { code: 'hy-AM', name: 'Armenian (Armenia)' },
-  { code: 'az-AZ', name: 'Azerbaijani (Azerbaijan)' },
-  { code: 'eu-ES', name: 'Basque (Spain)' },
-  { code: 'be-BY', name: 'Belarusian (Belarus)' },
-  { code: 'bn-IN', name: 'Bengali (India)' },
-  { code: 'bs-BA', name: 'Bosnian (Bosnia and Herzegovina)' },
-  { code: 'bg-BG', name: 'Bulgarian (Bulgaria)' },
-  { code: 'ca-ES', name: 'Catalan (Spain)' },
-  { code: 'zh-CN', name: 'Chinese (China)' },
-  { code: 'zh-HK', name: 'Chinese (Hong Kong SAR China)' },
-  { code: 'zh-MO', name: 'Chinese (Macao SAR China)' },
-  { code: 'zh-SG', name: 'Chinese (Singapore)' },
-  { code: 'zh-TW', name: 'Chinese (Taiwan)' },
-  { code: 'hr-HR', name: 'Croatian (Croatia)' },
-  { code: 'cs-CZ', name: 'Czech (Czech Republic)' },
-  { code: 'da-DK', name: 'Danish (Denmark)' },
-  { code: 'nl-BE', name: 'Dutch (Belgium)' },
-  { code: 'nl-NL', name: 'Dutch (Netherlands)' },
-  { code: 'en-AU', name: 'English (Australia)' },
-  { code: 'en-BZ', name: 'English (Belize)' },
-  { code: 'en-CA', name: 'English (Canada)' },
-  { code: 'en-IE', name: 'English (Ireland)' },
-  { code: 'en-JM', name: 'English (Jamaica)' },
-  { code: 'en-NZ', name: 'English (New Zealand)' },
-  { code: 'en-PH', name: 'English (Philippines)' },
-  { code: 'en-ZA', name: 'English (South Africa)' },
-  { code: 'en-TT', name: 'English (Trinidad and Tobago)' },
-  { code: 'en-VI', name: 'English (U.S. Virgin Islands)' },
-  { code: 'en-GB', name: 'English (United Kingdom)' },
-  { code: 'en-US', name: 'English (United States)' },
-  { code: 'en-ZW', name: 'English (Zimbabwe)' },
-  { code: 'et-EE', name: 'Estonian (Estonia)' },
-  { code: 'fo-FO', name: 'Faroese (Faroe Islands)' },
-  { code: 'fi-FI', name: 'Finnish (Finland)' },
-  { code: 'fr-BE', name: 'French (Belgium)' },
-  { code: 'fr-CA', name: 'French (Canada)' },
-  { code: 'fr-FR', name: 'French (France)' },
-  { code: 'fr-LU', name: 'French (Luxembourg)' },
-  { code: 'fr-MC', name: 'French (Monaco)' },
-  { code: 'fr-CH', name: 'French (Switzerland)' },
-  { code: 'gl-ES', name: 'Galician (Spain)' },
-  { code: 'ka-GE', name: 'Georgian (Georgia)' },
-  { code: 'de-AT', name: 'German (Austria)' },
-  { code: 'de-DE', name: 'German (Germany)' },
-  { code: 'de-LI', name: 'German (Liechtenstein)' },
-  { code: 'de-LU', name: 'German (Luxembourg)' },
-  { code: 'de-CH', name: 'German (Switzerland)' },
-  { code: 'el-GR', name: 'Greek (Greece)' },
-  { code: 'gu-IN', name: 'Gujarati (India)' },
-  { code: 'he-IL', name: 'Hebrew (Israel)' },
-  { code: 'hi-IN', name: 'Hindi (India)' },
-  { code: 'hu-HU', name: 'Hungarian (Hungary)' },
-  { code: 'is-IS', name: 'Icelandic (Iceland)' },
-  { code: 'id-ID', name: 'Indonesian (Indonesia)' },
-  { code: 'it-IT', name: 'Italian (Italy)' },
-  { code: 'it-CH', name: 'Italian (Switzerland)' },
-  { code: 'ja-JP', name: 'Japanese (Japan)' },
-  { code: 'kn-IN', name: 'Kannada (India)' },
-  { code: 'kk-KZ', name: 'Kazakh (Kazakhstan)' },
-  { code: 'kok-IN', name: 'Konkani (India)' },
-  { code: 'ko-KR', name: 'Korean (South Korea)' },
-  { code: 'lv-LV', name: 'Latvian (Latvia)' },
-  { code: 'lt-LT', name: 'Lithuanian (Lithuania)' },
-  { code: 'mk-MK', name: 'Macedonian (Macedonia)' },
-  { code: 'ms-BN', name: 'Malay (Brunei)' },
-  { code: 'ms-MY', name: 'Malay (Malaysia)' },
-  { code: 'ml-IN', name: 'Malayalam (India)' },
-  { code: 'mt-MT', name: 'Maltese (Malta)' },
-  { code: 'mr-IN', name: 'Marathi (India)' },
-  { code: 'mn-MN', name: 'Mongolian (Mongolia)' },
-  { code: 'se-NO', name: 'Northern Sami (Norway)' },
-  { code: 'nb-NO', name: 'Norwegian Bokmål (Norway)' },
-  { code: 'nn-NO', name: 'Norwegian Nynorsk (Norway)' },
-  { code: 'fa-IR', name: 'Persian (Iran)' },
-  { code: 'pl-PL', name: 'Polish (Poland)' },
-  { code: 'pt-BR', name: 'Portuguese (Brazil)' },
-  { code: 'pt-PT', name: 'Portuguese (Portugal)' },
-  { code: 'pa-IN', name: 'Punjabi (India)' },
-  { code: 'ro-RO', name: 'Romanian (Romania)' },
-  { code: 'ru-RU', name: 'Russian (Russia)' },
-  { code: 'sr-BA', name: 'Serbian (Bosnia and Herzegovina)' },
-  { code: 'sr-CS', name: 'Serbian (Serbia And Montenegro)' },
-  { code: 'sk-SK', name: 'Slovak (Slovakia)' },
-  { code: 'sl-SI', name: 'Slovenian (Slovenia)' },
-  { code: 'es-AR', name: 'Spanish (Argentina)' },
-  { code: 'es-BO', name: 'Spanish (Bolivia)' },
-  { code: 'es-CL', name: 'Spanish (Chile)' },
-  { code: 'es-CO', name: 'Spanish (Colombia)' },
-  { code: 'es-CR', name: 'Spanish (Costa Rica)' },
-  { code: 'es-DO', name: 'Spanish (Dominican Republic)' },
-  { code: 'es-EC', name: 'Spanish (Ecuador)' },
-  { code: 'es-SV', name: 'Spanish (El Salvador)' },
-  { code: 'es-GT', name: 'Spanish (Guatemala)' },
-  { code: 'es-HN', name: 'Spanish (Honduras)' },
-  { code: 'es-MX', name: 'Spanish (Mexico)' },
-  { code: 'es-NI', name: 'Spanish (Nicaragua)' },
-  { code: 'es-PA', name: 'Spanish (Panama)' },
-  { code: 'es-PY', name: 'Spanish (Paraguay)' },
-  { code: 'es-PE', name: 'Spanish (Peru)' },
-  { code: 'es-PR', name: 'Spanish (Puerto Rico)' },
-  { code: 'es-ES', name: 'Spanish (Spain)' },
-  { code: 'es-UY', name: 'Spanish (Uruguay)' },
-  { code: 'es-VE', name: 'Spanish (Venezuela)' },
-  { code: 'sw-KE', name: 'Swahili (Kenya)' },
-  { code: 'sv-FI', name: 'Swedish (Finland)' },
-  { code: 'sv-SE', name: 'Swedish (Sweden)' },
-  { code: 'te-IN', name: 'Telugu (India)' },
-  { code: 'th-TH', name: 'Thai (Thailand)' },
-  { code: 'tn-ZA', name: 'Tswana (South Africa)' },
-  { code: 'tr-TR', name: 'Turkish (Turkey)' },
-  { code: 'uk-UA', name: 'Ukrainian (Ukraine)' },
-  { code: 'uz-UZ', name: 'Uzbek (Uzbekistan)' },
-  { code: 'vi-VN', name: 'Vietnamese (Vietnam)' },
-  { code: 'cy-GB', name: 'Welsh (United Kingdom)' },
-  { code: 'xh-ZA', name: 'Xhosa (South Africa)' },
-  { code: 'zu-ZA', name: 'Zulu (South Africa)' },
-];
-
-export interface Lang {
-  name: string;
-  code: string;
-  rtl?: boolean;
-}
-
-export const defaultLang: Lang = { name: 'English', code: 'en' };
 
 export enum SettingInputFieldType {
   EMAIL = 'email',
@@ -286,12 +107,178 @@ export enum BackupFileStatus {
   UnknownVersion,
 }
 
-export const assetViewerFadeDuration: number = 150;
+const UTC_YEAR_MONTH: Intl.DateTimeFormatOptions = {
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+};
 
-/**
- * New uploads reload a library view at once for the first, then once they stop arriving, not once per
- * photo. Live events reach the timeline in 2.5 s batches (WebsocketSupport), so quiet has to outlast
- * steady import/processing intervals; maxWait keeps a long import showing progress.
- */
+export const dateFormats = {
+  album: {
+    ...UTC_YEAR_MONTH,
+    day: 'numeric',
+  } satisfies Intl.DateTimeFormatOptions,
+  albumShort: UTC_YEAR_MONTH satisfies Intl.DateTimeFormatOptions,
+  settings: {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  } satisfies Intl.DateTimeFormatOptions,
+};
+
+export const validQueryTypes = new Set<QueryType>(Object.values(QueryType));
+
+export const timeToLoadTheMap = 100;
+export const timeBeforeShowLoadingSpinner = 100;
+export const timeDebounceOnSearch = 300;
+export const assetViewerFadeDuration = 150;
+
+/** Debounce window and upper bound for coalescing live WebSocket asset additions. */
 export const LIVE_ADDITIONS_QUIET_MS = 5000;
 export const LIVE_ADDITIONS_MAX_WAIT_MS = 30_000;
+
+export const fallbackLocale = {
+  code: 'en-US',
+  name: 'English (US)',
+};
+
+export const defaultLang: Lang = { name: 'English', code: 'en' };
+
+const LOCALE_ENTRIES: ReadonlyArray<readonly [code: string, name: string]> = [
+  ['af-ZA', 'Afrikaans (South Africa)'],
+  ['sq-AL', 'Albanian (Albania)'],
+  ['ar-DZ', 'Arabic (Algeria)'],
+  ['ar-BH', 'Arabic (Bahrain)'],
+  ['ar-EG', 'Arabic (Egypt)'],
+  ['ar-IQ', 'Arabic (Iraq)'],
+  ['ar-JO', 'Arabic (Jordan)'],
+  ['ar-KW', 'Arabic (Kuwait)'],
+  ['ar-LB', 'Arabic (Lebanon)'],
+  ['ar-LY', 'Arabic (Libya)'],
+  ['ar-MA', 'Arabic (Morocco)'],
+  ['ar-OM', 'Arabic (Oman)'],
+  ['ar-QA', 'Arabic (Qatar)'],
+  ['ar-SA', 'Arabic (Saudi Arabia)'],
+  ['ar-SY', 'Arabic (Syria)'],
+  ['ar-TN', 'Arabic (Tunisia)'],
+  ['ar-AE', 'Arabic (United Arab Emirates)'],
+  ['ar-YE', 'Arabic (Yemen)'],
+  ['hy-AM', 'Armenian (Armenia)'],
+  ['az-AZ', 'Azerbaijani (Azerbaijan)'],
+  ['eu-ES', 'Basque (Spain)'],
+  ['be-BY', 'Belarusian (Belarus)'],
+  ['bn-IN', 'Bengali (India)'],
+  ['bs-BA', 'Bosnian (Bosnia and Herzegovina)'],
+  ['bg-BG', 'Bulgarian (Bulgaria)'],
+  ['ca-ES', 'Catalan (Spain)'],
+  ['zh-CN', 'Chinese (China)'],
+  ['zh-HK', 'Chinese (Hong Kong SAR China)'],
+  ['zh-MO', 'Chinese (Macao SAR China)'],
+  ['zh-SG', 'Chinese (Singapore)'],
+  ['zh-TW', 'Chinese (Taiwan)'],
+  ['hr-HR', 'Croatian (Croatia)'],
+  ['cs-CZ', 'Czech (Czech Republic)'],
+  ['da-DK', 'Danish (Denmark)'],
+  ['nl-BE', 'Dutch (Belgium)'],
+  ['nl-NL', 'Dutch (Netherlands)'],
+  ['en-AU', 'English (Australia)'],
+  ['en-BZ', 'English (Belize)'],
+  ['en-CA', 'English (Canada)'],
+  ['en-IE', 'English (Ireland)'],
+  ['en-JM', 'English (Jamaica)'],
+  ['en-NZ', 'English (New Zealand)'],
+  ['en-PH', 'English (Philippines)'],
+  ['en-ZA', 'English (South Africa)'],
+  ['en-TT', 'English (Trinidad and Tobago)'],
+  ['en-VI', 'English (U.S. Virgin Islands)'],
+  ['en-GB', 'English (United Kingdom)'],
+  ['en-US', 'English (United States)'],
+  ['en-ZW', 'English (Zimbabwe)'],
+  ['et-EE', 'Estonian (Estonia)'],
+  ['fo-FO', 'Faroese (Faroe Islands)'],
+  ['fi-FI', 'Finnish (Finland)'],
+  ['fr-BE', 'French (Belgium)'],
+  ['fr-CA', 'French (Canada)'],
+  ['fr-FR', 'French (France)'],
+  ['fr-LU', 'French (Luxembourg)'],
+  ['fr-MC', 'French (Monaco)'],
+  ['fr-CH', 'French (Switzerland)'],
+  ['gl-ES', 'Galician (Spain)'],
+  ['ka-GE', 'Georgian (Georgia)'],
+  ['de-AT', 'German (Austria)'],
+  ['de-DE', 'German (Germany)'],
+  ['de-LI', 'German (Liechtenstein)'],
+  ['de-LU', 'German (Luxembourg)'],
+  ['de-CH', 'German (Switzerland)'],
+  ['el-GR', 'Greek (Greece)'],
+  ['gu-IN', 'Gujarati (India)'],
+  ['he-IL', 'Hebrew (Israel)'],
+  ['hi-IN', 'Hindi (India)'],
+  ['hu-HU', 'Hungarian (Hungary)'],
+  ['is-IS', 'Icelandic (Iceland)'],
+  ['id-ID', 'Indonesian (Indonesia)'],
+  ['it-IT', 'Italian (Italy)'],
+  ['it-CH', 'Italian (Switzerland)'],
+  ['ja-JP', 'Japanese (Japan)'],
+  ['kn-IN', 'Kannada (India)'],
+  ['kk-KZ', 'Kazakh (Kazakhstan)'],
+  ['kok-IN', 'Konkani (India)'],
+  ['ko-KR', 'Korean (South Korea)'],
+  ['lv-LV', 'Latvian (Latvia)'],
+  ['lt-LT', 'Lithuanian (Lithuania)'],
+  ['mk-MK', 'Macedonian (Macedonia)'],
+  ['ms-BN', 'Malay (Brunei)'],
+  ['ms-MY', 'Malay (Malaysia)'],
+  ['ml-IN', 'Malayalam (India)'],
+  ['mt-MT', 'Maltese (Malta)'],
+  ['mr-IN', 'Marathi (India)'],
+  ['mn-MN', 'Mongolian (Mongolia)'],
+  ['se-NO', 'Northern Sami (Norway)'],
+  ['nb-NO', 'Norwegian Bokmål (Norway)'],
+  ['nn-NO', 'Norwegian Nynorsk (Norway)'],
+  ['fa-IR', 'Persian (Iran)'],
+  ['pl-PL', 'Polish (Poland)'],
+  ['pt-BR', 'Portuguese (Brazil)'],
+  ['pt-PT', 'Portuguese (Portugal)'],
+  ['pa-IN', 'Punjabi (India)'],
+  ['ro-RO', 'Romanian (Romania)'],
+  ['ru-RU', 'Russian (Russia)'],
+  ['sr-BA', 'Serbian (Bosnia and Herzegovina)'],
+  ['sr-CS', 'Serbian (Serbia And Montenegro)'],
+  ['sk-SK', 'Slovak (Slovakia)'],
+  ['sl-SI', 'Slovenian (Slovenia)'],
+  ['es-AR', 'Spanish (Argentina)'],
+  ['es-BO', 'Spanish (Bolivia)'],
+  ['es-CL', 'Spanish (Chile)'],
+  ['es-CO', 'Spanish (Colombia)'],
+  ['es-CR', 'Spanish (Costa Rica)'],
+  ['es-DO', 'Spanish (Dominican Republic)'],
+  ['es-EC', 'Spanish (Ecuador)'],
+  ['es-SV', 'Spanish (El Salvador)'],
+  ['es-GT', 'Spanish (Guatemala)'],
+  ['es-HN', 'Spanish (Honduras)'],
+  ['es-MX', 'Spanish (Mexico)'],
+  ['es-NI', 'Spanish (Nicaragua)'],
+  ['es-PA', 'Spanish (Panama)'],
+  ['es-PY', 'Spanish (Paraguay)'],
+  ['es-PE', 'Spanish (Peru)'],
+  ['es-PR', 'Spanish (Puerto Rico)'],
+  ['es-ES', 'Spanish (Spain)'],
+  ['es-UY', 'Spanish (Uruguay)'],
+  ['es-VE', 'Spanish (Venezuela)'],
+  ['sw-KE', 'Swahili (Kenya)'],
+  ['sv-FI', 'Swedish (Finland)'],
+  ['sv-SE', 'Swedish (Sweden)'],
+  ['te-IN', 'Telugu (India)'],
+  ['th-TH', 'Thai (Thailand)'],
+  ['tn-ZA', 'Tswana (South Africa)'],
+  ['tr-TR', 'Turkish (Turkey)'],
+  ['uk-UA', 'Ukrainian (Ukraine)'],
+  ['uz-UZ', 'Uzbek (Uzbekistan)'],
+  ['vi-VN', 'Vietnamese (Vietnam)'],
+  ['cy-GB', 'Welsh (United Kingdom)'],
+  ['xh-ZA', 'Xhosa (South Africa)'],
+  ['zu-ZA', 'Zulu (South Africa)'],
+];
+
+export const locales = LOCALE_ENTRIES.map(([code, name]) => ({ code, name }));

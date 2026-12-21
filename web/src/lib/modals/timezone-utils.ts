@@ -1,151 +1,119 @@
 import { DateTime, Duration } from 'luxon';
 
 export type ZoneOption = {
-  /**
-   * Timezone name with offset
-   *
-   * e.g. Asia/Jerusalem (+03:00)
-   */
+  /** Display label including current-year UTC offset, e.g. `Asia/Jerusalem (+03:00)`. */
   label: string;
-
-  /**
-   * Timezone name
-   *
-   * e.g. Asia/Jerusalem
-   */
+  /** Canonical IANA timezone identifier, e.g. `Asia/Jerusalem`. */
   value: string;
-
-  /**
-   * Timezone offset in minutes
-   *
-   * e.g. 300
-   */
+  /** Current-year UTC offset in minutes for the given local calendar date. */
   offsetMinutes: number;
-
-  /**
-   * True iff the date is valid
-   *
-   * Dates may be invalid for various reasons, for example setting a day that does not exist (30 Feb 2024).
-   * Due to daylight saving time, 2:30am is invalid for Europe/Berlin on Mar 31 2024.The two following local times
-   * are one second apart:
-   *
-   * - Mar 31 2024 01:59:59 (GMT+0100, unix timestamp 1725058799)
-   * - Mar 31 2024 03:00:00 (GMT+0200, unix timestamp 1711846800)
-   *
-   * Mar 31 2024 02:30:00 does not exist in Europe/Berlin, this is an invalid date/time/time zone combination.
-   */
+  /** Indicates the local date/time exists in this timezone (not a DST gap or invalid calendar date). */
   valid: boolean;
 };
 
-// eslint-disable-next-line no-restricted-syntax -- reads the browser's time zone, formats nothing
-const userTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-const knownTimezones = Intl.supportedValuesOf('timeZone');
+// eslint-disable-next-line no-restricted-syntax -- inspects browser timezone metadata without formatting dates
+const BROWSER_TIME_ZONE = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+const SUPPORTED_ZONES = Intl.supportedValuesOf('timeZone');
 
-export function getTimezones(selectedDate: string) {
-  // Browser inputs omit seconds and trim milliseconds; compare at their actual precision.
-  const withoutMillis = selectedDate.replace(/\.\d+/, '');
-  const compareFormat = /T\d{2}:\d{2}:\d{2}$/.test(withoutMillis) ? "yyyy-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm";
-  const currentYear = DateTime.now().year;
-  const options: ZoneOption[] = [];
+const UTC_FALLBACK: ZoneOption = {
+  label: 'UTC (+00:00)',
+  offsetMinutes: 0,
+  value: 'UTC',
+  valid: true,
+};
 
-  for (const zone of knownTimezones) {
-    const date = DateTime.fromISO(selectedDate, { zone });
-    // Luxon advances missing DST times, so validity also requires an exact wall-clock match.
-    if (!date.isValid || date.toFormat(compareFormat) !== withoutMillis) {
+const HAS_SECONDS_PATTERN = /T\d{2}:\d{2}:\d{2}$/;
+const MILLISECONDS_PATTERN = /\.\d+/;
+
+const compareZoneOptions = (left: ZoneOption, right: ZoneOption): number =>
+  left.offsetMinutes - right.offsetMinutes || left.value.localeCompare(right.value, undefined, { sensitivity: 'base' });
+
+/**
+ * Returns every IANA timezone in which `selectedDate` represents a valid wall-clock time,
+ * displaying offsets calculated under the current year's daylight-saving rules.
+ */
+export function getTimezones(selectedDate: string): ZoneOption[] {
+  const normalized = selectedDate.replace(MILLISECONDS_PATTERN, '');
+  const wallClockPattern = HAS_SECONDS_PATTERN.test(normalized) ? "yyyy-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm";
+  const activeYear = DateTime.now().year;
+  const available: ZoneOption[] = [];
+
+  for (const zone of SUPPORTED_ZONES) {
+    const parsed = DateTime.fromISO(selectedDate, { zone });
+    // Luxon shifts nonexistent spring-forward wall times forward; verify an exact round-trip match.
+    if (!parsed.isValid || parsed.toFormat(wallClockPattern) !== normalized) {
       continue;
     }
-    // Keep historical-date admission, but display offsets under the current year's rules.
-    const modernDate = date.set({ year: currentYear });
-    options.push({
+
+    const modernProjection = parsed.set({ year: activeYear });
+    available.push({
       value: zone,
-      offsetMinutes: modernDate.offset,
-      label: zone + ' (' + modernDate.toFormat('ZZ') + ')',
+      offsetMinutes: modernProjection.offset,
+      label: `${zone} (${modernProjection.toFormat('ZZ')})`,
       valid: true,
     });
   }
 
-  return options.sort(sortTwoZones);
+  return available.sort(compareZoneOptions);
 }
 
+/** Computes the current-year UTC offset (in minutes and formatted `±HH:mm`) for a zone and local date. */
 export function getModernOffsetForZoneAndDate(
   zone: string,
   dateString: string,
 ): { offsetMinutes: number; offsetFormat: string } {
-  const modernDate = DateTime.fromISO(dateString, { zone }).set({ year: DateTime.now().year });
-  return { offsetMinutes: modernDate.offset, offsetFormat: modernDate.toFormat('ZZ') };
+  const projected = DateTime.fromISO(dateString, { zone }).set({ year: DateTime.now().year });
+  return {
+    offsetMinutes: projected.offset,
+    offsetFormat: projected.toFormat('ZZ'),
+  };
 }
 
-function sortTwoZones(zoneA: ZoneOption, zoneB: ZoneOption) {
-  const offsetDifference = zoneA.offsetMinutes - zoneB.offsetMinutes;
-  if (offsetDifference !== 0) {
-    return offsetDifference;
-  }
-  return zoneA.value.localeCompare(zoneB.value, undefined, { sensitivity: 'base' });
-}
-
-/*
- * If the time zone is not given, find the timezone to select for a given time, date, and offset (e.g. +02:00).
- *
- * This is done so that the list shown to the user includes more helpful names like "Europe/Berlin (+02:00)"
- * instead of just the raw offset or something like "UTC+02:00".
- *
- * The provided information (initialDate, from some asset) includes the offset (e.g. +02:00), but no information about
- * the actual time zone. As several countries/regions may share the same offset, for example Berlin (Germany) and
- * Blantyre (Malawi) sharing +02:00 in summer, we have to guess and somehow pick a suitable time zone.
- *
- * If the time zone configured by the user (in the browser) provides the same offset for the given date (accounting
- * for daylight saving time and other weirdness), we prefer to show it. This way, for German users, we might be able
- * to show "Europe/Berlin" instead of the lexicographically first entry "Africa/Blantyre".
+/**
+ * Selects the best matching timezone option using strict preference order:
+ * 1) current user selection, 2) asset's initial timezone, 3) browser timezone matching the offset,
+ * 4) first timezone matching the offset, 5) UTC fallback.
  */
 export function getPreferredTimeZone(
   date: DateTime,
   initialTimeZone: string | undefined,
   timezones: ZoneOption[],
   selectedOption?: ZoneOption,
-) {
-  const offset = date.offset;
-  let fromInitialTimeZone: ZoneOption | undefined;
-  let sameAsUserTimeZone: ZoneOption | undefined;
-  let firstWithSameOffset: ZoneOption | undefined;
-  for (const item of timezones) {
-    if (item.value === selectedOption?.value) {
-      return item;
+): ZoneOption {
+  const targetOffset = date.offset;
+  let initialMatch: ZoneOption | undefined;
+  let browserMatch: ZoneOption | undefined;
+  let offsetMatch: ZoneOption | undefined;
+
+  for (const candidate of timezones) {
+    if (selectedOption && candidate.value === selectedOption.value) {
+      return candidate;
     }
-    if (item.value === initialTimeZone) {
-      fromInitialTimeZone ??= item;
+    if (initialTimeZone !== undefined && candidate.value === initialTimeZone) {
+      initialMatch ??= candidate;
     }
-    if (item.offsetMinutes === offset) {
-      firstWithSameOffset ??= item;
-      if (item.value === userTimeZone) {
-        sameAsUserTimeZone ??= item;
+    if (candidate.offsetMinutes === targetOffset) {
+      offsetMatch ??= candidate;
+      if (candidate.value === BROWSER_TIME_ZONE) {
+        browserMatch ??= candidate;
       }
     }
   }
-  return (
-    fromInitialTimeZone ??
-    sameAsUserTimeZone ??
-    firstWithSameOffset ?? {
-      label: 'UTC (+00:00)',
-      offsetMinutes: 0,
-      value: 'UTC',
-      valid: true,
-    }
-  );
+
+  return initialMatch ?? browserMatch ?? offsetMatch ?? { ...UTC_FALLBACK };
 }
 
-export function toDatetime(selectedDate: string, selectedZone: ZoneOption) {
-  const dtComponents = DateTime.fromISO(selectedDate, { zone: 'utc' });
-
-  // Determine the modern, DST-aware offset for the selected IANA zone
+/** Builds a Luxon `DateTime` preserving `selectedDate`'s local components with the zone's modern fixed offset. */
+export function toDatetime(selectedDate: string, selectedZone: ZoneOption): DateTime {
+  const localParts = DateTime.fromISO(selectedDate, { zone: 'utc' });
   const { offsetMinutes } = getModernOffsetForZoneAndDate(selectedZone.value, selectedDate);
+  const offsetSign = offsetMinutes >= 0 ? '+' : '';
+  const fixedZone = `UTC${offsetSign}${Duration.fromObject({ minutes: offsetMinutes }).toFormat('hh:mm')}`;
 
-  // Construct the final ISO string with a fixed-offset zone.
-  const fixedOffsetZone = `UTC${offsetMinutes >= 0 ? '+' : ''}${Duration.fromObject({ minutes: offsetMinutes }).toFormat('hh:mm')}`;
-
-  // Create a DateTime object in this fixed-offset zone, preserving the local time.
-  return DateTime.fromObject(dtComponents.toObject(), { zone: fixedOffsetZone });
+  return DateTime.fromObject(localParts.toObject(), { zone: fixedZone });
 }
 
-export function toIsoDate(selectedDate: string, selectedZone: ZoneOption) {
+/** Serializes `selectedDate` in `selectedZone` as an ISO-8601 timestamp with an explicit numeric offset. */
+export function toIsoDate(selectedDate: string, selectedZone: ZoneOption): string {
   return toDatetime(selectedDate, selectedZone).toISO({ includeOffset: true })!;
 }

@@ -6,42 +6,46 @@
   import { mdiCommentOutline, mdiThumbUp, mdiThumbUpOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
-  interface Props {
+  type ActivityStatusProps = {
     isLiked: ActivityResponseDto | null;
     numberOfComments: number | undefined;
     numberOfLikes: number | undefined;
     disabled: boolean;
     onFavorite: () => void;
-  }
+  };
 
-  let { isLiked, numberOfComments, numberOfLikes, disabled, onFavorite }: Props = $props();
+  const { isLiked, numberOfComments, numberOfLikes, disabled, onFavorite }: ActivityStatusProps = $props();
 
-  const likeLabel = $derived(
-    numberOfLikes
-      ? `${$t('frameleaf_album_activity_like')}, ${numberOfLikes.toLocaleString($locale)}`
-      : $t('frameleaf_album_activity_like'),
+  const liked = $derived(isLiked !== null);
+  const formattedLikes = $derived(numberOfLikes ? numberOfLikes.toLocaleString($locale) : '');
+  const formattedComments = $derived(numberOfComments ? numberOfComments.toLocaleString($locale) : '');
+  const likeAriaLabel = $derived(
+    formattedLikes ? `${$t('frameleaf_album_activity_like')}, ${formattedLikes}` : $t('frameleaf_album_activity_like'),
+  );
+  const commentAriaLabel = $derived(
+    $t('frameleaf_album_activity_button', { values: { count: numberOfComments ?? 0 } }),
   );
 </script>
 
 <div class="flex items-center justify-center gap-1 rounded-full border bg-subtle/70 p-1">
   <Button
     {disabled}
-    aria-label={likeLabel}
-    aria-pressed={!!isLiked}
+    aria-label={likeAriaLabel}
+    aria-pressed={liked}
     onclick={onFavorite}
-    leadingIcon={isLiked ? mdiThumbUp : mdiThumbUpOutline}
+    leadingIcon={liked ? mdiThumbUp : mdiThumbUpOutline}
     shape="round"
     size="large"
     variant="ghost"
-    color={isLiked ? 'primary' : 'secondary'}
+    color={liked ? 'primary' : 'secondary'}
     class="p-3 text-base"
   >
-    {#if numberOfLikes}
-      {numberOfLikes.toLocaleString($locale)}
+    {#if formattedLikes}
+      {formattedLikes}
     {/if}
   </Button>
   <Button
-    aria-label={$t('frameleaf_album_activity_button', { values: { count: numberOfComments ?? 0 } })}
+    aria-label={commentAriaLabel}
     onclick={() => assetViewerManager.toggleActivityPanel()}
     leadingIcon={mdiCommentOutline}
     shape="round"
@@ -50,8 +54,8 @@
     color="secondary"
     class="p-3 text-base"
   >
-    {#if numberOfComments}
-      {numberOfComments.toLocaleString($locale)}
+    {#if formattedComments}
+      {formattedComments}
     {/if}
   </Button>
 </div>

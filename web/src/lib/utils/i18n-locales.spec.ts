@@ -57,7 +57,7 @@ const locales = readdirSync(directory).filter((file) => file.endsWith('.json') &
 
 describe('translation files', () => {
   it('finds the translation files', () => {
-    expect(locales.length).toBeGreaterThan(50);
+    expect(locales.length).toBe(10);
     expect(Object.keys(english).length).toBeGreaterThan(10_000);
   });
 

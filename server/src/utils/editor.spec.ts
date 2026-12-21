@@ -1,598 +1,456 @@
-import { describe, expect, it } from 'vitest';
-import { AssetFace } from 'src/database.js';
-import { AssetOcrResponseDto } from 'src/dtos/ocr.dto.js';
-import { SourceType } from 'src/enum.js';
-import { boundingBoxOverlap, checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
+import { expect, suite, test } from 'vitest';
+import type { AssetFace as FaceRecord } from 'src/database.js';
+import type { AssetOcrResponseDto as OcrDto } from 'src/dtos/ocr.dto.js';
+import { SourceType as DetectionSource } from 'src/enum.js';
+import {
+  boundingBoxOverlap as computeOverlap,
+  checkFaceVisibility as partitionFaces,
+  checkOcrVisibility as partitionOcr,
+} from 'src/utils/editor.js';
 
-describe('boundingBoxOverlap', () => {
-  it('should return 1 for identical boxes', () => {
-    const box = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    expect(boundingBoxOverlap(box, box)).toBe(1);
+type VisibilityOcr = OcrDto & { isVisible: boolean };
+
+const SQUARE_FRAME = { width: 1000, height: 1000 };
+const LEFT_HALF_CROP = { x1: 0, y1: 0, x2: 500, y2: 500 };
+
+const buildFace = (overrides: Partial<FaceRecord> = {}): FaceRecord => {
+  const base: FaceRecord = {
+    id: 'sample-face',
+    assetId: 'sample-asset',
+    updateId: 'sample-update',
+    deletedAt: null,
+    personGroupId: null,
+    person: null,
+    sourceType: DetectionSource.MachineLearning,
+    updatedAt: new Date(0),
+    isVisible: true,
+    imageWidth: SQUARE_FRAME.width,
+    imageHeight: SQUARE_FRAME.height,
+    boundingBoxX1: 100,
+    boundingBoxY1: 100,
+    boundingBoxX2: 200,
+    boundingBoxY2: 200,
+  };
+  return { ...base, ...overrides };
+};
+
+const buildOcr = (overrides: Partial<VisibilityOcr> = {}): VisibilityOcr => {
+  const base: VisibilityOcr = {
+    id: 'sample-ocr',
+    assetId: 'sample-asset',
+    text: 'OCR Sample',
+    boxScore: 0.9,
+    textScore: 0.9,
+    isVisible: true,
+    x1: 0.1,
+    y1: 0.1,
+    x2: 0.2,
+    y2: 0.1,
+    x3: 0.2,
+    y3: 0.2,
+    x4: 0.1,
+    y4: 0.2,
+  };
+  return { ...base, ...overrides };
+};
+
+suite('editor visibility and overlap utilities', () => {
+  suite('boundingBoxOverlap', () => {
+    const overlapCases: Array<{
+      label: string;
+      first: { x1: number; y1: number; x2: number; y2: number };
+      second: { x1: number; y1: number; x2: number; y2: number };
+      expected: number;
+    }> = [
+      {
+        label: 'identical rectangles',
+        first: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        second: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        expected: 1,
+      },
+      {
+        label: 'disjoint rectangles',
+        first: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        second: { x1: 200, y1: 200, x2: 300, y2: 300 },
+        expected: 0,
+      },
+      {
+        label: '50% horizontal overlap',
+        first: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        second: { x1: 50, y1: 0, x2: 150, y2: 100 },
+        expected: 0.5,
+      },
+      {
+        label: '25% corner overlap',
+        first: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        second: { x1: 50, y1: 50, x2: 150, y2: 150 },
+        expected: 0.25,
+      },
+      {
+        label: 'first box fully contained inside second',
+        first: { x1: 25, y1: 25, x2: 75, y2: 75 },
+        second: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        expected: 1,
+      },
+      {
+        label: 'second box occupying a quarter of the first box',
+        first: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        second: { x1: 25, y1: 25, x2: 75, y2: 75 },
+        expected: 0.25,
+      },
+      {
+        label: 'edge-touching boxes with zero shared area',
+        first: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        second: { x1: 100, y1: 0, x2: 200, y2: 100 },
+        expected: 0,
+      },
+      {
+        label: '50% vertical overlap',
+        first: { x1: 0, y1: 0, x2: 100, y2: 100 },
+        second: { x1: 0, y1: 50, x2: 100, y2: 150 },
+        expected: 0.5,
+      },
+    ];
+
+    test.each(overlapCases)('computes overlap ratio $expected for $label', ({ first, second, expected }) =>
+      expect(computeOverlap(first, second)).toBe(expected),
+    );
   });
 
-  it('should return 0 for non-overlapping boxes', () => {
-    const boxA = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    const boxB = { x1: 200, y1: 200, x2: 300, y2: 300 };
-    expect(boundingBoxOverlap(boxA, boxB)).toBe(0);
-  });
+  suite('checkFaceVisibility', () => {
+    test.each([149.9999999999, 150, 150.0000000001])('enforces the exact 0.5 overlap threshold at x1=%s', (x1) => {
+      const face = buildFace();
+      const partition = partitionFaces([face], SQUARE_FRAME, { x1, y1: 100, x2: 500, y2: 500 });
+      expect(partition).toEqual(x1 <= 150 ? { visible: [face], hidden: [] } : { visible: [], hidden: [face] });
+    });
 
-  it('should return 0.5 for 50% overlap', () => {
-    const boxA = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    const boxB = { x1: 50, y1: 0, x2: 150, y2: 100 };
-    expect(boundingBoxOverlap(boxA, boxB)).toBe(0.5);
-  });
+    test.each([
+      { boundingBoxX2: 100 },
+      { boundingBoxX1: NaN },
+      { boundingBoxX2: Infinity },
+      { boundingBoxX1: 200, boundingBoxX2: 100 },
+      { imageWidth: 0 },
+    ])('hides degenerate or invalid face boxes (%j)', (badBox) => {
+      const face = buildFace(badBox);
+      expect(partitionFaces([face], SQUARE_FRAME, LEFT_HALF_CROP)).toEqual({ visible: [], hidden: [face] });
+    });
 
-  it('should return 0.25 for 25% overlap', () => {
-    const boxA = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    const boxB = { x1: 50, y1: 50, x2: 150, y2: 150 };
-    expect(boundingBoxOverlap(boxA, boxB)).toBe(0.25);
-  });
+    test('preserves input order, sparse holes, and frozen references including duplicates', () => {
+      const inCrop = Object.freeze(buildFace({ isVisible: false }));
+      const outOfCrop = Object.freeze(buildFace({ boundingBoxX1: 600, boundingBoxX2: 700 }));
+      const sparseFaces = [outOfCrop, inCrop, outOfCrop, inCrop];
+      delete sparseFaces[1];
+      Object.freeze(sparseFaces);
 
-  it('should return 1 when boxA is fully contained in boxB', () => {
-    const boxA = { x1: 25, y1: 25, x2: 75, y2: 75 };
-    const boxB = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    expect(boundingBoxOverlap(boxA, boxB)).toBe(1);
-  });
+      const frozenCrop = Object.freeze({ ...LEFT_HALF_CROP });
+      const frozenFrame = Object.freeze({ ...SQUARE_FRAME });
+      const partition = partitionFaces(sparseFaces, frozenFrame, frozenCrop);
 
-  it('should handle partial containment correctly', () => {
-    const boxA = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    const boxB = { x1: 25, y1: 25, x2: 75, y2: 75 };
-    // boxB is fully inside boxA, so overlap area is 50*50=2500, boxA area is 10000
-    expect(boundingBoxOverlap(boxA, boxB)).toBe(0.25);
-  });
+      expect(partition.visible).toEqual([inCrop]);
+      expect(partition.hidden).toEqual([outOfCrop, outOfCrop]);
+      expect(partition.visible[0]).toBe(inCrop);
+      expect(partition.hidden[0]).toBe(outOfCrop);
+      expect(partition.hidden[1]).toBe(outOfCrop);
+      expect(partitionFaces(sparseFaces, frozenFrame)).toEqual({ visible: [inCrop], hidden: [] });
+      expect(sparseFaces).toHaveLength(4);
+      expect(1 in sparseFaces).toBe(false);
+      expect(inCrop.isVisible).toBe(false);
+      expect(outOfCrop.isVisible).toBe(true);
+    });
 
-  it('should handle boxes that touch at edges (no overlap)', () => {
-    const boxA = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    const boxB = { x1: 100, y1: 0, x2: 200, y2: 100 };
-    expect(boundingBoxOverlap(boxA, boxB)).toBe(0);
-  });
+    test('marks infinite target dimensions hidden while accepting an unbounded crop', () => {
+      const face = buildFace();
+      const unboundedCrop = { x1: 0, y1: 0, x2: Infinity, y2: Infinity };
+      expect(partitionFaces([face], SQUARE_FRAME, unboundedCrop).visible).toEqual([face]);
+      expect(partitionFaces([face], { width: Infinity, height: 1000 }, unboundedCrop).hidden).toEqual([face]);
+    });
 
-  it('should handle vertical partial overlap', () => {
-    const boxA = { x1: 0, y1: 0, x2: 100, y2: 100 };
-    const boxB = { x1: 0, y1: 50, x2: 100, y2: 150 };
-    expect(boundingBoxOverlap(boxA, boxB)).toBe(0.5);
-  });
-});
+    test('restores only currently hidden faces when no crop is supplied', () => {
+      const items = [
+        buildFace({ id: 'face-1', isVisible: true }),
+        buildFace({ id: 'face-2', isVisible: false }),
+        buildFace({ id: 'face-3', isVisible: false }),
+      ];
+      const partition = partitionFaces(items, SQUARE_FRAME);
 
-const createFace = (params: Partial<AssetFace> = {}): AssetFace => ({
-  id: 'face-id',
-  deletedAt: null,
-  assetId: 'asset-id',
-  boundingBoxX1: 100,
-  boundingBoxX2: 200,
-  boundingBoxY1: 100,
-  boundingBoxY2: 200,
-  imageWidth: 1000,
-  imageHeight: 1000,
-  personGroupId: null,
-  sourceType: SourceType.MachineLearning,
-  person: null,
-  updatedAt: new Date(),
-  updateId: 'update-id',
-  isVisible: true,
-  ...params,
-});
+      expect(partition.visible.map((f) => f.id)).toEqual(['face-2', 'face-3']);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-describe('checkFaceVisibility', () => {
-  const assetDimensions = { width: 1000, height: 1000 };
+    test('marks every face visible when all are hidden and no crop is active', () => {
+      const items = [buildFace({ id: 'face-1', isVisible: false }), buildFace({ id: 'face-2', isVisible: false })];
+      const partition = partitionFaces(items, SQUARE_FRAME);
 
-  it.each([149.9999999999, 150, 150.0000000001])('keeps the exact half-overlap boundary at %s', (x1) => {
-    const face = createFace();
-    const result = checkFaceVisibility([face], assetDimensions, { x1, y1: 100, x2: 500, y2: 500 });
-    expect(result).toEqual(x1 <= 150 ? { visible: [face], hidden: [] } : { visible: [], hidden: [face] });
-  });
+      expect(partition.visible).toHaveLength(2);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-  it.each([
-    { boundingBoxX2: 100 },
-    { boundingBoxX1: NaN },
-    { boundingBoxX2: Infinity },
-    { boundingBoxX1: 200, boundingBoxX2: 100 },
-    { imageWidth: 0 },
-  ])('keeps undefined or non-overlapping face areas hidden: %j', (params) => {
-    const face = createFace(params);
-    expect(checkFaceVisibility([face], assetDimensions, { x1: 0, y1: 0, x2: 500, y2: 500 })).toEqual({
-      visible: [],
-      hidden: [face],
+    test('returns empty changes when every face is already visible without a crop', () => {
+      const items = [buildFace({ id: 'face-1', isVisible: true }), buildFace({ id: 'face-2', isVisible: true })];
+      expect(partitionFaces(items, SQUARE_FRAME)).toEqual({ visible: [], hidden: [] });
+    });
+
+    test('returns empty partitions for an empty face list', () =>
+      expect(partitionFaces([], SQUARE_FRAME)).toEqual({ visible: [], hidden: [] }));
+
+    test('classifies a face wholly inside the crop as visible', () => {
+      const partition = partitionFaces([buildFace()], SQUARE_FRAME, LEFT_HALF_CROP);
+      expect(partition.visible).toHaveLength(1);
+      expect(partition.hidden).toHaveLength(0);
+    });
+
+    test('classifies a face wholly outside the crop as hidden', () => {
+      const outside = buildFace({ boundingBoxX1: 600, boundingBoxY1: 600, boundingBoxX2: 700, boundingBoxY2: 700 });
+      const partition = partitionFaces([outside], SQUARE_FRAME, LEFT_HALF_CROP);
+      expect(partition.visible).toHaveLength(0);
+      expect(partition.hidden).toHaveLength(1);
+    });
+
+    test('classifies a face with 50% overlap as visible', () => {
+      const partition = partitionFaces([buildFace()], SQUARE_FRAME, { x1: 150, y1: 100, x2: 500, y2: 500 });
+      expect(partition.visible).toHaveLength(1);
+      expect(partition.hidden).toHaveLength(0);
+    });
+
+    test('classifies a face with 40% overlap as hidden', () => {
+      const partition = partitionFaces([buildFace()], SQUARE_FRAME, { x1: 160, y1: 100, x2: 500, y2: 500 });
+      expect(partition.visible).toHaveLength(0);
+      expect(partition.hidden).toHaveLength(1);
+    });
+
+    test('partitions a mix of inside, outside, and 25%-overlapping faces', () => {
+      const items = [
+        buildFace({
+          id: 'face-inside',
+          boundingBoxX1: 100,
+          boundingBoxY1: 100,
+          boundingBoxX2: 200,
+          boundingBoxY2: 200,
+        }),
+        buildFace({
+          id: 'face-outside',
+          boundingBoxX1: 800,
+          boundingBoxY1: 800,
+          boundingBoxX2: 900,
+          boundingBoxY2: 900,
+        }),
+        buildFace({
+          id: 'face-partial',
+          boundingBoxX1: 400,
+          boundingBoxY1: 400,
+          boundingBoxX2: 600,
+          boundingBoxY2: 600,
+        }),
+      ];
+      const partition = partitionFaces(items, SQUARE_FRAME, LEFT_HALF_CROP);
+
+      expect(partition.visible.map((f) => f.id)).toEqual(['face-inside']);
+      expect(partition.hidden.map((f) => f.id)).toEqual(expect.arrayContaining(['face-partial', 'face-outside']));
+      expect(partition.hidden).toHaveLength(2);
+    });
+
+    test('rescales face coordinates stored against smaller image dimensions', () => {
+      const box = { boundingBoxX1: 50, boundingBoxY1: 50, boundingBoxX2: 100, boundingBoxY2: 100 };
+      const scaledFace = buildFace({ imageWidth: 500, imageHeight: 500, ...box });
+      const partition = partitionFaces([scaledFace], SQUARE_FRAME, { x1: 0, y1: 0, x2: 200, y2: 200 });
+      expect(partition.visible).toHaveLength(1);
+      expect(partition.hidden).toHaveLength(0);
+    });
+
+    test('evaluates crop visibility solely on overlap regardless of existing isVisible flags', () => {
+      const items = [
+        buildFace({ id: 'face-inside-visible', isVisible: true }),
+        buildFace({
+          id: 'face-inside-not-visible',
+          boundingBoxX1: 250,
+          boundingBoxY1: 250,
+          boundingBoxX2: 350,
+          boundingBoxY2: 350,
+          isVisible: false,
+        }),
+        buildFace({
+          id: 'face-outside-visible',
+          boundingBoxX1: 800,
+          boundingBoxY1: 800,
+          boundingBoxX2: 900,
+          boundingBoxY2: 900,
+          isVisible: true,
+        }),
+        buildFace({
+          id: 'face-outside-not-visible',
+          boundingBoxX1: 700,
+          boundingBoxY1: 700,
+          boundingBoxX2: 800,
+          boundingBoxY2: 800,
+          isVisible: false,
+        }),
+      ];
+      const partition = partitionFaces(items, SQUARE_FRAME, LEFT_HALF_CROP);
+
+      expect(partition.visible.map((f) => f.id)).toEqual(['face-inside-visible', 'face-inside-not-visible']);
+      expect(partition.hidden.map((f) => f.id)).toEqual(['face-outside-visible', 'face-outside-not-visible']);
+    });
+
+    test('handles boundary partial overlaps across differing initial visibility flags', () => {
+      const visibleFace = buildFace({ id: 'face-partial-50', isVisible: true });
+      const hiddenFace = buildFace({ id: 'face-partial-40', isVisible: false });
+
+      const halfOverlap = partitionFaces([visibleFace], SQUARE_FRAME, { x1: 150, y1: 100, x2: 500, y2: 500 });
+      const underOverlap = partitionFaces([hiddenFace], SQUARE_FRAME, { x1: 160, y1: 100, x2: 500, y2: 500 });
+
+      expect(halfOverlap).toEqual({ visible: [visibleFace], hidden: [] });
+      expect(underOverlap).toEqual({ visible: [], hidden: [hiddenFace] });
     });
   });
 
-  it('partitions sparse frozen inputs in order with original references, including duplicates', () => {
-    const inside = Object.freeze(createFace({ isVisible: false }));
-    const outside = Object.freeze(createFace({ boundingBoxX1: 600, boundingBoxX2: 700 }));
-    const faces = [outside, inside, outside, inside];
-    delete faces[1];
-    Object.freeze(faces);
-    const crop = Object.freeze({ x1: 0, y1: 0, x2: 500, y2: 500 });
-    const dimensions = Object.freeze({ ...assetDimensions });
-    const result = checkFaceVisibility(faces, dimensions, crop);
-    expect(result.visible).toEqual([inside]);
-    expect(result.hidden).toEqual([outside, outside]);
-    expect(result.visible[0]).toBe(inside);
-    expect(result.hidden[0]).toBe(outside);
-    expect(result.hidden[1]).toBe(outside);
-    expect(checkFaceVisibility(faces, dimensions)).toEqual({ visible: [inside], hidden: [] });
-    expect(faces).toHaveLength(4);
-    expect(1 in faces).toBe(false);
-    expect(inside.isVisible).toBe(false);
-    expect(outside.isVisible).toBe(true);
-  });
+  suite('checkOcrVisibility', () => {
+    test.each([149.9999999999, 150, 150.0000000001])('enforces the exact 0.5 OCR overlap threshold at x1=%s', (x1) => {
+      const entry = buildOcr();
+      const partition = partitionOcr([entry], SQUARE_FRAME, { x1, y1: 100, x2: 500, y2: 500 });
+      expect(partition).toEqual(x1 <= 150 ? { visible: [entry], hidden: [] } : { visible: [], hidden: [entry] });
+    });
 
-  it('keeps non-finite target dimensions hidden and an infinite containing crop visible', () => {
-    const face = createFace();
-    const crop = { x1: 0, y1: 0, x2: Infinity, y2: Infinity };
-    expect(checkFaceVisibility([face], assetDimensions, crop).visible).toEqual([face]);
-    expect(checkFaceVisibility([face], { width: Infinity, height: 1000 }, crop).hidden).toEqual([face]);
-  });
+    test.each([{ x1: 0.1, x2: 0.1, x3: 0.1, x4: 0.1 }, { x1: NaN }, { x2: Infinity }])(
+      'hides degenerate or non-finite OCR polygons (%j)',
+      (badCoords) => {
+        const entry = buildOcr(badCoords);
+        expect(partitionOcr([entry], SQUARE_FRAME, LEFT_HALF_CROP)).toEqual({ visible: [], hidden: [entry] });
+      },
+    );
 
-  it('should return only non-visible faces when no crop is provided', () => {
-    const faces = [
-      createFace({ id: 'face-1', isVisible: true }),
-      createFace({ id: 'face-2', isVisible: false }),
-      createFace({ id: 'face-3', isVisible: false }),
-    ];
-    const result = checkFaceVisibility(faces, assetDimensions);
+    test('preserves sparse frozen OCR inputs and exact DTO object references', () => {
+      const insideEntry = Object.freeze(buildOcr({ isVisible: false, text: 'Original text', boxScore: 0.7 }));
+      const outsideEntry = Object.freeze(buildOcr({ x1: 0.6, x2: 0.7, x3: 0.7, x4: 0.6 }));
+      const sparseEntries = [outsideEntry, insideEntry, outsideEntry, insideEntry];
+      delete sparseEntries[1];
+      Object.freeze(sparseEntries);
 
-    expect(result.visible).toHaveLength(2);
-    expect(result.hidden).toHaveLength(0);
-    expect(result.visible.map((f) => f.id)).toEqual(['face-2', 'face-3']);
-  });
+      const frozenCrop = Object.freeze({ ...LEFT_HALF_CROP });
+      const frozenFrame = Object.freeze({ ...SQUARE_FRAME });
+      const partition = partitionOcr(sparseEntries, frozenFrame, frozenCrop);
 
-  it('should return all faces as visible when all are marked not visible and no crop provided', () => {
-    const faces = [createFace({ id: 'face-1', isVisible: false }), createFace({ id: 'face-2', isVisible: false })];
-    const result = checkFaceVisibility(faces, assetDimensions);
+      expect(partition.visible).toEqual([insideEntry]);
+      expect(partition.hidden).toEqual([outsideEntry, outsideEntry]);
+      expect(partition.visible[0]).toBe(insideEntry);
+      expect(partition.hidden[0]).toBe(outsideEntry);
+      expect(partition.hidden[1]).toBe(outsideEntry);
+      expect(partitionOcr(sparseEntries, frozenFrame)).toEqual({ visible: [insideEntry], hidden: [] });
+      expect(sparseEntries).toHaveLength(4);
+      expect(1 in sparseEntries).toBe(false);
+      expect(insideEntry.isVisible).toBe(false);
+      expect(outsideEntry.isVisible).toBe(true);
+    });
 
-    expect(result.visible).toHaveLength(2);
-    expect(result.hidden).toHaveLength(0);
-  });
+    test('marks non-finite dimensions hidden while keeping an infinite containing crop visible', () => {
+      const entry = buildOcr();
+      const unboundedCrop = { x1: 0, y1: 0, x2: Infinity, y2: Infinity };
+      expect(partitionOcr([entry], SQUARE_FRAME, unboundedCrop).visible).toEqual([entry]);
+      expect(partitionOcr([entry], { width: Infinity, height: 1000 }, unboundedCrop).hidden).toEqual([entry]);
+    });
 
-  it('should return empty visible array when all faces are already visible and no crop provided', () => {
-    const faces = [createFace({ id: 'face-1', isVisible: true }), createFace({ id: 'face-2', isVisible: true })];
-    const result = checkFaceVisibility(faces, assetDimensions);
+    test('restores only hidden OCR entries when no crop is supplied', () => {
+      const entries = [
+        buildOcr({ id: 'ocr-1', isVisible: true }),
+        buildOcr({ id: 'ocr-2', isVisible: false }),
+        buildOcr({ id: 'ocr-3', isVisible: false }),
+      ];
+      const partition = partitionOcr(entries, SQUARE_FRAME);
 
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(0);
-  });
+      expect(partition.visible.map((o) => o.id)).toEqual(['ocr-2', 'ocr-3']);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-  it('should return empty arrays when no faces provided', () => {
-    const result = checkFaceVisibility([], assetDimensions);
+    test('marks all OCR entries visible when all start hidden and no crop is active', () => {
+      const entries = [buildOcr({ id: 'ocr-1', isVisible: false }), buildOcr({ id: 'ocr-2', isVisible: false })];
+      const partition = partitionOcr(entries, SQUARE_FRAME);
+      expect(partition.visible).toHaveLength(2);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(0);
-  });
+    test('returns empty changes when all OCR entries are already visible and no crop is active', () => {
+      const entries = [buildOcr({ id: 'ocr-1', isVisible: true }), buildOcr({ id: 'ocr-2', isVisible: true })];
+      expect(partitionOcr(entries, SQUARE_FRAME)).toEqual({ visible: [], hidden: [] });
+    });
 
-  it('should mark face as visible when fully inside crop area', () => {
-    const faces = [createFace({ boundingBoxX1: 100, boundingBoxY1: 100, boundingBoxX2: 200, boundingBoxY2: 200 })];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
+    test('returns empty partitions for an empty OCR array', () =>
+      expect(partitionOcr([], SQUARE_FRAME)).toEqual({ visible: [], hidden: [] }));
 
-    const result = checkFaceVisibility(faces, assetDimensions, crop);
+    test('marks an OCR entry inside the crop as visible', () => {
+      const partition = partitionOcr([buildOcr()], SQUARE_FRAME, LEFT_HALF_CROP);
+      expect(partition.visible).toHaveLength(1);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(0);
-  });
+    test('marks an OCR entry outside the crop as hidden', () => {
+      const farBox = buildOcr({ x1: 0.8, y1: 0.8, x2: 0.9, y2: 0.8, x3: 0.9, y3: 0.9, x4: 0.8, y4: 0.9 });
+      const partition = partitionOcr([farBox], SQUARE_FRAME, LEFT_HALF_CROP);
+      expect(partition.visible).toHaveLength(0);
+      expect(partition.hidden).toHaveLength(1);
+    });
 
-  it('should mark face as hidden when fully outside crop area', () => {
-    const faces = [createFace({ boundingBoxX1: 600, boundingBoxY1: 600, boundingBoxX2: 700, boundingBoxY2: 700 })];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
+    test('marks an OCR entry with 50% crop overlap as visible', () => {
+      const partition = partitionOcr([buildOcr()], SQUARE_FRAME, { x1: 150, y1: 100, x2: 500, y2: 500 });
+      expect(partition.visible).toHaveLength(1);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-    const result = checkFaceVisibility(faces, assetDimensions, crop);
+    test('marks an OCR entry with 40% crop overlap as hidden', () => {
+      const partition = partitionOcr([buildOcr()], SQUARE_FRAME, { x1: 160, y1: 100, x2: 500, y2: 500 });
+      expect(partition.visible).toHaveLength(0);
+      expect(partition.hidden).toHaveLength(1);
+    });
 
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(1);
-  });
+    test('partitions multiple OCR entries across inside and outside regions', () => {
+      const entries = [
+        buildOcr({ id: 'ocr-inside' }),
+        buildOcr({ id: 'ocr-outside', x1: 0.8, y1: 0.8, x2: 0.9, y2: 0.8, x3: 0.9, y3: 0.9, x4: 0.8, y4: 0.9 }),
+      ];
+      const partition = partitionOcr(entries, SQUARE_FRAME, LEFT_HALF_CROP);
 
-  it('should mark face as visible when at least 50% overlaps with crop', () => {
-    // Face spans 100-200 (100px), crop starts at 150, so 50% overlap
-    const faces = [createFace({ boundingBoxX1: 100, boundingBoxY1: 100, boundingBoxX2: 200, boundingBoxY2: 200 })];
-    const crop = { x1: 150, y1: 100, x2: 500, y2: 500 };
+      expect(partition.visible.map((o) => o.id)).toEqual(['ocr-inside']);
+      expect(partition.hidden.map((o) => o.id)).toEqual(['ocr-outside']);
+    });
 
-    const result = checkFaceVisibility(faces, assetDimensions, crop);
+    test('uses the enclosing axis-aligned bounding box for rotated OCR polygons', () => {
+      const vertices = { x1: 0.15, y1: 0.1, x2: 0.2, y2: 0.15, x3: 0.15, y3: 0.2, x4: 0.1, y4: 0.15 };
+      const diamond = buildOcr({ id: 'rotated-box', ...vertices });
+      const partition = partitionOcr([diamond], SQUARE_FRAME, LEFT_HALF_CROP);
+      expect(partition.visible).toHaveLength(1);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(0);
-  });
+    test('scales normalized OCR boxes according to the provided asset dimensions', () => {
+      const partition = partitionOcr([buildOcr()], { width: 500, height: 500 }, { x1: 0, y1: 0, x2: 200, y2: 200 });
+      expect(partition.visible).toHaveLength(1);
+      expect(partition.hidden).toHaveLength(0);
+    });
 
-  it('should mark face as hidden when less than 50% overlaps with crop', () => {
-    // Face spans 100-200 (100px), crop starts at 160, so 40% overlap
-    const faces = [createFace({ boundingBoxX1: 100, boundingBoxY1: 100, boundingBoxX2: 200, boundingBoxY2: 200 })];
-    const crop = { x1: 160, y1: 100, x2: 500, y2: 500 };
+    test('partitions OCR entries by crop overlap regardless of prior isVisible values', () => {
+      const farCoords = { x1: 0.8, y1: 0.8, x2: 0.9, y2: 0.8, x3: 0.9, y3: 0.9, x4: 0.8, y4: 0.9 };
+      const entries = [
+        buildOcr({ id: 'ocr-inside-visible', isVisible: true }),
+        buildOcr({ id: 'ocr-inside-not-visible', isVisible: false }),
+        buildOcr({ id: 'ocr-outside-visible', ...farCoords, isVisible: true }),
+        buildOcr({ id: 'ocr-outside-not-visible', ...farCoords, isVisible: false }),
+      ];
+      const partition = partitionOcr(entries, SQUARE_FRAME, LEFT_HALF_CROP);
 
-    const result = checkFaceVisibility(faces, assetDimensions, crop);
+      expect(partition.visible.map((o) => o.id)).toEqual(['ocr-inside-visible', 'ocr-inside-not-visible']);
+      expect(partition.hidden.map((o) => o.id)).toEqual(['ocr-outside-visible', 'ocr-outside-not-visible']);
+    });
 
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(1);
-  });
+    test('handles mixed visibility states at 50% and 40% crop overlaps', () => {
+      const halfEntry = buildOcr({ id: 'ocr-partial-50', isVisible: true });
+      const underEntry = buildOcr({ id: 'ocr-partial-40', isVisible: false });
 
-  it('should correctly categorize multiple faces', () => {
-    const faces = [
-      createFace({ id: 'face-inside', boundingBoxX1: 100, boundingBoxY1: 100, boundingBoxX2: 200, boundingBoxY2: 200 }),
-      createFace({
-        id: 'face-outside',
-        boundingBoxX1: 800,
-        boundingBoxY1: 800,
-        boundingBoxX2: 900,
-        boundingBoxY2: 900,
-      }),
-      // face-partial: 400-500 overlaps with crop (100x100=10000 overlap, face is 200x200=40000, so 25% - hidden)
-      createFace({
-        id: 'face-partial',
-        boundingBoxX1: 400,
-        boundingBoxY1: 400,
-        boundingBoxX2: 600,
-        boundingBoxY2: 600,
-      }),
-    ];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
-
-    const result = checkFaceVisibility(faces, assetDimensions, crop);
-
-    // face-inside is fully visible, face-partial has 25% overlap (hidden), face-outside is fully hidden
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(2);
-    expect(result.visible.map((f) => f.id)).toContain('face-inside');
-    expect(result.hidden.map((f) => f.id)).toContain('face-partial');
-    expect(result.hidden.map((f) => f.id)).toContain('face-outside');
-  });
-
-  it('should handle face coordinates scaled to different image dimensions', () => {
-    // Face stored at 50-100 in a 500x500 image, scaled to 1000x1000 becomes 100-200
-    const faces = [
-      createFace({
-        boundingBoxX1: 50,
-        boundingBoxY1: 50,
-        boundingBoxX2: 100,
-        boundingBoxY2: 100,
-        imageWidth: 500,
-        imageHeight: 500,
-      }),
-    ];
-    const crop = { x1: 0, y1: 0, x2: 200, y2: 200 };
-
-    const result = checkFaceVisibility(faces, assetDimensions, crop);
-
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should categorize based on crop overlap when crop is provided, regardless of isVisible property', () => {
-    const faces = [
-      createFace({
-        id: 'face-inside-visible',
-        boundingBoxX1: 100,
-        boundingBoxY1: 100,
-        boundingBoxX2: 200,
-        boundingBoxY2: 200,
-        isVisible: true,
-      }),
-      createFace({
-        id: 'face-inside-not-visible',
-        boundingBoxX1: 250,
-        boundingBoxY1: 250,
-        boundingBoxX2: 350,
-        boundingBoxY2: 350,
-        isVisible: false,
-      }),
-      createFace({
-        id: 'face-outside-visible',
-        boundingBoxX1: 800,
-        boundingBoxY1: 800,
-        boundingBoxX2: 900,
-        boundingBoxY2: 900,
-        isVisible: true,
-      }),
-      createFace({
-        id: 'face-outside-not-visible',
-        boundingBoxX1: 700,
-        boundingBoxY1: 700,
-        boundingBoxX2: 800,
-        boundingBoxY2: 800,
-        isVisible: false,
-      }),
-    ];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
-
-    const result = checkFaceVisibility(faces, assetDimensions, crop);
-
-    // When crop is provided, only overlap matters, not isVisible property
-    expect(result.visible).toHaveLength(2);
-    expect(result.hidden).toHaveLength(2);
-    expect(result.visible.map((f) => f.id)).toContain('face-inside-visible');
-    expect(result.visible.map((f) => f.id)).toContain('face-inside-not-visible');
-    expect(result.hidden.map((f) => f.id)).toContain('face-outside-visible');
-    expect(result.hidden.map((f) => f.id)).toContain('face-outside-not-visible');
-  });
-
-  it('should handle mixed visibility states with partial overlap and crop', () => {
-    const faces = [
-      createFace({
-        id: 'face-partial-50',
-        boundingBoxX1: 100,
-        boundingBoxY1: 100,
-        boundingBoxX2: 200,
-        boundingBoxY2: 200,
-        isVisible: true,
-      }),
-      createFace({
-        id: 'face-partial-40',
-        boundingBoxX1: 100,
-        boundingBoxY1: 100,
-        boundingBoxX2: 200,
-        boundingBoxY2: 200,
-        isVisible: false,
-      }),
-    ];
-    const crop1 = { x1: 150, y1: 100, x2: 500, y2: 500 }; // 50% overlap
-    const crop2 = { x1: 160, y1: 100, x2: 500, y2: 500 }; // 40% overlap
-
-    const result1 = checkFaceVisibility([faces[0]], assetDimensions, crop1);
-    const result2 = checkFaceVisibility([faces[1]], assetDimensions, crop2);
-
-    // 50% overlap should be visible
-    expect(result1.visible).toHaveLength(1);
-    expect(result1.hidden).toHaveLength(0);
-
-    // 40% overlap should be hidden
-    expect(result2.visible).toHaveLength(0);
-    expect(result2.hidden).toHaveLength(1);
-  });
-});
-
-const createOcr = (
-  params: Partial<AssetOcrResponseDto & { isVisible: boolean }> = {},
-): AssetOcrResponseDto & { isVisible: boolean } => ({
-  id: 'ocr-id',
-  assetId: 'asset-id',
-  x1: 0.1,
-  y1: 0.1,
-  x2: 0.2,
-  y2: 0.1,
-  x3: 0.2,
-  y3: 0.2,
-  x4: 0.1,
-  y4: 0.2,
-  boxScore: 0.9,
-  textScore: 0.9,
-  text: 'Sample Text',
-  isVisible: true,
-  ...params,
-});
-
-describe('checkOcrVisibility', () => {
-  const assetDimensions = { width: 1000, height: 1000 };
-
-  it.each([149.9999999999, 150, 150.0000000001])('keeps the exact half-overlap boundary at %s', (x1) => {
-    const ocr = createOcr();
-    const result = checkOcrVisibility([ocr], assetDimensions, { x1, y1: 100, x2: 500, y2: 500 });
-    expect(result).toEqual(x1 <= 150 ? { visible: [ocr], hidden: [] } : { visible: [], hidden: [ocr] });
-  });
-
-  it.each([{ x1: 0.1, x2: 0.1, x3: 0.1, x4: 0.1 }, { x1: NaN }, { x2: Infinity }])(
-    'keeps undefined OCR areas hidden: %j',
-    (params) => {
-      const ocr = createOcr(params);
-      expect(checkOcrVisibility([ocr], assetDimensions, { x1: 0, y1: 0, x2: 500, y2: 500 })).toEqual({
-        visible: [],
-        hidden: [ocr],
+      expect(partitionOcr([halfEntry], SQUARE_FRAME, { x1: 150, y1: 100, x2: 500, y2: 500 })).toEqual({
+        visible: [halfEntry],
+        hidden: [],
       });
-    },
-  );
-
-  it('partitions sparse frozen inputs in order with original references and all DTO fields', () => {
-    const inside = Object.freeze(createOcr({ isVisible: false, text: 'Original text', boxScore: 0.7 }));
-    const outside = Object.freeze(createOcr({ x1: 0.6, x2: 0.7, x3: 0.7, x4: 0.6 }));
-    const ocrs = [outside, inside, outside, inside];
-    delete ocrs[1];
-    Object.freeze(ocrs);
-    const crop = Object.freeze({ x1: 0, y1: 0, x2: 500, y2: 500 });
-    const dimensions = Object.freeze({ ...assetDimensions });
-    const result = checkOcrVisibility(ocrs, dimensions, crop);
-    expect(result.visible).toEqual([inside]);
-    expect(result.hidden).toEqual([outside, outside]);
-    expect(result.visible[0]).toBe(inside);
-    expect(result.hidden[0]).toBe(outside);
-    expect(result.hidden[1]).toBe(outside);
-    expect(checkOcrVisibility(ocrs, dimensions)).toEqual({ visible: [inside], hidden: [] });
-    expect(ocrs).toHaveLength(4);
-    expect(1 in ocrs).toBe(false);
-    expect(inside.isVisible).toBe(false);
-    expect(outside.isVisible).toBe(true);
-  });
-
-  it('keeps non-finite target dimensions hidden and an infinite containing crop visible', () => {
-    const ocr = createOcr();
-    const crop = { x1: 0, y1: 0, x2: Infinity, y2: Infinity };
-    expect(checkOcrVisibility([ocr], assetDimensions, crop).visible).toEqual([ocr]);
-    expect(checkOcrVisibility([ocr], { width: Infinity, height: 1000 }, crop).hidden).toEqual([ocr]);
-  });
-
-  it('should return only non-visible OCR entries when no crop is provided', () => {
-    const ocrs = [
-      createOcr({ id: 'ocr-1', isVisible: true }),
-      createOcr({ id: 'ocr-2', isVisible: false }),
-      createOcr({ id: 'ocr-3', isVisible: false }),
-    ];
-    const result = checkOcrVisibility(ocrs, assetDimensions);
-
-    expect(result.visible).toHaveLength(2);
-    expect(result.hidden).toHaveLength(0);
-    expect(result.visible.map((o) => o.id)).toEqual(['ocr-2', 'ocr-3']);
-  });
-
-  it('should return all OCR entries as visible when all are marked not visible and no crop provided', () => {
-    const ocrs = [createOcr({ id: 'ocr-1', isVisible: false }), createOcr({ id: 'ocr-2', isVisible: false })];
-    const result = checkOcrVisibility(ocrs, assetDimensions);
-
-    expect(result.visible).toHaveLength(2);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should return empty visible array when all OCR entries are already visible and no crop provided', () => {
-    const ocrs = [createOcr({ id: 'ocr-1', isVisible: true }), createOcr({ id: 'ocr-2', isVisible: true })];
-    const result = checkOcrVisibility(ocrs, assetDimensions);
-
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should return empty arrays when no OCR entries provided', () => {
-    const result = checkOcrVisibility([], assetDimensions);
-
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should mark OCR as visible when fully inside crop area', () => {
-    // OCR box at normalized coords 0.1-0.2 = 100-200px in 1000x1000 image
-    const ocrs = [createOcr()];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
-
-    const result = checkOcrVisibility(ocrs, assetDimensions, crop);
-
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should mark OCR as hidden when fully outside crop area', () => {
-    // OCR box at normalized coords 0.8-0.9 = 800-900px
-    const ocrs = [createOcr({ x1: 0.8, y1: 0.8, x2: 0.9, y2: 0.8, x3: 0.9, y3: 0.9, x4: 0.8, y4: 0.9 })];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
-
-    const result = checkOcrVisibility(ocrs, assetDimensions, crop);
-
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(1);
-  });
-
-  it('should mark OCR as visible when at least 50% overlaps with crop', () => {
-    // OCR at 100-200px (0.1-0.2 normalized), crop starts at 150
-    const ocrs = [createOcr()];
-    const crop = { x1: 150, y1: 100, x2: 500, y2: 500 };
-
-    const result = checkOcrVisibility(ocrs, assetDimensions, crop);
-
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should mark OCR as hidden when less than 50% overlaps with crop', () => {
-    // OCR at 100-200px, crop starts at 160 = 40% overlap
-    const ocrs = [createOcr()];
-    const crop = { x1: 160, y1: 100, x2: 500, y2: 500 };
-
-    const result = checkOcrVisibility(ocrs, assetDimensions, crop);
-
-    expect(result.visible).toHaveLength(0);
-    expect(result.hidden).toHaveLength(1);
-  });
-
-  it('should correctly categorize multiple OCR entries', () => {
-    const ocrs = [
-      createOcr({ id: 'ocr-inside', x1: 0.1, y1: 0.1, x2: 0.2, y2: 0.1, x3: 0.2, y3: 0.2, x4: 0.1, y4: 0.2 }),
-      createOcr({ id: 'ocr-outside', x1: 0.8, y1: 0.8, x2: 0.9, y2: 0.8, x3: 0.9, y3: 0.9, x4: 0.8, y4: 0.9 }),
-    ];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
-
-    const result = checkOcrVisibility(ocrs, assetDimensions, crop);
-
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(1);
-    expect(result.visible[0].id).toBe('ocr-inside');
-    expect(result.hidden[0].id).toBe('ocr-outside');
-  });
-
-  it('should handle rotated/skewed OCR polygons by using bounding box', () => {
-    // Rotated rectangle - the function should compute the bounding box correctly
-    const ocrs = [
-      createOcr({
-        id: 'ocr-rotated',
-        x1: 0.15,
-        y1: 0.1, // top
-        x2: 0.2,
-        y2: 0.15, // right
-        x3: 0.15,
-        y3: 0.2, // bottom
-        x4: 0.1,
-        y4: 0.15, // left
-      }),
-    ];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
-
-    const result = checkOcrVisibility(ocrs, assetDimensions, crop);
-
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should handle different asset dimensions', () => {
-    const smallDimensions = { width: 500, height: 500 };
-    // OCR at 0.1-0.2 normalized = 50-100px in 500x500 image
-    const ocrs = [createOcr()];
-    const crop = { x1: 0, y1: 0, x2: 200, y2: 200 };
-
-    const result = checkOcrVisibility(ocrs, smallDimensions, crop);
-
-    expect(result.visible).toHaveLength(1);
-    expect(result.hidden).toHaveLength(0);
-  });
-
-  it('should categorize based on crop overlap when crop is provided, regardless of isVisible property', () => {
-    const ocrs = [
-      createOcr({ id: 'ocr-inside-visible', isVisible: true }), // Inside crop, already visible
-      createOcr({ id: 'ocr-inside-not-visible', isVisible: false }), // Inside crop, not visible
-      createOcr({
-        id: 'ocr-outside-visible',
-        x1: 0.8,
-        y1: 0.8,
-        x2: 0.9,
-        y2: 0.8,
-        x3: 0.9,
-        y3: 0.9,
-        x4: 0.8,
-        y4: 0.9,
-        isVisible: true,
-      }), // Outside crop, already visible
-      createOcr({
-        id: 'ocr-outside-not-visible',
-        x1: 0.8,
-        y1: 0.8,
-        x2: 0.9,
-        y2: 0.8,
-        x3: 0.9,
-        y3: 0.9,
-        x4: 0.8,
-        y4: 0.9,
-        isVisible: false,
-      }), // Outside crop, not visible
-    ];
-    const crop = { x1: 0, y1: 0, x2: 500, y2: 500 };
-
-    const result = checkOcrVisibility(ocrs, assetDimensions, crop);
-
-    // When crop is provided, only overlap matters, not isVisible property
-    expect(result.visible).toHaveLength(2);
-    expect(result.hidden).toHaveLength(2);
-    expect(result.visible.map((o) => o.id)).toContain('ocr-inside-visible');
-    expect(result.visible.map((o) => o.id)).toContain('ocr-inside-not-visible');
-    expect(result.hidden.map((o) => o.id)).toContain('ocr-outside-visible');
-    expect(result.hidden.map((o) => o.id)).toContain('ocr-outside-not-visible');
-  });
-
-  it('should handle mixed visibility states with partial overlap and crop', () => {
-    const ocrs = [
-      createOcr({ id: 'ocr-partial-50', isVisible: true }), // 50% overlap
-      createOcr({ id: 'ocr-partial-40', isVisible: false }), // 40% overlap
-    ];
-    const crop1 = { x1: 150, y1: 100, x2: 500, y2: 500 }; // 50% overlap
-    const crop2 = { x1: 160, y1: 100, x2: 500, y2: 500 }; // 40% overlap
-
-    const result1 = checkOcrVisibility([ocrs[0]], assetDimensions, crop1);
-    const result2 = checkOcrVisibility([ocrs[1]], assetDimensions, crop2);
-
-    // 50% overlap should be visible
-    expect(result1.visible).toHaveLength(1);
-    expect(result1.hidden).toHaveLength(0);
-
-    // 40% overlap should be hidden
-    expect(result2.visible).toHaveLength(0);
-    expect(result2.hidden).toHaveLength(1);
+      expect(partitionOcr([underEntry], SQUARE_FRAME, { x1: 160, y1: 100, x2: 500, y2: 500 })).toEqual({
+        visible: [],
+        hidden: [underEntry],
+      });
+    });
   });
 });

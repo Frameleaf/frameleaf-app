@@ -5,41 +5,51 @@ import { PluginService } from 'src/services/plugin.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, automock, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(PluginController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(PluginService);
+function createPluginHarness() {
+  const pluginService = mockBaseService(PluginService);
+  let context: ControllerContext;
 
-  beforeAll(async () => {
-    ctx = await controllerSetup(PluginController, [
-      { provide: PluginService, useValue: service },
+  const init = async () => {
+    context = await controllerSetup(PluginController, [
+      { provide: PluginService, useValue: pluginService },
       { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
     ]);
-    return () => ctx.close();
+  };
+
+  const dispose = () => context.close();
+  const reset = () => {
+    pluginService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
+
+  return { client, dispose, init, pluginService, reset };
+}
+
+describe('PluginController', () => {
+  const harness = createPluginHarness();
+  const authHeader = 'Bearer token';
+
+  beforeAll(async () => {
+    await harness.init();
+    return () => harness.dispose();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    ctx.reset();
+    harness.reset();
   });
 
-  describe('GET /plugins', () => {
-    it(`should require id to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get(`/plugins`)
-        .query({ id: 'invalid' })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
+  it('rejects non-UUID id query parameter on GET /plugins', async () => {
+    const response = await harness.client().get('/plugins').query({ id: 'invalid' }).set('Authorization', authHeader);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
   });
 
-  describe('GET /plugins/:id', () => {
-    it(`should require id to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get(`/plugins/invalid`)
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
+  it('rejects non-UUID id path parameter on GET /plugins/:id', async () => {
+    const response = await harness.client().get('/plugins/invalid').set('Authorization', authHeader);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
   });
 });

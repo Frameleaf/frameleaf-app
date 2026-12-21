@@ -18,6 +18,8 @@ export type PendingAssetMove = {
   currentPath: string | null;
 };
 
+const ASSET_PATH_TYPES: readonly string[] = [...Object.values(AssetPathType), ...Object.values(AssetFileType)];
+
 @Injectable()
 export class MoveRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -51,46 +53,50 @@ export class MoveRepository {
   }
 
   /**
-   * FL-179: the assets' storage moves that are recorded but not finished, for the nightly retry, with
-   * where the asset records the file now (`currentPath`; null when the asset is gone).
+   * Lists recorded but unfinished asset storage moves alongside each asset's live path
+   * (`currentPath`, or null if the asset no longer exists) for scheduled retries.
    */
   async getPendingAssetMoves(): Promise<PendingAssetMove[]> {
-    const types = [...Object.values(AssetPathType), ...Object.values(AssetFileType)];
+    const pathTypes = [...ASSET_PATH_TYPES];
     const { rows } = await sql<PendingAssetMove>`
       SELECT
-        move.id,
-        move."entityId",
-        move."pathType",
-        move."oldPath",
-        move."newPath",
-        asset.id IS NOT NULL AS "assetExists",
-        coalesce(asset."isExternal", false) AS "isExternal",
-        asset."originalPath",
+        m.id,
+        m."entityId",
+        m."pathType",
+        m."oldPath",
+        m."newPath",
+        a.id IS NOT NULL AS "assetExists",
+        coalesce(a."isExternal", false) AS "isExternal",
+        a."originalPath",
         CASE
-          WHEN move."pathType" = ${AssetPathType.Original} THEN asset."originalPath"
+          WHEN m."pathType" = ${AssetPathType.Original} THEN a."originalPath"
           ELSE (
-            SELECT file.path FROM public.asset_file file
-            WHERE file."assetId" = asset.id AND file.type::text = move."pathType" AND file."isEdited" = false
+            SELECT af.path
+            FROM public.asset_file af
+            WHERE af."assetId" = a.id
+              AND af.type::text = m."pathType"
+              AND af."isEdited" = false
           )
         END AS "currentPath"
-      FROM public.move_history move
-      LEFT JOIN public.asset asset ON asset.id = move."entityId"
-      WHERE move."pathType" = ANY(${types}::text[])
+      FROM public.move_history m
+      LEFT JOIN public.asset a ON a.id = m."entityId"
+      WHERE m."pathType" = ANY(${pathTypes}::text[])
     `.execute(this.db);
+
     return rows;
   }
 
   /**
-   * FL-179: forgets recorded moves that can never finish, each only while it still names the paths it
-   * was judged by; a record re-targeted since is kept.
+   * Removes uncompletable move records only when their recorded source and target paths still match
+   * the evaluated snapshot, preserving any move re-targeted concurrently.
    */
   async deleteMoves(moves: Array<{ id: string; oldPath: string; newPath: string }>): Promise<void> {
-    for (const { id, oldPath, newPath } of moves) {
+    for (const entry of moves) {
       await this.db
         .deleteFrom('move_history')
-        .where('id', '=', id)
-        .where('oldPath', '=', oldPath)
-        .where('newPath', '=', newPath)
+        .where('id', '=', entry.id)
+        .where('oldPath', '=', entry.oldPath)
+        .where('newPath', '=', entry.newPath)
         .execute();
     }
   }

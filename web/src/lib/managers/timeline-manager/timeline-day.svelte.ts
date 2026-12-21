@@ -8,129 +8,103 @@ import type { TimelineMonth } from './timeline-month.svelte';
 import type { Direction, MoveAsset, TimelineAsset } from './types';
 import { ViewerAsset } from './viewer-asset.svelte';
 
-const {
-  TIMELINE: { INTERSECTION_EXPAND_TOP, INTERSECTION_EXPAND_BOTTOM },
-} = TUNABLES;
+const EXPAND_TOP = TUNABLES.TIMELINE.INTERSECTION_EXPAND_TOP;
+const EXPAND_BOTTOM = TUNABLES.TIMELINE.INTERSECTION_EXPAND_BOTTOM;
 
-function lowerBound(assets: ViewerAsset[], target: number, key: (pos: CommonPosition) => number): number {
-  let lo = 0;
-  let hi = assets.length;
-  while (lo < hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    if (key(assets[mid].position!) < target) {
-      lo = mid + 1;
+function findFirstIndexAtOrAfter(
+  assets: ViewerAsset[],
+  threshold: number,
+  coord: (position: CommonPosition) => number,
+): number {
+  let left = 0;
+  let right = assets.length;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    if (coord(assets[mid].position!) < threshold) {
+      left = mid + 1;
     } else {
-      hi = mid;
+      right = mid;
     }
   }
-  return lo;
+  return left;
 }
 
 export class TimelineDay {
-  readonly timelineMonth: TimelineMonth;
-  readonly index: number;
-  readonly groupTitle: string;
-  readonly day: number;
-  readonly dateType: TimeBucketDateType;
   viewerAssets: ViewerAsset[] = $state([]);
-
-  height = $state(0);
-  width = $state(0);
-
-  // Assets in or near the viewport; active assets should be added to the DOM.
   activeViewerAssets: ViewerAsset[] = $state([]);
   isInOrNearViewport = $state(false);
 
-  #top: number = $state(0);
-  #start: number = $state(0);
-  #row = $state(0);
-  #col = $state(0);
-  #deferredLayout = false;
+  height = $state(0);
+  width = $state(0);
+  top = $state(0);
+  start = $state(0);
+  row = $state(0);
+  col = $state(0);
+  deferredLayout = false;
 
   constructor(
-    timelineMonth: TimelineMonth,
-    index: number,
-    day: number,
-    groupTitle: string,
-    dateType: TimeBucketDateType,
-  ) {
-    this.index = index;
-    this.timelineMonth = timelineMonth;
-    this.day = day;
-    this.groupTitle = groupTitle;
-    this.dateType = dateType;
+    readonly timelineMonth: TimelineMonth,
+    readonly index: number,
+    readonly day: number,
+    readonly groupTitle: string,
+    readonly dateType: TimeBucketDateType,
+  ) {}
+
+  get absoluteTimelineDayTop(): number {
+    return this.timelineMonth.top + this.top;
   }
 
-  get top() {
-    return this.#top;
+  /** Distinct non-empty city names present in this day, in asset order. */
+  get cities(): string[] {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const entry of this.viewerAssets) {
+      const city = entry.asset?.city;
+      if (city && !seen.has(city)) {
+        seen.add(city);
+        list.push(city);
+      }
+    }
+    return list;
   }
 
-  set top(value: number) {
-    this.#top = value;
+  /** Extra vertical header allowance on mobile when a day displays a places line or dates-to-check subtitle. */
+  get headerExtra(): number {
+    const manager = this.timelineMonth.timelineManager;
+    const perDayHeader = manager.dayRows && manager.grouping === 'days' && manager.placeLineHeight > 0;
+    return perDayHeader && (this.cities.length > 0 || this.timelineMonth.toCheck) ? manager.placeLineHeight : 0;
   }
 
-  get start() {
-    return this.#start;
+  sortAssets(sortOrder: AssetOrder = AssetOrder.Desc): void {
+    const ascending = sortOrder === AssetOrder.Asc;
+    this.viewerAssets.sort((a, b) => plainDateTimeCompare(ascending, a.asset.fileCreatedAt, b.asset.fileCreatedAt));
   }
 
-  set start(value: number) {
-    this.#start = value;
-  }
-
-  get row() {
-    return this.#row;
-  }
-
-  set row(value: number) {
-    this.#row = value;
-  }
-
-  get col() {
-    return this.#col;
-  }
-
-  set col(value: number) {
-    this.#col = value;
-  }
-
-  get deferredLayout() {
-    return this.#deferredLayout;
-  }
-
-  set deferredLayout(value: boolean) {
-    this.#deferredLayout = value;
-  }
-
-  sortAssets(sortOrder: AssetOrder = AssetOrder.Desc) {
-    const sortFn = plainDateTimeCompare.bind(undefined, sortOrder === AssetOrder.Asc);
-    this.viewerAssets.sort((a, b) => sortFn(a.asset.fileCreatedAt, b.asset.fileCreatedAt));
-  }
-
-  getFirstAsset() {
+  getFirstAsset(): TimelineAsset | undefined {
     return this.viewerAssets[0]?.asset;
   }
 
-  *assetsIterator(options: { startAsset?: TimelineAsset; direction?: Direction } = {}) {
-    const isEarlier = (options?.direction ?? 'earlier') === 'earlier';
-    let assetIndex = options?.startAsset
-      ? this.viewerAssets.findIndex((viewerAsset) => viewerAsset.asset.id === options.startAsset!.id)
-      : isEarlier
+  getAssets(): TimelineAsset[] {
+    return this.viewerAssets.map((entry) => entry.asset);
+  }
+
+  *assetsIterator(options: { startAsset?: TimelineAsset; direction?: Direction } = {}): Generator<TimelineAsset> {
+    const forward = (options.direction ?? 'earlier') === 'earlier';
+    let cursor = options.startAsset
+      ? this.viewerAssets.findIndex((entry) => entry.asset.id === options.startAsset!.id)
+      : forward
         ? 0
         : this.viewerAssets.length - 1;
 
-    while (assetIndex >= 0 && assetIndex < this.viewerAssets.length) {
-      const viewerAsset = this.viewerAssets[assetIndex];
-      yield viewerAsset.asset;
-      assetIndex += isEarlier ? 1 : -1;
+    const step = forward ? 1 : -1;
+    while (cursor >= 0 && cursor < this.viewerAssets.length) {
+      yield this.viewerAssets[cursor].asset;
+      cursor += step;
     }
   }
 
-  getAssets() {
-    return this.viewerAssets.map((viewerAsset) => viewerAsset.asset);
-  }
-
   runAssetCallback(ids: Set<string>, callback: (asset: TimelineAsset) => void | { remove?: boolean }) {
-    const unprocessedIds = new Set<string>(ids);
+    const unprocessedIds = new Set(ids);
     const processedIds = new Set<string>();
     const moveAssets: MoveAsset[] = [];
     let changedGeometry = false;
@@ -139,78 +113,82 @@ export class TimelineDay {
       return { moveAssets, processedIds, unprocessedIds, changedGeometry };
     }
 
-    const headerExtraBefore = this.headerExtra;
-    for (let index = this.viewerAssets.length - 1; index >= 0; index--) {
-      const { id: assetId, asset } = this.viewerAssets[index];
+    const manager = this.timelineMonth.timelineManager;
+    const tracksDates = !manager.ordered && !this.timelineMonth.toCheck;
+    const initialHeaderExtra = this.headerExtra;
+
+    for (let i = this.viewerAssets.length - 1; i >= 0; i--) {
+      const { id: assetId, asset } = this.viewerAssets[i];
       if (!ids.has(assetId)) {
         continue;
       }
 
-      const oldTime = { ...getOrderingDate(asset, this.dateType) };
-      const oldGroupDay = getTimelineGroupDay(asset, this.dateType);
-      const callbackResult = callback(asset);
-      let remove = (callbackResult as { remove?: boolean } | undefined)?.remove ?? false;
-      const newTime = getOrderingDate(asset, this.dateType);
-      // A flat order (S-15) is not grouped by date: a new date moves nothing. Nor are the dates to
-      // check (FL-1410): only the server knows whether a new date is right, and the refresh reads it.
-      const dated = !this.timelineMonth.timelineManager.ordered && !this.timelineMonth.toCheck;
-      // FL-936: 1 January 1970, the year 1970 and the 1970s are one instant but three groups
-      const newGroupDay = getTimelineGroupDay(asset, this.dateType);
-      if (
-        dated &&
-        (oldTime.year !== newTime.year ||
-          oldTime.month !== newTime.month ||
-          oldTime.day !== newTime.day ||
-          oldGroupDay !== newGroupDay)
-      ) {
-        const { year, month, day } = newTime;
-        remove = true;
-        moveAssets.push({ asset, date: { year, month, day } });
+      const prevDate = { ...getOrderingDate(asset, this.dateType) };
+      const prevGroupDay = getTimelineGroupDay(asset, this.dateType);
+      const outcome = callback(asset);
+      let shouldRemove = Boolean(outcome?.remove);
+
+      if (tracksDates) {
+        const nextDate = getOrderingDate(asset, this.dateType);
+        const nextGroupDay = getTimelineGroupDay(asset, this.dateType);
+        if (
+          prevDate.year !== nextDate.year ||
+          prevDate.month !== nextDate.month ||
+          prevDate.day !== nextDate.day ||
+          prevGroupDay !== nextGroupDay
+        ) {
+          shouldRemove = true;
+          moveAssets.push({ asset, date: { year: nextDate.year, month: nextDate.month, day: nextDate.day } });
+        }
       }
+
       unprocessedIds.delete(assetId);
       processedIds.add(assetId);
-      if (remove || this.timelineMonth.timelineManager.isExcluded(asset)) {
-        this.viewerAssets.splice(index, 1);
+
+      if (shouldRemove || manager.isExcluded(asset)) {
+        this.viewerAssets.splice(i, 1);
         changedGeometry = true;
       }
     }
-    // FL-1392: a day that gains its first place, or loses its last, changes its header's height on phones.
-    changedGeometry ||= this.headerExtra !== headerExtraBefore;
+
+    if (this.headerExtra !== initialHeaderExtra) {
+      changedGeometry = true;
+    }
+
     return { moveAssets, processedIds, unprocessedIds, changedGeometry };
   }
 
-  layout(options: CommonLayoutOptions, noDefer: boolean) {
-    if (!noDefer && !this.timelineMonth.isInOrNearViewport && !this.timelineMonth.timelineManager.isScrollingOnLoad) {
-      this.#deferredLayout = true;
+  layout(options: CommonLayoutOptions, noDefer: boolean): void {
+    const manager = this.timelineMonth.timelineManager;
+    if (!noDefer && !this.timelineMonth.isInOrNearViewport && !manager.isScrollingOnLoad) {
+      this.deferredLayout = true;
       return;
     }
-    const manager = this.timelineMonth.timelineManager;
+
     if (manager.cells) {
-      // FL-1398: Browse and Work grouped by day, each day a cell grid of its own.
       const grid = cellGrid(this.viewerAssets.length, manager.viewportWidth, manager.cells);
       this.width = grid.width;
       this.height = grid.height;
-      for (const [index, viewerAsset] of this.viewerAssets.entries()) {
-        viewerAsset.position = grid.position(index);
+      for (let i = 0; i < this.viewerAssets.length; i++) {
+        this.viewerAssets[i].position = grid.position(i);
       }
       this.updateAssetBoundaries();
       return;
     }
-    const assets = this.viewerAssets.map((viewerAsset) => viewerAsset.asset!);
+
+    const assets = this.viewerAssets.map((entry) => entry.asset);
     const geometry = getJustifiedLayoutFromAssets(assets, options);
     this.width = geometry.containerWidth;
     this.height = assets.length === 0 ? 0 : geometry.containerHeight;
-    // TODO: lazily get positions instead of loading them all here
     for (let i = 0; i < this.viewerAssets.length; i++) {
       this.viewerAssets[i].position = geometry.getPosition(i);
     }
     this.updateAssetBoundaries();
   }
 
-  updateAssetBoundaries() {
-    const manager = this.timelineMonth.timelineManager;
-    const visibleWindow = manager.visibleWindow;
-    if (this.viewerAssets.length === 0 || !this.viewerAssets[0].position) {
+  updateAssetBoundaries(): void {
+    const assets = this.viewerAssets;
+    if (assets.length === 0 || !assets[0].position) {
       if (this.activeViewerAssets.length > 0) {
         this.activeViewerAssets = [];
       }
@@ -218,41 +196,31 @@ export class TimelineDay {
       return;
     }
 
-    const dayOffset = this.absoluteTimelineDayTop;
-    const headerHeight = manager.headerHeight;
-    const expandedTop = visibleWindow.top - headerHeight - INTERSECTION_EXPAND_TOP - dayOffset;
-    const expandedBottom = visibleWindow.bottom + headerHeight + INTERSECTION_EXPAND_BOTTOM - dayOffset;
-
-    const first = lowerBound(this.viewerAssets, expandedTop, (p) => p.top + p.height);
-    const last = lowerBound(this.viewerAssets, expandedBottom, (p) => p.top) - 1;
-
-    const hasActive = last >= first && first < this.viewerAssets.length;
-    const active = this.activeViewerAssets;
-    const count = hasActive ? last - first + 1 : 0;
-    if (active.length !== count || active.some((asset, index) => asset !== this.viewerAssets[first + index])) {
-      this.activeViewerAssets = hasActive ? this.viewerAssets.slice(first, last + 1) : [];
-    }
-    this.isInOrNearViewport = hasActive;
-  }
-
-  /** The day's places, in the order its photos show them; its header names them (FL-1392). */
-  get cities(): string[] {
-    return [...new Set(this.viewerAssets.map(({ asset }) => asset?.city).filter((city): city is string => !!city))];
-  }
-
-  /**
-   * Phones: how much taller this day's header is, for the line that names its places. The layout
-   * puts the day's top this far down, so its rows sit where every position sum expects them
-   * (`top` + the header height), and the header is drawn from this far above `top`.
-   */
-  get headerExtra(): number {
     const manager = this.timelineMonth.timelineManager;
-    const perDay = manager.dayRows && manager.grouping === 'days' && manager.placeLineHeight > 0;
-    // FL-1410: the dates to check say why they wait on that line ("The camera's clock was wrong")
-    return perDay && (this.cities.length > 0 || this.timelineMonth.toCheck) ? manager.placeLineHeight : 0;
-  }
+    const { top: winTop, bottom: winBottom } = manager.visibleWindow;
+    const offset = this.absoluteTimelineDayTop;
+    const header = manager.headerHeight;
+    const minVisible = winTop - header - EXPAND_TOP - offset;
+    const maxVisible = winBottom + header + EXPAND_BOTTOM - offset;
 
-  get absoluteTimelineDayTop() {
-    return this.timelineMonth.top + this.#top;
+    const startIdx = findFirstIndexAtOrAfter(assets, minVisible, (pos) => pos.top + pos.height);
+    const endIdx = findFirstIndexAtOrAfter(assets, maxVisible, (pos) => pos.top) - 1;
+    const visibleCount = endIdx >= startIdx && startIdx < assets.length ? endIdx - startIdx + 1 : 0;
+
+    const current = this.activeViewerAssets;
+    let sameSlice = current.length === visibleCount;
+    if (sameSlice) {
+      for (let i = 0; i < visibleCount; i++) {
+        if (current[i] !== assets[startIdx + i]) {
+          sameSlice = false;
+          break;
+        }
+      }
+    }
+
+    if (!sameSlice) {
+      this.activeViewerAssets = visibleCount > 0 ? assets.slice(startIdx, startIdx + visibleCount) : [];
+    }
+    this.isInOrNearViewport = visibleCount > 0;
   }
 }

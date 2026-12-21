@@ -1,14 +1,14 @@
 <script lang="ts">
-  // A modal holding private content in an iframe, mounted through the shared modal manager, for the
-  // session-lock specs (the Locked lock must clear it). It stands in for the retired email template preview.
+  // Fixture modal embedding private HTML in an iframe through the shared modal manager
+  // so session-lock tests can verify that locking clears active private previews.
   import { Modal, ModalBody } from '@frameleaf/ui';
 
-  interface Props {
+  type Props = {
     html: string;
     onClose: () => void;
-  }
+  };
 
-  let { html, onClose }: Props = $props();
+  const { html, onClose }: Props = $props();
 </script>
 
 <Modal title="Private preview" {onClose} size="giant">

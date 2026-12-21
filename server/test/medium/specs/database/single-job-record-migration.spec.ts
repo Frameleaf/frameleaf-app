@@ -14,7 +14,7 @@ const BEFORE = '1793930000000-AssetPaletteContentRevision';
 
 /** FL-1265: an install upgraded mid-flight keeps its waiting and held work and the counts of finished runs. */
 describe('SingleJobRecord migration', () => {
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   const prefix = `frameleaf_migration_${randomUUID().replaceAll('-', '')}`;
   const template = `${prefix}_before`;
   const databases: string[] = [];

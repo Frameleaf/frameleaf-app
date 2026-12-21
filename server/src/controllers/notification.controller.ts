@@ -17,7 +17,11 @@ import { NotificationService } from 'src/services/notification.service.js';
 @ApiTags(ApiTag.Notifications)
 @Controller('notifications')
 export class NotificationController {
-  constructor(private service: NotificationService) {}
+  constructor(private readonly notificationService: NotificationService) {}
+
+  // ---------------------------------------------------------------------------
+  // Collection & Bulk Operations
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.NotificationRead })
@@ -26,8 +30,8 @@ export class NotificationController {
     description: 'Retrieve a list of notifications.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getNotifications(@Auth() auth: AuthDto, @Query() dto: NotificationSearchDto): Promise<NotificationDto[]> {
-    return this.service.search(auth, dto);
+  getNotifications(@Auth() auth: AuthDto, @Query() query: NotificationSearchDto): Promise<NotificationDto[]> {
+    return this.notificationService.search(auth, query);
   }
 
   @Put()
@@ -38,8 +42,8 @@ export class NotificationController {
     description: 'Update a list of notifications. Allows to bulk-set the read status of notifications.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  updateNotifications(@Auth() auth: AuthDto, @Body() dto: NotificationUpdateAllDto): Promise<void> {
-    return this.service.updateAll(auth, dto);
+  updateNotifications(@Auth() auth: AuthDto, @Body() body: NotificationUpdateAllDto): Promise<void> {
+    return this.notificationService.updateAll(auth, body);
   }
 
   @Delete()
@@ -50,9 +54,13 @@ export class NotificationController {
     description: 'Delete a list of notifications at once.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteNotifications(@Auth() auth: AuthDto, @Body() dto: NotificationDeleteAllDto): Promise<void> {
-    return this.service.deleteAll(auth, dto);
+  deleteNotifications(@Auth() auth: AuthDto, @Body() body: NotificationDeleteAllDto): Promise<void> {
+    return this.notificationService.deleteAll(auth, body);
   }
+
+  // ---------------------------------------------------------------------------
+  // Single Notification Operations
+  // ---------------------------------------------------------------------------
 
   @Get(':id')
   @Authenticated({ permission: Permission.NotificationRead })
@@ -61,8 +69,8 @@ export class NotificationController {
     description: 'Retrieve a specific notification identified by id.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getNotification(@Auth() auth: AuthDto, @Param() { id }: NotificationIdParamDto): Promise<NotificationDto> {
-    return this.service.get(auth, id);
+  getNotification(@Auth() auth: AuthDto, @Param() params: NotificationIdParamDto): Promise<NotificationDto> {
+    return this.notificationService.get(auth, params.id);
   }
 
   @Put(':id')
@@ -74,10 +82,10 @@ export class NotificationController {
   })
   updateNotification(
     @Auth() auth: AuthDto,
-    @Param() { id }: NotificationIdParamDto,
-    @Body() dto: NotificationUpdateDto,
+    @Param() params: NotificationIdParamDto,
+    @Body() body: NotificationUpdateDto,
   ): Promise<NotificationDto> {
-    return this.service.update(auth, id, dto);
+    return this.notificationService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -88,7 +96,7 @@ export class NotificationController {
     description: 'Delete a specific notification.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteNotification(@Auth() auth: AuthDto, @Param() { id }: NotificationIdParamDto): Promise<void> {
-    return this.service.delete(auth, id);
+  deleteNotification(@Auth() auth: AuthDto, @Param() params: NotificationIdParamDto): Promise<void> {
+    return this.notificationService.delete(auth, params.id);
   }
 }

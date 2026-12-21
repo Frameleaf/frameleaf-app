@@ -16,7 +16,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags('Plugins')
 @Controller('plugins')
 export class PluginController {
-  constructor(private service: PluginService) {}
+  constructor(private readonly pluginService: PluginService) {}
+
+  // ---------------------------------------------------------------------------
+  // Plugin Discovery & Catalog
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.PluginRead })
@@ -25,8 +29,8 @@ export class PluginController {
     description: 'Retrieve a list of plugins available to the authenticated user.',
     history: HistoryBuilder.v3(),
   })
-  searchPlugins(@Query() dto: PluginSearchDto): Promise<PluginResponseDto[]> {
-    return this.service.search(dto);
+  searchPlugins(@Query() query: PluginSearchDto): Promise<PluginResponseDto[]> {
+    return this.pluginService.search(query);
   }
 
   @Get('methods')
@@ -36,8 +40,8 @@ export class PluginController {
     description: 'Retrieve a list of plugin methods',
     history: HistoryBuilder.v3(),
   })
-  searchPluginMethods(@Query() dto: PluginMethodSearchDto): Promise<PluginMethodResponseDto[]> {
-    return this.service.searchMethods(dto);
+  searchPluginMethods(@Query() query: PluginMethodSearchDto): Promise<PluginMethodResponseDto[]> {
+    return this.pluginService.searchMethods(query);
   }
 
   @Get('templates')
@@ -48,8 +52,12 @@ export class PluginController {
     history: HistoryBuilder.v3(),
   })
   searchPluginTemplates(): Promise<LegacyPluginTemplateResponseDto[]> {
-    return this.service.searchTemplates();
+    return this.pluginService.searchTemplates();
   }
+
+  // ---------------------------------------------------------------------------
+  // Single Plugin Lookup
+  // ---------------------------------------------------------------------------
 
   @Get(':id')
   @Authenticated({ permission: Permission.PluginRead })
@@ -58,7 +66,7 @@ export class PluginController {
     description: 'Retrieve information about a specific plugin by its ID.',
     history: HistoryBuilder.v3(),
   })
-  getPlugin(@Param() { id }: UUIDParamDto): Promise<PluginResponseDto> {
-    return this.service.get(id);
+  getPlugin(@Param() params: UUIDParamDto): Promise<PluginResponseDto> {
+    return this.pluginService.get(params.id);
   }
 }

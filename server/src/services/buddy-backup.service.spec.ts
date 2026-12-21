@@ -966,13 +966,12 @@ describe('Buddy preflight configuration coverage', () => {
     vi.restoreAllMocks();
   });
 
-  it('covers the configuration file named by the inherited IMMICH_CONFIG_FILE', async () => {
+  it('covers the configuration file named by FRAMELEAF_CONFIG_FILE', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'buddy-preflight-'));
-    const path = join(directory, 'immich.yml');
+    const path = join(directory, 'frameleaf.yml');
     await writeFile(path, '{}');
     await mkdir(join(directory, 'identity', 'buddy'), { recursive: true });
-    vi.stubEnv('FRAMELEAF_CONFIG_FILE', undefined);
-    vi.stubEnv('IMMICH_CONFIG_FILE', path);
+    vi.stubEnv('FRAMELEAF_CONFIG_FILE', path);
     vi.spyOn(StorageCore, 'getMediaLocation').mockReturnValue(join(directory, 'media'));
     const db = new Kysely<DB>({
       dialect: {

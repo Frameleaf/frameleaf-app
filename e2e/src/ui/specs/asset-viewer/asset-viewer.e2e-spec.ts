@@ -1,13 +1,13 @@
 import { faker } from '@faker-js/faker';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import {
-  Changes,
+  type Changes,
   createDefaultTimelineConfig,
   generateTimelineData,
   SeededRandom,
   selectRandom,
-  TimelineAssetConfig,
-  TimelineData,
+  type TimelineAssetConfig,
+  type TimelineData,
 } from 'src/ui/generators/timeline';
 import { setupBaseMockApiRoutes } from 'src/ui/mock-network/base-network.js';
 import { setupTimelineMockApiRoutes, TimelineTestContext } from 'src/ui/mock-network/timeline-network.js';
@@ -15,311 +15,265 @@ import { setupTrashMockApiRoutes } from 'src/ui/mock-network/trash-network.js';
 import { utils } from 'src/utils.js';
 import { assetViewerUtils } from '../timeline/utils';
 
-/** FL-71: the viewer over the Command Center's Trash section (the old `/trash/photos/:id` address). */
-const trashViewer = (id: string) => `/user-settings?area=trash&section=contents&assetId=${id}`;
+const trashViewerUrl = (assetId: string) => `/user-settings?area=trash&section=contents&assetId=${assetId}`;
+
+const pathnameOf = (page: Page) => new URL(page.url()).pathname;
+
+const openPhotoViewer = async (page: Page, target: TimelineAssetConfig) => {
+  await page.goto(`/photos/${target.id}`);
+  await assetViewerUtils.waitForViewerLoad(page, target);
+};
+
+const moveCurrentToTrash = (page: Page) => page.getByLabel('Move to trash', { exact: true }).click();
+
+const confirmPermanentDelete = async (page: Page) => {
+  await page
+    .getByTestId('asset-viewer-navbar-actions')
+    .getByRole('button', { name: 'Delete permanently', exact: true })
+    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
+};
+
+const resetChanges = (target: Changes) => {
+  target.albumAdditions = [];
+  target.assetDeletions = [];
+  target.assetArchivals = [];
+  target.assetFavorites = [];
+};
 
 test.describe.configure({ mode: 'parallel' });
-test.describe('asset-viewer', () => {
-  const rng = new SeededRandom(529);
-  let adminUserId: string;
-  let timelineRestData: TimelineData;
-  const assets: TimelineAssetConfig[] = [];
-  const yearMonths: string[] = [];
-  const testContext = new TimelineTestContext();
-  const changes: Changes = {
+
+test.describe('Asset viewer navigation and deletion', () => {
+  const random = new SeededRandom(529);
+  const timelineCtx = new TimelineTestContext();
+  const mutations: Changes = {
     albumAdditions: [],
     assetDeletions: [],
     assetArchivals: [],
     assetFavorites: [],
   };
 
-  /** Items a test deleted permanently from the trash viewer; they leave the trash as on the server. */
-  const purged = new Set<string>();
-  const trashedAssets = () =>
-    assets.filter((asset) => changes.assetDeletions.includes(asset.id) && !purged.has(asset.id));
+  let ownerId: string;
+  let timelineData: TimelineData;
+  const catalog: TimelineAssetConfig[] = [];
+  const purgedIds = new Set<string>();
+
+  const activeTrashList = () =>
+    catalog.filter((item) => mutations.assetDeletions.includes(item.id) && !purgedIds.has(item.id));
+
+  const pickIndexed = () => {
+    const item = selectRandom(catalog, random);
+    return { item, pos: catalog.indexOf(item) };
+  };
+
+  const seedTrashSlice = () => {
+    const anchor = selectRandom(catalog, random);
+    const pos = catalog.indexOf(anchor);
+    const sliceIds = catalog.slice(pos - 10, pos + 10).map((entry) => entry.id);
+    mutations.assetDeletions.push(...sliceIds);
+    return { anchor, pos };
+  };
 
   test.beforeAll(async () => {
     utils.initSdk();
-    adminUserId = faker.string.uuid();
-    testContext.adminId = adminUserId;
-    timelineRestData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId: adminUserId });
-    // beforeAll can run more than once in a worker (parallel mode); start from empty lists so the
-    // assets are not listed twice
-    assets.length = 0;
-    yearMonths.length = 0;
-    for (const timeBucket of timelineRestData.buckets.values()) {
-      assets.push(...timeBucket);
-    }
-    for (const yearMonth of timelineRestData.buckets.keys()) {
-      const [year, month] = yearMonth.split('-', 2);
-      yearMonths.push(`${year}-${Number(month)}`);
-    }
+    ownerId = faker.string.uuid();
+    timelineCtx.adminId = ownerId;
+    timelineData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId });
+    catalog.splice(0, catalog.length, ...timelineData.buckets.values().toArray().flat());
   });
 
   test.beforeEach(async ({ context }) => {
-    await setupBaseMockApiRoutes(context, adminUserId);
-    await setupTimelineMockApiRoutes(context, timelineRestData, changes, testContext);
+    await setupBaseMockApiRoutes(context, ownerId);
+    await setupTimelineMockApiRoutes(context, timelineData, mutations, timelineCtx);
   });
 
   test.afterEach(() => {
-    testContext.slowBucket = false;
-    changes.albumAdditions = [];
-    changes.assetDeletions = [];
-    changes.assetArchivals = [];
-    changes.assetFavorites = [];
+    timelineCtx.slowBucket = false;
+    resetChanges(mutations);
   });
 
-  test.describe('/photos/:id', () => {
-    test('Navigate to next asset via button', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${asset.id}`);
+  test.describe('Library viewer (/photos/:id)', () => {
+    test('steps forward with the next button', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${item.id}`);
 
       await page.getByLabel('View next asset').click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 1]);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${assets[index + 1].id}`);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 1]);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${catalog[pos + 1].id}`);
     });
 
-    test('Navigate to previous asset via button', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${asset.id}`);
+    test('steps backward with the previous button', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${item.id}`);
 
       await page.getByLabel('View previous asset').click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index - 1]);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${assets[index - 1].id}`);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos - 1]);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${catalog[pos - 1].id}`);
     });
 
-    test('Navigate to next asset via keyboard (ArrowRight)', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${asset.id}`);
+    test('steps forward with ArrowRight', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${item.id}`);
 
       await page.keyboard.press('ArrowRight');
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 1]);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${assets[index + 1].id}`);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 1]);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${catalog[pos + 1].id}`);
     });
 
-    test('Navigate to previous asset via keyboard (ArrowLeft)', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${asset.id}`);
+    test('steps backward with ArrowLeft', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${item.id}`);
 
       await page.keyboard.press('ArrowLeft');
-      await assetViewerUtils.waitForViewerLoad(page, assets[index - 1]);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${assets[index - 1].id}`);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos - 1]);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${catalog[pos - 1].id}`);
     });
 
-    test('Navigate forward 5 times via button', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
+    test('advances five items forward via next button', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
 
-      for (let i = 1; i <= 5; i++) {
+      for (let step = 1; step <= 5; step++) {
         await page.getByLabel('View next asset').click();
-        await assetViewerUtils.waitForViewerLoad(page, assets[index + i]);
-        await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${assets[index + i].id}`);
+        await assetViewerUtils.waitForViewerLoad(page, catalog[pos + step]);
+        await expect.poll(() => pathnameOf(page)).toBe(`/photos/${catalog[pos + step].id}`);
       }
     });
 
-    test('Navigate backward 5 times via button', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
+    test('retreats five items backward via previous button', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
 
-      for (let i = 1; i <= 5; i++) {
+      for (let step = 1; step <= 5; step++) {
         await page.getByLabel('View previous asset').click();
-        await assetViewerUtils.waitForViewerLoad(page, assets[index - i]);
-        await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${assets[index - i].id}`);
+        await assetViewerUtils.waitForViewerLoad(page, catalog[pos - step]);
+        await expect.poll(() => pathnameOf(page)).toBe(`/photos/${catalog[pos - step].id}`);
       }
     });
 
-    test('Navigate forward then backward via keyboard', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
+    test('steps forward and back via keyboard to return to the start', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
 
-      // Navigate forward 3 times
-      for (let i = 1; i <= 3; i++) {
+      for (const offset of [1, 2, 3]) {
         await page.keyboard.press('ArrowRight');
-        await assetViewerUtils.waitForViewerLoad(page, assets[index + i]);
+        await assetViewerUtils.waitForViewerLoad(page, catalog[pos + offset]);
       }
 
-      // Navigate backward 3 times to return to original
-      for (let i = 2; i >= 0; i--) {
+      for (const offset of [2, 1, 0]) {
         await page.keyboard.press('ArrowLeft');
-        await assetViewerUtils.waitForViewerLoad(page, assets[index + i]);
+        await assetViewerUtils.waitForViewerLoad(page, catalog[pos + offset]);
       }
 
-      // Verify we're back at the original asset
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${asset.id}`);
+      await expect.poll(() => pathnameOf(page)).toBe(`/photos/${item.id}`);
     });
 
-    test('Verify no next button on last asset', async ({ page }) => {
-      const lastAsset = assets.at(-1)!;
-      await page.goto(`/photos/${lastAsset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, lastAsset);
-
-      // Verify next button doesn't exist
+    test('omits the next button on the final item', async ({ page }) => {
+      const finalItem = catalog.at(-1)!;
+      await openPhotoViewer(page, finalItem);
       await expect(page.getByLabel('View next asset')).toHaveCount(0);
     });
 
-    test('Verify no previous button on first asset', async ({ page }) => {
-      const firstAsset = assets[0];
-      await page.goto(`/photos/${firstAsset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, firstAsset);
-
-      // Verify previous button doesn't exist
+    test('omits the previous button on the first item', async ({ page }) => {
+      const firstItem = catalog[0];
+      await openPhotoViewer(page, firstItem);
       await expect(page.getByLabel('View previous asset')).toHaveCount(0);
     });
 
-    test('Delete photo advances to next', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      const index = assets.indexOf(asset);
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 1]);
+    test('trashing a photo moves to the following item', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
+      await moveCurrentToTrash(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 1]);
     });
-    test('Delete photo advances to next (2x)', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      const index = assets.indexOf(asset);
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 1]);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 2]);
+
+    test('trashing two photos sequentially moves forward twice', async ({ page }) => {
+      const { item, pos } = pickIndexed();
+      await openPhotoViewer(page, item);
+      await moveCurrentToTrash(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 1]);
+      await moveCurrentToTrash(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 2]);
     });
-    test('Delete last photo advances to prev', async ({ page }) => {
-      const asset = assets.at(-1)!;
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      const index = assets.indexOf(asset);
-      await assetViewerUtils.waitForViewerLoad(page, assets[index - 1]);
+
+    test('trashing the last photo steps to the preceding item', async ({ page }) => {
+      const pos = catalog.length - 1;
+      await openPhotoViewer(page, catalog[pos]);
+      await moveCurrentToTrash(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos - 1]);
     });
-    test('Delete last photo advances to prev (2x)', async ({ page }) => {
-      const asset = assets.at(-1)!;
-      await page.goto(`/photos/${asset.id}`);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      const index = assets.indexOf(asset);
-      await assetViewerUtils.waitForViewerLoad(page, assets[index - 1]);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index - 2]);
+
+    test('trashing the last two photos steps backward twice', async ({ page }) => {
+      const pos = catalog.length - 1;
+      await openPhotoViewer(page, catalog[pos]);
+      await moveCurrentToTrash(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos - 1]);
+      await moveCurrentToTrash(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos - 2]);
     });
   });
-  test.describe('Trash viewer', () => {
-    // FL-71: Trash is a Command Center section; `?assetId=` opens the viewer over it (the old
-    // `/trash/photos/:id` address redirects there). The section lists its items from the trash API
-    // and the viewer's next/previous item is the section's neighbour of the open one. The trash
-    // holds the assets each test moved there, in timeline order.
+
+  test.describe('Command Center trash viewer', () => {
     test.beforeEach(async ({ context }) => {
-      await setupTrashMockApiRoutes(context, trashedAssets, (ids) => {
-        changes.assetDeletions = changes.assetDeletions.filter((id) => !ids.includes(id));
+      await setupTrashMockApiRoutes(context, activeTrashList, (restoredIds) => {
+        mutations.assetDeletions = mutations.assetDeletions.filter((id) => !restoredIds.includes(id));
       });
-      // A permanent delete takes the item out of the trash list, as the server does. The section
-      // reloads its list shortly after a delete (TrashManager scheduleRefresh), so a mock that kept
-      // listing the item would hand it back to the viewer as the next neighbour.
-      purged.clear();
+
+      purgedIds.clear();
       await context.route('**/api/assets', async (route, request) => {
         if (request.method() !== 'DELETE') {
           return route.fallback();
         }
-        const { ids = [], force } = request.postDataJSON() as { ids?: string[]; force?: boolean };
-        if (force) {
-          for (const id of ids) {
-            purged.add(id);
+        const payload = request.postDataJSON() as { ids?: string[]; force?: boolean };
+        if (payload.force && payload.ids) {
+          for (const id of payload.ids) {
+            purgedIds.add(id);
           }
         }
         return route.fulfill({ status: 204 });
       });
     });
-    test('Delete trashed photo advances to next', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      const deletedAssets = assets.slice(index - 10, index + 10).map((asset) => asset.id);
-      changes.assetDeletions.push(...deletedAssets);
-      await page.goto(trashViewer(asset.id));
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page
-        .getByTestId('asset-viewer-navbar-actions')
-        .getByRole('button', { name: 'Delete permanently', exact: true })
-        .click();
-      // the viewer always confirms a permanent delete
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 1]);
+
+    test('permanently deleting a trashed photo advances to the next item', async ({ page }) => {
+      const { anchor, pos } = seedTrashSlice();
+      await page.goto(trashViewerUrl(anchor.id));
+      await assetViewerUtils.waitForViewerLoad(page, anchor);
+      await confirmPermanentDelete(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 1]);
     });
-    test('Delete trashed photo advances to next 2x', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      const deletedAssets = assets.slice(index - 10, index + 10).map((asset) => asset.id);
-      changes.assetDeletions.push(...deletedAssets);
-      await page.goto(trashViewer(asset.id));
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page
-        .getByTestId('asset-viewer-navbar-actions')
-        .getByRole('button', { name: 'Delete permanently', exact: true })
-        .click();
-      // the viewer always confirms a permanent delete
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 1]);
-      await page
-        .getByTestId('asset-viewer-navbar-actions')
-        .getByRole('button', { name: 'Delete permanently', exact: true })
-        .click();
-      // the viewer always confirms a permanent delete
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 2]);
+
+    test('permanently deleting two trashed photos advances twice', async ({ page }) => {
+      const { anchor, pos } = seedTrashSlice();
+      await page.goto(trashViewerUrl(anchor.id));
+      await assetViewerUtils.waitForViewerLoad(page, anchor);
+      await confirmPermanentDelete(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 1]);
+      await confirmPermanentDelete(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 2]);
     });
-    test('Delete trashed photo advances to prev', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      const deletedAssets = assets.slice(index - 10, index + 10).map((asset) => asset.id);
-      changes.assetDeletions.push(...deletedAssets);
-      await page.goto(trashViewer(assets[index + 9].id));
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 9]);
-      await page
-        .getByTestId('asset-viewer-navbar-actions')
-        .getByRole('button', { name: 'Delete permanently', exact: true })
-        .click();
-      // the viewer always confirms a permanent delete
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 8]);
+
+    test('permanently deleting the last trashed photo steps backward', async ({ page }) => {
+      const { pos } = seedTrashSlice();
+      const tail = catalog[pos + 9];
+      await page.goto(trashViewerUrl(tail.id));
+      await assetViewerUtils.waitForViewerLoad(page, tail);
+      await confirmPermanentDelete(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 8]);
     });
-    test('Delete trashed photo advances to prev 2x', async ({ page }) => {
-      const asset = selectRandom(assets, rng);
-      const index = assets.indexOf(asset);
-      const deletedAssets = assets.slice(index - 10, index + 10).map((asset) => asset.id);
-      changes.assetDeletions.push(...deletedAssets);
-      await page.goto(trashViewer(assets[index + 9].id));
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 9]);
-      await page
-        .getByTestId('asset-viewer-navbar-actions')
-        .getByRole('button', { name: 'Delete permanently', exact: true })
-        .click();
-      // the viewer always confirms a permanent delete
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 8]);
-      await page
-        .getByTestId('asset-viewer-navbar-actions')
-        .getByRole('button', { name: 'Delete permanently', exact: true })
-        .click();
-      // the viewer always confirms a permanent delete
-      await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[index + 7]);
+
+    test('permanently deleting the last two trashed photos steps backward twice', async ({ page }) => {
+      const { pos } = seedTrashSlice();
+      const tail = catalog[pos + 9];
+      await page.goto(trashViewerUrl(tail.id));
+      await assetViewerUtils.waitForViewerLoad(page, tail);
+      await confirmPermanentDelete(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 8]);
+      await confirmPermanentDelete(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[pos + 7]);
     });
   });
 });

@@ -1,11 +1,19 @@
+/// <reference types="@sveltejs/kit" />
 import 'svelte-i18n';
 import type en from '$i18n/en.json';
 
-/// <reference types="@sveltejs/kit" />
+type DottedPaths<T, Key = keyof T> = Key extends keyof T & string
+  ? `${Key}` | (T[Key] extends object ? `${Key}.${DottedPaths<T[Key]>}` : never)
+  : never;
 
-// See https://kit.svelte.dev/docs/types#app
-// for information about these interfaces
 declare namespace App {
+  interface Error {
+    message: string;
+    stack?: string;
+    code?: string | number;
+    reason?: string;
+  }
+
   interface PageData {
     meta: {
       title: string;
@@ -13,29 +21,18 @@ declare namespace App {
       imageUrl?: string;
     };
   }
-
-  interface Error {
-    message: string;
-    stack?: string;
-    code?: string | number;
-    reason?: string;
-  }
 }
 
 interface Element {
-  // Make optional, because it's unavailable on iPhones.
+  // Safari on iOS does not expose requestFullscreen on Element.prototype.
   requestFullscreen?(options?: FullscreenOptions): Promise<void>;
 }
-
-type NestedKeys<T, K = keyof T> = K extends keyof T & string
-  ? `${K}` | (T[K] extends object ? `${K}.${NestedKeys<T[K]>}` : never)
-  : never;
 
 declare module 'svelte-i18n' {
   import type { InterpolationValues } from '$lib/elements/format-message';
   import type { Readable } from 'svelte/store';
 
-  type Translations = NestedKeys<typeof en>;
+  type Translations = DottedPaths<typeof en>;
 
   interface MessageObject {
     id: Translations;
@@ -47,7 +44,7 @@ declare module 'svelte-i18n' {
 
   type MessageFormatter = (id: Translations | MessageObject, options?: Omit<MessageObject, 'id'>) => string;
 
+  const _: Readable<MessageFormatter>;
   const format: Readable<MessageFormatter>;
   const t: Readable<MessageFormatter>;
-  const _: Readable<MessageFormatter>;
 }

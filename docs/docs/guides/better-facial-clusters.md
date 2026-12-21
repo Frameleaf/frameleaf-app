@@ -1,72 +1,29 @@
-# Better Facial Recognition Clusters
+# Improving Facial Recognition Clusters
 
-## Purpose
+Large photo libraries can accumulate fragmented face clusters when photos arrive gradually. This staged clustering workflow builds dense core clusters first and then absorbs smaller appearances, cutting down on manual merging afterward.
 
-This guide explains how to optimize facial recognition in systems with large image libraries. By following these steps, you'll achieve better clustering of faces, reducing the need for manual merging.
-
----
-
-## Important Notes
-
-- **Best Suited For:** Large image libraries after importing a significant number of images.
-- **Warning:** This method deletes all previously assigned names.
-- **Tip:** **Always take a [backup](/administration/backup-and-restore#database-backups) before proceeding!**
-
----
-
-## Step-by-Step Instructions
-
-### Objective
-
-To enhance face clustering and ensure the model effectively identifies faces using qualitative initial data.
-
----
-
-### Steps
-
-#### 1. Adjust Machine Learning Settings
-
-Navigate to:  
-**Settings → Search & intelligence → Faces & identity**, and open **Advanced: face model and numbers**.
-
-Make the following changes:
-
-- **How alike two faces must be (Optional):**  
-  Lower this value, e.g., to **0.4**, if the library contains people with similar facial features.
-- **Photos needed before someone appears:**  
-  Set this to a **high value** (e.g., 20 For libraries with a large amount of assets (~100K+), and 10 for libraries with medium amount of assets (~40K+)).
-  > A high value ensures clusters only include faces that appear at least 20/`value` times in the library, improving the initial clustering process.
-
----
-
-#### 2. Run Reset Jobs
-
-Go to:  
-**Settings → Computers & background work → Background work**
-
-Perform the following:
-
-1. **Face recognition → Start again from scratch**
-
-> These reset jobs rebuild the recognition model based on the new settings.
-
----
-
-#### 3. Refine Recognition with Lower Thresholds
-
-Once the reset jobs are complete, refine the recognition as follows:
-
-- **Step 1:**  
-  Return to **Photos needed before someone appears** in Faces & identity and lower the value to **10** (In medium libraries we will lower the value from 10 to 5).
-
-  > Run the job: **Face recognition → Catch up**
-
-- **Step 2:**  
-  Lower the value again to **3**.
-  > Run the job: **Face recognition → Catch up**
-
-:::tip try different values
-For certain libraries with a larger or smaller amount of assets, other settings will be better or worse. It is recommended to try different values **​​before assigning names** and see which settings work best for your library.
+:::warning[Resets existing people labels]
+Running face recognition from scratch clears all previously named people. Take a [database backup](/administration/backup-and-restore#database-backups) before starting, and perform this tuning right after bulk importing before naming clusters.
 :::
 
----
+## Step 1: raise the initial cluster density
+
+1. Open **Settings → Search & intelligence → Faces & identity** and expand **Advanced: face model and numbers**.
+2. Optionally tighten **How alike two faces must be** (for instance, to `0.4`) if your library includes close relatives or look-alikes.
+3. Raise **Photos needed before someone appears** to a strict starting threshold—roughly `20` for large libraries (~100,000+ assets) or `10` for medium libraries (~40,000+ assets)—so initial clusters form only around frequently photographed people.
+
+## Step 2: rebuild clusters from scratch
+
+1. Open **Settings → Computers & background work → Background work**.
+2. Run **Face recognition → Start again from scratch** and wait for the queue to finish.
+
+## Step 3: step the threshold down in passes
+
+After the initial reset completes, gradually relax **Photos needed before someone appears** under **Faces & identity** and run **Catch up** jobs so less frequent faces attach cleanly to established clusters:
+
+1. Lower **Photos needed before someone appears** to `10` (or `5` for medium libraries), save, and run **Face recognition → Catch up** in **Background work**.
+2. Once that pass completes, lower the threshold again to `3`, save, and run **Face recognition → Catch up** once more.
+
+:::tip[Experiment before naming people]
+Optimal thresholds vary with library size and composition. Test a few passes before investing time naming people so you start from the cleanest clusters possible.
+:::

@@ -2,4 +2,10 @@ import { redirect } from '@sveltejs/kit';
 import { Route } from '$lib/route';
 import type { PageLoad } from './$types';
 
-export const load = (() => redirect(307, Route.users())) satisfies PageLoad;
+const TEMPORARY_REDIRECT = 307;
+
+function redirectToUsers(): never {
+  redirect(TEMPORARY_REDIRECT, Route.users());
+}
+
+export const load = redirectToUsers satisfies PageLoad;

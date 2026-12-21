@@ -6,14 +6,14 @@ import { CliService } from 'src/services/cli.service.js';
   description: 'List Frameleaf users',
 })
 export class ListUsersCommand extends CommandRunner {
-  constructor(private service: CliService) {
+  constructor(private readonly cli: CliService) {
     super();
   }
 
   async run(): Promise<void> {
     try {
-      const users = await this.service.listUsers();
-      console.dir(users);
+      const accounts = await this.cli.listUsers();
+      console.dir(accounts);
     } catch (error) {
       console.error(error);
       console.error('Unable to load users');

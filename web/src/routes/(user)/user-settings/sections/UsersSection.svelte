@@ -1,66 +1,4 @@
 <script lang="ts">
-  /**
-   * Users (FL-71, FL-76; rebuilt to the approved prototype `settings-v2/cloud/People.jsx`): the answer
-   * first (how many people have an account, or who is almost out of space, or that you are the only
-   * one) with the space everyone uses and the space each new person starts with; then everyone with
-   * an account as one list (avatar, email and role, state and when they joined, the space they use,
-   * Open ›) with "Add a person" on the list; then "Who people can see when sharing" (FL-865) and
-   * "Space for new people".
-   *
-   * One person (`?user=<id>`) opens in place of the list with "‹ Users" (`UserDetail`); "Add a person"
-   * (`?new=1`) is a page of its own (`AddPerson`, FL-516). FL-824: "What's been happening" opens the
-   * household Activity log (`?show=activity`, with `&who=<id>` for one person) in place of the list. The old `/admin/users` addresses only
-   * redirect here. FL-805: "Groups" follows the list; a group (`?group=<id>`) opens in place of it
-   * (`UserGroupDetail`). Accounts being removed stay in the list, so they can still be opened and restored.
-   *
-   * "Space for new people" (FL-516) is one space every new account starts with, however it is made
-   * (added here, invited through Frameleaf, or created by a sign-in provider). It writes
-   * `user.newUserStorageQuota` and, so the older per-path settings never disagree with it,
-   * `oauth.defaultStorageQuota` and `frameleafCloud.signIn.invitedStorageQuota` too.
-   */
-  import { goto } from '$app/navigation';
-  import { page } from '$app/state';
-  import Button from '$lib/components/frameleaf/Button.svelte';
-  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
-  import SupporterTag from '$lib/components/frameleaf/SupporterTag.svelte';
-  import Coverage, { type CoverageRow } from '$lib/components/frameleaf/settings/kit/Coverage.svelte';
-  import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
-  import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
-  import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
-  import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
-  import Meter from '$lib/components/frameleaf/settings/kit/Meter.svelte';
-  import PageHeading from '$lib/components/frameleaf/settings/kit/PageHeading.svelte';
-  import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
-  import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
-  import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
-  import Choice from '$lib/components/frameleaf/settings/kit/Choice.svelte';
-  import AddPerson from '$lib/components/frameleaf/settings/people/AddPerson.svelte';
-  import SpacePicker from '$lib/components/frameleaf/settings/people/SpacePicker.svelte';
-  import HouseholdActivity from '$lib/components/frameleaf/settings/security/HouseholdActivity.svelte';
-  import {
-    ACTIVITY_KEPT_DAYS,
-    activityDay,
-    activityTime,
-    daysAgo,
-    type ActivityEvent,
-  } from '$lib/frameleaf/account-activity';
-  import { spaceWords } from '$lib/components/frameleaf/settings/people/space';
-  import OnEvents from '$lib/components/OnEvents.svelte';
-  import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
-  import { UUID_REGEX } from '$lib/constants';
-  import { accountLifecycle, accountQuotaUsage } from '$lib/frameleaf/accounts';
-  import { formatDate } from '$lib/frameleaf/date-format';
-  import { motionScrollBehavior } from '$lib/frameleaf/motion';
-  import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { Route } from '$lib/route';
-  import { getUserAdminsActions } from '$lib/services/user-admin.service';
-  import { locale } from '$lib/stores/preferences.store';
-  import { userInteraction } from '$lib/stores/user.svelte';
-  import { requestServerInfo } from '$lib/utils/auth';
-  import { getByteUnitString } from '$lib/utils/byte-units';
   import {
     getAccountActivityAdmin,
     getServerStatistics,
@@ -74,199 +12,241 @@
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import OnEvents from '$lib/components/OnEvents.svelte';
+  import Button from '$lib/components/frameleaf/Button.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
+  import SupporterTag from '$lib/components/frameleaf/SupporterTag.svelte';
+  import Choice from '$lib/components/frameleaf/settings/kit/Choice.svelte';
+  import Coverage, { type CoverageRow } from '$lib/components/frameleaf/settings/kit/Coverage.svelte';
+  import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
+  import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
+  import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
+  import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
+  import Meter from '$lib/components/frameleaf/settings/kit/Meter.svelte';
+  import PageHeading from '$lib/components/frameleaf/settings/kit/PageHeading.svelte';
+  import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
+  import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
+  import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import AddPerson from '$lib/components/frameleaf/settings/people/AddPerson.svelte';
+  import SpacePicker from '$lib/components/frameleaf/settings/people/SpacePicker.svelte';
+  import { spaceWords } from '$lib/components/frameleaf/settings/people/space';
+  import HouseholdActivity from '$lib/components/frameleaf/settings/security/HouseholdActivity.svelte';
+  import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
+  import { UUID_REGEX } from '$lib/constants';
+  import {
+    ACTIVITY_KEPT_DAYS,
+    activityDay,
+    activityTime,
+    daysAgo,
+    type ActivityEvent,
+  } from '$lib/frameleaf/account-activity';
+  import { accountLifecycle, accountQuotaUsage } from '$lib/frameleaf/accounts';
+  import { formatDate } from '$lib/frameleaf/date-format';
+  import { motionScrollBehavior } from '$lib/frameleaf/motion';
+  import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { Route } from '$lib/route';
+  import { getUserAdminsActions } from '$lib/services/user-admin.service';
+  import { locale } from '$lib/stores/preferences.store';
+  import { userInteraction } from '$lib/stores/user.svelte';
+  import { requestServerInfo } from '$lib/utils/auth';
+  import { getByteUnitString } from '$lib/utils/byte-units';
+  import AccountRequestsSection from './AccountRequestsSection.svelte';
   import UserDetail from './UserDetail.svelte';
   import UserGroupDetail from './UserGroupDetail.svelte';
-  import AccountRequestsSection from './AccountRequestsSection.svelte';
   import UserGroupsSection from './UserGroupsSection.svelte';
 
-  const selectedId = $derived(page.url.searchParams.get('user'));
-  const selected = $derived(selectedId && UUID_REGEX.test(selectedId) ? selectedId : undefined);
-  const creating = $derived(page.url.searchParams.get('new') === '1');
-  // FL-805: one household group (`?group=<id>`) opens in place of the list, as a person does.
-  const groupId = $derived(page.url.searchParams.get('group'));
-  const selectedGroup = $derived(groupId && UUID_REGEX.test(groupId) ? groupId : undefined);
-  // FL-824: the household Activity log, for everyone or one person.
-  const showingLog = $derived(page.url.searchParams.get('show') === 'activity');
-  const logWhoId = $derived(page.url.searchParams.get('who'));
-  const logWho = $derived(logWhoId && UUID_REGEX.test(logWhoId) ? logWhoId : undefined);
-  /** The newest thing that happened on anyone's account, for the Activity log row; the list works without it. */
-  let latestActivity = $state<ActivityEvent | null>();
+  interface HeroSummary {
+    tone: 'good' | 'warn' | 'quiet';
+    title: string;
+    body: string;
+    person?: UserAdminResponseDto;
+  }
 
-  let users: UserAdminResponseDto[] = $state([]);
-  /** Everyone's photos and videos together, for "Space used"; the list works without it. */
-  let usedByEveryone = $state<number>();
-  /** When each account last used a signed-in device (servers since 2026-11 say so); the list works without it. */
-  let lastActive = $state<Map<string, string>>(new Map());
-  let loaded = $state(false);
-  let failed = $state(false);
+  const userParam = $derived(page.url.searchParams.get('user'));
+  const activeUserId = $derived(userParam && UUID_REGEX.test(userParam) ? userParam : undefined);
+  const addingUser = $derived(page.url.searchParams.get('new') === '1');
+  const groupParam = $derived(page.url.searchParams.get('group'));
+  const activeGroupId = $derived(groupParam && UUID_REGEX.test(groupParam) ? groupParam : undefined);
+  const viewingActivity = $derived(page.url.searchParams.get('show') === 'activity');
+  const whoParam = $derived(page.url.searchParams.get('who'));
+  const activitySubjectId = $derived(whoParam && UUID_REGEX.test(whoParam) ? whoParam : undefined);
 
-  let load = 0;
-  const loadUsers = () => {
-    failed = false;
-    const current = ++load;
-    // Both reads are independent: the account list does not wait for the disk check, and is shown as
-    // soon as it arrives. A disk check that fails leaves the list as it is.
-    // A load that failed, or that a retry replaced, shows nothing it receives afterwards.
+  let accountList = $state<UserAdminResponseDto[]>([]);
+  let totalStorageUsed = $state<number | undefined>();
+  let lastSeenByUser = $state<Map<string, string>>(new Map());
+  let mostRecentEvent = $state<ActivityEvent | null | undefined>();
+  let initialLoaded = $state(false);
+  let loadError = $state(false);
+  let subpageContainer = $state<HTMLElement | undefined>();
+
+  let loadEpoch = 0;
+
+  function fetchAccounts() {
+    loadError = false;
+    const token = ++loadEpoch;
+
     void searchUsersAdmin({ withDeleted: true })
-      .then((result) => {
-        if (current === load) {
-          users = result;
-          loaded = true;
+      .then((list) => {
+        if (token === loadEpoch) {
+          accountList = list;
+          initialLoaded = true;
         }
       })
       .catch(() => {
-        if (current === load) {
-          failed = true;
-          load++;
+        if (token === loadEpoch) {
+          loadError = true;
+          loadEpoch += 1;
         }
       });
+
     void requestServerInfo().catch(() => {});
-  };
+  }
+
   onMount(() => {
-    loadUsers();
+    fetchAccounts();
+
     void getServerStatistics()
-      .then((statistics) => {
-        usedByEveryone = statistics.usage;
-        lastActive = new Map(
-          // `lastActiveAt` is new on the server (2026-11); typed here until the SDK is regenerated
-          (statistics.usageByUser as Array<UsageByUserDto & { lastActiveAt?: string | null }>).flatMap((row) =>
-            row.lastActiveAt ? [[row.userId, row.lastActiveAt] as const] : [],
-          ),
+      .then((stats) => {
+        totalStorageUsed = stats.usage;
+        const perUser = stats.usageByUser as Array<UsageByUserDto & { lastActiveAt?: string | null }>;
+        lastSeenByUser = new Map(
+          perUser.flatMap((row) => (row.lastActiveAt ? [[row.userId, row.lastActiveAt] as const] : [])),
         );
       })
-      .catch(() => {
-        // "Space used" is left out rather than failing the account list.
-      });
+      .catch(() => {});
+
     void (async () => {
       try {
         const { events } = await getAccountActivityAdmin({ take: 1 });
-        latestActivity = events[0] ?? null;
+        mostRecentEvent = events[0] ?? null;
       } catch {
-        // The Activity log row says how long activity is kept instead.
+        // Activity preview is optional.
       }
     })();
   });
 
-  const latestActivityWords = $derived.by(() => {
-    if (!latestActivity) {
-      return;
+  const latestActivitySummary = $derived.by(() => {
+    if (!mostRecentEvent) {
+      return undefined;
     }
     const now = new Date();
-    const time = activityTime(latestActivity.createdAt, $locale);
-    const days = daysAgo(latestActivity.createdAt, now);
-    return days <= 0
-      ? $t('frameleaf_account_activity_log_row_latest_today', { values: { time } })
-      : days === 1
-        ? $t('frameleaf_account_activity_log_row_latest_yesterday', { values: { time } })
-        : $t('frameleaf_account_activity_log_row_latest_on', {
-            values: { day: activityDay($t, latestActivity.createdAt, now, $locale) },
-          });
+    const formattedTime = activityTime(mostRecentEvent.createdAt, $locale);
+    const elapsedDays = daysAgo(mostRecentEvent.createdAt, now);
+
+    if (elapsedDays <= 0) {
+      return $t('frameleaf_account_activity_log_row_latest_today', { values: { time: formattedTime } });
+    }
+    if (elapsedDays === 1) {
+      return $t('frameleaf_account_activity_log_row_latest_yesterday', { values: { time: formattedTime } });
+    }
+    return $t('frameleaf_account_activity_log_row_latest_on', {
+      values: { day: activityDay($t, mostRecentEvent.createdAt, now, $locale) },
+    });
   });
 
-  const onUpdate = async (user: UserAdminResponseDto) => {
-    const index = users.findIndex(({ id }) => id === user.id);
-    if (index === -1) {
-      users = await searchUsersAdmin({ withDeleted: true });
+  async function syncAccountEntry(updated: UserAdminResponseDto) {
+    const idx = accountList.findIndex(({ id }) => id === updated.id);
+    if (idx === -1) {
+      accountList = await searchUsersAdmin({ withDeleted: true });
     } else {
-      users[index] = user;
+      accountList[idx] = updated;
     }
-  };
+  }
 
-  const onUserAdminDeleted = ({ id: userId }: { id: string }) => {
-    users = users.filter(({ id }) => id !== userId);
-  };
+  function removeAccountEntry({ id: removedId }: { id: string }) {
+    accountList = accountList.filter(({ id }) => id !== removedId);
+  }
 
-  const onCreateClose = async (created?: UserAdminResponseDto) => {
+  async function finishAccountCreation(created?: UserAdminResponseDto) {
     await (created ? goto(Route.viewUser(created), { replaceState: true }) : goto(Route.users()));
-  };
+  }
 
-  // FL-516: "Space for new people", through the settings page's draft and its Save.
-  const settingsDraft = getSystemConfigDraft();
-  const held = $derived(featureFlagsManager.value.configFile);
-  const newSpace = $derived(settingsDraft?.draft.user.newUserStorageQuota ?? null);
-  const setNewSpace = (value: number | null) => {
-    const draft = settingsDraft?.draft;
+  const configDraft = getSystemConfigDraft();
+  const configLocked = $derived(featureFlagsManager.value.configFile);
+  const defaultNewQuota = $derived(configDraft?.draft.user.newUserStorageQuota ?? null);
+
+  function updateDefaultNewQuota(quota: number | null) {
+    const draft = configDraft?.draft;
     if (!draft) {
       return;
     }
-    draft.user.newUserStorageQuota = value;
-    draft.oauth.defaultStorageQuota = value;
+    draft.user.newUserStorageQuota = quota;
+    draft.oauth.defaultStorageQuota = quota;
     if (draft.frameleafCloud?.signIn) {
-      draft.frameleafCloud.signIn.invitedStorageQuota = value;
+      draft.frameleafCloud.signIn.invitedStorageQuota = quota;
     }
-  };
+  }
 
-  // FL-865: "Who people can see when sharing" (prototype People.jsx), saved with the same Save. The older
-  // publicUsers switch is kept in step: on only while everyone is listed.
-  // A config file approved before this setting leaves it unset: publicUsers still decides.
-  const visibility = $derived(
-    settingsDraft?.draft.server.userVisibility ??
-      (settingsDraft?.draft.server.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody),
+  const sharingVisibility = $derived(
+    configDraft?.draft.server.userVisibility ??
+      (configDraft?.draft.server.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody),
   );
-  const setVisibility = (value: string) => {
-    const draft = settingsDraft?.draft;
+
+  function updateSharingVisibility(nextVal: string) {
+    const draft = configDraft?.draft;
     if (!draft) {
       return;
     }
-    draft.server.userVisibility = value as UserVisibility;
-    draft.server.publicUsers = value === UserVisibility.Everyone;
+    draft.server.userVisibility = nextVal as UserVisibility;
+    draft.server.publicUsers = nextVal === UserVisibility.Everyone;
+  }
+
+  const adminCommands = $derived(getUserAdminsActions($t));
+  const formatBytes = (val: number) => getByteUnitString(val, $locale);
+  const signedInUserId = $derived(authManager.authenticated ? authManager.user.id : undefined);
+
+  const hasSupporterBadge = (user: UserAdminResponseDto) =>
+    featureFlagsManager.value.supporter || Boolean(user.license);
+
+  const isNearQuotaLimit = (user: UserAdminResponseDto) => {
+    const usage = accountQuotaUsage(user);
+    return accountLifecycle(user) === 'active' && Boolean(usage) && usage!.fraction > 0.9;
   };
 
-  const { Create } = $derived(getUserAdminsActions($t));
-
-  // ---- The list ----
-  const bytes = (value: number) => getByteUnitString(value, $locale);
-  const selfId = $derived(authManager.authenticated ? authManager.user.id : undefined);
-  /**
-   * Supporter option (b): the "Supporter" tag beside a person. Everyone while this server holds a
-   * Server licence (the server feature), otherwise whoever holds their own Individual licence.
-   */
-  const isSupporter = (user: UserAdminResponseDto) => featureFlagsManager.value.supporter || !!user.license;
-  const almostFull = (user: UserAdminResponseDto) => {
-    const quota = accountQuotaUsage(user);
-    return accountLifecycle(user) === 'active' && !!quota && quota.fraction > 0.9;
-  };
-  /** People who can sign in first, by name; accounts being removed after them. */
-  const rows = $derived(
-    [...users].sort(
-      (a, b) =>
-        Number(accountLifecycle(a) !== 'active') - Number(accountLifecycle(b) !== 'active') ||
-        a.name.localeCompare(b.name, $locale),
+  const orderedAccounts = $derived(
+    [...accountList].sort(
+      (left, right) =>
+        Number(accountLifecycle(left) !== 'active') - Number(accountLifecycle(right) !== 'active') ||
+        left.name.localeCompare(right.name, $locale),
     ),
   );
-  const active = $derived(users.filter((user) => accountLifecycle(user) === 'active'));
-  const admins = $derived(active.filter((user) => user.isAdmin).length);
-  const full = $derived(active.filter((user) => almostFull(user)));
 
-  const statusOf = (user: UserAdminResponseDto): { tone: KitTone; text: string } => {
-    switch (accountLifecycle(user)) {
-      case 'removing': {
-        return { tone: 'off', text: $t('frameleaf_users_status_removing') };
-      }
-      case 'deleted': {
-        return { tone: 'warn', text: $t('frameleaf_users_status_deleted') };
-      }
-      case 'active': {
-        if (user.accessEndsAt && new Date(user.accessEndsAt).getTime() <= Date.now()) {
-          return { tone: 'warn', text: $t('frameleaf_users_status_access_ended') };
-        }
-        if (user.uploadsPaused) {
-          return { tone: 'off', text: $t('frameleaf_users_status_paused') };
-        }
-        return almostFull(user)
-          ? { tone: 'warn', text: $t('frameleaf_users_status_almost_full') }
-          : { tone: 'good', text: $t('frameleaf_users_status_active') };
-      }
+  const activeAccounts = $derived(accountList.filter((u) => accountLifecycle(u) === 'active'));
+  const adminCount = $derived(activeAccounts.filter((u) => u.isAdmin).length);
+  const nearLimitAccounts = $derived(activeAccounts.filter((u) => isNearQuotaLimit(u)));
+  const singleAccountServer = $derived(activeAccounts.length <= 1);
+
+  function accountBadge(user: UserAdminResponseDto): { tone: KitTone; text: string } {
+    const lifecycle = accountLifecycle(user);
+    if (lifecycle === 'removing') {
+      return { tone: 'off', text: $t('frameleaf_users_status_removing') };
     }
-  };
-  /** The mock's list line: "Child, guardian Taylor", "Guest until 31 Jan 2027", or the role. */
-  const kindOrRole = (user: UserAdminResponseDto) => {
+    if (lifecycle === 'deleted') {
+      return { tone: 'warn', text: $t('frameleaf_users_status_deleted') };
+    }
+    if (user.accessEndsAt && new Date(user.accessEndsAt).getTime() <= Date.now()) {
+      return { tone: 'warn', text: $t('frameleaf_users_status_access_ended') };
+    }
+    if (user.uploadsPaused) {
+      return { tone: 'off', text: $t('frameleaf_users_status_paused') };
+    }
+    return isNearQuotaLimit(user)
+      ? { tone: 'warn', text: $t('frameleaf_users_status_almost_full') }
+      : { tone: 'good', text: $t('frameleaf_users_status_active') };
+  }
+
+  function describeAccountRole(user: UserAdminResponseDto): string {
     if (user.accountKind === 'child') {
-      const guardians = (user.guardianIds ?? [])
-        .map((id) => users.find((other) => other.id === id)?.name)
+      const guardianNames = (user.guardianIds ?? [])
+        .map((gid) => accountList.find((entry) => entry.id === gid)?.name)
         .filter(Boolean);
-      return guardians.length > 0
-        ? $t('frameleaf_users_detail_child', { values: { guardian: guardians.join(', ') } })
+      return guardianNames.length > 0
+        ? $t('frameleaf_users_detail_child', { values: { guardian: guardianNames.join(', ') } })
         : $t('frameleaf_userpage_kind_child');
     }
     if (user.accountKind === 'guest') {
@@ -283,193 +263,191 @@
         : $t('frameleaf_userpage_kind_guest');
     }
     return user.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member');
-  };
-  const joined = (user: UserAdminResponseDto) => {
-    const date = formatDate(new Date(user.createdAt), { day: 'numeric', month: 'short', year: 'numeric' }, $locale);
-    const active = lastActive.get(user.id);
-    // "today", "yesterday", "3 days ago": a session records its use about once an hour
-    const when = active ? DateTime.fromISO(active, { locale: $locale }).toRelativeCalendar() : null;
-    return when
-      ? $t('frameleaf_users_joined_active', { values: { date, when } })
-      : $t('frameleaf_users_joined', { values: { date } });
-  };
+  }
 
-  // ---- The answer at the top ----
-  type Answer = {
-    tone: 'good' | 'warn' | 'quiet';
-    title: string;
-    body: string;
-    /** The one person almost out of space, whom the answer's button opens. */
-    person?: UserAdminResponseDto;
-  };
-  const hero = $derived.by((): Answer => {
-    if (active.length <= 1) {
+  function describeJoinAndActivity(user: UserAdminResponseDto): string {
+    const joinDate = formatDate(new Date(user.createdAt), { day: 'numeric', month: 'short', year: 'numeric' }, $locale);
+    const seenAt = lastSeenByUser.get(user.id);
+    const relativeSeen = seenAt ? DateTime.fromISO(seenAt, { locale: $locale }).toRelativeCalendar() : null;
+    return relativeSeen
+      ? $t('frameleaf_users_joined_active', { values: { date: joinDate, when: relativeSeen } })
+      : $t('frameleaf_users_joined', { values: { date: joinDate } });
+  }
+
+  const topHero = $derived.by((): HeroSummary => {
+    if (activeAccounts.length <= 1) {
       return {
         tone: 'quiet',
         title: $t('frameleaf_users_hero_alone_title'),
         body: $t('frameleaf_users_hero_alone_body'),
       };
     }
-    if (full.length === 1) {
-      const [person] = full;
-      const quota = accountQuotaUsage(person);
+    if (nearLimitAccounts.length === 1) {
+      const [constrained] = nearLimitAccounts;
+      const quota = accountQuotaUsage(constrained);
       return {
         tone: 'warn',
-        title: $t('frameleaf_users_hero_full_title', { values: { name: person.name } }),
+        title: $t('frameleaf_users_hero_full_title', { values: { name: constrained.name } }),
         body: $t('frameleaf_users_hero_full_body', {
-          values: { used: bytes(quota?.used ?? 0), total: bytes(quota?.total ?? 0) },
+          values: { used: formatBytes(quota?.used ?? 0), total: formatBytes(quota?.total ?? 0) },
         }),
-        person,
+        person: constrained,
       };
     }
-    if (full.length > 1) {
+    if (nearLimitAccounts.length > 1) {
       return {
         tone: 'warn',
-        title: $t('frameleaf_users_hero_full_many_title', { values: { count: full.length } }),
+        title: $t('frameleaf_users_hero_full_many_title', { values: { count: nearLimitAccounts.length } }),
         body: $t('frameleaf_users_hero_full_many_body'),
       };
     }
     return {
       tone: 'good',
-      title: $t('frameleaf_users_hero_title', { values: { count: active.length } }),
-      body: $t('frameleaf_users_hero_body', { values: { admins, members: active.length - admins } }),
+      title: $t('frameleaf_users_hero_title', { values: { count: activeAccounts.length } }),
+      body: $t('frameleaf_users_hero_body', {
+        values: { admins: adminCount, members: activeAccounts.length - adminCount },
+      }),
     };
   });
-  const alone = $derived(active.length <= 1);
-  const coverage = $derived.by((): CoverageRow[] => {
-    const disk = userInteraction.serverInfo;
-    const result: CoverageRow[] = [];
-    if (usedByEveryone !== undefined) {
-      result.push({
+
+  const storageCoverageRows = $derived.by((): CoverageRow[] => {
+    const serverDisk = userInteraction.serverInfo;
+    const rows: CoverageRow[] = [];
+
+    if (totalStorageUsed !== undefined) {
+      rows.push({
         icon: mdiHarddisk,
         name: $t('frameleaf_users_space_used'),
         detail: $t('frameleaf_users_space_used_detail'),
-        tone: disk && disk.diskUsagePercentage >= 90 ? 'warn' : 'good',
-        value: disk
+        tone: serverDisk && serverDisk.diskUsagePercentage >= 90 ? 'warn' : 'good',
+        value: serverDisk
           ? $t('frameleaf_users_space_used_value', {
-              values: { used: bytes(usedByEveryone), total: bytes(disk.diskSizeRaw) },
+              values: { used: formatBytes(totalStorageUsed), total: formatBytes(serverDisk.diskSizeRaw) },
             })
-          : bytes(usedByEveryone),
+          : formatBytes(totalStorageUsed),
       });
     }
-    if (settingsDraft) {
-      result.push({
+
+    if (configDraft) {
+      rows.push({
         icon: mdiAccountPlusOutline,
         name: $t('frameleaf_userpage_new_space_title'),
         detail: $t('frameleaf_users_space_new_detail'),
         tone: 'good',
         value:
-          newSpace === null
+          defaultNewQuota === null
             ? $t('frameleaf_userpage_space_none')
-            : $t('frameleaf_users_space_new_each', { values: { space: spaceWords(newSpace) } }),
+            : $t('frameleaf_users_space_new_each', { values: { space: spaceWords(defaultNewQuota) } }),
       });
     }
-    return result;
+
+    return rows;
   });
 
-  // Opening a person or the Add page shows it from its top, wherever the list was scrolled to.
-  let pageElement: HTMLElement | undefined = $state();
   $effect(() => {
-    if ((selected || selectedGroup || creating || showingLog) && pageElement) {
-      pageElement.scrollIntoView?.({ block: 'start', behavior: motionScrollBehavior() });
+    if ((activeUserId || activeGroupId || addingUser || viewingActivity) && subpageContainer) {
+      subpageContainer.scrollIntoView?.({ block: 'start', behavior: motionScrollBehavior() });
     }
   });
 </script>
 
 <OnEvents
-  onUserAdminCreate={onUpdate}
-  onUserAdminUpdate={onUpdate}
-  onUserAdminDelete={onUpdate}
-  onUserAdminRestore={onUpdate}
-  {onUserAdminDeleted}
+  onUserAdminCreate={syncAccountEntry}
+  onUserAdminUpdate={syncAccountEntry}
+  onUserAdminDelete={syncAccountEntry}
+  onUserAdminRestore={syncAccountEntry}
+  onUserAdminDeleted={removeAccountEntry}
 />
 
-<CommandPaletteDefaultProvider name={$t('users')} actions={[Create]} />
+<CommandPaletteDefaultProvider name={$t('users')} actions={[adminCommands.Create]} />
 
-{#snippet addPerson(primary: boolean)}
+{#snippet createAccountButton(primary: boolean)}
   <Button variant={primary ? 'primary' : 'default'} onclick={() => void goto(Route.newUser())}>
     <Icon icon={mdiAccountPlusOutline} size="1.125rem" aria-hidden />
     {$t('frameleaf_users_create')}
   </Button>
 {/snippet}
 
-{#snippet heroActions()}
-  {#if alone}
-    {@render addPerson(true)}
-  {:else if hero.person}
-    {@const person = hero.person}
-    <Button variant="primary" onclick={() => void goto(Route.viewUser(person))}>
-      {$t('frameleaf_users_hero_full_action', { values: { name: person.name } })}
+{#snippet heroCta()}
+  {#if singleAccountServer}
+    {@render createAccountButton(true)}
+  {:else if topHero.person}
+    {@const constrainedUser = topHero.person}
+    <Button variant="primary" onclick={() => void goto(Route.viewUser(constrainedUser))}>
+      {$t('frameleaf_users_hero_full_action', { values: { name: constrainedUser.name } })}
     </Button>
   {/if}
 {/snippet}
 
-{#snippet listAction()}
-  {@render addPerson(false)}
+{#snippet headerAddAction()}
+  {@render createAccountButton(false)}
 {/snippet}
 
-{#snippet person(user: UserAdminResponseDto)}
-  {@const status = statusOf(user)}
+{#snippet supporterChip()}
+  <SupporterTag />
+{/snippet}
+
+{#snippet accountRow(user: UserAdminResponseDto)}
+  {@const badge = accountBadge(user)}
   {@const quota = accountQuotaUsage(user)}
-  {@const used = user.quotaUsageInBytes ?? 0}
-  {@const identity =
+  {@const usedBytes = user.quotaUsageInBytes ?? 0}
+  {@const contactLine =
     user.email || (user.username ? $t('frameleaf_users_detail_username', { values: { username: user.username } }) : '')}
-  {@const roleText = kindOrRole(user)}
+  {@const roleSummary = describeAccountRole(user)}
   <Item
-    name={user.id === selfId ? $t('frameleaf_users_you', { values: { name: user.name } }) : user.name}
-    tag={isSupporter(user) ? supporter : undefined}
-    detail="{identity} · {roleText}"
-    tone={status.tone}
-    status={status.text}
-    note={joined(user)}
+    name={user.id === signedInUserId ? $t('frameleaf_users_you', { values: { name: user.name } }) : user.name}
+    tag={hasSupporterBadge(user) ? supporterChip : undefined}
+    detail="{contactLine} · {roleSummary}"
+    tone={badge.tone}
+    status={badge.text}
+    note={describeJoinAndActivity(user)}
   >
     {#snippet media()}
       <span class="avatar"><UserAvatar {user} noTitle /></span>
     {/snippet}
+
     {#snippet measure()}
       {#if quota}
         <Meter
           label={$t('frameleaf_users_quota_usage', { values: { name: user.name } })}
-          value={bytes(used)}
-          max={$t('frameleaf_users_space_of', { values: { total: bytes(quota.total) } })}
+          value={formatBytes(usedBytes)}
+          max={$t('frameleaf_users_space_of', { values: { total: formatBytes(quota.total) } })}
           fraction={quota.fraction}
         />
       {:else}
         <Meter
           label={$t('frameleaf_users_quota_usage', { values: { name: user.name } })}
-          value={bytes(used)}
+          value={formatBytes(usedBytes)}
           max="· {$t('frameleaf_users_quota_unlimited')}"
         />
       {/if}
     {/snippet}
+
     {#snippet action()}
       <Button
         label={$t('frameleaf_users_open_person', { values: { name: user.name } })}
         onclick={() => void goto(Route.viewUser(user))}
-        >{$t('frameleaf_security_who_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden /></Button
       >
+        {$t('frameleaf_security_who_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden />
+      </Button>
     {/snippet}
   </Item>
 {/snippet}
 
-{#snippet supporter()}
-  <SupporterTag />
-{/snippet}
-
-{#if selected}
-  {#key selected}
-    <div class="person" bind:this={pageElement}>
-      <UserDetail id={selected} {users} />
+{#if activeUserId}
+  {#key activeUserId}
+    <div class="person" bind:this={subpageContainer}>
+      <UserDetail id={activeUserId} users={accountList} />
     </div>
   {/key}
-{:else if selectedGroup}
-  {#key selectedGroup}
-    <div class="person" bind:this={pageElement}>
-      <UserGroupDetail id={selectedGroup} {users} />
+{:else if activeGroupId}
+  {#key activeGroupId}
+    <div class="person" bind:this={subpageContainer}>
+      <UserGroupDetail id={activeGroupId} users={accountList} />
     </div>
   {/key}
-{:else if showingLog}
-  <div class="person" bind:this={pageElement}>
+{:else if viewingActivity}
+  <div class="person" bind:this={subpageContainer}>
     <PageHeading
       overline={$t('frameleaf_settings_area_users')}
       title={$t('frameleaf_account_activity_log_title')}
@@ -477,19 +455,19 @@
       back={{ href: Route.users(), label: $t('frameleaf_settings_area_users') }}
     />
     <HouseholdActivity
-      who={logWho}
+      who={activitySubjectId}
       onWho={(who) => void goto(Route.activityLog({ who }), { replaceState: true, reset: false })}
     />
   </div>
-{:else if creating}
-  <div class="person" bind:this={pageElement}>
+{:else if addingUser}
+  <div class="person" bind:this={subpageContainer}>
     <PageHeading
       overline={$t('frameleaf_settings_area_users')}
       title={$t('frameleaf_userpage_add_title')}
       description={$t('frameleaf_userpage_add_description')}
       back={{ href: Route.users(), label: $t('frameleaf_settings_area_users') }}
     />
-    <AddPerson {users} onDone={onCreateClose} />
+    <AddPerson users={accountList} onDone={finishAccountCreation} />
   </div>
 {:else}
   <PageHeading
@@ -497,63 +475,65 @@
     title={$t('frameleaf_settings_area_users')}
     description={$t('frameleaf_users_subtitle')}
   />
-  {#if loaded}
+
+  {#if initialLoaded}
     <KitPage>
       <Hero
-        tone={hero.tone}
+        tone={topHero.tone}
         icon={mdiAccountGroupOutline}
-        title={hero.title}
-        body={hero.body}
+        title={topHero.title}
+        body={topHero.body}
         label={$t('frameleaf_users_hero_label')}
-        actions={alone || hero.person ? heroActions : undefined}
+        actions={singleAccountServer || topHero.person ? heroCta : undefined}
       >
-        {#if !alone && coverage.length > 0}
-          <Coverage rows={coverage} />
+        {#if !singleAccountServer && storageCoverageRows.length > 0}
+          <Coverage rows={storageCoverageRows} />
         {/if}
       </Hero>
 
-      <Section title={$t('frameleaf_settings_area_users')} action={alone ? undefined : listAction}>
+      <Section title={$t('frameleaf_settings_area_users')} action={singleAccountServer ? undefined : headerAddAction}>
         <ItemList>
-          {#each rows as user (user.id)}
-            {@render person(user)}
+          {#each orderedAccounts as user (user.id)}
+            {@render accountRow(user)}
           {/each}
         </ItemList>
       </Section>
 
-      <!-- FL-805: household groups (prototype Groups.jsx), under the people they are made of. -->
-      <UserGroupsSection users={rows} />
+      <UserGroupsSection users={orderedAccounts} />
 
-      <!-- FL-824: the household Activity log (prototype People.jsx "What's been happening"). -->
-      {#if !alone}
+      {#if !singleAccountServer}
         <Section title={$t('frameleaf_account_activity_log_section')}>
           <ItemList>
             <Item
               icon={mdiHistory}
               name={$t('frameleaf_account_activity_log_title')}
               detail={$t('frameleaf_account_activity_log_row_detail')}
-              tone={latestActivityWords ? 'good' : 'off'}
-              status={latestActivityWords}
+              tone={latestActivitySummary ? 'good' : 'off'}
+              status={latestActivitySummary}
               note={$t('frameleaf_account_activity_log_row_note', { values: { days: ACTIVITY_KEPT_DAYS } })}
             >
               {#snippet action()}
-                <Button label={$t('frameleaf_account_activity_log_open')} onclick={() => void goto(Route.activityLog())}
-                  >{$t('frameleaf_security_who_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden /></Button
+                <Button
+                  label={$t('frameleaf_account_activity_log_open')}
+                  onclick={() => void goto(Route.activityLog())}
                 >
+                  {$t('frameleaf_security_who_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden />
+                </Button>
               {/snippet}
             </Item>
           </ItemList>
         </Section>
       {/if}
 
-      {#if settingsDraft}
+      {#if configDraft}
         <Section
           title={$t('frameleaf_user_visibility_title')}
           description={$t('frameleaf_user_visibility_description')}
         >
           <Choice
             label={$t('frameleaf_user_visibility_title')}
-            value={visibility}
-            disabled={held}
+            value={sharingVisibility}
+            disabled={configLocked}
             options={[
               {
                 value: UserVisibility.Everyone,
@@ -573,38 +553,40 @@
                 detail: $t('frameleaf_user_visibility_nobody_detail'),
               },
             ]}
-            onChange={setVisibility}
+            onChange={updateSharingVisibility}
           />
         </Section>
 
         <AccountRequestsSection
-          on={settingsDraft.draft.server.accountRequests ?? false}
-          {held}
-          {newSpace}
-          onApproved={loadUsers}
-          onToggle={(on) => (settingsDraft.draft.server.accountRequests = on)}
+          on={configDraft.draft.server.accountRequests ?? false}
+          held={configLocked}
+          newSpace={defaultNewQuota}
+          onApproved={fetchAccounts}
+          onToggle={(enabled) => (configDraft.draft.server.accountRequests = enabled)}
         />
 
         <Section title={$t('frameleaf_userpage_new_space_title')}>
           <Row
             label={$t('frameleaf_userpage_new_space')}
             help={$t('frameleaf_userpage_new_space_help', {
-              values: { space: newSpace === null ? $t('frameleaf_userpage_space_none') : spaceWords(newSpace) },
+              values: {
+                space: defaultNewQuota === null ? $t('frameleaf_userpage_space_none') : spaceWords(defaultNewQuota),
+              },
             })}
           >
             <SpacePicker
               label={$t('frameleaf_userpage_space_for_new')}
-              value={newSpace}
-              disabled={held}
-              onChange={setNewSpace}
+              value={defaultNewQuota}
+              disabled={configLocked}
+              onChange={updateDefaultNewQuota}
             />
           </Row>
           <p class="hint">{$t('frameleaf_userpage_new_space_shared')}</p>
         </Section>
       {/if}
     </KitPage>
-  {:else if failed}
-    <InlineError message={$t('frameleaf_cc_section_load_failed')} onRetry={loadUsers} />
+  {:else if loadError}
+    <InlineError message={$t('frameleaf_cc_section_load_failed')} onRetry={fetchAccounts} />
   {:else}
     <div class="users-loading" role="status" aria-busy="true">
       <span class="sr-only">{$t('loading')}</span>
@@ -615,18 +597,18 @@
 {/if}
 
 <style>
-  /* Opened from further down the list, a page is shown from its top with the page's own air above it. */
   .person {
     scroll-margin-top: var(--fl-space-8);
   }
+
   .avatar {
     display: block;
     width: 44px;
     height: 44px;
     overflow: hidden;
-    /* FL-1870: account photos are rounded squares everywhere (FL-1395), never circles. */
     border-radius: 18%;
   }
+
   .hint {
     margin: 0;
     padding: 0 0 var(--fl-space-5);
@@ -634,6 +616,7 @@
     font-size: var(--fl-font-callout);
     line-height: 1.5;
   }
+
   .users-loading {
     display: grid;
     gap: var(--fl-space-3);

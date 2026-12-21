@@ -5,39 +5,35 @@ import { QueryParameter } from '$lib/constants';
 import { handlePromiseError } from '$lib/utils';
 
 class AccordionManager {
-  // needs to be derived since `page.url.searchParams` isn't actually initialized by the time this class gets instantiated.
-  #searchParams = $derived(new SvelteURLSearchParams(page.url.searchParams.toString()));
-  #state = $derived(
-    new SvelteSet(
-      this.#searchParams
-        .get(QueryParameter.IS_OPEN)
-        ?.split(' ')
-        .filter((x) => x !== ''),
-    ),
-  );
+  // Derive from `page.url` lazily because route state is populated after singleton construction.
+  #queryParams = $derived(new SvelteURLSearchParams(page.url.searchParams.toString()));
+  #openKeys = $derived.by(() => {
+    const raw = this.#queryParams.get(QueryParameter.IS_OPEN);
+    return new SvelteSet(raw ? raw.split(' ').filter(Boolean) : undefined);
+  });
 
-  isOpen(key: string) {
-    return this.#state.has(key);
+  isOpen(key: string): boolean {
+    return this.#openKeys.has(key);
   }
 
-  #refreshSearchParams() {
-    if (this.#state.size === 0) {
-      this.#searchParams.delete(QueryParameter.IS_OPEN);
+  open(key: string): void {
+    this.#openKeys.add(key);
+    this.#syncQueryParams();
+  }
+
+  close(key: string): void {
+    this.#openKeys.delete(key);
+    this.#syncQueryParams();
+  }
+
+  #syncQueryParams(): void {
+    if (this.#openKeys.size === 0) {
+      this.#queryParams.delete(QueryParameter.IS_OPEN);
     } else {
-      this.#searchParams.set(QueryParameter.IS_OPEN, [...this.#state].join(' '));
+      this.#queryParams.set(QueryParameter.IS_OPEN, [...this.#openKeys].join(' '));
     }
 
-    handlePromiseError(goto(`?${this.#searchParams.toString()}`, { replace: true, reset: false }));
-  }
-
-  open(key: string) {
-    this.#state.add(key);
-    this.#refreshSearchParams();
-  }
-
-  close(key: string) {
-    this.#state.delete(key);
-    this.#refreshSearchParams();
+    handlePromiseError(goto(`?${this.#queryParams.toString()}`, { replace: true, reset: false }));
   }
 }
 

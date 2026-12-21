@@ -1,77 +1,79 @@
-import {
-  AfterDeleteTrigger,
-  AfterInsertTrigger,
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  Index,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { CreateIdColumn, TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { AlbumUserRole } from 'src/enum.js';
-import { album_user_role_enum } from 'src/schema/enums.js';
-import { album_user_after_insert, album_user_delete, album_user_delete_audit } from 'src/schema/functions.js';
+import * as enums from 'src/schema/enums.js';
+import * as fn from 'src/schema/functions.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table({ name: 'album_user' })
-@Index({
+const UNIQUE_OWNER_INDEX: sql.IndexOptions = {
   name: 'album_user_unique_owner',
   columns: ['albumId'],
   unique: true,
   where: `role = 'owner'`,
-})
-// Pre-existing indices from original album <--> user ManyToMany mapping
-@UpdatedAtTrigger('album_user_updatedAt')
-@AfterInsertTrigger({
+};
+
+const AFTER_INSERT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   name: 'album_user_after_insert',
   scope: 'statement',
   referencingNewTableAs: 'inserted_rows',
-  function: album_user_after_insert,
-})
-@AfterDeleteTrigger({
+  function: fn.album_user_after_insert,
+};
+
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: album_user_delete_audit,
+  function: fn.album_user_delete_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() <= 1',
-})
-@AfterDeleteTrigger({ scope: 'row', function: album_user_delete, referencingOldTableAs: 'old' })
-@TimelineChangeTrigger('album_user_timeline_change')
+};
+
+const DELETE_SYNC_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  scope: 'row',
+  function: fn.album_user_delete,
+  referencingOldTableAs: 'old',
+};
+
+/** Frameleaf 1.4.0 membership table mapping users and roles onto albums and spaces. */
+@sql.Table({ name: 'album_user' })
+@sql.Index(UNIQUE_OWNER_INDEX)
+@schema.UpdatedAtTrigger('album_user_updatedAt')
+@sql.AfterInsertTrigger(AFTER_INSERT_TRIGGER)
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+@sql.AfterDeleteTrigger(DELETE_SYNC_TRIGGER)
+@schema.TimelineChangeTrigger('album_user_timeline_change')
 export class AlbumUserTable {
-  @ForeignKeyColumn(() => AlbumTable, {
+  @sql.ForeignKeyColumn(() => AlbumTable, {
+    primary: true,
+    nullable: false,
     onDelete: 'CASCADE',
     onUpdate: 'CASCADE',
-    nullable: false,
-    primary: true,
   })
   albumId!: string;
 
-  @ForeignKeyColumn(() => UserTable, {
+  @sql.ForeignKeyColumn(() => UserTable, {
+    primary: true,
+    nullable: false,
     onDelete: 'CASCADE',
     onUpdate: 'CASCADE',
-    nullable: false,
-    primary: true,
   })
   userId!: string;
 
-  @Column({ enum: album_user_role_enum, default: AlbumUserRole.Editor })
-  role!: Generated<AlbumUserRole>;
+  @sql.Column({ enum: enums.album_user_role_enum, default: AlbumUserRole.Editor })
+  role!: sql.Generated<AlbumUserRole>;
 
-  /** FL-829, spaces: this member's own switch, whether the space's items may appear in their memories */
-  @Column({ type: 'boolean', default: true })
-  includeInMemories!: Generated<boolean>;
+  /** Per-member toggle controlling whether items in a shared space appear in memories (FL-829). */
+  @sql.Column({ type: 'boolean', default: true })
+  includeInMemories!: sql.Generated<boolean>;
 
-  @CreateIdColumn({ index: true })
-  createId!: Generated<string>;
+  @schema.CreateIdColumn({ index: true })
+  createId!: sql.Generated<string>;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 }

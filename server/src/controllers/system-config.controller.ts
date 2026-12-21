@@ -23,9 +23,13 @@ import { SystemConfigService } from 'src/services/system-config.service.js';
 @Controller('system-config')
 export class SystemConfigController {
   constructor(
-    private service: SystemConfigService,
-    private storageTemplateService: StorageTemplateService,
+    private readonly systemConfigService: SystemConfigService,
+    private readonly storageTemplateService: StorageTemplateService,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Core System Configuration & Config File Activation
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.SystemConfigRead, admin: true })
@@ -39,29 +43,7 @@ export class SystemConfigController {
       .deprecated('v3.2.0', { replacementId: 'getAdminConfig' }),
   })
   getConfig(): Promise<AdminConfigDto> {
-    return this.service.getAdminConfig();
-  }
-
-  @Get('config-file/activation')
-  @Header('Cache-Control', 'private, no-store')
-  @Authenticated({ permission: Permission.SystemConfigRead, admin: true, refreshElevation: false })
-  @Endpoint({
-    summary: 'Get activated file configuration epoch',
-    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
-  })
-  getConfigFileActivation(@Auth() auth: AuthDto): Promise<ConfigFileActivationResponseDto> {
-    return this.service.getConfigFileActivation(auth);
-  }
-
-  @Post('config-file/reload')
-  @Header('Cache-Control', 'private, no-store')
-  @Authenticated({ permission: Permission.SystemConfigUpdate, admin: true })
-  @Endpoint({
-    summary: 'Activate the configured server file',
-    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
-  })
-  reloadConfigFile(@Auth() auth: AuthDto, @Body() dto: ConfigFileReloadDto): Promise<ConfigFileActivationResponseDto> {
-    return this.service.reloadConfigFile(auth, dto);
+    return this.systemConfigService.getAdminConfig();
   }
 
   @Get('defaults')
@@ -76,21 +58,7 @@ export class SystemConfigController {
       .deprecated('v3.2.0', { replacementId: 'getAdminConfigDefaults' }),
   })
   getConfigDefaults(): AdminConfigDto {
-    return this.service.getAdminConfigDefaults();
-  }
-
-  @Get('machine-learning/hardware')
-  @Authenticated({ permission: Permission.SystemConfigRead, admin: true })
-  @Endpoint({
-    summary: 'Get machine learning hardware',
-    description:
-      'Retrieve available hardware acceleration providers from one machine learning destination. Without `destinationId` the first enabled local destination is probed; a cloud destination is never chosen implicitly.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  getMachineLearningHardware(
-    @Query() { destinationId }: MachineLearningHardwareQueryDto,
-  ): Promise<MachineLearningHardwareResponseDto> {
-    return this.service.getMachineLearningHardware(destinationId);
+    return this.systemConfigService.getAdminConfigDefaults();
   }
 
   @Put()
@@ -104,8 +72,48 @@ export class SystemConfigController {
       .stable('v2')
       .deprecated('v3.2.0', { replacementId: 'updateAdminConfig' }),
   })
-  updateConfig(@Auth() auth: AuthDto, @Body() dto: AdminConfigDto): Promise<AdminConfigDto> {
-    return this.service.updateAdminConfig(dto, auth);
+  updateConfig(@Auth() auth: AuthDto, @Body() body: AdminConfigDto): Promise<AdminConfigDto> {
+    return this.systemConfigService.updateAdminConfig(body, auth);
+  }
+
+  @Get('config-file/activation')
+  @Header('Cache-Control', 'private, no-store')
+  @Authenticated({ permission: Permission.SystemConfigRead, admin: true, refreshElevation: false })
+  @Endpoint({
+    summary: 'Get activated file configuration epoch',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  getConfigFileActivation(@Auth() auth: AuthDto): Promise<ConfigFileActivationResponseDto> {
+    return this.systemConfigService.getConfigFileActivation(auth);
+  }
+
+  @Post('config-file/reload')
+  @Header('Cache-Control', 'private, no-store')
+  @Authenticated({ permission: Permission.SystemConfigUpdate, admin: true })
+  @Endpoint({
+    summary: 'Activate the configured server file',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  reloadConfigFile(@Auth() auth: AuthDto, @Body() body: ConfigFileReloadDto): Promise<ConfigFileActivationResponseDto> {
+    return this.systemConfigService.reloadConfigFile(auth, body);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hardware Probing & Storage Templates
+  // ---------------------------------------------------------------------------
+
+  @Get('machine-learning/hardware')
+  @Authenticated({ permission: Permission.SystemConfigRead, admin: true })
+  @Endpoint({
+    summary: 'Get machine learning hardware',
+    description:
+      'Retrieve available hardware acceleration providers from one machine learning destination. Without `destinationId` the first enabled local destination is probed; a cloud destination is never chosen implicitly.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  getMachineLearningHardware(
+    @Query() query: MachineLearningHardwareQueryDto,
+  ): Promise<MachineLearningHardwareResponseDto> {
+    return this.systemConfigService.getMachineLearningHardware(query.destinationId);
   }
 
   @Get('storage-template-options')
@@ -119,6 +127,10 @@ export class SystemConfigController {
     return this.storageTemplateService.getStorageTemplateOptions();
   }
 
+  // ---------------------------------------------------------------------------
+  // Image Description & Smart-Album Re-evaluation Pipelines
+  // ---------------------------------------------------------------------------
+
   @Get('image-description/requeue-estimate')
   @Authenticated({ permission: Permission.SystemConfigRead, admin: true })
   @Endpoint({
@@ -128,7 +140,7 @@ export class SystemConfigController {
     history: new HistoryBuilder().added('v1').beta('v1'),
   })
   getImageDescriptionRequeueEstimate(): Promise<ImageDescriptionRequeueEstimateDto> {
-    return this.service.estimateDescriptionRequeue();
+    return this.systemConfigService.estimateDescriptionRequeue();
   }
 
   @Post('image-description/requeue')
@@ -141,7 +153,7 @@ export class SystemConfigController {
   })
   @ApiResponse({ status: 400, description: 'Image description is not enabled.' })
   triggerImageDescriptionRequeue(): Promise<ImageDescriptionRequeueResponseDto> {
-    return this.service.triggerDescriptionRequeue();
+    return this.systemConfigService.triggerDescriptionRequeue();
   }
 
   @Post('image-description/defer-requeue')
@@ -155,7 +167,7 @@ export class SystemConfigController {
   })
   @ApiResponse({ status: 400, description: 'Image description is not enabled.' })
   async deferImageDescriptionRequeue(): Promise<void> {
-    await this.service.deferDescriptionRequeue();
+    await this.systemConfigService.deferDescriptionRequeue();
   }
 
   @Get('smart-albums/reevaluate-estimate')
@@ -167,7 +179,7 @@ export class SystemConfigController {
     history: new HistoryBuilder().added('v1').beta('v1'),
   })
   getSmartAlbumReevaluateEstimate(): Promise<SmartAlbumReevaluateEstimateDto> {
-    return this.service.estimateSmartAlbumReevaluate();
+    return this.systemConfigService.estimateSmartAlbumReevaluate();
   }
 
   @Post('smart-albums/reevaluate')
@@ -180,7 +192,7 @@ export class SystemConfigController {
   })
   @ApiResponse({ status: 400, description: 'Smart albums are not enabled, or invalid kind.' })
   @ApiBody({ required: false, type: SmartAlbumReevaluateRequestDto })
-  triggerSmartAlbumReevaluate(@Body() dto?: SmartAlbumReevaluateRequestDto): Promise<SmartAlbumReevaluateResponseDto> {
-    return this.service.triggerSmartAlbumReevaluate(dto ?? ({} as SmartAlbumReevaluateRequestDto));
+  triggerSmartAlbumReevaluate(@Body() body?: SmartAlbumReevaluateRequestDto): Promise<SmartAlbumReevaluateResponseDto> {
+    return this.systemConfigService.triggerSmartAlbumReevaluate(body ?? ({} as SmartAlbumReevaluateRequestDto));
   }
 }

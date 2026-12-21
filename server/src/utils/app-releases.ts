@@ -50,10 +50,7 @@ export const parseAppReleases = (env: AppReleaseEnv): AppReleaseConfig => {
 /**
  * Where this installation's help lives (FL-135): the operator's documentation, support, issue and
  * source addresses. `FRAMELEAF_DOCS_URL`, `FRAMELEAF_SUPPORT_URL`, `FRAMELEAF_BUG_FEATURE_URL` and
- * `FRAMELEAF_SOURCE_URL` must be https and fail at startup otherwise. The inherited
- * `IMMICH_THIRD_PARTY_*` names still work, but only an https value is used; anything else is left
- * out, so the link is hidden rather than pointing somewhere unchecked. Nothing falls back to the
- * upstream project's sites.
+ * `FRAMELEAF_SOURCE_URL` must be https and fail at startup otherwise.
  */
 export type HelpLinkConfig = {
   documentationUrl?: string;
@@ -67,33 +64,17 @@ type HelpLinkEnv = {
   FRAMELEAF_SUPPORT_URL?: string;
   FRAMELEAF_BUG_FEATURE_URL?: string;
   FRAMELEAF_SOURCE_URL?: string;
-  IMMICH_THIRD_PARTY_DOCUMENTATION_URL?: string;
-  IMMICH_THIRD_PARTY_SUPPORT_URL?: string;
-  IMMICH_THIRD_PARTY_BUG_FEATURE_URL?: string;
-  IMMICH_THIRD_PARTY_SOURCE_URL?: string;
-};
-
-const legacyHttpsUrl = (value: string | undefined) => {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return;
-  }
-  try {
-    return httpsUrl('legacy', trimmed);
-  } catch {
-    return;
-  }
 };
 
 export const parseHelpLinks = (env: HelpLinkEnv): HelpLinkConfig => {
-  const pick = (name: keyof HelpLinkEnv, legacy: keyof HelpLinkEnv) => {
+  const pick = (name: keyof HelpLinkEnv) => {
     const value = env[name]?.trim();
-    return value ? httpsUrl(name, value) : legacyHttpsUrl(env[legacy]);
+    return value ? httpsUrl(name, value) : undefined;
   };
   return {
-    documentationUrl: pick('FRAMELEAF_DOCS_URL', 'IMMICH_THIRD_PARTY_DOCUMENTATION_URL'),
-    supportUrl: pick('FRAMELEAF_SUPPORT_URL', 'IMMICH_THIRD_PARTY_SUPPORT_URL'),
-    bugFeatureUrl: pick('FRAMELEAF_BUG_FEATURE_URL', 'IMMICH_THIRD_PARTY_BUG_FEATURE_URL'),
-    sourceUrl: pick('FRAMELEAF_SOURCE_URL', 'IMMICH_THIRD_PARTY_SOURCE_URL'),
+    documentationUrl: pick('FRAMELEAF_DOCS_URL'),
+    supportUrl: pick('FRAMELEAF_SUPPORT_URL'),
+    bugFeatureUrl: pick('FRAMELEAF_BUG_FEATURE_URL'),
+    sourceUrl: pick('FRAMELEAF_SOURCE_URL'),
   };
 };

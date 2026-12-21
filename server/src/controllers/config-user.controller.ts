@@ -9,7 +9,11 @@ import { SystemConfigService } from 'src/services/system-config.service.js';
 @ApiTags(ApiTag.ConfigUser)
 @Controller('config')
 export class ConfigUserController {
-  constructor(private service: SystemConfigService) {}
+  constructor(private readonly configService: SystemConfigService) {}
+
+  // =========================================================================
+  // Authenticated User Configuration Reads
+  // =========================================================================
 
   @Get()
   @Authenticated({ permission: Permission.UserConfigRead })
@@ -19,7 +23,7 @@ export class ConfigUserController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getUserConfig(): Promise<UserConfigDto> {
-    return this.service.getUserConfig();
+    return this.configService.getUserConfig();
   }
 
   @Get('defaults')
@@ -30,6 +34,6 @@ export class ConfigUserController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getUserConfigDefaults(): UserConfigDto {
-    return this.service.getUserConfigDefaults();
+    return this.configService.getUserConfigDefaults();
   }
 }

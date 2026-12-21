@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { Link, Section, Text } from 'react-email';
-import { ImmichButton } from 'src/emails/components/button.component.js';
+import { FrameleafButton } from 'src/emails/components/button.component.js';
 import { useEmailText } from 'src/emails/components/email-locale.js';
-import ImmichLayout from 'src/emails/components/immich.layout.js';
+import FrameleafLayout from 'src/emails/components/frameleaf.layout.js';
 import type { AutomationMessageEmailProps } from 'src/repositories/email.repository.js';
 
 /**
@@ -13,7 +13,7 @@ export const AutomationMessageEmail = ({ baseUrl, showBranding, title, message }
   const t = useEmailText();
   const link = baseUrl ? `${baseUrl}/automations` : undefined;
   return (
-    <ImmichLayout baseUrl={baseUrl} showBranding={showBranding} preview={title}>
+    <FrameleafLayout baseUrl={baseUrl} showBranding={showBranding} preview={title}>
       <Text className="m-0">
         <strong>{title}</strong>
       </Text>
@@ -22,7 +22,7 @@ export const AutomationMessageEmail = ({ baseUrl, showBranding, title, message }
       {link ? (
         <>
           <Section className="flex justify-center my-6">
-            <ImmichButton href={link}>{t('open_automations')}</ImmichButton>
+            <FrameleafButton href={link}>{t('open_automations')}</FrameleafButton>
           </Section>
           <Text className="text-xs">
             {t('link_help')}
@@ -33,7 +33,7 @@ export const AutomationMessageEmail = ({ baseUrl, showBranding, title, message }
       ) : (
         <Text>{t('no_link_automation')}</Text>
       )}
-    </ImmichLayout>
+    </FrameleafLayout>
   );
 };
 

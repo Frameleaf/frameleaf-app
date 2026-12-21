@@ -41,7 +41,7 @@ export interface ReadStreamResponse {
 }
 
 export interface ZipDownloadStream extends ReadStreamResponse {
-  /** Adds the file at a path, or (FL-423) bytes made for the archive, such as a generated details file. */
+  /** Adds either a filesystem path, an in-memory buffer, or a readable stream to the archive. */
   addFile: (input: string | Buffer | Readable, filename: string) => void;
   finalize: () => Promise<void>;
 }
@@ -52,15 +52,54 @@ export interface DiskUsage {
   total: number;
 }
 
-/** File flush failures that only mean the mount cannot flush (some FUSE file systems and network shares). */
-const FILE_SYNC_UNSUPPORTED = new Set(['EINVAL', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP']);
-/** Directory open or flush failures that only mean the platform or mount cannot flush a directory. */
-const DIRECTORY_SYNC_UNSUPPORTED = new Set([...FILE_SYNC_UNSUPPORTED, 'EISDIR', 'EPERM', 'EACCES', 'EBADF']);
-
 export type StorageWalkCursor = Array<{ path: string; after?: string }>;
+
+const UNSUPPORTED_FILE_SYNC_CODES = new Set(['EINVAL', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP']);
+const UNSUPPORTED_DIR_SYNC_CODES = new Set([...UNSUPPORTED_FILE_SYNC_CODES, 'EISDIR', 'EPERM', 'EACCES', 'EBADF']);
+const IGNORABLE_RMDIR_CODES = new Set(['ENOENT', 'ENOTEMPTY', 'EEXIST', 'ENOTDIR']);
+
+const errorCodeOf = (error: unknown): string => (error as NodeJS.ErrnoException)?.code ?? '';
+
+const compareUtf8Bytes = (left: string, right: string) =>
+  Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
+
+const normalizeWalkRoot = (root: string): string => {
+  const trimmed = path.normalize(root).replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+};
+
+const deduplicateTopRoots = (roots: string[]): string[] => {
+  const ordered = [...new Set(roots.filter(Boolean).map((root) => normalizeWalkRoot(root)))].sort((left, right) =>
+    compareUtf8Bytes(`${left}/`, `${right}/`),
+  );
+
+  const uniqueTopRoots: string[] = [];
+  for (const candidate of ordered) {
+    const isNested = uniqueTopRoots.some((parent) => candidate === parent || candidate.startsWith(`${parent}/`));
+    if (!isNested) {
+      uniqueTopRoots.push(candidate);
+    }
+  }
+  return uniqueTopRoots;
+};
+
+const waitForSourceOrArchiveClose = (source: Readable, archive: ZipArchive): Promise<void> =>
+  new Promise((resolve) => {
+    const settle = () => {
+      source.off('close', settle);
+      archive.off('close', settle);
+      archive.off('error', settle);
+      resolve();
+    };
+    source.once('close', settle);
+    archive.once('close', settle);
+    archive.once('error', settle);
+  });
 
 @Injectable()
 export class StorageRepository {
+  watchDir = watch;
+
   constructor(private logger: LoggingRepository) {
     this.logger.setContext(StorageRepository.name);
   }
@@ -81,19 +120,19 @@ export class StorageRepository {
     return fs.copyFile(source, target, mode);
   }
 
-  /** Flushes a file's contents to disk. A mount that cannot flush is accepted; any other failure (EIO) is thrown. */
+  /** Flushes a file's contents to disk, ignoring mount-level unsupported sync errors while rethrowing I/O failures. */
   async syncFile(filepath: string): Promise<void> {
-    // writable where the file allows it: some network shares flush to their server only through such a handle
     const handle = await fs.open(filepath, 'r+').catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EACCES' && error.code !== 'EPERM') {
         throw error;
       }
       return fs.open(filepath, 'r');
     });
+
     try {
       await handle.sync();
     } catch (error) {
-      if (!FILE_SYNC_UNSUPPORTED.has((error as NodeJS.ErrnoException).code ?? '')) {
+      if (!UNSUPPORTED_FILE_SYNC_CODES.has(errorCodeOf(error))) {
         throw error;
       }
     } finally {
@@ -101,14 +140,14 @@ export class StorageRepository {
     }
   }
 
-  /** Flushes a directory's entries to disk, with the same rule for what a mount cannot do. */
+  /** Flushes directory metadata to disk, ignoring unsupported directory sync error codes. */
   async syncDirectory(directory: string): Promise<void> {
     let handle: fs.FileHandle | undefined;
     try {
       handle = await fs.open(directory, constants.O_RDONLY);
       await handle.sync();
     } catch (error) {
-      if (!DIRECTORY_SYNC_UNSUPPORTED.has((error as NodeJS.ErrnoException).code ?? '')) {
+      if (!UNSUPPORTED_DIR_SYNC_CODES.has(errorCodeOf(error))) {
         throw error;
       }
     } finally {
@@ -116,12 +155,12 @@ export class StorageRepository {
     }
   }
 
-  /** A hard link that fails with EEXIST rather than replacing an existing target. */
+  /** Creates a hard link, failing with EEXIST if `target` already exists. */
   link(source: string, target: string) {
     return fs.link(source, target);
   }
 
-  /** Whether `second` is another name (hard link) of the file at `first`; see `isOtherLinkOf` in file-identity. */
+  /** Reports whether two paths refer to the same underlying file via hard link. */
   isOtherLinkOf(first: string, second: string): Promise<boolean> {
     return isOtherLinkOf(first, second);
   }
@@ -138,19 +177,14 @@ export class StorageRepository {
     return createWriteStream(filepath, { flags: 'w', flush: true, ...options });
   }
 
-  /**
-   * A write stream on a file opened here and now, rather than on the stream's first write. When the
-   * folder is gone by then (the storage template tidies an upload folder it finds empty, and may find
-   * one between an upload's `mkdirSync` and its first write), the folder is made again and the open
-   * tried once more, so the upload goes ahead instead of failing with ENOENT.
-   */
+  /** Opens a write stream immediately, recreating the parent folder once on ENOENT before retrying. */
   createWriteStreamInFolder(filepath: string): Writable {
     for (let attempt = 0; ; attempt++) {
       try {
         const fd = openSync(filepath, 'w');
         return createWriteStream(filepath, { fd, flush: true });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || attempt > 0) {
+        if (errorCodeOf(error) !== 'ENOENT' || attempt > 0) {
           throw error;
         }
         mkdirSync(path.dirname(filepath), { recursive: true });
@@ -176,60 +210,66 @@ export class StorageRepository {
 
   createZipStream(): ZipDownloadStream {
     const archive = new ZipArchive({ store: true });
-    const inputs = new Set<Readable>();
-    const track = (input: Readable) => {
-      inputs.add(input);
-      input.once('close', () => inputs.delete(input));
-      input.once('error', (error) => archive.destroy(error));
-      return input;
-    };
-    let cancelled = false;
-    const cancel = () => {
-      cancelled = true;
-      for (const input of inputs) input.destroy();
-      inputs.clear();
-    };
-    archive.once('close', cancel);
-    archive.once('error', cancel);
+    const openInputs = new Set<Readable>();
+    let aborted = false;
 
-    // archiver pipes an appended stream at once, which starts it (FL-721: a decrypting stream opens
-    // its file), so the entry after a stream is added only once that stream is done or the archive is
-    // gone. A long list of streamed entries then holds one open at a time, in the order they were added.
-    let queue = Promise.resolve();
+    const watchInput = (stream: Readable) => {
+      openInputs.add(stream);
+      stream.once('close', () => openInputs.delete(stream));
+      stream.once('error', (error) => archive.destroy(error));
+      return stream;
+    };
+
+    const cleanupInputs = () => {
+      aborted = true;
+      for (const stream of openInputs) {
+        stream.destroy();
+      }
+      openInputs.clear();
+    };
+
+    archive.once('close', cleanupInputs);
+    archive.once('error', cleanupInputs);
+
+    let chain = Promise.resolve();
+
     const addFile = (input: string | Buffer | Readable, filename: string) => {
-      if (cancelled || archive.destroyed) {
-        if (input instanceof Readable) input.destroy();
+      if (aborted || archive.destroyed) {
+        if (input instanceof Readable) {
+          input.destroy();
+        }
         return;
       }
+
       if (input instanceof Readable) {
-        track(input);
+        watchInput(input);
       }
-      queue = queue
+
+      chain = chain
         .then(async () => {
-          if (cancelled || archive.destroyed) return;
+          if (aborted || archive.destroyed) {
+            return;
+          }
+
           const stats = typeof input === 'string' ? await this.stat(input) : undefined;
-          if (cancelled || archive.destroyed) return;
-          const source = typeof input === 'string' ? track(this.createPlainReadStream(input)) : input;
-          archive.append(source, { name: filename, mode: 0o644, date: stats?.mtime });
-          if (Buffer.isBuffer(source)) return;
-          return new Promise<void>((resolve) => {
-            const done = () => {
-              source.off('close', done);
-              archive.off('close', done);
-              archive.off('error', done);
-              resolve();
-            };
-            source.once('close', done);
-            archive.once('close', done);
-            archive.once('error', done);
-          });
+          if (aborted || archive.destroyed) {
+            return;
+          }
+
+          const payload = typeof input === 'string' ? watchInput(this.createPlainReadStream(input)) : input;
+          archive.append(payload, { name: filename, mode: 0o644, date: stats?.mtime });
+          if (Buffer.isBuffer(payload)) {
+            return;
+          }
+
+          await waitForSourceOrArchiveClose(payload, archive);
         })
         .catch((error: unknown) => {
           archive.destroy(error instanceof Error ? error : new Error('Unable to read archive input'));
         });
     };
 
-    const finalize = () => queue.then(() => (cancelled || archive.destroyed ? undefined : archive.finalize()));
+    const finalize = () => chain.then(() => (aborted || archive.destroyed ? undefined : archive.finalize()));
 
     return { stream: archive, addFile, finalize };
   }
@@ -257,26 +297,20 @@ export class StorageRepository {
   }
 
   async readFile(filepath: string, options?: ReadOptionsWithBuffer<Buffer>): Promise<Buffer> {
-    // read a slice
-    if (options) {
-      const file = await fs.open(filepath);
-      try {
-        const { buffer } = await file.read(options);
-        return buffer as Buffer;
-      } finally {
-        await file.close();
-      }
+    if (!options) {
+      return fs.readFile(filepath);
     }
 
-    // read everything
-    return fs.readFile(filepath);
+    const handle = await fs.open(filepath);
+    try {
+      const { buffer } = await handle.read(options);
+      return buffer as Buffer;
+    } finally {
+      await handle.close();
+    }
   }
 
-  /**
-   * Positional reads from one open file, for formats read from the end first (a ZIP's central
-   * directory). Each read returns exactly the bytes that exist, never a zero-filled tail. The caller
-   * closes the handle.
-   */
+  /** Opens a file for positional reads returning only the actual bytes read, never zero-padded tails. */
   async openForRandomRead(filepath: string): Promise<{
     size: number;
     read: (position: number, length: number) => Promise<Buffer>;
@@ -306,11 +340,11 @@ export class StorageRepository {
   }
 
   async readJsonFile<T>(filepath: string): Promise<T> {
-    const file = await fs.readFile(filepath, 'utf8');
-    return JSON.parse(file) as T;
+    const contents = await fs.readFile(filepath, 'utf8');
+    return JSON.parse(contents) as T;
   }
 
-  /** The `fs.access` error code for `filepath` and `mode`, or null when access is allowed. */
+  /** Returns the errno code when `fs.access` fails, or null when access is permitted. */
   async accessError(filepath: string, mode: number): Promise<string | null> {
     try {
       await fs.access(filepath, mode);
@@ -333,7 +367,7 @@ export class StorageRepository {
     try {
       await fs.unlink(file);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      if (errorCodeOf(error) === 'ENOENT') {
         this.logger.warn(`File ${file} does not exist.`);
       } else {
         throw error;
@@ -341,18 +375,18 @@ export class StorageRepository {
     }
   }
 
-  /** Removes a file that need not be there: a missing file is no error, and is not reported; any other failure is. */
+  /** Deletes a file if present, silently ignoring ENOENT while propagating any other error. */
   async unlinkIfExists(file: string) {
     try {
       await fs.unlink(file);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      if (errorCodeOf(error) !== 'ENOENT') {
         throw error;
       }
     }
   }
 
-  /** A new, empty folder under the system temporary folder. */
+  /** Creates a unique temporary directory beneath the OS temp directory. */
   mkdtemp(prefix: string): Promise<string> {
     return fs.mkdtemp(path.join(tmpdir(), prefix));
   }
@@ -361,13 +395,13 @@ export class StorageRepository {
     await fs.rm(folder, { ...options, maxRetries: 5, retryDelay: 100 });
   }
 
-  /** Remove the folder when it is empty; false when it is not, or is gone already. */
+  /** Removes an empty directory; returns false if non-empty, missing, or not a directory. */
   async removeDirIfEmpty(directory: string): Promise<boolean> {
     try {
       await fs.rmdir(directory);
       return true;
     } catch (error) {
-      if (['ENOENT', 'ENOTEMPTY', 'EEXIST', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+      if (IGNORABLE_RMDIR_CODES.has(errorCodeOf(error))) {
         return false;
       }
       throw error;
@@ -375,49 +409,53 @@ export class StorageRepository {
   }
 
   async removeEmptyDirs(directory: string, self: boolean = false) {
-    // lstat does not follow symlinks (in contrast to stat)
-    const stats = await fs.lstat(directory, { bigint: true });
-    if (!stats.isDirectory()) {
+    const initialStats = await fs.lstat(directory, { bigint: true });
+    if (!initialStats.isDirectory()) {
       return;
     }
 
     const entries = await fs.readdir(directory, { withFileTypes: true });
-    // Do not traverse a replacement reached through the path while its entries were read.
-    const current = await fs.lstat(directory, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    const confirmedStats = await fs.lstat(directory, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') {
         throw error;
       }
+      return;
     });
-    if (!current?.isDirectory() || current.dev !== stats.dev || current.ino !== stats.ino) {
+    if (
+      !confirmedStats?.isDirectory() ||
+      confirmedStats.dev !== initialStats.dev ||
+      confirmedStats.ino !== initialStats.ino
+    ) {
       return;
     }
-    const children: Promise<void>[] = [];
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        children.push(this.removeEmptyDirs(path.join(directory, entry.name), true));
-      }
-    }
-    await Promise.all(children);
 
-    if (self) {
-      const updated = await fs.readdir(directory);
-      if (updated.length === 0) {
-        try {
-          await fs.rmdir(directory);
-        } catch (error: any) {
-          if (error.code !== 'ENOTEMPTY') {
-            this.logger.warn(`Attempted to remove directory, but failed: ${error}`);
-          }
+    const childRemovals = entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => this.removeEmptyDirs(path.join(directory, entry.name), true));
+    await Promise.all(childRemovals);
+
+    if (!self) {
+      return;
+    }
+
+    const remaining = await fs.readdir(directory);
+    if (remaining.length === 0) {
+      try {
+        await fs.rmdir(directory);
+      } catch (error: any) {
+        if (error.code !== 'ENOTEMPTY') {
+          this.logger.warn(`Attempted to remove directory, but failed: ${error}`);
         }
       }
     }
   }
 
-  /** Makes a folder and its missing parents; the first one it had to make, or nothing when it was there. */
+  /** Ensures `filepath` exists recursively, returning the first created directory path if any. */
   mkdirSync(filepath: string): string | undefined {
     if (!existsSync(filepath)) {
       return mkdirSync(filepath, { recursive: true });
     }
+    return undefined;
   }
 
   existsSync(filepath: string) {
@@ -428,83 +466,82 @@ export class StorageRepository {
     return getDiskUsage(folder);
   }
 
-  /**
-   * The bytes of every regular file under a folder, symbolic links not followed (FL-79: the
-   * nightly analytics collector's generated-file sizes). A missing folder is empty.
-   */
+  /** Sums regular file byte sizes under `folder` without following symlinks; missing roots yield 0. */
   async getFolderBytes(folder: string, concurrency = 16): Promise<number> {
-    const sizeOf = async (file: string) => {
+    const measureFile = async (filepath: string): Promise<number> => {
       try {
-        return (await fs.lstat(file)).size;
-      } catch (error: any) {
-        // a file removed while the folder is read no longer counts
-        if (error?.code === 'ENOENT') {
+        return (await fs.lstat(filepath)).size;
+      } catch (error) {
+        if (errorCodeOf(error) === 'ENOENT') {
           return 0;
         }
         throw error;
       }
     };
-    let total = 0;
-    const pending = [folder];
-    while (pending.length > 0) {
-      const directory = pending.pop()!;
+
+    let totalBytes = 0;
+    const stack = [folder];
+
+    while (stack.length > 0) {
+      const currentDir = stack.pop()!;
       let entries: Dirent[];
       try {
-        entries = await fs.readdir(directory, { withFileTypes: true });
-      } catch (error: any) {
-        if (error?.code === 'ENOENT') {
+        entries = await fs.readdir(currentDir, { withFileTypes: true });
+      } catch (error) {
+        if (errorCodeOf(error) === 'ENOENT') {
           continue;
         }
         throw error;
       }
-      const files: string[] = [];
+
+      const regularFiles: string[] = [];
       for (const entry of entries) {
-        const entryPath = path.join(directory, entry.name);
+        const fullPath = path.join(currentDir, entry.name);
         if (entry.isDirectory()) {
-          pending.push(entryPath);
+          stack.push(fullPath);
         } else if (entry.isFile()) {
-          files.push(entryPath);
+          regularFiles.push(fullPath);
         }
       }
-      // a small, bounded number of lstat calls at once
-      for (let index = 0; index < files.length; index += concurrency) {
-        const sizes = await Promise.all(files.slice(index, index + concurrency).map((file) => sizeOf(file)));
-        total += sizes.reduce((sum, size) => sum + size, 0);
+
+      for (let offset = 0; offset < regularFiles.length; offset += concurrency) {
+        const batch = regularFiles.slice(offset, offset + concurrency);
+        const sizes = await Promise.all(batch.map((filepath) => measureFile(filepath)));
+        totalBytes += sizes.reduce((acc, size) => acc + size, 0);
       }
     }
-    return total;
+
+    return totalBytes;
   }
 
-  /**
-   * Every non-directory entry under `folder`, depth first, symbolic links listed but never followed
-   * (FL-44: user deletion checks each file's references before removing it). A missing folder is
-   * empty. Matching is exact — unlike `walk`, no glob and no case folding reaches a sibling folder.
-   */
+  /** Depth-first generator yielding all non-directory entries beneath `folder` without following symlinks. */
   async *walkFiles(folder: string): AsyncGenerator<string> {
-    const pending = [folder];
-    while (pending.length > 0) {
-      const directory = pending.pop()!;
+    const stack = [folder];
+    while (stack.length > 0) {
+      const currentDir = stack.pop()!;
       let entries: Dirent[];
       try {
-        entries = await fs.readdir(directory, { withFileTypes: true });
-      } catch (error: any) {
-        if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
+        entries = await fs.readdir(currentDir, { withFileTypes: true });
+      } catch (error) {
+        const code = errorCodeOf(error);
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
           continue;
         }
         throw error;
       }
+
       for (const entry of entries) {
-        const entryPath = path.join(directory, entry.name);
+        const fullPath = path.join(currentDir, entry.name);
         if (entry.isDirectory()) {
-          pending.push(entryPath);
+          stack.push(fullPath);
         } else {
-          yield entryPath;
+          yield fullPath;
         }
       }
     }
   }
 
-  /** The device a path lives on (`stat.dev`), or null when it cannot be read. */
+  /** Returns the filesystem device id (`stat.dev`) for `filepath`, or null if inaccessible. */
   async getDevice(filepath: string): Promise<number | null> {
     try {
       return (await fs.stat(filepath)).dev;
@@ -519,41 +556,41 @@ export class StorageRepository {
       return Promise.resolve([]);
     }
 
-    const globbedPaths = pathsToCrawl.map((path) => this.asGlob(path));
-
-    return fastGlob.glob(globbedPaths, {
-      absolute: true,
-      caseSensitiveMatch: false,
-      onlyFiles: true,
-      dot: includeHidden,
-      ignore: exclusionPatterns,
-      // like `walkLibrary`: a link inside managed storage is never a managed file whose bytes live elsewhere
-      followSymbolicLinks: false,
-    });
+    return fastGlob.glob(
+      pathsToCrawl.map((root) => this.buildMediaGlob(root)),
+      {
+        absolute: true,
+        caseSensitiveMatch: false,
+        onlyFiles: true,
+        dot: includeHidden,
+        ignore: exclusionPatterns,
+        followSymbolicLinks: false,
+      },
+    );
   }
 
   async *walk(walkOptions: WalkOptionsDto): AsyncGenerator<string[]> {
-    const { pathsToCrawl, exclusionPatterns, includeHidden } = walkOptions;
+    const { pathsToCrawl, exclusionPatterns, includeHidden, take } = walkOptions;
     if (pathsToCrawl.length === 0) {
       return;
     }
 
-    const globbedPaths = pathsToCrawl.map((path) => this.asGlob(path));
-
-    const stream = fastGlob.globStream(globbedPaths, {
-      absolute: true,
-      caseSensitiveMatch: false,
-      onlyFiles: true,
-      dot: includeHidden,
-      ignore: exclusionPatterns,
-      // like `walkLibrary`: a link inside managed storage is never a managed file whose bytes live elsewhere
-      followSymbolicLinks: false,
-    });
+    const stream = fastGlob.globStream(
+      pathsToCrawl.map((root) => this.buildMediaGlob(root)),
+      {
+        absolute: true,
+        caseSensitiveMatch: false,
+        onlyFiles: true,
+        dot: includeHidden,
+        ignore: exclusionPatterns,
+        followSymbolicLinks: false,
+      },
+    );
 
     let batch: string[] = [];
-    for await (const value of stream) {
-      batch.push(value.toString());
-      if (batch.length === walkOptions.take) {
+    for await (const entry of stream) {
+      batch.push(entry.toString());
+      if (batch.length === take) {
         yield batch;
         batch = [];
       }
@@ -564,51 +601,29 @@ export class StorageRepository {
     }
   }
 
-  /** External-library-only pull traversal; generic glob contracts remain unchanged. */
+  /** External library pull-based path walker. */
   walkLibrary(options: LibraryWalkOptions) {
     return walkLibraryPaths(options);
   }
 
-  /**
-   * Depth-first traversal yielding regular non-hidden non-symlink file paths in exact UTF-8 byte order
-   * (matching PostgreSQL `COLLATE "C"`). Directory entries are sorted by `isDirectory ? name + '/' : name`
-   * so subdirectories and files interleave identically to full-path `COLLATE "C"` ordering.
-   */
+  /** Depth-first traversal yielding regular non-hidden non-symlink file paths in UTF-8 byte order (`COLLATE "C"`). */
   async *walkByteOrder(
     roots: string[],
     options: {
       signal?: AbortSignal;
-      /**
-       * Called for every folder read, files in it or not. With `error`, the folder could not be read (EACCES, EIO)
-       * and is passed over; without this callback such a folder ends the walk with its error.
-       */
       onDirectory?: (directory: string, error?: NodeJS.ErrnoException) => void;
     } = {},
   ): AsyncGenerator<string> {
-    const compareUtf8 = (a: string, b: string) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
-    const normalizeRoot = (root: string) => {
-      const normalized = path.normalize(root).replace(/\/+$/, '');
-      return normalized === '' ? '/' : normalized;
-    };
-    const normalized = [...new Set(roots.filter(Boolean).map((root) => normalizeRoot(root)))].sort((a, b) =>
-      compareUtf8(`${a}/`, `${b}/`),
-    );
-    // Drop any root nested inside an earlier root so every file is yielded once in monotonic order.
-    const topRoots: string[] = [];
-    for (const root of normalized) {
-      if (topRoots.some((parent) => root === parent || root.startsWith(`${parent}/`))) {
-        continue;
-      }
-      topRoots.push(root);
-    }
+    const topRoots = deduplicateTopRoots(roots);
 
-    const walkDir = async function* (directory: string): AsyncGenerator<string> {
+    const traverse = async function* (directory: string): AsyncGenerator<string> {
       options.signal?.throwIfAborted();
+
       let entries: Dirent[];
       try {
         entries = await fs.readdir(directory, { withFileTypes: true });
       } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
+        const code = errorCodeOf(error);
         if (code === 'ENOENT' || code === 'ENOTDIR') {
           return;
         }
@@ -618,73 +633,84 @@ export class StorageRepository {
         options.onDirectory(directory, error as NodeJS.ErrnoException);
         return;
       }
+
       options.onDirectory?.(directory);
-      const visible = entries.filter((entry) => !entry.name.startsWith('.') && !entry.isSymbolicLink());
-      visible.sort((a, b) =>
-        compareUtf8(a.isDirectory() ? `${a.name}/` : a.name, b.isDirectory() ? `${b.name}/` : b.name),
-      );
-      for (const entry of visible) {
+      const sortedEntries = entries
+        .filter((entry) => !entry.name.startsWith('.') && !entry.isSymbolicLink())
+        .sort((left, right) =>
+          compareUtf8Bytes(
+            left.isDirectory() ? `${left.name}/` : left.name,
+            right.isDirectory() ? `${right.name}/` : right.name,
+          ),
+        );
+
+      for (const entry of sortedEntries) {
         options.signal?.throwIfAborted();
-        const entryPath = path.join(directory, entry.name);
+        const fullPath = path.join(directory, entry.name);
         if (entry.isDirectory()) {
-          yield* walkDir(entryPath);
+          yield* traverse(fullPath);
         } else if (entry.isFile()) {
-          yield entryPath;
+          yield fullPath;
         }
       }
     };
 
     for (const root of topRoots) {
-      yield* walkDir(root);
+      yield* traverse(root);
     }
   }
 
-  /** Resume a sorted depth-first traversal. The caller persists the mutated cursor between batches. */
+  /** Resumes a sorted depth-first directory walk up to `maxEntries` entries, mutating `cursor` in place. */
   async *walkWithCursor(cursor: StorageWalkCursor, maxEntries: number): AsyncGenerator<string> {
-    let visited = 0;
-    const directoryEntries = new Map<string, Dirent[]>();
+    let seenCount = 0;
+    const cachedListings = new Map<string, Dirent[]>();
+
     while (cursor.length > 0) {
-      const directory = cursor.at(-1)!;
-      let entries = directoryEntries.get(directory.path);
-      try {
-        if (!entries) {
-          entries = await fs.readdir(directory.path, { withFileTypes: true });
-          // Keep ordering identical to the cursor's ordinal comparison, including distinct Unicode names.
+      const frame = cursor.at(-1)!;
+      let entries = cachedListings.get(frame.path);
+
+      if (!entries) {
+        try {
+          entries = await fs.readdir(frame.path, { withFileTypes: true });
           // eslint-disable-next-line unicorn/prefer-simple-sort-comparator
-          entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-          directoryEntries.set(directory.path, entries);
-        }
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          throw error;
-        }
-        cursor.pop();
-        continue;
-      }
-      let descended = false;
-      for (const entry of entries) {
-        if (directory.after !== undefined && entry.name <= directory.after) {
+          entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+          cachedListings.set(frame.path, entries);
+        } catch (error) {
+          if (errorCodeOf(error) !== 'ENOENT') {
+            throw error;
+          }
+          cursor.pop();
           continue;
         }
-        if (visited++ >= maxEntries) {
+      }
+
+      let pushedSubdir = false;
+      for (const entry of entries) {
+        if (frame.after !== undefined && entry.name <= frame.after) {
+          continue;
+        }
+        if (seenCount++ >= maxEntries) {
           return;
         }
-        directory.after = entry.name;
+
+        frame.after = entry.name;
         if (entry.name.startsWith('.') || entry.isSymbolicLink()) {
           continue;
         }
-        const entryPath = path.join(directory.path, entry.name);
+
+        const fullPath = path.join(frame.path, entry.name);
         if (entry.isDirectory()) {
-          cursor.push({ path: entryPath });
-          descended = true;
+          cursor.push({ path: fullPath });
+          pushedSubdir = true;
           break;
         }
         if (entry.isFile()) {
-          yield entryPath;
+          yield fullPath;
         }
       }
-      if (!descended) {
-        directoryEntries.delete(directory.path);
+
+      if (!pushedSubdir) {
+        cachedListings.delete(frame.path);
         cursor.pop();
       }
     }
@@ -694,23 +720,21 @@ export class StorageRepository {
     const watcher = chokidarWatch(paths, options);
 
     watcher.on('ready', () => events.onReady?.());
-    watcher.on('add', (path) => events.onAdd?.(path));
-    watcher.on('change', (path) => events.onChange?.(path));
-    watcher.on('unlink', (path) => events.onUnlink?.(path));
+    watcher.on('add', (filepath) => events.onAdd?.(filepath));
+    watcher.on('change', (filepath) => events.onChange?.(filepath));
+    watcher.on('unlink', (filepath) => events.onUnlink?.(filepath));
     watcher.on('error', (error) => events.onError?.(error as Error));
 
     return () => watcher.close();
   }
 
-  watchDir = watch; // Native fs.watch without chokidar overhead
-
-  private asGlob(pathToCrawl: string): string {
-    const escapedPath = fastGlob
-      .escapePath(pathToCrawl)
+  private buildMediaGlob(rootPath: string): string {
+    const escapedRoot = fastGlob
+      .escapePath(rootPath)
       .replaceAll('"', '["]')
       .replaceAll("'", "[']")
       .replaceAll('`', '[`]');
-    const extensions = `*{${mimeTypes.getSupportedFileExtensions().join(',')}}`;
-    return `${escapedPath}/**/${extensions}`;
+    const extensionPattern = `*{${mimeTypes.getSupportedFileExtensions().join(',')}}`;
+    return `${escapedRoot}/**/${extensionPattern}`;
   }
 }

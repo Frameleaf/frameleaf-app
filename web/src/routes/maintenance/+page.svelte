@@ -1,25 +1,10 @@
 <script lang="ts">
-  /**
-   * The maintenance page (FL-80 MS-1, M-1…M-6): the prototype's `MaintenanceSplash`
-   * (`design/frameleaf/template/src/AuthScreens.jsx:1291-1381`) in place of the upstream `@frameleaf/ui`
-   * page — the heading and reassurance, the administrator's reason, a restore's task list with one
-   * overall progress bar, "Checking again in N s · Check now", "End maintenance" with its note for a
-   * signed-in administrator, and "Maintenance is finished" with "Open Frameleaf".
-   *
-   * Kept from the page it replaces: the status is loaded once and then follows the websocket; a
-   * running restore also re-reads the status every 2 s (an update sent before the socket joined is
-   * lost); the maintenance token is stripped from the address; and an administrator choosing a
-   * backup to restore gets `MaintenanceRestoreFlow`. A sign-in link the server refused (expired or
-   * from an earlier maintenance) is reported instead of silently showing the public page (FL-81).
-   */
-  /* eslint-disable unicorn/no-optional-chaining-on-undeclared-variable */
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
-  import MaintenanceRestoreFlow from './MaintenanceRestoreFlow.svelte';
   import { maintenancePageState, type MaintenanceTaskStatus } from '$lib/frameleaf/maintenance-page';
   import { handleSetMaintenanceMode } from '$lib/services/maintenance.service';
   import { maintenanceStore } from '$lib/stores/maintenance.store';
-  import { loadMaintenanceStatus, maintenanceReturnUrl, maintenanceTokenOf } from '$lib/utils/maintenance';
   import { websocketEvents } from '$lib/stores/websocket';
+  import { loadMaintenanceStatus, maintenanceReturnUrl, maintenanceTokenOf } from '$lib/utils/maintenance';
   import { MaintenanceAction } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -36,160 +21,184 @@
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
+  import MaintenanceRestoreFlow from './MaintenanceRestoreFlow.svelte';
 
-  type Props = {
-    data: PageData;
-  };
+  const POLL_COUNTDOWN_SECONDS = 30;
+  const ACTIVE_POLL_INTERVAL_MS = 2000;
 
-  const { data }: Props = $props();
-
-  const { auth, status } = maintenanceStore;
-
-  /** The prototype's `refreshSeconds`: how long until the page asks the server again. */
-  const REFRESH_SECONDS = 30;
-
-  onMount(() => {
-    // One-shot initial load — websocket events take over after that.
-    void loadMaintenanceStatus().catch(() => undefined);
-
-    // websocket.ts already sets maintenanceStore.status on this event; listening here as well keeps
-    // the page reacting even if that wiring changes.
-    const cleanup = websocketEvents.on('MaintenanceStatusV1', (event) => {
-      maintenanceStore.status.set(event);
-    });
-
-    return () => cleanup();
-  });
-
-  const view = $derived(maintenancePageState($status, { signedIn: !!$auth }));
-
-  let loading = false;
-  const check = () => {
-    if (loading) {
-      return;
-    }
-    loading = true;
-    void loadMaintenanceStatus()
-      .catch(() => undefined)
-      .finally(() => (loading = false));
-  };
-
-  // Status is only pushed over the websocket, and an update sent before the socket joins its room
-  // is lost, so a restore that fails in that window would show its progress forever. While a
-  // restore runs or maintenance is ending, re-read until the normal server reports inactive.
-  const statusRefreshNeeded = $derived(
-    view.kind === 'restoring' || ($status?.action === MaintenanceAction.End && $status.active),
-  );
-  $effect(() => {
-    if (!statusRefreshNeeded) {
-      return;
-    }
-    const timer = setInterval(check, 2000);
-    return () => clearInterval(timer);
-  });
-
-  // "Checking again in N s · Check now" while the page waits.
-  const waiting = $derived(view.kind === 'maintenance' || view.kind === 'restoring');
-  let countdown = $state(REFRESH_SECONDS);
-  $effect(() => {
-    if (!waiting) {
-      return;
-    }
-    countdown = REFRESH_SECONDS;
-    const timer = setInterval(() => {
-      if (countdown <= 1) {
-        countdown = REFRESH_SECONDS;
-        check();
-      } else {
-        countdown -= 1;
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  });
-
-  const checkNow = () => {
-    countdown = REFRESH_SECONDS;
-    check();
-  };
-
-  // strip token from URL after load (the fragment, or the query of a link the server issued)
-  const url = new URL(location.href);
-  if (maintenanceTokenOf(url)) {
-    url.searchParams.delete('token');
-    url.hash = '';
-    history.replaceState({}, document.title, url);
-  }
-
-  const end = () =>
-    handleSetMaintenanceMode({
-      action: MaintenanceAction.End,
-    });
-
-  const openFrameleaf = () => location.assign(maintenanceReturnUrl(new URL(location.href).searchParams));
-
-  const taskIcons: Record<MaintenanceTaskStatus, string> = {
+  const TASK_ICONS: Record<MaintenanceTaskStatus, string> = {
     done: mdiCheckCircle,
     running: mdiProgressClock,
     queued: mdiClockOutline,
     standby: mdiBackupRestore,
     failed: mdiCloseCircleOutline,
   };
+
+  interface MaintenancePageProps {
+    data: PageData;
+  }
+
+  let { data }: MaintenancePageProps = $props();
+
+  const { auth, status } = maintenanceStore;
+
+  const currentStatus = $derived($status);
+  const pageView = $derived(maintenancePageState(currentStatus, { signedIn: Boolean($auth) }));
+  const isWaiting = $derived(pageView.kind === 'maintenance' || pageView.kind === 'restoring');
+  const needsRapidPoll = $derived(
+    pageView.kind === 'restoring' || (currentStatus?.action === MaintenanceAction.End && currentStatus.active),
+  );
+
+  const badgeIcon = $derived.by(() => {
+    if (pageView.kind === 'finished') {
+      return mdiCheckCircle;
+    }
+    if (pageView.kind === 'restore-failed') {
+      return mdiAlertCircleOutline;
+    }
+    return mdiWrenchOutline;
+  });
+
+  const headingCopy = $derived.by(() => {
+    switch (pageView.kind) {
+      case 'finished': {
+        return {
+          title: $t('frameleaf_maintenance_finished_title'),
+          body: $t('frameleaf_maintenance_finished_body'),
+        };
+      }
+      case 'restore-failed': {
+        return {
+          title: $t('frameleaf_maintenance_restore_failed_title'),
+          body: $t('frameleaf_maintenance_restore_failed_body'),
+        };
+      }
+      case 'restoring': {
+        return {
+          title: $t('frameleaf_maintenance_updating_title'),
+          body: $t('frameleaf_maintenance_updating_body'),
+        };
+      }
+      default: {
+        return {
+          title: $t('frameleaf_maintenance_page_title'),
+          body: $t('frameleaf_maintenance_page_body'),
+        };
+      }
+    }
+  });
+
+  let remainingSeconds = $state(POLL_COUNTDOWN_SECONDS);
+  let fetchInFlight = false;
+
+  const refreshStatus = () => {
+    if (fetchInFlight) {
+      return;
+    }
+    fetchInFlight = true;
+    void loadMaintenanceStatus()
+      .catch(() => undefined)
+      .finally(() => {
+        fetchInFlight = false;
+      });
+  };
+
+  const triggerImmediateCheck = () => {
+    remainingSeconds = POLL_COUNTDOWN_SECONDS;
+    refreshStatus();
+  };
+
+  const endMaintenance = () =>
+    handleSetMaintenanceMode({
+      action: MaintenanceAction.End,
+    });
+
+  const returnToApp = () => {
+    location.assign(maintenanceReturnUrl(new URL(location.href).searchParams));
+  };
+
+  // Strip any maintenance token from the browser address bar on entry.
+  const currentUrl = new URL(location.href);
+  if (maintenanceTokenOf(currentUrl)) {
+    currentUrl.searchParams.delete('token');
+    currentUrl.hash = '';
+    history.replaceState({}, document.title, currentUrl);
+  }
+
+  onMount(() => {
+    void loadMaintenanceStatus().catch(() => undefined);
+
+    const unsubscribe = websocketEvents.on('MaintenanceStatusV1', (event) => {
+      maintenanceStore.status.set(event);
+    });
+
+    return () => unsubscribe();
+  });
+
+  $effect(() => {
+    if (!needsRapidPoll) {
+      return;
+    }
+    const intervalId = setInterval(refreshStatus, ACTIVE_POLL_INTERVAL_MS);
+    return () => clearInterval(intervalId);
+  });
+
+  $effect(() => {
+    if (!isWaiting) {
+      return;
+    }
+    remainingSeconds = POLL_COUNTDOWN_SECONDS;
+    const intervalId = setInterval(() => {
+      if (remainingSeconds <= 1) {
+        remainingSeconds = POLL_COUNTDOWN_SECONDS;
+        refreshStatus();
+      } else {
+        remainingSeconds -= 1;
+      }
+    }, 1000);
+    return () => clearInterval(intervalId);
+  });
 </script>
 
 <AuthShell withHeader={false}>
-  {#if view.kind === 'select-restore'}
-    <MaintenanceRestoreFlow {end} expectedVersion={data.expectedVersion} />
+  {#if pageView.kind === 'select-restore'}
+    <MaintenanceRestoreFlow end={endMaintenance} expectedVersion={data.expectedVersion} />
   {:else}
     <div class="auth-card">
       <span class="pin-mark">
-        <Icon
-          icon={view.kind === 'finished'
-            ? mdiCheckCircle
-            : view.kind === 'restore-failed'
-              ? mdiAlertCircleOutline
-              : mdiWrenchOutline}
-          size="26"
-          aria-hidden={true}
-        />
+        <Icon icon={badgeIcon} size="26" aria-hidden={true} />
       </span>
+
       <div class="auth-heading">
-        {#if view.kind === 'finished'}
-          <h1>{$t('frameleaf_maintenance_finished_title')}</h1>
-          <p>{$t('frameleaf_maintenance_finished_body')}</p>
-        {:else if view.kind === 'restore-failed'}
-          <h1>{$t('frameleaf_maintenance_restore_failed_title')}</h1>
-          <p>{$t('frameleaf_maintenance_restore_failed_body')}</p>
-        {:else if view.kind === 'restoring'}
-          <h1>{$t('frameleaf_maintenance_updating_title')}</h1>
-          <p>{$t('frameleaf_maintenance_updating_body')}</p>
-        {:else}
-          <h1>{$t('frameleaf_maintenance_page_title')}</h1>
-          <p>{$t('frameleaf_maintenance_page_body')}</p>
-        {/if}
+        <h1>{headingCopy.title}</h1>
+        <p>{headingCopy.body}</p>
       </div>
 
-      {#if $status?.reason && view.kind !== 'finished'}
+      {#if currentStatus?.reason && pageView.kind !== 'finished'}
         <p class="maint-reason">
           <strong>{$t('frameleaf_maintenance_reason')}</strong>
-          {$status.reason}
+          {currentStatus.reason}
         </p>
       {/if}
 
-      {#if view.kind === 'restoring'}
+      {#if pageView.kind === 'restoring'}
         <div
           class="fl-bar"
           role="progressbar"
           aria-label={$t('frameleaf_maintenance_progress')}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={view.percent}
+          aria-valuenow={pageView.percent}
         >
-          <span style:width="{view.percent}%"></span>
+          <span style:width={`${pageView.percent}%`}></span>
         </div>
+
         <ul class="maint-tasks">
-          {#each view.tasks as task (task.id)}
+          {#each pageView.tasks as task (task.id)}
             <li data-status={task.status}>
-              <span class="maint-icon"><Icon icon={taskIcons[task.status]} size="20" aria-hidden={true} /></span>
+              <span class="maint-icon">
+                <Icon icon={TASK_ICONS[task.status]} size="20" aria-hidden={true} />
+              </span>
               <div>
                 <strong>{$t(`frameleaf_maintenance_task_${task.id}`)}</strong>
                 <span>{$t(`frameleaf_maintenance_task_${task.id}_detail`)}</span>
@@ -200,51 +209,53 @@
         </ul>
       {/if}
 
-      {#if view.kind === 'restore-failed'}
-        <pre class="maint-error"><code>{view.error}</code></pre>
+      {#if pageView.kind === 'restore-failed'}
+        <pre class="maint-error"><code>{pageView.error}</code></pre>
       {/if}
 
-      {#if waiting}
+      {#if isWaiting}
         <div class="maint-status">
           <span role="status" aria-live="polite">
-            {view.kind === 'restoring' && view.current
+            {pageView.kind === 'restoring' && pageView.current
               ? $t('frameleaf_maintenance_in_progress', {
-                  values: { task: $t(`frameleaf_maintenance_task_${view.current}`) },
+                  values: { task: $t(`frameleaf_maintenance_task_${pageView.current}`) },
                 })
               : $t('frameleaf_maintenance_waiting')}
           </span>
           <span>
-            {$t('frameleaf_maintenance_checking_again', { values: { seconds: countdown } })} ·
-            <button type="button" class="auth-link" onclick={checkNow}>{$t('frameleaf_maintenance_check_now')}</button>
+            {$t('frameleaf_maintenance_checking_again', { values: { seconds: remainingSeconds } })} ·
+            <button type="button" class="auth-link" onclick={triggerImmediateCheck}>
+              {$t('frameleaf_maintenance_check_now')}
+            </button>
           </span>
         </div>
       {/if}
 
-      {#if data.signInLinkRejected && !$auth && view.kind !== 'finished'}
+      {#if data.signInLinkRejected && !$auth && pageView.kind !== 'finished'}
         <p class="auth-error" role="alert">
           <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
           <span>{$t('frameleaf_maintenance_link_rejected')}</span>
         </p>
       {/if}
 
-      {#if view.kind === 'maintenance' && $auth}
-        <p class="signed-in">{$t('maintenance_logged_in_as', { values: { user: $auth.username } })}</p>
+      {#if pageView.kind === 'maintenance' && $auth}
+        <p class="admin-identity">{$t('maintenance_logged_in_as', { values: { user: $auth.username } })}</p>
       {/if}
 
       <div class="maint-actions">
-        {#if view.kind === 'finished'}
-          <button type="button" class="button primary" onclick={openFrameleaf}
-            >{$t('frameleaf_maintenance_open')}</button
-          >
-        {:else if view.kind === 'restore-failed' || (view.kind === 'maintenance' && $auth)}
-          <button type="button" class="button" onclick={end}>
+        {#if pageView.kind === 'finished'}
+          <button type="button" class="button primary" onclick={returnToApp}>
+            {$t('frameleaf_maintenance_open')}
+          </button>
+        {:else if pageView.kind === 'restore-failed' || (pageView.kind === 'maintenance' && $auth)}
+          <button type="button" class="button" onclick={endMaintenance}>
             <Icon icon={mdiLockOpenVariantOutline} size="18" aria-hidden={true} />
             {$t('frameleaf_maintenance_end')}
           </button>
         {/if}
       </div>
 
-      {#if view.kind === 'maintenance' && $auth}
+      {#if pageView.kind === 'maintenance' && $auth}
         <p class="auth-info">
           <Icon icon={mdiInformationOutline} size="16" aria-hidden={true} />
           <span>{$t('frameleaf_maintenance_end_note')}</span>
@@ -255,11 +266,12 @@
 </AuthShell>
 
 <style>
-  .signed-in {
+  .admin-identity {
     margin: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
+
   .maint-actions .button {
     display: inline-flex;
     align-items: center;

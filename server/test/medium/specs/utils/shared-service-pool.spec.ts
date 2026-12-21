@@ -2,7 +2,7 @@ import type { DatabaseConnectionParams } from '@frameleaf/sql-tools';
 import { createDatabasePool } from 'src/utils/shared-service-pool.js';
 
 const params = (ssl: 'prefer' | 'allow' | 'require'): DatabaseConnectionParams => {
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   return {
     connectionType: 'parts',
     host: url.hostname,

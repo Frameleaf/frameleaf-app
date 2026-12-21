@@ -11,7 +11,7 @@ import { getKyselyDB } from 'test/utils.js';
 it('knows whether the session a schedule lock was taken on still holds it', async () => {
   const admin = await getKyselyDB('fl1850_schedule_lock');
   const database = await sql<{ name: string }>`SELECT current_database() AS name`.execute(admin);
-  const url = canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, database.rows[0].name);
+  const url = canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, database.rows[0].name);
   const pools = [0, 1].map(() => new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url })));
   const [first, second] = pools.map(
     (db) => new DatabaseRepository(db, LoggingRepository.create(), new ConfigRepository()),

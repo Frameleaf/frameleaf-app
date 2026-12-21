@@ -8,34 +8,29 @@ import {
 import { buildLandmarkCards } from '$lib/frameleaf/landmarks';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
-import type { PageLoad } from './$types';
+import type { PageLoad as PlacesRouteLoad } from './$types';
 
-export const load = (async ({ url }) => {
-  await authenticate(url);
-  const $t = await getFormatter();
-  // FL-51: one photo per city, the photos and videos in each city, and how many timeline items have
-  // no place at all (the header's "N without a location"); the last two are hints and never fail
-  // the page. If the places themselves cannot load, the page still opens and says so with a retry.
-  const [items, counts, unplaced, landmarks] = await Promise.all([
+export const load: PlacesRouteLoad = async (event) => {
+  await authenticate(event.url);
+
+  const [translate, cityAssets, cityCounts, unplacedTotal, visitedLandmarks] = await Promise.all([
+    getFormatter(),
     getAssetsByCity().catch(() => null),
     getCityAssetCounts().catch(() => []),
     searchAssetStatistics({
       statisticsSearchDto: { city: null, country: null, visibility: AssetVisibility.Timeline },
     })
-      .then(({ total }) => total)
+      .then((statistics) => statistics.total)
       .catch(() => null),
-    // FL-354: visited landmarks sit under the region most of their photos were taken in; a hint too
     getVisitedLandmarks().catch(() => []),
   ]);
 
   return {
-    items: items ?? [],
-    failed: items === null,
-    counts,
-    unplaced,
-    landmarks: buildLandmarkCards(landmarks),
-    meta: {
-      title: $t('places'),
-    },
+    items: cityAssets ?? [],
+    failed: cityAssets === null,
+    counts: cityCounts,
+    unplaced: unplacedTotal,
+    landmarks: buildLandmarkCards(visitedLandmarks),
+    meta: { title: translate('places') },
   };
-}) satisfies PageLoad;
+};

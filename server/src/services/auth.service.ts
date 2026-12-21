@@ -7,10 +7,11 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { parseCookie as parse } from 'cookie';
+import { parseCookie } from 'cookie';
 import { DateTime } from 'luxon';
-import { IncomingHttpHeaders } from 'node:http';
+import type { IncomingHttpHeaders } from 'node:http';
 import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { OAuthProfile } from 'src/repositories/oauth.repository.js';
 import {
   FRAMELEAF_MOBILE_REDIRECT,
   FRAMELEAF_MOBILE_REDIRECT_PATH,
@@ -68,7 +69,6 @@ import {
   rateLimitedException,
 } from 'src/middleware/rate-limit.guard.js';
 import { toAccountEventVia, toIpPrefix } from 'src/repositories/account-event.repository.js';
-import { OAuthProfile } from 'src/repositories/oauth.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { type RateLimitHit, RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -140,6 +140,8 @@ const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
 const TWO_FACTOR_WRONG_CODE = 'That code didn’t work. Check your authenticator app and try again.';
 const TWO_FACTOR_WRONG_RECOVERY_CODE = 'That recovery code didn’t work, or it was already used.';
 const TWO_FACTOR_EXPIRED = 'This sign-in expired. Enter your password again.';
+const HEX_SHARE_KEY_LENGTH = 100;
+const LEGACY_APP_CALLBACK_PATTERN = /app\.immich:\/+oauth-callback/;
 
 type TwoFactorChallenge = { sub: string; rem: boolean; exp: number };
 type TwoFactorTrust = { sub: string; en: number; exp: number };
@@ -152,13 +154,19 @@ const requireOneSecondFactor = (dto: { code?: string; recoveryCode?: string }) =
 };
 
 export interface LoginDetails {
+  /** Whether the incoming transport is TLS-protected. */
   isSecure: boolean;
+  /** Client IP address recorded for logging and session auditing. */
   clientIp: string;
+  /** Trusted client IP used for security backoff accounting. */
   securityClientIp?: string;
+  /** Client device category parsed from the user-agent header. */
   deviceType: string;
+  /** Client operating system parsed from the user-agent header. */
   deviceOS: string;
   browserFamily?: string;
   deviceOSFamily?: string;
+  /** Reported native or web client version, if available. */
   appVersion: string | null;
   /** FL-161: how the request arrived, as the edge worker vouched for it (absent or null: not vouched for). */
   via?: FrameleafVia | null;
@@ -177,10 +185,10 @@ export const loginEventDetails = (details: LoginDetails) => ({
 /** FL-808: how a session was started, the `signed-in` detail. */
 type SignInMethod = 'password' | 'two-factor' | 'oauth';
 
-interface ClaimOptions<T> {
+interface OAuthClaimSpec<T> {
   key: string;
-  default: T;
-  isValid: (value: unknown) => boolean;
+  fallback: T;
+  validate: (value: unknown) => boolean;
 }
 
 const ELEVATED_SESSION_DURATION_MINUTES = 60;
@@ -190,32 +198,89 @@ const ELEVATED_SESSION_REFRESH_THRESHOLD_MINUTES = 5;
 const API_KEY_USE_INTERVAL_MS = 5 * 60 * 1000;
 const apiKeyUseRecorded = new Map<string, number>();
 
+export interface ValidateRequestMetadata {
+  sharedLinkRoute: boolean;
+  /** Only the landing challenge and password login may skip the shared-link unlock cookie. */
+  sharedLinkPassword?: boolean;
+  /** FL-887: the route accepts an upload-only link (its landing page, password and the upload itself). */
+  sharedLinkUploadOnly?: boolean;
+  adminRoute: boolean;
+  /** `false` explicitly means no permission is required, which otherwise defaults to `all`. */
+  permission?: Permission | false;
+  uri: string;
+  connect?: boolean;
+  connectResource?: string;
+  /** FL-34: `false` leaves an elevated session's PIN expiry as it is (a status read). */
+  refreshElevation?: boolean;
+  /** FL-161: how the request arrived; `relay` and `wan` require a Frameleaf sign-in. */
+  via?: FrameleafVia | null;
+  /** FL-161: signing out, which any valid session may do through remote access. */
+  remoteSignInExempt?: boolean;
+  /** FL-2100: reading the own account, changing the password and signing out, with a password change due. */
+  passwordChangeExempt?: boolean;
+  /** FL-1421: a thumbnail or preview route, which a connected app's grant counts on its higher media ceiling. */
+  media?: boolean;
+}
+
 export type ValidateRequest = {
   headers: IncomingHttpHeaders;
   queryParams: Record<string, string>;
-  metadata: {
-    sharedLinkRoute: boolean;
-    /** Only the landing challenge and password login may skip the shared-link unlock cookie. */
-    sharedLinkPassword?: boolean;
-    /** FL-887: the route accepts an upload-only link (its landing page, password and the upload itself). */
-    sharedLinkUploadOnly?: boolean;
-    adminRoute: boolean;
-    /** `false` explicitly means no permission is required, which otherwise defaults to `all` */
-    permission?: Permission | false;
-    uri: string;
-    connect?: boolean;
-    connectResource?: string;
-    /** FL-34: `false` leaves an elevated session's PIN expiry as it is (a status read). */
-    refreshElevation?: boolean;
-    /** FL-161: how the request arrived; `relay` and `wan` require a Frameleaf sign-in. */
-    via?: FrameleafVia | null;
-    /** FL-161: signing out, which any valid session may do through remote access. */
-    remoteSignInExempt?: boolean;
-    /** FL-2100: reading the own account, changing the password and signing out, with a password change due. */
-    passwordChangeExempt?: boolean;
-    /** FL-1421: a thumbnail or preview route, which a connected app's grant counts on its higher media ceiling. */
-    media?: boolean;
-  };
+  metadata: ValidateRequestMetadata;
+};
+
+const extractBearerToken = (headers: IncomingHttpHeaders): string | null => {
+  const header = headers.authorization;
+  if (!header) {
+    return null;
+  }
+  const [scheme, credential] = header.split(' ', 2);
+  return scheme.toLowerCase() === 'bearer' ? (credential ?? null) : null;
+};
+
+const readCookieValue = (headers: IncomingHttpHeaders, name: AuthCookie): string | null => {
+  const cookies = parseCookie(headers.cookie || '');
+  return cookies[name] || null;
+};
+
+const extractSingleParam = (value: string | string[]): string => (Array.isArray(value) ? value[0] : value);
+
+const isActiveSharedLink = (
+  record?: AuthSharedLink & { user: AuthUser | null },
+): record is AuthSharedLink & { user: AuthUser } =>
+  Boolean(record?.user) && (!record!.expiresAt || new Date(record!.expiresAt) > new Date());
+
+const extractClaimValue = <T>(profile: OAuthProfile, spec: OAuthClaimSpec<T>): T => {
+  const raw = profile[spec.key as keyof OAuthProfile];
+  return spec.validate(raw) ? (raw as T) : spec.fallback;
+};
+
+const extractRoleFromProfile = (profile: OAuthProfile, claimName: string): 'admin' | 'user' | undefined => {
+  const raw = profile[claimName as keyof OAuthProfile];
+  const entries = Array.isArray(raw) ? raw : [raw];
+  if (entries.includes('admin')) {
+    return 'admin';
+  }
+  if (entries.includes('user')) {
+    return 'user';
+  }
+  return undefined;
+};
+
+const buildOAuthDisplayName = (profile: OAuthProfile, normalizedEmail: string): string => {
+  const combinedName = `${profile.given_name || ''} ${profile.family_name || ''}`.trim();
+  return profile.name || combinedName || profile.preferred_username || normalizedEmail;
+};
+
+const rewriteMobileRedirect = (
+  oauth: { mobileRedirectUri: string; mobileOverrideEnabled: boolean },
+  targetUrl: string,
+): string => {
+  if (!oauth.mobileOverrideEnabled || !oauth.mobileRedirectUri) {
+    return targetUrl;
+  }
+  return targetUrl
+    .replace(LEGACY_APP_CALLBACK_PATTERN, () => oauth.mobileRedirectUri)
+    .replace(FRAMELEAF_CALLBACK, () => frameleafRedirectUri(oauth.mobileRedirectUri));
 };
 
 /** FL-161: the error code of a remote-access request that is not signed in with Frameleaf. */
@@ -521,15 +586,13 @@ export class AuthService extends BaseService {
     return !details.capabilities?.includes(VERIFICATION_CAPABILITY) && !signInPolicy.applyToOlderApps;
   }
 
-  private async requirePasswordLogin(details: LoginDetails) {
-    const config = await this.getConfig({ withCache: false });
-    if (!config.passwordLogin.enabled) {
+  private async requirePasswordLogin(details: LoginDetails): Promise<void> {
+    const { passwordLogin, frameleafCloud } = await this.getConfig({ withCache: false });
+    if (!passwordLogin.enabled) {
       throw new UnauthorizedException('Password login has been disabled');
     }
 
-    // FL-161: away from home a password is refused before any account is looked up, unless an
-    // administrator allowed it
-    if (isRemoteVia(details.via) && !config.frameleafCloud.remoteAccess.allowPasswordOverRelay) {
+    if (isRemoteVia(details.via) && !frameleafCloud.remoteAccess.allowPasswordOverRelay) {
       this.logger.warn(`Refused password sign-in over remote access (${details.via}) from ${details.clientIp}`);
       throw frameleafSignInRequired();
     }
@@ -808,27 +871,27 @@ export class AuthService extends BaseService {
   }
 
   async logout(auth: AuthDto, authType: AuthType): Promise<LogoutResponseDto> {
-    let oauthBearerToken: string | undefined;
+    let idToken: string | undefined;
     let frameleafRedirect: string | null = null;
+
     if (auth.session) {
-      const session = await this.sessionRepository.get(auth.session.id);
-      oauthBearerToken = session?.oauthBearerToken ?? undefined;
-      // FL-177: read before the session goes, while its Sign in with Frameleaf tag still exists
-      frameleafRedirect = await this.frameleafLogoutRedirect(auth.session.id, oauthBearerToken);
-      await this.sessionRepository.delete(auth.session.id);
-      await this.eventRepository.emit('SessionDelete', { sessionId: auth.session.id });
+      const sessionId = auth.session.id;
+      const existing = await this.sessionRepository.get(sessionId);
+      idToken = existing?.oauthBearerToken ?? undefined;
+      frameleafRedirect = await this.frameleafLogoutRedirect(sessionId, idToken);
+
+      await this.sessionRepository.delete(sessionId);
+      await this.eventRepository.emit('SessionDelete', { sessionId });
       await this.recordAccountEvent({
         userId: auth.user.id,
-        sessionId: auth.session.id,
+        sessionId,
         action: AccountEventAction.SignedOut,
         subject: auth.user.name,
       });
     }
 
-    return {
-      successful: true,
-      redirectUri: frameleafRedirect ?? (await this.getLogoutEndpoint(authType, oauthBearerToken)),
-    };
+    const redirectUri = frameleafRedirect ?? (await this.resolveLogoutRedirect(authType, idToken));
+    return { successful: true, redirectUri };
   }
 
   /**
@@ -866,8 +929,6 @@ export class AuthService extends BaseService {
   }
 
   async backchannelLogout(dto: OAuthBackchannelLogoutDto): Promise<void> {
-    // FL-158: a logout token for this server's Frameleaf client (`aud` = instance id) ends the
-    // sessions Sign in with Frameleaf created; any other goes to the administrator's own provider.
     if (await this.frameleafBackchannelLogout(dto.logout_token)) {
       return;
     }
@@ -877,31 +938,36 @@ export class AuthService extends BaseService {
       throw new BadRequestException('Received backchannel logout request but OAuth is not enabled');
     }
 
-    let claims;
-    try {
-      claims = await this.oauthRepository.validateLogoutToken(oauth, dto.logout_token);
-    } catch (error: Error | any) {
-      this.logger.error(`Error backchannel logout: ${error.message}`);
-      this.logger.error(error);
-
-      throw new BadRequestException('Error backchannel logout: token validation failed');
-    }
-
+    const claims = await this.verifyBackchannelLogoutToken(oauth, dto.logout_token);
     if (!claims) {
       throw new BadRequestException('Invalid logout token: no claims found');
     }
-
     if (!claims.sub && !claims.sid) {
       throw new BadRequestException('Invalid logout token: it must contain either a sub or a sid claim');
     }
 
-    const deletedSessionIds = await this.sessionRepository.invalidateOAuth({
+    const invalidatedIds = await this.sessionRepository.invalidateOAuth({
       oauthSid: claims.sid,
       oauthId: claims.sub,
     });
-
-    for (const sessionId of deletedSessionIds) {
+    for (const sessionId of invalidatedIds) {
       await this.eventRepository.emit('SessionDelete', { sessionId });
+    }
+  }
+
+  private async verifyBackchannelLogoutToken(
+    oauth: Awaited<ReturnType<AuthService['getConfig']>>['oauth'],
+    logoutToken: string,
+  ) {
+    try {
+      return await this.oauthRepository.validateLogoutToken(oauth, logoutToken);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Error backchannel logout: ${message}`);
+      if (error instanceof Error) {
+        this.logger.error(error);
+      }
+      throw new BadRequestException('Error backchannel logout: token validation failed');
     }
   }
 
@@ -922,33 +988,37 @@ export class AuthService extends BaseService {
   }
 
   async changePassword(auth: AuthDto, dto: ChangePasswordDto): Promise<UserAdminResponseDto> {
-    const { password, newPassword } = dto;
-    const user = await this.userRepository.getForChangePassword(auth.user.id);
-    const initial = !user.password && password === '';
-    const updatedUser = initial
+    const account = await this.userRepository.getForChangePassword(auth.user.id);
+    const isInitialLocalSetup = !account.password && dto.password === '';
+
+    const savedUser = isInitialLocalSetup
       ? await this.databaseRepository.withLock(DatabaseLock.FrameleafLinkAuthority, async () => {
           const owner = await this.initialPasswordOwner(auth);
-          if (!owner) throw new BadRequestException('Sign in again with the Frameleaf account that owns this library');
-          const hash = await this.cryptoRepository.hashBcrypt(newPassword, SALT_ROUNDS);
-          const updated = await this.userRepository.setInitialLocalPassword(user.id, hash, owner);
-          if (!updated) throw new ConflictException('The sign-in changed. Sign in again to continue');
+          if (!owner) {
+            throw new BadRequestException('Sign in again with the Frameleaf account that owns this library');
+          }
+          const passwordHash = await this.cryptoRepository.hashBcrypt(dto.newPassword, SALT_ROUNDS);
+          const updated = await this.userRepository.setInitialLocalPassword(account.id, passwordHash, owner);
+          if (!updated) {
+            throw new ConflictException('The sign-in changed. Sign in again to continue');
+          }
           return updated;
         })
-      : await this.changeExistingPassword(user, password, newPassword);
+      : await this.changeExistingPassword(account, dto.password, dto.newPassword);
 
     await this.eventRepository.emit('AuthChangePassword', {
-      userId: user.id,
+      userId: account.id,
       currentSessionId: auth.session?.id,
       invalidateSessions: dto.invalidateSessions,
     });
     await this.recordAccountEvent({
-      userId: user.id,
+      userId: account.id,
       sessionId: auth.session?.id ?? null,
       action: AccountEventAction.PasswordChanged,
       subject: auth.user.name,
     });
 
-    return mapUserAdmin(updatedUser);
+    return mapUserAdmin(savedUser);
   }
 
   private async changeExistingPassword(
@@ -1011,27 +1081,23 @@ export class AuthService extends BaseService {
     });
   }
 
-  async setupPinCode(auth: AuthDto, { pinCode }: PinCodeSetupDto) {
-    const user = await this.userRepository.getForPinCode(auth.user.id);
-    if (!user) {
+  async setupPinCode(auth: AuthDto, { pinCode }: PinCodeSetupDto): Promise<void> {
+    const credentials = await this.userRepository.getForPinCode(auth.user.id);
+    if (!credentials) {
       throw new UnauthorizedException();
     }
-
-    if (user.pinCode) {
+    if (credentials.pinCode) {
       throw new BadRequestException('User already has a PIN code');
     }
 
-    const hashed = await this.cryptoRepository.hashBcrypt(pinCode, SALT_ROUNDS);
-    // FL-721 (spec §4.1): everyone with a Locked PIN gets a key pair wrapped with it; one key-file
-    // change at a time, from reading the file to storing the PIN
+    const pinDigest = await this.cryptoRepository.hashBcrypt(pinCode, SALT_ROUNDS);
     await this.lockedEncryption.withKeyFileLock(auth.user.id, async () => {
-      const undo = await this.lockedEncryption.onPinSet(auth.user.id, pinCode);
-      await this.storePinCode(auth.user.id, user, hashed, undo);
+      const rollback = await this.lockedEncryption.onPinSet(auth.user.id, pinCode);
+      await this.storePinCode(auth.user.id, credentials, pinDigest, rollback);
     });
     await this.recordPinChange(auth, 'set');
   }
 
-  /** FL-808: a PIN set, changed or reset, never its value. */
   private recordPinChange(auth: AuthDto, detail: 'set' | 'changed' | 'reset') {
     return this.recordAccountEvent({
       userId: auth.user.id,
@@ -1042,30 +1108,29 @@ export class AuthService extends BaseService {
     });
   }
 
-  async resetPinCode(auth: AuthDto, dto: PinCodeResetDto) {
-    // FL-721 (spec §7.5, owner): while Locked encryption is on, a forgotten PIN is reset with the recovery key
+  async resetPinCode(auth: AuthDto, dto: PinCodeResetDto): Promise<void> {
     await this.lockedEncryption.assertPinResettable(auth.user.id);
-    const user = await this.validatePinCode(auth.user.id, dto);
+    const verified = await this.validatePinCode(auth.user.id, dto);
 
-    if (!(await this.userRepository.setPinCodeAndLockSessions(auth.user.id, user, null))) {
+    const cleared = await this.userRepository.setPinCodeAndLockSessions(auth.user.id, verified, null);
+    if (!cleared) {
       throw new UnauthorizedException('Your PIN or password changed; try again');
     }
+
     await this.lockedEncryption.onSessionsLocked(auth.user.id);
-    // FL-34: every open tab of every session of this account drops what it unlocked
     this.websocketRepository.clientSend('on_session_lock', auth.user.id);
     await this.recordPinChange(auth, 'reset');
   }
 
-  async changePinCode(auth: AuthDto, dto: PinCodeChangeDto) {
-    const user = await this.validatePinCode(auth.user.id, dto);
+  async changePinCode(auth: AuthDto, dto: PinCodeChangeDto): Promise<void> {
+    const verified = await this.validatePinCode(auth.user.id, dto);
+    const nextDigest = await this.cryptoRepository.hashBcrypt(dto.newPinCode, SALT_ROUNDS);
 
-    const hashed = await this.cryptoRepository.hashBcrypt(dto.newPinCode, SALT_ROUNDS);
-    // FL-721 (spec §7.5): in PIN mode the key file is re-wrapped with the new PIN
     await this.lockedEncryption.withKeyFileLock(auth.user.id, async () => {
-      const undo = await this.lockedEncryption.onPinSet(auth.user.id, dto.newPinCode, dto.pinCode);
-      await this.storePinCode(auth.user.id, user, hashed, undo);
+      const rollback = await this.lockedEncryption.onPinSet(auth.user.id, dto.newPinCode, dto.pinCode);
+      await this.storePinCode(auth.user.id, verified, nextDigest, rollback);
     });
-    // FL-34: an elevation granted by the old PIN ends with it, in every session of the account
+
     this.websocketRepository.clientSend('on_session_lock', auth.user.id);
     await this.recordPinChange(auth, 'changed');
   }
@@ -1092,33 +1157,38 @@ export class AuthService extends BaseService {
   }
 
   private async validatePinCode(userId: string, dto: { pinCode?: string; password?: string }) {
-    // Throttle PIN brute-force per user (security.md M5); FL-721 shares it with Locked encryption.
     return checkSecret(userId, async (verify) => {
-      const user = await this.userRepository.getForPinCode(userId);
-      await verify(() => this.validatePinCodeSecret(user, dto));
-      return user;
+      const credentials = await this.userRepository.getForPinCode(userId);
+      await verify(() => this.assertValidPinOrPassword(credentials, dto));
+      return credentials;
     });
   }
 
-  private async validatePinCodeSecret(
-    user: { pinCode: string | null; password: string | null },
-    dto: { pinCode?: string; password?: string },
-  ) {
-    if (!user.pinCode) {
+  private async assertValidPinOrPassword(
+    credentials: { pinCode: string | null; password: string | null },
+    proof: { pinCode?: string; password?: string },
+  ): Promise<void> {
+    if (!credentials.pinCode) {
       throw new BadRequestException('User does not have a PIN code');
     }
 
-    if (dto.password) {
-      if (!(await this.validateSecret(dto.password, user.password))) {
+    if (proof.password) {
+      const ok = await this.validateSecret(proof.password, credentials.password);
+      if (!ok) {
         throw new BadRequestException('Wrong password');
       }
-    } else if (dto.pinCode) {
-      if (!(await this.validateSecret(dto.pinCode, user.pinCode))) {
+      return;
+    }
+
+    if (proof.pinCode) {
+      const ok = await this.validateSecret(proof.pinCode, credentials.pinCode);
+      if (!ok) {
         throw new BadRequestException('Wrong PIN code');
       }
-    } else {
-      throw new BadRequestException('Either password or pinCode is required');
+      return;
     }
+
+    throw new BadRequestException('Either password or pinCode is required');
   }
 
   /**
@@ -1163,85 +1233,107 @@ export class AuthService extends BaseService {
     return auth;
   }
 
-  async authenticate({ headers, queryParams, metadata }: ValidateRequest): Promise<AuthDto> {
-    const appToken = this.getBearerToken(headers);
-    const authDto = isOAuthAccessToken(appToken)
-      ? await this.oauthApps.validateAccessToken(appToken, metadata.via)
-      : await this.validate({ headers, queryParams }, metadata.refreshElevation !== false);
-    if (authDto.oauthApp) {
-      await this.countAppRequest(authDto.oauthApp.grantId, metadata);
-    }
-    const { adminRoute, sharedLinkRoute, uri } = metadata;
-    const requestedPermission = metadata.permission ?? Permission.All;
+  async authenticate(request: ValidateRequest): Promise<AuthDto> {
+    const { headers, queryParams, metadata } = request;
+    const bearer = extractBearerToken(headers);
 
-    const audience = authDto.oauthApp?.resource;
-    if (metadata.connect) {
-      requireConnectPolicy(authDto);
-      if (!metadata.connectResource || audience !== metadata.connectResource)
-        throw new UnauthorizedException('Wrong Connect resource');
-    } else if (authDto.oauthApp?.accessPolicy || isConnectResource(audience)) {
-      throw new UnauthorizedException('This connected app token is restricted to Connect');
-    }
-    if (audience && (new URL(audience).pathname === MCP_PATH || isAssistantResource(audience))) {
-      throw new UnauthorizedException('This connected app token is for the MCP endpoint');
+    const auth = isOAuthAccessToken(bearer)
+      ? await this.oauthApps.validateAccessToken(bearer, metadata.via)
+      : await this.validateCredentials({ headers, queryParams }, metadata.refreshElevation !== false);
+
+    if (auth.oauthApp) {
+      await this.countAppRequest(auth.oauthApp.grantId, metadata);
     }
 
-    // FL-803: a connected app reaches only routes its scopes' permissions name: never an admin
-    // route, and never one that takes any signed-in caller (`permission: false`), whoever owns it.
-    if (authDto.oauthApp && (adminRoute || (requestedPermission === false && !metadata.connect))) {
-      this.logger.warn(`Denied a connected app access to ${uri}`);
-      throw new ForbiddenException('Connected apps can’t use this');
-    }
+    const requiredPermission = metadata.permission ?? Permission.All;
+    this.enforceOAuthAppScope(auth, metadata, requiredPermission);
 
     if (!metadata.remoteSignInExempt) {
-      await this.applySessionPolicy(authDto, {
+      await this.applySessionPolicy(auth, {
         via: metadata.via,
-        adminRoute: !!adminRoute,
-        uri,
+        adminRoute: metadata.adminRoute,
+        uri: metadata.uri,
         passwordChangeExempt: metadata.passwordChangeExempt,
       });
     }
 
-    if (!metadata.passwordChangeExempt && passwordChangeRequired(authDto)) {
-      this.logger.debug(`Denied access before the required password change: ${uri}`);
+    if (!metadata.passwordChangeExempt && passwordChangeRequired(auth)) {
+      this.logger.debug(`Denied access before the required password change: ${metadata.uri}`);
       throw passwordChangeRefusal();
     }
 
-    if (!authDto.user.isAdmin && adminRoute) {
-      this.logger.warn(`Denied access to admin only route: ${uri}`);
+    if (metadata.adminRoute && !auth.user.isAdmin) {
+      this.logger.warn(`Denied access to admin only route: ${metadata.uri}`);
       throw new ForbiddenException('Forbidden');
     }
 
-    if (authDto.sharedLink && !sharedLinkRoute) {
-      this.logger.warn(`Denied access to non-shared route: ${uri}`);
+    await this.enforceSharedLinkAccess(auth, headers, metadata);
+
+    if (
+      auth.apiKey &&
+      requiredPermission !== false &&
+      !isGranted({ requested: [requiredPermission], current: auth.apiKey.permissions })
+    ) {
+      throw new ForbiddenException(`Missing required permission: ${requiredPermission}`);
+    }
+
+    return this.applyHiddenContent(auth);
+  }
+
+  private enforceOAuthAppScope(
+    auth: AuthDto,
+    metadata: ValidateRequestMetadata,
+    requiredPermission: Permission | false,
+  ): void {
+    const resource = auth.oauthApp?.resource;
+
+    if (metadata.connect) {
+      requireConnectPolicy(auth);
+      if (!metadata.connectResource || resource !== metadata.connectResource) {
+        throw new UnauthorizedException('Wrong Connect resource');
+      }
+    } else if (auth.oauthApp?.accessPolicy || isConnectResource(resource)) {
+      throw new UnauthorizedException('This connected app token is restricted to Connect');
+    }
+
+    if (resource && (new URL(resource).pathname === MCP_PATH || isAssistantResource(resource))) {
+      throw new UnauthorizedException('This connected app token is for the MCP endpoint');
+    }
+
+    if (auth.oauthApp && (metadata.adminRoute || (requiredPermission === false && !metadata.connect))) {
+      this.logger.warn(`Denied a connected app access to ${metadata.uri}`);
+      throw new ForbiddenException('Connected apps can’t use this');
+    }
+  }
+
+  private async enforceSharedLinkAccess(
+    auth: AuthDto,
+    headers: IncomingHttpHeaders,
+    metadata: ValidateRequestMetadata,
+  ): Promise<void> {
+    if (!auth.sharedLink) {
+      return;
+    }
+
+    if (!metadata.sharedLinkRoute) {
+      this.logger.warn(`Denied access to non-shared route: ${metadata.uri}`);
       throw new ForbiddenException('Forbidden');
     }
 
-    // FL-887: an upload-only link reaches only the routes that take uploads, so nothing in its album can be read
-    if (authDto.sharedLink?.uploadOnly && !metadata.sharedLinkUploadOnly) {
-      this.logger.debug(`Denied an upload-only link access to ${uri}`);
+    if (auth.sharedLink.uploadOnly && !metadata.sharedLinkUploadOnly) {
+      this.logger.debug(`Denied an upload-only link access to ${metadata.uri}`);
       throw new ForbiddenException('This link only takes uploads');
     }
 
-    if (authDto.sharedLink && metadata.sharedLinkPassword !== false) {
-      const tokens = parse(headers.cookie || '')[AuthCookie.SharedLinkToken]?.split(',') ?? [];
+    if (metadata.sharedLinkPassword !== false) {
+      const unlockTokens = (readCookieValue(headers, AuthCookie.SharedLinkToken) ?? '').split(',').filter(Boolean);
       await requireSharedLinkUnlocked(
         this.cryptoRepository,
         () => identityDirectory(this.configRepository),
-        authDto.sharedLink,
-        tokens,
+        auth.sharedLink,
+        unlockTokens,
       );
     }
-
-    if (
-      authDto.apiKey &&
-      requestedPermission !== false &&
-      !isGranted({ requested: [requestedPermission], current: authDto.apiKey.permissions })
-    ) {
-      throw new ForbiddenException(`Missing required permission: ${requestedPermission}`);
-    }
-
-    return this.applyHiddenContent(authDto);
   }
 
   /**
@@ -1279,7 +1371,7 @@ export class AuthService extends BaseService {
   }
 
   async authenticateMcp(headers: IncomingHttpHeaders, resource: string, via: FrameleafVia | null) {
-    const token = this.getBearerToken(headers);
+    const token = extractBearerToken(headers);
     if (!isOAuthAccessToken(token)) {
       throw new UnauthorizedException();
     }
@@ -1313,21 +1405,17 @@ export class AuthService extends BaseService {
     return this.applyHiddenContent(auth);
   }
 
-  private async applyHiddenContent<T extends AuthDto>(authDto: T): Promise<T> {
-    // FL-34: sensitive media is hidden by its lock record (`src/utils/locked.ts`), which every read
-    // applies, so it is no longer part of this per-session filter: anything hidden while locked is in
-    // the Locked view. The filter keeps the owner's own suppressed people, tags and pets.
-    const hiddenContent = await this.getHiddenContentFilter(authDto, false);
-    if (hasHiddenContentFilter(hiddenContent)) {
-      authDto.suppressedContent = hiddenContent;
+  private async applyHiddenContent<T extends AuthDto>(auth: T): Promise<T> {
+    const filter = await this.getHiddenContentFilter(auth, false);
+    if (hasHiddenContentFilter(filter)) {
+      auth.suppressedContent = filter;
+      if (!auth.session?.hasElevatedPermission) {
+        auth.hiddenContent = filter;
+        auth.hideNsfwAssets = true;
+      }
     }
 
-    if (hasHiddenContentFilter(hiddenContent) && !authDto.session?.hasElevatedPermission) {
-      authDto.hiddenContent = hiddenContent;
-      authDto.hideNsfwAssets = true;
-    }
-
-    return authDto;
+    return auth;
   }
 
   /**
@@ -1590,34 +1678,37 @@ export class AuthService extends BaseService {
     };
   }
 
-  private async validate(
+  private async validateCredentials(
     { headers, queryParams }: Omit<ValidateRequest, 'metadata'>,
     refreshElevation = true,
   ): Promise<AuthDto> {
-    const shareKey = (headers[RequestHeader.SharedLinkKey] || queryParams[RequestQuery.SharedLinkKey]) as string;
-    const shareSlug = (headers[RequestHeader.SharedLinkSlug] || queryParams[RequestQuery.SharedLinkSlug]) as string;
-    const sentSession = (headers[RequestHeader.UserToken] ||
-      headers[RequestHeader.SessionToken] ||
-      queryParams[RequestQuery.SessionKey] ||
-      this.getBearerToken(headers)) as string;
-    const session = sentSession || this.getCookieToken(headers);
-    const apiKey = (headers[RequestHeader.ApiKey] || queryParams[RequestQuery.ApiKey]) as string;
-
+    const shareKey = (headers[RequestHeader.SharedLinkKey] || queryParams[RequestQuery.SharedLinkKey]) as
+      string | undefined;
     if (shareKey) {
       return this.validateSharedLinkKey(shareKey);
     }
 
+    const shareSlug = (headers[RequestHeader.SharedLinkSlug] || queryParams[RequestQuery.SharedLinkSlug]) as
+      string | undefined;
     if (shareSlug) {
       return this.validateSharedLinkSlug(shareSlug);
     }
 
-    if (session) {
-      if (!sentSession) {
+    const explicitSession = (headers[RequestHeader.UserToken] ||
+      headers[RequestHeader.SessionToken] ||
+      queryParams[RequestQuery.SessionKey] ||
+      extractBearerToken(headers)) as string | undefined;
+    const cookieSession = explicitSession ? null : readCookieValue(headers, AuthCookie.AccessToken);
+    const sessionToken = explicitSession || cookieSession;
+
+    if (sessionToken) {
+      if (!explicitSession) {
         await this.requireOwnPage(headers);
       }
-      return this.validateSession(session, headers, refreshElevation);
+      return this.validateSession(sessionToken, headers, refreshElevation);
     }
 
+    const apiKey = (headers[RequestHeader.ApiKey] || queryParams[RequestQuery.ApiKey]) as string | undefined;
     if (apiKey) {
       return this.validateApiKey(apiKey);
     }
@@ -1625,31 +1716,25 @@ export class AuthService extends BaseService {
     throw new UnauthorizedException('Authentication required');
   }
 
-  getMobileRedirect(url: string) {
-    return `${MOBILE_REDIRECT}?${url.split('?', 2)[1] || ''}`;
+  getMobileRedirect(url: string): string {
+    const query = url.split('?', 2)[1] ?? '';
+    return `${MOBILE_REDIRECT}?${query}`;
   }
 
-  /** The Frameleaf app's counterpart of {@link getMobileRedirect} (FL-131). */
-  getFrameleafMobileRedirect(url: string) {
-    return `${FRAMELEAF_MOBILE_REDIRECT}?${url.split('?', 2)[1] || ''}`;
+  getFrameleafMobileRedirect(url: string): string {
+    const query = url.split('?', 2)[1] ?? '';
+    return `${FRAMELEAF_MOBILE_REDIRECT}?${query}`;
   }
 
   async authorize(dto: OAuthConfigDto) {
     const { oauth } = await this.getConfig({ withCache: false });
-
     if (!oauth.enabled) {
       throw new BadRequestException('OAuth is not enabled');
     }
 
-    return await this.oauthRepository.authorize(
-      oauth,
-      this.resolveRedirectUri(oauth, dto.redirectUri),
-      dto.state,
-      dto.codeChallenge,
-      // unified sign-in: a fresh authentication at the provider (max_age=0), which must then send auth_time; this is
-      // how an account with no password here confirms it is them (for example to set up Two-Step Verification)
-      dto.reauthenticate ? { maxAge: 0 } : {},
-    );
+    const redirectUri = rewriteMobileRedirect(oauth, dto.redirectUri);
+    const extraOptions = dto.reauthenticate ? { maxAge: 0 } : {};
+    return this.oauthRepository.authorize(oauth, redirectUri, dto.state, dto.codeChallenge, extraOptions);
   }
 
   async callback(dto: OAuthCallbackDto, headers: IncomingHttpHeaders, details: LoginDetails) {
@@ -1659,114 +1744,43 @@ export class AuthService extends BaseService {
       throw new BadRequestException('OAuth is not enabled');
     }
 
-    const expectedState = dto.state ?? this.getCookieOauthState(headers);
-    if (!expectedState?.length) {
-      throw new BadRequestException('OAuth state is missing');
-    }
+    const { state, codeVerifier } = this.requireOAuthPkceParams(dto, headers);
+    const callbackUrl = rewriteMobileRedirect(oauth, dto.url);
+    const exchange = await this.oauthRepository.getProfileAndOAuthSid(oauth, callbackUrl, state, codeVerifier);
+    const { profile, sid: oauthSid, idToken: oauthBearerToken, idClaims } = exchange;
 
-    const codeVerifier = dto.codeVerifier ?? this.getCookieCodeVerifier(headers);
-    if (!codeVerifier?.length) {
-      throw new BadRequestException('OAuth code verifier is missing');
-    }
-
-    const url = this.resolveRedirectUri(oauth, dto.url);
-    const {
-      profile,
-      sid: oauthSid,
-      idToken: oauthBearerToken,
-      idClaims,
-    } = await this.oauthRepository.getProfileAndOAuthSid(oauth, url, expectedState, codeVerifier);
-    const normalizedEmail = profile.email ? profile.email.trim().toLowerCase() : undefined;
-    const { autoRegister, defaultStorageQuota, storageLabelClaim, storageQuotaClaim, roleClaim } = oauth;
     this.logger.debug(`Logging in with OAuth: ${JSON.stringify(profile)}`);
-    let user: UserAdmin | undefined = await this.userRepository.getByOAuthId(profile.sub);
-    if (user?.importClaimPending) throw new BadRequestException('OAuth authentication failed');
+    const normalizedEmail = profile.email ? profile.email.trim().toLowerCase() : undefined;
+    const emailError = emailVerificationProblem(profile);
 
-    // FL-158: an email is used to find or create an account only when the provider verified it
-    const emailProblem = emailVerificationProblem(profile);
+    let account = await this.resolveOrLinkOAuthUser(profile, normalizedEmail, emailError);
+    const claimRole = extractRoleFromProfile(profile, oauth.roleClaim);
+    const shouldBeAdmin = claimRole === 'admin';
 
-    // link by email
-    if (!user && normalizedEmail) {
-      const emailUser = await this.userRepository.getByEmail(normalizedEmail);
-      if (emailUser) {
-        if (emailUser.importClaimPending) throw new BadRequestException('OAuth authentication failed');
-        if (emailProblem) {
-          this.logger.warn(`OAuth login refused: ${normalizedEmail} is not verified by the provider`);
-          throw new BadRequestException(emailProblem);
-        }
-        if (emailUser.oauthId) {
-          this.logger.debug('OAuth login conflict: email already linked to different account');
-          throw new BadRequestException('OAuth authentication failed');
-        }
-        user = await this.userRepository.update(emailUser.id, { oauthId: profile.sub });
-      }
+    if (account && claimRole && shouldBeAdmin !== account.isAdmin) {
+      account = await this.userRepository.update(account.id, { isAdmin: shouldBeAdmin });
     }
 
-    const role = this.getRoleClaim(profile, roleClaim);
-    const isAdmin = role === 'admin';
-
-    if (user && role && isAdmin !== user.isAdmin) {
-      user = await this.userRepository.update(user.id, { isAdmin });
-    }
-
-    // register new user
-    if (!user) {
-      if (!autoRegister) {
-        this.logger.warn(
-          `Unable to register ${profile.sub}/${normalizedEmail || '(no email)'}. User does not exist and auto registering is disabled. To enable set OAuth Auto Register to true in admin settings.`,
-        );
-        throw new BadRequestException('OAuth authentication failed');
-      }
-
-      if (!normalizedEmail) {
-        throw new BadRequestException('OAuth profile does not have an email address');
-      }
-
-      if (emailProblem) {
-        this.logger.warn(`OAuth registration refused: ${normalizedEmail} is not verified by the provider`);
-        throw new BadRequestException(emailProblem);
-      }
-
-      this.logger.log(`Registering new user: ${profile.sub}/${normalizedEmail}`);
-
-      const storageLabel = this.getClaim(profile, {
-        key: storageLabelClaim,
-        default: '',
-        isValid: (value: unknown): value is string => typeof value === 'string',
-      });
-      const storageQuota = this.getClaim(profile, {
-        key: storageQuotaClaim,
-        // FL-516: "Space for new people" decides, however the account is made; the older sign-in
-        // provider default applies only while it is unset
-        default: userConfig.newUserStorageQuota ?? defaultStorageQuota,
-        isValid: (value: unknown) => Number(value) >= 0,
-      });
-
-      user = await this.createUser({
-        name:
-          profile.name ||
-          `${profile.given_name || ''} ${profile.family_name || ''}`.trim() ||
-          profile.preferred_username ||
-          normalizedEmail,
-        email: normalizedEmail,
-        oauthId: profile.sub,
-        // D5: the claim and the default quota are decimal GB
-        quotaSizeInBytes: storageQuota === null ? null : storageQuota * DecimalSize.GB,
-        storageLabel: storageLabel || null,
-        isAdmin,
+    if (!account) {
+      account = await this.registerOAuthUser({
+        profile,
+        normalizedEmail,
+        emailError,
+        oauth,
+        defaultNewUserQuota: userConfig.newUserStorageQuota,
+        isAdmin: shouldBeAdmin,
       });
     }
 
-    if (!user.profileImagePath && profile.picture) {
-      await this.syncProfilePicture(user, profile.picture);
+    if (!account.profileImagePath && profile.picture) {
+      await this.syncProfilePicture(account, profile.picture);
     }
 
-    // when the person last authenticated at the provider (its verified `auth_time`); without one it is unknown and
-    // never counts as recent: an existing provider session can sign in here with no fresh authentication
     const providerAuthTime =
       typeof idClaims?.auth_time === 'number' ? new Date(idClaims.auth_time * 1000) : new Date(0);
+
     return this.createLoginResponse(
-      user,
+      account,
       loginDetails,
       { sid: oauthSid, bearerToken: oauthBearerToken },
       'oauth',
@@ -1775,54 +1789,156 @@ export class AuthService extends BaseService {
     );
   }
 
-  private async syncProfilePicture(user: UserAdmin, url: string) {
-    try {
-      const oldPath = user.profileImagePath;
-      const data = await this.oauthRepository.getProfilePicture(url);
-
-      const config = await this.getConfig({ withCache: true });
-      const profileImagePath = await generateProfileImage(
-        { media: this.mediaRepository, crypto: this.cryptoRepository, storageCore: this.storageCore },
-        config,
-        user.id,
-        Buffer.from(data),
-      );
-
-      // a picture from the identity provider is not copied from a photo (FL-53)
-      await this.userRepository.update(user.id, {
-        profileImagePath,
-        profileImageAssetId: null,
-        profileChangedAt: new Date(),
-      });
-
-      if (oldPath) {
-        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [oldPath] } });
-      }
-    } catch (error: Error | any) {
-      this.logger.warn(`Unable to sync oauth profile picture: ${error}\n${error?.stack}`);
-    }
-  }
-
-  async link(auth: AuthDto, dto: OAuthCallbackDto, headers: IncomingHttpHeaders): Promise<UserAdminResponseDto> {
-    const expectedState = dto.state ?? this.getCookieOauthState(headers);
-    if (!expectedState?.length) {
+  private requireOAuthPkceParams(
+    dto: OAuthCallbackDto,
+    headers: IncomingHttpHeaders,
+  ): { state: string; codeVerifier: string } {
+    const state = dto.state ?? readCookieValue(headers, AuthCookie.OAuthState);
+    if (!state?.length) {
       throw new BadRequestException('OAuth state is missing');
     }
 
-    const codeVerifier = dto.codeVerifier ?? this.getCookieCodeVerifier(headers);
+    const codeVerifier = dto.codeVerifier ?? readCookieValue(headers, AuthCookie.OAuthCodeVerifier);
     if (!codeVerifier?.length) {
       throw new BadRequestException('OAuth code verifier is missing');
     }
 
+    return { state, codeVerifier };
+  }
+
+  private async resolveOrLinkOAuthUser(
+    profile: OAuthProfile,
+    normalizedEmail: string | undefined,
+    emailError: string | null,
+  ): Promise<UserAdmin | undefined> {
+    const bySub = await this.userRepository.getByOAuthId(profile.sub);
+    if (bySub) {
+      if (bySub.importClaimPending) {
+        throw new BadRequestException('OAuth authentication failed');
+      }
+      return bySub;
+    }
+
+    if (!normalizedEmail) {
+      return undefined;
+    }
+
+    const byEmail = await this.userRepository.getByEmail(normalizedEmail);
+    if (!byEmail) {
+      return undefined;
+    }
+    if (byEmail.importClaimPending) {
+      throw new BadRequestException('OAuth authentication failed');
+    }
+    if (emailError) {
+      this.logger.warn(`OAuth login refused: ${normalizedEmail} is not verified by the provider`);
+      throw new BadRequestException(emailError);
+    }
+    if (byEmail.oauthId) {
+      this.logger.debug('OAuth login conflict: email already linked to different account');
+      throw new BadRequestException('OAuth authentication failed');
+    }
+
+    return this.userRepository.update(byEmail.id, { oauthId: profile.sub });
+  }
+
+  private async registerOAuthUser({
+    profile,
+    normalizedEmail,
+    emailError,
+    oauth,
+    defaultNewUserQuota,
+    isAdmin,
+  }: {
+    profile: OAuthProfile;
+    normalizedEmail: string | undefined;
+    emailError: string | null;
+    oauth: Awaited<ReturnType<AuthService['getConfig']>>['oauth'];
+    defaultNewUserQuota: number | null | undefined;
+    isAdmin: boolean;
+  }): Promise<UserAdmin> {
+    if (!oauth.autoRegister) {
+      this.logger.warn(
+        `Unable to register ${profile.sub}/${normalizedEmail || '(no email)'}. User does not exist and auto registering is disabled. To enable set OAuth Auto Register to true in admin settings.`,
+      );
+      throw new BadRequestException('OAuth authentication failed');
+    }
+
+    if (!normalizedEmail) {
+      throw new BadRequestException('OAuth profile does not have an email address');
+    }
+
+    if (emailError) {
+      this.logger.warn(`OAuth registration refused: ${normalizedEmail} is not verified by the provider`);
+      throw new BadRequestException(emailError);
+    }
+
+    this.logger.log(`Registering new user: ${profile.sub}/${normalizedEmail}`);
+
+    const storageLabel = extractClaimValue(profile, {
+      key: oauth.storageLabelClaim,
+      fallback: '',
+      validate: (value): value is string => typeof value === 'string',
+    });
+    const storageQuota = extractClaimValue(profile, {
+      key: oauth.storageQuotaClaim,
+      fallback: defaultNewUserQuota ?? oauth.defaultStorageQuota,
+      validate: (value) => Number(value) >= 0,
+    });
+
+    return this.createUser({
+      name: buildOAuthDisplayName(profile, normalizedEmail),
+      email: normalizedEmail,
+      oauthId: profile.sub,
+      quotaSizeInBytes: storageQuota === null ? null : storageQuota * DecimalSize.GB,
+      storageLabel: storageLabel || null,
+      isAdmin,
+    });
+  }
+
+  private async syncProfilePicture(account: UserAdmin, pictureUrl: string): Promise<void> {
+    try {
+      const priorPath = account.profileImagePath;
+      const imageBytes = await this.oauthRepository.getProfilePicture(pictureUrl);
+      const config = await this.getConfig({ withCache: true });
+
+      const savedPath = await generateProfileImage(
+        { media: this.mediaRepository, crypto: this.cryptoRepository, storageCore: this.storageCore },
+        config,
+        account.id,
+        Buffer.from(imageBytes),
+      );
+
+      await this.userRepository.update(account.id, {
+        profileImagePath: savedPath,
+        profileImageAssetId: null,
+        profileChangedAt: new Date(),
+      });
+
+      if (priorPath) {
+        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [priorPath] } });
+      }
+    } catch (error: unknown) {
+      const stack = error instanceof Error ? error.stack : undefined;
+      this.logger.warn(`Unable to sync oauth profile picture: ${error}\n${stack}`);
+    }
+  }
+
+  async link(auth: AuthDto, dto: OAuthCallbackDto, headers: IncomingHttpHeaders): Promise<UserAdminResponseDto> {
+    const { state, codeVerifier } = this.requireOAuthPkceParams(dto, headers);
     const { oauth } = await this.getConfig({ withCache: false });
-    const {
-      profile: { sub: oauthId },
-      sid,
-      idToken,
-    } = await this.oauthRepository.getProfileAndOAuthSid(oauth, dto.url, expectedState, codeVerifier);
-    const duplicate = await this.userRepository.getByOAuthId(oauthId);
-    if (duplicate && duplicate.id !== auth.user.id) {
-      this.logger.warn(`OAuth link account failed: sub is already linked to another user (${duplicate.email}).`);
+
+    const { profile, sid, idToken } = await this.oauthRepository.getProfileAndOAuthSid(
+      oauth,
+      dto.url,
+      state,
+      codeVerifier,
+    );
+    const oauthId = profile.sub;
+
+    const existingOwner = await this.userRepository.getByOAuthId(oauthId);
+    if (existingOwner && existingOwner.id !== auth.user.id) {
+      this.logger.warn(`OAuth link account failed: sub is already linked to another user (${existingOwner.email}).`);
       throw new BadRequestException('This OAuth account has already been linked to another user.');
     }
 
@@ -1833,8 +1949,8 @@ export class AuthService extends BaseService {
       });
     }
 
-    const user = await this.userRepository.update(auth.user.id, { oauthId });
-    return mapUserAdmin(user);
+    const updated = await this.userRepository.update(auth.user.id, { oauthId });
+    return mapUserAdmin(updated);
   }
 
   async unlink(auth: AuthDto): Promise<UserAdminResponseDto> {
@@ -1842,119 +1958,76 @@ export class AuthService extends BaseService {
       await this.sessionRepository.update(auth.session.id, { oauthSid: null, oauthBearerToken: null });
     }
 
-    const user = await this.userRepository.update(auth.user.id, { oauthId: null });
-    return mapUserAdmin(user);
+    const updated = await this.userRepository.update(auth.user.id, { oauthId: null });
+    return mapUserAdmin(updated);
   }
 
-  private async getLogoutEndpoint(authType: AuthType, oauthBearerToken?: string | null): Promise<string> {
+  private async resolveLogoutRedirect(authType: AuthType, idToken?: string | null): Promise<string> {
     if (authType !== AuthType.OAuth) {
       return LOGIN_URL;
     }
 
-    const config = await this.getConfig({ withCache: false });
-    if (!config.oauth.enabled) {
+    const { oauth } = await this.getConfig({ withCache: false });
+    if (!oauth.enabled) {
       return LOGIN_URL;
     }
 
-    const endSessionEndpoint =
-      config.oauth.endSessionEndpoint || (await this.oauthRepository.getLogoutEndpoint(config.oauth));
-
-    if (!endSessionEndpoint) {
+    const endpoint = oauth.endSessionEndpoint || (await this.oauthRepository.getLogoutEndpoint(oauth));
+    if (!endpoint) {
       return LOGIN_URL;
     }
 
-    const url = new URL(endSessionEndpoint);
-
-    if (oauthBearerToken) {
-      url.searchParams.set('id_token_hint', oauthBearerToken);
+    const target = new URL(endpoint);
+    if (idToken) {
+      target.searchParams.set('id_token_hint', idToken);
     }
-
-    return url.href;
-  }
-
-  private getBearerToken(headers: IncomingHttpHeaders): string | null {
-    const [type, token] = (headers.authorization || '').split(' ', 2);
-    if (type.toLowerCase() === 'bearer') {
-      return token;
-    }
-
-    return null;
-  }
-
-  private getCookieToken(headers: IncomingHttpHeaders): string | null {
-    const cookies = parse(headers.cookie || '');
-    return cookies[AuthCookie.AccessToken] || null;
-  }
-
-  private getCookieOauthState(headers: IncomingHttpHeaders): string | null {
-    const cookies = parse(headers.cookie || '');
-    return cookies[AuthCookie.OAuthState] || null;
-  }
-
-  private getCookieCodeVerifier(headers: IncomingHttpHeaders): string | null {
-    const cookies = parse(headers.cookie || '');
-    return cookies[AuthCookie.OAuthCodeVerifier] || null;
+    return target.href;
   }
 
   async validateSharedLinkKey(key: string | string[]): Promise<AuthDto> {
-    key = Array.isArray(key) ? key[0] : key;
+    const rawKey = extractSingleParam(key);
+    const encoding = rawKey.length === HEX_SHARE_KEY_LENGTH ? 'hex' : 'base64url';
+    const record = await this.sharedLinkRepository.getByKey(Buffer.from(rawKey, encoding));
 
-    const bytes = Buffer.from(key, key.length === 100 ? 'hex' : 'base64url');
-    const sharedLink = await this.sharedLinkRepository.getByKey(bytes);
-    if (!this.isValidSharedLink(sharedLink)) {
-      throw this.invalidSharedLink(sharedLink, 'Invalid share key');
+    if (!isActiveSharedLink(record)) {
+      throw this.buildSharedLinkAuthError(record, 'Invalid share key');
     }
 
-    return { user: sharedLink.user, sharedLink };
+    return { user: record.user, sharedLink: record };
   }
 
   async validateSharedLinkSlug(slug: string | string[]): Promise<AuthDto> {
-    slug = Array.isArray(slug) ? slug[0] : slug;
+    const rawSlug = extractSingleParam(slug);
+    const record = await this.sharedLinkRepository.getBySlug(rawSlug);
 
-    const sharedLink = await this.sharedLinkRepository.getBySlug(slug);
-    if (!this.isValidSharedLink(sharedLink)) {
-      throw this.invalidSharedLink(sharedLink, 'Invalid share slug');
+    if (!isActiveSharedLink(record)) {
+      throw this.buildSharedLinkAuthError(record, 'Invalid share slug');
     }
 
-    return { user: sharedLink.user, sharedLink };
+    return { user: record.user, sharedLink: record };
   }
 
-  /**
-   * The same 401 and message for every unusable link, as official clients expect. A link that only
-   * ran out of time also says so (`reason: 'expired'`), so the public viewer can show the prototype's
-   * expired state instead of "not available"; nothing about the link or its owner is included.
-   */
-  private invalidSharedLink(sharedLink: (AuthSharedLink & { user: AuthUser | null }) | undefined, message: string) {
-    const expired = !!sharedLink?.user && !!sharedLink.expiresAt && new Date(sharedLink.expiresAt) <= new Date();
-    return expired
+  private buildSharedLinkAuthError(
+    record: (AuthSharedLink & { user: AuthUser | null }) | undefined,
+    message: string,
+  ): UnauthorizedException {
+    const isExpired = Boolean(record?.user && record.expiresAt && new Date(record.expiresAt) <= new Date());
+    return isExpired
       ? new UnauthorizedException({ message, error: 'Unauthorized', statusCode: 401, reason: 'expired' })
       : new UnauthorizedException(message);
   }
 
-  private isValidSharedLink(
-    sharedLink?: AuthSharedLink & { user: AuthUser | null },
-  ): sharedLink is AuthSharedLink & { user: AuthUser } {
-    return !!sharedLink?.user && (!sharedLink.expiresAt || new Date(sharedLink.expiresAt) > new Date());
-  }
-
-  private async validateApiKey(key: string): Promise<AuthDto> {
-    const hashed = this.cryptoRepository.hashSha256(key);
-    const apiKey = await this.apiKeyRepository.getKey(hashed);
-    if (apiKey?.user) {
-      void this.recordApiKeyUse(apiKey.id);
-      return {
-        user: apiKey.user,
-        apiKey,
-      };
+  private async validateApiKey(rawKey: string): Promise<AuthDto> {
+    const digest = this.cryptoRepository.hashSha256(rawKey);
+    const record = await this.apiKeyRepository.getKey(digest);
+    if (!record?.user) {
+      throw new UnauthorizedException('Invalid API key');
     }
 
-    throw new UnauthorizedException('Invalid API key');
+    void this.recordApiKeyUse(record.id);
+    return { user: record.user, apiKey: record };
   }
 
-  /**
-   * FL-367: "Last used" for API keys. Kept in system metadata rather than on the key, so a request
-   * never writes to the key's row; recorded at most once every few minutes per key and process.
-   */
   private async recordApiKeyUse(id: string): Promise<void> {
     const now = Date.now();
     if (now - (apiKeyUseRecorded.get(id) ?? 0) < API_KEY_USE_INTERVAL_MS) {
@@ -1972,86 +2045,92 @@ export class AuthService extends BaseService {
     }
   }
 
-  private async validateSecret(inputSecret: string, existingHash?: string | null): Promise<boolean> {
-    if (!existingHash) {
+  private async validateSecret(plaintext: string, storedHash?: string | null): Promise<boolean> {
+    if (!storedHash) {
       return false;
     }
-
-    return this.cryptoRepository.compareBcrypt(inputSecret, existingHash);
+    return this.cryptoRepository.compareBcrypt(plaintext, storedHash);
   }
 
   private async validateSession(
-    token: string,
+    rawToken: string,
     headers: IncomingHttpHeaders,
     refreshElevation = true,
   ): Promise<AuthDto> {
-    const hashed = this.cryptoRepository.hashSha256(token);
-    const session = await this.sessionRepository.getByToken(hashed);
-    if (session?.user) {
-      const { appVersion, deviceOS, deviceType } = getUserAgentDetails(headers);
-      const now = DateTime.now();
-      const updatedAt = DateTime.fromJSDate(session.updatedAt);
-      const diff = now.diff(updatedAt, ['hours']);
-      if (diff.hours > 1 || appVersion !== session.appVersion) {
-        await this.sessionRepository.update(session.id, {
-          id: session.id,
-          updatedAt: new Date(),
-          appVersion,
-          deviceOS,
-          deviceType,
-        });
-      }
-
-      // Pin check
-      let hasElevatedPermission = false;
-
-      if (session.pinExpiresAt) {
-        const pinExpiresAt = DateTime.fromJSDate(session.pinExpiresAt);
-        hasElevatedPermission = pinExpiresAt > now;
-
-        if (
-          refreshElevation &&
-          hasElevatedPermission &&
-          now.plus({ minutes: ELEVATED_SESSION_REFRESH_THRESHOLD_MINUTES }) > pinExpiresAt
-        ) {
-          // FL-34: conditional, so a lock that lands after the read above is never reversed; if the
-          // refresh finds the session locked, this request is not elevated either
-          const pinExpiresAt = DateTime.now()
-            .plus({ minutes: await this.relockMinutes(session.user.id) })
-            .toJSDate();
-          hasElevatedPermission = await this.sessionRepository.refreshPinExpiry(session.id, pinExpiresAt);
-          const userId = session.user.id;
-          if (hasElevatedPermission && lockedKeys.has(userId)) {
-            // FL-721 (spec §4.3): a PIN-mode Locked key stays open while the unlock does
-            await this.lockedEncryption.onPinExtended(userId, pinExpiresAt).catch((error: Error) => {
-              this.logger.warn(`Could not extend the Locked key of user ${userId}: ${error.name}`);
-            });
-          }
-          if (!hasElevatedPermission) {
-            // A concurrent lock leaves a valid ordinary session, but a concurrent revocation or expiry
-            // must reject the request instead of granting ordinary access from the stale read above.
-            const current = await this.sessionRepository.getByToken(hashed);
-            if (!current?.user) {
-              throw new UnauthorizedException('Invalid user token');
-            }
-          }
-        }
-      }
-
-      return {
-        user: session.user,
-        session: {
-          id: session.id,
-          hasElevatedPermission,
-          signIn: session.signIn as AuthSession['signIn'],
-        },
-      };
+    const tokenDigest = this.cryptoRepository.hashSha256(rawToken);
+    const session = await this.sessionRepository.getByToken(tokenDigest);
+    if (!session?.user) {
+      throw new UnauthorizedException('Invalid user token');
     }
 
-    throw new UnauthorizedException('Invalid user token');
+    const now = DateTime.now();
+    const clientInfo = getUserAgentDetails(headers);
+    const hoursSinceUpdate = now.diff(DateTime.fromJSDate(session.updatedAt), ['hours']).hours;
+
+    if (hoursSinceUpdate > 1 || clientInfo.appVersion !== session.appVersion) {
+      await this.sessionRepository.update(session.id, {
+        id: session.id,
+        updatedAt: new Date(),
+        appVersion: clientInfo.appVersion,
+        deviceOS: clientInfo.deviceOS,
+        deviceType: clientInfo.deviceType,
+      });
+    }
+
+    const hasElevatedPermission = await this.evaluateSessionElevation(session, tokenDigest, now, refreshElevation);
+
+    return {
+      user: session.user,
+      session: {
+        id: session.id,
+        hasElevatedPermission,
+        signIn: session.signIn as AuthSession['signIn'],
+      },
+    };
   }
 
-  /** FL-517: the account's "Lock again after" choice (an hour unless it chose 5 or 15 minutes). */
+  private async evaluateSessionElevation(
+    session: NonNullable<Awaited<ReturnType<typeof this.sessionRepository.getByToken>>>,
+    tokenDigest: Buffer,
+    now: DateTime,
+    refreshElevation: boolean,
+  ): Promise<boolean> {
+    if (!session.pinExpiresAt || !session.user) {
+      return false;
+    }
+
+    const expiry = DateTime.fromJSDate(session.pinExpiresAt);
+    if (expiry <= now) {
+      return false;
+    }
+
+    const nearExpiry = now.plus({ minutes: ELEVATED_SESSION_REFRESH_THRESHOLD_MINUTES }) > expiry;
+    if (!refreshElevation || !nearExpiry) {
+      return true;
+    }
+
+    const nextExpiry = DateTime.now()
+      .plus({ minutes: await this.relockMinutes(session.user.id) })
+      .toJSDate();
+    const stillElevated = await this.sessionRepository.refreshPinExpiry(session.id, nextExpiry);
+
+    if (stillElevated) {
+      const sessionUserId = session.user.id;
+      if (lockedKeys.has(sessionUserId)) {
+        await this.lockedEncryption.onPinExtended(sessionUserId, nextExpiry).catch((error: Error) => {
+          this.logger.warn(`Could not extend the Locked key of user ${sessionUserId}: ${error.name}`);
+        });
+      }
+      return true;
+    }
+
+    const rechecked = await this.sessionRepository.getByToken(tokenDigest);
+    if (!rechecked?.user) {
+      throw new UnauthorizedException('Invalid user token');
+    }
+    return false;
+  }
+
   private async relockMinutes(userId: string): Promise<number> {
     try {
       return relockMinutesOf(getPreferences(await this.userRepository.getMetadata(userId)));
@@ -2065,26 +2144,19 @@ export class AuthService extends BaseService {
       throw new BadRequestException('This endpoint can only be used with a session token');
     }
 
-    const user = await this.validatePinCode(auth.user.id, { pinCode: dto.pinCode });
+    const verifiedUser = await this.validatePinCode(auth.user.id, { pinCode: dto.pinCode });
+    const pinExpiresAt = DateTime.now()
+      .plus({ minutes: await this.relockMinutes(auth.user.id) })
+      .toJSDate();
 
-    // FL-34: conditional on the credentials just checked, so a PIN or password change that lands
-    // in between (and locked every session) is not undone by this unlock
-    const elevated = await this.sessionRepository.elevate(
-      auth.session.id,
-      auth.user.id,
-      user,
-      DateTime.now()
-        .plus({ minutes: await this.relockMinutes(auth.user.id) })
-        .toJSDate(),
-    );
+    const elevated = await this.sessionRepository.elevate(auth.session.id, auth.user.id, verifiedUser, pinExpiresAt);
     if (!elevated) {
       throw new UnauthorizedException('Your PIN or password changed; unlock again');
     }
-    // FL-721 (spec §4.3): a PIN-mode Locked key opens with the PIN, for as long as the unlock lasts
+
     try {
       await this.lockedEncryption.onPinVerified(auth.user.id, dto.pinCode!);
     } catch (error) {
-      // the unlock stands; Locked files then ask for the key again (never log the PIN)
       this.logger.warn(`Could not open the Locked key of user ${auth.user.id}: ${(error as Error).name}`);
     }
   }
@@ -2095,14 +2167,13 @@ export class AuthService extends BaseService {
     }
 
     await this.sessionRepository.update(auth.session.id, { pinExpiresAt: null });
-    // FL-34: only once the lock is stored; the session's other tabs drop what it unlocked
     this.websocketRepository.clientSend('on_session_lock', auth.session.id);
     await this.lockedEncryption.onSessionsLocked(auth.user.id);
   }
 
   private async createLoginResponse(
-    user: UserAdmin,
-    loginDetails: LoginDetails,
+    account: UserAdmin,
+    details: LoginDetails,
     identity: { sid?: string; bearerToken?: string; passwordHash?: string },
     method: SignInMethod,
     methods: string[],
@@ -2110,71 +2181,44 @@ export class AuthService extends BaseService {
   ) {
     const { session, response } = await createSession(
       { sessionRepository: this.sessionRepository, cryptoRepository: this.cryptoRepository },
-      user,
-      loginDetails,
+      account,
+      details,
       { methods, source: 'local', authTime },
       identity,
       identity.passwordHash,
     );
+
     await this.recordAccountEvent({
-      userId: user.id,
+      userId: account.id,
       sessionId: session.id,
       action: AccountEventAction.SignedIn,
-      subject: user.name,
+      subject: account.name,
       detail: method,
-      ...loginEventDetails(loginDetails),
+      ...loginEventDetails(details),
     });
-    await this.signInSecurity.signedIn(user, loginDetails);
+    await this.signInSecurity.signedIn(account, details);
+
     return response;
   }
 
-  private getClaim<T>(profile: OAuthProfile, options: ClaimOptions<T>): T {
-    const value = profile[options.key as keyof OAuthProfile];
-    return options.isValid(value) ? (value as T) : options.default;
-  }
-
-  private getRoleClaim(profile: OAuthProfile, roleClaim: string): 'admin' | 'user' | undefined {
-    const value = profile[roleClaim as keyof OAuthProfile];
-    const roles = Array.isArray(value) ? value : [value];
-    const isRole = (role: string) => roles.includes(role);
-
-    if (isRole('admin')) {
-      return 'admin';
-    }
-    if (isRole('user')) {
-      return 'user';
-    }
-  }
-
-  private resolveRedirectUri(
-    { mobileRedirectUri, mobileOverrideEnabled }: { mobileRedirectUri: string; mobileOverrideEnabled: boolean },
-    url: string,
-  ) {
-    if (mobileOverrideEnabled && mobileRedirectUri) {
-      return url
-        .replace(/app\.immich:\/+oauth-callback/, () => mobileRedirectUri)
-        .replace(FRAMELEAF_CALLBACK, () => frameleafRedirectUri(mobileRedirectUri));
-    }
-    return url;
-  }
-
-  /** FL-836: the passkey fields are added by the controller (they depend on the request's address). */
   async getAuthStatus(auth: AuthDto): Promise<Omit<AuthStatusResponseDto, 'passkeysAvailable' | 'hasPasskeys'>> {
-    const user = await this.userRepository.getForPinCode(auth.user.id);
-    if (!user) {
+    const credentials = await this.userRepository.getForPinCode(auth.user.id);
+    if (!credentials) {
       throw new UnauthorizedException();
     }
 
     const session = auth.session ? await this.sessionRepository.get(auth.session.id) : undefined;
-    const twoFactorEnabled = !!(await this.userRepository.getTwoFactor(auth.user.id))?.enabledAt;
+    const twoFactor = await this.userRepository.getTwoFactor(auth.user.id);
+    const twoFactorEnabled = Boolean(twoFactor?.enabledAt);
+    const recoveryCodesRemaining = twoFactorEnabled ? await this.userRepository.countRecoveryCodes(auth.user.id) : 0;
 
     return {
       twoFactorEnabled,
-      recoveryCodesRemaining: twoFactorEnabled ? await this.userRepository.countRecoveryCodes(auth.user.id) : 0,
-      pinCode: !!user.pinCode,
-      password: !!user.password,
-      ...(!user.password && (await this.initialPasswordOwner(auth)) && { localPasswordRequired: true }),
-      isElevated: !!auth.session?.hasElevatedPermission,
+      recoveryCodesRemaining,
+      pinCode: Boolean(credentials.pinCode),
+      password: Boolean(credentials.password),
+      ...(!credentials.password && (await this.initialPasswordOwner(auth)) && { localPasswordRequired: true }),
+      isElevated: Boolean(auth.session?.hasElevatedPermission),
       expiresAt: session?.expiresAt?.toISOString(),
       pinExpiresAt: session?.pinExpiresAt?.toISOString(),
     };

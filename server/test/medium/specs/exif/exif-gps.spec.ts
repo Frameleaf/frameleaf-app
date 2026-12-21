@@ -4,28 +4,27 @@ import { DB } from 'src/schema/index.js';
 import { ExifTestContext, testAssetsDir } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let database: Kysely<DB>;
+let db: Kysely<DB>;
 
-const setup = async (testAssetPath: string) => {
-  const ctx = new ExifTestContext(database);
+async function extractGpsFixture(relativeAssetPath: string) {
+  const context = new ExifTestContext(db);
+  const { user } = await context.newUser();
+  const { asset } = await context.newAsset({
+    ownerId: user.id,
+    originalPath: resolve(testAssetsDir, relativeAssetPath),
+  });
 
-  const { user } = await ctx.newUser();
-  const originalPath = resolve(testAssetsDir, testAssetPath);
-  const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath });
-
-  return { ctx, sut: ctx.sut, asset };
-};
+  await context.sut.handleMetadataExtraction({ id: asset.id });
+  return context.getGps(asset.id);
+}
 
 beforeAll(async () => {
-  database = await getKyselyDB();
+  db = await getKyselyDB();
 });
 
-describe('exif gps', () => {
-  it('should handle empty strings', async () => {
-    const { ctx, sut, asset } = await setup('metadata/gps-position/empty_gps.jpg');
-
-    await sut.handleMetadataExtraction({ id: asset.id });
-
-    await expect(ctx.getGps(asset.id)).resolves.toEqual({ latitude: null, longitude: null });
+describe('EXIF GPS coordinate extraction', () => {
+  it('stores null coordinates when GPS tags contain empty strings', async () => {
+    const coordinates = await extractGpsFixture('metadata/gps-position/empty_gps.jpg');
+    expect(coordinates).toEqual({ latitude: null, longitude: null });
   });
 });

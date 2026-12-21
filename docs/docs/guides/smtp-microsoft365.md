@@ -1,26 +1,25 @@
-# SMTP settings using Microsoft 365
+# Sending Email Notifications with Microsoft 365 SMTP
 
-:::info Deprecated by Microsoft
-Microsoft has announced the [deprecation](https://techcommunity.microsoft.com/blog/exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835) of SMTP Basic Auth.
-We no longer recommend using this setup method. Alternate methods are available but not within the scope of these docs.
+:::info[Microsoft Basic Auth deprecation]
+Microsoft is [retiring SMTP Basic Authentication in Exchange Online](https://techcommunity.microsoft.com/blog/exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835). New deployments should consider an alternative transactional SMTP provider rather than relying on Basic Auth app passwords.
 :::
 
-This guide walks you through how to get the information you need to set up your Frameleaf instance to send emails using Microsoft's SMTP server.
+## 1. Create a Microsoft App Password
 
-## Create an app password
+Generate an application-specific password for your mailbox:
 
-You will need to generate an app password to use your Microsoft email in Frameleaf. Depending on if you have a personal or business account, you can use https://go.microsoft.com/fwlink/?linkid=2274139 or https://mysignins.microsoft.com/security-info respectively.
+- **Personal Microsoft / Outlook.com accounts**: [account.microsoft.com security settings](https://go.microsoft.com/fwlink/?linkid=2274139)
+- **Microsoft 365 work or school accounts**: [mysignins.microsoft.com/security-info](https://mysignins.microsoft.com/security-info)
 
-## Entering the SMTP credential in Frameleaf
+## 2. Enter the SMTP settings in Frameleaf
 
-1. In Frameleaf, select **Settings** in the sidebar to open the Command Center.
-2. Open **Notifications**, then **Email delivery**.
-3. Turn on **Enable email notifications**.
-4. Enter the following values:
-   - **Host**: `smtp.office365.com` for a Microsoft 365 business mailbox, or `smtp-mail.outlook.com` for a personal Outlook.com account
+1. Open **Settings** from the sidebar to access the Command Center, then navigate to **Notifications → Email delivery**.
+2. Toggle **Enable email notifications** on.
+3. Configure the mail server fields:
+   - **Host**: `smtp.office365.com` (Microsoft 365 business) or `smtp-mail.outlook.com` (personal Outlook.com)
    - **Port**: `587`
-   - **Username**: your mail address
-   - **SMTP password**: select **Replace credential** and enter the app password you created earlier
+   - **Username**: your full email address
+   - **SMTP password**: click **Replace credential** and paste the app password created above
    - **SMTPS**: off
-   - **From address**: a sender name and your mail address, for example `Frameleaf <mail@yourdomain.com>`
-5. Select **Send test email and save**. A successful test also saves your email settings.
+   - **From address**: sender label and address, such as `Frameleaf <mail@yourdomain.com>`
+4. Click **Send test email and save** to validate delivery and persist your settings.

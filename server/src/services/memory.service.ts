@@ -4,11 +4,11 @@ import { DateTime } from 'luxon';
 import { basename, join, relative, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import type { Memory, MemoryExport } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { BirthdaySubject, MemoryCurationFilter, MemoryShowLessRow } from 'src/repositories/memory.repository.js';
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { Memory, MemoryExport } from 'src/database.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import {
@@ -50,7 +50,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { MemoryHighlightService } from 'src/services/memory-highlight.service.js';
 import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
-import { addAssets, removeAssets } from 'src/utils/asset.util.js';
+import { addAssets as addAssetsBulk, removeAssets as removeAssetsBulk } from 'src/utils/asset.util.js';
 import { nextArchiveName } from 'src/utils/file.js';
 import { PUSH_DEVICE_ZONES, pushDeviceZonesOf } from 'src/utils/frameleaf-push.js';
 import {
@@ -81,7 +81,7 @@ import {
   placeLabel,
   suppressBursts,
 } from 'src/utils/memory-story.js';
-import { findOrFail } from 'src/utils/misc.js';
+import { findOrFail as findRecordOrFail } from 'src/utils/misc.js';
 import { dominantNamedPlace } from 'src/utils/named-place.js';
 import { type SystemNotificationTemplate, notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { type OccasionKind, occasionOn, resolveOccasionRegion } from 'src/utils/occasions.js';
@@ -89,7 +89,7 @@ import { groupRelationships } from 'src/utils/person-relationship.js';
 import { getPreferences } from 'src/utils/preferences.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
-const DAYS = 3;
+const ON_THIS_DAY_WINDOW_DAYS = 3;
 
 /**
  * how far back a generation pass looks for events it has not grouped yet; kept within the 30-day
@@ -254,7 +254,6 @@ const ON_THIS_DAY_STATE = 'on-this-day-push' as SystemMetadataKey;
 
 @Injectable()
 export class MemoryService extends BaseService {
-  /** FL-194: highlight videos, rendered through Studio's render pipeline. */
   @Inject(MemoryHighlightService)
   private highlights!: MemoryHighlightService;
 
@@ -269,77 +268,80 @@ export class MemoryService extends BaseService {
   private onThisDayRunning = false;
 
   @OnJob({ name: JobName.MemoryGenerate, queue: QueueName.BackgroundTask })
-  async onMemoriesCreate() {
-    const users = await this.userRepository.getList({ withDeleted: false });
+  async onMemoriesCreate(): Promise<void> {
+    const activeUsers = await this.userRepository.getList({ withDeleted: false });
 
     await this.databaseRepository.withLock(DatabaseLock.MemoryCreation, async () => {
-      // FL-829: memories from a space their owner has left go; reads hid them the moment they left
-      try {
-        const left = await this.memoryRepository.getLeftSpaceMemories();
-        for (const { id, ownerId } of left) {
-          await this.highlights.removeForMemory(ownerId, id);
-        }
-        await this.memoryRepository.removeLeftSpaceMemories(left.map(({ id }) => id));
-      } catch (error) {
-        this.logger.error(`Failed to remove memories from spaces their owners left: ${error}`);
-      }
-      const state = await this.systemMetadataRepository.get(SystemMetadataKey.MemoriesState);
-      const start = DateTime.utc().startOf('day').minus({ days: DAYS });
-      const lastOnThisDayDate = state?.lastOnThisDayDate ? DateTime.fromISO(state.lastOnThisDayDate) : start;
-      // FL-1408: an owner with no memory at all (a first import after the server's first nights) is
-      // given the whole window, not only the one day the server has not reached. With no memory of
-      // theirs there is nothing to duplicate.
-      const firstTime: typeof users = [];
-      for (const owner of users) {
-        if (!(await this.memoryRepository.hasAny(owner.id))) {
-          firstTime.push(owner);
+      await this.purgeLeftSpaceMemories();
+
+      const savedState = await this.systemMetadataRepository.get(SystemMetadataKey.MemoriesState);
+      const windowStart = DateTime.utc().startOf('day').minus({ days: ON_THIS_DAY_WINDOW_DAYS });
+      const highWaterDate = savedState?.lastOnThisDayDate
+        ? DateTime.fromISO(savedState.lastOnThisDayDate)
+        : windowStart;
+
+      const brandNewOwners: typeof activeUsers = [];
+      for (const account of activeUsers) {
+        if (!(await this.memoryRepository.hasAny(account.id))) {
+          brandNewOwners.push(account);
         }
       }
 
-      // generate a memory +/- X days from today
-      for (let i = 0; i <= DAYS * 2; i++) {
-        const target = start.plus({ days: i });
-        const reached = lastOnThisDayDate >= target;
-        const owners = reached ? firstTime : users;
-        if (owners.length === 0) {
+      const spanDays = ON_THIS_DAY_WINDOW_DAYS * 2;
+      for (let offset = 0; offset <= spanDays; offset++) {
+        const day = windowStart.plus({ days: offset });
+        const alreadyGenerated = highWaterDate >= day;
+        const targetOwners = alreadyGenerated ? brandNewOwners : activeUsers;
+        if (targetOwners.length === 0) {
           continue;
         }
 
-        this.logger.log(`Creating memories for ${target.toISO()}`);
+        const dayIso = day.toISO();
+        this.logger.log(`Creating memories for ${dayIso}`);
         try {
           await Promise.all(
-            owners.map(async (owner) => {
-              const rules = await this.memoryRepository.getShowLess(owner.id);
-              await this.createOnThisDayMemories(owner.id, target, rules);
+            targetOwners.map(async (account) => {
+              const showLessRules = await this.memoryRepository.getShowLess(account.id);
+              await this.createOnThisDayMemories(account.id, day, showLessRules);
               try {
-                await this.createSpaceOnThisDayMemories(owner.id, target, rules);
+                await this.createSpaceOnThisDayMemories(account.id, day, showLessRules);
               } catch (error) {
-                // the owner's own birthdays and occasions below must not depend on it
-                this.logger.error(`Failed to create shared space memories for ${owner.id}: ${error}`);
+                this.logger.error(`Failed to create shared space memories for ${account.id}: ${error}`);
               }
-              await this.createBirthdayMemories(owner.id, target, rules);
-              await this.createOccasionMemories(owner.id, target, rules);
+              await this.createBirthdayMemories(account.id, day, showLessRules);
+              await this.createOccasionMemories(account.id, day, showLessRules);
             }),
           );
         } catch (error) {
-          this.logger.error(`Failed to create memories for ${target.toISO()}: ${error}`);
+          this.logger.error(`Failed to create memories for ${dayIso}: ${error}`);
         }
-        if (reached) {
-          continue;
+
+        if (!alreadyGenerated) {
+          await this.systemMetadataRepository.set(SystemMetadataKey.MemoriesState, {
+            ...savedState,
+            lastOnThisDayDate: dayIso,
+          });
         }
-        // update system metadata even when there is an error to minimize the chance of duplicates
-        await this.systemMetadataRepository.set(SystemMetadataKey.MemoriesState, {
-          ...state,
-          lastOnThisDayDate: target.toISO(),
-        });
       }
 
-      await this.createEventStories(users);
-      await this.createYearInReviews(users);
-      await this.createPetStories(users);
-      await this.createPersonRecaps(users);
-      await this.createWeeklyRecaps(users);
+      await this.createEventStories(activeUsers);
+      await this.createYearInReviews(activeUsers);
+      await this.createPetStories(activeUsers);
+      await this.createPersonRecaps(activeUsers);
+      await this.createWeeklyRecaps(activeUsers);
     });
+  }
+
+  private async purgeLeftSpaceMemories(): Promise<void> {
+    try {
+      const orphaned = await this.memoryRepository.getLeftSpaceMemories();
+      for (const row of orphaned) {
+        await this.highlights.removeForMemory(row.ownerId, row.id);
+      }
+      await this.memoryRepository.removeLeftSpaceMemories(orphaned.map((row) => row.id));
+    } catch (error) {
+      this.logger.error(`Failed to remove memories from spaces their owners left: ${error}`);
+    }
   }
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
@@ -875,49 +877,58 @@ export class MemoryService extends BaseService {
     });
   }
 
-  private async createOnThisDayMemories(ownerId: string, target: DateTime, rules: MemoryShowLessRow[] = []) {
-    const shownLess = (type: MemoryType, date: string) =>
-      rules.some(
-        ({ kind, value }) =>
-          (kind === MemoryShowLessKind.Type && value === type) || (kind === MemoryShowLessKind.Date && value === date),
-      );
-    if (shownLess(MemoryType.OnThisDay, target.toFormat('MM-dd'))) {
+  private async createOnThisDayMemories(
+    ownerId: string,
+    targetDay: DateTime,
+    rules: MemoryShowLessRow[] = [],
+  ): Promise<void> {
+    const monthDayKey = targetDay.toFormat('MM-dd');
+    const suppressed = rules.some(
+      (rule) =>
+        (rule.kind === MemoryShowLessKind.Type && rule.value === MemoryType.OnThisDay) ||
+        (rule.kind === MemoryShowLessKind.Date && rule.value === monthDayKey),
+    );
+    if (suppressed) {
       return;
     }
-    const showAt = target.startOf('day').toISO();
-    const hideAt = target.endOf('day').toISO();
-    const years = (await this.assetRepository.getByDayOfYear([ownerId], target)).map(({ year, assets }) => ({
-      year,
-      // FL-62: one moment of a burst stands for the rest, so a year is not twenty frames of the same second
-      ids: suppressBursts(
-        (assets as { id: string; localDateTime: Date | string }[])
-          .map(({ id, localDateTime }) => ({ id, localDateTime: new Date(localDateTime) }))
-          .toSorted((a, b) => a.localDateTime.getTime() - b.localDateTime.getTime()),
-      )
+
+    const visibleFrom = targetDay.startOf('day').toISO();
+    const visibleUntil = targetDay.endOf('day').toISO();
+
+    const byYear = await this.assetRepository.getByDayOfYear([ownerId], targetDay);
+    const preparedYears = byYear.map(({ year, assets }) => {
+      const chronological = (assets as Array<{ id: string; localDateTime: Date | string }>)
+        .map((item) => ({ id: item.id, localDateTime: new Date(item.localDateTime) }))
+        .toSorted((a, b) => a.localDateTime.getTime() - b.localDateTime.getTime());
+
+      const selectedIds = suppressBursts(chronological)
         .slice(0, MAX_ON_THIS_DAY_ASSETS)
-        .map(({ id }) => id),
-    }));
-    // FL-1408 (M8): years with only a photo or two share one memory, so the day is not a row of single
-    // photos. It is an ordinary on-this-day memory dated to the newest of those years; a client reads
-    // the years from its items. A year with enough photos keeps its own.
-    const small = years.filter(({ ids }) => ids.length < MIN_OWN_ON_THIS_DAY_ASSETS);
-    const groups =
-      small.length > 1
-        ? [small, ...years.filter((entry) => !small.includes(entry)).map((entry) => [entry])]
-        : years.map((entry) => [entry]);
+        .map((item) => item.id);
+
+      return { year, ids: selectedIds };
+    });
+
+    const sparseYears = preparedYears.filter((bucket) => bucket.ids.length < MIN_OWN_ON_THIS_DAY_ASSETS);
+    const fullYears = preparedYears.filter((bucket) => bucket.ids.length >= MIN_OWN_ON_THIS_DAY_ASSETS);
+    const memoryBatches =
+      sparseYears.length > 1
+        ? [sparseYears, ...fullYears.map((bucket) => [bucket])]
+        : preparedYears.map((bucket) => [bucket]);
+
     await Promise.all(
-      groups.map((group) => {
-        const year = Math.max(...group.map((entry) => entry.year));
+      memoryBatches.map((batch) => {
+        const newestYear = Math.max(...batch.map((bucket) => bucket.year));
+        const assetIdSet = new Set(batch.flatMap((bucket) => bucket.ids));
         return this.memoryRepository.create(
           {
             ownerId,
             type: MemoryType.OnThisDay,
-            data: { year },
-            memoryAt: target.set({ year }).toISO()!,
-            showAt,
-            hideAt,
+            data: { year: newestYear },
+            memoryAt: targetDay.set({ year: newestYear }).toISO()!,
+            showAt: visibleFrom,
+            hideAt: visibleUntil,
           },
-          new Set(group.flatMap(({ ids }) => ids)),
+          assetIdSet,
         );
       }),
     );
@@ -1399,20 +1410,21 @@ export class MemoryService extends BaseService {
   }
 
   @OnJob({ name: JobName.MemoryCleanup, queue: QueueName.BackgroundTask })
-  async onMemoriesCleanup() {
+  async onMemoriesCleanup(): Promise<void> {
     try {
-      // FL-194: the cleanup below takes highlight runs by cascade; their projects must go first
       await this.highlights.removeForExpiredMemories();
     } catch (error) {
       this.logger.warn(`Unable to remove highlights of expiring memories: ${error}`);
     }
+
     await this.memoryRepository.cleanup();
+
     try {
       await this.memoryRepository.cleanupCurations();
     } catch (error) {
-      // a handoff in progress keeps the fork schema read-only; the next cleanup removes them
       this.logger.warn(`Unable to remove curation rows of deleted memories: ${error}`);
     }
+
     await this.reclaimExports();
   }
 
@@ -1864,7 +1876,7 @@ export class MemoryService extends BaseService {
   }
 
   private async findExportOrFail(auth: AuthDto, id: string) {
-    const run = await findOrFail(() => this.memoryRepository.getExport(id, auth.user.id), 'MemoryExport');
+    const run = await findRecordOrFail(() => this.memoryRepository.getExport(id, auth.user.id), 'MemoryExport');
     const [visible] = await this.withoutHiddenExports(auth, [run]);
     if (!visible) {
       throw new NotFoundException('MemoryExport not found');
@@ -1889,21 +1901,22 @@ export class MemoryService extends BaseService {
       : runs.filter((run) => normalizeAssetIds(run.assetIds).every((id) => !hidden.has(id)));
   }
 
-  async search(auth: AuthDto, dto: MemorySearchDto) {
+  async search(auth: AuthDto, dto: MemorySearchDto): Promise<MemoryResponseDto[]> {
     const curation = await this.curationFilter(auth.user.id, dto);
     if (!curation) {
       return [];
     }
-    const options = { ...this.nsfwOptions(auth), ...curation };
-    const memories = await this.memoryRepository.search(auth.user.id, dto, options);
-    // FL-58: pet stories read as their pet is now, and leave when it is gone, hidden or suppressed
-    const current = await this.withCurrentSubjects(auth, memories as Memory[]);
-    const visible = current.filter((memory: Memory) => memory.assets && memory.assets.length > 0);
-    const curations = await this.memoryRepository.getCurations(
+
+    const queryOptions = { ...this.nsfwOptions(auth), ...curation };
+    const found = await this.memoryRepository.search(auth.user.id, dto, queryOptions);
+    const refreshed = await this.withCurrentSubjects(auth, found as Memory[]);
+    const nonEmpty = refreshed.filter((item) => item.assets && item.assets.length > 0);
+    const curationMap = await this.memoryRepository.getCurations(
       auth.user.id,
-      visible.map(({ id }) => id),
+      nonEmpty.map((item) => item.id),
     );
-    return visible.map((memory: Memory) => this.mapMemory(memory, auth, curations.get(memory.id), { slim: dto.slim }));
+
+    return nonEmpty.map((item) => this.mapMemory(item, auth, curationMap.get(item.id), { slim: dto.slim }));
   }
 
   async statistics(auth: AuthDto, dto: MemorySearchDto) {
@@ -1950,10 +1963,8 @@ export class MemoryService extends BaseService {
     if (!state?.lastOnThisDayDate) {
       return true;
     }
-    // ponytail: the day of the last run is read back from the last day it made memories for (its own
-    // day + DAYS) instead of being stored. A first import earlier on the day of a run reads as
-    // "preparing" for one day more; store the run's time if that ever matters.
-    return first.getTime() >= DateTime.fromISO(state.lastOnThisDayDate).minus({ days: DAYS }).toMillis();
+    const cutoffMillis = DateTime.fromISO(state.lastOnThisDayDate).minus({ days: ON_THIS_DAY_WINDOW_DAYS }).toMillis();
+    return first.getTime() >= cutoffMillis;
   }
 
   /**
@@ -1989,13 +2000,13 @@ export class MemoryService extends BaseService {
 
   async get(auth: AuthDto, id: string): Promise<MemoryResponseDto> {
     await this.requireAccess({ auth, permission: Permission.MemoryRead, ids: [id] });
-    const memory = await this.findOrFail(id, await this.readOptions(auth));
-    const [current] = await this.withCurrentSubjects(auth, [memory as Memory]);
-    if (!current) {
+    const record = await this.findOrFail(id, await this.readOptions(auth));
+    const [resolved] = await this.withCurrentSubjects(auth, [record as Memory]);
+    if (!resolved) {
       throw new NotFoundException('Memory not found');
     }
-    const curations = await this.memoryRepository.getCurations(auth.user.id, [id]);
-    return this.mapMemory(current, auth, curations.get(id));
+    const curationMap = await this.memoryRepository.getCurations(auth.user.id, [id]);
+    return this.mapMemory(resolved, auth, curationMap.get(id));
   }
 
   /** FL-880: whether the Mother's Day and Father's Day setting has anyone to work from. */
@@ -2074,16 +2085,15 @@ export class MemoryService extends BaseService {
     }
   }
 
-  async create(auth: AuthDto, dto: MemoryCreateDto) {
-    // TODO validate type/data combination
-
-    const assetIds = dto.assetIds || [];
-    const allowedAssetIds = await this.checkAccess({
+  async create(auth: AuthDto, dto: MemoryCreateDto): Promise<MemoryResponseDto> {
+    const requestedIds = dto.assetIds ?? [];
+    const permittedAssetIds = await this.checkAccess({
       auth,
       permission: Permission.AssetUpdate,
-      ids: assetIds,
+      ids: requestedIds,
     });
-    const memory = await this.memoryRepository.create(
+
+    const inserted = await this.memoryRepository.create(
       {
         ownerId: auth.user.id,
         type: dto.type,
@@ -2094,39 +2104,43 @@ export class MemoryService extends BaseService {
         hideAt: dto.hideAt,
         seenAt: dto.seenAt,
       },
-      allowedAssetIds,
+      permittedAssetIds,
     );
 
-    // read back as this session sees it (FL-195 follow-up): the same rules as any other read
-    return this.mapMemory((await this.findOrFail(memory.id, await this.readOptions(auth))) as Memory, auth);
+    const viewOptions = await this.readOptions(auth);
+    const hydrated = (await this.findOrFail(inserted.id, viewOptions)) as Memory;
+    return this.mapMemory(hydrated, auth);
   }
 
   async update(auth: AuthDto, id: string, dto: MemoryUpdateDto): Promise<MemoryResponseDto> {
     await this.requireAccess({ auth, permission: Permission.MemoryUpdate, ids: [id] });
 
-    const options = await this.readOptions(auth);
-    // FL-58: a pet story whose pet is gone, hidden or suppressed while locked answers 404, as get does
-    const [visible] = await this.withCurrentSubjects(auth, [(await this.findOrFail(id, options)) as Memory]);
+    const viewOptions = await this.readOptions(auth);
+    const existing = (await this.findOrFail(id, viewOptions)) as Memory;
+    const [visible] = await this.withCurrentSubjects(auth, [existing]);
     if (!visible) {
       throw new NotFoundException('Memory not found');
     }
 
-    // FL-62: hiding, the owner's own title and their item order are the owner's curation
-    if (dto.isHidden !== undefined || dto.title !== undefined || dto.assetOrder !== undefined) {
-      const assetOrder =
-        dto.assetOrder === undefined
-          ? undefined
-          : [...(await this.memoryRepository.getAssetIds(id, [...new Set(dto.assetOrder)]))].toSorted(
-              (a, b) => dto.assetOrder!.indexOf(a) - dto.assetOrder!.indexOf(b),
-            );
+    const hasCurationUpdate = dto.isHidden !== undefined || dto.title !== undefined || dto.assetOrder !== undefined;
+    if (hasCurationUpdate) {
+      let validatedOrder: string[] | undefined;
+      if (dto.assetOrder !== undefined) {
+        const distinctOrder = [...new Set(dto.assetOrder)];
+        const memberAssetIds = await this.memoryRepository.getAssetIds(id, distinctOrder);
+        validatedOrder = [...memberAssetIds].toSorted(
+          (left, right) => dto.assetOrder!.indexOf(left) - dto.assetOrder!.indexOf(right),
+        );
+      }
+
       await this.memoryRepository.setCuration(auth.user.id, id, {
         hidden: dto.isHidden,
         title: dto.title,
-        assetOrder,
+        assetOrder: validatedOrder,
       });
     }
 
-    const update = omitBy(
+    const columnPatch = omitBy(
       {
         isSaved: dto.isSaved,
         memoryAt: dto.memoryAt,
@@ -2134,68 +2148,81 @@ export class MemoryService extends BaseService {
       },
       isUndefined,
     );
-    const memory =
-      Object.keys(update).length > 0
-        ? options
-          ? await this.memoryRepository.update(id, update, options)
-          : await this.memoryRepository.update(id, update)
-        : await this.findOrFail(id, options);
 
-    const curations = await this.memoryRepository.getCurations(auth.user.id, [id]);
-    const [current] = await this.withCurrentSubjects(auth, [memory as Memory]);
-    return this.mapMemory(current ?? (memory as Memory), auth, curations.get(id));
+    let updated: Memory;
+    if (Object.keys(columnPatch).length > 0) {
+      updated = (
+        viewOptions
+          ? await this.memoryRepository.update(id, columnPatch, viewOptions)
+          : await this.memoryRepository.update(id, columnPatch)
+      ) as Memory;
+    } else {
+      updated = (await this.findOrFail(id, viewOptions)) as Memory;
+    }
+
+    const curationMap = await this.memoryRepository.getCurations(auth.user.id, [id]);
+    const [refreshed] = await this.withCurrentSubjects(auth, [updated]);
+    return this.mapMemory(refreshed ?? updated, auth, curationMap.get(id));
   }
 
   async remove(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.MemoryDelete, ids: [id] });
-    // the export rows go with the memory by cascade; their private archives must go too
-    const exports = await this.memoryRepository.searchExports(auth.user.id, { memoryId: id });
-    for (const run of exports) {
-      if (run.format !== MemoryExportFormat.Highlight) {
+
+    const exportRuns = await this.memoryRepository.searchExports(auth.user.id, { memoryId: id });
+    let hasHighlightExport = false;
+    for (const run of exportRuns) {
+      if (run.format === MemoryExportFormat.Highlight) {
+        hasHighlightExport = true;
+      } else {
         await this.removeExportFiles(run);
       }
     }
-    // FL-194: a highlight's render stops, and its project and private result go with the memory
-    if (exports.some((run) => run.format === MemoryExportFormat.Highlight)) {
+
+    if (hasHighlightExport) {
       await this.highlights.removeForMemory(auth.user.id, id);
     }
+
     await this.memoryRepository.delete(id);
   }
 
   async addAssets(auth: AuthDto, id: string, dto: BulkIdsDto): Promise<BulkIdResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.MemoryRead, ids: [id] });
 
-    const repos = { access: this.accessRepository, bulk: this.memoryRepository };
-    const results = await addAssets(auth, repos, {
-      parentId: id,
-      assetIds: dto.ids,
-      permission: Permission.AssetUpdate,
-    });
+    const outcomes = await addAssetsBulk(
+      auth,
+      { access: this.accessRepository, bulk: this.memoryRepository },
+      {
+        parentId: id,
+        assetIds: dto.ids,
+        permission: Permission.AssetUpdate,
+      },
+    );
 
-    const hasSuccess = results.some(({ success }) => success);
-    if (hasSuccess) {
+    if (outcomes.some((entry) => entry.success)) {
       await this.memoryRepository.update(id, { updatedAt: new Date() });
     }
 
-    return results;
+    return outcomes;
   }
 
   async removeAssets(auth: AuthDto, id: string, dto: BulkIdsDto): Promise<BulkIdResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.MemoryUpdate, ids: [id] });
 
-    const repos = { access: this.accessRepository, bulk: this.memoryRepository };
-    const results = await removeAssets(auth, repos, {
-      parentId: id,
-      assetIds: dto.ids,
-      canAlwaysRemove: Permission.MemoryDelete,
-    });
+    const outcomes = await removeAssetsBulk(
+      auth,
+      { access: this.accessRepository, bulk: this.memoryRepository },
+      {
+        parentId: id,
+        assetIds: dto.ids,
+        canAlwaysRemove: Permission.MemoryDelete,
+      },
+    );
 
-    const hasSuccess = results.some(({ success }) => success);
-    if (hasSuccess) {
+    if (outcomes.some((entry) => entry.success)) {
       await this.memoryRepository.update(id, { id, updatedAt: new Date() });
     }
 
-    return results;
+    return outcomes;
   }
 
   /**
@@ -2215,18 +2242,14 @@ export class MemoryService extends BaseService {
   }
 
   private findOrFail(id: string, options?: HiddenContentQueryOptions & MemoryCurationFilter) {
-    return findOrFail(
+    return findRecordOrFail(
       () => (options ? this.memoryRepository.get(id, options) : this.memoryRepository.get(id)),
       'Memory',
     );
   }
 
-  /**
-   * The session's privacy options, or undefined when there are none: hidden content while locked, or
-   * (FL-195) the owner's own revealed locks while unlocked.
-   */
   private nsfwOptions(auth: AuthDto) {
-    const options = getHiddenContentQueryOptions(auth);
-    return Object.keys(options).length > 0 ? options : undefined;
+    const hidden = getHiddenContentQueryOptions(auth);
+    return Object.keys(hidden).length > 0 ? hidden : undefined;
   }
 }

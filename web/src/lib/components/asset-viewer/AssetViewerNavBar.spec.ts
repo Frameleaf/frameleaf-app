@@ -1,78 +1,62 @@
 import { AssetTypeEnum, AssetVisibility } from '@frameleaf/sdk';
 import { commandPaletteManager, toastManager } from '@frameleaf/ui';
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
 import { fireEvent, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
+import { getResizeObserverMock as createResizeObserverStub } from '$lib/__mocks__/resize-observer.mock';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-import { authManager } from '$lib/managers/auth-manager.svelte';
+import { authManager as sessionAuth } from '$lib/managers/auth-manager.svelte';
 import { locale } from '$lib/stores/preferences.store';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { setSharedLink } from '$lib/utils';
 import { downloadAssetFile } from '$lib/utils/asset-utils';
-import { renderWithTooltips } from '$tests/helpers';
-import { assetFactory } from '@test-data/factories/asset-factory';
-import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { renderWithTooltips as mountWithTooltips } from '$tests/helpers';
+import { assetFactory as buildAsset } from '@test-data/factories/asset-factory';
+import { preferencesFactory as buildPreferences } from '@test-data/factories/preferences-factory';
 import { sharedLinkFactory } from '@test-data/factories/shared-link-factory';
-import { userAdminFactory } from '@test-data/factories/user-factory';
-import AssetViewerNavBar from './AssetViewerNavBar.svelte';
+import { userAdminFactory as buildAdminUser } from '@test-data/factories/user-factory';
+import NavBarComponent from './AssetViewerNavBar.svelte';
 
+const authManager = sessionAuth;
+const getResizeObserverMock = createResizeObserverStub;
+const renderWithTooltips = mountWithTooltips;
+const assetFactory = buildAsset;
+const preferencesFactory = buildPreferences;
+const userAdminFactory = buildAdminUser;
+const AssetViewerNavBar = NavBarComponent;
+// Router and asset download stubs
 vi.mock(import('$app/navigation'), async (original) => ({ ...(await original()), goto: vi.fn() }));
-
 vi.mock(import('$lib/utils/asset-utils'), async (original) => ({
   ...(await original()),
   downloadAssetFile: vi.fn(),
 }));
-
-vi.mock(import('$lib/managers/feature-flags-manager.svelte'), function () {
-  return {
-    featureFlagsManager: {
-      init: vi.fn(),
-      loadFeatureFlags: vi.fn(),
-      value: { smartSearch: true, trash: true },
-    } as never,
-  };
-});
-
-describe('AssetViewerNavBar component', () => {
-  const additionalProps = {
-    preAction: () => {},
-    onAction: () => {},
-    onClose: () => {},
-    isPlayingOriginalVideo: false,
-    setPlayOriginalVideo: () => {},
-  };
-
-  beforeAll(() => {
-    Element.prototype.animate = vi.fn().mockImplementation(function () {
-      return {
-        cancel: () => {},
-      };
-    });
-    vi.stubGlobal('ResizeObserver', getResizeObserverMock());
-  });
-
-  afterEach(() => {
-    assetViewerManager.closeEditor();
-    authManager.reset();
-  });
-
-  afterAll(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('shows back button', () => {
-    const preferences = preferencesFactory.build({ cast: { gCastEnabled: false } });
-    authManager.setPreferences(preferences);
-
-    const asset = assetFactory.build({ isTrashed: false });
-    const { getByLabelText } = renderWithTooltips(AssetViewerNavBar, { asset, ...additionalProps });
-    expect(getByLabelText('frameleaf_viewer_close_label')).toBeInTheDocument();
-  });
-
+vi.mock(import('$lib/managers/feature-flags-manager.svelte'), () => ({
+  featureFlagsManager: {
+    init: vi.fn(),
+    loadFeatureFlags: vi.fn(),
+    value: { smartSearch: true, trash: true },
+  } as never,
+}));
+// AssetViewerNavBar test suite
+function assetViewerNavBarSuite() {
+  const additionalProps = createNavBarCallbacks();
+  beforeAll(installNavBarBrowserStubs);
+  afterEach(resetNavBarState);
+  afterAll(() => vi.restoreAllMocks());
+  function headerNavigationSuite() {
+    function verifyCloseControl() {
+      authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+      const photo = assetFactory.build({ isTrashed: false });
+      const view = renderWithTooltips(AssetViewerNavBar, { asset: photo, ...additionalProps });
+      expect(view.getByLabelText('frameleaf_viewer_close_label')).toBeInTheDocument();
+    }
+    it('renders the close/back control in the viewer header', verifyCloseControl);
+  }
+  describe('header navigation', headerNavigationSuite);
   // VIEWER-P8 (MediaViewer.jsx:1019-1031): "n of N" sits beside the title in the header.
   it('shows the position beside the title, and nothing when there is none', () => {
     authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
@@ -122,7 +106,7 @@ describe('AssetViewerNavBar component', () => {
     expect(getByTestId('viewer-title-heading')).toHaveTextContent(/^Sun, Aug 16, 2026$/);
   });
 
-  describe('if the current user owns the asset', () => {
+  function ownedAssetControlsSuite() {
     // FL-1082: Create is offered on the owner's own photos, never on a Locked one
     it('offers Create on an own photo, and not on a Locked one', () => {
       const ownerId = 'id-of-the-user';
@@ -144,18 +128,18 @@ describe('AssetViewerNavBar component', () => {
       expect(shut.queryByTestId('viewer-create')).toBeNull();
     });
 
-    it('shows delete button', () => {
-      const ownerId = 'id-of-the-user';
-      const user = userAdminFactory.build({ id: ownerId });
-      const asset = assetFactory.build({ ownerId, isTrashed: false });
-      authManager.setUser(user);
-
-      const preferences = preferencesFactory.build({ cast: { gCastEnabled: false } });
-      authManager.setPreferences(preferences);
-
-      const { getByLabelText } = renderWithTooltips(AssetViewerNavBar, { asset, ...additionalProps });
-      expect(getByLabelText('frameleaf_viewer_move_to_trash')).toBeInTheDocument();
-    });
+    function trashTriggerSuite() {
+      function verifyTrashButton() {
+        const owner = userAdminFactory.build({ id: 'owner-user-id' });
+        const photo = assetFactory.build({ ownerId: owner.id, isTrashed: false });
+        authManager.setUser(owner);
+        authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+        const view = renderWithTooltips(AssetViewerNavBar, { asset: photo, ...additionalProps });
+        expect(view.getByLabelText('frameleaf_viewer_move_to_trash')).toBeInTheDocument();
+      }
+      it('renders the move-to-trash button for an active owned asset', verifyTrashButton);
+    }
+    describe('trash trigger', trashTriggerSuite);
 
     // FL-34: sensitivity is the one lock, offered as a single Lock entry (the prototype's
     // `lock`); the separate NSFW review entries were removed with the old mark.
@@ -214,7 +198,8 @@ describe('AssetViewerNavBar component', () => {
 
       expect(assetViewerManager.isShowEditor).toBe(true);
     });
-  });
+  }
+  describe('owned asset controls', ownedAssetControlsSuite);
 
   describe('FL-1338 a photo whose file has a problem', () => {
     const ownerId = 'id-of-the-user';
@@ -861,4 +846,26 @@ describe('AssetViewerNavBar component', () => {
       await slideshowStore.closeSettings({ restoreFocus: false });
     });
   });
-});
+}
+
+describe('AssetViewerNavBar', assetViewerNavBarSuite);
+
+function resetNavBarState() {
+  assetViewerManager.closeEditor();
+  authManager.reset();
+}
+
+function createNavBarCallbacks() {
+  return {
+    preAction: () => {},
+    onAction: () => {},
+    onClose: () => {},
+    isPlayingOriginalVideo: false,
+    setPlayOriginalVideo: () => {},
+  };
+}
+
+function installNavBarBrowserStubs() {
+  Element.prototype.animate = vi.fn(() => ({ cancel: () => {} })) as unknown as typeof Element.prototype.animate;
+  vi.stubGlobal('ResizeObserver', createResizeObserverStub());
+}

@@ -15,11 +15,9 @@ def is_ipv6(host: str) -> bool:
 
 
 def build_ping_url(env: Mapping[str, str] | None = None) -> str:
-    # FL-294: FRAMELEAF_* first, then the deprecated IMMICH_* aliases (this script runs on its own, so it
-    # reads both itself rather than importing the service)
     source = os.environ if env is None else env
-    port = source.get("FRAMELEAF_PORT") or source.get("IMMICH_PORT") or 3003
-    host = source.get("FRAMELEAF_HOST") or source.get("IMMICH_HOST") or "0.0.0.0"
+    port = source.get("FRAMELEAF_PORT") or 3003
+    host = source.get("FRAMELEAF_HOST") or "0.0.0.0"
     host = "localhost" if host == "0.0.0.0" else host
     host = f"[{host}]" if is_ipv6(host) else host
     return f"http://{host}:{port}/ping"

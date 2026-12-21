@@ -2,6 +2,10 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { Session } from 'src/database.js';
 
+// ============================================================================
+// Session Schemas
+// ============================================================================
+
 const SessionCreateSchema = z
   .object({
     duration: z.int().min(1).optional().describe('Session duration in seconds'),
@@ -34,10 +38,18 @@ const SessionCreateResponseSchema = SessionResponseSchema.extend({
   token: z.string().describe('Session token'),
 }).meta({ id: 'SessionCreateResponseDto' });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
 export class SessionCreateDto extends createZodDto(SessionCreateSchema) {}
 export class SessionUpdateDto extends createZodDto(SessionUpdateSchema) {}
 export class SessionResponseDto extends createZodDto(SessionResponseSchema) {}
 export class SessionCreateResponseDto extends createZodDto(SessionCreateResponseSchema) {}
+
+// ============================================================================
+// Mappers
+// ============================================================================
 
 export const mapSession = (entity: Session, currentId?: string): SessionResponseDto => ({
   id: entity.id,

@@ -1,22 +1,22 @@
-import { Column, CreateDateColumn, PrimaryGeneratedColumn, Table, UpdateDateColumn } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 
-@Table('cluster_group')
-@UpdatedAtTrigger('cluster_group_updatedAt')
+/** Frameleaf 1.4.0 shared face-clustering boundary grouping one or more user accounts. */
+@sql.Table({ name: 'cluster_group' })
+@schema.UpdatedAtTrigger('cluster_group_updatedAt')
 export class ClusterGroupTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @Column({ type: 'character varying', nullable: true, default: null })
+  @sql.Column({ type: 'character varying', nullable: true })
   name!: string | null;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

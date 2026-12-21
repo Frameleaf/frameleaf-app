@@ -1,7 +1,7 @@
 {
   "name": "@frameleaf/plugin-core",
-  "version": "1.0.0",
-  "description": "",
+  "version": "1.4.0",
+  "description": "Core workflow filter and action plugin for Frameleaf",
   "main": "src/index.ts",
   "scripts": {
     "build": "pnpm build:tsc && pnpm build:wasm",
@@ -9,13 +9,17 @@
     "build:wasm": "extism-js dist/index.js -i dist/index.d.ts -o dist/plugin.wasm",
     "test": "node --test test/*.test.cjs"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "frameleaf",
+    "plugin",
+    "workflows"
+  ],
+  "author": "Frameleaf",
   "license": "AGPL-3.0",
   "devDependencies": {
     "@extism/js-pdk": "^1.1.1",
-    "@frameleaf/sdk": "workspace:*",
     "@frameleaf/plugin-sdk": "workspace:*",
+    "@frameleaf/sdk": "workspace:*",
     "esbuild": "^0.28.2",
     "typescript": "7.1.0-beta"
   }

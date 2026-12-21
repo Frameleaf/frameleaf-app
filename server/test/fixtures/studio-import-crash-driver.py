@@ -172,7 +172,7 @@ def run(owner_path, task):
                 break
             info = (ancestor / 'cgroup.procs').lstat()
             require(info.st_uid == 0 and info.st_mode & 0o022 == 0, 'writable_migration_ancestor')
-        env = {'PATH': '/usr/bin:/bin', 'IMMICH_TEST_POSTGRES_URL': os.environ['IMMICH_TEST_POSTGRES_URL'],
+        env = {'PATH': '/usr/bin:/bin', 'FRAMELEAF_TEST_POSTGRES_URL': os.environ['FRAMELEAF_TEST_POSTGRES_URL'],
                'TSX_TSCONFIG_PATH': str(SOURCE / 'server/tsconfig.json')}
         # No application/SQL work before admission. Supplementary groups and inherited FDs are removed.
         child = subprocess.Popen([task['node'], str(BOOTSTRAP)], cwd=SOURCE / 'server',

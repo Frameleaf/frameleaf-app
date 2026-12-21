@@ -246,6 +246,7 @@ test('rendered PostgreSQL uses its new host directory; media volume identity sta
     assert.equal(compose.services.redis, undefined);
     assert.equal(compose.services['frameleaf-server'].environment.REDIS_HOSTNAME, undefined);
     assert.deepEqual(compose.services['frameleaf-server'].depends_on, { database: { condition: 'service_healthy' } });
+    assert.equal(compose.services['frameleaf-server'].environment.FRAMELEAF_CONFIG_FILE, undefined);
     assert.equal(compose.services['frameleaf-server'].environment.IMMICH_CONFIG_FILE, undefined);
     assert.equal(compose.services['frameleaf-server'].environment.FRAMELEAF_MANAGER_ML_ENABLED, 'false');
     assert.deepEqual(compose.volumes['source-media-0'], { external: true, name: 'immich-media' });
@@ -284,7 +285,10 @@ test('rendered PostgreSQL uses its new host directory; media volume identity sta
     };
     await renderCompose(release, installation, 'new-database-password', stack, application);
     const restored = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8'));
-    assert.equal(restored.services['frameleaf-server'].environment.IMMICH_MEDIA_LOCATION, '/custom/library');
+    assert.equal(restored.services['frameleaf-server'].environment.FRAMELEAF_MEDIA_LOCATION, '/custom/library');
+    assert.equal(restored.services['frameleaf-server'].environment.IMMICH_MEDIA_LOCATION, undefined);
+    assert.equal(restored.services['frameleaf-server'].environment.FRAMELEAF_CONFIG_FILE, '/run/frameleaf/settings.json');
+    assert.equal(restored.services['frameleaf-server'].environment.IMMICH_CONFIG_FILE, undefined);
     assert.equal(restored.services['frameleaf-server'].environment.DB_PASSWORD, undefined);
     assert.equal(restored.services['frameleaf-server'].environment.DB_PASSWORD_FILE, '/run/frameleaf/database-password');
     assert.equal(await readFile(join(stack, 'database-password'), 'utf8'), 'new-database-password');

@@ -11,237 +11,258 @@ import {
 } from '$lib/frameleaf/folder-tree';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 
-/**
- * The Folders browser's view (grid or columns) and whether file names show under the tiles. A
- * per-device convenience like the Albums page's `albumDirectoryView`, never authority; readers
- * repair a stale or edited value with `normalizeFoldersView`.
- */
+/** Persisted per-device Folders browser layout preference (grid vs. columns and filename captions). */
 export const foldersView = persisted<FoldersView>('frameleaf-folders-view', { ...defaultFoldersView });
 
-/** Columns need the room: the mock offers them from 900px (`FoldersV2.jsx` `wide`), never on phones. */
-const columnsFit = new MediaQuery('min-width: 900px');
-export const foldersColumnsFit = () => columnsFit.current;
-/** Whether the browser is showing columns right now: the viewer chose them and they fit. */
-export const foldersShowColumns = () => normalizeFoldersView(get(foldersView)).view === 'columns' && columnsFit.current;
+const columnsViewport = new MediaQuery('min-width: 900px');
 
-type AssetCache = {
-  [path: string]: AssetResponseDto[];
-};
+export const foldersColumnsFit = (): boolean => columnsViewport.current;
 
-/** FL-1795: how many folders' files are kept; opening one more lets go of the one opened longest ago. */
+export const foldersShowColumns = (): boolean =>
+  normalizeFoldersView(get(foldersView)).view === 'columns' && columnsViewport.current;
+
+/** Maximum number of folders whose asset lists remain cached in memory (LRU eviction). */
 export const FOLDER_FILES_KEPT = 5;
 
-/** FL-1907: files read at a time, in name order; the grid asks for the next page as its end scrolls into view. */
+/** Page size for incremental name-ordered folder asset reads. */
 export const FOLDER_FILES_PAGE = 500;
-/** FL-1907: earlier files tried as the next page's start when the last one read is gone, before the folder's start. */
-const FOLDER_CURSOR_WALK_BACK = 3;
+
+/** Number of preceding items to probe when a pagination cursor disappears before falling back to the folder start. */
+const CURSOR_FALLBACK_DEPTH = 3;
+
+type FolderAssetBucket = Record<string, AssetResponseDto[]>;
+
+const toBucketKey = (path: string): string => `:${path}`;
 
 /**
- * The Folders browser's data (FL-46): the folder tree with every folder's direct and total file
- * counts, sizes, cover and dates (`GET /view/folder/summary`), and a per-folder cache of its own
- * files (`GET /view/folder`), both limited server-side to the Timeline items the session may see.
+ * Reactive store for the Folders browser: maintains the folder summary tree and an LRU-bounded,
+ * cursor-paginated cache of per-folder assets, retired cleanly on library access changes.
  */
 class FoldersStore {
   folders = $state.raw<FolderTree | null>(null);
-  private assets = $state<AssetCache>({});
-  private assetLoads = new Map<string, Promise<AssetResponseDto[]>>();
-  private moreLoads = new Map<string, Promise<void>>();
-  /** Cache keys whose last page has been read. */
-  private complete = new SvelteSet<string>();
-  /** Cache keys, least recently opened first. */
-  private recent: string[] = [];
-  private pending: Promise<FolderTree> | null = null;
-  // Library access changes retire every response from the preceding access state.
-  private generation = 0;
+  #assetBuckets = $state<FolderAssetBucket>({});
+  #completedKeys = new SvelteSet<string>();
+  #firstPageLoads = new Map<string, Promise<AssetResponseDto[]>>();
+  #nextPageLoads = new Map<string, Promise<void>>();
+  #lruKeys: string[] = [];
+  #treeRequest: Promise<FolderTree> | null = null;
+  #accessEpoch = 0;
 
   constructor() {
-    onLibraryAccessChange(() => this.clearCache());
+    onLibraryAccessChange(() => {
+      this.clearCache();
+    });
   }
 
-  /** The cached tree, or a fresh one when there is none yet or `refresh` asks for it. */
+  /** Returns the cached folder tree or loads a fresh summary when empty or explicitly refreshed. */
   async fetchTree({ refresh = false }: { refresh?: boolean } = {}): Promise<FolderTree> {
     if (this.folders && !refresh) {
       return this.folders;
     }
-    // Concurrent loads share one request, so every caller gets the same tree.
-    if (!this.pending) {
-      const generation = this.generation;
-      const pending: Promise<FolderTree> = Promise.resolve(generation)
-        .then((owner) => {
-          if (owner !== this.generation) {
+
+    if (!this.#treeRequest) {
+      const requestEpoch = this.#accessEpoch;
+      const pending: { request?: Promise<FolderTree> } = {};
+      const run = async (): Promise<FolderTree> => {
+        await Promise.resolve();
+        try {
+          if (requestEpoch !== this.#accessEpoch) {
             throw new DOMException('Folder tree read retired', 'AbortError');
           }
-          return getFolderSummary();
-        })
-        .then((rows) => {
-          const tree = buildFolderTree(rows);
-          if (generation === this.generation) {
+          const summaryRows = await getFolderSummary();
+          const tree = buildFolderTree(summaryRows);
+          if (requestEpoch === this.#accessEpoch) {
             this.folders = tree;
           }
           return tree;
-        })
-        .finally(() => {
-          if (this.pending === pending) {
-            this.pending = null;
+        } finally {
+          if (this.#treeRequest === pending.request) {
+            this.#treeRequest = null;
           }
-        });
-      this.pending = pending;
+        }
+      };
+      const request = run();
+      pending.request = request;
+      this.#treeRequest = request;
     }
-    return this.pending;
+
+    return this.#treeRequest;
   }
 
-  bustAssetCache() {
-    this.recent = [];
-    this.assets = {};
-    this.assetLoads.clear();
-    this.moreLoads.clear();
-    this.complete.clear();
+  /** Drops all cached per-folder asset pages and cancels pending page ownership. */
+  bustAssetCache(): void {
+    this.#lruKeys = [];
+    this.#assetBuckets = {};
+    this.#firstPageLoads.clear();
+    this.#nextPageLoads.clear();
+    this.#completedKeys.clear();
   }
 
-  /** The first page of a folder's files, read afresh. */
+  /** Reads the first page of assets for a folder path afresh and updates its cache entry. */
   refreshAssetsByPath(path: string): Promise<AssetResponseDto[]> {
-    const cache = this.assets;
-    const key = `:${path}`;
-    const pending = Promise.resolve({ path, take: FOLDER_FILES_PAGE })
-      .then((request) => {
-        if (cache !== this.assets) {
+    const bucketRef = this.#assetBuckets;
+    const key = toBucketKey(path);
+
+    const pending: { request?: Promise<AssetResponseDto[]> } = {};
+    const run = async (): Promise<AssetResponseDto[]> => {
+      await Promise.resolve();
+      try {
+        if (bucketRef !== this.#assetBuckets) {
           throw new DOMException('Folder file read retired', 'AbortError');
         }
-        return getAssetsByOriginalPath(request);
-      })
-      .then((assets) => {
-        if (cache === this.assets && this.assetLoads.get(path) === pending) {
-          // Prefix keys so reserved object names stay data, using ordinary assignment for deep Svelte reactivity.
-          cache[key] = assets;
-          this.moreLoads.delete(path);
-          if (assets.length < FOLDER_FILES_PAGE) {
-            this.complete.add(key);
+        const items = await getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE });
+        if (bucketRef === this.#assetBuckets && this.#firstPageLoads.get(path) === pending.request) {
+          bucketRef[key] = items;
+          this.#nextPageLoads.delete(path);
+          if (items.length < FOLDER_FILES_PAGE) {
+            this.#completedKeys.add(key);
           } else {
-            this.complete.delete(key);
+            this.#completedKeys.delete(key);
           }
-          this.keepRecent(cache, key);
+          this.#touchLru(bucketRef, key);
         }
-        return assets;
-      })
-      .finally(() => {
-        if (this.assetLoads.get(path) === pending) {
-          this.assetLoads.delete(path);
+        return items;
+      } finally {
+        if (this.#firstPageLoads.get(path) === pending.request) {
+          this.#firstPageLoads.delete(path);
         }
-      });
-    this.assetLoads.set(path, pending);
-    return pending;
+      }
+    };
+    const request = run();
+    pending.request = request;
+
+    this.#firstPageLoads.set(path, request);
+    return request;
   }
 
-  /** The files of a folder read so far, or undefined when it has none cached. Reactive. */
+  /** Reactive accessor for the currently cached files of a folder path. */
   cachedFiles(path: string): AssetResponseDto[] | undefined {
-    const key = `:${path}`;
-    return Object.hasOwn(this.assets, key) ? this.assets[key] : undefined;
+    const key = toBucketKey(path);
+    return Object.hasOwn(this.#assetBuckets, key) ? this.#assetBuckets[key] : undefined;
   }
 
-  /** Whether every file of the folder has been read (or none is cached to read more of). Reactive. */
+  /** Reactive flag indicating whether all files in the folder have been loaded (or none are cached). */
   isComplete(path: string): boolean {
-    const key = `:${path}`;
-    return this.complete.has(key) || !Object.hasOwn(this.assets, key);
+    const key = toBucketKey(path);
+    return this.#completedKeys.has(key) || !Object.hasOwn(this.#assetBuckets, key);
   }
 
-  /** FL-1907: read the folder's next page onto its cached files. Concurrent calls share one read. */
+  /** Appends the next page of assets for a cached folder, recovering if the tail cursor was deleted. */
   loadMoreByPath(path: string): Promise<void> {
-    const key = `:${path}`;
-    const cache = this.assets;
-    const loaded = Object.hasOwn(cache, key) ? cache[key] : undefined;
-    if (!loaded || this.complete.has(key) || this.assetLoads.has(path)) {
-      return this.assetLoads.get(path)?.then(() => {}) ?? Promise.resolve();
+    const key = toBucketKey(path);
+    const bucketRef = this.#assetBuckets;
+    const loaded = Object.hasOwn(bucketRef, key) ? bucketRef[key] : undefined;
+
+    const inflightFirst = this.#firstPageLoads.get(path);
+    if (!loaded || this.#completedKeys.has(key) || inflightFirst) {
+      return inflightFirst ? inflightFirst.then(() => undefined) : Promise.resolve();
     }
-    const existing = this.moreLoads.get(path);
-    if (existing) {
-      return existing;
+
+    const inflightNext = this.#nextPageLoads.get(path);
+    if (inflightNext) {
+      return inflightNext;
     }
-    const after = loaded.at(-1)?.id;
-    const pending = getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after })
-      .then(async (page) => {
-        // how many of the last files read to drop, as read again below
-        let gone = 0;
-        if (page.length === 0 && after) {
-          // nothing after the last file: the folder ended, or that file was deleted since and the server no
-          // longer knows where it sorted. Reading again from a file before it tells which: the first earlier
-          // file with anything after it is still there, and what follows it is the folder's rest. A file
-          // before it may be gone too, so this walks back, and past a few reads from the folder's start.
-          for (let back = 1; back <= loaded.length; back++) {
-            const from = back > FOLDER_CURSOR_WALK_BACK ? undefined : loaded.at(-1 - back)?.id;
-            const again = await getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after: from });
-            if (again.length > 0 || from === undefined) {
-              if (again[0]?.id !== after) {
-                page = again;
-                gone = from === undefined ? loaded.length : back;
-              }
-              break;
-            }
-          }
-        }
-        // a page answered after the folder was read afresh, or let go, is not this folder's next one
-        if (cache !== this.assets || this.moreLoads.get(path) !== pending || cache[key]?.at(-1)?.id !== after) {
+
+    const cursorId = loaded.at(-1)?.id;
+    const request = this.#fetchNextPageWithRecovery(path, loaded, cursorId)
+      .then(({ items, dropCount }) => {
+        if (
+          bucketRef !== this.#assetBuckets ||
+          this.#nextPageLoads.get(path) !== request ||
+          bucketRef[key]?.at(-1)?.id !== cursorId
+        ) {
           return;
         }
-        const kept = cache[key].slice(0, cache[key].length - gone);
-        const known = new Set(kept.map(({ id }) => id));
-        cache[key] = [...kept, ...page.filter(({ id }) => !known.has(id))];
-        if (page.length < FOLDER_FILES_PAGE) {
-          this.complete.add(key);
+
+        const retained = bucketRef[key].slice(0, bucketRef[key].length - dropCount);
+        const seenIds = new Set(retained.map((asset) => asset.id));
+        const appended = items.filter((asset) => !seenIds.has(asset.id));
+        bucketRef[key] = [...retained, ...appended];
+
+        if (items.length < FOLDER_FILES_PAGE) {
+          this.#completedKeys.add(key);
         }
       })
       .finally(() => {
-        if (this.moreLoads.get(path) === pending) {
-          this.moreLoads.delete(path);
+        if (this.#nextPageLoads.get(path) === request) {
+          this.#nextPageLoads.delete(path);
         }
       });
-    this.moreLoads.set(path, pending);
-    return pending;
+
+    this.#nextPageLoads.set(path, request);
+    return request;
   }
 
-  /**
-   * FL-1907: read the rest of the folder, for Select all and the orders the server does not page in.
-   * Whether the folder's files are now all cached: not when it was read afresh or let go meanwhile.
-   */
+  /** Exhaustively pages through a cached folder; returns false if the folder was evicted or reset mid-read. */
   async loadAllByPath(path: string): Promise<boolean> {
     while (!this.isComplete(path)) {
-      // progress is a new last file, not only more files: a read from the folder's start after the last files
-      // read were deleted replaces a full page with another one
-      const before = this.cachedFiles(path);
-      const [length, last] = [before?.length, before?.at(-1)?.id];
+      const snapshot = this.cachedFiles(path);
+      const prevLength = snapshot?.length;
+      const prevTailId = snapshot?.at(-1)?.id;
+
       await this.loadMoreByPath(path);
-      const after = this.cachedFiles(path);
-      if (after?.length === length && after?.at(-1)?.id === last && !this.isComplete(path)) {
-        // the folder was read afresh or let go meanwhile; whoever shows it asks again
+
+      const updated = this.cachedFiles(path);
+      if (updated?.length === prevLength && updated?.at(-1)?.id === prevTailId && !this.isComplete(path)) {
         return false;
       }
     }
+
     return this.cachedFiles(path) !== undefined;
   }
 
-  /** Lets go of the folders opened longest ago. The page showing a folder holds its own files, so none it shows is lost. */
-  private keepRecent(cache: AssetCache, key: string) {
-    this.recent = [...this.recent.filter((entry) => entry !== key), key];
-    while (this.recent.length > FOLDER_FILES_KEPT) {
-      const evicted = this.recent.shift()!;
-      delete cache[evicted];
-      this.complete.delete(evicted);
-    }
-  }
-
+  /** Returns cached files for a folder or initiates/joins its first-page load. */
   fetchAssetsByPath(path: string): Promise<AssetResponseDto[]> {
-    const key = `:${path}`;
-    if (Object.hasOwn(this.assets, key)) {
-      this.keepRecent(this.assets, key);
-      return Promise.resolve(this.assets[key]);
+    const key = toBucketKey(path);
+    if (Object.hasOwn(this.#assetBuckets, key)) {
+      this.#touchLru(this.#assetBuckets, key);
+      return Promise.resolve(this.#assetBuckets[key]);
     }
-    return this.assetLoads.get(path) ?? this.refreshAssetsByPath(path);
+    return this.#firstPageLoads.get(path) ?? this.refreshAssetsByPath(path);
   }
 
-  clearCache() {
-    this.generation++;
+  /** Clears the folder tree, asset cache, and retires all in-flight requests. */
+  clearCache(): void {
+    this.#accessEpoch += 1;
     this.bustAssetCache();
     this.folders = null;
-    this.pending = null;
+    this.#treeRequest = null;
+  }
+
+  async #fetchNextPageWithRecovery(
+    path: string,
+    loaded: AssetResponseDto[],
+    cursorId: string | undefined,
+  ): Promise<{ items: AssetResponseDto[]; dropCount: number }> {
+    let items = await getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after: cursorId });
+    let dropCount = 0;
+
+    if (items.length === 0 && cursorId !== undefined) {
+      for (let step = 1; step <= loaded.length; step++) {
+        const probeCursor = step > CURSOR_FALLBACK_DEPTH ? undefined : loaded.at(-1 - step)?.id;
+        const retryItems = await getAssetsByOriginalPath({ path, take: FOLDER_FILES_PAGE, after: probeCursor });
+        if (retryItems.length > 0 || probeCursor === undefined) {
+          if (retryItems[0]?.id !== cursorId) {
+            items = retryItems;
+            dropCount = probeCursor === undefined ? loaded.length : step;
+          }
+          break;
+        }
+      }
+    }
+
+    return { items, dropCount };
+  }
+
+  #touchLru(bucketRef: FolderAssetBucket, key: string): void {
+    this.#lruKeys = [...this.#lruKeys.filter((entry) => entry !== key), key];
+    while (this.#lruKeys.length > FOLDER_FILES_KEPT) {
+      const oldest = this.#lruKeys.shift();
+      if (oldest !== undefined) {
+        delete bucketRef[oldest];
+        this.#completedKeys.delete(oldest);
+      }
+    }
   }
 }
 

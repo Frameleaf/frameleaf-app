@@ -11,15 +11,19 @@ export class VersionHistoryRepository {
 
   @GenerateSql()
   getAll() {
-    return this.db.selectFrom('version_history').selectAll().orderBy('createdAt', 'desc').execute();
+    return this.selectLatestFirst().execute();
   }
 
   @GenerateSql()
   getLatest() {
-    return this.db.selectFrom('version_history').selectAll().orderBy('createdAt', 'desc').limit(1).executeTakeFirst();
+    return this.selectLatestFirst().limit(1).executeTakeFirst();
   }
 
-  create(version: Insertable<VersionHistoryTable>) {
-    return this.db.insertInto('version_history').values(version).returningAll().executeTakeFirstOrThrow();
+  create(entry: Insertable<VersionHistoryTable>) {
+    return this.db.insertInto('version_history').values(entry).returningAll().executeTakeFirstOrThrow();
+  }
+
+  private selectLatestFirst() {
+    return this.db.selectFrom('version_history').selectAll().orderBy('createdAt', 'desc');
   }
 }

@@ -14,9 +14,6 @@ const storage = browser
       getItem: () => null,
     };
 export const TUNABLES = {
-  LAYOUT: {
-    WASM: getBoolean(storage.getItem('LAYOUT.WASM'), true),
-  },
   TIMELINE: {
     INTERSECTION_EXPAND_TOP: getNumber(storage.getItem('TIMELINE_INTERSECTION_EXPAND_TOP'), 500),
     INTERSECTION_EXPAND_BOTTOM: getNumber(storage.getItem('TIMELINE_INTERSECTION_EXPAND_BOTTOM'), 500),

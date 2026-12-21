@@ -1,17 +1,23 @@
+"""Typed output dictionaries for the Frameleaf OCR detection and recognition stages."""
+
+from __future__ import annotations
+
 from collections.abc import Iterable
+from typing import TypedDict
 
 import numpy as np
 import numpy.typing as npt
-from typing_extensions import TypedDict
+
+Float32Array = npt.NDArray[np.float32]
 
 
 class TextDetectionOutput(TypedDict):
-    boxes: npt.NDArray[np.float32]
-    scores: npt.NDArray[np.float32]
+    boxes: Float32Array
+    scores: Float32Array
 
 
 class TextRecognitionOutput(TypedDict):
-    box: npt.NDArray[np.float32]
-    boxScore: npt.NDArray[np.float32]
+    box: Float32Array
+    boxScore: Float32Array
     text: Iterable[str]
-    textScore: npt.NDArray[np.float32]
+    textScore: Float32Array

@@ -1,89 +1,92 @@
 ---
 sidebar_position: 1
+title: Mobile Backup
 ---
 
-# Mobile Backup
+# Backing Up Photos from Mobile Devices
 
-The Frameleaf apps for iPhone, iPad and Android back up the photos and videos on your device to your Frameleaf server automatically. Open **Backup** in the app to see what is on the server, what is still waiting and why, and to start a backup right away with **Back Up Now**.
+Frameleaf's native apps for iPhone, iPad, and Android continuously back up your camera roll and selected media folders to your server. Open the **Backup** tab anytime to inspect synced counts, see why pending items are waiting, or tap **Back Up Now** to trigger an immediate run.
 
-To install the app and connect it to your server, see [iPhone and Android Apps](./mobile-app.mdx).
+For installation and server connection instructions, start with [iPhone and Android Apps](./mobile-app.mdx).
 
-## Choose what to back up
+## Selecting what gets backed up
 
-Open **Backup choices** in the app.
+Configure your scope under **Backup choices** in the mobile app:
 
-On iPhone and iPad, start from **Everything**, **Photos on Wi-Fi** or **Chosen albums**, then fine-tune:
+- **iPhone and iPad** — start from **Everything**, **Photos on Wi-Fi**, or **Chosen albums**, then refine:
+  - Toggle **Photos** and **Videos** independently.
+  - **Edited versions, stacked with the original** (enabled by default) backs up both the unmodified original and Apple Photos edits as a stack on the server.
+  - **Only from a date** skips older items on the device.
+- **Android** — pick **Everything on this phone**, **Camera photos and videos only**, or **Folders I choose**, optionally excluding specific folders. Filter by photos and videos, photos only, or videos only, and pick a cutoff (everything, from today forward, or a chosen start date).
 
-- **Photos** and **Videos**: back up either or both.
-- **Edited versions, stacked with the original**: a photo you edited in Photos is backed up as both the original and the edit, grouped together on the server. On by default.
-- **Only from a date**: leave older photos on the phone.
+## Network, battery, and power rules
 
-On Android, choose **Everything on this phone**, **Camera photos and videos only**, or **Folders I choose**, and pick any folders to skip. You can also choose photos and videos, photos only or videos only, and whether to back up everything however old, only from today on, or since a date you pick.
+Control when uploads run so backups respect data plans and battery life. Whenever an upload pauses for a condition below, the Backup view states the reason (for example, **Waiting for Wi-Fi** or **Waiting to charge**).
 
-## Choose when backup runs
+### iPhone and iPad defaults
 
-On iPhone and iPad:
+| Setting                    | Default | Behavior                                                   |
+| -------------------------- | ------- | ---------------------------------------------------------- |
+| Photos on mobile data      | On      | Permits photo uploads over cellular as well as Wi-Fi.      |
+| Videos on mobile data      | Off     | Holds video uploads until connected to Wi-Fi.              |
+| Videos only while charging | Off     | Waits until the device is plugged in before sending video. |
+| Pause in Low Power Mode    | On      | Suspends backup while iOS Low Power Mode is active.        |
+| Pause in Low Data Mode     | On      | Suspends backup on networks flagged for Low Data Mode.     |
 
-| Choice                     | Default | What it does                                                  |
-| -------------------------- | ------- | ------------------------------------------------------------- |
-| Photos on mobile data      | On      | Photos back up on mobile data as well as Wi-Fi.               |
-| Videos on mobile data      | Off     | Videos wait for Wi-Fi.                                        |
-| Videos only while charging | Off     | Videos wait until the device is charging.                     |
-| Pause in Low Power Mode    | On      | Backup waits while Low Power Mode is on.                      |
-| Pause in Low Data Mode     | On      | Backup waits while the network you're on is in Low Data Mode. |
+### Android defaults
 
-On Android:
+| Setting               | Default | Behavior                                                       |
+| --------------------- | ------- | -------------------------------------------------------------- |
+| Only on Wi-Fi         | Off     | Disallows all uploads over cellular data when switched on.     |
+| Videos wait for Wi-Fi | On      | Allows photos over mobile data while holding videos for Wi-Fi. |
+| Only while charging   | Off     | Waits until the device is connected to power.                  |
 
-| Choice                | Default | What it does                              |
-| --------------------- | ------- | ----------------------------------------- |
-| Only on Wi-Fi         | Off     | Nothing backs up on mobile data.          |
-| Videos wait for Wi-Fi | On      | Photos may use mobile data; videos wait.  |
-| Only while charging   | Off     | Backup waits until the phone is charging. |
+## Integrity verification and resumable uploads
 
-When something is waiting because of one of these choices, Backup says so, for example **Waiting for Wi-Fi** or **Waiting to charge**.
+Before transferring bytes, the app computes a fingerprint for each original and checks whether your server already holds an identical copy—whether uploaded from this phone, another device, the web interface, or an import. Existing assets are skipped automatically without duplicate uploads.
 
-## Every photo is checked
+An asset counts as backed up only after the server confirms its copy matches the device file. Interrupted transfers from network drops or phone restarts resume where they paused. Items that fail appear under **Not on Server** with an explicit cause—such as **Didn't arrive intact**, **Refused by your server**, or **Not in your backup choices**—alongside a one-tap retry.
 
-Before uploading, the app fingerprints each original and asks your server whether it already has it, however it got there: from this phone, another device, the web app or an import. Anything already there is skipped, so nothing is uploaded twice.
+## One-way safety: phone deletions stay local
 
-A photo only counts as backed up once the server's copy matches the one on your phone. An upload that stops part way, because the connection dropped or the phone restarted, carries on where it stopped. Anything that didn't make it is listed under **Not on Server** with the reason, such as **Didn't arrive intact**, **Refused by your server** or **Not in your backup choices**, and you can retry it.
+Mobile backup is strictly additive. Deleting a photo, video, or album on your phone never deletes server assets or strips them from server albums (removing an item from a synced album without deleting it only removes it from the server album if the app originally placed it there). Signing out or removing a server entry in the app likewise leaves server media untouched.
 
-## Deleting on your phone never deletes on the server
+Once items are safely verified on the server, reclaim phone storage with [Free Up Space](./mobile-app.mdx#free-up-space).
 
-Backup only ever adds to your server. Deleting a photo, video or album on your phone never deletes anything on the server, and never takes a photo out of a server album. (Taking a photo out of a synced album on the phone, without deleting it, takes it out of the matching server album only if the app put it there.) Signing out of a server or removing it from the app doesn't delete anything on the server either.
+## Mirroring phone albums and folders
 
-To make room on your phone once your photos are safely on the server, use [Free Up Space](./mobile-app.mdx#free-up-space).
+In backup settings under **Albums**, select **Off**, all albums/folders, or specific selections to mirror iOS Photos albums or Android folders onto your server. Assets already on the server join matching albums automatically, and existing server albums with the same name are reused rather than duplicated. See [Album sync](./mobile-app.mdx#album-sync).
 
-## Albums
+## Local vs. away-from-home backups
 
-Your phone's albums (on iPhone and iPad) or folders (on Android) can become albums on your server. In the app's backup settings, under **Albums**, choose **Off**, all of them, or only the ones you pick. Photos already on the server are added to those albums too, and an existing server album with the same name is used instead of making a copy. See [Album sync](./mobile-app.mdx#album-sync).
+On your home Wi-Fi, the app transfers directly to your Frameleaf server with no subscription needed.
 
-## At home and away from home
+Away from home, background and manual backups require linking your server to a Frameleaf Cloud plan with remote access. Without a plan, the app pauses until you reconnect to your home network and then catches up automatically.
 
-At home, the app backs up straight to your server over your own network.
+With remote access enabled, the app uses a direct path whenever possible and falls back to Frameleaf's relay only when needed. Relay transfers count toward your plan's relay allowance, whereas home-network backups never do. On Android, full originals and videos wait for a direct connection unless you explicitly allow relay transfers in settings. Read [Direct mobile backup](./direct-mobile-backup.md) for connection mechanics.
 
-Away from home, the app can reach your server only when the server is linked to Frameleaf Cloud with a plan that includes remote access. Without one, Backup tells you the phone backs up when you're home, and it catches up the next time it's on your home network.
+## Background execution behavior
 
-With remote access, the app connects straight to your server when it can, and through Frameleaf's relay when it can't. Photos and videos sent through the relay count toward your plan's relay allowance; connections at home don't. On Android, originals and videos wait for a direct connection unless you allow them over the relay in the app's settings. For how the direct connection works, see [Direct mobile backup](./direct-mobile-backup.md).
+### Android scheduling
 
-## Backing up in the background
+- New captures trigger an upload roughly 30 seconds after being saved, complemented by an hourly catch-up pass.
+- Hourly catch-up defers when device battery is low.
+- Aggressive OEM battery savers can terminate background tasks. If the Backup screen displays **Battery optimisation can pause backup**, exempt Frameleaf from battery restrictions (see [Don't Kill My App](https://dontkillmyapp.com/) for vendor steps).
 
-### Android
+### iOS and iPadOS scheduling
 
-- The app starts a backup about 30 seconds after you take a new photo or video, and catches up about every hour.
-- The hourly catch-up waits while the battery is low.
-- Some phones are strict about battery use and stop apps working in the background. If Backup says **Battery optimisation can pause backup**, allow Frameleaf to run in the background in your battery settings. [Don't kill my app](https://dontkillmyapp.com/) has guides for many phones.
-
-### iPhone and iPad
-
-- iOS decides when apps may work in the background. Frameleaf backs up overnight when iOS allows it, and keeps **Back Up Now** going for a while after you leave the app. On iOS 26.1 or later, iOS also uploads what is left in the background on its own.
-- The more often you open the app, the more chances it gets. Open it, or tap **Back Up Now**, to back up right away.
-- Keep **Background App Refresh** on for Frameleaf, in the Settings app under General > Background App Refresh.
+- iOS controls background scheduling windows: Frameleaf runs overnight when iOS grants background time and keeps **Back Up Now** running briefly after leaving the app. On iOS 26.1 and newer, iOS also drains remaining uploads autonomously in the background.
+- Opening the app periodically—or tapping **Back Up Now**—triggers immediate progress.
+- Ensure **Background App Refresh** stays enabled for Frameleaf under iOS **Settings → General → Background App Refresh**.
 
 <div style={{textAlign: 'center'}}>
-<img src={require('./img/background-app-refresh.webp').default} width="30%" title="background-app-refresh" />
+  <img
+    src={require('./img/background-app-refresh.webp').default}
+    width="30%"
+    alt="iOS Background App Refresh setting for Frameleaf"
+  />
 </div>
 
-#### Photos stored only in iCloud
+#### Backing up iCloud-optimized originals
 
-If you use **Optimize iPhone Storage** with iCloud Photos, some originals are only in iCloud. The app downloads each original from iCloud before backing it up, on Wi-Fi by default, and Backup shows how many iCloud originals are waiting. This uses some extra data and space on the device while it works.
+When Apple's **Optimize iPhone Storage** is turned on, some full-resolution files reside only in iCloud. Frameleaf fetches each original from iCloud (over Wi-Fi by default) before uploading it to your server, displaying how many iCloud items remain queued; temporary device space and bandwidth are used during retrieval.

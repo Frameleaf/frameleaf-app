@@ -1,23 +1,34 @@
 import { expect } from 'vitest';
 
+type ValidationIssue = {
+  path: ReadonlyArray<string | number>;
+  message: string;
+};
+
+const FALLBACK_EN_MESSAGE = 'This request could not be accepted.';
+
+const createDisplayError = (code: string) => ({
+  version: 1,
+  code,
+  args: {},
+  fallback: {
+    locale: 'en',
+    message: FALLBACK_EN_MESSAGE,
+  },
+});
+
+const createBadRequestMatcher = (message: any = null) => ({
+  message: message ?? expect.anything(),
+  displayError: createDisplayError('http_bad_request'),
+});
+
+const createValidationErrorMatcher = (issues?: ReadonlyArray<ValidationIssue>) => ({
+  message: 'Validation failed',
+  errors: issues ? expect.arrayContaining(issues.map((issue) => expect.objectContaining(issue))) : expect.any(Array),
+  displayError: createDisplayError('request_validation_failed'),
+});
+
 export const errorDto = {
-  badRequest: (message: any = null) => ({
-    message: message ?? expect.anything(),
-    displayError: {
-      version: 1,
-      code: 'http_bad_request',
-      args: {},
-      fallback: { locale: 'en', message: 'This request could not be accepted.' },
-    },
-  }),
-  validationError: (errors?: ReadonlyArray<{ path: ReadonlyArray<string | number>; message: string }>) => ({
-    message: 'Validation failed',
-    errors: errors ? expect.arrayContaining(errors.map((e) => expect.objectContaining(e))) : expect.any(Array),
-    displayError: {
-      version: 1,
-      code: 'request_validation_failed',
-      args: {},
-      fallback: { locale: 'en', message: 'This request could not be accepted.' },
-    },
-  }),
+  badRequest: createBadRequestMatcher,
+  validationError: createValidationErrorMatcher,
 };

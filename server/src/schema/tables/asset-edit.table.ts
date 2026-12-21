@@ -1,54 +1,59 @@
-import {
-  AfterDeleteTrigger,
-  AfterInsertTrigger,
-  Column,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  Unique,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { AssetEditAction, type AssetEditParameters } from 'src/dtos/editing.dto.js';
-import { asset_edit_audit, asset_edit_delete, asset_edit_insert } from 'src/schema/functions.js';
+import * as fn from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
-@Table('asset_edit')
-@UpdatedAtTrigger('asset_edit_updatedAt')
-@AfterInsertTrigger({ scope: 'statement', function: asset_edit_insert, referencingNewTableAs: 'inserted_edit' })
-@AfterDeleteTrigger({
+const INSERT_SYNC_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: asset_edit_delete,
+  function: fn.asset_edit_insert,
+  referencingNewTableAs: 'inserted_edit',
+};
+
+const DELETE_SYNC_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  scope: 'statement',
+  function: fn.asset_edit_delete,
   referencingOldTableAs: 'deleted_edit',
   when: 'pg_trigger_depth() = 0',
-})
-@AfterDeleteTrigger({
+};
+
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: asset_edit_audit,
+  function: fn.asset_edit_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
-})
-@Unique({ columns: ['assetId', 'sequence'] })
-export class AssetEditTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+};
 
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false })
+const SEQUENCE_UNIQUE_CONSTRAINT: sql.UniqueOptions = {
+  columns: ['assetId', 'sequence'],
+};
+
+/** Frameleaf 1.4.0 schema definition for ordered non-destructive asset edit steps. */
+@sql.Table({ name: 'asset_edit' })
+@schema.UpdatedAtTrigger('asset_edit_updatedAt')
+@sql.AfterInsertTrigger(INSERT_SYNC_TRIGGER)
+@sql.AfterDeleteTrigger(DELETE_SYNC_TRIGGER)
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+@sql.Unique(SEQUENCE_UNIQUE_CONSTRAINT)
+export class AssetEditTable {
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
+
+  @sql.ForeignKeyColumn(() => AssetTable, { nullable: false, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   assetId!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   action!: AssetEditAction;
 
-  @Column({ type: 'jsonb' })
+  @sql.Column({ type: 'jsonb' })
   parameters!: AssetEditParameters;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   sequence!: number;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

@@ -1,51 +1,69 @@
-import { Selectable } from 'kysely';
-import { PartnerTable } from 'src/schema/tables/partner.table.js';
+import type { Selectable } from 'kysely';
+import type { PartnerTable } from 'src/schema/tables/partner.table.js';
+import type { FactoryBuilder, PartnerLike, UserLike } from 'test/factories/types.js';
 import { build } from 'test/factories/builder.factory.js';
-import { FactoryBuilder, PartnerLike, UserLike } from 'test/factories/types.js';
 import { UserFactory } from 'test/factories/user.factory.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createPartnerRow(
+  overrides: PartnerLike,
+  resolvedSharedById: string,
+  resolvedSharedWithId: string,
+): Selectable<PartnerTable> {
+  return {
+    sharedById: resolvedSharedById,
+    sharedWithId: resolvedSharedWithId,
+    inTimeline: true,
+    shareLocation: true,
+    createId: newUuidV7(),
+    createdAt: newDate(),
+    updateId: newUuidV7(),
+    updatedAt: newDate(),
+    ...overrides,
+  };
+}
+
 export class PartnerFactory {
-  #sharedWith!: UserFactory;
-  #sharedBy!: UserFactory;
+  readonly #row: Selectable<PartnerTable>;
+  #sharer!: UserFactory;
+  #recipient!: UserFactory;
 
-  private constructor(private value: Selectable<PartnerTable>) {}
-
-  static create(dto: PartnerLike = {}) {
-    return PartnerFactory.from(dto).build();
+  private constructor(row: Selectable<PartnerTable>) {
+    this.#row = row;
   }
 
-  static from(dto: PartnerLike = {}) {
-    const sharedById = dto.sharedById ?? newUuid();
-    const sharedWithId = dto.sharedWithId ?? newUuid();
-    return new PartnerFactory({
-      createdAt: newDate(),
-      createId: newUuidV7(),
-      inTimeline: true,
-      shareLocation: true,
-      sharedById,
-      sharedWithId,
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      ...dto,
-    })
-      .sharedBy({ id: sharedById })
-      .sharedWith({ id: sharedWithId });
+  static from(overrides: PartnerLike = {}): PartnerFactory {
+    const resolvedSharedById = overrides.sharedById ?? newUuid();
+    const resolvedSharedWithId = overrides.sharedWithId ?? newUuid();
+
+    return new PartnerFactory(createPartnerRow(overrides, resolvedSharedById, resolvedSharedWithId))
+      .sharedBy({ id: resolvedSharedById })
+      .sharedWith({ id: resolvedSharedWithId });
   }
 
-  sharedWith(dto: UserLike = {}, builder?: FactoryBuilder<UserFactory>) {
-    this.#sharedWith = build(UserFactory.from(dto), builder);
-    this.value.sharedWithId = this.#sharedWith.build().id;
+  static create(overrides: PartnerLike = {}) {
+    return PartnerFactory.from(overrides).build();
+  }
+
+  sharedWith(overrides: UserLike = {}, configure?: FactoryBuilder<UserFactory>): this {
+    const recipientFactory = build(UserFactory.from(overrides), configure);
+    this.#recipient = recipientFactory;
+    this.#row.sharedWithId = recipientFactory.build().id;
     return this;
   }
 
-  sharedBy(dto: UserLike = {}, builder?: FactoryBuilder<UserFactory>) {
-    this.#sharedBy = build(UserFactory.from(dto), builder);
-    this.value.sharedById = this.#sharedBy.build().id;
+  sharedBy(overrides: UserLike = {}, configure?: FactoryBuilder<UserFactory>): this {
+    const sharerFactory = build(UserFactory.from(overrides), configure);
+    this.#sharer = sharerFactory;
+    this.#row.sharedById = sharerFactory.build().id;
     return this;
   }
 
   build() {
-    return { ...this.value, sharedWith: this.#sharedWith.build(), sharedBy: this.#sharedBy.build() };
+    return {
+      ...this.#row,
+      sharedWith: this.#recipient.build(),
+      sharedBy: this.#sharer.build(),
+    };
   }
 }

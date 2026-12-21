@@ -1,3 +1,7 @@
+"""Vectorized greedy CTC decoder for PP-OCR recognition outputs."""
+
+from __future__ import annotations
+
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Self
@@ -7,17 +11,21 @@ from numpy.typing import NDArray
 
 
 def greedy(outputs: Sequence[NDArray[Any]]) -> tuple[NDArray[np.int32], NDArray[np.float32]]:
-    """Models with an in-graph argmax head emit (indices, probs); the rest emit raw logits."""
+    """Return `(indices, probs)` directly when fused in-graph, or argmax over raw logits."""
     if len(outputs) == 2:
         return outputs[0], outputs[1]
-    (probs,) = outputs
-    indices = probs.argmax(axis=2)
-    return indices.astype(np.int32), np.take_along_axis(probs, indices[:, :, None], axis=2)[:, :, 0]
+    (logits,) = outputs
+    indices = logits.argmax(axis=2)
+    probs = np.take_along_axis(logits, indices[:, :, None], axis=2)[:, :, 0]
+    return indices.astype(np.int32), probs
 
 
 class CtcDecoder:
-    def __init__(self, charset: list[str]):
-        self.charset = ["", *charset, " "]  # PP-OCR: blank at 0, space last
+    """Decode CTC class-index trajectories into strings and mean character probabilities."""
+
+    def __init__(self, charset: list[str]) -> None:
+        # PP-OCR convention: index 0 is CTC blank, final index is ASCII space.
+        self.charset = ["", *charset, " "]
 
     @classmethod
     def from_file(cls, charset_path: Path) -> Self:
@@ -29,12 +37,14 @@ class CtcDecoder:
         return len(self.charset)
 
     def decode(self, indices: NDArray[np.int32], probs: NDArray[np.float32]) -> tuple[list[str], NDArray[np.float32]]:
-        keep = np.empty(indices.shape, dtype=bool)
-        keep[:, :1] = True
-        np.not_equal(indices[:, 1:], indices[:, :-1], out=keep[:, 1:])  # repeats before blanks
-        keep &= indices != 0
+        active = np.empty(indices.shape, dtype=bool)
+        active[:, :1] = True
+        np.not_equal(indices[:, 1:], indices[:, :-1], out=active[:, 1:])
+        active &= indices != 0
 
-        scores: NDArray[np.float32] = np.where(keep, probs, 0).sum(1)
-        scores /= np.maximum(keep.sum(1), 1)  # an all-blank row sums to 0, so it stays 0
-        texts = ["".join(map(self.charset.__getitem__, row[k])) for row, k in zip(indices, keep)]
+        counts = np.maximum(active.sum(axis=1), 1)
+        scores: NDArray[np.float32] = np.where(active, probs, 0).sum(axis=1)
+        scores /= counts
+        lookup = self.charset.__getitem__
+        texts = ["".join(map(lookup, row[mask])) for row, mask in zip(indices, active, strict=True)]
         return texts, scores

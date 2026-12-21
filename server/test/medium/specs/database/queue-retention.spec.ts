@@ -331,7 +331,7 @@ describe('bounded PostgreSQL queue history', () => {
     // 300 rows and the sweep read the same 250 forever, so the finished job after them was never deleted.
     const name = `frameleaf_${randomUUID().replaceAll('-', '')}`;
     const own = await getKyselyDB(name.slice('frameleaf_'.length));
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = `/${name}`;
     const coordinator = new Kysely<any>({
       dialect: new PostgresJSDialect({ postgres: createQueueClient({ connectionType: 'url', url: url.href }, 1) }),
@@ -419,7 +419,7 @@ describe('bounded PostgreSQL queue history', () => {
       const observed = new Kysely({
         ...getKyselyConfig({
           connectionType: 'url',
-          url: canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, databases[0].name),
+          url: canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, databases[0].name),
         }),
         log: (event) => {
           if (event.level === 'query') queries.push(event.query);

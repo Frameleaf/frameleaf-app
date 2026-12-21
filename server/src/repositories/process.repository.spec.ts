@@ -1,174 +1,159 @@
-import { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { Readable, Writable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { ProcessRepository } from 'src/repositories/process.repository.js';
+import { Duplex, Readable, Writable } from 'node:stream';
+import { pipeline as runPipeline } from 'node:stream/promises';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { ProcessRepository as ProcRepo } from 'src/repositories/process.repository.js';
 
-function* data() {
-  yield 'Hello, world!';
-}
-
-describe(ProcessRepository.name, () => {
-  let sut: ProcessRepository;
-  let sink: Writable;
-
-  beforeAll(() => {
-    sut = new ProcessRepository();
+const createDiscardSink = () =>
+  new Writable({
+    write(_chunk, _encoding, done) {
+      done();
+    },
+    final(done) {
+      done();
+    },
   });
 
-  beforeEach(() => {
-    sink = new Writable({
-      write(_chunk, _encoding, callback) {
-        callback();
-      },
+const createPayloadStream = (chunkCount = 64, chunkBytes = 64 * 1024) => {
+  const block = Buffer.alloc(chunkBytes, 'x');
+  async function* generate() {
+    for (let i = 0; i < chunkCount; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      yield block;
+    }
+  }
+  return Readable.from(generate());
+};
 
-      final(callback) {
-        callback();
-      },
+const unwrapChild = (stream: Duplex) => (stream as unknown as { _process: ChildProcessWithoutNullStreams })._process;
+
+describe('ProcessRepository', () => {
+  let repo: ProcRepo;
+  let discardSink: Writable;
+
+  beforeAll(() => void (repo = new ProcRepo()));
+  beforeEach(() => void (discardSink = createDiscardSink()));
+
+  describe('spawnDuplexStream', () => {
+    it('completes cleanly when the spawned command exits with code 0', async () => {
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'exit 0']);
+      await runPipeline(stream, discardSink);
     });
-  });
 
-  describe('createSpawnDuplexStream', () => {
-    it('should work (drain to stdout)', async () => {
-      const process = sut.spawnDuplexStream('bash', ['-c', 'exit 0']);
-      await pipeline(process, sink);
+    it('rejects with stderr output when the spawned command exits non-zero', async () => {
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'echo "error message" >&2; exit 1']);
+      await expect(runPipeline(stream, discardSink)).rejects.toThrowError(
+        'bash non-zero exit code (1)\nerror message\n',
+      );
     });
 
-    it('should throw on non-zero exit code', async () => {
-      const process = sut.spawnDuplexStream('bash', ['-c', 'echo "error message" >&2; exit 1']);
-      await expect(pipeline(process, sink)).rejects.toThrowErrorMatchingInlineSnapshot(`
-        [Error: bash non-zero exit code (1)
-        error message
-        ]
-      `);
-    });
-
-    it('should accept stdin / output stdout', async () => {
-      let output = '';
-      const sink = new Writable({
-        write(chunk, _encoding, callback) {
-          output += chunk;
-          callback();
+    it('pipes stdin through the child process to stdout', async () => {
+      let collected = '';
+      const collector = new Writable({
+        write(chunk, _encoding, done) {
+          collected += chunk;
+          done();
         },
-
-        final(callback) {
-          callback();
+        final(done) {
+          done();
         },
       });
 
-      const echoProcess = sut.spawnDuplexStream('cat');
-      await pipeline(Readable.from(data()), echoProcess, sink);
-      expect(output).toBe('Hello, world!');
+      const catStream = repo.spawnDuplexStream('cat');
+      await runPipeline(Readable.from(['Frameleaf stream payload']), catStream, collector);
+      expect(collected).toBe('Frameleaf stream payload');
     });
 
-    it('should fail when the child exits 0 before reading all of its input (FL-298)', async () => {
-      let resolve1: () => void;
-      let resolve2: () => void;
-      const promise1 = new Promise<void>((r) => (resolve1 = r));
-      const promise2 = new Promise<void>((r) => (resolve2 = r));
+    it('rejects when the child exits 0 before consuming all stdin (FL-298)', async () => {
+      const processClosed = Promise.withResolvers<void>();
+      const stdinClosed = Promise.withResolvers<void>();
 
-      async function* data() {
-        yield 'Hello, world!';
-        await promise1;
-        await promise2;
-        yield 'Write after stdin close / process exit!';
+      async function* delayedInput() {
+        yield 'initial chunk';
+        await processClosed.promise;
+        await stdinClosed.promise;
+        yield 'chunk written after process exit';
       }
 
-      const process = sut.spawnDuplexStream('bash', ['-c', 'exit 0']);
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'exit 0']);
+      const child = unwrapChild(stream);
+      child.on('close', () => setImmediate(() => processClosed.resolve()));
+      child.stdin.on('close', () => setImmediate(() => stdinClosed.resolve()));
 
-      const realProcess = (process as never as { _process: ChildProcessWithoutNullStreams })._process;
-      realProcess.on('close', () => setImmediate(() => resolve1()));
-      realProcess.stdin.on('close', () => setImmediate(() => resolve2()));
-
-      await expect(pipeline(Readable.from(data()), process, sink)).rejects.toThrow(
+      await expect(runPipeline(Readable.from(delayedInput()), stream, discardSink)).rejects.toThrow(
         'bash exited before reading all of its input',
       );
     });
 
-    it('should fail like a compressor that rejects its options and exits 0 (FL-298)', async () => {
-      // Apple gzip prints its usage and exits 0 on an unknown option such as --rsyncable
-      const chunk = Buffer.alloc(64 * 1024, 'x');
-      async function* dump() {
-        for (let index = 0; index < 64; index++) {
-          await new Promise((resolve) => setImmediate(resolve));
-          yield chunk;
-        }
-      }
-
-      const compressor = sut.spawnDuplexStream('bash', ['-c', 'echo "unrecognized option --rsyncable" >&2; exit 0']);
-
-      await expect(pipeline(Readable.from(dump()), compressor, sink)).rejects.toThrow(
+    it('rejects when a compressor exits 0 early after printing option errors to stderr (FL-298)', async () => {
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'echo "unrecognized option --rsyncable" >&2; exit 0']);
+      await expect(runPipeline(createPayloadStream(), stream, discardSink)).rejects.toThrow(
         /bash exited before reading all of its input\nunrecognized option --rsyncable/,
       );
     });
 
-    it('should fail when the child is stopped by a signal (FL-298)', async () => {
-      const process = sut.spawnDuplexStream('bash', ['-c', 'echo partial; echo "terminated" >&2; kill -TERM $$']);
-      await expect(pipeline(process, sink)).rejects.toThrow(/bash was stopped by signal SIGTERM\nterminated/);
+    it('rejects with signal information when the child is terminated by SIGTERM (FL-298)', async () => {
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'echo partial; echo "terminated" >&2; kill -TERM $$']);
+      await expect(runPipeline(stream, discardSink)).rejects.toThrow(/bash was stopped by signal SIGTERM\nterminated/);
     });
 
-    it('should fail when the child fails after closing its output (FL-298)', async () => {
-      const process = sut.spawnDuplexStream('bash', ['-c', 'exec >&-; sleep 0.2; echo "late failure" >&2; exit 3']);
-      await expect(pipeline(process, sink)).rejects.toThrow(/bash non-zero exit code \(3\)\nlate failure/);
+    it('rejects when the child exits non-zero after closing stdout early (FL-298)', async () => {
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'exec >&-; sleep 0.2; echo "late failure" >&2; exit 3']);
+      await expect(runPipeline(stream, discardSink)).rejects.toThrow(/bash non-zero exit code \(3\)\nlate failure/);
     });
 
-    it('should report the exit code, not lost input, when a failing child stops reading (FL-298)', async () => {
-      const chunk = Buffer.alloc(64 * 1024, 'x');
-      async function* dump() {
-        for (let index = 0; index < 64; index++) {
-          await new Promise((resolve) => setImmediate(resolve));
-          yield chunk;
-        }
-      }
-
-      const compressor = sut.spawnDuplexStream('bash', ['-c', 'echo "bad option" >&2; exit 1']);
-
-      await expect(pipeline(Readable.from(dump()), compressor, sink)).rejects.toThrow(
+    it('reports the non-zero exit code rather than truncated input when a failing child stops reading (FL-298)', async () => {
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'echo "bad option" >&2; exit 1']);
+      await expect(runPipeline(createPayloadStream(), stream, discardSink)).rejects.toThrow(
         /bash non-zero exit code \(1\)\nbad option/,
       );
     });
 
-    it('should pass the whole stream through a child that reads all of its input', async () => {
-      const chunk = Buffer.alloc(64 * 1024, 'x');
-      let output = 0;
-      const counter = new Writable({
-        write(data: Buffer, _encoding, callback) {
-          output += data.length;
-          callback();
+    it('transfers the entire input payload when the child consumes stdin completely', async () => {
+      const block = Buffer.alloc(64 * 1024, 'x');
+      let totalBytes = 0;
+      const byteCounter = new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          totalBytes += chunk.length;
+          done();
         },
       });
 
-      await pipeline(Readable.from(Array.from({ length: 64 }, () => chunk)), sut.spawnDuplexStream('cat'), counter);
-
-      expect(output).toBe(64 * chunk.length);
+      await runPipeline(
+        Readable.from(Array.from({ length: 64 }, () => block)),
+        repo.spawnDuplexStream('cat'),
+        byteCounter,
+      );
+      expect(totalBytes).toBe(64 * block.length);
     });
 
-    it('should kill the child process when the stream is destroyed', async () => {
-      const process = sut.spawnDuplexStream('bash', ['-c', 'sleep 60']);
-      const realProcess = (process as never as { _process: ChildProcessWithoutNullStreams })._process;
+    it('terminates the child process when the duplex stream is destroyed', async () => {
+      const stream = repo.spawnDuplexStream('bash', ['-c', 'sleep 60']);
+      const child = unwrapChild(stream);
 
-      expect(realProcess.exitCode).toBeNull();
+      expect(child.exitCode).toBeNull();
 
-      const exited = new Promise<void>((resolve) => realProcess.once('exit', () => resolve()));
-      process.destroy();
-      await exited;
+      const waitForExit = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      stream.destroy();
+      await waitForExit;
 
-      expect(realProcess.killed).toBe(true);
+      expect(child.killed).toBe(true);
     });
 
-    it('should kill the child when pipeline tears the stream down after a failure', async () => {
-      const process = sut.spawnDuplexStream('yes');
-      const realProcess = (process as never as { _process: ChildProcessWithoutNullStreams })._process;
-      const failingSink = new Writable({
-        write(_chunk, _encoding, callback) {
-          callback(new Error('sink exploded'));
+    it('terminates the child process when downstream pipeline failure tears down the stream', async () => {
+      const stream = repo.spawnDuplexStream('yes');
+      const child = unwrapChild(stream);
+      const brokenSink = new Writable({
+        write(_chunk, _encoding, done) {
+          done(new Error('sink exploded'));
         },
       });
 
-      const exited = new Promise<void>((resolve) => realProcess.once('exit', () => resolve()));
-      await expect(pipeline(process, failingSink)).rejects.toThrow('sink exploded');
-      await exited;
+      const waitForExit = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      await expect(runPipeline(stream, brokenSink)).rejects.toThrow('sink exploded');
+      await waitForExit;
 
-      expect(realProcess.killed).toBe(true);
+      expect(child.killed).toBe(true);
     });
   });
 });

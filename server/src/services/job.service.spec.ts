@@ -6,27 +6,26 @@ import { JOBS_NOT_RETRIED } from 'src/constants.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AssetType, FrameleafWorker, JobName, JobStatus, LibraryScope, ManualJobName, QueueName } from 'src/enum.js';
 import { NO_FAILURE_REASON, noteJobHandedToCare, noteJobProblem, queueExecution } from 'src/queue/context.js';
-import { JobService } from 'src/services/job.service.js';
+import * as jobServiceModule from 'src/services/job.service.js';
 import { LockedKeyUnavailableError } from 'src/utils/locked-read.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
+import * as assetFactoryModule from 'test/factories/asset.factory.js';
 import { getForAsset } from 'test/mappers.js';
-import { newUuid } from 'test/small.factory.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import * as smallFactory from 'test/small.factory.js';
+import { type ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(JobService.name, () => {
-  let sut: JobService;
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(JobService));
-
+const { JobService } = jobServiceModule;
+const { AssetFactory } = assetFactoryModule;
+const { newUuid } = smallFactory;
+describe('JobService', runJobServiceSpecs);
+function runJobServiceSpecs() {
+  let sut!: InstanceType<typeof JobService>, mocks!: ServiceMocks;
+  beforeEach(resetJobMocks);
+  function resetJobMocks() {
+    const harness = newTestService(JobService);
+    sut = harness.sut;
+    mocks = harness.mocks;
     mocks.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
+  }
   describe('create', () => {
     it.each([ManualJobName.PhysicalDeduplicationDryRun, ManualJobName.PhysicalDeduplicationApply])(
       'refuses the retired %s (FL-413)',
@@ -42,7 +41,8 @@ describe(JobService.name, () => {
     });
   });
 
-  describe('onJobRun', () => {
+  describe('job execution lifecycle (onJobRun)', registerOnJobRunSpecs);
+  function registerOnJobRunSpecs() {
     it.each([
       [JobName.AssetMetadataPostprocess, QueueName.MetadataExtraction, JobName.AssetGenerateThumbnails],
       [JobName.AssetGenerateThumbnails, QueueName.ThumbnailGeneration, JobName.SmartSearch],
@@ -133,19 +133,6 @@ describe(JobService.name, () => {
 
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: next, data: { id: asset.id, source: 'upload' } });
     });
-
-    it('should process a successful job', async () => {
-      mocks.job.run.mockResolvedValue(JobStatus.Success);
-
-      const job: JobItem = { name: JobName.FileDelete, data: { files: ['path/to/file'] } };
-      await sut.onJobRun(QueueName.BackgroundTask, job);
-
-      expect(mocks.event.emit).toHaveBeenCalledWith('JobStart', QueueName.BackgroundTask, job);
-      expect(mocks.event.emit).toHaveBeenCalledWith('JobSuccess', { job, response: JobStatus.Success });
-      expect(mocks.event.emit).toHaveBeenCalledWith('JobComplete', QueueName.BackgroundTask, job);
-      expect(mocks.logger.error).not.toHaveBeenCalled();
-    });
-
     it.each(['save', 'revert'] as const)('publishes a global asset update after a ready video %s', async (purpose) => {
       const asset = getForAsset(AssetFactory.create({ type: AssetType.Video, isFavorite: true }));
       const versionId = newUuid();
@@ -247,144 +234,6 @@ describe(JobService.name, () => {
         { name: JobName.AssetDetectDuplicates, data: { id: 'asset-2', recheckAfter: 'asset-1' } },
       ]);
     });
-
-    const tests: Array<{ item: JobItem; jobs: JobName[]; stub?: any }> = [
-      {
-        item: { name: JobName.SidecarCheck, data: { id: 'asset-1' } },
-        jobs: [JobName.AssetExtractMetadata],
-      },
-      {
-        item: { name: JobName.SidecarCheck, data: { id: 'asset-1' } },
-        jobs: [JobName.AssetExtractMetadata],
-      },
-      {
-        item: { name: JobName.StorageTemplateMigrationSingle, data: { id: 'asset-1', source: 'upload' } },
-        jobs: [JobName.AssetGenerateThumbnails],
-      },
-      {
-        item: { name: JobName.StorageTemplateMigrationSingle, data: { id: 'asset-1' } },
-        jobs: [],
-      },
-      {
-        // FL-650: seek-bar previews follow the encode, from the copy playback serves
-        item: { name: JobName.AssetEncodeVideo, data: { id: 'asset-1' } },
-        jobs: [JobName.AssetWarmFilmstrip],
-      },
-      {
-        item: { name: JobName.PersonGenerateThumbnail, data: { ownerId: 'owner-1', personGroupId: 'person-group-1' } },
-        jobs: [],
-      },
-      {
-        item: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1' } },
-        jobs: [],
-        stub: [AssetFactory.create({ id: 'asset-1' })],
-      },
-      {
-        item: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1' } },
-        jobs: [],
-        stub: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video })],
-      },
-      {
-        item: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
-        jobs: [JobName.SmartSearch, JobName.AssetDetectFaces, JobName.Ocr, JobName.ImageDescription],
-        stub: [AssetFactory.create({ id: 'asset-1', livePhotoVideoId: newUuid() })],
-      },
-      {
-        item: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
-        jobs: [JobName.SmartSearch, JobName.AssetDetectFaces, JobName.Ocr, JobName.AssetEncodeVideo],
-        stub: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video })],
-      },
-      {
-        item: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
-        jobs: [JobName.SmartSearch, JobName.Ocr, JobName.ImageDescription],
-        stub: [AssetFactory.create({ id: 'asset-1', libraryScope: LibraryScope.Design })],
-      },
-      {
-        item: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
-        jobs: [JobName.SmartSearch, JobName.Ocr, JobName.AssetEncodeVideo],
-        stub: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video, libraryScope: LibraryScope.Design })],
-      },
-      {
-        // FL-1359: a font's thumbnail is its specimen, not a picture to search, read or caption
-        item: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
-        jobs: [],
-        stub: [
-          AssetFactory.create({
-            id: 'asset-1',
-            type: AssetType.Other,
-            originalFileName: 'Lodge.ttf',
-            libraryScope: LibraryScope.Design,
-          }),
-        ],
-      },
-      {
-        // FL-58: a fresh CLIP embedding is read by pet recognition (a photo's is also scored, below)
-        item: { name: JobName.SmartSearchPostprocess, data: { id: 'asset-1' } },
-        jobs: [JobName.PetRecognition],
-        stub: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video })],
-      },
-      {
-        item: { name: JobName.AssetDetectFaces, data: { id: 'asset-1' } },
-        // FL-863: the faces' eye scores
-        jobs: [JobName.FaceEyeScore],
-        stub: [AssetFactory.create({ id: 'asset-1' })],
-      },
-      {
-        item: { name: JobName.FacialRecognition, data: { id: 'asset-1' } },
-        jobs: [],
-      },
-    ];
-
-    for (const { item, jobs, stub } of tests) {
-      it(`should queue ${jobs.length} jobs when a ${item.name} job finishes successfully`, async () => {
-        if (stub) {
-          mocks.asset.getById.mockResolvedValue(stub[0]);
-          mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue(stub);
-        }
-        if (item.name === JobName.AssetDetectFaces) {
-          mocks.person.hasUnscoredFaces.mockResolvedValue(true);
-        }
-        if (item.name === JobName.SmartSearchPostprocess) {
-          mocks.assetJob.hasPetRecognitionWork.mockResolvedValue(true);
-        }
-
-        mocks.job.run.mockResolvedValue(JobStatus.Success);
-
-        await sut.onJobRun(QueueName.BackgroundTask, item);
-
-        if (jobs.length > 1) {
-          expect(mocks.job.queueAll).toHaveBeenCalledWith(
-            jobs.map((jobName) => ({ name: jobName, data: expect.anything() })),
-          );
-        } else {
-          expect(mocks.job.queue).toHaveBeenCalledTimes(jobs.length);
-          for (const jobName of jobs) {
-            expect(mocks.job.queue).toHaveBeenCalledWith({ name: jobName, data: expect.anything() });
-          }
-        }
-      });
-
-      it(`fails ${item.name} with what the handler logged (FL-1482)`, async () => {
-        mocks.job.run.mockImplementation(() => {
-          noteJobProblem('The preview could not be made: the file is empty');
-          return Promise.resolve(JobStatus.Failed);
-        });
-        const execution = { claim: {}, signal: new AbortController().signal } as never;
-
-        await expect(queueExecution.run(execution, () => sut.onJobRun(QueueName.BackgroundTask, item))).rejects.toThrow(
-          'The preview could not be made: the file is empty',
-        );
-      });
-
-      it(`should not queue any jobs when ${item.name} fails`, async () => {
-        mocks.job.run.mockResolvedValue(JobStatus.Failed);
-
-        await expect(sut.onJobRun(QueueName.BackgroundTask, item)).rejects.toThrow(NO_FAILURE_REASON);
-
-        expect(mocks.job.queueAll).not.toHaveBeenCalled();
-      });
-    }
-
     it.each([
       { disabled: 'enabled', type: AssetType.Image, jobs: [] },
       {
@@ -426,7 +275,7 @@ describe(JobService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalled();
       expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_upload_success', asset.ownerId, expect.anything());
     });
-  });
+  }
 
   it.each([
     { response: JobStatus.Success, events: [['AssetHdrReadyV1', 'owner-1', 'asset-1']] },
@@ -975,4 +824,180 @@ describe(JobService.name, () => {
       });
     });
   });
-});
+
+  it('initializes the job service', () => {
+    expect(sut).toBeDefined();
+  });
+
+  describe('onJobRun lifecycle and follow-up fan-out', () => {
+    it('emits start, success, and complete events without logging errors for a succeeding job', async () => {
+      mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+      const fileDeleteJob: JobItem = { name: JobName.FileDelete, data: { files: ['path/to/file'] } };
+      await sut.onJobRun(QueueName.BackgroundTask, fileDeleteJob);
+
+      expect(mocks.event.emit).toHaveBeenCalledWith('JobStart', QueueName.BackgroundTask, fileDeleteJob);
+      expect(mocks.event.emit).toHaveBeenCalledWith('JobSuccess', { job: fileDeleteJob, response: JobStatus.Success });
+      expect(mocks.event.emit).toHaveBeenCalledWith('JobComplete', QueueName.BackgroundTask, fileDeleteJob);
+      expect(mocks.logger.error).not.toHaveBeenCalled();
+    });
+
+    const followUpMatrix: Array<{
+      label: string;
+      jobItem: JobItem;
+      expectedFollowUps: JobName[];
+      assetStubs?: ReturnType<typeof AssetFactory.create>[];
+    }> = [
+      {
+        label: 'sidecar check (first)',
+        jobItem: { name: JobName.SidecarCheck, data: { id: 'asset-1' } },
+        expectedFollowUps: [JobName.AssetExtractMetadata],
+      },
+      {
+        label: 'sidecar check (second)',
+        jobItem: { name: JobName.SidecarCheck, data: { id: 'asset-1' } },
+        expectedFollowUps: [JobName.AssetExtractMetadata],
+      },
+      {
+        label: 'upload storage template migration',
+        jobItem: { name: JobName.StorageTemplateMigrationSingle, data: { id: 'asset-1', source: 'upload' } },
+        expectedFollowUps: [JobName.AssetGenerateThumbnails],
+      },
+      {
+        label: 'non-upload storage template migration',
+        jobItem: { name: JobName.StorageTemplateMigrationSingle, data: { id: 'asset-1' } },
+        expectedFollowUps: [],
+      },
+      {
+        label: 'video encode to filmstrip warm (FL-650)',
+        jobItem: { name: JobName.AssetEncodeVideo, data: { id: 'asset-1' } },
+        expectedFollowUps: [JobName.AssetWarmFilmstrip],
+      },
+      {
+        label: 'person thumbnail generation',
+        jobItem: {
+          name: JobName.PersonGenerateThumbnail,
+          data: { ownerId: 'owner-1', personGroupId: 'person-group-1' },
+        },
+        expectedFollowUps: [],
+      },
+      {
+        label: 'image thumbnail refresh without upload source',
+        jobItem: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1' } },
+        expectedFollowUps: [],
+        assetStubs: [AssetFactory.create({ id: 'asset-1' })],
+      },
+      {
+        label: 'video thumbnail refresh without upload source',
+        jobItem: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1' } },
+        expectedFollowUps: [],
+        assetStubs: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video })],
+      },
+      {
+        label: 'uploaded live-photo image thumbnail fan-out',
+        jobItem: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
+        expectedFollowUps: [JobName.SmartSearch, JobName.AssetDetectFaces, JobName.Ocr, JobName.ImageDescription],
+        assetStubs: [AssetFactory.create({ id: 'asset-1', livePhotoVideoId: newUuid() })],
+      },
+      {
+        label: 'uploaded video thumbnail fan-out',
+        jobItem: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
+        expectedFollowUps: [JobName.SmartSearch, JobName.AssetDetectFaces, JobName.Ocr, JobName.AssetEncodeVideo],
+        assetStubs: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video })],
+      },
+      {
+        label: 'uploaded design image thumbnail fan-out',
+        jobItem: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
+        expectedFollowUps: [JobName.SmartSearch, JobName.Ocr, JobName.ImageDescription],
+        assetStubs: [AssetFactory.create({ id: 'asset-1', libraryScope: LibraryScope.Design })],
+      },
+      {
+        label: 'uploaded design video thumbnail fan-out',
+        jobItem: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
+        expectedFollowUps: [JobName.SmartSearch, JobName.Ocr, JobName.AssetEncodeVideo],
+        assetStubs: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video, libraryScope: LibraryScope.Design })],
+      },
+      {
+        label: 'uploaded design font specimen (FL-1359)',
+        jobItem: { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', source: 'upload' } },
+        expectedFollowUps: [],
+        assetStubs: [
+          AssetFactory.create({
+            id: 'asset-1',
+            type: AssetType.Other,
+            originalFileName: 'Lodge.ttf',
+            libraryScope: LibraryScope.Design,
+          }),
+        ],
+      },
+      {
+        label: 'smart search postprocess to pet recognition (FL-58)',
+        jobItem: { name: JobName.SmartSearchPostprocess, data: { id: 'asset-1' } },
+        expectedFollowUps: [JobName.PetRecognition],
+        assetStubs: [AssetFactory.create({ id: 'asset-1', type: AssetType.Video })],
+      },
+      {
+        label: 'face detection to eye scoring (FL-863)',
+        jobItem: { name: JobName.AssetDetectFaces, data: { id: 'asset-1' } },
+        expectedFollowUps: [JobName.FaceEyeScore],
+        assetStubs: [AssetFactory.create({ id: 'asset-1' })],
+      },
+      {
+        label: 'facial recognition completion',
+        jobItem: { name: JobName.FacialRecognition, data: { id: 'asset-1' } },
+        expectedFollowUps: [],
+      },
+    ];
+
+    describe.each(followUpMatrix)(
+      'follow-up matrix: $label ($jobItem.name)',
+      ({ jobItem, expectedFollowUps, assetStubs }) => {
+        it(`enqueues ${expectedFollowUps.length} downstream job(s) on success`, async () => {
+          if (assetStubs) {
+            mocks.asset.getById.mockResolvedValue(assetStubs[0] as never);
+            mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue(assetStubs as never);
+          }
+          if (jobItem.name === JobName.AssetDetectFaces) {
+            mocks.person.hasUnscoredFaces.mockResolvedValue(true);
+          }
+          if (jobItem.name === JobName.SmartSearchPostprocess) {
+            mocks.assetJob.hasPetRecognitionWork.mockResolvedValue(true);
+          }
+          mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+          await sut.onJobRun(QueueName.BackgroundTask, jobItem);
+
+          if (expectedFollowUps.length > 1) {
+            expect(mocks.job.queueAll).toHaveBeenCalledWith(
+              expectedFollowUps.map((name) => ({ name, data: expect.anything() })),
+            );
+          } else {
+            expect(mocks.job.queue).toHaveBeenCalledTimes(expectedFollowUps.length);
+            for (const name of expectedFollowUps) {
+              expect(mocks.job.queue).toHaveBeenCalledWith({ name, data: expect.anything() });
+            }
+          }
+        });
+
+        it('propagates the recorded job problem reason on failure (FL-1482)', async () => {
+          mocks.job.run.mockImplementation(() => {
+            noteJobProblem('The preview could not be made: the file is empty');
+            return Promise.resolve(JobStatus.Failed);
+          });
+          const ctx = { claim: {}, signal: new AbortController().signal } as never;
+
+          await expect(queueExecution.run(ctx, () => sut.onJobRun(QueueName.BackgroundTask, jobItem))).rejects.toThrow(
+            'The preview could not be made: the file is empty',
+          );
+        });
+
+        it('skips downstream enqueueing and throws NO_FAILURE_REASON on unannotated failure', async () => {
+          mocks.job.run.mockResolvedValue(JobStatus.Failed);
+
+          await expect(sut.onJobRun(QueueName.BackgroundTask, jobItem)).rejects.toThrow(NO_FAILURE_REASON);
+          expect(mocks.job.queueAll).not.toHaveBeenCalled();
+        });
+      },
+    );
+  });
+}

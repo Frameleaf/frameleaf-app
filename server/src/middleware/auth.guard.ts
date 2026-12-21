@@ -21,39 +21,58 @@ import { oauthIssuer } from 'src/utils/oauth-issuer.js';
 import { getUserAgentDetails } from 'src/utils/request.js';
 
 type AdminRoute = { admin?: true };
+
 type SharedLinkRoute = {
   sharedLink: true;
   sharedLinkPassword?: false;
-  /**
-   * FL-887: an upload-only link may use this route. Every other shared-link route refuses such a link, so nothing
-   * in its album can be read through it, whatever a route returns.
-   */
   uploadOnlyLink?: true;
 };
+
 type AuthorizedRoute = {
   connect?: true;
   permission?: Permission | false;
   public?: never;
   setup?: never;
-  /**
-   * FL-34: `false` for a read that only reports the session's state: it must not extend an elevated
-   * (PIN-unlocked) session the way a request the person made does. Defaults to `true`.
-   */
   refreshElevation?: boolean;
-  /** Omits `api_key` from the OpenAPI security alternatives for routes that require a user session. */
   sessionOnly?: true;
 } & (AdminRoute | SharedLinkRoute);
-type PublicRoute = { public: true; setup?: true; permission?: never; admin?: never; sharedLink?: never };
+
+type PublicRoute = {
+  public: true;
+  setup?: true;
+  permission?: never;
+  admin?: never;
+  sharedLink?: never;
+};
+
 export type AuthenticatedOptions = AuthorizedRoute | PublicRoute;
+
+export interface AuthRequest extends Request {
+  user?: AuthDto;
+}
+
+export interface AuthenticatedRequest extends Request {
+  user: AuthDto;
+}
 
 type ReflectorTarget = Parameters<Reflector['get']>[1];
 
-/** Resolves the `@Authenticated()` options of a route handler, with the defaults applied. */
+const PASSWORD_CHANGE_EXEMPT_KEY = 'password_change_exempt';
+const MAX_CAPABILITIES = 16;
+
 export const getAuthenticatedOptions = (reflector: Reflector, target: ReflectorTarget) => {
-  const options = reflector.getAllAndOverride<AuthenticatedOptions | undefined>(MetadataKey.AuthRoute, [target]);
-  return (
-    options && { sharedLink: false, sharedLinkPassword: true, admin: false, public: false, setup: false, ...options }
-  );
+  const raw = reflector.getAllAndOverride<AuthenticatedOptions | undefined>(MetadataKey.AuthRoute, [target]);
+  if (!raw) {
+    return raw;
+  }
+  return {
+    sharedLink: false,
+    sharedLinkPassword: true,
+    admin: false,
+    public: false,
+    setup: false,
+    ...raw,
+  };
 };
 
 export const Authenticated = (options: AuthenticatedOptions = {}): MethodDecorator => {
@@ -70,11 +89,11 @@ export const Authenticated = (options: AuthenticatedOptions = {}): MethodDecorat
     decorators.push(ApiExtension(ApiCustomExtension.AdminOnly, true));
   }
 
-  if (options?.permission) {
+  if (options.permission) {
     decorators.push(ApiExtension(ApiCustomExtension.Permission, options.permission));
   }
 
-  if ((options as SharedLinkRoute)?.sharedLink) {
+  if ((options as SharedLinkRoute).sharedLink) {
     decorators.push(
       ApiQuery({ name: RequestQuery.SharedLinkKey, type: String, required: false }),
       ApiQuery({ name: RequestQuery.SharedLinkSlug, type: String, required: false }),
@@ -84,90 +103,54 @@ export const Authenticated = (options: AuthenticatedOptions = {}): MethodDecorat
   return applyDecorators(...decorators);
 };
 
-/**
- * FL-161: marks a route that sends originals, archive downloads or database backups. Over the Frameleaf
- * relay it is refused unless `frameleafCloud.remoteAccess.allowOriginalsOverRelay` is on; at home and
- * over a direct connection it is unchanged.
- */
 export const OriginalTransfer = (): MethodDecorator => SetMetadata(MetadataKey.OriginalTransfer, true);
 
-/**
- * FL-161: marks a route, or a whole controller, for machines on the home network only, such as the
- * render workers' API (including the original inputs they read). Any request that arrived through
- * remote access (`relay` or `wan`) is refused, public routes included, whatever the settings say.
- */
 export const HomeNetworkOnly = (): MethodDecorator & ClassDecorator => SetMetadata(MetadataKey.HomeNetworkOnly, true);
 
-/**
- * FL-161: lets any valid session reach a route through remote access, even one that is not a
- * Frameleaf sign-in. Only for signing out, so such a session can still be revoked and its cookie
- * cleared from away.
- */
 export const RemoteSignInExempt = (): MethodDecorator => SetMetadata(MetadataKey.RemoteSignInExempt, true);
 
-const PASSWORD_CHANGE_EXEMPT = 'password_change_exempt';
+export const PasswordChangeExempt = (): MethodDecorator => SetMetadata(PASSWORD_CHANGE_EXEMPT_KEY, true);
 
-/**
- * FL-2100: keeps a route open to a password sign-in whose account must choose a new password first. Only
- * for what that takes: reading the person's own account, setting the password and signing out.
- */
-export const PasswordChangeExempt = (): MethodDecorator => SetMetadata(PASSWORD_CHANGE_EXEMPT, true);
-
-export const Auth = createParamDecorator((data, context: ExecutionContext): AuthDto => {
+export const Auth = createParamDecorator((_data, context: ExecutionContext): AuthDto => {
   return context.switchToHttp().getRequest<AuthenticatedRequest>().user;
 });
 
-/**
- * Documents a binary file response. FL-436: pass the content types the route really sends, so strict
- * clients (which reject a `Content-Type` the spec does not list) accept it; `image/*` covers an image
- * route whose stored files can be in any image format. `application/octet-stream` stays listed on
- * every route, so no existing client loses the media type it was generated against.
- */
 export const FileResponse = (...contentTypes: string[]) =>
   ApiOkResponse({
     content: Object.fromEntries(
-      ['application/octet-stream', ...contentTypes].map((type) => [
-        type,
+      ['application/octet-stream', ...contentTypes].map((mediaType) => [
+        mediaType,
         { schema: { type: 'string', format: 'binary' } },
       ]),
     ),
   });
 
-/** Unified sign-in: the client's declared capabilities, `X-Frameleaf-Capabilities: verification` (comma separated). */
-const requestCapabilities = (request: Request): string[] | undefined => {
-  const header = request.headers['x-frameleaf-capabilities'];
-  const value = Array.isArray(header) ? header.join(',') : header;
-  return value
-    ? value
-        .split(',')
-        .map((item) => item.trim().toLowerCase())
-        .filter(Boolean)
-        .slice(0, 16)
-    : undefined;
+const parseCapabilitiesHeader = (request: Request): string[] | undefined => {
+  const raw = request.headers['x-frameleaf-capabilities'];
+  const joined = Array.isArray(raw) ? raw.join(',') : raw;
+  if (!joined) {
+    return undefined;
+  }
+  return joined
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, MAX_CAPABILITIES);
 };
 
-export const GetLoginDetails = createParamDecorator((data, context: ExecutionContext): LoginDetails => {
+export const GetLoginDetails = createParamDecorator((_data, context: ExecutionContext): LoginDetails => {
   const request = context.switchToHttp().getRequest<Request>();
-  const device = getUserAgentDetails(request.headers);
+  const agentDetails = getUserAgentDetails(request.headers);
 
   return {
     clientIp: (request as FrameleafRequest).frameleafForwarded?.for ?? request.ip ?? '',
-    // A request without a verified IP stays unknown for security counters and activity.
     securityClientIp: requestSecurityAddress(request) ?? '',
     isSecure: request.secure,
-    ...device,
+    ...agentDetails,
     via: requestVia(request),
-    capabilities: requestCapabilities(request),
+    capabilities: parseCapabilitiesHeader(request),
   };
 });
-
-export interface AuthRequest extends Request {
-  user?: AuthDto;
-}
-
-export interface AuthenticatedRequest extends Request {
-  user: AuthDto;
-}
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -180,19 +163,21 @@ export class AuthGuard implements CanActivate {
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const options = getAuthenticatedOptions(this.reflector, context.getHandler());
+    const handler = context.getHandler();
+    const options = getAuthenticatedOptions(this.reflector, handler);
     if (!options) {
-      throw new Error(`Route ${context.getHandler().name} does not declare @Authenticated()`);
+      throw new Error(`Route ${handler.name} does not declare @Authenticated()`);
     }
 
-    if (
-      this.reflector.getAllAndOverride<boolean | undefined>(MetadataKey.HomeNetworkOnly, [
-        context.getHandler(),
-        context.getClass(),
-      ]) &&
-      isRemoteVia(requestVia(context.switchToHttp().getRequest<Request>()))
-    ) {
-      this.logger.warn(`Refused a home-network route over remote access: ${context.getHandler().name}`);
+    const request = context.switchToHttp().getRequest<AuthRequest>();
+    const via = requestVia(request);
+
+    const isHomeOnly = this.reflector.getAllAndOverride<boolean | undefined>(MetadataKey.HomeNetworkOnly, [
+      handler,
+      context.getClass(),
+    ]);
+    if (isHomeOnly && isRemoteVia(via)) {
+      this.logger.warn(`Refused a home-network route over remote access: ${handler.name}`);
       throw new ForbiddenException({
         message: 'This is only available on the home network',
         error: 'Forbidden',
@@ -205,48 +190,38 @@ export class AuthGuard implements CanActivate {
       await this.authService.requireSetupAvailable();
     }
 
-    const originalTransfer =
-      this.reflector.get<boolean | undefined>(MetadataKey.OriginalTransfer, context.getHandler()) === true;
+    const isOriginalTransfer = this.reflector.get<boolean | undefined>(MetadataKey.OriginalTransfer, handler) === true;
     if (options.public) {
-      // FL-1767: a public route that sends originals still keeps them off the relay unless allowed
-      if (originalTransfer) {
-        const request = context.switchToHttp().getRequest<Request>();
-        await this.authService.requireOriginalTransfer(requestVia(request), request.path);
+      if (isOriginalTransfer) {
+        await this.authService.requireOriginalTransfer(via, request.path);
       }
       return true;
     }
 
-    const { admin: adminRoute, sharedLink: sharedLinkRoute, sharedLinkPassword, permission } = options;
-    const refreshElevation = (options as { refreshElevation?: boolean }).refreshElevation !== false;
-    const request = context.switchToHttp().getRequest<AuthRequest>();
-
-    const via = requestVia(request);
-    const remoteSignInExempt =
-      this.reflector.get<boolean | undefined>(MetadataKey.RemoteSignInExempt, context.getHandler()) === true;
+    const connectEnabled = (options as { connect?: true }).connect;
     request.user = await this.authService.authenticate({
       headers: request.headers,
       queryParams: request.query as Record<string, string>,
       metadata: {
-        adminRoute,
-        sharedLinkRoute,
-        sharedLinkPassword,
+        adminRoute: options.admin,
+        sharedLinkRoute: options.sharedLink,
+        sharedLinkPassword: options.sharedLinkPassword,
         sharedLinkUploadOnly: (options as { uploadOnlyLink?: true }).uploadOnlyLink === true,
-        permission,
+        permission: options.permission,
         uri: request.path,
-        ...((options as { connect?: true }).connect && {
+        ...(connectEnabled && {
           connect: true,
           connectResource: `${oauthIssuer(request)}${CONNECT_PATH}`,
         }),
-        refreshElevation,
+        refreshElevation: (options as { refreshElevation?: boolean }).refreshElevation !== false,
         via,
-        remoteSignInExempt,
-        passwordChangeExempt:
-          this.reflector.get<boolean | undefined>(PASSWORD_CHANGE_EXEMPT, context.getHandler()) === true,
-        media: this.reflector.get<boolean | undefined>(MetadataKey.RemoteMediaCeiling, context.getHandler()) === true,
+        remoteSignInExempt: this.reflector.get<boolean | undefined>(MetadataKey.RemoteSignInExempt, handler) === true,
+        passwordChangeExempt: this.reflector.get<boolean | undefined>(PASSWORD_CHANGE_EXEMPT_KEY, handler) === true,
+        media: this.reflector.get<boolean | undefined>(MetadataKey.RemoteMediaCeiling, handler) === true,
       },
     });
 
-    if (originalTransfer) {
+    if (isOriginalTransfer) {
       await this.authService.requireOriginalTransfer(via, request.path);
     }
 

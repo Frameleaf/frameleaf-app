@@ -3,8 +3,10 @@ import { Route } from '$lib/route';
 import { authenticate } from '$lib/utils/auth';
 import type { PageLoad } from './$types';
 
-/** FL-71: accounts are managed in Users → People with server access; this address only redirects. */
-export const load = (async ({ params, url }) => {
+const TEMPORARY_REDIRECT = 307;
+
+export const load: PageLoad = async ({ params, url }) => {
   await authenticate(url, { admin: true });
-  redirect(307, Route.editUser({ id: params.id }));
-}) satisfies PageLoad;
+  const destination = Route.editUser({ id: params.id });
+  redirect(TEMPORARY_REDIRECT, destination);
+};

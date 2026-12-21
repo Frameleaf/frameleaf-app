@@ -5,7 +5,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Stats } from 'node:fs';
 import { resolve } from 'node:path';
 import { Writable } from 'node:stream';
-import { Mocked } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { Mocked, expect } from 'vitest';
 import { AssetFace } from 'src/database.js';
 import { AuthDto, LoginResponseDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
@@ -125,17 +126,17 @@ import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { factory, newDate, newEmbedding, newUuid } from 'test/small.factory.js';
 import { automock, newSignInSecurityMock, wait } from 'test/utils.js';
 
-// eslint-disable-next-line unicorn/prefer-module
-export const testAssetsDir = resolve(__dirname, '../../e2e/test-assets');
+export const testAssetsDir = resolve(fileURLToPath(new URL('../../e2e/test-assets', import.meta.url)));
+
+type BaseServiceDeps = typeof BASE_SERVICE_DEPENDENCIES;
 
 type MediumTestOptions = {
-  mock: Array<(typeof BASE_SERVICE_DEPENDENCIES)[number]>;
-  real: Array<(typeof BASE_SERVICE_DEPENDENCIES)[number]>;
+  mock: Array<BaseServiceDeps[number]>;
+  real: Array<BaseServiceDeps[number]>;
   database: Kysely<DB>;
 };
 
-type BaseServiceDeps = typeof BASE_SERVICE_DEPENDENCIES;
-// Repositories that services inject directly (outside BaseService) but medium specs still exercise against a real database.
+// Repositories directly injected by services outside BaseService that medium specs exercise against Postgres.
 type MediumRepositoryKey =
   | BaseServiceDeps[number]
   | typeof LegacyContactRepository
@@ -144,6 +145,214 @@ type MediumRepositoryKey =
   | typeof MediaOperationRepository
   | typeof StudioProjectRepository
   | typeof VideoMomentRepository;
+
+type UserInsertLike = Partial<Omit<Insertable<UserTable>, 'email'>> & { email?: string };
+type PropertyDepEntry = { key: string; type: unknown };
+
+const NOOP_LOGGER_STUB = { setContext: () => {} };
+
+const DB_ONLY_REAL_REPOSITORIES = new Set<MediumRepositoryKey>([
+  AccessRepository,
+  AccountEventRepository,
+  ActivityRepository,
+  AdminAuditRepository,
+  AlbumChangeRunRepository,
+  AlbumCleanupRepository,
+  AlbumRepository,
+  AlbumSourceRepository,
+  AlbumSummaryRepository,
+  AlbumUserRepository,
+  ApiKeyRepository,
+  AssetChecksumRepository,
+  AssetDevelopRepository,
+  AssetEditRepository,
+  AssetFileRepository,
+  AssetJobRepository,
+  AssetRepository,
+  ClassificationRepository,
+  ClusterGroupRepository,
+  DownloadRepository,
+  DuplicateRepository,
+  FrameleafAccountRepository,
+  FrameleafUserLicenseRepository,
+  IntegrityRepository,
+  ItemShareRepository,
+  LegacyContactRepository,
+  LibraryRepository,
+  LockedEncryptionRepository,
+  MediaHealthRepository,
+  MediaOperationRepository,
+  MemoryRepository,
+  MoveRepository,
+  NotificationRepository,
+  OcrRepository,
+  PartnerOriginRepository,
+  PartnerRepository,
+  PersonRepository,
+  PhysicalFileRepository,
+  PhysicalFileTrashRepository,
+  SearchRepository,
+  SessionRepository,
+  SharedLinkAssetRepository,
+  SharedLinkRepository,
+  SmartAlbumRepository,
+  StackRepository,
+  StudioProjectRepository,
+  SyncCheckpointRepository,
+  SyncRepository,
+  SystemMetadataRepository,
+  TrashRepository,
+  UserRepository,
+  VersionHistoryRepository,
+  VideoMomentRepository,
+  ViewRepository,
+  WorkflowRepository,
+]);
+
+const CUSTOM_REAL_BUILDERS = new Map<MediumRepositoryKey, (db: Kysely<DB>) => unknown>([
+  [ConfigRepository, () => new ConfigRepository()],
+  [CryptoRepository, () => new CryptoRepository()],
+  [DatabaseRepository, (db) => new DatabaseRepository(db, LoggingRepository.create(), new ConfigRepository())],
+  [EmailRepository, () => new EmailRepository(LoggingRepository.create())],
+  [
+    MapRepository,
+    (db) =>
+      new MapRepository(
+        new ConfigRepository(),
+        new SystemMetadataRepository(db),
+        LoggingRepository.create(),
+        db as unknown as ConstructorParameters<typeof MapRepository>[3],
+      ),
+  ],
+  [MediaRepository, () => new MediaRepository(LoggingRepository.create())],
+  [MetadataRepository, () => new MetadataRepository(LoggingRepository.create())],
+  [PluginRepository, (db) => new PluginRepository(db, LoggingRepository.create())],
+  [StorageRepository, () => new StorageRepository(LoggingRepository.create())],
+  [TagRepository, (db) => new TagRepository(db, LoggingRepository.create())],
+  [LoggingRepository, () => new LoggingRepository(undefined, undefined)],
+]);
+
+const instantiateRealRepository = <T extends MediumRepositoryKey>(key: T, db: Kysely<DB>): InstanceType<T> => {
+  if (DB_ONLY_REAL_REPOSITORIES.has(key)) {
+    const Constructor = key as new (database: Kysely<DB>) => InstanceType<T>;
+    return new Constructor(db);
+  }
+
+  const builder = CUSTOM_REAL_BUILDERS.get(key);
+  if (builder) {
+    return builder(db) as InstanceType<T>;
+  }
+
+  throw new Error(`Unable to create repository instance for key: ${key?.name || key}`);
+};
+
+const PLAIN_MOCK_REPOSITORIES = new Set<unknown>([
+  AccountEventRepository,
+  ActivityRepository,
+  AdminAuditRepository,
+  AlbumUserRepository,
+  AssetChecksumRepository,
+  ConfigRepository,
+  CryptoRepository,
+  FrameleafAccountRepository,
+  InstanceIdentityRepository,
+  IntegrityRepository,
+  LibraryRepository,
+  MemoryRepository,
+  MlDestinationRepository,
+  NotificationRepository,
+  PartnerOriginRepository,
+  PartnerRepository,
+  SessionRepository,
+  SyncCheckpointRepository,
+  SyncRepository,
+  VersionHistoryRepository,
+  WorkflowRepository,
+]);
+
+const INERT_DB_MOCK_REPOSITORIES = new Set<unknown>([
+  AlbumRepository,
+  AssetJobRepository,
+  AssetRepository,
+  ClusterGroupRepository,
+  OcrRepository,
+  PersonRepository,
+  SystemMetadataRepository,
+  UserRepository,
+]);
+
+const LOGGER_ONLY_MOCK_REPOSITORIES = new Set<unknown>([
+  EmailRepository,
+  FrameleafCloudRepository,
+  MediaRepository,
+  MetadataRepository,
+  OAuthRepository,
+  StorageRepository,
+]);
+
+const createJobRepositoryMock = () => {
+  const mock = automock(JobRepository, { args: [undefined, undefined, undefined, NOOP_LOGGER_STUB] });
+  mock.collectFollowups.mockImplementation((action) => action());
+  mock.isImportedMetadataJob.mockResolvedValue(false);
+  mock.pinnedDestination.mockResolvedValue(null);
+  mock.queueUpload.mockImplementation((item) => mock.queue(item));
+  mock.queueOutsideRun.mockResolvedValue();
+  return mock;
+};
+
+const createMachineLearningRepositoryMock = () => {
+  const mock = automock(MachineLearningRepository, { args: [NOOP_LOGGER_STUB] });
+  mock.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
+  mock.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
+  mock.captureClipRead.mockResolvedValue({
+    assertCurrent: () => Promise.resolve(),
+    publish: (write) => write(),
+  });
+  return mock;
+};
+
+const CUSTOM_MOCK_BUILDERS = new Map<unknown, () => unknown>([
+  [TagRepository, () => automock(TagRepository, { args: [{}, NOOP_LOGGER_STUB] })],
+  [MapRepository, () => automock(MapRepository, { args: [undefined, undefined, NOOP_LOGGER_STUB] })],
+  [
+    DatabaseRepository,
+    () =>
+      automock(DatabaseRepository, {
+        args: [{}, NOOP_LOGGER_STUB, { getEnv: () => ({ database: { vectorExtension: '' } }) }],
+      }),
+  ],
+  [CronRepository, () => automock(CronRepository, { args: [undefined, NOOP_LOGGER_STUB], strict: false })],
+  [EventRepository, () => automock(EventRepository, { args: [undefined, undefined, NOOP_LOGGER_STUB] })],
+  [WebsocketRepository, () => automock(WebsocketRepository, { args: [undefined, NOOP_LOGGER_STUB] })],
+  [PluginRepository, () => automock(PluginRepository, { args: [undefined, NOOP_LOGGER_STUB] })],
+  [
+    LoggingRepository,
+    () => automock(LoggingRepository, { args: [undefined, { getEnv: () => ({ noColor: false }) }], strict: false }),
+  ],
+  [JobRepository, createJobRepositoryMock],
+  [MachineLearningRepository, createMachineLearningRepositoryMock],
+]);
+
+const instantiateMockRepository = <T>(key: ClassConstructor<T>) => {
+  if (PLAIN_MOCK_REPOSITORIES.has(key)) {
+    return automock(key);
+  }
+
+  if (INERT_DB_MOCK_REPOSITORIES.has(key)) {
+    return automock(key, { args: [{}] });
+  }
+
+  if (LOGGER_ONLY_MOCK_REPOSITORIES.has(key)) {
+    return automock(key, { args: [NOOP_LOGGER_STUB] });
+  }
+
+  const builder = CUSTOM_MOCK_BUILDERS.get(key);
+  if (builder) {
+    return builder();
+  }
+
+  throw new Error(`Invalid repository key: ${key}`);
+};
 
 export const newMediumService = <S extends ClassConstructor<typeof BaseService>>(
   Service: S,
@@ -154,37 +363,59 @@ export const newMediumService = <S extends ClassConstructor<typeof BaseService>>
 };
 
 export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = ClassConstructor<typeof BaseService>> {
-  private repoCache: Record<string, any> = {};
-  private sutDeps: ClassConstructorsToInstances<BaseServiceDeps>;
+  private readonly repositoryCache = new Map<MediumRepositoryKey, unknown>();
+  private readonly resolvedDeps: ClassConstructorsToInstances<BaseServiceDeps>;
 
   sut: InstanceType<S>;
   database: Kysely<DB>;
 
   constructor(
     Service: S,
-    private options: MediumTestOptions,
+    private readonly options: MediumTestOptions,
   ) {
-    this.sutDeps = this.makeDeps(options);
-    this.sut = new Service(...this.sutDeps) as InstanceType<S>;
     this.database = options.database;
-    this.injectProperties(Service);
-    this.setMockDefaults();
+    this.resolvedDeps = this.buildServiceDependencies(options);
+    this.sut = new Service(...this.resolvedDeps) as InstanceType<S>;
+    this.wirePropertyDependencies(Service);
+    this.applyMockDefaults();
   }
 
-  /**
-   * FL-721: services that take LockedEncryptionService by property injection get a real one, on the
-   * spec's own repositories where it chose them (real or mock), a real Locked encryption table, and
-   * mocks for the rest. The key files stay mocked: medium specs don't write under the upload location.
-   * FL-1337: AssetService's MediaHealthRepository (the viewer's file problem flag) is a real one, on the
-   * spec's database.
-   */
-  private injectProperties(Service: S) {
+  private buildServiceDependencies(options: MediumTestOptions): ClassConstructorsToInstances<BaseServiceDeps> {
+    for (const dep of options.mock) {
+      if (!BASE_SERVICE_DEPENDENCIES.includes(dep)) {
+        throw new Error(`Mocked repository ${dep.name} is not a valid dependency`);
+      }
+    }
+
+    for (const dep of options.real) {
+      if (!BASE_SERVICE_DEPENDENCIES.includes(dep)) {
+        throw new Error(`Real repository ${dep.name} is not a valid dependency`);
+      }
+    }
+
+    return BASE_SERVICE_DEPENDENCIES.map((dep) => {
+      if (options.real.includes(dep)) {
+        return this.get(dep);
+      }
+
+      if (options.mock.includes(dep)) {
+        return instantiateMockRepository(dep);
+      }
+
+      // Partner lineage tracking and user cloud-processing opt-outs stay backed by Postgres unless explicitly mocked.
+      if (dep === PartnerOriginRepository || dep === UserRepository) {
+        return this.get(dep);
+      }
+    }) as unknown as ClassConstructorsToInstances<BaseServiceDeps>;
+  }
+
+  private wirePropertyDependencies(Service: S): void {
     // eslint-disable-next-line unicorn/no-nonstandard-builtin-properties
-    const properties: { key: string; type: unknown }[] = Reflect.getMetadata(PROPERTY_DEPS_METADATA, Service) ?? [];
+    const properties: PropertyDepEntry[] = Reflect.getMetadata(PROPERTY_DEPS_METADATA, Service) ?? [];
     for (const { key, type } of properties) {
       switch (type) {
         case LockedEncryptionService: {
-          Object.assign(this.sut, { [key]: this.newLockedEncryptionService() });
+          Object.assign(this.sut, { [key]: this.createLockedEncryptionService() });
           break;
         }
         case SignInSecurityService: {
@@ -196,7 +427,6 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
           break;
         }
         case PasskeyRepository: {
-          // FL-836: AuthService and UserAdminService read passkeys from the spec's database
           Object.assign(this.sut, { [key]: new PasskeyRepository(this.database) });
           break;
         }
@@ -204,144 +434,119 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
     }
   }
 
-  private newLockedEncryptionService() {
-    const dep = <T extends BaseServiceDeps[number]>(key: T): InstanceType<T> =>
-      (this.sutDeps[BASE_SERVICE_DEPENDENCIES.indexOf(key)] ?? newMockRepository(key)) as InstanceType<T>;
+  private createLockedEncryptionService(): LockedEncryptionService {
+    const pick = <T extends BaseServiceDeps[number]>(token: T): InstanceType<T> =>
+      (this.resolvedDeps[BASE_SERVICE_DEPENDENCIES.indexOf(token)] ??
+        instantiateMockRepository(token)) as InstanceType<T>;
+
     return new LockedEncryptionService(
-      dep(LoggingRepository),
+      pick(LoggingRepository),
       automock(LockedKeyRepository, { strict: false }),
       this.get(LockedEncryptionRepository),
-      dep(UserRepository),
-      dep(SessionRepository),
-      dep(JobRepository),
-      dep(CryptoRepository),
-      dep(WebsocketRepository),
-      dep(DatabaseRepository),
+      pick(UserRepository),
+      pick(SessionRepository),
+      pick(JobRepository),
+      pick(CryptoRepository),
+      pick(WebsocketRepository),
+      pick(DatabaseRepository),
       this.get(LegacyContactRepository),
     );
   }
 
-  /** The defaults the unit tests use too: library workloads go to a healthy local destination (FL-110). */
-  private setMockDefaults() {
+  private applyMockDefaults(): void {
     if (this.options.mock.includes(SystemMetadataRepository)) {
       this.getMock(SystemMetadataRepository).getEffectiveConfigEpoch.mockResolvedValue(null);
     }
+
     if (this.options.mock.includes(MlDestinationRepository)) {
       const mlDestination = this.getMock(MlDestinationRepository);
       mlDestination.getRoute.mockImplementation((workload) =>
         Promise.resolve({ workload, destinationId: mlDestinationStub.local.id, modelId: null, updatedAt: new Date() }),
       );
       mlDestination.getById.mockResolvedValue(mlDestinationStub.local);
-      // FL-456: no processing-order plan unless a test gives one, so admission falls back to `getRoute` above
       mlDestination.resolveRoute.mockResolvedValue([]);
-      // Synthetic healthy destinations have no restored authority; fence tests override this mock.
       mlDestination.assertRecoveryAuthority.mockResolvedValue();
       mlDestination.getRoutes.mockResolvedValue([]);
       mlDestination.getSpend.mockResolvedValue(0);
       mlDestination.recordProbe.mockResolvedValue();
       mlDestination.recordAccounting.mockResolvedValue();
     }
+
     if (this.options.mock.includes(UserRepository)) {
-      // FL-1484: nobody keeps their photos at home unless a test says so
       this.getMock(UserRepository).getCloudProcessingOptOuts.mockResolvedValue(new Set());
     }
+
     if (this.options.mock.includes(AssetJobRepository)) {
-      // FL-1484: whose photo it is, for that person's choice about Frameleaf Cloud; tests that care say so
       this.getMock(AssetJobRepository).getOwnerId.mockResolvedValue(undefined);
     }
+
     if (this.options.mock.includes(WebsocketRepository)) {
-      // an asset change is pushed to the owner's other sessions (FL-53)
-      this.getMock(WebsocketRepository).clientSend.mockReturnValue();
-      // a Locked change tells the owner's other sessions only that the asset is hidden (FL-1767)
-      this.getMock(WebsocketRepository).clientSendExcept.mockReturnValue();
-      // a changed or removed API key drops its open sockets
-      this.getMock(WebsocketRepository).clientDisconnect.mockReturnValue();
+      const websocket = this.getMock(WebsocketRepository);
+      websocket.clientSend.mockReturnValue();
+      websocket.clientSendExcept.mockReturnValue();
+      websocket.clientDisconnect.mockReturnValue();
     }
+
     if (this.options.mock.includes(MachineLearningRepository)) {
-      const machineLearning = this.getMock(MachineLearningRepository);
-      machineLearning.probe.mockResolvedValue(mlProbeStub.healthy);
-      machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
-      machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
+      const ml = this.getMock(MachineLearningRepository);
+      ml.probe.mockResolvedValue(mlProbeStub.healthy);
+      ml.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
+      ml.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
     }
-  }
-
-  private makeDeps(options: MediumTestOptions) {
-    const deps = BASE_SERVICE_DEPENDENCIES;
-
-    for (const dep of options.mock) {
-      if (!deps.includes(dep)) {
-        throw new Error(`Mocked repository ${dep.name} is not a valid dependency`);
-      }
-    }
-
-    for (const dep of options.real) {
-      if (!deps.includes(dep)) {
-        throw new Error(`Real repository ${dep.name} is not a valid dependency`);
-      }
-    }
-    return deps.map((dep) => {
-      if (options.real.includes(dep)) {
-        return this.get(dep);
-      }
-
-      if (options.mock.includes(dep)) {
-        return newMockRepository(dep);
-      }
-
-      // FL-326: every asset, tag and partner edit records partner-copy lineage; it is real unless mocked
-      // FL-1484: and every machine-learning admission reads whether the photo's owner keeps it at home
-      if (dep === PartnerOriginRepository || dep === UserRepository) {
-        return this.get(dep);
-      }
-    }) as unknown as ClassConstructorsToInstances<BaseServiceDeps>;
   }
 
   get<T extends MediumRepositoryKey>(key: T): InstanceType<T> {
-    if (!Object.hasOwn(this.repoCache, key.name)) {
-      const real = newRealRepository(key, this.options.database);
-      this.repoCache[key.name] = real;
+    if (!this.repositoryCache.has(key)) {
+      this.repositoryCache.set(key, instantiateRealRepository(key, this.options.database));
     }
 
-    return this.repoCache[key.name];
+    return this.repositoryCache.get(key) as InstanceType<T>;
   }
 
   getMock<T extends BaseServiceDeps[number], R = Mocked<InstanceType<T>>>(key: T): R {
-    const index = BASE_SERVICE_DEPENDENCIES.indexOf(key);
-    if (index === -1 || !this.options.mock.includes(key)) {
+    const depIndex = BASE_SERVICE_DEPENDENCIES.indexOf(key);
+    if (depIndex === -1 || !this.options.mock.includes(key)) {
       throw new Error(`getMock called with a key that is not a mock: ${key.name}`);
     }
 
-    return this.sutDeps[index] as R;
+    return this.resolvedDeps[depIndex] as R;
+  }
+
+  private async ensureClusterGroupId(clusterGroupId?: string): Promise<string> {
+    if (clusterGroupId) {
+      return clusterGroupId;
+    }
+    const created = await this.get(ClusterGroupRepository).create();
+    return created.id;
   }
 
   async newUser(dto: UserInsertLike = {}) {
-    const clusterGroup = dto.clusterGroupId ? undefined : await this.get(ClusterGroupRepository).create();
-    const user = mediumFactory.userInsert({ ...dto, clusterGroupId: dto.clusterGroupId ?? clusterGroup!.id });
+    const clusterGroupId = await this.ensureClusterGroupId(dto.clusterGroupId);
+    const user = mediumFactory.userInsert({ ...dto, clusterGroupId });
     const result = await this.get(UserRepository).create(user);
     return { user, result };
   }
 
-  /** Inserts a user without reading the row back, for specs that run on a schema migrated only part way. */
+  /** Inserts a user directly without reading the row back, useful for partial-migration specs. */
   async newUserRow(dto: UserInsertLike = {}) {
-    const clusterGroup = dto.clusterGroupId ? undefined : await this.get(ClusterGroupRepository).create();
-    const user = mediumFactory.userInsert({ ...dto, clusterGroupId: dto.clusterGroupId ?? clusterGroup!.id });
+    const clusterGroupId = await this.ensureClusterGroupId(dto.clusterGroupId);
+    const user = mediumFactory.userInsert({ ...dto, clusterGroupId });
     await this.database.insertInto('user').values(user).execute();
     return { user };
   }
 
   async newPartner(dto: { sharedById: string; sharedWithId: string; inTimeline?: boolean; shareLocation?: boolean }) {
-    // explicit, so a spec states the location sharing it relies on (a new partnership defaults to off)
     const partner = { inTimeline: true, shareLocation: true, ...dto };
     const result = await this.get(PartnerRepository).create(partner);
     return { partner, result };
   }
 
   async newStack(dto: Omit<Insertable<StackTable>, 'primaryAssetId'>, assetIds: string[]) {
-    const date = factory.date();
+    const timestamp = factory.date();
     const stack = {
       id: factory.uuid(),
-      createdAt: date,
-      updatedAt: date,
+      createdAt: timestamp,
+      updatedAt: timestamp,
       ...dto,
     };
 
@@ -350,8 +555,7 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
   }
 
   async newAsset(dto: Partial<Insertable<AssetTable>> = {}) {
-    // FL-34: `locked` is a lock record, never a stored visibility. A test that seeds a Locked asset
-    // gets one on the timeline with a lock, and sees `locked` as every response reports it.
+    // Locked state is stored as a lock record rather than a column visibility value.
     if (dto.visibility === AssetVisibility.Locked) {
       const asset = mediumFactory.assetInsert({ ...dto, visibility: AssetVisibility.Timeline });
       const result = await this.get(AssetRepository).create(asset, { reason: AssetLockReason.Marked, lockedBy: null });
@@ -364,11 +568,8 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
   }
 
   async newMetadata(dto: Insertable<AssetMetadataTable>) {
-    const { assetId, ...item } = dto;
-    // AssetRepository.upsertMetadata centralizes the asset.is_nsfw sync for
-    // 'ml-enrichment' items — see `syncIsNsfwForItems` — so callers do not need
-    // to mirror the boolean themselves.
-    const result = await this.get(AssetRepository).upsertMetadata(assetId, [item]);
+    const { assetId, ...entry } = dto;
+    const result = await this.get(AssetRepository).upsertMetadata(assetId, [entry]);
     return { metadata: dto, result };
   }
 
@@ -416,12 +617,13 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
   }
 
   async newAlbumUser(dto: { albumId: string; userId: string; role?: AlbumUserRole }) {
-    const { albumId, userId, role = AlbumUserRole.Editor } = dto;
-    const result = await this.get(AlbumUserRepository).create({ albumId, userId, role });
-    return { albumUser: { albumId, userId, role }, result };
+    const role = dto.role ?? AlbumUserRole.Editor;
+    const albumUser = { albumId: dto.albumId, userId: dto.userId, role };
+    const result = await this.get(AlbumUserRepository).create(albumUser);
+    return { albumUser, result };
   }
 
-  /** An album owned by one user, containing one asset, shared with a second user */
+  /** Seeds an album owned by one user, containing one asset, and shared with a second user. */
   async newSharedAlbum(dto: { role?: AlbumUserRole } = {}) {
     const { user: owner } = await this.newUser();
     const { user: sharedWith } = await this.newUser();
@@ -447,14 +649,10 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
   }
 
   async newPerson(dto: Partial<Insertable<PersonTable>> & { ownerId: string }) {
-    const repository = this.get(PersonRepository);
-    let personGroupId = dto.personGroupId;
-    if (!personGroupId) {
-      const group = await repository.createGroup(dto.ownerId);
-      personGroupId = group.id;
-    }
+    const personRepo = this.get(PersonRepository);
+    const personGroupId = dto.personGroupId || (await personRepo.createGroup(dto.ownerId)).id;
     const person = mediumFactory.personInsert({ ...dto, personGroupId });
-    const result = await repository.create(person);
+    const result = await personRepo.create(person);
     return { person, result };
   }
 
@@ -476,11 +674,7 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
       },
     });
 
-    return {
-      auth,
-      session,
-      user,
-    };
+    return { auth, session, user };
   }
 
   async newTag(dto: Insertable<TagTable>) {
@@ -490,12 +684,9 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
   }
 
   async newTagAsset(tagBulkAssets: { tagIds: string[]; assetIds: string[] }) {
-    const tagsAssets: Insertable<TagAssetTable>[] = [];
-    for (const tagId of tagBulkAssets.tagIds) {
-      for (const assetId of tagBulkAssets.assetIds) {
-        tagsAssets.push({ tagId, assetId });
-      }
-    }
+    const tagsAssets: Insertable<TagAssetTable>[] = tagBulkAssets.tagIds.flatMap((tagId) =>
+      tagBulkAssets.assetIds.map((assetId) => ({ tagId, assetId })),
+    );
 
     const result = await this.get(TagRepository).upsertAssetIds(tagsAssets);
     return { tagsAssets, result };
@@ -506,26 +697,20 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
     return { edits };
   }
 
+  private getConfigDeps() {
+    return {
+      configRepo: this.get(ConfigRepository),
+      metadataRepo: this.get(SystemMetadataRepository),
+      logger: this.get(LoggingRepository),
+    };
+  }
+
   async getConfig({ withCache = true }: { withCache?: boolean } = {}) {
-    return getConfig(
-      {
-        configRepo: this.get(ConfigRepository),
-        metadataRepo: this.get(SystemMetadataRepository),
-        logger: this.get(LoggingRepository),
-      },
-      { withCache },
-    );
+    return getConfig(this.getConfigDeps(), { withCache });
   }
 
   async updateConfig(config: SystemConfig) {
-    return withEffectiveConfigWrite(
-      {
-        configRepo: this.get(ConfigRepository),
-        metadataRepo: this.get(SystemMetadataRepository),
-        logger: this.get(LoggingRepository),
-      },
-      (repos) => updateConfig(repos, config),
-    );
+    return withEffectiveConfigWrite(this.getConfigDeps(), (repos) => updateConfig(repos, config));
   }
 }
 
@@ -540,10 +725,8 @@ export class SyncTestContext extends MediumTestContext<typeof SyncService> {
 
   async syncStream(auth: AuthDto, types: SyncRequestType[], shouldReset?: boolean) {
     const stream = mediumFactory.syncStream();
-    // Wait for 2ms to ensure all updates are available and account for setTimeout inaccuracy
     await wait(2);
     await this.sut.stream(auth, stream, { types, reset: shouldReset });
-
     return stream.getResponse();
   }
 
@@ -554,26 +737,27 @@ export class SyncTestContext extends MediumTestContext<typeof SyncService> {
   }
 
   async syncAckAll(auth: AuthDto, response: Array<{ type: string; ack: string }>) {
-    const acks: Record<string, string> = {};
-    const syncAcks: string[] = [];
+    const latestByType = new Map<string, string>();
+    const standaloneAcks: string[] = [];
+
     for (const { type, ack } of response) {
       if (type === SyncEntityType.SyncAckV1) {
-        syncAcks.push(ack);
-        continue;
+        standaloneAcks.push(ack);
+      } else {
+        latestByType.set(type, ack);
       }
-      acks[type] = ack;
     }
 
-    await this.sut.setAcks(auth, { acks: [...Object.values(acks), ...syncAcks] });
+    await this.sut.setAcks(auth, { acks: [...latestByType.values(), ...standaloneAcks] });
   }
 }
 
-const mockDate = new Date('2024-06-01T12:00:00.000Z');
-const mockStats = {
-  mtime: mockDate,
-  atime: mockDate,
-  ctime: mockDate,
-  birthtime: mockDate,
+const FIXED_STAT_TIME = new Date('2024-06-01T12:00:00.000Z');
+const SYNTHETIC_FILE_STATS = {
+  mtime: FIXED_STAT_TIME,
+  atime: FIXED_STAT_TIME,
+  ctime: FIXED_STAT_TIME,
+  birthtime: FIXED_STAT_TIME,
   atimeMs: 0,
   mtimeMs: 0,
   ctimeMs: 0,
@@ -598,11 +782,11 @@ export class ExifTestContext extends MediumTestContext<typeof MetadataService> {
     this.getMock(ConfigRepository).getEnv.mockReturnValue(mockEnvData({}));
     this.getMock(EventRepository).emit.mockResolvedValue();
     this.getMock(MapRepository).reverseGeocode.mockResolvedValue({ country: null, state: null, city: null });
-    this.getMock(StorageRepository).stat.mockResolvedValue(mockStats as Stats);
+    this.getMock(StorageRepository).stat.mockResolvedValue(SYNTHETIC_FILE_STATS as Stats);
   }
 
   getMockStats() {
-    return mockStats;
+    return SYNTHETIC_FILE_STATS;
   }
 
   getGps(assetId: string) {
@@ -632,251 +816,30 @@ export class ExifTestContext extends MediumTestContext<typeof MetadataService> {
   }
 }
 
-const newRealRepository = <T extends MediumRepositoryKey>(key: T, db: Kysely<DB>): InstanceType<T> => {
-  switch (key) {
-    case AccessRepository:
-    case AccountEventRepository:
-    case AdminAuditRepository:
-    case AlbumRepository:
-    case AlbumUserRepository:
-    case ActivityRepository:
-    case ApiKeyRepository:
-    case AssetRepository:
-    case AssetDevelopRepository:
-    case AssetEditRepository:
-    case AssetFileRepository:
-    case AssetJobRepository:
-    case ClassificationRepository:
-    case ClusterGroupRepository:
-    case DuplicateRepository:
-    case IntegrityRepository:
-    case LegacyContactRepository:
-    case LockedEncryptionRepository:
-    case MediaHealthRepository:
-    case MediaOperationRepository:
-    case MemoryRepository:
-    case MoveRepository:
-    case DownloadRepository:
-    case AssetChecksumRepository:
-    case FrameleafAccountRepository:
-    case FrameleafUserLicenseRepository:
-    case LibraryRepository:
-    case NotificationRepository:
-    case OcrRepository:
-    case PartnerRepository:
-    case PartnerOriginRepository:
-    case PersonRepository:
-    case PhysicalFileRepository:
-    case PhysicalFileTrashRepository:
-    case SearchRepository:
-    case SessionRepository:
-    case SharedLinkRepository:
-    case SharedLinkAssetRepository:
-    case ItemShareRepository:
-    case AlbumSourceRepository:
-    case AlbumSummaryRepository:
-    case AlbumChangeRunRepository:
-    case AlbumCleanupRepository:
-    case SmartAlbumRepository:
-    case StackRepository:
-    case StudioProjectRepository:
-    case TrashRepository:
-    case SyncRepository:
-    case SyncCheckpointRepository:
-    case SystemMetadataRepository:
-    case UserRepository:
-    case VersionHistoryRepository:
-    case VideoMomentRepository:
-    case ViewRepository:
-    case WorkflowRepository: {
-      return new key(db) as InstanceType<T>;
-    }
+class NdjsonBufferStream extends Writable {
+  private readonly chunks: string[] = [];
 
-    case ConfigRepository:
-    case CryptoRepository: {
-      return new key() as InstanceType<T>;
-    }
-
-    case DatabaseRepository: {
-      return new key(db, LoggingRepository.create(), new ConfigRepository()) as InstanceType<T>;
-    }
-
-    case EmailRepository: {
-      return new key(LoggingRepository.create()) as InstanceType<T>;
-    }
-
-    case MapRepository: {
-      return new key(
-        new ConfigRepository(),
-        new SystemMetadataRepository(db),
-        LoggingRepository.create(),
-        db as unknown as ConstructorParameters<typeof MapRepository>[3],
-      ) as InstanceType<T>;
-    }
-
-    case MediaRepository:
-    case MetadataRepository: {
-      return new key(LoggingRepository.create()) as InstanceType<T>;
-    }
-
-    case PluginRepository: {
-      return new key(db, LoggingRepository.create()) as InstanceType<T>;
-    }
-
-    case StorageRepository: {
-      return new key(LoggingRepository.create()) as InstanceType<T>;
-    }
-
-    case TagRepository: {
-      return new key(db, LoggingRepository.create()) as InstanceType<T>;
-    }
-
-    case LoggingRepository: {
-      return new key(undefined, undefined) as InstanceType<T>;
-    }
-
-    default: {
-      throw new Error(`Unable to create repository instance for key: ${key?.name || key}`);
-    }
+  // eslint-disable-next-line unicorn/prefer-private-class-fields
+  _write(chunk: any, _encoding: string, callback: () => void) {
+    this.chunks.push(String(chunk));
+    callback();
   }
-};
 
-const newMockRepository = <T>(key: ClassConstructor<T>) => {
-  switch (key) {
-    case ActivityRepository:
-    case AccountEventRepository:
-    case AdminAuditRepository:
-    case AlbumUserRepository:
-    case ConfigRepository:
-    case CryptoRepository:
-    case AssetChecksumRepository:
-    case FrameleafAccountRepository:
-    case LibraryRepository:
-    case MemoryRepository:
-    case IntegrityRepository:
-    case NotificationRepository:
-    case PartnerRepository:
-    case PartnerOriginRepository:
-    case SessionRepository:
-    case SyncRepository:
-    case SyncCheckpointRepository:
-    case VersionHistoryRepository:
-    case WorkflowRepository: {
-      return automock(key);
-    }
-
-    // Supply inert connection objects only to constructors that wrap their database dependency.
-    case ClusterGroupRepository:
-    case AlbumRepository:
-    case AssetRepository:
-    case AssetJobRepository:
-    case OcrRepository:
-    case PersonRepository:
-    case SystemMetadataRepository:
-    case UserRepository: {
-      return automock(key, { args: [{}] });
-    }
-
-    case TagRepository: {
-      return automock(TagRepository, { args: [{}, { setContext: () => {} }] });
-    }
-
-    case MapRepository: {
-      return automock(MapRepository, { args: [undefined, undefined, { setContext: () => {} }] });
-    }
-
-    case DatabaseRepository: {
-      return automock(DatabaseRepository, {
-        args: [{}, { setContext: () => {} }, { getEnv: () => ({ database: { vectorExtension: '' } }) }],
-      });
-    }
-
-    case CronRepository: {
-      return automock(CronRepository, { args: [undefined, { setContext: () => {} }], strict: false });
-    }
-
-    case EmailRepository: {
-      return automock(EmailRepository, { args: [{ setContext: () => {} }] });
-    }
-
-    case EventRepository: {
-      return automock(EventRepository, { args: [undefined, undefined, { setContext: () => {} }] });
-    }
-
-    case FrameleafCloudRepository:
-    case MediaRepository:
-    case MetadataRepository:
-    case OAuthRepository: {
-      return automock(key, { args: [{ setContext: () => {} }] });
-    }
-
-    case InstanceIdentityRepository: {
-      return automock(InstanceIdentityRepository);
-    }
-
-    case WebsocketRepository: {
-      return automock(WebsocketRepository, { args: [undefined, { setContext: () => {} }] });
-    }
-
-    case JobRepository: {
-      const mock = automock(JobRepository, {
-        args: [
-          undefined,
-          undefined,
-          undefined,
-          {
-            setContext: () => {},
-          },
-        ],
-      });
-      mock.collectFollowups.mockImplementation((action) => action());
-      mock.isImportedMetadataJob.mockResolvedValue(false);
-      mock.pinnedDestination.mockResolvedValue(null);
-      // FL-1459: an upload's run is the queue's business; specs see its work as a plain queue call
-      mock.queueUpload.mockImplementation((item) => mock.queue(item));
-      // FL-1790: every face change asks for merge suggestions outside its run; specs that care override this
-      mock.queueOutsideRun.mockResolvedValue();
-      return mock;
-    }
-
-    case LoggingRepository as unknown as ClassConstructor<T>: {
-      const configMock = { getEnv: () => ({ noColor: false }) };
-      return automock(LoggingRepository, { args: [undefined, configMock], strict: false });
-    }
-
-    case MachineLearningRepository: {
-      const mock = automock(MachineLearningRepository, { args: [{ setContext: () => {} }] });
-      mock.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
-      mock.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
-      mock.captureClipRead.mockResolvedValue({
-        assertCurrent: () => Promise.resolve(),
-        publish: (write) => write(),
-      });
-      return mock;
-    }
-
-    case MlDestinationRepository: {
-      return automock(MlDestinationRepository);
-    }
-
-    case PluginRepository: {
-      return automock(PluginRepository, { args: [undefined, { setContext: () => {} }] });
-    }
-
-    case StorageRepository: {
-      return automock(StorageRepository, { args: [{ setContext: () => {} }] });
-    }
-
-    default: {
-      throw new Error(`Invalid repository key: ${key}`);
-    }
+  getResponse() {
+    return this.chunks
+      .join('')
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line));
   }
-};
+}
 
-const assetInsert = (asset: Partial<Insertable<AssetTable>> = {}) => {
-  const id = asset.id || newUuid();
+const hashTokenSha256 = (value: string) => createHash('sha256').update(value).digest();
+
+const buildAssetInsert = (overrides: Partial<Insertable<AssetTable>> = {}) => {
+  const id = overrides.id || newUuid();
   const now = newDate();
-  const defaults: Insertable<AssetTable> = {
+  const base: Insertable<AssetTable> = {
     originalFileName: '',
     checksum: randomBytes(32),
     checksumAlgorithm: ChecksumAlgorithm.sha1File,
@@ -891,127 +854,87 @@ const assetInsert = (asset: Partial<Insertable<AssetTable>> = {}) => {
     isEdited: false,
   };
 
-  return {
-    ...defaults,
-    ...asset,
-    id,
-  };
+  return { ...base, ...overrides, id };
 };
 
-const albumInsert = (album: Partial<Insertable<AlbumTable>>) => {
-  const id = album.id || newUuid();
-  const defaults: Insertable<AlbumTable> = {
+const buildAlbumInsert = (overrides: Partial<Insertable<AlbumTable>>) => {
+  const id = overrides.id || newUuid();
+  const base: Insertable<AlbumTable> = {
     albumName: 'Album',
   };
 
-  return {
-    ...defaults,
-    ...album,
-    id,
-  };
+  return { ...base, ...overrides, id };
 };
 
-const faceInsert = (face: Partial<Insertable<FaceSearchTable>> & { faceId: string }) => {
-  const defaults = {
-    faceId: face.faceId,
-    embedding: face.embedding || newEmbedding(),
-  };
-  return {
-    ...defaults,
-    ...face,
-  };
-};
+const buildFaceSearchInsert = (overrides: Partial<Insertable<FaceSearchTable>> & { faceId: string }) => ({
+  ...overrides,
+  embedding: overrides.embedding || newEmbedding(),
+  faceId: overrides.faceId,
+});
 
-const assetFaceInsert = (assetFace: Partial<AssetFace> & { assetId: string }) => {
-  const defaults = {
-    assetId: assetFace.assetId ?? newUuid(),
-    boundingBoxX1: assetFace.boundingBoxX1 ?? 0,
-    boundingBoxX2: assetFace.boundingBoxX2 ?? 1,
-    boundingBoxY1: assetFace.boundingBoxY1 ?? 0,
-    boundingBoxY2: assetFace.boundingBoxY2 ?? 1,
-    deletedAt: assetFace.deletedAt ?? null,
-    id: assetFace.id ?? newUuid(),
-    imageHeight: assetFace.imageHeight ?? 10,
-    imageWidth: assetFace.imageWidth ?? 10,
-    personGroupId: assetFace.personGroupId ?? null,
-    sourceType: assetFace.sourceType ?? SourceType.MachineLearning,
-    isVisible: assetFace.isVisible ?? true,
-  };
+const buildAssetFaceInsert = (overrides: Partial<AssetFace> & { assetId: string }) => ({
+  ...overrides,
+  assetId: overrides.assetId ?? newUuid(),
+  boundingBoxX1: overrides.boundingBoxX1 ?? 0,
+  boundingBoxX2: overrides.boundingBoxX2 ?? 1,
+  boundingBoxY1: overrides.boundingBoxY1 ?? 0,
+  boundingBoxY2: overrides.boundingBoxY2 ?? 1,
+  deletedAt: overrides.deletedAt ?? null,
+  id: overrides.id ?? newUuid(),
+  imageHeight: overrides.imageHeight ?? 10,
+  imageWidth: overrides.imageWidth ?? 10,
+  personGroupId: overrides.personGroupId ?? null,
+  sourceType: overrides.sourceType ?? SourceType.MachineLearning,
+  isVisible: overrides.isVisible ?? true,
+});
 
-  return {
-    ...defaults,
-    ...assetFace,
-  };
-};
-
-const assetJobStatusInsert = (
-  job: Partial<Insertable<AssetJobStatusTable>> & { assetId: string },
+const buildAssetJobStatusInsert = (
+  overrides: Partial<Insertable<AssetJobStatusTable>> & { assetId: string },
 ): Insertable<AssetJobStatusTable> => {
-  const date = DateTime.now().minus({ days: 15 }).toISO();
-  const defaults: Omit<Insertable<AssetJobStatusTable>, 'assetId'> = {
-    duplicatesDetectedAt: date,
-    facesRecognizedAt: date,
-    metadataExtractedAt: date,
+  const baseline = DateTime.now().minus({ days: 15 }).toISO();
+  const base: Omit<Insertable<AssetJobStatusTable>, 'assetId'> = {
+    duplicatesDetectedAt: baseline,
+    facesRecognizedAt: baseline,
+    metadataExtractedAt: baseline,
   };
 
-  return {
-    ...defaults,
-    ...job,
-  };
+  return { ...base, ...overrides };
 };
 
-const personInsert = (person: Partial<Insertable<PersonTable>> & { ownerId: string; personGroupId: string }) => {
-  const defaults = {
-    birthDate: person.birthDate || null,
-    color: person.color || null,
-    createdAt: person.createdAt || newDate(),
-    faceAssetId: person.faceAssetId || null,
-    isFavorite: person.isFavorite || false,
-    isHidden: person.isHidden || false,
-    // two people of one name are suggested as the same person (FL-2127), so each has their own
-    name: person.name ?? `Person ${person.personGroupId}`,
-    ownerId: person.ownerId || newUuid(),
-    thumbnailPath: person.thumbnailPath || '/path/to/thumbnail.jpg',
-  };
-  return {
-    ...defaults,
-    ...person,
-  };
-};
+const buildPersonInsert = (
+  overrides: Partial<Insertable<PersonTable>> & { ownerId: string; personGroupId: string },
+) => ({
+  birthDate: null,
+  color: null,
+  createdAt: newDate(),
+  faceAssetId: null,
+  isFavorite: false,
+  isHidden: false,
+  // Distinct default names prevent unrelated test people from triggering duplicate-name merge suggestions.
+  name: `Person ${overrides.personGroupId}`,
+  thumbnailPath: '/path/to/thumbnail.jpg',
+  ...overrides,
+  ownerId: overrides.ownerId || newUuid(),
+});
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest();
-
-const sessionInsert = ({
+const buildSessionInsert = ({
   id = newUuid(),
   userId,
-  ...session
+  ...rest
 }: Partial<Insertable<SessionTable>> & { userId: string }) => {
-  const defaults: Insertable<SessionTable> = {
+  const base: Insertable<SessionTable> = {
     id,
     userId,
     isPendingSyncReset: false,
-    token: sha256(id),
+    token: hashTokenSha256(id),
   };
 
-  return {
-    ...defaults,
-    ...session,
-    id,
-  };
+  return { ...base, ...rest, id };
 };
 
-const userWithClusterGroup = async (db: Kysely<DB>, user: UserInsertLike = {}) => {
-  const clusterGroup = await db.insertInto('cluster_group').defaultValues().returningAll().executeTakeFirstOrThrow();
-  return userInsert({ ...user, clusterGroupId: user.clusterGroupId ?? clusterGroup.id });
-};
-
-/** FL-790: a test account always has an email here; a spec for an account without one inserts it directly. */
-type UserInsertLike = Partial<Omit<Insertable<UserTable>, 'email'>> & { email?: string };
-
-const userInsert = (user: UserInsertLike & { clusterGroupId: string }) => {
-  const id = user.id || newUuid();
-
-  const defaults = {
+const buildUserInsert = (overrides: UserInsertLike & { clusterGroupId: string }) => {
+  const id = overrides.id || newUuid();
+  const base = {
     email: `${id}@example.com`,
     name: `User ${id}`,
     deletedAt: null,
@@ -1027,17 +950,21 @@ const userInsert = (user: UserInsertLike & { clusterGroupId: string }) => {
     quotaUsageInBytes: 0,
   };
 
-  return { ...defaults, ...user, id };
+  return { ...base, ...overrides, id };
 };
 
-const memoryInsert = (memory: Partial<Insertable<MemoryTable>> = {}) => {
-  const id = memory.id || newUuid();
-  const date = newDate();
+const buildUserWithClusterGroup = async (db: Kysely<DB>, overrides: UserInsertLike = {}) => {
+  const clusterGroup = await db.insertInto('cluster_group').defaultValues().returningAll().executeTakeFirstOrThrow();
+  return buildUserInsert({ ...overrides, clusterGroupId: overrides.clusterGroupId ?? clusterGroup.id });
+};
 
-  const defaults: Insertable<MemoryTable> = {
+const buildMemoryInsert = (overrides: Partial<Insertable<MemoryTable>> = {}) => {
+  const id = overrides.id || newUuid();
+  const now = newDate();
+  const base: Insertable<MemoryTable> = {
     id,
-    createdAt: date,
-    updatedAt: date,
+    createdAt: now,
+    updatedAt: now,
     deletedAt: null,
     type: MemoryType.OnThisDay,
     data: { year: 2025 },
@@ -1045,17 +972,16 @@ const memoryInsert = (memory: Partial<Insertable<MemoryTable>> = {}) => {
     hideAt: null,
     seenAt: null,
     isSaved: false,
-    memoryAt: date,
-    ownerId: memory.ownerId || newUuid(),
+    memoryAt: now,
+    ownerId: overrides.ownerId || newUuid(),
   };
 
-  return { ...defaults, ...memory, id };
+  return { ...base, ...overrides, id };
 };
 
-const tagInsert = (tag: Partial<Insertable<TagTable>>) => {
-  const id = tag.id || newUuid();
-
-  const defaults: Insertable<TagTable> = {
+const buildTagInsert = (overrides: Partial<Insertable<TagTable>>) => {
+  const id = overrides.id || newUuid();
+  const base: Insertable<TagTable> = {
     id,
     userId: '',
     value: '',
@@ -1066,38 +992,21 @@ const tagInsert = (tag: Partial<Insertable<TagTable>>) => {
     updateId: newUuid(),
   };
 
-  return { ...defaults, ...tag, id };
+  return { ...base, ...overrides, id };
 };
 
-class CustomWritable extends Writable {
-  private data = '';
+const buildSyncStream = () => new NdjsonBufferStream();
 
-  // determined by Writable interface
-  // eslint-disable-next-line unicorn/prefer-private-class-fields
-  _write(chunk: any, encoding: string, callback: () => void) {
-    this.data += chunk.toString();
-    callback();
-  }
+const buildLoginDetails = () => ({
+  isSecure: false,
+  clientIp: '',
+  deviceType: '',
+  deviceOS: '',
+  appVersion: null,
+});
 
-  getResponse() {
-    const result = this.data;
-    return result
-      .split('\n')
-      .filter((x) => x.length > 0)
-      .map((x) => JSON.parse(x));
-  }
-}
-
-const syncStream = () => {
-  return new CustomWritable();
-};
-
-const loginDetails = () => {
-  return { isSecure: false, clientIp: '', deviceType: '', deviceOS: '', appVersion: null };
-};
-
-const loginResponse = (): LoginResponseDto => {
-  const user = userInsert({ clusterGroupId: newUuid() });
+const buildLoginResponse = (): LoginResponseDto => {
+  const user = buildUserInsert({ clusterGroupId: newUuid() });
   return {
     accessToken: 'access-token',
     userId: user.id,
@@ -1110,31 +1019,29 @@ const loginResponse = (): LoginResponseDto => {
   };
 };
 
-const uploadFile = (file: Partial<UploadFile> = {}) => {
-  return {
-    uuid: newUuid(),
-    checksum: randomBytes(32),
-    originalPath: '/path/to/file.jpg',
-    originalName: 'file.jpg',
-    size: 123_456,
-    ...file,
-  };
-};
+const buildUploadFile = (overrides: Partial<UploadFile> = {}) => ({
+  uuid: newUuid(),
+  checksum: randomBytes(32),
+  originalPath: '/path/to/file.jpg',
+  originalName: 'file.jpg',
+  size: 123_456,
+  ...overrides,
+});
 
 export const mediumFactory = {
-  assetInsert,
-  assetFaceInsert,
-  assetJobStatusInsert,
-  albumInsert,
-  faceInsert,
-  personInsert,
-  sessionInsert,
-  syncStream,
-  userInsert,
-  userWithClusterGroup,
-  memoryInsert,
-  loginDetails,
-  loginResponse,
-  tagInsert,
-  uploadFile,
+  assetInsert: buildAssetInsert,
+  assetFaceInsert: buildAssetFaceInsert,
+  assetJobStatusInsert: buildAssetJobStatusInsert,
+  albumInsert: buildAlbumInsert,
+  faceInsert: buildFaceSearchInsert,
+  personInsert: buildPersonInsert,
+  sessionInsert: buildSessionInsert,
+  syncStream: buildSyncStream,
+  userInsert: buildUserInsert,
+  userWithClusterGroup: buildUserWithClusterGroup,
+  memoryInsert: buildMemoryInsert,
+  loginDetails: buildLoginDetails,
+  loginResponse: buildLoginResponse,
+  tagInsert: buildTagInsert,
+  uploadFile: buildUploadFile,
 };

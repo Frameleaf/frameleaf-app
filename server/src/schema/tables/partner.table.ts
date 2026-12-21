@@ -1,54 +1,49 @@
-import {
-  AfterDeleteTrigger,
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { CreateIdColumn, TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { partner_delete_audit } from 'src/schema/functions.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
+import * as fn from 'src/schema/functions.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table('partner')
-@UpdatedAtTrigger('partner_updatedAt')
-@AfterDeleteTrigger({
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: partner_delete_audit,
+  function: fn.partner_delete_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
-})
-@TimelineChangeTrigger('partner_timeline_change')
+};
+
+/** Frameleaf 1.4.0 directed partner-sharing relationships between user accounts. */
+@sql.Table({ name: 'partner' })
+@schema.UpdatedAtTrigger('partner_updatedAt')
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+@schema.TimelineChangeTrigger('partner_timeline_change')
 export class PartnerTable {
-  @ForeignKeyColumn(() => UserTable, {
-    onDelete: 'CASCADE',
+  /** Leading key of composite primary key (`sharedById`, `sharedWithId`); separate FK index suppressed. */
+  @sql.ForeignKeyColumn(() => UserTable, {
     primary: true,
-    // [sharedById, sharedWithId] is the PK constraint
+    onDelete: 'CASCADE',
     index: false,
   })
   sharedById!: string;
 
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', primary: true })
+  @sql.ForeignKeyColumn(() => UserTable, { primary: true, onDelete: 'CASCADE' })
   sharedWithId!: string;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @CreateIdColumn({ index: true })
-  createId!: Generated<string>;
+  @schema.CreateIdColumn({ index: true })
+  createId!: sql.Generated<string>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  /** Retired (FL-326): partners receive their own copies. Still sent in `SyncPartnerV1` for older clients. */
-  @Column({ type: 'boolean', default: false })
-  inTimeline!: Generated<boolean>;
+  /** Retained for sync payload compatibility (`SyncPartnerV1`) after copy-based partner sharing (FL-326). */
+  @sql.Column({ type: 'boolean', default: false })
+  inTimeline!: sql.Generated<boolean>;
 
-  /** Retired (FL-326): locations are always shared with partners. Kept, unread, for existing rows. */
-  @Column({ type: 'boolean', default: false })
-  shareLocation!: Generated<boolean>;
+  /** Retained for row compatibility; partner sharing always includes location metadata (FL-326). */
+  @sql.Column({ type: 'boolean', default: false })
+  shareLocation!: sql.Generated<boolean>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

@@ -1,10 +1,5 @@
 <script lang="ts">
-  /**
-   * Server & updates › Maps & places (FL-368, after the approved prototype
-   * `settings-v2/server/server-updates.jsx`): the two switches on the page itself, each saying what
-   * it does and what turning it off costs, and the map's look as one choice. The two long style
-   * addresses stay behind Advanced and can only be typed once "Custom" is chosen.
-   */
+  import { t } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
@@ -17,114 +12,141 @@
   import { helpLinks } from '$lib/frameleaf/help-links.svelte';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { t } from 'svelte-i18n';
 
-  const disabled = $derived(featureFlagsManager.value.configFile);
-  const settingsDraft = requireSystemConfigDraft();
-  const map = $derived(settingsDraft.draft.map);
-  const standard = $derived(settingsDraft.defaults.map);
+  const draftStore = requireSystemConfigDraft();
+  const isLocked = $derived(featureFlagsManager.value.configFile);
+  const mapDraft = $derived(draftStore.draft.map);
+  const defaultMapConfig = $derived(draftStore.defaults.map);
+  const geocodingConfig = $derived(draftStore.draft.reverseGeocoding);
+  const reverseGeocodingDocHref = $derived(helpLinks.docs('features/reverse-geocoding'));
 
-  // FL-135: this installation's documentation, or no link at all
-  const geocodingDocs = $derived(helpLinks.docs('features/reverse-geocoding'));
+  let customModeSelected = $state(false);
 
-  /** "Custom" is chosen, or the saved addresses are already not the standard map's. */
-  let chosenCustom = $state(false);
-  const differs = $derived(map.lightStyle !== standard.lightStyle || map.darkStyle !== standard.darkStyle);
-  const custom = $derived(chosenCustom || differs);
-  const useStandard = () => {
-    chosenCustom = false;
-    map.lightStyle = standard.lightStyle;
-    map.darkStyle = standard.darkStyle;
-  };
+  const hasCustomStyleUrls = $derived(
+    mapDraft.lightStyle !== defaultMapConfig.lightStyle || mapDraft.darkStyle !== defaultMapConfig.darkStyle,
+  );
+  const usingCustomStyle = $derived(customModeSelected || hasCustomStyleUrls);
+  const styleFieldsDisabled = $derived(isLocked || !mapDraft.enabled || !usingCustomStyle);
+
+  const mapLookChoices = $derived([
+    { value: 'standard', label: $t('frameleaf_server_maps_standard') },
+    { value: 'custom', label: $t('frameleaf_server_maps_custom') },
+  ]);
+
+  function restoreStandardStyles() {
+    customModeSelected = false;
+    draftStore.draft.map.lightStyle = defaultMapConfig.lightStyle;
+    draftStore.draft.map.darkStyle = defaultMapConfig.darkStyle;
+  }
+
+  function handleLookSelection(mode: string) {
+    if (mode === 'custom') {
+      customModeSelected = true;
+      return;
+    }
+    restoreStandardStyles();
+  }
 </script>
 
 <KitPage>
   <Section title={$t('frameleaf_server_maps_together')}>
     <Row
       label={$t('frameleaf_server_maps_show')}
-      help={map.enabled ? $t('frameleaf_server_maps_show_on') : $t('frameleaf_server_maps_show_off')}
+      help={mapDraft.enabled ? $t('frameleaf_server_maps_show_on') : $t('frameleaf_server_maps_show_off')}
     >
       <Switch
         label={$t('frameleaf_server_maps_show')}
-        checked={map.enabled}
-        held={disabled}
-        onChange={(value) => (settingsDraft.draft.map.enabled = value)}
+        checked={mapDraft.enabled}
+        held={isLocked}
+        onChange={(enabled) => {
+          draftStore.draft.map.enabled = enabled;
+        }}
       />
     </Row>
+
     <Row
       label={$t('frameleaf_server_maps_name')}
-      help={settingsDraft.draft.reverseGeocoding.enabled
-        ? $t('frameleaf_server_maps_name_on')
-        : $t('frameleaf_server_maps_name_off')}
-      link={geocodingDocs
-        ? { text: $t('frameleaf_server_maps_name_more'), href: geocodingDocs, external: true }
+      help={geocodingConfig.enabled ? $t('frameleaf_server_maps_name_on') : $t('frameleaf_server_maps_name_off')}
+      link={reverseGeocodingDocHref
+        ? { text: $t('frameleaf_server_maps_name_more'), href: reverseGeocodingDocHref, external: true }
         : undefined}
     >
       <Switch
         label={$t('frameleaf_server_maps_name')}
-        checked={settingsDraft.draft.reverseGeocoding.enabled}
-        held={disabled}
-        onChange={(value) => (settingsDraft.draft.reverseGeocoding.enabled = value)}
+        checked={geocodingConfig.enabled}
+        held={isLocked}
+        onChange={(enabled) => {
+          draftStore.draft.reverseGeocoding.enabled = enabled;
+        }}
       />
     </Row>
+
     <Row
       label={$t('frameleaf_server_maps_look')}
-      help={custom ? $t('frameleaf_server_maps_look_custom') : $t('frameleaf_server_maps_look_standard')}
+      help={usingCustomStyle ? $t('frameleaf_server_maps_look_custom') : $t('frameleaf_server_maps_look_standard')}
     >
-      {#if map.enabled}
+      {#if mapDraft.enabled}
         <SegmentedControl
           label={$t('frameleaf_server_maps_look')}
-          options={[
-            { value: 'standard', label: $t('frameleaf_server_maps_standard') },
-            { value: 'custom', label: $t('frameleaf_server_maps_custom') },
-          ]}
-          value={custom ? 'custom' : 'standard'}
-          {disabled}
-          onChange={(value) => (value === 'custom' ? (chosenCustom = true) : useStandard())}
+          options={mapLookChoices}
+          value={usingCustomStyle ? 'custom' : 'standard'}
+          disabled={isLocked}
+          onChange={handleLookSelection}
         />
       {:else}
-        <span class="value">{$t('frameleaf_server_maps_is_off')}</span>
+        <span class="status-muted">{$t('frameleaf_server_maps_is_off')}</span>
       {/if}
     </Row>
-    <Advanced summary={$t('frameleaf_server_maps_advanced')} open={custom}>
-      <p class="hint">{$t('frameleaf_server_maps_style_about')}</p>
+
+    <Advanced summary={$t('frameleaf_server_maps_advanced')} open={usingCustomStyle}>
+      <p class="style-note">{$t('frameleaf_server_maps_style_about')}</p>
+
       <Row label={$t('frameleaf_server_maps_style_light')}>
         <Field
           wide
           type="url"
           label={$t('frameleaf_server_maps_style_light')}
-          value={map.lightStyle}
-          disabled={disabled || !map.enabled || !custom}
-          onChange={(value) => (settingsDraft.draft.map.lightStyle = value)}
+          value={mapDraft.lightStyle}
+          disabled={styleFieldsDisabled}
+          onChange={(urlValue) => {
+            draftStore.draft.map.lightStyle = urlValue;
+          }}
         />
       </Row>
+
       <Row label={$t('frameleaf_server_maps_style_dark')}>
         <Field
           wide
           type="url"
           label={$t('frameleaf_server_maps_style_dark')}
-          value={map.darkStyle}
-          disabled={disabled || !map.enabled || !custom}
-          onChange={(value) => (settingsDraft.draft.map.darkStyle = value)}
+          value={mapDraft.darkStyle}
+          disabled={styleFieldsDisabled}
+          onChange={(urlValue) => {
+            draftStore.draft.map.darkStyle = urlValue;
+          }}
         />
       </Row>
-      {#if custom}
+
+      {#if usingCustomStyle}
         <Row label={$t('frameleaf_server_maps_back')} help={$t('frameleaf_server_maps_back_help')}>
-          <Button {disabled} onclick={useStandard}>{$t('frameleaf_server_maps_back_action')}</Button>
+          <Button disabled={isLocked} onclick={restoreStandardStyles}>
+            {$t('frameleaf_server_maps_back_action')}
+          </Button>
         </Row>
       {/if}
     </Advanced>
   </Section>
 
-  <SettingActions keys={['map', 'reverseGeocoding']} {disabled} />
+  <SettingActions keys={['map', 'reverseGeocoding']} disabled={isLocked} />
 </KitPage>
 
 <style>
-  .value {
+  .status-muted {
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
   }
-  .hint {
+
+  .style-note {
     max-width: 640px;
     margin: 0;
     padding-bottom: var(--fl-space-4);

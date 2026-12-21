@@ -19,14 +19,14 @@ test("version preparation updates the application together, preserves import his
     ])
       write(name, 'name = "frameleaf-ml"\nversion = "3.2.0"\n');
     write(
-      "open-api/immich-openapi-specs.json",
+      "open-api/frameleaf-openapi.json",
       JSON.stringify({
         info: { title: "Frameleaf", version: "3.2.0" },
         history: "v3.2.0",
       }),
     );
     write(
-      "packages/sdk/src/fetch-client.ts",
+      "packages/sdk/src/generated/index.ts",
       "/**\n * Frameleaf\n * 3.2.0\n */\n",
     );
     setVersion(root, "1.0.0");
@@ -34,7 +34,7 @@ test("version preparation updates the application together, preserves import his
     assert.equal(
       fs
         .readFileSync(
-          path.join(root, "open-api/immich-openapi-specs.json"),
+          path.join(root, "open-api/frameleaf-openapi.json"),
           "utf8",
         )
         .endsWith("\n"),
@@ -48,7 +48,7 @@ test("version preparation updates the application together, preserves import his
     );
     assert.equal(
       JSON.parse(
-        fs.readFileSync(path.join(root, "open-api/immich-openapi-specs.json")),
+        fs.readFileSync(path.join(root, "open-api/frameleaf-openapi.json")),
       ).history,
       "v3.2.0",
     );

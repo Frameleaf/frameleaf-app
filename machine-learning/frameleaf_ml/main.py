@@ -66,7 +66,6 @@ from frameleaf_ml.models.voice_cleanup import (
 from frameleaf_ml.sessions.ort import flush_denormals
 
 from .config import PreloadModelData, log, model_source, settings
-from .env_aliases import read_env
 from .hardware_report import container_report
 from .inference_executor import InferenceBusy, InferenceExecutor
 from .metrics import InferenceMetrics, metrics_enabled, private_scraper
@@ -78,7 +77,6 @@ from .schemas import (
     InferenceEntries,
     InferenceEntry,
     InferenceResponse,
-    ModelFormat,
     ModelIdentity,
     ModelTask,
     ModelType,
@@ -358,12 +356,10 @@ class BearerAuthMiddleware:
         self._expected_bytes: bytes | None = expected_token.encode("utf-8") if expected_token else None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        # No token configured -> auth disabled; serve every request. This is the
-        # default for local / same-LAN deployments — upstream Immich ships the ML
-        # service without authentication. A token is only present when something
-        # sets FRAMELEAF_ML_AUTH_TOKEN, e.g. a LAN worker reached through a proxy,
-        # whose endpoint may be exposed beyond this host and must stay authenticated.
-        # Non-HTTP scopes (lifespan, websocket) also pass straight through.
+        # When FRAMELEAF_ML_AUTH_TOKEN is unset, bearer auth is disabled so trusted
+        # local and loopback deployments work without extra configuration. Setting a
+        # token enables enforcement for workers reachable across a LAN or reverse
+        # proxy. Non-HTTP scopes (lifespan, websocket) always pass through.
         if self._expected_bytes is None or scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -389,13 +385,12 @@ class BearerAuthMiddleware:
         await self.app(scope, receive, send)
 
 
-_expected_token = read_env(os.environ, "FRAMELEAF_ML_AUTH_TOKEN").strip() or None
+_expected_token = os.environ.get("FRAMELEAF_ML_AUTH_TOKEN", "").strip() or None
 
-# Startup banner so the auth state is visible in worker logs — a single log
-# line is easy to miss when gunicorn boots, so the banner mirrors other Immich
-# startup output. Bearer auth is enforced only when a token is set (e.g. a LAN
-# worker configured with one); otherwise the service is open, matching upstream
-# Immich, which ships the ML service without authentication.
+# Log a prominent startup banner so operators can immediately confirm whether
+# bearer authentication is active in gunicorn worker logs. Enforcement is opt-in
+# via FRAMELEAF_ML_AUTH_TOKEN (for example on remote or LAN-exposed workers),
+# while unconfigured local deployments remain open on the internal network.
 _auth_state = (
     "ENABLED  (bearer token required for /predict)"
     if _expected_token
@@ -1681,18 +1676,7 @@ async def load(model: InferenceModel) -> InferenceModel:
                 if model.load_attempts > 1:
                     model.load_retry_at = time.monotonic() + 30.0
                     raise HTTPException(500, f"Failed to load model '{model.model_name}'")
-                try:
-                    model.load()
-                except FileNotFoundError as error:
-                    if model.model_format == ModelFormat.ONNX:
-                        raise
-                    log.warning(
-                        f"{model.model_format.upper()} is available, "
-                        f"but model '{model.model_name}' does not support it.",
-                        exc_info=error,
-                    )
-                    model.model_format = ModelFormat.ONNX
-                    model.load()
+                model.load()
                 return model
 
             try:

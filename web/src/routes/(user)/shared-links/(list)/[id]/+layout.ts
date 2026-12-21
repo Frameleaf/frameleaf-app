@@ -4,26 +4,25 @@ import { UUID_REGEX } from '$lib/constants';
 import { Route } from '$lib/route';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
-import type { LayoutLoad } from './$types';
+import type { LayoutLoad as SharedLinkDetailLoad } from './$types';
 
-export const load = (async ({ params, url }) => {
-  await authenticate(url);
+export const load: SharedLinkDetailLoad = async (event) => {
+  await authenticate(event.url);
 
-  if (!UUID_REGEX.test(params.id)) {
+  const linkId = event.params.id;
+  if (!UUID_REGEX.test(linkId)) {
     redirect(307, Route.sharedLinks());
   }
 
-  const [sharedLink] = await getAllSharedLinks({ id: params.id });
-  if (!sharedLink) {
+  const matchedLinks = await getAllSharedLinks({ id: linkId });
+  const targetLink = matchedLinks[0];
+  if (!targetLink) {
     redirect(307, Route.sharedLinks());
   }
 
-  const $t = await getFormatter();
-
+  const translate = await getFormatter();
   return {
-    sharedLink,
-    meta: {
-      title: $t('shared_links'),
-    },
+    sharedLink: targetLink,
+    meta: { title: translate('shared_links') },
   };
-}) satisfies LayoutLoad;
+};

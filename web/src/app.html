@@ -1,32 +1,21 @@
 <!doctype html>
 <html class="dark" lang="en">
   <head>
-    <!--
-      CLD-004: /link can be opened with a one-time licence link code (or, from an old link, a key) in
-      its address. Until the page has taken it out, no request sends that address on as a referrer;
-      the page restores the default policy once the address is clean (routes/link/+page.svelte).
-    -->
+    <!-- CLD-004: withhold the referrer on /link until the page strips any one-time license code from the URL. -->
     <script>
       if (/\/link\/?$/.test(location.pathname)) {
-        const referrer = document.createElement('meta');
-        referrer.name = 'referrer';
-        referrer.content = 'no-referrer';
-        referrer.id = 'link-referrer-policy';
-        document.head.append(referrer);
+        const meta = document.createElement('meta');
+        meta.name = 'referrer';
+        meta.content = 'no-referrer';
+        meta.id = 'link-referrer-policy';
+        document.head.append(meta);
       }
     </script>
-    <!-- (used for SSR) -->
     <!-- metadata:tags -->
 
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!--
-      FL-135: favicon.svg is a verbatim copy of design/frameleaf/brand-kit/frameleaf-symbol.svg
-      (sha256 beaa5788267b8eb34167dc89c13df024b33f8c02bc4914f9ac5453f10393e7b2, matching the brand
-      kit manifest). It comes first so SVG-capable browsers use the authorized Frameleaf mark. The
-      .ico/.png fallbacks below are rendered from the same brand kit (never hand-redrawn) by
-      scripts/frameleaf-logo-exports.mjs, with provenance in design/frameleaf/derivatives/exports.json.
-    -->
+    <!-- FL-135: Frameleaf brand-kit favicon mark and rendered raster fallbacks. -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
@@ -35,86 +24,91 @@
     <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
     <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-icon-180.png" />
-    <!-- FL-983: "Use system font" applies before first paint and skips loading the bundled font. -->
+
+    <!-- FL-983: apply the system-font preference before first paint and skip preloading the bundled font. -->
     <script>
       (() => {
-        let systemFont = false;
+        let useSystemFont = false;
         try {
-          systemFont = localStorage.getItem('frameleaf-system-font') === 'true';
+          useSystemFont = localStorage.getItem('frameleaf-system-font') === 'true';
         } catch {
-          // Blocked storage keeps the default font.
+          // Storage blocked: keep the default bundled font.
         }
-        if (systemFont) {
+        if (useSystemFont) {
           document.documentElement.dataset.font = 'system';
           return;
         }
-        const font = document.createElement('link');
-        font.rel = 'preload';
-        font.as = 'font';
-        font.type = 'font/ttf';
-        font.href = '%app.font%';
-        font.crossOrigin = 'anonymous';
-        document.head.append(font);
+        const preload = document.createElement('link');
+        preload.rel = 'preload';
+        preload.as = 'font';
+        preload.type = 'font/ttf';
+        preload.href = '%app.font%';
+        preload.crossOrigin = 'anonymous';
+        document.head.append(preload);
       })();
     </script>
 
-    <!--
-      The browser chrome colour: the dark canvas by default (template index.html:9), switched to the
-      light canvas below before first paint, and kept in step with the app theme by
-      $lib/frameleaf/theme-color.ts afterwards.
-    -->
+    <!-- Default dark chrome color; synchronized to light before first paint when needed. -->
     <meta name="theme-color" content="#101416" />
     <script>
-      try {
-        let saved;
-        let legacy = false;
+      (() => {
         try {
-          saved = localStorage.getItem('frameleaf-ui-theme');
-          if (saved === null) {
-            saved = localStorage.getItem('immich-ui-theme');
-            legacy = saved !== null;
-          }
-        } catch {
-          // Blocked storage still follows the device theme.
-        }
-        let value;
-        try {
-          value = JSON.parse(saved);
-        } catch {
-          // Invalid saved preferences fall back to the device theme.
-        }
-        if (value && typeof value === 'object') value = value.system ? 'system' : value.value;
-        const preference = value === 'dark' || value === 'light' ? value : 'system';
-        if (legacy) {
+          let raw = null;
+          let migratedFrom = null;
           try {
-            localStorage.setItem('frameleaf-ui-theme', JSON.stringify(preference));
-            localStorage.removeItem('immich-ui-theme');
+            raw = localStorage.getItem('frameleaf-ui-theme');
+            if (raw === null) {
+              const previous = localStorage.getItem('immich-ui-theme');
+              if (previous !== null) {
+                raw = previous;
+                migratedFrom = 'immich-ui-theme';
+              }
+            }
           } catch {
-            // Preserve the previous choice if migration cannot be saved.
+            // Storage blocked: follow OS preference.
           }
+
+          let parsed;
+          try {
+            parsed = raw === null ? undefined : JSON.parse(raw);
+          } catch {
+            parsed = undefined;
+          }
+          if (parsed && typeof parsed === 'object') {
+            parsed = parsed.system ? 'system' : parsed.value;
+          }
+          const choice = parsed === 'dark' || parsed === 'light' ? parsed : 'system';
+
+          if (migratedFrom) {
+            try {
+              localStorage.setItem('frameleaf-ui-theme', JSON.stringify(choice));
+              localStorage.removeItem(migratedFrom);
+            } catch {
+              // Ignore write failure when storage is read-only.
+            }
+          }
+
+          const systemDark = globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = choice === 'dark' || (choice === 'system' && systemDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.classList.toggle('light', !isDark);
+          if (!isDark) {
+            document.querySelector('meta[name="theme-color"]:not([media])')?.setAttribute('content', '#f3f5f6');
+          }
+        } catch {
+          // Keep default dark shell if early theme bootstrap fails.
         }
-        const prefersDark = globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
-        const dark = preference === 'dark' || (preference === 'system' && prefersDark);
-        document.documentElement.classList.toggle('dark', dark);
-        document.documentElement.classList.toggle('light', !dark);
-        if (!dark) {
-          document.querySelector('meta[name="theme-color"]:not([media])')?.setAttribute('content', '#f3f5f6');
-        }
-      } catch {
-        // noop
-      }
+      })();
     </script>
 
     %sveltekit.head%
 
     <style>
-      /* prevent FOUC */
       html {
-        height: 100%;
         width: 100%;
+        height: 100%;
       }
 
-      /* The canvas of each theme (brand-tokens.json), so the first paint is already Frameleaf. */
       html.dark {
         background-color: #101416;
       }
@@ -123,8 +117,8 @@
         background-color: #f3f5f6;
       }
 
-      body,
-      html {
+      html,
+      body {
         margin: 0;
         padding: 0;
       }
@@ -135,7 +129,6 @@
         }
       }
 
-      /* The loading mark never spins: a logo is not a spinner. It fades in and holds still. */
       @keyframes stencilFade {
         from {
           opacity: 0;
@@ -146,10 +139,7 @@
         --stencil-width: 64px;
         display: flex;
         width: var(--stencil-width);
-        margin-left: auto;
-        margin-right: auto;
-        margin-top: calc(50vh - var(--stencil-width) / 2);
-        margin-bottom: 100vh;
+        margin: calc(50vh - var(--stencil-width) / 2) auto 100vh;
         place-items: center;
         justify-content: center;
         visibility: hidden;
@@ -172,15 +162,10 @@
   </head>
 
   <body class="bg-light text-dark">
-    <noscript style="position: absolute; top: 0px; z-index: 1000; color: black; background-color: white">
+    <noscript style="position: absolute; top: 0; z-index: 1000; color: black; background-color: white">
       To use Frameleaf, you must enable JavaScript or use a JavaScript compatible browser.
     </noscript>
-    <!--
-      FL-135: the loading mark is design/frameleaf/brand-kit/frameleaf-symbol.svg, inlined verbatim
-      (sha256 beaa5788267b8eb34167dc89c13df024b33f8c02bc4914f9ac5453f10393e7b2) so it can show
-      before any stylesheet or script has loaded, without an extra network request. It replaces the original
-      Immich loading mark; the artwork itself is untouched, only embedded.
-    -->
+    <!-- FL-135: inline Frameleaf symbol artwork for zero-request pre-hydration display. -->
     <div id="stencil">
       <svg
         xmlns="http://www.w3.org/2000/svg"

@@ -1,13 +1,13 @@
 <script lang="ts">
-  import BrokenAsset from '$lib/components/assets/BrokenAsset.svelte';
-  import Image from '$lib/components/Image.svelte';
-  import { isPendingPlaceholder } from '$lib/utils/pending-placeholder';
   import { Icon } from '@frameleaf/ui';
   import { mdiEyeOffOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import type { ClassValue } from 'svelte/elements';
+  import BrokenAsset from '$lib/components/assets/BrokenAsset.svelte';
+  import Image from '$lib/components/Image.svelte';
+  import { isPendingPlaceholder } from '$lib/utils/pending-placeholder';
 
-  interface Props {
+  type ImageThumbnailProps = {
     url: string;
     altText: string | undefined;
     title?: string | null;
@@ -22,16 +22,18 @@
     hiddenIconClass?: string;
     class?: ClassValue;
     brokenAssetClass?: ClassValue;
-    /** What the tile says when the picture can't be shown; "Error loading image" unless given. */
+    /** Custom label shown inside the broken-tile fallback when provided. */
     brokenLabel?: string;
-    /**
-     * FL-1409: the photo is still waiting for its thumbnail. Until it loads the tile is a calm, slowly moving
-     * placeholder, never the broken-image tile, and it asks for the picture again by itself.
-     */
+    /** Shows a calm shimmer placeholder and retries periodically while the thumbnail is being generated. */
     pending?: boolean;
     preload?: boolean;
     onComplete?: ((errored: boolean) => void) | undefined;
-  }
+  };
+
+  const PENDING_RETRY_INTERVAL_MS = 30_000;
+  const BACKOFF_INITIAL_MS = 1000;
+  const BACKOFF_CAP_MS = 30_000;
+  const MAX_PLACEHOLDER_PROBES = 35;
 
   let {
     url,
@@ -47,139 +49,133 @@
     highlighted = false,
     hiddenIconClass = 'text-white',
     onComplete = undefined,
-    class: imageClass = '',
+    class: extraClass = '',
     brokenAssetClass = '',
     brokenLabel = undefined,
     pending = false,
     preload = true,
-  }: Props = $props();
+  }: ImageThumbnailProps = $props();
 
-  /** A photo that is getting ready is asked for again this often. */
-  const PENDING_RETRY_MS = 30_000;
-  /**
-   * FL-980: a library that makes previews when first viewed answers with a placeholder while it makes one.
-   * The tile is a plain square meanwhile and asks again after 1, 2, 4, 8, 16 and then every 30 seconds, for
-   * about 15 minutes; scrolling back to it starts again. The server calls a visitor's new photo "getting ready"
-   * for as long (`JUST_ADDED_MS`), so one that can't be shown ends up saying so (FL-2120).
-   */
-  const WAIT_FIRST_MS = 1000;
-  const WAIT_MAX_MS = 30_000;
-  const WAIT_TRIES = 35;
+  let loadState = $state<'loading' | 'loaded' | 'error'>('loading');
+  let retryAttempt = $state(0);
+  let awaitingPreview = $state(false);
+  let probeCount = $state(0);
 
-  let phase = $state<'loading' | 'loaded' | 'error'>('loading');
-  let attempt = $state(0);
-  let waiting = $state(false);
-  let waits = $state(0);
   $effect(() => {
     void url;
-    phase = 'loading';
-    attempt = 0;
-    waiting = false;
-    waits = 0;
+    loadState = 'loading';
+    retryAttempt = 0;
+    awaitingPreview = false;
+    probeCount = 0;
   });
-  // Its thumbnail may be ready by now: a new address, so the browser asks the server again.
-  const withRetry = (base: string, retry: number) =>
-    retry > 0 ? `${base}${base.includes('?') ? '&' : '?'}retry=${retry}` : base;
-  const source = $derived(withRetry(url, attempt));
 
-  // FL-980: behind the plain square, ask again off screen; the tile shows the picture once a real one comes back.
+  const appendRetryQuery = (baseUrl: string, count: number) =>
+    count > 0 ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}retry=${count}` : baseUrl;
+
+  const requestUrl = $derived(appendRetryQuery(url, retryAttempt));
+
+  // Poll off-screen with exponential backoff while the server responds with a lazy-generation placeholder.
   $effect(() => {
-    if (!waiting || waits >= WAIT_TRIES) {
+    if (!awaitingPreview || probeCount >= MAX_PLACEHOLDER_PROBES) {
       return;
     }
-    const stop = new AbortController();
-    let probe: HTMLImageElement | undefined;
-    const timer = setTimeout(
-      () => {
-        const next = attempt + 1;
-        // The browser's image, not this file's Image component.
-        const asked = new globalThis.Image();
-        probe = asked;
-        asked.addEventListener(
-          'load',
-          () => {
-            attempt = next;
-            if (isPendingPlaceholder(asked)) {
-              waits += 1;
-            } else {
-              waiting = false;
-              phase = 'loading';
-            }
-          },
-          { signal: stop.signal },
-        );
-        // Not a picture any more: the tile asks once more itself and shows what that gives.
-        asked.addEventListener(
-          'error',
-          () => {
-            attempt = next;
-            waiting = false;
-            phase = 'loading';
-          },
-          { signal: stop.signal },
-        );
-        asked.src = withRetry(url, next);
-      },
-      Math.min(WAIT_FIRST_MS * 2 ** waits, WAIT_MAX_MS),
-    );
+
+    const controller = new AbortController();
+    let probeImage: HTMLImageElement | undefined;
+    const delayMs = Math.min(BACKOFF_INITIAL_MS * 2 ** probeCount, BACKOFF_CAP_MS);
+
+    const timerId = setTimeout(() => {
+      const nextRetry = retryAttempt + 1;
+      const probe = new globalThis.Image();
+      probeImage = probe;
+
+      probe.addEventListener(
+        'load',
+        () => {
+          retryAttempt = nextRetry;
+          if (isPendingPlaceholder(probe)) {
+            probeCount += 1;
+          } else {
+            awaitingPreview = false;
+            loadState = 'loading';
+          }
+        },
+        { signal: controller.signal },
+      );
+
+      probe.addEventListener(
+        'error',
+        () => {
+          retryAttempt = nextRetry;
+          awaitingPreview = false;
+          loadState = 'loading';
+        },
+        { signal: controller.signal },
+      );
+
+      probe.src = appendRetryQuery(url, nextRetry);
+    }, delayMs);
+
     return () => {
-      // Gone from the screen, or answered: nothing more from this one.
-      clearTimeout(timer);
-      stop.abort();
-      probe?.removeAttribute('src');
+      clearTimeout(timerId);
+      controller.abort();
+      probeImage?.removeAttribute('src');
     };
   });
+
   $effect(() => {
-    if (phase !== 'error' || !pending) {
+    if (loadState !== 'error' || !pending) {
       return;
     }
-    const timer = setTimeout(() => {
-      attempt += 1;
-      phase = 'loading';
-    }, PENDING_RETRY_MS);
-    return () => clearTimeout(timer);
+
+    const timerId = setTimeout(() => {
+      retryAttempt += 1;
+      loadState = 'loading';
+    }, PENDING_RETRY_INTERVAL_MS);
+
+    return () => clearTimeout(timerId);
   });
 
-  const setLoaded = () => {
-    phase = 'loaded';
+  const handleLoadSuccess = () => {
+    loadState = 'loaded';
     onComplete?.(false);
   };
 
-  const setErrored = () => {
-    phase = 'error';
+  const handleLoadFailure = () => {
+    loadState = 'error';
     onComplete?.(true);
   };
 
-  let sharedClasses = $derived([
+  const frameClasses = $derived([
     curve && 'rounded-xl',
     circle && 'rounded-full',
     shadow && 'shadow-lg',
     (circle || !heightStyle) && 'aspect-square',
-    border && 'border-3 border-immich-dark-primary/80 hover:border-immich-primary',
+    border && 'border-3 border-primary/80 hover:border-primary',
     'transition-shadow duration-150',
-    highlighted && 'ring-4 ring-immich-primary dark:ring-immich-dark-primary',
+    highlighted && 'ring-4 ring-primary',
     hidden && 'grayscale-50 opacity-50',
   ]);
 
-  let style = $derived(`width: ${widthStyle}; height: ${heightStyle ?? ''};`);
+  const inlineDimensions = $derived(`width: ${widthStyle}; height: ${heightStyle ?? ''};`);
 </script>
 
-{#if phase === 'error' && pending}
+{#if loadState === 'error' && pending}
   <span
     data-thumbnail-pending
-    class={['fl-thumb-pending', sharedClasses, imageClass, brokenAssetClass]}
+    class={['fl-thumb-pending', frameClasses, extraClass, brokenAssetClass]}
     style:display="block"
     style:width={widthStyle}
     style:height={heightStyle}
     role="img"
     aria-label={$t('frameleaf_thumbnail_pending')}
   ></span>
-{:else if phase === 'error'}
-  <BrokenAsset class={[sharedClasses, brokenAssetClass]} width={widthStyle} height={heightStyle} label={brokenLabel} />
-{:else if waiting}
+{:else if loadState === 'error'}
+  <BrokenAsset class={[frameClasses, brokenAssetClass]} width={widthStyle} height={heightStyle} label={brokenLabel} />
+{:else if awaitingPreview}
   <span
     data-thumbnail-waiting
-    class={['fl-thumb-waiting', sharedClasses, imageClass]}
+    class={['fl-thumb-waiting', frameClasses, extraClass]}
     style:display="block"
     style:width={widthStyle}
     style:height={heightStyle}
@@ -188,18 +184,18 @@
   ></span>
 {:else}
   <Image
-    src={source}
-    onLoad={setLoaded}
-    onError={setErrored}
-    onPending={() => (waiting = true)}
+    src={requestUrl}
+    onLoad={handleLoadSuccess}
+    onError={handleLoadFailure}
+    onPending={() => (awaitingPreview = true)}
     class={[
       'object-cover',
-      pending && phase === 'loading' ? 'fl-thumb-pending' : 'bg-gray-300 dark:bg-gray-700',
-      sharedClasses,
-      imageClass,
+      pending && loadState === 'loading' ? 'fl-thumb-pending' : 'bg-gray-300 dark:bg-gray-700',
+      frameClasses,
+      extraClass,
     ]}
-    {style}
-    alt={phase === 'loaded' ? altText : ''}
+    style={inlineDimensions}
+    alt={loadState === 'loaded' ? altText : ''}
     draggable={false}
     title={title ?? undefined}
     loading={preload ? 'eager' : 'lazy'}
@@ -208,16 +204,11 @@
 
 {#if hidden}
   <div class="absolute inset-s-1/2 top-1/2 translate-[-50%] transform">
-    <!-- TODO fix `title` type -->
     <Icon title={title ?? undefined} icon={mdiEyeOffOutline} size="2em" class={hiddenIconClass} />
   </div>
 {/if}
 
 <style>
-  /*
-   * FL-1409 (prototype messy-1110.css `.at-pending`): a photo that is getting ready. The tile's own fill with a
-   * slow band of light across it; still under reduced motion. Global: the loading <img> is Image.svelte's element.
-   */
   :global(.fl-thumb-pending) {
     background: linear-gradient(
         100deg,
@@ -228,16 +219,18 @@
       0 0 / 220% 100% var(--fl-panel, rgb(127 127 127 / 0.12));
     animation: fl-thumb-pending 1.8s linear infinite;
   }
+
   @keyframes -global-fl-thumb-pending {
     to {
       background-position: -220% 0;
     }
   }
-  /* FL-980 (prototype library.css `.lib-lazy-wait`): waiting for a first-view preview, a plain square. */
+
   :global(.fl-thumb-waiting) {
     background: var(--fl-panel, rgb(127 127 127 / 0.12));
     border: 1px solid var(--fl-border, rgb(127 127 127 / 0.3));
   }
+
   @media (prefers-reduced-motion: reduce) {
     :global(.fl-thumb-pending) {
       animation: none;

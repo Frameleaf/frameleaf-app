@@ -1,17 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { QueueJobRow } from 'src/repositories/job.repository.js';
-import type { ConcurrentQueueName, JobItem } from 'src/types.js';
-import { OnEvent } from 'src/decorators.js';
-import { SystemConfig } from 'src/dtos/config.dto.js';
-import {
-  QueueResponseLegacyDto,
-  QueuesResponseLegacyDto,
-  mapQueueLegacy,
-  mapQueuesLegacy,
-} from 'src/dtos/queue-legacy.dto.js';
-import {
+import type { SystemConfig } from 'src/dtos/config.dto.js';
+import type { QueueResponseLegacyDto, QueuesResponseLegacyDto } from 'src/dtos/queue-legacy.dto.js';
+import type {
   QueueCommandDto,
   QueueDeleteDto,
   QueueJobResponseDto,
@@ -25,6 +16,11 @@ import {
   QueueRunOneDto,
   QueueUpdateDto,
 } from 'src/dtos/queue.dto.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { QueueJobRow } from 'src/repositories/job.repository.js';
+import type { ConcurrentQueueName, JobItem } from 'src/types.js';
+import { OnEvent } from 'src/decorators.js';
+import { mapQueueLegacy, mapQueuesLegacy } from 'src/dtos/queue-legacy.dto.js';
 import {
   AssetType,
   BootstrapEventPriority,
@@ -44,20 +40,6 @@ import {
 } from 'src/enum.js';
 import { publishJobResult } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
-
-/** The tasks that can run on one photo or video, and the job each queues for it. */
-const RUN_ONE_JOBS: Partial<Record<QueueName, JobName>> = {
-  [QueueName.ThumbnailGeneration]: JobName.AssetGenerateThumbnails,
-  [QueueName.MetadataExtraction]: JobName.AssetExtractMetadata,
-  [QueueName.FaceDetection]: JobName.AssetDetectFaces,
-  [QueueName.Ocr]: JobName.Ocr,
-  [QueueName.VideoConversion]: JobName.AssetEncodeVideo,
-  // Library care's "Redo one…" and "Check one photo…" (approved design, 2026-11-04).
-  [QueueName.SmartSearch]: JobName.SmartSearch,
-  [QueueName.DuplicateDetection]: JobName.AssetDetectDuplicates,
-  [QueueName.ImageDescription]: JobName.ImageDescription,
-  [QueueName.NsfwDetection]: JobName.NsfwDetection,
-};
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import {
@@ -73,15 +55,36 @@ import { overnightCron } from 'src/utils/overnight.js';
 import { ScheduleLock } from 'src/utils/schedule-lock.js';
 import { unfinishedProcessing } from 'src/utils/unfinished-processing.js';
 
-/**
- * Recognising people runs this many faces at once (within the server's total). Creating a person stays one at a time
- * per cluster group (`PersonRepository.lockPersonCreation`), so parallel faces never start two people for one.
- */
-// ponytail: fixed, no setting; add job.facialRecognition.concurrency to Settings if someone needs to tune it
+type MachineLearningConfig = SystemConfig['machineLearning'];
+
+/** Fixed concurrency for facial recognition; person creation itself serializes per cluster group. */
 const FACIAL_RECOGNITION_CONCURRENCY = 4;
 
-/** FL-71: the machine-learning workload whose routed destination runs a queue's jobs. */
-const QUEUE_ML_WORKLOADS: Partial<Record<QueueName, MlWorkload>> = {
+/** Maximum concurrent queue count queries issued per poll batch. */
+const QUEUE_POLL_BATCH_SIZE = 4;
+
+const SINGLE_CONCURRENCY_QUEUES = new Set<QueueName>([
+  QueueName.FacialRecognition,
+  QueueName.StorageTemplateMigration,
+  QueueName.DuplicateDetection,
+  QueueName.BackupDatabase,
+]);
+
+/** Queues that support immediate single-asset execution and their corresponding job names. */
+const SINGLE_ITEM_JOBS: Partial<Record<QueueName, JobName>> = {
+  [QueueName.ThumbnailGeneration]: JobName.AssetGenerateThumbnails,
+  [QueueName.MetadataExtraction]: JobName.AssetExtractMetadata,
+  [QueueName.FaceDetection]: JobName.AssetDetectFaces,
+  [QueueName.Ocr]: JobName.Ocr,
+  [QueueName.VideoConversion]: JobName.AssetEncodeVideo,
+  [QueueName.SmartSearch]: JobName.SmartSearch,
+  [QueueName.DuplicateDetection]: JobName.AssetDetectDuplicates,
+  [QueueName.ImageDescription]: JobName.ImageDescription,
+  [QueueName.NsfwDetection]: JobName.NsfwDetection,
+};
+
+/** FL-71: maps ML-backed queues to the routed workload that executes their jobs. */
+const QUEUE_TO_ML_WORKLOAD: Partial<Record<QueueName, MlWorkload>> = {
   [QueueName.FaceDetection]: MlWorkload.Face,
   [QueueName.SmartSearch]: MlWorkload.Clip,
   [QueueName.Ocr]: MlWorkload.Ocr,
@@ -91,111 +94,169 @@ const QUEUE_ML_WORKLOADS: Partial<Record<QueueName, MlWorkload>> = {
   [QueueName.PetRecognition]: MlWorkload.PetRecognition,
 };
 
-type MachineLearning = SystemConfig['machineLearning'];
-/** FL-1486: the queues that do nothing while their feature is off (the web's `JOB_QUEUES` features). */
-export const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: MachineLearning) => boolean>> = {
+/** FL-1486: feature predicates indicating whether a queue's underlying capability is enabled. */
+export const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: MachineLearningConfig) => boolean>> = {
   [QueueName.FaceDetection]: isFacialRecognitionEnabled,
   [QueueName.FacialRecognition]: isFacialRecognitionEnabled,
   [QueueName.SmartSearch]: isSmartSearchEnabled,
   [QueueName.PetRecognition]: isSmartSearchEnabled,
   [QueueName.DuplicateDetection]: isDuplicateDetectionEnabled,
-  // FL-1044: videos are read for their people and chapters on the same queue
-  [QueueName.VideoDuplicateDetection]: (machineLearning) =>
-    isDuplicateDetectionEnabled(machineLearning) || isVideoUnderstandingEnabled(machineLearning),
+  // FL-1044: video duplicate detection and video understanding share this queue.
+  [QueueName.VideoDuplicateDetection]: (ml) => isDuplicateDetectionEnabled(ml) || isVideoUnderstandingEnabled(ml),
   [QueueName.Ocr]: isOcrEnabled,
   [QueueName.ImageDescription]: isImageDescriptionEnabled,
   [QueueName.NsfwDetection]: isNsfwDetectionEnabled,
-  [QueueName.ImageEnrichment]: (machineLearning) =>
-    isImageDescriptionEnabled(machineLearning) || isNsfwDetectionEnabled(machineLearning),
+  [QueueName.ImageEnrichment]: (ml) => isImageDescriptionEnabled(ml) || isNsfwDetectionEnabled(ml),
 };
 
-/** FL-1486: what each action may be used on. Missing and damaged files are Library care's; other is looked at. */
-const PROBLEM_ACTIONS: Record<QueueProblemActionDto['action'], QueueProblemActionDto['cause'][]> = {
+/** FL-1486: supported problem actions per failure cause. */
+const ALLOWED_PROBLEM_CAUSES: Record<QueueProblemActionDto['action'], readonly QueueProblemActionDto['cause'][]> = {
   retry: ['drive', 'writeDenied', 'mlUnavailable', 'tooLong', 'interrupted', 'connection', 'other'],
   stop: ['unsupported'],
 };
 
-/** Statuses whose job has been claimed by a worker, so its accounting names where it ran. */
-const RAN_STATUSES = new Set<QueueJobStatus>([QueueJobStatus.Active, QueueJobStatus.Complete, QueueJobStatus.Failed]);
+const CLAIMED_JOB_STATUSES = new Set<QueueJobStatus>([
+  QueueJobStatus.Active,
+  QueueJobStatus.Complete,
+  QueueJobStatus.Failed,
+]);
 
-const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const UUID_REGEX = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const SUBJECT_ID_KEYS = ['id', 'assetId', 'personId', 'libraryId', 'ownerId', 'userId'] as const;
 
-const workerKindOf = (kind: MlDestinationKind): QueueJobWorkerKind => {
-  switch (kind) {
-    case MlDestinationKind.Local: {
-      return QueueJobWorkerKind.Local;
-    }
-    case MlDestinationKind.Lan: {
-      return QueueJobWorkerKind.Lan;
-    }
-    default: {
-      return QueueJobWorkerKind.FrameleafCloud;
-    }
+const mapDestinationWorkerKind = (kind: MlDestinationKind): QueueJobWorkerKind => {
+  if (kind === MlDestinationKind.Local) {
+    return QueueJobWorkerKind.Local;
   }
+  if (kind === MlDestinationKind.Lan) {
+    return QueueJobWorkerKind.Lan;
+  }
+  return QueueJobWorkerKind.FrameleafCloud;
 };
 
-/** The ids a job's data names, in the order the owner lookup prefers them. */
-const subjectIdsOf = (data: Record<string, unknown> | undefined): string[] =>
-  ['id', 'assetId', 'personId', 'libraryId', 'ownerId', 'userId'].flatMap((key) => {
-    const value = data?.[key];
-    return typeof value === 'string' && UUID_PATTERN.test(value) ? [value.toLowerCase()] : [];
-  });
+const extractSubjectIds = (payload: Record<string, unknown> | undefined): string[] => {
+  if (!payload) {
+    return [];
+  }
 
-/** FL-363: the overnight schedule's start, on the days it runs. */
-const asNightlyTasksCron = (config: SystemConfig) => overnightCron(config.nightlyTasks);
+  const ids: string[] = [];
+  for (const field of SUBJECT_ID_KEYS) {
+    const candidate = payload[field];
+    if (typeof candidate === 'string' && UUID_REGEX.test(candidate)) {
+      ids.push(candidate.toLowerCase());
+    }
+  }
+  return ids;
+};
+
+const PARAMETERLESS_START_JOBS: Partial<
+  Record<QueueName, JobName.StorageTemplateMigration | JobName.FileMigrationQueueAll>
+> = {
+  [QueueName.StorageTemplateMigration]: JobName.StorageTemplateMigration,
+  [QueueName.Migration]: JobName.FileMigrationQueueAll,
+};
+
+const PROCESSING_START_JOBS: Partial<
+  Record<
+    QueueName,
+    | JobName.AssetEncodeVideoQueueAll
+    | JobName.SmartSearchQueueAll
+    | JobName.AssetExtractMetadataQueueAll
+    | JobName.AssetGenerateThumbnailsQueueAll
+    | JobName.AssetDetectFacesQueueAll
+    | JobName.OcrQueueAll
+  >
+> = {
+  [QueueName.VideoConversion]: JobName.AssetEncodeVideoQueueAll,
+  [QueueName.SmartSearch]: JobName.SmartSearchQueueAll,
+  [QueueName.MetadataExtraction]: JobName.AssetExtractMetadataQueueAll,
+  [QueueName.ThumbnailGeneration]: JobName.AssetGenerateThumbnailsQueueAll,
+  [QueueName.FaceDetection]: JobName.AssetDetectFacesQueueAll,
+  [QueueName.Ocr]: JobName.OcrQueueAll,
+};
+
+const FORCE_ONLY_START_JOBS: Partial<
+  Record<
+    QueueName,
+    | JobName.AssetDetectDuplicatesQueueAll
+    | JobName.AssetVideoFingerprintQueueAll
+    | JobName.SidecarQueueAll
+    | JobName.FacialRecognitionQueueAll
+    | JobName.LibraryScanQueueAll
+    | JobName.DatabaseBackup
+    | JobName.MediaHealthScanMissing
+  >
+> = {
+  [QueueName.DuplicateDetection]: JobName.AssetDetectDuplicatesQueueAll,
+  [QueueName.VideoDuplicateDetection]: JobName.AssetVideoFingerprintQueueAll,
+  [QueueName.Sidecar]: JobName.SidecarQueueAll,
+  [QueueName.FacialRecognition]: JobName.FacialRecognitionQueueAll,
+  [QueueName.Library]: JobName.LibraryScanQueueAll,
+  [QueueName.BackupDatabase]: JobName.DatabaseBackup,
+  [QueueName.MediaHealth]: JobName.MediaHealthScanMissing,
+};
+
+const isConcurrentQueueName = (name: QueueName): name is ConcurrentQueueName => !SINGLE_CONCURRENCY_QUEUES.has(name);
+
+const resolveQueueConcurrency = (name: QueueName, config: SystemConfig): number => {
+  if (isConcurrentQueueName(name)) {
+    return config.job[name].concurrency;
+  }
+  return name === QueueName.FacialRecognition ? FACIAL_RECOGNITION_CONCURRENCY : 1;
+};
 
 @Injectable()
 export class QueueService extends BaseService {
-  private services: (new (...args: any[]) => unknown)[] = [];
-  private nightlyJobs?: ScheduleLock<SystemConfig>;
+  private registeredServices: (new (...args: any[]) => unknown)[] = [];
+  private nightlySchedule?: ScheduleLock<SystemConfig>;
 
   @OnEvent({ name: 'ConfigInit' })
-  async onConfigInit({ newConfig: config }: ArgOf<'ConfigInit'>) {
-    this.jobRepository.setExecutionCapacity(config.job.capacity);
+  async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>): Promise<void> {
+    this.jobRepository.setExecutionCapacity(newConfig.job.capacity);
     if (this.worker === FrameleafWorker.Microservices) {
-      this.updateConcurrency(config);
+      this.applyWorkerConcurrency(newConfig);
       return;
     }
 
-    const schedule = new ScheduleLock<SystemConfig>({
+    const lock = new ScheduleLock<SystemConfig>({
       database: this.databaseRepository,
       logger: this.logger,
       lock: DatabaseLock.NightlyJobs,
-      setUp: (current) => {
-        const cronExpression = asNightlyTasksCron(current);
-        this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
+      setUp: (currentConfig) => {
+        const expression = overnightCron(currentConfig.nightlyTasks);
+        this.logger.debug(`Scheduling nightly jobs for ${expression}`);
         this.cronRepository.create({
           name: CronJob.NightlyJobs,
-          expression: cronExpression,
+          expression,
           start: true,
-          // FL-363: the tick starts an overnight run, which runs each step after the one before it
-          onTick: () => schedule.tick(() => this.jobRepository.queue({ name: JobName.OvernightSequence })),
+          // FL-363: each tick triggers the overnight sequence runner.
+          onTick: () => lock.tick(() => this.jobRepository.queue({ name: JobName.OvernightSequence })),
         });
       },
     });
-    this.nightlyJobs = schedule;
-    await schedule.start(config);
+    this.nightlySchedule = lock;
+    await lock.start(newConfig);
   }
 
   @OnEvent({ name: 'ConfigUpdate', server: true })
-  onConfigUpdate({ newConfig: config }: ArgOf<'ConfigUpdate'>) {
-    // FL-1265: applies live; FRAMELEAF_JOB_CAPACITY, when set, wins over the setting.
-    this.jobRepository.setExecutionCapacity(config.job.capacity);
+  onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>): void {
+    // FL-1265: execution capacity applies live unless overridden by FRAMELEAF_JOB_CAPACITY.
+    this.jobRepository.setExecutionCapacity(newConfig.job.capacity);
     if (this.worker === FrameleafWorker.Microservices) {
-      this.updateConcurrency(config);
+      this.applyWorkerConcurrency(newConfig);
       return;
     }
 
-    if (this.nightlyJobs?.update(config)) {
-      const cronExpression = asNightlyTasksCron(config);
-      this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
-      this.cronRepository.update({ name: CronJob.NightlyJobs, expression: cronExpression, start: true });
+    if (this.nightlySchedule?.update(newConfig)) {
+      const expression = overnightCron(newConfig.nightlyTasks);
+      this.logger.debug(`Scheduling nightly jobs for ${expression}`);
+      this.cronRepository.update({ name: CronJob.NightlyJobs, expression, start: true });
     }
   }
 
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.JobService })
-  onBootstrap() {
-    this.jobRepository.setup(this.services);
+  onBootstrap(): void {
+    this.jobRepository.setup(this.registeredServices);
     if (this.worker === FrameleafWorker.Microservices) {
       this.jobRepository.startWorkers();
     } else if (this.worker === FrameleafWorker.Api) {
@@ -203,572 +264,346 @@ export class QueueService extends BaseService {
     }
   }
 
-  /**
-   * FL-291: the graceful stop has already stopped the workers by now; this covers anything else that
-   * closes the application, so a running job is never left active.
-   */
+  /** FL-291: ensures workers and schedules stop cleanly on any shutdown path. */
   @OnEvent({ name: 'AppShutdown' })
-  async onShutdown() {
-    await this.nightlyJobs?.stop();
+  async onShutdown(): Promise<void> {
+    await this.nightlySchedule?.stop();
     this.jobRepository.teardown();
     await this.jobRepository.stopWorkers(this.configRepository.getEnv().shutdown.graceMs);
   }
 
-  private updateConcurrency(config: SystemConfig) {
-    this.logger.debug(`Updating queue concurrency settings`);
-    for (const queueName of Object.values(QueueName)) {
-      const concurrency = this.isConcurrentQueue(queueName)
-        ? config.job[queueName].concurrency
-        : queueName === QueueName.FacialRecognition
-          ? FACIAL_RECOGNITION_CONCURRENCY
-          : 1;
-      this.logger.debug(`Setting ${queueName} concurrency to ${concurrency}`);
-      this.jobRepository.setConcurrency(queueName, concurrency);
-    }
+  setServices(services: (new (...args: any[]) => unknown)[]): void {
+    this.registeredServices = services;
   }
 
-  setServices(services: (new (...args: any[]) => unknown)[]) {
-    this.services = services;
-  }
-
-  async runCommandLegacy(name: QueueName, dto: QueueCommandDto): Promise<QueueResponseLegacyDto> {
-    this.logger.debug(`Handling command: queue=${name},command=${dto.command},force=${dto.force}`);
+  async runCommandLegacy(queueName: QueueName, dto: QueueCommandDto): Promise<QueueResponseLegacyDto> {
+    this.logger.debug(`Handling command: queue=${queueName},command=${dto.command},force=${dto.force}`);
 
     let runId: string | undefined;
     switch (dto.command) {
       case QueueCommand.Start: {
-        runId = await this.jobRepository.createRun(name, { force: dto.force ?? false }, () => this.start(name, dto));
+        runId = await this.jobRepository.createRun(queueName, { force: dto.force ?? false }, () =>
+          this.dispatchQueueStart(queueName, dto),
+        );
         break;
       }
 
       case QueueCommand.Pause: {
-        await this.pauseByPerson(name);
+        await this.pauseManually(queueName);
         break;
       }
 
       case QueueCommand.Resume: {
-        await this.resumeAndReleaseQuietHold(name);
+        await this.resumeAndClearQuietHold(queueName);
         break;
       }
 
       case QueueCommand.Empty: {
-        await this.jobRepository.empty(name);
+        await this.jobRepository.empty(queueName);
         break;
       }
 
       case QueueCommand.ClearFailed: {
-        const failedJobs = await this.jobRepository.clear(name, QueueCleanType.Failed);
-        this.logger.debug(`Cleared failed jobs: ${failedJobs}`);
+        const clearedCount = await this.jobRepository.clear(queueName, QueueCleanType.Failed);
+        this.logger.debug(`Cleared failed jobs: ${clearedCount}`);
         break;
       }
     }
 
-    const response = await this.getByName(name);
-
-    return { ...mapQueueLegacy(response), ...(runId && { runId }) };
+    const snapshot = await this.loadQueueSummary(queueName);
+    return { ...mapQueueLegacy(snapshot), ...(runId && { runId }) };
   }
 
   async getAll(_auth: AuthDto): Promise<QueueResponseDto[]> {
-    const names = Object.values(QueueName);
-    // The Jobs page asks for every queue every few seconds: whether each is paused or has
-    // unfinished work is read once for all of them, and only the counts are per queue.
-    const paused = await this.jobRepository.getPausedQueues();
-    const unfinished = await this.jobRepository.getQueuesWithUnfinishedWork(names);
-    const queues: QueueResponseDto[] = [];
-    for (let offset = 0; offset < names.length; offset += 4) {
-      // Wait for this batch to settle on failure too, so a failed request cannot leave
-      // its sibling snapshots consuming the database pool after the response ends.
-      const results = await Promise.allSettled(
-        names.slice(offset, offset + 4).map(async (name) => ({
-          name,
-          isPaused: paused.has(name),
-          statistics: await this.jobRepository.getJobCountsForDisplay(name),
-          hasUnfinishedWork: unfinished.has(name),
+    const queueNames = Object.values(QueueName);
+    const pausedSet = await this.jobRepository.getPausedQueues();
+    const unfinishedSet = await this.jobRepository.getQueuesWithUnfinishedWork(queueNames);
+    const summaries: QueueResponseDto[] = [];
+
+    for (let index = 0; index < queueNames.length; index += QUEUE_POLL_BATCH_SIZE) {
+      // Settle every chunk completely before rethrowing so sibling queries do not leak pool connections.
+      const batch = queueNames.slice(index, index + QUEUE_POLL_BATCH_SIZE);
+      const settled = await Promise.allSettled(
+        batch.map(async (queueName) => ({
+          name: queueName,
+          isPaused: pausedSet.has(queueName),
+          statistics: await this.jobRepository.getJobCountsForDisplay(queueName),
+          hasUnfinishedWork: unfinishedSet.has(queueName),
         })),
       );
-      for (const result of results) {
-        if (result.status === 'rejected') throw result.reason;
-        queues.push(result.value);
+
+      for (const entry of settled) {
+        if (entry.status === 'rejected') {
+          throw entry.reason;
+        }
+        summaries.push(entry.value);
       }
     }
-    return queues;
+
+    return summaries;
   }
 
   async getAllLegacy(auth: AuthDto): Promise<QueuesResponseLegacyDto> {
-    const responses = await this.getAll(auth);
-    const queues = mapQueuesLegacy(responses);
-    const summary = await this.systemMetadataRepository.get(SystemMetadataKey.ProcessingReconcileLastRun);
-    if (summary) queues[QueueName.BackgroundTask].processingReconcileLastRun = summary;
-    return queues;
+    const allQueues = await this.getAll(auth);
+    const legacy = mapQueuesLegacy(allQueues);
+    const lastReconcile = await this.systemMetadataRepository.get(SystemMetadataKey.ProcessingReconcileLastRun);
+    if (lastReconcile) {
+      legacy[QueueName.BackgroundTask].processingReconcileLastRun = lastReconcile;
+    }
+    return legacy;
   }
 
-  get(auth: AuthDto, name: QueueName): Promise<QueueResponseDto> {
-    return this.getByName(name);
+  get(_auth: AuthDto, queueName: QueueName): Promise<QueueResponseDto> {
+    return this.loadQueueSummary(queueName);
   }
 
-  async update(auth: AuthDto, name: QueueName, dto: QueueUpdateDto): Promise<QueueResponseDto> {
+  async update(_auth: AuthDto, queueName: QueueName, dto: QueueUpdateDto): Promise<QueueResponseDto> {
     if (dto.isPaused === true) {
-      if (name === QueueName.BackgroundTask) {
-        throw new BadRequestException(`The BackgroundTask queue cannot be paused`);
+      if (queueName === QueueName.BackgroundTask) {
+        throw new BadRequestException('The BackgroundTask queue cannot be paused');
       }
-      await this.pauseByPerson(name);
+      await this.pauseManually(queueName);
     } else if (dto.isPaused === false) {
-      await this.resumeAndReleaseQuietHold(name);
+      await this.resumeAndClearQuietHold(queueName);
     }
 
-    return this.getByName(name);
+    return this.loadQueueSummary(queueName);
   }
 
   /**
-   * FL-711: a queue the administrator resumes is theirs again: its pause and its quiet-hours schedule
-   * are cleared and quiet hours stop holding it until the next window. FL-1265: Resume also releases
-   * that queue's held import work (setup listens for `QueueResumed`). The schedule is cleared under the
-   * lock quiet hours take to close and record it, so the overnight runner cannot close it in between.
-   */
-  private async resumeAndReleaseQuietHold(name: QueueName): Promise<void> {
-    await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
-      await this.jobRepository.resume(name);
-      await this.jobRepository.setQueueSchedule(name, null);
-      const state = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
-      const holding = state?.quiet?.holding;
-      if (!state || !holding?.includes(name)) {
-        return;
-      }
-      const quiet = { ...state.quiet, holding: holding.filter((held) => held !== name) };
-      await this.systemMetadataRepository.set(SystemMetadataKey.OvernightSequence, { ...state, quiet });
-    });
-    await this.notePaused(name, false);
-    await this.eventRepository.emit('QueueResumed', { queue: name });
-  }
-
-  /** FL-1486: a pause someone asked for is dated, so the task can say since when; a pause already dated keeps its date. */
-  private async pauseByPerson(name: QueueName): Promise<void> {
-    await this.jobRepository.pause(name);
-    await this.notePaused(name, true);
-  }
-
-  private async notePaused(name: QueueName, paused: boolean): Promise<void> {
-    const { [name]: since, ...others } =
-      (await this.systemMetadataRepository.get(SystemMetadataKey.QueuePausedAt)) ?? {};
-    if (paused ? since !== undefined : since === undefined) {
-      return;
-    }
-    await this.systemMetadataRepository.set(
-      SystemMetadataKey.QueuePausedAt,
-      paused ? { ...others, [name]: new Date().toISOString() } : others,
-    );
-  }
-
-  /**
-   * FL-1486: Background work › Advanced. Failures by what went wrong across every queue (counts cover every account;
-   * the one raw message follows Library care's privacy), and why each queue is not running. One reason per queue, the
-   * one a person can act on first: feature off, then paused, then quiet hours, then waiting for another queue.
+   * FL-1486 / FL-1785: aggregates cross-queue problems and per-queue hold reasons + progress.
+   * Priority order per queue: featureOff -> paused -> quietHours -> waitingFor -> null.
    */
   async getOverview(auth: AuthDto): Promise<QueueOverviewResponseDto> {
-    const [problems, holds, progress, pausedAt, { machineLearning }] = await Promise.all([
-      this.jobRepository.listQueueProblems({
-        ...getHiddenContentQueryOptions(auth),
-        ...getLockedVisibilityOptions(auth),
-        ...getOthersRulesQueryOptions(auth),
-      }),
+    const privacyOptions = {
+      ...getHiddenContentQueryOptions(auth),
+      ...getLockedVisibilityOptions(auth),
+      ...getOthersRulesQueryOptions(auth),
+    };
+    const [problems, holds, progressRows, pausedTimestamps, { machineLearning }] = await Promise.all([
+      this.jobRepository.listQueueProblems(privacyOptions),
       this.jobRepository.getQueueHolds(),
       this.jobRepository.getQueueProgress(),
       this.systemMetadataRepository.get(SystemMetadataKey.QueuePausedAt),
       this.getConfig({ withCache: true }),
     ]);
-    const names = new Set<string>(Object.values(QueueName));
-    const held = new Map(holds.map((hold) => [hold.name, hold]));
-    // FL-1785: how far along each task is, beside why it is or is not running
-    const progressOf = new Map(
-      progress.map(({ name, done, perHour }) => [name, { done, ...(perHour > 0 && { perHour }) }] as const),
+
+    const validQueueNames = new Set<string>(Object.values(QueueName));
+    const holdByQueue = new Map(holds.map((hold) => [hold.name, hold]));
+    const progressByQueue = new Map(
+      progressRows.map(({ name, done, perHour }) => [name, { done, ...(perHour > 0 && { perHour }) }] as const),
     );
-    const reasonOf = (name: QueueName) => {
-      const hold = held.get(name);
-      if (QUEUE_FEATURES[name]?.(machineLearning) === false) {
-        return { name, reason: 'featureOff' as const };
+
+    const resolveTaskStatus = (queueName: QueueName) => {
+      const hold = holdByQueue.get(queueName);
+      if (QUEUE_FEATURES[queueName]?.(machineLearning) === false) {
+        return { name: queueName, reason: 'featureOff' as const };
       }
       if (hold?.paused) {
-        return { name, reason: 'paused' as const, ...(pausedAt?.[name] && { pausedAt: pausedAt[name] }) };
+        const since = pausedTimestamps?.[queueName];
+        return { name: queueName, reason: 'paused' as const, ...(since && { pausedAt: since }) };
       }
       if (hold?.closedUntil) {
-        return { name, reason: 'quietHours' as const, closedUntil: new Date(hold.closedUntil).toISOString() };
+        return {
+          name: queueName,
+          reason: 'quietHours' as const,
+          closedUntil: new Date(hold.closedUntil).toISOString(),
+        };
       }
-      if (hold?.waitingFor && names.has(hold.waitingFor)) {
-        return { name, reason: 'waitingFor' as const, waitingFor: hold.waitingFor as QueueName };
+      if (hold?.waitingFor && validQueueNames.has(hold.waitingFor)) {
+        return { name: queueName, reason: 'waitingFor' as const, waitingFor: hold.waitingFor as QueueName };
       }
-      return { name, reason: null };
+      return { name: queueName, reason: null };
     };
+
     return {
       problems: problems.map((problem) => ({
         ...problem,
-        queues: problem.queues.filter((queue): queue is QueueName => names.has(queue)),
+        queues: problem.queues.filter((entry): entry is QueueName => validQueueNames.has(entry)),
       })),
-      tasks: Object.values(QueueName).map((name) => ({ ...reasonOf(name), ...progressOf.get(name) })),
+      tasks: Object.values(QueueName).map((queueName) => ({
+        ...resolveTaskStatus(queueName),
+        ...progressByQueue.get(queueName),
+      })),
     };
   }
 
-  /** FL-1486: Try again or Stop trying on every failed job with one problem. */
+  /** FL-1486: retries or stops all failed jobs matching a given problem cause. */
   async actOnProblem(_auth: AuthDto, { cause, action }: QueueProblemActionDto): Promise<QueueProblemActionResponseDto> {
-    if (!PROBLEM_ACTIONS[action].includes(cause)) {
+    if (!ALLOWED_PROBLEM_CAUSES[action].includes(cause)) {
       throw new BadRequestException(`This problem can't be handled with ${action}`);
     }
-    return { count: await this.jobRepository.actOnQueueProblem(cause, action) };
+    const count = await this.jobRepository.actOnQueueProblem(cause, action);
+    return { count };
   }
 
   /**
-   * The jobs of one queue, with the Job manager's Account and Worker columns (FL-71,
-   * `JobsManager.jsx` 758-796). The account is the owner of the asset, person, library or account
-   * the job's data names. The worker is the server itself for queues that do not call machine
-   * learning; for those that do, a job that has run names the destination its latest accounted
-   * request went to, and any other job the destination its workload is routed to now.
+   * FL-71: lists jobs in a queue enriched with subject account ownership and active/routed worker info.
    */
-  async searchJobs(auth: AuthDto, name: QueueName, dto: QueueJobSearchDto): Promise<QueueJobResponseDto[]> {
-    // Filter the actual response as well as its schema: older clients cannot decode internal job names.
-    const jobs = (await this.jobRepository.searchJobs(name, dto, undefined, true)).filter(
-      (job): job is QueueJobRow & Pick<QueueJobResponseDto, 'name'> => JobNameSchema.safeParse(job.name).success,
+  async searchJobs(_auth: AuthDto, queueName: QueueName, dto: QueueJobSearchDto): Promise<QueueJobResponseDto[]> {
+    const rawJobs = await this.jobRepository.searchJobs(queueName, dto, undefined, true);
+    const jobs = rawJobs.filter(
+      (row): row is QueueJobRow & Pick<QueueJobResponseDto, 'name'> => JobNameSchema.safeParse(row.name).success,
     );
     if (jobs.length === 0) {
       return [];
     }
 
-    const subjects = jobs.map((job) => subjectIdsOf(job.data));
-    const ids = [...new Set(subjects.flat())];
-    const owners = new Map((await this.userRepository.getJobSubjectOwners(ids)).map((row) => [row.subjectId, row]));
+    const jobSubjects = jobs.map((row) => extractSubjectIds(row.data));
+    const uniqueSubjectIds = [...new Set(jobSubjects.flat())];
+    const ownerRows = await this.userRepository.getJobSubjectOwners(uniqueSubjectIds);
+    const ownerBySubject = new Map(ownerRows.map((entry) => [entry.subjectId, entry]));
 
-    const workload = QUEUE_ML_WORKLOADS[name];
-    let routed: QueueJobResponseDto['worker'] = { kind: QueueJobWorkerKind.Server, name: null };
-    const ran = new Map<string, QueueJobResponseDto['worker']>();
-    if (workload) {
-      const route = await this.mlDestinationRepository.getRoute(workload);
-      const destination = route ? await this.mlDestinationRepository.getById(route.destinationId) : undefined;
-      routed = destination
-        ? { kind: workerKindOf(destination.kind), name: destination.name }
-        : { kind: QueueJobWorkerKind.Server, name: null };
+    const { defaultWorker, executedWorkers } = await this.resolveQueueWorkers(queueName, jobs, jobSubjects);
 
-      const claimed = jobs.filter((job, index) => RAN_STATUSES.has(job.status) && subjects[index].length > 0);
-      const accounted =
-        claimed.length === 0
-          ? []
-          : await this.mlDestinationRepository.getLatestJobDestinations(
-              [...new Set(claimed.map((job) => subjectIdsOf(job.data)[0]))],
-              [...new Set(claimed.map((job) => job.name))],
-            );
-      for (const row of accounted) {
-        ran.set(`${row.jobName}:${row.jobId.toLowerCase()}`, {
-          kind: workerKindOf(row.destinationKind),
-          name: row.destinationName,
-        });
-      }
-    }
+    return jobs.map(({ status, ...publicJob }, idx) => {
+      const subjectList = jobSubjects[idx];
+      const matchedOwner = subjectList.map((subjectId) => ownerBySubject.get(subjectId)).find(Boolean);
+      const primarySubject = subjectList[0];
+      const worker =
+        (CLAIMED_JOB_STATUSES.has(status) &&
+          primarySubject &&
+          executedWorkers.get(`${publicJob.name}:${primarySubject}`)) ||
+        defaultWorker;
 
-    const result = jobs.map(({ status, ...job }, index) => {
-      const owner = subjects[index].map((id) => owners.get(id)).find(Boolean);
-      const subject = subjects[index][0];
-      const worker = (RAN_STATUSES.has(status) && subject && ran.get(`${job.name}:${subject}`)) || routed;
       return {
-        ...job,
-        ...(owner && { account: { id: owner.ownerId, name: owner.ownerName } }),
+        ...publicJob,
+        ...(matchedOwner && { account: { id: matchedOwner.ownerId, name: matchedOwner.ownerName } }),
         worker,
       };
     });
-    // the repository already kept only `dto.ownerId`'s jobs
-    return result;
   }
 
-  /**
-   * FL-71 (J-1): how many of a queue's jobs, per state, work on one account's items, counted in the database
-   * over the whole queue. `truncated` stays in the response for older apps; a count is never a lower bound now.
-   */
-  async getOwnerStatistics(auth: AuthDto, name: QueueName, ownerId: string): Promise<QueueOwnerStatisticsResponseDto> {
-    return { ...(await this.jobRepository.getJobCounts(name, ownerId)), truncated: false };
+  /** FL-71: exact per-state job counts for a single account in a queue. */
+  async getOwnerStatistics(
+    _auth: AuthDto,
+    queueName: QueueName,
+    ownerId: string,
+  ): Promise<QueueOwnerStatisticsResponseDto> {
+    const counts = await this.jobRepository.getJobCounts(queueName, ownerId);
+    return { ...counts, truncated: false };
   }
 
-  /**
-   * FL-71 "Retry failed" (`jobs-data.mjs` 906-919): put every failed job of the queue back in it
-   * with its saved data. Returns how many were failed when the command ran.
-   */
-  async retryFailedJobs(auth: AuthDto, name: QueueName): Promise<QueueRetryFailedResponseDto> {
-    return { count: await this.jobRepository.retryFailed(name) };
+  /** FL-71: re-enqueues all failed jobs in the specified queue. */
+  async retryFailedJobs(_auth: AuthDto, queueName: QueueName): Promise<QueueRetryFailedResponseDto> {
+    const count = await this.jobRepository.retryFailed(queueName);
+    return { count };
   }
 
-  /** Retry one failed job with its saved data (approved design, 2026-11-04). */
-  async retryJob(auth: AuthDto, name: QueueName, id: string): Promise<void> {
-    if ((await this.jobRepository.retryFailed(name, id)) === 0) {
+  async retryJob(_auth: AuthDto, queueName: QueueName, jobId: string): Promise<void> {
+    const retried = await this.jobRepository.retryFailed(queueName, jobId);
+    if (retried === 0) {
       throw new BadRequestException('This job has not failed, or it cannot be run again');
     }
   }
 
-  /** Start one waiting job now, even while its task is paused or busy (approved design, 2026-11-04). */
-  async startJob(auth: AuthDto, name: QueueName, id: string): Promise<void> {
-    if (!(await this.jobRepository.startNow(name, id))) {
+  async startJob(_auth: AuthDto, queueName: QueueName, jobId: string): Promise<void> {
+    const started = await this.jobRepository.startNow(queueName, jobId);
+    if (!started) {
       throw new BadRequestException('This job is not waiting to run');
     }
   }
 
-  /**
-   * Run on one item (approved design, 2026-11-04): the task's job for one photo or video, started at
-   * once, even while the task is paused or busy. Only the tasks that work on one item at a time,
-   * with the same jobs as the asset page's refresh actions.
-   */
-  async runOne(auth: AuthDto, name: QueueName, { assetId }: QueueRunOneDto): Promise<void> {
-    const jobName = RUN_ONE_JOBS[name];
-    if (!jobName) {
+  /** Starts a single-item task immediately, even while its queue is paused or busy. */
+  async runOne(_auth: AuthDto, queueName: QueueName, { assetId }: QueueRunOneDto): Promise<void> {
+    const targetJob = SINGLE_ITEM_JOBS[queueName];
+    if (!targetJob) {
       throw new BadRequestException('This task does not run on one item');
     }
+
     const asset = await this.assetRepository.getById(assetId);
     if (!asset) {
       throw new NotFoundException('Asset not found');
     }
-    if (name === QueueName.VideoConversion && asset.type !== AssetType.Video) {
+    if (queueName === QueueName.VideoConversion && asset.type !== AssetType.Video) {
       throw new BadRequestException('Playback videos are made for videos only');
     }
-    if (name === QueueName.NsfwDetection && asset.type !== AssetType.Image) {
+    if (queueName === QueueName.NsfwDetection && asset.type !== AssetType.Image) {
       throw new BadRequestException('Locked content is reread for photos only');
     }
-    // FL-1249: the item's job already running counts as started, and one already waiting is started now;
-    // queueing another while one runs would run the item twice at once (these jobs have no dedupe key).
-    // ponytail: check-then-queue, so two clicks at the same instant can still queue two; a dedupe key if that matters
-    let job = await this.jobRepository.findOpenJob(name, jobName, assetId);
-    if (!job) {
-      await this.jobRepository.queue({ name: jobName, data: { id: assetId } } as JobItem);
-      job = await this.jobRepository.findOpenJob(name, jobName, assetId);
+
+    // FL-1249: reuse an already open job for this asset instead of duplicating execution.
+    let existing = await this.jobRepository.findOpenJob(queueName, targetJob, assetId);
+    if (!existing) {
+      await this.jobRepository.queue({ name: targetJob, data: { id: assetId } } as JobItem);
+      existing = await this.jobRepository.findOpenJob(queueName, targetJob, assetId);
     }
-    if (!job || (!job.active && !(await this.jobRepository.startNow(name, job.id)))) {
+    if (!existing || (!existing.active && !(await this.jobRepository.startNow(queueName, existing.id)))) {
       throw new BadRequestException('This item’s job could not be started now');
     }
   }
 
-  async emptyQueue(auth: AuthDto, name: QueueName, dto: QueueDeleteDto) {
-    await this.jobRepository.empty(name);
+  async emptyQueue(_auth: AuthDto, queueName: QueueName, dto: QueueDeleteDto): Promise<void> {
+    await this.jobRepository.empty(queueName);
     if (dto.failed) {
-      await this.jobRepository.clear(name, QueueCleanType.Failed);
+      await this.jobRepository.clear(queueName, QueueCleanType.Failed);
     }
-  }
-
-  private async getByName(name: QueueName): Promise<QueueResponseDto> {
-    const statistics = await this.jobRepository.getJobCounts(name);
-    const isPaused = await this.jobRepository.isPaused(name);
-    const hasUnfinishedWork = await this.jobRepository.hasUnfinishedWork(name);
-    return { name, isPaused, statistics, hasUnfinishedWork };
-  }
-
-  private async start(name: QueueName, { force, includeSetAside }: QueueCommandDto): Promise<void> {
-    const isActive = await this.jobRepository.isActive(name);
-    if (isActive) {
-      throw new BadRequestException(`Job is already running`);
-    }
-
-    await this.eventRepository.emit('QueueStart', { name });
-    const processing = { force, ...(force && includeSetAside && { includeSetAside: true }) };
-
-    switch (name) {
-      case QueueName.VideoConversion: {
-        return this.jobRepository.queue({ name: JobName.AssetEncodeVideoQueueAll, data: processing });
-      }
-
-      case QueueName.StorageTemplateMigration: {
-        return this.jobRepository.queue({ name: JobName.StorageTemplateMigration });
-      }
-
-      case QueueName.Migration: {
-        return this.jobRepository.queue({ name: JobName.FileMigrationQueueAll });
-      }
-
-      case QueueName.SmartSearch: {
-        return this.jobRepository.queue({ name: JobName.SmartSearchQueueAll, data: processing });
-      }
-
-      case QueueName.DuplicateDetection: {
-        return this.jobRepository.queue({ name: JobName.AssetDetectDuplicatesQueueAll, data: { force } });
-      }
-
-      case QueueName.VideoDuplicateDetection: {
-        return this.jobRepository.queue({ name: JobName.AssetVideoFingerprintQueueAll, data: { force } });
-      }
-
-      case QueueName.MetadataExtraction: {
-        return this.jobRepository.queue({ name: JobName.AssetExtractMetadataQueueAll, data: processing });
-      }
-
-      case QueueName.Sidecar: {
-        return this.jobRepository.queue({ name: JobName.SidecarQueueAll, data: { force } });
-      }
-
-      case QueueName.ThumbnailGeneration: {
-        return this.jobRepository.queue({ name: JobName.AssetGenerateThumbnailsQueueAll, data: processing });
-      }
-
-      case QueueName.FaceDetection: {
-        return this.jobRepository.queue({ name: JobName.AssetDetectFacesQueueAll, data: processing });
-      }
-
-      case QueueName.FacialRecognition: {
-        return this.jobRepository.queue({ name: JobName.FacialRecognitionQueueAll, data: { force } });
-      }
-
-      case QueueName.Library: {
-        return this.jobRepository.queue({ name: JobName.LibraryScanQueueAll, data: { force } });
-      }
-
-      case QueueName.BackupDatabase: {
-        return this.jobRepository.queue({ name: JobName.DatabaseBackup, data: { force } });
-      }
-
-      case QueueName.Ocr: {
-        return this.jobRepository.queue({ name: JobName.OcrQueueAll, data: processing });
-      }
-
-      case QueueName.NsfwDetection: {
-        const { machineLearning } = await this.getConfig({ withCache: false });
-        if (!isNsfwDetectionEnabled(machineLearning)) {
-          throw new BadRequestException(`NSFW detection is not enabled`);
-        }
-
-        return this.jobRepository.queue({ name: JobName.NsfwDetectionQueueAll, data: { force } });
-      }
-
-      case QueueName.MediaHealth: {
-        return this.jobRepository.queue({ name: JobName.MediaHealthScanMissing, data: { force } });
-      }
-
-      case QueueName.PetRecognition: {
-        const { machineLearning } = await this.getConfig({ withCache: false });
-        if (!isSmartSearchEnabled(machineLearning)) {
-          throw new BadRequestException(`Pet recognition needs smart search, which is not enabled`);
-        }
-
-        return this.jobRepository.queue({ name: JobName.PetRecognitionQueueAll, data: { force } });
-      }
-
-      case QueueName.ImageDescription: {
-        const { machineLearning } = await this.getConfig({ withCache: false });
-        if (!isImageDescriptionEnabled(machineLearning)) {
-          throw new BadRequestException(`Image descriptions and tags are not enabled`);
-        }
-
-        return this.jobRepository.queue({ name: JobName.ImageDescriptionQueueAll, data: { force } });
-      }
-
-      case QueueName.ImageEnrichment: {
-        const { machineLearning } = await this.getConfig({ withCache: false });
-        const jobs: JobItem[] = [];
-
-        if (isNsfwDetectionEnabled(machineLearning)) {
-          jobs.push({ name: JobName.NsfwDetectionQueueAll, data: { force } });
-        }
-
-        if (isImageDescriptionEnabled(machineLearning)) {
-          jobs.push({ name: JobName.ImageDescriptionQueueAll, data: { force } });
-        }
-
-        if (jobs.length === 0) {
-          throw new BadRequestException(`Image enrichment is not enabled`);
-        }
-
-        return this.jobRepository.queueAll(jobs);
-      }
-
-      default: {
-        throw new BadRequestException(`Invalid job name: ${name}`);
-      }
-    }
-  }
-
-  private isConcurrentQueue(name: QueueName): name is ConcurrentQueueName {
-    return ![
-      QueueName.FacialRecognition,
-      QueueName.StorageTemplateMigration,
-      QueueName.DuplicateDetection,
-      QueueName.BackupDatabase,
-    ].includes(name);
   }
 
   /**
-   * The overnight schedule's first step, "Empty Trash and tidy up" (FL-363), and the counts that run
-   * every night whatever the step's timing. `cleanup` is false on a night the step does not run.
+   * FL-363: runs the overnight cleanup/maintenance step and unconditional nightly checks.
+   * When `cleanup` is false, only nightly recurring tasks run.
    */
-  async handleNightlyJobs({ cleanup = true }: { cleanup?: boolean } = {}) {
+  async handleNightlyJobs({ cleanup = true }: { cleanup?: boolean } = {}): Promise<void> {
     const config = await this.getConfig({ withCache: false });
-    const jobs: JobItem[] = [];
-    const tidy = cleanup && config.nightlyTasks.databaseCleanup;
-    let databaseCleanup = false;
+    const scheduledJobs: JobItem[] = [];
+    const runCleanup = cleanup && config.nightlyTasks.databaseCleanup;
 
-    if (tidy) {
-      // FL-363: Trash is emptied, and deleted accounts removed, only while that choice is on
+    if (runCleanup) {
       if (config.nightlyTasks.emptyTrash) {
-        jobs.push({ name: JobName.AssetDeleteCheck }, { name: JobName.UserDeleteCheck });
+        scheduledJobs.push({ name: JobName.AssetDeleteCheck }, { name: JobName.UserDeleteCheck });
       }
-      jobs.push(
+      scheduledJobs.push(
         { name: JobName.PersonCleanup },
         { name: JobName.MemoryCleanup },
         { name: JobName.SessionCleanup },
         { name: JobName.HlsSessionCleanup },
         { name: JobName.AuditTableCleanup },
-        // FL-1603: it had a handler but nothing ever queued it, so the notification table only grew
+        // FL-1603: trim expired notifications nightly.
         { name: JobName.NotificationsCleanup },
-        // FL-2057: before, only the overnight folder scan finished removed libraries, so with scanning off none did
+        // FL-2057: ensure deleted libraries are swept even when folder scanning is disabled.
         { name: JobName.LibraryDeleteCheck, data: {} },
       );
-      // FL-32: cleanups that are not queue jobs, so the public job names stay as they are. Emitted after the
-      // jobs below are queued: a slow or failing handler must not keep the night's deletes and sweeps from running.
-      databaseCleanup = true;
+
+      if (config.nightlyTasks.generateMemories) {
+        scheduledJobs.push({ name: JobName.MemoryGenerate });
+      }
+      if (config.nightlyTasks.syncQuotaUsage) {
+        scheduledJobs.push({ name: JobName.UserSyncUsage });
+      }
+      if (config.nightlyTasks.missingThumbnails && !config.nightlyTasks.reprocessUnfinished) {
+        scheduledJobs.push({ name: JobName.AssetGenerateThumbnailsQueueAll, data: { force: false } });
+      }
+      if (config.nightlyTasks.clusterNewFaces) {
+        scheduledJobs.push({ name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } });
+        // FL-863: backfill eye scores for faces still missing them.
+        if (config.machineLearning.eyeScores.enabled) {
+          scheduledJobs.push({ name: JobName.FaceEyeScoreQueueAll, data: {} });
+        }
+      }
+      // FL-953: auto-stack recent bursts and refresh stack covers.
+      scheduledJobs.push({ name: JobName.AutoStackQueueAll });
     }
 
-    // FL-363: switching the tidy-up step off also stops these catching up (the page says so)
-    if (tidy && config.nightlyTasks.generateMemories) {
-      jobs.push({ name: JobName.MemoryGenerate });
-    }
-
-    if (tidy && config.nightlyTasks.syncQuotaUsage) {
-      jobs.push({ name: JobName.UserSyncUsage });
-    }
-
-    // The unfinished-work check below already queues every missing thumbnail it can make, skipping photos whose
-    // thumbnail job is still waiting (a running import's backlog) and files known not to open; this run would queue
-    // a second full render for each of those.
-    if (tidy && config.nightlyTasks.missingThumbnails && !config.nightlyTasks.reprocessUnfinished) {
-      jobs.push({ name: JobName.AssetGenerateThumbnailsQueueAll, data: { force: false } });
-    }
-
-    if (tidy && config.nightlyTasks.clusterNewFaces) {
-      jobs.push({ name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } });
-    }
-
-    // FL-863: faces still without eye scores (found while the worker couldn't score eyes, or before scoring existed)
-    if (tidy && config.nightlyTasks.clusterNewFaces && config.machineLearning.eyeScores.enabled) {
-      jobs.push({ name: JobName.FaceEyeScoreQueueAll, data: {} });
-    }
-
-    // FL-953: bursts taken since last night stack themselves, and stacks whose photos were scored since get their best on top
-    if (tidy) {
-      jobs.push({ name: JobName.AutoStackQueueAll });
-    }
-
-    // FL-1044: videos still to be read, while "Read videos" is on; their queue keeps to quiet hours
+    // FL-1044: queue unread videos when video understanding is enabled.
     if (isVideoUnderstandingEnabled(config.machineLearning)) {
-      jobs.push({ name: JobName.VideoUnderstandingQueueAll, data: {} });
+      scheduledJobs.push({ name: JobName.VideoUnderstandingQueueAll, data: {} });
     }
-
-    // FL-79: the local analytics collector runs every night. It only reads counts and sizes and
-    // writes them to this server's database, never elsewhere. FL-71: an administrator can turn it
-    // off ("Collect local metrics"); the collector also checks the setting when it runs.
+    // FL-79 / FL-71: local-only metrics collection when enabled.
     if (config.analytics.enabled) {
-      jobs.push({ name: JobName.AnalyticsCollect });
+      scheduledJobs.push({ name: JobName.AnalyticsCollect });
     }
 
-    jobs.push(
-      // FL-228: wake devices whose phone backup went stale; does nothing unless the server is linked
+    scheduledJobs.push(
       { name: JobName.PushBackupStaleCheck },
-      // FL-814: accounts whose access ended are signed out every night, whatever the tidy-up step does
       { name: JobName.UserAccessEnd },
-      // FL-833: due legacy claims are released, and waiting ones reminded, every night whatever the tidy-up step does
       { name: JobName.LegacyClaimRelease },
-      // FL-1065: print orders' statuses, and book and calendar drafts trashed over 30 days ago
       { name: JobName.PrintOrderSync },
     );
 
-    await this.jobRepository.queueAll(jobs);
-    if (databaseCleanup) {
+    await this.jobRepository.queueAll(scheduledJobs);
+    // FL-32: emit non-queue cleanups after enqueueing so slow handlers never block nightly sweeps.
+    if (runCleanup) {
       await this.eventRepository.emit('NightlyDatabaseCleanup');
     }
     if (config.nightlyTasks.reprocessUnfinished) {
@@ -776,21 +611,192 @@ export class QueueService extends BaseService {
     }
   }
 
-  /** Let the existing processing queues apply their usual privacy and overnight holds. */
-  private async reconcileUnfinished(config: SystemConfig) {
-    const { selections, options } = unfinishedProcessing(config);
-    const counts = { metadata: 0, thumbnails: 0, video: 0, search: 0, faces: 0, text: 0 };
-    for (const step of Object.keys(selections) as Array<keyof typeof selections>) {
-      const [name, enabled] = selections[step];
-      if (enabled) {
-        const queue = this.jobRepository.getQueueName(name);
-        const selection = (after: string | null) =>
-          this.assetJobRepository.selectionForUnfinished(name, { ...options, queue, after });
-        const data = step === 'metadata' || step === 'thumbnails' ? { reconcileUnfinished: true } : {};
-        const { inserted } = await this.jobRepository.queueSelection(name, selection, data, 1000);
-        counts[step] = inserted;
+  private applyWorkerConcurrency(config: SystemConfig): void {
+    this.logger.debug('Updating queue concurrency settings');
+    for (const queueName of Object.values(QueueName)) {
+      const concurrency = resolveQueueConcurrency(queueName, config);
+      this.logger.debug(`Setting ${queueName} concurrency to ${concurrency}`);
+      this.jobRepository.setConcurrency(queueName, concurrency);
+    }
+  }
+
+  /**
+   * FL-711 / FL-1265: clears a manual pause and any quiet-hours hold under the overnight lock,
+   * then emits QueueResumed so held import work can release.
+   */
+  private async resumeAndClearQuietHold(queueName: QueueName): Promise<void> {
+    await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
+      await this.jobRepository.resume(queueName);
+      await this.jobRepository.setQueueSchedule(queueName, null);
+
+      const overnight = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
+      const heldQueues = overnight?.quiet?.holding;
+      if (!overnight || !heldQueues?.includes(queueName)) {
+        return;
+      }
+
+      const updatedQuiet = { ...overnight.quiet, holding: heldQueues.filter((item) => item !== queueName) };
+      await this.systemMetadataRepository.set(SystemMetadataKey.OvernightSequence, {
+        ...overnight,
+        quiet: updatedQuiet,
+      });
+    });
+
+    await this.recordPauseTimestamp(queueName, false);
+    await this.eventRepository.emit('QueueResumed', { queue: queueName });
+  }
+
+  private async pauseManually(queueName: QueueName): Promise<void> {
+    await this.jobRepository.pause(queueName);
+    await this.recordPauseTimestamp(queueName, true);
+  }
+
+  private async recordPauseTimestamp(queueName: QueueName, paused: boolean): Promise<void> {
+    const existing = (await this.systemMetadataRepository.get(SystemMetadataKey.QueuePausedAt)) ?? {};
+    const { [queueName]: currentTimestamp, ...remaining } = existing;
+    const unchanged = paused ? currentTimestamp !== undefined : currentTimestamp === undefined;
+    if (unchanged) {
+      return;
+    }
+
+    const updated = paused ? { ...remaining, [queueName]: new Date().toISOString() } : remaining;
+    await this.systemMetadataRepository.set(SystemMetadataKey.QueuePausedAt, updated);
+  }
+
+  private async resolveQueueWorkers(
+    queueName: QueueName,
+    jobs: Array<QueueJobRow & Pick<QueueJobResponseDto, 'name'>>,
+    jobSubjects: string[][],
+  ): Promise<{
+    defaultWorker: QueueJobResponseDto['worker'];
+    executedWorkers: Map<string, QueueJobResponseDto['worker']>;
+  }> {
+    let defaultWorker: QueueJobResponseDto['worker'] = { kind: QueueJobWorkerKind.Server, name: null };
+    const executedWorkers = new Map<string, QueueJobResponseDto['worker']>();
+    const workload = QUEUE_TO_ML_WORKLOAD[queueName];
+    if (!workload) {
+      return { defaultWorker, executedWorkers };
+    }
+
+    const route = await this.mlDestinationRepository.getRoute(workload);
+    const destination = route ? await this.mlDestinationRepository.getById(route.destinationId) : undefined;
+    if (destination) {
+      defaultWorker = { kind: mapDestinationWorkerKind(destination.kind), name: destination.name };
+    }
+
+    const claimedJobs = jobs.filter(
+      (job, index) => CLAIMED_JOB_STATUSES.has(job.status) && jobSubjects[index].length > 0,
+    );
+    if (claimedJobs.length > 0) {
+      const subjectIds = [...new Set(claimedJobs.map((job) => extractSubjectIds(job.data)[0]))];
+      const jobNames = [...new Set(claimedJobs.map((job) => job.name))];
+      const accountedRows = await this.mlDestinationRepository.getLatestJobDestinations(subjectIds, jobNames);
+      for (const entry of accountedRows) {
+        executedWorkers.set(`${entry.jobName}:${entry.jobId.toLowerCase()}`, {
+          kind: mapDestinationWorkerKind(entry.destinationKind),
+          name: entry.destinationName,
+        });
       }
     }
+
+    return { defaultWorker, executedWorkers };
+  }
+
+  private async loadQueueSummary(queueName: QueueName): Promise<QueueResponseDto> {
+    const statistics = await this.jobRepository.getJobCounts(queueName);
+    const isPaused = await this.jobRepository.isPaused(queueName);
+    const hasUnfinishedWork = await this.jobRepository.hasUnfinishedWork(queueName);
+    return { name: queueName, isPaused, statistics, hasUnfinishedWork };
+  }
+
+  private async dispatchQueueStart(queueName: QueueName, { force, includeSetAside }: QueueCommandDto): Promise<void> {
+    if (await this.jobRepository.isActive(queueName)) {
+      throw new BadRequestException('Job is already running');
+    }
+
+    await this.eventRepository.emit('QueueStart', { name: queueName });
+
+    const noArgJob = PARAMETERLESS_START_JOBS[queueName];
+    if (noArgJob) {
+      return this.jobRepository.queue({ name: noArgJob });
+    }
+
+    const processingJob = PROCESSING_START_JOBS[queueName];
+    if (processingJob) {
+      const processingData = { force, ...(force && includeSetAside && { includeSetAside: true }) };
+      return this.jobRepository.queue({ name: processingJob, data: processingData });
+    }
+
+    const forceJob = FORCE_ONLY_START_JOBS[queueName];
+    if (forceJob) {
+      return this.jobRepository.queue({ name: forceJob, data: { force } });
+    }
+
+    return this.dispatchMlGatedQueueStart(queueName, force);
+  }
+
+  private async dispatchMlGatedQueueStart(queueName: QueueName, force?: boolean): Promise<void> {
+    if (queueName === QueueName.NsfwDetection) {
+      const { machineLearning } = await this.getConfig({ withCache: false });
+      if (!isNsfwDetectionEnabled(machineLearning)) {
+        throw new BadRequestException('NSFW detection is not enabled');
+      }
+      return this.jobRepository.queue({ name: JobName.NsfwDetectionQueueAll, data: { force } });
+    }
+
+    if (queueName === QueueName.PetRecognition) {
+      const { machineLearning } = await this.getConfig({ withCache: false });
+      if (!isSmartSearchEnabled(machineLearning)) {
+        throw new BadRequestException('Pet recognition needs smart search, which is not enabled');
+      }
+      return this.jobRepository.queue({ name: JobName.PetRecognitionQueueAll, data: { force } });
+    }
+
+    if (queueName === QueueName.ImageDescription) {
+      const { machineLearning } = await this.getConfig({ withCache: false });
+      if (!isImageDescriptionEnabled(machineLearning)) {
+        throw new BadRequestException('Image descriptions and tags are not enabled');
+      }
+      return this.jobRepository.queue({ name: JobName.ImageDescriptionQueueAll, data: { force } });
+    }
+
+    if (queueName === QueueName.ImageEnrichment) {
+      const { machineLearning } = await this.getConfig({ withCache: false });
+      const enrichmentJobs: JobItem[] = [];
+      if (isNsfwDetectionEnabled(machineLearning)) {
+        enrichmentJobs.push({ name: JobName.NsfwDetectionQueueAll, data: { force } });
+      }
+      if (isImageDescriptionEnabled(machineLearning)) {
+        enrichmentJobs.push({ name: JobName.ImageDescriptionQueueAll, data: { force } });
+      }
+      if (enrichmentJobs.length === 0) {
+        throw new BadRequestException('Image enrichment is not enabled');
+      }
+      return this.jobRepository.queueAll(enrichmentJobs);
+    }
+
+    throw new BadRequestException(`Invalid job name: ${queueName}`);
+  }
+
+  /** Reconciles unfinished asset processing stages through standard queue selection. */
+  private async reconcileUnfinished(config: SystemConfig): Promise<void> {
+    const { selections, options } = unfinishedProcessing(config);
+    const counts = { metadata: 0, thumbnails: 0, video: 0, search: 0, faces: 0, text: 0 };
+
+    for (const stage of Object.keys(selections) as Array<keyof typeof selections>) {
+      const [jobName, enabled] = selections[stage];
+      if (!enabled) {
+        continue;
+      }
+
+      const queue = this.jobRepository.getQueueName(jobName);
+      const queryBuilder = (after: string | null) =>
+        this.assetJobRepository.selectionForUnfinished(jobName, { ...options, queue, after });
+      const payload = stage === 'metadata' || stage === 'thumbnails' ? { reconcileUnfinished: true } : {};
+      const { inserted } = await this.jobRepository.queueSelection(jobName, queryBuilder, payload, 1000);
+      counts[stage] = inserted;
+    }
+
     await publishJobResult(() =>
       this.systemMetadataRepository.set(SystemMetadataKey.ProcessingReconcileLastRun, {
         ...counts,

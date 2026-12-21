@@ -1,325 +1,280 @@
 # OAuth Authentication
 
-This page contains details about using OAuth in Frameleaf.
+Frameleaf supports single sign-on through external identity providers using [OpenID Connect][oidc] (OIDC) on top of OAuth 2.0.
 
 :::tip
-Unable to set `frameleaf-auth:///oauth-callback` as a valid redirect URI? See [Mobile Redirect URI](#mobile-redirect-uri) for an alternative solution.
+If your identity provider rejects the `frameleaf-auth:///oauth-callback` custom URI scheme, configure the server's HTTPS forwarding endpoint described under [Mobile Redirect URI](#mobile-redirect-uri).
 :::
 
-## Overview
+## Supported Providers {#overview}
 
-Frameleaf supports 3rd party authentication via [OpenID Connect][oidc] (OIDC), an identity layer built on top of OAuth2. OIDC is supported by most identity providers, including:
+Any standards-compliant OIDC provider works with Frameleaf, including:
 
-- [Authentik](https://integrations.goauthentik.io/media/immich/)
-- [Authelia](https://www.authelia.com/integration/openid-connect/immich/)
-- [Okta](https://www.okta.com/openid-connect/)
-- [Google](https://developers.google.com/identity/openid-connect/openid-connect)
+- [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
+- [Authelia](https://www.authelia.com/configuration/identity-providers/openid-connect/clients/)
 - [Keycloak](https://www.keycloak.org)
+- [Google Identity](https://developers.google.com/identity/openid-connect/openid-connect)
+- [Okta](https://www.okta.com/openid-connect/)
 
-## Prerequisites
+## Identity Provider Prerequisites {#prerequisites}
 
-Before enabling OAuth in Frameleaf, a new client application needs to be configured in the 3rd-party authentication server. While the specifics of this setup vary from provider to provider, the general approach should be the same.
+Create a dedicated OIDC client application in your identity provider before enabling OAuth inside Frameleaf:
 
-1. Create a new (Client) Application
-   1. The **Provider** type should be `OpenID Connect` or `OAuth2`
-   2. The **Client type** should be `Confidential`
-   3. The **Application** type should be `Web`
-   4. The **Grant** type should be `Authorization Code`
+1. **Client settings:**
+   - **Provider protocol:** `OpenID Connect` / `OAuth2`
+   - **Client type:** `Confidential`
+   - **Application type:** `Web`
+   - **Grant type:** `Authorization Code` (with PKCE `S256` where supported)
 
-2. Configure Redirect URIs/Origins
+2. **Allowed redirect URIs:**
+   Register every web origin you use to open Frameleaf plus the mobile callback URI:
+   - Mobile app: `frameleaf-auth:///oauth-callback` (required for iOS and Android unless using Mobile Redirect URI Override)
+   - Web sign-in: `http://DOMAIN:PORT/auth/login`
+   - Web account linking: `http://DOMAIN:PORT/user-settings`
 
-   The **Sign-in redirect URIs** should include:
-   - `frameleaf-auth:///oauth-callback` - for logging in with OAuth from the [Mobile App](/features/mobile-app.mdx)
-   - `http://DOMAIN:PORT/auth/login` - for logging in with OAuth from the Web Client
-   - `http://DOMAIN:PORT/user-settings` - for manually linking OAuth in the Web Client
+   Representative URI sets:
+   - **Localhost:** `http://localhost:2283/auth/login`, `http://localhost:2283/user-settings`
+   - **LAN IP:** `http://192.168.0.200:2283/auth/login`, `http://192.168.0.200:2283/user-settings`
+   - **Public HTTPS:** `https://photos.example.com/auth/login`, `https://photos.example.com/user-settings`
+   - **Mobile:** `frameleaf-auth:///oauth-callback`
 
-   Redirect URIs should contain all the domains you will be using to access Frameleaf. Some examples include:
+3. **Backchannel logout (optional):**
+   If your provider supports OIDC backchannel logout, register `http://DOMAIN:PORT/api/oauth/backchannel-logout`.
 
-   Mobile
-   - `frameleaf-auth:///oauth-callback` (You **MUST** include this for the iOS and Android apps to work properly)
+## Verified Email Requirement {#verified-email-addresses}
 
-   Localhost
-   - `http://localhost:2283/auth/login`
-   - `http://localhost:2283/user-settings`
+Frameleaf matches an incoming OAuth sign-in to an existing account by email—or auto-registers a new account—only when the provider asserts `email_verified` as boolean `true` (or string `"true"`). Sign-ins with missing or unverified email claims are rejected with an explanatory message.
 
-   Local IP
-   - `http://192.168.0.200:2283/auth/login`
-   - `http://192.168.0.200:2283/user-settings`
-
-   Hostname
-   - `https://photos.example.com/auth/login`
-   - `https://photos.example.com/user-settings`
-
-3. Configure Backchannel logout URL
-
-   If the authentication server supports it, the **Backchannel logout URL** can be specified, and it is of the form: `http://DOMAIN:PORT/api/oauth/backchannel-logout`.
-
-## Verified email addresses
-
-An email address from the provider is used to link a sign-in to an existing account, or to create a new account, only when the provider says it is verified: the `email_verified` claim must be `true` (the text `"true"` is accepted too). A sign-in with an unverified address, or without the claim, is refused with a message saying why.
-
-:::note Upgrading
-Some providers (for example Microsoft Entra ID) do not send `email_verified`. With them, a person whose account is not yet linked to the provider cannot sign in by email, and automatic registration is refused, until you map an `email_verified` claim in the provider. Accounts already linked to the provider (by its account ID) are not affected and keep signing in as before.
+:::note Upgrading with providers that omit `email_verified`
+Providers such as Microsoft Entra ID may not emit `email_verified` by default. Unlinked users cannot match by email or auto-register until you configure a claim mapping for `email_verified`. Accounts already linked by provider subject ID continue signing in normally.
 :::
 
-## Refused and expired sign-ins
+## Callback Validation and Refused Sign-Ins {#refused-and-expired-sign-ins}
 
-A sign-in only finishes in the browser (or app) that started it, within the provider's code lifetime. The server answers these callbacks with a `400` and a fixed message on the sign-in page, and nobody is signed in:
+An OAuth callback completes only in the browser or mobile app that initiated it and before the provider's authorization code expires. Failed callbacks return HTTP `400` with a fixed, sanitized error message without creating a session:
 
-- the person declined at the provider, or the provider refused (`error=` in the callback): "The identity provider did not approve the sign-in";
-- the callback's `state` (or `iss`) belongs to another sign-in: "This sign-in was started somewhere else or has expired";
-- the code was already used, has expired or does not match the sign-in's PKCE verifier (`invalid_grant`): "This sign-in link has expired or was already used".
+- Provider refusal or user cancellation (`error=` query parameter): _"The identity provider did not approve the sign-in"_
+- Mismatched `state` or `iss`: _"This sign-in was started somewhere else or has expired"_
+- Reused, expired, or PKCE-mismatched code (`invalid_grant`): _"This sign-in link has expired or was already used"_
 
-The provider's own error text is never shown, since anyone can put it in the address. The sign-in page offers the provider button again, and a `continue` address is only ever followed on this server. A callback that opens in another tab of the same browser (for example from an email link) still finishes, for 15 minutes.
+Raw provider error parameters are never echoed onto the sign-in screen, and post-login `continue` redirects stay strictly on the same server origin. Callbacks opened in another tab of the same browser remain valid for 15 minutes.
 
-## Enable OAuth
+## Configuring OAuth in Frameleaf {#enable-oauth}
 
-Once you have a new OAuth client application configured, Frameleaf can be configured on the web under **Settings → Access & security → Sign-in methods**.
+Open **Settings → Access & security → Sign-in methods** and configure your OIDC client fields:
 
-| Setting                                              | Type    | Default              | Description                                                                                                                                                 |
-| ---------------------------------------------------- | ------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enabled                                              | boolean | false                | Enable/disable OAuth                                                                                                                                        |
-| `issuer_url`                                         | URL     | (required)           | Required. Self-discovery URL for client (from previous step)                                                                                                |
-| `client_id`                                          | string  | (required)           | Required. Client ID (from previous step)                                                                                                                    |
-| `client_secret`                                      | string  | (required)           | Required. Client Secret (previous step)                                                                                                                     |
-| `scope`                                              | string  | openid email profile | Full list of scopes to send with the request (space delimited)                                                                                              |
-| `id_token_signed_response_alg`                       | string  | RS256                | The algorithm used to sign the id token (examples: RS256, HS256). Left empty, the algorithms the provider advertises in its discovery document are accepted |
-| `userinfo_signed_response_alg`                       | string  | none                 | The algorithm used to sign the userinfo response (examples: RS256, HS256)                                                                                   |
-| `prompt`                                             | string  | (empty)              | Prompt parameter for authorization url (examples: select_account, login, consent)                                                                           |
-| `end_session_endpoint`                               | URL     | (empty)              | Http(s) alternative end session endpoint (logout URI)                                                                                                       |
-| Request timeout                                      | string  | 30,000 (30 seconds)  | Number of milliseconds to wait for http requests to complete before giving up                                                                               |
-| Storage Label Claim                                  | string  | preferred_username   | Claim mapping for the user's storage label**¹**                                                                                                             |
-| Role Claim                                           | string  | frameleaf_role       | Claim mapping for the user's role. (should return "user" or "admin")**¹**                                                                                   |
-| Storage Quota Claim                                  | string  | frameleaf_quota      | Claim mapping for the user's storage**¹**                                                                                                                   |
-| Default Storage Quota (GiB)                          | number  | 0                    | Default quota for user without storage quota claim (empty for unlimited quota)                                                                              |
-| Button Text                                          | string  | Login with OAuth     | Text for the OAuth button on the web                                                                                                                        |
-| Auto Register                                        | boolean | true                 | When true, will automatically register a user the first time they sign in                                                                                   |
-| [Auto Launch](#auto-launch)                          | boolean | false                | When true, will skip the login page and automatically start the OAuth login process                                                                         |
-| [Mobile Redirect URI Override](#mobile-redirect-uri) | URL     | (empty)              | Http(s) alternative mobile redirect URI                                                                                                                     |
+| Setting                                              | Type    | Default                | Purpose                                                                                                                                  |
+| ---------------------------------------------------- | ------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Enabled                                              | boolean | `false`                | Turns OAuth sign-in on or off                                                                                                            |
+| `issuer_url`                                         | URL     | _(required)_           | Provider OpenID Connect discovery URL                                                                                                    |
+| `client_id`                                          | string  | _(required)_           | OAuth client identifier                                                                                                                  |
+| `client_secret`                                      | string  | _(required)_           | OAuth client secret                                                                                                                      |
+| `scope`                                              | string  | `openid email profile` | Space-separated OIDC scopes                                                                                                              |
+| `id_token_signed_response_alg`                       | string  | `RS256`                | Expected ID token signing algorithm (e.g., `RS256`, `HS256`); leave blank to accept algorithms advertised in provider discovery metadata |
+| `userinfo_signed_response_alg`                       | string  | `none`                 | Expected UserInfo signing algorithm (`RS256`, `HS256`, etc.)                                                                             |
+| `prompt`                                             | string  | _(empty)_              | Optional authorization prompt directive (`select_account`, `login`, `consent`)                                                           |
+| `end_session_endpoint`                               | URL     | _(empty)_              | Custom HTTP(S) logout endpoint URL                                                                                                       |
+| Request timeout                                      | number  | `30000` (30 s)         | Milliseconds to wait for OIDC HTTP requests before failing                                                                               |
+| Storage Label Claim                                  | string  | `preferred_username`   | Claim supplying initial storage label¹                                                                                                   |
+| Role Claim                                           | string  | `frameleaf_role`       | Claim supplying initial role (`user` or `admin`)¹                                                                                        |
+| Storage Quota Claim                                  | string  | `frameleaf_quota`      | Claim supplying initial storage quota¹                                                                                                   |
+| Default Storage Quota (GiB)                          | number  | `0`                    | Fallback quota when the quota claim is absent (`0` or empty = unlimited)                                                                 |
+| Button Text                                          | string  | `Login with OAuth`     | Label shown on the OAuth button                                                                                                          |
+| Auto Register                                        | boolean | `true`                 | Automatically create a Frameleaf account on first OAuth sign-in                                                                          |
+| [Auto Launch](#auto-launch)                          | boolean | `false`                | Redirect straight to the OAuth provider instead of showing the login form                                                                |
+| [Mobile Redirect URI Override](#mobile-redirect-uri) | URL     | _(empty)_              | HTTPS callback override for providers that reject custom URI schemes                                                                     |
 
-:::note Claim Options [1]
-
-Claim is only used on user creation and not synchronized after that.
-
+:::note Claim evaluation¹
+Storage label, role, and quota claims are read once during initial user provisioning and are not continuously resynchronized afterward.
 :::
 
-:::info
-The Issuer URL should look something like the following, and return a valid json document.
+:::info Issuer URL discovery
+Provide a base issuer URL or full discovery URL returning valid JSON, such as:
 
 - `https://accounts.google.com/.well-known/openid-configuration`
 - `http://localhost:9000/application/o/frameleaf/.well-known/openid-configuration`
 
-The `.well-known/openid-configuration` part of the url is optional and will be automatically added during discovery.
+Frameleaf appends `/.well-known/openid-configuration` automatically if omitted.
 :::
 
-## Auto Launch
+## Auto Launch {#auto-launch}
 
-When Auto Launch is enabled, the login page will automatically redirect the user to the OAuth authorization url, to login with OAuth. To access the login screen again, use the browser's back button, or navigate directly to `/auth/login?autoLaunch=0`.
-Auto Launch can also be enabled on a per-request basis by navigating to `/auth/login?autoLaunch=1`, this can be useful in situations where Frameleaf is called from e.g. Nextcloud using the _External sites_ app and the _oidc_ app so as to enable users to directly interact with a logged-in instance of Frameleaf.
+Enabling **Auto Launch** sends visitors directly from the login page to your OAuth provider. To reach the standard login screen anyway, navigate to `/auth/login?autoLaunch=0` (or press your browser's Back button). Conversely, append `?autoLaunch=1` to `/auth/login` when linking from an external portal (such as Nextcloud's External Sites app) to trigger immediate SSO on demand.
 
-## Mobile Redirect URI
+## Mobile Redirect URI {#mobile-redirect-uri}
 
-The redirect URI for the Frameleaf iPhone and Android apps is `frameleaf-auth:///oauth-callback`, which is a [Custom Scheme](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app). If this custom scheme is an invalid redirect URI for your OAuth Provider, use this server's forwarding route instead:
+Frameleaf's mobile apps listen on the [custom URL scheme](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app) `frameleaf-auth:///oauth-callback`. For providers that accept only `https://` redirect URIs, route mobile callbacks through Frameleaf's server forwarder:
 
-1. Allow `https://DOMAIN/api/oauth/frameleaf-mobile-redirect` as a redirect URI with your provider (for example `https://photos.example.com/api/oauth/frameleaf-mobile-redirect`). Frameleaf forwards requests on this route to `frameleaf-auth:///oauth-callback`.
-2. Enable `Mobile Redirect URI Override` in the OAuth settings and set it to that address.
+1. Register `https://DOMAIN/api/oauth/frameleaf-mobile-redirect` (for example `https://photos.example.com/api/oauth/frameleaf-mobile-redirect`) in your identity provider. Frameleaf validates and redirects requests on this route to `frameleaf-auth:///oauth-callback`.
+2. Enable **Mobile Redirect URI Override** in Frameleaf's OAuth settings and enter that exact URL.
 
-Any other override address cannot be matched to this server, and app sign-in is refused with an error. **Settings → Access & security → Sign-in methods** shows the exact callback for the current configuration under **Mobile app callback**.
+Any override URL that does not match this server's forwarding route is rejected during mobile sign-in. Inspect the exact expected URL under **Settings → Access & security → Sign-in methods → Mobile app callback**.
 
-## Example Configuration
+## Provider Examples {#example-configuration}
 
 <details>
-<summary>Authelia Example</summary>
+<summary>Authelia</summary>
 
-### Authelia Example
+### Authelia Configuration
 
-Here's an example of OAuth configured for Authelia:
+The snippet below configures OIDC in Authelia with an optional LDAP attribute (`frameleafquota`) exposed as the `frameleaf_quota` claim:
 
-This assumes there exist an attribute `frameleafquota` in the user schema, which is used to set the user's storage quota in Frameleaf.
-The configuration concerning the quota is optional.
-
-```yaml
+```yaml title="configuration.yml"
 authentication_backend:
   ldap:
-    # The LDAP server configuration goes here.
-    # See: https://www.authelia.com/c/ldap
     attributes:
       extra:
-        frameleafquota: # The attribute name from LDAP
-          name: 'frameleaf_quota'
+        frameleafquota:
+          name: frameleaf_quota
           multi_valued: false
-          value_type: 'integer'
+          value_type: integer
 identity_providers:
   oidc:
-    ## The other portions of the mandatory OpenID Connect 1.0 configuration go here.
-    ## See: https://www.authelia.com/c/oidc
     claims_policies:
       frameleaf_policy:
         custom_claims:
           frameleaf_quota:
-            attribute: 'frameleaf_quota'
+            attribute: frameleaf_quota
     scopes:
       frameleaf_scope:
-        claims:
-          - 'frameleaf_quota'
-
+        claims: [frameleaf_quota]
     clients:
-      - client_id: 'frameleaf'
-        client_name: 'Frameleaf'
-        # https://www.authelia.com/integration/openid-connect/frequently-asked-questions/#how-do-i-generate-a-client-identifier-or-client-secret
-        client_secret: '$pbkdf2-sha512$310000$c8p78n7pUMln0jzvd4aK4Q$JNRBzwAo0ek5qKn50cFzzvE9RXV88h1wJn5KGiHrD0YKtZaR/nCb2CJPOsKaPK0hjf.9yHxzQGZziziccp6Yng'
+      - client_id: frameleaf
+        client_name: Frameleaf
+        client_secret: '$pbkdf2-sha512$310000$<replace-with-generated-secret-hash>'
         public: false
         require_pkce: true
-        pkce_challenge_method: 'S256'
+        pkce_challenge_method: S256
         redirect_uris:
-          - 'https://photos.example.com/auth/login'
-          - 'https://photos.example.com/user-settings'
-          - 'frameleaf-auth:///oauth-callback'
-        scopes:
-          - 'openid'
-          - 'profile'
-          - 'email'
-          - 'frameleaf_scope'
-        claims_policy: 'frameleaf_policy'
-        response_types:
-          - 'code'
-        grant_types:
-          - 'authorization_code'
-        id_token_signed_response_alg: 'RS256'
-        userinfo_signed_response_alg: 'RS256'
-        token_endpoint_auth_method: 'client_secret_post'
+          - https://photos.example.com/auth/login
+          - https://photos.example.com/user-settings
+          - frameleaf-auth:///oauth-callback
+        scopes: [openid, profile, email, frameleaf_scope]
+        claims_policy: frameleaf_policy
+        response_types: [code]
+        grant_types: [authorization_code]
+        id_token_signed_response_alg: RS256
+        userinfo_signed_response_alg: RS256
+        token_endpoint_auth_method: client_secret_post
 ```
 
-Configuration of OAuth in Frameleaf System Settings
+Matching Frameleaf OAuth settings:
 
-| Setting                            | Value                                                               |
-| ---------------------------------- | ------------------------------------------------------------------- |
-| Issuer URL                         | `https://auth.example.com`                                          |
-| Client ID                          | frameleaf                                                           |
-| Client Secret                      | 0v89FXkQOWO\***\*\*\*\*\***\*\*\***\*\*\*\*\***mprbvXD549HH6s1iw... |
-| Token Endpoint Auth Method         | client_secret_post                                                  |
-| Scope                              | openid email profile frameleaf_scope                                |
-| ID Token Signed Response Algorithm | RS256                                                               |
-| Userinfo Signed Response Algorithm | RS256                                                               |
-| End Session Endpoint               | https://auth.example.com/logout?rd=https://photos.example.com/      |
-| Storage Label Claim                | uid                                                                 |
-| Storage Quota Claim                | frameleaf_quota                                                     |
-| Default Storage Quota (GiB)        | 0 (empty for unlimited quota)                                       |
-| Button Text                        | Sign in with Authelia (optional)                                    |
-| Auto Register                      | Enabled (optional)                                                  |
-| Auto Launch                        | Enabled (optional)                                                  |
-| Mobile Redirect URI Override       | Disable                                                             |
-| Mobile Redirect URI                |                                                                     |
-
-</details>
-
-<details>
-<summary>Authentik Example</summary>
-
-### Authentik Example
-
-Here's an example of OAuth configured for Authentik:
-
-Configuration of Authorised redirect URIs (Authentik OAuth2/OpenID Provider)
-
-1. Open the provider's **Protocol settings** and set **Client type** to **Confidential**.
-2. In **Redirect URIs/Origins (RegEx)**, add one URI per line for each address you use, for example `https://photos.example.com/auth/login` and `https://photos.example.com/user-settings`, plus the mobile callback described in [Mobile Redirect URI](#mobile-redirect-uri).
-3. Copy the **Client ID** and **Client Secret** into the Frameleaf settings below.
-
-Configuration of OAuth in Frameleaf System Settings
-
-| Setting                      | Value                                                               |
-| ---------------------------- | ------------------------------------------------------------------- |
-| Issuer URL                   | `https://authentik.example.com/application/o/frameleaf/`            |
-| Client ID                    | AFCj2rM1f4rps**\*\*\*\***\***\*\*\*\***lCLEum6hH9...                |
-| Client Secret                | 0v89FXkQOWO\***\*\*\*\*\***\*\*\***\*\*\*\*\***mprbvXD549HH6s1iw... |
-| Scope                        | openid email profile                                                |
-| Signing Algorithm            | RS256                                                               |
-| Storage Label Claim          | preferred_username                                                  |
-| Storage Quota Claim          | frameleaf_quota                                                     |
-| Default Storage Quota (GiB)  | 0 (empty for unlimited quota)                                       |
-| Button Text                  | Sign in with Authentik (optional)                                   |
-| Auto Register                | Enabled (optional)                                                  |
-| Auto Launch                  | Enabled (optional)                                                  |
-| Mobile Redirect URI Override | Disable                                                             |
-| Mobile Redirect URI          |                                                                     |
+| Field                              | Example Value                                                    |
+| ---------------------------------- | ---------------------------------------------------------------- |
+| Issuer URL                         | `https://auth.example.com`                                       |
+| Client ID                          | `frameleaf`                                                      |
+| Client Secret                      | `<your plaintext secret>`                                        |
+| Token Endpoint Auth Method         | `client_secret_post`                                             |
+| Scope                              | `openid email profile frameleaf_scope`                           |
+| ID Token Signed Response Algorithm | `RS256`                                                          |
+| Userinfo Signed Response Algorithm | `RS256`                                                          |
+| End Session Endpoint               | `https://auth.example.com/logout?rd=https://photos.example.com/` |
+| Storage Label Claim                | `uid`                                                            |
+| Storage Quota Claim                | `frameleaf_quota`                                                |
+| Default Storage Quota (GiB)        | `0` (unlimited)                                                  |
+| Button Text                        | `Sign in with Authelia` (optional)                               |
+| Auto Register                      | Enabled (optional)                                               |
+| Auto Launch                        | Enabled (optional)                                               |
+| Mobile Redirect URI Override       | Disabled                                                         |
 
 </details>
 
 <details>
-<summary>Google Example</summary>
+<summary>Authentik</summary>
 
-### Google Example
+### Authentik Configuration
 
-Here's an example of OAuth configured for Google:
+Configure an Authentik OAuth2/OpenID Provider:
 
-Configuration of Authorised redirect URIs (Google Console)
+1. Under **Protocol settings**, select **Confidential** as the **Client type**.
+2. In **Redirect URIs/Origins (RegEx)**, enter one URI per line for each Frameleaf origin (such as `https://photos.example.com/auth/login` and `https://photos.example.com/user-settings`) along with the mobile callback from [Mobile Redirect URI](#mobile-redirect-uri).
+3. Copy the generated **Client ID** and **Client Secret** into Frameleaf.
 
-In the OAuth client's **Authorised redirect URIs**, select **Add URI** for each of these, then save:
+Matching Frameleaf OAuth settings:
+
+| Field                        | Example Value                                            |
+| ---------------------------- | -------------------------------------------------------- |
+| Issuer URL                   | `https://authentik.example.com/application/o/frameleaf/` |
+| Client ID                    | `<Authentik Client ID>`                                  |
+| Client Secret                | `<Authentik Client Secret>`                              |
+| Scope                        | `openid email profile`                                   |
+| Signing Algorithm            | `RS256`                                                  |
+| Storage Label Claim          | `preferred_username`                                     |
+| Storage Quota Claim          | `frameleaf_quota`                                        |
+| Default Storage Quota (GiB)  | `0` (unlimited)                                          |
+| Button Text                  | `Sign in with Authentik` (optional)                      |
+| Auto Register                | Enabled (optional)                                       |
+| Auto Launch                  | Enabled (optional)                                       |
+| Mobile Redirect URI Override | Disabled                                                 |
+
+</details>
+
+<details>
+<summary>Google</summary>
+
+### Google OAuth Configuration
+
+In Google Cloud Console, add these three entries under **Authorised redirect URIs** and save (Google propagation can take 5 minutes to several hours):
 
 1. `https://photos.example.com/auth/login`
 2. `https://photos.example.com/user-settings`
 3. `https://photos.example.com/api/oauth/frameleaf-mobile-redirect`
 
-Google notes that changes can take from five minutes to a few hours to apply.
+Matching Frameleaf OAuth settings:
 
-Configuration of OAuth in Frameleaf System Settings
-
-| Setting                      | Value                                                                        |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| Issuer URL                   | `https://accounts.google.com`                                                |
-| Client ID                    | 7\***\*\*\*\*\*\*\***\*\*\***\*\*\*\*\*\*\***vuls.apps.googleusercontent.com |
-| Client Secret                | G\***\*\*\*\*\*\*\***\*\*\***\*\*\*\*\*\*\***OO                              |
-| Scope                        | openid email profile                                                         |
-| Signing Algorithm            | RS256                                                                        |
-| Storage Label Claim          | preferred_username                                                           |
-| Storage Quota Claim          | frameleaf_quota                                                              |
-| Default Storage Quota (GiB)  | 0 (empty for unlimited quota)                                                |
-| Button Text                  | Sign in with Google (optional)                                               |
-| Auto Register                | Enabled (optional)                                                           |
-| Auto Launch                  | Enabled                                                                      |
-| Mobile Redirect URI Override | Enabled (required)                                                           |
-| Mobile Redirect URI          | `https://photos.example.com/api/oauth/frameleaf-mobile-redirect`             |
+| Field                        | Example Value                                                    |
+| ---------------------------- | ---------------------------------------------------------------- |
+| Issuer URL                   | `https://accounts.google.com`                                    |
+| Client ID                    | `<Google OAuth Client ID>.apps.googleusercontent.com`            |
+| Client Secret                | `<Google OAuth Client Secret>`                                   |
+| Scope                        | `openid email profile`                                           |
+| Signing Algorithm            | `RS256`                                                          |
+| Storage Label Claim          | `preferred_username`                                             |
+| Storage Quota Claim          | `frameleaf_quota`                                                |
+| Default Storage Quota (GiB)  | `0` (unlimited)                                                  |
+| Button Text                  | `Sign in with Google` (optional)                                 |
+| Auto Register                | Enabled (optional)                                               |
+| Auto Launch                  | Enabled                                                          |
+| Mobile Redirect URI Override | Enabled (required for Google)                                    |
+| Mobile Redirect URI          | `https://photos.example.com/api/oauth/frameleaf-mobile-redirect` |
 
 </details>
 
 <details>
-<summary>Keycloak Example</summary>
+<summary>Keycloak</summary>
 
-### Keycloak Example
+### Keycloak Configuration
 
-Here's an example of OAuth configured for Keycloak:
+Register a `frameleaf` OpenID Connect client in your Keycloak realm:
 
-Create a frameleaf client on your Keycloak Realm.
+1. **General settings:** Select OpenID Connect and set **Client ID** to `frameleaf`.
+2. **Access settings:** Set **Root URL**, **Home URL**, and **Admin URL** to your server origin (e.g., `https://photos.example.com`). Add `https://photos.example.com/auth/login`, `https://photos.example.com/user-settings`, and your [Mobile Redirect URI](#mobile-redirect-uri) to **Valid redirect URIs**. Set **Valid post logout redirect URIs** and **Web origins** to `+`.
+3. **Capability config:** Match the options illustrated below:
 
-1. **General settings**: create an OpenID Connect client and set its **Client ID** (the value you enter as Client ID below).
-2. **Access settings**: set **Root URL**, **Home URL** and **Admin URL** to your server address (for example `https://photos.example.com`). Under **Valid redirect URIs**, add `https://photos.example.com/auth/login`, `https://photos.example.com/user-settings` and the mobile callback described in [Mobile Redirect URI](#mobile-redirect-uri). Set **Valid post logout redirect URIs** and **Web origins** to `+`.
-3. **Capability config**: set it up as shown below.
+<img src={require('./img/keycloak-capability-config.webp').default} width="100%" title="Keycloak Client Capability Configuration" />
 
-<img src={require('./img/keycloak-capability-config.webp').default} width='100%' title="Keycloak Client Capability Configuration" />
+Matching Frameleaf OAuth settings:
 
-Configuration of OAuth in Frameleaf System Settings
+| Field                        | Example Value                                     |
+| ---------------------------- | ------------------------------------------------- |
+| Issuer URL                   | `https://<KEYCLOAK_DOMAIN>/realms/<YOUR_REALM>`   |
+| Client ID                    | `frameleaf`                                       |
+| Client Secret                | Copied from **Clients → frameleaf → Credentials** |
+| Scope                        | `openid email profile`                            |
+| Signing Algorithm            | `RS256`                                           |
+| Storage Label Claim          | `preferred_username`                              |
+| Role Claim                   | `frameleaf_role`                                  |
+| Storage Quota Claim          | `frameleaf_quota`                                 |
+| Default Storage Quota (GiB)  | `0` (unlimited)                                   |
+| Button Text                  | `Sign in with Keycloak` (recommended)             |
+| Auto Register                | Enabled (optional)                                |
+| Auto Launch                  | Enabled (optional)                                |
+| Mobile Redirect URI Override | Disabled                                          |
 
-| Setting                      | Value                                                    |
-| ---------------------------- | -------------------------------------------------------- |
-| Issuer URL                   | `https://<KEYCLOAK_DOMAIN>/realms/<YOUR_REALM>`          |
-| Client ID                    | frameleaf                                                |
-| Client Secret                | can be obtained from Clients -> frameleaf -> Credentials |
-| Scope                        | openid email profile                                     |
-| Signing Algorithm            | RS256                                                    |
-| Storage Label Claim          | preferred_username                                       |
-| Role Claim                   | frameleaf_role                                           |
-| Storage Quota Claim          | frameleaf_quota                                          |
-| Default Storage Quota (GiB)  | 0 (empty for unlimited quota)                            |
-| Button Text                  | Sign in with Keycloak (recommended)                      |
-| Auto Register                | Enabled (optional)                                       |
-| Auto Launch                  | Enabled (optional)                                       |
-| Mobile Redirect URI Override | Disabled                                                 |
-| Mobile Redirect URI          |                                                          |
+Map Keycloak client roles to the `frameleaf_role` claim via a protocol mapper.
 
-Role Claim can be managed via Client Role. Remember to create a mapper with claim name `frameleaf_role`.
-
-New installations default to `frameleaf_role` and `frameleaf_quota`. Existing installations retain their claim mappings, including old defaults omitted from saved settings. File-backed installations retain those defaults while the file matches its approved configuration. Change both the provider mapper and the Frameleaf setting together when adopting these names.
+Fresh Frameleaf installs default to `frameleaf_role` and `frameleaf_quota`, while existing installations preserve their previously saved claim mappings (and file-backed configs keep their configured values). Update both the identity provider mapper and Frameleaf settings together when adopting new claim names.
 
 </details>
 

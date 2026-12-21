@@ -7,24 +7,31 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { currentLogContext, persistLogMessage, privateRequestId } from 'src/utils/private-log-runtime.js';
 
 type LogDetails = any;
-type LogFunction = () => string;
+type MessageSupplier = () => string;
 
-const LOG_LEVELS = [LogLevel.Verbose, LogLevel.Debug, LogLevel.Log, LogLevel.Warn, LogLevel.Error, LogLevel.Fatal];
+const ORDERED_LEVELS = [
+  LogLevel.Verbose,
+  LogLevel.Debug,
+  LogLevel.Log,
+  LogLevel.Warn,
+  LogLevel.Error,
+  LogLevel.Fatal,
+] as const;
 
-enum LogColor {
-  RED = 31,
-  GREEN = 32,
-  YELLOW = 33,
-  BLUE = 34,
-  MAGENTA_BRIGHT = 95,
-  CYAN_BRIGHT = 96,
+enum AnsiColorCode {
+  Red = 31,
+  Green = 32,
+  Yellow = 33,
+  Blue = 34,
+  MagentaBright = 95,
+  CyanBright = 96,
 }
 
-let appName: string | undefined;
-let logLevels: LogLevel[] = [LogLevel.Log, LogLevel.Warn, LogLevel.Error, LogLevel.Fatal];
+let processLabel: string | undefined;
+let activeLevels: LogLevel[] = [LogLevel.Log, LogLevel.Warn, LogLevel.Error, LogLevel.Fatal];
 
 export class MyConsoleLogger extends ConsoleLogger {
-  private isColorEnabled: boolean;
+  private readonly colorActive: boolean;
 
   constructor(
     private cls: ClsService | undefined,
@@ -33,7 +40,7 @@ export class MyConsoleLogger extends ConsoleLogger {
     super(options?.context || MyConsoleLogger.name, {
       json: options?.json ?? false,
     });
-    this.isColorEnabled = !options?.json && (options?.color || false);
+    this.colorActive = !options?.json && Boolean(options?.color);
   }
 
   protected override printMessages(
@@ -47,169 +54,162 @@ export class MyConsoleLogger extends ConsoleLogger {
     return { ...super.getJsonLogObject(...args), ...currentLogContext() };
   }
 
-  isLevelEnabled(level: LogLevel) {
-    return isLogLevelEnabled(level, logLevels);
+  isLevelEnabled(level: LogLevel): boolean {
+    return isLogLevelEnabled(level, activeLevels);
   }
 
   formatContext(context: string): string {
-    let prefix = appName || '';
+    let label = processLabel ?? '';
     if (context) {
-      prefix += (prefix ? ':' : '') + context;
+      label = label ? `${label}:${context}` : context;
     }
 
     const correlationId = this.cls?.getId();
     if (correlationId) {
-      prefix += `~${correlationId}`;
+      label += `~${correlationId}`;
     }
 
     const requestId = privateRequestId();
-    if (requestId) prefix += ` [req:${requestId}]`;
+    if (requestId) {
+      label += ` [req:${requestId}]`;
+    }
 
-    if (!prefix) {
+    if (!label) {
       return '';
     }
 
-    return this.colors.yellow(`[${prefix}]`) + ' ';
+    return `${this.colors.yellow(`[${label}]`)} `;
   }
 
-  private colors = {
-    red: (text: string) => this.withColor(text, LogColor.RED),
-    green: (text: string) => this.withColor(text, LogColor.GREEN),
-    yellow: (text: string) => this.withColor(text, LogColor.YELLOW),
-    blue: (text: string) => this.withColor(text, LogColor.BLUE),
-    magentaBright: (text: string) => this.withColor(text, LogColor.MAGENTA_BRIGHT),
-    cyanBright: (text: string) => this.withColor(text, LogColor.CYAN_BRIGHT),
+  private readonly colors = {
+    red: (text: string) => this.paint(text, AnsiColorCode.Red),
+    green: (text: string) => this.paint(text, AnsiColorCode.Green),
+    yellow: (text: string) => this.paint(text, AnsiColorCode.Yellow),
+    blue: (text: string) => this.paint(text, AnsiColorCode.Blue),
+    magentaBright: (text: string) => this.paint(text, AnsiColorCode.MagentaBright),
+    cyanBright: (text: string) => this.paint(text, AnsiColorCode.CyanBright),
   };
 
-  private withColor(text: string, color: LogColor) {
-    return this.isColorEnabled ? `\u{1B}[${color}m${text}\u{1B}[39m` : text;
+  private paint(text: string, code: AnsiColorCode): string {
+    return this.colorActive ? `\u{1B}[${code}m${text}\u{1B}[39m` : text;
   }
 }
 
 @Injectable({ scope: Scope.TRANSIENT })
 export class LoggingRepository {
-  private logger: MyConsoleLogger;
+  private readonly sink: MyConsoleLogger;
 
   constructor(
     @Inject(ClsService) cls: ClsService | undefined,
     @Inject(ConfigRepository) configRepository: ConfigRepository | undefined,
   ) {
-    let isNoColor = false;
-    let logFormat = LogFormat.Console;
-    if (configRepository) {
-      const env = configRepository.getEnv();
-      isNoColor = env.noColor;
-      logFormat = env.logFormat ?? logFormat;
-    }
-    this.logger = new MyConsoleLogger(cls, {
+    const env = configRepository?.getEnv();
+    const disableColor = env?.noColor ?? false;
+    const format = env?.logFormat ?? LogFormat.Console;
+
+    this.sink = new MyConsoleLogger(cls, {
       context: LoggingRepository.name,
-      json: logFormat === LogFormat.Json,
-      color: !isNoColor,
+      json: format === LogFormat.Json,
+      color: !disableColor,
     });
   }
 
-  static create(context?: string) {
-    const logger = new LoggingRepository(undefined, undefined);
+  static create(context?: string): LoggingRepository {
+    const instance = new LoggingRepository(undefined, undefined);
     if (context) {
-      logger.setContext(context);
+      instance.setContext(context);
     }
-
-    return logger;
+    return instance;
   }
 
   setAppName(name: string): void {
-    appName = name.charAt(0).toUpperCase() + name.slice(1);
+    processLabel = name.charAt(0).toUpperCase() + name.slice(1);
   }
 
-  setContext(context: string) {
-    this.logger.setContext(context);
+  setContext(context: string): void {
+    this.sink.setContext(context);
   }
 
-  isLevelEnabled(level: LogLevel) {
-    return this.logger.isLevelEnabled(level);
+  isLevelEnabled(level: LogLevel): boolean {
+    return this.sink.isLevelEnabled(level);
   }
 
   setLogLevel(level: LogLevel | false): void {
-    logLevels = level ? LOG_LEVELS.slice(LOG_LEVELS.indexOf(level)) : [];
+    activeLevels = level ? ORDERED_LEVELS.slice(ORDERED_LEVELS.indexOf(level)) : [];
   }
 
   getLogLevel(): LogLevel {
-    return logLevels[0] || LogLevel.Fatal;
+    return activeLevels[0] || LogLevel.Fatal;
   }
 
-  verbose(message: string, ...details: LogDetails) {
-    this.handleMessage(LogLevel.Verbose, message, details);
+  verbose(message: string, ...details: LogDetails): void {
+    this.write(LogLevel.Verbose, message, details);
   }
 
-  verboseFn(message: LogFunction, ...details: LogDetails) {
-    this.handleFunction(LogLevel.Verbose, message, details);
+  verboseFn(message: MessageSupplier, ...details: LogDetails): void {
+    this.writeLazy(LogLevel.Verbose, message, details);
   }
 
-  debug(message: string, ...details: LogDetails) {
-    this.handleMessage(LogLevel.Debug, message, details);
+  debug(message: string, ...details: LogDetails): void {
+    this.write(LogLevel.Debug, message, details);
   }
 
-  debugFn(message: LogFunction, ...details: LogDetails) {
-    this.handleFunction(LogLevel.Debug, message, details);
+  debugFn(message: MessageSupplier, ...details: LogDetails): void {
+    this.writeLazy(LogLevel.Debug, message, details);
   }
 
-  log(message: string, ...details: LogDetails) {
-    this.handleMessage(LogLevel.Log, message, details);
+  log(message: string, ...details: LogDetails): void {
+    this.write(LogLevel.Log, message, details);
   }
 
-  warn(message: string, ...details: LogDetails) {
+  warn(message: string, ...details: LogDetails): void {
     noteJobProblem(message);
-    this.handleMessage(LogLevel.Warn, message, details);
+    this.write(LogLevel.Warn, message, details);
   }
 
-  error(message: string | Error, ...details: LogDetails) {
+  error(message: string | Error, ...details: LogDetails): void {
     noteJobProblem(message);
-    this.handleMessage(LogLevel.Error, message, details);
+    this.write(LogLevel.Error, message, details);
   }
 
-  fatal(message: string, ...details: LogDetails) {
-    this.handleMessage(LogLevel.Fatal, message, details);
+  fatal(message: string, ...details: LogDetails): void {
+    this.write(LogLevel.Fatal, message, details);
   }
 
-  deprecate(message: string) {
+  deprecate(message: string): void {
     this.warn(`[Deprecated] ${message}`);
   }
 
-  private handleFunction(level: LogLevel, message: LogFunction, details: LogDetails[]) {
-    if (this.logger.isLevelEnabled(level)) {
-      this.handleMessage(level, message(), details);
+  private writeLazy(level: LogLevel, supply: MessageSupplier, details: LogDetails[]): void {
+    if (this.sink.isLevelEnabled(level)) {
+      this.write(level, supply(), details);
     }
   }
 
-  private handleMessage(level: LogLevel, message: string | Error, details: LogDetails[]) {
+  private write(level: LogLevel, message: string | Error, details: LogDetails[]): void {
     switch (level) {
       case LogLevel.Verbose: {
-        this.logger.verbose(message, ...details);
+        this.sink.verbose(message, ...details);
         break;
       }
-
       case LogLevel.Debug: {
-        this.logger.debug(message, ...details);
+        this.sink.debug(message, ...details);
         break;
       }
-
       case LogLevel.Log: {
-        this.logger.log(message, ...details);
+        this.sink.log(message, ...details);
         break;
       }
-
       case LogLevel.Warn: {
-        this.logger.warn(message, ...details);
+        this.sink.warn(message, ...details);
         break;
       }
-
       case LogLevel.Error: {
-        this.logger.error(message, ...details);
+        this.sink.error(message, ...details);
         break;
       }
-
       case LogLevel.Fatal: {
-        this.logger.fatal(message, ...details);
+        this.sink.fatal(message, ...details);
         break;
       }
     }

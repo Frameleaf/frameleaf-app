@@ -1,81 +1,100 @@
-import { Selectable } from 'kysely';
-import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
-import { AssetExifLike } from 'test/factories/types.js';
+import type { Selectable } from 'kysely';
+import type { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
+import type { AssetExifLike } from 'test/factories/types.js';
 import { factory } from 'test/small.factory.js';
 
+const DEFAULT_LOCATION = {
+  city: 'Austin',
+  state: 'Texas',
+  country: 'United States of America',
+  latitude: 30.267334570570195,
+  longitude: -97.78983353428207,
+  altitude: null,
+  gpsAccuracyM: null,
+  gpsSpeed: null,
+  imageDirection: null,
+} as const;
+
+const DEFAULT_CAMERA = {
+  make: 'Google',
+  model: 'Pixel 7',
+  fNumber: 1.7,
+  focalLength: 4.38,
+  focalLengthIn35mm: null,
+  iso: 947,
+  exposureTime: null,
+  exposureCompensation: null,
+  exposureProgram: null,
+  meteringMode: null,
+  flash: null,
+  whiteBalance: null,
+  sceneCaptureType: null,
+  focusDistance: null,
+  shutterCount: null,
+  lensMake: null,
+  lensModel: null,
+  lensSerialNumber: null,
+  serialNumber: null,
+} as const;
+
+const DEFAULT_MEDIA_PROPERTIES = {
+  exifImageHeight: 420,
+  exifImageWidth: 42,
+  fileSizeInByte: 69,
+  orientation: '1',
+  bitsPerSample: null,
+  imageEncoding: null,
+  colorspace: null,
+  profileDescription: null,
+  projectionType: null,
+  fps: null,
+  livePhotoCID: null,
+  mediaKinds: null,
+  autoStackId: null,
+} as const;
+
+function createAssetExifRow(overrides: AssetExifLike): Selectable<AssetExifTable> {
+  return {
+    assetId: factory.uuid(),
+    updateId: factory.uuid(),
+    updatedAt: factory.date(),
+    dateTimeOriginal: factory.date(),
+    estimatedDateTimeOriginal: null,
+    modifyDate: factory.date(),
+    timeZone: 'UTC-6',
+    offsetTimeOriginal: null,
+    offsetTime: null,
+    description: '',
+    rating: 4,
+    tags: ['parent/child'],
+    lockedProperties: [],
+    software: null,
+    artist: null,
+    copyright: null,
+    ...DEFAULT_LOCATION,
+    ...DEFAULT_CAMERA,
+    ...DEFAULT_MEDIA_PROPERTIES,
+    ...overrides,
+    title: overrides.title ?? null,
+  };
+}
+
 export class AssetExifFactory {
-  private constructor(private readonly value: Selectable<AssetExifTable>) {}
+  readonly #row: Selectable<AssetExifTable>;
 
-  static create(dto: AssetExifLike = {}) {
-    return AssetExifFactory.from(dto).build();
+  private constructor(row: Selectable<AssetExifTable>) {
+    this.#row = row;
   }
 
-  static from(dto: AssetExifLike = {}) {
-    return new AssetExifFactory({
-      updatedAt: factory.date(),
-      updateId: factory.uuid(),
-      assetId: factory.uuid(),
-      autoStackId: null,
-      bitsPerSample: null,
-      imageEncoding: null,
-      city: 'Austin',
-      colorspace: null,
-      country: 'United States of America',
-      dateTimeOriginal: factory.date(),
-      description: '',
-      exifImageHeight: 420,
-      exifImageWidth: 42,
-      exposureTime: null,
-      fileSizeInByte: 69,
-      fNumber: 1.7,
-      focalLength: 4.38,
-      fps: null,
-      iso: 947,
-      latitude: 30.267334570570195,
-      longitude: -97.78983353428207,
-      gpsAccuracyM: null,
-      lensModel: null,
-      livePhotoCID: null,
-      mediaKinds: null,
-      estimatedDateTimeOriginal: null,
-      make: 'Google',
-      model: 'Pixel 7',
-      // FL-1196: nothing else recorded
-      altitude: null,
-      shutterCount: null,
-      focalLengthIn35mm: null,
-      exposureCompensation: null,
-      exposureProgram: null,
-      meteringMode: null,
-      flash: null,
-      whiteBalance: null,
-      sceneCaptureType: null,
-      focusDistance: null,
-      lensMake: null,
-      lensSerialNumber: null,
-      serialNumber: null,
-      software: null,
-      artist: null,
-      copyright: null,
-      imageDirection: null,
-      gpsSpeed: null,
-      modifyDate: factory.date(),
-      orientation: '1',
-      profileDescription: null,
-      projectionType: null,
-      rating: 4,
-      lockedProperties: [],
-      state: 'Texas',
-      tags: ['parent/child'],
-      timeZone: 'UTC-6',
-      offsetTimeOriginal: null,
-      offsetTime: null,
-      ...dto,
-      title: dto.title ?? null,
-    });
+  static from(overrides: AssetExifLike = {}): AssetExifFactory {
+    return new AssetExifFactory(createAssetExifRow(overrides));
   }
 
-  build() {
-    return { ...this.value };
+  static create(overrides: AssetExifLike = {}) {
+    return AssetExifFactory.from(overrides).build();
+  }
+
+  build(): Selectable<AssetExifTable> {
+    return { ...this.#row };
   }
 }

@@ -1,206 +1,142 @@
-import { LoginResponseDto, searchStacks } from '@frameleaf/sdk';
+import type { LoginResponseDto } from '@frameleaf/sdk';
+import { searchStacks } from '@frameleaf/sdk';
 import { createUserDto } from 'src/fixtures.js';
 import { app, asBearerAuth, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-describe('/stacks', () => {
-  let admin: LoginResponseDto;
-  let user1: LoginResponseDto;
+const UNKNOWN_UUID = '00000000-0000-4000-8000-000000000000';
+
+describe('Asset stacks (/stacks)', () => {
+  let adminAccount: LoginResponseDto;
+  let memberAccount: LoginResponseDto;
+
+  const authOf = (account: LoginResponseDto) => ({ Authorization: `Bearer ${account.accessToken}` });
+  const postStack = (account: LoginResponseDto, assetIds: string[]) =>
+    request(app).post('/stacks').set(authOf(account)).send({ assetIds });
+  const uploadBatch = (account: LoginResponseDto, count: number) =>
+    Promise.all(Array.from({ length: count }, () => utils.createAsset(account.accessToken)));
 
   beforeAll(async () => {
     await utils.resetDatabase();
-
-    admin = await utils.adminSetup();
-
-    user1 = await utils.userSetup(admin.accessToken, createUserDto.user1);
+    adminAccount = await utils.adminSetup();
+    memberAccount = await utils.userSetup(adminAccount.accessToken, createUserDto.user1);
   });
 
-  describe('POST /stacks', () => {
-    it('should create a stack', async () => {
-      const [asset1, asset2] = await Promise.all([
-        utils.createAsset(user1.accessToken),
-        utils.createAsset(user1.accessToken),
-      ]);
+  describe('creating and merging stacks', () => {
+    it('creates a manual stack from owned assets', async () => {
+      const [first, second] = await uploadBatch(memberAccount, 2);
+      const res = await postStack(memberAccount, [first.id, second.id]);
 
-      const { status, body } = await request(app)
-        .post('/stacks')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [asset1.id, asset2.id] });
-
-      expect(status).toBe(201);
-      expect(body).toEqual({
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({
         id: expect.any(String),
-        primaryAssetId: asset1.id,
-        assets: [expect.objectContaining({ id: asset1.id }), expect.objectContaining({ id: asset2.id })],
+        primaryAssetId: first.id,
+        assets: [expect.objectContaining({ id: first.id }), expect.objectContaining({ id: second.id })],
         isAutomatic: false,
       });
     });
 
-    // FL-36: a stack is all or nothing: someone else's item or a stale selection changes nothing.
-    it("refuses a stack that includes someone else's item", async () => {
-      const [own, other] = await Promise.all([
-        utils.createAsset(user1.accessToken),
-        utils.createAsset(admin.accessToken),
-      ]);
-      const { status } = await request(app)
-        .post('/stacks')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [own.id, other.id] });
-      expect(status).toBe(400);
-    });
-
-    it('refuses a stale selection that names an item that is gone', async () => {
-      const own = await utils.createAsset(user1.accessToken);
-      const { status } = await request(app)
-        .post('/stacks')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [own.id, '00000000-0000-4000-8000-000000000000'] });
-      expect(status).toBe(400);
-    });
-
-    it('should merge an existing stack', async () => {
-      const [asset1, asset2, asset3] = await Promise.all([
-        utils.createAsset(user1.accessToken),
-        utils.createAsset(user1.accessToken),
-        utils.createAsset(user1.accessToken),
+    // FL-36: stack creation is atomic and rejects foreign or missing ids
+    it('rejects stacks containing foreign or non-existent assets', async () => {
+      const [own, foreign] = await Promise.all([
+        utils.createAsset(memberAccount.accessToken),
+        utils.createAsset(adminAccount.accessToken),
       ]);
 
-      const response1 = await request(app)
-        .post('/stacks')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [asset1.id, asset2.id] });
+      const foreignRes = await postStack(memberAccount, [own.id, foreign.id]);
+      expect(foreignRes.status).toBe(400);
+      const missingRes = await postStack(memberAccount, [own.id, UNKNOWN_UUID]);
+      expect(missingRes.status).toBe(400);
+    });
 
-      expect(response1.status).toBe(201);
+    it('merges overlapping assets into an existing stack without creating a duplicate stack', async () => {
+      const [first, second, third] = await uploadBatch(memberAccount, 3);
+      const initialStack = await postStack(memberAccount, [first.id, second.id]);
+      expect(initialStack.status).toBe(201);
 
-      const stacksBefore = await searchStacks({}, { headers: asBearerAuth(user1.accessToken) });
+      const priorStacks = await searchStacks({}, { headers: asBearerAuth(memberAccount.accessToken) });
+      const priorCount = priorStacks.length;
+      const merged = await postStack(memberAccount, [first.id, third.id]);
 
-      const { status, body } = await request(app)
-        .post('/stacks')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [asset1.id, asset3.id] });
-
-      expect(status).toBe(201);
-      expect(body).toEqual({
+      expect(merged.status).toBe(201);
+      expect(merged.body).toEqual({
         id: expect.any(String),
-        primaryAssetId: asset1.id,
+        primaryAssetId: first.id,
         assets: expect.arrayContaining([
-          expect.objectContaining({ id: asset1.id }),
-          expect.objectContaining({ id: asset2.id }),
-          expect.objectContaining({ id: asset3.id }),
+          expect.objectContaining({ id: first.id }),
+          expect.objectContaining({ id: second.id }),
+          expect.objectContaining({ id: third.id }),
         ]),
         isAutomatic: false,
       });
 
-      const stacksAfter = await searchStacks({}, { headers: asBearerAuth(user1.accessToken) });
-      expect(stacksAfter.length).toBe(stacksBefore.length);
+      const current = await searchStacks({}, { headers: asBearerAuth(memberAccount.accessToken) });
+      expect(current).toHaveLength(priorCount);
     });
   });
 
-  // FL-953: a stack, automatic or not, only folds the timeline; search and albums still list every photo in it
-  it('keeps every photo of a stack in search and albums', async () => {
-    const [asset1, asset2] = await Promise.all([
-      utils.createAsset(user1.accessToken),
-      utils.createAsset(user1.accessToken),
-    ]);
-    await request(app)
-      .post('/stacks')
-      .set('Authorization', `Bearer ${user1.accessToken}`)
-      .send({ assetIds: [asset1.id, asset2.id] })
-      .expect(201);
-    const album = await utils.createAlbum(user1.accessToken, { albumName: 'Burst', assetIds: [asset1.id, asset2.id] });
+  // FL-953: stacking only collapses timeline display; albums and metadata search include all stack members
+  it('keeps every stacked photo searchable and listed in albums', async () => {
+    const [first, second] = await uploadBatch(memberAccount, 2);
+    await postStack(memberAccount, [first.id, second.id]).expect(201);
 
-    const { body: inAlbum } = await request(app)
+    const album = await utils.createAlbum(memberAccount.accessToken, {
+      albumName: 'Burst',
+      assetIds: [first.id, second.id],
+    });
+
+    const albumRes = await request(app)
       .post('/search/metadata')
-      .set('Authorization', `Bearer ${user1.accessToken}`)
+      .set(authOf(memberAccount))
       .send({ albumIds: [album.id] })
       .expect(200);
-    expect(inAlbum.assets.items.map(({ id }: { id: string }) => id)).toEqual(
-      expect.arrayContaining([asset1.id, asset2.id]),
+    expect(albumRes.body.assets.items.map(({ id }: { id: string }) => id)).toEqual(
+      expect.arrayContaining([first.id, second.id]),
     );
-    expect(inAlbum.assets.items).toHaveLength(2);
+    expect(albumRes.body.assets.items).toHaveLength(2);
 
-    const { body: found } = await request(app)
+    const singleRes = await request(app)
       .post('/search/metadata')
-      .set('Authorization', `Bearer ${user1.accessToken}`)
-      .send({ id: asset2.id })
+      .set(authOf(memberAccount))
+      .send({ id: second.id })
       .expect(200);
-    expect(found.assets.items).toEqual([expect.objectContaining({ id: asset2.id })]);
+    expect(singleRes.body.assets.items).toEqual([expect.objectContaining({ id: second.id })]);
   });
 
-  describe('GET /assets/:id', () => {
-    it('should include stack details for the primary asset', async () => {
-      const [asset1, asset2] = await Promise.all([
-        utils.createAsset(user1.accessToken),
-        utils.createAsset(user1.accessToken),
-      ]);
+  describe('reading stack details via asset and stack endpoints', () => {
+    it.each([
+      { role: 'primary', idx: 0 },
+      { role: 'non-primary', idx: 1 },
+    ])('GET /assets/:id exposes stack summary on the $role asset', async ({ idx }) => {
+      const pair = await uploadBatch(memberAccount, 2);
+      await utils.createStack(memberAccount.accessToken, [pair[0].id, pair[1].id]);
 
-      await utils.createStack(user1.accessToken, [asset1.id, asset2.id]);
+      const inspected = pair[idx];
+      const res = await request(app).get(`/assets/${inspected.id}`).set(authOf(memberAccount));
 
-      const { status, body } = await request(app)
-        .get(`/assets/${asset1.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(
         expect.objectContaining({
-          id: asset1.id,
-          stack: {
-            id: expect.any(String),
-            assetCount: 2,
-            primaryAssetId: asset1.id,
-          },
+          id: inspected.id,
+          stack: { id: expect.any(String), assetCount: 2, primaryAssetId: pair[0].id },
         }),
       );
     });
 
-    it('should include stack details for a non-primary asset', async () => {
-      const [asset1, asset2] = await Promise.all([
-        utils.createAsset(user1.accessToken),
-        utils.createAsset(user1.accessToken),
-      ]);
+    it('GET /stacks/:id includes exifInfo on each stacked asset', async () => {
+      const [first, second] = await uploadBatch(memberAccount, 2);
+      const stack = await utils.createStack(memberAccount.accessToken, [first.id, second.id]);
 
-      await utils.createStack(user1.accessToken, [asset1.id, asset2.id]);
-
-      const { status, body } = await request(app)
-        .get(`/assets/${asset2.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          id: asset2.id,
-          stack: {
-            id: expect.any(String),
-            assetCount: 2,
-            primaryAssetId: asset1.id,
-          },
-        }),
-      );
-    });
-  });
-
-  describe('GET /stacks/:id', () => {
-    it('should include exifInfo in stack assets', async () => {
-      const [asset1, asset2] = await Promise.all([
-        utils.createAsset(user1.accessToken),
-        utils.createAsset(user1.accessToken),
-      ]);
-
-      const stack = await utils.createStack(user1.accessToken, [asset1.id, asset2.id]);
-
-      const { status, body } = await request(app)
-        .get(`/stacks/${stack.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
+      const res = await request(app).get(`/stacks/${stack.id}`).set(authOf(memberAccount));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(
         expect.objectContaining({
           id: stack.id,
-          primaryAssetId: asset1.id,
+          primaryAssetId: first.id,
           assets: expect.arrayContaining([
-            expect.objectContaining({ id: asset1.id, exifInfo: expect.any(Object) }),
-            expect.objectContaining({ id: asset2.id, exifInfo: expect.any(Object) }),
+            expect.objectContaining({ id: first.id, exifInfo: expect.any(Object) }),
+            expect.objectContaining({ id: second.id, exifInfo: expect.any(Object) }),
           ]),
         }),
       );

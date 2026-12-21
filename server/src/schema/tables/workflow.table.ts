@@ -1,46 +1,39 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
-import {
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table('workflow')
-@UpdatedAtTrigger('workflow_updatedAt')
+/** Frameleaf 1.4.0 user-defined automation workflows triggered by library events. */
+@sql.Table({ name: 'workflow' })
+@schema.UpdatedAtTrigger('workflow_updatedAt')
 export class WorkflowTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false })
+  @sql.ForeignKeyColumn(() => UserTable, { nullable: false, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   ownerId!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   trigger!: WorkflowTrigger;
 
-  @Column({ nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   name!: string | null;
 
-  @Column({ nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   description!: string | null;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateIdColumn()
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn()
+  updateId!: sql.Generated<string>;
 
-  @Column({ type: 'boolean', default: true })
-  enabled!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: true })
+  enabled!: sql.Generated<boolean>;
 
-  @Column({ type: 'boolean', default: false })
-  logging!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  logging!: sql.Generated<boolean>;
 }

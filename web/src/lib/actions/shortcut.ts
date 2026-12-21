@@ -1,9 +1,2 @@
-export {
-  matchesShortcut,
-  shortcut,
-  shortcutLabel,
-  shortcuts,
-  shouldIgnoreEvent,
-  type Shortcut,
-  type ShortcutOptions,
-} from '@frameleaf/ui';
+export type { Shortcut, ShortcutOptions } from '@frameleaf/ui';
+export { matchesShortcut, shouldIgnoreEvent, shortcut, shortcutLabel, shortcuts } from '@frameleaf/ui';

@@ -1,15 +1,20 @@
-import { Column, Index, PrimaryColumn, Table } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import type { SystemMetadata } from 'src/types.js';
 import { SystemMetadataKey } from 'src/enum.js';
 
-@Table('system_metadata')
-// FL-1213: queue maintenance sweeps keys by prefix (`starts_with`) every 30 seconds; the primary key's
-// collation cannot answer a prefix, so without this each sweep reads every attempt-evidence row
-@Index({ name: 'system_metadata_key_prefix_idx', expression: 'key text_pattern_ops' })
+/** Supports prefix scans (`starts_with`) during periodic queue maintenance sweeps (FL-1213). */
+const KEY_PREFIX_INDEX: sql.IndexOptions = {
+  name: 'system_metadata_key_prefix_idx',
+  expression: 'key text_pattern_ops',
+};
+
+/** Frameleaf 1.4.0 server-wide key-value JSONB configuration and state store. */
+@sql.Table({ name: 'system_metadata' })
+@sql.Index(KEY_PREFIX_INDEX)
 export class SystemMetadataTable<T extends keyof SystemMetadata = SystemMetadataKey> {
-  @PrimaryColumn({ type: 'character varying' })
+  @sql.PrimaryColumn({ type: 'character varying' })
   key!: T;
 
-  @Column({ type: 'jsonb' })
+  @sql.Column({ type: 'jsonb' })
   value!: SystemMetadata[T];
 }

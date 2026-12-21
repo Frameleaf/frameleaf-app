@@ -1,14 +1,31 @@
-import type { AssetLockReason, AssetStackResponseDto, AssetVisibility, TimelineOrderedSort } from '@frameleaf/sdk';
+import type {
+  AssetLockReason,
+  AssetStackResponseDto,
+  AssetVisibility,
+  getTimeBuckets,
+  TimelineOrderedSort,
+} from '@frameleaf/sdk';
 import type { DateAccuracy } from '$lib/frameleaf/approximate-date';
 import type { TimelineDate, TimelineDateTime, TimelineYearMonth } from '$lib/utils/timeline-util';
 import type { TimelineDay } from './timeline-day.svelte';
 import type { ViewerAsset } from './viewer-asset.svelte';
 
-export type ViewportTopMonth = TimelineYearMonth | undefined | 'lead-in' | 'lead-out';
-/** Page identity is separate from the calendar date used for headings and navigation. */
-export type TimelinePageKey = TimelineYearMonth & { page?: number };
+export type AssetApiGetTimeBucketsRequest = Parameters<typeof getTimeBuckets>[0];
 
-export type AssetApiGetTimeBucketsRequest = Parameters<typeof import('@frameleaf/sdk').getTimeBuckets>[0];
+/** Calendar or paginated bucket identifier; page stays distinct from calendar display dates. */
+export type TimelinePageKey = TimelineYearMonth & {
+  page?: number;
+};
+
+export type ViewportTopMonth = TimelineYearMonth | 'lead-in' | 'lead-out' | undefined;
+
+export type Direction = 'earlier' | 'later';
+
+/**
+ * Grouping mode for the library timeline. Month groups lay out one justified flow per month;
+ * year and all groups can stream across loaded month boundaries via flow-support.
+ */
+export type TimelineGrouping = 'days' | 'months' | 'years' | 'all';
 
 export type TimelineManagerOptions = Omit<
   AssetApiGetTimeBucketsRequest,
@@ -16,120 +33,117 @@ export type TimelineManagerOptions = Omit<
 > & {
   timelineAlbumId?: string;
   /**
-   * FL-30 (S-15): lay the same assets out in one flat order — by file name or by rating — instead of
-   * by date. The manager then pages `GET /timeline/ordered` into synthetic "months" in that order;
-   * every other option means what it means for the time buckets.
+   * Flat non-chronological ordering (file name or rating). When set, the manager pages
+   * `GET /timeline/ordered` into synthetic month segments in server order.
    */
   orderedBy?: TimelineOrderedSort;
   deferInit?: boolean;
   assetFilter?: Set<string>;
 };
 
-export type AssetDescriptor = { id: string };
+export type AssetDescriptor = {
+  id: string;
+};
 
-export type Direction = 'earlier' | 'later';
+export type Viewport = {
+  width: number;
+  height: number;
+};
+
+export type UpdateGeometryOptions = {
+  invalidateHeight: boolean;
+  noDefer?: boolean;
+};
 
 export type TimelineAsset = {
   id: string;
   ownerId: string;
-  tags?: string[];
   ratio: number;
   thumbhash: string | null;
   localDateTime: TimelineDateTime;
-  /** FL-936: the date is known only to this period; absent or null for an exact date. */
-  dateAccuracy?: DateAccuracy | null;
-  /** FL-804: AI Content Credentials marker from the file's C2PA manifest; absent when none or withheld. */
-  aiContent?: string | null;
   createdAt: TimelineDateTime;
   fileCreatedAt: TimelineDateTime;
   visibility: AssetVisibility;
-  /** Why the asset is locked (FL-34); only the Locked view's buckets carry it. */
-  lockReason?: AssetLockReason | null;
   isFavorite: boolean;
   isTrashed: boolean;
-  /** The file is missing from its external library (FL-33 tile badge); absent where unknown. */
-  isOffline?: boolean;
   isVideo: boolean;
   isImage: boolean;
   stack?: AssetStackResponseDto | null;
-  /** FL-1838: the versions standing behind this photo in an album made from a folder, itself included. */
-  versionCount?: number;
   duration: number | null;
   projectionType: string | null;
   livePhotoVideoId: string | null;
   city: string | null;
   country: string | null;
   people: string[] | null;
+  tags?: string[];
   latitude?: number | null;
   longitude?: number | null;
-  /** Star rating (-1 rejected, 0 unrated, 1-5); absent where the source withholds metadata (FL-33). */
+  /** Approximate capture period when exact capture date is unknown; absent/null for exact dates. */
+  dateAccuracy?: DateAccuracy | null;
+  /** C2PA Content Credentials AI marker; absent when none or withheld. */
+  aiContent?: string | null;
+  /** Lock reason for Locked view buckets. */
+  lockReason?: AssetLockReason | null;
+  /** True when the backing file is offline in an external library; absent when unknown. */
+  isOffline?: boolean;
+  /** Number of versions grouped behind this asset in a folder-backed album (including itself). */
+  versionCount?: number;
+  /** Star rating (-1 rejected, 0 unrated, 1-5); absent when metadata is withheld. */
   rating?: number | null;
-  /** The original file name, which Work shows on request (FL-33); absent where metadata is withheld. */
+  /** Original filename shown in Work view when metadata is available. */
   originalFileName?: string | null;
-  /** Pixel dimensions and file size for the list view (S-15); absent where metadata is withheld. */
+  /** Pixel dimensions and file size for list view; absent when metadata is withheld. */
   width?: number | null;
   height?: number | null;
   fileSizeInByte?: number | null;
 };
 
-export type MoveAsset = { asset: TimelineAsset; date: TimelineDate };
+export type MoveAsset = {
+  asset: TimelineAsset;
+  date: TimelineDate;
+};
 
-export interface Viewport {
-  width: number;
-  height: number;
-}
-
-export interface AddAsset {
+export type AddAsset = {
   type: 'add';
   values: TimelineAsset[];
-}
+};
 
-export interface UpdateAsset {
+export type UpdateAsset = {
   type: 'update';
   values: TimelineAsset[];
-}
+};
 
-export interface DeleteAsset {
+export type DeleteAsset = {
   type: 'delete';
   values: string[];
-}
+};
 
-export interface TrashAssets {
+export type TrashAssets = {
   type: 'trash';
   values: string[];
-}
+};
 
 export type PendingChange = AddAsset | UpdateAsset | DeleteAsset | TrashAssets;
 
 export type ScrubberMonth = {
-  height: number;
-  assetCount: number;
   year: number;
   month: number;
   title: string;
-  /** FL-1410: the "Dates to check" group at the end; it has its place on the track but no year. */
+  height: number;
+  assetCount: number;
+  /** Marks the trailing "Dates to check" bucket on the scrubber track. */
   toCheck?: boolean;
 };
 
-/** FL-1410: the photos whose date cannot be right, as the server counts them for this view. */
+/** Summary of assets with questionable dates reported by the server for the current view. */
 export type DatesToCheck = {
   count: number;
-  /** The years those dates claim, oldest first ("1970 and 2031"). */
+  /** Claimed years sorted oldest first. */
   years: number[];
 };
 
-export interface UpdateGeometryOptions {
-  invalidateHeight: boolean;
-  noDefer?: boolean;
-}
-
-/**
- * How the Frameleaf timeline groups what it shows (prototype `TimelineLibrary.jsx` MODES). Months
- * are loaded a bucket at a time; a month group is one justified flow, and an "all" group (and a year
- * group when not shown as cards) is one justified flow that runs on across its months as they load
- * (FL-143), with the group header over the first month the group covers.
- */
-export type TimelineGrouping = 'days' | 'months' | 'years' | 'all';
-
-/** One tile of a group's flow (FL-143): the asset and the day that owns it. */
-export type FlowItem = { viewerAsset: ViewerAsset; day: TimelineDay };
+/** Single tile entry inside a cross-month flow along with its owning day group. */
+export type FlowItem = {
+  viewerAsset: ViewerAsset;
+  day: TimelineDay;
+};

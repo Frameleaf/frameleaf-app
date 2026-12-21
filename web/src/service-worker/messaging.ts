@@ -4,25 +4,38 @@
 /// <reference lib="webworker" />
 import { handleAccessChange, handleCancel } from './request';
 
-const sw = globalThis as unknown as ServiceWorkerGlobalScope;
+const worker = globalThis as unknown as ServiceWorkerGlobalScope;
 
-const handleMessage = (event: ExtendableMessageEvent) => {
-  if (event.source && event.data?.type === 'access') {
-    handleAccessChange();
-    return;
-  }
-  if (!event.source || event.data?.type !== 'cancel' || typeof event.data.url !== 'string' || !event.data.url) {
-    return;
-  }
-  let url: URL;
+const parseSameOriginUrl = (rawUrl: string): URL | undefined => {
   try {
-    url = new URL(event.data.url, sw.location.origin);
+    const resolved = new URL(rawUrl, worker.location.origin);
+    return resolved.origin === worker.location.origin ? resolved : undefined;
   } catch {
-    return;
-  }
-  if (url.origin === sw.location.origin) {
-    handleCancel(url);
+    return undefined;
   }
 };
 
-export const installMessageListener = () => sw.addEventListener('message', handleMessage);
+const onWorkerMessage = (event: ExtendableMessageEvent): void => {
+  if (!event.source || !event.data || typeof event.data !== 'object') {
+    return;
+  }
+
+  const message = event.data as { type?: unknown; url?: unknown };
+  if (message.type === 'access') {
+    handleAccessChange();
+    return;
+  }
+
+  if (message.type !== 'cancel' || typeof message.url !== 'string' || !message.url) {
+    return;
+  }
+
+  const targetUrl = parseSameOriginUrl(message.url);
+  if (targetUrl) {
+    handleCancel(targetUrl);
+  }
+};
+
+export const installMessageListener = (): void => {
+  worker.addEventListener('message', onWorkerMessage);
+};

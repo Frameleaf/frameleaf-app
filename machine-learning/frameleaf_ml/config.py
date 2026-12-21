@@ -1,3 +1,7 @@
+"""Runtime configuration, model source resolution, and logging setup for Frameleaf ML."""
+
+from __future__ import annotations
+
 import concurrent.futures
 import logging
 import math
@@ -11,12 +15,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from rich.console import Console
 from rich.logging import RichHandler
 
-from .env_aliases import apply_env_aliases
 from .schemas import ModelPrecision
 
-# FL-294: deprecated IMMICH_* names are copied to their FRAMELEAF_* names before any setting is read;
-# a pair set to two different values stops the service here. __main__ logs the names in use once.
-DEPRECATED_ENV = apply_env_aliases(os.environ)
+HUGGING_FACE_HOST = "huggingface.co"
+DEFAULT_MODEL_SOURCE_URL = "https://huggingface.co"
+
+_BYTES_PER_GIB = 1024**3
+_DEFAULT_FALLBACK_CPUS = 4
+_DEFAULT_MAX_CACHE_ENTRIES = 32
+_LOW_RAM_CACHE_ENTRIES = 3
+_MID_RAM_CACHE_ENTRIES = 4
+_ARENA_DISABLE_THRESHOLD_GIB = 4
+_LOW_RAM_THRESHOLD_GIB = 6
+_MID_RAM_THRESHOLD_GIB = 10
+
+_SANITIZE_MODEL_NAME = str.maketrans({":": "_", "\\": "_", "/": "_", ".": None})
+_TRACEBACK_EXCLUDED_MODULES = ("uvicorn", "starlette", "fastapi")
+_LAZY_WORKER_EXPORTS = frozenset({"CustomUvicornServer", "CustomUvicornWorker"})
 
 
 class ClipSettings(BaseModel):
@@ -35,38 +50,30 @@ class OcrSettings(BaseModel):
 
 
 class ImageDescriptionSettings(BaseModel):
-    # Single visual VLM model for the image-description-tagging task.
-    # When set, the model is downloaded and warmed into VRAM at container
-    # boot — important for remote GPU workers with cold starts, where the model
-    # download + load takes longer than the edge proxy's 30 s timeout.
+    """Preload configuration for the visual image-description VLM."""
+
     visual: str | None = None
 
 
 class ImageDescriptionRuntimeSettings(BaseModel):
-    # Pydantic-settings group for runtime tunables on the image-description path.
-    # Cached module-level (read once on settings construction) so the value is
-    # not re-parsed on every request — see ml.md Medium "Per-request env-var read
-    # in OpenVINO image resize".
+    """Runtime tunables for VLM image description and tagging."""
+
     openvino_max_image_edge: int = 512
-    # Cap PyTorch VLM (e.g. Qwen2.5-VL) input edge to match OpenVINO so high-res photos
-    # cannot explode vision-token RAM/VRAM quadratically.
     torch_max_image_edge: int = 512
-    # Worker-admin consent only: API model selection must not authorize executable repository code.
-    # Also the only way to download a repository outside the curated owners (models/hub_trust.py).
-    trusted_custom_models: list[str] = []
+    trusted_custom_models: list[str] = Field(default_factory=list)
 
 
 class NsfwDetectionRuntimeSettings(BaseModel):
-    # Hub repositories (owner/name) the worker may download for NSFW detection beyond the curated
-    # owners; a request alone never makes the worker fetch an arbitrary repository into its cache.
-    trusted_custom_models: list[str] = []
+    """Runtime tunables for NSFW classification."""
+
+    trusted_custom_models: list[str] = Field(default_factory=list)
 
 
 class PreloadModelData(BaseModel):
-    clip: ClipSettings = ClipSettings()
-    facial_recognition: FacialRecognitionSettings = FacialRecognitionSettings()
-    ocr: OcrSettings = OcrSettings()
-    image_description: ImageDescriptionSettings = ImageDescriptionSettings()
+    clip: ClipSettings = Field(default_factory=ClipSettings)
+    facial_recognition: FacialRecognitionSettings = Field(default_factory=FacialRecognitionSettings)
+    ocr: OcrSettings = Field(default_factory=OcrSettings)
+    image_description: ImageDescriptionSettings = Field(default_factory=ImageDescriptionSettings)
 
 
 class MaxBatchSize(BaseModel):
@@ -74,64 +81,61 @@ class MaxBatchSize(BaseModel):
     ocr: int | None = None
 
 
-HUGGING_FACE_HOST = "huggingface.co"
-# The frameleaf/<model> repositories live in the Frameleaf organisation on Hugging Face.
-DEFAULT_MODEL_SOURCE_URL = "https://huggingface.co"
+def _memory_limit_bytes() -> int | None:
+    from .container_resources import container_resources
+
+    memory_info = container_resources()["memoryBytes"]
+    if memory_info["status"] != "limited" or memory_info["value"] is None:
+        return None
+    return int(memory_info["value"])
 
 
 def default_worker_timeout() -> int:
+    """Use a longer worker timeout on ROCm to accommodate first-run MIGraphX graph compilation."""
     return 900 if os.environ.get("DEVICE") == "rocm" else 300
 
 
 def default_request_threads() -> int:
-    """One request thread per processor this worker may use: its CPU affinity, and no more than a
-    container's CPU quota (rounded up). The host's processor count overstates a limited container,
-    and each CPU inference also runs its own runtime threads, so the extra threads only contend."""
-    affinity = getattr(os, "sched_getaffinity", None)  # Linux only
+    """Compute default request concurrency from CPU affinity bounded by any container CPU quota."""
+    sched_getaffinity = getattr(os, "sched_getaffinity", None)
     try:
-        usable = len(affinity(0)) if affinity is not None else os.cpu_count() or 4
+        available = (
+            len(sched_getaffinity(0))
+            if sched_getaffinity is not None
+            else (os.cpu_count() or _DEFAULT_FALLBACK_CPUS)
+        )
     except OSError:
-        usable = os.cpu_count() or 4
+        available = os.cpu_count() or _DEFAULT_FALLBACK_CPUS
+
     from .container_resources import container_resources
 
-    quota = container_resources()["cpuCores"]
-    if quota["status"] == "limited" and quota["value"] is not None:
-        usable = min(usable, max(1, math.ceil(quota["value"])))
-    return max(1, usable)
-
-
-_GIB = 1024**3
+    cpu_quota = container_resources()["cpuCores"]
+    if cpu_quota["status"] == "limited" and cpu_quota["value"] is not None:
+        available = min(available, max(1, math.ceil(cpu_quota["value"])))
+    return max(1, available)
 
 
 def default_model_cache_max_entries() -> int:
-    """Cap simultaneously resident models based on visible container cgroup memory limits so
-    low-RAM NAS/container deployments evict idle models instead of stacking CLIP, Face, OCR and VLM
-    in RAM at once. Unrestricted or non-Linux hosts keep the default of 32."""
-    from .container_resources import container_resources
-
-    memory = container_resources()["memoryBytes"]
-    if memory["status"] != "limited" or memory["value"] is None:
-        return 32
-    limit = int(memory["value"])
-    if limit <= 6 * _GIB:
-        # One face request uses three models in a fixed order (detector, recogniser, eye landmarker).
-        # Fewer places than that reload every model for every photo and save no memory, as the
-        # running request still holds all three.
-        return 3
-    if limit <= 10 * _GIB:
-        return 4
-    return 32
+    """Select an LRU resident-model cap tailored to the container's cgroup memory ceiling."""
+    limit = _memory_limit_bytes()
+    if limit is None:
+        return _DEFAULT_MAX_CACHE_ENTRIES
+    if limit <= _LOW_RAM_THRESHOLD_GIB * _BYTES_PER_GIB:
+        # A single face request uses detector, recognizer, and eye landmarker together.
+        return _LOW_RAM_CACHE_ENTRIES
+    if limit <= _MID_RAM_THRESHOLD_GIB * _BYTES_PER_GIB:
+        return _MID_RAM_CACHE_ENTRIES
+    return _DEFAULT_MAX_CACHE_ENTRIES
 
 
 def default_model_arena() -> bool:
-    """Disable ONNX Runtime's CPU memory arena in <= 4 GiB containers so temporary inference
-    buffers are returned to the OS instead of staying retained per loaded model."""
-    from .container_resources import container_resources
+    """Disable ONNX Runtime's CPU memory arena in <= 4 GiB containers to return transient buffers."""
+    limit = _memory_limit_bytes()
+    return not (limit is not None and limit <= _ARENA_DISABLE_THRESHOLD_GIB * _BYTES_PER_GIB)
 
-    memory = container_resources()["memoryBytes"]
-    if memory["status"] == "limited" and memory["value"] is not None and int(memory["value"]) <= 4 * _GIB:
-        return False
-    return True
+
+def _default_cache_folder() -> Path:
+    return (Path.home() / ".cache" / "frameleaf_ml").resolve()
 
 
 class Settings(BaseSettings):
@@ -142,16 +146,10 @@ class Settings(BaseSettings):
         protected_namespaces=("settings_",),
     )
 
-    cache_folder: Path = (Path.home() / ".cache" / "frameleaf_ml").resolve()
-    # Online standalone/remote workers keep their existing download workflow.
+    cache_folder: Path = Field(default_factory=_default_cache_folder)
     model_downloads: bool = True
-    # Hub-compatible host serving the frameleaf/<model> repositories. Unset means
-    # HF_ENDPOINT if that is set, otherwise Hugging Face (see model_source()).
     model_source_url: str | None = None
-    # Token for a custom model source that needs authentication. Never logged.
     model_source_token: SecretStr | None = None
-    # Optional Hugging Face access token: faster, less rate-limited downloads. Sent only to
-    # https://huggingface.co, and only when set here; HF_TOKEN and saved logins are never inherited.
     hugging_face_token: SecretStr | None = None
     model_ttl: int = 300
     model_ttl_poll_s: int = 10
@@ -163,27 +161,15 @@ class Settings(BaseSettings):
     model_inter_op_threads: int = 0
     model_intra_op_threads: int = 0
     model_arena: bool = Field(default_factory=default_model_arena)
-    ann: bool = True
-    ann_fp16_turbo: bool = False
-    ann_tuning_level: int = 2
-    rknn: bool = True
-    rknn_threads: int = 1
     preload: PreloadModelData | None = None
     max_batch_size: MaxBatchSize | None = None
-    image_description: ImageDescriptionRuntimeSettings = ImageDescriptionRuntimeSettings()
-    nsfw_detection: NsfwDetectionRuntimeSettings = NsfwDetectionRuntimeSettings()
-    # Resident model instances in memory before the least recently used one is dropped.
+    image_description: ImageDescriptionRuntimeSettings = Field(default_factory=ImageDescriptionRuntimeSettings)
+    nsfw_detection: NsfwDetectionRuntimeSettings = Field(default_factory=NsfwDetectionRuntimeSettings)
     model_cache_max_entries: int = Field(default_factory=default_model_cache_max_entries, ge=1)
-    # Opt in after qualifying the local CUDA runtime; auto retains a CPU-only host fallback.
     semantic_mask_device: Literal["cpu", "cuda", "auto"] = "cpu"
-    # Studio captions: the Whisper model `frameleaf-transcribe` stands for. Unset picks
-    # whisper-large-v3-turbo on a CUDA GPU and whisper-small otherwise (models/constants.py).
     transcription_model: str | None = None
-    # PCM plus normalized samples; one four-hour clip needs 1,382,400,000 bytes, excluding model/runtime memory.
     transcription_max_memory_mb: int = Field(default=1536, gt=0)
     openvino_precision: ModelPrecision = ModelPrecision.FP32
-    # FL-984 (MACHINE_LEARNING_OPENVINO_DEVICE): AUTO (an Intel NPU when present, else a GPU, else the processor),
-    # NPU, GPU or CPU.
     openvino_device: str = "AUTO"
     rocm_precision: ModelPrecision = ModelPrecision.FP32
 
@@ -202,13 +188,13 @@ class NonPrefixedSettings(BaseSettings):
 
 
 def model_source() -> tuple[str, str]:
-    """The model source URL and the setting it came from.
+    """Return `(endpoint_url, source_setting_name)` for Frameleaf model downloads.
 
-    Precedence: MACHINE_LEARNING_MODEL_SOURCE_URL, then HF_ENDPOINT (an admin who
-    already chose a Hub mirror keeps it), then Hugging Face.
+    Resolution order: `MACHINE_LEARNING_MODEL_SOURCE_URL`, then `HF_ENDPOINT`, then Hugging Face.
     """
-    if settings.model_source_url and settings.model_source_url.strip():
-        return settings.model_source_url.strip().rstrip("/"), "MACHINE_LEARNING_MODEL_SOURCE_URL"
+    configured = (settings.model_source_url or "").strip()
+    if configured:
+        return configured.rstrip("/"), "MACHINE_LEARNING_MODEL_SOURCE_URL"
     hf_endpoint = os.environ.get("HF_ENDPOINT", "").strip()
     if hf_endpoint:
         return hf_endpoint.rstrip("/"), "HF_ENDPOINT"
@@ -220,46 +206,43 @@ def model_source_url() -> str:
 
 
 def model_repository_url() -> str:
-    """Repository models retain their public Hub default and explicit source overrides."""
-    endpoint, setting = model_source()
-    return "https://huggingface.co" if setting == "default" else endpoint
+    """Return the active repository host URL, defaulting to public Hugging Face."""
+    endpoint, origin = model_source()
+    return DEFAULT_MODEL_SOURCE_URL if origin == "default" else endpoint
+
+
+def _same_https_origin(left_url: str, right_url: str) -> bool:
+    left = urlsplit(left_url)
+    right = urlsplit(right_url)
+    return (
+        left.scheme == "https"
+        and right.scheme == "https"
+        and left.hostname == right.hostname
+        and (left.port or 443) == (right.port or 443)
+    )
 
 
 def model_source_token(endpoint: str | None = None) -> str | bool:
-    """The token argument for downloads from the model source.
+    """Return the credential token bound to `endpoint`, or `False` to suppress ambient auth."""
+    source_url, origin = model_source()
+    target_url = endpoint or source_url
 
-    Public downloads never inherit HF_TOKEN or a saved login. An intentional
-    private source requires an explicit token, bound to its exact HTTPS origin.
-    """
-    url, setting = model_source()
-    source = urlsplit(url)
-    destination = urlsplit(endpoint or url)
-    if (
-        # The custom-source token belongs to a source an admin chose, never to the default.
-        setting != "default"
-        and source.scheme == destination.scheme == "https"
-        and source.hostname == destination.hostname
-        and (source.port or 443) == (destination.port or 443)
-        and settings.model_source_token is not None
-        and settings.model_source_token.get_secret_value()
-    ):
-        return settings.model_source_token.get_secret_value()
-    if (
-        destination.scheme == "https"
-        and destination.hostname == HUGGING_FACE_HOST
-        and (destination.port or 443) == 443
-        and settings.hugging_face_token is not None
-        and settings.hugging_face_token.get_secret_value()
-    ):
-        return settings.hugging_face_token.get_secret_value()
+    if origin != "default" and _same_https_origin(source_url, target_url):
+        secret = settings.model_source_token.get_secret_value() if settings.model_source_token is not None else ""
+        if secret:
+            return secret
+
+    if _same_https_origin(DEFAULT_MODEL_SOURCE_URL, target_url):
+        hf_secret = settings.hugging_face_token.get_secret_value() if settings.hugging_face_token is not None else ""
+        if hf_secret:
+            return hf_secret
+
     return False
 
 
-_clean_name = str.maketrans(":\\/", "___", ".")
-
-
 def clean_name(model_name: str) -> str:
-    return model_name.split("/")[-1].translate(_clean_name)
+    """Convert a model identifier into a filesystem-safe cache directory component."""
+    return model_name.rsplit("/", maxsplit=1)[-1].translate(_SANITIZE_MODEL_NAME)
 
 
 LOG_LEVELS: dict[str, int] = {
@@ -280,9 +263,11 @@ LOG_LEVEL = LOG_LEVELS.get(non_prefixed_settings.frameleaf_log_level.lower(), lo
 
 
 class CustomRichHandler(RichHandler):
+    """Rich logging handler that hides web-framework internals from tracebacks."""
+
     def __init__(self) -> None:
+        self.excluded = list(_TRACEBACK_EXCLUDED_MODULES)
         console = Console(color_system="standard", no_color=non_prefixed_settings.no_color)
-        self.excluded = ["uvicorn", "starlette", "fastapi"]
         super().__init__(
             show_path=False,
             omit_repeated_times=False,
@@ -292,16 +277,15 @@ class CustomRichHandler(RichHandler):
             tracebacks_show_locals=LOG_LEVEL == logging.DEBUG,
         )
 
-    # hack to exclude certain modules from rich tracebacks
     def emit(self, record: logging.LogRecord) -> None:
         if record.exc_info is not None:
             tb = record.exc_info[2]
             while tb is not None:
-                if any(excluded in tb.tb_frame.f_code.co_filename for excluded in self.excluded):
+                filename = tb.tb_frame.f_code.co_filename
+                if any(module in filename for module in self.excluded):
                     tb.tb_frame.f_locals["_rich_traceback_omit"] = True
                 tb = tb.tb_next
-
-        return super().emit(record)
+        super().emit(record)
 
 
 log = logging.getLogger("ml.log")
@@ -309,13 +293,10 @@ log.setLevel(LOG_LEVEL)
 
 
 def __getattr__(name: str) -> type:
-    # Gunicorn resolves its configured worker by this legacy module path.
-    if name in {"CustomUvicornServer", "CustomUvicornWorker"}:
+    """Lazily expose Unix Gunicorn worker classes so native/Windows callers avoid Unix imports."""
+    if name in _LAZY_WORKER_EXPORTS:
         from . import gunicorn_worker
 
-        return (
-            gunicorn_worker.CustomUvicornServer
-            if name == "CustomUvicornServer"
-            else gunicorn_worker.CustomUvicornWorker
-        )
-    raise AttributeError(name)
+        worker_cls: type = getattr(gunicorn_worker, name)
+        return worker_cls
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

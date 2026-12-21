@@ -39,29 +39,29 @@ import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
 
-/** FL-953: an unstacked photo automatic stacking may group: a neighbour within the gap, or a camera burst frame. */
+/** Eligible burst frame candidate for automatic stacking. */
 export type AutoStackCandidate = {
   id: string;
   fileCreatedAt: Date;
   autoStackId: string | null;
-  /** Same camera, library, visibility and lock: only frames that share it may stack together. */
+  /** Partition key isolating camera, library, visibility, and lock state. */
   partitionKey: string;
-  /** CLIP cosine similarity to the frame before it in its partition; null without both embeddings. */
+  /** Cosine similarity against the immediately preceding frame in the partition, if both have embeddings. */
   prevSimilarity: number | null;
 };
 
-/** FL-953: the scores the best-of-burst pick weighs. */
+/** Scoring signals weighed when choosing the best primary frame in an automatic burst stack. */
 export type AutoStackScores = {
   id: string;
   originalFileName: string;
   fileCreatedAt: Date;
   technicalScore: number | null;
   aestheticScore: number | null;
-  /** The worst eyes in the photo: min over its faces of the lower of eyes open and eye sharpness. */
+  /** Minimum across visible faces of the lower of eyes-open and eye-sharpness scores. */
   eyeScore: number | null;
 };
 
-/** A photo eligible for automatic RAW+JPEG or filename-suffix pairing: unstacked, or in an automatic stack nobody changed. */
+/** Candidate photo or Apple-named video eligible for automatic RAW+JPEG or suffix pairing. */
 export type AutoStackPairCandidate = {
   id: string;
   originalFileName: string;
@@ -69,23 +69,47 @@ export type AutoStackPairCandidate = {
   fileCreatedAt: Date;
   libraryId: string | null;
   stackId: string | null;
-  /** Same library, visibility and lock: only photos that share it may stack together. */
+  /** Partition key isolating type, library, visibility, and lock state. */
   partitionKey: string;
 };
 
-/** An existing automatic RAW+JPEG or filename-suffix stack whose primary the owner has not overridden. */
+/** Existing automatic pair stack whose primary photo remains eligible for automatic selection. */
 export type AutoStackPairStack = {
   id: string;
   primaryAssetId: string;
   assets: Array<{ id: string; originalFileName: string; fileCreatedAt: Date }>;
 };
 
-/**
- * FL-953: a photo taken out of a stack by its owner is remembered, so automatic stacking never puts it back.
- * `assetIds` narrows it to the photos taken out; without it, every member of `stackIds` is remembered.
- */
-// auto_stack_exclusion stays out of the DB type, which is at TypeScript's union limit (TS2590): plain SQL here
-const rememberUnstacked = (tx: Transaction<DB>, stackIds: string[], assetIds?: string[]) =>
+export interface StackSearch extends HiddenContentQueryOptions, LockedVisibilityOptions {
+  ownerId: string;
+  primaryAssetId?: string;
+}
+
+type StackPrivacyOptions = HiddenContentQueryOptions & LockedVisibilityOptions;
+
+const APPLE_VIDEO_NAME_REGEX = String.raw`^(img_e?\d+|fullsizerender([\s_-]*\d+)?)\.[^.]+$`;
+
+const isJoinableAutomaticStack = (assetStackId: RawBuilder<unknown>, requiredPairPrimary?: RawBuilder<unknown>) =>
+  sql`EXISTS (SELECT 1 FROM stack st WHERE st.id = ${assetStackId} AND st."isAutomatic" AND ${
+    requiredPairPrimary
+      ? sql`st."autoVersion" = ${AUTO_STACK_PAIR_VERSION} AND st."primaryAssetId" = ${requiredPairPrimary}`
+      : sql`st."autoVersion" IS NOT NULL`
+  })`;
+
+const PAIR_CANDIDATE_SELECT = sql`a.id, a."originalFileName", a."originalPath", a."fileCreatedAt", a."libraryId", a."stackId",
+  concat_ws(':', a.type, a."libraryId", a.visibility, ${isLocked('a')}) AS "partitionKey"`;
+
+const PAIR_CANDIDATE_PREDICATE = sql`(a.type = ${AssetType.Image}
+    OR (a.type = ${AssetType.Video} AND a."originalFileName" ~* ${APPLE_VIDEO_NAME_REGEX}))
+  AND a.status = ${AssetStatus.Active}
+  AND a."deletedAt" IS NULL
+  AND (a."stackId" IS NULL OR ${isJoinableAutomaticStack(sql`a."stackId"`)})
+  AND a.visibility <> ${AssetVisibility.Hidden}
+  AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
+  AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
+  AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = a.id)`;
+
+const recordAutoStackExclusions = (tx: Transaction<DB>, stackIds: string[], assetIds?: string[]) =>
   sql`
     INSERT INTO auto_stack_exclusion ("assetId")
     SELECT id FROM asset
@@ -93,58 +117,29 @@ const rememberUnstacked = (tx: Transaction<DB>, stackIds: string[], assetIds?: s
     ON CONFLICT ("assetId") DO NOTHING
   `.execute(tx);
 
-export interface StackSearch extends HiddenContentQueryOptions, LockedVisibilityOptions {
-  ownerId: string;
-  primaryAssetId?: string;
-}
-
-/**
- * `lockedOwnerId`: the viewer, when their session is elevated. Only then are their own Locked
- * members listed, and only then is a stack whose primary is Locked returned at all (FL-34).
- */
-type StackPrivacyOptions = HiddenContentQueryOptions & LockedVisibilityOptions;
-
-/** FL-2188: Apple's names for a video's edit and the original it edits (`IMG_E1234.MOV`, `FullSizeRender.mov`). */
-const APPLE_VIDEO_NAME = String.raw`^(img_e?\d+|fullsizerender([\s_-]*\d+)?)\.[^.]+$`;
-const pairCandidateColumns = sql`a.id, a."originalFileName", a."originalPath", a."fileCreatedAt", a."libraryId", a."stackId",
-  concat_ws(':', a.type, a."libraryId", a.visibility, ${isLocked('a')}) AS "partitionKey"`;
-/** FL-2194: an automatic stack another photo may join. One whose top or members its owner changed has no `autoVersion`. */
-const joinableStack = (assetStackId: RawBuilder<unknown>, onlyPairPrimary?: RawBuilder<unknown>) =>
-  sql`EXISTS (SELECT 1 FROM stack st WHERE st.id = ${assetStackId} AND st."isAutomatic" AND ${
-    onlyPairPrimary
-      ? sql`st."autoVersion" = ${AUTO_STACK_PAIR_VERSION} AND st."primaryAssetId" = ${onlyPairPrimary}`
-      : sql`st."autoVersion" IS NOT NULL`
-  })`;
-const pairCandidateFilter = sql`(a.type = ${AssetType.Image}
-    OR (a.type = ${AssetType.Video} AND a."originalFileName" ~* ${APPLE_VIDEO_NAME}))
-  AND a.status = ${AssetStatus.Active}
-  AND a."deletedAt" IS NULL
-  AND (a."stackId" IS NULL OR ${joinableStack(sql`a."stackId"`)})
-  AND a.visibility <> ${AssetVisibility.Hidden}
-  AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
-  AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
-  AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = a.id)`;
-
-const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false, options: StackPrivacyOptions = {}) => {
-  return jsonArrayFrom(
+const selectStackAssets = (
+  eb: ExpressionBuilder<DB, 'stack'>,
+  includeTags = false,
+  options: StackPrivacyOptions = {},
+) =>
+  jsonArrayFrom(
     eb
       .selectFrom('asset')
       .selectAll('asset')
-      // FL-34: the lock, so a response reports `locked` and `mapStack` can leave it out
       .select(isLocked('asset').as('isLocked'))
       .innerJoinLateral(
-        (eb) =>
-          eb
+        (exifEb) =>
+          exifEb
             .selectFrom('asset_exif')
             .select(columns.exif)
             .whereRef('asset_exif.assetId', '=', 'asset.id')
             .as('exifInfo'),
         (join) => join.onTrue(),
       )
-      .$if(withTags, (eb) =>
-        eb.select((eb) =>
+      .$if(includeTags, (qb) =>
+        qb.select((tagEb) =>
           jsonArrayFrom(
-            eb
+            tagEb
               .selectFrom('tag')
               .select(columns.tag)
               .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
@@ -152,165 +147,17 @@ const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false, option
           ).as('tags'),
         ),
       )
-      .select((eb) => eb.fn.toJson('exifInfo').as('exifInfo'))
+      .select((jsonEb) => jsonEb.fn.toJson('exifInfo').as('exifInfo'))
       .where('asset.deletedAt', 'is', null)
       .whereRef('asset.stackId', '=', 'stack.id')
       .$call((qb) => withAlbumVisibility(qb, options.lockedOwnerId))
       .$call((qb) => withHiddenContentFilter(qb, options))
       .orderBy('asset.fileCreatedAt', 'asc'),
   ).as('assets');
-};
 
 @Injectable()
 export class StackRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
-
-  /** Complete associated family prefix, shared by ordinary manual writes and policy publication. */
-  private async authorityWrite<T>(
-    ownerId: string,
-    assetIds: string[],
-    stackIds: string[],
-    write: (tx: Transaction<DB>) => Promise<T>,
-    auth?: AuthDto,
-    capture?: (sequenced: boolean) => void,
-    locks?: () => string[],
-  ): Promise<T> {
-    const priorMembers =
-      stackIds.length > 0
-        ? await this.db
-            .selectFrom('asset')
-            .select('id')
-            .where('ownerId', '=', ownerId)
-            .where('stackId', 'in', stackIds)
-            .execute()
-        : [];
-    const selected = [...new Set([...assetIds, ...priorMembers.map((row) => row.id)])].sort();
-    const hint = await associatedSeeds(this.db, ownerId, selected);
-    const committed = await withEditFamilyTransaction(
-      this.db,
-      ownerId,
-      { items: hint.items, assetIds: selected },
-      async (tx) => {
-        const binding = requireEditFamilyCoverage(tx, { items: hint.items, assetIds: selected }, false);
-        const locked = binding.family.assetIds;
-        if (locked.length > 0)
-          await tx.selectFrom('asset').select('id').where('id', 'in', locked).orderBy('id').forUpdate().execute();
-        const fresh = await associatedSeeds(tx, ownerId, locked);
-        requireEditFamilyCoverage(tx, fresh, false);
-        const liveStacks =
-          stackIds.length > 0
-            ? await tx
-                .selectFrom('stack')
-                .select(['id', 'ownerId'])
-                .where('id', 'in', stackIds)
-                .orderBy('id')
-                .forUpdate()
-                .execute()
-            : [];
-        if (liveStacks.some((row) => row.ownerId !== ownerId) || liveStacks.length !== stackIds.length)
-          throw new ConflictException('edit_manual_stack_conflict');
-        const currentMembers =
-          stackIds.length > 0
-            ? await tx.selectFrom('asset').select('id').where('stackId', 'in', stackIds).execute()
-            : [];
-        requireEditFamilyCoverage(tx, { items: fresh.items, assetIds: currentMembers.map((row) => row.id) }, false);
-        const sequenced = fresh.items.length > 0;
-        const verify = async () => {
-          // Owner/status proof applies to every manual write, including a selection
-          // without an accepted edit ledger. Association does not grant foreign membership.
-          const owned =
-            locked.length > 0
-              ? await tx
-                  .selectFrom('asset')
-                  .select('id')
-                  .where('id', 'in', locked)
-                  .where('ownerId', '=', ownerId)
-                  .where('status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
-                  .execute()
-              : [];
-          if (owned.length !== locked.length) throw new ConflictException('edit_evidence_unavailable');
-          if (!sequenced) return;
-          if (!auth || auth.sharedLink || auth.user.id !== ownerId || !auth.session)
-            throw new ForbiddenException('edit_owner_session_required');
-          const live = auth.system ? auth : await currentAuth(tx, ownerId, auth.session.id, false);
-          if (!live) throw new ForbiddenException('edit_owner_session_required');
-          const safe = await tx
-            .selectFrom('asset')
-            .select('asset.id')
-            .where('asset.ownerId', '=', ownerId)
-            .where('asset.id', 'in', locked)
-            .where('asset.status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
-            .$if(!live.session?.hasElevatedPermission, (qb) =>
-              qb.where(isNotLocked('asset')).where((eb) => eb.not(isMotionOfLockedStill(eb))),
-            )
-            .$call((qb) => withHiddenContentFilter(qb, getHiddenContentQueryOptions(live)))
-            .execute();
-          if (safe.length !== locked.length) throw new ConflictException('edit_evidence_unavailable');
-        };
-        await verify();
-        if (
-          sequenced &&
-          locks &&
-          (
-            await tx
-              .selectFrom('asset')
-              .select('id')
-              .where('id', 'in', locked)
-              .where(isLocked('asset'))
-              .limit(1)
-              .execute()
-          ).length > 0
-        )
-          await AssetLocalEffectRepository.refuseRelevantLegacyInteractive(tx, ownerId, locked);
-        const value = await write(tx);
-        if (sequenced) {
-          const newlyLocked = locks?.() ?? [];
-          requireEditFamilyCoverage(tx, { items: fresh.items, assetIds: newlyLocked }, false);
-          const lockedCascade =
-            newlyLocked.length > 0
-              ? await AssetLocalEffectRepository.selectLockedAdmissions(tx, newlyLocked)
-              : undefined;
-          const rows = await tx
-            .selectFrom('asset')
-            .select(['id', 'status', 'stackId'])
-            .where('id', 'in', locked)
-            .orderBy('id')
-            .execute();
-          const ids = [...new Set(rows.flatMap((row) => (row.stackId ? [row.stackId] : [])))].sort();
-          const stacks = [];
-          for (const id of ids) {
-            const stack = await tx
-              .selectFrom('stack')
-              .select(['id', 'primaryAssetId'])
-              .where('id', '=', id)
-              .where('ownerId', '=', ownerId)
-              .executeTakeFirstOrThrow();
-            const members = await tx.selectFrom('asset').select('id').where('stackId', '=', id).orderBy('id').execute();
-            if (members.some((row) => !locked.includes(row.id))) throw new ConflictException('edit_family_unstable');
-            stacks.push({
-              stackId: id,
-              primaryAssetId: stack.primaryAssetId,
-              memberAssetIds: members.map((row) => row.id),
-            });
-          }
-          await new AssetLocalEffectRepository(tx).append(tx, ownerId, randomUUID(), {
-            origin: { kind: 'stack' },
-            assets: rows.map((row) => ({
-              assetId: row.id,
-              status: row.status as AssetStatus.Active | AssetStatus.Trashed,
-              revoke: false,
-            })),
-            stacks,
-            ...(lockedCascade && { lockedCascade }),
-          });
-          await verify();
-        }
-        return { value, sequenced };
-      },
-    );
-    capture?.(committed.sequenced);
-    return committed.value;
-  }
 
   async enqueueLocalEffects() {
     return new AssetLocalEffectRepository(this.db).enqueuePending();
@@ -321,15 +168,15 @@ export class StackRepository {
     return this.db
       .selectFrom('stack')
       .selectAll('stack')
-      .select((eb) => withAssets(eb, false, query))
+      .select((eb) => selectStackAssets(eb, false, query))
       .where('stack.ownerId', '=', query.ownerId)
       .where((eb) => eb.not(hasHiddenLockedPrimary(eb, query.lockedOwnerId)))
-      .$if(!!query.primaryAssetId, (eb) => eb.where('stack.primaryAssetId', '=', query.primaryAssetId!))
-      .$if(!!getHiddenContentFilter(query), (qb) =>
+      .$if(Boolean(query.primaryAssetId), (qb) => qb.where('stack.primaryAssetId', '=', query.primaryAssetId!))
+      .$if(Boolean(getHiddenContentFilter(query)), (qb) =>
         qb
           .innerJoin('asset as primaryAsset', 'primaryAsset.id', 'stack.primaryAssetId')
           .where('primaryAsset.deletedAt', 'is', null)
-          .$call((qb) => withHiddenContentFilter(qb, query, 'primaryAsset')),
+          .$call((innerQb) => withHiddenContentFilter(innerQb, query, 'primaryAsset')),
       )
       .execute();
   }
@@ -340,17 +187,16 @@ export class StackRepository {
     auth?: AuthDto,
     capture?: (sequenced: boolean) => void,
   ) {
-    let joinedLocks: string[] = [];
+    let newlyLockedIds: string[] = [];
+
     return this.authorityWrite(
       entity.ownerId,
       assetIds,
       [],
       async (tx) => {
-        const stacks = await tx
+        const overlappingStacks = await tx
           .selectFrom('stack')
           .where('stack.ownerId', '=', entity.ownerId)
-          // FL-2188: a stack any member already sits in merges in, so a later phone edit stacked on its original
-          // keeps the earlier edit with it instead of stranding it alone
           .where((eb) =>
             eb.or([
               eb('stack.primaryAssetId', 'in', assetIds),
@@ -377,29 +223,25 @@ export class StackRepository {
           )
           .execute();
 
-        const uniqueIds = new Set<string>(assetIds);
-
-        // children
-        for (const stack of stacks) {
-          if (stack.assets && stack.assets.length > 0) {
-            for (const asset of stack.assets) {
-              uniqueIds.add(asset.id);
-            }
+        const mergedAssetIds = new Set<string>(assetIds);
+        for (const existingStack of overlappingStacks) {
+          for (const member of existingStack.assets ?? []) {
+            mergedAssetIds.add(member.id);
           }
         }
 
-        if (stacks.length > 0) {
+        if (overlappingStacks.length > 0) {
           await tx
             .deleteFrom('stack')
             .where(
               'id',
               'in',
-              stacks.map((stack) => stack.id),
+              overlappingStacks.map(({ id }) => id),
             )
             .execute();
         }
 
-        const newRecord = await tx
+        const inserted = await tx
           .insertInto('stack')
           .values({ ...entity, primaryAssetId: assetIds[0] })
           .returning('id')
@@ -407,30 +249,25 @@ export class StackRepository {
 
         await tx
           .updateTable('asset')
-          .set({
-            stackId: newRecord.id,
-            updatedAt: new Date(),
-          })
-          .where('id', 'in', [...uniqueIds])
+          .set({ stackId: inserted.id, updatedAt: new Date() })
+          .where('id', 'in', [...mergedAssetIds])
           .execute();
 
-        // a stack that holds a Locked photo is Locked as a whole (FL-53)
-        const lockedAssetIds = await onStacksJoined(tx, [newRecord.id]);
-        joinedLocks = lockedAssetIds;
+        const lockedAssetIds = await onStacksJoined(tx, [inserted.id]);
+        newlyLockedIds = lockedAssetIds;
 
-        const stack = await tx
+        const createdStack = await tx
           .selectFrom('stack')
           .selectAll('stack')
-          .select(withAssets)
-          .where('id', '=', newRecord.id)
+          .select(selectStackAssets)
+          .where('id', '=', inserted.id)
           .executeTakeFirstOrThrow();
 
-        // the photos that became Locked by joining it, for the caller's follow-up
-        return { ...stack, lockedAssetIds };
+        return { ...createdStack, lockedAssetIds };
       },
       auth,
       capture,
-      () => joinedLocks,
+      () => newlyLockedIds,
     );
   }
 
@@ -439,27 +276,36 @@ export class StackRepository {
     await this.deleteAll([id], auth, capture);
   }
 
-  /** `remember` (FL-953): false when automatic stacking removes its own stacks, so they may stack again later. */
+  /** Deletes stacks in one authorized write, recording auto-stack exclusions unless `remember` is false. */
   async deleteAll(
     ids: string[],
     auth?: AuthDto,
     capture?: (sequenced: boolean) => void,
     remember = true,
   ): Promise<void> {
-    if (ids.length === 0) return;
-    const rows = await this.db.selectFrom('stack').select(['id', 'ownerId']).where('id', 'in', ids).execute();
-    if (rows.length === 0) {
+    if (ids.length === 0) {
+      return;
+    }
+
+    const foundStacks = await this.db.selectFrom('stack').select(['id', 'ownerId']).where('id', 'in', ids).execute();
+    if (foundStacks.length === 0) {
       capture?.(false);
       return;
     }
-    const owners = [...new Set(rows.map((row) => row.ownerId))];
-    if (owners.length !== 1) throw new ConflictException('edit_manual_stack_conflict');
+
+    const distinctOwners = [...new Set(foundStacks.map(({ ownerId }) => ownerId))];
+    if (distinctOwners.length !== 1) {
+      throw new ConflictException('edit_manual_stack_conflict');
+    }
+
     await this.authorityWrite(
-      owners[0],
+      distinctOwners[0],
       [],
-      rows.map((row) => row.id).sort(),
+      foundStacks.map(({ id }) => id).sort(),
       async (tx) => {
-        if (remember) await rememberUnstacked(tx, ids);
+        if (remember) {
+          await recordAutoStackExclusions(tx, ids);
+        }
         await tx.deleteFrom('stack').where('id', 'in', ids).execute();
       },
       auth,
@@ -474,7 +320,7 @@ export class StackRepository {
     elevated: boolean,
     capture?: (sequenced: boolean) => void,
   ) {
-    const existing =
+    const ownedStacks =
       stackIds.length > 0
         ? await this.db
             .selectFrom('stack')
@@ -483,35 +329,44 @@ export class StackRepository {
             .where('ownerId', '=', auth.user.id)
             .execute()
         : [];
-    const targets = existing.map((row) => row.id).sort();
-    if (targets.length === 0) return { deletedStackIds: [], unstackedAssetIds: [], lockedAssetIds: [] };
+
+    const targetStackIds = ownedStacks.map(({ id }) => id).sort();
+    if (targetStackIds.length === 0) {
+      return { deletedStackIds: [], unstackedAssetIds: [], lockedAssetIds: [] };
+    }
+
     return this.authorityWrite(
       auth.user.id,
       [],
-      targets,
+      targetStackIds,
       async (tx) => {
         const members = await tx
           .selectFrom('asset')
           .select(['id', 'stackId'])
           .select(isLocked().as('isLocked'))
-          .where('stackId', 'in', targets)
+          .where('stackId', 'in', targetStackIds)
           .execute();
-        const selected = new Set(assetIds);
-        const requested = new Set(members.filter((row) => selected.has(row.id)).map((row) => row.stackId!));
-        const blocked = new Set(elevated ? [] : members.filter((row) => row.isLocked).map((row) => row.stackId!));
-        const deletedStackIds = [...requested].filter((id) => !blocked.has(id));
+
+        const selectedSet = new Set(assetIds);
+        const requestedStackIds = new Set(members.filter((row) => selectedSet.has(row.id)).map((row) => row.stackId!));
+        const blockedStackIds = new Set(
+          elevated ? [] : members.filter((row) => row.isLocked).map((row) => row.stackId!),
+        );
+        const deletedStackIds = [...requestedStackIds].filter((id) => !blockedStackIds.has(id));
+
         if (deletedStackIds.length > 0) {
-          await rememberUnstacked(tx, deletedStackIds);
+          await recordAutoStackExclusions(tx, deletedStackIds);
           await tx.deleteFrom('stack').where('id', 'in', deletedStackIds).execute();
         }
+
         return {
           deletedStackIds,
           unstackedAssetIds: members
-            .filter((row) => selected.has(row.id) && !blocked.has(row.stackId!))
-            .map((row) => row.id),
+            .filter((row) => selectedSet.has(row.id) && !blockedStackIds.has(row.stackId!))
+            .map(({ id }) => id),
           lockedAssetIds: members
-            .filter((row) => selected.has(row.id) && blocked.has(row.stackId!))
-            .map((row) => row.id),
+            .filter((row) => selectedSet.has(row.id) && blockedStackIds.has(row.stackId!))
+            .map(({ id }) => id),
         };
       },
       auth,
@@ -526,13 +381,14 @@ export class StackRepository {
     auth?: AuthDto,
     capture?: (sequenced: boolean) => void,
   ) {
-    const prior = await this.db
+    const existing = await this.db
       .selectFrom('stack')
       .select('ownerId')
       .where('id', '=', asUuid(id))
       .executeTakeFirstOrThrow();
+
     return this.authorityWrite(
-      prior.ownerId,
+      existing.ownerId,
       [],
       [id],
       async (tx) => {
@@ -543,14 +399,17 @@ export class StackRepository {
             .where('id', '=', entity.primaryAssetId)
             .where('stackId', '=', id)
             .executeTakeFirst();
-          if (!member) throw new BadRequestException('Primary asset must be in the stack');
+          if (!member) {
+            throw new BadRequestException('Primary asset must be in the stack');
+          }
         }
+
         return tx
           .updateTable('stack')
           .set(entity)
           .where('id', '=', asUuid(id))
           .returningAll('stack')
-          .returning((eb) => withAssets(eb, true, options))
+          .returning((eb) => selectStackAssets(eb, true, options))
           .executeTakeFirstOrThrow();
       },
       auth,
@@ -569,15 +428,17 @@ export class StackRepository {
           .select('primaryAssetId')
           .where('id', '=', stackId)
           .executeTakeFirstOrThrow();
-        const member = await tx
+        const asset = await tx
           .selectFrom('asset')
           .select('stackId')
           .where('id', '=', assetId)
           .executeTakeFirstOrThrow();
-        if (member.stackId !== stackId || stack.primaryAssetId === assetId)
+
+        if (asset.stackId !== stackId || stack.primaryAssetId === assetId) {
           throw new BadRequestException('Asset cannot be removed from stack');
-        await rememberUnstacked(tx, [stackId], [assetId]);
-        // its owner has arranged it now: automatic stacking neither adds to it nor picks its top
+        }
+
+        await recordAutoStackExclusions(tx, [stackId], [assetId]);
         await tx.updateTable('stack').set({ autoVersion: null }).where('id', '=', stackId).execute();
         await tx.updateTable('asset').set({ stackId: null }).where('id', '=', assetId).execute();
       },
@@ -591,14 +452,14 @@ export class StackRepository {
     return this.db
       .selectFrom('stack')
       .selectAll()
-      .select((eb) => withAssets(eb, true, options))
+      .select((eb) => selectStackAssets(eb, true, options))
       .where('id', '=', asUuid(id))
       .where((eb) => eb.not(hasHiddenLockedPrimary(eb, options.lockedOwnerId)))
-      .$if(!!getHiddenContentFilter(options), (qb) =>
+      .$if(Boolean(getHiddenContentFilter(options)), (qb) =>
         qb
           .innerJoin('asset as primaryAsset', 'primaryAsset.id', 'stack.primaryAssetId')
           .where('primaryAsset.deletedAt', 'is', null)
-          .$call((qb) => withHiddenContentFilter(qb, options, 'primaryAsset')),
+          .$call((innerQb) => withHiddenContentFilter(innerQb, options, 'primaryAsset')),
       )
       .executeTakeFirst();
   }
@@ -613,56 +474,64 @@ export class StackRepository {
       .executeTakeFirst();
   }
 
-  /** Ordinary copy joins both existing stack families and removes the merged source atomically. */
+  /** Copies stack membership from `sourceAssetId` to `targetAssetId`, merging stacks atomically when both exist. */
   async copyMembership(
     sourceAssetId: string,
     targetAssetId: string,
     auth: AuthDto,
     capture?: (sequenced: boolean) => void,
   ) {
-    const rows = await this.db
+    const pair = await this.db
       .selectFrom('asset')
       .select(['id', 'stackId'])
       .where('ownerId', '=', auth.user.id)
       .where('id', 'in', [sourceAssetId, targetAssetId])
       .execute();
-    const source = rows.find((row) => row.id === sourceAssetId),
-      target = rows.find((row) => row.id === targetAssetId);
-    if (!source || !target) throw new BadRequestException('Asset not found');
+
+    const source = pair.find((row) => row.id === sourceAssetId);
+    const target = pair.find((row) => row.id === targetAssetId);
+    if (!source || !target) {
+      throw new BadRequestException('Asset not found');
+    }
+
     if (!source.stackId || source.stackId === target.stackId) {
       capture?.(false);
       return;
     }
-    let joinedLocks: string[] = [];
+
+    let newlyLockedIds: string[] = [];
     const sourceStackId = source.stackId;
-    const ids = [...new Set([sourceStackId, ...(target.stackId ? [target.stackId] : [])])].sort();
+    const involvedStacks = [...new Set([sourceStackId, ...(target.stackId ? [target.stackId] : [])])].sort();
+
     await this.authorityWrite(
       auth.user.id,
       [sourceAssetId, targetAssetId],
-      ids,
+      involvedStacks,
       async (tx) => {
-        const actual = await tx
+        const refreshed = await tx
           .selectFrom('asset')
           .select(['id', 'stackId'])
           .where('id', 'in', [sourceAssetId, targetAssetId])
           .execute();
         if (
-          actual.find((row) => row.id === sourceAssetId)?.stackId !== source.stackId ||
-          actual.find((row) => row.id === targetAssetId)?.stackId !== target.stackId
-        )
+          refreshed.find((row) => row.id === sourceAssetId)?.stackId !== source.stackId ||
+          refreshed.find((row) => row.id === targetAssetId)?.stackId !== target.stackId
+        ) {
           throw new ConflictException('edit_manual_stack_conflict');
+        }
+
         if (target.stackId) {
           await tx.updateTable('asset').set({ stackId: target.stackId }).where('stackId', '=', sourceStackId).execute();
-          joinedLocks = await onStacksJoined(tx, [target.stackId]);
+          newlyLockedIds = await onStacksJoined(tx, [target.stackId]);
           await tx.deleteFrom('stack').where('id', '=', sourceStackId).execute();
         } else {
           await tx.updateTable('asset').set({ stackId: source.stackId }).where('id', '=', targetAssetId).execute();
-          joinedLocks = await onStacksJoined(tx, [sourceStackId]);
+          newlyLockedIds = await onStacksJoined(tx, [sourceStackId]);
         }
       },
       auth,
       capture,
-      () => joinedLocks,
+      () => newlyLockedIds,
     );
   }
 
@@ -673,21 +542,16 @@ export class StackRepository {
       .select('ownerId')
       .where('id', '=', sourceId)
       .executeTakeFirstOrThrow();
+
     await this.authorityWrite(source.ownerId, [], [sourceId, targetId].sort(), async (tx) => {
       await tx.updateTable('asset').set({ stackId: targetId }).where('stackId', '=', sourceId).execute();
       await onStacksJoined(tx, [targetId]);
     });
   }
 
-  /**
-   * FL-953: the owner's unstacked photos automatic stacking may group, and the top photo of each automatic pair
-   * (a RAW+JPEG burst is one burst, FL-2194). Same camera, library, visibility and
-   * lock only (partition), never a partner copy (it follows its source's stacks), never a photo the owner took
-   * out of a stack. Only frames with a neighbour within `gapMs`, or with a camera burst id, are returned.
-   */
+  /** Lists unstacked and pair-primary photos eligible for automatic burst stacking within `gapMs`. */
   @GenerateSql({ params: [DummyValue.UUID, 2000] })
   async getAutoStackCandidates(ownerId: string, gapMs: number): Promise<AutoStackCandidate[]> {
-    // ponytail: one pass over the owner's photos each night; narrow to photos changed since the last run if it gets slow
     const { rows } = await sql<AutoStackCandidate>`
       WITH frame AS (
         SELECT a.id, a."fileCreatedAt", e."autoStackId", s.embedding,
@@ -699,7 +563,7 @@ export class StackRepository {
           AND a.type = ${AssetType.Image}
           AND a.status = ${AssetStatus.Active}
           AND a."deletedAt" IS NULL
-          AND (a."stackId" IS NULL OR ${joinableStack(sql`a."stackId"`, sql`a.id`)})
+          AND (a."stackId" IS NULL OR ${isJoinableAutomaticStack(sql`a."stackId"`, sql`a.id`)})
           AND a.visibility <> ${AssetVisibility.Hidden}
           AND e.make IS NOT NULL
           AND e.model IS NOT NULL
@@ -725,10 +589,12 @@ export class StackRepository {
     return rows;
   }
 
-  /** FL-953: what the best-of-burst pick weighs, for these photos. */
+  /** Reads technical, aesthetic, and worst-face eye scores used to rank burst frames. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async getAutoStackScores(assetIds: string[]): Promise<AutoStackScores[]> {
-    if (assetIds.length === 0) return [];
+    if (assetIds.length === 0) {
+      return [];
+    }
     const { rows } = await sql<AutoStackScores>`
       SELECT a.id, a."originalFileName", a."fileCreatedAt", score."technicalScore", score."aestheticScore",
         (SELECT min(least(f."eyesOpen", coalesce(f."eyeSharpness", f."eyesOpen")))::float8
@@ -741,32 +607,19 @@ export class StackRepository {
     return rows;
   }
 
-  /**
-   * Images eligible for automatic RAW+JPEG and filename-suffix pairing: unstacked, or in an automatic stack nobody
-   * changed, which a variant added later joins. Same type, library, visibility
-   * and lock only (partition), never a partner copy (FL-326: it follows its source's stacks), never a photo the
-   * owner previously unstacked. Unlike burst detection, EXIF make/model are not required so edited exports and
-   * stripped-EXIF pairs still match. Rows a library import brought in are ordinary assets and take part.
-   * FL-2188: videos take part only under Apple's names (`IMG_E1234.MOV`, `FullSizeRender.mov`, and the
-   * `IMG_1234.MOV` they edit); a Live Photo's motion is hidden and never does. An iCloud-synced file is left to
-   * the iCloud sync, which stacks its edits itself and would see an automatic stack as a conflicting manual one.
-   */
+  /** Lists all photos and Apple-named videos eligible for RAW+JPEG or filename-suffix auto-pairing. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAutoStackPairCandidates(ownerId: string): Promise<AutoStackPairCandidate[]> {
     const { rows } = await sql<AutoStackPairCandidate>`
-      SELECT ${pairCandidateColumns}
+      SELECT ${PAIR_CANDIDATE_SELECT}
       FROM asset a
-      WHERE a."ownerId" = ${ownerId}::uuid AND ${pairCandidateFilter}
+      WHERE a."ownerId" = ${ownerId}::uuid AND ${PAIR_CANDIDATE_PREDICATE}
       ORDER BY a."fileCreatedAt", a.id
     `.execute(this.db);
     return rows;
   }
 
-  /**
-   * FL-2188: the pair candidates of one Apple-named asset just added: itself, the files whose names match
-   * `namePatterns` (ILIKE, on the file-name trigram index) and the files taken at its exact instant (on the taken
-   * index), so a `FullSizeRender` finds its original. Read right after an upload instead of the owner's library.
-   */
+  /** Fetches targeted pair candidates for a newly uploaded Apple-named edit or original asset. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, [String.raw`IMG\_1234.%`]] })
   async getAppleEditPairCandidates(
     ownerId: string,
@@ -774,13 +627,12 @@ export class StackRepository {
     namePatterns: string[],
   ): Promise<AutoStackPairCandidate[]> {
     const { rows } = await sql<AutoStackPairCandidate>`
-      SELECT ${pairCandidateColumns}
+      SELECT ${PAIR_CANDIDATE_SELECT}
       FROM asset t
       JOIN asset a ON a."ownerId" = t."ownerId"
-      WHERE t.id = ${assetId}::uuid AND t."ownerId" = ${ownerId}::uuid AND ${pairCandidateFilter}
+      WHERE t.id = ${assetId}::uuid AND t."ownerId" = ${ownerId}::uuid AND ${PAIR_CANDIDATE_PREDICATE}
         AND (a.id = t.id
           OR f_unaccent(a."originalFileName") ILIKE ANY(${namePatterns}::text[])
-          -- the same instant can fall on another local day in each file's own time zone: two days either way
           OR ((date_trunc('MONTH', a."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') IN (
                 date_trunc('MONTH', (t."localDateTime" AT TIME ZONE 'UTC') - interval '2 days') AT TIME ZONE 'UTC',
                 date_trunc('MONTH', (t."localDateTime" AT TIME ZONE 'UTC') + interval '2 days') AT TIME ZONE 'UTC')
@@ -792,7 +644,7 @@ export class StackRepository {
     return rows;
   }
 
-  /** FL-953: the owner's automatic burst stacks whose top photo automatic stacking still picks (the owner has not). */
+  /** Lists automatic burst stacks whose primary asset is still automatically selected. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAutoPickedStacks(
     ownerId: string,
@@ -807,7 +659,7 @@ export class StackRepository {
     return rows;
   }
 
-  /** The owner's automatic RAW+JPEG / suffix stacks whose top photo automatic stacking still picks. */
+  /** Lists automatic RAW+JPEG / suffix pair stacks whose primary asset is still automatically selected. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAutoPairStacks(ownerId: string): Promise<AutoStackPairStack[]> {
     const { rows } = await sql<AutoStackPairStack>`
@@ -827,7 +679,7 @@ export class StackRepository {
     return rows;
   }
 
-  /** FL-953: the owner's automatic stacks, removed when they turn automatic stacking off. */
+  /** Returns all automatic stack ids belonging to `ownerId`. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAutomaticStackIds(ownerId: string): Promise<string[]> {
     const rows = await this.db
@@ -837,33 +689,30 @@ export class StackRepository {
       .where('isAutomatic', '=', true)
       .orderBy('id')
       .execute();
-    return rows.map((row) => row.id);
+    return rows.map(({ id }) => id);
   }
 
-  /** FL-953: which of these photos their owner took out of a stack. */
+  /** Returns the subset of `assetIds` that the owner previously unstacked manually. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async getUnstackedAssetIds(assetIds: string[]): Promise<string[]> {
-    if (assetIds.length === 0) return [];
+    if (assetIds.length === 0) {
+      return [];
+    }
     const { rows } = await sql<{ assetId: string }>`
       SELECT "assetId" FROM auto_stack_exclusion WHERE "assetId" = ANY(${assetIds}::uuid[])
     `.execute(this.db);
-    return rows.map((row) => row.assetId);
+    return rows.map(({ assetId }) => assetId);
   }
 
-  /**
-   * FL-953: an automatic stack of `assetIds`, the first on top. Checked again under the rows' locks: a photo the
-   * owner has stacked or unstacked since the candidates were read is left out. An automatic stack nobody changed that
-   * holds one of them is joined, whole, and keeps its top photo unless that is one of `assetIds`; no other stack is
-   * touched. Nothing is made when fewer than two photos are left, or they share a stack already.
-   */
+  /** Creates or joins an automatic stack under row locks after revalidating partition and eligibility. */
   async createAutomatic(
     ownerId: string,
     assetIds: string[],
     autoVersion: number,
     capture?: (sequenced: boolean) => void,
   ): Promise<{ id: string; joined: boolean } | undefined> {
-    let joinedLocks: string[] = [];
-    const existing = await this.db
+    let newlyLockedIds: string[] = [];
+    const existingAutoStacks = await this.db
       .selectFrom('stack')
       .select('id')
       .where('ownerId', '=', ownerId)
@@ -874,90 +723,97 @@ export class StackRepository {
       )
       .orderBy('id')
       .execute();
-    const existingIds = existing.map(({ id }) => id);
+
+    const existingStackIds = existingAutoStacks.map(({ id }) => id);
+
     return this.authorityWrite(
       ownerId,
       assetIds,
-      existingIds,
+      existingStackIds,
       async (tx) => {
         const { rows } = await sql<{ id: string; partitionKey: string; stackId: string | null }>`
           SELECT id, "stackId", concat_ws(':', "libraryId", visibility, ${isLocked('asset')}) AS "partitionKey"
           FROM asset
           WHERE id = ANY(${assetIds}::uuid[]) AND "ownerId" = ${ownerId}::uuid
             AND ("stackId" IS NULL
-              OR ("stackId" = ANY(${existingIds}::uuid[]) AND ${joinableStack(sql`asset."stackId"`)}))
+              OR ("stackId" = ANY(${existingStackIds}::uuid[]) AND ${isJoinableAutomaticStack(sql`asset."stackId"`)}))
             AND "deletedAt" IS NULL
             AND status = ${AssetStatus.Active}
             AND visibility <> ${AssetVisibility.Hidden}
             AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = asset.id)
             AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = asset.id)
             ${
-              // the iCloud sync stacks a photo with its own edits; a burst is not its business
               autoVersion === AUTO_STACK_PAIR_VERSION
                 ? sql`AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = asset.id)`
                 : sql``
             }
           FOR UPDATE
         `.execute(tx);
-        // Revalidate that every eligible member still shares one library, visibility and Locked partition
-        // under the row locks so a concurrent lock/visibility change never propagates across a pair.
+
         if (new Set(rows.map(({ partitionKey }) => partitionKey)).size !== 1) {
           return;
         }
-        const free = new Set(rows.map(({ id }) => id));
-        const members = assetIds.filter((id) => free.has(id));
-        const stackIds = [...new Set(rows.map(({ stackId }) => stackId))];
-        if (members.length < 2 || (stackIds.length === 1 && stackIds[0])) {
+
+        const eligibleSet = new Set(rows.map(({ id }) => id));
+        const orderedMembers = assetIds.filter((id) => eligibleSet.has(id));
+        const distinctStackIds = [...new Set(rows.map(({ stackId }) => stackId))];
+        if (orderedMembers.length < 2 || (distinctStackIds.length === 1 && distinctStackIds[0])) {
           return;
         }
-        const joining = stackIds.filter((id) => id !== null);
-        // a burst stays a burst when a variant of one of its frames joins it
-        const [target] =
-          joining.length > 0
+
+        const stacksToJoin = distinctStackIds.filter((stackId): stackId is string => stackId !== null);
+        const [preferredTarget] =
+          stacksToJoin.length > 0
             ? await tx
                 .selectFrom('stack')
                 .select(['id', 'primaryAssetId', 'autoVersion'])
-                .where('id', 'in', joining)
+                .where('id', 'in', stacksToJoin)
                 .orderBy(sql`"autoVersion" = ${AUTO_STACK_VERSION}`, 'desc')
                 .orderBy('id')
                 .execute()
             : [];
-        const stack =
-          target ??
+
+        const destinationStack =
+          preferredTarget ??
           (await tx
             .insertInto('stack')
-            .values({ ownerId, primaryAssetId: members[0], isAutomatic: true, autoVersion })
+            .values({ ownerId, primaryAssetId: orderedMembers[0], isAutomatic: true, autoVersion })
             .returning('id')
             .executeTakeFirstOrThrow());
+
         await tx
           .updateTable('asset')
-          .set({ stackId: stack.id, updatedAt: new Date() })
+          .set({ stackId: destinationStack.id, updatedAt: new Date() })
           .where((eb) =>
-            eb.or([eb('id', 'in', members), ...(joining.length > 0 ? [eb('stackId', 'in', joining)] : [])]),
+            eb.or([
+              eb('id', 'in', orderedMembers),
+              ...(stacksToJoin.length > 0 ? [eb('stackId', 'in', stacksToJoin)] : []),
+            ]),
           )
           .execute();
-        if (target) {
-          // the others first: a photo tops only one stack
-          await tx.deleteFrom('stack').where('id', 'in', joining).where('id', '!=', target.id).execute();
+
+        if (preferredTarget) {
+          await tx.deleteFrom('stack').where('id', 'in', stacksToJoin).where('id', '!=', preferredTarget.id).execute();
           await tx
             .updateTable('stack')
             .set({
-              autoVersion: target.autoVersion === AUTO_STACK_VERSION ? AUTO_STACK_VERSION : autoVersion,
-              ...(members.includes(target.primaryAssetId) && { primaryAssetId: members[0] }),
+              autoVersion: preferredTarget.autoVersion === AUTO_STACK_VERSION ? AUTO_STACK_VERSION : autoVersion,
+              ...(orderedMembers.includes(preferredTarget.primaryAssetId) && { primaryAssetId: orderedMembers[0] }),
             })
-            .where('id', '=', target.id)
+            .where('id', '=', preferredTarget.id)
             .execute();
         }
-        joinedLocks = await onStacksJoined(tx, [stack.id]);
-        return { id: stack.id, joined: !!target };
+
+        newlyLockedIds = await onStacksJoined(tx, [destinationStack.id]);
+        return { id: destinationStack.id, joined: Boolean(preferredTarget) };
       },
       undefined,
       capture,
-      () => joinedLocks,
+      () => newlyLockedIds,
     );
   }
 
-  /** FL-953: the best frame on top of an automatic stack, unless the owner has chosen its top photo meanwhile. */
+  /** Updates the primary asset of an automatic stack if the owner has not taken manual control. */
   async setAutoPrimary(id: string, ownerId: string, primaryAssetId: string, capture?: (sequenced: boolean) => void) {
     return this.authorityWrite(
       ownerId,
@@ -984,5 +840,203 @@ export class StackRepository {
       undefined,
       capture,
     );
+  }
+
+  private async authorityWrite<T>(
+    ownerId: string,
+    assetIds: string[],
+    stackIds: string[],
+    write: (tx: Transaction<DB>) => Promise<T>,
+    auth?: AuthDto,
+    capture?: (sequenced: boolean) => void,
+    getNewlyLockedIds?: () => string[],
+  ): Promise<T> {
+    const existingMemberRows =
+      stackIds.length > 0
+        ? await this.db
+            .selectFrom('asset')
+            .select('id')
+            .where('ownerId', '=', ownerId)
+            .where('stackId', 'in', stackIds)
+            .execute()
+        : [];
+
+    const initialAssetIds = [...new Set([...assetIds, ...existingMemberRows.map(({ id }) => id)])].sort();
+    const seedHint = await associatedSeeds(this.db, ownerId, initialAssetIds);
+
+    const outcome = await withEditFamilyTransaction(
+      this.db,
+      ownerId,
+      { items: seedHint.items, assetIds: initialAssetIds },
+      async (tx) => {
+        const familyBinding = requireEditFamilyCoverage(
+          tx,
+          { items: seedHint.items, assetIds: initialAssetIds },
+          false,
+        );
+        const lockedAssetIds = familyBinding.family.assetIds;
+
+        if (lockedAssetIds.length > 0) {
+          await tx
+            .selectFrom('asset')
+            .select('id')
+            .where('id', 'in', lockedAssetIds)
+            .orderBy('id')
+            .forUpdate()
+            .execute();
+        }
+
+        const refreshedSeeds = await associatedSeeds(tx, ownerId, lockedAssetIds);
+        requireEditFamilyCoverage(tx, refreshedSeeds, false);
+
+        const lockedStacks =
+          stackIds.length > 0
+            ? await tx
+                .selectFrom('stack')
+                .select(['id', 'ownerId'])
+                .where('id', 'in', stackIds)
+                .orderBy('id')
+                .forUpdate()
+                .execute()
+            : [];
+
+        if (lockedStacks.some((row) => row.ownerId !== ownerId) || lockedStacks.length !== stackIds.length) {
+          throw new ConflictException('edit_manual_stack_conflict');
+        }
+
+        const liveMembers =
+          stackIds.length > 0
+            ? await tx.selectFrom('asset').select('id').where('stackId', 'in', stackIds).execute()
+            : [];
+        requireEditFamilyCoverage(
+          tx,
+          { items: refreshedSeeds.items, assetIds: liveMembers.map(({ id }) => id) },
+          false,
+        );
+
+        const sequenced = refreshedSeeds.items.length > 0;
+        const verifyEvidence = async () => {
+          const ownedRows =
+            lockedAssetIds.length > 0
+              ? await tx
+                  .selectFrom('asset')
+                  .select('id')
+                  .where('id', 'in', lockedAssetIds)
+                  .where('ownerId', '=', ownerId)
+                  .where('status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
+                  .execute()
+              : [];
+          if (ownedRows.length !== lockedAssetIds.length) {
+            throw new ConflictException('edit_evidence_unavailable');
+          }
+          if (!sequenced) {
+            return;
+          }
+          if (!auth || auth.sharedLink || auth.user.id !== ownerId || !auth.session) {
+            throw new ForbiddenException('edit_owner_session_required');
+          }
+
+          const liveAuth = auth.system ? auth : await currentAuth(tx, ownerId, auth.session.id, false);
+          if (!liveAuth) {
+            throw new ForbiddenException('edit_owner_session_required');
+          }
+
+          const visibleRows = await tx
+            .selectFrom('asset')
+            .select('asset.id')
+            .where('asset.ownerId', '=', ownerId)
+            .where('asset.id', 'in', lockedAssetIds)
+            .where('asset.status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
+            .$if(!liveAuth.session?.hasElevatedPermission, (qb) =>
+              qb.where(isNotLocked('asset')).where((eb) => eb.not(isMotionOfLockedStill(eb))),
+            )
+            .$call((qb) => withHiddenContentFilter(qb, getHiddenContentQueryOptions(liveAuth)))
+            .execute();
+          if (visibleRows.length !== lockedAssetIds.length) {
+            throw new ConflictException('edit_evidence_unavailable');
+          }
+        };
+
+        await verifyEvidence();
+
+        if (sequenced && getNewlyLockedIds) {
+          const lockedProbe = await tx
+            .selectFrom('asset')
+            .select('id')
+            .where('id', 'in', lockedAssetIds)
+            .where(isLocked('asset'))
+            .limit(1)
+            .execute();
+          if (lockedProbe.length > 0) {
+            await AssetLocalEffectRepository.refuseRelevantLegacyInteractive(tx, ownerId, lockedAssetIds);
+          }
+        }
+
+        const value = await write(tx);
+
+        if (sequenced) {
+          await this.recordSequencedStackEffect(tx, ownerId, lockedAssetIds, refreshedSeeds.items, getNewlyLockedIds);
+          await verifyEvidence();
+        }
+
+        return { value, sequenced };
+      },
+    );
+
+    capture?.(outcome.sequenced);
+    return outcome.value;
+  }
+
+  private async recordSequencedStackEffect(
+    tx: Transaction<DB>,
+    ownerId: string,
+    lockedAssetIds: string[],
+    seedItems: Awaited<ReturnType<typeof associatedSeeds>>['items'],
+    getNewlyLockedIds?: () => string[],
+  ): Promise<void> {
+    const newlyLocked = getNewlyLockedIds?.() ?? [];
+    requireEditFamilyCoverage(tx, { items: seedItems, assetIds: newlyLocked }, false);
+
+    const lockedCascade =
+      newlyLocked.length > 0 ? await AssetLocalEffectRepository.selectLockedAdmissions(tx, newlyLocked) : undefined;
+
+    const assetRows = await tx
+      .selectFrom('asset')
+      .select(['id', 'status', 'stackId'])
+      .where('id', 'in', lockedAssetIds)
+      .orderBy('id')
+      .execute();
+
+    const activeStackIds = [...new Set(assetRows.flatMap((row) => (row.stackId ? [row.stackId] : [])))].sort();
+    const stackSnapshots = [];
+
+    for (const stackId of activeStackIds) {
+      const stack = await tx
+        .selectFrom('stack')
+        .select(['id', 'primaryAssetId'])
+        .where('id', '=', stackId)
+        .where('ownerId', '=', ownerId)
+        .executeTakeFirstOrThrow();
+      const members = await tx.selectFrom('asset').select('id').where('stackId', '=', stackId).orderBy('id').execute();
+      if (members.some((member) => !lockedAssetIds.includes(member.id))) {
+        throw new ConflictException('edit_family_unstable');
+      }
+      stackSnapshots.push({
+        stackId,
+        primaryAssetId: stack.primaryAssetId,
+        memberAssetIds: members.map(({ id }) => id),
+      });
+    }
+
+    await new AssetLocalEffectRepository(tx).append(tx, ownerId, randomUUID(), {
+      origin: { kind: 'stack' },
+      assets: assetRows.map((row) => ({
+        assetId: row.id,
+        status: row.status as AssetStatus.Active | AssetStatus.Trashed,
+        revoke: false,
+      })),
+      stacks: stackSnapshots,
+      ...(lockedCascade && { lockedCascade }),
+    });
   }
 }

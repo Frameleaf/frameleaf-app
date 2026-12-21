@@ -5,7 +5,6 @@ import { BBoxSchema } from 'src/dtos/bbox.dto.js';
 import { BEST_PHOTOS_MIN_SCORE } from 'src/dtos/best-photos.dto.js';
 import { SearchFilterSchema } from 'src/dtos/search.dto.js';
 import {
-  AssetLockReason,
   AssetLockReasonSchema,
   AssetOrderBySchema,
   AssetOrderSchema,
@@ -18,16 +17,83 @@ import {
 import { TimelineDatesToCheck } from 'src/utils/date-sanity.js';
 import { stringToBool } from 'src/validation.js';
 
-/** FL-1410: leave out, or return only, the photos whose date cannot be right. */
+// ============================================================================
+// Constants & Reusable Field Helpers
+// ============================================================================
+
+export const TIMELINE_HIGHLIGHT_DEFAULT = 4;
+export const TIMELINE_HIGHLIGHT_MAX = 12;
+export const TIMELINE_FILTER_MAX_LENGTH = 16_384;
+export const TIMELINE_CALENDAR_MAX_TAKE = 1000;
+export const TIMELINE_CALENDAR_MIN_PAGE_SIZE = 100;
+export const TIMELINE_ORDERED_MAX_TAKE = 1000;
+
+const TIME_BUCKET_ISO_PATTERN = /^[+-]?\d{4,6}-\d{2}-\d{2}(?:T.*)?$/;
+const EXTENDED_YEAR_PREFIX = /^([+-]?)(\d{5,6})-/;
+
+const doubleValue = () => z.number().meta({ format: 'double' });
+const timelineSortValues = ['filename', 'rating', 'quality', 'custom'] as const;
+
 const TimelineDatesToCheckSchema = z
   .enum(TimelineDatesToCheck)
   .describe('Photos whose date cannot be right: leave them out, or return only them')
   .meta({ id: 'TimelineDatesToCheck' });
 
-export const TIMELINE_HIGHLIGHT_DEFAULT = 4;
-export const TIMELINE_HIGHLIGHT_MAX = 12;
-/** FL-425: the longest JSON-encoded search filter a timeline request may carry */
-export const TIMELINE_FILTER_MAX_LENGTH = 16_384;
+const PageSizeSchema = z.coerce
+  .number()
+  .int()
+  .min(TIMELINE_CALENDAR_MIN_PAGE_SIZE)
+  .max(TIMELINE_CALENDAR_MAX_TAKE)
+  .optional()
+  .describe('Return bounded calendar-page summaries instead of whole-month counts');
+
+function parseJsonSearchFilter(raw: string, ctx: z.RefinementCtx): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    ctx.issues.push({ code: 'custom', message: 'filter must be a JSON-encoded SearchFilter', input: raw });
+    return z.NEVER;
+  }
+}
+
+function parseBoundingBox(raw: string, ctx: z.RefinementCtx) {
+  const segments = raw.split(',');
+  if (segments.length !== 4) {
+    ctx.issues.push({
+      code: 'custom',
+      message: 'bbox must have 4 comma-separated numbers: west,south,east,north',
+      input: raw,
+    });
+    return z.NEVER;
+  }
+
+  const [west, south, east, north] = segments.map(Number);
+  if (segments.some((part) => part.trim() === '') || [west, south, east, north].some((num) => Number.isNaN(num))) {
+    ctx.issues.push({
+      code: 'custom',
+      message: 'bbox parts must be valid numbers',
+      input: raw,
+    });
+    return z.NEVER;
+  }
+
+  return { west, south, east, north };
+}
+
+function isValidTimeBucketIdentifier(value: string): boolean {
+  if (!TIME_BUCKET_ISO_PATTERN.test(value)) {
+    return false;
+  }
+  const normalized = value.replace(
+    EXTENDED_YEAR_PREFIX,
+    (_match, sign: string, year: string) => `${sign || '+'}${year.padStart(6, '0')}-`,
+  );
+  return DateTime.fromISO(normalized).isValid;
+}
+
+// ============================================================================
+// Base & Query Request Schemas
+// ============================================================================
 
 const TimeBucketQueryBaseSchema = z
   .object({
@@ -96,27 +162,14 @@ const TimeBucketQueryBaseSchema = z
     visibility: AssetVisibilitySchema.optional().describe(
       'Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED)',
     ),
-    lockReason: z
-      .union([
-        AssetLockReasonSchema,
-        z.literal('immich-locked-folder').transform(() => AssetLockReason.FrameleafLockedFolder),
-      ])
-      .optional()
-      .describe(
-        'With visibility LOCKED only: return only assets locked for this reason. Requires an elevated session.',
-      ),
+    lockReason: AssetLockReasonSchema.optional().describe(
+      'With visibility LOCKED only: return only assets locked for this reason. Requires an elevated session.',
+    ),
     withCoordinates: stringToBool.optional().describe('Include location data in the response'),
     filter: z
       .string()
       .max(TIMELINE_FILTER_MAX_LENGTH)
-      .transform((value, ctx): unknown => {
-        try {
-          return JSON.parse(value);
-        } catch {
-          ctx.issues.push({ code: 'custom', message: 'filter must be a JSON-encoded SearchFilter', input: value });
-          return z.NEVER;
-        }
-      })
+      .transform(parseJsonSearchFilter)
       .pipe(SearchFilterSchema)
       .optional()
       .describe(
@@ -128,29 +181,7 @@ const TimeBucketQueryBaseSchema = z
     slug: z.string().optional(),
     bbox: z
       .string()
-      .transform((value, ctx) => {
-        const parts = value.split(',');
-        if (parts.length !== 4) {
-          ctx.issues.push({
-            code: 'custom',
-            message: 'bbox must have 4 comma-separated numbers: west,south,east,north',
-            input: value,
-          });
-          return z.NEVER;
-        }
-
-        const [west, south, east, north] = parts.map(Number);
-        if (parts.some((part) => part.trim() === '') || [west, south, east, north].some((part) => Number.isNaN(part))) {
-          ctx.issues.push({
-            code: 'custom',
-            message: 'bbox parts must be valid numbers',
-            input: value,
-          });
-          return z.NEVER;
-        }
-
-        return { west, south, east, north };
-      })
+      .transform(parseBoundingBox)
       .pipe(BBoxSchema)
       .optional()
       .describe('Bounding box coordinates as west,south,east,north (WGS84)')
@@ -158,15 +189,6 @@ const TimeBucketQueryBaseSchema = z
   })
   .meta({ id: 'TimeBucketDto' });
 
-export const TIMELINE_CALENDAR_MAX_TAKE = 1000;
-export const TIMELINE_CALENDAR_MIN_PAGE_SIZE = 100;
-const PageSizeSchema = z.coerce
-  .number()
-  .int()
-  .min(TIMELINE_CALENDAR_MIN_PAGE_SIZE)
-  .max(TIMELINE_CALENDAR_MAX_TAKE)
-  .optional()
-  .describe('Return bounded calendar-page summaries instead of whole-month counts');
 const TimeBucketSchema = TimeBucketQueryBaseSchema.extend({
   pageSize: PageSizeSchema,
   locateAssetId: z
@@ -174,16 +196,17 @@ const TimeBucketSchema = TimeBucketQueryBaseSchema.extend({
     .optional()
     .describe('Return only the page containing this accessible asset; requires pageSize'),
   sort: z
-    .enum(['filename', 'rating', 'quality', 'custom'])
+    .enum(timelineSortValues)
     .optional()
     .describe(
       'Locate an asset in this flat timeline order; requires locateAssetId and pageSize. Retrieve the result with GET /timeline/ordered using skip = page * pageSize and take = pageSize, with the same sort and filters',
     ),
 })
   .refine((value) => value.pageSize !== undefined || !value.locateAssetId, 'Asset lookup requires pageSize')
-  .refine((value) => !value.sort || !!value.locateAssetId, 'Sorted lookup requires locateAssetId')
-  .refine((value) => value.sort !== 'custom' || !!value.albumId, 'Custom order requires albumId')
+  .refine((value) => !value.sort || Boolean(value.locateAssetId), 'Sorted lookup requires locateAssetId')
+  .refine((value) => value.sort !== 'custom' || Boolean(value.albumId), 'Custom order requires albumId')
   .meta({ id: 'TimeBucketDto' });
+
 const TimeBucketAssetSchema = TimeBucketQueryBaseSchema.extend({
   take: z.coerce
     .number()
@@ -218,14 +241,7 @@ const TimeBucketAssetSchema = TimeBucketQueryBaseSchema.extend({
     .describe('Include membership in this readable album for each page asset; requires take'),
   timeBucket: z
     .string()
-    .refine(
-      (value) =>
-        /^[+-]?\d{4,6}-\d{2}-\d{2}(?:T.*)?$/.test(value) &&
-        DateTime.fromISO(
-          value.replace(/^([+-]?)(\d{5,6})-/, (_match, sign, year) => `${sign || '+'}${year.padStart(6, '0')}-`),
-        ).isValid,
-      'Invalid time bucket format',
-    )
+    .refine(isValidTimeBucketIdentifier, 'Invalid time bucket format')
     .describe('Time bucket identifier in YYYY-MM-DDT00:00:00.000Z format')
     .meta({ example: '2024-01-01T00:00:00.000Z' }),
 })
@@ -238,11 +254,9 @@ const TimeBucketAssetSchema = TimeBucketQueryBaseSchema.extend({
   )
   .meta({ id: 'TimeBucketAssetDto' });
 
-/** FL-30 (S-15): one page of the timeline in a flat order the time buckets cannot give. */
-export const TIMELINE_ORDERED_MAX_TAKE = 1000;
 const TimelineOrderedSchema = TimeBucketQueryBaseSchema.extend({
   sort: z
-    .enum(['filename', 'rating', 'quality', 'custom'])
+    .enum(timelineSortValues)
     .describe(
       "filename: by original file name (locale-aware), then newest capture; rating: highest star rating first (unrated counts as 0), then newest capture; quality: highest Best Photos score first (assets without a score of yours last), then newest capture. Use quality with bestPhotos=true; custom: the album's own order (requires albumId; see the album's isCustomOrder), returned with each asset's position",
     )
@@ -258,10 +272,39 @@ const TimelineOrderedSchema = TimeBucketQueryBaseSchema.extend({
     .default(500)
     .describe(`Items to return (at most ${TIMELINE_ORDERED_MAX_TAKE})`),
 })
-  .refine((value) => value.sort !== 'custom' || !!value.albumId, 'Custom order requires albumId')
+  .refine((value) => value.sort !== 'custom' || Boolean(value.albumId), 'Custom order requires albumId')
   .meta({ id: 'TimelineOrderedDto' });
 
-const stackTupleSchema = z.array(z.string()).length(2).nullable();
+const TimelineHighlightsSchema = TimeBucketQueryBaseSchema.extend({
+  grouping: z
+    .enum(['year', 'month'])
+    .default('month')
+    .describe('One card per year or per month')
+    .meta({ id: 'TimelineHighlightGrouping' }),
+  highlightCount: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(TIMELINE_HIGHLIGHT_MAX)
+    .optional()
+    .describe(
+      `Highlights besides the key photo for each month card (default ${TIMELINE_HIGHLIGHT_DEFAULT}). Year cards carry none`,
+    ),
+}).meta({ id: 'TimelineHighlightsDto' });
+
+const TimelineDatesToCheckQuerySchema = TimeBucketQueryBaseSchema.omit({ datesToCheck: true })
+  .extend({
+    pageSize: PageSizeSchema.describe(
+      'FL-1452: also return the calendar pages of these photos (pages), as GET /timeline/buckets pages them',
+    ),
+  })
+  .meta({ id: 'TimelineDatesToCheckDto' });
+
+// ============================================================================
+// Timeline Response Schemas
+// ============================================================================
+
+const StackTupleSchema = z.array(z.string()).length(2).nullable();
 
 const TimeBucketAssetResponseSchema = z
   .object({
@@ -274,15 +317,13 @@ const TimeBucketAssetResponseSchema = z
       .describe('First page cursor; a calendar asset ID or an ordered cursor'),
     endCursor: z.string().nullable().optional().describe('Last page cursor; a calendar asset ID or an ordered cursor'),
     position: z
-      .array(z.number().meta({ format: 'double' }))
+      .array(doubleValue())
       .optional()
       .describe(
         "Each asset's place in the album's custom order (lowest first), aligned with id. Returned only for sort=custom; place an album's text cards by comparing their position",
       ),
     ownerId: z.array(z.string()).describe('Array of owner IDs for each asset'),
-    ratio: z
-      .array(z.number().meta({ format: 'double' }))
-      .describe('Array of aspect ratios (width/height) for each asset'),
+    ratio: z.array(doubleValue()).describe('Array of aspect ratios (width/height) for each asset'),
     isFavorite: z.array(z.boolean()).describe('Array indicating whether each asset is favorited'),
     visibility: z
       .array(AssetVisibilitySchema)
@@ -293,7 +334,6 @@ const TimeBucketAssetResponseSchema = z
       .optional()
       .describe('Array indicating whether each asset is offline (its file is missing from an external library)'),
     isImage: z.array(z.boolean()).describe('Array indicating whether each asset is an image (false for videos)'),
-    // plain strings, not an enum: a response enum can never gain a value without breaking the native apps
     dateAccuracy: z
       .array(z.string().nullable())
       .nullish()
@@ -308,7 +348,7 @@ const TimeBucketAssetResponseSchema = z
       .describe('Array of UTC timestamps when each asset was originally uploaded to Frameleaf'),
     fileCreatedAt: z.array(z.string()).describe('Array of file creation timestamps in UTC'),
     localOffsetHours: z
-      .array(z.number().meta({ format: 'double' }))
+      .array(doubleValue())
       .describe(
         "Array of UTC offset hours at the time each photo was taken. Positive values are east of UTC, negative values are west of UTC. Values may be fractional (e.g., 5.5 for +05:30, -9.75 for -09:45). Applying this offset to 'fileCreatedAt' will give you the time the photo was taken from the photographer's perspective.",
       ),
@@ -322,7 +362,7 @@ const TimeBucketAssetResponseSchema = z
         'For an album made from a folder that shows each photo once: how many versions stand behind each photo, itself included (0 or 1 when it has no others), aligned with id',
       ),
     stack: z
-      .array(stackTupleSchema)
+      .array(StackTupleSchema)
       .optional()
       .describe('Array of stack information as [stackId, assetCount] tuples (null for non-stacked assets)'),
     projectionType: z
@@ -361,7 +401,6 @@ const TimeBucketAssetResponseSchema = z
       .describe('Array of file sizes in bytes (null when unknown). Omitted for shared links that hide EXIF'),
     city: z.array(z.string().nullable()).optional().describe('Array of city names extracted from EXIF GPS data'),
     country: z.array(z.string().nullable()).optional().describe('Array of country names extracted from EXIF GPS data'),
-    // FL-804: plain strings, not an enum, so strict native decoders never break
     aiContent: z
       .array(z.string().nullable())
       .nullish()
@@ -369,11 +408,11 @@ const TimeBucketAssetResponseSchema = z
         "Array of AI Content Credentials markers ('generated', 'edited', 'generated-unconfirmed', 'edited-unconfirmed', or null). Omitted for shared links that hide EXIF; null when no asset in the page has one",
       ),
     latitude: z
-      .array(z.number().meta({ format: 'double' }).nullable())
+      .array(doubleValue().nullable())
       .optional()
       .describe('Array of latitude coordinates extracted from EXIF GPS data'),
     longitude: z
-      .array(z.number().meta({ format: 'double' }).nullable())
+      .array(doubleValue().nullable())
       .optional()
       .describe('Array of longitude coordinates extracted from EXIF GPS data'),
   })
@@ -410,24 +449,6 @@ const TimeBucketsResponseSchema = z
   })
   .meta({ id: 'TimeBucketsResponseDto' });
 
-/** FL-33: the curated Years and Months timeline (`timeline-highlights.mjs` in the design reference) */
-const TimelineHighlightsSchema = TimeBucketQueryBaseSchema.extend({
-  grouping: z
-    .enum(['year', 'month'])
-    .default('month')
-    .describe('One card per year or per month')
-    .meta({ id: 'TimelineHighlightGrouping' }),
-  highlightCount: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(TIMELINE_HIGHLIGHT_MAX)
-    .optional()
-    .describe(
-      `Highlights besides the key photo for each month card (default ${TIMELINE_HIGHLIGHT_DEFAULT}). Year cards carry none`,
-    ),
-}).meta({ id: 'TimelineHighlightsDto' });
-
 const TimelineHighlightResponseSchema = z
   .object({
     timeBucket: z
@@ -450,17 +471,6 @@ const TimelineHighlightResponseSchema = z
   })
   .meta({ id: 'TimelineHighlightResponseDto' });
 
-/**
- * FL-1410: what a timeline says of its photos whose date cannot be right (`utils/date-sanity.ts`), for the
- * same filters as its time buckets.
- */
-const TimelineDatesToCheckQuerySchema = TimeBucketQueryBaseSchema.omit({ datesToCheck: true })
-  .extend({
-    pageSize: PageSizeSchema.describe(
-      'FL-1452: also return the calendar pages of these photos (pages), as GET /timeline/buckets pages them',
-    ),
-  })
-  .meta({ id: 'TimelineDatesToCheckDto' });
 const TimelineDatesToCheckResponseSchema = z
   .object({
     count: z.int().min(0).describe('Photos whose date cannot be right'),
@@ -481,6 +491,10 @@ const TimelineDatesToCheckResponseSchema = z
       ),
   })
   .meta({ id: 'TimelineDatesToCheckResponseDto' });
+
+// ============================================================================
+// DTO Classes
+// ============================================================================
 
 export class TimeBucketDto extends createZodDto(TimeBucketSchema) {}
 export class TimeBucketAssetDto extends createZodDto(TimeBucketAssetSchema) {}

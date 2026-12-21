@@ -1,131 +1,135 @@
-import { AssetVisibility } from '@frameleaf/sdk';
-import { fireEvent, render, screen } from '@testing-library/svelte';
-import { init, locale as translationLocale, register, waitLocale } from 'svelte-i18n';
-import { get } from 'svelte/store';
-import MemoryPhotoViewer from '$lib/components/frameleaf/MemoryPhotoViewer.svelte';
-import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
-import { locale } from '$lib/stores/preferences.store';
-import { getAltText } from '$lib/utils/thumbnail-util';
-import { fromTimelinePlainDateTime } from '$lib/utils/timeline-util';
-import { timelineAssetFactory } from '@test-data/factories/asset-factory';
+/** Thumbnail alt-text formatting tests. */
+import * as sdk from '@frameleaf/sdk';
+import * as testingLibrary from '@testing-library/svelte';
+import { init as initI18n, locale as i18nLocale, register as registerLocale, waitLocale } from 'svelte-i18n';
+import * as svelteStore from 'svelte/store';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import PhotoMemoryViewer from '$lib/components/frameleaf/MemoryPhotoViewer.svelte';
+import type { TimelineAsset as GridTimelineAsset } from '$lib/managers/timeline-manager/types';
+import { locale as formattingLocale } from '$lib/stores/preferences.store';
+import { getAltText as altTextStore } from '$lib/utils/thumbnail-util';
+import * as timelineUtil from '$lib/utils/timeline-util';
+import { timelineAssetFactory as buildTimelineAsset } from '@test-data/factories/asset-factory';
 
-interface Person {
-  name: string;
-}
+type TimelineAsset = GridTimelineAsset;
+const { AssetVisibility } = sdk;
+const { fireEvent, render, screen } = testingLibrary;
+const { get } = svelteStore;
+const MemoryPhotoViewer = PhotoMemoryViewer;
+const locale = formattingLocale;
+const translationLocale = i18nLocale;
+const { fromTimelinePlainDateTime } = timelineUtil;
+const timelineAssetFactory = buildTimelineAsset;
+const getAltText = altTextStore;
+const peopleGroups = {
+  single: ['person'],
+  pair: ['person1', 'person2'],
+  trio: ['person1', 'person2', 'person3'],
+  quartet: ['person1', 'person2', 'person3', 'person4'],
+} as const;
 
-const onePerson: Person[] = [{ name: 'person' }];
-const twoPeople: Person[] = [{ name: 'person1' }, { name: 'person2' }];
-const threePeople: Person[] = [{ name: 'person1' }, { name: 'person2' }, { name: 'person3' }];
-const fourPeople: Person[] = [{ name: 'person1' }, { name: 'person2' }, { name: 'person3' }, { name: 'person4' }];
+const buildDatedAsset = (options: {
+  isVideo: boolean;
+  city?: string;
+  country?: string;
+  people?: readonly string[];
+}): TimelineAsset => {
+  const payload = {
+    id: 'test-id',
+    ownerId: 'test-owner',
+    ratio: 1,
+    thumbhash: null,
+    localDateTime: { year: 2024, month: 1, day: 1, hour: 12, minute: 0, second: 0, millisecond: 0 },
+    visibility: AssetVisibility.Timeline,
+    isFavorite: false,
+    isTrashed: false,
+    isVideo: options.isVideo,
+    isImage: !options.isVideo,
+    stack: null,
+    duration: null,
+    projectionType: null,
+    livePhotoVideoId: null,
+    city: options.city ?? null,
+    country: options.country ?? null,
+    people: options.people ? [...options.people] : [],
+  };
 
-describe('getAltText', () => {
-  beforeAll(async () => {
-    await init({ fallbackLocale: 'en-US' });
-    register('en-US', () => import('$i18n/en.json'));
-    register('fr', () => import('$i18n/fr.json'));
-    await waitLocale('en-US');
-    await waitLocale('fr');
-  });
+  return timelineAssetFactory.build(payload);
+};
 
-  beforeEach(async () => {
-    locale.set('en-US');
-    await translationLocale.set('en-US');
-  });
+const loadTestLocales = async () => {
+  const fallbackLocale = 'en-US';
 
-  afterEach(async () => {
-    vi.restoreAllMocks();
-    locale.set('default');
-    await translationLocale.set('en-US');
-  });
+  await initI18n({ fallbackLocale });
 
-  it.each`
-    isVideo  | city         | country      | people         | expected
-    ${false} | ${undefined} | ${'country'} | ${undefined}   | ${'Image taken on January 1, 2024'}
-    ${true}  | ${'city'}    | ${undefined} | ${undefined}   | ${'Video taken on January 1, 2024'}
-    ${false} | ${'city'}    | ${'country'} | ${[]}          | ${'Image taken in city, country on January 1, 2024'}
-    ${true}  | ${'city'}    | ${'country'} | ${[]}          | ${'Video taken in city, country on January 1, 2024'}
-    ${false} | ${undefined} | ${undefined} | ${onePerson}   | ${'Image taken with person on January 1, 2024'}
-    ${false} | ${undefined} | ${undefined} | ${twoPeople}   | ${'Image taken with person1 and person2 on January 1, 2024'}
-    ${false} | ${undefined} | ${undefined} | ${threePeople} | ${'Image taken with person1, person2, and person3 on January 1, 2024'}
-    ${false} | ${undefined} | ${undefined} | ${fourPeople}  | ${'Image taken with person1, person2, and 2 others on January 1, 2024'}
-    ${false} | ${'city'}    | ${'country'} | ${onePerson}   | ${'Image taken in city, country with person on January 1, 2024'}
-    ${false} | ${'city'}    | ${'country'} | ${twoPeople}   | ${'Image taken in city, country with person1 and person2 on January 1, 2024'}
-    ${false} | ${'city'}    | ${'country'} | ${threePeople} | ${'Image taken in city, country with person1, person2, and person3 on January 1, 2024'}
-    ${false} | ${'city'}    | ${'country'} | ${fourPeople}  | ${'Image taken in city, country with person1, person2, and 2 others on January 1, 2024'}
-    ${true}  | ${undefined} | ${undefined} | ${onePerson}   | ${'Video taken with person on January 1, 2024'}
-    ${true}  | ${undefined} | ${undefined} | ${twoPeople}   | ${'Video taken with person1 and person2 on January 1, 2024'}
-    ${true}  | ${undefined} | ${undefined} | ${threePeople} | ${'Video taken with person1, person2, and person3 on January 1, 2024'}
-    ${true}  | ${undefined} | ${undefined} | ${fourPeople}  | ${'Video taken with person1, person2, and 2 others on January 1, 2024'}
-    ${true}  | ${'city'}    | ${'country'} | ${onePerson}   | ${'Video taken in city, country with person on January 1, 2024'}
-    ${true}  | ${'city'}    | ${'country'} | ${twoPeople}   | ${'Video taken in city, country with person1 and person2 on January 1, 2024'}
-    ${true}  | ${'city'}    | ${'country'} | ${threePeople} | ${'Video taken in city, country with person1, person2, and person3 on January 1, 2024'}
-    ${true}  | ${'city'}    | ${'country'} | ${fourPeople}  | ${'Video taken in city, country with person1, person2, and 2 others on January 1, 2024'}
-  `(
-    'generates correctly formatted alt text when isVideo=$isVideo, city=$city, country=$country, people=$people.length',
-    ({
-      isVideo,
-      city,
-      country,
-      people,
-      expected,
-    }: {
-      isVideo: boolean;
-      city?: string;
-      country?: string;
-      people?: Person[];
-      expected: string;
-    }) => {
-      const testDate = new Date('2024-01-01T12:00:00.000Z');
-      const asset: TimelineAsset = {
-        id: 'test-id',
-        ownerId: 'test-owner',
-        ratio: 1,
-        thumbhash: null,
-        fileCreatedAt: {
-          year: testDate.getUTCFullYear(),
-          month: testDate.getUTCMonth() + 1, // Note: getMonth() is 0-based
-          day: testDate.getUTCDate(),
-          hour: testDate.getUTCHours(),
-          minute: testDate.getUTCMinutes(),
-          second: testDate.getUTCSeconds(),
-          millisecond: testDate.getUTCMilliseconds(),
-        },
-        createdAt: {
-          year: testDate.getUTCFullYear(),
-          month: testDate.getUTCMonth() + 1, // Note: getMonth() is 0-based
-          day: testDate.getUTCDate(),
-          hour: testDate.getUTCHours(),
-          minute: testDate.getUTCMinutes(),
-          second: testDate.getUTCSeconds(),
-          millisecond: testDate.getUTCMilliseconds(),
-        },
-        localDateTime: {
-          year: testDate.getUTCFullYear(),
-          month: testDate.getUTCMonth() + 1, // Note: getMonth() is 0-based
-          day: testDate.getUTCDate(),
-          hour: testDate.getUTCHours(),
-          minute: testDate.getUTCMinutes(),
-          second: testDate.getUTCSeconds(),
-          millisecond: testDate.getUTCMilliseconds(),
-        },
+  registerLocale(fallbackLocale, () => import('$i18n/en.json'));
 
-        visibility: AssetVisibility.Timeline,
-        isFavorite: false,
-        isTrashed: false,
-        isVideo,
-        isImage: !isVideo,
-        stack: null,
-        duration: null,
-        projectionType: null,
-        livePhotoVideoId: null,
-        city: city ?? null,
-        country: country ?? null,
-        people: people?.map((person: Person) => person.name) ?? [],
-      };
+  registerLocale('fr', () => import('$i18n/fr.json'));
 
-      expect(get(getAltText)(asset)).toEqual(expected);
-    },
-  );
+  await Promise.all([waitLocale(fallbackLocale), waitLocale('fr')]);
+};
+
+const resetFormattingLocale = async () => {
+  formattingLocale.set('en-US');
+
+  await i18nLocale.set('en-US');
+};
+
+const restoreFormattingLocale = async () => {
+  vi.restoreAllMocks();
+
+  formattingLocale.set('default');
+
+  await i18nLocale.set('en-US');
+};
+
+function thumbnailAltTextSuite() {
+  beforeAll(loadTestLocales);
+
+  beforeEach(resetFormattingLocale);
+
+  afterEach(restoreFormattingLocale);
+  const d = 'on January 1, 2024';
+  const loc = 'in city, country';
+  const g1 = peopleGroups.single;
+  const g2 = peopleGroups.pair;
+  const g3 = peopleGroups.trio;
+  const g4 = peopleGroups.quartet;
+  const altCases: ReadonlyArray<
+    readonly [boolean, string | undefined, string | undefined, readonly string[] | undefined, string]
+  > = [
+    [false, undefined, 'country', undefined, `Image taken ${d}`],
+    [true, 'city', undefined, undefined, `Video taken ${d}`],
+    [false, 'city', 'country', [], `Image taken ${loc} ${d}`],
+    [true, 'city', 'country', [], `Video taken ${loc} ${d}`],
+    [false, undefined, undefined, g1, `Image taken with person ${d}`],
+    [false, undefined, undefined, g2, `Image taken with person1 and person2 ${d}`],
+    [false, undefined, undefined, g3, `Image taken with person1, person2, and person3 ${d}`],
+    [false, undefined, undefined, g4, `Image taken with person1, person2, and 2 others ${d}`],
+    [false, 'city', 'country', g1, `Image taken ${loc} with person ${d}`],
+    [false, 'city', 'country', g2, `Image taken ${loc} with person1 and person2 ${d}`],
+    [false, 'city', 'country', g3, `Image taken ${loc} with person1, person2, and person3 ${d}`],
+    [false, 'city', 'country', g4, `Image taken ${loc} with person1, person2, and 2 others ${d}`],
+    [true, undefined, undefined, g1, `Video taken with person ${d}`],
+    [true, undefined, undefined, g2, `Video taken with person1 and person2 ${d}`],
+    [true, undefined, undefined, g3, `Video taken with person1, person2, and person3 ${d}`],
+    [true, undefined, undefined, g4, `Video taken with person1, person2, and 2 others ${d}`],
+    [true, 'city', 'country', g1, `Video taken ${loc} with person ${d}`],
+    [true, 'city', 'country', g2, `Video taken ${loc} with person1 and person2 ${d}`],
+    [true, 'city', 'country', g3, `Video taken ${loc} with person1, person2, and person3 ${d}`],
+    [true, 'city', 'country', g4, `Video taken ${loc} with person1, person2, and 2 others ${d}`],
+  ];
+  function verifiesAltTextCase(
+    isVideo: boolean,
+    city: string | undefined,
+    country: string | undefined,
+    people: readonly string[] | undefined,
+    expected: string,
+  ) {
+    const candidate = buildDatedAsset({ isVideo, city, country, people });
+    expect(get(altTextStore)(candidate)).toEqual(expected);
+  }
+  it.each(altCases)('formats alt text (video=%s, city=%s, country=%s) -> %s', verifiesAltTextCase);
 
   const asset = (overrides: Partial<TimelineAsset> = {}) =>
     timelineAssetFactory.build({
@@ -243,4 +247,5 @@ describe('getAltText', () => {
       'Image taken in Edmonton, Canada with Alice on January 1, 2024',
     );
   });
-});
+}
+describe('thumbnail accessibility labels', thumbnailAltTextSuite);

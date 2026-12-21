@@ -310,13 +310,13 @@ export const TEMPLATE_CATEGORIES = [
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
 /** The plugin whose templates are named on their own in translation keys. */
-const CORE_PLUGIN = 'immich-plugin-core';
+const CORE_PLUGIN = 'frameleaf-plugin-core';
 
 /**
  * The part of a translation key that names a template. A template key is `<plugin>#<name>`; the core
  * plugin's templates go by their name alone, any other plugin's by plugin and name, so another
  * plugin's template of the same name never takes the core one's words. Lower case, with every run of
- * other characters (`-`, `#`, `.`, spaces…) as one `_`: `immich-plugin-core#videos-4k` → `videos_4k`.
+ * other characters (`-`, `#`, `.`, spaces…) as one `_`: `frameleaf-plugin-core#videos-4k` → `videos_4k`.
  */
 export function templateKeyName(key: string): string {
   const hash = key.indexOf('#');

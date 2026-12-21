@@ -1,10 +1,4 @@
 <script lang="ts">
-  import { shortcuts } from '$lib/actions/shortcut';
-  import AssetViewerEvents from '$lib/components/AssetViewerEvents.svelte';
-  import { assetViewerManager, type Faces } from '$lib/managers/asset-viewer-manager.svelte';
-  import { ocrManager, type OcrBoundingBox } from '$lib/stores/ocr.svelte';
-  import { alwaysLoadOriginalFile } from '$lib/stores/preferences.store';
-  import { calculateBoundingBoxMatrix, getOcrBoundingBoxes, type Point } from '$lib/utils/ocr-utils';
   import {
     EquirectangularAdapter,
     Viewer,
@@ -19,197 +13,219 @@
   import { SettingsPlugin } from '@photo-sphere-viewer/settings-plugin';
   import '@photo-sphere-viewer/settings-plugin/index.css';
   import { escape } from 'lodash-es';
-  import { onDestroy, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { shortcuts } from '$lib/actions/shortcut';
+  import AssetViewerEvents from '$lib/components/AssetViewerEvents.svelte';
+  import { assetViewerManager, type Faces } from '$lib/managers/asset-viewer-manager.svelte';
+  import { ocrManager, type OcrBoundingBox } from '$lib/stores/ocr.svelte';
+  import { alwaysLoadOriginalFile } from '$lib/stores/preferences.store';
+  import { calculateBoundingBoxMatrix, getOcrBoundingBoxes, type Point } from '$lib/utils/ocr-utils';
 
-  // Adapted as well as possible from classlist 'border-solid border-white border-3 rounded-lg'
-  const FACE_BOX_SVG_STYLE = {
+  type PanoramaSource = string | { source: string };
+  type AdapterSpec = AdapterConstructor | [AdapterConstructor, unknown];
+  type PluginSpec = PluginConstructor | [PluginConstructor, unknown];
+
+  interface Props {
+    panorama: PanoramaSource;
+    originalPanorama?: PanoramaSource;
+    adapter?: AdapterSpec;
+    plugins?: PluginSpec[];
+    navbar?: boolean;
+  }
+
+  const FACE_MARKER_STYLE = {
     fill: 'rgba(0, 0, 0, 0)',
     stroke: '#ffffff',
     strokeWidth: '3px',
     strokeLinejoin: 'round',
   };
 
-  // Adapted as well as possible from classlist 'border-2 border-blue-500 bg-blue-500/10 hover:border-blue-600 hover:border-3'
-  const OCR_BOX_SVG_STYLE = {
+  const OCR_MARKER_STYLE = {
     fill: 'var(--color-blue-500)',
     fillOpacity: '0.1',
     stroke: 'var(--color-blue-500)',
     strokeWidth: '2px',
   };
 
-  const OCR_TOOLTIP_HTML_CLASS =
+  const OCR_TOOLTIP_CLASSES =
     'flex items-center justify-center text-white bg-black/50 cursor-text pointer-events-auto whitespace-pre-wrap wrap-break-word select-text';
 
-  type Props = {
-    panorama: string | { source: string };
-    originalPanorama?: string | { source: string };
-    adapter?: AdapterConstructor | [AdapterConstructor, unknown];
-    plugins?: (PluginConstructor | [PluginConstructor, unknown])[];
-    navbar?: boolean;
+  const FACE_MARKER_ID = /^face_\d+$/;
+  const OCR_MARKER_ID = /^box_\d+$/;
+
+  const {
+    panorama,
+    originalPanorama,
+    adapter = EquirectangularAdapter,
+    plugins = [],
+    navbar = false,
+  }: Props = $props();
+
+  let hostElement = $state<HTMLDivElement>();
+  let sphereViewer: Viewer | undefined;
+  let activePanAnimation: { cancel: () => void } | undefined;
+
+  const getMarkersPlugin = () => {
+    if (!sphereViewer?.state.textureData) {
+      return undefined;
+    }
+    return sphereViewer.getPlugin<MarkersPlugin>(MarkersPlugin);
   };
 
-  let { panorama, originalPanorama, adapter = EquirectangularAdapter, plugins = [], navbar = false }: Props = $props();
-
-  let container: HTMLDivElement | undefined = $state();
-  let viewer: Viewer;
-
-  let animationInProgress: { cancel: () => void } | undefined;
-
-  $effect(() => {
-    const faces: Faces[] = assetViewerManager.highlightedFaces;
-
-    if (animationInProgress) {
-      animationInProgress.cancel();
-      animationInProgress = undefined;
+  const clearMarkersMatching = (plugin: MarkersPlugin, pattern: RegExp) => {
+    const ids = plugin
+      .getMarkers()
+      .filter((marker) => pattern.test(marker.id))
+      .map((marker) => marker.id);
+    if (ids.length > 0) {
+      plugin.removeMarkers(ids);
     }
-    if (!viewer || !viewer.state.textureData) {
-      return;
-    }
-    const markersPlugin = viewer.getPlugin<MarkersPlugin>(MarkersPlugin);
-    if (!markersPlugin) {
-      return;
-    }
+  };
 
-    // croppedWidth is the size of the texture, which might be cropped to be less than 360/180 degrees.
-    // This is what we want because the facial recognition is done on the image, not the sphere.
-    const currentTextureWidth = viewer.state.textureData.panoData.croppedWidth;
+  const projectTexturePoint = (instance: Viewer, point: Point) => {
+    const spherical = instance.dataHelper.textureCoordsToSphericalCoords({ textureX: point.x, textureY: point.y });
+    return instance.dataHelper.sphericalCoordsToViewerCoords(spherical);
+  };
 
-    markersPlugin.removeMarkers(
-      markersPlugin
-        .getMarkers()
-        .filter((marker) => /^face_\d+$/.test(marker.id))
-        .map((marker) => marker.id),
-    );
-    for (const [index, face] of faces.entries()) {
-      const { boundingBoxX1: x1, boundingBoxY1: y1, boundingBoxX2: x2, boundingBoxY2: y2 } = face;
-      const ratio = currentTextureWidth / face.imageWidth;
-      // Pixel values are translated to spherical coordinates and only then added to the panorama;
-      // no need to recalculate when the texture image changes to the original size.
-      markersPlugin.addMarker({
-        id: `face_${index}`,
-        polygonPixels: [
-          [x1 * ratio, y1 * ratio],
-          [x2 * ratio, y1 * ratio],
-          [x2 * ratio, y2 * ratio],
-          [x1 * ratio, y2 * ratio],
-        ],
-        svgStyle: FACE_BOX_SVG_STYLE,
-      });
-    }
-
-    // Smoothly pan to the highlighted (hovered-over) face.
-    if (faces.length === 1) {
-      const { boundingBoxX1: x1, boundingBoxY1: y1, boundingBoxX2: x2, boundingBoxY2: y2, imageWidth: w } = faces[0];
-      const ratio = currentTextureWidth / w;
-      const x = ((x1 + x2) * ratio) / 2;
-      const y = ((y1 + y2) * ratio) / 2;
-      animationInProgress = viewer.animate({
-        textureX: x,
-        textureY: y,
-        zoom: Math.min(viewer.getZoomLevel(), 75),
-        speed: 500,
-      });
-    }
-  });
-
-  $effect(() => {
-    updateOcrBoxes(ocrManager.showOverlay, ocrManager.data);
-  });
-
-  /** Use updateOnly=true on zoom, pan, or resize. */
-  const updateOcrBoxes = (showOverlay: boolean, ocrData: OcrBoundingBox[], updateOnly = false) => {
-    if (!viewer || !viewer.state.textureData) {
-      return;
-    }
-    const markersPlugin = viewer.getPlugin<MarkersPlugin>(MarkersPlugin);
-    if (!markersPlugin) {
-      return;
-    }
-    if (!showOverlay || !updateOnly) {
-      markersPlugin.removeMarkers(
-        markersPlugin
-          .getMarkers()
-          .filter((marker) => /^box_\d+$/.test(marker.id))
-          .map((marker) => marker.id),
-      );
-    }
-    if (!showOverlay) {
+  const syncOcrMarkers = (visible: boolean, regions: OcrBoundingBox[], inPlace = false) => {
+    const plugin = getMarkersPlugin();
+    const instance = sphereViewer;
+    if (!plugin || !instance?.state.textureData) {
       return;
     }
 
-    const boxes = getOcrBoundingBoxes(ocrData, {
-      width: viewer.state.textureData.panoData.croppedWidth,
-      height: viewer.state.textureData.panoData.croppedHeight,
-    });
+    if (!visible || !inPlace) {
+      clearMarkersMatching(plugin, OCR_MARKER_ID);
+    }
+    if (!visible) {
+      return;
+    }
 
-    for (const [index, box] of boxes.entries()) {
-      const points = box.points.map((p) => texturePointToViewerPoint(viewer, p));
-      const { matrix, width, height } = calculateBoundingBoxMatrix(points);
+    const { croppedWidth, croppedHeight } = instance.state.textureData.panoData;
+    const projectedBoxes = getOcrBoundingBoxes(regions, { width: croppedWidth, height: croppedHeight });
 
-      const fontSize = (1.4 * width) / box.text.length; // fits almost all strings within the box, depends on font family
-      const transform = `matrix3d(${matrix.join(',')})`;
-      const content = `<div class="${OCR_TOOLTIP_HTML_CLASS}" style="font-size: ${fontSize}px; width: ${width}px; height: ${height}px; transform: ${transform}; transform-origin: 0 0;">${escape(box.text)}</div>`;
+    for (const [index, region] of projectedBoxes.entries()) {
+      const screenPoints = region.points.map((pt) => projectTexturePoint(instance, pt));
+      const { matrix, width, height } = calculateBoundingBoxMatrix(screenPoints);
+      const fontSize = (1.4 * width) / region.text.length;
+      const matrixCss = `matrix3d(${matrix.join(',')})`;
+      const content = `<div class="${OCR_TOOLTIP_CLASSES}" style="font-size: ${fontSize}px; width: ${width}px; height: ${height}px; transform: ${matrixCss}; transform-origin: 0 0;">${escape(region.text)}</div>`;
+      const polygonPixels: [number, number][] = region.points.map((pt) => [pt.x, pt.y]);
 
-      if (updateOnly) {
-        markersPlugin.updateMarker({
+      if (inPlace) {
+        plugin.updateMarker({
           id: `box_${index}`,
-          polygonPixels: box.points.map((b) => [b.x, b.y]),
+          polygonPixels,
           tooltip: { content },
         });
       } else {
-        markersPlugin.addMarker({
+        plugin.addMarker({
           id: `box_${index}`,
-          polygonPixels: box.points.map((b) => [b.x, b.y]),
-          svgStyle: OCR_BOX_SVG_STYLE,
+          polygonPixels,
+          svgStyle: OCR_MARKER_STYLE,
           tooltip: { content, trigger: 'click' },
         });
       }
     }
   };
 
-  const texturePointToViewerPoint = (viewer: Viewer, point: Point) => {
-    const spherical = viewer.dataHelper.textureCoordsToSphericalCoords({ textureX: point.x, textureY: point.y });
-    return viewer.dataHelper.sphericalCoordsToViewerCoords(spherical);
-  };
+  $effect(() => {
+    const highlighted: Faces[] = assetViewerManager.highlightedFaces;
 
-  const onZoom = () => {
-    viewer?.animate({ zoom: assetViewerManager.zoom > 1 ? 50 : 83.3, speed: 250 });
-  };
+    if (activePanAnimation) {
+      activePanAnimation.cancel();
+      activePanAnimation = undefined;
+    }
 
-  let hasChangedResolution: boolean = false;
-  onMount(() => {
-    if (!container) {
+    const plugin = getMarkersPlugin();
+    const instance = sphereViewer;
+    if (!plugin || !instance?.state.textureData) {
       return;
     }
 
-    viewer = new Viewer({
+    const textureWidth = instance.state.textureData.panoData.croppedWidth;
+    clearMarkersMatching(plugin, FACE_MARKER_ID);
+
+    for (const [index, face] of highlighted.entries()) {
+      const scale = textureWidth / face.imageWidth;
+      const left = face.boundingBoxX1 * scale;
+      const top = face.boundingBoxY1 * scale;
+      const right = face.boundingBoxX2 * scale;
+      const bottom = face.boundingBoxY2 * scale;
+
+      plugin.addMarker({
+        id: `face_${index}`,
+        polygonPixels: [
+          [left, top],
+          [right, top],
+          [right, bottom],
+          [left, bottom],
+        ],
+        svgStyle: FACE_MARKER_STYLE,
+      });
+    }
+
+    if (highlighted.length === 1) {
+      const [single] = highlighted;
+      const scale = textureWidth / single.imageWidth;
+      activePanAnimation = instance.animate({
+        textureX: ((single.boundingBoxX1 + single.boundingBoxX2) * scale) / 2,
+        textureY: ((single.boundingBoxY1 + single.boundingBoxY2) * scale) / 2,
+        zoom: Math.min(instance.getZoomLevel(), 75),
+        speed: 500,
+      });
+    }
+  });
+
+  $effect(() => {
+    syncOcrMarkers(ocrManager.showOverlay, ocrManager.data);
+  });
+
+  const handleToggleZoom = () => {
+    sphereViewer?.animate({ zoom: assetViewerManager.zoom > 1 ? 50 : 83.3, speed: 250 });
+  };
+
+  const buildViewerStrings = () => ({
+    zoomOut: $t('zoom_out'),
+    zoomIn: $t('zoom_in'),
+    description: $t('description'),
+    download: $t('download'),
+    loading: $t('loading'),
+    menu: $t('menu'),
+    close: $t('close'),
+    resolution: $t('media_chrome.quality'),
+    settings: $t('settings'),
+    videoVolume: $t('media_chrome.volume'),
+    zoom: $t('photo_sphere.zoom'),
+    moveUp: $t('photo_sphere.moveUp'),
+    moveDown: $t('photo_sphere.moveDown'),
+    moveLeft: $t('photo_sphere.moveLeft'),
+    moveRight: $t('photo_sphere.moveRight'),
+    fullscreen: $t('photo_sphere.fullscreen'),
+    twoFingers: $t('photo_sphere.twoFingers'),
+    ctrlZoom: $t('photo_sphere.ctrlZoom'),
+    loadError: $t('photo_sphere.loadError'),
+    webglError: $t('photo_sphere.webglError'),
+    videoPlay: $t('photo_sphere.videoPlay'),
+    markers: $t('photo_sphere.markers'),
+    markersList: $t('photo_sphere.markersList'),
+  });
+
+  onMount(() => {
+    if (!hostElement) {
+      return;
+    }
+
+    const resolutions = [
+      { id: 'default', label: $t('photo_sphere.default'), panorama },
+      ...(originalPanorama ? [{ id: 'original', label: $t('original'), panorama: originalPanorama }] : []),
+    ];
+
+    const instance = new Viewer({
       adapter,
-      lang: {
-        zoomOut: $t('zoom_out'),
-        zoomIn: $t('zoom_in'),
-        description: $t('description'),
-        download: $t('download'),
-        loading: $t('loading'),
-        menu: $t('menu'),
-        close: $t('close'),
-        resolution: $t('media_chrome.quality'),
-        settings: $t('settings'),
-        videoVolume: $t('media_chrome.volume'),
-        zoom: $t('photo_sphere.zoom'),
-        moveUp: $t('photo_sphere.moveUp'),
-        moveDown: $t('photo_sphere.moveDown'),
-        moveLeft: $t('photo_sphere.moveLeft'),
-        moveRight: $t('photo_sphere.moveRight'),
-        fullscreen: $t('photo_sphere.fullscreen'),
-        twoFingers: $t('photo_sphere.twoFingers'),
-        ctrlZoom: $t('photo_sphere.ctrlZoom'),
-        loadError: $t('photo_sphere.loadError'),
-        webglError: $t('photo_sphere.webglError'),
-        videoPlay: $t('photo_sphere.videoPlay'),
-        markers: $t('photo_sphere.markers'),
-        markersList: $t('photo_sphere.markersList'),
-      },
+      container: hostElement,
+      lang: buildViewerStrings(),
       plugins: [
         MarkersPlugin,
         SettingsPlugin,
@@ -217,27 +233,11 @@
           ResolutionPlugin,
           {
             defaultResolution: $alwaysLoadOriginalFile && originalPanorama ? 'original' : 'default',
-            resolutions: [
-              {
-                id: 'default',
-                label: $t('photo_sphere.default'),
-                panorama,
-              },
-              ...(originalPanorama
-                ? [
-                    {
-                      id: 'original',
-                      label: $t('original'),
-                      panorama: originalPanorama,
-                    },
-                  ]
-                : []),
-            ],
+            resolutions,
           },
         ],
         ...plugins,
       ],
-      container,
       touchmoveTwoFingers: false,
       mousewheelCtrlKey: false,
       navbar,
@@ -246,80 +246,75 @@
       zoomSpeed: 0.5,
       fisheye: false,
     });
-    const resolutionPlugin = viewer.getPlugin<ResolutionPlugin>(ResolutionPlugin);
-    const zoomHandler = ({ zoomLevel }: events.ZoomUpdatedEvent) => {
-      // zoomLevel is 0-100
-      assetViewerManager.zoom = zoomLevel / 50;
+    sphereViewer = instance;
 
-      if (Math.round(zoomLevel) >= 75 && !hasChangedResolution) {
-        // Replace the preview with the original
+    const resolutionPlugin = instance.getPlugin<ResolutionPlugin>(ResolutionPlugin);
+    let upgradedToOriginal = false;
+    const handleZoomChange = ({ zoomLevel }: events.ZoomUpdatedEvent) => {
+      assetViewerManager.zoom = zoomLevel / 50;
+      if (Math.round(zoomLevel) >= 75 && !upgradedToOriginal) {
+        upgradedToOriginal = true;
         void resolutionPlugin.setResolution('original');
-        hasChangedResolution = true;
       }
     };
 
     if (originalPanorama && !$alwaysLoadOriginalFile) {
-      viewer.addEventListener(events.ZoomUpdatedEvent.type, zoomHandler, { passive: true });
+      instance.addEventListener(events.ZoomUpdatedEvent.type, handleZoomChange, { passive: true });
     }
 
-    const onReadyHandler = () => updateOcrBoxes(ocrManager.showOverlay, ocrManager.data, false);
-    let ocrUpdatePending = false;
-    const updateHandler = () => {
-      ocrUpdatePending = true;
+    const handleReady = () => syncOcrMarkers(ocrManager.showOverlay, ocrManager.data, false);
+    let pendingOcrProjection = false;
+    const markOcrDirty = () => {
+      pendingOcrProjection = true;
     };
-    // Project once against the rendered camera after a burst of view changes.
-    const renderHandler = () => {
-      if (!ocrUpdatePending) {
+    const handleRender = () => {
+      if (!pendingOcrProjection) {
         return;
       }
-      ocrUpdatePending = false;
-      updateOcrBoxes(ocrManager.showOverlay, ocrManager.data, true);
+      pendingOcrProjection = false;
+      syncOcrMarkers(ocrManager.showOverlay, ocrManager.data, true);
     };
-    viewer.addEventListener(events.ReadyEvent.type, onReadyHandler);
-    viewer.addEventListener(events.PositionUpdatedEvent.type, updateHandler);
-    viewer.addEventListener(events.SizeUpdatedEvent.type, updateHandler);
-    viewer.addEventListener(events.ZoomUpdatedEvent.type, updateHandler, { passive: true });
-    viewer.addEventListener(events.RenderEvent.type, renderHandler);
+
+    instance.addEventListener(events.ReadyEvent.type, handleReady);
+    instance.addEventListener(events.PositionUpdatedEvent.type, markOcrDirty);
+    instance.addEventListener(events.SizeUpdatedEvent.type, markOcrDirty);
+    instance.addEventListener(events.ZoomUpdatedEvent.type, markOcrDirty, { passive: true });
+    instance.addEventListener(events.RenderEvent.type, handleRender);
 
     return () => {
-      viewer.removeEventListener(events.ReadyEvent.type, onReadyHandler);
-      viewer.removeEventListener(events.PositionUpdatedEvent.type, updateHandler);
-      viewer.removeEventListener(events.SizeUpdatedEvent.type, updateHandler);
-      viewer.removeEventListener(events.ZoomUpdatedEvent.type, updateHandler);
-      viewer.removeEventListener(events.RenderEvent.type, renderHandler);
-      viewer.removeEventListener(events.ZoomUpdatedEvent.type, zoomHandler);
+      instance.removeEventListener(events.ReadyEvent.type, handleReady);
+      instance.removeEventListener(events.PositionUpdatedEvent.type, markOcrDirty);
+      instance.removeEventListener(events.SizeUpdatedEvent.type, markOcrDirty);
+      instance.removeEventListener(events.ZoomUpdatedEvent.type, markOcrDirty);
+      instance.removeEventListener(events.RenderEvent.type, handleRender);
+      instance.removeEventListener(events.ZoomUpdatedEvent.type, handleZoomChange);
+      instance.destroy();
+      sphereViewer = undefined;
+      assetViewerManager.clearHighlightedFaces();
+      assetViewerManager.hideHiddenPeople();
+      assetViewerManager.zoom = 1;
     };
-  });
-
-  onDestroy(() => {
-    if (viewer) {
-      viewer.destroy();
-    }
-    assetViewerManager.clearHighlightedFaces();
-    assetViewerManager.hideHiddenPeople();
-    assetViewerManager.zoom = 1;
   });
 </script>
 
-<AssetViewerEvents {onZoom} />
+<AssetViewerEvents onZoom={handleToggleZoom} />
 
-<svelte:document use:shortcuts={[{ shortcut: { key: 'z' }, onShortcut: onZoom, preventDefault: true }]} />
-<div class="mb-0 size-full" data-viewer-look-around bind:this={container}></div>
+<svelte:document use:shortcuts={[{ shortcut: { key: 'z' }, onShortcut: handleToggleZoom, preventDefault: true }]} />
+<div class="mb-0 size-full" data-viewer-look-around bind:this={hostElement}></div>
 
 <style>
-  /* Reset the default tooltip styling */
   :global(.psv-tooltip) {
     top: 0 !important;
     left: 0 !important;
-    background: none;
-    box-shadow: none;
     width: 0;
     height: 0;
+    background: none;
+    box-shadow: none;
   }
 
   :global(.psv-tooltip-content) {
-    font: var(--font-normal);
     padding: 0;
+    font: var(--font-normal);
     text-shadow: none;
   }
 

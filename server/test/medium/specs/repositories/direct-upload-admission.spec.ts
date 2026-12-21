@@ -12,7 +12,7 @@ describe('direct peer admission across API workers', () => {
   beforeAll(async () => {
     db = await getKyselyDB();
     const { rows } = await sql<{ name: string }>`select current_database() name`.execute(db);
-    const url = canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, rows[0].name);
+    const url = canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, rows[0].name);
     workers = Array.from({ length: 4 }, () => {
       const config = new ConfigRepository();
       const env = config.getEnv();

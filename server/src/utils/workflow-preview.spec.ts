@@ -90,30 +90,32 @@ const cases: [string, unknown, PreviewAsset][] = [
 
 describe('workflow preview filters (FL-729)', () => {
   it.each(cases)('%s %j decides as the core plugin does', (name, config, value) => {
-    const filter = getPreviewFilter(`immich-plugin-core#${name}`)!;
+    const filter = getPreviewFilter(`frameleaf-plugin-core#${name}`)!;
     expect(filter).toBeDefined();
     expect(passesPreviewFilter(filter, config as never, value)).toBe(runs(name, config, value));
   });
 
   it('leaves a regular-expression match to the run, where the plugin sandbox evaluates it', () => {
     for (const name of ['assetFileFilter', 'assetExifFilter']) {
-      expect(getPreviewFilter(`immich-plugin-core#${name}`, { pattern: '(a+)+$', matchType: 'regex' })).toBeUndefined();
-      expect(getPreviewFilter(`immich-plugin-core#${name}`, { pattern: 'a', matchType: 'contains' })).toBeDefined();
+      expect(
+        getPreviewFilter(`frameleaf-plugin-core#${name}`, { pattern: '(a+)+$', matchType: 'regex' }),
+      ).toBeUndefined();
+      expect(getPreviewFilter(`frameleaf-plugin-core#${name}`, { pattern: 'a', matchType: 'contains' })).toBeDefined();
     }
     // a filter that has no pattern ignores a stray matchType and is still checked
     expect(
-      getPreviewFilter('immich-plugin-core#assetTypeFilter', { allowedTypes: ['VIDEO'], matchType: 'regex' }),
+      getPreviewFilter('frameleaf-plugin-core#assetTypeFilter', { allowedTypes: ['VIDEO'], matchType: 'regex' }),
     ).toBeDefined();
   });
 
   it('covers every core filter and no action', () => {
     const coreFilters = Object.keys(core).filter((name) => name.endsWith('Filter'));
-    expect(coreFilters.every((name) => getPreviewFilter(`immich-plugin-core#${name}`))).toBe(true);
+    expect(coreFilters.every((name) => getPreviewFilter(`frameleaf-plugin-core#${name}`))).toBe(true);
     for (const action of ['assetAddTags', 'assetAddToAlbums', 'assetArchive', 'webhook']) {
-      expect(getPreviewFilter(`immich-plugin-core#${action}`)).toBeUndefined();
-      expect(isCoreAction(`immich-plugin-core#${action}`)).toBe(true);
+      expect(getPreviewFilter(`frameleaf-plugin-core#${action}`)).toBeUndefined();
+      expect(isCoreAction(`frameleaf-plugin-core#${action}`)).toBe(true);
     }
-    expect(isCoreAction('immich-plugin-core#assetFileFilter')).toBe(false);
+    expect(isCoreAction('frameleaf-plugin-core#assetFileFilter')).toBe(false);
     expect(getPreviewFilter('third-party#assetTypeFilter')).toBeUndefined();
     expect(isCoreAction('third-party#assetTypeFilter')).toBe(false);
   });

@@ -1,84 +1,68 @@
-# PR Checklist
+# Pull Request Checklist
 
-A minimal devcontainer is supplied with this repository. All commands can be executed directly inside this container to avoid tedious installation of the environment.
-:::warning
-The provided devcontainer isn't complete at the moment. At least the dockerized `mise` tasks (`mise dev`, ...) won't work. Feel free to contribute!
-:::
-When contributing code through a pull request, please check the following:
+Before opening a pull request against `main`, run the checks corresponding to every subsystem you touched. If you prefer not to install local toolchains, you can execute most commands inside the repository's [Dev Container](./devcontainers.md) (note that nested Docker `mise` tasks like `mise dev` still require a host Docker daemon).
 
-## Web Checks
+## Web Frontend Checks {#web-checks}
 
-- [ ] `mise //web:lint` (linting via ESLint)
-- [ ] `mise //web:format` (formatting via Prettier)
-- [ ] `mise //web:check-svelte` (type checking via SvelteKit)
-- [ ] `mise //web:check-typescript` (type checking via `tsc`)
-- [ ] `mise //web:test` (unit tests)
+- [ ] `mise //web:lint` (ESLint)
+- [ ] `mise //web:format` (Prettier)
+- [ ] `mise //web:check-svelte` (SvelteKit type check)
+- [ ] `mise //web:check-typescript` (`tsc`)
+- [ ] `mise //web:test` (Vitest unit suite)
 
-:::tip AIO
-Run all web checks with `mise //web:checklist`
+:::tip Run all web checks at once
+Run `mise //web:checklist` to execute the full web verification suite, or use `mise //web:lint-fix` and `mise //web:format-fix` to auto-fix style issues.
 :::
 
-:::tip Auto Fix
-Use `mise //web:lint-fix` and `mise //web:format-fix` to automatically correct some issues.
-:::
+## Web UI State Conventions {#web-empty-loading-saved-and-failed-states}
 
-## Web: empty, loading, saved and failed states
+All Frameleaf web views must share consistent empty, loading, saving, and error primitives from `web/src/lib/components/frameleaf/` instead of introducing one-off markup:
 
-Every page shows these the same way. Use the shared pieces in `web/src/lib/components/frameleaf/`; do not write a new empty block, "Loading…" line or "Saved" message for one page.
+| UI State                                 | Required Component / Pattern                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Empty full page                          | `EmptyState`: icon, concise explanation of what appears here and how to populate it, at most one primary action. |
+| Empty page section                       | `EmptyRow`: single-line message with at most one action, keeping surrounding layout stable.                      |
+| Loading list or grid                     | `ListSkeleton`, `GridSkeleton`, or `Skeleton`—never a bare spinner or `"Loading…"` string.                       |
+| Active button submission                 | Disable the button and pass `loading` on `@frameleaf/ui`'s `Button` without shifting surrounding layout.         |
+| Saved field or setting                   | Inline `StatusLine` beside the control (`Saving…` → `Saved` or failure explanation)—no toast.                    |
+| Background completion or undoable action | Toast via `toastManager` (or `toastUndo` from `$lib/frameleaf/toast` when undo is supported).                    |
+| Failed data fetch for a page or section  | `InlineError` with `onRetry` replacing the failed region—never a toast or blank container.                       |
+| Failed user action                       | Toast describing both what failed and why using `handleError(error, $t('…'))`—never fail silently.               |
 
-| What happened                                       | What to use                                                                                                                 |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Nothing here yet, whole page                        | `EmptyState`: icon, what will be here and how it gets here, at most one main action.                                        |
-| Nothing here yet, one section of a page             | `EmptyRow`: one line and at most one action. The page keeps its layout.                                                     |
-| Loading a list or a grid                            | `ListSkeleton`, `GridSkeleton` or `Skeleton`. No "Loading…" text and no spinner.                                            |
-| A button is working                                 | The button is disabled while it works and shows it is busy (`loading` on the `@frameleaf/ui` `Button`). Nothing else moves. |
-| A setting or a field was saved                      | `StatusLine` beside it: Saving…, then Saved, or why it was not saved. No toast.                                             |
-| An action finished somewhere else, or can be undone | A toast (`toastManager`; `toastUndo` from `$lib/frameleaf/toast` when it can be undone).                                    |
-| A list or page could not be read                    | `InlineError` in place of the content, with `onRetry`. Never a toast, never a blank page.                                   |
-| An action failed                                    | A toast that says what failed and why: `handleError(error, $t('…'))`, which adds the reason. Never silent.                  |
+- [ ] Every new or updated view uses the shared state components above.
+- [ ] Layout spacing uses `--fl-space-*` tokens (`1–6`, `8`, `10`, `12`, `16`) and colors use `--fl-*` semantic role tokens rather than hardcoded hex values.
 
-- [ ] New or changed pages use these pieces for every state they can be in.
-- [ ] Spacing uses the `--fl-space-*` tokens (1–6, 8, 10, 12, 16) and colours use the `--fl-*` role tokens, never a hex value.
+## Documentation Checks {#documentation}
 
-## Documentation
+- [ ] `mise //docs:format` (Prettier formatting check; auto-fix with `mise //docs:format-fix`)
+- [ ] Add redirect entries in `docs/static/_redirects` whenever a documentation page is moved, renamed, or removed.
 
-- [ ] `mise //docs:format` (formatting via Prettier)
-- [ ] Update the `_redirects` file if you have renamed a page or removed it from the documentation.
+## Server Checks {#server-checks}
 
-:::tip Auto Fix
-Use `mise //docs:format-fix` to automatically fix formatting.
-:::
-
-## Server Checks
-
-- [ ] `mise //server:lint` (linting via ESLint)
-- [ ] `mise //server:format` (formatting via Prettier)
-- [ ] `mise //server:check` (type checking via `tsc`)
+- [ ] `mise //server:lint` (ESLint)
+- [ ] `mise //server:format` (Prettier)
+- [ ] `mise //server:check` (TypeScript type check)
 - [ ] `mise //server:test` (unit tests)
 
-:::tip AIO
-Run all server checks with `mise //server:checklist`
+:::tip Run all server checks at once
+Use `mise //server:checklist`, and auto-fix formatting or lint issues with `mise //server:lint-fix` and `mise //server:format-fix`.
 :::
 
-:::tip Auto Fix
-Use `mise //server:lint-fix` and `mise //server:format-fix` to automatically correct some issues.
+## Machine Learning Checks {#machine-learning-checklist}
+
+- [ ] `mise //machine-learning:lint` (`ruff`)
+- [ ] `mise //machine-learning:format` (`ruff`)
+- [ ] `mise //machine-learning:check` (`mypy`)
+- [ ] `mise //machine-learning:test` (`pytest`)
+
+:::tip Run all ML checks at once
+Run `mise //machine-learning:checklist` to execute every Python check sequentially.
 :::
 
-## Machine Learning Checklist
+## OpenAPI Specification and SDK {#openapi}
 
-- [ ] `mise //machine-learning:lint` (linting via ruff)
-- [ ] `mise //machine-learning:format` (formatting via ruff)
-- [ ] `mise //machine-learning:check` (type checking via mypy)
-- [ ] `mise //machine-learning:test` (unit tests via pytest)
+Whenever server routes or DTOs change, rebuild the server and regenerate `open-api/frameleaf-openapi.json` and the TypeScript SDK rather than editing generated files by hand. See [API Reference and SDK Generation](/api.md).
 
-:::tip AIO
-Run all machine learning checks with `mise //machine-learning:checklist`
-:::
+## Database Migrations {#database-migrations}
 
-## OpenAPI
-
-The OpenAPI client libraries need to be regenerated whenever there are changes to the `immich-openapi-specs.json` file. Note that you should not modify this file directly as it is auto-generated. See [OpenAPI](/api.md) for more details.
-
-## Database Migrations
-
-A database migration needs to be generated whenever there are changes to the schema definitions in `server/src/schema`. See [Database Migration](/developer/database-migrations.md) for more details.
+Any change under `server/src/schema` requires a matching migration and updated `ORDER` manifest. See [Database Migrations](/developer/database-migrations.md).

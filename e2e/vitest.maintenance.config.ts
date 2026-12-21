@@ -1,3 +1,6 @@
 import { serverTestConfig } from './vitest.server-config';
 
-export default await serverTestConfig('e2e:maintenance', 'src/specs/maintenance/server/**/*.e2e-spec.ts');
+const suiteName = 'e2e:maintenance';
+const suitePattern = 'src/specs/maintenance/server/**/*.e2e-spec.ts';
+
+export default await serverTestConfig(suiteName, suitePattern);

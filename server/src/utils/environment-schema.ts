@@ -48,13 +48,10 @@ export const MetricsEnvSchema = z.object({
 });
 
 /**
- * Every variable is validated under its FRAMELEAF_ name. Deprecated IMMICH_ names are resolved to these
- * first (FL-294, `src/utils/env-aliases.ts`), in ConfigRepository.getEnv.
+ * Every variable is validated under its canonical FRAMELEAF_ name in ConfigRepository.getEnv.
  */
 export const EnvSchema = z
   .object({
-    /** FL-294: inert; the local metrics listener uses its own settings. */
-    IMMICH_API_METRICS_PORT: z.coerce.number().int().optional(),
     FRAMELEAF_BUILD_DATA: z.string().optional(),
     FRAMELEAF_BUILD: z.string().optional(),
     FRAMELEAF_BUILD_URL: z.string().optional(),
@@ -85,7 +82,6 @@ export const EnvSchema = z
     FRAMELEAF_LOG_LEVEL: LogLevelSchema.optional(),
     FRAMELEAF_LOG_FORMAT: LogFormatSchema.optional(),
     FRAMELEAF_MEDIA_LOCATION: absolutePath,
-    IMMICH_MICROSERVICES_METRICS_PORT: z.coerce.number().int().optional(),
     FRAMELEAF_ALLOW_EXTERNAL_PLUGINS: stringBool.optional(),
     FRAMELEAF_PLUGINS_INSTALL_FOLDER: absolutePath,
     FRAMELEAF_PORT: z.coerce.number().int().optional(),
@@ -98,18 +94,6 @@ export const EnvSchema = z
     FRAMELEAF_SOURCE_REF: z.string().optional(),
     FRAMELEAF_SOURCE_COMMIT: z.string().optional(),
     FRAMELEAF_SOURCE_COMMIT_URL: z.string().optional(),
-    /** FL-294: inert (telemetry cannot be enabled in this fork), so accepted under the old name only. */
-    IMMICH_TELEMETRY_INCLUDE: z.string().optional(),
-    IMMICH_TELEMETRY_EXCLUDE: z.string().optional(),
-    /**
-     * FL-294: deprecated aliases of FRAMELEAF_SOURCE_URL, FRAMELEAF_BUG_FEATURE_URL, FRAMELEAF_DOCS_URL and
-     * FRAMELEAF_SUPPORT_URL. They keep their own fields because an invalid legacy value is ignored rather
-     * than refused (`parseHelpLinks`); every other IMMICH_ name is resolved before validation.
-     */
-    IMMICH_THIRD_PARTY_SOURCE_URL: z.string().optional(),
-    IMMICH_THIRD_PARTY_BUG_FEATURE_URL: z.string().optional(),
-    IMMICH_THIRD_PARTY_DOCUMENTATION_URL: z.string().optional(),
-    IMMICH_THIRD_PARTY_SUPPORT_URL: z.string().optional(),
     FRAMELEAF_ALLOW_SETUP: stringBool.optional(),
     /** FL-408: false stops this server enrolling the bundled machine-learning Studio worker. */
     FRAMELEAF_STUDIO_WORKER: stringBool.optional(),

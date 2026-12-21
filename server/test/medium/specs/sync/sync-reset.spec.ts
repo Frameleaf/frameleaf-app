@@ -5,90 +5,82 @@ import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const ASSET_STREAM = [SyncRequestType.AssetsV2];
+const RESET_FRAME = { type: SyncEntityType.SyncResetV1, data: {}, ack: 'SyncResetV1|reset' };
+const completeEvent = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
-};
+let sharedDb: Kysely<DB>;
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-describe(SyncEntityType.SyncResetV1, () => {
-  it('should work', async () => {
-    const { auth, ctx } = await setup();
+const createHarness = async (database: Kysely<DB> = sharedDb) => {
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
 
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetsV2]);
-  });
-
-  it('should detect a pending sync reset', async () => {
-    const { auth, ctx } = await setup();
-
-    await ctx.get(SessionRepository).update(auth.session!.id, {
+  const flagSessionForReset = async () => {
+    await context.get(SessionRepository).update(auth.session!.id, {
       isPendingSyncReset: true,
     });
+  };
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetsV2]);
-    expect(response).toEqual([{ type: SyncEntityType.SyncResetV1, data: {}, ack: 'SyncResetV1|reset' }]);
+  return { context, auth, user, session, flagSessionForReset };
+};
+
+describe('sync session reset lifecycle (SyncResetV1)', () => {
+  it('completes immediately when no reset is flagged and no changes exist', async () => {
+    const { context, auth } = await createHarness();
+
+    await context.assertSyncIsComplete(auth, ASSET_STREAM);
   });
 
-  it('should not send other dtos when a reset is pending', async () => {
-    const { auth, user, ctx } = await setup();
+  it('emits only a reset frame when the session is marked for sync reset', async () => {
+    const { context, auth, flagSessionForReset } = await createHarness();
+    await flagSessionForReset();
 
-    await ctx.newAsset({ ownerId: user.id });
+    const events = await context.syncStream(auth, ASSET_STREAM);
+    expect(events).toEqual([RESET_FRAME]);
+  });
 
-    await expect(ctx.syncStream(auth, [SyncRequestType.AssetsV2])).resolves.toEqual([
+  it('suppresses entity events whenever a reset is pending', async () => {
+    const { context, auth, user, flagSessionForReset } = await createHarness();
+    await context.newAsset({ ownerId: user.id });
+
+    await expect(context.syncStream(auth, ASSET_STREAM)).resolves.toEqual([
       expect.objectContaining({ type: SyncEntityType.AssetV2 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.get(SessionRepository).update(auth.session!.id, {
-      isPendingSyncReset: true,
-    });
+    await flagSessionForReset();
 
-    await expect(ctx.syncStream(auth, [SyncRequestType.AssetsV2])).resolves.toEqual([
-      { type: SyncEntityType.SyncResetV1, data: {}, ack: 'SyncResetV1|reset' },
+    await expect(context.syncStream(auth, ASSET_STREAM)).resolves.toEqual([RESET_FRAME]);
+  });
+
+  it('clears a pending reset flag and streams entities when the client requests reset', async () => {
+    const { context, auth, user, flagSessionForReset } = await createHarness();
+    await context.newAsset({ ownerId: user.id });
+    await flagSessionForReset();
+
+    await expect(context.syncStream(auth, ASSET_STREAM, true)).resolves.toEqual([
+      expect.objectContaining({ type: SyncEntityType.AssetV2 }),
+      completeEvent(),
     ]);
   });
 
-  it('should allow resetting a pending reset when requesting changes ', async () => {
-    const { auth, user, ctx } = await setup();
+  it('replays previously acknowledged entities after a reset frame is acknowledged', async () => {
+    const { context, auth, user, flagSessionForReset } = await createHarness();
+    await context.newAsset({ ownerId: user.id });
 
-    await ctx.newAsset({ ownerId: user.id });
+    const initialEvents = await context.syncStream(auth, ASSET_STREAM);
+    await context.syncAckAll(auth, initialEvents);
 
-    await ctx.get(SessionRepository).update(auth.session!.id, {
-      isPendingSyncReset: true,
-    });
+    await flagSessionForReset();
 
-    await expect(ctx.syncStream(auth, [SyncRequestType.AssetsV2], true)).resolves.toEqual([
-      expect.objectContaining({ type: SyncEntityType.AssetV2 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-  });
+    const resetEvents = await context.syncStream(auth, ASSET_STREAM);
+    await context.syncAckAll(auth, resetEvents);
 
-  it('should reset the sync progress', async () => {
-    const { auth, user, ctx } = await setup();
-
-    await ctx.newAsset({ ownerId: user.id });
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetsV2]);
-    await ctx.syncAckAll(auth, response);
-
-    await ctx.get(SessionRepository).update(auth.session!.id, {
-      isPendingSyncReset: true,
-    });
-
-    const resetResponse = await ctx.syncStream(auth, [SyncRequestType.AssetsV2]);
-
-    await ctx.syncAckAll(auth, resetResponse);
-
-    const postResetResponse = await ctx.syncStream(auth, [SyncRequestType.AssetsV2]);
-    expect(postResetResponse).toEqual([
-      expect.objectContaining({ type: SyncEntityType.AssetV2 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const replayedEvents = await context.syncStream(auth, ASSET_STREAM);
+    expect(replayedEvents).toEqual([expect.objectContaining({ type: SyncEntityType.AssetV2 }), completeEvent()]);
   });
 });

@@ -95,7 +95,7 @@ it('reloads after reconnect without disclosing inventories through ordinary stat
   await retainReviewedImportInputs(wrap(db), context, { manifest, plan });
   const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
   await db.destroy();
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${name}`;
   db = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: url.href }));
   expect(await loadReviewedImportInputs(wrap(db), context)).toEqual({ manifest, plan });

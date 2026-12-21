@@ -1,439 +1,212 @@
 ---
 title: Devcontainers
+description: Develop Frameleaf inside a reproducible Docker-based Dev Container locally or in GitHub Codespaces.
 sidebar_position: 3
 ---
 
-# Development with Dev Containers
+# Developing with Dev Containers
 
-Dev Containers provide a consistent, reproducible development environment using Docker containers. With a single click, you can get started with a Frameleaf development environment on Mac, Linux, Windows, or in the cloud using GitHub Codespaces.
-
-Get started fast!
+Dev Containers spin up a reproducible Frameleaf development stack—Node.js server, SvelteKit web client, PostgreSQL 19, and Python ML—inside Docker on macOS, Linux, Windows, or GitHub Codespaces.
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Frameleaf/frameleaf-app/)
 
-[Learn more about Dev Containers](https://docs.github.com/en/codespaces/setting-up-your-project-for-codespaces/adding-a-dev-container-configuration/introduction-to-dev-containers)
+For background on the specification, see [GitHub's introduction to Dev Containers](https://docs.github.com/en/codespaces/setting-up-your-project-for-codespaces/adding-a-dev-container-configuration/introduction-to-dev-containers).
 
-## Prerequisites
+## Prerequisites {#prerequisites}
 
-Before getting started, ensure you have:
-
-- **Docker Desktop** (latest version)
-  - [Mac](https://docs.docker.com/desktop/install/mac-install/)
-  - [Windows](https://docs.docker.com/desktop/install/windows-install/) (with WSL2 backend recommended)
-  - [Linux](https://docs.docker.com/desktop/install/linux-install/)
+- **Docker Desktop** (current release) for [macOS](https://docs.docker.com/desktop/install/mac-install/), [Windows with WSL2](https://docs.docker.com/desktop/install/windows-install/), or [Linux](https://docs.docker.com/desktop/install/linux-install/)
 - **Visual Studio Code** with the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
-- **Git** for cloning the repository
-- At least **8GB of RAM** (16GB recommended)
-- **20GB of free disk space**
+- **Git** installed on the host
+- At least **8 GB RAM** (**16 GB** recommended) and **20 GB** free disk space
 
-:::tip Alternative Development Environments
-While this guide focuses on VS Code, you have many options for Dev Container development:
+:::tip Other Dev Container clients
+Beyond VS Code, you can open `.devcontainer/` with:
 
-**Local Editors:**
-
-- [IntelliJ IDEA](https://www.jetbrains.com/help/idea/connect-to-devcontainer.html) - Full JetBrains IDE support
-- [neovim](https://github.com/jamestthompson3/nvim-remote-containers) - Lightweight terminal-based editor
-- [Emacs](https://github.com/emacs-lsp/lsp-docker) - Extensible text editor
-- [DevContainer CLI](https://github.com/devcontainers/cli) - Command-line interface
-
-**Cloud-Based Solutions:**
-
-- [GitHub Codespaces](https://github.com/features/codespaces) - Fully integrated with GitHub, excellent devcontainer.json support
-- [GitPod](https://www.gitpod.io) - SaaS platform with recent Dev Container support (historically used gitpod.yml)
-
-**Self-Hostable Options:**
-
-- [Coder](https://coder.com) - Enterprise-focused, requires Terraform knowledge, self-managed
-- [DevPod](https://devpod.sh) - Client-only tool with excellent devcontainer.json support, works with any provider (local, cloud, or on-premise). Check [quick-start guide](#quick-start-guide-for-devpod-with-docker)
+- **Local tools:** [IntelliJ IDEA](https://www.jetbrains.com/help/idea/connect-to-devcontainer.html), [nvim-remote-containers](https://github.com/jamestthompson3/nvim-remote-containers), [lsp-docker (Emacs)](https://github.com/emacs-lsp/lsp-docker), or the [DevContainer CLI](https://github.com/devcontainers/cli).
+- **Hosted workspaces:** [GitHub Codespaces](https://github.com/features/codespaces) or [Gitpod](https://www.gitpod.io).
+- **Self-hosted runners:** [Coder](https://coder.com) or [DevPod](https://devpod.sh) (see [DevPod quick start](#quick-start-guide-for-devpod-with-docker)).
   :::
 
-## Dev Container Services
+## Included Services {#dev-container-services}
 
-The Dev Container environment consists of the following services:
+| Component        | Service / Container          | Role                                                      | Forwarded Ports                                                                 |
+| ---------------- | ---------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Server & Web     | `frameleaf-server`           | Runs API server and SvelteKit dev server with live reload | `2283` (API)<br/>`3000` (Web)<br/>`9230` (Workers Debug)<br/>`9231` (API Debug) |
+| Database         | `database`                   | PostgreSQL 19 with `pgvector`                             | `5432`                                                                          |
+| Machine Learning | `frameleaf-machine-learning` | Python ONNX inference service                             | `3003`                                                                          |
 
-| Service          | Container Name               | Description                                               | Ports                                                                   |
-| ---------------- | ---------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Server & Web     | `frameleaf-server`           | Runs both API server and web frontend in development mode | 2283 (API)<br/>3000 (Web)<br/>9230 (Workers Debug)<br/>9231 (API Debug) |
-| Database         | `database`                   | PostgreSQL database                                       | 5432                                                                    |
-| Machine Learning | `frameleaf-machine-learning` | Frameleaf ML model inference server                       | 3003                                                                    |
+## First-Time Setup {#getting-started}
 
-## Getting Started
-
-### Step 1: Clone the Repository
+### 1. Clone the Repository {#step-1-clone-the-repository}
 
 ```bash
 git clone https://github.com/Frameleaf/frameleaf-app.git
 cd frameleaf-app
 ```
 
-### Step 2: Configure Environment Variables
+### 2. Export Shell Environment Variables {#step-2-configure-environment-variables}
 
-The dev containers read environment variables from your shell environment, not from `.env` files. This allows them to work in cloud environments without pre-configuration.
+Unlike the manual Docker Compose workflow, Dev Containers read configuration from your host shell environment rather than `.env` files so cloud workspaces boot cleanly with zero manual edits.
 
-:::important Configuration
-When running locally, and if you want to create (or use an existing) DB and/or photo storage folder, you must set the `UPLOAD_LOCATION` variable in your shell environment before launching the Dev Container. This determines where uploaded files are stored and also where the DB stores it data.
+:::important Persisting uploads and database state on the host
+To map uploads and PostgreSQL data to a host folder instead of named Docker volumes, export `UPLOAD_LOCATION` in your shell before opening VS Code:
 
 ```bash
-# Set temporarily for current session
+# Single session
 export UPLOAD_LOCATION=/opt/dev_upload_folder
 
-# Or add to your shell profile for persistence
-# (~/.bashrc, ~/.zshrc, ~/.bash_profile, etc.)
+# Or persist across sessions in ~/.bashrc / ~/.zshrc
 echo 'export UPLOAD_LOCATION=/opt/dev_upload_folder' >> ~/.bashrc
 source ~/.bashrc
 ```
 
 :::
 
-### Step 3: Launch the Dev Container
+### 3. Open the Dev Container {#step-3-launch-the-dev-container}
 
-:::tip
-Frameleaf development builds its own server base, including the media libraries, from `server/Dockerfile.dev` and the sources in `server/base-image` for its docker-compose based development. For this reason, you won't be able to use VSCode's **_Clone Repository in a Container Volume_** command.
+:::tip Avoid "Clone Repository in a Container Volume"
+Because the dev stack compiles native media libraries directly from `server/Dockerfile.dev` and `server/base-image/`, clone to your host filesystem first instead of using VS Code's _Clone Repository in a Container Volume_ action.
 :::
 
-#### Using VS Code UI:
+- **VS Code Command Palette:** Open the repository folder, press `F1` (`Cmd/Ctrl+Shift+P`), run **Dev Containers: Rebuild and Reopen in Container**, and choose **Backend, Frontend and ML**. Initial builds take several minutes.
+- **VS Code notification prompt:** Click **Reopen in Container** when prompted upon opening the folder.
+- **CLI:** Launch headless via `devcontainer up --workspace-folder .`.
 
-1. Open the cloned repository in VS Code
-2. Press `F1` or `Ctrl/Cmd+Shift+P` to open the command palette
-3. Type and select "Dev Containers: Rebuild and Reopen in Container"
-4. Select the "Backend, Frontend and ML" dev container from the list
-5. Wait for the container to build and start (this may take several minutes on first run)
+## Environment Configuration Reference {#environment-variable-details}
 
-#### Using VS Code Quick Actions:
-
-1. Open the repository in VS Code
-2. You should see a popup asking if you want to reopen in a container
-3. Click "Reopen in Container"
-
-#### Using Command Line:
-
-```bash
-# Using the DevContainer CLI
-devcontainer up --workspace-folder .
-```
-
-## Environment Variable Details
-
-### How Dev Containers Handle Environment Variables
-
-Unlike the Frameleaf developer setup based on Docker Compose which uses `.env` files, Frameleaf Dev Containers read environment variables from your shell environment. This is configured in `.devcontainer/devcontainer.json`:
+`.devcontainer/devcontainer.json` forwards host variables with fallback defaults:
 
 ```json
 "remoteEnv": {
-    "UPLOAD_LOCATION": "${localEnv:UPLOAD_LOCATION:./library}",
-    "DB_PASSWORD": "${localEnv:DB_PASSWORD:postgres}",
-    "DB_USERNAME": "${localEnv:DB_USERNAME:postgres}",
-    "DB_DATABASE_NAME": "${localEnv:DB_DATABASE_NAME:frameleaf}"
+  "UPLOAD_LOCATION": "${localEnv:UPLOAD_LOCATION:./library}",
+  "DB_PASSWORD": "${localEnv:DB_PASSWORD:postgres}",
+  "DB_USERNAME": "${localEnv:DB_USERNAME:postgres}",
+  "DB_DATABASE_NAME": "${localEnv:DB_DATABASE_NAME:frameleaf}"
 }
 ```
 
-The `${localEnv:VARIABLE:default}` syntax reads from your shell environment with optional defaults.
+### Storage Mounting Behavior {#upload-location-path-resolution}
 
-### Upload Location Path Resolution
-
-The `UPLOAD_LOCATION` environment variable controls where files are stored:
-
-**Not set:** uploads and the database use the named Docker volumes `upload-devcontainer-volume` and `postgres19-devcontainer-volume`
-**Set:** relative paths resolve from the `docker` directory (for example `./library` becomes `<repo-root>/docker/library`)
-
-**Bind Mounts Created when set:**
+- **When `UPLOAD_LOCATION` is unset:** Docker mounts named volumes `upload-devcontainer-volume` and `postgres19-devcontainer-volume`.
+- **When `UPLOAD_LOCATION` is set:** Relative paths resolve against `docker/` (for example `./library` resolves to `<repo-root>/docker/library`), mounted via `.devcontainer/server/container-compose-overrides.yml`:
 
 ```yaml
-# From .devcontainer/server/container-compose-overrides.yml
 - ${UPLOAD_LOCATION}/photos:/data
 - ${UPLOAD_LOCATION}/postgres19:/var/lib/postgresql
 ```
 
-### Database Configuration
+### Database Defaults {#database-configuration}
 
-These variables have sensible defaults (for development) but can be customized:
+| Variable           | Default     | Purpose              |
+| ------------------ | ----------- | -------------------- |
+| `DB_PASSWORD`      | `postgres`  | PostgreSQL password  |
+| `DB_USERNAME`      | `postgres`  | PostgreSQL superuser |
+| `DB_DATABASE_NAME` | `frameleaf` | Target database name |
 
-| Variable           | Default     | Description         |
-| ------------------ | ----------- | ------------------- |
-| `DB_PASSWORD`      | `postgres`  | PostgreSQL password |
-| `DB_USERNAME`      | `postgres`  | PostgreSQL username |
-| `DB_DATABASE_NAME` | `frameleaf` | Database name       |
-
-### Setting Environment Variables
-
-Add these to your shell profile (`~/.bashrc`, `~/.zshrc`, `~/.bash_profile`, etc.):
+Export overrides in your shell profile (`~/.bashrc` or `~/.zshrc`) and reload the shell before rebuilding:
 
 ```bash
-# Optional (named Docker volumes are used when unset)
-export UPLOAD_LOCATION=./library  # or absolute path
-
-# Optional (only if using non-default values)
+export UPLOAD_LOCATION=./library
 export DB_PASSWORD=your_password
 export DB_USERNAME=your_username
 export DB_DATABASE_NAME=your_database
 ```
 
-Remember to reload your shell configuration:
+## Git Credentials and Signing {#git-configuration}
+
+To forward SSH keys into the container, start `ssh-agent` on the host and add your key before launching VS Code:
 
 ```bash
-source ~/.bashrc  # or ~/.zshrc, etc.
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/id_rsa
 ```
 
-## Git Configuration
+VS Code forwards the agent socket automatically—see [VS Code Git credential sharing](https://code.visualstudio.com/remote/advancedcontainers/sharing-git-credentials) and [GitHub SSH commit signing](https://docs.github.com/en/authentication/managing-commit-signature-verification/telling-git-about-your-signing-key#telling-git-about-your-ssh-key).
 
-### SSH Keys and Authentication
+## Daily Workflow {#development-workflow}
 
-To use your SSH keys for GitHub access inside the Dev Container:
+On container startup, VS Code tasks run `.devcontainer/server/container-start-backend.sh` (installs server deps and boots NestJS watch mode on `:2283`) and `.devcontainer/server/container-start-frontend.sh` (builds `@frameleaf/sdk` and `@frameleaf/plugin-sdk`, waits for the API, and boots SvelteKit on `:3000`). This replaces running `mise dev` manually.
 
-1. **Start SSH Agent** on your host machine:
+| Endpoint   | Local Address         | Notes                                                          |
+| ---------- | --------------------- | -------------------------------------------------------------- |
+| Web UI     | http://localhost:3000 | Main dev UI (proxies API calls at `http://localhost:3000/api`) |
+| Server API | http://localhost:2283 | Direct backend listener                                        |
+| PostgreSQL | `localhost:5432`      | Username `postgres`                                            |
 
-   ```bash
-   eval "$(ssh-agent -s)"
-   ssh-add ~/.ssh/id_rsa  # or your key path
-   ```
+- Editing files under `server/` restarts the backend automatically.
+- Editing files under `web/` triggers SvelteKit hot module replacement.
+- Run `mise //:sql` after schema changes and `mise //:open-api` after API contract changes.
 
-2. **VS Code automatically forwards your SSH agent** to the container
-
-For detailed instructions, see the [VS Code guide on sharing Git credentials](https://code.visualstudio.com/remote/advancedcontainers/sharing-git-credentials).
-
-### Commit Signing
-
-To use your SSH key for commit signing, see the [GitHub guide on SSH commit signing](https://docs.github.com/en/authentication/managing-commit-signature-verification/telling-git-about-your-signing-key#telling-git-about-your-ssh-key).
-
-## Development Workflow
-
-### Automatic Setup
-
-When the Dev Container starts, it automatically:
-
-1. **Starts development servers** via VS Code tasks that run the scripts in `.devcontainer/server/`:
-   - The API server task (`container-start-backend.sh`) installs the server dependencies and starts the API server with hot-reloading on port 2283
-   - The web server task (`container-start-frontend.sh`) installs and builds `@frameleaf/sdk` and `@frameleaf/plugin-sdk`, installs the web dependencies, waits for the API server and starts the web frontend with hot-reloading on port 3000
-   - Both servers watch for file changes and recompile automatically
-
-2. **Configures port forwarding**:
-   - Web UI: http://localhost:3000 (opens automatically)
-   - API: http://localhost:2283
-   - Debug ports: 9230 (workers), 9231 (API)
-
-:::info
-The Dev Container setup replaces the `mise dev` command from the traditional setup. All services start automatically when you open the container.
-:::
-
-### Accessing Services
-
-Once running, you can access:
-
-| Service  | URL                   | Description                                                                                    |
-| -------- | --------------------- | ---------------------------------------------------------------------------------------------- |
-| Web UI   | http://localhost:3000 | Main web interface                                                                             |
-| API      | http://localhost:2283 | REST API endpoints (Not used directly, web UI will expose this over http://localhost:3000/api) |
-| Database | localhost:5432        | PostgreSQL (username: `postgres`) (Not used directly)                                          |
-
-### Connecting the Frameleaf App
-
-To connect a development build of the Frameleaf app to your Dev Container:
-
-1. Find your machine's IP address
-2. In the app, use the server address `http://YOUR_IP:2283`
-3. Ensure your firewall allows connections on port 2283
-
-### Making Code Changes
-
-- **Server code** (`/server`): Changes trigger automatic restart
-- **Web code** (`/web`): Changes trigger hot module replacement
-- **Database migrations**: Run `mise //:sql`
-- **API changes**: Regenerate TypeScript SDK with `mise //:open-api`
-
-## Testing
-
-### Running Tests
-
-The Dev Container supports multiple ways to run tests:
+### Running Tests and Checks {#testing}
 
 ```bash
-# Server
-mise //server:test          # unit tests
-mise //server:test-medium   # medium / integration tests
+# Server suites
+mise //server:test
+mise //server:test-medium
 
-# Web
-mise //web:test             # unit tests
+# Web unit tests
+mise //web:test
 
-# E2E
-mise //e2e:test             # API tests
-mise //e2e:test-web         # web UI tests (Playwright)
+# End-to-end suites
+mise //e2e:test
+mise //e2e:test-web
 
-# Run all checks for a component
+# Full component checklists
 mise //server:checklist
 mise //web:checklist
+
+# OpenAPI & SQL codegen helpers
+mise //:open-api
+mise //:open-api-typescript
+mise //server:sql
 ```
 
-### Additional Commands
+### Attaching Debuggers {#debugging}
 
-```bash
-# API generation
-mise //:open-api             # Generate OpenAPI specs
-mise //:open-api-typescript  # Generate TypeScript SDK
+Open VS Code's **Run and Debug** view (`F5`) and select:
 
-# Database
-mise //server:sql            # Sync database schema
-```
+- **API Server attach** on port `9231`
+- **Workers attach** on port `9230`
+- Standard browser DevTools (or Chrome/Edge VS Code debug extensions) for the SvelteKit frontend
 
-### Debugging
+## Connecting Mobile Apps {#mobile-development}
 
-The Dev Container is pre-configured for debugging:
+Frameleaf's native iOS and Android apps are developed in dedicated repositories (see the [Native App API guide](./native-app-api.md)). To point a dev mobile build at your Dev Container:
 
-1. **API Server Debugging**:
-   - Set breakpoints in VS Code
-   - Press `F5` or use "Run and Debug" panel
-   - Select the API server attach configuration
-   - Debug port: 9231
+1. Locate your host's LAN IP (`ipconfig getifaddr en0` on macOS, `hostname -I` on Linux, `ip addr show eth0` in WSL2).
+2. Enter `http://<YOUR_IP>:2283` as the server URL in the app and allow inbound traffic on port `2283` in your host firewall.
 
-2. **Worker Debugging**:
-   - Use the workers attach configuration
-   - Debug port: 9230
+## Troubleshooting {#troubleshooting}
 
-3. **Web Debugging**:
-   - Use browser DevTools
-   - VS Code debugger for Chrome/Edge extensions supported
+- **Permission errors (`EACCES`):** The Dev Container runs as `root` (`remoteUser` in `.devcontainer/devcontainer.json`), so newly written host bind-mount files may carry root ownership. Adjust host permissions or rebuild the container.
+- **Container build/boot failures:** Confirm Docker is active (`docker ps`), reclaim space (`docker system prune -a`), and verify Docker Desktop has at least 4 CPU cores, 8 GB RAM, and 20 GB disk allocated.
+- **Port collisions (`3000` / `2283`):** Inspect running listeners with `lsof -i :3000` and stop conflicting services.
+- **Database connection failures:** Check `docker ps` and inspect **View → Output → Dev Containers** logs to confirm `database` is healthy and credentials match your exported environment variables.
+- **Further help:** Try **Dev Containers: Rebuild Container Without Cache**, check [Docker Desktop troubleshooting](https://docs.docker.com/desktop/troubleshoot/), or ask in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions).
 
-## Troubleshooting
+### Quick-Start Guide for DevPod with Docker {#quick-start-guide-for-devpod-with-docker}
 
-### Common Issues
-
-#### Permission Errors
-
-**Problem**: `EACCES` or permission denied errors  
-**Solution**:
-
-- The Dev Container runs as `root` (`remoteUser` in `.devcontainer/devcontainer.json`)
-- Files it creates in a bind-mounted `UPLOAD_LOCATION` may be owned by `root` on the host
-- Try rebuilding the container: "Dev Containers: Rebuild Container"
-
-#### Container Won't Start
-
-**Problem**: Dev Container fails to start or build  
-**Solution**:
-
-1. Check Docker is running: `docker ps`
-2. Clean Docker resources: `docker system prune -a`
-3. Check available disk space
-4. Review Docker Desktop resource limits
-
-#### Port Already in Use
-
-**Problem**: "Port 3000/2283 is already in use"  
-**Solution**:
-
-1. Check for conflicting services: `lsof -i :3000` (macOS/Linux)
-2. Stop conflicting services or change port mappings
-3. Restart Docker Desktop
-
-#### Upload Location Not Set
-
-**Problem**: Errors about missing UPLOAD_LOCATION  
-**Solution**:
-
-1. Set the environment variable: `export UPLOAD_LOCATION=./library`
-2. Add to your shell profile for persistence
-3. Restart your terminal and VS Code
-
-#### Database Connection Failed
-
-**Problem**: Cannot connect to PostgreSQL  
-**Solution**:
-
-1. Ensure all containers are running: `docker ps`
-2. Check logs: "Dev Containers: Show Container Log"
-3. Verify database credentials match environment variables
-
-### Getting Help
-
-If you encounter issues:
-
-1. Check container logs: View → Output → Select "Dev Containers"
-2. Rebuild without cache: "Dev Containers: Rebuild Container Without Cache"
-3. Review [common Docker issues](https://docs.docker.com/desktop/troubleshoot/)
-4. Ask in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions)
-
-### Quick-start guide for DevPod with docker
-
-You will need DevPod CLI (check [DevPod CLI installation guide](https://devpod.sh/docs/getting-started/install)) and Docker Desktop.
+Install the [DevPod CLI](https://devpod.sh/docs/getting-started/install) alongside Docker Desktop, then build the local dev base image and start the workspace:
 
 ```sh
-# Step 1: Clone the Repository
 git clone https://github.com/Frameleaf/frameleaf-app.git
 cd frameleaf-app
 
-# Step 2: Prepare DevPod (if you haven't already)
 devpod provider add docker
 devpod provider use docker
 
-# Step 3: Build 'frameleaf-server-dev:local' docker image first manually
 docker build -f server/Dockerfile.dev -t frameleaf-server-dev:local .
-
-# Step 4: Now you can start devcontainer
 devpod up .
 ```
 
-## Mobile Development
+## Customizing Your Workspace {#advanced-configuration}
 
-While the Dev Container focuses on server and web development, you can connect the Frameleaf app for testing:
+- **Extra VS Code extensions:** Add extension IDs under `customizations.vscode.extensions` in `.devcontainer/devcontainer.json`.
+- **Additional Compose services:** Edit `docker/docker-compose.dev.yml` and `.devcontainer/server/container-compose-overrides.yml`.
 
-### Connecting iOS/Android Apps
+## Related Developer Guides {#next-steps}
 
-1. **Ensure API is accessible**:
-
-   ```bash
-   # Find your machine's IP
-   # macOS
-   ipconfig getifaddr en0
-   # Linux
-   hostname -I
-   # Windows (in WSL2)
-   ip addr show eth0
-   ```
-
-2. **Configure mobile app**:
-   - Server address: `http://YOUR_IP:2283`
-   - Ensure firewall allows port 2283
-
-3. **Native app development**: Frameleaf's native iOS and Android apps are developed in their own repositories, so there is no mobile app to build in the Dev Container. See the [native app API guide](./native-app-api.md).
-
-## Advanced Configuration
-
-### Custom VS Code Extensions
-
-Add extensions to `.devcontainer/devcontainer.json`:
-
-```json
-"customizations": {
-  "vscode": {
-    "extensions": [
-      "your.extension-id"
-    ]
-  }
-}
-```
-
-### Additional Services
-
-To add optional development services, modify:
-
-1. `/docker/docker-compose.dev.yml` - Add service definition
-2. `/.devcontainer/server/container-compose-overrides.yml` - Add overrides if needed
-
-### Resource Limits
-
-Adjust Docker Desktop resources:
-
-- **macOS/Windows**: Docker Desktop → Settings → Resources
-- **Linux**: Modify Docker daemon configuration
-
-Recommended minimums:
-
-- CPU: 4 cores
-- Memory: 8GB
-- Disk: 20GB
-
-## Next Steps
-
-- Read the [architecture overview](/developer/architecture)
-- Learn about [database migrations](/developer/database-migrations)
-- Explore the [API documentation](/api.md)
-- Ask questions in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions)
+- [Architecture overview](/developer/architecture)
+- [Database migrations](/developer/database-migrations)
+- [OpenAPI & SDK generation](/api.md)
+- [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions)

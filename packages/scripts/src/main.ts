@@ -1,3 +1,7 @@
 import { cli } from './cli';
 
-cli(process.argv);
+const run = (): void => {
+  cli(process.argv);
+};
+
+run();

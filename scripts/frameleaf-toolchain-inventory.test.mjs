@@ -23,7 +23,7 @@ import {
 
 test("parses direct and nested mise tool declarations", () => {
   const content =
-    '[tools]\nnode = "24.21.0"\n"npm:oazapfts" = "7.5.0"\n\n[tools."github:example/tool"]\nversion = "v1.2.3"\n';
+    '[tools]\nnode = "24.21.0"\n"github:extism/cli" = "1.6.3"\n\n[tools."github:example/tool"]\nversion = "v1.2.3"\n';
   assert.deepEqual(parseMiseTools(content, "mise.toml"), [
     {
       category: "tool",
@@ -34,9 +34,9 @@ test("parses direct and nested mise tool declarations", () => {
     },
     {
       category: "tool",
-      declared: "7.5.0",
+      declared: "1.6.3",
       kind: "exact",
-      name: "npm:oazapfts",
+      name: "github:extism/cli",
       source: "mise.toml",
     },
     {

@@ -1,310 +1,329 @@
 <script lang="ts">
-  import { appPath } from '$lib/utils/base-path';
-  import { rememberDroppedPath } from '$lib/utils/xmp-pairing';
-  import { getAlbumInfo, type AlbumResponseDto } from '@frameleaf/sdk';
-  import { libraryUploadScope, searchContextFor } from '$lib/frameleaf/search-context';
   import { page } from '$app/state';
   import { shouldIgnoreEvent } from '$lib/actions/shortcut';
-  import '$lib/frameleaf/tokens.css';
+  import { motionFade } from '$lib/frameleaf/motion';
   import { getPrivateBrowserStateGeneration } from '$lib/frameleaf/private-browser-state';
+  import { libraryUploadScope, searchContextFor } from '$lib/frameleaf/search-context';
+  import { DURATION } from '$lib/frameleaf/tokens';
+  import '$lib/frameleaf/tokens.css';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getDropUploadContext } from '$lib/stores/drag-and-drop-files.store';
+  import { appPath } from '$lib/utils/base-path';
   import { fileUploadHandler } from '$lib/utils/file-uploader';
   import { isAlbumsRoute, isLockedFolderRoute } from '$lib/utils/navigation';
+  import { rememberDroppedPath } from '$lib/utils/xmp-pairing';
+  import { getAlbumInfo, type AlbumResponseDto } from '@frameleaf/sdk';
   import { Icon, Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import { mdiCloudUploadOutline, mdiShieldLockOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
-  import { onDestroy } from 'svelte';
-  import { motionFade } from '$lib/frameleaf/motion';
-  import { DURATION } from '$lib/frameleaf/tokens';
 
-  /**
-   * The card says where the files will go, because it depends on the page: on an album or a
-   * collection they also join it, in Boards they join Boards (and the collection open there), and in
-   * Locked they are uploaded as Locked. The page shows through a frosted veil rather than being
-   * covered, so the album you are dropping into stays in view.
-   *
-   * It appears only while files are dragged over the window and never at rest (prototype
-   * `useDragActive`, README point 30): window `dragenter` and `dragleave` are counted for drags that
-   * carry `Files`, and the count resets on drop and on `dragend`.
-   */
+  // Display destination feedback during external file drags across library, album, Boards, and locked views.
+  const isBoardsRoute = $derived(/^\/pro(?:\/|$)/.test(appPath(page.url.pathname)));
 
-  const isBoards = $derived(/^\/pro(?:\/|$)/.test(appPath(page.url.pathname)));
-  /** Boards' current collection: the one album its filter is narrowed to, if there is exactly one. */
-  const boardsAlbumId = $derived.by(() => {
-    if (!isBoards) {
-      return;
+  const activeBoardsCollectionId = $derived.by(() => {
+    if (!isBoardsRoute) {
+      return undefined;
     }
-    const ids = searchContextFor(new URL(page.url.href)).query.filter.albumIds?.any;
-    return ids?.length === 1 ? ids[0] : undefined;
+    const scopedIds = searchContextFor(new URL(page.url.href)).query.filter.albumIds?.any;
+    return scopedIds?.length === 1 ? scopedIds[0] : undefined;
   });
-  let albumId = $derived(isAlbumsRoute(page.route?.id) ? page.params.albumId : isBoards ? boardsAlbumId : undefined);
-  let isInLockedFolder = $derived(isLockedFolderRoute(page.route.id));
-  const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
 
-  /** A collection open in Boards has no album in the page data, so its name is read once per drag. */
-  let boardsAlbum = $state<{ id: string; name: string | null } | undefined>();
-  const loadBoardsAlbumName = (id: string) => {
-    if (boardsAlbum?.id === id) {
+  const targetAlbumId = $derived(
+    isAlbumsRoute(page.route?.id) ? page.params.albumId : isBoardsRoute ? activeBoardsCollectionId : undefined,
+  );
+  const inLockedView = $derived(isLockedFolderRoute(page.route.id));
+  const colorScheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
+
+  let cachedCollection = $state<{ id: string; label: string | null } | undefined>();
+
+  const fetchCollectionName = (collectionId: string) => {
+    if (cachedCollection?.id === collectionId) {
       return;
     }
-    boardsAlbum = { id, name: null };
-    void getAlbumInfo({ id })
-      .then((album) => {
-        if (boardsAlbum?.id === id) {
-          boardsAlbum = { id, name: album.albumName.trim() || null };
+    cachedCollection = { id: collectionId, label: null };
+    void getAlbumInfo({ id: collectionId })
+      .then((info) => {
+        if (cachedCollection?.id === collectionId) {
+          cachedCollection = { id: collectionId, label: info.albumName.trim() || null };
         }
       })
       .catch(() => {
-        // The card falls back to "this collection"; the drop still goes there.
+        // Fallback label remains active if lookup fails.
       });
   };
 
-  /** The album page's own album, when its loader put one in the page data. */
-  const albumName = $derived.by(() => {
-    if (albumId && albumId === boardsAlbumId) {
-      return boardsAlbum?.id === albumId ? boardsAlbum.name : null;
+  const destinationAlbumName = $derived.by(() => {
+    if (!targetAlbumId) {
+      return null;
     }
-    const album = albumId ? (page.data as { album?: { id?: string; albumName?: string } } | undefined)?.album : null;
-    return album && album.id === albumId ? album.albumName?.trim() || null : null;
-  });
-  const dropTitle = $derived(
-    isInLockedFolder
-      ? $t('frameleaf_transfer_drop_title_locked')
-      : albumId
-        ? albumName
-          ? $t('frameleaf_transfer_drop_title_album', { values: { album: albumName } })
-          : $t('frameleaf_transfer_drop_title_this_album')
-        : isBoards
-          ? $t('frameleaf_boards_drop_title')
-          : $t('frameleaf_transfer_drop_title'),
-  );
-  const dropHint = $derived(
-    isInLockedFolder
-      ? $t('frameleaf_transfer_drop_hint_locked')
-      : albumId
-        ? $t('frameleaf_transfer_drop_hint_album')
-        : isBoards
-          ? $t('frameleaf_boards_drop_hint')
-          : $t('frameleaf_transfer_drop_hint'),
-  );
-
-  /** Files are being dragged over the window from outside the page. */
-  let dragActive = $state(false);
-  let dragDepth = 0;
-  let isInternalDrag = false;
-  const resetDrag = () => {
-    dragDepth = 0;
-    dragActive = false;
-  };
-  const dropUploads = getDropUploadContext();
-  let mounted = true;
-  onDestroy(() => {
-    mounted = false;
+    if (targetAlbumId === activeBoardsCollectionId) {
+      return cachedCollection?.id === targetAlbumId ? cachedCollection.label : null;
+    }
+    const routeAlbum = (page.data as { album?: { id?: string; albumName?: string } } | undefined)?.album;
+    return routeAlbum?.id === targetAlbumId ? routeAlbum.albumName?.trim() || null : null;
   });
 
-  const onDrop = async (e: DragEvent) => {
-    resetDrag();
-    await handleDataTransfer(e.dataTransfer);
+  const overlayHeading = $derived.by(() => {
+    if (inLockedView) {
+      return $t('frameleaf_transfer_drop_title_locked');
+    }
+    if (targetAlbumId) {
+      return destinationAlbumName
+        ? $t('frameleaf_transfer_drop_title_album', { values: { album: destinationAlbumName } })
+        : $t('frameleaf_transfer_drop_title_this_album');
+    }
+    if (isBoardsRoute) {
+      return $t('frameleaf_boards_drop_title');
+    }
+    return $t('frameleaf_transfer_drop_title');
+  });
+
+  const overlaySubtext = $derived.by(() => {
+    if (inLockedView) {
+      return $t('frameleaf_transfer_drop_hint_locked');
+    }
+    if (targetAlbumId) {
+      return $t('frameleaf_transfer_drop_hint_album');
+    }
+    if (isBoardsRoute) {
+      return $t('frameleaf_boards_drop_hint');
+    }
+    return $t('frameleaf_transfer_drop_hint');
+  });
+
+  let overlayVisible = $state(false);
+  let activeDragCounter = 0;
+  let draggingInternally = false;
+  let isAlive = true;
+
+  $effect(() => {
+    return () => {
+      isAlive = false;
+    };
+  });
+
+  const dropContext = getDropUploadContext();
+
+  const clearDragState = () => {
+    activeDragCounter = 0;
+    overlayVisible = false;
   };
 
-  const onPaste = (event: ClipboardEvent) => {
-    if (shouldIgnoreEvent(event)) {
+  const carriesFiles = (event: DragEvent): boolean =>
+    Boolean(event.dataTransfer?.types && Array.from(event.dataTransfer.types).includes('Files'));
+
+  // eslint-disable-next-line tscompat/tscompat -- Runtime capability probe for directory entry traversal.
+  const supportsDirectoryEntries = () => typeof DataTransferItem.prototype.webkitGetAsEntry === 'function';
+
+  const isDirectoryEntry = (entry?: FileSystemEntry): entry is FileSystemDirectoryEntry => Boolean(entry?.isDirectory);
+
+  const isFileEntry = (entry?: FileSystemEntry): entry is FileSystemFileEntry => Boolean(entry?.isFile);
+
+  const resolveFileEntry = (entry: FileSystemFileEntry) =>
+    new Promise<File>((resolve, reject) => {
+      entry.file(resolve, reject);
+    });
+
+  const readDirectoryChunk = (reader: FileSystemDirectoryReader) =>
+    new Promise<FileSystemEntry[]>((resolve, reject) => {
+      reader.readEntries(resolve, reject);
+    });
+
+  const collectDirectoryChildren = async (
+    directory: FileSystemDirectoryEntry,
+    stillValid: () => boolean,
+  ): Promise<FileSystemEntry[]> => {
+    const reader = directory.createReader();
+    const collected: FileSystemEntry[] = [];
+
+    while (stillValid()) {
+      const batch = await readDirectoryChunk(reader);
+      if (batch.length === 0) {
+        break;
+      }
+      collected.push(...batch);
+    }
+
+    return collected;
+  };
+
+  const flattenTransferEntries = async (
+    initialEntries: FileSystemEntry[],
+    stillValid: () => boolean,
+  ): Promise<File[]> => {
+    const resolvedFiles: File[] = [];
+    const stack = [...initialEntries];
+
+    while (stillValid() && stack.length > 0) {
+      const next = stack.pop();
+      if (isDirectoryEntry(next)) {
+        const children = await collectDirectoryChildren(next, stillValid);
+        for (const child of children) {
+          stack.push(child);
+        }
+      } else if (isFileEntry(next)) {
+        const file = await resolveFileEntry(next);
+        rememberDroppedPath(file, next.fullPath);
+        resolvedFiles.push(file);
+      }
+    }
+
+    return resolvedFiles;
+  };
+
+  const extractTransferFiles = async (transfer: DataTransfer, stillValid: () => boolean): Promise<File[]> => {
+    if (!supportsDirectoryEntries()) {
+      return Array.from(transfer.files);
+    }
+
+    const pendingEntries: FileSystemEntry[] = [];
+    const directFiles: File[] = [];
+
+    for (const item of transfer.items) {
+      // eslint-disable-next-line tscompat/tscompat -- Checked via supportsDirectoryEntries() above.
+      const entry = item.webkitGetAsEntry();
+      if (entry) {
+        pendingEntries.push(entry);
+      } else {
+        const rawFile = item.getAsFile();
+        if (rawFile) {
+          directFiles.push(rawFile);
+        }
+      }
+    }
+
+    const nestedFiles = await flattenTransferEntries(pendingEntries, stillValid);
+    return [...directFiles, ...nestedFiles];
+  };
+
+  const dispatchTransferUpload = async (transfer?: DataTransfer | null) => {
+    if (!transfer) {
       return;
     }
 
-    return handleDataTransfer(event.clipboardData);
-  };
-
-  const handleDataTransfer = async (dataTransfer?: DataTransfer | null) => {
-    if (!dataTransfer) {
-      return;
-    }
-
-    const generation = getPrivateBrowserStateGeneration();
-    const pathname = page.url.pathname;
-    const owner = authManager.authenticated ? authManager.user.id : undefined;
-    const sharedLink = authManager.isSharedLink;
-    const { key, slug } = authManager.params;
-    const targetAlbumId = albumId;
-    const libraryScope = libraryUploadScope(
+    const stateGeneration = getPrivateBrowserStateGeneration();
+    const originPath = page.url.pathname;
+    const ownerUserId = authManager.authenticated ? authManager.user.id : undefined;
+    const viaSharedLink = authManager.isSharedLink;
+    const { key: shareKey, slug: shareSlug } = authManager.params;
+    const destinationAlbum = targetAlbumId;
+    const scope = libraryUploadScope(
       new URL(page.url.href),
       (page.data as { album?: AlbumResponseDto } | undefined)?.album,
     );
-    const isLockedAssets = isInLockedFolder;
-    const receiveSharedFiles = dropUploads?.capture();
-    // Directory reads can outlive the route or session that admitted the drop.
-    const isCurrent = () =>
-      mounted &&
-      getPrivateBrowserStateGeneration() === generation &&
-      page.url.pathname === pathname &&
-      (authManager.authenticated ? authManager.user.id : undefined) === owner &&
-      authManager.isSharedLink === sharedLink &&
-      authManager.params.key === key &&
-      authManager.params.slug === slug;
-    const files = await readTransferFiles(dataTransfer, isCurrent);
-    if (!isCurrent()) {
+    const lockedDestination = inLockedView;
+    const sharedReceiver = dropContext?.capture();
+
+    const stillOwned = () =>
+      isAlive &&
+      getPrivateBrowserStateGeneration() === stateGeneration &&
+      page.url.pathname === originPath &&
+      (authManager.authenticated ? authManager.user.id : undefined) === ownerUserId &&
+      authManager.isSharedLink === viaSharedLink &&
+      authManager.params.key === shareKey &&
+      authManager.params.slug === shareSlug;
+
+    const files = await extractTransferFiles(transfer, stillOwned);
+    if (!stillOwned()) {
       return;
     }
-    if (sharedLink) {
-      receiveSharedFiles?.(files);
-    } else {
-      await fileUploadHandler({ files, albumId: targetAlbumId, isLockedAssets, libraryScope });
-    }
-  };
 
-  const readTransferFiles = async (dataTransfer: DataTransfer, isCurrent: () => boolean): Promise<File[]> => {
-    if (!browserSupportsDirectoryUpload()) {
-      return Array.from(dataTransfer.files);
-    }
-    const entries: FileSystemEntry[] = [];
-    const files: File[] = [];
-    for (const item of dataTransfer.items) {
-      // eslint-disable-next-line tscompat/tscompat -- The directory API is feature-checked above; other browsers use files.
-      const entry = item.webkitGetAsEntry();
-      if (entry) {
-        entries.push(entry);
-      } else {
-        const file = item.getAsFile();
-        if (file) {
-          files.push(file);
-        }
-      }
-    }
-    return [...files, ...(await getAllFilesFromTransferEntries(entries, isCurrent))];
-  };
-
-  // eslint-disable-next-line tscompat/tscompat -- Reading the optional method is the feature check itself.
-  const browserSupportsDirectoryUpload = () => typeof DataTransferItem.prototype.webkitGetAsEntry === 'function';
-
-  const getAllFilesFromTransferEntries = async (
-    transferEntries: FileSystemEntry[],
-    isCurrent: () => boolean,
-  ): Promise<File[]> => {
-    const allFiles: File[] = [];
-    const entriesToCheckForSubDirectories = [...transferEntries];
-    while (isCurrent() && entriesToCheckForSubDirectories.length > 0) {
-      const currentEntry = entriesToCheckForSubDirectories.pop();
-
-      if (isFileSystemDirectoryEntry(currentEntry)) {
-        for (const entry of await getContentsFromFileSystemDirectoryEntry(currentEntry, isCurrent)) {
-          entriesToCheckForSubDirectories.push(entry);
-        }
-      } else if (isFileSystemFileEntry(currentEntry)) {
-        const file = await getFileFromFileSystemEntry(currentEntry);
-        rememberDroppedPath(file, currentEntry.fullPath);
-        allFiles.push(file);
-      }
+    if (viaSharedLink) {
+      sharedReceiver?.(files);
+      return;
     }
 
-    return allFiles;
-  };
-
-  const isFileSystemDirectoryEntry = (entry?: FileSystemEntry): entry is FileSystemDirectoryEntry =>
-    !!entry && entry.isDirectory;
-  const isFileSystemFileEntry = (entry?: FileSystemEntry): entry is FileSystemFileEntry => !!entry && entry.isFile;
-
-  const getFileFromFileSystemEntry = async (fileSystemFileEntry: FileSystemFileEntry): Promise<File> => {
-    return new Promise((resolve, reject) => {
-      fileSystemFileEntry.file(resolve, reject);
+    await fileUploadHandler({
+      files,
+      albumId: destinationAlbum,
+      isLockedAssets: lockedDestination,
+      libraryScope: scope,
     });
   };
 
-  const readEntriesAsync = (reader: FileSystemDirectoryReader) => {
-    return new Promise<FileSystemEntry[]>((resolve, reject) => {
-      reader.readEntries(resolve, reject);
-    });
-  };
-
-  const getContentsFromFileSystemDirectoryEntry = async (
-    fileSystemDirectoryEntry: FileSystemDirectoryEntry,
-    isCurrent: () => boolean,
-  ): Promise<FileSystemEntry[]> => {
-    const reader = fileSystemDirectoryEntry.createReader();
-    const files: FileSystemEntry[] = [];
-    let entries: FileSystemEntry[];
-
-    do {
-      entries = await readEntriesAsync(reader);
-      files.push(...entries);
-    } while (isCurrent() && entries.length > 0);
-
-    return files;
-  };
-
-  const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files');
-
-  const ondragstart = () => {
-    isInternalDrag = true;
-  };
-
-  const ondragend = () => {
-    isInternalDrag = false;
-    resetDrag();
-  };
-
-  const ondragenter = (e: DragEvent) => {
-    if (isInternalDrag || !hasFiles(e)) {
+  const handlePaste = (event: ClipboardEvent) => {
+    if (shouldIgnoreEvent(event)) {
       return;
     }
-    e.preventDefault();
-    dragDepth += 1;
-    if (!dragActive && boardsAlbumId) {
-      loadBoardsAlbumName(boardsAlbumId);
-    }
-    dragActive = true;
+    return dispatchTransferUpload(event.clipboardData);
   };
 
-  const ondragleave = (e: DragEvent) => {
-    if (isInternalDrag || !hasFiles(e)) {
+  const handleDragStart = () => {
+    draggingInternally = true;
+  };
+
+  const handleDragEnd = () => {
+    draggingInternally = false;
+    clearDragState();
+  };
+
+  const handleDragEnter = (event: DragEvent) => {
+    if (draggingInternally || !carriesFiles(event)) {
       return;
     }
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) {
-      dragActive = false;
+    event.preventDefault();
+    activeDragCounter += 1;
+    if (!overlayVisible && activeBoardsCollectionId) {
+      fetchCollectionName(activeBoardsCollectionId);
+    }
+    overlayVisible = true;
+  };
+
+  const handleDragLeave = (event: DragEvent) => {
+    if (draggingInternally || !carriesFiles(event)) {
+      return;
+    }
+    activeDragCounter = Math.max(0, activeDragCounter - 1);
+    if (activeDragCounter === 0) {
+      overlayVisible = false;
     }
   };
 
-  const ondragover = (e: DragEvent) => {
-    if (isInternalDrag || !hasFiles(e)) {
+  const handleDragOver = (event: DragEvent) => {
+    if (draggingInternally || !carriesFiles(event)) {
       return;
     }
-    // Allowing the drop anywhere on the page; the window, not one element, is the target.
-    e.preventDefault();
-    if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = 'copy';
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'copy';
     }
   };
 
-  const ondrop = async (e: DragEvent) => {
-    if (isInternalDrag) {
-      resetDrag();
+  const handleDrop = async (event: DragEvent) => {
+    if (draggingInternally) {
+      clearDragState();
       return;
     }
-
-    e.preventDefault();
-    e.stopPropagation();
-    await onDrop(e);
+    event.preventDefault();
+    event.stopPropagation();
+    clearDragState();
+    await dispatchTransferUpload(event.dataTransfer);
   };
 </script>
 
-<svelte:window onpaste={onPaste} {ondragenter} {ondragleave} {ondragover} {ondragend} />
+<svelte:window
+  onpaste={handlePaste}
+  ondragenter={handleDragEnter}
+  ondragleave={handleDragLeave}
+  ondragover={handleDragOver}
+  ondragend={handleDragEnd}
+/>
 
-<svelte:body {ondragstart} {ondrop} />
+<svelte:body ondragstart={handleDragStart} ondrop={handleDrop} />
 
-{#if dragActive}
+{#if overlayVisible}
   <div
     class="frameleaf fl-drop-overlay"
-    data-theme={appTheme}
+    data-theme={colorScheme}
     role="status"
     aria-live="polite"
     transition:motionFade={{ duration: DURATION.fade }}
   >
     <div class="fl-drop-frame" aria-hidden="true"></div>
     <div class="fl-drop-card fl-pop fl-origin-center">
-      <Icon icon={isInLockedFolder ? mdiShieldLockOutline : mdiCloudUploadOutline} size="40" aria-hidden="true" />
-      <strong>{dropTitle}</strong>
-      <span>{dropHint}</span>
+      <Icon icon={inLockedView ? mdiShieldLockOutline : mdiCloudUploadOutline} size="40" aria-hidden="true" />
+      <strong>{overlayHeading}</strong>
+      <span>{overlaySubtext}</span>
     </div>
   </div>
 {/if}
@@ -318,7 +337,6 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    /* A frosted veil: the page behind stays recognisable. */
     background: color-mix(in srgb, var(--fl-canvas) 55%, transparent);
     -webkit-backdrop-filter: var(--fl-scrim-blur);
     backdrop-filter: var(--fl-scrim-blur);

@@ -1,16 +1,25 @@
-import { ExecutorQueue } from '$lib/utils/executor-queue';
+import { describe, expect, it, vi } from 'vitest';
+import { ExecutorQueue as TaskQueue } from '$lib/utils/executor-queue';
 
-describe('Executor Queue test', function () {
-  it('should run all promises', async function () {
-    const eq = new ExecutorQueue({ concurrency: 1 });
-    const n1 = await eq.addTask(() => Promise.resolve(10));
-    expect(n1).toBe(10);
-    const n2 = await eq.addTask(() => Promise.resolve(11));
-    expect(n2).toBe(11);
-    const n3 = await eq.addTask(() => Promise.resolve(12));
-    expect(n3).toBe(12);
-  });
-
+const ExecutorQueue = TaskQueue;
+function createGate<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  function capture(res: (value: T | PromiseLike<T>) => void) {
+    resolve = res;
+  }
+  const promise = new Promise<T>(capture);
+  return { promise, resolve };
+}
+async function runsSequentiallyInOrder() {
+  const queue = new TaskQueue({ concurrency: 1 });
+  expect(await queue.addTask(() => Promise.resolve(10))).toBe(10);
+  expect(await queue.addTask(() => Promise.resolve(11))).toBe(11);
+  expect(await queue.addTask(() => Promise.resolve(12))).toBe(12);
+}
+function serialSuite() {
+  it('resolves sequentially queued promises in submission order', runsSequentiallyInOrder);
+}
+function concurrencySuite() {
   it('starts tasks in FIFO order and respects concurrency', async () => {
     const eq = new ExecutorQueue({ concurrency: 2 });
     const started: number[] = [];
@@ -34,14 +43,12 @@ describe('Executor Queue test', function () {
     releases[3]();
     expect(await Promise.all(tasks)).toEqual([0, 1, 2, 3]);
   });
-
   it.each([0, -1, 1.5, NaN, Infinity, -Infinity])(
     'defaults invalid constructor concurrency %s to two',
     (concurrency) => {
       expect(new ExecutorQueue({ concurrency }).concurrency).toBe(2);
     },
   );
-
   it.each([0, -1, 1.5, NaN, Infinity, -Infinity])('ignores invalid concurrency assignment %s', (concurrency) => {
     const eq = new ExecutorQueue({ concurrency: 2 });
     // Stop the original Infinity loop at its first dispatch, so this regression cannot hang tests.
@@ -53,7 +60,6 @@ describe('Executor Queue test', function () {
     }).not.toThrow();
     expect(eq.concurrency).toBe(2);
   });
-
   it('does not loop over unused slots for a large valid concurrency', () => {
     const eq = new ExecutorQueue();
     vi.spyOn(eq as unknown as { tryRun(): void }, 'tryRun').mockImplementation(() => {
@@ -64,7 +70,6 @@ describe('Executor Queue test', function () {
     }).not.toThrow();
     expect(eq.concurrency).toBe(Number.MAX_SAFE_INTEGER);
   });
-
   it('raises capacity immediately and lowering it lets running tasks finish', async () => {
     const eq = new ExecutorQueue({ concurrency: 1 });
     const started: number[] = [];
@@ -90,7 +95,6 @@ describe('Executor Queue test', function () {
     releases[3]();
     expect(await Promise.all(tasks)).toEqual([0, 1, 2, 3]);
   });
-
   it('propagates thrown and rejected errors and keeps draining', async () => {
     const eq = new ExecutorQueue({ concurrency: 1 });
     const thrown = new Error('thrown');
@@ -108,16 +112,10 @@ describe('Executor Queue test', function () {
       { status: 'fulfilled', value: 'last' },
     ]);
   });
-
   it('drains a large pending batch in FIFO order', async () => {
     const eq = new ExecutorQueue({ concurrency: 1 });
-    let release!: () => void;
-    const first = eq.addTask(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
+    const gate = createGate();
+    const first = eq.addTask(() => gate.promise);
     const started: number[] = [];
     const tasks = Array.from({ length: 5000 }, (_, id) =>
       eq.addTask(async () => {
@@ -125,28 +123,18 @@ describe('Executor Queue test', function () {
         return id;
       }),
     );
-    release();
+    gate.resolve();
     await first;
     const expected = Array.from({ length: 5000 }, (_, id) => id);
     expect(await Promise.all(tasks)).toEqual(expected);
     expect(started).toEqual(expected);
   });
-
   it('rejects only pending promises with a supplied reason and can be reused after clear', async () => {
     const eq = new ExecutorQueue({ concurrency: 1 });
-    let release!: () => void;
+    const gate = createGate<string>();
     const started: string[] = [];
-    const first = eq.addTask(
-      () =>
-        new Promise<string>((resolve) => {
-          release = () => resolve('first');
-        }),
-    );
-    const pending = Array.from({ length: 20 }, () =>
-      eq.addTask(async () => {
-        started.push('cancelled');
-      }),
-    );
+    const first = eq.addTask(() => gate.promise);
+    const pending = Array.from({ length: 20 }, () => eq.addTask(async () => void started.push('cancelled')));
     const settled = Promise.allSettled(pending);
     const reason = new Error('cancel');
     eq.clear(reason);
@@ -156,50 +144,34 @@ describe('Executor Queue test', function () {
       return 'next';
     });
     expect(await settled).toEqual(pending.map(() => ({ status: 'rejected', reason })));
-    release();
+    gate.resolve('first');
     expect(await first).toBe('first');
     expect(await next).toBe('next');
     expect(started).toEqual(['next']);
   });
-
-  it('clears after dequeuing part of a pending batch without rejecting its running task', async () => {
+  async function clearsAfterPartialDequeue() {
     const eq = new ExecutorQueue({ concurrency: 1 });
-    let releaseFirst!: () => void;
-    let releaseSecond!: () => void;
-    const first = eq.addTask(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        }),
-    );
-    const second = eq.addTask(
-      () =>
-        new Promise<string>((resolve) => {
-          releaseSecond = () => resolve('second');
-        }),
-    );
+    const firstGate = createGate();
+    const secondGate = createGate<string>();
+    const first = eq.addTask(() => firstGate.promise);
+    const second = eq.addTask(() => secondGate.promise);
     const pending = Array.from({ length: 30 }, () => eq.addTask(async () => 'cancelled'));
     const settled = Promise.allSettled(pending);
-    releaseFirst();
+    firstGate.resolve();
     await first;
     const reason = new Error('cancel after dequeue');
     eq.clear(reason);
     expect(await settled).toEqual(pending.map(() => ({ status: 'rejected', reason })));
     const next = eq.addTask(async () => 'next');
-    releaseSecond();
+    secondGate.resolve('second');
     expect(await second).toBe('second');
     expect(await next).toBe('next');
-  });
-
+  }
+  it('clears after dequeuing part of a pending batch without rejecting its running task', clearsAfterPartialDequeue);
   it('starts reentrant submissions immediately when capacity permits, even during draining', async () => {
     const eq = new ExecutorQueue({ concurrency: 1 });
-    let release!: () => void;
-    const first = eq.addTask(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
+    const gate = createGate();
+    const first = eq.addTask(() => gate.promise);
     const started: string[] = [];
     let nested!: Promise<string>;
     const next = eq.addTask(async () => {
@@ -213,22 +185,18 @@ describe('Executor Queue test', function () {
       eq.clear();
       return 'outer';
     });
-    release();
+    gate.resolve();
     await first;
     expect(started).toEqual(['outer', 'inner']);
     expect(await next).toBe('outer');
     expect(await nested).toBe('inner');
   });
-
   it.each([1, 4])(
     'settles a large pending batch of synchronous failures at concurrency %s and can be reused',
     async (concurrency) => {
       const eq = new ExecutorQueue({ concurrency });
-      let release!: () => void;
-      const blocked = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const blockers = Array.from({ length: concurrency }, () => eq.addTask(() => blocked));
+      const gate = createGate();
+      const blockers = Array.from({ length: concurrency }, () => eq.addTask(() => gate.promise));
       const started: number[] = [];
       const failures = Array.from({ length: 5000 }, (_, id) => new Error(`failure ${id}`));
       const settled: unknown[] = [];
@@ -243,7 +211,7 @@ describe('Executor Queue test', function () {
             return error_;
           }),
       );
-      release();
+      gate.resolve();
       await blockers[0];
       for (let i = 0; i < 20; i++) {
         await Promise.resolve();
@@ -265,25 +233,17 @@ describe('Executor Queue test', function () {
       }
     },
   );
-
   it('rejects queued-but-not-started tasks on clear() without touching running ones', async () => {
     const eq = new ExecutorQueue({ concurrency: 1 });
-
-    let releaseFirst: (() => void) | undefined;
-    const first = eq.addTask(
-      () =>
-        new Promise((resolve) => {
-          releaseFirst = () => resolve('first');
-        }),
-    );
+    const gate = createGate<string>();
+    const first = eq.addTask(() => gate.promise);
     const second = eq.addTask(() => Promise.resolve('second'));
-
     // `second` is still waiting for a slot behind `first`; clearing must drop only that one.
     eq.clear();
-
     await expect(second).rejects.toThrow();
-
-    releaseFirst?.();
+    gate.resolve('first');
     await expect(first).resolves.toBe('first');
   });
-});
+}
+describe('ExecutorQueue serial execution', serialSuite);
+describe('ExecutorQueue concurrency, draining, and cancellation', concurrencySuite);

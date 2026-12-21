@@ -5,9 +5,21 @@ import { CalendarHeatmapType } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { asDateString } from 'src/utils/date.js';
 
+const DEFAULT_HEATMAP_WEEKS = 52;
+
+const resolveDateRange = (dto: CalendarHeatmapDto): { start: DateTime; end: DateTime } => {
+  const end = DateTime.fromJSDate(dto.to ?? new Date(), { zone: 'utc' }).startOf('day');
+  const start = (
+    dto.from
+      ? DateTime.fromJSDate(dto.from, { zone: 'utc' })
+      : end.minus({ weeks: DEFAULT_HEATMAP_WEEKS }).plus({ days: 1 })
+  ).startOf('day');
+  return { start, end };
+};
+
 /**
- * `lockedOwnerId`: set only when the user asks for their own heatmap from an elevated session, so
- * their Locked media is counted. Anyone else, an administrator included, never counts it (FL-34).
+ * Computes a daily activity series across the requested UTC date window.
+ * Locked media is included only when `lockedOwnerId` is provided for an elevated owner session.
  */
 export const getCalendarHeatmap = async (
   userId: string,
@@ -15,29 +27,36 @@ export const getCalendarHeatmap = async (
   repos: { asset: AssetRepository },
   { lockedOwnerId }: LockedVisibilityOptions = {},
 ) => {
-  const toDate = DateTime.fromJSDate(dto.to ?? new Date(), { zone: 'utc' }).startOf('day');
-  const fromDate = (
-    dto.from ? DateTime.fromJSDate(dto.from, { zone: 'utc' }) : toDate.minus({ weeks: 52 }).plus({ days: 1 })
-  ).startOf('day');
-
-  const counts = await repos.asset.getCalendarHeatmap(userId, {
-    from: fromDate.toJSDate(),
-    to: toDate.plus({ days: 1 }).toJSDate(),
+  const { start, end } = resolveDateRange(dto);
+  const rows = await repos.asset.getCalendarHeatmap(userId, {
+    from: start.toJSDate(),
+    to: end.plus({ days: 1 }).toJSDate(),
     type: dto.type ?? CalendarHeatmapType.Upload,
     lockedOwnerId,
   });
-  const countsMap = new Map(counts.map((item) => [asDateString(item.date)!, item.count]));
+
+  const countByDate = new Map<string, number>();
+  for (const row of rows) {
+    const isoDay = asDateString(row.date);
+    if (isoDay) {
+      countByDate.set(isoDay, row.count);
+    }
+  }
 
   const series: Array<{ date: string; count: number }> = [];
-  for (let date = fromDate; date <= toDate; date = date.plus({ days: 1 })) {
-    const key = date.toISODate()!;
-    series.push({ date: key, count: countsMap.get(key) ?? 0 });
+  let totalCount = 0;
+
+  for (let cursor = start; cursor <= end; cursor = cursor.plus({ days: 1 })) {
+    const isoDay = cursor.toISODate()!;
+    const count = countByDate.get(isoDay) ?? 0;
+    series.push({ date: isoDay, count });
+    totalCount += count;
   }
 
   return {
-    from: fromDate.toISODate()!,
-    to: toDate.toISODate()!,
+    from: start.toISODate()!,
+    to: end.toISODate()!,
     series,
-    totalCount: series.reduce((totalCount, item) => totalCount + item.count, 0),
+    totalCount,
   };
 };

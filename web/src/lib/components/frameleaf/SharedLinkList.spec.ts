@@ -42,7 +42,7 @@ vi.mock('$app/navigation', () => ({
     pageState.url = new URL(url);
   }),
 }));
-vi.mock(import('$lib/managers/server-config-manager.svelte'), () => ({
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
   serverConfigManager: {
     value: { externalDomain: 'http://localhost:2283' } as ServerConfigDto,
     ready: vi.fn(),

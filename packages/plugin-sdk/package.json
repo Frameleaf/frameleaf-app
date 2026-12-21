@@ -1,7 +1,7 @@
 {
   "name": "@frameleaf/plugin-sdk",
-  "version": "0.0.0",
-  "description": "",
+  "version": "1.4.0",
+  "description": "TypeScript SDK and build tooling for Frameleaf WebAssembly workflow plugins",
   "type": "module",
   "exports": {
     "./host-functions": {
@@ -24,8 +24,13 @@
   "bin": {
     "plugin-sdk": "./plugin-sdk.mjs"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "frameleaf",
+    "plugin",
+    "sdk",
+    "extism"
+  ],
+  "author": "Frameleaf",
   "license": "GNU Affero General Public License version 3",
   "packageManager": "pnpm@12.11.2",
   "devDependencies": {

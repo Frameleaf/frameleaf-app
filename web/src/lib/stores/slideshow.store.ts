@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import { persisted } from 'svelte-persisted-store';
-import { get, writable } from 'svelte/store';
+import { get, writable, type Readable } from 'svelte/store';
 import {
   DEFAULT_SLIDESHOW_TRANSITION,
   slideshowTransitionSerializer,
@@ -31,49 +31,40 @@ export enum SlideshowMetadataOverlayMode {
   Full = 'full',
 }
 
-function createSlideshowStore() {
-  const restartState = writable<boolean>(false);
-  const stopState = writable<boolean>(false);
+interface PulseSignalStore extends Readable<boolean> {
+  set: (trigger: boolean) => void;
+}
 
-  const slideshowNavigation = persisted<SlideshowNavigation>(
-    'slideshow-navigation',
-    SlideshowNavigation.DescendingOrder,
-  );
-  const slideshowLook = persisted<SlideshowLook>('slideshow-look', SlideshowLook.Contain);
-  const slideshowState = writable<SlideshowState>(SlideshowState.None);
-
-  const showProgressBar = persisted<boolean>('slideshow-show-progressbar', true);
-  const slideshowDelay = persisted<number>('slideshow-delay', 5, {});
-  // FL-36: one of five transitions. The key is unchanged; a stored boolean from before reads
-  // as fade (true) or none (false) through the serializer.
-  const slideshowTransition = persisted<SlideshowTransition>('slideshow-transition', DEFAULT_SLIDESHOW_TRANSITION, {
-    serializer: slideshowTransitionSerializer,
-  });
-  const slideshowAutoplay = persisted<boolean>('slideshow-autoplay', true, {});
-  const slideshowRepeat = persisted<boolean>('slideshow-repeat', false);
-  const slideshowShowMetadataOverlay = persisted<boolean>('slideshow-show-metadata-overlay', false);
-  const slideshowMetadataOverlayMode = persisted<SlideshowMetadataOverlayMode>(
-    'slideshow-metadata-overlay-mode',
-    SlideshowMetadataOverlayMode.Full,
-  );
-
-  /**
-   * FL-36: whether the slideshow settings panel is open (MediaViewer.jsx `settingsOpen`). Any
-   * control may open it (the slideshow controls, the viewer footer's cog, a More menu item); the
-   * viewer renders the panel. Closing it returns focus to the control that opened it
-   * (MediaViewer.jsx:740-744).
-   */
-  const settingsOpen = writable<boolean>(false);
-  let settingsReturnFocus: HTMLElement | undefined;
-  const openSettings = (returnFocus?: HTMLElement | null) => {
-    const active = typeof document === 'undefined' ? null : document.activeElement;
-    settingsReturnFocus = returnFocus ?? (active instanceof HTMLElement ? active : undefined);
-    settingsOpen.set(true);
+/** One-shot boolean signal store that pulses `true` then immediately resets to `false`. */
+function createPulseSignal(): PulseSignalStore {
+  const signal = writable<boolean>(false);
+  return {
+    subscribe: signal.subscribe,
+    set(trigger: boolean) {
+      if (!trigger) {
+        return;
+      }
+      signal.set(true);
+      signal.set(false);
+    },
   };
-  const closeSettings = async ({ restoreFocus = true }: { restoreFocus?: boolean } = {}) => {
-    const target = settingsReturnFocus;
-    settingsReturnFocus = undefined;
-    settingsOpen.set(false);
+}
+
+/** Manages the slideshow settings popover visibility and focus restoration on close. */
+function createSettingsSheetController() {
+  const open = writable<boolean>(false);
+  let returnFocusTarget: HTMLElement | undefined;
+
+  const openSettings = (returnFocus?: HTMLElement | null): void => {
+    const activeEl = typeof document === 'undefined' ? null : document.activeElement;
+    returnFocusTarget = returnFocus ?? (activeEl instanceof HTMLElement ? activeEl : undefined);
+    open.set(true);
+  };
+
+  const closeSettings = async ({ restoreFocus = true }: { restoreFocus?: boolean } = {}): Promise<void> => {
+    const target = returnFocusTarget;
+    returnFocusTarget = undefined;
+    open.set(false);
     if (!restoreFocus) {
       return;
     }
@@ -82,8 +73,9 @@ function createSlideshowStore() {
       target.focus();
     }
   };
-  const toggleSettings = (returnFocus?: HTMLElement | null) => {
-    if (get(settingsOpen)) {
+
+  const toggleSettings = (returnFocus?: HTMLElement | null): void => {
+    if (get(open)) {
       void closeSettings();
     } else {
       openSettings(returnFocus);
@@ -91,46 +83,35 @@ function createSlideshowStore() {
   };
 
   return {
-    settingsOpen: { subscribe: settingsOpen.subscribe },
+    settingsOpen: { subscribe: open.subscribe },
     openSettings,
     closeSettings,
     toggleSettings,
-    restartProgress: {
-      subscribe: restartState.subscribe,
-      set: (value: boolean) => {
-        // Trigger an action whenever the restartProgress is set to true. Automatically
-        // reset the restart state after that
-        if (!value) {
-          return;
-        }
+  };
+}
 
-        restartState.set(true);
-        restartState.set(false);
-      },
-    },
-    stopProgress: {
-      subscribe: stopState.subscribe,
-      set: (value: boolean) => {
-        // Trigger an action whenever the stopProgress is set to true. Automatically
-        // reset the stop state after that
-        if (!value) {
-          return;
-        }
+function createSlideshowStore() {
+  const settingsSheet = createSettingsSheetController();
 
-        stopState.set(true);
-        stopState.set(false);
-      },
-    },
-    slideshowNavigation,
-    slideshowLook,
-    slideshowState,
-    slideshowDelay,
-    showProgressBar,
-    slideshowTransition,
-    slideshowAutoplay,
-    slideshowRepeat,
-    slideshowShowMetadataOverlay,
-    slideshowMetadataOverlayMode,
+  return {
+    ...settingsSheet,
+    restartProgress: createPulseSignal(),
+    stopProgress: createPulseSignal(),
+    slideshowNavigation: persisted<SlideshowNavigation>('slideshow-navigation', SlideshowNavigation.DescendingOrder),
+    slideshowLook: persisted<SlideshowLook>('slideshow-look', SlideshowLook.Contain),
+    slideshowState: writable<SlideshowState>(SlideshowState.None),
+    slideshowDelay: persisted<number>('slideshow-delay', 5),
+    showProgressBar: persisted<boolean>('slideshow-show-progressbar', true),
+    slideshowTransition: persisted<SlideshowTransition>('slideshow-transition', DEFAULT_SLIDESHOW_TRANSITION, {
+      serializer: slideshowTransitionSerializer,
+    }),
+    slideshowAutoplay: persisted<boolean>('slideshow-autoplay', true),
+    slideshowRepeat: persisted<boolean>('slideshow-repeat', false),
+    slideshowShowMetadataOverlay: persisted<boolean>('slideshow-show-metadata-overlay', false),
+    slideshowMetadataOverlayMode: persisted<SlideshowMetadataOverlayMode>(
+      'slideshow-metadata-overlay-mode',
+      SlideshowMetadataOverlayMode.Full,
+    ),
   };
 }
 

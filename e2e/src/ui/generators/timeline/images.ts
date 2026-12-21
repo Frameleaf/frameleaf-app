@@ -1,113 +1,117 @@
 import sharp from 'sharp';
 import { SeededRandom } from 'src/ui/generators/timeline/utils.js';
 
-export const randomThumbnail = async (seed: string, ratio: number) => {
-  const height = 235;
-  const width = Math.round(height * ratio);
-  return randomImageFromString(seed, { width, height });
-};
+type Dimensions = { width: number; height: number };
+type RgbColor = readonly [number, number, number];
 
-export const randomPreview = async (seed: string, ratio: number) => {
-  const height = 500;
-  const width = Math.round(height * ratio);
-  return randomImageFromString(seed, { width, height });
-};
+const THUMBNAIL_HEIGHT = 235;
+const PREVIEW_HEIGHT = 500;
+const BAND_SIZE = 10;
 
-export const randomImageFromString = async (
-  seed: string = '',
-  { width = 100, height = 100 }: { width: number; height: number },
-) => {
-  // Convert string to number for seeding
-  let seedNumber = 0;
-  for (let i = 0; i < seed.length; i++) {
-    seedNumber = (seedNumber << 5) - seedNumber + (seed.codePointAt(i) ?? 0);
-    seedNumber &= seedNumber; // Convert to 32bit integer
+const rgbString = ([r, g, b]: RgbColor): string => `rgb(${r},${g},${b})`;
+
+const hashSeedString = (input: string): number => {
+  let acc = 0;
+  for (let idx = 0; idx < input.length; idx++) {
+    acc = (acc << 5) - acc + (input.codePointAt(idx) ?? 0);
+    acc &= acc;
   }
-  return randomImage(new SeededRandom(Math.abs(seedNumber)), { width, height });
+  return Math.abs(acc);
 };
 
-export const randomImage = async (rng: SeededRandom, { width, height }: { width: number; height: number }) => {
-  const r1 = rng.nextInt(0, 256);
-  const g1 = rng.nextInt(0, 256);
-  const b1 = rng.nextInt(0, 256);
-  const r2 = rng.nextInt(0, 256);
-  const g2 = rng.nextInt(0, 256);
-  const b2 = rng.nextInt(0, 256);
-  const patternType = rng.nextInt(0, 5);
+const drawSolidSvg = ({ width, height }: Dimensions, primary: RgbColor): string =>
+  `<svg width="${width}" height="${height}"><rect x="0" y="0" width="${width}" height="${height}" fill="${rgbString(primary)}"/></svg>`;
 
-  let svgPattern = '';
+const drawStripedSvg = (
+  { width, height }: Dimensions,
+  primary: RgbColor,
+  secondary: RgbColor,
+  horizontal: boolean,
+): string => {
+  const count = (horizontal ? height : width) / BAND_SIZE;
+  const rects = Array.from({ length: count }, (_, idx) => {
+    const fill = rgbString(idx % 2 ? primary : secondary);
+    const offset = idx * BAND_SIZE;
+    return horizontal
+      ? `<rect x="0" y="${offset}" width="${width}" height="${BAND_SIZE}" fill="${fill}"/>`
+      : `<rect x="${offset}" y="0" width="${BAND_SIZE}" height="${height}" fill="${fill}"/>`;
+  }).join('');
+  return `<svg width="${width}" height="${height}">${rects}</svg>`;
+};
 
-  switch (patternType) {
+const drawCheckerboardSvg = ({ width, height }: Dimensions, primary: RgbColor, secondary: RgbColor): string => {
+  const tile = BAND_SIZE * 2;
+  const fillA = rgbString(primary);
+  const fillB = rgbString(secondary);
+  const alignedW = Math.floor(width / BAND_SIZE) * BAND_SIZE;
+  const alignedH = Math.floor(height / BAND_SIZE) * BAND_SIZE;
+  return [
+    `<svg width="${width}" height="${height}">`,
+    '<defs>',
+    `<pattern id="checkerboard" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse">`,
+    `<rect width="${BAND_SIZE}" height="${BAND_SIZE}" fill="${fillA}"/>`,
+    `<rect x="${BAND_SIZE}" width="${BAND_SIZE}" height="${BAND_SIZE}" fill="${fillB}"/>`,
+    `<rect y="${BAND_SIZE}" width="${BAND_SIZE}" height="${BAND_SIZE}" fill="${fillB}"/>`,
+    `<rect x="${BAND_SIZE}" y="${BAND_SIZE}" width="${BAND_SIZE}" height="${BAND_SIZE}" fill="${fillA}"/>`,
+    '</pattern>',
+    '</defs>',
+    `<rect width="${alignedW}" height="${alignedH}" fill="url(#checkerboard)"/>`,
+    '</svg>',
+  ].join('');
+};
+
+const drawDiagonalSvg = ({ width, height }: Dimensions, primary: RgbColor, secondary: RgbColor): string =>
+  [
+    `<svg width="${width}" height="${height}">`,
+    '<defs>',
+    '<pattern id="diagonal" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">',
+    `<rect x="0" y="0" width="10" height="20" fill="${rgbString(primary)}"/>`,
+    `<rect x="10" y="0" width="10" height="20" fill="${rgbString(secondary)}"/>`,
+    '</pattern>',
+    '</defs>',
+    `<rect x="0" y="0" width="${width}" height="${height}" fill="url(#diagonal)" transform="rotate(45 50 50)"/>`,
+    '</svg>',
+  ].join('');
+
+const sampleColor = (rng: SeededRandom): RgbColor => [rng.nextInt(0, 256), rng.nextInt(0, 256), rng.nextInt(0, 256)];
+
+export const randomThumbnail = async (seed: string, ratio: number) =>
+  randomImageFromString(seed, { width: Math.round(THUMBNAIL_HEIGHT * ratio), height: THUMBNAIL_HEIGHT });
+
+export const randomPreview = async (seed: string, ratio: number) =>
+  randomImageFromString(seed, { width: Math.round(PREVIEW_HEIGHT * ratio), height: PREVIEW_HEIGHT });
+
+export const randomImageFromString = async (seed = '', { width = 100, height = 100 }: Dimensions) =>
+  randomImage(new SeededRandom(hashSeedString(seed)), { width, height });
+
+export const randomImage = async (rng: SeededRandom, dims: Dimensions) => {
+  const firstColor = sampleColor(rng);
+  const secondColor = sampleColor(rng);
+  const motif = rng.nextInt(0, 5);
+
+  let markup = '';
+  switch (motif) {
     case 0: {
-      // Solid color
-      svgPattern = `<svg width="${width}" height="${height}">
-        <rect x="0" y="0" width="${width}" height="${height}" fill="rgb(${r1},${g1},${b1})"/>
-      </svg>`;
+      markup = drawSolidSvg(dims, firstColor);
       break;
     }
-
     case 1: {
-      // Horizontal stripes
-      const stripeHeight = 10;
-      svgPattern = `<svg width="${width}" height="${height}">
-        ${Array.from(
-          { length: height / stripeHeight },
-          (_, i) =>
-            `<rect x="0" y="${i * stripeHeight}" width="${width}" height="${stripeHeight}"
-            fill="rgb(${i % 2 ? r1 : r2},${i % 2 ? g1 : g2},${i % 2 ? b1 : b2})"/>`,
-        ).join('')}
-      </svg>`;
+      markup = drawStripedSvg(dims, firstColor, secondColor, true);
       break;
     }
-
     case 2: {
-      // Vertical stripes
-      const stripeWidth = 10;
-      svgPattern = `<svg width="${width}" height="${height}">
-        ${Array.from(
-          { length: width / stripeWidth },
-          (_, i) =>
-            `<rect x="${i * stripeWidth}" y="0" width="${stripeWidth}" height="${height}"
-            fill="rgb(${i % 2 ? r1 : r2},${i % 2 ? g1 : g2},${i % 2 ? b1 : b2})"/>`,
-        ).join('')}
-      </svg>`;
+      markup = drawStripedSvg(dims, firstColor, secondColor, false);
       break;
     }
-
     case 3: {
-      // Checkerboard
-      const squareSize = 10;
-      svgPattern = `<svg width="${width}" height="${height}">
-        <defs>
-          <pattern id="checkerboard" width="${squareSize * 2}" height="${squareSize * 2}" patternUnits="userSpaceOnUse">
-            <rect width="${squareSize}" height="${squareSize}" fill="rgb(${r1},${g1},${b1})"/>
-            <rect x="${squareSize}" width="${squareSize}" height="${squareSize}" fill="rgb(${r2},${g2},${b2})"/>
-            <rect y="${squareSize}" width="${squareSize}" height="${squareSize}" fill="rgb(${r2},${g2},${b2})"/>
-            <rect x="${squareSize}" y="${squareSize}" width="${squareSize}" height="${squareSize}" fill="rgb(${r1},${g1},${b1})"/>
-          </pattern>
-        </defs>
-        <rect width="${Math.floor(width / squareSize) * squareSize}"
-          height="${Math.floor(height / squareSize) * squareSize}" fill="url(#checkerboard)"/>
-      </svg>`;
+      markup = drawCheckerboardSvg(dims, firstColor, secondColor);
       break;
     }
-
     case 4: {
-      // Diagonal stripes
-      svgPattern = `<svg width="${width}" height="${height}">
-        <defs>
-          <pattern id="diagonal" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
-            <rect x="0" y="0" width="10" height="20" fill="rgb(${r1},${g1},${b1})"/>
-            <rect x="10" y="0" width="10" height="20" fill="rgb(${r2},${g2},${b2})"/>
-          </pattern>
-        </defs>
-        <rect x="0" y="0" width="${width}" height="${height}" fill="url(#diagonal)" transform="rotate(45 50 50)"/>
-      </svg>`;
+      markup = drawDiagonalSvg(dims, firstColor, secondColor);
       break;
     }
   }
 
-  const svgBuffer = Buffer.from(svgPattern);
-  const jpegData = await sharp(svgBuffer).jpeg({ quality: 50 }).toBuffer();
-  return jpegData;
+  return sharp(Buffer.from(markup)).jpeg({ quality: 50 }).toBuffer();
 };

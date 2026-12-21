@@ -8,57 +8,66 @@ import { PluginService } from 'src/services/plugin.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const wasmBytes = Buffer.from('some-wasm-binary-data');
-const sha256hash = Buffer.from('some-manifest-hash');
+const sampleWasm = Buffer.from('some-wasm-binary-data');
+const sampleDigest = Buffer.from('some-manifest-hash');
 
-const setup = (db?: Kysely<DB>) => {
-  return newMediumService(PluginService, {
-    database: db || defaultDatabase,
+const createPluginHarness = (db: Kysely<DB> = sharedDb) =>
+  newMediumService(PluginService, {
+    database: db,
     real: [PluginRepository, AccessRepository],
     mock: [LoggingRepository],
   });
-};
+
+type UpsertArgs = Parameters<PluginRepository['upsert']>;
+
+const registerPlugin = (
+  ctx: ReturnType<typeof createPluginHarness>['ctx'],
+  metadata: Omit<UpsertArgs[0], 'enabled' | 'templates' | 'wasmBytes' | 'sha256hash'>,
+  methods: UpsertArgs[1] = [],
+) =>
+  ctx.get(PluginRepository).upsert(
+    {
+      enabled: true,
+      templates: [],
+      wasmBytes: sampleWasm,
+      sha256hash: sampleDigest,
+      ...metadata,
+    },
+    methods,
+  );
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 afterEach(async () => {
-  await defaultDatabase.deleteFrom('plugin').execute();
+  await sharedDb.deleteFrom('plugin').execute();
 });
 
 describe(PluginService.name, () => {
-  describe('getAll', () => {
-    it('should return empty array when no plugins exist', async () => {
-      const { sut } = setup();
+  describe('search', () => {
+    it('returns an empty list when no plugins are installed', async () => {
+      const { sut } = createPluginHarness();
       await expect(sut.search({})).resolves.toEqual([]);
     });
 
-    it('should return plugin without methods', async () => {
-      const { ctx, sut } = setup();
+    it('returns an installed plugin that defines no workflow methods', async () => {
+      const { ctx, sut } = createPluginHarness();
 
-      const result = await ctx.get(PluginRepository).upsert(
-        {
-          enabled: true,
-          name: 'test-plugin',
-          title: 'Test Plugin',
-          description: 'A test plugin',
-          author: 'Test Author',
-          version: '1.0.0',
-          templates: [],
-          wasmBytes,
-          sha256hash,
-        },
-        [],
-      );
+      const saved = await registerPlugin(ctx, {
+        name: 'test-plugin',
+        title: 'Test Plugin',
+        description: 'A test plugin',
+        author: 'Test Author',
+        version: '1.0.0',
+      });
 
-      const plugins = await sut.search({});
-
-      expect(plugins).toHaveLength(1);
-      expect(plugins[0]).toMatchObject({
-        id: result.id,
+      const found = await sut.search({});
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({
+        id: saved.id,
         name: 'test-plugin',
         description: 'A test plugin',
         author: 'Test Author',
@@ -67,77 +76,57 @@ describe(PluginService.name, () => {
       });
     });
 
-    it('should return plugin with multiple methods', async () => {
-      const { ctx, sut } = setup();
+    it('includes method schemas and types for plugins with multiple methods', async () => {
+      const { ctx, sut } = createPluginHarness();
 
-      await ctx.get(PluginRepository).upsert(
+      const expectedMethods = [
         {
-          enabled: true,
+          name: 'test-filter',
+          title: 'Test Filter',
+          description: 'A test filter',
+          types: [WorkflowType.AssetV1],
+          schema: { type: 'object' as const, properties: {} },
+        },
+        {
+          name: 'test-action',
+          title: 'Test Action',
+          description: 'A test action',
+          types: [WorkflowType.AssetV1],
+          schema: { type: 'object' as const, properties: {} },
+        },
+      ];
+
+      await registerPlugin(
+        ctx,
+        {
           name: 'full-plugin',
           title: 'Full Plugin',
           description: 'A plugin with multiple methods',
           author: 'Test Author',
           version: '1.0.0',
-          templates: [],
-          wasmBytes,
-          sha256hash,
         },
-        [
-          {
-            name: 'test-filter',
-            title: 'Test Filter',
-            description: 'A test filter',
-            types: [WorkflowType.AssetV1],
-            schema: { type: 'object', properties: {} },
-          },
-          {
-            name: 'test-action',
-            title: 'Test Action',
-            description: 'A test action',
-            types: [WorkflowType.AssetV1],
-            schema: { type: 'object', properties: {} },
-          },
-        ],
+        expectedMethods,
       );
 
-      const plugins = await sut.search({});
-
-      expect(plugins).toHaveLength(1);
-      expect(plugins[0]).toMatchObject({
+      const found = await sut.search({});
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({
         name: 'full-plugin',
-        methods: [
-          {
-            name: 'test-filter',
-            title: 'Test Filter',
-            description: 'A test filter',
-            types: [WorkflowType.AssetV1],
-            schema: { type: 'object', properties: {} },
-          },
-          {
-            name: 'test-action',
-            title: 'Test Action',
-            description: 'A test action',
-            types: [WorkflowType.AssetV1],
-            schema: { type: 'object', properties: {} },
-          },
-        ],
+        methods: expectedMethods,
       });
     });
 
-    it('should return multiple plugins with their respective methods', async () => {
-      const { ctx, sut } = setup();
+    it('maps each plugin to its own set of registered methods', async () => {
+      const { ctx, sut } = createPluginHarness();
 
-      await ctx.get(PluginRepository).upsert(
+      await registerPlugin(
+        ctx,
         {
-          enabled: true,
           name: 'plugin-1',
           title: 'Plugin 1',
           description: 'First plugin',
           author: 'Author 1',
           version: '1.0.0',
-          templates: [],
-          wasmBytes,
-          sha256hash,
         },
         [
           {
@@ -149,17 +138,14 @@ describe(PluginService.name, () => {
         ],
       );
 
-      await ctx.get(PluginRepository).upsert(
+      await registerPlugin(
+        ctx,
         {
-          enabled: true,
           name: 'plugin-2',
           title: 'Plugin 2',
           description: 'Second plugin',
           author: 'Author 2',
           version: '2.0.0',
-          templates: [],
-          wasmBytes,
-          sha256hash,
         },
         [
           {
@@ -171,30 +157,25 @@ describe(PluginService.name, () => {
         ],
       );
 
-      const plugins = await sut.search({});
-
-      expect(plugins).toHaveLength(2);
-      expect(plugins[0].name).toBe('plugin-1');
-      expect(plugins[0].methods).toHaveLength(1);
-
-      expect(plugins[1].name).toBe('plugin-2');
-      expect(plugins[1].methods).toHaveLength(1);
+      const found = await sut.search({});
+      expect(found).toHaveLength(2);
+      expect(found[0].name).toBe('plugin-1');
+      expect(found[0].methods).toHaveLength(1);
+      expect(found[1].name).toBe('plugin-2');
+      expect(found[1].methods).toHaveLength(1);
     });
 
-    it('should handle plugin with multiple methods', async () => {
-      const { ctx, sut } = setup();
+    it('handles plugins declaring several filter and action methods without schemas', async () => {
+      const { ctx, sut } = createPluginHarness();
 
-      await ctx.get(PluginRepository).upsert(
+      await registerPlugin(
+        ctx,
         {
-          enabled: true,
           name: 'multi-plugin',
           title: 'Multi Plugin',
           description: 'Plugin with multiple methods',
           author: 'Test Author',
           version: '1.0.0',
-          templates: [],
-          wasmBytes,
-          sha256hash,
         },
         [
           {
@@ -228,34 +209,29 @@ describe(PluginService.name, () => {
         ],
       );
 
-      const plugins = await sut.search({});
-
-      expect(plugins).toHaveLength(1);
-      expect(plugins[0].methods).toHaveLength(4);
+      const found = await sut.search({});
+      expect(found).toHaveLength(1);
+      expect(found[0].methods).toHaveLength(4);
     });
   });
 
   describe('get', () => {
-    it('should throw error when plugin does not exist', async () => {
-      const { sut } = setup();
-
+    it('throws when requesting an unknown plugin id', async () => {
+      const { sut } = createPluginHarness();
       await expect(sut.get('00000000-0000-0000-0000-000000000000')).rejects.toThrow('Plugin not found');
     });
 
-    it('should return single plugin with methods', async () => {
-      const { ctx, sut } = setup();
+    it('retrieves a single plugin by id together with its methods', async () => {
+      const { ctx, sut } = createPluginHarness();
 
-      const result = await ctx.get(PluginRepository).upsert(
+      const saved = await registerPlugin(
+        ctx,
         {
-          enabled: true,
           name: 'single-plugin',
           title: 'Single Plugin',
           description: 'A single plugin',
           author: 'Test Author',
           version: '1.0.0',
-          templates: [],
-          sha256hash,
-          wasmBytes,
         },
         [
           {
@@ -275,20 +251,13 @@ describe(PluginService.name, () => {
         ],
       );
 
-      const pluginResult = await sut.get(result.id);
-
-      expect(pluginResult).toMatchObject({
-        id: result.id,
+      const retrieved = await sut.get(saved.id);
+      expect(retrieved).toMatchObject({
+        id: saved.id,
         name: 'single-plugin',
         methods: [
-          {
-            name: 'single-filter',
-            title: 'Single Filter',
-          },
-          {
-            name: 'single-action',
-            title: 'Single Action',
-          },
+          { name: 'single-filter', title: 'Single Filter' },
+          { name: 'single-action', title: 'Single Action' },
         ],
       });
     });

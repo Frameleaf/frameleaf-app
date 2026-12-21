@@ -3,6 +3,16 @@ import z from 'zod';
 import { QueueResponseDto, QueueStatisticsSchema } from 'src/dtos/queue.dto.js';
 import { QueueName } from 'src/enum.js';
 
+// ============================================================================
+// Shared Field Helpers
+// ============================================================================
+
+const nonNegativeCount = () => z.int().nonnegative();
+
+// ============================================================================
+// Legacy Queue Schemas
+// ============================================================================
+
 const QueueStatusLegacySchema = z
   .object({
     isActive: z.boolean().describe('Whether the queue is currently active (has running jobs)'),
@@ -13,12 +23,12 @@ const QueueStatusLegacySchema = z
 const ProcessingReconcileSummarySchema = z
   .object({
     completedAt: z.iso.datetime(),
-    metadata: z.int().nonnegative(),
-    thumbnails: z.int().nonnegative(),
-    video: z.int().nonnegative(),
-    search: z.int().nonnegative(),
-    faces: z.int().nonnegative(),
-    text: z.int().nonnegative(),
+    metadata: nonNegativeCount(),
+    thumbnails: nonNegativeCount(),
+    video: nonNegativeCount(),
+    search: nonNegativeCount(),
+    faces: nonNegativeCount(),
+    text: nonNegativeCount(),
   })
   .meta({ id: 'ProcessingReconcileSummary' });
 
@@ -63,25 +73,29 @@ const QueuesResponseLegacySchema = z
   })
   .meta({ id: 'QueuesResponseLegacyDto' });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
 export class QueueResponseLegacyDto extends createZodDto(QueueResponseLegacySchema) {}
 export class QueuesResponseLegacyDto extends createZodDto(QueuesResponseLegacySchema) {}
 
-export const mapQueueLegacy = (response: QueueResponseDto): QueueResponseLegacyDto => {
-  return {
-    queueStatus: {
-      isPaused: response.isPaused,
-      isActive: response.statistics.active > 0,
-    },
-    jobCounts: response.statistics,
-  };
-};
+// ============================================================================
+// Mappers
+// ============================================================================
+
+export const mapQueueLegacy = (response: QueueResponseDto): QueueResponseLegacyDto => ({
+  queueStatus: {
+    isPaused: response.isPaused,
+    isActive: response.statistics.active > 0,
+  },
+  jobCounts: response.statistics,
+});
 
 export const mapQueuesLegacy = (responses: QueueResponseDto[]): QueuesResponseLegacyDto => {
-  const legacy = new QueuesResponseLegacyDto();
-
-  for (const response of responses) {
-    legacy[response.name] = mapQueueLegacy(response);
+  const result = new QueuesResponseLegacyDto();
+  for (const entry of responses) {
+    result[entry.name] = mapQueueLegacy(entry);
   }
-
-  return legacy;
+  return result;
 };

@@ -196,17 +196,21 @@ jobs:
           output="$RUNNER_TEMP/frameleaf-development"
           mkdir -p "$output/generated" "$output/reports"
           printf '%s\n' "$STEP_RESULTS" > "$output/reports/step-outcomes.json"
-          for file in pnpm-lock.yaml open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts; do
+          for file in pnpm-lock.yaml open-api/frameleaf-openapi.json; do
             if [[ -f "$file" ]]; then
               mkdir -p "$output/generated/$(dirname "$file")"
               cp "$file" "$output/generated/$file"
             fi
           done
+          if [[ -d packages/sdk/src/generated ]]; then
+            mkdir -p "$output/generated/packages/sdk/src"
+            cp -R packages/sdk/src/generated "$output/generated/packages/sdk/src/generated"
+          fi
           if [[ -d server/src/queries ]]; then
             mkdir -p "$output/generated/server/src"
             cp -R server/src/queries "$output/generated/server/src/queries"
           fi
-          git add -N -- pnpm-lock.yaml open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts server/src/queries
+          git add -N -- pnpm-lock.yaml open-api/frameleaf-openapi.json packages/sdk/src/generated server/src/queries
           git diff --binary > "$output/generated.patch"
           git status --short > "$output/reports/generated-status.txt"
           docker logs frameleaf-development-postgres > "$output/reports/postgres.log" 2>&1 || true

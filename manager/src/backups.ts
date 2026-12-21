@@ -32,6 +32,7 @@ if(matched&&['user','asset','album'].every(t=>tables.has(t))&&/-- PostgreSQL dat
 process.stdout.write(JSON.stringify(out));})().catch(()=>process.exit(1));`;
 export async function sourceBackups(docker: Docker, source: Source): Promise<Backup[]> {
   const media =
+    source.environment.FRAMELEAF_MEDIA_LOCATION ??
     source.environment.IMMICH_MEDIA_LOCATION ??
     (source.mounts.some((m) => m.target === '/data') ? '/data' : '/usr/src/app/upload');
   const identity = await docker.sql(

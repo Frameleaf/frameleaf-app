@@ -8,18 +8,24 @@ import type { PageLoad } from './$types';
 
 export const load = (async ({ url }) => {
   await authenticate(url);
-  const local = url.searchParams.get('local') === '1';
-  const requested = Route.continue(url.searchParams.get('continue'), Route.photos());
-  const destination = Route.setupContinue(requested, url);
-  const status = local ? await getAuthStatus().catch(() => undefined) : undefined;
-  if (local ? status && !status.localPasswordRequired : !authManager.user.shouldChangePassword) {
-    redirect(307, local ? destination : Route.photos());
-  }
-  const $t = await getFormatter();
 
+  const isLocalSetup = url.searchParams.get('local') === '1';
+  const requestedPath = Route.continue(url.searchParams.get('continue'), Route.photos());
+  const destination = Route.setupContinue(requestedPath, url);
+
+  const authStatus = isLocalSetup ? await getAuthStatus().catch(() => undefined) : undefined;
+  const skipChange = isLocalSetup
+    ? Boolean(authStatus && !authStatus.localPasswordRequired)
+    : !authManager.user.shouldChangePassword;
+
+  if (skipChange) {
+    redirect(307, isLocalSetup ? destination : Route.photos());
+  }
+
+  const $t = await getFormatter();
   return {
-    local,
-    statusUnavailable: local && !status,
+    local: isLocalSetup,
+    statusUnavailable: isLocalSetup && !authStatus,
     destination,
     meta: {
       title: $t('change_password'),

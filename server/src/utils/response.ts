@@ -6,125 +6,127 @@ import { AuthCookie } from 'src/enum.js';
 import { requestBasePath } from 'src/utils/base-path.js';
 import { TWO_FACTOR_TRUST_DAYS } from 'src/utils/two-factor.js';
 
-const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
-const AUTH_COOKIE_MAX_AGE = 400 * DAY_IN_MILLISECONDS;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const LONG_LIVED_COOKIE_MS = 400 * MS_PER_DAY;
 
-export class ClientDisconnectedError extends Error {}
-
-export const waitForDrain = (response: Writable) =>
-  new Promise<void>((resolve, reject) => {
-    const cleanup = () => {
-      response.off('drain', onDrain);
-      response.off('close', onClose);
-      response.off('finish', onClose);
-      response.off('error', onError);
-    };
-
-    const onDrain = () => {
-      cleanup();
-      resolve();
-    };
-
-    const onClose = () => {
-      cleanup();
-      reject(new ClientDisconnectedError());
-    };
-
-    const onError = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-
-    response.once('drain', onDrain);
-    response.once('close', onClose);
-    response.once('finish', onClose);
-    response.once('error', onError);
-
-    // A terminal event may already have fired.
-    if (response.destroyed || response.writableEnded) {
-      onClose();
-    }
-  });
-
-type InformationResponse = ServerResponse & {
+type RawInterimResponse = ServerResponse & {
   writeInformation?: (statusCode: number, headers: OutgoingHttpHeaders) => void;
   _writeRaw: (data: string, encoding: BufferEncoding) => void;
 };
 
-/** Sends a 1xx interim response. Node 22 has no public writeInformation, so it writes the head as writeEarlyHints does. */
-export const writeInformation = (response: ServerResponse, statusCode: number, headers: OutgoingHttpHeaders) => {
-  const target = response as InformationResponse;
-  if (target.writeInformation) {
-    target.writeInformation(statusCode, headers);
+export class ClientDisconnectedError extends Error {}
+
+export const waitForDrain = (response: Writable): Promise<void> =>
+  new Promise<void>((resolve, reject) => {
+    const detach = () => {
+      response.off('drain', handleDrain);
+      response.off('close', handleDisconnect);
+      response.off('finish', handleDisconnect);
+      response.off('error', handleError);
+    };
+
+    const handleDrain = () => {
+      detach();
+      resolve();
+    };
+
+    const handleDisconnect = () => {
+      detach();
+      reject(new ClientDisconnectedError());
+    };
+
+    const handleError = (error: Error) => {
+      detach();
+      reject(error);
+    };
+
+    response.once('drain', handleDrain);
+    response.once('close', handleDisconnect);
+    response.once('finish', handleDisconnect);
+    response.once('error', handleError);
+
+    if (response.destroyed || response.writableEnded) {
+      handleDisconnect();
+    }
+  });
+
+export const writeInformation = (response: ServerResponse, statusCode: number, headers: OutgoingHttpHeaders): void => {
+  const rawResponse = response as RawInterimResponse;
+  if (rawResponse.writeInformation) {
+    rawResponse.writeInformation(statusCode, headers);
     return;
   }
-  let head = `HTTP/1.1 ${statusCode} ${STATUS_CODES[statusCode] ?? ''}\r\n`;
-  for (const [name, value] of Object.entries(headers)) {
-    for (const item of [value ?? []].flat()) {
-      validateHeaderName(name);
-      validateHeaderValue(name, String(item));
-      head += `${name}: ${item}\r\n`;
+
+  const lines = [`HTTP/1.1 ${statusCode} ${STATUS_CODES[statusCode] ?? ''}`];
+  for (const [headerName, headerValue] of Object.entries(headers)) {
+    const values = Array.isArray(headerValue) ? headerValue : headerValue === undefined ? [] : [headerValue];
+    for (const item of values) {
+      validateHeaderName(headerName);
+      validateHeaderValue(headerName, String(item));
+      lines.push(`${headerName}: ${item}`);
     }
   }
-  target._writeRaw(head + '\r\n', 'latin1');
+  rawResponse._writeRaw(`${lines.join('\r\n')}\r\n\r\n`, 'latin1');
 };
 
-/** FL-962: cookies set under the base path belong to it, so another app on the same host never receives them. */
-const cookiePath = (res: Response) => requestBasePath(res.req) || '/';
+const resolveCookiePath = (res: Response): string => requestBasePath(res.req) || '/';
 
-/** Clears a cookie at the path it was set on. */
-export const clearCookie = (res: Response, name: AuthCookie) => res.clearCookie(name, { path: cookiePath(res) });
+const markCacheCleared = (res: Response): void => {
+  res.setHeader('Clear-Site-Data', '"cache"');
+};
 
-export const respondWithCookie = <T>(res: Response, body: T, { isSecure, values, rememberMe }: CookieResponse) => {
-  const defaults: CookieOptions = {
-    path: cookiePath(res),
+export const clearCookie = (res: Response, name: AuthCookie): Response =>
+  res.clearCookie(name, { path: resolveCookiePath(res) });
+
+const buildCookieOptionsMap = (
+  res: Response,
+  isSecure: boolean,
+  rememberMe: boolean | undefined,
+): Record<AuthCookie, CookieOptions> => {
+  const base: CookieOptions = {
+    path: resolveCookiePath(res),
     sameSite: 'lax',
     httpOnly: true,
     secure: isSecure,
-    maxAge: AUTH_COOKIE_MAX_AGE,
+    maxAge: LONG_LIVED_COOKIE_MS,
+  };
+  const sessionCookie: CookieOptions = {
+    ...base,
+    maxAge: rememberMe === false ? undefined : base.maxAge,
   };
 
-  const authentication = { ...defaults, maxAge: rememberMe === false ? undefined : defaults.maxAge };
-
-  const cookieOptions: Record<AuthCookie, CookieOptions> = {
-    [AuthCookie.AuthType]: authentication,
-    [AuthCookie.AccessToken]: authentication,
-    [AuthCookie.MaintenanceToken]: { ...defaults, maxAge: DAY_IN_MILLISECONDS },
-    [AuthCookie.OAuthState]: defaults,
-    [AuthCookie.OAuthCodeVerifier]: defaults,
-    // no httpOnly so that the client can know the auth state
-    [AuthCookie.IsAuthenticated]: { ...authentication, httpOnly: false },
-    [AuthCookie.SharedLinkToken]: { ...defaults, maxAge: DAY_IN_MILLISECONDS },
-    [AuthCookie.TwoFactorTrust]: { ...defaults, maxAge: TWO_FACTOR_TRUST_DAYS * DAY_IN_MILLISECONDS },
+  return {
+    [AuthCookie.AuthType]: sessionCookie,
+    [AuthCookie.AccessToken]: sessionCookie,
+    [AuthCookie.MaintenanceToken]: { ...base, maxAge: MS_PER_DAY },
+    [AuthCookie.OAuthState]: base,
+    [AuthCookie.OAuthCodeVerifier]: base,
+    [AuthCookie.IsAuthenticated]: { ...sessionCookie, httpOnly: false },
+    [AuthCookie.SharedLinkToken]: { ...base, maxAge: MS_PER_DAY },
+    [AuthCookie.TwoFactorTrust]: { ...base, maxAge: TWO_FACTOR_TRUST_DAYS * MS_PER_DAY },
   };
+};
+
+export const respondWithCookie = <T>(res: Response, body: T, { isSecure, values, rememberMe }: CookieResponse): T => {
+  const optionsByCookie = buildCookieOptionsMap(res, isSecure, rememberMe);
 
   for (const { key, value } of values) {
-    const options = cookieOptions[key];
-    res.cookie(key, value, options);
+    res.cookie(key, value, optionsByCookie[key]);
   }
-  if (values.some(({ key }) => key === AuthCookie.AccessToken)) {
-    clearBrowserCache(res);
+  if (values.some((entry) => entry.key === AuthCookie.AccessToken)) {
+    markCacheCleared(res);
   }
 
   return body;
 };
 
-export const respondWithoutCookie = <T>(res: Response, body: T, cookies: AuthCookie[]) => {
-  for (const cookie of cookies) {
-    clearCookie(res, cookie);
+export const respondWithoutCookie = <T>(res: Response, body: T, cookies: AuthCookie[]): T => {
+  for (const name of cookies) {
+    clearCookie(res, name);
   }
   if (cookies.includes(AuthCookie.AccessToken)) {
-    clearBrowserCache(res);
+    markCacheCleared(res);
   }
 
   return body;
-};
-
-/**
- * FL-137: whenever someone signs in or out, the browser drops every response it cached for this server.
- * Thumbnails and originals are cached privately for a day (`CacheControl.PrivateWithCache`), and on a
- * shared browser the next person signed in must never be answered from the previous person's cache.
- */
-const clearBrowserCache = (res: Response) => {
-  res.setHeader('Clear-Site-Data', '"cache"');
 };

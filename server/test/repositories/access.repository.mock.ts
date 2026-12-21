@@ -1,88 +1,67 @@
-import { Mocked, vitest } from 'vitest';
+import { type Mocked, vi } from 'vitest';
+import type { AccessRepository } from 'src/repositories/access.repository.js';
 import type { RepositoryInterface } from 'src/types.js';
-import { AccessRepository } from 'src/repositories/access.repository.js';
 
-type IAccessRepository = { [K in keyof AccessRepository]: RepositoryInterface<AccessRepository[K]> };
+type AccessScopes = {
+  [Scope in keyof AccessRepository]: RepositoryInterface<AccessRepository[Scope]>;
+};
 
 export type IAccessRepositoryMock = {
-  [K in keyof IAccessRepository]: Mocked<IAccessRepository[K]>;
+  [Scope in keyof AccessScopes]: Mocked<AccessScopes[Scope]>;
 };
 
-export const newAccessRepositoryMock = (): IAccessRepositoryMock => {
+function resolvedEmptySet() {
+  return vi.fn().mockResolvedValue(new Set());
+}
+
+function ownerOnlyAccess() {
+  return {
+    checkOwnerAccess: resolvedEmptySet(),
+  };
+}
+
+export function newAccessRepositoryMock(): IAccessRepositoryMock {
   return {
     activity: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkAlbumOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkCreateAccess: vitest.fn().mockResolvedValue(new Set()),
+      checkOwnerAccess: resolvedEmptySet(),
+      checkAlbumOwnerAccess: resolvedEmptySet(),
+      checkCreateAccess: resolvedEmptySet(),
     },
-
-    clusterGroup: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkInviteAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
-    clusterGroupRequest: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkGroupAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
-    asset: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkPrintBacks: vitest.fn().mockResolvedValue(new Set()),
-      checkAlbumAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkSharedLinkAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkItemShareAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
-    assetFile: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
     album: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkSharedAlbumAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkSharedLinkAccess: vitest.fn().mockResolvedValue(new Set()),
+      checkOwnerAccess: resolvedEmptySet(),
+      checkSharedAlbumAccess: resolvedEmptySet(),
+      checkSharedLinkAccess: resolvedEmptySet(),
     },
-
-    authDevice: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
+    asset: {
+      checkOwnerAccess: resolvedEmptySet(),
+      checkPrintBacks: resolvedEmptySet(),
+      checkAlbumAccess: resolvedEmptySet(),
+      checkSharedLinkAccess: resolvedEmptySet(),
+      checkItemShareAccess: resolvedEmptySet(),
     },
-
-    duplicate: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
+    assetFile: ownerOnlyAccess(),
+    authDevice: ownerOnlyAccess(),
+    clusterGroup: {
+      checkOwnerAccess: resolvedEmptySet(),
+      checkInviteAccess: resolvedEmptySet(),
     },
-
-    memory: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
+    clusterGroupRequest: {
+      checkOwnerAccess: resolvedEmptySet(),
+      checkGroupAccess: resolvedEmptySet(),
     },
-
-    notification: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
-    person: {
-      checkFaceOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
+    duplicate: ownerOnlyAccess(),
+    memory: ownerOnlyAccess(),
+    notification: ownerOnlyAccess(),
     partner: {
-      checkUpdateAccess: vitest.fn().mockResolvedValue(new Set()),
+      checkUpdateAccess: resolvedEmptySet(),
     },
-
-    session: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
+    person: {
+      checkOwnerAccess: resolvedEmptySet(),
+      checkFaceOwnerAccess: resolvedEmptySet(),
     },
-
-    stack: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
-    tag: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
-
-    workflow: {
-      checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
-    },
+    session: ownerOnlyAccess(),
+    stack: ownerOnlyAccess(),
+    tag: ownerOnlyAccess(),
+    workflow: ownerOnlyAccess(),
   };
-};
+}

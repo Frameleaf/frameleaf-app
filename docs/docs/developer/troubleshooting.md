@@ -1,15 +1,15 @@
-# Troubleshooting
+# Developer Troubleshooting
 
-:::tip
-A great option to get assistance with troubleshooting is to ask in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions).
+:::tip Community support
+Need help resolving a local build or runtime snag? Start a thread in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions).
 :::
 
-## Known Issues
+## Common Local Environment Issues {#known-issues}
 
-### Running on Windows
+### Developing on Windows {#running-on-windows}
 
-Running Frameleaf on Windows can be frustrating and there are lots of ways it can go wrong. Where possible we recommend using Docker on Linux. However, several people have had success running Frameleaf on Windows using Docker via WSL2.
+Native Windows filesystem and container quirks can cause permission and file-watching issues. When possible, develop on Linux or run Docker inside **WSL2** with the repository cloned directly onto the Linux WSL2 filesystem rather than `/mnt/c/`.
 
-### NTFS Mounted Volumes
+### PostgreSQL Bind Mounts on NTFS {#ntfs-mounted-volumes}
 
-The docker-compose.dev.yml and docker-compose.prod.yml use volume mounts for the postgres database. On start-up, postgres will try to `chown` the data directory, but fail. See [this post](https://forums.docker.com/t/data-directory-var-lib-postgresql-data-pgdata-has-wrong-ownership/17963/24) for more information about this issue and possible solutions.
+Both `docker-compose.dev.yml` and `docker-compose.prod.yml` persist PostgreSQL data to host directories. Because PostgreSQL runs `chown` on its data directory during boot, NTFS mounts fail with ownership errors—store `UPLOAD_LOCATION` and PostgreSQL volumes on a POSIX filesystem (such as ext4 inside WSL2) or review [this Docker forum discussion](https://forums.docker.com/t/data-directory-var-lib-postgresql-data-pgdata-has-wrong-ownership/17963/24) for workarounds.

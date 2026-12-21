@@ -1,15 +1,15 @@
 import { on } from 'svelte/events';
 import { browser } from '$app/env';
 
-const isSupported = browser && 'wakeLock' in navigator;
+const supportsWakeLock = browser && 'wakeLock' in navigator;
 
-let sentinel: WakeLockSentinel | undefined;
-let acquiring = false;
-let retryRequested = false;
-// Holder names are idempotent: uploads and slideshows share one native lock.
-const holders = new Set<string>();
+// Shared holder registry so concurrent features (uploads, slideshows) coordinate one screen lock.
+const activeHolders = new Set<string>();
+let currentLock: WakeLockSentinel | undefined;
+let acquisitionInFlight = false;
+let pendingReacquire = false;
 
-async function releaseSentinel(lock: WakeLockSentinel) {
+async function disposeLock(lock: WakeLockSentinel): Promise<void> {
   try {
     await lock.release();
   } catch (error) {
@@ -17,55 +17,55 @@ async function releaseSentinel(lock: WakeLockSentinel) {
   }
 }
 
-export async function acquireWakeLock(holder = 'default') {
-  holders.add(holder);
-  if (!isSupported) {
+const hasLiveLock = (): boolean => Boolean(currentLock && !currentLock.released);
+
+export async function acquireWakeLock(holder = 'default'): Promise<void> {
+  activeHolders.add(holder);
+  if (!supportsWakeLock || hasLiveLock()) {
     return;
   }
-  if (sentinel && !sentinel.released) {
+
+  if (acquisitionInFlight) {
+    pendingReacquire = true;
     return;
   }
-  if (acquiring) {
-    retryRequested = true;
-    return;
-  }
-  acquiring = true;
+
+  acquisitionInFlight = true;
   try {
     do {
-      retryRequested = false;
+      pendingReacquire = false;
       try {
         const lock = await navigator.wakeLock.request('screen');
-        if (holders.size === 0) {
-          await releaseSentinel(lock);
+        if (activeHolders.size === 0) {
+          await disposeLock(lock);
         } else {
-          sentinel = lock;
+          currentLock = lock;
         }
       } catch (error) {
         console.warn('Failed to acquire wake lock:', error);
       }
-      // Drain only newer intent; a refusal alone must not create a retry loop.
-    } while (retryRequested && holders.size > 0 && (!sentinel || sentinel.released));
+    } while (pendingReacquire && activeHolders.size > 0 && !hasLiveLock());
   } finally {
-    acquiring = false;
+    acquisitionInFlight = false;
   }
 }
 
-export async function releaseWakeLock(holder = 'default') {
-  holders.delete(holder);
-  if (holders.size > 0 || !sentinel) {
+export async function releaseWakeLock(holder = 'default'): Promise<void> {
+  activeHolders.delete(holder);
+  if (activeHolders.size > 0 || !currentLock) {
     return;
   }
 
-  const toReleaseSentinel = sentinel;
-  // A late release must not clear a newer acquisition.
-  sentinel = undefined;
-  await releaseSentinel(toReleaseSentinel);
+  const lockToRelease = currentLock;
+  currentLock = undefined;
+  await disposeLock(lockToRelease);
 }
 
-if (isSupported) {
+if (supportsWakeLock) {
   on(globalThis, 'visibilitychange', () => {
-    if (holders.size > 0 && document.visibilityState === 'visible') {
-      void acquireWakeLock(holders.values().next().value);
+    const firstHolder = activeHolders.values().next().value;
+    if (firstHolder !== undefined && document.visibilityState === 'visible') {
+      void acquireWakeLock(firstHolder);
     }
   });
 }

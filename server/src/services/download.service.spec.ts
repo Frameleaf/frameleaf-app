@@ -3,18 +3,21 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { vitest } from 'vitest';
+import * as vitestMod from 'vitest';
+import type { DownloadResponseDto } from 'src/dtos/download.dto.js';
 import { AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
-import { DownloadResponseDto } from 'src/dtos/download.dto.js';
 import { AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { DownloadService } from 'src/services/download.service.js';
 import { LockedKeyUnavailableError } from 'src/utils/locked-read.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as authStubMod from 'test/fixtures/auth.stub.js';
 import { lockedFixture } from 'test/fixtures/locked.stub.js';
 import { newDate, newUuid } from 'test/small.factory.js';
-import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
+import { type ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
+const { AssetFactory } = assetFactoryMod;
+const { authStub } = authStubMod;
+const { vitest } = vitestMod;
 /** FL-423: an asset as `getByIdsWithAllRelationsButStacks` reads it for the person downloading. */
 const described = ({ id, ownerId, originalFileName, visibility }: ReturnType<typeof AssetFactory.create>) => ({
   ...AssetFactory.from({ id, ownerId, originalFileName, visibility, localDateTime: new Date('2024-07-01T10:00:00Z') })
@@ -45,34 +48,24 @@ const described = ({ id, ownerId, originalFileName, visibility }: ReturnType<typ
 
 /** Download rows as the repository streams them; these tests only read ids, Live Photo links and sizes. */
 const downloadStream = (items: object[]) => makeStream(items) as never;
-
-const downloadResponse: DownloadResponseDto = {
-  totalSize: 105_000,
-  archives: [
-    {
-      assetIds: ['asset-1', 'asset-2'],
-      size: 105_000,
-    },
-  ],
-};
-
-describe(DownloadService.name, () => {
-  let sut: DownloadService;
-  let mocks: ServiceMocks;
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(DownloadService));
+const downloadResponse: DownloadResponseDto = buildDownloadResponseFixture();
+describe('DownloadService', runDownloadServiceSpecs);
+function runDownloadServiceSpecs() {
+  let sut!: InstanceType<typeof DownloadService>;
+  let mocks!: ServiceMocks;
+  beforeEach(resetDownloadMocks);
+  function resetDownloadMocks() {
+    const harness = newTestService(DownloadService);
+    sut = harness.sut;
+    mocks = harness.mocks;
     mocks.partner.getAll.mockResolvedValue([]);
     mocks.downloadRepository.getSidecars.mockResolvedValue([]);
     mocks.downloadRepository.getAdditionalOriginals.mockReturnValue(makeStream([]));
     mocks.downloadRepository.getCompanionFiles.mockResolvedValue([]);
-  });
-
-  describe('downloadArchive', () => {
+  }
+  const ctx = () => ({ service: sut, deps: mocks });
+  describe('archive creation (downloadArchive)', runArchiveCreationSpecs);
+  function runArchiveCreationSpecs() {
     describe('shared link download count (FL-915)', () => {
       const archive = { stream: new Readable() };
       const build = () => vitest.spyOn(sut as unknown as { buildArchive: () => Promise<unknown> }, 'buildArchive');
@@ -246,194 +239,6 @@ describe(DownloadService.name, () => {
         );
       },
     );
-
-    it('should skip asset ids that could not be found', async () => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-      const asset = AssetFactory.create();
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id, 'unknown-asset']));
-      mocks.asset.getForOriginals.mockResolvedValue([asset]);
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset.id, 'unknown-asset'] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(archiveMock.addFile).toHaveBeenCalledTimes(1);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(1, asset.originalPath, asset.originalFileName);
-    });
-
-    it('should log a warning if the original path could not be resolved', async () => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-
-      const asset1 = AssetFactory.create();
-      const asset2 = AssetFactory.create();
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset1.id, asset2.id]));
-      mocks.storage.realpath.mockRejectedValue(new Error('Could not read file'));
-      mocks.asset.getForOriginals.mockResolvedValue([asset1, asset2]);
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset1.id, asset2.id] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(mocks.logger.warn).toHaveBeenCalledTimes(2);
-      expect(archiveMock.addFile).toHaveBeenCalledTimes(2);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(1, asset1.originalPath, asset1.originalFileName);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(2, asset2.originalPath, asset2.originalFileName);
-    });
-
-    it('should download an archive', async () => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-
-      const asset1 = AssetFactory.create();
-      const asset2 = AssetFactory.create();
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset1.id, asset2.id]));
-      mocks.asset.getForOriginals.mockResolvedValue([asset1, asset2]);
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset1.id, asset2.id] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(archiveMock.addFile).toHaveBeenCalledTimes(2);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(1, asset1.originalPath, asset1.originalFileName);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(2, asset2.originalPath, asset2.originalFileName);
-    });
-
-    it('should handle duplicate file names', async () => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-      const asset1 = AssetFactory.create({ originalFileName: 'IMG_123.jpg' });
-      const asset2 = AssetFactory.create({ originalFileName: 'IMG_123.jpg' });
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset1.id, asset2.id]));
-      mocks.asset.getForOriginals.mockResolvedValue([asset1, asset2]);
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset1.id, asset2.id] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(archiveMock.addFile).toHaveBeenCalledTimes(2);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(1, '/data/library/IMG_123.jpg', 'IMG_123.jpg');
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(2, '/data/library/IMG_123.jpg', 'IMG_123+1.jpg');
-    });
-
-    it('should be deterministic', async () => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-      const asset1 = AssetFactory.create({ originalFileName: 'IMG_123.jpg' });
-      const asset2 = AssetFactory.create({ originalFileName: 'IMG_123.jpg' });
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset1.id, asset2.id]));
-      mocks.asset.getForOriginals.mockResolvedValue([asset1, asset2]);
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset1.id, asset2.id] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(archiveMock.addFile).toHaveBeenCalledTimes(2);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(1, '/data/library/IMG_123.jpg', 'IMG_123.jpg');
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(2, '/data/library/IMG_123.jpg', 'IMG_123+1.jpg');
-    });
-
-    it.each([
-      { input: '../../../../tmp/pwn.jpg', expected: '........tmppwn.jpg' },
-      { input: String.raw`C:\temp\abs3.jpg`, expected: 'Ctempabs3.jpg' },
-      { input: 'a/../../b.jpg', expected: 'a....b.jpg' },
-      { input: String.raw`..\..\win1.jpg`, expected: '....win1.jpg' },
-      { input: '/etc/passwd', expected: 'etcpasswd' },
-      { input: '..', expected: 'unnamed' },
-      { input: '', expected: 'unnamed' },
-    ])('should sanitize unsafe originalFileName "$input" to "$expected"', async ({ input, expected }) => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-      const asset = AssetFactory.create({ originalFileName: input, originalPath: '/data/library/safe.jpg' });
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getForOriginals.mockResolvedValue([asset]);
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset.id] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(archiveMock.addFile).toHaveBeenCalledWith('/data/library/safe.jpg', expected);
-    });
-
-    it('should dedupe sanitized duplicate unsafe filenames', async () => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-      const asset1 = AssetFactory.create({
-        originalFileName: '../../../tmp/pwn.jpg',
-        originalPath: '/data/library/a.jpg',
-      });
-      const asset2 = AssetFactory.create({
-        originalFileName: '../../../tmp/pwn.jpg',
-        originalPath: '/data/library/b.jpg',
-      });
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset1.id, asset2.id]));
-      mocks.asset.getForOriginals.mockResolvedValue([asset1, asset2]);
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset1.id, asset2.id] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(archiveMock.addFile).toHaveBeenCalledTimes(2);
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(1, '/data/library/a.jpg', '......tmppwn.jpg');
-      expect(archiveMock.addFile).toHaveBeenNthCalledWith(2, '/data/library/b.jpg', '......tmppwn+1.jpg');
-    });
-
-    it('should resolve symlinks', async () => {
-      const archiveMock = {
-        addFile: vitest.fn(),
-        finalize: vitest.fn(),
-        stream: new Readable(),
-      };
-
-      const asset = AssetFactory.create({ originalPath: '/path/to/symlink.jpg' });
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getForOriginals.mockResolvedValue([asset]);
-      mocks.storage.realpath.mockResolvedValue('/path/to/realpath.jpg');
-      mocks.storage.createZipStream.mockReturnValue(archiveMock);
-
-      await expect(sut.downloadArchive(authStub.admin, { assetIds: [asset.id] })).resolves.toEqual({
-        stream: archiveMock.stream,
-      });
-
-      expect(archiveMock.addFile).toHaveBeenCalledWith('/path/to/realpath.jpg', asset.originalFileName);
-    });
-
     describe('Downloads preferences (ACCOUNT-P5)', () => {
       const setup = (preferences: Record<string, unknown>) => {
         const archive = { addFile: vitest.fn(), finalize: vitest.fn(), stream: new Readable() };
@@ -669,9 +474,9 @@ describe(DownloadService.name, () => {
         },
       );
     });
-  });
-
-  describe('getDownloadInfo', () => {
+  }
+  describe('archive planning (getDownloadInfo)', runArchivePlanningSpecs);
+  function runArchivePlanningSpecs() {
     it.each([
       { sizes: [], totalSize: 0, archives: [] },
       {
@@ -698,46 +503,6 @@ describe(DownloadService.name, () => {
         });
       },
     );
-
-    it('should throw an error for an invalid dto', async () => {
-      await expect(sut.getDownloadInfo(authStub.admin, {})).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('should return a list of archives (assetIds)', async () => {
-      const assetIds = ['asset-1', 'asset-2'];
-
-      mocks.user.getMetadata.mockResolvedValue([]);
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(assetIds));
-      mocks.downloadRepository.downloadAssetIds.mockReturnValue(
-        downloadStream([
-          { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
-          { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
-        ]),
-      );
-
-      await expect(sut.getDownloadInfo(authStub.admin, { assetIds })).resolves.toEqual(downloadResponse);
-
-      expect(mocks.downloadRepository.downloadAssetIds).toHaveBeenCalledWith(['asset-1', 'asset-2']);
-    });
-
-    it('should return a list of archives (albumId)', async () => {
-      mocks.user.getMetadata.mockResolvedValue([]);
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1']));
-      mocks.downloadRepository.downloadAlbumId.mockReturnValue(
-        downloadStream([
-          { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
-          { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
-        ]),
-      );
-
-      await expect(sut.getDownloadInfo(authStub.admin, { albumId: 'album-1' })).resolves.toEqual(downloadResponse);
-
-      expect(mocks.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['album-1']));
-      expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
-        othersRulesViewerId: authStub.admin.user.id,
-      });
-    });
-
     it('should filter album downloads when NSFW hiding is active', async () => {
       const auth = { ...authStub.admin, hideNsfwAssets: true };
       mocks.user.getMetadata.mockResolvedValue([]);
@@ -775,23 +540,6 @@ describe(DownloadService.name, () => {
         othersRulesViewerId: auth.user.id,
       });
     });
-
-    it('should return a list of archives (userId)', async () => {
-      mocks.user.getMetadata.mockResolvedValue([]);
-      mocks.downloadRepository.downloadUserId.mockReturnValue(
-        downloadStream([
-          { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
-          { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
-        ]),
-      );
-
-      await expect(sut.getDownloadInfo(authStub.admin, { userId: authStub.admin.user.id })).resolves.toEqual(
-        downloadResponse,
-      );
-
-      expect(mocks.downloadRepository.downloadUserId).toHaveBeenCalledWith(authStub.admin.user.id);
-    });
-
     it('should filter timeline downloads when NSFW hiding is active', async () => {
       const auth = { ...authStub.admin, hideNsfwAssets: true };
       mocks.user.getMetadata.mockResolvedValue([]);
@@ -823,59 +571,6 @@ describe(DownloadService.name, () => {
         lockedOwnerId: auth.user.id,
       });
     });
-
-    it('should split archives by size', async () => {
-      mocks.user.getMetadata.mockResolvedValue([]);
-      mocks.downloadRepository.downloadUserId.mockReturnValue(
-        downloadStream([
-          { id: 'asset-1', livePhotoVideoId: null, size: 5000 },
-          { id: 'asset-2', livePhotoVideoId: null, size: 100_000 },
-          { id: 'asset-3', livePhotoVideoId: null, size: 23_456 },
-          { id: 'asset-4', livePhotoVideoId: null, size: 123_000 },
-        ]),
-      );
-
-      await expect(
-        sut.getDownloadInfo(authStub.admin, {
-          userId: authStub.admin.user.id,
-          archiveSize: 30_000,
-        }),
-      ).resolves.toEqual({
-        totalSize: 251_456,
-        archives: [
-          { assetIds: ['asset-1', 'asset-2'], size: 105_000 },
-          { assetIds: ['asset-3', 'asset-4'], size: 146_456 },
-        ],
-      });
-    });
-
-    it('should include the video portion of a live photo', async () => {
-      const assetIds = ['asset-1', 'asset-2'];
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(assetIds));
-      mocks.user.getMetadata.mockResolvedValue([]);
-      mocks.downloadRepository.downloadAssetIds.mockReturnValue(
-        downloadStream([
-          { id: 'asset-1', livePhotoVideoId: 'asset-3', size: 5000 },
-          { id: 'asset-2', livePhotoVideoId: 'asset-4', size: 100_000 },
-        ]),
-      );
-      mocks.downloadRepository.downloadMotionAssetIds.mockReturnValue(
-        downloadStream([
-          { id: 'asset-3', livePhotoVideoId: null, size: 23_456, originalPath: '/path/to/file.mp4' },
-          { id: 'asset-4', livePhotoVideoId: null, size: 123_000, originalPath: '/path/to/file.mp4' },
-        ]),
-      );
-
-      await expect(sut.getDownloadInfo(authStub.admin, { assetIds, archiveSize: 30_000 })).resolves.toEqual({
-        totalSize: 251_456,
-        archives: [
-          { assetIds: ['asset-1', 'asset-2'], size: 105_000 },
-          { assetIds: ['asset-3', 'asset-4'], size: 146_456 },
-        ],
-      });
-    });
-
     it('should filter live-photo motion assets when NSFW hiding is active', async () => {
       const auth = { ...authStub.admin, hideNsfwAssets: true };
       const assetIds = ['asset-1'];
@@ -919,39 +614,10 @@ describe(DownloadService.name, () => {
         archives: [{ assetIds: ['asset-1', 'asset-2'], size: 28_456 }],
       });
     });
-
-    it('should skip the video portion of an android live photo by default', async () => {
-      const assetIds = ['asset-1'];
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(assetIds));
-      mocks.user.getMetadata.mockResolvedValue([]);
-      mocks.downloadRepository.downloadAssetIds.mockReturnValue(
-        downloadStream([{ id: 'asset-1', livePhotoVideoId: 'asset-3', size: 5000 }]),
-      );
-
-      mocks.downloadRepository.downloadMotionAssetIds.mockReturnValue(
-        downloadStream([
-          {
-            id: 'asset-2',
-            livePhotoVideoId: null,
-            size: 23_456,
-            originalPath: '/data/encoded-video/uuid-MP.mp4',
-          },
-        ]),
-      );
-
-      await expect(sut.getDownloadInfo(authStub.admin, { assetIds })).resolves.toEqual({
-        totalSize: 5000,
-        archives: [
-          {
-            assetIds: ['asset-1'],
-            size: 5000,
-          },
-        ],
-      });
-    });
-  });
-});
+  }
+  registerDownloadGroup('archive creation core behavior', buildDownloadArchiveCoreCases(ctx));
+  registerDownloadGroup('archive planning core behavior', buildDownloadInfoCoreCases(ctx));
+}
 
 it('reserves the portable manifest name and keeps original media names mapped to the ZIP', async () => {
   const { sut, mocks } = newTestService(DownloadService);
@@ -1225,3 +891,319 @@ describe('FL-826 download formats', () => {
     });
   });
 });
+
+type DownloadCtx = () => { service: InstanceType<typeof DownloadService>; deps: ServiceMocks };
+type SpecEntry = [string, () => unknown];
+
+function buildDownloadResponseFixture(): DownloadResponseDto {
+  return {
+    totalSize: 105_000,
+    archives: [{ assetIds: ['asset-1', 'asset-2'], size: 105_000 }],
+  };
+}
+
+function createZipMock() {
+  return {
+    addFile: vitest.fn(),
+    finalize: vitest.fn(),
+    stream: new Readable(),
+  };
+}
+
+function registerDownloadGroup(title: string, entries: SpecEntry[]) {
+  describe(title, registerEntries);
+  function registerEntries() {
+    for (const [label, fn] of entries) {
+      it(label, fn);
+    }
+  }
+}
+
+function buildDownloadArchiveCoreCases(ctx: DownloadCtx): SpecEntry[] {
+  const traversalCases = [
+    { raw: '../../../../tmp/pwn.jpg', sanitized: '........tmppwn.jpg' },
+    { raw: String.raw`C:\temp\abs3.jpg`, sanitized: 'Ctempabs3.jpg' },
+    { raw: 'a/../../b.jpg', sanitized: 'a....b.jpg' },
+    { raw: String.raw`..\..\win1.jpg`, sanitized: '....win1.jpg' },
+    { raw: '/etc/passwd', sanitized: 'etcpasswd' },
+    { raw: '..', sanitized: 'unnamed' },
+    { raw: '', sanitized: 'unnamed' },
+  ];
+  const collisionLabels = ['deduplicating colliding filenames', 'producing deterministic collision suffixes'];
+  return [
+    [
+      'instantiates cleanly',
+      () => {
+        expect(ctx().service).toBeDefined();
+      },
+    ],
+    [
+      'omits requested asset IDs that are missing from storage records',
+      async () => {
+        const { service, deps } = ctx();
+        const zip = createZipMock();
+        const existing = AssetFactory.create();
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([existing.id, 'missing-id']));
+        deps.asset.getForOriginals.mockResolvedValue([existing]);
+        deps.storage.createZipStream.mockReturnValue(zip);
+        await expect(
+          service.downloadArchive(authStub.admin, { assetIds: [existing.id, 'missing-id'] }),
+        ).resolves.toEqual({
+          stream: zip.stream,
+        });
+        expect(zip.addFile).toHaveBeenCalledTimes(1);
+        expect(zip.addFile).toHaveBeenNthCalledWith(1, existing.originalPath, existing.originalFileName);
+      },
+    ],
+    [
+      'warns and falls back to original paths when symlink resolution fails',
+      async () => {
+        const { service, deps } = ctx();
+        const zip = createZipMock();
+        const first = AssetFactory.create();
+        const second = AssetFactory.create();
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([first.id, second.id]));
+        deps.storage.realpath.mockRejectedValue(new Error('realpath unavailable'));
+        deps.asset.getForOriginals.mockResolvedValue([first, second]);
+        deps.storage.createZipStream.mockReturnValue(zip);
+        await expect(service.downloadArchive(authStub.admin, { assetIds: [first.id, second.id] })).resolves.toEqual({
+          stream: zip.stream,
+        });
+        expect(deps.logger.warn).toHaveBeenCalledTimes(2);
+        expect(zip.addFile).toHaveBeenCalledTimes(2);
+        expect(zip.addFile).toHaveBeenNthCalledWith(1, first.originalPath, first.originalFileName);
+        expect(zip.addFile).toHaveBeenNthCalledWith(2, second.originalPath, second.originalFileName);
+      },
+    ],
+    [
+      'streams a zip archive containing each requested original',
+      async () => {
+        const { service, deps } = ctx();
+        const zip = createZipMock();
+        const first = AssetFactory.create();
+        const second = AssetFactory.create();
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([first.id, second.id]));
+        deps.asset.getForOriginals.mockResolvedValue([first, second]);
+        deps.storage.createZipStream.mockReturnValue(zip);
+        await expect(service.downloadArchive(authStub.admin, { assetIds: [first.id, second.id] })).resolves.toEqual({
+          stream: zip.stream,
+        });
+        expect(zip.addFile).toHaveBeenCalledTimes(2);
+        expect(zip.addFile).toHaveBeenNthCalledWith(1, first.originalPath, first.originalFileName);
+        expect(zip.addFile).toHaveBeenNthCalledWith(2, second.originalPath, second.originalFileName);
+      },
+    ],
+    ...collisionLabels.map((label): SpecEntry => [
+      `adds +1 suffix when ${label}`,
+      async () => {
+        const { service, deps } = ctx();
+        const zip = createZipMock();
+        const first = AssetFactory.create({ originalFileName: 'IMG_123.jpg' });
+        const second = AssetFactory.create({ originalFileName: 'IMG_123.jpg' });
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([first.id, second.id]));
+        deps.asset.getForOriginals.mockResolvedValue([first, second]);
+        deps.storage.createZipStream.mockReturnValue(zip);
+        await expect(service.downloadArchive(authStub.admin, { assetIds: [first.id, second.id] })).resolves.toEqual({
+          stream: zip.stream,
+        });
+        expect(zip.addFile).toHaveBeenCalledTimes(2);
+        expect(zip.addFile).toHaveBeenNthCalledWith(1, '/data/library/IMG_123.jpg', 'IMG_123.jpg');
+        expect(zip.addFile).toHaveBeenNthCalledWith(2, '/data/library/IMG_123.jpg', 'IMG_123+1.jpg');
+      },
+    ]),
+    ...traversalCases.map(({ raw, sanitized }): SpecEntry => [
+      `sanitizes path traversal filename "${raw}" into "${sanitized}"`,
+      async () => {
+        const { service, deps } = ctx();
+        const zip = createZipMock();
+        const entry = AssetFactory.create({ originalFileName: raw, originalPath: '/data/library/safe.jpg' });
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([entry.id]));
+        deps.asset.getForOriginals.mockResolvedValue([entry]);
+        deps.storage.createZipStream.mockReturnValue(zip);
+        await expect(service.downloadArchive(authStub.admin, { assetIds: [entry.id] })).resolves.toEqual({
+          stream: zip.stream,
+        });
+        expect(zip.addFile).toHaveBeenCalledWith('/data/library/safe.jpg', sanitized);
+      },
+    ]),
+    [
+      'deduplicates collisions after stripping unsafe filename characters',
+      async () => {
+        const { service, deps } = ctx();
+        const zip = createZipMock();
+        const first = AssetFactory.create({
+          originalFileName: '../../../tmp/pwn.jpg',
+          originalPath: '/data/library/a.jpg',
+        });
+        const second = AssetFactory.create({
+          originalFileName: '../../../tmp/pwn.jpg',
+          originalPath: '/data/library/b.jpg',
+        });
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([first.id, second.id]));
+        deps.asset.getForOriginals.mockResolvedValue([first, second]);
+        deps.storage.createZipStream.mockReturnValue(zip);
+        await expect(service.downloadArchive(authStub.admin, { assetIds: [first.id, second.id] })).resolves.toEqual({
+          stream: zip.stream,
+        });
+        expect(zip.addFile).toHaveBeenCalledTimes(2);
+        expect(zip.addFile).toHaveBeenNthCalledWith(1, '/data/library/a.jpg', '......tmppwn.jpg');
+        expect(zip.addFile).toHaveBeenNthCalledWith(2, '/data/library/b.jpg', '......tmppwn+1.jpg');
+      },
+    ],
+    [
+      'passes the resolved realpath for symlinked originals into the zip',
+      async () => {
+        const { service, deps } = ctx();
+        const zip = createZipMock();
+        const entry = AssetFactory.create({ originalPath: '/path/to/symlink.jpg' });
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([entry.id]));
+        deps.asset.getForOriginals.mockResolvedValue([entry]);
+        deps.storage.realpath.mockResolvedValue('/path/to/realpath.jpg');
+        deps.storage.createZipStream.mockReturnValue(zip);
+        await expect(service.downloadArchive(authStub.admin, { assetIds: [entry.id] })).resolves.toEqual({
+          stream: zip.stream,
+        });
+        expect(zip.addFile).toHaveBeenCalledWith('/path/to/realpath.jpg', entry.originalFileName);
+      },
+    ],
+  ];
+}
+
+function buildDownloadInfoCoreCases(ctx: DownloadCtx): SpecEntry[] {
+  return [
+    [
+      'rejects an empty query DTO with BadRequestException',
+      async () => {
+        await expect(ctx().service.getDownloadInfo(authStub.admin, {})).rejects.toBeInstanceOf(BadRequestException);
+      },
+    ],
+    [
+      'plans archives for an explicit assetIds selection',
+      async () => {
+        const { service, deps } = ctx();
+        const ids = ['asset-1', 'asset-2'];
+        deps.user.getMetadata.mockResolvedValue([]);
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set(ids));
+        deps.downloadRepository.downloadAssetIds.mockReturnValue(
+          downloadStream([
+            { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
+            { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
+          ]),
+        );
+        await expect(service.getDownloadInfo(authStub.admin, { assetIds: ids })).resolves.toEqual(downloadResponse);
+        expect(deps.downloadRepository.downloadAssetIds).toHaveBeenCalledWith(['asset-1', 'asset-2']);
+      },
+    ],
+    [
+      'plans archives for an accessible albumId',
+      async () => {
+        const { service, deps } = ctx();
+        deps.user.getMetadata.mockResolvedValue([]);
+        deps.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1']));
+        deps.downloadRepository.downloadAlbumId.mockReturnValue(
+          downloadStream([
+            { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
+            { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
+          ]),
+        );
+        await expect(service.getDownloadInfo(authStub.admin, { albumId: 'album-1' })).resolves.toEqual(
+          downloadResponse,
+        );
+        expect(deps.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['album-1']));
+        expect(deps.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
+          othersRulesViewerId: authStub.admin.user.id,
+        });
+      },
+    ],
+    [
+      'plans archives for a user timeline (userId)',
+      async () => {
+        const { service, deps } = ctx();
+        deps.user.getMetadata.mockResolvedValue([]);
+        deps.downloadRepository.downloadUserId.mockReturnValue(
+          downloadStream([
+            { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
+            { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
+          ]),
+        );
+        await expect(service.getDownloadInfo(authStub.admin, { userId: authStub.admin.user.id })).resolves.toEqual(
+          downloadResponse,
+        );
+        expect(deps.downloadRepository.downloadUserId).toHaveBeenCalledWith(authStub.admin.user.id);
+      },
+    ],
+    [
+      'partitions items across multiple archives according to archiveSize',
+      async () => {
+        const { service, deps } = ctx();
+        deps.user.getMetadata.mockResolvedValue([]);
+        deps.downloadRepository.downloadUserId.mockReturnValue(
+          downloadStream([
+            { id: 'asset-1', livePhotoVideoId: null, size: 5000 },
+            { id: 'asset-2', livePhotoVideoId: null, size: 100_000 },
+            { id: 'asset-3', livePhotoVideoId: null, size: 23_456 },
+            { id: 'asset-4', livePhotoVideoId: null, size: 123_000 },
+          ]),
+        );
+        await expect(
+          service.getDownloadInfo(authStub.admin, { userId: authStub.admin.user.id, archiveSize: 30_000 }),
+        ).resolves.toEqual({
+          totalSize: 251_456,
+          archives: [
+            { assetIds: ['asset-1', 'asset-2'], size: 105_000 },
+            { assetIds: ['asset-3', 'asset-4'], size: 146_456 },
+          ],
+        });
+      },
+    ],
+    [
+      'appends live-photo motion videos to archive groups',
+      async () => {
+        const { service, deps } = ctx();
+        const ids = ['asset-1', 'asset-2'];
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set(ids));
+        deps.user.getMetadata.mockResolvedValue([]);
+        deps.downloadRepository.downloadAssetIds.mockReturnValue(
+          downloadStream([
+            { id: 'asset-1', livePhotoVideoId: 'asset-3', size: 5000 },
+            { id: 'asset-2', livePhotoVideoId: 'asset-4', size: 100_000 },
+          ]),
+        );
+        deps.downloadRepository.downloadMotionAssetIds.mockReturnValue(
+          downloadStream([
+            { id: 'asset-3', livePhotoVideoId: null, size: 23_456, originalPath: '/path/to/file.mp4' },
+            { id: 'asset-4', livePhotoVideoId: null, size: 123_000, originalPath: '/path/to/file.mp4' },
+          ]),
+        );
+        await expect(service.getDownloadInfo(authStub.admin, { assetIds: ids, archiveSize: 30_000 })).resolves.toEqual({
+          totalSize: 251_456,
+          archives: [
+            { assetIds: ['asset-1', 'asset-2'], size: 105_000 },
+            { assetIds: ['asset-3', 'asset-4'], size: 146_456 },
+          ],
+        });
+      },
+    ],
+    [
+      'excludes embedded Android motion videos by default',
+      async () => {
+        const { service, deps } = ctx();
+        const ids = ['asset-1'];
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set(ids));
+        deps.user.getMetadata.mockResolvedValue([]);
+        deps.downloadRepository.downloadAssetIds.mockReturnValue(
+          downloadStream([{ id: 'asset-1', livePhotoVideoId: 'asset-3', size: 5000 }]),
+        );
+        deps.downloadRepository.downloadMotionAssetIds.mockReturnValue(
+          downloadStream([
+            { id: 'asset-2', livePhotoVideoId: null, size: 23_456, originalPath: '/data/encoded-video/uuid-MP.mp4' },
+          ]),
+        );
+        await expect(service.getDownloadInfo(authStub.admin, { assetIds: ids })).resolves.toEqual({
+          totalSize: 5000,
+          archives: [{ assetIds: ['asset-1'], size: 5000 }],
+        });
+      },
+    ],
+  ];
+}

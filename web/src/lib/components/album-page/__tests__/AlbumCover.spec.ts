@@ -1,42 +1,56 @@
-import { render } from '@testing-library/svelte';
-import AlbumCover from '$lib/components/album-page/AlbumCover.svelte';
-import { getAssetMediaUrl } from '$lib/utils';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { render as mountComponent } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AlbumCoverComponent from '$lib/components/album-page/AlbumCover.svelte';
+import { getAssetMediaUrl as resolveAssetMediaUrl } from '$lib/utils';
+import { albumFactory as buildAlbum } from '@test-data/factories/album-factory';
 
-vi.mock('$lib/utils');
+vi.mock('$lib/utils', () => ({ getAssetMediaUrl: vi.fn() }));
 
-describe('AlbumCover component', () => {
-  it('renders an image when the album has a thumbnail', () => {
-    vi.mocked(getAssetMediaUrl).mockReturnValue('/asdf');
-    const component = render(AlbumCover, {
-      album: albumFactory.build({
-        albumName: 'someName',
-        albumThumbnailAssetId: '123',
-      }),
-      preload: false,
-      class: 'text',
-    });
-    const img = component.getByTestId('album-image') as HTMLImageElement;
-    expect(img.alt).toBe('someName');
-    expect(img.getAttribute('loading')).toBe('lazy');
-    expect(img.className).toBe('size-full rounded-xl object-cover aspect-square text');
-    expect(img.getAttribute('src')).toBe('/asdf');
-    expect(getAssetMediaUrl).toHaveBeenCalledWith({ id: '123' });
-  });
+const BASE_COVER_CLASSES = 'size-full rounded-xl object-cover aspect-square';
 
-  it('renders an image when the album has no thumbnail', () => {
-    const component = render(AlbumCover, {
-      album: albumFactory.build({
-        albumName: '',
-        albumThumbnailAssetId: null,
-      }),
-      preload: true,
-      class: 'asdf',
-    });
-    const img = component.getByTestId('album-image') as HTMLImageElement;
-    expect(img.alt).toBe('unnamed_album');
-    expect(img.getAttribute('loading')).toBe('eager');
-    expect(img.className).toBe('size-full rounded-xl object-cover aspect-square asdf');
-    expect(img.getAttribute('src')).toStrictEqual(expect.any(String));
-  });
-});
+const resetMediaUrlMock = () => {
+  vi.mocked(resolveAssetMediaUrl).mockReset();
+};
+
+function renderCoverImage(album: ReturnType<typeof buildAlbum.build>, preload: boolean, className: string) {
+  const view = mountComponent(AlbumCoverComponent, { album, preload, class: className });
+
+  return view.getByTestId('album-image') as HTMLImageElement;
+}
+
+function verifyThumbnailCover() {
+  vi.mocked(resolveAssetMediaUrl).mockReturnValue('/thumb/123');
+
+  const album = buildAlbum.build({ albumName: 'Mountain Views', albumThumbnailAssetId: 'asset-123' });
+
+  const coverImg = renderCoverImage(album, false, 'custom-cover');
+
+  expect(coverImg.alt).toBe('Mountain Views');
+  expect(coverImg.getAttribute('loading')).toBe('lazy');
+  expect(coverImg.className).toBe(`${BASE_COVER_CLASSES} custom-cover`);
+  expect(coverImg.getAttribute('src')).toBe('/thumb/123');
+
+  expect(resolveAssetMediaUrl).toHaveBeenCalledWith({ id: 'asset-123' });
+}
+
+function verifyFallbackCover() {
+  const album = buildAlbum.build({ albumName: '', albumThumbnailAssetId: null });
+
+  const coverImg = renderCoverImage(album, true, 'fallback-cover');
+
+  expect(coverImg.alt).toBe('unnamed_album');
+  expect(coverImg.getAttribute('loading')).toBe('eager');
+  expect(coverImg.className).toBe(`${BASE_COVER_CLASSES} fallback-cover`);
+
+  expect(coverImg.getAttribute('src')).toStrictEqual(expect.any(String));
+}
+
+function albumCoverSuite() {
+  beforeEach(resetMediaUrlMock);
+
+  it('resolves the thumbnail media URL and lazy-loads when a thumbnail exists', verifyThumbnailCover);
+
+  it('uses the unnamed album alt fallback and eager loading when preloaded without a thumbnail', verifyFallbackCover);
+}
+
+describe('AlbumCover', albumCoverSuite);

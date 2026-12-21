@@ -1,18 +1,18 @@
 <script lang="ts" module>
-  import { placeNames } from '$lib/utils/place-names';
   import { locale } from '$lib/stores/preferences.store';
+  import { placeNames } from '$lib/utils/place-names';
   import { setWorkerUrl } from 'maplibre-gl';
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
-  // FC-69: the Frameleaf tile host serves plain Z/X/Y vector tiles, so no pmtiles:// protocol is registered.
   setWorkerUrl(workerUrl);
 </script>
 
 <script lang="ts">
   import { afterNavigate } from '$app/navigation';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { getAssetMediaUrl, handlePromiseError } from '$lib/utils';
-  import { type MapMarkerResponseDto } from '@frameleaf/sdk';
+  import type { MapMarkerResponseDto } from '@frameleaf/sdk';
   import { Alert, Container, Icon, Text, Theme, themeManager } from '@frameleaf/ui';
   import { mdiMap, mdiMapMarker } from '@mdi/js';
   import type { Feature, GeoJsonProperties, Geometry, Point } from 'geojson';
@@ -23,11 +23,10 @@
     Marker,
     type GeoJSONSource,
     type LngLatLike,
-    type Map,
+    type Map as MapLibreInstance,
     type MapMouseEvent,
   } from 'maplibre-gl';
-  import { onDestroy, untrack } from 'svelte';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import {
     AttributionControl,
@@ -43,19 +42,10 @@
     ScaleControl,
   } from 'svelte-maplibre';
 
-  const markerName = (place: { shownCity?: string | null; shownCountry?: string | null } | null) =>
-    place?.shownCity && place.shownCountry
-      ? $t('map_marker_for_image', { values: { city: place.shownCity, country: place.shownCountry } })
-      : $t('map_marker_with_image');
-
-  /**
-   * The small embedded map (asset detail, location pickers, a shared space's places, an album's
-   * public map). It always draws the markers it is given; the Map screen is `MapScreen`.
-   */
   interface Props {
     mapMarkers?: MapMarkerResponseDto[];
     zoom?: number | undefined;
-    /** A new `center` moves the map without taking it back to `zoom`, which is then only where it opens. */
+    /** Keeps the current zoom level when `center` updates instead of resetting to `zoom`. */
     keepZoom?: boolean;
     center?: LngLatLike | undefined;
     simplified?: boolean;
@@ -64,11 +54,11 @@
     onOpenInMapView?: (() => Promise<void> | void) | undefined;
     onSelect?: (assetIds: string[]) => void;
     onClickPoint?: ({ lat, lng }: { lat: number; lng: number }) => void;
-    popup?: import('svelte').Snippet<[{ marker: MapMarkerResponseDto }]>;
+    popup?: Snippet<[{ marker: MapMarkerResponseDto }]>;
     rounded?: boolean;
     showSimpleControls?: boolean;
     autoFitBounds?: boolean;
-    /** Called after the view settles from a pan or zoom, so a caller can re-read `contains`. */
+    /** Invoked after a pan or zoom settles so callers can re-evaluate visible bounds. */
     onViewChange?: () => void;
   }
 
@@ -90,187 +80,196 @@
     onViewChange,
   }: Props = $props();
 
-  // Calculate initial bounds from markers once during initialization
-  const initialBounds = (() => {
-    if (!autoFitBounds || center || zoom !== undefined || mapMarkers.length === 0) {
-      return undefined;
-    }
-
-    const bounds = new LngLatBounds();
-    for (const marker of mapMarkers) {
-      bounds.extend([marker.lon, marker.lat]);
-    }
-    return bounds;
-  })();
-
-  let map: Map | undefined = $state();
-  let marker: Marker | null = null;
-  let alive = true;
-  let selectionRequest = 0;
-  const selectionSource = $derived({ map, mapMarkers });
-  onDestroy(() => {
-    alive = false;
-  });
-  const mapTheme = $derived(themeManager.value);
-  const styleUrl = $derived(
-    mapTheme === Theme.Dark ? serverConfigManager.value.mapDarkStyleUrl : serverConfigManager.value.mapLightStyleUrl,
-  );
-
-  export function addClipMapMarker(lng: number, lat: number) {
-    if (!map) {
-      return;
-    }
-
-    if (marker) {
-      marker.remove();
-    }
-
-    center = { lng, lat };
-    marker = new Marker().setLngLat([lng, lat]).addTo(map);
-  }
-
-  export function zoomIn() {
-    map?.zoomIn();
-  }
-
-  export function zoomOut() {
-    map?.zoomOut();
-  }
-
-  export function centerOn(lng: number, lat: number, zoom?: number) {
-    map?.easeTo({ center: [lng, lat], ...(zoom !== undefined && { zoom }) });
-  }
-
-  export function getCenter(): { lng: number; lat: number } | undefined {
-    const current = map?.getCenter();
-    return current ? { lng: current.lng, lat: current.lat } : undefined;
-  }
-
-  /** Whether a point is inside the visible view; true before the map has loaded. */
-  export function contains(lng: number, lat: number) {
-    return map ? map.getBounds().contains([lng, lat]) : true;
-  }
-
-  function handleAssetClick(assetId: string, map: Map | null) {
-    if (!alive || !map || map !== selectionSource.map) {
-      return;
-    }
-    selectionRequest++;
-    onSelect([assetId]);
-  }
-
-  async function handleClusterClick(clusterId: number, map: Map | null) {
-    if (!alive || !map || map !== selectionSource.map) {
-      return;
-    }
-
-    const request = ++selectionRequest;
-    const owner = selectionSource;
-    const isCurrentSession = authManager.captureSession();
-    const mapSource = map.getSource('geojson') as GeoJSONSource;
-    const leaves = await mapSource.getClusterLeaves(clusterId, 10_000, 0);
-    if (
-      !alive ||
-      request !== selectionRequest ||
-      owner !== selectionSource ||
-      !isCurrentSession() ||
-      map.getSource('geojson') !== mapSource
-    ) {
-      return;
-    }
-    const ids = leaves.map((leaf) => leaf.properties?.id as string);
-    onSelect(ids);
-  }
-
-  function handleMapClick(event: MapMouseEvent) {
-    if (!clickable) {
-      return;
-    }
-
-    const { lng, lat } = event.lngLat;
-    onClickPoint({ lng, lat });
-
-    if (marker) {
-      marker.remove();
-    }
-
-    if (map) {
-      marker = new Marker().setLngLat([lng, lat]).addTo(map);
-    }
-  }
-
-  type FeaturePoint = Feature<
+  type MarkerFeature = Feature<
     Point,
     {
       id: string;
       city: string | null;
       state: string | null;
       country: string | null;
-      /** FL-987: the city and country to show, in the viewer's language when translated */
       shownCity: string | null;
       shownCountry: string | null;
     }
   >;
 
-  const asFeature = (marker: MapMarkerResponseDto): FeaturePoint => {
+  const CLUSTER_LEAF_LIMIT = 10_000;
+
+  const computeInitialBounds = (markers: MapMarkerResponseDto[]): LngLatBounds | undefined => {
+    if (!autoFitBounds || center || zoom !== undefined || markers.length === 0) {
+      return undefined;
+    }
+    const bounds = new LngLatBounds();
+    for (const item of markers) {
+      bounds.extend([item.lon, item.lat]);
+    }
+    return bounds;
+  };
+
+  const initialBounds = computeInitialBounds(untrack(() => mapMarkers));
+
+  let mapInstance = $state<MapLibreInstance | undefined>();
+  let droppedPin: Marker | null = null;
+  let mounted = true;
+  let selectionSeq = 0;
+
+  const selectionEpoch = $derived({ map: mapInstance, markers: mapMarkers });
+  const activeStyleUrl = $derived(
+    themeManager.value === Theme.Dark
+      ? serverConfigManager.value.mapDarkStyleUrl
+      : serverConfigManager.value.mapLightStyleUrl,
+  );
+
+  const markerAriaLabel = (props: { shownCity?: string | null; shownCountry?: string | null } | null) =>
+    props?.shownCity && props.shownCountry
+      ? $t('map_marker_for_image', { values: { city: props.shownCity, country: props.shownCountry } })
+      : $t('map_marker_with_image');
+
+  const toGeoFeature = (item: MapMarkerResponseDto): MarkerFeature => {
+    const localized = placeNames(item);
     return {
       type: 'Feature',
-      geometry: { type: 'Point', coordinates: [marker.lon, marker.lat] },
+      geometry: { type: 'Point', coordinates: [item.lon, item.lat] },
       properties: {
-        id: marker.id,
-        city: marker.city,
-        state: marker.state,
-        country: marker.country,
-        shownCity: placeNames(marker).city,
-        shownCountry: placeNames(marker).country,
+        id: item.id,
+        city: item.city,
+        state: item.state,
+        country: item.country,
+        shownCity: localized.city,
+        shownCountry: localized.country,
       },
     };
   };
 
-  const asMarker = (feature: Feature<Geometry, GeoJsonProperties>): MapMarkerResponseDto => {
-    const featurePoint = feature as FeaturePoint;
-    const coords = LngLat.convert(featurePoint.geometry.coordinates as [number, number]);
+  const fromGeoFeature = (feature: Feature<Geometry, GeoJsonProperties>): MapMarkerResponseDto => {
+    const point = feature as MarkerFeature;
+    const coord = LngLat.convert(point.geometry.coordinates as [number, number]);
     return {
-      lat: coords.lat,
-      lon: coords.lng,
-      id: featurePoint.properties.id,
-      city: featurePoint.properties.city,
-      state: featurePoint.properties.state,
-      country: featurePoint.properties.country,
+      lat: coord.lat,
+      lon: coord.lng,
+      id: point.properties.id,
+      city: point.properties.city,
+      state: point.properties.state,
+      country: point.properties.country,
     };
   };
 
-  afterNavigate(() => {
-    if (!map) {
+  const geoJsonData = $derived({
+    type: 'FeatureCollection' as const,
+    features: mapMarkers.map((item) => toGeoFeature(item)),
+  });
+
+  export function addClipMapMarker(lng: number, lat: number) {
+    if (!mapInstance) {
+      return;
+    }
+    droppedPin?.remove();
+    center = { lng, lat };
+    droppedPin = new Marker().setLngLat([lng, lat]).addTo(mapInstance);
+  }
+
+  export function zoomIn() {
+    mapInstance?.zoomIn();
+  }
+
+  export function zoomOut() {
+    mapInstance?.zoomOut();
+  }
+
+  export function centerOn(lng: number, lat: number, targetZoom?: number) {
+    mapInstance?.easeTo({ center: [lng, lat], ...(targetZoom !== undefined && { zoom: targetZoom }) });
+  }
+
+  export function getCenter(): { lng: number; lat: number } | undefined {
+    const current = mapInstance?.getCenter();
+    return current ? { lng: current.lng, lat: current.lat } : undefined;
+  }
+
+  /** Reports whether a coordinate falls inside the visible map bounds (true prior to load). */
+  export function contains(lng: number, lat: number) {
+    return mapInstance ? mapInstance.getBounds().contains([lng, lat]) : true;
+  }
+
+  const selectSingleAsset = (assetId: string, sourceMap: MapLibreInstance | null) => {
+    if (!mounted || !sourceMap || sourceMap !== selectionEpoch.map) {
+      return;
+    }
+    selectionSeq += 1;
+    onSelect([assetId]);
+  };
+
+  const selectCluster = async (clusterId: number, sourceMap: MapLibreInstance | null) => {
+    if (!mounted || !sourceMap || sourceMap !== selectionEpoch.map) {
       return;
     }
 
-    map.resize();
+    const requestId = ++selectionSeq;
+    const epochSnapshot = selectionEpoch;
+    const isSessionValid = authManager.captureSession();
+    const geoSource = sourceMap.getSource('geojson') as GeoJSONSource;
+    const leaves = await geoSource.getClusterLeaves(clusterId, CLUSTER_LEAF_LIMIT, 0);
+
+    if (
+      !mounted ||
+      requestId !== selectionSeq ||
+      epochSnapshot !== selectionEpoch ||
+      !isSessionValid() ||
+      sourceMap.getSource('geojson') !== geoSource
+    ) {
+      return;
+    }
+
+    onSelect(leaves.map((leaf) => leaf.properties?.id as string));
+  };
+
+  const handleCanvasClick = (event: MapMouseEvent) => {
+    if (!clickable) {
+      return;
+    }
+    const { lng, lat } = event.lngLat;
+    onClickPoint({ lng, lat });
+    droppedPin?.remove();
+    if (mapInstance) {
+      droppedPin = new Marker().setLngLat([lng, lat]).addTo(mapInstance);
+    }
+  };
+
+  const handleMapLoad = (loadedMap: MapLibreInstance) => {
+    loadedMap.setMaxZoom(18);
+    loadedMap.on('click', handleCanvasClick);
+    loadedMap.on('moveend', () => onViewChange?.());
+    if (!simplified) {
+      loadedMap.addControl(new GlobeControl(), 'top-left');
+    }
+  };
+
+  afterNavigate(() => {
+    mapInstance?.resize();
   });
 
   $effect(() => {
-    map?.setStyle(styleUrl, {
-      transformStyle: (previousStyle, nextStyle) => {
-        if (previousStyle) {
-          // Preserves the custom map markers from the previous style when the theme is switched
-          // Required until https://github.com/dimfeld/svelte-maplibre/issues/146 is fixed
-          const customLayers = previousStyle.layers.filter((l) => l.type === 'fill' && l.source === 'geojson');
-          const layers = nextStyle.layers.concat(customLayers);
-          const sources = nextStyle.sources;
+    return () => {
+      mounted = false;
+    };
+  });
 
-          for (const [key, value] of Object.entries(previousStyle.sources || {})) {
-            if (key.startsWith('geojson')) {
-              sources[key] = value;
-            }
-          }
-
-          return {
-            ...nextStyle,
-            sources,
-            layers,
-          };
+  $effect(() => {
+    mapInstance?.setStyle(activeStyleUrl, {
+      transformStyle: (prevStyle, nextStyle) => {
+        if (!prevStyle) {
+          return nextStyle;
         }
-        return nextStyle;
+        const preservedLayers = prevStyle.layers.filter((layer) => layer.type === 'fill' && layer.source === 'geojson');
+        const mergedSources = { ...nextStyle.sources };
+        for (const [sourceKey, sourceDef] of Object.entries(prevStyle.sources || {})) {
+          if (sourceKey.startsWith('geojson')) {
+            mergedSources[sourceKey] = sourceDef;
+          }
+        }
+        return {
+          ...nextStyle,
+          sources: mergedSources,
+          layers: [...nextStyle.layers, ...preservedLayers],
+        };
       },
     });
   });
@@ -279,36 +278,26 @@
     if (!center || !zoom) {
       return;
     }
-
-    untrack(() => map?.jumpTo(keepZoom ? { center } : { center, zoom }));
+    untrack(() => mapInstance?.jumpTo(keepZoom ? { center } : { center, zoom }));
   });
 </script>
 
 <svelte:boundary>
-  <!--  We handle style loading ourselves so we set style blank here -->
   <MapLibre
     style=""
-    class="h-full {rounded ? 'rounded-2xl' : 'rounded-none'}"
+    class={`h-full ${rounded ? 'rounded-2xl' : 'rounded-none'}`}
     {zoom}
     {center}
     bounds={initialBounds}
     fitBoundsOptions={{ padding: 50, maxZoom: 15 }}
     attributionControl={false}
     diffStyleUpdates={true}
-    onload={(event: Map) => {
-      event.setMaxZoom(18);
-      event.on('click', handleMapClick);
-      event.on('moveend', () => onViewChange?.());
-      if (!simplified) {
-        event.addControl(new GlobeControl(), 'top-left');
-      }
-    }}
-    bind:map
+    onload={handleMapLoad}
+    bind:map={mapInstance}
   >
-    {#snippet children({ map }: { map: Map })}
+    {#snippet children({ map }: { map: MapLibreInstance })}
       {#if showSimpleControls}
         <NavigationControl position="top-left" showCompass={!simplified} />
-
         {#if !simplified}
           <GeolocateControl position="top-left" />
           <ScaleControl />
@@ -326,33 +315,27 @@
         </Control>
       {/if}
 
-      <GeoJSON
-        data={{
-          type: 'FeatureCollection',
-          features: mapMarkers.map((marker) => asFeature(marker)),
-        }}
-        id="geojson"
-        cluster={{ radius: 35, maxZoom: 18 }}
-      >
+      <GeoJSON id="geojson" data={geoJsonData} cluster={{ radius: 35, maxZoom: 18 }}>
         <MarkerLayer
           applyToClusters
           asButton
-          onclick={(event) => handlePromiseError(handleClusterClick(event.feature.properties?.cluster_id, map))}
+          onclick={(event) => handlePromiseError(selectCluster(event.feature.properties?.cluster_id, map))}
         >
           {#snippet children({ feature })}
             <div
-              class="flex size-10 items-center justify-center rounded-full bg-immich-primary font-bold text-white tabular-nums opacity-90 shadow-lg transition-all duration-200 hover:bg-immich-dark-primary hover:text-immich-dark-bg"
+              class="flex size-10 items-center justify-center rounded-full bg-primary font-bold text-white tabular-nums opacity-90 shadow-lg transition-all duration-200 hover:bg-primary-400 hover:text-gray-950"
             >
               {feature.properties?.point_count?.toLocaleString($locale)}
             </div>
           {/snippet}
         </MarkerLayer>
+
         <MarkerLayer
           applyToClusters={false}
           asButton
           onclick={(event) => {
             if (!popup) {
-              handleAssetClick(event.feature.properties?.id, map);
+              selectSingleAsset(event.feature.properties?.id, map);
             }
           }}
         >
@@ -361,19 +344,19 @@
               <Icon
                 icon={mdiMapMarker}
                 size="50px"
-                title={markerName(feature.properties)}
+                title={markerAriaLabel(feature.properties)}
                 class="translate-y-[calc(5px-50%)] text-primary"
               />
             {:else}
               <img
                 src={getAssetMediaUrl({ id: feature.properties?.id })}
-                class="size-15 rounded-full border-2 border-immich-primary bg-immich-primary object-cover shadow-lg transition-all duration-200 hover:scale-150 hover:border-immich-dark-primary"
-                alt={markerName(feature.properties)}
+                class="size-15 rounded-full border-2 border-primary bg-primary object-cover shadow-lg transition-all duration-200 hover:scale-150 hover:border-primary-400"
+                alt={markerAriaLabel(feature.properties)}
               />
             {/if}
             {#if popup}
               <Popup offset={[0, -30]} openOn="click" closeOnClickOutside>
-                {@render popup({ marker: asMarker(feature) })}
+                {@render popup({ marker: fromGeoFeature(feature) })}
               </Popup>
             {/if}
           {/snippet}

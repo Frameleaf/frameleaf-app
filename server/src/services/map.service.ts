@@ -13,83 +13,82 @@ import { MAP_SINGLES_LIMIT, type MapArea, type MapMarkerSearchOptions } from 'sr
 import { BaseService } from 'src/services/base.service.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 
-/** FL-1214: a library with at most this many located items is sent whole, and the browser groups it. */
+/** Libraries at or below this count of geotagged items are returned complete for client-side grouping. */
 export const MAP_COMPLETE_LIMIT = 20_000;
 
-/** Without an area the whole world is grouped, never finer than this zoom level (about 16k cells). */
+/** Maximum zoom granularity used when clustering without a bounding viewport. */
 export const MAP_WORLD_MAX_ZOOM = 4;
 
-/** All four edges, or no area (the whole world). */
-const areaOf = ({ west, south, east, north }: Partial<MapArea>): MapArea | undefined =>
-  west === undefined || south === undefined || east === undefined || north === undefined
-    ? undefined
-    : { west, south, east, north };
+const resolveBoundingArea = ({ west, south, east, north }: Partial<MapArea>): MapArea | undefined => {
+  if (west === undefined || south === undefined || east === undefined || north === undefined) {
+    return undefined;
+  }
+  return { west, south, east, north };
+};
 
 @Injectable()
 export class MapService extends BaseService {
   async getMapMarkers(auth: AuthDto, dto: MapMarkerListDto): Promise<MapMarkerResponseDto[]> {
-    const { west, south, east, north, skip, take, ...filters } = dto;
-    const { albumIds, options } = await this.libraryOptions(auth, filters);
-    const markers = await this.mapRepository.getMapMarkers(auth.user.id, [auth.user.id], albumIds, {
-      ...options,
-      area: areaOf({ west, south, east, north }),
+    const { west, south, east, north, skip, take, ...filterFields } = dto;
+    const { albumIds, searchOptions } = await this.buildQueryScope(auth, filterFields);
+    const area = resolveBoundingArea({ west, south, east, north });
+    const rows = await this.mapRepository.getMapMarkers(auth.user.id, [auth.user.id], albumIds, {
+      ...searchOptions,
+      area,
       skip,
       take,
     });
-    return this.localizeMarkerPlaces(auth, markers);
+    return this.localizeMarkerPlaces(auth, rows);
   }
 
-  /**
-   * FL-1214: one view of the map. Asked without an area, a library of at most `MAP_COMPLETE_LIMIT`
-   * located items comes whole (`complete`), as `getMapMarkers` would send it; otherwise the clusters and
-   * single items in the area at the requested zoom.
-   */
+  /** Returns either the complete geotagged set (unbounded small libraries) or viewport clusters and singles. */
   async getMapClusters(auth: AuthDto, dto: MapClusterDto): Promise<MapClusterListResponseDto> {
-    const { west, south, east, north, zoom, ...filters } = dto;
-    const { albumIds, options } = await this.libraryOptions(auth, filters);
-    const area = areaOf({ west, south, east, north });
-    const result = await this.mapRepository.getMapClusters(
+    const { west, south, east, north, zoom, ...filterFields } = dto;
+    const { albumIds, searchOptions } = await this.buildQueryScope(auth, filterFields);
+    const area = resolveBoundingArea({ west, south, east, north });
+    const effectiveZoom = area ? zoom : Math.min(zoom, MAP_WORLD_MAX_ZOOM);
+    const singlesThreshold = area ? MAP_SINGLES_LIMIT : MAP_COMPLETE_LIMIT;
+
+    const clusterData = await this.mapRepository.getMapClusters(
       auth.user.id,
       [auth.user.id],
       albumIds,
-      area ? zoom : Math.min(zoom, MAP_WORLD_MAX_ZOOM),
-      area ? MAP_SINGLES_LIMIT : MAP_COMPLETE_LIMIT,
-      { ...options, area },
+      effectiveZoom,
+      singlesThreshold,
+      { ...searchOptions, area },
     );
-    await this.localizeMarkerPlaces(auth, [...result.markers, ...result.clusters]);
-    return { ...result, complete: !area && result.total <= MAP_COMPLETE_LIMIT };
+
+    await this.localizeMarkerPlaces(auth, [...clusterData.markers, ...clusterData.clusters]);
+    const isComplete = !area && clusterData.total <= MAP_COMPLETE_LIMIT;
+    return { ...clusterData, complete: isComplete };
   }
 
-  private async libraryOptions(auth: AuthDto, dto: MapMarkerDto) {
-    // FL-326 (spec §4.8): the map holds only the viewer's rows; what partners share arrives as copies
-    const albumIds = dto.withSharedAlbums ? await this.albumRepository.getAllIds(auth.user.id) : [];
-    const options: MapMarkerSearchOptions = {
-      ...dto,
-      ...getHiddenContentQueryOptions(auth),
-      // FL-446: a shared album never places another member's item that matches its owner's Locked rules
-      ...(albumIds.length > 0 && getOthersRulesQueryOptions(auth)),
-    };
-    return { albumIds, options };
-  }
-
-  /**
-   * FL-51: the settings sheet's counts. Archived and unlocated items are the viewer's own. Hidden and
-   * Locked content follows the session, as for the markers. FL-326: partners' items are the viewer's own
-   * copies now, so the partner count is always 0 (kept for older clients).
-   */
+  /** Computes map filter statistics (archived, partner, unlocated) scoped to the viewer session. */
   async getMapStatistics(auth: AuthDto, options: MapMarkerDto): Promise<MapStatisticsResponseDto> {
+    const visibility = getHiddenContentQueryOptions(auth);
     return this.mapRepository.getMapStatistics(auth.user.id, [], {
       isFavorite: options.isFavorite,
       fileCreatedAfter: options.fileCreatedAfter,
       fileCreatedBefore: options.fileCreatedBefore,
-      ...getHiddenContentQueryOptions(auth),
+      ...visibility,
     });
   }
 
   async reverseGeocode(dto: MapReverseGeocodeDto) {
-    const { lat: latitude, lon: longitude } = dto;
-    // eventually this should probably return an array of results
-    const result = await this.mapRepository.reverseGeocode({ latitude, longitude });
-    return result ? [result] : [];
+    const place = await this.mapRepository.reverseGeocode({
+      latitude: dto.lat,
+      longitude: dto.lon,
+    });
+    return place ? [place] : [];
+  }
+
+  private async buildQueryScope(auth: AuthDto, filters: MapMarkerDto) {
+    const albumIds = filters.withSharedAlbums ? await this.albumRepository.getAllIds(auth.user.id) : [];
+    const searchOptions: MapMarkerSearchOptions = {
+      ...filters,
+      ...getHiddenContentQueryOptions(auth),
+      ...(albumIds.length > 0 && getOthersRulesQueryOptions(auth)),
+    };
+    return { albumIds, searchOptions };
   }
 }

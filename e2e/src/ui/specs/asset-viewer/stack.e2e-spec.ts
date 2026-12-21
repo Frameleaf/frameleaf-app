@@ -1,84 +1,68 @@
 import { faker } from '@faker-js/faker';
-import type { AssetResponseDto } from '@frameleaf/sdk';
+import type { AssetResponseDto, TagResponseDto } from '@frameleaf/sdk';
 import { expect, test } from '@playwright/test';
 import { toAssetResponseDto } from 'src/ui/generators/timeline.js';
 import {
   createMockStack,
   createMockStackAsset,
-  MockStack,
+  type MockStack,
   setupBrokenAssetMockApiRoutes,
 } from 'src/ui/mock-network/broken-asset-network';
 import { assetViewerUtils } from '../timeline/utils';
 import { enableTagsPreference, ensureDetailPanelVisible, setupAssetViewerFixture } from './utils';
 
+const buildTag = (name: string, value: string): TagResponseDto => {
+  const now = new Date().toISOString();
+  return { id: faker.string.uuid(), name, value, createdAt: now, updatedAt: now };
+};
+
 test.describe.configure({ mode: 'parallel' });
-test.describe('asset-viewer stack', () => {
-  const fixture = setupAssetViewerFixture(888);
-  let mockStack: MockStack;
-  let primaryAssetDto: AssetResponseDto;
-  let secondAssetDto: AssetResponseDto;
 
-  test.beforeAll(async () => {
-    primaryAssetDto = toAssetResponseDto(fixture.primaryAsset);
-    primaryAssetDto.tags = [
-      {
-        id: faker.string.uuid(),
-        name: '1',
-        value: 'test/1',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-    ];
+test.describe('Stacked assets in the viewer', () => {
+  const viewerFixture = setupAssetViewerFixture(888);
+  let stackData: MockStack;
+  let primaryDto: AssetResponseDto;
+  let siblingDto: AssetResponseDto;
 
-    secondAssetDto = createMockStackAsset(fixture.adminUserId);
-    secondAssetDto.tags = [
-      {
-        id: faker.string.uuid(),
-        name: '2',
-        value: 'test/2',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-    ];
+  test.beforeAll(() => {
+    primaryDto = toAssetResponseDto(viewerFixture.primaryAsset);
+    primaryDto.tags = [buildTag('1', 'test/1')];
 
-    mockStack = createMockStack(primaryAssetDto, [secondAssetDto], new Set());
+    siblingDto = createMockStackAsset(viewerFixture.adminUserId);
+    siblingDto.tags = [buildTag('2', 'test/2')];
+
+    stackData = createMockStack(primaryDto, [siblingDto], new Set());
   });
 
   test.beforeEach(async ({ context }) => {
-    await setupBrokenAssetMockApiRoutes(context, mockStack);
+    await setupBrokenAssetMockApiRoutes(context, stackData);
   });
 
-  test('stack slideshow is visible', async ({ page }) => {
-    await page.goto(`/photos/${fixture.primaryAsset.id}`);
-    await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
+  test('renders the stack strip with every member', async ({ page }) => {
+    await page.goto(`/photos/${viewerFixture.primaryAsset.id}`);
+    await assetViewerUtils.waitForViewerLoad(page, viewerFixture.primaryAsset);
 
-    const stackSlideshow = page.locator('#stack-slideshow');
-    await expect(stackSlideshow).toBeVisible();
-
-    const stackAssets = stackSlideshow.locator('[data-asset]');
-    await expect(stackAssets).toHaveCount(mockStack.assets.length);
+    const strip = page.locator('#stack-slideshow');
+    await expect(strip).toBeVisible();
+    await expect(strip.locator('[data-asset]')).toHaveCount(stackData.assets.length);
   });
 
-  test('tags of primary asset are visible', async ({ context, page }) => {
+  test('shows tags belonging to the primary stacked asset', async ({ context, page }) => {
     await enableTagsPreference(context);
-
-    await page.goto(`/photos/${fixture.primaryAsset.id}`);
+    await page.goto(`/photos/${viewerFixture.primaryAsset.id}`);
     await ensureDetailPanelVisible(page);
 
-    const tags = page.getByTestId('detail-panel-tags').getByRole('link');
-    await expect(tags.first()).toHaveText('test/1');
+    const tagLinks = page.getByTestId('detail-panel-tags').getByRole('link');
+    await expect(tagLinks.first()).toHaveText('test/1');
   });
 
-  test('tags of second asset are visible', async ({ context, page }) => {
+  test('updates visible tags when selecting the second asset in the stack', async ({ context, page }) => {
     await enableTagsPreference(context);
-
-    await page.goto(`/photos/${fixture.primaryAsset.id}`);
+    await page.goto(`/photos/${viewerFixture.primaryAsset.id}`);
     await ensureDetailPanelVisible(page);
 
-    const stackAssets = page.locator('#stack-slideshow [data-asset]');
-    await stackAssets.nth(1).click();
-
-    const tags = page.getByTestId('detail-panel-tags').getByRole('link');
-    await expect(tags.first()).toHaveText('test/2');
+    await page.locator('#stack-slideshow [data-asset]').nth(1).click();
+    const tagLinks = page.getByTestId('detail-panel-tags').getByRole('link');
+    await expect(tagLinks.first()).toHaveText('test/2');
   });
 });

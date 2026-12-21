@@ -21,6 +21,26 @@ import {
 } from 'src/enum.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
+// ============================================================================
+// Reusable Schema Builders
+// ============================================================================
+
+const doubleField = () => z.number().meta({ format: 'double' });
+const normalizedCoordField = (label: string) => doubleField().describe(`${label} (normalized 0–1)`);
+const emptyControlSchema = (id: string) => z.object({}).meta({ id });
+
+const partnerOriginField = (kind: 'photo' | 'album') =>
+  z
+    .uuid()
+    .optional()
+    .describe(
+      `Only on your own copy of a partner's ${kind}: the account it originally came from. Rows synced before this field existed need a full re-sync to carry it.`,
+    );
+
+// ============================================================================
+// Users & Partners
+// ============================================================================
+
 const SyncUserV1Schema = z
   .object({
     id: z.uuidv4().describe('User ID'),
@@ -33,16 +53,14 @@ const SyncUserV1Schema = z
   })
   .meta({ id: 'SyncUserV1' });
 
-const SyncAuthUserV1Schema = SyncUserV1Schema.merge(
-  z.object({
-    isAdmin: z.boolean().describe('User is admin'),
-    pinCode: z.string().nullable().describe('User pin code'),
-    oauthId: z.string().describe('User OAuth ID'),
-    storageLabel: z.string().nullable().describe('User storage label'),
-    quotaSizeInBytes: z.int().nullable().describe('Quota size in bytes'),
-    quotaUsageInBytes: z.int().describe('Quota usage in bytes'),
-  }),
-).meta({ id: 'SyncAuthUserV1' });
+const SyncAuthUserV1Schema = SyncUserV1Schema.extend({
+  isAdmin: z.boolean().describe('User is admin'),
+  pinCode: z.string().nullable().describe('User pin code'),
+  oauthId: z.string().describe('User OAuth ID'),
+  storageLabel: z.string().nullable().describe('User storage label'),
+  quotaSizeInBytes: z.int().nullable().describe('Quota size in bytes'),
+  quotaUsageInBytes: z.int().describe('Quota usage in bytes'),
+}).meta({ id: 'SyncAuthUserV1' });
 
 const SyncAuthUserV2Schema = SyncAuthUserV1Schema.extend({
   oauthId: z.string().nullable().describe('User OAuth ID'),
@@ -65,62 +83,6 @@ const SyncPartnerDeleteV1Schema = z
   })
   .meta({ id: 'SyncPartnerDeleteV1' });
 
-const SyncAssetV1Schema = z
-  .object({
-    id: z.uuidv4().describe('Asset ID'),
-    ownerId: z.uuidv4().describe('Owner ID'),
-    originalFileName: z.string().describe('Original file name'),
-    thumbhash: z.string().nullable().describe('Thumbhash'),
-    checksum: z.string().describe('Checksum'),
-    fileCreatedAt: isoDatetimeToDate.nullable().describe('File created at'),
-    fileModifiedAt: isoDatetimeToDate.nullable().describe('File modified at'),
-    createdAt: isoDatetimeToDate.nullable().describe('Uploaded to Frameleaf at'),
-    localDateTime: isoDatetimeToDate.nullable().describe('Local date time'),
-    duration: z.string().nullable().describe('Duration'),
-    type: AssetTypeSchema,
-    deletedAt: isoDatetimeToDate.nullable().describe('Deleted at'),
-    isFavorite: z.boolean().describe('Is favorite'),
-    visibility: AssetVisibilitySchema,
-    livePhotoVideoId: z.string().nullable().describe('Live photo video ID'),
-    stackId: z.string().nullable().describe('Stack ID'),
-    libraryId: z.string().nullable().describe('Library ID'),
-    width: z.int().nullable().describe('Asset width'),
-    height: z.int().nullable().describe('Asset height'),
-    isEdited: z.boolean().describe('Is edited'),
-  })
-  .meta({ id: 'SyncAssetV1' });
-
-const SyncAssetV2Schema = z
-  .object({
-    id: z.uuidv4().describe('Asset ID'),
-    ownerId: z.uuidv4().describe('Owner ID'),
-    originalFileName: z.string().describe('Original file name'),
-    thumbhash: z.string().nullable().describe('Thumbhash'),
-    checksum: z.string().describe('Checksum'),
-    fileCreatedAt: isoDatetimeToDate.nullable().describe('File created at'),
-    fileModifiedAt: isoDatetimeToDate.nullable().describe('File modified at'),
-    createdAt: isoDatetimeToDate.nullable().describe('Uploaded to Frameleaf at'),
-    localDateTime: isoDatetimeToDate.nullable().describe('Local date time'),
-    duration: z.int32().min(0).nullable().describe('Duration'),
-    type: AssetTypeSchema,
-    deletedAt: isoDatetimeToDate.nullable().describe('Deleted at'),
-    isFavorite: z.boolean().describe('Is favorite'),
-    visibility: AssetVisibilitySchema,
-    livePhotoVideoId: z.string().nullable().describe('Live photo video ID'),
-    stackId: z.string().nullable().describe('Stack ID'),
-    libraryId: z.string().nullable().describe('Library ID'),
-    width: z.int().nullable().describe('Asset width'),
-    height: z.int().nullable().describe('Asset height'),
-    isEdited: z.boolean().describe('Is edited'),
-    partnerOriginOwnerId: z
-      .uuid()
-      .optional()
-      .describe(
-        "Only on your own copy of a partner's photo: the account it originally came from. Rows synced before this field existed need a full re-sync to carry it.",
-      ),
-  })
-  .meta({ id: 'SyncAssetV2' });
-
 @ExtraModel()
 class SyncUserV1 extends createZodDto(SyncUserV1Schema) {}
 @ExtraModel()
@@ -133,10 +95,52 @@ class SyncUserDeleteV1 extends createZodDto(SyncUserDeleteV1Schema) {}
 class SyncPartnerV1 extends createZodDto(SyncPartnerV1Schema) {}
 @ExtraModel()
 class SyncPartnerDeleteV1 extends createZodDto(SyncPartnerDeleteV1Schema) {}
-@ExtraModel()
-export class SyncAssetV1 extends createZodDto(SyncAssetV1Schema) {}
-@ExtraModel()
-export class SyncAssetV2 extends createZodDto(SyncAssetV2Schema) {}
+
+// ============================================================================
+// Assets, EXIF, Metadata, Edits, OCR, Trash & Scoped Access
+// ============================================================================
+
+const syncAssetPrefixFields = {
+  id: z.uuidv4().describe('Asset ID'),
+  ownerId: z.uuidv4().describe('Owner ID'),
+  originalFileName: z.string().describe('Original file name'),
+  thumbhash: z.string().nullable().describe('Thumbhash'),
+  checksum: z.string().describe('Checksum'),
+  fileCreatedAt: isoDatetimeToDate.nullable().describe('File created at'),
+  fileModifiedAt: isoDatetimeToDate.nullable().describe('File modified at'),
+  createdAt: isoDatetimeToDate.nullable().describe('Uploaded to Frameleaf at'),
+  localDateTime: isoDatetimeToDate.nullable().describe('Local date time'),
+};
+
+const syncAssetSuffixFields = {
+  type: AssetTypeSchema,
+  deletedAt: isoDatetimeToDate.nullable().describe('Deleted at'),
+  isFavorite: z.boolean().describe('Is favorite'),
+  visibility: AssetVisibilitySchema,
+  livePhotoVideoId: z.string().nullable().describe('Live photo video ID'),
+  stackId: z.string().nullable().describe('Stack ID'),
+  libraryId: z.string().nullable().describe('Library ID'),
+  width: z.int().nullable().describe('Asset width'),
+  height: z.int().nullable().describe('Asset height'),
+  isEdited: z.boolean().describe('Is edited'),
+};
+
+const SyncAssetV1Schema = z
+  .object({
+    ...syncAssetPrefixFields,
+    duration: z.string().nullable().describe('Duration'),
+    ...syncAssetSuffixFields,
+  })
+  .meta({ id: 'SyncAssetV1' });
+
+const SyncAssetV2Schema = z
+  .object({
+    ...syncAssetPrefixFields,
+    duration: z.int32().min(0).nullable().describe('Duration'),
+    ...syncAssetSuffixFields,
+    partnerOriginOwnerId: partnerOriginField('photo'),
+  })
+  .meta({ id: 'SyncAssetV2' });
 
 const SyncAssetDeleteV1Schema = z
   .object({ assetId: z.uuidv4().describe('Asset ID') })
@@ -153,8 +157,8 @@ const SyncAssetExifV1Schema = z
     dateTimeOriginal: isoDatetimeToDate.nullable().describe('Date time original'),
     modifyDate: isoDatetimeToDate.nullable().describe('Modify date'),
     timeZone: z.string().nullable().describe('Time zone'),
-    latitude: z.number().meta({ format: 'double' }).nullable().describe('Latitude'),
-    longitude: z.number().meta({ format: 'double' }).nullable().describe('Longitude'),
+    latitude: doubleField().nullable().describe('Latitude'),
+    longitude: doubleField().nullable().describe('Longitude'),
     projectionType: z.string().nullable().describe('Projection type'),
     city: z.string().nullable().describe('City'),
     state: z.string().nullable().describe('State'),
@@ -162,13 +166,13 @@ const SyncAssetExifV1Schema = z
     make: z.string().nullable().describe('Make'),
     model: z.string().nullable().describe('Model'),
     lensModel: z.string().nullable().describe('Lens model'),
-    fNumber: z.number().meta({ format: 'double' }).nullable().describe('F number'),
-    focalLength: z.number().meta({ format: 'double' }).nullable().describe('Focal length'),
+    fNumber: doubleField().nullable().describe('F number'),
+    focalLength: doubleField().nullable().describe('Focal length'),
     iso: z.int().nullable().describe('ISO'),
     exposureTime: z.string().nullable().describe('Exposure time'),
     profileDescription: z.string().nullable().describe('Profile description'),
     rating: z.int().nullable().describe('Rating'),
-    fps: z.number().meta({ format: 'double' }).nullable().describe('FPS'),
+    fps: doubleField().nullable().describe('FPS'),
     imageEncoding: ImageEncodingSchema.nullish(),
   })
   .meta({ id: 'SyncAssetExifV1' });
@@ -202,6 +206,69 @@ const SyncAssetEditDeleteV1Schema = z
   .object({ editId: z.uuidv4().describe('Edit ID') })
   .meta({ id: 'SyncAssetEditDeleteV1' });
 
+const SyncAssetOcrV1Schema = z
+  .object({
+    id: z.uuidv4().describe('OCR entry ID'),
+    assetId: z.uuidv4().describe('Asset ID'),
+    x1: normalizedCoordField('Top-left X coordinate'),
+    y1: normalizedCoordField('Top-left Y coordinate'),
+    x2: normalizedCoordField('Top-right X coordinate'),
+    y2: normalizedCoordField('Top-right Y coordinate'),
+    x3: normalizedCoordField('Bottom-right X coordinate'),
+    y3: normalizedCoordField('Bottom-right Y coordinate'),
+    x4: normalizedCoordField('Bottom-left X coordinate'),
+    y4: normalizedCoordField('Bottom-left Y coordinate'),
+    boxScore: doubleField().describe('Confidence score of the bounding box'),
+    textScore: doubleField().describe('Confidence score of the recognized text'),
+    text: z.string().describe('Recognized text content'),
+    isVisible: z.boolean().describe('Whether the OCR entry is visible'),
+  })
+  .meta({ id: 'SyncAssetOcrV1' });
+
+const SyncAssetOcrDeleteV1Schema = z
+  .object({
+    id: z.string().describe('Audit row ID of the deleted OCR entry'),
+    assetId: z.string().describe('Original asset ID of the deleted OCR entry'),
+    deletedAt: isoDatetimeToDate.describe('Timestamp when the OCR entry was deleted'),
+  })
+  .meta({ id: 'SyncAssetOcrDeleteV1' });
+
+const SyncAssetTrashStateV1Schema = z
+  .object({
+    assetId: z.uuid(),
+    deletedAt: isoDatetimeToDate,
+    status: z.enum(AssetStatus),
+    isOffline: z.boolean(),
+  })
+  .meta({ id: 'SyncAssetTrashStateV1' });
+
+const SyncAssetTrashStateDeleteV1Schema = z.object({ assetId: z.uuid() }).meta({ id: 'SyncAssetTrashStateDeleteV1' });
+
+/** Each grant replaces the source-scoped asset; unrelated grants are retained. */
+const SyncAlbumAssetAccessV1Schema = z
+  .object({ albumId: z.uuid(), asset: SyncAssetV2Schema })
+  .meta({ id: 'SyncAlbumAssetAccessV1' });
+
+const SyncPartnerAssetAccessV1Schema = z
+  .object({ sharedById: z.uuid(), asset: SyncAssetV2Schema })
+  .meta({ id: 'SyncPartnerAssetAccessV1' });
+
+const SyncAlbumAssetAccessDeleteV1Schema = z.object({ albumId: z.uuid(), assetId: z.uuid() }).meta({
+  id: 'SyncAlbumAssetAccessDeleteV1',
+  description:
+    'Drop this album-source asset and its descriptive mirror data, preserving independently authorized sources.',
+});
+
+const SyncPartnerAssetAccessDeleteV1Schema = z.object({ sharedById: z.uuid(), assetId: z.uuid() }).meta({
+  id: 'SyncPartnerAssetAccessDeleteV1',
+  description:
+    'Drop this partner-source asset and its descriptive mirror data, preserving independently authorized sources.',
+});
+
+@ExtraModel()
+export class SyncAssetV1 extends createZodDto(SyncAssetV1Schema) {}
+@ExtraModel()
+export class SyncAssetV2 extends createZodDto(SyncAssetV2Schema) {}
 @ExtraModel()
 class SyncAssetDeleteV1 extends createZodDto(SyncAssetDeleteV1Schema) {}
 @ExtraModel()
@@ -214,17 +281,64 @@ class SyncAssetMetadataDeleteV1 extends createZodDto(SyncAssetMetadataDeleteV1Sc
 export class SyncAssetEditV1 extends createZodDto(SyncAssetEditV1Schema) {}
 @ExtraModel()
 class SyncAssetEditDeleteV1 extends createZodDto(SyncAssetEditDeleteV1Schema) {}
+@ExtraModel()
+class SyncAssetOcrV1 extends createZodDto(SyncAssetOcrV1Schema) {}
+@ExtraModel()
+class SyncAssetOcrDeleteV1 extends createZodDto(SyncAssetOcrDeleteV1Schema) {}
+@ExtraModel()
+class SyncAssetTrashStateV1 extends createZodDto(SyncAssetTrashStateV1Schema) {}
+@ExtraModel()
+class SyncAssetTrashStateDeleteV1 extends createZodDto(SyncAssetTrashStateDeleteV1Schema) {}
+@ExtraModel()
+class SyncAlbumAssetAccessV1 extends createZodDto(SyncAlbumAssetAccessV1Schema) {}
+@ExtraModel()
+class SyncPartnerAssetAccessV1 extends createZodDto(SyncPartnerAssetAccessV1Schema) {}
+@ExtraModel()
+class SyncAlbumAssetAccessDeleteV1 extends createZodDto(SyncAlbumAssetAccessDeleteV1Schema) {}
+@ExtraModel()
+class SyncPartnerAssetAccessDeleteV1 extends createZodDto(SyncPartnerAssetAccessDeleteV1Schema) {}
+
+// ============================================================================
+// Albums & Album Source Links
+// ============================================================================
+
+const syncAlbumDetailFields = {
+  name: z.string().describe('Album name'),
+  description: z.string().describe('Album description'),
+  createdAt: isoDatetimeToDate.describe('Created at'),
+  updatedAt: isoDatetimeToDate.describe('Updated at'),
+  thumbnailAssetId: z.string().nullable().describe('Thumbnail asset ID'),
+  isActivityEnabled: z.boolean().describe('Is activity enabled'),
+  order: AssetOrderSchema,
+};
+
+const SyncAlbumV1Schema = z
+  .object({
+    id: z.uuidv4().describe('Album ID'),
+    ownerId: z.uuidv4().describe('Owner ID'),
+    ...syncAlbumDetailFields,
+  })
+  .meta({ id: 'SyncAlbumV1' });
+
+const SyncAlbumV2Schema = z
+  .object({
+    id: z.uuidv4().describe('Album ID'),
+    ...syncAlbumDetailFields,
+  })
+  .meta({ id: 'SyncAlbumV2' });
+
+const SyncAlbumV3Schema = SyncAlbumV2Schema.extend({
+  parentId: z.uuid().nullable(),
+  kind: AlbumKindSchema,
+  icon: z.string().nullable(),
+  sortOrder: doubleField().nullable(),
+  deletedAt: isoDatetimeToDate.nullable(),
+  partnerOriginOwnerId: partnerOriginField('album'),
+}).meta({ id: 'SyncAlbumV3' });
 
 const SyncAlbumDeleteV1Schema = z
   .object({ albumId: z.uuidv4().describe('Album ID') })
   .meta({ id: 'SyncAlbumDeleteV1' });
-
-const SyncAlbumUserDeleteV1Schema = z
-  .object({
-    albumId: z.uuidv4().describe('Album ID'),
-    userId: z.uuidv4().describe('User ID'),
-  })
-  .meta({ id: 'SyncAlbumUserDeleteV1' });
 
 const SyncAlbumUserV1Schema = z
   .object({
@@ -234,46 +348,12 @@ const SyncAlbumUserV1Schema = z
   })
   .meta({ id: 'SyncAlbumUserV1' });
 
-const SyncAlbumV1Schema = z
+const SyncAlbumUserDeleteV1Schema = z
   .object({
-    id: z.uuidv4().describe('Album ID'),
-    ownerId: z.uuidv4().describe('Owner ID'),
-    name: z.string().describe('Album name'),
-    description: z.string().describe('Album description'),
-    createdAt: isoDatetimeToDate.describe('Created at'),
-    updatedAt: isoDatetimeToDate.describe('Updated at'),
-    thumbnailAssetId: z.string().nullable().describe('Thumbnail asset ID'),
-    isActivityEnabled: z.boolean().describe('Is activity enabled'),
-    order: AssetOrderSchema,
+    albumId: z.uuidv4().describe('Album ID'),
+    userId: z.uuidv4().describe('User ID'),
   })
-  .meta({ id: 'SyncAlbumV1' });
-
-const SyncAlbumV2Schema = z
-  .object({
-    id: z.uuidv4().describe('Album ID'),
-    name: z.string().describe('Album name'),
-    description: z.string().describe('Album description'),
-    createdAt: isoDatetimeToDate.describe('Created at'),
-    updatedAt: isoDatetimeToDate.describe('Updated at'),
-    thumbnailAssetId: z.string().nullable().describe('Thumbnail asset ID'),
-    isActivityEnabled: z.boolean().describe('Is activity enabled'),
-    order: AssetOrderSchema,
-  })
-  .meta({ id: 'SyncAlbumV2' });
-
-const SyncAlbumV3Schema = SyncAlbumV2Schema.extend({
-  parentId: z.uuid().nullable(),
-  kind: AlbumKindSchema,
-  icon: z.string().nullable(),
-  sortOrder: z.number().meta({ format: 'double' }).nullable(),
-  deletedAt: isoDatetimeToDate.nullable(),
-  partnerOriginOwnerId: z
-    .uuid()
-    .optional()
-    .describe(
-      "Only on your own copy of a partner's album: the account it originally came from. Rows synced before this field existed need a full re-sync to carry it.",
-    ),
-}).meta({ id: 'SyncAlbumV3' });
+  .meta({ id: 'SyncAlbumUserDeleteV1' });
 
 const SyncAlbumToAssetV1Schema = z
   .object({
@@ -289,12 +369,12 @@ const SyncAlbumToAssetDeleteV1Schema = z
   })
   .meta({ id: 'SyncAlbumToAssetDeleteV1' });
 
-@ExtraModel()
-class SyncAlbumDeleteV1 extends createZodDto(SyncAlbumDeleteV1Schema) {}
-@ExtraModel()
-class SyncAlbumUserDeleteV1 extends createZodDto(SyncAlbumUserDeleteV1Schema) {}
-@ExtraModel()
-class SyncAlbumUserV1 extends createZodDto(SyncAlbumUserV1Schema) {}
+const SyncAlbumSourceLinkV1Schema = AlbumSourceLinkResponseSchema.omit({ albumName: true }).meta({
+  id: 'SyncAlbumSourceLinkV1',
+});
+
+const SyncAlbumSourceLinkDeleteV1Schema = z.object({ linkId: z.uuid() }).meta({ id: 'SyncAlbumSourceLinkDeleteV1' });
+
 @ExtraModel()
 class SyncAlbumV1 extends createZodDto(SyncAlbumV1Schema) {}
 @ExtraModel()
@@ -302,9 +382,106 @@ class SyncAlbumV2 extends createZodDto(SyncAlbumV2Schema) {}
 @ExtraModel()
 class SyncAlbumV3 extends createZodDto(SyncAlbumV3Schema) {}
 @ExtraModel()
+class SyncAlbumDeleteV1 extends createZodDto(SyncAlbumDeleteV1Schema) {}
+@ExtraModel()
+class SyncAlbumUserV1 extends createZodDto(SyncAlbumUserV1Schema) {}
+@ExtraModel()
+class SyncAlbumUserDeleteV1 extends createZodDto(SyncAlbumUserDeleteV1Schema) {}
+@ExtraModel()
 class SyncAlbumToAssetV1 extends createZodDto(SyncAlbumToAssetV1Schema) {}
 @ExtraModel()
 class SyncAlbumToAssetDeleteV1 extends createZodDto(SyncAlbumToAssetDeleteV1Schema) {}
+@ExtraModel()
+class SyncAlbumSourceLinkV1 extends createZodDto(SyncAlbumSourceLinkV1Schema) {}
+@ExtraModel()
+class SyncAlbumSourceLinkDeleteV1 extends createZodDto(SyncAlbumSourceLinkDeleteV1Schema) {}
+
+// ============================================================================
+// Shared Spaces
+// ============================================================================
+
+const SyncSharedSpaceV1Schema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    description: z.string().nullable(),
+    icon: z.string().nullable(),
+    kind: z.literal('space'),
+    createdAt: isoDatetimeToDate,
+    updatedAt: isoDatetimeToDate,
+  })
+  .meta({ id: 'SyncSharedSpaceV1' });
+
+const SyncSharedSpaceDeleteV1Schema = z.object({ spaceId: z.uuid() }).meta({ id: 'SyncSharedSpaceDeleteV1' });
+
+const SyncSharedSpaceMemberV1Schema = z
+  .object({
+    spaceId: z.uuid(),
+    userId: z.uuid(),
+    role: AlbumUserRoleSchema,
+    createdAt: isoDatetimeToDate,
+    updatedAt: isoDatetimeToDate,
+  })
+  .describe('Accepted membership only; pending invitations confer no sync access')
+  .meta({ id: 'SyncSharedSpaceMemberV1' });
+
+const SyncSharedSpaceMemberDeleteV1Schema = z
+  .object({ spaceId: z.uuid(), userId: z.uuid() })
+  .meta({ id: 'SyncSharedSpaceMemberDeleteV1' });
+
+const SyncSharedSpaceAlbumV1Schema = z
+  .object({
+    spaceId: z.uuid(),
+    albumId: z.uuid(),
+    name: z.string(),
+    icon: z.string().nullable(),
+    assetCount: z.number().int().nonnegative(),
+    thumbnailAssetId: z.uuid().nullable(),
+    linkedAt: isoDatetimeToDate,
+  })
+  .describe('Published album reference only; does not grant target AlbumRead access')
+  .meta({ id: 'SyncSharedSpaceAlbumV1' });
+
+const SyncSharedSpaceAlbumDeleteV1Schema = z
+  .object({ spaceId: z.uuid(), albumId: z.uuid() })
+  .meta({ id: 'SyncSharedSpaceAlbumDeleteV1' });
+
+const SyncSharedSpacePersonV1Schema = z
+  .object({
+    id: z.uuid(),
+    spaceId: z.uuid(),
+    name: z.string(),
+    coverAssetId: z.uuid().nullable(),
+    assetCount: z.number().int().nonnegative(),
+    linkedAt: isoDatetimeToDate,
+  })
+  .describe('Published link identity only; excludes the underlying private person')
+  .meta({ id: 'SyncSharedSpacePersonV1' });
+
+const SyncSharedSpacePersonDeleteV1Schema = z
+  .object({ spaceId: z.uuid(), id: z.uuid() })
+  .meta({ id: 'SyncSharedSpacePersonDeleteV1' });
+
+@ExtraModel()
+class SyncSharedSpaceV1 extends createZodDto(SyncSharedSpaceV1Schema) {}
+@ExtraModel()
+class SyncSharedSpaceDeleteV1 extends createZodDto(SyncSharedSpaceDeleteV1Schema) {}
+@ExtraModel()
+class SyncSharedSpaceMemberV1 extends createZodDto(SyncSharedSpaceMemberV1Schema) {}
+@ExtraModel()
+class SyncSharedSpaceMemberDeleteV1 extends createZodDto(SyncSharedSpaceMemberDeleteV1Schema) {}
+@ExtraModel()
+class SyncSharedSpaceAlbumV1 extends createZodDto(SyncSharedSpaceAlbumV1Schema) {}
+@ExtraModel()
+class SyncSharedSpaceAlbumDeleteV1 extends createZodDto(SyncSharedSpaceAlbumDeleteV1Schema) {}
+@ExtraModel()
+class SyncSharedSpacePersonV1 extends createZodDto(SyncSharedSpacePersonV1Schema) {}
+@ExtraModel()
+class SyncSharedSpacePersonDeleteV1 extends createZodDto(SyncSharedSpacePersonDeleteV1Schema) {}
+
+// ============================================================================
+// Memories, Stacks, Duplicates & Pinned Collections
+// ============================================================================
 
 const SyncMemoryV1Schema = z
   .object({
@@ -355,6 +532,62 @@ const SyncStackDeleteV1Schema = z
   .object({ stackId: z.uuidv4().describe('Stack ID') })
   .meta({ id: 'SyncStackDeleteV1' });
 
+const SyncDuplicateGroupV1Schema = z
+  .object({ groupId: z.uuid(), assetIds: z.array(z.uuid()).min(2) })
+  .meta({ id: 'SyncDuplicateGroupV1' });
+
+const SyncDuplicateGroupDeleteV1Schema = z.object({ groupId: z.uuid() }).meta({ id: 'SyncDuplicateGroupDeleteV1' });
+
+const SyncPinnedCollectionsV1Schema = PinnedCollectionsResponseSchema.extend({ userId: z.uuidv4() }).meta({
+  id: 'SyncPinnedCollectionsV1',
+});
+
+const SyncPinnedCollectionV1Schema = PinnedCollectionSchema.extend({
+  targetId: z.string(),
+  unavailable: z.literal(false),
+  position: z
+    .int()
+    .min(0)
+    .max(PIN_LIMIT - 1),
+}).meta({
+  id: 'SyncPinnedCollectionV1',
+  description:
+    'Current authorized pin hydration at its complete-list position. Unavailable pins retain their V1 snapshot placeholder but have no event hydration.',
+});
+
+const SyncPinnedCollectionDeleteV1Schema = z.object({ pinId: z.uuid() }).meta({
+  id: 'SyncPinnedCollectionDeleteV1',
+  description:
+    'Remove available mirror hydration only. The opaque stored pin may remain as an unavailable V1 snapshot placeholder.',
+});
+
+@ExtraModel()
+class SyncMemoryV1 extends createZodDto(SyncMemoryV1Schema) {}
+@ExtraModel()
+class SyncMemoryDeleteV1 extends createZodDto(SyncMemoryDeleteV1Schema) {}
+@ExtraModel()
+class SyncMemoryAssetV1 extends createZodDto(SyncMemoryAssetV1Schema) {}
+@ExtraModel()
+class SyncMemoryAssetDeleteV1 extends createZodDto(SyncMemoryAssetDeleteV1Schema) {}
+@ExtraModel()
+class SyncStackV1 extends createZodDto(SyncStackV1Schema) {}
+@ExtraModel()
+class SyncStackDeleteV1 extends createZodDto(SyncStackDeleteV1Schema) {}
+@ExtraModel()
+class SyncDuplicateGroupV1 extends createZodDto(SyncDuplicateGroupV1Schema) {}
+@ExtraModel()
+class SyncDuplicateGroupDeleteV1 extends createZodDto(SyncDuplicateGroupDeleteV1Schema) {}
+@ExtraModel()
+class SyncPinnedCollectionsV1 extends createZodDto(SyncPinnedCollectionsV1Schema) {}
+@ExtraModel()
+class SyncPinnedCollectionV1 extends createZodDto(SyncPinnedCollectionV1Schema) {}
+@ExtraModel()
+class SyncPinnedCollectionDeleteV1 extends createZodDto(SyncPinnedCollectionDeleteV1Schema) {}
+
+// ============================================================================
+// People, Faces, Pets & Tags
+// ============================================================================
+
 const SyncPersonV1Schema = z
   .object({
     id: z.uuidv4().describe('Person ID'),
@@ -389,18 +622,73 @@ const SyncAssetFaceV1Schema = z
   })
   .meta({ id: 'SyncAssetFaceV1' });
 
-// same shape as V2, but scoped to the whole cluster group instead of the user's own assets
+// V3 carries cluster-group-scoped faces; V2 retains the identical payload shape for published SDK clients.
 const SyncAssetFaceV3Schema = SyncAssetFaceV1Schema.extend({
   deletedAt: isoDatetimeToDate.nullable().describe('Face deleted at'),
   isVisible: z.boolean().describe('Is the face visible in the asset'),
 }).meta({ id: 'SyncAssetFaceV3' });
 
-// Keep the published V2 SDK model available for existing fork clients.
 const SyncAssetFaceV2Schema = SyncAssetFaceV3Schema.meta({ id: 'SyncAssetFaceV2' });
 
 const SyncAssetFaceDeleteV1Schema = z
   .object({ assetFaceId: z.uuidv4().describe('Asset face ID') })
   .meta({ id: 'SyncAssetFaceDeleteV1' });
+
+const SyncPetV1Schema = PetResponseSchema.meta({ id: 'SyncPetV1' });
+const SyncPetDeleteV1Schema = z.object({ petId: z.uuid() }).meta({ id: 'SyncPetDeleteV1' });
+const SyncPetObservationV1Schema = PetObservationResponseSchema.meta({ id: 'SyncPetObservationV1' });
+const SyncPetObservationDeleteV1Schema = z
+  .object({ observationId: z.uuid(), petId: z.uuid(), assetId: z.uuid() })
+  .meta({ id: 'SyncPetObservationDeleteV1' });
+
+const SyncTagV1Schema = z
+  .object({
+    id: z.uuid(),
+    userId: z.uuid(),
+    value: z.string(),
+    parentId: z.uuid().nullable(),
+    color: z.string().nullable(),
+    createdAt: isoDatetimeToDate,
+    updatedAt: isoDatetimeToDate,
+  })
+  .meta({ id: 'SyncTagV1' });
+
+const SyncTagDeleteV1Schema = z.object({ tagId: z.uuid() }).meta({ id: 'SyncTagDeleteV1' });
+const SyncAssetTagV1Schema = z.object({ tagId: z.uuid(), assetId: z.uuid() }).meta({ id: 'SyncAssetTagV1' });
+const SyncAssetTagDeleteV1Schema = SyncAssetTagV1Schema.meta({ id: 'SyncAssetTagDeleteV1' });
+
+@ExtraModel()
+class SyncPersonV1 extends createZodDto(SyncPersonV1Schema) {}
+@ExtraModel()
+class SyncPersonDeleteV1 extends createZodDto(SyncPersonDeleteV1Schema) {}
+@ExtraModel()
+class SyncAssetFaceV1 extends createZodDto(SyncAssetFaceV1Schema) {}
+@ExtraModel()
+class SyncAssetFaceV2 extends createZodDto(SyncAssetFaceV2Schema) {}
+@ExtraModel()
+class SyncAssetFaceV3 extends createZodDto(SyncAssetFaceV3Schema) {}
+@ExtraModel()
+class SyncAssetFaceDeleteV1 extends createZodDto(SyncAssetFaceDeleteV1Schema) {}
+@ExtraModel()
+class SyncPetV1 extends createZodDto(SyncPetV1Schema) {}
+@ExtraModel()
+class SyncPetDeleteV1 extends createZodDto(SyncPetDeleteV1Schema) {}
+@ExtraModel()
+class SyncPetObservationV1 extends createZodDto(SyncPetObservationV1Schema) {}
+@ExtraModel()
+class SyncPetObservationDeleteV1 extends createZodDto(SyncPetObservationDeleteV1Schema) {}
+@ExtraModel()
+class SyncTagV1 extends createZodDto(SyncTagV1Schema) {}
+@ExtraModel()
+class SyncTagDeleteV1 extends createZodDto(SyncTagDeleteV1Schema) {}
+@ExtraModel()
+class SyncAssetTagV1 extends createZodDto(SyncAssetTagV1Schema) {}
+@ExtraModel()
+class SyncAssetTagDeleteV1 extends createZodDto(SyncAssetTagDeleteV1Schema) {}
+
+// ============================================================================
+// User Metadata & Stream Control Frames
+// ============================================================================
 
 const SyncUserMetadataV1Schema = z
   .object({
@@ -417,269 +705,20 @@ const SyncUserMetadataDeleteV1Schema = z
   })
   .meta({ id: 'SyncUserMetadataDeleteV1' });
 
-const SyncPinnedCollectionsV1Schema = PinnedCollectionsResponseSchema.extend({ userId: z.uuidv4() }).meta({
-  id: 'SyncPinnedCollectionsV1',
-});
-
-@ExtraModel()
-class SyncPinnedCollectionsV1 extends createZodDto(SyncPinnedCollectionsV1Schema) {}
-
-const SyncAckV1Schema = z.object({}).meta({ id: 'SyncAckV1' });
-const SyncResetV1Schema = z.object({}).meta({ id: 'SyncResetV1' });
-const SyncCompleteV1Schema = z.object({}).meta({ id: 'SyncCompleteV1' });
-
-@ExtraModel()
-class SyncMemoryV1 extends createZodDto(SyncMemoryV1Schema) {}
-@ExtraModel()
-class SyncMemoryDeleteV1 extends createZodDto(SyncMemoryDeleteV1Schema) {}
-@ExtraModel()
-class SyncMemoryAssetV1 extends createZodDto(SyncMemoryAssetV1Schema) {}
-@ExtraModel()
-class SyncMemoryAssetDeleteV1 extends createZodDto(SyncMemoryAssetDeleteV1Schema) {}
-
-const SyncAssetOcrV1Schema = z
-  .object({
-    id: z.uuidv4().describe('OCR entry ID'),
-    assetId: z.uuidv4().describe('Asset ID'),
-
-    x1: z.number().meta({ format: 'double' }).describe('Top-left X coordinate (normalized 0–1)'),
-    y1: z.number().meta({ format: 'double' }).describe('Top-left Y coordinate (normalized 0–1)'),
-    x2: z.number().meta({ format: 'double' }).describe('Top-right X coordinate (normalized 0–1)'),
-    y2: z.number().meta({ format: 'double' }).describe('Top-right Y coordinate (normalized 0–1)'),
-    x3: z.number().meta({ format: 'double' }).describe('Bottom-right X coordinate (normalized 0–1)'),
-    y3: z.number().meta({ format: 'double' }).describe('Bottom-right Y coordinate (normalized 0–1)'),
-    x4: z.number().meta({ format: 'double' }).describe('Bottom-left X coordinate (normalized 0–1)'),
-    y4: z.number().meta({ format: 'double' }).describe('Bottom-left Y coordinate (normalized 0–1)'),
-
-    boxScore: z.number().meta({ format: 'double' }).describe('Confidence score of the bounding box'),
-    textScore: z.number().meta({ format: 'double' }).describe('Confidence score of the recognized text'),
-    text: z.string().describe('Recognized text content'),
-    isVisible: z.boolean().describe('Whether the OCR entry is visible'),
-  })
-  .meta({ id: 'SyncAssetOcrV1' });
-
-const SyncAssetOcrDeleteV1Schema = z
-  .object({
-    id: z.string().describe('Audit row ID of the deleted OCR entry'),
-    assetId: z.string().describe('Original asset ID of the deleted OCR entry'),
-    deletedAt: isoDatetimeToDate.describe('Timestamp when the OCR entry was deleted'),
-  })
-  .meta({ id: 'SyncAssetOcrDeleteV1' });
-
-@ExtraModel()
-class SyncAssetOcrV1 extends createZodDto(SyncAssetOcrV1Schema) {}
-
-@ExtraModel()
-class SyncAssetOcrDeleteV1 extends createZodDto(SyncAssetOcrDeleteV1Schema) {}
-@ExtraModel()
-class SyncStackV1 extends createZodDto(SyncStackV1Schema) {}
-@ExtraModel()
-class SyncStackDeleteV1 extends createZodDto(SyncStackDeleteV1Schema) {}
-@ExtraModel()
-class SyncPersonV1 extends createZodDto(SyncPersonV1Schema) {}
-@ExtraModel()
-class SyncPersonDeleteV1 extends createZodDto(SyncPersonDeleteV1Schema) {}
-@ExtraModel()
-class SyncAssetFaceV1 extends createZodDto(SyncAssetFaceV1Schema) {}
-@ExtraModel()
-class SyncAssetFaceV2 extends createZodDto(SyncAssetFaceV2Schema) {}
-@ExtraModel()
-class SyncAssetFaceV3 extends createZodDto(SyncAssetFaceV3Schema) {}
-@ExtraModel()
-class SyncAssetFaceDeleteV1 extends createZodDto(SyncAssetFaceDeleteV1Schema) {}
 @ExtraModel()
 class SyncUserMetadataV1 extends createZodDto(SyncUserMetadataV1Schema) {}
 @ExtraModel()
 class SyncUserMetadataDeleteV1 extends createZodDto(SyncUserMetadataDeleteV1Schema) {}
 @ExtraModel()
-class SyncAckV1 extends createZodDto(SyncAckV1Schema) {}
+class SyncAckV1 extends createZodDto(emptyControlSchema('SyncAckV1')) {}
 @ExtraModel()
-class SyncResetV1 extends createZodDto(SyncResetV1Schema) {}
+class SyncResetV1 extends createZodDto(emptyControlSchema('SyncResetV1')) {}
 @ExtraModel()
-class SyncCompleteV1 extends createZodDto(SyncCompleteV1Schema) {}
+class SyncCompleteV1 extends createZodDto(emptyControlSchema('SyncCompleteV1')) {}
 
-@ExtraModel()
-class SyncPetV1 extends createZodDto(PetResponseSchema.meta({ id: 'SyncPetV1' })) {}
-@ExtraModel()
-class SyncSharedSpaceV1 extends createZodDto(
-  z
-    .object({
-      id: z.uuid(),
-      name: z.string(),
-      description: z.string().nullable(),
-      icon: z.string().nullable(),
-      kind: z.literal('space'),
-      createdAt: isoDatetimeToDate,
-      updatedAt: isoDatetimeToDate,
-    })
-    .meta({ id: 'SyncSharedSpaceV1' }),
-) {}
-@ExtraModel()
-class SyncSharedSpaceDeleteV1 extends createZodDto(
-  z.object({ spaceId: z.uuid() }).meta({ id: 'SyncSharedSpaceDeleteV1' }),
-) {}
-@ExtraModel()
-class SyncSharedSpaceMemberV1 extends createZodDto(
-  z
-    .object({
-      spaceId: z.uuid(),
-      userId: z.uuid(),
-      role: AlbumUserRoleSchema,
-      createdAt: isoDatetimeToDate,
-      updatedAt: isoDatetimeToDate,
-    })
-    .describe('Accepted membership only; pending invitations confer no sync access')
-    .meta({ id: 'SyncSharedSpaceMemberV1' }),
-) {}
-@ExtraModel()
-class SyncSharedSpaceMemberDeleteV1 extends createZodDto(
-  z.object({ spaceId: z.uuid(), userId: z.uuid() }).meta({ id: 'SyncSharedSpaceMemberDeleteV1' }),
-) {}
-@ExtraModel()
-class SyncSharedSpaceAlbumV1 extends createZodDto(
-  z
-    .object({
-      spaceId: z.uuid(),
-      albumId: z.uuid(),
-      name: z.string(),
-      icon: z.string().nullable(),
-      assetCount: z.number().int().nonnegative(),
-      thumbnailAssetId: z.uuid().nullable(),
-      linkedAt: isoDatetimeToDate,
-    })
-    .describe('Published album reference only; does not grant target AlbumRead access')
-    .meta({ id: 'SyncSharedSpaceAlbumV1' }),
-) {}
-@ExtraModel()
-class SyncSharedSpaceAlbumDeleteV1 extends createZodDto(
-  z.object({ spaceId: z.uuid(), albumId: z.uuid() }).meta({ id: 'SyncSharedSpaceAlbumDeleteV1' }),
-) {}
-@ExtraModel()
-class SyncSharedSpacePersonV1 extends createZodDto(
-  z
-    .object({
-      id: z.uuid(),
-      spaceId: z.uuid(),
-      name: z.string(),
-      coverAssetId: z.uuid().nullable(),
-      assetCount: z.number().int().nonnegative(),
-      linkedAt: isoDatetimeToDate,
-    })
-    .describe('Published link identity only; excludes the underlying private person')
-    .meta({ id: 'SyncSharedSpacePersonV1' }),
-) {}
-@ExtraModel()
-class SyncSharedSpacePersonDeleteV1 extends createZodDto(
-  z.object({ spaceId: z.uuid(), id: z.uuid() }).meta({ id: 'SyncSharedSpacePersonDeleteV1' }),
-) {}
-@ExtraModel()
-class SyncAlbumSourceLinkV1 extends createZodDto(
-  AlbumSourceLinkResponseSchema.omit({ albumName: true }).meta({ id: 'SyncAlbumSourceLinkV1' }),
-) {}
-@ExtraModel()
-class SyncAlbumSourceLinkDeleteV1 extends createZodDto(
-  z.object({ linkId: z.uuid() }).meta({ id: 'SyncAlbumSourceLinkDeleteV1' }),
-) {}
-@ExtraModel()
-class SyncPetDeleteV1 extends createZodDto(z.object({ petId: z.uuid() }).meta({ id: 'SyncPetDeleteV1' })) {}
-@ExtraModel()
-class SyncPetObservationV1 extends createZodDto(PetObservationResponseSchema.meta({ id: 'SyncPetObservationV1' })) {}
-@ExtraModel()
-class SyncPetObservationDeleteV1 extends createZodDto(
-  z.object({ observationId: z.uuid(), petId: z.uuid(), assetId: z.uuid() }).meta({ id: 'SyncPetObservationDeleteV1' }),
-) {}
-
-const SyncTagV1Schema = z
-  .object({
-    id: z.uuid(),
-    userId: z.uuid(),
-    value: z.string(),
-    parentId: z.uuid().nullable(),
-    color: z.string().nullable(),
-    createdAt: isoDatetimeToDate,
-    updatedAt: isoDatetimeToDate,
-  })
-  .meta({ id: 'SyncTagV1' });
-const SyncTagDeleteV1Schema = z.object({ tagId: z.uuid() }).meta({ id: 'SyncTagDeleteV1' });
-const SyncAssetTagV1Schema = z.object({ tagId: z.uuid(), assetId: z.uuid() }).meta({ id: 'SyncAssetTagV1' });
-@ExtraModel()
-class SyncTagV1 extends createZodDto(SyncTagV1Schema) {}
-@ExtraModel()
-class SyncTagDeleteV1 extends createZodDto(SyncTagDeleteV1Schema) {}
-@ExtraModel()
-class SyncAssetTagV1 extends createZodDto(SyncAssetTagV1Schema) {}
-@ExtraModel()
-class SyncAssetTagDeleteV1 extends createZodDto(SyncAssetTagV1Schema.meta({ id: 'SyncAssetTagDeleteV1' })) {}
-
-@ExtraModel()
-class SyncDuplicateGroupV1 extends createZodDto(
-  z.object({ groupId: z.uuid(), assetIds: z.array(z.uuid()).min(2) }).meta({ id: 'SyncDuplicateGroupV1' }),
-) {}
-@ExtraModel()
-class SyncDuplicateGroupDeleteV1 extends createZodDto(
-  z.object({ groupId: z.uuid() }).meta({ id: 'SyncDuplicateGroupDeleteV1' }),
-) {}
-
-@ExtraModel()
-class SyncPinnedCollectionV1 extends createZodDto(
-  PinnedCollectionSchema.extend({
-    targetId: z.string(),
-    unavailable: z.literal(false),
-    position: z
-      .int()
-      .min(0)
-      .max(PIN_LIMIT - 1),
-  }).meta({
-    id: 'SyncPinnedCollectionV1',
-    description:
-      'Current authorized pin hydration at its complete-list position. Unavailable pins retain their V1 snapshot placeholder but have no event hydration.',
-  }),
-) {}
-@ExtraModel()
-class SyncPinnedCollectionDeleteV1 extends createZodDto(
-  z.object({ pinId: z.uuid() }).meta({
-    id: 'SyncPinnedCollectionDeleteV1',
-    description:
-      'Remove available mirror hydration only. The opaque stored pin may remain as an unavailable V1 snapshot placeholder.',
-  }),
-) {}
-
-@ExtraModel()
-class SyncAssetTrashStateV1 extends createZodDto(
-  z
-    .object({ assetId: z.uuid(), deletedAt: isoDatetimeToDate, status: z.enum(AssetStatus), isOffline: z.boolean() })
-    .meta({ id: 'SyncAssetTrashStateV1' }),
-) {}
-@ExtraModel()
-class SyncAssetTrashStateDeleteV1 extends createZodDto(
-  z.object({ assetId: z.uuid() }).meta({ id: 'SyncAssetTrashStateDeleteV1' }),
-) {}
-
-/** Each grant replaces the source-scoped asset; unrelated grants are retained. */
-@ExtraModel()
-class SyncAlbumAssetAccessV1 extends createZodDto(
-  z.object({ albumId: z.uuid(), asset: SyncAssetV2Schema }).meta({ id: 'SyncAlbumAssetAccessV1' }),
-) {}
-@ExtraModel()
-class SyncPartnerAssetAccessV1 extends createZodDto(
-  z.object({ sharedById: z.uuid(), asset: SyncAssetV2Schema }).meta({ id: 'SyncPartnerAssetAccessV1' }),
-) {}
-@ExtraModel()
-class SyncAlbumAssetAccessDeleteV1 extends createZodDto(
-  z.object({ albumId: z.uuid(), assetId: z.uuid() }).meta({
-    id: 'SyncAlbumAssetAccessDeleteV1',
-    description:
-      'Drop this album-source asset and its descriptive mirror data, preserving independently authorized sources.',
-  }),
-) {}
-@ExtraModel()
-class SyncPartnerAssetAccessDeleteV1 extends createZodDto(
-  z.object({ sharedById: z.uuid(), assetId: z.uuid() }).meta({
-    id: 'SyncPartnerAssetAccessDeleteV1',
-    description:
-      'Drop this partner-source asset and its descriptive mirror data, preserving independently authorized sources.',
-  }),
-) {}
+// ============================================================================
+// Sync Stream Entity Payload Map
+// ============================================================================
 
 export type SyncItem = {
   [SyncEntityType.AlbumAssetAccessV1]: SyncAlbumAssetAccessV1;
@@ -774,6 +813,10 @@ export type SyncItem = {
   [SyncEntityType.SyncResetV1]: SyncResetV1;
 };
 
+// ============================================================================
+// Sync Stream Request & Acknowledgement Contracts
+// ============================================================================
+
 const SyncStreamSchema = z
   .object({
     types: z.array(SyncRequestTypeSchema).describe('Sync request types'),
@@ -781,7 +824,7 @@ const SyncStreamSchema = z
   })
   .meta({ id: 'SyncStreamDto' });
 
-// Freeze the existing GET response contract. New sync families belong to the V2 ACK view.
+// Frozen V1 GET response contract; newer sync families are exposed exclusively via SyncAckV2Dto.
 const LegacySyncAckEntityTypeSchema = z.enum([
   SyncEntityType.AlbumAssetAccessV1,
   SyncEntityType.AlbumAssetAccessDeleteV1,

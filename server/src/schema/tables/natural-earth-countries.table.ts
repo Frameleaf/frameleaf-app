@@ -1,20 +1,20 @@
-import { Column, PrimaryGeneratedColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 
-@Table({ name: 'naturalearth_countries', primaryConstraintName: 'naturalearth_countries_pkey' })
+/** Frameleaf 1.4.0 country boundary polygons used for geographic lookups and map overlays. */
+@sql.Table({ name: 'naturalearth_countries', primaryConstraintName: 'naturalearth_countries_pkey' })
 export class NaturalEarthCountriesTable {
-  @PrimaryGeneratedColumn({ strategy: 'identity' })
-  id!: Generated<number>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'identity' })
+  id!: sql.Generated<number>;
 
-  @Column({ type: 'character varying', length: 50 })
+  @sql.Column({ type: 'character varying', length: 50 })
   admin!: string;
 
-  @Column({ type: 'character varying', length: 3 })
+  @sql.Column({ type: 'character varying', length: 3 })
   admin_a3!: string;
 
-  @Column({ type: 'character varying', length: 50 })
+  @sql.Column({ type: 'character varying', length: 50 })
   type!: string;
 
-  @Column({ type: 'polygon' })
+  @sql.Column({ type: 'polygon' })
   coordinates!: string;
 }

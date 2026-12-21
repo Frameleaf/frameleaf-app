@@ -1,154 +1,76 @@
-import { BadRequestException } from '@nestjs/common';
-import { DateTime } from 'luxon';
-import { createReadStream, createWriteStream } from 'node:fs';
+import * as nestCommon from '@nestjs/common';
+import * as luxonMod from 'luxon';
+import { type Stats, createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { Duplex, PassThrough, Readable } from 'node:stream';
+import * as nodeStream from 'node:stream';
 import { createGunzip, createGzip, gzipSync } from 'node:zlib';
-import type { Stats } from 'node:fs';
 import type { QueueExecution } from 'src/queue/types.js';
-import { StorageCore } from 'src/cores/storage.core.js';
+import * as storageCoreMod from 'src/cores/storage.core.js';
 import { FrameleafWorker, JobStatus, StorageFolder, SystemMetadataKey } from 'src/enum.js';
-import { MaintenanceHealthRepository } from 'src/maintenance/maintenance-health.repository.js';
+import * as maintenanceHealthMod from 'src/maintenance/maintenance-health.repository.js';
 import { queueExecution } from 'src/queue/context.js';
 import { DatabaseBackupService, restoreVerificationDue } from 'src/services/database-backup.service.js';
 import { isValidDatabaseRoutineBackupName } from 'src/utils/database-backups.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
-import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
-import { AutoMocked, ServiceMocks, automock, getMocks, mockDuplex, mockSpawn } from 'test/utils.js';
+import * as systemConfigStubMod from 'test/fixtures/system-config.stub.js';
+import { type AutoMocked, type ServiceMocks, automock, getMocks, mockDuplex, mockSpawn } from 'test/utils.js';
 
-describe(DatabaseBackupService.name, () => {
-  let sut: DatabaseBackupService;
-  let mocks: ServiceMocks;
-  let maintenanceHealthRepositoryMock: AutoMocked<MaintenanceHealthRepository>;
-
-  beforeEach(() => {
-    mocks = getMocks();
-    maintenanceHealthRepositoryMock = automock(MaintenanceHealthRepository, {
-      args: [mocks.logger],
-      strict: false,
-    });
-    sut = new DatabaseBackupService(
-      mocks.logger as never,
-      mocks.storage as never,
-      mocks.config,
-      mocks.systemMetadata as never,
-      mocks.process,
-      mocks.database as never,
-      mocks.user as never,
-      mocks.job as never,
-      maintenanceHealthRepositoryMock as never,
-    );
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('cleanupDatabaseBackups', () => {
-    it('should do nothing if not reached keepLastAmount', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
-      mocks.storage.readdir.mockResolvedValue(['frameleaf-db-backup-1.sql.gz']);
-      await sut.cleanupDatabaseBackups();
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-    });
-
-    it('keeps a temporary file that another backup is still writing', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
-      mocks.storage.readdir.mockResolvedValue([
-        'frameleaf-db-backup-1-v1.sql.gz.tmp',
-        'frameleaf-db-backup-2-v1.sql.gz.tmp',
-      ]);
-      mocks.storage.stat.mockImplementation((path) =>
-        path.endsWith('1-v1.sql.gz.tmp')
-          ? Promise.resolve({ mtimeMs: Date.now() } as Stats)
-          : Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' })),
-      );
-      await sut.cleanupDatabaseBackups();
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-    });
-
-    it('should remove failed backup files', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
-      mocks.storage.stat.mockResolvedValue({ mtimeMs: 0 } as Stats);
-      //`frameleaf-db-backup-${DateTime.now().toFormat("yyyyLLdd'T'HHmmss")}-v${serverVersion.toString()}-pg${databaseVersion.split(' ')[0]}.sql.gz.tmp`,
-      mocks.storage.readdir.mockResolvedValue([
-        'frameleaf-db-backup-123.sql.gz.tmp',
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-25T11:02:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz.tmp`,
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-27T11:01:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz`,
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-29T11:01:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz.tmp`,
-      ]);
-      await sut.cleanupDatabaseBackups();
-      expect(mocks.storage.unlink).toHaveBeenCalledTimes(3);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/frameleaf-db-backup-123.sql.gz.tmp`,
-      );
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/frameleaf-db-backup-20250725T110216-v1.234.5-pg19.1.sql.gz.tmp`,
-      );
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/frameleaf-db-backup-20250729T110116-v1.234.5-pg19.1.sql.gz.tmp`,
-      );
-    });
-
-    it('should remove old backup files over keepLastAmount', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
-      mocks.storage.readdir.mockResolvedValue(['frameleaf-db-backup-1.sql.gz', 'frameleaf-db-backup-2.sql.gz']);
-      await sut.cleanupDatabaseBackups();
-      expect(mocks.storage.unlink).toHaveBeenCalledTimes(1);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/frameleaf-db-backup-1.sql.gz`,
-      );
-    });
-
-    it('should remove old backup files over keepLastAmount and failed backups', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
-      mocks.storage.stat.mockResolvedValue({ mtimeMs: 0 } as Stats);
-      mocks.storage.readdir.mockResolvedValue([
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-25T11:02:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz.tmp`,
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-27T11:01:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz`,
-        'frameleaf-db-backup-1753789649000.sql.gz',
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-29T11:01:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz`,
-      ]);
-      await sut.cleanupDatabaseBackups();
-      expect(mocks.storage.unlink).toHaveBeenCalledTimes(3);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/frameleaf-db-backup-1753789649000.sql.gz`,
-      );
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/frameleaf-db-backup-20250725T110216-v1.234.5-pg19.1.sql.gz.tmp`,
-      );
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/frameleaf-db-backup-20250727T110116-v1.234.5-pg19.1.sql.gz`,
-      );
-    });
-  });
-
-  describe('handleBackupDatabase / createDatabaseBackup', () => {
+const { BadRequestException } = nestCommon;
+const { DateTime } = luxonMod;
+const { Duplex, PassThrough, Readable } = nodeStream;
+const { StorageCore } = storageCoreMod;
+const { MaintenanceHealthRepository } = maintenanceHealthMod;
+const { systemConfigStub } = systemConfigStubMod;
+const PG19_VERSION = '19.0 (Debian 19.0-2.pgdg12+1)';
+const getBackupsDir = () => StorageCore.getBaseFolder(StorageFolder.Backups);
+const PG_DUMP_EXCLUDES = [
+  '--clean',
+  '--if-exists',
+  '--exclude-table-data=public.landmark',
+  '--exclude-table-data=public.landmark_area',
+  '--exclude-table=public.geodata_places_tmp',
+];
+const formatStamp = (iso: string) => DateTime.fromISO(iso).toFormat("yyyyLLdd'T'HHmmss");
+const runDatabaseBackupSpecs = () => {
+  let sut!: DatabaseBackupService;
+  let mocks!: ServiceMocks;
+  let maintenanceHealthRepositoryMock!: AutoMocked<InstanceType<typeof MaintenanceHealthRepository>>;
+  const buildServiceWithDbConfig = (
+    dbConfig: Record<string, unknown>,
+    healthRepo?: AutoMocked<InstanceType<typeof MaintenanceHealthRepository>> | undefined,
+  ) => createBackupServiceWithConfig(mocks, dbConfig, healthRepo);
+  beforeEach(resetBackupMocks);
+  function resetBackupMocks() {
+    const harness = createDefaultBackupHarness();
+    sut = harness.sut;
+    mocks = harness.mocks;
+    maintenanceHealthRepositoryMock = harness.healthRepo;
+  }
+  function getCtx() {
+    return {
+      service: sut,
+      setService: (next: DatabaseBackupService) => {
+        sut = next;
+      },
+      deps: mocks,
+      healthRepo: maintenanceHealthRepositoryMock,
+      buildServiceWithDbConfig,
+    };
+  }
+  describe('database dump creation (handleBackupDatabase / createDatabaseBackup)', runDumpVerificationSpecs);
+  function runDumpVerificationSpecs() {
     const completeDump =
       '--\n-- PostgreSQL database dump\n--\nCREATE TABLE a ();\n--\n-- PostgreSQL database dump complete\n--\n\n\\unrestrict abc\n';
-
     // FL-298: the backups folder is a real temporary directory, so a test can prove which files a backup leaves.
     let folder: string;
     const local = (file: string) => join(folder, basename(file));
     const leftFiles = () => readdir(folder);
-
-    beforeEach(async () => {
-      folder = await mkdtemp(join(tmpdir(), 'fl298-backups-'));
-      mocks.storage.readdir.mockResolvedValue([]);
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, 'data', ''));
-      mocks.process.spawnDuplexStream.mockImplementation((command) =>
-        command === 'gzip' ? createGzip() : mockDuplex()('pg_dump', 0, completeDump, ''),
-      );
-      mocks.storage.createWriteStream.mockImplementation((file) => createWriteStream(local(file)));
-      mocks.storage.rename.mockImplementation((from, to) => rename(local(from), local(to)));
-      mocks.storage.unlink.mockImplementation((file) => unlink(local(file)));
-      mocks.storage.stat.mockImplementation((file) => stat(local(file)));
-      mocks.storage.createPlainReadStream.mockImplementation((file) => createReadStream(local(file)));
-      mocks.storage.createGunzip.mockImplementation(() => createGunzip());
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
-    });
+    beforeEach(prepareDumpFolder);
+    async function prepareDumpFolder() {
+      folder = await initDumpFolder(mocks, completeDump, local);
+    }
 
     afterEach(async () => {
       await rm(folder, { recursive: true, force: true });
@@ -334,526 +256,17 @@ describe(DatabaseBackupService.name, () => {
       expect(mocks.storage.rename).not.toHaveBeenCalled();
     });
 
-    it('fails and leaves no backup file when the dump stops before its end (FL-298)', async () => {
+    it('fails and leaves no backup file when the dump stops before its end (FL-298)', testTruncatedDump);
+    async function testTruncatedDump() {
       mocks.process.spawnDuplexStream.mockImplementation((command) =>
         command === 'gzip'
           ? createGzip()
           : mockDuplex()('pg_dump', 0, '--\n-- PostgreSQL database dump\n--\nCREATE TABLE a ();\n', ''),
       );
-
       await expect(sut.handleBackupDatabase()).rejects.toThrow('does not finish like a complete dump');
-
       expect(await leftFiles()).toEqual([]);
-    });
-
-    it('should sanitize DB_URL (remove uselibpqcompat) before calling pg_dumpall', async () => {
-      // create a service instance with a URL connection that includes libpqcompat
-      const dbUrl = 'postgresql://postgres:pwd@host:5432/immich?sslmode=require&uselibpqcompat=true';
-      const configMock = {
-        getEnv: () => ({ database: { config: { connectionType: 'url', url: dbUrl }, skipMigrations: false } }),
-        getWorker: () => FrameleafWorker.Api,
-        isDev: () => false,
-      } as unknown as any;
-
-      sut = new DatabaseBackupService(
-        mocks.logger as never,
-        mocks.storage as never,
-        configMock as never,
-        mocks.systemMetadata as never,
-        mocks.process,
-        mocks.database as never,
-        mocks.user as never,
-        mocks.job as never,
-        void 0 as never,
-      );
-
-      mocks.database.getPostgresVersion.mockResolvedValue('19.0');
-
-      await sut.handleBackupDatabase();
-
-      expect(mocks.process.spawnDuplexStream).toHaveBeenCalled();
-      const call = mocks.process.spawnDuplexStream.mock.calls[0];
-      const args = call[1] as string[];
-      expect(args).toMatchInlineSnapshot(`
-        [
-          "postgresql://postgres:pwd@host:5432/immich?sslmode=require",
-          "--clean",
-          "--if-exists",
-          "--exclude-table-data=public.landmark",
-          "--exclude-table-data=public.landmark_area",
-          "--exclude-table=public.geodata_places_tmp",
-        ]
-      `);
-    });
-
-    it('should run a database backup successfully', async () => {
-      const result = await sut.handleBackupDatabase();
-      expect(result).toBe(JobStatus.Success);
-      expect(mocks.storage.createWriteStream).toHaveBeenCalled();
-    });
-
-    it('should rename file on success', async () => {
-      const result = await sut.handleBackupDatabase();
-      expect(result).toBe(JobStatus.Success);
-      expect(mocks.storage.rename).toHaveBeenCalled();
-    });
-
-    it('should fail if pg_dump fails', async () => {
-      mocks.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'error'));
-      await expect(sut.handleBackupDatabase()).rejects.toThrow('pg_dump non-zero exit code (1)');
-    });
-
-    it('should not rename file if pgdump fails and gzip succeeds', async () => {
-      mocks.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'error'));
-      await expect(sut.handleBackupDatabase()).rejects.toThrow('pg_dump non-zero exit code (1)');
-      expect(mocks.storage.rename).not.toHaveBeenCalled();
-    });
-
-    it('should fail if gzip fails', async () => {
-      mocks.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 0, 'data', ''));
-      mocks.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('gzip', 1, '', 'error'));
-      await expect(sut.handleBackupDatabase()).rejects.toThrow('gzip non-zero exit code (1)');
-    });
-
-    it('should fail if write stream fails', async () => {
-      mocks.storage.createWriteStream.mockImplementation(() => {
-        throw new Error('error');
-      });
-      await expect(sut.handleBackupDatabase()).rejects.toThrow('error');
-    });
-
-    it('should destroy the spawned processes if the write stream fails', async () => {
-      const spawned: Duplex[] = [];
-      mocks.process.spawnDuplexStream.mockImplementation(() => {
-        const duplex = mockDuplex()('command', 0, 'data', '');
-        spawned.push(duplex);
-        return duplex;
-      });
-      mocks.storage.createWriteStream.mockImplementation(() => {
-        throw new Error('ENOENT: no such file or directory');
-      });
-
-      await expect(sut.handleBackupDatabase()).rejects.toThrow('ENOENT');
-
-      expect(spawned).toHaveLength(2);
-      for (const stream of spawned) {
-        expect(stream.destroyed).toBe(true);
-      }
-    });
-
-    it('should fail if rename fails', async () => {
-      mocks.storage.rename.mockRejectedValue(new Error('error'));
-      await expect(sut.handleBackupDatabase()).rejects.toThrow('error');
-    });
-
-    it('should ignore unlink failing and still return failed job status', async () => {
-      mocks.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'error'));
-      mocks.storage.unlink.mockRejectedValue(new Error('error'));
-      await expect(sut.handleBackupDatabase()).rejects.toThrow('pg_dump non-zero exit code (1)');
-      expect(mocks.storage.unlink).toHaveBeenCalled();
-    });
-
-    it.each`
-      postgresVersion                           | expectedVersion
-      ${'19beta4 (Debian 19~beta4-1.pgdg12+1)'} | ${19}
-      ${'19rc1'}                                | ${19}
-      ${'19.0'}                                 | ${19}
-      ${'19.2'}                                 | ${19}
-    `(
-      `should use pg_dump $expectedVersion with postgres version $postgresVersion`,
-      async ({ postgresVersion, expectedVersion }) => {
-        mocks.database.getPostgresVersion.mockResolvedValue(postgresVersion);
-        await sut.handleBackupDatabase();
-        expect(mocks.process.spawnDuplexStream).toHaveBeenCalledWith(
-          `/usr/lib/postgresql/${expectedVersion}/bin/pg_dump`,
-          expect.any(Array),
-          expect.any(Object),
-        );
-      },
-    );
-    it.each`
-      postgresVersion
-      ${'13.99.99'}
-      ${'18.0.0'}
-      ${'20.0.0'}
-    `(`should fail if postgres version $postgresVersion is not supported`, async ({ postgresVersion }) => {
-      mocks.database.getPostgresVersion.mockResolvedValue(postgresVersion);
-      const result = await sut.handleBackupDatabase();
-      expect(mocks.process.spawnDuplexStream).not.toHaveBeenCalled();
-      expect(result).toBe(JobStatus.Failed);
-    });
-  });
-
-  describe('buildPostgresLaunchArguments', () => {
-    it.each([
-      { url: 'postgresql://ops%22restore:p%40ss@localhost/frameleaf', user: 'ops"restore', password: 'p@ss' },
-      { url: 'postgresql://ops%25owner:p%25ss@localhost/frameleaf', user: 'ops%owner', password: 'p%ss' },
-      { url: 'postgresql://localhost/frameleaf?user=ops%22restore', user: 'ops"restore', password: '' },
-    ])('decodes URL credentials for role SQL and the child environment: $user', async ({ url, user, password }) => {
-      const env = mocks.config.getEnv();
-      mocks.config.getEnv.mockReturnValue({
-        ...env,
-        database: { ...env.database, config: { connectionType: 'url', url } },
-      });
-      const launch = await sut.buildPostgresLaunchArguments('psql');
-      expect(launch.databaseUsername).toBe(user);
-      expect(launch.databasePassword).toBe(password);
-      expect(launch.args).toContain(url);
-    });
-
-    describe('default config', () => {
-      it('should generate pg_dump arguments', async () => {
-        await expect(sut.buildPostgresLaunchArguments('pg_dump')).resolves.toMatchInlineSnapshot(`
-          {
-            "args": [
-              "--username",
-              "postgres",
-              "--host",
-              "database",
-              "--port",
-              "5432",
-              "frameleaf",
-              "--clean",
-              "--if-exists",
-              "--exclude-table-data=public.landmark",
-              "--exclude-table-data=public.landmark_area",
-              "--exclude-table=public.geodata_places_tmp",
-            ],
-            "bin": "/usr/lib/postgresql/19/bin/pg_dump",
-            "databaseMajorVersion": 19,
-            "databasePassword": "postgres",
-            "databaseUsername": "postgres",
-            "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-          }
-        `);
-      });
-
-      it('should generate psql arguments', async () => {
-        await expect(sut.buildPostgresLaunchArguments('psql')).resolves.toMatchInlineSnapshot(`
-        {
-          "args": [
-            "--username",
-            "postgres",
-            "--host",
-            "database",
-            "--port",
-            "5432",
-            "--dbname",
-            "frameleaf",
-            "--echo-all",
-            "--output=/dev/null",
-          ],
-          "bin": "/usr/lib/postgresql/19/bin/psql",
-          "databaseMajorVersion": 19,
-          "databasePassword": "postgres",
-          "databaseUsername": "postgres",
-          "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-        }
-      `);
-      });
-
-      it('should generate psql (single transaction) arguments', async () => {
-        await expect(sut.buildPostgresLaunchArguments('psql', { singleTransaction: true })).resolves
-          .toMatchInlineSnapshot(`
-        {
-          "args": [
-            "--username",
-            "postgres",
-            "--host",
-            "database",
-            "--port",
-            "5432",
-            "--dbname",
-            "frameleaf",
-            "--single-transaction",
-            "--set",
-            "ON_ERROR_STOP=on",
-            "--echo-all",
-            "--output=/dev/null",
-          ],
-          "bin": "/usr/lib/postgresql/19/bin/psql",
-          "databaseMajorVersion": 19,
-          "databasePassword": "postgres",
-          "databaseUsername": "postgres",
-          "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-        }
-      `);
-      });
-    });
-
-    describe('using custom parts', () => {
-      beforeEach(() => {
-        const configMock = {
-          getEnv: () => ({
-            database: {
-              config: {
-                connectionType: 'parts',
-                host: 'myhost',
-                port: 1234,
-                username: 'mypg',
-                password: 'mypwd',
-                database: 'myimmich',
-              },
-              skipMigrations: false,
-            },
-          }),
-          getWorker: () => FrameleafWorker.Api,
-          isDev: () => false,
-        } as unknown as any;
-
-        sut = new DatabaseBackupService(
-          mocks.logger as never,
-          mocks.storage as never,
-          configMock as never,
-          mocks.systemMetadata as never,
-          mocks.process,
-          mocks.database as never,
-          mocks.user as never,
-          mocks.job as never,
-          void 0 as never,
-        );
-      });
-
-      it('should generate pg_dump arguments', async () => {
-        await expect(sut.buildPostgresLaunchArguments('pg_dump')).resolves.toMatchInlineSnapshot(`
-          {
-            "args": [
-              "--username",
-              "mypg",
-              "--host",
-              "myhost",
-              "--port",
-              "1234",
-              "myimmich",
-              "--clean",
-              "--if-exists",
-              "--exclude-table-data=public.landmark",
-              "--exclude-table-data=public.landmark_area",
-              "--exclude-table=public.geodata_places_tmp",
-            ],
-            "bin": "/usr/lib/postgresql/19/bin/pg_dump",
-            "databaseMajorVersion": 19,
-            "databasePassword": "mypwd",
-            "databaseUsername": "mypg",
-            "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-          }
-        `);
-      });
-
-      it('should generate psql (single transaction) arguments', async () => {
-        await expect(sut.buildPostgresLaunchArguments('psql', { singleTransaction: true })).resolves
-          .toMatchInlineSnapshot(`
-          {
-            "args": [
-              "--username",
-              "mypg",
-              "--host",
-              "myhost",
-              "--port",
-              "1234",
-              "--dbname",
-              "myimmich",
-              "--single-transaction",
-              "--set",
-              "ON_ERROR_STOP=on",
-              "--echo-all",
-              "--output=/dev/null",
-            ],
-            "bin": "/usr/lib/postgresql/19/bin/psql",
-            "databaseMajorVersion": 19,
-            "databasePassword": "mypwd",
-            "databaseUsername": "mypg",
-            "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-          }
-        `);
-      });
-    });
-
-    describe('using URL', () => {
-      beforeEach(() => {
-        const dbUrl = 'postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require&uselibpqcompat=true';
-        const configMock = {
-          getEnv: () => ({ database: { config: { connectionType: 'url', url: dbUrl }, skipMigrations: false } }),
-          getWorker: () => FrameleafWorker.Api,
-          isDev: () => false,
-        } as unknown as any;
-
-        sut = new DatabaseBackupService(
-          mocks.logger as never,
-          mocks.storage as never,
-          configMock as never,
-          mocks.systemMetadata as never,
-          mocks.process,
-          mocks.database as never,
-          mocks.user as never,
-          mocks.job as never,
-          void 0 as never,
-        );
-      });
-
-      it('should generate pg_dump arguments', async () => {
-        await expect(sut.buildPostgresLaunchArguments('pg_dump')).resolves.toMatchInlineSnapshot(`
-          {
-            "args": [
-              "postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require",
-              "--clean",
-              "--if-exists",
-              "--exclude-table-data=public.landmark",
-              "--exclude-table-data=public.landmark_area",
-              "--exclude-table=public.geodata_places_tmp",
-            ],
-            "bin": "/usr/lib/postgresql/19/bin/pg_dump",
-            "databaseMajorVersion": 19,
-            "databasePassword": "mypwd",
-            "databaseUsername": "mypg",
-            "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-          }
-        `);
-      });
-
-      it('should generate psql (single transaction) arguments', async () => {
-        await expect(sut.buildPostgresLaunchArguments('psql', { singleTransaction: true })).resolves
-          .toMatchInlineSnapshot(`
-          {
-            "args": [
-              "--dbname",
-              "postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require",
-              "--single-transaction",
-              "--set",
-              "ON_ERROR_STOP=on",
-              "--echo-all",
-              "--output=/dev/null",
-            ],
-            "bin": "/usr/lib/postgresql/19/bin/psql",
-            "databaseMajorVersion": 19,
-            "databasePassword": "mypwd",
-            "databaseUsername": "mypg",
-            "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-          }
-        `);
-      });
-    });
-
-    describe('using bad URL', () => {
-      beforeEach(() => {
-        const dbUrl = 'post://gresql://mypg:myp@wd@myhos:t:1234/myimmich?sslmode=require&uselibpqcompat=true';
-        const configMock = {
-          getEnv: () => ({ database: { config: { connectionType: 'url', url: dbUrl }, skipMigrations: false } }),
-          getWorker: () => FrameleafWorker.Api,
-          isDev: () => false,
-        } as unknown as any;
-
-        sut = new DatabaseBackupService(
-          mocks.logger as never,
-          mocks.storage as never,
-          configMock as never,
-          mocks.systemMetadata as never,
-          mocks.process,
-          mocks.database as never,
-          mocks.user as never,
-          mocks.job as never,
-          void 0 as never,
-        );
-      });
-
-      it('should fallback to reasonable defaults', async () => {
-        await expect(sut.buildPostgresLaunchArguments('psql')).resolves.toMatchInlineSnapshot(`
-          {
-            "args": [
-              "--dbname",
-              "post://gresql//mypg:myp@wd@myhos:t:1234/myimmich?sslmode=require",
-              "--echo-all",
-              "--output=/dev/null",
-            ],
-            "bin": "/usr/lib/postgresql/19/bin/psql",
-            "databaseMajorVersion": 19,
-            "databasePassword": "",
-            "databaseUsername": "postgres",
-            "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-          }
-        `);
-      });
-    });
-
-    describe('using an unparsable URL', () => {
-      beforeEach(() => {
-        // unix domain socket URLs cannot be parsed by `new URL`
-        const dbUrl = 'socket://mypg:mypwd@/var/run/postgresql?db=myimmich';
-        const configMock = {
-          getEnv: () => ({ database: { config: { connectionType: 'url', url: dbUrl }, skipMigrations: false } }),
-          getWorker: () => FrameleafWorker.Api,
-          isDev: () => false,
-        } as unknown as any;
-
-        sut = new DatabaseBackupService(
-          mocks.logger as never,
-          mocks.storage as never,
-          configMock as never,
-          mocks.systemMetadata as never,
-          mocks.process,
-          mocks.database as never,
-          mocks.user as never,
-          mocks.job as never,
-          void 0 as never,
-        );
-      });
-
-      it('should fallback to reasonable defaults', async () => {
-        await expect(sut.buildPostgresLaunchArguments('pg_dump')).resolves.toMatchInlineSnapshot(`
-          {
-            "args": [
-              "socket://mypg:mypwd@/var/run/postgresql?db=myimmich",
-              "--clean",
-              "--if-exists",
-              "--exclude-table-data=public.landmark",
-              "--exclude-table-data=public.landmark_area",
-              "--exclude-table=public.geodata_places_tmp",
-            ],
-            "bin": "/usr/lib/postgresql/19/bin/pg_dump",
-            "databaseMajorVersion": 19,
-            "databasePassword": "",
-            "databaseUsername": "postgres",
-            "databaseVersion": "19.0 (Debian 19.0-2.pgdg12+1)",
-          }
-        `);
-      });
-    });
-  });
-
-  describe('uploadBackup', () => {
-    it('should reject invalid file names', async () => {
-      await expect(sut.uploadBackup({ originalname: 'invalid backup' } as never)).rejects.toThrowError(
-        new BadRequestException('Invalid backup name!'),
-      );
-    });
-
-    it('should write file', async () => {
-      await sut.uploadBackup({ originalname: 'path.sql.gz', buffer: 'buffer' } as never);
-      expect(mocks.storage.createFile).toBeCalledWith('/data/backups/uploaded-path.sql.gz', 'buffer');
-      expect(mocks.storage.createOrOverwriteFile).not.toHaveBeenCalled();
-    });
-
-    it('numbers an upload whose name is taken instead of replacing the earlier one (FL-1769)', async () => {
-      mocks.storage.createFile.mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'EEXIST' }));
-      await sut.uploadBackup({ originalname: 'path.sql.gz', buffer: 'buffer' } as never);
-      expect(mocks.storage.createFile).toHaveBeenLastCalledWith('/data/backups/uploaded-2-path.sql.gz', 'buffer');
-    });
-  });
-
-  describe('downloadBackup', () => {
-    it('should reject invalid file names', () => {
-      expect(() => sut.downloadBackup('invalid backup')).toThrowError(new BadRequestException('Invalid backup name!'));
-    });
-
-    it('should get backup path', () => {
-      expect(sut.downloadBackup('hello.sql.gz')).toEqual(
-        expect.objectContaining({
-          path: '/data/backups/hello.sql.gz',
-        }),
-      );
-    });
-  });
-
+    }
+  }
   describe('FL-295 pre-upgrade copy and verification', () => {
     const completeDump =
       '--\n-- PostgreSQL database dump\n--\nCREATE TABLE a ();\n--\n-- PostgreSQL database dump complete\n--\n\n\\unrestrict abc\n';
@@ -970,27 +383,8 @@ describe(DatabaseBackupService.name, () => {
     });
   });
 
-  describe('listBackups', () => {
-    it('should give us all backups', async () => {
-      mocks.storage.readdir.mockResolvedValue([
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-25T11:02:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz.tmp`,
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-27T11:01:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz`,
-        'frameleaf-db-backup-1753789649000.sql.gz',
-        `frameleaf-db-backup-${DateTime.fromISO('2025-07-29T11:01:16Z').toFormat("yyyyLLdd'T'HHmmss")}-v1.234.5-pg19.1.sql.gz`,
-        // FL-160: a cloud backup run's leftover dump is not a restore point
-        'cloud-backup-frameleaf-db-backup-20250730T110116-v1.234.5-pg19.1.sql.gz',
-      ]);
-      mocks.storage.stat.mockResolvedValue({ size: 1024 } as any);
-
-      await expect(sut.listBackups()).resolves.toMatchObject({
-        backups: [
-          { filename: 'frameleaf-db-backup-20250729T110116-v1.234.5-pg19.1.sql.gz', filesize: 1024 },
-          { filename: 'frameleaf-db-backup-20250727T110116-v1.234.5-pg19.1.sql.gz', filesize: 1024 },
-          { filename: 'frameleaf-db-backup-1753789649000.sql.gz', filesize: 1024 },
-        ],
-      });
-    });
-
+  describe('listing backups (listBackups)', runListBackupSpecs);
+  function runListBackupSpecs() {
     it("should list uploaded backups after this server's own, newest first, whatever the directory order", async () => {
       const files = [
         'uploaded-frameleaf-db-backup-20250101T000000-v1.234.5-pg19.1.sql.gz',
@@ -1025,70 +419,13 @@ describe(DatabaseBackupService.name, () => {
 
       await expect(sut.listBackups()).rejects.toThrow('EACCES');
     });
-  });
-
-  describe('deleteBackup', () => {
-    it('should reject invalid file names', async () => {
-      await expect(sut.deleteBackup(['filename'])).rejects.toThrowError(
-        new BadRequestException('Invalid backup name!'),
-      );
-    });
-
-    it('should unlink the target file', async () => {
-      await sut.deleteBackup(['filename.sql']);
-      expect(mocks.storage.unlink).toHaveBeenCalledTimes(1);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(
-        `${StorageCore.getBaseFolder(StorageFolder.Backups)}/filename.sql`,
-      );
-    });
-  });
-
-  describe('restoreDatabaseBackup', () => {
-    beforeEach(() => {
-      mocks.storage.readdir.mockResolvedValue([]);
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, 'data', ''));
-      mocks.process.spawnDuplexStream.mockImplementation(() => mockDuplex()('command', 0, 'data', ''));
-      mocks.process.fork.mockImplementation(() => mockSpawn(0, 'Frameleaf Server is listening', ''));
-      mocks.storage.rename.mockResolvedValue();
-      mocks.storage.unlink.mockResolvedValue();
-      mocks.storage.createPlainReadStream.mockImplementation(() => Readable.from(mockData()));
-      mocks.storage.createWriteStream.mockReturnValue(new PassThrough());
-      mocks.storage.createGzip.mockReturnValue(new PassThrough());
-      mocks.storage.createGunzip.mockImplementation(() => new PassThrough());
-
-      const configMock = {
-        getEnv: () => ({
-          database: {
-            config: {
-              connectionType: 'parts',
-              host: 'myhost',
-              port: 1234,
-              username: 'mypg',
-              password: 'mypwd',
-              database: 'myimmich',
-            },
-            skipMigrations: false,
-          },
-        }),
-        getWorker: () => FrameleafWorker.Api,
-        isDev: () => false,
-      } as unknown as any;
-
-      sut = new DatabaseBackupService(
-        mocks.logger as never,
-        mocks.storage as never,
-        configMock as never,
-        mocks.systemMetadata as never,
-        mocks.process,
-        mocks.database as never,
-        mocks.user as never,
-        mocks.job as never,
-        maintenanceHealthRepositoryMock,
-      );
-      // FL-298: the restore point's own checks are covered under createDatabaseBackup and below
-      vi.spyOn(sut, 'verifyDatabaseBackup').mockResolvedValue();
-    });
-
+  }
+  describe('restoring backups (restoreDatabaseBackup)', runRestoreSpecs);
+  function runRestoreSpecs() {
+    beforeEach(prepareRestoreHarness);
+    function prepareRestoreHarness() {
+      setupRestoreDefaults(getCtx());
+    }
     it('verifies the restore point and stops before the restore when it is not a complete dump (FL-298)', async () => {
       vi.mocked(sut.verifyDatabaseBackup).mockRestore();
       mocks.storage.stat.mockResolvedValue({ size: 0 } as Stats);
@@ -1362,143 +699,6 @@ describe(DatabaseBackupService.name, () => {
         sut.restoreDatabaseBackup('frameleaf-db-backup-20260101T000000-v0.9.0-pg19.1.sql.gz'),
       ).resolves.toBeUndefined();
     });
-
-    it('should fail to restore invalid backup', async () => {
-      await expect(sut.restoreDatabaseBackup('filename')).rejects.toThrowErrorMatchingInlineSnapshot(
-        `[Error: Invalid backup file format!]`,
-      );
-    });
-
-    it('quotes embedded double quotes in the database role used for schema grants', async () => {
-      vi.spyOn(sut, 'buildPostgresLaunchArguments').mockResolvedValue({
-        bin: 'psql',
-        args: [],
-        databaseUsername: 'ops"restore',
-        databasePassword: '',
-        databaseVersion: '19.1',
-      });
-      mocks.user.hasAdmin.mockResolvedValue(true);
-      let sql = '';
-      mocks.process.spawnDuplexStream
-        .mockImplementationOnce(() => mockDuplex()('pg_dump', 0, 'data', ''))
-        .mockImplementationOnce(() => mockDuplex()('gzip', 0, 'data', ''))
-        .mockImplementationOnce(() => mockDuplex((chunk) => (sql += chunk))('psql', 0, 'data', ''));
-      await sut.restoreDatabaseBackup('development-filename.sql');
-      expect(sql).toContain('GRANT ALL ON SCHEMA public TO "ops""restore";');
-    });
-
-    it('should successfully restore a backup', async () => {
-      let writtenToPsql = '';
-
-      mocks.user.hasAdmin.mockResolvedValue(true);
-
-      mocks.process.spawnDuplexStream.mockImplementationOnce(() => mockDuplex()('command', 0, 'data', ''));
-      mocks.process.spawnDuplexStream.mockImplementationOnce(() => mockDuplex()('command', 0, 'data', ''));
-      mocks.process.spawnDuplexStream.mockImplementationOnce(() => {
-        return mockDuplex((chunk) => (writtenToPsql += chunk))('command', 0, 'data', '');
-      });
-
-      const progress = vitest.fn();
-      await sut.restoreDatabaseBackup('development-filename.sql', progress);
-
-      expect(progress).toHaveBeenCalledWith('backup', 0.05);
-      expect(progress).toHaveBeenCalledWith('migrations', 0.9);
-
-      expect(maintenanceHealthRepositoryMock.checkApiHealth).toHaveBeenCalled();
-      expect(mocks.process.spawnDuplexStream).toHaveBeenCalledTimes(3);
-
-      expect(mocks.process.spawnDuplexStream).toHaveBeenLastCalledWith(
-        expect.stringMatching('/bin/psql'),
-        [
-          '--username',
-          'mypg',
-          '--host',
-          'myhost',
-          '--port',
-          '1234',
-          '--dbname',
-          'myimmich',
-          '--single-transaction',
-          '--set',
-          'ON_ERROR_STOP=on',
-          '--echo-all',
-          '--output=/dev/null',
-        ],
-        expect.objectContaining({
-          env: expect.objectContaining({
-            PATH: expect.any(String),
-            PGPASSWORD: 'mypwd',
-          }),
-        }),
-      );
-
-      expect(writtenToPsql).toMatchInlineSnapshot(`
-        "
-          -- drop all other database connections
-          SELECT pg_terminate_backend(pid)
-          FROM pg_stat_activity
-          WHERE datname = current_database()
-            AND pid <> pg_backend_pid();
-
-          -- re-create the default schema
-          DROP SCHEMA public CASCADE;
-          CREATE SCHEMA public;
-
-          -- restore access to schema
-          GRANT ALL ON SCHEMA public TO "mypg";
-          GRANT ALL ON SCHEMA public TO public;
-        -- Dumped from database version 19beta4
-        CREATE TABLE public.frameleaf_migrations (name text, timestamp text);
-        SELECT 1;
-        -- PostgreSQL database dump complete
-        "
-      `);
-    });
-
-    it('should fail if backup creation fails', async () => {
-      mocks.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'error'));
-
-      const progress = vitest.fn();
-      await expect(sut.restoreDatabaseBackup('development-filename.sql', progress)).rejects
-        .toThrowErrorMatchingInlineSnapshot(`
-        [Error: pg_dump non-zero exit code (1)
-        error]
-      `);
-
-      expect(progress).toHaveBeenCalledWith('backup', 0.05);
-    });
-
-    it('should fail if restore itself fails', async () => {
-      mocks.process.spawnDuplexStream
-        .mockReturnValueOnce(mockDuplex()('pg_dump', 0, 'data', ''))
-        .mockReturnValueOnce(mockDuplex()('gzip', 0, 'data', ''))
-        .mockReturnValueOnce(mockDuplex()('psql', 1, '', 'error'));
-
-      const progress = vitest.fn();
-      await expect(sut.restoreDatabaseBackup('development-filename.sql', progress)).rejects
-        .toThrowErrorMatchingInlineSnapshot(`
-        [Error: psql non-zero exit code (1)
-        error]
-      `);
-
-      expect(progress).toHaveBeenCalledWith('backup', 0.05);
-    });
-
-    it('should rollback if database migrations fail', async () => {
-      mocks.database.runMigrations.mockRejectedValue(new Error('Migrations Error'));
-
-      const progress = vitest.fn();
-      await expect(
-        sut.restoreDatabaseBackup('development-filename.sql', progress),
-      ).rejects.toThrowErrorMatchingInlineSnapshot(`[Error: Migrations Error]`);
-
-      expect(progress).toHaveBeenCalledWith('backup', 0.05);
-      expect(progress).toHaveBeenCalledWith('migrations', 0.9);
-
-      expect(maintenanceHealthRepositoryMock.checkApiHealth).toHaveBeenCalledTimes(0);
-      expect(mocks.process.spawnDuplexStream).toHaveBeenCalledTimes(4);
-    });
-
     it('should keep the original error when the rollback also fails', async () => {
       mocks.database.runMigrations.mockRejectedValue(new Error('Migrations Error'));
       mocks.process.spawnDuplexStream
@@ -1510,42 +710,7 @@ describe(DatabaseBackupService.name, () => {
       await expect(sut.restoreDatabaseBackup('development-filename.sql')).rejects.toThrow('Migrations Error');
       expect(mocks.logger.error).toHaveBeenCalledWith(expect.stringContaining('restore it by hand'));
     });
-
-    it('should rollback if there is no admin user', async () => {
-      mocks.user.hasAdmin.mockResolvedValue(false);
-
-      const progress = vitest.fn();
-      await expect(
-        sut.restoreDatabaseBackup('development-filename.sql', progress),
-      ).rejects.toThrowErrorMatchingInlineSnapshot(`[Error: Server health check failed, no admin exists.]`);
-
-      expect(progress).toHaveBeenCalledWith('backup', 0.05);
-      expect(progress).toHaveBeenCalledWith('migrations', 0.9);
-      expect(progress).toHaveBeenCalledWith('rollback', 0);
-
-      expect(mocks.user.hasAdmin).toHaveBeenCalled();
-      expect(mocks.process.spawnDuplexStream).toHaveBeenCalledTimes(4);
-    });
-
-    it('should rollback if API healthcheck fails', async () => {
-      mocks.user.hasAdmin.mockResolvedValue(true);
-      maintenanceHealthRepositoryMock.checkApiHealth.mockRejectedValue(new Error('Health Error'));
-
-      const progress = vitest.fn();
-      await expect(
-        sut.restoreDatabaseBackup('development-filename.sql', progress),
-      ).rejects.toThrowErrorMatchingInlineSnapshot(`[Error: Health Error]`);
-
-      expect(progress).toHaveBeenCalledWith('backup', 0.05);
-      expect(progress).toHaveBeenCalledWith('migrations', 0.9);
-      expect(progress).toHaveBeenCalledWith('rollback', 0);
-
-      expect(mocks.user.hasAdmin).toHaveBeenCalled();
-      expect(maintenanceHealthRepositoryMock.checkApiHealth).toHaveBeenCalled();
-      expect(mocks.process.spawnDuplexStream).toHaveBeenCalledTimes(4);
-    });
-  });
-
+  }
   describe('rehearseRestore (FL-879)', () => {
     const name = `frameleaf_drill_${'a'.repeat(32)}`;
     const assetId = '00000000-0000-4000-8000-000000000001';
@@ -1744,8 +909,871 @@ describe(DatabaseBackupService.name, () => {
       });
     });
   });
-});
+  registerBackupGroup('backup retention cleanup core', buildCleanupCases(getCtx));
+  registerBackupDumpCoreSuite(getCtx);
+  registerBackupGroup('postgres launch arguments core', buildLaunchArgumentCases(getCtx));
+  registerBackupGroup('backup file upload, download, list, and delete core', buildFileOperationCases(getCtx));
+  registerBackupGroup('restore backup core behavior', buildRestoreCoreCases(getCtx), () =>
+    setupRestoreDefaults(getCtx()),
+  );
+};
+const createBackupServiceWithConfig = (
+  deps: ServiceMocks,
+  dbConfig: Record<string, unknown>,
+  healthRepo?: AutoMocked<InstanceType<typeof MaintenanceHealthRepository>>,
+) => {
+  const customConfig = {
+    getEnv: () => ({ database: { config: dbConfig, skipMigrations: false } }),
+    getWorker: () => FrameleafWorker.Api,
+    isDev: () => false,
+  };
+  return new DatabaseBackupService(
+    deps.logger as never,
+    deps.storage as never,
+    customConfig as never,
+    deps.systemMetadata as never,
+    deps.process,
+    deps.database as never,
+    deps.user as never,
+    deps.job as never,
+    healthRepo as never,
+  );
+};
+const createDefaultBackupHarness = () => {
+  const deps = getMocks();
+  const healthRepo = automock(MaintenanceHealthRepository, { args: [deps.logger], strict: false });
+  const service = new DatabaseBackupService(
+    deps.logger as never,
+    deps.storage as never,
+    deps.config,
+    deps.systemMetadata as never,
+    deps.process,
+    deps.database as never,
+    deps.user as never,
+    deps.job as never,
+    healthRepo as never,
+  );
+  return { sut: service, mocks: deps, healthRepo };
+};
 
-function* mockData() {
-  yield '-- Dumped from database version 19beta4\nCREATE TABLE public.frameleaf_migrations (name text, timestamp text);\nSELECT 1;\n-- PostgreSQL database dump complete\n';
-}
+const initDumpFolder = async (deps: ServiceMocks, completeDump: string, local: (file: string) => string) => {
+  const dir = await mkdtemp(join(tmpdir(), 'fl298-backups-'));
+  deps.storage.readdir.mockResolvedValue([]);
+  deps.process.spawn.mockReturnValue(mockSpawn(0, 'ok', ''));
+  deps.process.spawnDuplexStream.mockImplementation((command) =>
+    command === 'gzip' ? createGzip() : mockDuplex()('pg_dump', 0, completeDump, ''),
+  );
+  deps.storage.createWriteStream.mockImplementation((file) => createWriteStream(local(file)));
+  deps.storage.rename.mockImplementation((from, to) => rename(local(from), local(to)));
+  deps.storage.unlink.mockImplementation((file) => unlink(local(file)));
+  deps.storage.stat.mockImplementation((file) => stat(local(file)));
+  deps.storage.createPlainReadStream.mockImplementation((file) => createReadStream(local(file)));
+  deps.storage.createGunzip.mockImplementation(() => createGunzip());
+  deps.systemMetadata.get.mockResolvedValue({ ...systemConfigStub.backupEnabled });
+  return dir;
+};
+type BackupCtx = () => {
+  service: DatabaseBackupService;
+  setService: (next: DatabaseBackupService) => void;
+  deps: ServiceMocks;
+  healthRepo: AutoMocked<InstanceType<typeof MaintenanceHealthRepository>>;
+  buildServiceWithDbConfig: (
+    dbConfig: Record<string, unknown>,
+    healthRepo?: AutoMocked<InstanceType<typeof MaintenanceHealthRepository>>,
+  ) => DatabaseBackupService;
+};
+type SpecEntry = [string, () => unknown];
+const registerBackupGroup = (title: string, entries: SpecEntry[], setup?: () => unknown) => {
+  describe(title, registerEntries);
+  function registerEntries() {
+    if (setup) {
+      beforeEach(setup);
+    }
+    for (const [label, fn] of entries) {
+      it(label, fn);
+    }
+  }
+};
+const setupRestoreDefaults = (context: ReturnType<BackupCtx>) => {
+  const { deps, healthRepo, buildServiceWithDbConfig, setService } = context;
+  deps.storage.readdir.mockResolvedValue([]);
+  deps.process.spawn.mockReturnValue(mockSpawn(0, 'ok', ''));
+  deps.process.spawnDuplexStream.mockImplementation(() => mockDuplex()('command', 0, 'ok', ''));
+  deps.process.fork.mockImplementation(() => mockSpawn(0, 'Frameleaf Server is listening', ''));
+  deps.storage.rename.mockResolvedValue();
+  deps.storage.unlink.mockResolvedValue();
+  deps.storage.createPlainReadStream.mockImplementation(() => Readable.from(mockData()));
+  deps.storage.createWriteStream.mockReturnValue(new PassThrough());
+  deps.storage.createGzip.mockReturnValue(new PassThrough());
+  deps.storage.createGunzip.mockImplementation(() => new PassThrough());
+  const nextService = buildServiceWithDbConfig(
+    {
+      connectionType: 'parts',
+      host: 'myhost',
+      port: 1234,
+      username: 'mypg',
+      password: 'mypwd',
+      database: 'myimmich',
+    },
+    healthRepo,
+  );
+  vi.spyOn(nextService, 'verifyDatabaseBackup').mockResolvedValue();
+  setService(nextService);
+};
+const buildCleanupCases = (ctx: BackupCtx): SpecEntry[] => [
+  [
+    'constructs the backup service',
+    () => {
+      expect(ctx().service).toBeDefined();
+    },
+  ],
+  [
+    'leaves backups untouched when count does not exceed keepLastAmount',
+    async () => {
+      const { service, deps } = ctx();
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
+      deps.storage.readdir.mockResolvedValue(['frameleaf-db-backup-1.sql.gz']);
+      await service.cleanupDatabaseBackups();
+      expect(deps.storage.unlink).not.toHaveBeenCalled();
+    },
+  ],
+  [
+    'keeps a temporary file that another backup is still writing',
+    async () => {
+      const { service, deps } = ctx();
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
+      deps.storage.readdir.mockResolvedValue([
+        'frameleaf-db-backup-1-v1.sql.gz.tmp',
+        'frameleaf-db-backup-2-v1.sql.gz.tmp',
+      ]);
+      deps.storage.stat.mockImplementation((path) =>
+        path.endsWith('1-v1.sql.gz.tmp')
+          ? Promise.resolve({ mtimeMs: Date.now() } as Stats)
+          : Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' })),
+      );
+      await service.cleanupDatabaseBackups();
+      expect(deps.storage.unlink).not.toHaveBeenCalled();
+    },
+  ],
+  [
+    'unlinks stale temporary backup artifacts',
+    async () => {
+      const { service, deps } = ctx();
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
+      deps.storage.stat.mockResolvedValue({ mtimeMs: 0 } as Stats);
+      const staleFiles = [
+        'frameleaf-db-backup-123.sql.gz.tmp',
+        `frameleaf-db-backup-${formatStamp('2025-07-25T11:02:16Z')}-v1.234.5-pg19.1.sql.gz.tmp`,
+        `frameleaf-db-backup-${formatStamp('2025-07-29T11:01:16Z')}-v1.234.5-pg19.1.sql.gz.tmp`,
+      ];
+      deps.storage.readdir.mockResolvedValue([
+        staleFiles[0],
+        staleFiles[1],
+        `frameleaf-db-backup-${formatStamp('2025-07-27T11:01:16Z')}-v1.234.5-pg19.1.sql.gz`,
+        staleFiles[2],
+      ]);
+      await service.cleanupDatabaseBackups();
+      expect(deps.storage.unlink).toHaveBeenCalledTimes(3);
+      for (const file of staleFiles) {
+        expect(deps.storage.unlink).toHaveBeenCalledWith(`${getBackupsDir()}/${file}`);
+      }
+    },
+  ],
+  [
+    'prunes the oldest completed backups exceeding keepLastAmount',
+    async () => {
+      const { service, deps } = ctx();
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
+      deps.storage.readdir.mockResolvedValue(['frameleaf-db-backup-1.sql.gz', 'frameleaf-db-backup-2.sql.gz']);
+      await service.cleanupDatabaseBackups();
+      expect(deps.storage.unlink).toHaveBeenCalledTimes(1);
+      expect(deps.storage.unlink).toHaveBeenCalledWith(`${getBackupsDir()}/frameleaf-db-backup-1.sql.gz`);
+    },
+  ],
+  [
+    'prunes both stale temporary files and excess older backups together',
+    async () => {
+      const { service, deps } = ctx();
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.backupEnabled);
+      deps.storage.stat.mockResolvedValue({ mtimeMs: 0 } as Stats);
+      const removed = [
+        'frameleaf-db-backup-1753789649000.sql.gz',
+        `frameleaf-db-backup-${formatStamp('2025-07-25T11:02:16Z')}-v1.234.5-pg19.1.sql.gz.tmp`,
+        `frameleaf-db-backup-${formatStamp('2025-07-27T11:01:16Z')}-v1.234.5-pg19.1.sql.gz`,
+      ];
+      deps.storage.readdir.mockResolvedValue([
+        removed[1],
+        removed[2],
+        removed[0],
+        `frameleaf-db-backup-${formatStamp('2025-07-29T11:01:16Z')}-v1.234.5-pg19.1.sql.gz`,
+      ]);
+      await service.cleanupDatabaseBackups();
+      expect(deps.storage.unlink).toHaveBeenCalledTimes(3);
+      for (const file of removed) {
+        expect(deps.storage.unlink).toHaveBeenCalledWith(`${getBackupsDir()}/${file}`);
+      }
+    },
+  ],
+];
+const registerBackupDumpCoreSuite = (ctx: BackupCtx) => {
+  const completeDump =
+    '--\n-- PostgreSQL database dump\n--\nCREATE TABLE a ();\n--\n-- PostgreSQL database dump complete\n--\n\n\\unrestrict abc\n';
+  let folder = '';
+  const local = (file: string) => join(folder, basename(file));
+  const supportedVersions = [
+    { pgVersion: '19beta4 (Debian 19~beta4-1.pgdg12+1)', major: 19 },
+    { pgVersion: '19rc1', major: 19 },
+    { pgVersion: '19.0', major: 19 },
+    { pgVersion: '19.2', major: 19 },
+  ];
+  const unsupportedVersions = ['13.99.99', '18.0.0', '20.0.0'];
+  const entries: SpecEntry[] = [
+    [
+      'strips uselibpqcompat from DB_URL before invoking pg_dump',
+      async () => {
+        const { deps, buildServiceWithDbConfig } = ctx();
+        const customService = buildServiceWithDbConfig({
+          connectionType: 'url',
+          url: 'postgresql://postgres:pwd@host:5432/immich?sslmode=require&uselibpqcompat=true',
+        });
+        deps.database.getPostgresVersion.mockResolvedValue('19.0');
+        await customService.handleBackupDatabase();
+        expect(deps.process.spawnDuplexStream).toHaveBeenCalled();
+        const [, spawnedArgs] = deps.process.spawnDuplexStream.mock.calls[0];
+        expect(spawnedArgs).toEqual([
+          'postgresql://postgres:pwd@host:5432/immich?sslmode=require',
+          ...PG_DUMP_EXCLUDES,
+        ]);
+      },
+    ],
+    [
+      'completes a dump by streaming to disk and renaming into place',
+      async () => {
+        const { service, deps } = ctx();
+        await expect(service.handleBackupDatabase()).resolves.toBe(JobStatus.Success);
+        expect(deps.storage.createWriteStream).toHaveBeenCalled();
+        expect(deps.storage.rename).toHaveBeenCalled();
+      },
+    ],
+    [
+      'completes a dump and commits the renamed artifact on success',
+      async () => {
+        const { service, deps } = ctx();
+        const outcome = await service.handleBackupDatabase();
+        expect(outcome).toBe(JobStatus.Success);
+        expect(deps.storage.rename).toHaveBeenCalledOnce();
+      },
+    ],
+    [
+      'rejects and skips rename when pg_dump exits non-zero',
+      async () => {
+        const { service, deps } = ctx();
+        deps.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'dump error'));
+        await expect(service.handleBackupDatabase()).rejects.toThrow('pg_dump non-zero exit code (1)');
+        expect(deps.storage.rename).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'propagates pg_dump errors without promoting the partial file',
+      async () => {
+        const { service, deps } = ctx();
+        deps.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'boom'));
+        await expect(service.handleBackupDatabase()).rejects.toThrow('pg_dump non-zero exit code (1)');
+        expect(deps.storage.rename).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'rejects when gzip exits non-zero',
+      async () => {
+        const { service, deps } = ctx();
+        deps.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 0, 'data', ''));
+        deps.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('gzip', 1, '', 'gzip error'));
+        await expect(service.handleBackupDatabase()).rejects.toThrow('gzip non-zero exit code (1)');
+      },
+    ],
+    [
+      'rejects when creating the output write stream throws',
+      async () => {
+        const { service, deps } = ctx();
+        deps.storage.createWriteStream.mockImplementation(() => {
+          throw new Error('disk failure');
+        });
+        await expect(service.handleBackupDatabase()).rejects.toThrow('disk failure');
+      },
+    ],
+    [
+      'destroys spawned child duplex streams when output stream creation fails',
+      async () => {
+        const { service, deps } = ctx();
+        const children: InstanceType<typeof Duplex>[] = [];
+        deps.process.spawnDuplexStream.mockImplementation(() => {
+          const stream = mockDuplex()('child', 0, 'data', '');
+          children.push(stream);
+          return stream;
+        });
+        deps.storage.createWriteStream.mockImplementation(() => {
+          throw new Error('ENOENT: no such file or directory');
+        });
+        await expect(service.handleBackupDatabase()).rejects.toThrow('ENOENT');
+        expect(children).toHaveLength(2);
+        for (const child of children) {
+          expect(child.destroyed).toBe(true);
+        }
+      },
+    ],
+    [
+      'rejects when atomic rename into the final path fails',
+      async () => {
+        const { service, deps } = ctx();
+        deps.storage.rename.mockRejectedValue(new Error('rename failure'));
+        await expect(service.handleBackupDatabase()).rejects.toThrow('rename failure');
+      },
+    ],
+    [
+      'swallows cleanup unlink failure while preserving the original pg_dump error',
+      async () => {
+        const { service, deps } = ctx();
+        deps.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'dump failed'));
+        deps.storage.unlink.mockRejectedValue(new Error('unlink failed'));
+        await expect(service.handleBackupDatabase()).rejects.toThrow('pg_dump non-zero exit code (1)');
+        expect(deps.storage.unlink).toHaveBeenCalled();
+      },
+    ],
+    ...supportedVersions.map(({ pgVersion, major }): SpecEntry => [
+      `invokes pg_dump ${major} for PostgreSQL ${pgVersion}`,
+      async () => {
+        const { service, deps } = ctx();
+        deps.database.getPostgresVersion.mockResolvedValue(pgVersion);
+        await service.handleBackupDatabase();
+        expect(deps.process.spawnDuplexStream).toHaveBeenCalledWith(
+          `/usr/lib/postgresql/${major}/bin/pg_dump`,
+          expect.any(Array),
+          expect.any(Object),
+        );
+      },
+    ]),
+    ...unsupportedVersions.map((pgVersion): SpecEntry => [
+      `returns JobStatus.Failed without spawning pg_dump for unsupported PostgreSQL ${pgVersion}`,
+      async () => {
+        const { service, deps } = ctx();
+        deps.database.getPostgresVersion.mockResolvedValue(pgVersion);
+        await expect(service.handleBackupDatabase()).resolves.toBe(JobStatus.Failed);
+        expect(deps.process.spawnDuplexStream).not.toHaveBeenCalled();
+      },
+    ]),
+  ];
+  describe('database dump creation core behavior', registerDumpCore);
+  function registerDumpCore() {
+    beforeEach(prepareTempFolder);
+    afterEach(cleanupTempFolder);
+    for (const [label, fn] of entries) {
+      it(label, fn);
+    }
+    async function prepareTempFolder() {
+      const { deps } = ctx();
+      folder = await mkdtemp(join(tmpdir(), 'dump-core-backups-'));
+      deps.storage.readdir.mockResolvedValue([]);
+      deps.process.spawn.mockReturnValue(mockSpawn(0, 'ok', ''));
+      deps.process.spawnDuplexStream.mockImplementation((command) =>
+        command === 'gzip' ? createGzip() : mockDuplex()('pg_dump', 0, completeDump, ''),
+      );
+      deps.storage.createWriteStream.mockImplementation((file) => createWriteStream(local(file)));
+      deps.storage.rename.mockImplementation((from, to) => rename(local(from), local(to)));
+      deps.storage.unlink.mockImplementation((file) => unlink(local(file)));
+      deps.storage.stat.mockImplementation((file) => stat(local(file)));
+      deps.storage.createPlainReadStream.mockImplementation((file) => createReadStream(local(file)));
+      deps.storage.createGunzip.mockImplementation(() => createGunzip());
+      deps.systemMetadata.get.mockResolvedValue({ ...systemConfigStub.backupEnabled });
+    }
+    async function cleanupTempFolder() {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+};
+const buildLaunchArgumentCases = (ctx: BackupCtx): SpecEntry[] => {
+  const encodedUrls = [
+    { url: 'postgresql://ops%22restore:p%40ss@localhost/frameleaf', user: 'ops"restore', password: 'p@ss' },
+    { url: 'postgresql://ops%25owner:p%25ss@localhost/frameleaf', user: 'ops%owner', password: 'p%ss' },
+    { url: 'postgresql://localhost/frameleaf?user=ops%22restore', user: 'ops"restore', password: '' },
+  ];
+  return [
+    ...encodedUrls.map(({ url, user, password }): SpecEntry => [
+      `decodes URL credentials for role SQL and the child environment: ${user}`,
+      async () => {
+        const { service, deps } = ctx();
+        const env = deps.config.getEnv();
+        deps.config.getEnv.mockReturnValue({
+          ...env,
+          database: { ...env.database, config: { connectionType: 'url', url } },
+        });
+        const launch = await service.buildPostgresLaunchArguments('psql');
+        expect(launch.databaseUsername).toBe(user);
+        expect(launch.databasePassword).toBe(password);
+        expect(launch.args).toContain(url);
+      },
+    ]),
+    [
+      'builds pg_dump launch arguments from default environment',
+      async () => {
+        await expect(ctx().service.buildPostgresLaunchArguments('pg_dump')).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/pg_dump',
+          args: ['--username', 'postgres', '--host', 'database', '--port', '5432', 'frameleaf', ...PG_DUMP_EXCLUDES],
+          databaseMajorVersion: 19,
+          databaseUsername: 'postgres',
+          databasePassword: 'postgres',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'builds standard psql launch arguments from default environment',
+      async () => {
+        await expect(ctx().service.buildPostgresLaunchArguments('psql')).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/psql',
+          args: [
+            '--username',
+            'postgres',
+            '--host',
+            'database',
+            '--port',
+            '5432',
+            '--dbname',
+            'frameleaf',
+            '--echo-all',
+            '--output=/dev/null',
+          ],
+          databaseMajorVersion: 19,
+          databaseUsername: 'postgres',
+          databasePassword: 'postgres',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'adds single-transaction and ON_ERROR_STOP flags when singleTransaction is enabled',
+      async () => {
+        await expect(ctx().service.buildPostgresLaunchArguments('psql', { singleTransaction: true })).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/psql',
+          args: [
+            '--username',
+            'postgres',
+            '--host',
+            'database',
+            '--port',
+            '5432',
+            '--dbname',
+            'frameleaf',
+            '--single-transaction',
+            '--set',
+            'ON_ERROR_STOP=on',
+            '--echo-all',
+            '--output=/dev/null',
+          ],
+          databaseMajorVersion: 19,
+          databaseUsername: 'postgres',
+          databasePassword: 'postgres',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'builds pg_dump arguments from explicit host, port, and credentials',
+      async () => {
+        const customService = ctx().buildServiceWithDbConfig({
+          connectionType: 'parts',
+          host: 'myhost',
+          port: 1234,
+          username: 'mypg',
+          password: 'mypwd',
+          database: 'myimmich',
+        });
+        await expect(customService.buildPostgresLaunchArguments('pg_dump')).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/pg_dump',
+          args: ['--username', 'mypg', '--host', 'myhost', '--port', '1234', 'myimmich', ...PG_DUMP_EXCLUDES],
+          databaseMajorVersion: 19,
+          databaseUsername: 'mypg',
+          databasePassword: 'mypwd',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'builds single-transaction psql arguments from explicit parts',
+      async () => {
+        const customService = ctx().buildServiceWithDbConfig({
+          connectionType: 'parts',
+          host: 'myhost',
+          port: 1234,
+          username: 'mypg',
+          password: 'mypwd',
+          database: 'myimmich',
+        });
+        await expect(customService.buildPostgresLaunchArguments('psql', { singleTransaction: true })).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/psql',
+          args: [
+            '--username',
+            'mypg',
+            '--host',
+            'myhost',
+            '--port',
+            '1234',
+            '--dbname',
+            'myimmich',
+            '--single-transaction',
+            '--set',
+            'ON_ERROR_STOP=on',
+            '--echo-all',
+            '--output=/dev/null',
+          ],
+          databaseMajorVersion: 19,
+          databaseUsername: 'mypg',
+          databasePassword: 'mypwd',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'builds sanitized URL pg_dump arguments',
+      async () => {
+        const customService = ctx().buildServiceWithDbConfig({
+          connectionType: 'url',
+          url: 'postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require&uselibpqcompat=true',
+        });
+        await expect(customService.buildPostgresLaunchArguments('pg_dump')).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/pg_dump',
+          args: ['postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require', ...PG_DUMP_EXCLUDES],
+          databaseMajorVersion: 19,
+          databaseUsername: 'mypg',
+          databasePassword: 'mypwd',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'builds sanitized URL single-transaction psql arguments',
+      async () => {
+        const customService = ctx().buildServiceWithDbConfig({
+          connectionType: 'url',
+          url: 'postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require&uselibpqcompat=true',
+        });
+        await expect(customService.buildPostgresLaunchArguments('psql', { singleTransaction: true })).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/psql',
+          args: [
+            '--dbname',
+            'postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require',
+            '--single-transaction',
+            '--set',
+            'ON_ERROR_STOP=on',
+            '--echo-all',
+            '--output=/dev/null',
+          ],
+          databaseMajorVersion: 19,
+          databaseUsername: 'mypg',
+          databasePassword: 'mypwd',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'falls back to default postgres credentials for malformed URLs',
+      async () => {
+        const customService = ctx().buildServiceWithDbConfig({
+          connectionType: 'url',
+          url: 'post://gresql://mypg:myp@wd@myhos:t:1234/myimmich?sslmode=require&uselibpqcompat=true',
+        });
+        await expect(customService.buildPostgresLaunchArguments('psql')).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/psql',
+          args: [
+            '--dbname',
+            'post://gresql//mypg:myp@wd@myhos:t:1234/myimmich?sslmode=require',
+            '--echo-all',
+            '--output=/dev/null',
+          ],
+          databaseMajorVersion: 19,
+          databaseUsername: 'postgres',
+          databasePassword: '',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+    [
+      'falls back to default postgres credentials for unix socket URLs unparsable by new URL',
+      async () => {
+        const customService = ctx().buildServiceWithDbConfig({
+          connectionType: 'url',
+          url: 'socket://mypg:mypwd@/var/run/postgresql?db=myimmich',
+        });
+        await expect(customService.buildPostgresLaunchArguments('pg_dump')).resolves.toEqual({
+          bin: '/usr/lib/postgresql/19/bin/pg_dump',
+          args: ['socket://mypg:mypwd@/var/run/postgresql?db=myimmich', ...PG_DUMP_EXCLUDES],
+          databaseMajorVersion: 19,
+          databaseUsername: 'postgres',
+          databasePassword: '',
+          databaseVersion: PG19_VERSION,
+        });
+      },
+    ],
+  ];
+};
+const buildFileOperationCases = (ctx: BackupCtx): SpecEntry[] => {
+  return [
+    [
+      'rejects uploads with invalid backup filenames',
+      async () => {
+        await expect(ctx().service.uploadBackup({ originalname: 'invalid backup' } as never)).rejects.toThrow(
+          new BadRequestException('Invalid backup name!'),
+        );
+      },
+    ],
+    [
+      'writes a valid uploaded backup without overwriting existing files',
+      async () => {
+        const { service, deps } = ctx();
+        await service.uploadBackup({ originalname: 'path.sql.gz', buffer: 'buffer' } as never);
+        expect(deps.storage.createFile).toHaveBeenCalledWith('/data/backups/uploaded-path.sql.gz', 'buffer');
+        expect(deps.storage.createOrOverwriteFile).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'appends a sequence counter when an uploaded backup name collides (FL-1769)',
+      async () => {
+        const { service, deps } = ctx();
+        deps.storage.createFile.mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'EEXIST' }));
+        await service.uploadBackup({ originalname: 'path.sql.gz', buffer: 'buffer' } as never);
+        expect(deps.storage.createFile).toHaveBeenLastCalledWith('/data/backups/uploaded-2-path.sql.gz', 'buffer');
+      },
+    ],
+    [
+      'rejects downloads requesting an invalid backup filename',
+      () => {
+        expect(() => ctx().service.downloadBackup('invalid backup')).toThrow(
+          new BadRequestException('Invalid backup name!'),
+        );
+      },
+    ],
+    [
+      'resolves the filesystem path for a valid backup download',
+      () => {
+        expect(ctx().service.downloadBackup('hello.sql.gz')).toEqual(
+          expect.objectContaining({ path: '/data/backups/hello.sql.gz' }),
+        );
+      },
+    ],
+    [
+      'returns valid completed backups sorted newest first and ignores .tmp and cloud-backup leftovers',
+      async () => {
+        const { service, deps } = ctx();
+        deps.storage.readdir.mockResolvedValue([
+          `frameleaf-db-backup-${formatStamp('2025-07-25T11:02:16Z')}-v1.234.5-pg19.1.sql.gz.tmp`,
+          `frameleaf-db-backup-${formatStamp('2025-07-27T11:01:16Z')}-v1.234.5-pg19.1.sql.gz`,
+          'frameleaf-db-backup-1753789649000.sql.gz',
+          `frameleaf-db-backup-${formatStamp('2025-07-29T11:01:16Z')}-v1.234.5-pg19.1.sql.gz`,
+          'cloud-backup-frameleaf-db-backup-20250730T110116-v1.234.5-pg19.1.sql.gz',
+        ]);
+        deps.storage.stat.mockResolvedValue({ size: 1024 } as Stats);
+        await expect(service.listBackups()).resolves.toMatchObject({
+          backups: [
+            { filename: 'frameleaf-db-backup-20250729T110116-v1.234.5-pg19.1.sql.gz', filesize: 1024 },
+            { filename: 'frameleaf-db-backup-20250727T110116-v1.234.5-pg19.1.sql.gz', filesize: 1024 },
+            { filename: 'frameleaf-db-backup-1753789649000.sql.gz', filesize: 1024 },
+          ],
+        });
+      },
+    ],
+    [
+      'rejects deletion requests containing invalid backup filenames',
+      async () => {
+        await expect(ctx().service.deleteBackup(['filename'])).rejects.toThrow(
+          new BadRequestException('Invalid backup name!'),
+        );
+      },
+    ],
+    [
+      'unlinks each requested backup file inside the backups directory',
+      async () => {
+        const { service, deps } = ctx();
+        await service.deleteBackup(['filename.sql']);
+        expect(deps.storage.unlink).toHaveBeenCalledOnce();
+        expect(deps.storage.unlink).toHaveBeenCalledWith(`${getBackupsDir()}/filename.sql`);
+      },
+    ],
+  ];
+};
+const buildRestoreCoreCases = (ctx: BackupCtx): SpecEntry[] => {
+  return [
+    [
+      'rejects restoring a filename that fails format validation',
+      async () => {
+        await expect(ctx().service.restoreDatabaseBackup('filename')).rejects.toThrow('Invalid backup file format!');
+      },
+    ],
+    [
+      'quotes embedded double quotes in the database role used for schema grants',
+      async () => {
+        const { service, deps } = ctx();
+        vi.spyOn(service, 'buildPostgresLaunchArguments').mockResolvedValue({
+          bin: 'psql',
+          args: [],
+          databaseUsername: 'ops"restore',
+          databasePassword: '',
+          databaseVersion: '19.1',
+        });
+        deps.user.hasAdmin.mockResolvedValue(true);
+        let sql = '';
+        deps.process.spawnDuplexStream
+          .mockImplementationOnce(() => mockDuplex()('pg_dump', 0, 'data', ''))
+          .mockImplementationOnce(() => mockDuplex()('gzip', 0, 'data', ''))
+          .mockImplementationOnce(() => mockDuplex((chunk) => (sql += chunk))('psql', 0, 'data', ''));
+        await service.restoreDatabaseBackup('development-filename.sql');
+        expect(sql).toContain('GRANT ALL ON SCHEMA public TO "ops""restore";');
+      },
+    ],
+    [
+      'runs safety backup, streams preamble + dump to psql, migrates, and verifies API health',
+      async () => {
+        const { service, deps, healthRepo } = ctx();
+        let psqlStdin = '';
+        deps.user.hasAdmin.mockResolvedValue(true);
+        deps.process.spawnDuplexStream
+          .mockImplementationOnce(() => mockDuplex()('pg_dump', 0, 'ok', ''))
+          .mockImplementationOnce(() => mockDuplex()('gzip', 0, 'ok', ''))
+          .mockImplementationOnce(() => mockDuplex((chunk) => (psqlStdin += chunk))('psql', 0, 'ok', ''));
+        const onProgress = vi.fn();
+        await service.restoreDatabaseBackup('development-filename.sql', onProgress);
+        expect(onProgress).toHaveBeenCalledWith('backup', 0.05);
+        expect(onProgress).toHaveBeenCalledWith('migrations', 0.9);
+        expect(healthRepo.checkApiHealth).toHaveBeenCalled();
+        expect(deps.process.spawnDuplexStream).toHaveBeenCalledTimes(3);
+        expect(deps.process.spawnDuplexStream).toHaveBeenLastCalledWith(
+          expect.stringMatching('/bin/psql'),
+          [
+            '--username',
+            'mypg',
+            '--host',
+            'myhost',
+            '--port',
+            '1234',
+            '--dbname',
+            'myimmich',
+            '--single-transaction',
+            '--set',
+            'ON_ERROR_STOP=on',
+            '--echo-all',
+            '--output=/dev/null',
+          ],
+          expect.objectContaining({
+            env: expect.objectContaining({ PATH: expect.any(String), PGPASSWORD: 'mypwd' }),
+          }),
+        );
+        expect(psqlStdin).toMatchInlineSnapshot(`
+          "
+            -- drop all other database connections
+            SELECT pg_terminate_backend(pid)
+            FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND pid <> pg_backend_pid();
+
+            -- re-create the default schema
+            DROP SCHEMA public CASCADE;
+            CREATE SCHEMA public;
+
+            -- restore access to schema
+            GRANT ALL ON SCHEMA public TO "mypg";
+            GRANT ALL ON SCHEMA public TO public;
+          -- Dumped from database version 19beta4
+          CREATE TABLE public.frameleaf_migrations (name text, timestamp text);
+          SELECT 1;
+          -- PostgreSQL database dump complete
+          "
+        `);
+      },
+    ],
+    [
+      'aborts restore when the pre-restore safety backup fails',
+      async () => {
+        const { service, deps } = ctx();
+        deps.process.spawnDuplexStream.mockReturnValueOnce(mockDuplex()('pg_dump', 1, '', 'error'));
+        const onProgress = vi.fn();
+        await expect(service.restoreDatabaseBackup('development-filename.sql', onProgress)).rejects.toThrow(
+          'pg_dump non-zero exit code (1)\nerror',
+        );
+        expect(onProgress).toHaveBeenCalledWith('backup', 0.05);
+      },
+    ],
+    [
+      'aborts restore when psql exits with a non-zero status',
+      async () => {
+        const { service, deps } = ctx();
+        deps.process.spawnDuplexStream
+          .mockReturnValueOnce(mockDuplex()('pg_dump', 0, 'ok', ''))
+          .mockReturnValueOnce(mockDuplex()('gzip', 0, 'ok', ''))
+          .mockReturnValueOnce(mockDuplex()('psql', 1, '', 'error'));
+        const onProgress = vi.fn();
+        await expect(service.restoreDatabaseBackup('development-filename.sql', onProgress)).rejects.toThrow(
+          'psql non-zero exit code (1)\nerror',
+        );
+        expect(onProgress).toHaveBeenCalledWith('backup', 0.05);
+      },
+    ],
+    [
+      'triggers rollback when post-restore database migrations fail',
+      async () => {
+        const { service, deps, healthRepo } = ctx();
+        deps.database.runMigrations.mockRejectedValue(new Error('Migrations Error'));
+        const onProgress = vi.fn();
+        await expect(service.restoreDatabaseBackup('development-filename.sql', onProgress)).rejects.toThrow(
+          'Migrations Error',
+        );
+        expect(onProgress).toHaveBeenCalledWith('backup', 0.05);
+        expect(onProgress).toHaveBeenCalledWith('migrations', 0.9);
+        expect(healthRepo.checkApiHealth).not.toHaveBeenCalled();
+        expect(deps.process.spawnDuplexStream).toHaveBeenCalledTimes(4);
+      },
+    ],
+    [
+      'rolls back when restored database has no admin account',
+      async () => {
+        const { service, deps } = ctx();
+        deps.user.hasAdmin.mockResolvedValue(false);
+        const onProgress = vi.fn();
+        await expect(service.restoreDatabaseBackup('development-filename.sql', onProgress)).rejects.toThrow(
+          'Server health check failed, no admin exists.',
+        );
+        expect(onProgress).toHaveBeenCalledWith('backup', 0.05);
+        expect(onProgress).toHaveBeenCalledWith('migrations', 0.9);
+        expect(onProgress).toHaveBeenCalledWith('rollback', 0);
+        expect(deps.user.hasAdmin).toHaveBeenCalled();
+        expect(deps.process.spawnDuplexStream).toHaveBeenCalledTimes(4);
+      },
+    ],
+    [
+      'rolls back when the post-restore API health check fails',
+      async () => {
+        const { service, deps, healthRepo } = ctx();
+        deps.user.hasAdmin.mockResolvedValue(true);
+        healthRepo.checkApiHealth.mockRejectedValue(new Error('Health Error'));
+        const onProgress = vi.fn();
+        await expect(service.restoreDatabaseBackup('development-filename.sql', onProgress)).rejects.toThrow(
+          'Health Error',
+        );
+        expect(onProgress).toHaveBeenCalledWith('backup', 0.05);
+        expect(onProgress).toHaveBeenCalledWith('migrations', 0.9);
+        expect(onProgress).toHaveBeenCalledWith('rollback', 0);
+        expect(deps.user.hasAdmin).toHaveBeenCalled();
+        expect(healthRepo.checkApiHealth).toHaveBeenCalled();
+        expect(deps.process.spawnDuplexStream).toHaveBeenCalledTimes(4);
+      },
+    ],
+  ];
+};
+const mockData = () =>
+  (function* generateDumpChunks() {
+    yield [
+      '-- Dumped from database version 19beta4',
+      'CREATE TABLE public.frameleaf_migrations (name text, timestamp text);',
+      'SELECT 1;',
+      '-- PostgreSQL database dump complete',
+      '',
+    ].join('\n');
+  })();
+describe('DatabaseBackupService', runDatabaseBackupSpecs);

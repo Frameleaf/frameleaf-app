@@ -20,526 +20,554 @@ import { errorDto } from 'src/responses.js';
 import { app, asBearerAuth, TEN_TIMES, testAssetDir, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
-const today = DateTime.now();
-const SEARCH_SETUP_TIMEOUT = process.env.CI ? 240_000 : 90_000;
+
+const NOW = DateTime.now();
+const SETUP_BUDGET_MS = process.env.CI ? 240_000 : 90_000;
+
+interface SeedSpec {
+  readonly key: SeedKey;
+  readonly relPath: string;
+  readonly coords: { latitude: number; longitude: number };
+  readonly uploadDto?: Record<string, unknown>;
+}
+
+type SeedKey =
+  | 'falcon'
+  | 'denali'
+  | 'cyclamen'
+  | 'notocactus'
+  | 'silver'
+  | 'heic'
+  | 'rocks'
+  | 'oneJpg6'
+  | 'oneHeic6'
+  | 'oneJpg5'
+  | 'springs'
+  | 'density'
+  | 'glarus'
+  | 'philadelphia'
+  | 'orychophragmus'
+  | 'ridge'
+  | 'polemonium'
+  | 'wood';
+
+// Synthetic coordinates retain 6 decimal places for exact EXIF round-trip verification.
+const SEED_SPECS: readonly SeedSpec[] = [
+  { key: 'falcon', relPath: '/albums/nature/prairie_falcon.jpg', coords: { latitude: 48.85341, longitude: 2.3488 } },
+  { key: 'denali', relPath: '/formats/webp/denali.webp', coords: { latitude: 35.6895, longitude: 139.69171 } },
+  {
+    key: 'cyclamen',
+    relPath: '/albums/nature/cyclamen_persicum.jpg',
+    coords: { latitude: 52.52437, longitude: 13.41053 },
+    uploadDto: { isFavorite: true },
+  },
+  {
+    key: 'notocactus',
+    relPath: '/albums/nature/notocactus_minimus.jpg',
+    coords: { latitude: 1.314663, longitude: 103.845409 },
+  },
+  { key: 'silver', relPath: '/albums/nature/silver_fir.jpg', coords: { latitude: 41.01384, longitude: 28.94966 } },
+  { key: 'heic', relPath: '/formats/heic/IMG_2682.heic', coords: { latitude: 5.55602, longitude: -0.1969 } },
+  { key: 'rocks', relPath: '/formats/jpg/el_torcal_rocks.jpg', coords: { latitude: 37.544271, longitude: -4.727753 } },
+  {
+    key: 'oneJpg6',
+    relPath: '/formats/motionphoto/samsung-one-ui-6.jpg',
+    coords: { latitude: 23.13302, longitude: -82.38304 },
+  },
+  {
+    key: 'oneHeic6',
+    relPath: '/formats/motionphoto/samsung-one-ui-6.heic',
+    coords: { latitude: 41.69411, longitude: 44.83368 },
+  },
+  {
+    key: 'oneJpg5',
+    relPath: '/formats/motionphoto/samsung-one-ui-5.jpg',
+    coords: { latitude: 31.22222, longitude: 121.45806 },
+  },
+  {
+    key: 'springs',
+    relPath: '/metadata/gps-position/thompson-springs.jpg',
+    coords: { latitude: 38.9711, longitude: -109.7137 },
+    uploadDto: { visibility: AssetVisibility.Archive },
+  },
+  { key: 'density', relPath: '/formats/png/density_plot.png', coords: { latitude: 40.71427, longitude: -74.00597 } },
+  { key: 'glarus', relPath: '/formats/raw/Nikon/D80/glarus.nef', coords: { latitude: 47.04057, longitude: 9.06804 } },
+  {
+    key: 'philadelphia',
+    relPath: '/formats/raw/Nikon/D700/philadelphia.nef',
+    coords: { latitude: 32.77152, longitude: -89.11673 },
+  },
+  {
+    key: 'orychophragmus',
+    relPath: '/albums/nature/orychophragmus_violaceus.jpg',
+    coords: { latitude: 31.63416, longitude: -7.99994 },
+  },
+  {
+    key: 'ridge',
+    relPath: '/albums/nature/tanners_ridge.jpg',
+    coords: { latitude: 38.523735, longitude: -78.488619 },
+  },
+  {
+    key: 'polemonium',
+    relPath: '/albums/nature/polemonium_reptans.jpg',
+    coords: { latitude: 59.93863, longitude: 30.31413 },
+  },
+  { key: 'wood', relPath: '/albums/nature/wood_anemones.jpg', coords: { latitude: 0, longitude: 0 } },
+];
+
+const SUGGESTION_EXPECTATIONS: Array<{ type: string; label: string; values: string[] }> = [
+  {
+    type: 'country',
+    label: 'country',
+    values: [
+      'Cuba',
+      'France',
+      'Georgia',
+      'Germany',
+      'Ghana',
+      'Japan',
+      'Morocco',
+      "People's Republic of China",
+      'Russian Federation',
+      'Singapore',
+      'Spain',
+      'Switzerland',
+      'United States of America',
+    ],
+  },
+  {
+    type: 'state',
+    label: 'state',
+    values: [
+      'Andalusia',
+      'Glarus',
+      'Greater Accra',
+      'Havana',
+      'Île-de-France',
+      'Marrakesh-Safi',
+      'Mississippi',
+      'New York',
+      'Shanghai',
+      'State of Berlin',
+      'St.-Petersburg',
+      'Tbilisi',
+      'Tokyo',
+      'Virginia',
+    ],
+  },
+  {
+    type: 'city',
+    label: 'city',
+    values: [
+      'Accra',
+      'Berlin',
+      'Glarus',
+      'Havana',
+      'Marrakesh',
+      'Montalbán de Córdoba',
+      'New York City',
+      'Novena',
+      'Paris',
+      'Philadelphia',
+      'Saint Petersburg',
+      'Shanghai',
+      'Stanley',
+      'Tbilisi',
+      'Tokyo',
+    ],
+  },
+  {
+    type: 'camera-make',
+    label: 'camera make',
+    values: ['Apple', 'Canon', 'FUJIFILM', 'NIKON CORPORATION', 'PENTAX Corporation', 'samsung', 'SONY'],
+  },
+  {
+    type: 'camera-model',
+    label: 'camera model',
+    values: [
+      'Canon EOS 7D',
+      'Canon EOS R5',
+      'DSLR-A550',
+      'FinePix S3Pro',
+      'iPhone 7',
+      'NIKON D700',
+      'NIKON D750',
+      'NIKON D80',
+      'PENTAX K10D',
+      'SM-F711N',
+      'SM-S906U',
+      'SM-T970',
+    ],
+  },
+];
 
 describe('/search', () => {
-  let admin: LoginResponseDto;
+  let adminAccount: LoginResponseDto;
+  const media = {} as Record<SeedKey, AssetMediaResponseDto>;
 
-  let assetFalcon: AssetMediaResponseDto;
-  let assetDenali: AssetMediaResponseDto;
-  let assetCyclamen: AssetMediaResponseDto;
-  let assetNotocactus: AssetMediaResponseDto;
-  let assetSilver: AssetMediaResponseDto;
-  let assetDensity: AssetMediaResponseDto;
-  // let assetPhiladelphia: AssetMediaResponseDto;
-  // let assetOrychophragmus: AssetMediaResponseDto;
-  // let assetRidge: AssetMediaResponseDto;
-  // let assetPolemonium: AssetMediaResponseDto;
-  // let assetWood: AssetMediaResponseDto;
-  // let assetGlarus: AssetMediaResponseDto;
-  let assetHeic: AssetMediaResponseDto;
-  let assetRocks: AssetMediaResponseDto;
-  let assetOneJpg6: AssetMediaResponseDto;
-  let assetOneHeic6: AssetMediaResponseDto;
-  let assetOneJpg5: AssetMediaResponseDto;
-  let assetSprings: AssetMediaResponseDto;
-  let assetLast: AssetMediaResponseDto;
+  const bearer = () => ({ Authorization: `Bearer ${adminAccount.accessToken}` });
+  const getSearch = (endpoint: string) => request(app).get(endpoint).set(bearer());
+  const postSearch = (endpoint: string, payload: Record<string, unknown>) =>
+    request(app).post(endpoint).set(bearer()).send(payload);
 
   beforeAll(
-    withApiAssetReadiness(SEARCH_SETUP_TIMEOUT, async (signal) => {
+    withApiAssetReadiness(SETUP_BUDGET_MS, async (signal) => {
       await utils.resetDatabase(undefined, signal);
       await signUpAdmin({ signUpDto: signupDto.admin }, { signal });
-      admin = await login({ loginCredentialDto: loginDto.admin }, { signal });
+      adminAccount = await login({ loginCredentialDto: loginDto.admin }, { signal });
       await updateAdminOnboarding(
         { adminOnboardingUpdateDto: { isOnboarded: true } },
-        { headers: asBearerAuth(admin.accessToken), signal },
+        { headers: asBearerAuth(adminAccount.accessToken), signal },
       );
 
-      const files = [
-        { filename: '/albums/nature/prairie_falcon.jpg' },
-        { filename: '/formats/webp/denali.webp' },
-        { filename: '/albums/nature/cyclamen_persicum.jpg', dto: { isFavorite: true } },
-        { filename: '/albums/nature/notocactus_minimus.jpg' },
-        { filename: '/albums/nature/silver_fir.jpg' },
-        { filename: '/formats/heic/IMG_2682.heic' },
-        { filename: '/formats/jpg/el_torcal_rocks.jpg' },
-        { filename: '/formats/motionphoto/samsung-one-ui-6.jpg' },
-        { filename: '/formats/motionphoto/samsung-one-ui-6.heic' },
-        { filename: '/formats/motionphoto/samsung-one-ui-5.jpg' },
-
-        { filename: '/metadata/gps-position/thompson-springs.jpg', dto: { visibility: AssetVisibility.Archive } },
-
-        // used for search suggestions
-        { filename: '/formats/png/density_plot.png' },
-        { filename: '/formats/raw/Nikon/D80/glarus.nef' },
-        { filename: '/formats/raw/Nikon/D700/philadelphia.nef' },
-        { filename: '/albums/nature/orychophragmus_violaceus.jpg' },
-        { filename: '/albums/nature/tanners_ridge.jpg' },
-        { filename: '/albums/nature/polemonium_reptans.jpg' },
-
-        // last asset
-        { filename: '/albums/nature/wood_anemones.jpg' },
-      ];
-      const assets: AssetMediaResponseDto[] = [];
-      for (const { filename, dto } of files) {
-        const bytes = await readFile(join(testAssetDir, filename), { signal });
-        assets.push(await utils.createAsset(admin.accessToken, { assetData: { bytes, filename }, ...dto }, { signal }));
+      const uploaded: Array<{ spec: SeedSpec; record: AssetMediaResponseDto }> = [];
+      for (const spec of SEED_SPECS) {
+        const bytes = await readFile(join(testAssetDir, spec.relPath), { signal });
+        const record = await utils.createAsset(
+          adminAccount.accessToken,
+          { assetData: { bytes, filename: spec.relPath }, ...spec.uploadDto },
+          { signal },
+        );
+        media[spec.key] = record;
+        uploaded.push({ spec, record });
       }
 
-      for (const asset of assets) {
-        await utils.waitForAssetReady(admin.accessToken, asset.id, { signal });
+      for (const { record } of uploaded) {
+        await utils.waitForAssetReady(adminAccount.accessToken, record.id, { signal });
       }
 
-      // Synthetic coordinates use six decimal places for exact EXIF round-trip assertions.
-      const coordinates = [
-        { latitude: 48.85341, longitude: 2.3488 }, // paris
-        { latitude: 35.6895, longitude: 139.69171 }, // tokyo
-        { latitude: 52.52437, longitude: 13.41053 }, // berlin
-        { latitude: 1.314663, longitude: 103.845409 }, // singapore
-        { latitude: 41.01384, longitude: 28.94966 }, // istanbul
-        { latitude: 5.55602, longitude: -0.1969 }, // accra
-        { latitude: 37.544271, longitude: -4.727753 }, // andalusia
-        { latitude: 23.13302, longitude: -82.38304 }, // havana
-        { latitude: 41.69411, longitude: 44.83368 }, // tbilisi
-        { latitude: 31.22222, longitude: 121.45806 }, // shanghai
-        { latitude: 38.9711, longitude: -109.7137 }, // thompson springs
-        { latitude: 40.71427, longitude: -74.00597 }, // new york
-        { latitude: 47.04057, longitude: 9.06804 }, // glarus
-        { latitude: 32.77152, longitude: -89.11673 }, // philadelphia
-        { latitude: 31.63416, longitude: -7.99994 }, // marrakesh
-        { latitude: 38.523735, longitude: -78.488619 }, // tanners ridge
-        { latitude: 59.93863, longitude: 30.31413 }, // st. petersburg
-        { latitude: 0, longitude: 0 }, // null island
-      ];
-
-      const updates = coordinates.map((dto, i) =>
-        updateAsset({ id: assets[i].id, updateAssetDto: dto }, { headers: asBearerAuth(admin.accessToken), signal }),
+      // Apply all coordinate updates and drain every promise before failing on any rejection.
+      const settled = await Promise.allSettled(
+        uploaded.map(({ spec, record }) =>
+          updateAsset(
+            { id: record.id, updateAssetDto: spec.coords },
+            { headers: asBearerAuth(adminAccount.accessToken), signal },
+          ),
+        ),
       );
-
-      // Drain every owned update, including the other requests if one rejects.
-      const results = await Promise.allSettled(updates);
-      for (const result of results) {
-        if (result.status === 'rejected') {
-          throw result.reason;
+      for (const outcome of settled) {
+        if (outcome.status === 'rejected') {
+          throw outcome.reason;
         }
       }
-      // Coordinate changes are written through a sidecar, then metadata reverse-geocodes their place names.
-      await utils.waitForQueueFinish(admin.accessToken, 'sidecar', undefined, signal);
-      await utils.waitForQueueFinish(admin.accessToken, 'metadataExtraction', undefined, signal);
-      for (const i of coordinates.keys()) {
-        const current = await getAssetInfo({ id: assets[i].id }, { headers: asBearerAuth(admin.accessToken), signal });
-        // Metadata intentionally discards Null Island coordinates.
-        const expected =
-          coordinates[i].latitude === 0 && coordinates[i].longitude === 0
-            ? { latitude: null, longitude: null }
-            : coordinates[i];
-        expect(current.exifInfo).toMatchObject(expected);
+
+      // Sidecar writes trigger metadata extraction, which reverse-geocodes place names.
+      await utils.waitForQueueFinish(adminAccount.accessToken, 'sidecar', undefined, signal);
+      await utils.waitForQueueFinish(adminAccount.accessToken, 'metadataExtraction', undefined, signal);
+
+      for (const { spec, record } of uploaded) {
+        const inspected = await getAssetInfo(
+          { id: record.id },
+          { headers: asBearerAuth(adminAccount.accessToken), signal },
+        );
+        const isNullIsland = spec.coords.latitude === 0 && spec.coords.longitude === 0;
+        expect(inspected.exifInfo).toMatchObject(isNullIsland ? { latitude: null, longitude: null } : spec.coords);
       }
 
-      [
-        assetFalcon,
-        assetDenali,
-        assetCyclamen,
-        assetNotocactus,
-        assetSilver,
-        assetHeic,
-        assetRocks,
-        assetOneJpg6,
-        assetOneHeic6,
-        assetOneJpg5,
-        assetSprings,
-        assetDensity,
-        // assetGlarus,
-        // assetPhiladelphia,
-        // assetOrychophragmus,
-        // assetRidge,
-        // assetPolemonium,
-        // assetWood,
-      ] = assets;
-
-      assetLast = assets.at(-1) as AssetMediaResponseDto;
-
       await deleteAssets(
-        { assetBulkDeleteDto: { ids: [assetSilver.id] } },
-        { headers: asBearerAuth(admin.accessToken), signal },
+        { assetBulkDeleteDto: { ids: [media.silver.id] } },
+        { headers: asBearerAuth(adminAccount.accessToken), signal },
       );
     }),
-    SEARCH_SETUP_TIMEOUT + 5000,
+    SETUP_BUDGET_MS + 5000,
   );
 
   describe('POST /search/metadata', () => {
-    const searchTests = [
+    const metadataCases: Array<{
+      name: string;
+      build: () => { payload: Record<string, unknown>; expected: Array<{ id: unknown }> };
+    }> = [
+      { name: 'returns latest asset by default', build: () => ({ payload: { size: 1 }, expected: [media.wood] }) },
       {
-        should: 'should get my assets',
-        deferred: () => ({ dto: { size: 1 }, assets: [assetLast] }),
+        name: 'sorts ascending when requested',
+        build: () => ({ payload: { order: 'asc', size: 2 }, expected: [media.cyclamen, media.notocactus] }),
       },
       {
-        should: 'should sort my assets in reverse',
-        deferred: () => ({ dto: { order: 'asc', size: 2 }, assets: [assetCyclamen, assetNotocactus] }),
+        name: 'paginates results',
+        build: () => ({ payload: { order: 'asc', size: 1, page: 2 }, expected: [media.notocactus] }),
       },
       {
-        should: 'should support pagination',
-        deferred: () => ({ dto: { order: 'asc', size: 1, page: 2 }, assets: [assetNotocactus] }),
-      },
-      {
-        // Fork stores asset checksums as SHA-256 (see asset-media.service `checksumAlgorithm: sha256File`),
-        // so search must use cyclamen's SHA-256 digest, not the upstream SHA-1.
-        should: 'should search by checksum (base64)',
-        deferred: () => ({
-          dto: { checksum: '05qUBABumDZTCXxP31s+m+S8jYRtD1XAFyYeXl1WByQ=' },
-          assets: [assetCyclamen],
+        // Frameleaf hashes asset checksums with SHA-256.
+        name: 'filters by base64 SHA-256 checksum',
+        build: () => ({
+          payload: { checksum: '05qUBABumDZTCXxP31s+m+S8jYRtD1XAFyYeXl1WByQ=' },
+          expected: [media.cyclamen],
         }),
       },
       {
-        should: 'should search by checksum (hex)',
-        deferred: () => ({
-          dto: { checksum: 'd39a9404006e983653097c4fdf5b3e9be4bc8d846d0f55c017261e5e5d560724' },
-          assets: [assetCyclamen],
-        }),
-      },
-      { should: 'should search by id', deferred: () => ({ dto: { id: assetCyclamen.id }, assets: [assetCyclamen] }) },
-      {
-        should: 'should search by isFavorite (true)',
-        deferred: () => ({ dto: { isFavorite: true }, assets: [assetCyclamen] }),
-      },
-      {
-        should: 'should search by isFavorite (false)',
-        deferred: () => ({ dto: { size: 1, isFavorite: false }, assets: [assetLast] }),
-      },
-      {
-        should: 'should search by visibility (AssetVisibility.Archive)',
-        deferred: () => ({ dto: { visibility: AssetVisibility.Archive }, assets: [assetSprings] }),
-      },
-      {
-        should: 'should search by visibility (AssetVisibility.Timeline)',
-        deferred: () => ({ dto: { size: 1, visibility: AssetVisibility.Timeline }, assets: [assetLast] }),
-      },
-      {
-        should: 'should search by type (image)',
-        deferred: () => ({ dto: { size: 1, type: 'IMAGE' }, assets: [assetLast] }),
-      },
-      {
-        should: 'should search by type (video)',
-        deferred: () => ({
-          dto: { type: 'VIDEO', visibility: AssetVisibility.Hidden },
-          assets: [
-            // the three live motion photos
-            { id: expect.any(String) },
-            { id: expect.any(String) },
-            { id: expect.any(String) },
-          ],
+        name: 'filters by hex SHA-256 checksum',
+        build: () => ({
+          payload: { checksum: 'd39a9404006e983653097c4fdf5b3e9be4bc8d846d0f55c017261e5e5d560724' },
+          expected: [media.cyclamen],
         }),
       },
       {
-        should: 'should search by trashedBefore',
-        deferred: () => ({ dto: { trashedBefore: today.plus({ hour: 1 }).toJSDate() }, assets: [assetSilver] }),
+        name: 'filters by asset id',
+        build: () => ({ payload: { id: media.cyclamen.id }, expected: [media.cyclamen] }),
       },
       {
-        should: 'should search by trashedBefore (no results)',
-        deferred: () => ({ dto: { trashedBefore: today.minus({ days: 1 }).toJSDate() }, assets: [] }),
+        name: 'filters by isFavorite=true',
+        build: () => ({ payload: { isFavorite: true }, expected: [media.cyclamen] }),
       },
       {
-        should: 'should search by trashedAfter',
-        deferred: () => ({ dto: { trashedAfter: today.minus({ hour: 1 }).toJSDate() }, assets: [assetSilver] }),
+        name: 'filters by isFavorite=false',
+        build: () => ({ payload: { size: 1, isFavorite: false }, expected: [media.wood] }),
       },
       {
-        should: 'should search by trashedAfter (no results)',
-        deferred: () => ({ dto: { trashedAfter: today.plus({ hour: 1 }).toJSDate() }, assets: [] }),
+        name: 'filters by archive visibility',
+        build: () => ({ payload: { visibility: AssetVisibility.Archive }, expected: [media.springs] }),
       },
       {
-        should: 'should search by takenBefore',
-        deferred: () => ({ dto: { size: 1, takenBefore: today.plus({ hour: 1 }).toJSDate() }, assets: [assetLast] }),
+        name: 'filters by timeline visibility',
+        build: () => ({ payload: { size: 1, visibility: AssetVisibility.Timeline }, expected: [media.wood] }),
       },
       {
-        should: 'should search by takenBefore (no results)',
-        deferred: () => ({ dto: { takenBefore: DateTime.fromObject({ year: 1234 }).toJSDate() }, assets: [] }),
+        name: 'filters by IMAGE type',
+        build: () => ({ payload: { size: 1, type: 'IMAGE' }, expected: [media.wood] }),
       },
       {
-        should: 'should search by takenAfter',
-        deferred: () => ({
-          dto: { size: 1, takenAfter: DateTime.fromObject({ year: 1234 }).toJSDate() },
-          assets: [assetLast],
+        name: 'filters by hidden VIDEO motion components',
+        build: () => ({
+          payload: { type: 'VIDEO', visibility: AssetVisibility.Hidden },
+          expected: [{ id: expect.any(String) }, { id: expect.any(String) }, { id: expect.any(String) }],
         }),
       },
       {
-        should: 'should search by takenAfter (no results)',
-        deferred: () => ({ dto: { takenAfter: today.plus({ hour: 1 }).toJSDate() }, assets: [] }),
+        name: 'filters by trashedBefore (match)',
+        build: () => ({ payload: { trashedBefore: NOW.plus({ hour: 1 }).toJSDate() }, expected: [media.silver] }),
       },
       {
-        should: 'should search by originalFilename',
-        deferred: () => ({
-          dto: { originalFileName: 'rocks' },
-          assets: [assetRocks],
+        name: 'filters by trashedBefore (empty)',
+        build: () => ({ payload: { trashedBefore: NOW.minus({ days: 1 }).toJSDate() }, expected: [] }),
+      },
+      {
+        name: 'filters by trashedAfter (match)',
+        build: () => ({ payload: { trashedAfter: NOW.minus({ hour: 1 }).toJSDate() }, expected: [media.silver] }),
+      },
+      {
+        name: 'filters by trashedAfter (empty)',
+        build: () => ({ payload: { trashedAfter: NOW.plus({ hour: 1 }).toJSDate() }, expected: [] }),
+      },
+      {
+        name: 'filters by takenBefore (match)',
+        build: () => ({ payload: { size: 1, takenBefore: NOW.plus({ hour: 1 }).toJSDate() }, expected: [media.wood] }),
+      },
+      {
+        name: 'filters by takenBefore (empty)',
+        build: () => ({ payload: { takenBefore: DateTime.fromObject({ year: 1234 }).toJSDate() }, expected: [] }),
+      },
+      {
+        name: 'filters by takenAfter (match)',
+        build: () => ({
+          payload: { size: 1, takenAfter: DateTime.fromObject({ year: 1234 }).toJSDate() },
+          expected: [media.wood],
         }),
       },
       {
-        should: 'should search by originalFilename with spaces',
-        deferred: () => ({
-          dto: { originalFileName: 'samsung-one', type: 'IMAGE' },
-          assets: [assetOneJpg5, assetOneJpg6, assetOneHeic6],
+        name: 'filters by takenAfter (empty)',
+        build: () => ({ payload: { takenAfter: NOW.plus({ hour: 1 }).toJSDate() }, expected: [] }),
+      },
+      {
+        name: 'filters by originalFileName substring',
+        build: () => ({ payload: { originalFileName: 'rocks' }, expected: [media.rocks] }),
+      },
+      {
+        name: 'filters by originalFileName with hyphens and type',
+        build: () => ({
+          payload: { originalFileName: 'samsung-one', type: 'IMAGE' },
+          expected: [media.oneJpg5, media.oneJpg6, media.oneHeic6],
         }),
       },
       {
-        should: 'should search by city',
-        deferred: () => ({
-          dto: {
-            city: 'Accra',
-            includeNull: true,
-          },
-          assets: [assetHeic],
+        name: 'filters by city name',
+        build: () => ({ payload: { city: 'Accra', includeNull: true }, expected: [media.heic] }),
+      },
+      {
+        name: 'filters by null city',
+        build: () => ({
+          payload: { city: null, visibility: AssetVisibility.Timeline, includeNull: true },
+          expected: [media.wood],
         }),
       },
       {
-        should: 'should search city (null)',
-        deferred: () => ({
-          dto: {
-            city: null,
-            visibility: AssetVisibility.Timeline,
-            includeNull: true,
-          },
-          assets: [assetLast],
+        name: 'filters by state name',
+        build: () => ({ payload: { state: 'New York', includeNull: true }, expected: [media.density] }),
+      },
+      {
+        name: 'filters by null state',
+        build: () => ({
+          payload: { state: null, visibility: AssetVisibility.Timeline, includeNull: true },
+          expected: [media.wood, media.notocactus],
         }),
       },
       {
-        should: 'should search by state',
-        deferred: () => ({
-          dto: {
-            state: 'New York',
-            includeNull: true,
-          },
-          assets: [assetDensity],
+        name: 'filters by country name',
+        build: () => ({ payload: { country: 'France', includeNull: true }, expected: [media.falcon] }),
+      },
+      {
+        name: 'filters by null country',
+        build: () => ({
+          payload: { country: null, visibility: AssetVisibility.Timeline, includeNull: true },
+          expected: [media.wood],
         }),
       },
       {
-        should: 'should search state (null)',
-        deferred: () => ({
-          dto: {
-            state: null,
-            visibility: AssetVisibility.Timeline,
-            includeNull: true,
-          },
-          assets: [assetLast, assetNotocactus],
-        }),
+        name: 'filters by camera make',
+        build: () => ({ payload: { make: 'Canon', includeNull: true }, expected: [media.falcon, media.denali] }),
       },
       {
-        should: 'should search by country',
-        deferred: () => ({
-          dto: {
-            country: 'France',
-            includeNull: true,
-          },
-          assets: [assetFalcon],
-        }),
+        name: 'filters by camera model',
+        build: () => ({ payload: { model: 'Canon EOS 7D', includeNull: true }, expected: [media.denali] }),
       },
       {
-        should: 'should search country (null)',
-        deferred: () => ({
-          dto: {
-            country: null,
-            visibility: AssetVisibility.Timeline,
-            includeNull: true,
-          },
-          assets: [assetLast],
-        }),
-      },
-      {
-        should: 'should search by make',
-        deferred: () => ({
-          dto: {
-            make: 'Canon',
-            includeNull: true,
-          },
-          assets: [assetFalcon, assetDenali],
-        }),
-      },
-      {
-        should: 'should search by model',
-        deferred: () => ({
-          dto: {
-            model: 'Canon EOS 7D',
-            includeNull: true,
-          },
-          assets: [assetDenali],
-        }),
-      },
-      {
-        should: 'should allow searching the upload library (libraryId: null)',
-        deferred: () => ({
-          dto: { libraryId: null, size: 1 },
-          assets: [assetLast],
-        }),
+        name: 'filters upload library with libraryId=null',
+        build: () => ({ payload: { libraryId: null, size: 1 }, expected: [media.wood] }),
       },
     ];
 
-    for (const { should, deferred } of searchTests) {
-      it(should, async () => {
-        const { assets, dto } = deferred();
-        const { status, body } = await request(app)
-          .post('/search/metadata')
-          .send(dto)
-          .set('Authorization', `Bearer ${admin.accessToken}`);
-        expect(status).toBe(200);
-        expect(body.assets).toBeDefined();
-        expect(Array.isArray(body.assets.items)).toBe(true);
-        for (const [i, asset] of assets.entries()) {
-          expect(body.assets.items[i]).toEqual(expect.objectContaining({ id: asset.id }));
-        }
-        expect(body.assets.items).toHaveLength(assets.length);
-      });
-    }
+    it.each(metadataCases)('$name', async ({ build }) => {
+      const { payload, expected } = build();
+      const res = await postSearch('/search/metadata', payload);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.assets?.items)).toBe(true);
+      expect(res.body.assets.items).toHaveLength(expected.length);
+      for (const [index, item] of expected.entries()) {
+        expect(res.body.assets.items[index]).toEqual(expect.objectContaining({ id: item.id }));
+      }
+    });
 
-    it('should reject shared link access without an album filter', async () => {
-      const album = await utils.createAlbum(admin.accessToken, { albumName: 'foo' });
-      const sharedLink = await utils.createSharedLink(admin.accessToken, {
+    it('rejects shared-link search without albumIds', async () => {
+      const album = await utils.createAlbum(adminAccount.accessToken, { albumName: 'foo' });
+      const link = await utils.createSharedLink(adminAccount.accessToken, {
         type: SharedLinkType.Album,
         albumId: album.id,
       });
-      const { status, body } = await request(app).post(`/search/metadata?key=${sharedLink.key}`).send({});
-      expect(status).toBe(400);
-      expect(body).toEqual(
+
+      const res = await request(app).post(`/search/metadata?key=${link.key}`).send({});
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         errorDto.badRequest('Shared link access is only allowed in combination with an albumIds filter'),
       );
     });
 
-    it('should allow shared link access for albums', async () => {
-      const asset = await utils.createAsset(admin.accessToken);
-      const album = await utils.createAlbum(admin.accessToken, { albumName: 'foo', assetIds: [asset.id] });
-      const sharedLink = await utils.createSharedLink(admin.accessToken, {
+    it('permits shared-link search scoped to its album', async () => {
+      const uploaded = await utils.createAsset(adminAccount.accessToken);
+      const album = await utils.createAlbum(adminAccount.accessToken, { albumName: 'foo', assetIds: [uploaded.id] });
+      const link = await utils.createSharedLink(adminAccount.accessToken, {
         type: SharedLinkType.Album,
         albumId: album.id,
       });
 
-      const { status, body } = await request(app)
-        .post(`/search/metadata?key=${sharedLink.key}`)
+      const res = await request(app)
+        .post(`/search/metadata?key=${link.key}`)
         .send({ albumIds: [album.id] });
-      expect(status).toBe(200);
-      expect(body.assets.items).toEqual([expect.objectContaining({ id: asset.id })]);
+      expect(res.status).toBe(200);
+      expect(res.body.assets.items).toEqual([expect.objectContaining({ id: uploaded.id })]);
     });
   });
 
   describe('POST /search/facets (FL-49)', () => {
-    it('should require authentication', async () => {
-      const { status } = await request(app).post('/search/facets').send({});
-      expect(status).toBe(401);
+    it('requires authentication', async () => {
+      const res = await request(app).post('/search/facets').send({});
+      expect(res.status).toBe(401);
     });
 
-    it('should count facets that reconcile to the statistics total', async () => {
-      const [facets, statistics] = await Promise.all([
-        request(app).post('/search/facets').set('Authorization', `Bearer ${admin.accessToken}`).send({}),
-        request(app).post('/search/statistics').set('Authorization', `Bearer ${admin.accessToken}`).send({}),
+    it('reconciles facet counts with /search/statistics total', async () => {
+      const [facetsRes, statsRes] = await Promise.all([
+        postSearch('/search/facets', {}),
+        postSearch('/search/statistics', {}),
       ]);
-      expect(facets.status).toBe(200);
-      expect(facets.body.total).toBe(statistics.body.total);
-      const sum = (field: string) =>
-        facets.body.facets
-          .find(({ fieldName }: any) => fieldName === field)
-          .counts.reduce((total: number, { count }: any) => total + count, 0);
-      expect(sum('type')).toBe(statistics.body.total);
-      expect(sum('rating')).toBe(statistics.body.total);
-      expect(sum('isFavorite')).toBe(statistics.body.total);
+
+      expect(facetsRes.status).toBe(200);
+      expect(facetsRes.body.total).toBe(statsRes.body.total);
+
+      const countTotal = (fieldName: string) =>
+        facetsRes.body.facets
+          .find((entry: { fieldName: string }) => entry.fieldName === fieldName)
+          .counts.reduce((acc: number, bucket: { count: number }) => acc + bucket.count, 0);
+
+      for (const field of ['type', 'rating', 'isFavorite']) {
+        expect(countTotal(field)).toBe(statsRes.body.total);
+      }
     });
 
-    it('should narrow by a structured filter', async () => {
-      const { status, body } = await request(app)
-        .post('/search/facets')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ filter: { make: { eq: 'Canon' } }, facets: ['make'], facetLimit: 3 });
-      expect(status).toBe(200);
-      expect(body.facets).toEqual([
-        { fieldName: 'make', counts: body.total > 0 ? [{ value: 'Canon', count: body.total }] : [] },
+    it('narrows facet buckets using a structured filter', async () => {
+      const res = await postSearch('/search/facets', {
+        filter: { make: { eq: 'Canon' } },
+        facets: ['make'],
+        facetLimit: 3,
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.facets).toEqual([
+        { fieldName: 'make', counts: res.body.total > 0 ? [{ value: 'Canon', count: res.body.total }] : [] },
       ]);
     });
   });
 
   describe('POST /search/histogram (FL-49)', () => {
-    it('should add up to the statistics total', async () => {
-      const [histogram, statistics] = await Promise.all([
-        request(app)
-          .post('/search/histogram')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send({ granularity: 'year' }),
-        request(app).post('/search/statistics').set('Authorization', `Bearer ${admin.accessToken}`).send({}),
+    it('matches /search/statistics total for yearly buckets', async () => {
+      const [histRes, statsRes] = await Promise.all([
+        postSearch('/search/histogram', { granularity: 'year' }),
+        postSearch('/search/statistics', {}),
       ]);
-      expect(histogram.status).toBe(200);
-      expect(histogram.body.granularity).toBe('year');
-      expect(histogram.body.total).toBe(statistics.body.total);
+
+      expect(histRes.status).toBe(200);
+      expect(histRes.body.granularity).toBe('year');
+      expect(histRes.body.total).toBe(statsRes.body.total);
     });
 
-    it('should reject an unknown granularity', async () => {
-      const { status } = await request(app)
-        .post('/search/histogram')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ granularity: 'week' });
-      expect(status).toBe(400);
+    it('rejects unsupported granularity values', async () => {
+      const res = await postSearch('/search/histogram', { granularity: 'week' });
+      expect(res.status).toBe(400);
     });
   });
 
   describe('POST /search/smart/statistics (FL-49)', () => {
-    it('should require a query', async () => {
-      const { status } = await request(app)
-        .post('/search/smart/statistics')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({});
-      expect(status).toBe(400);
+    it('rejects requests without a query', async () => {
+      const res = await postSearch('/search/smart/statistics', {});
+      expect(res.status).toBe(400);
     });
   });
 
   describe('POST /search/random', () => {
     beforeAll(
-      withApiAssetReadiness(SEARCH_SETUP_TIMEOUT, async (signal) => {
-        const assets = await Promise.all(
-          Array.from({ length: 6 }, () => utils.createAsset(admin.accessToken, undefined, { signal })),
+      withApiAssetReadiness(SETUP_BUDGET_MS, async (signal) => {
+        const extra = await Promise.all(
+          Array.from({ length: 6 }, () => utils.createAsset(adminAccount.accessToken, undefined, { signal })),
         );
-        for (const asset of assets) {
-          await utils.waitForAssetReady(admin.accessToken, asset.id, { signal });
+        for (const item of extra) {
+          await utils.waitForAssetReady(adminAccount.accessToken, item.id, { signal });
         }
       }),
-      SEARCH_SETUP_TIMEOUT + 5000,
+      SETUP_BUDGET_MS + 5000,
     );
 
-    it.each(TEN_TIMES)('should return 1 random assets', async () => {
-      const { status, body } = await request(app)
-        .post('/search/random')
-        .send({ size: 1 })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-
-      const assets: AssetResponseDto[] = body;
-      expect(assets.length).toBe(1);
-      expect(assets[0].ownerId).toBe(admin.userId);
-    });
-
-    it.each(TEN_TIMES)('should return 2 random assets', async () => {
-      const { status, body } = await request(app)
-        .post('/search/random')
-        .send({ size: 2 })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-
-      const assets: AssetResponseDto[] = body;
-      expect(assets.length).toBe(2);
-      expect(assets[0].ownerId).toBe(admin.userId);
-      expect(assets[1].ownerId).toBe(admin.userId);
+    describe.each([1, 2])('size=%i', (requestedSize) => {
+      it.each(TEN_TIMES)(`returns ${requestedSize} owned random asset(s)`, async () => {
+        const res = await postSearch('/search/random', { size: requestedSize });
+        expect(res.status).toBe(200);
+        const list: AssetResponseDto[] = res.body;
+        expect(list).toHaveLength(requestedSize);
+        for (const item of list) {
+          expect(item.ownerId).toBe(adminAccount.userId);
+        }
+      });
     });
   });
 
   describe('GET /search/explore', () => {
-    it('should get explore data', async () => {
-      const { status, body } = await request(app)
-        .get('/search/explore')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(status).toBe(200);
-      expect(Array.isArray(body)).toBe(true);
-      expect(body).toEqual(expect.arrayContaining([{ fieldName: 'exifInfo.city', items: [] }]));
-      expect(body).toEqual(
+    it('returns explore groupings including createdAt', async () => {
+      const res = await getSearch('/search/explore');
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body).toEqual(
         expect.arrayContaining([
+          { fieldName: 'exifInfo.city', items: [] },
           {
             fieldName: 'createdAt',
             items: expect.arrayContaining([
-              expect.objectContaining({ data: expect.objectContaining({ id: assetLast.id }) }),
+              expect.objectContaining({ data: expect.objectContaining({ id: media.wood.id }) }),
             ]),
           },
         ]),
@@ -548,277 +576,63 @@ describe('/search', () => {
   });
 
   describe('GET /search/places', () => {
-    it('should get relevant places', async () => {
-      const name = 'Paris';
+    it('returns matching place records for a city query', async () => {
+      const queryName = 'Paris';
+      const res = await getSearch(`/search/places?name=${queryName}`);
 
-      const { status, body } = await request(app)
-        .get(`/search/places?name=${name}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(Array.isArray(body)).toBe(true);
-      if (Array.isArray(body)) {
-        expect(body.length).toBeGreaterThan(10);
-        expect(body[0].name).toEqual(expect.stringContaining(name));
-        expect(body[0].admin2name).toEqual(name);
-      }
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body.length).toBeGreaterThan(10);
+      expect(res.body[0].name).toEqual(expect.stringContaining(queryName));
+      expect(res.body[0].admin2name).toEqual(queryName);
     });
   });
 
   describe('GET /search/cities', () => {
-    it('should get all cities', async () => {
-      const { status, body } = await request(app)
-        .get('/search/cities')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
+    it('returns one distinct asset per populated city', async () => {
+      const res = await getSearch('/search/cities');
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body.length).toBeGreaterThan(10);
 
-      expect(status).toBe(200);
-      expect(Array.isArray(body)).toBe(true);
-      if (Array.isArray(body)) {
-        expect(body.length).toBeGreaterThan(10);
-        const assetsWithCity = body.filter((asset) => !!asset.exifInfo?.city);
-        expect(assetsWithCity.length).toEqual(body.length);
-        const cities = new Set(assetsWithCity.map((asset) => asset.exifInfo.city));
-        expect(cities.size).toEqual(body.length);
-      }
+      const cityNames = res.body.map((entry: { exifInfo?: { city?: string } }) => entry.exifInfo?.city).filter(Boolean);
+      expect(cityNames).toHaveLength(res.body.length);
+      expect(new Set(cityNames).size).toBe(res.body.length);
     });
   });
 
   describe('GET /search/cities/counts', () => {
-    it('should require authentication', async () => {
-      const { status } = await request(app).get('/search/cities/counts');
-      expect(status).toBe(401);
+    it('requires authentication', async () => {
+      const res = await request(app).get('/search/cities/counts');
+      expect(res.status).toBe(401);
     });
 
-    it('should count the media in every city listed by GET /search/cities', async () => {
-      const [cities, counts] = await Promise.all([
-        request(app).get('/search/cities').set('Authorization', `Bearer ${admin.accessToken}`),
-        request(app).get('/search/cities/counts').set('Authorization', `Bearer ${admin.accessToken}`),
+    it('reports at least one item for every city in GET /search/cities', async () => {
+      const [citiesRes, countsRes] = await Promise.all([
+        getSearch('/search/cities'),
+        getSearch('/search/cities/counts'),
       ]);
 
-      expect(counts.status).toBe(200);
-      const countByCity = new Map(counts.body.map(({ city, count }: { city: string; count: number }) => [city, count]));
-      for (const asset of cities.body) {
-        expect(countByCity.get(asset.exifInfo.city)).toBeGreaterThanOrEqual(1);
+      expect(countsRes.status).toBe(200);
+      const totals = new Map<string, number>(
+        countsRes.body.map(({ city, count }: { city: string; count: number }) => [city, count]),
+      );
+      for (const entry of citiesRes.body) {
+        expect(totals.get(entry.exifInfo.city)).toBeGreaterThanOrEqual(1);
       }
     });
   });
 
   describe('GET /search/suggestions', () => {
-    it('should get suggestions for country (including null)', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=country&includeNull=true')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Cuba',
-        'France',
-        'Georgia',
-        'Germany',
-        'Ghana',
-        'Japan',
-        'Morocco',
-        "People's Republic of China",
-        'Russian Federation',
-        'Singapore',
-        'Spain',
-        'Switzerland',
-        'United States of America',
-        null,
-      ]);
-      expect(status).toBe(200);
-    });
+    const cases = SUGGESTION_EXPECTATIONS.flatMap(({ type, label, values }) => [
+      { label: `${label} (including null)`, query: `type=${type}&includeNull=true`, expected: [...values, null] },
+      { label: `${label} (non-null only)`, query: `type=${type}`, expected: values },
+    ]);
 
-    it('should get suggestions for country', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=country')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Cuba',
-        'France',
-        'Georgia',
-        'Germany',
-        'Ghana',
-        'Japan',
-        'Morocco',
-        "People's Republic of China",
-        'Russian Federation',
-        'Singapore',
-        'Spain',
-        'Switzerland',
-        'United States of America',
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for state (including null)', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=state&includeNull=true')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Andalusia',
-        'Glarus',
-        'Greater Accra',
-        'Havana',
-        'Île-de-France',
-        'Marrakesh-Safi',
-        'Mississippi',
-        'New York',
-        'Shanghai',
-        'State of Berlin',
-        'St.-Petersburg',
-        'Tbilisi',
-        'Tokyo',
-        'Virginia',
-        null,
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for state', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=state')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Andalusia',
-        'Glarus',
-        'Greater Accra',
-        'Havana',
-        'Île-de-France',
-        'Marrakesh-Safi',
-        'Mississippi',
-        'New York',
-        'Shanghai',
-        'State of Berlin',
-        'St.-Petersburg',
-        'Tbilisi',
-        'Tokyo',
-        'Virginia',
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for city (including null)', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=city&includeNull=true')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Accra',
-        'Berlin',
-        'Glarus',
-        'Havana',
-        'Marrakesh',
-        'Montalbán de Córdoba',
-        'New York City',
-        'Novena',
-        'Paris',
-        'Philadelphia',
-        'Saint Petersburg',
-        'Shanghai',
-        'Stanley',
-        'Tbilisi',
-        'Tokyo',
-        null,
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for city', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=city')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Accra',
-        'Berlin',
-        'Glarus',
-        'Havana',
-        'Marrakesh',
-        'Montalbán de Córdoba',
-        'New York City',
-        'Novena',
-        'Paris',
-        'Philadelphia',
-        'Saint Petersburg',
-        'Shanghai',
-        'Stanley',
-        'Tbilisi',
-        'Tokyo',
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for camera make (including null)', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=camera-make&includeNull=true')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Apple',
-        'Canon',
-        'FUJIFILM',
-        'NIKON CORPORATION',
-        'PENTAX Corporation',
-        'samsung',
-        'SONY',
-        null,
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for camera make', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=camera-make')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Apple',
-        'Canon',
-        'FUJIFILM',
-        'NIKON CORPORATION',
-        'PENTAX Corporation',
-        'samsung',
-        'SONY',
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for camera model (including null)', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=camera-model&includeNull=true')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Canon EOS 7D',
-        'Canon EOS R5',
-        'DSLR-A550',
-        'FinePix S3Pro',
-        'iPhone 7',
-        'NIKON D700',
-        'NIKON D750',
-        'NIKON D80',
-        'PENTAX K10D',
-        'SM-F711N',
-        'SM-S906U',
-        'SM-T970',
-        null,
-      ]);
-      expect(status).toBe(200);
-    });
-
-    it('should get suggestions for camera model', async () => {
-      const { status, body } = await request(app)
-        .get('/search/suggestions?type=camera-model')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([
-        'Canon EOS 7D',
-        'Canon EOS R5',
-        'DSLR-A550',
-        'FinePix S3Pro',
-        'iPhone 7',
-        'NIKON D700',
-        'NIKON D750',
-        'NIKON D80',
-        'PENTAX K10D',
-        'SM-F711N',
-        'SM-S906U',
-        'SM-T970',
-      ]);
-      expect(status).toBe(200);
+    it.each(cases)('returns suggestions for $label', async ({ query, expected }) => {
+      const res = await getSearch(`/search/suggestions?${query}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expected);
     });
   });
 });

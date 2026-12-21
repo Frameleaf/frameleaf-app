@@ -1,4 +1,4 @@
-import { defineConfig, UserConfig } from 'vite';
+import { defineConfig, type UserConfig } from 'vite';
 
 export default defineConfig({
   resolve: {
@@ -6,16 +6,15 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   build: {
+    ssr: true,
     rolldownOptions: {
       input: 'src/main.ts',
       output: {
         dir: 'dist',
       },
     },
-    ssr: true,
   },
   ssr: {
-    // bundle everything except for Node built-ins
     noExternal: /^(?!node:).*$/,
   },
   test: {

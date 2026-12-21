@@ -17,120 +17,253 @@ import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDatabase: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  return newMediumService(TimelineService, {
-    database: db || defaultDatabase,
+type AuthContext = ReturnType<typeof factory.auth>;
+
+const createTimelineHarness = (overrideDb?: Kysely<DB>) => {
+  const { sut: service, ctx } = newMediumService(TimelineService, {
+    database: overrideDb ?? sharedDatabase,
     real: [AlbumRepository, AssetRepository, AccessRepository, PartnerRepository],
     mock: [LoggingRepository],
   });
+  return { service, ctx };
 };
 
+type TimelineCtx = ReturnType<typeof createTimelineHarness>['ctx'];
+
+const parseJsonPayload = <T = Record<string, any>>(serialized: string): T => JSON.parse(serialized) as T;
+
+const readBucket = async (
+  service: TimelineService,
+  auth: AuthContext,
+  params: Parameters<TimelineService['getTimeBucket']>[1],
+) => parseJsonPayload(await service.getTimeBucket(auth, params));
+
+const readOrderedTimeline = async (
+  service: TimelineService,
+  auth: AuthContext,
+  params: Parameters<TimelineService['getTimelineOrdered']>[1],
+) => parseJsonPayload(await service.getTimelineOrdered(auth, params));
+
+const encodeFilterQuery = (filter: object): TimeBucketDto =>
+  TimeBucketDto.schema.parse({ filter: JSON.stringify(filter) });
+
+const sortIds = (ids: string[]) => ids.toSorted();
+
+const seedDatedAsset = async (
+  ctx: TimelineCtx,
+  ownerId: string,
+  timestamp: Date,
+  options: {
+    asset?: Record<string, unknown>;
+    exif?: Record<string, unknown>;
+  } = {},
+) => {
+  const { asset } = await ctx.newAsset({
+    ownerId,
+    fileCreatedAt: timestamp,
+    localDateTime: timestamp,
+    ...options.asset,
+  });
+  await ctx.newExif({
+    assetId: asset.id,
+    ...(options.exif ?? { make: 'Canon' }),
+  });
+  return asset;
+};
+
+const insertBestScore = (ctx: TimelineCtx, assetId: string, ownerId: string, score: number) =>
+  ctx.database
+    .insertInto('asset_best_photo_score')
+    .values({ assetId, ownerId, score, scoreVersion: 1, computedAt: new Date() })
+    .execute();
+
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDatabase = await getKyselyDB();
 });
 
 describe(TimelineService.name, () => {
-  it('keeps media-type filters consistent across album counts, buckets, highlights and flat layouts (FL-40)', async () => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-    const auth = factory.auth({ user });
-    const date = new Date('1970-02-12');
-    const { asset: photo } = await ctx.newAsset({
-      ownerId: user.id,
-      type: AssetType.Image,
-      localDateTime: date,
-      fileCreatedAt: date,
-    });
-    const { asset: video } = await ctx.newAsset({
-      ownerId: user.id,
-      type: AssetType.Video,
-      localDateTime: date,
-      fileCreatedAt: date,
-    });
-    const { album } = await ctx.newAlbum({ ownerId: user.id }, [photo.id, video.id]);
-    await ctx.newExif({ assetId: photo.id, make: 'Canon' });
-    await ctx.newExif({ assetId: video.id, make: 'Canon' });
+  it('applies assetType filters identically across bucket counts, bucket rows, ordered pages, and highlights (FL-40)', async () => {
+    const { service, ctx } = createTimelineHarness();
+    const { user: owner } = await ctx.newUser();
+    const auth = factory.auth({ user: owner });
+    const capturedAt = new Date('1970-02-12');
 
-    for (const asset of [photo, video]) {
-      // Exercise the request schema too: an undeclared parameter would otherwise be stripped.
-      const options = TimeBucketDto.schema.parse({ albumId: album.id, assetType: asset.type });
-      expect(options.assetType).toBe(asset.type);
-      await expect(sut.getTimeBuckets(auth, options)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 1 }]);
-      expect(JSON.parse(await sut.getTimeBucket(auth, { ...options, timeBucket: '1970-02-01' })).id).toEqual([
-        asset.id,
-      ]);
-      expect(
-        JSON.parse(await sut.getTimelineOrdered(auth, { ...options, sort: 'filename', skip: 0, take: 10 })).id,
-      ).toEqual([asset.id]);
-      await expect(sut.getTimelineHighlights(auth, { ...options, grouping: 'month' })).resolves.toEqual([
-        expect.objectContaining({ timeBucket: '1970-02-01', count: 1, keyAssetId: asset.id }),
+    const stillAsset = await seedDatedAsset(ctx, owner.id, capturedAt, { asset: { type: AssetType.Image } });
+    const clipAsset = await seedDatedAsset(ctx, owner.id, capturedAt, { asset: { type: AssetType.Video } });
+    const { album } = await ctx.newAlbum({ ownerId: owner.id }, [stillAsset.id, clipAsset.id]);
+
+    for (const candidate of [stillAsset, clipAsset]) {
+      // Validate through the request schema so declared query fields are not dropped.
+      const parsedDto = TimeBucketDto.schema.parse({ albumId: album.id, assetType: candidate.type });
+      expect(parsedDto.assetType).toBe(candidate.type);
+
+      await expect(service.getTimeBuckets(auth, parsedDto)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 1 }]);
+
+      const bucketPayload = await readBucket(service, auth, { ...parsedDto, timeBucket: '1970-02-01' });
+      expect(bucketPayload.id).toEqual([candidate.id]);
+
+      const orderedPayload = await readOrderedTimeline(service, auth, {
+        ...parsedDto,
+        sort: 'filename',
+        skip: 0,
+        take: 10,
+      });
+      expect(orderedPayload.id).toEqual([candidate.id]);
+
+      await expect(service.getTimelineHighlights(auth, { ...parsedDto, grouping: 'month' })).resolves.toEqual([
+        expect.objectContaining({ timeBucket: '1970-02-01', count: 1, keyAssetId: candidate.id }),
       ]);
     }
+
     expect(TimeBucketDto.schema.safeParse({ assetType: 'invalid' }).success).toBe(false);
   });
 
-  describe('getTimeBuckets', () => {
-    it('should get time buckets by month', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const dates = [new Date('1970-01-01'), new Date('1970-02-10'), new Date('1970-02-11'), new Date('1970-02-11')];
-      for (const localDateTime of dates) {
-        const { asset } = await ctx.newAsset({ ownerId: user.id, localDateTime });
+  it('omits geodata and EXIF-derived fields when queried through a shared link with showExif disabled', async () => {
+    const { service, ctx } = createTimelineHarness();
+    const sharedLinks = ctx.get(SharedLinkRepository);
+    const { user: owner } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({
+      ownerId: owner.id,
+      localDateTime: new Date('1970-02-12'),
+    });
+    const { album } = await ctx.newAlbum({ ownerId: owner.id });
+    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+
+    const { id: linkId } = await sharedLinks.create({
+      allowUpload: false,
+      key: Buffer.from('123'),
+      type: SharedLinkType.Album,
+      userId: owner.id,
+      albumId: album.id,
+    });
+    await ctx.newExif({ assetId: asset.id, city: 'Austin', country: 'USA' });
+
+    const linkAuth = factory.auth({ sharedLink: { id: linkId, showExif: false } });
+    const payload = await readBucket(service, linkAuth, { albumId: album.id, timeBucket: '1970-02-01' });
+
+    for (const redactedColumn of ['city', 'country', 'rating', 'originalFileName']) {
+      expect(payload).not.toHaveProperty(redactedColumn);
+    }
+  });
+
+  it('restricts trashed timeline results to the asset owner across every narrowing dimension (FL-1846)', async () => {
+    const { service, ctx } = createTimelineHarness();
+    const { user: owner } = await ctx.newUser();
+    const { user: collaborator } = await ctx.newUser();
+    const capturedAt = new Date('1970-02-10');
+
+    const { asset: trashedAsset } = await ctx.newAsset({
+      ownerId: owner.id,
+      localDateTime: capturedAt,
+      deletedAt: new Date(),
+    });
+    await ctx.newExif({ assetId: trashedAsset.id, make: 'Canon' });
+
+    const { person } = await ctx.newPerson({ ownerId: owner.id, name: 'Ada' });
+    await ctx.newAssetFace({ assetId: trashedAsset.id, personGroupId: person.personGroupId });
+
+    const { album } = await ctx.newAlbum({ ownerId: owner.id }, [trashedAsset.id]);
+    await ctx.newAlbumUser({ albumId: album.id, userId: collaborator.id, role: AlbumUserRole.Editor });
+    await ctx.database
+      .insertInto('asset_favorite')
+      .values({ assetId: trashedAsset.id, userId: collaborator.id })
+      .execute();
+
+    const collaboratorAuth = factory.auth({ user: { id: collaborator.id } });
+    const ownerAuth = factory.auth({ user: { id: owner.id } });
+
+    const scopes: TimeBucketDto[] = [
+      { albumId: album.id },
+      { personId: person.personGroupId },
+      { albumId: album.id, personId: person.personGroupId },
+      { filter: { personIds: { any: [person.personGroupId] } } },
+      { isFavorite: true },
+    ];
+
+    for (const scope of scopes) {
+      await expect(service.getTimeBuckets(collaboratorAuth, { ...scope, isTrashed: true })).resolves.toEqual([]);
+      const bucketPayload = await readBucket(service, collaboratorAuth, {
+        ...scope,
+        isTrashed: true,
+        timeBucket: '1970-02-01',
+      });
+      expect(bucketPayload.id).toEqual([]);
+    }
+
+    await expect(service.getTimeBuckets(ownerAuth, { albumId: album.id, isTrashed: true })).resolves.toEqual([
+      { count: 1, timeBucket: '1970-02-01' },
+    ]);
+  });
+
+  describe('time bucket summaries', () => {
+    it('groups assets into descending monthly bucket counts', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+      const auth = factory.auth({ user: owner });
+
+      const timestamps = [
+        new Date('1970-01-01'),
+        new Date('1970-02-10'),
+        new Date('1970-02-11'),
+        new Date('1970-02-11'),
+      ];
+      for (const localDateTime of timestamps) {
+        const { asset } = await ctx.newAsset({ ownerId: owner.id, localDateTime });
         await ctx.newExif({ assetId: asset.id, make: 'Canon' });
       }
 
-      const response = sut.getTimeBuckets(auth, {});
-      await expect(response).resolves.toEqual([
+      await expect(service.getTimeBuckets(auth, {})).resolves.toEqual([
         { count: 3, timeBucket: '1970-02-01' },
         { count: 1, timeBucket: '1970-01-01' },
       ]);
     });
 
-    it('should return error if time bucket is requested with locked visibility for partner', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
+    it('rejects requests for a partner user locked timeline even with elevated permissions', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: viewer } = await ctx.newUser();
       const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
+      await ctx.newPartner({ sharedById: partner.id, sharedWithId: viewer.id });
 
-      const auth = factory.auth({ user, session: { hasElevatedPermission: true } });
+      const elevatedAuth = factory.auth({ user: viewer, session: { hasElevatedPermission: true } });
 
-      const response = sut.getTimeBuckets(auth, { userId: partner.id, visibility: AssetVisibility.Locked });
-      await expect(response).rejects.toThrow("You may not access another user's locked timeline");
+      await expect(
+        service.getTimeBuckets(elevatedAuth, { userId: partner.id, visibility: AssetVisibility.Locked }),
+      ).rejects.toThrow("You may not access another user's locked timeline");
     });
 
-    it('should not allow access for unrelated shared links', async () => {
-      const { sut } = setup();
-      const auth = factory.auth({ sharedLink: {} });
-      const response = sut.getTimeBuckets(auth, {});
-      await expect(response).rejects.toBeInstanceOf(BadRequestException);
-      await expect(response).rejects.toThrow('Not found or no timeline.read access');
+    it('rejects timeline bucket reads for an unrelated shared link', async () => {
+      const { service } = createTimelineHarness();
+      const unlinkedAuth = factory.auth({ sharedLink: {} });
+
+      const pendingRequest = service.getTimeBuckets(unlinkedAuth, {});
+      await expect(pendingRequest).rejects.toBeInstanceOf(BadRequestException);
+      await expect(pendingRequest).rejects.toThrow('Not found or no timeline.read access');
     });
   });
 
-  describe('getTimeBucket', () => {
-    it('should return time bucket', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
+  describe('single time bucket retrieval', () => {
+    it('returns matching bucket metadata for a trashed asset', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
       const { asset } = await ctx.newAsset({
-        ownerId: user.id,
+        ownerId: owner.id,
         localDateTime: new Date('1970-02-12'),
         deletedAt: new Date(),
       });
       await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-      const auth = factory.auth({ user: { id: user.id } });
-      const rawResponse = await sut.getTimeBucket(auth, { timeBucket: '1970-02-01', isTrashed: true });
-      const response = JSON.parse(rawResponse);
-      expect(response).toEqual(expect.objectContaining({ isTrashed: [true] }));
+
+      const auth = factory.auth({ user: { id: owner.id } });
+      const payload = await readBucket(service, auth, { timeBucket: '1970-02-01', isTrashed: true });
+      expect(payload).toEqual(expect.objectContaining({ isTrashed: [true] }));
     });
 
-    it('should handle a bucket without any assets', async () => {
-      const { sut } = setup();
-      const rawResponse = await sut.getTimeBucket(factory.auth(), { timeBucket: '1970-02-01' });
-      const response = JSON.parse(rawResponse);
-      expect(response).toEqual({
+    it('returns the full empty columnar structure when no assets exist in the bucket', async () => {
+      const { service } = createTimelineHarness();
+      const payload = await readBucket(service, factory.auth(), { timeBucket: '1970-02-01' });
+
+      expect(payload).toEqual({
         aiContent: null,
         city: [],
         country: [],
@@ -159,1023 +292,1109 @@ describe(TimelineService.name, () => {
       });
     });
 
-    it('should say which assets are offline (FL-33)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset: offline } = await ctx.newAsset({
-        ownerId: user.id,
-        isOffline: true,
-        fileCreatedAt: new Date('1970-02-13'),
-        localDateTime: new Date('1970-02-13'),
-      });
-      const { asset: online } = await ctx.newAsset({
-        ownerId: user.id,
-        fileCreatedAt: new Date('1970-02-12'),
-        localDateTime: new Date('1970-02-12'),
-      });
-      await ctx.newExif({ assetId: offline.id, make: 'Canon' });
-      await ctx.newExif({ assetId: online.id, make: 'Canon' });
-      const auth = factory.auth({ user: { id: user.id } });
-      const response = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '1970-02-01' }));
-      expect(response).toEqual(expect.objectContaining({ id: [offline.id, online.id], isOffline: [true, false] }));
-    });
+    it('marks offline status for each asset in the bucket (FL-33)', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
 
-    it('FL-936: says which assets are dated to a year or a decade, and nothing on a page without one', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset: sometimeIn1975 } = await ctx.newAsset({
-        ownerId: user.id,
-        fileCreatedAt: new Date('1975-01-01T00:00:00.000Z'),
-        localDateTime: new Date('1975-01-01T00:00:00.000Z'),
-        dateAccuracy: 'year',
+      const offlineAsset = await seedDatedAsset(ctx, owner.id, new Date('1970-02-13'), {
+        asset: { isOffline: true },
       });
-      const { asset: later } = await ctx.newAsset({
-        ownerId: user.id,
-        fileCreatedAt: new Date('1975-01-20T10:00:00.000Z'),
-        localDateTime: new Date('1975-01-20T10:00:00.000Z'),
-      });
-      const { asset: february } = await ctx.newAsset({
-        ownerId: user.id,
-        fileCreatedAt: new Date('1975-02-02T10:00:00.000Z'),
-        localDateTime: new Date('1975-02-02T10:00:00.000Z'),
-      });
-      for (const asset of [sometimeIn1975, later, february]) {
-        await ctx.newExif({ assetId: asset.id, make: 'Epson' });
-      }
-      const auth = factory.auth({ user: { id: user.id } });
+      const onlineAsset = await seedDatedAsset(ctx, owner.id, new Date('1970-02-12'));
 
-      const january = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '1975-01-01' }));
-      expect(january).toEqual(
-        expect.objectContaining({ id: [later.id, sometimeIn1975.id], dateAccuracy: [null, 'year'] }),
+      const auth = factory.auth({ user: { id: owner.id } });
+      const payload = await readBucket(service, auth, { timeBucket: '1970-02-01' });
+      expect(payload).toEqual(
+        expect.objectContaining({ id: [offlineAsset.id, onlineAsset.id], isOffline: [true, false] }),
       );
-      const next = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '1975-02-01' }));
-      expect(next.id).toEqual([february.id]);
-      expect(next.dateAccuracy).toBeNull();
     });
 
-    it('should return the exif rating for each asset (FL-33)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset: rated } = await ctx.newAsset({
-        ownerId: user.id,
-        fileCreatedAt: new Date('1970-02-13'),
-        localDateTime: new Date('1970-02-13'),
+    it('includes dateAccuracy entries only for buckets containing coarse-dated assets (FL-936)', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+
+      const yearOnlyAsset = await seedDatedAsset(ctx, owner.id, new Date('1975-01-01T00:00:00.000Z'), {
+        asset: { dateAccuracy: 'year' },
+        exif: { make: 'Epson' },
       });
-      const { asset: unrated } = await ctx.newAsset({
-        ownerId: user.id,
-        fileCreatedAt: new Date('1970-02-12'),
-        localDateTime: new Date('1970-02-12'),
+      const exactJanAsset = await seedDatedAsset(ctx, owner.id, new Date('1975-01-20T10:00:00.000Z'), {
+        exif: { make: 'Epson' },
       });
-      await ctx.newExif({ assetId: rated.id, rating: 4 });
-      await ctx.newExif({ assetId: unrated.id, make: 'Canon' });
-      const auth = factory.auth({ user: { id: user.id } });
-      const response = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '1970-02-01' }));
-      expect(response).toEqual(expect.objectContaining({ id: [rated.id, unrated.id], rating: [4, null] }));
+      const exactFebAsset = await seedDatedAsset(ctx, owner.id, new Date('1975-02-02T10:00:00.000Z'), {
+        exif: { make: 'Epson' },
+      });
+
+      const auth = factory.auth({ user: { id: owner.id } });
+      const janPayload = await readBucket(service, auth, { timeBucket: '1975-01-01' });
+      expect(janPayload).toEqual(
+        expect.objectContaining({ id: [exactJanAsset.id, yearOnlyAsset.id], dateAccuracy: [null, 'year'] }),
+      );
+
+      const febPayload = await readBucket(service, auth, { timeBucket: '1975-02-01' });
+      expect(febPayload.id).toEqual([exactFebAsset.id]);
+      expect(febPayload.dateAccuracy).toBeNull();
     });
 
-    it('should return each asset file name for the Work layout (FL-33)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
+    it('projects EXIF star ratings and returns null for unrated items (FL-33)', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+
+      const ratedAsset = await seedDatedAsset(ctx, owner.id, new Date('1970-02-13'), { exif: { rating: 4 } });
+      const unratedAsset = await seedDatedAsset(ctx, owner.id, new Date('1970-02-12'));
+
+      const auth = factory.auth({ user: { id: owner.id } });
+      const payload = await readBucket(service, auth, { timeBucket: '1970-02-01' });
+      expect(payload).toEqual(expect.objectContaining({ id: [ratedAsset.id, unratedAsset.id], rating: [4, null] }));
+    });
+
+    it('exposes original file names required by the Work layout (FL-33)', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+
+      const namedAsset = await seedDatedAsset(ctx, owner.id, new Date('1970-02-13'), {
+        asset: { originalFileName: 'IMG_0042.HEIC' },
+      });
+
+      const auth = factory.auth({ user: { id: owner.id } });
+      const payload = await readBucket(service, auth, { timeBucket: '1970-02-01' });
+      expect(payload).toEqual(expect.objectContaining({ id: [namedAsset.id], originalFileName: ['IMG_0042.HEIC'] }));
+    });
+
+    it('supports five-digit extended year bucket identifiers', async () => {
+      const { service } = createTimelineHarness();
+      const payload = await readBucket(service, factory.auth(), { timeBucket: '012345-01-01' });
+      expect(payload).toEqual(expect.objectContaining({ id: [] }));
+    });
+
+    it('returns deleted assets when querying the trash view for a bucket', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
       const { asset } = await ctx.newAsset({
-        ownerId: user.id,
-        originalFileName: 'IMG_0042.HEIC',
-        fileCreatedAt: new Date('1970-02-13'),
-        localDateTime: new Date('1970-02-13'),
-      });
-      await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-      const auth = factory.auth({ user: { id: user.id } });
-      const response = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '1970-02-01' }));
-      expect(response).toEqual(expect.objectContaining({ id: [asset.id], originalFileName: ['IMG_0042.HEIC'] }));
-    });
-
-    it('should handle 5 digit years', async () => {
-      const { sut } = setup();
-      const rawResponse = await sut.getTimeBucket(factory.auth(), { timeBucket: '012345-01-01' });
-      const response = JSON.parse(rawResponse);
-      expect(response).toEqual(expect.objectContaining({ id: [] }));
-    });
-
-    it('should return time bucket in trash', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({
-        ownerId: user.id,
+        ownerId: owner.id,
         localDateTime: new Date('1970-02-12'),
         deletedAt: new Date(),
       });
       await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-      const auth = factory.auth({ user: { id: user.id } });
-      const rawResponse = await sut.getTimeBucket(auth, { timeBucket: '1970-02-01', isTrashed: true });
-      const response = JSON.parse(rawResponse);
-      expect(response).toEqual(expect.objectContaining({ isTrashed: [true] }));
+
+      const auth = factory.auth({ user: { id: owner.id } });
+      const payload = await readBucket(service, auth, { timeBucket: '1970-02-01', isTrashed: true });
+      expect(payload).toEqual(expect.objectContaining({ isTrashed: [true] }));
     });
 
-    it("shows a partner's item once, as the viewer's own copy, never the partner's row (FL-326)", async () => {
-      const { sut, ctx } = setup();
-      const { user: alice } = await ctx.newUser();
-      const { user: bob } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
-      const { asset: theirs } = await ctx.newAsset({ ownerId: alice.id, localDateTime: new Date('1970-02-12') });
-      await ctx.newExif({ assetId: theirs.id, make: 'Canon' });
-      // bob's copy of it (the copy engine's row)
-      const { asset: copy } = await ctx.newAsset({
-        ownerId: bob.id,
-        checksum: theirs.checksum,
-        localDateTime: new Date('1970-02-12'),
+    it('returns only the viewer copy for partner-shared media and blocks reading the partner timeline (FL-326)', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: sharer } = await ctx.newUser();
+      const { user: recipient } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: sharer.id, sharedWithId: recipient.id });
+
+      const capturedAt = new Date('1970-02-12');
+      const { asset: sharerOriginal } = await ctx.newAsset({ ownerId: sharer.id, localDateTime: capturedAt });
+      await ctx.newExif({ assetId: sharerOriginal.id, make: 'Canon' });
+
+      // Recipient's mirrored copy created by the copy workflow.
+      const { asset: recipientCopy } = await ctx.newAsset({
+        ownerId: recipient.id,
+        checksum: sharerOriginal.checksum,
+        localDateTime: capturedAt,
       });
-      await ctx.newExif({ assetId: copy.id, make: 'Canon' });
+      await ctx.newExif({ assetId: recipientCopy.id, make: 'Canon' });
 
-      const auth = factory.auth({ user: { id: bob.id } });
-      const response = JSON.parse(
-        await sut.getTimeBucket(auth, {
-          timeBucket: '1970-02-01',
-          userId: bob.id,
-          visibility: AssetVisibility.Timeline,
-        }),
+      const recipientAuth = factory.auth({ user: { id: recipient.id } });
+      const payload = await readBucket(service, recipientAuth, {
+        timeBucket: '1970-02-01',
+        userId: recipient.id,
+        visibility: AssetVisibility.Timeline,
+      });
+      expect(payload.id).toEqual([recipientCopy.id]);
+
+      await expect(service.getTimeBuckets(recipientAuth, { userId: sharer.id })).rejects.toBeInstanceOf(
+        BadRequestException,
       );
-      expect(response.id).toEqual([copy.id]);
-      // and the partner's own timeline is not readable
-      await expect(sut.getTimeBuckets(auth, { userId: alice.id })).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 
-  it('should strip geodata metadata if shared link without exif', async () => {
-    const { sut, ctx } = setup();
-    const sharedLinkRepo = ctx.get(SharedLinkRepository);
-
-    const { user } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({
-      ownerId: user.id,
-      localDateTime: new Date('1970-02-12'),
-    });
-    const { album } = await ctx.newAlbum({ ownerId: user.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-
-    const { id: sharedLinkId } = await sharedLinkRepo.create({
-      allowUpload: false,
-      key: Buffer.from('123'),
-      type: SharedLinkType.Album,
-      userId: user.id,
-      albumId: album.id,
-    });
-
-    await ctx.newExif({ assetId: asset.id, city: 'Austin', country: 'USA' });
-    const auth = factory.auth({ sharedLink: { id: sharedLinkId, showExif: false } });
-    const rawResponse = await sut.getTimeBucket(auth, { albumId: album.id, timeBucket: '1970-02-01' });
-    const response = JSON.parse(rawResponse);
-    expect(response).not.toHaveProperty('city');
-    expect(response).not.toHaveProperty('country');
-    expect(response).not.toHaveProperty('rating');
-    expect(response).not.toHaveProperty('originalFileName');
-  });
-
-  it('lists trash only to its owner, however the timeline is narrowed (FL-1846)', async () => {
-    const { sut, ctx } = setup();
-    const { user: owner } = await ctx.newUser();
-    const { user: member } = await ctx.newUser();
-    const localDateTime = new Date('1970-02-10');
-    const { asset } = await ctx.newAsset({ ownerId: owner.id, localDateTime, deletedAt: new Date() });
-    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-    const { person } = await ctx.newPerson({ ownerId: owner.id, name: 'Ada' });
-    await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
-    const { album } = await ctx.newAlbum({ ownerId: owner.id }, [asset.id]);
-    await ctx.newAlbumUser({ albumId: album.id, userId: member.id, role: AlbumUserRole.Editor });
-    await ctx.database.insertInto('asset_favorite').values({ assetId: asset.id, userId: member.id }).execute();
-    const theirs = factory.auth({ user: { id: member.id } });
-    const own = factory.auth({ user: { id: owner.id } });
-
-    for (const narrowed of [
-      { albumId: album.id },
-      { personId: person.personGroupId },
-      { albumId: album.id, personId: person.personGroupId },
-      { filter: { personIds: { any: [person.personGroupId] } } },
-      { isFavorite: true },
-    ]) {
-      await expect(sut.getTimeBuckets(theirs, { ...narrowed, isTrashed: true })).resolves.toEqual([]);
-      const bucket = JSON.parse(
-        await sut.getTimeBucket(theirs, { ...narrowed, isTrashed: true, timeBucket: '1970-02-01' }),
-      );
-      expect(bucket.id).toEqual([]);
-    }
-    await expect(sut.getTimeBuckets(own, { albumId: album.id, isTrashed: true })).resolves.toEqual([
-      { count: 1, timeBucket: '1970-02-01' },
-    ]);
-  });
-
-  describe('Locked media in album timelines (FL-32)', () => {
-    it('counts an album owner’s Locked members only for their elevated session', async () => {
-      const { sut, ctx } = setup();
+  describe('locked album members (FL-32)', () => {
+    it('reveals an album owner locked assets only to the owner elevated session', async () => {
+      const { service, ctx } = createTimelineHarness();
       const { user: owner } = await ctx.newUser();
-      const { user: member } = await ctx.newUser();
-      const localDateTime = new Date('1970-02-10');
-      const { asset: plain } = await ctx.newAsset({ ownerId: owner.id, localDateTime });
-      const { asset: locked } = await ctx.newAsset({
-        ownerId: owner.id,
-        localDateTime,
-        visibility: AssetVisibility.Locked,
+      const { user: collaborator } = await ctx.newUser();
+      const capturedAt = new Date('1970-02-10');
+
+      const standardAsset = await seedDatedAsset(ctx, owner.id, capturedAt);
+      const lockedAsset = await seedDatedAsset(ctx, owner.id, capturedAt, {
+        asset: { visibility: AssetVisibility.Locked },
       });
-      for (const asset of [plain, locked]) {
-        await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-      }
-      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [plain.id, locked.id]);
-      await ctx.newAlbumUser({ albumId: album.id, userId: member.id, role: AlbumUserRole.Editor });
 
-      const elevatedOwner = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
-      const ordinaryOwner = factory.auth({ user: { id: owner.id } });
-      const elevatedMember = factory.auth({ user: { id: member.id }, session: { hasElevatedPermission: true } });
+      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [standardAsset.id, lockedAsset.id]);
+      await ctx.newAlbumUser({ albumId: album.id, userId: collaborator.id, role: AlbumUserRole.Editor });
 
-      await expect(sut.getTimeBuckets(elevatedOwner, { albumId: album.id })).resolves.toEqual([
+      const elevatedOwnerAuth = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
+      const standardOwnerAuth = factory.auth({ user: { id: owner.id } });
+      const elevatedCollaboratorAuth = factory.auth({
+        user: { id: collaborator.id },
+        session: { hasElevatedPermission: true },
+      });
+
+      await expect(service.getTimeBuckets(elevatedOwnerAuth, { albumId: album.id })).resolves.toEqual([
         { count: 2, timeBucket: '1970-02-01' },
       ]);
-      await expect(sut.getTimeBuckets(ordinaryOwner, { albumId: album.id })).resolves.toEqual([
+      await expect(service.getTimeBuckets(standardOwnerAuth, { albumId: album.id })).resolves.toEqual([
         { count: 1, timeBucket: '1970-02-01' },
       ]);
-      await expect(sut.getTimeBuckets(elevatedMember, { albumId: album.id })).resolves.toEqual([
+      await expect(service.getTimeBuckets(elevatedCollaboratorAuth, { albumId: album.id })).resolves.toEqual([
         { count: 1, timeBucket: '1970-02-01' },
       ]);
 
-      // an explicit Locked request on the album is the caller's own Locked items, nobody else's
+      // Explicitly requesting Locked visibility inside an album scopes strictly to the caller's own locked assets.
       await expect(
-        sut.getTimeBuckets(elevatedOwner, { albumId: album.id, visibility: AssetVisibility.Locked }),
+        service.getTimeBuckets(elevatedOwnerAuth, { albumId: album.id, visibility: AssetVisibility.Locked }),
       ).resolves.toEqual([{ count: 1, timeBucket: '1970-02-01' }]);
       await expect(
-        sut.getTimeBuckets(elevatedMember, { albumId: album.id, visibility: AssetVisibility.Locked }),
+        service.getTimeBuckets(elevatedCollaboratorAuth, { albumId: album.id, visibility: AssetVisibility.Locked }),
       ).resolves.toEqual([]);
 
-      const bucket = JSON.parse(
-        await sut.getTimeBucket(elevatedMember, { albumId: album.id, timeBucket: '1970-02-01' }),
-      );
-      expect(bucket.id).toEqual([plain.id]);
+      const collaboratorBucket = await readBucket(service, elevatedCollaboratorAuth, {
+        albumId: album.id,
+        timeBucket: '1970-02-01',
+      });
+      expect(collaboratorBucket.id).toEqual([standardAsset.id]);
     });
   });
 
-  describe('the Locked view (FL-34)', () => {
-    it('lists the owner’s Locked-rule matches alongside their locks, and only in the Locked view', async () => {
-      const { sut, ctx } = setup();
+  describe('locked view and suppression rules (FL-34)', () => {
+    it('combines explicit locks with owner suppression-rule matches in the Locked view only', async () => {
+      const { service, ctx } = createTimelineHarness();
       const { user: owner } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const localDateTime = new Date('1970-02-10');
-      const newItem = async (ownerId: string, visibility = AssetVisibility.Timeline) => {
-        const { asset } = await ctx.newAsset({ ownerId, localDateTime, visibility });
-        await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-        return asset;
-      };
-      const plain = await newItem(owner.id);
-      const locked = await newItem(owner.id, AssetVisibility.Locked);
-      const ruleMatch = await newItem(owner.id);
-      const archivedRuleMatch = await newItem(owner.id, AssetVisibility.Archive);
-      const hiddenRuleMatch = await newItem(owner.id, AssetVisibility.Hidden);
-      const othersRuleMatch = await newItem(other.id);
-      const { tag } = await ctx.newTag({ userId: owner.id, value: 'Private' });
+      const { user: outsider } = await ctx.newUser();
+      const capturedAt = new Date('1970-02-10');
+
+      const addItem = (ownerId: string, visibility = AssetVisibility.Timeline) =>
+        seedDatedAsset(ctx, ownerId, capturedAt, { asset: { visibility } });
+
+      const regularItem = await addItem(owner.id);
+      const lockedItem = await addItem(owner.id, AssetVisibility.Locked);
+      const taggedTimelineItem = await addItem(owner.id);
+      const taggedArchiveItem = await addItem(owner.id, AssetVisibility.Archive);
+      const taggedHiddenItem = await addItem(owner.id, AssetVisibility.Hidden);
+      const outsiderTaggedItem = await addItem(outsider.id);
+
+      const { tag: privateTag } = await ctx.newTag({ userId: owner.id, value: 'Private' });
       await ctx.newTagAsset({
-        tagIds: [tag.id],
-        assetIds: [ruleMatch.id, archivedRuleMatch.id, hiddenRuleMatch.id, othersRuleMatch.id],
+        tagIds: [privateTag.id],
+        assetIds: [taggedTimelineItem.id, taggedArchiveItem.id, taggedHiddenItem.id, outsiderTaggedItem.id],
       });
-      const rules = { userId: owner.id, includeNsfw: false, tagIds: [tag.id], personIds: [], petIds: [] };
 
-      const elevated = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
-      elevated.suppressedContent = { ...rules, scope: 'visible' };
-      const ordinary = factory.auth({ user: { id: owner.id } });
-      ordinary.suppressedContent = { ...rules, scope: 'visible' };
-      ordinary.hiddenContent = ordinary.suppressedContent;
+      const suppressionSpec = {
+        userId: owner.id,
+        includeNsfw: false,
+        tagIds: [privateTag.id],
+        personIds: [],
+        petIds: [],
+      };
 
-      // the prototype's Locked view (`classifyLocked`): every lock plus every rule match, never hidden parts
-      const lockedView = JSON.parse(
-        await sut.getTimeBucket(elevated, { timeBucket: '1970-02-01', visibility: AssetVisibility.Locked }),
-      );
-      expect(new Set(lockedView.id)).toEqual(new Set([locked.id, ruleMatch.id, archivedRuleMatch.id]));
-      expect(lockedView.visibility[lockedView.id.indexOf(ruleMatch.id)]).toBe(AssetVisibility.Timeline);
-      expect(lockedView.lockReason[lockedView.id.indexOf(ruleMatch.id)]).toBeNull();
-      await expect(sut.getTimeBuckets(elevated, { visibility: AssetVisibility.Locked })).resolves.toEqual([
+      const elevatedAuth = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
+      elevatedAuth.suppressedContent = { ...suppressionSpec, scope: 'visible' };
+
+      const standardAuth = factory.auth({ user: { id: owner.id } });
+      standardAuth.suppressedContent = { ...suppressionSpec, scope: 'visible' };
+      standardAuth.hiddenContent = standardAuth.suppressedContent;
+
+      const lockedBucket = await readBucket(service, elevatedAuth, {
+        timeBucket: '1970-02-01',
+        visibility: AssetVisibility.Locked,
+      });
+      expect(new Set(lockedBucket.id)).toEqual(new Set([lockedItem.id, taggedTimelineItem.id, taggedArchiveItem.id]));
+      const matchedIdx = lockedBucket.id.indexOf(taggedTimelineItem.id);
+      expect(lockedBucket.visibility[matchedIdx]).toBe(AssetVisibility.Timeline);
+      expect(lockedBucket.lockReason[matchedIdx]).toBeNull();
+
+      await expect(service.getTimeBuckets(elevatedAuth, { visibility: AssetVisibility.Locked })).resolves.toEqual([
         { count: 3, timeBucket: '1970-02-01' },
       ]);
-      const ordered = JSON.parse(
-        await sut.getTimelineOrdered(elevated, {
-          sort: 'filename',
-          skip: 0,
-          take: 10,
-          visibility: AssetVisibility.Locked,
-        }),
-      );
-      expect(new Set(ordered.id)).toEqual(new Set(lockedView.id));
 
-      // a lock reason narrows to locks, so rule matches (which have none) drop out
-      const marked = JSON.parse(
-        await sut.getTimeBucket(elevated, {
-          timeBucket: '1970-02-01',
-          visibility: AssetVisibility.Locked,
-          lockReason: AssetLockReason.Marked,
-        }),
-      );
-      expect(marked.id).toEqual([locked.id]);
+      const orderedLocked = await readOrderedTimeline(service, elevatedAuth, {
+        sort: 'filename',
+        skip: 0,
+        take: 10,
+        visibility: AssetVisibility.Locked,
+      });
+      expect(new Set(orderedLocked.id)).toEqual(new Set(lockedBucket.id));
 
-      // an ordinary session keeps rule matches out of the timeline and cannot open the Locked view
-      const timeline = JSON.parse(
-        await sut.getTimeBucket(ordinary, { timeBucket: '1970-02-01', visibility: AssetVisibility.Timeline }),
-      );
-      expect(timeline.id).toEqual([plain.id]);
+      // Filtering by lockReason narrows to explicit lock records and excludes rule-only matches.
+      const markedOnlyBucket = await readBucket(service, elevatedAuth, {
+        timeBucket: '1970-02-01',
+        visibility: AssetVisibility.Locked,
+        lockReason: AssetLockReason.Marked,
+      });
+      expect(markedOnlyBucket.id).toEqual([lockedItem.id]);
+
+      // Standard sessions exclude rule matches from the timeline and cannot read the Locked view.
+      const standardTimeline = await readBucket(service, standardAuth, {
+        timeBucket: '1970-02-01',
+        visibility: AssetVisibility.Timeline,
+      });
+      expect(standardTimeline.id).toEqual([regularItem.id]);
+
       await expect(
-        sut.getTimeBucket(ordinary, { timeBucket: '1970-02-01', visibility: AssetVisibility.Locked }),
+        service.getTimeBucket(standardAuth, { timeBucket: '1970-02-01', visibility: AssetVisibility.Locked }),
       ).rejects.toBeInstanceOf(Error);
     });
   });
 
-  describe('items moved from the old Locked folder (FL-195 follow-up)', () => {
-    it("reveals them in every ordinary view of their owner's unlocked session, like any other item", async () => {
-      const { sut, ctx } = setup();
+  describe('migrated legacy locked-folder assets (FL-195)', () => {
+    it('surfaces migrated locked-folder items across standard views of an elevated owner session only', async () => {
+      const { service, ctx } = createTimelineHarness();
       const { user: owner } = await ctx.newUser();
-      const localDateTime = new Date('1970-02-12');
-      const newItem = async (visibility = AssetVisibility.Timeline) => {
-        const { asset } = await ctx.newAsset({ ownerId: owner.id, localDateTime, visibility });
-        await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-        return asset;
-      };
-      const plain = await newItem();
-      const moved = await newItem();
-      const movedArchived = await newItem(AssetVisibility.Archive);
+      const { user: partner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: owner.id, sharedWithId: partner.id });
+
+      const capturedAt = new Date('1970-02-12');
+      const regularItem = await seedDatedAsset(ctx, owner.id, capturedAt);
+      const migratedTimelineItem = await seedDatedAsset(ctx, owner.id, capturedAt);
+      const migratedArchiveItem = await seedDatedAsset(ctx, owner.id, capturedAt, {
+        asset: { visibility: AssetVisibility.Archive },
+      });
+
       await ctx.database
         .insertInto('asset_lock')
         .values(
-          [moved.id, movedArchived.id].map((assetId) => ({
+          [migratedTimelineItem.id, migratedArchiveItem.id].map((assetId) => ({
             assetId,
             reason: AssetLockReason.FrameleafLockedFolder,
             previousVisibility: AssetVisibility.Locked,
           })),
         )
         .execute();
-      const ordinary = factory.auth({ user: { id: owner.id } });
-      const elevated = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
-      const { user: other } = await ctx.newUser();
-      const otherElevated = factory.auth({ user: { id: other.id }, session: { hasElevatedPermission: true } });
-      await ctx.newPartner({ sharedById: owner.id, sharedWithId: other.id });
 
-      const bucket = async (auth: typeof ordinary, dto: Record<string, unknown>) =>
-        JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '1970-02-01', ...dto }));
+      const standardOwner = factory.auth({ user: { id: owner.id } });
+      const elevatedOwner = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
+      const elevatedPartner = factory.auth({ user: { id: partner.id }, session: { hasElevatedPermission: true } });
 
-      expect((await bucket(ordinary, { visibility: AssetVisibility.Timeline })).id).toEqual([plain.id]);
-      const timeline = await bucket(elevated, { visibility: AssetVisibility.Timeline });
-      expect(new Set(timeline.id)).toEqual(new Set([plain.id, moved.id]));
-      expect(timeline.lockReason[timeline.id.indexOf(moved.id)]).toBe(AssetLockReason.FrameleafLockedFolder);
-      expect((await bucket(elevated, { visibility: AssetVisibility.Archive })).id).toEqual([movedArchived.id]);
-      await expect(sut.getTimeBuckets(elevated, { visibility: AssetVisibility.Timeline })).resolves.toEqual([
+      const fetchFebBucket = (auth: AuthContext, dto: Record<string, unknown>) =>
+        readBucket(service, auth, { timeBucket: '1970-02-01', ...dto });
+
+      expect((await fetchFebBucket(standardOwner, { visibility: AssetVisibility.Timeline })).id).toEqual([
+        regularItem.id,
+      ]);
+
+      const unlockedTimeline = await fetchFebBucket(elevatedOwner, { visibility: AssetVisibility.Timeline });
+      expect(new Set(unlockedTimeline.id)).toEqual(new Set([regularItem.id, migratedTimelineItem.id]));
+      expect(unlockedTimeline.lockReason[unlockedTimeline.id.indexOf(migratedTimelineItem.id)]).toBe(
+        AssetLockReason.FrameleafLockedFolder,
+      );
+
+      expect((await fetchFebBucket(elevatedOwner, { visibility: AssetVisibility.Archive })).id).toEqual([
+        migratedArchiveItem.id,
+      ]);
+      await expect(service.getTimeBuckets(elevatedOwner, { visibility: AssetVisibility.Timeline })).resolves.toEqual([
         { count: 2, timeBucket: '1970-02-01' },
       ]);
-      // Favorites sends no visibility: an unlocked session still sees its favourite revealed locks there
+
+      // Favorites queries omit visibility; unlocked sessions still include favorited migrated items.
       await ctx.database
         .updateTable('asset')
         .set({ isFavorite: true })
-        .where('id', 'in', [plain.id, moved.id])
+        .where('id', 'in', [regularItem.id, migratedTimelineItem.id])
         .execute();
-      expect((await bucket(ordinary, { isFavorite: true })).id).toEqual([plain.id]);
-      expect(new Set((await bucket(elevated, { isFavorite: true })).id)).toEqual(new Set([plain.id, moved.id]));
-      await expect(sut.getTimeBuckets(elevated, { isFavorite: true })).resolves.toEqual([
+
+      expect((await fetchFebBucket(standardOwner, { isFavorite: true })).id).toEqual([regularItem.id]);
+      expect(new Set((await fetchFebBucket(elevatedOwner, { isFavorite: true })).id)).toEqual(
+        new Set([regularItem.id, migratedTimelineItem.id]),
+      );
+      await expect(service.getTimeBuckets(elevatedOwner, { isFavorite: true })).resolves.toEqual([
         { count: 2, timeBucket: '1970-02-01' },
       ]);
-      // never to anybody else, whatever their own session (FL-326: nor is the timeline readable at all)
-      await expect(bucket(otherElevated, { userId: owner.id, visibility: AssetVisibility.Timeline })).rejects.toThrow(
-        'Not found or no timeline.read access',
-      );
+
+      await expect(
+        fetchFebBucket(elevatedPartner, { userId: owner.id, visibility: AssetVisibility.Timeline }),
+      ).rejects.toThrow('Not found or no timeline.read access');
     });
   });
 
-  describe('getTimelineOrdered (FL-30, S-15)', () => {
-    const newItem = async (
-      ctx: ReturnType<typeof setup>['ctx'],
+  describe('ordered timeline paging (FL-30, S-15)', () => {
+    const seedNamedFebAsset = async (
+      ctx: TimelineCtx,
       ownerId: string,
       originalFileName: string,
-      day: number,
-      exif: { rating?: number | null; city?: string } = {},
-      extra: { visibility?: AssetVisibility } = {},
+      dayOfMonth: number,
+      exifFields: { rating?: number | null; city?: string } = {},
+      assetOverrides: { visibility?: AssetVisibility } = {},
     ) => {
-      const date = new Date(`1970-02-${String(day).padStart(2, '0')}`);
-      const { asset } = await ctx.newAsset({
-        ownerId,
-        originalFileName,
-        fileCreatedAt: date,
-        localDateTime: date,
-        ...extra,
+      const capturedAt = new Date(`1970-02-${String(dayOfMonth).padStart(2, '0')}`);
+      return seedDatedAsset(ctx, ownerId, capturedAt, {
+        asset: { originalFileName, ...assetOverrides },
+        exif: { make: 'Canon', ...exifFields },
       });
-      await ctx.newExif({ assetId: asset.id, make: 'Canon', ...exif });
-      return asset;
     };
 
-    it('orders by file name, locale-aware, across every bucket, and pages without overlap', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const b = await newItem(ctx, user.id, 'beach.jpg', 1);
-      const a = await newItem(ctx, user.id, 'Alps.jpg', 20);
-      const c = await newItem(ctx, user.id, 'canyon.jpg', 10);
-      const auth = factory.auth({ user: { id: user.id } });
+    it('sorts case-insensitively by filename across buckets and paginates without gaps or duplicates', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
 
-      const all = JSON.parse(await sut.getTimelineOrdered(auth, { sort: 'filename', skip: 0, take: 10 }));
-      expect(all.id).toEqual([a.id, b.id, c.id]);
-      expect(all.originalFileName).toEqual(['Alps.jpg', 'beach.jpg', 'canyon.jpg']);
+      const beach = await seedNamedFebAsset(ctx, owner.id, 'beach.jpg', 1);
+      const alps = await seedNamedFebAsset(ctx, owner.id, 'Alps.jpg', 20);
+      const canyon = await seedNamedFebAsset(ctx, owner.id, 'canyon.jpg', 10);
+      const auth = factory.auth({ user: { id: owner.id } });
 
-      const first = JSON.parse(await sut.getTimelineOrdered(auth, { sort: 'filename', skip: 0, take: 2 }));
-      const second = JSON.parse(await sut.getTimelineOrdered(auth, { sort: 'filename', skip: 2, take: 2 }));
-      expect([...first.id, ...second.id]).toEqual([a.id, b.id, c.id]);
+      const fullListing = await readOrderedTimeline(service, auth, { sort: 'filename', skip: 0, take: 10 });
+      expect(fullListing.id).toEqual([alps.id, beach.id, canyon.id]);
+      expect(fullListing.originalFileName).toEqual(['Alps.jpg', 'beach.jpg', 'canyon.jpg']);
+
+      const pageOne = await readOrderedTimeline(service, auth, { sort: 'filename', skip: 0, take: 2 });
+      const pageTwo = await readOrderedTimeline(service, auth, { sort: 'filename', skip: 2, take: 2 });
+      expect([...pageOne.id, ...pageTwo.id]).toEqual([alps.id, beach.id, canyon.id]);
     });
 
-    it('orders by rating, highest first, unrated as 0 and rejected last, then newest', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const rejected = await newItem(ctx, user.id, 'r.jpg', 5, { rating: -1 });
-      const unratedOld = await newItem(ctx, user.id, 'u1.jpg', 1, { rating: null });
-      const unratedNew = await newItem(ctx, user.id, 'u2.jpg', 9, { rating: null });
-      const five = await newItem(ctx, user.id, 'f.jpg', 3, { rating: 5 });
-      const two = await newItem(ctx, user.id, 't.jpg', 4, { rating: 2 });
-      const auth = factory.auth({ user: { id: user.id } });
+    it('sorts by descending rating with unrated items as zero, rejected last, and ties newest first', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
 
-      const page = JSON.parse(await sut.getTimelineOrdered(auth, { sort: 'rating', skip: 0, take: 10 }));
-      expect(page.id).toEqual([five.id, two.id, unratedNew.id, unratedOld.id, rejected.id]);
-      expect(page.rating).toEqual([5, 2, null, null, -1]);
+      const rejected = await seedNamedFebAsset(ctx, owner.id, 'r.jpg', 5, { rating: -1 });
+      const unratedOlder = await seedNamedFebAsset(ctx, owner.id, 'u1.jpg', 1, { rating: null });
+      const unratedNewer = await seedNamedFebAsset(ctx, owner.id, 'u2.jpg', 9, { rating: null });
+      const fiveStar = await seedNamedFebAsset(ctx, owner.id, 'f.jpg', 3, { rating: 5 });
+      const twoStar = await seedNamedFebAsset(ctx, owner.id, 't.jpg', 4, { rating: 2 });
+      const auth = factory.auth({ user: { id: owner.id } });
+
+      const ordered = await readOrderedTimeline(service, auth, { sort: 'rating', skip: 0, take: 10 });
+      expect(ordered.id).toEqual([fiveStar.id, twoStar.id, unratedNewer.id, unratedOlder.id, rejected.id]);
+      expect(ordered.rating).toEqual([5, 2, null, null, -1]);
     });
 
     it.each(['filename', 'rating'] as const)(
-      'seeks %s in both directions across ties, with the same owner and privacy filters',
-      async (sort) => {
-        const { sut, ctx } = setup();
-        const { user } = await ctx.newUser();
-        const { user: other } = await ctx.newUser();
-        const auth = factory.auth({ user: { id: user.id } });
-        const ids: string[] = [];
-        for (const [name, day, rating] of [
+      'paginates forward and backward by %s across ties while preserving owner and visibility boundaries',
+      async (sortMode) => {
+        const { service, ctx } = createTimelineHarness();
+        const { user: owner } = await ctx.newUser();
+        const { user: outsider } = await ctx.newUser();
+        const ownerAuth = factory.auth({ user: { id: owner.id } });
+
+        const specs: ReadonlyArray<readonly [string, number, number | null]> = [
           ['same.jpg', 5, 5],
           ['same.jpg', 5, 5],
           ['same.jpg', 4, 5],
           ['z.jpg', 3, 0],
           ['z.jpg', 3, null],
           ['z.jpg', 1, -1],
-        ] as const) {
-          ids.push((await newItem(ctx, user.id, name, day, { rating })).id);
+        ];
+        const visibleIds: string[] = [];
+        for (const [fileName, day, rating] of specs) {
+          const item = await seedNamedFebAsset(ctx, owner.id, fileName, day, { rating });
+          visibleIds.push(item.id);
         }
-        // Missing EXIF stays excluded, exactly as the existing bucket query requires.
-        const { asset: missingExif } = await ctx.newAsset({ ownerId: user.id, originalFileName: 'same.jpg' });
-        await newItem(ctx, other.id, 'same.jpg', 5, { rating: 5 });
-        await newItem(ctx, user.id, 'same.jpg', 5, { rating: 5 }, { visibility: AssetVisibility.Locked });
-        await newItem(ctx, user.id, 'same.jpg', 5, { rating: 5 }, { visibility: AssetVisibility.Archive });
-        const options = { sort, visibility: AssetVisibility.Timeline, skip: 0, take: 2 };
-        const all = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, take: 100 }));
-        expect(new Set(all.id)).toEqual(new Set(ids));
-        expect(all.id).not.toContain(missingExif.id);
-        const pages = [JSON.parse(await sut.getTimelineOrdered(auth, options))];
-        while (pages.at(-1).id.length > 0) {
-          pages.push(
-            JSON.parse(await sut.getTimelineOrdered(auth, { ...options, skip: 999, after: pages.at(-1).endCursor })),
+
+        // Assets lacking EXIF rows remain excluded, matching time-bucket query semantics.
+        const { asset: noExifAsset } = await ctx.newAsset({ ownerId: owner.id, originalFileName: 'same.jpg' });
+        await seedNamedFebAsset(ctx, outsider.id, 'same.jpg', 5, { rating: 5 });
+        await seedNamedFebAsset(ctx, owner.id, 'same.jpg', 5, { rating: 5 }, { visibility: AssetVisibility.Locked });
+        await seedNamedFebAsset(ctx, owner.id, 'same.jpg', 5, { rating: 5 }, { visibility: AssetVisibility.Archive });
+
+        const baseQuery = { sort: sortMode, visibility: AssetVisibility.Timeline, skip: 0, take: 2 };
+        const complete = await readOrderedTimeline(service, ownerAuth, { ...baseQuery, take: 100 });
+        expect(new Set(complete.id)).toEqual(new Set(visibleIds));
+        expect(complete.id).not.toContain(noExifAsset.id);
+
+        const forwardPages = [await readOrderedTimeline(service, ownerAuth, baseQuery)];
+        while (forwardPages.at(-1)!.id.length > 0) {
+          forwardPages.push(
+            await readOrderedTimeline(service, ownerAuth, {
+              ...baseQuery,
+              skip: 999,
+              after: forwardPages.at(-1)!.endCursor,
+            }),
           );
         }
-        expect(pages.flatMap((page) => page.id)).toEqual(all.id);
-        const random = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, skip: 4 }));
-        expect(random.id).toEqual(all.id.slice(4, 6));
-        const previous = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, before: random.startCursor }));
-        expect(previous.id).toEqual(all.id.slice(2, 4));
-        const first = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, before: previous.startCursor }));
-        expect(first.id).toEqual(all.id.slice(0, 2));
-        // Cursor is a position, not authorization to read the referenced owner's rows.
-        const otherPage = JSON.parse(
-          await sut.getTimelineOrdered(factory.auth({ user: { id: other.id } }), {
-            ...options,
-            after: first.endCursor,
-          }),
-        );
-        expect(otherPage.ownerId.every((id: string) => id === other.id)).toBe(true);
+        expect(forwardPages.flatMap((page) => page.id)).toEqual(complete.id);
+
+        const tailPage = await readOrderedTimeline(service, ownerAuth, { ...baseQuery, skip: 4 });
+        expect(tailPage.id).toEqual(complete.id.slice(4, 6));
+
+        const midPage = await readOrderedTimeline(service, ownerAuth, { ...baseQuery, before: tailPage.startCursor });
+        expect(midPage.id).toEqual(complete.id.slice(2, 4));
+
+        const headPage = await readOrderedTimeline(service, ownerAuth, { ...baseQuery, before: midPage.startCursor });
+        expect(headPage.id).toEqual(complete.id.slice(0, 2));
+
+        // Passing another user's cursor only indicates sort position and never leaks their rows.
+        const outsiderPage = await readOrderedTimeline(service, factory.auth({ user: { id: outsider.id } }), {
+          ...baseQuery,
+          after: headPage.endCursor,
+        });
+        expect(outsiderPage.ownerId.every((id: string) => id === outsider.id)).toBe(true);
       },
     );
 
-    it('shows exactly what the time buckets show: Locked only in the Locked view of an elevated owner', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const plain = await newItem(ctx, user.id, 'a.jpg', 1);
-      const locked = await newItem(ctx, user.id, 'b.jpg', 2, {}, { visibility: AssetVisibility.Locked });
-      const ordinary = factory.auth({ user: { id: user.id } });
-      const elevated = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
+    it('matches time-bucket visibility enforcement for Locked assets in ordinary and elevated sessions', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
 
-      const timeline = JSON.parse(
-        await sut.getTimelineOrdered(ordinary, {
-          sort: 'filename',
-          skip: 0,
-          take: 10,
-          visibility: AssetVisibility.Timeline,
-        }),
+      const regularAsset = await seedNamedFebAsset(ctx, owner.id, 'a.jpg', 1);
+      const lockedAsset = await seedNamedFebAsset(
+        ctx,
+        owner.id,
+        'b.jpg',
+        2,
+        {},
+        {
+          visibility: AssetVisibility.Locked,
+        },
       );
-      expect(timeline.id).toEqual([plain.id]);
+
+      const standardAuth = factory.auth({ user: { id: owner.id } });
+      const elevatedAuth = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
+
+      const standardPage = await readOrderedTimeline(service, standardAuth, {
+        sort: 'filename',
+        skip: 0,
+        take: 10,
+        visibility: AssetVisibility.Timeline,
+      });
+      expect(standardPage.id).toEqual([regularAsset.id]);
 
       await expect(
-        sut.getTimelineOrdered(ordinary, { sort: 'filename', skip: 0, take: 10, visibility: AssetVisibility.Locked }),
-      ).rejects.toBeInstanceOf(Error);
-      const lockedView = JSON.parse(
-        await sut.getTimelineOrdered(elevated, {
+        service.getTimelineOrdered(standardAuth, {
           sort: 'filename',
           skip: 0,
           take: 10,
           visibility: AssetVisibility.Locked,
         }),
-      );
-      expect(lockedView.id).toEqual([locked.id]);
-      const bucket = JSON.parse(
-        await sut.getTimeBucket(elevated, { timeBucket: '1970-02-01', visibility: AssetVisibility.Locked }),
-      );
-      expect(lockedView.id).toEqual(bucket.id);
+      ).rejects.toBeInstanceOf(Error);
+
+      const elevatedLockedPage = await readOrderedTimeline(service, elevatedAuth, {
+        sort: 'filename',
+        skip: 0,
+        take: 10,
+        visibility: AssetVisibility.Locked,
+      });
+      expect(elevatedLockedPage.id).toEqual([lockedAsset.id]);
+
+      const elevatedLockedBucket = await readBucket(service, elevatedAuth, {
+        timeBucket: '1970-02-01',
+        visibility: AssetVisibility.Locked,
+      });
+      expect(elevatedLockedPage.id).toEqual(elevatedLockedBucket.id);
     });
 
-    it('returns dimensions and size for the list view; a shared link without EXIF hides them and may not sort', async () => {
-      const { sut, ctx } = setup();
-      const sharedLinkRepo = ctx.get(SharedLinkRepository);
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({
-        ownerId: user.id,
-        originalFileName: 'a.jpg',
-        width: 4000,
-        height: 3000,
-        localDateTime: new Date('1970-02-12'),
-        fileCreatedAt: new Date('1970-02-12'),
-      });
-      await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1_234_567 });
-      const auth = factory.auth({ user: { id: user.id } });
-      const page = JSON.parse(await sut.getTimelineOrdered(auth, { sort: 'filename', skip: 0, take: 10 }));
-      expect(page).toEqual(expect.objectContaining({ width: [4000], height: [3000], fileSizeInByte: [1_234_567] }));
+    it('returns dimensions and byte size for authenticated list views while hiding them and blocking sorts on no-EXIF links', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const sharedLinks = ctx.get(SharedLinkRepository);
+      const { user: owner } = await ctx.newUser();
 
-      const { album } = await ctx.newAlbum({ ownerId: user.id });
+      const asset = await seedDatedAsset(ctx, owner.id, new Date('1970-02-12'), {
+        asset: { originalFileName: 'a.jpg', width: 4000, height: 3000 },
+        exif: { fileSizeInByte: 1_234_567 },
+      });
+
+      const ownerAuth = factory.auth({ user: { id: owner.id } });
+      const orderedPage = await readOrderedTimeline(service, ownerAuth, { sort: 'filename', skip: 0, take: 10 });
+      expect(orderedPage).toEqual(
+        expect.objectContaining({ width: [4000], height: [3000], fileSizeInByte: [1_234_567] }),
+      );
+
+      const { album } = await ctx.newAlbum({ ownerId: owner.id });
       await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-      const { id: sharedLinkId } = await sharedLinkRepo.create({
+      const { id: linkId } = await sharedLinks.create({
         allowUpload: false,
         key: Buffer.from('456'),
         type: SharedLinkType.Album,
-        userId: user.id,
+        userId: owner.id,
         albumId: album.id,
       });
-      const linkAuth = factory.auth({ sharedLink: { id: sharedLinkId, showExif: false } });
-      // Its buckets hide the columns, and it may not sort: the order would reveal them.
-      const bucket = JSON.parse(await sut.getTimeBucket(linkAuth, { albumId: album.id, timeBucket: '1970-02-01' }));
-      expect(bucket.id).toEqual([asset.id]);
-      for (const field of ['width', 'height', 'fileSizeInByte', 'originalFileName', 'rating']) {
-        expect(bucket).not.toHaveProperty(field);
+
+      const linkAuth = factory.auth({ sharedLink: { id: linkId, showExif: false } });
+      const linkBucket = await readBucket(service, linkAuth, { albumId: album.id, timeBucket: '1970-02-01' });
+      expect(linkBucket.id).toEqual([asset.id]);
+      for (const hiddenField of ['width', 'height', 'fileSizeInByte', 'originalFileName', 'rating']) {
+        expect(linkBucket).not.toHaveProperty(hiddenField);
       }
+
       await expect(
-        sut.getTimelineOrdered(linkAuth, { albumId: album.id, sort: 'filename', skip: 0, take: 10 }),
+        service.getTimelineOrdered(linkAuth, { albumId: album.id, sort: 'filename', skip: 0, take: 10 }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 
-  describe('Best Photos on the timeline (LIB-P3)', () => {
-    const newItem = async (
-      ctx: ReturnType<typeof setup>['ctx'],
+  describe('best photos filtering and quality sort (LIB-P3)', () => {
+    const seedFebCandidate = (
+      ctx: TimelineCtx,
       ownerId: string,
-      day: number,
-      extra: { type?: AssetType; visibility?: AssetVisibility } = {},
-    ) => {
-      const date = new Date(`1970-02-${String(day).padStart(2, '0')}`);
-      const { asset } = await ctx.newAsset({ ownerId, fileCreatedAt: date, localDateTime: date, ...extra });
-      await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-      return asset;
-    };
-    const score = (ctx: ReturnType<typeof setup>['ctx'], assetId: string, ownerId: string, value: number) =>
-      ctx.database
-        .insertInto('asset_best_photo_score')
-        .values({ assetId, ownerId, score: value, scoreVersion: 1, computedAt: new Date() })
-        .execute();
+      dayOfMonth: number,
+      assetOverrides: { type?: AssetType; visibility?: AssetVisibility } = {},
+    ) =>
+      seedDatedAsset(ctx, ownerId, new Date(`1970-02-${String(dayOfMonth).padStart(2, '0')}`), {
+        asset: assetOverrides,
+      });
 
-    it("keeps only the caller's own Best Photos in the buckets, a bucket, the ordered page and the highlights", async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
-      const best = await newItem(ctx, user.id, 3);
-      const video = await newItem(ctx, user.id, 5, { type: AssetType.Video });
-      const belowThreshold = await newItem(ctx, user.id, 6);
-      await newItem(ctx, user.id, 7); // unscored
-      const archived = await newItem(ctx, user.id, 8, { visibility: AssetVisibility.Archive });
-      const locked = await newItem(ctx, user.id, 9, { visibility: AssetVisibility.Locked });
-      const scoredForSomeoneElse = await newItem(ctx, user.id, 10);
-      const othersBest = await newItem(ctx, other.id, 4);
-      await score(ctx, best.id, user.id, 0.95);
-      await score(ctx, video.id, user.id, 0.92);
-      await score(ctx, belowThreshold.id, user.id, 0.89);
-      await score(ctx, archived.id, user.id, 0.97);
-      await score(ctx, locked.id, user.id, 0.99);
-      await score(ctx, scoredForSomeoneElse.id, other.id, 0.99);
-      await score(ctx, othersBest.id, other.id, 0.99);
-      // the caller is a member of the other user's album, which holds both users' Best Photos
-      const { album } = await ctx.newAlbum({ ownerId: other.id }, [othersBest.id, best.id]);
-      await ctx.newAlbumUser({ albumId: album.id, userId: user.id, role: AlbumUserRole.Editor });
+    it('restricts Best Photos results to qualifying caller-owned items across buckets, sorting, highlights, and shared albums', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+      const { user: peer } = await ctx.newUser();
+      const ownerAuth = factory.auth({ user: { id: owner.id } });
 
-      const options = TimeBucketDto.schema.parse({ bestPhotos: 'true', visibility: AssetVisibility.Timeline });
-      await expect(sut.getTimeBuckets(auth, options)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 2 }]);
-      expect(JSON.parse(await sut.getTimeBucket(auth, { ...options, timeBucket: '1970-02-01' })).id).toEqual([
-        video.id,
-        best.id,
+      const qualifyingStill = await seedFebCandidate(ctx, owner.id, 3);
+      const qualifyingClip = await seedFebCandidate(ctx, owner.id, 5, { type: AssetType.Video });
+      const subThreshold = await seedFebCandidate(ctx, owner.id, 6);
+      await seedFebCandidate(ctx, owner.id, 7); // unscored baseline asset
+      const archivedHigh = await seedFebCandidate(ctx, owner.id, 8, { visibility: AssetVisibility.Archive });
+      const lockedHigh = await seedFebCandidate(ctx, owner.id, 9, { visibility: AssetVisibility.Locked });
+      const foreignScoredOwn = await seedFebCandidate(ctx, owner.id, 10);
+      const peerQualifying = await seedFebCandidate(ctx, peer.id, 4);
+
+      await insertBestScore(ctx, qualifyingStill.id, owner.id, 0.95);
+      await insertBestScore(ctx, qualifyingClip.id, owner.id, 0.92);
+      await insertBestScore(ctx, subThreshold.id, owner.id, 0.89);
+      await insertBestScore(ctx, archivedHigh.id, owner.id, 0.97);
+      await insertBestScore(ctx, lockedHigh.id, owner.id, 0.99);
+      await insertBestScore(ctx, foreignScoredOwn.id, peer.id, 0.99);
+      await insertBestScore(ctx, peerQualifying.id, peer.id, 0.99);
+
+      const { album: sharedAlbum } = await ctx.newAlbum({ ownerId: peer.id }, [peerQualifying.id, qualifyingStill.id]);
+      await ctx.newAlbumUser({ albumId: sharedAlbum.id, userId: owner.id, role: AlbumUserRole.Editor });
+
+      const bestQuery = TimeBucketDto.schema.parse({ bestPhotos: 'true', visibility: AssetVisibility.Timeline });
+      await expect(service.getTimeBuckets(ownerAuth, bestQuery)).resolves.toEqual([
+        { timeBucket: '1970-02-01', count: 2 },
       ]);
-      const ordered = JSON.parse(
-        await sut.getTimelineOrdered(auth, { ...options, sort: 'quality', skip: 0, take: 10 }),
-      );
-      expect(ordered.id).toEqual([best.id, video.id]);
-      await expect(sut.getTimelineHighlights(auth, { ...options, grouping: 'month' })).resolves.toEqual([
-        expect.objectContaining({ timeBucket: '1970-02-01', count: 2, keyAssetId: best.id }),
+
+      const bestBucket = await readBucket(service, ownerAuth, { ...bestQuery, timeBucket: '1970-02-01' });
+      expect(bestBucket.id).toEqual([qualifyingClip.id, qualifyingStill.id]);
+
+      const qualityOrdered = await readOrderedTimeline(service, ownerAuth, {
+        ...bestQuery,
+        sort: 'quality',
+        skip: 0,
+        take: 10,
+      });
+      expect(qualityOrdered.id).toEqual([qualifyingStill.id, qualifyingClip.id]);
+
+      await expect(service.getTimelineHighlights(ownerAuth, { ...bestQuery, grouping: 'month' })).resolves.toEqual([
+        expect.objectContaining({ timeBucket: '1970-02-01', count: 2, keyAssetId: qualifyingStill.id }),
       ]);
-      // without it, the same request shows the whole timeline
-      await expect(sut.getTimeBuckets(auth, { visibility: AssetVisibility.Timeline })).resolves.toEqual([
+
+      // Without bestPhotos enabled, all five timeline-visible assets remain counted.
+      await expect(service.getTimeBuckets(ownerAuth, { visibility: AssetVisibility.Timeline })).resolves.toEqual([
         { timeBucket: '1970-02-01', count: 5 },
       ]);
 
-      // an album the caller is a member of: their own Best Photos only, never the other member's
-      await expect(sut.getTimeBuckets(auth, { albumId: album.id })).resolves.toEqual([
+      // Inside a shared album, bestPhotos includes only the caller's own qualifying item.
+      await expect(service.getTimeBuckets(ownerAuth, { albumId: sharedAlbum.id })).resolves.toEqual([
         { timeBucket: '1970-02-01', count: 2 },
       ]);
-      await expect(sut.getTimeBuckets(auth, { albumId: album.id, bestPhotos: true })).resolves.toEqual([
+      await expect(service.getTimeBuckets(ownerAuth, { albumId: sharedAlbum.id, bestPhotos: true })).resolves.toEqual([
         { timeBucket: '1970-02-01', count: 1 },
       ]);
-      expect(
-        JSON.parse(await sut.getTimeBucket(auth, { albumId: album.id, bestPhotos: true, timeBucket: '1970-02-01' })).id,
-      ).toEqual([best.id]);
-      await expect(sut.getTimeBuckets(auth, { userId: other.id, bestPhotos: true })).rejects.toBeInstanceOf(
+
+      const sharedAlbumBestBucket = await readBucket(service, ownerAuth, {
+        albumId: sharedAlbum.id,
+        bestPhotos: true,
+        timeBucket: '1970-02-01',
+      });
+      expect(sharedAlbumBestBucket.id).toEqual([qualifyingStill.id]);
+
+      await expect(service.getTimeBuckets(ownerAuth, { userId: peer.id, bestPhotos: true })).rejects.toBeInstanceOf(
         BadRequestException,
       );
     });
 
-    it('orders by quality with the unscored last, and seeks both ways across ties without losing precision', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
-      // a full-precision double: the cursor must carry it exactly, or the seek skips or repeats the ties
-      const precise = 0.9123456789012345;
-      const scores = [precise, precise, precise, 0.95, 0.5, null, null];
-      const days = [5, 5, 4, 1, 9, 3, 3];
-      const ids: string[] = [];
-      for (const [index, value] of scores.entries()) {
-        const asset = await newItem(ctx, user.id, days[index]);
-        if (value !== null) {
-          await score(ctx, asset.id, user.id, value);
+    it('ranks by quality with unscored assets last and preserves float precision across cursor seeks', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+      const { user: outsider } = await ctx.newUser();
+      const ownerAuth = factory.auth({ user: { id: owner.id } });
+
+      // Full-precision double ensures keyset cursors do not round away tie boundaries.
+      const exactDouble = 0.9123456789012345;
+      const candidatePlan: ReadonlyArray<readonly [number, number | null]> = [
+        [5, exactDouble],
+        [5, exactDouble],
+        [4, exactDouble],
+        [1, 0.95],
+        [9, 0.5],
+        [3, null],
+        [3, null],
+      ];
+
+      const seededIds: string[] = [];
+      for (const [day, scoreVal] of candidatePlan) {
+        const item = await seedFebCandidate(ctx, owner.id, day);
+        if (scoreVal !== null) {
+          await insertBestScore(ctx, item.id, owner.id, scoreVal);
         }
-        ids.push(asset.id);
+        seededIds.push(item.id);
       }
-      // a score row of someone else's never ranks the caller's asset
-      const othersScore = await newItem(ctx, user.id, 2);
-      await score(ctx, othersScore.id, other.id, 0.99);
-      ids.push(othersScore.id);
 
-      const options = { sort: 'quality' as const, visibility: AssetVisibility.Timeline, skip: 0, take: 2 };
-      const all = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, take: 100 }));
-      const tied = ids.slice(0, 2).toSorted();
-      expect(all.id).toEqual([ids[3], ...tied, ids[2], ids[4], ...ids.slice(5, 7).toSorted(), othersScore.id]);
+      // Scores written for another user must not affect the caller's ranking.
+      const foreignScored = await seedFebCandidate(ctx, owner.id, 2);
+      await insertBestScore(ctx, foreignScored.id, outsider.id, 0.99);
+      seededIds.push(foreignScored.id);
 
-      const pages = [JSON.parse(await sut.getTimelineOrdered(auth, options))];
-      while (pages.at(-1).id.length > 0) {
-        pages.push(JSON.parse(await sut.getTimelineOrdered(auth, { ...options, after: pages.at(-1).endCursor })));
+      const pageParams = { sort: 'quality' as const, visibility: AssetVisibility.Timeline, skip: 0, take: 2 };
+      const allRanked = await readOrderedTimeline(service, ownerAuth, { ...pageParams, take: 100 });
+      const tiedDoublePair = seededIds.slice(0, 2).toSorted();
+      expect(allRanked.id).toEqual([
+        seededIds[3],
+        ...tiedDoublePair,
+        seededIds[2],
+        seededIds[4],
+        ...seededIds.slice(5, 7).toSorted(),
+        foreignScored.id,
+      ]);
+
+      const walkedPages = [await readOrderedTimeline(service, ownerAuth, pageParams)];
+      while (walkedPages.at(-1)!.id.length > 0) {
+        walkedPages.push(
+          await readOrderedTimeline(service, ownerAuth, { ...pageParams, after: walkedPages.at(-1)!.endCursor }),
+        );
       }
-      expect(pages.flatMap((page) => page.id)).toEqual(all.id);
-      const middle = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, skip: 2 }));
-      expect(middle.id).toEqual(all.id.slice(2, 4));
-      const previous = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, before: middle.startCursor }));
-      expect(previous.id).toEqual(all.id.slice(0, 2));
+      expect(walkedPages.flatMap((page) => page.id)).toEqual(allRanked.id);
 
-      const best = JSON.parse(await sut.getTimelineOrdered(auth, { ...options, bestPhotos: true, take: 100 }));
-      expect(best.id).toEqual([ids[3], ...tied, ids[2]]);
+      const secondSlice = await readOrderedTimeline(service, ownerAuth, { ...pageParams, skip: 2 });
+      expect(secondSlice.id).toEqual(allRanked.id.slice(2, 4));
+
+      const firstSliceViaBefore = await readOrderedTimeline(service, ownerAuth, {
+        ...pageParams,
+        before: secondSlice.startCursor,
+      });
+      expect(firstSliceViaBefore.id).toEqual(allRanked.id.slice(0, 2));
+
+      const qualifyingOnly = await readOrderedTimeline(service, ownerAuth, {
+        ...pageParams,
+        bestPhotos: true,
+        take: 100,
+      });
+      expect(qualifyingOnly.id).toEqual([seededIds[3], ...tiedDoublePair, seededIds[2]]);
     });
   });
 
-  describe('tag filters without the tags inside (DISCOVERY-P4)', () => {
-    it('matches only the tag itself with withChildTags false, and the tags inside it by default', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
-      const [trips, japan] = await upsertTags(ctx.get(TagRepository), {
-        userId: user.id,
+  describe('tag hierarchy matching (DISCOVERY-P4)', () => {
+    it('includes nested child tags by default and restricts to exact matches when withChildTags is false', async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+      const ownerAuth = factory.auth({ user: { id: owner.id } });
+
+      const [rootTag, childTag] = await upsertTags(ctx.get(TagRepository), {
+        userId: owner.id,
         tags: ['Trips', 'Trips/Japan'],
       });
-      const date = new Date('1970-02-12');
-      const { asset: tagged } = await ctx.newAsset({ ownerId: user.id, fileCreatedAt: date, localDateTime: date });
-      const { asset: inside } = await ctx.newAsset({ ownerId: user.id, fileCreatedAt: date, localDateTime: date });
-      await ctx.newExif({ assetId: tagged.id, make: 'Canon' });
-      await ctx.newExif({ assetId: inside.id, make: 'Canon' });
-      await ctx.newTagAsset({ tagIds: [trips.id], assetIds: [tagged.id] });
-      await ctx.newTagAsset({ tagIds: [japan.id], assetIds: [inside.id] });
 
-      await expect(sut.getTimeBuckets(auth, { tagId: trips.id })).resolves.toEqual([
+      const capturedAt = new Date('1970-02-12');
+      const rootAsset = await seedDatedAsset(ctx, owner.id, capturedAt);
+      const nestedAsset = await seedDatedAsset(ctx, owner.id, capturedAt);
+      await ctx.newTagAsset({ tagIds: [rootTag.id], assetIds: [rootAsset.id] });
+      await ctx.newTagAsset({ tagIds: [childTag.id], assetIds: [nestedAsset.id] });
+
+      await expect(service.getTimeBuckets(ownerAuth, { tagId: rootTag.id })).resolves.toEqual([
         { timeBucket: '1970-02-01', count: 2 },
       ]);
-      const own = TimeBucketDto.schema.parse({ tagId: trips.id, withChildTags: 'false' });
-      await expect(sut.getTimeBuckets(auth, own)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 1 }]);
-      expect(JSON.parse(await sut.getTimeBucket(auth, { ...own, timeBucket: '1970-02-01' })).id).toEqual([tagged.id]);
-      await expect(sut.getTimeBuckets(auth, { tagId: japan.id, withChildTags: false })).resolves.toEqual([
+
+      const exactRootQuery = TimeBucketDto.schema.parse({ tagId: rootTag.id, withChildTags: 'false' });
+      await expect(service.getTimeBuckets(ownerAuth, exactRootQuery)).resolves.toEqual([
+        { timeBucket: '1970-02-01', count: 1 },
+      ]);
+
+      const exactRootBucket = await readBucket(service, ownerAuth, { ...exactRootQuery, timeBucket: '1970-02-01' });
+      expect(exactRootBucket.id).toEqual([rootAsset.id]);
+
+      await expect(service.getTimeBuckets(ownerAuth, { tagId: childTag.id, withChildTags: false })).resolves.toEqual([
         { timeBucket: '1970-02-01', count: 1 },
       ]);
     });
   });
 
-  describe('the Filters panel’s search filter (FL-425)', () => {
-    const library = async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const { person: alice } = await ctx.newPerson({ ownerId: user.id });
-      const { person: bob } = await ctx.newPerson({ ownerId: user.id });
-      const { tag } = await ctx.newTag({ userId: user.id, value: 'Hikes' });
-      const newItem = async (
-        at: string,
-        exif: { make?: string; city?: string; rating?: number; latitude?: number; longitude?: number },
-        {
-          people = [],
-          ownerId = user.id,
-          ...asset
-        }: { people?: string[]; ownerId?: string; type?: AssetType; visibility?: AssetVisibility } = {},
+  describe('structured timeline search filters (FL-425)', () => {
+    const buildFilterFixture = async () => {
+      const { service, ctx } = createTimelineHarness();
+      const { user: owner } = await ctx.newUser();
+      const { user: outsider } = await ctx.newUser();
+      const { person: personOne } = await ctx.newPerson({ ownerId: owner.id });
+      const { person: personTwo } = await ctx.newPerson({ ownerId: owner.id });
+      const { tag: hikeTag } = await ctx.newTag({ userId: owner.id, value: 'Hikes' });
+
+      const addMedia = async (
+        isoTimestamp: string,
+        exifFields: { make?: string; city?: string; rating?: number; latitude?: number; longitude?: number },
+        options: {
+          people?: string[];
+          ownerId?: string;
+          type?: AssetType;
+          visibility?: AssetVisibility;
+        } = {},
       ) => {
-        const date = new Date(at);
-        const { asset: item } = await ctx.newAsset({
+        const { people = [], ownerId = owner.id, ...assetOverrides } = options;
+        const { asset } = await ctx.newAsset({
           ownerId,
-          fileCreatedAt: date,
-          localDateTime: new Date(`${at.slice(0, 10)}T00:00:00.000Z`),
-          ...asset,
+          fileCreatedAt: new Date(isoTimestamp),
+          localDateTime: new Date(`${isoTimestamp.slice(0, 10)}T00:00:00.000Z`),
+          ...assetOverrides,
         });
-        await ctx.newExif({ assetId: item.id, ...exif });
+        await ctx.newExif({ assetId: asset.id, ...exifFields });
         for (const personGroupId of people) {
-          await ctx.newAssetFace({ assetId: item.id, personGroupId });
+          await ctx.newAssetFace({ assetId: asset.id, personGroupId });
         }
-        return item;
+        return asset;
       };
-      const banffMorning = await newItem(
+
+      const mountainDawn = await addMedia(
         '1970-02-10T08:00:00.000Z',
         { make: 'Canon', city: 'Banff', rating: 5, latitude: 51.178, longitude: -115.571 },
-        { people: [alice.personGroupId, bob.personGroupId] },
+        { people: [personOne.personGroupId, personTwo.personGroupId] },
       );
-      const banffEvening = await newItem('1970-02-10T18:00:00.000Z', { make: 'Canon', city: 'Banff', rating: 1 });
-      const paris = await newItem(
+      const mountainDusk = await addMedia('1970-02-10T18:00:00.000Z', {
+        make: 'Canon',
+        city: 'Banff',
+        rating: 1,
+      });
+      const parisShot = await addMedia(
         '1970-02-20T12:00:00.000Z',
         { make: 'Canon', city: 'Paris', rating: 2, latitude: 48.857, longitude: 2.352 },
-        { people: [alice.personGroupId] },
+        { people: [personOne.personGroupId] },
       );
-      const video = await newItem(
+      const mountainClip = await addMedia(
         '1970-03-05T12:00:00.000Z',
         { make: 'Nikon', city: 'Banff', rating: 4 },
-        { people: [alice.personGroupId, bob.personGroupId], type: AssetType.Video },
+        { people: [personOne.personGroupId, personTwo.personGroupId], type: AssetType.Video },
       );
-      const archived = await newItem(
+      const archivedMountain = await addMedia(
         '1970-02-11T12:00:00.000Z',
         { make: 'Canon', city: 'Banff', rating: 5 },
-        { people: [alice.personGroupId, bob.personGroupId], visibility: AssetVisibility.Archive },
+        { people: [personOne.personGroupId, personTwo.personGroupId], visibility: AssetVisibility.Archive },
       );
-      const locked = await newItem(
+      const lockedMountain = await addMedia(
         '1970-02-12T12:00:00.000Z',
         { make: 'Canon', city: 'Banff', rating: 5 },
-        { people: [alice.personGroupId, bob.personGroupId], visibility: AssetVisibility.Locked },
+        { people: [personOne.personGroupId, personTwo.personGroupId], visibility: AssetVisibility.Locked },
       );
-      const othersCanon = await newItem('1970-02-13T12:00:00.000Z', { make: 'Canon' }, { ownerId: other.id });
-      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [banffMorning.id, video.id] });
-      const auth = factory.auth({ user: { id: user.id } });
+      const outsiderCanon = await addMedia('1970-02-13T12:00:00.000Z', { make: 'Canon' }, { ownerId: outsider.id });
+
+      await ctx.newTagAsset({ tagIds: [hikeTag.id], assetIds: [mountainDawn.id, mountainClip.id] });
+      const ownerAuth = factory.auth({ user: { id: owner.id } });
+
       return {
-        sut,
+        service,
         ctx,
-        user,
-        other,
-        auth,
-        alice,
-        bob,
-        tag,
-        newItem,
-        items: { banffMorning, banffEvening, paris, video, archived, locked, othersCanon },
+        owner,
+        outsider,
+        ownerAuth,
+        personOne,
+        personTwo,
+        hikeTag,
+        addMedia,
+        media: {
+          mountainDawn,
+          mountainDusk,
+          parisShot,
+          mountainClip,
+          archivedMountain,
+          lockedMountain,
+          outsiderCanon,
+        },
       };
     };
-    const asQuery = (filter: object) => TimeBucketDto.schema.parse({ filter: JSON.stringify(filter) });
-    const bucketIds = async (
-      sut: TimelineService,
-      auth: ReturnType<typeof factory.auth>,
+
+    const listBucketIds = async (
+      service: TimelineService,
+      auth: AuthContext,
       dto: TimeBucketDto,
       timeBucket: string,
-    ) => JSON.parse(await sut.getTimeBucket(auth, { ...dto, timeBucket })).id as string[];
-    const sorted = (ids: string[]) => ids.toSorted();
+    ): Promise<string[]> => (await readBucket(service, auth, { ...dto, timeBucket })).id as string[];
 
-    it('narrows the buckets, their contents, the ordered page and the highlights alike', async () => {
-      const { sut, auth, items } = await library();
-      const dto = { ...asQuery({ make: { eq: 'Canon' } }), visibility: AssetVisibility.Timeline, withStacked: true };
+    it('narrows bucket counts, bucket order, ordered pages, and highlights uniformly', async () => {
+      const { service, ownerAuth, media } = await buildFilterFixture();
+      const query: TimeBucketDto = {
+        ...encodeFilterQuery({ make: { eq: 'Canon' } }),
+        visibility: AssetVisibility.Timeline,
+        withStacked: true,
+      };
 
-      await expect(sut.getTimeBuckets(auth, dto)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 3 }]);
-      // the timeline's own order holds: newest first, within a day by the capture time
-      expect(await bucketIds(sut, auth, dto, '1970-02-01')).toEqual([
-        items.paris.id,
-        items.banffEvening.id,
-        items.banffMorning.id,
+      await expect(service.getTimeBuckets(ownerAuth, query)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 3 }]);
+
+      expect(await listBucketIds(service, ownerAuth, query, '1970-02-01')).toEqual([
+        media.parisShot.id,
+        media.mountainDusk.id,
+        media.mountainDawn.id,
       ]);
-      expect(JSON.parse(await sut.getTimelineOrdered(auth, { ...dto, sort: 'rating', skip: 0, take: 10 })).id).toEqual([
-        items.banffMorning.id,
-        items.paris.id,
-        items.banffEvening.id,
-      ]);
-      await expect(sut.getTimelineHighlights(auth, { ...dto, grouping: 'month' })).resolves.toEqual([
-        expect.objectContaining({ timeBucket: '1970-02-01', count: 3, keyAssetId: items.banffMorning.id }),
+
+      const ratingOrdered = await readOrderedTimeline(service, ownerAuth, {
+        ...query,
+        sort: 'rating',
+        skip: 0,
+        take: 10,
+      });
+      expect(ratingOrdered.id).toEqual([media.mountainDawn.id, media.parisShot.id, media.mountainDusk.id]);
+
+      await expect(service.getTimelineHighlights(ownerAuth, { ...query, grouping: 'month' })).resolves.toEqual([
+        expect.objectContaining({ timeBucket: '1970-02-01', count: 3, keyAssetId: media.mountainDawn.id }),
       ]);
     });
 
-    // FL-1452: a folder's "Show in timeline" asks for the folder's path and a slash, so `/photos/Trip`
-    // keeps its own photos and its subfolders', and neither `/photos/Trip2` nor (a wildcard) `Trip_1`'s
-    // look-alike `TripA1`
-    it('matches a path as written, so a folder is not its siblings', async () => {
-      const { sut, ctx, user, auth } = await library();
-      const at = async (originalPath: string) => {
-        const date = new Date('1971-05-01T12:00:00.000Z');
-        const { asset } = await ctx.newAsset({
-          ownerId: user.id,
-          originalPath,
-          fileCreatedAt: date,
-          localDateTime: date,
+    // FL-1452: folder startsWith matches must treat LIKE metacharacters literally and exclude sibling folders.
+    it('evaluates originalPath startsWith literally so folders never match siblings or wildcard lookalikes', async () => {
+      const { service, ctx, owner, ownerAuth } = await buildFilterFixture();
+      const capturedAt = new Date('1971-05-01T12:00:00.000Z');
+
+      const seedAtPath = async (originalPath: string) => {
+        const item = await seedDatedAsset(ctx, owner.id, capturedAt, {
+          asset: { originalPath },
+          exif: { make: 'Leica' },
         });
-        await ctx.newExif({ assetId: asset.id, make: 'Leica' });
-        return asset.id;
+        return item.id;
       };
-      const trip = await at('/photos/Trip/a.jpg');
-      const inside = await at('/photos/Trip/day 2/b.jpg');
-      await at('/photos/Trip2/c.jpg');
-      const underscore = await at('/photos/Trip_1/d.jpg');
-      await at('/photos/TripA1/e.jpg');
-      const shown = (startsWith: string) =>
-        bucketIds(
-          sut,
-          auth,
-          { ...asQuery({ originalPath: { startsWith } }), visibility: AssetVisibility.Timeline },
+
+      const tripFile = await seedAtPath('/photos/Trip/a.jpg');
+      const nestedTripFile = await seedAtPath('/photos/Trip/day 2/b.jpg');
+      await seedAtPath('/photos/Trip2/c.jpg');
+      const underscoreFile = await seedAtPath('/photos/Trip_1/d.jpg');
+      await seedAtPath('/photos/TripA1/e.jpg');
+
+      const fetchByPrefix = (startsWith: string) =>
+        listBucketIds(
+          service,
+          ownerAuth,
+          { ...encodeFilterQuery({ originalPath: { startsWith } }), visibility: AssetVisibility.Timeline },
           '1971-05-01',
         );
 
-      expect(sorted(await shown('/photos/Trip/'))).toEqual(sorted([trip, inside]));
-      expect(await shown('/photos/Trip_1/')).toEqual([underscore]);
+      expect(sortIds(await fetchByPrefix('/photos/Trip/'))).toEqual(sortIds([tripFile, nestedTripFile]));
+      expect(await fetchByPrefix('/photos/Trip_1/')).toEqual([underscoreFile]);
     });
 
-    it('means for several people in the own library what search means: all of them, any of them, none of them', async () => {
-      const { sut, ctx, user, auth, alice, bob, items } = await library();
-      const search = ctx.get(SearchRepository);
-      const scope = { userIds: [user.id], lockedOwnerId: user.id, viewingUserId: user.id };
-      const timeline = { visibility: AssetVisibility.Timeline };
-      for (const personIds of [
-        { all: [alice.personGroupId, bob.personGroupId] },
-        { any: [alice.personGroupId, bob.personGroupId] },
-        { none: [bob.personGroupId] },
-        { all: [alice.personGroupId], none: [bob.personGroupId] },
-      ]) {
-        const dto = { ...asQuery({ personIds }), ...timeline };
-        const shown = [
-          ...(await bucketIds(sut, auth, dto, '1970-02-01')),
-          ...(await bucketIds(sut, auth, dto, '1970-03-01')),
+    it('matches SearchRepository semantics for multi-person all, any, and none predicates in the owner library', async () => {
+      const { service, ctx, owner, ownerAuth, personOne, personTwo, media } = await buildFilterFixture();
+      const searchRepo = ctx.get(SearchRepository);
+      const searchScope = { userIds: [owner.id], lockedOwnerId: owner.id, viewingUserId: owner.id };
+      const timelineOnly = { visibility: AssetVisibility.Timeline };
+
+      const personClauses = [
+        { all: [personOne.personGroupId, personTwo.personGroupId] },
+        { any: [personOne.personGroupId, personTwo.personGroupId] },
+        { none: [personTwo.personGroupId] },
+        { all: [personOne.personGroupId], none: [personTwo.personGroupId] },
+      ];
+
+      for (const personIds of personClauses) {
+        const dto = { ...encodeFilterQuery({ personIds }), ...timelineOnly };
+        const timelineIds = [
+          ...(await listBucketIds(service, ownerAuth, dto, '1970-02-01')),
+          ...(await listBucketIds(service, ownerAuth, dto, '1970-03-01')),
         ];
-        const found = await search.searchMetadataV3(
+
+        const searchResult = await searchRepo.searchMetadataV3(
           { take: 100 },
-          { filter: { personIds, visibility: { eq: AssetVisibility.Timeline } }, userIds: [user.id] },
-          scope,
+          { filter: { personIds, visibility: { eq: AssetVisibility.Timeline } }, userIds: [owner.id] },
+          searchScope,
         );
-        expect(sorted(shown)).toEqual(sorted(found.items.map(({ id }) => id)));
-        expect(shown).not.toContain(items.archived.id);
-        expect(shown).not.toContain(items.locked.id);
+
+        expect(sortIds(timelineIds)).toEqual(sortIds(searchResult.items.map(({ id }) => id)));
+        expect(timelineIds).not.toContain(media.archivedMountain.id);
+        expect(timelineIds).not.toContain(media.lockedMountain.id);
       }
-      const both = { ...asQuery({ personIds: { all: [alice.personGroupId, bob.personGroupId] } }), ...timeline };
-      await expect(sut.getTimeBuckets(auth, both)).resolves.toEqual([
+
+      const bothPeopleDto = {
+        ...encodeFilterQuery({ personIds: { all: [personOne.personGroupId, personTwo.personGroupId] } }),
+        ...timelineOnly,
+      };
+      await expect(service.getTimeBuckets(ownerAuth, bothPeopleDto)).resolves.toEqual([
         { timeBucket: '1970-03-01', count: 1 },
         { timeBucket: '1970-02-01', count: 1 },
       ]);
     });
 
-    it('includes, for several people as for one, their photos in albums shared with the viewer', async () => {
-      const { sut, ctx, user, other, auth, alice, bob, newItem, items } = await library();
-      const both = [alice.personGroupId, bob.personGroupId];
-      // an exif row needs at least one field: an empty one makes an empty upsert
-      const shared = { make: 'Nikon' };
-      const sharedBoth = await newItem('1970-02-14T12:00:00.000Z', shared, { ownerId: other.id, people: both });
-      const sharedAlice = await newItem('1970-02-15T12:00:00.000Z', shared, {
-        ownerId: other.id,
-        people: [alice.personGroupId],
+    it('includes shared-album matches for multi-person predicates while enforcing visibility, none-only, and or-branch boundaries', async () => {
+      const { service, ctx, owner, outsider, ownerAuth, personOne, personTwo, addMedia, media } =
+        await buildFilterFixture();
+      const pair = [personOne.personGroupId, personTwo.personGroupId];
+      const nikonExif = { make: 'Nikon' };
+
+      const sharedBoth = await addMedia('1970-02-14T12:00:00.000Z', nikonExif, {
+        ownerId: outsider.id,
+        people: pair,
       });
-      const sharedNobody = await newItem('1970-02-16T12:00:00.000Z', shared, { ownerId: other.id });
-      const sharedLocked = await newItem('1970-02-17T12:00:00.000Z', shared, {
-        ownerId: other.id,
-        people: both,
+      const sharedOne = await addMedia('1970-02-15T12:00:00.000Z', nikonExif, {
+        ownerId: outsider.id,
+        people: [personOne.personGroupId],
+      });
+      const sharedEmpty = await addMedia('1970-02-16T12:00:00.000Z', nikonExif, { ownerId: outsider.id });
+      const sharedLocked = await addMedia('1970-02-17T12:00:00.000Z', nikonExif, {
+        ownerId: outsider.id,
+        people: pair,
         visibility: AssetVisibility.Locked,
       });
-      const unsharedBoth = await newItem('1970-02-18T12:00:00.000Z', shared, { ownerId: other.id, people: both });
-      const { album } = await ctx.newAlbum({ ownerId: other.id }, [
+      const unsharedBoth = await addMedia('1970-02-18T12:00:00.000Z', nikonExif, {
+        ownerId: outsider.id,
+        people: pair,
+      });
+
+      const { album: sharedAlbum } = await ctx.newAlbum({ ownerId: outsider.id }, [
         sharedBoth.id,
-        sharedAlice.id,
-        sharedNobody.id,
+        sharedOne.id,
+        sharedEmpty.id,
         sharedLocked.id,
       ]);
-      await ctx.newAlbumUser({ albumId: album.id, userId: user.id, role: AlbumUserRole.Viewer });
+      await ctx.newAlbumUser({ albumId: sharedAlbum.id, userId: owner.id, role: AlbumUserRole.Viewer });
 
-      const timeline = { visibility: AssetVisibility.Timeline };
-      const shownBy = async (dto: TimeBucketDto) => {
-        const shown = [
-          ...(await bucketIds(sut, auth, dto, '1970-02-01')),
-          ...(await bucketIds(sut, auth, dto, '1970-03-01')),
+      const timelineOnly = { visibility: AssetVisibility.Timeline };
+
+      const collectConsistentIds = async (dto: TimeBucketDto) => {
+        const combined = [
+          ...(await listBucketIds(service, ownerAuth, dto, '1970-02-01')),
+          ...(await listBucketIds(service, ownerAuth, dto, '1970-03-01')),
         ];
-        // the counts, the ordered page and the highlights hold exactly what the buckets list
-        const counted = (await sut.getTimeBuckets(auth, dto)).reduce((total, { count }) => total + count, 0);
-        expect(counted).toBe(shown.length);
-        const ordered = JSON.parse(
-          await sut.getTimelineOrdered(auth, { ...dto, sort: 'filename', skip: 0, take: 100 }),
-        );
-        expect(sorted(ordered.id)).toEqual(sorted(shown));
-        const highlighted = (await sut.getTimelineHighlights(auth, { ...dto, grouping: 'month' })).reduce(
-          (total, { count }) => total + count,
+        const bucketTotal = (await service.getTimeBuckets(ownerAuth, dto)).reduce((sum, entry) => sum + entry.count, 0);
+        expect(bucketTotal).toBe(combined.length);
+
+        const ordered = await readOrderedTimeline(service, ownerAuth, {
+          ...dto,
+          sort: 'filename',
+          skip: 0,
+          take: 100,
+        });
+        expect(sortIds(ordered.id)).toEqual(sortIds(combined));
+
+        const highlightTotal = (await service.getTimelineHighlights(ownerAuth, { ...dto, grouping: 'month' })).reduce(
+          (sum, entry) => sum + entry.count,
           0,
         );
-        expect(highlighted).toBe(shown.length);
-        return sorted(shown);
+        expect(highlightTotal).toBe(combined.length);
+
+        return sortIds(combined);
       };
 
-      const cases: Array<[object, string[]]> = [
-        [{ all: both }, [items.banffMorning.id, items.video.id, sharedBoth.id]],
-        [{ any: both }, [items.banffMorning.id, items.paris.id, items.video.id, sharedBoth.id, sharedAlice.id]],
-        // "none of" alone stays in the own library: it would otherwise bring in every shared-album photo
-        [{ none: [bob.personGroupId] }, [items.banffEvening.id, items.paris.id]],
-        [{ all: [alice.personGroupId], none: [bob.personGroupId] }, [items.paris.id, sharedAlice.id]],
+      const scenarios: Array<[object, string[]]> = [
+        [{ all: pair }, [media.mountainDawn.id, media.mountainClip.id, sharedBoth.id]],
+        [
+          { any: pair },
+          [media.mountainDawn.id, media.parisShot.id, media.mountainClip.id, sharedBoth.id, sharedOne.id],
+        ],
+        // A standalone `none` predicate stays scoped to the owner's library rather than pulling every shared album asset.
+        [{ none: [personTwo.personGroupId] }, [media.mountainDusk.id, media.parisShot.id]],
+        [{ all: [personOne.personGroupId], none: [personTwo.personGroupId] }, [media.parisShot.id, sharedOne.id]],
       ];
-      for (const [personIds, expected] of cases) {
-        const shown = await shownBy({ ...asQuery({ personIds }), ...timeline });
-        expect(shown, JSON.stringify(personIds)).toEqual(sorted(expected));
-        // never another member's Locked item, nor anything not shared with the viewer
-        for (const hidden of [sharedLocked, unsharedBoth, items.othersCanon, items.archived, items.locked]) {
-          expect(shown).not.toContain(hidden.id);
+
+      const excludedAssets = [
+        sharedLocked,
+        unsharedBoth,
+        media.outsiderCanon,
+        media.archivedMountain,
+        media.lockedMountain,
+      ];
+
+      for (const [personIds, expectedIds] of scenarios) {
+        const actualIds = await collectConsistentIds({ ...encodeFilterQuery({ personIds }), ...timelineOnly });
+        expect(actualIds, JSON.stringify(personIds)).toEqual(sortIds(expectedIds));
+        for (const forbidden of excludedAssets) {
+          expect(actualIds).not.toContain(forbidden.id);
         }
       }
 
-      // one person through the bucket's own `personId` and through the filter mean the same photos
-      expect(await shownBy({ personId: alice.personGroupId, ...timeline })).toEqual(
-        await shownBy({ ...asQuery({ personIds: { any: [alice.personGroupId] } }), ...timeline }),
+      // Single-person parameter and structured filter produce identical results.
+      expect(await collectConsistentIds({ personId: personOne.personGroupId, ...timelineOnly })).toEqual(
+        await collectConsistentIds({
+          ...encodeFilterQuery({ personIds: { any: [personOne.personGroupId] } }),
+          ...timelineOnly,
+        }),
       );
 
-      // people inside one `or` branch never widen the timeline: the other branch would reach shared albums too
-      const branched = asQuery({ or: [{ personIds: { any: [alice.personGroupId] } }, { city: { eq: 'Paris' } }] });
-      expect(await shownBy({ ...branched, ...timeline })).toEqual(
-        sorted([items.banffMorning.id, items.paris.id, items.video.id]),
+      // A person filter inside an `or` branch does not widen the sibling branch into shared albums.
+      const disjunctiveQuery = encodeFilterQuery({
+        or: [{ personIds: { any: [personOne.personGroupId] } }, { city: { eq: 'Paris' } }],
+      });
+      expect(await collectConsistentIds({ ...disjunctiveQuery, ...timelineOnly })).toEqual(
+        sortIds([media.mountainDawn.id, media.parisShot.id, media.mountainClip.id]),
       );
 
-      // the Locked view stays the owner's own
-      const elevated = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
-      const lockedView = { ...asQuery({ personIds: { all: both } }), visibility: AssetVisibility.Locked };
-      expect(await bucketIds(sut, elevated, lockedView, '1970-02-01')).toEqual([items.locked.id]);
+      // The Locked view stays restricted to the caller's own locked items.
+      const elevatedOwner = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
+      const lockedQuery = { ...encodeFilterQuery({ personIds: { all: pair } }), visibility: AssetVisibility.Locked };
+      expect(await listBucketIds(service, elevatedOwner, lockedQuery, '1970-02-01')).toEqual([media.lockedMountain.id]);
     });
 
-    it('applies dates, places, rating, tags, media type, favourites and either-or branches', async () => {
-      const { sut, auth, tag, items } = await library();
-      const timeline = { visibility: AssetVisibility.Timeline };
-      const cases: Array<[object, string[]]> = [
-        [{ takenAt: { gte: '1970-02-15T00:00:00.000Z', lt: '1970-03-01T00:00:00.000Z' } }, [items.paris.id]],
-        [{ city: { eq: 'Banff' } }, [items.banffMorning.id, items.banffEvening.id, items.video.id]],
-        [{ rating: { gte: 4 } }, [items.banffMorning.id, items.video.id]],
-        [{ tagIds: { any: [tag.id] } }, [items.banffMorning.id, items.video.id]],
-        [{ type: { eq: AssetType.Video } }, [items.video.id]],
+    it('evaluates date ranges, locations, ratings, tags, asset types, favorites, substring matches, and or branches', async () => {
+      const { service, ownerAuth, hikeTag, media } = await buildFilterFixture();
+      const timelineOnly = { visibility: AssetVisibility.Timeline };
+
+      const filterMatrix: Array<[object, string[]]> = [
+        [{ takenAt: { gte: '1970-02-15T00:00:00.000Z', lt: '1970-03-01T00:00:00.000Z' } }, [media.parisShot.id]],
+        [{ city: { eq: 'Banff' } }, [media.mountainDawn.id, media.mountainDusk.id, media.mountainClip.id]],
+        [{ rating: { gte: 4 } }, [media.mountainDawn.id, media.mountainClip.id]],
+        [{ tagIds: { any: [hikeTag.id] } }, [media.mountainDawn.id, media.mountainClip.id]],
+        [{ type: { eq: AssetType.Video } }, [media.mountainClip.id]],
         [{ isFavorite: { eq: true } }, []],
-        [{ make: { like: 'nik' } }, [items.video.id]],
+        [{ make: { like: 'nik' } }, [media.mountainClip.id]],
         [
           { make: { eq: 'Canon' }, or: [{ city: { eq: 'Paris' } }, { rating: { gte: 5 } }] },
-          [items.paris.id, items.banffMorning.id],
+          [media.parisShot.id, media.mountainDawn.id],
         ],
       ];
-      for (const [filter, expected] of cases) {
-        const dto = { ...asQuery(filter), ...timeline };
-        const shown = [
-          ...(await bucketIds(sut, auth, dto, '1970-02-01')),
-          ...(await bucketIds(sut, auth, dto, '1970-03-01')),
+
+      for (const [filterClause, expectedIds] of filterMatrix) {
+        const dto = { ...encodeFilterQuery(filterClause), ...timelineOnly };
+        const matchedIds = [
+          ...(await listBucketIds(service, ownerAuth, dto, '1970-02-01')),
+          ...(await listBucketIds(service, ownerAuth, dto, '1970-03-01')),
         ];
-        expect(sorted(shown), JSON.stringify(filter)).toEqual(sorted(expected));
-        const counted = (await sut.getTimeBuckets(auth, dto)).reduce((total, { count }) => total + count, 0);
-        expect(counted, JSON.stringify(filter)).toBe(expected.length);
+        expect(sortIds(matchedIds), JSON.stringify(filterClause)).toEqual(sortIds(expectedIds));
+
+        const totalCount = (await service.getTimeBuckets(ownerAuth, dto)).reduce((sum, entry) => sum + entry.count, 0);
+        expect(totalCount, JSON.stringify(filterClause)).toBe(expectedIds.length);
       }
     });
 
-    it('keeps the view’s own rules: the archive, the Locked view, the owner, a map area', async () => {
-      const { sut, auth, user, items } = await library();
-      const canon = asQuery({ make: { eq: 'Canon' }, city: { eq: 'Banff' } });
+    it('preserves Archive visibility, Locked elevation checks, and map bounding-box composition', async () => {
+      const { service, ownerAuth, owner, media } = await buildFilterFixture();
+      const canonInBanff = encodeFilterQuery({ make: { eq: 'Canon' }, city: { eq: 'Banff' } });
 
-      expect(await bucketIds(sut, auth, { ...canon, visibility: AssetVisibility.Archive }, '1970-02-01')).toEqual([
-        items.archived.id,
+      expect(
+        await listBucketIds(service, ownerAuth, { ...canonInBanff, visibility: AssetVisibility.Archive }, '1970-02-01'),
+      ).toEqual([media.archivedMountain.id]);
+
+      await expect(
+        service.getTimeBuckets(ownerAuth, { ...canonInBanff, visibility: AssetVisibility.Locked }),
+      ).rejects.toThrow('Elevated permission');
+
+      const elevatedOwner = factory.auth({ user: { id: owner.id }, session: { hasElevatedPermission: true } });
+      expect(
+        await listBucketIds(
+          service,
+          elevatedOwner,
+          { ...canonInBanff, visibility: AssetVisibility.Locked },
+          '1970-02-01',
+        ),
+      ).toEqual([media.lockedMountain.id]);
+
+      const banffBounds = { west: -116, south: 51, east: -115, north: 51.5 };
+      const boundedQuery: TimeBucketDto = {
+        ...encodeFilterQuery({ make: { eq: 'Canon' } }),
+        visibility: AssetVisibility.Timeline,
+        bbox: banffBounds,
+      };
+      await expect(service.getTimeBuckets(ownerAuth, boundedQuery)).resolves.toEqual([
+        { timeBucket: '1970-02-01', count: 1 },
       ]);
-      await expect(sut.getTimeBuckets(auth, { ...canon, visibility: AssetVisibility.Locked })).rejects.toThrow(
-        'Elevated permission',
-      );
-      const elevated = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
-      expect(await bucketIds(sut, elevated, { ...canon, visibility: AssetVisibility.Locked }, '1970-02-01')).toEqual([
-        items.locked.id,
-      ]);
-      // a map area and the filter share one EXIF join
-      const banff = { west: -116, south: 51, east: -115, north: 51.5 };
-      const inArea = { ...asQuery({ make: { eq: 'Canon' } }), visibility: AssetVisibility.Timeline, bbox: banff };
-      await expect(sut.getTimeBuckets(auth, inArea)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 1 }]);
-      expect(await bucketIds(sut, auth, inArea, '1970-02-01')).toEqual([items.banffMorning.id]);
+      expect(await listBucketIds(service, ownerAuth, boundedQuery, '1970-02-01')).toEqual([media.mountainDawn.id]);
     });
 
-    it('needs access to the albums the filter names, and applies the enrichment state as search does', async () => {
-      const { sut, ctx, user, auth, items } = await library();
+    it('enforces album access checks for albumIds filters and applies imageEnrichment filters to stills only', async () => {
+      const { service, ctx, owner, ownerAuth, media } = await buildFilterFixture();
       const { user: stranger } = await ctx.newUser();
-      const { album: theirs } = await ctx.newAlbum({ ownerId: stranger.id });
-      const { album: mine } = await ctx.newAlbum({ ownerId: user.id }, [items.paris.id]);
+      const { album: strangerAlbum } = await ctx.newAlbum({ ownerId: stranger.id });
+      const { album: ownAlbum } = await ctx.newAlbum({ ownerId: owner.id }, [media.parisShot.id]);
 
-      await expect(sut.getTimeBuckets(auth, asQuery({ albumIds: { any: [theirs.id] } }))).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-      const inMine = { ...asQuery({ albumIds: { any: [mine.id] } }), visibility: AssetVisibility.Timeline };
-      expect(await bucketIds(sut, auth, inMine, '1970-02-01')).toEqual([items.paris.id]);
+      await expect(
+        service.getTimeBuckets(ownerAuth, encodeFilterQuery({ albumIds: { any: [strangerAlbum.id] } })),
+      ).rejects.toBeInstanceOf(BadRequestException);
 
-      const undescribed = TimeBucketDto.schema.parse({
+      const ownAlbumQuery: TimeBucketDto = {
+        ...encodeFilterQuery({ albumIds: { any: [ownAlbum.id] } }),
+        visibility: AssetVisibility.Timeline,
+      };
+      expect(await listBucketIds(service, ownerAuth, ownAlbumQuery, '1970-02-01')).toEqual([media.parisShot.id]);
+
+      const missingDescriptionQuery = TimeBucketDto.schema.parse({
         imageEnrichment: 'missing-image-description',
         visibility: AssetVisibility.Timeline,
       });
-      // enrichment states describe stills only, as in search
-      await expect(sut.getTimeBuckets(auth, undescribed)).resolves.toEqual([{ timeBucket: '1970-02-01', count: 3 }]);
+      await expect(service.getTimeBuckets(ownerAuth, missingDescriptionQuery)).resolves.toEqual([
+        { timeBucket: '1970-02-01', count: 3 },
+      ]);
     });
   });
 });

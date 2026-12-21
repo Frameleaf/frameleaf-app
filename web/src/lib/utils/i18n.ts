@@ -3,150 +3,9 @@ import { get, type Unsubscriber } from 'svelte/store';
 import { areaRoutes, loaders, merged } from 'virtual:frameleaf-messages';
 import type { Lang } from '$lib/constants';
 
-export const getFormatter = async () => {
-  let unsubscribe: Unsubscriber | undefined;
-  await new Promise((resolve) => {
-    unsubscribe = locale.subscribe((value) => value && resolve(value));
-  });
-  unsubscribe?.();
-
-  await waitLocale();
-  return get(t);
-};
-
-const aliases: Record<string, string> = {
-  'zh-CN': 'zh-Hans',
-  'zh-HK': 'zh-Hant',
-  'zh-MO': 'zh-Hant',
-  'zh-SG': 'zh-Hans',
-  'zh-TW': 'zh-Hant',
-};
-
-const fileCodes = Object.keys(loaders);
-
-export const convertBCP47 = (code: string) => code.replaceAll('_', '-');
-
-export const langCodes = fileCodes.map((code) => convertBCP47(code));
-
-export const getClosestAvailableLocale = (locales: readonly string[], allLocales: readonly string[]) => {
-  const allLocalesSet = new Set(allLocales.map((locale) => convertBCP47(locale)));
-  const requestedLocales = locales.map((locale) => aliases[locale] ?? locale);
-  for (const locale of requestedLocales) {
-    let candidate = convertBCP47(locale);
-    for (;;) {
-      if (allLocalesSet.has(candidate)) {
-        return locale;
-      }
-      const separator = candidate.lastIndexOf('-');
-      if (separator === -1) {
-        break;
-      }
-      candidate = candidate.slice(0, separator);
-    }
-  }
-};
-
-export const getPreferredLocale = () => getClosestAvailableLocale(navigator.languages, langCodes);
-
-const rtlCodes = new Set([
-  'ae',
-  'aeb',
-  'aii',
-  'ajp',
-  'apc',
-  'apd',
-  'ar',
-  'ar_BH',
-  'ar_DZ',
-  'ar_EG',
-  'ar_KW',
-  'ar_LY',
-  'ar_MA',
-  'ar_SA',
-  'ar_YE',
-  'ara',
-  'arc',
-  'arq',
-  'ars',
-  'arz',
-  'ave',
-  'bal',
-  'bcc',
-  'bgn',
-  'bqi',
-  'ckb',
-  'ckb_IR',
-  'dv',
-  'egy',
-  'fa',
-  'fa_AF',
-  'fas',
-  'glk',
-  'ha',
-  'he',
-  'heb',
-  'khw',
-  'kmr',
-  'ks',
-  'ku',
-  'lrc',
-  'luz',
-  'ms_Arab',
-  'mzn',
-  'nqo',
-  'pa_PK',
-  'pal',
-  'per',
-  'phn',
-  'pnb',
-  'prs',
-  'ps',
-  'rhg',
-  'sam',
-  'sd',
-  'sdh',
-  'skr',
-  'syc',
-  'syr',
-  'ug',
-  'ur',
-  'ur_IN',
-  'urd',
-  'yi',
-]);
-
-const capitalize = (string: string) =>
-  string
-    .split(' ')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-
-const nonIntlNames: Record<string, string> = {
-  bi: 'Bislama',
-  kxm: 'Khmer Surin',
-  mfa: 'Malay (Pattani)',
-  swg: 'Schwäbisch',
-  tl: 'Tagalog',
-};
-
-const getLanguageName = (code: string) =>
-  nonIntlNames[code] ?? capitalize(new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code);
-
-export const langs: Lang[] = [
-  ...fileCodes
-    .map((code) => ({
-      name: getLanguageName(convertBCP47(code)),
-      code,
-      rtl: rtlCodes.has(code),
-    }))
-    .sort((a, b) => a.code.localeCompare(b.code)),
-  { name: 'Development (keys only)', code: 'dev' },
-];
-
 /**
- * FL-708 (UI review B4): the languages Frameleaf ships, each in its own name, for the pickers people
- * choose from (setup, the account tool and Settings › Preferences). Every file in `i18n/` still loads
- * (`langs`), so an account already using another language keeps it.
+ * The 11 languages shipped with Frameleaf, each listed in its native name for language pickers
+ * (setup, the account tool, and Settings › Preferences).
  */
 export const SHIPPED_LANGUAGES: readonly { code: string; name: string }[] = [
   { code: 'en', name: 'English' },
@@ -162,17 +21,21 @@ export const SHIPPED_LANGUAGES: readonly { code: string; name: string }[] = [
   { code: 'nb_NO', name: 'Norsk bokmål' },
 ];
 
-/**
- * The language file (as a BCP 47 code) for a saved or browser language: the exact file, else the file
- * for its base language, so a regional tag (`ja-JP`) selects `ja`. Undefined when there is none.
- */
-export const languageCodeFor = (locale?: string) => {
-  if (!locale) {
-    return;
-  }
-  let candidate = convertBCP47(aliases[locale] ?? locale);
+export const convertBCP47 = (code: string) => code.replaceAll('_', '-');
+
+const fileCodes = Object.keys(loaders);
+const fileCodeByLocale = new Map(fileCodes.map((code) => [convertBCP47(code), code]));
+const mergedSet = new Set(merged);
+const shippedNames = new Map(SHIPPED_LANGUAGES.map((entry) => [entry.code, entry.name]));
+
+export const langCodes = fileCodes.map((code) => convertBCP47(code));
+
+const availableLocales = new Set(langCodes);
+
+const matchLocaleTag = (tag: string, available: ReadonlySet<string>): string | undefined => {
+  let candidate = convertBCP47(tag);
   for (;;) {
-    if (langCodes.includes(candidate)) {
+    if (available.has(candidate)) {
       return candidate;
     }
     const separator = candidate.lastIndexOf('-');
@@ -183,17 +46,81 @@ export const languageCodeFor = (locale?: string) => {
   }
 };
 
+export const getFormatter = async () => {
+  let unsubscribe: Unsubscriber | undefined;
+  await new Promise((resolve) => {
+    unsubscribe = locale.subscribe((value) => value && resolve(value));
+  });
+  unsubscribe?.();
+
+  await waitLocale();
+  return get(t);
+};
+
+export const getClosestAvailableLocale = (
+  locales: readonly string[],
+  allLocales: readonly string[],
+): string | undefined => {
+  const available = new Set(allLocales.map((entry) => convertBCP47(entry)));
+  for (const candidate of locales) {
+    if (matchLocaleTag(candidate, available) !== undefined) {
+      return candidate;
+    }
+  }
+};
+
+export const getPreferredLocale = () => getClosestAvailableLocale(navigator.languages, langCodes);
+
+const capitalize = (text: string) =>
+  text
+    .split(' ')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
+const getDisplayName = (code: string) => {
+  const shipped = shippedNames.get(code);
+  if (shipped) {
+    return shipped;
+  }
+  const bcp47 = convertBCP47(code);
+  return capitalize(new Intl.DisplayNames([bcp47], { type: 'language' }).of(bcp47) ?? bcp47);
+};
+
+export const langs: Lang[] = [
+  ...fileCodes
+    .map((code) => ({
+      name: getDisplayName(code),
+      code,
+      rtl: false,
+    }))
+    .sort((a, b) => a.code.localeCompare(b.code)),
+  { name: 'Development (keys only)', code: 'dev', rtl: false },
+];
+
 /**
- * The language picker's choices: the shipped languages, plus each of `current` (BCP 47 codes, such as
- * the saved language and a draft choice) that Frameleaf has a file for but doesn't list, so the picker
- * never shows a blank choice and the saved language stays selectable until a new one is saved.
+ * Resolves a saved or browser language tag to the matching BCP 47 catalogue code:
+ * an exact catalogue match first, then successively shorter BCP 47 prefixes
+ * (for example, `fr-CA` selects `fr` and `pt_BR` selects `pt`). Undefined when none matches.
+ */
+export const languageCodeFor = (locale?: string): string | undefined => {
+  if (!locale) {
+    return;
+  }
+  return matchLocaleTag(locale, availableLocales);
+};
+
+/**
+ * Returns the language picker choices: the shipped languages, plus any additional loaded
+ * catalogue code referenced in `current` (excluding `dev`) without duplicates.
  */
 export const languageChoices = (...current: (string | undefined)[]) => {
   const choices = SHIPPED_LANGUAGES.map((entry) => ({ code: entry.code, name: entry.name }));
-  for (const locale of current) {
-    const code = languageCodeFor(locale);
-    const known = code ? langs.find((entry) => convertBCP47(entry.code) === code) : undefined;
-    if (known && known.code !== 'dev' && choices.every((entry) => entry.code !== known.code)) {
+  const seen = new Set(choices.map((entry) => entry.code));
+  for (const candidate of current) {
+    const matched = languageCodeFor(candidate);
+    const known = matched ? langs.find((entry) => convertBCP47(entry.code) === matched) : undefined;
+    if (known && known.code !== 'dev' && !seen.has(known.code)) {
+      seen.add(known.code);
       choices.push({ code: known.code, name: known.name });
     }
   }
@@ -201,8 +128,8 @@ export const languageChoices = (...current: (string | undefined)[]) => {
 };
 
 /**
- * FL-1797: messages arrive in bundles (web/scripts/message-areas.mjs): `core` at startup, an area's
- * when one of its routes is first opened, each fetched once per language.
+ * Messages arrive in route-area bundles (`web/scripts/message-areas.mjs`): `core` at startup,
+ * and an area bundle when one of its routes is first opened, each fetched once per language.
  */
 const wanted = new Set(['core']);
 const fetched = new Map<string, Promise<void>>();
@@ -216,7 +143,7 @@ const fetchBundle = (code: string, bundle: string) => {
   let pending = fetched.get(key);
   if (!pending) {
     pending = loader().then(({ default: messages }) => addMessages(convertBCP47(code), messages));
-    // A failed fetch is tried again the next time the bundle is asked for.
+    // Clear failed fetches so the next request retries cleanly.
     pending.catch(() => fetched.delete(key));
     fetched.set(key, pending);
   }
@@ -224,28 +151,28 @@ const fetchBundle = (code: string, bundle: string) => {
 };
 
 /**
- * The message files a language reads: its own, and English beside it unless its own bundles
- * already hold English for the keys it lacks. The keys-only development language reads none.
+ * The message files a language reads: its own, plus English when its bundles do not already
+ * inline English fallbacks. The keys-only development language reads none.
  */
 const sourcesFor = (language: string) => {
   if (language === 'dev') {
     return [];
   }
   const available = languageCodeFor(language);
-  const code = fileCodes.find((candidate) => convertBCP47(candidate) === available);
+  const code = available ? fileCodeByLocale.get(available) : undefined;
   if (!code) {
     return ['en'];
   }
-  return code === 'en' || merged.includes(code) ? [code] : [code, 'en'];
+  return code === 'en' || mergedSet.has(code) ? [code] : [code, 'en'];
 };
 
-/** Fetches a bundle for a language (the one in use unless given) and keeps it for later languages. */
+/** Fetches a bundle for a language (active locale by default) and retains it across language switches. */
 export const loadMessages = async (bundle: string, language = get(locale) ?? 'en') => {
   wanted.add(bundle);
   await Promise.all(sourcesFor(language).map((code) => fetchBundle(code, bundle)));
 };
 
-/** The area a route belongs to (SvelteKit's route id), if it has messages beyond `core`. */
+/** The route area a SvelteKit route id belongs to, if it has messages beyond `core`. */
 export const areaForRoute = (routeId: string | null) =>
   routeId
     ? Object.keys(areaRoutes).find((area) =>
@@ -253,7 +180,7 @@ export const areaForRoute = (routeId: string | null) =>
       )
     : undefined;
 
-/** Fetches what a route needs beyond `core`, before the route is drawn. */
+/** Fetches a route's area bundle before rendering, if it needs messages beyond `core`. */
 export const loadRouteMessages = async (routeId: string | null) => {
   const area = areaForRoute(routeId);
   if (area) {
@@ -261,23 +188,20 @@ export const loadRouteMessages = async (routeId: string | null) => {
   }
 };
 
-/** Changes the language, once every bundle already in use is there in the new one. */
+/** Switches the active language after every bundle already in use is loaded for the new language. */
 export const setLanguage = async (language: string) => {
   await Promise.all([...wanted].map((bundle) => loadMessages(bundle, language)));
   await locale.set(convertBCP47(language));
 };
 
-// What to fetch when a page names a key its bundles lack: first the keys no source file names,
-// then every area (the key was placed in the wrong one).
+// Recovery passes for keys missing from the currently loaded bundles: first `rest`, then every area.
 const RECOVERY = [['rest'], Object.keys(areaRoutes)];
 let recovered = 0;
 let recovering = false;
 
 /**
- * svelte-i18n calls this for a key it cannot find. The missing bundles are fetched in the
- * background and the text corrects itself. A pass that fails (offline, or files from a release the
- * tab predates) is tried again on the next miss instead of being used up. A page that only wants
- * to know whether a key exists asks `$json`, which never comes here.
+ * Invoked by svelte-i18n when a key is not in the loaded bundles. Fetches the remaining bundles
+ * in the background so UI text self-repairs; a failed pass is retried on the next miss.
  */
 export const handleMissingMessage = ({ id }: { id: string }) => {
   if (recovering || recovered >= RECOVERY.length) {

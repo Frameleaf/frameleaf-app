@@ -1,4 +1,4 @@
 import { authenticatedPageLoader } from '$lib/utils/page-load';
-import type { LayoutLoad } from './$types';
+import type { LayoutLoad as RouteLoad } from './$types';
 
-export const load = authenticatedPageLoader('shared_links') satisfies LayoutLoad;
+export const load: RouteLoad = authenticatedPageLoader('shared_links');

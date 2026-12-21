@@ -7,239 +7,192 @@ import { ControllerContext, automock, controllerSetup, mockBaseService } from 't
 
 describe(LibraryController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(LibraryService);
-  const scans = automock(LibraryScanService, { args: [{ setContext: () => {} }], strict: false });
+  const libraryService = mockBaseService(LibraryService);
+  const scanService = automock(LibraryScanService, { args: [{ setContext: () => {} }], strict: false });
+  const libraryId = factory.uuid();
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
     ctx = await controllerSetup(LibraryController, [
-      { provide: LibraryService, useValue: service },
-      { provide: LibraryScanService, useValue: scans },
+      { provide: LibraryService, useValue: libraryService },
+      { provide: LibraryScanService, useValue: scanService },
     ]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    scans.resetAllMocks();
+    libraryService.resetAllMocks();
+    scanService.resetAllMocks();
     ctx.reset();
   });
 
-  const id = factory.uuid();
-
   describe('POST /libraries', () => {
-    it('should require an owner id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/libraries').send({});
+    it.each([
+      {
+        label: 'missing ownerId',
+        payload: {},
+        expected: [{ path: ['ownerId'], message: 'Invalid input: expected string, received undefined' }],
+      },
+      {
+        label: 'duplicate importPaths',
+        payload: { ownerId: libraryId, importPaths: ['/path', '/path'] },
+        expected: [{ path: ['importPaths'], message: 'Array must have unique items' }],
+      },
+      {
+        label: 'duplicate exclusionPatterns',
+        payload: { ownerId: libraryId, exclusionPatterns: ['**/Raw/**', '**/Raw/**'] },
+        expected: [{ path: ['exclusionPatterns'], message: 'Array must have unique items' }],
+      },
+    ])('rejects creation payload with $label', async ({ payload, expected }) => {
+      const res = await client().post('/libraries').send(payload);
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['ownerId'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
-      expect(service.create).not.toHaveBeenCalled();
-    });
-
-    it('should reject duplicate import paths', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/libraries')
-        .send({ ownerId: id, importPaths: ['/path', '/path'] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['importPaths'], message: 'Array must have unique items' }]),
-      );
-      expect(service.create).not.toHaveBeenCalled();
-    });
-
-    it('should reject duplicate exclusion patterns', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/libraries')
-        .send({ ownerId: id, exclusionPatterns: ['**/Raw/**', '**/Raw/**'] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['exclusionPatterns'], message: 'Array must have unique items' }]),
-      );
-      expect(service.create).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
+      expect(libraryService.create).not.toHaveBeenCalled();
     });
   });
 
   describe('PUT /libraries/:id', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put('/libraries/invalid')
-        .send({ name: 'New Library Name' });
+    it('rejects a non-UUID path parameter', async () => {
+      const res = await client().put('/libraries/invalid').send({ name: 'New Library Name' });
 
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-      expect(service.update).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(libraryService.update).not.toHaveBeenCalled();
     });
 
-    it('should reject an empty name', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put(`/libraries/${id}`).send({ name: '' });
+    it.each([
+      {
+        label: 'empty library name',
+        payload: { name: '' },
+        expected: [{ path: ['name'], message: 'Too small: expected string to have >=1 characters' }],
+      },
+      {
+        label: 'empty importPath item',
+        payload: { importPaths: [''] },
+        expected: [{ path: ['importPaths'], message: 'Array items must not be empty' }],
+      },
+      {
+        label: 'duplicate importPaths',
+        payload: { importPaths: ['/path', '/path'] },
+        expected: [{ path: ['importPaths'], message: 'Array must have unique items' }],
+      },
+      {
+        label: 'empty exclusionPattern item',
+        payload: { exclusionPatterns: [''] },
+        expected: [{ path: ['exclusionPatterns'], message: 'Array items must not be empty' }],
+      },
+      {
+        label: 'duplicate exclusionPatterns',
+        payload: { exclusionPatterns: ['**/*.jpg', '**/*.jpg'] },
+        expected: [{ path: ['exclusionPatterns'], message: 'Array must have unique items' }],
+      },
+    ])('rejects update payload with $label', async ({ payload, expected }) => {
+      const res = await client().put(`/libraries/${libraryId}`).send(payload);
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['name'], message: 'Too small: expected string to have >=1 characters' },
-        ]),
-      );
-      expect(service.update).not.toHaveBeenCalled();
-    });
-
-    it('should reject an empty import path', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/libraries/${id}`)
-        .send({ importPaths: [''] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['importPaths'], message: 'Array items must not be empty' }]),
-      );
-      expect(service.update).not.toHaveBeenCalled();
-    });
-
-    it('should reject duplicate import paths', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/libraries/${id}`)
-        .send({ importPaths: ['/path', '/path'] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['importPaths'], message: 'Array must have unique items' }]),
-      );
-      expect(service.update).not.toHaveBeenCalled();
-    });
-
-    it('should reject an empty exclusion pattern', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/libraries/${id}`)
-        .send({ exclusionPatterns: [''] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['exclusionPatterns'], message: 'Array items must not be empty' }]),
-      );
-      expect(service.update).not.toHaveBeenCalled();
-    });
-
-    it('should reject duplicate exclusion patterns', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/libraries/${id}`)
-        .send({ exclusionPatterns: ['**/*.jpg', '**/*.jpg'] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['exclusionPatterns'], message: 'Array must have unique items' }]),
-      );
-      expect(service.update).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
+      expect(libraryService.update).not.toHaveBeenCalled();
     });
   });
 
   describe('POST /libraries/:id/validate', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/libraries/invalid/validate').send({});
+    it('rejects a non-UUID library id', async () => {
+      const res = await client().post('/libraries/invalid/validate').send({});
 
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-      expect(service.validate).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(libraryService.validate).not.toHaveBeenCalled();
     });
 
-    it('should not require import paths', async () => {
-      service.validate.mockResolvedValue({ importPaths: [] });
+    it('accepts an empty validation body without importPaths', async () => {
+      libraryService.validate.mockResolvedValue({ importPaths: [] });
 
-      const { status } = await request(ctx.getHttpServer()).post(`/libraries/${id}/validate`).send({});
+      const res = await client().post(`/libraries/${libraryId}/validate`).send({});
 
-      expect(status).toBe(200);
-      expect(service.validate).toHaveBeenCalledWith(id, {});
-    });
-  });
-
-  describe('GET /libraries/:id/statistics', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/libraries/invalid/statistics');
-
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-      expect(service.getStatistics).not.toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(libraryService.validate).toHaveBeenCalledWith(libraryId, {});
     });
   });
 
-  describe('POST /libraries/:id/scan', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/libraries/invalid/scan');
+  describe('UUID path validation on single-library routes', () => {
+    it('rejects non-UUID on GET /libraries/:id/statistics', async () => {
+      const res = await client().get('/libraries/invalid/statistics');
 
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-      expect(scans.queueManual).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(libraryService.getStatistics).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-UUID on POST /libraries/:id/scan', async () => {
+      const res = await client().post('/libraries/invalid/scan');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(scanService.queueManual).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-UUID on DELETE /libraries/:id', async () => {
+      const res = await client().delete('/libraries/invalid');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(libraryService.delete).not.toHaveBeenCalled();
     });
   });
 
-  describe('DELETE /libraries/:id', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).delete('/libraries/invalid');
+  describe('scan cancellation, removal review, and managed uploads', () => {
+    it('rejects non-UUID id on DELETE /libraries/:id/scan', async () => {
+      const res = await client().delete('/libraries/invalid/scan');
 
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-      expect(service.delete).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('DELETE /libraries/:id/scan (FL-78)', () => {
-    it('should require a valid uuid', async () => {
-      const { status } = await request(ctx.getHttpServer()).delete('/libraries/invalid/scan');
-
-      expect(status).toBe(400);
-      expect(scans.cancel).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(scanService.cancel).not.toHaveBeenCalled();
     });
 
-    it('should cancel the library scan', async () => {
-      scans.cancel.mockResolvedValue();
-      const { status } = await request(ctx.getHttpServer()).delete(`/libraries/${id}/scan`);
+    it('cancels an active scan and returns 204', async () => {
+      scanService.cancel.mockResolvedValue();
 
-      expect(status).toBe(204);
-      expect(scans.cancel.mock.calls[0][1]).toBe(id);
-    });
-  });
+      const res = await client().delete(`/libraries/${libraryId}/scan`);
 
-  describe('GET /libraries/:id/removal (FL-78)', () => {
-    it('adds whether a scan is running to the review', async () => {
-      service.getRemovalReview.mockResolvedValue({ libraryId: id, scanActive: false } as never);
-      scans.isActive.mockResolvedValue(true);
-
-      const { status, body } = await request(ctx.getHttpServer()).get(`/libraries/${id}/removal`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual(expect.objectContaining({ libraryId: id, scanActive: true }));
-    });
-  });
-
-  describe('POST /libraries/:id/removal (FL-78)', () => {
-    it('requires the review token and the typed name', async () => {
-      const { status } = await request(ctx.getHttpServer()).post(`/libraries/${id}/removal`).send({});
-
-      expect(status).toBe(400);
-      expect(service.remove).not.toHaveBeenCalled();
+      expect(res.status).toBe(204);
+      expect(scanService.cancel.mock.calls[0][1]).toBe(libraryId);
     });
 
-    it('passes a complete confirmation on', async () => {
-      service.remove.mockResolvedValue();
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/libraries/${id}/removal`)
-        .send({ reviewToken: 'token', confirmName: 'Archive' });
+    it('overlays live scan activity status onto GET /libraries/:id/removal', async () => {
+      libraryService.getRemovalReview.mockResolvedValue({ libraryId, scanActive: false } as never);
+      scanService.isActive.mockResolvedValue(true);
 
-      expect(status).toBe(204);
-      expect(service.remove.mock.calls[0].slice(1)).toEqual([id, { reviewToken: 'token', confirmName: 'Archive' }]);
+      const res = await client().get(`/libraries/${libraryId}/removal`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ libraryId, scanActive: true }));
     });
-  });
 
-  describe('GET /libraries/managed-uploads (FL-78)', () => {
-    it('is not mistaken for a library id', async () => {
-      service.getManagedUploads.mockResolvedValue([]);
-      const { status } = await request(ctx.getHttpServer()).get('/libraries/managed-uploads');
+    it('requires reviewToken and confirmName on POST /libraries/:id/removal', async () => {
+      const res = await client().post(`/libraries/${libraryId}/removal`).send({});
 
-      expect(status).toBe(200);
-      expect(service.getManagedUploads).toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(libraryService.remove).not.toHaveBeenCalled();
+    });
+
+    it('forwards complete removal confirmation and returns 204', async () => {
+      libraryService.remove.mockResolvedValue();
+      const confirmation = { reviewToken: 'token', confirmName: 'Archive' };
+
+      const res = await client().post(`/libraries/${libraryId}/removal`).send(confirmation);
+
+      expect(res.status).toBe(204);
+      expect(libraryService.remove.mock.calls[0].slice(1)).toEqual([libraryId, confirmation]);
+    });
+
+    it('routes GET /libraries/managed-uploads ahead of :id lookup', async () => {
+      libraryService.getManagedUploads.mockResolvedValue([]);
+
+      const res = await client().get('/libraries/managed-uploads');
+
+      expect(res.status).toBe(200);
+      expect(libraryService.getManagedUploads).toHaveBeenCalled();
     });
   });
 });

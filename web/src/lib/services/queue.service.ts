@@ -2,50 +2,46 @@ import {
   emptyQueue,
   getQueue,
   QueueCommand,
+  retryFailedQueueJobs,
   runQueueCommandLegacy,
   updateQueue,
   type QueueResponseDto,
-  retryFailedQueueJobs,
 } from '@frameleaf/sdk';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
-/*
- * Queue commands (FL-71). The Job manager (`JobsManager.svelte`) sends every one of them through
- * its review, including from the command palette; these only talk to the server and announce the
- * queue's new state.
- */
+type QueueTarget = Pick<QueueResponseDto, 'name'>;
 
-export const handlePauseQueue = async (queue: Pick<QueueResponseDto, 'name'>) => {
-  const response = await updateQueue({ name: queue.name, queueUpdateDto: { isPaused: true } });
-  eventManager.emit('QueueUpdate', response);
+const setQueuePauseState = async ({ name }: QueueTarget, isPaused: boolean): Promise<void> => {
+  const updated = await updateQueue({ name, queueUpdateDto: { isPaused } });
+  eventManager.emit('QueueUpdate', updated);
 };
 
-export const handleResumeQueue = async (queue: Pick<QueueResponseDto, 'name'>) => {
-  const response = await updateQueue({ name: queue.name, queueUpdateDto: { isPaused: false } });
-  eventManager.emit('QueueUpdate', response);
+const mutateAndRefreshQueue = async (
+  { name }: QueueTarget,
+  mutation: (queueName: QueueResponseDto['name']) => Promise<unknown>,
+): Promise<void> => {
+  await mutation(name);
+  const refreshed = await getQueue({ name });
+  eventManager.emit('QueueUpdate', refreshed);
 };
 
-/** Removes the queue's waiting jobs; active, delayed and failed jobs remain. */
-export const handleClearWaitingJobs = async (queue: Pick<QueueResponseDto, 'name'>) => {
-  await emptyQueue({ name: queue.name, queueDeleteDto: { failed: false } });
-  eventManager.emit('QueueUpdate', await getQueue({ name: queue.name }));
-};
+export const handlePauseQueue = (queue: QueueTarget): Promise<void> => setQueuePauseState(queue, true);
 
-/**
- * Removes the queue's failed job records (at most 1,000 per request); waiting, delayed and active
- * jobs remain. Only the queue command clears failed jobs alone: `emptyQueue` with `failed` also
- * drains the waiting jobs.
- */
-export const handleClearFailedJobs = async (queue: Pick<QueueResponseDto, 'name'>) => {
-  await runQueueCommandLegacy({
-    name: queue.name,
-    queueCommandDto: { command: QueueCommand.ClearFailed, force: false },
-  });
-  eventManager.emit('QueueUpdate', await getQueue({ name: queue.name }));
-};
+export const handleResumeQueue = (queue: QueueTarget): Promise<void> => setQueuePauseState(queue, false);
 
-/** FL-71 "Retry failed" (`JobsManager.jsx` 715-727): every failed job goes back in the queue. */
-export const handleRetryFailedJobs = async (queue: Pick<QueueResponseDto, 'name'>) => {
-  await retryFailedQueueJobs({ name: queue.name });
-  eventManager.emit('QueueUpdate', await getQueue({ name: queue.name }));
-};
+/** Drain waiting jobs while leaving active, delayed, and failed entries untouched. */
+export const handleClearWaitingJobs = (queue: QueueTarget): Promise<void> =>
+  mutateAndRefreshQueue(queue, (name) => emptyQueue({ name, queueDeleteDto: { failed: false } }));
+
+/** Clear failed job records without draining waiting, delayed, or active jobs. */
+export const handleClearFailedJobs = (queue: QueueTarget): Promise<void> =>
+  mutateAndRefreshQueue(queue, (name) =>
+    runQueueCommandLegacy({
+      name,
+      queueCommandDto: { command: QueueCommand.ClearFailed, force: false },
+    }),
+  );
+
+/** Re-enqueue all failed jobs in the specified queue. */
+export const handleRetryFailedJobs = (queue: QueueTarget): Promise<void> =>
+  mutateAndRefreshQueue(queue, (name) => retryFailedQueueJobs({ name }));

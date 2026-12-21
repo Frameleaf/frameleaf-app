@@ -1,29 +1,39 @@
-# Docker Help
+# Common Docker Commands
 
-## Containers
+Quick reference for inspecting containers, opening interactive shells, and reading service logs in a Docker deployment of Frameleaf.
+
+## Listing containers
 
 ```bash
-docker ps                         # see a list of running containers
-docker ps -a                      # see a list of running and stopped containers
+# Show active containers
+docker ps
+
+# Show all containers, including stopped ones
+docker ps -a
 ```
 
-## Attach to a Container
+## Opening a shell inside a container
 
 ```bash
-docker exec -it <id or name> <command>          # attach to a container with a command
+# Generic syntax
+docker exec -it <container-id-or-name> <command>
+
+# Frameleaf service containers
 docker exec -it frameleaf_server bash
 docker exec -it frameleaf_machine_learning bash
 ```
 
-## Logs
+## Reading container logs
 
 ```bash
-docker logs <id or name>          # see the logs for a specific container (by id or name)
+# Print logs for any container
+docker logs <container-id-or-name>
 
+# Frameleaf service logs
 docker logs frameleaf_server
 docker logs frameleaf_machine_learning
 ```
 
-:::tip Follow a log
-Adding `--follow` to a `docker logs <id or name>` command will stream new logs, instead of immediately exiting, which is often useful for debugging.
+:::tip[Streaming live logs]
+Pass `--follow` (for example, `docker logs --follow frameleaf_server`) to watch log output in real time while troubleshooting.
 :::

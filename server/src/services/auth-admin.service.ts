@@ -2,30 +2,36 @@ import { Injectable } from '@nestjs/common';
 import type { AuthDto, OAuthCheckDto, OAuthCheckResponseDto } from 'src/dtos/auth.dto.js';
 import { BaseService } from 'src/services/base.service.js';
 
+const formatFailureMessage = (error: unknown): string => {
+  const root = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+  return root instanceof Error ? root.message : String(root);
+};
+
 @Injectable()
 export class AuthAdminService extends BaseService {
-  async unlinkAll(_auth: AuthDto) {
+  async unlinkAll(_auth: AuthDto): Promise<void> {
     await this.userRepository.updateAll({ oauthId: null });
   }
 
   /**
-   * FL-367: "Check" on Sign-in methods. Asks the provider for its discovery document with the
-   * details typed so far (the saved secret when none is typed) and says what it found.
+   * Probes the OAuth discovery endpoint using the submitted provider fields, falling back to
+   * persisted credentials when omitted.
    */
   async checkOAuthProvider(dto: OAuthCheckDto): Promise<OAuthCheckResponseDto> {
-    const { oauth } = await this.getConfig({ withCache: false });
+    const { oauth: savedConfig } = await this.getConfig({ withCache: false });
+    const candidateConfig = {
+      ...savedConfig,
+      issuerUrl: dto.issuerUrl,
+      clientId: dto.clientId,
+      clientSecret: dto.clientSecret || savedConfig.clientSecret,
+      allowInsecureRequests: dto.allowInsecureRequests ?? savedConfig.allowInsecureRequests,
+    };
+
     try {
-      const { issuer } = await this.oauthRepository.check({
-        ...oauth,
-        issuerUrl: dto.issuerUrl,
-        clientId: dto.clientId,
-        clientSecret: dto.clientSecret || oauth.clientSecret,
-        allowInsecureRequests: dto.allowInsecureRequests ?? oauth.allowInsecureRequests,
-      });
-      return { ok: true, issuer, error: null };
+      const discovery = await this.oauthRepository.check(candidateConfig);
+      return { ok: true, issuer: discovery.issuer, error: null };
     } catch (error) {
-      const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-      return { ok: false, issuer: null, error: cause instanceof Error ? cause.message : String(cause) };
+      return { ok: false, issuer: null, error: formatFailureMessage(error) };
     }
   }
 }

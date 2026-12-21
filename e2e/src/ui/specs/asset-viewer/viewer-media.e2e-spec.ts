@@ -274,7 +274,7 @@ test.describe('viewer media sources', () => {
       await page.goto(`/photos/${fixture.primaryAsset.id}`);
       await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
       await expect.poll(() => socket.connected()).toBe(1);
-      await page.locator('#immich-asset-viewer').focus();
+      await page.locator('#frameleaf-asset-viewer').focus();
       await page.keyboard.press('s');
       await expect(page.getByTestId('viewer-footer').getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
 

@@ -550,7 +550,6 @@ WHERE
   AND (
     a.id = t.id
     OR f_unaccent (a."originalFileName") ILIKE ANY ($8::text[])
-    -- the same instant can fall on another local day in each file's own time zone: two days either way
     OR (
       (
         date_trunc('MONTH', a."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'

@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 const spec = JSON.parse(
   readFileSync(
-    new URL("../../../open-api/immich-openapi-specs.json", import.meta.url),
+    new URL("../../../open-api/frameleaf-openapi.json", import.meta.url),
   ),
 );
 const client = readFileSync(
-  new URL("../src/fetch-client.ts", import.meta.url),
+  new URL("../src/generated/enums.ts", import.meta.url),
   "utf8",
 );
 test("photo source schemas use named enums without renumbering existing client exports", () => {

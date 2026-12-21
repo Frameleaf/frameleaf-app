@@ -16,4 +16,4 @@ where
 
 -- SyncCheckpointRepository.getNow
 select
-  immich_uuid_v7 (now() - interval '1 millisecond') as "nowId"
+  uuidv7(interval '-1 millisecond') as "nowId"

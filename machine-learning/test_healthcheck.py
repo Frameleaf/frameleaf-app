@@ -54,18 +54,18 @@ def test_healthcheck_uses_only_stdlib_imports() -> None:
     assert non_stdlib == set(), f"healthcheck.py must not depend on third-party packages: {sorted(non_stdlib)}"
 
 
-def test_build_ping_url_env_aliases_and_ipv6() -> None:
+def test_build_ping_url_env_and_ipv6() -> None:
     healthcheck = _load_healthcheck_module()
     assert healthcheck.build_ping_url({}) == "http://localhost:3003/ping"
     assert healthcheck.build_ping_url({"FRAMELEAF_HOST": "0.0.0.0", "FRAMELEAF_PORT": "3010"}) == (
         "http://localhost:3010/ping"
     )
-    assert healthcheck.build_ping_url({"IMMICH_HOST": "127.0.0.1", "IMMICH_PORT": "3004"}) == (
+    assert healthcheck.build_ping_url({"FRAMELEAF_HOST": "127.0.0.1", "FRAMELEAF_PORT": "3004"}) == (
         "http://127.0.0.1:3004/ping"
     )
-    assert healthcheck.build_ping_url(
-        {"FRAMELEAF_HOST": "::1", "IMMICH_HOST": "127.0.0.1", "FRAMELEAF_PORT": "3005", "IMMICH_PORT": "3004"}
-    ) == "http://[::1]:3005/ping"
+    assert healthcheck.build_ping_url({"FRAMELEAF_HOST": "::1", "FRAMELEAF_PORT": "3005"}) == (
+        "http://[::1]:3005/ping"
+    )
 
 
 def test_healthcheck_succeeds_without_site_packages_and_ignores_proxy() -> None:
@@ -78,30 +78,6 @@ def test_healthcheck_succeeds_without_site_packages_and_ignores_proxy() -> None:
             "HTTP_PROXY": "http://127.0.0.1:1",
             "http_proxy": "http://127.0.0.1:1",
         }
-        result = subprocess.run(
-            [sys.executable, "-S", str(HEALTHCHECK_SCRIPT)],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert result.returncode == 0, result.stderr
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
-def test_healthcheck_supports_deprecated_immich_env_aliases() -> None:
-    server, thread = _start_ping_server(200)
-    try:
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if k not in {"FRAMELEAF_HOST", "FRAMELEAF_PORT", "IMMICH_HOST", "IMMICH_PORT"}
-        }
-        env["IMMICH_HOST"] = "127.0.0.1"
-        env["IMMICH_PORT"] = str(server.server_port)
         result = subprocess.run(
             [sys.executable, "-S", str(HEALTHCHECK_SCRIPT)],
             env=env,

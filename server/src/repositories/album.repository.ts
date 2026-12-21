@@ -69,35 +69,8 @@ import {
 } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 
-// shortcut: hierarchy edits serialize across users; shard this lock if measured contention warrants it.
-export const lockAlbumHierarchy = async (
-  db: Kysely<DB>,
-  { shared = false, failIfBusy = false }: { shared?: boolean; failIfBusy?: boolean } = {},
-) => {
-  const fn = `pg_${failIfBusy ? 'try_' : ''}advisory_xact_lock${shared ? '_shared' : ''}`;
-  const { rows } = await sql<{
-    acquired: boolean;
-  }>`SELECT ${sql.raw(fn)}(hashtextextended('frameleaf:album-hierarchy', 0)) AS acquired`.execute(db);
-  // Publication already owns user/resource locks. Never wait behind a hierarchy writer that may need them.
-  if (failIfBusy && !rows[0]?.acquired) throw new ConflictException('Album hierarchy is changing; retry the operation');
-};
-
-export const assertAlbumDepth = async (db: Kysely<DB>, parentId: string | null | undefined, height: number) => {
-  if (!parentId) return;
-  const parent = await db
-    .selectFrom('album')
-    .select('id')
-    .where('id', '=', parentId)
-    .where('deletedAt', 'is', null)
-    .executeTakeFirst();
-  if (!parent) throw new BadRequestException('Parent album no longer exists');
-  const ancestors = await db
-    .selectFrom('album_closure')
-    .select(({ fn }) => fn.countAll<string>().as('depth'))
-    .where('id_descendant', '=', parentId)
-    .executeTakeFirstOrThrow();
-  if (Number(ancestors.depth) + height > 32) throw new BadRequestException('Albums may nest at most 32 levels deep');
-};
+const MAX_ALBUM_NESTING_DEPTH = 32;
+const FOLDER_VERSION_BATCH_SIZE = 1000;
 
 export interface AlbumAssetCount {
   albumId: string;
@@ -107,20 +80,70 @@ export interface AlbumAssetCount {
   endDate: Date | null;
   lastModifiedAssetTimestamp: Date | null;
 }
-/**
- * Privacy options for an album read: the hidden-content (sensitive) filter and, for an elevated
- * session, the viewer as `lockedOwnerId` so their own Locked media is included. See `withAlbumVisibility`.
- */
+
 export type AlbumReadOptions = HiddenContentQueryOptions & LockedVisibilityOptions;
 
-/**
- * Which albums a cover sweep looks at: the given albums, or every album a person owns or is a member
- * of (an owner has an `album_user` row too). Left out, every album on the server.
- */
-/** Album ids, everything one person can see, or (FL-1791) every album holding one of these items. */
 export type AlbumCoverScope = string[] | { userId: string } | { assetIds: string[] };
 
-const inCoverScope = (eb: ExpressionBuilder<DB, 'album'>, scope: AlbumCoverScope) => {
+export interface AlbumInfoOptions extends AlbumReadOptions {
+  withAssets: boolean;
+}
+
+export type DirectoryItem = {
+  libraryScope?: LibraryScope;
+  role?: AlbumUserRole;
+  id: string;
+  kind: string;
+  parentId: string | null;
+};
+
+export type AlbumDeletion = {
+  access: SubAlbumAccessChange[];
+  childIds: string[];
+};
+
+export const lockAlbumHierarchy = async (
+  db: Kysely<DB>,
+  { shared = false, failIfBusy = false }: { shared?: boolean; failIfBusy?: boolean } = {},
+) => {
+  const lockFn = `pg_${failIfBusy ? 'try_' : ''}advisory_xact_lock${shared ? '_shared' : ''}`;
+  const { rows } = await sql<{ acquired: boolean }>`
+    SELECT ${sql.raw(lockFn)}(hashtextextended('frameleaf:album-hierarchy', 0)) AS acquired
+  `.execute(db);
+
+  if (failIfBusy && !rows[0]?.acquired) {
+    throw new ConflictException('Album hierarchy is changing; retry the operation');
+  }
+};
+
+export const assertAlbumDepth = async (db: Kysely<DB>, parentId: string | null | undefined, height: number) => {
+  if (!parentId) {
+    return;
+  }
+
+  const parentRow = await db
+    .selectFrom('album')
+    .select('id')
+    .where('id', '=', parentId)
+    .where('deletedAt', 'is', null)
+    .executeTakeFirst();
+
+  if (!parentRow) {
+    throw new BadRequestException('Parent album no longer exists');
+  }
+
+  const { depth } = await db
+    .selectFrom('album_closure')
+    .select(({ fn }) => fn.countAll<string>().as('depth'))
+    .where('id_descendant', '=', parentId)
+    .executeTakeFirstOrThrow();
+
+  if (Number(depth) + height > MAX_ALBUM_NESTING_DEPTH) {
+    throw new BadRequestException('Albums may nest at most 32 levels deep');
+  }
+};
+
+const matchesCoverScope = (eb: ExpressionBuilder<DB, 'album'>, scope: AlbumCoverScope) => {
   if (Array.isArray(scope)) {
     return eb.or([
       eb('album.id', '=', anyUuid(scope)),
@@ -134,64 +157,75 @@ const inCoverScope = (eb: ExpressionBuilder<DB, 'album'>, scope: AlbumCoverScope
       ),
     ]);
   }
-  return 'assetIds' in scope
-    ? eb.or([
-        eb(
-          'album.id',
-          'in',
-          eb
-            .selectFrom('album_asset')
-            .select('album_asset.albumId')
-            .where('album_asset.assetId', '=', anyUuid(scope.assetIds)),
-        ),
-        eb(
-          'album.id',
-          'in',
-          eb
-            .selectFrom('album_asset')
-            .innerJoin('album_closure', 'album_closure.id_descendant', 'album_asset.albumId')
-            .select('album_closure.id_ancestor')
-            .where('album_asset.assetId', '=', anyUuid(scope.assetIds)),
-        ),
-      ])
-    : eb(
+
+  if ('assetIds' in scope) {
+    return eb.or([
+      eb(
         'album.id',
         'in',
-        eb.selectFrom('album_user').select('album_user.albumId').where('album_user.userId', '=', scope.userId),
-      );
+        eb
+          .selectFrom('album_asset')
+          .select('album_asset.albumId')
+          .where('album_asset.assetId', '=', anyUuid(scope.assetIds)),
+      ),
+      eb(
+        'album.id',
+        'in',
+        eb
+          .selectFrom('album_asset')
+          .innerJoin('album_closure', 'album_closure.id_descendant', 'album_asset.albumId')
+          .select('album_closure.id_ancestor')
+          .where('album_asset.assetId', '=', anyUuid(scope.assetIds)),
+      ),
+    ]);
+  }
+
+  return eb(
+    'album.id',
+    'in',
+    eb.selectFrom('album_user').select('album_user.albumId').where('album_user.userId', '=', scope.userId),
+  );
 };
-const isEmptyCoverScope = (scope?: AlbumCoverScope) =>
-  Array.isArray(scope) ? scope.length === 0 : !!scope && 'assetIds' in scope && scope.assetIds.length === 0;
-export interface AlbumInfoOptions extends AlbumReadOptions {
-  withAssets: boolean;
-}
-const withAlbumUsers = (authUserId?: string) => (eb: ExpressionBuilder<DB, 'album'>) =>
+
+const hasEmptyCoverScope = (scope?: AlbumCoverScope): boolean => {
+  if (!scope) {
+    return false;
+  }
+  if (Array.isArray(scope)) {
+    return scope.length === 0;
+  }
+  return 'assetIds' in scope && scope.assetIds.length === 0;
+};
+
+const selectAlbumUsers = (viewerId?: string) => (eb: ExpressionBuilder<DB, 'album'>) =>
   jsonArrayFrom(
     eb
       .selectFrom('album_user')
       .innerJoin('user', 'user.id', 'album_user.userId')
       .whereRef('album_user.albumId', '=', 'album.id')
       .select('album_user.role')
-      .select((eb) => jsonObjectFrom(eb.selectFrom(dummy).select(columns.user)).$notNull().as('user'))
+      .select((inner) => jsonObjectFrom(inner.selectFrom(dummy).select(columns.user)).$notNull().as('user'))
       .orderBy('album_user.role')
-      .$if(!!authUserId, (qb) => qb.orderBy((eb) => eb('album_user.userId', '=', authUserId!), 'desc'))
+      .$if(Boolean(viewerId), (qb) => qb.orderBy((inner) => inner('album_user.userId', '=', viewerId!), 'desc'))
       .orderBy('user.name', 'asc'),
   )
     .$notNull()
     .as('albumUsers');
-const withSharedLink = (eb: ExpressionBuilder<DB, 'album'>) =>
+
+const selectAlbumSharedLinks = (eb: ExpressionBuilder<DB, 'album'>) =>
   jsonArrayFrom(
     eb.selectFrom('shared_link').selectAll('shared_link').whereRef('shared_link.albumId', '=', 'album.id'),
   ).as('sharedLinks');
-const withAssets = (options: AlbumInfoOptions) => (eb: ExpressionBuilder<DB, 'album'>) => {
-  return eb
-    .selectFrom((eb) =>
-      eb
+
+const selectAlbumAssets = (options: AlbumInfoOptions) => (eb: ExpressionBuilder<DB, 'album'>) =>
+  eb
+    .selectFrom((inner) =>
+      inner
         .selectFrom('asset')
         .selectAll('asset')
         .leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
-        .select((eb) =>
-          eb.table('asset_exif').$castTo<ShallowDehydrateObject<Selectable<AssetExifTable>>>().as('exifInfo'),
+        .select((exifEb) =>
+          exifEb.table('asset_exif').$castTo<ShallowDehydrateObject<Selectable<AssetExifTable>>>().as('exifInfo'),
         )
         .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
         .whereRef('album_asset.albumId', '=', 'album.id')
@@ -201,10 +235,10 @@ const withAssets = (options: AlbumInfoOptions) => (eb: ExpressionBuilder<DB, 'al
         .orderBy('asset.fileCreatedAt', 'desc')
         .as('asset'),
     )
-    .select((eb) => eb.fn.jsonAgg('asset').as('assets'))
+    .select((inner) => inner.fn.jsonAgg('asset').as('assets'))
     .as('assets');
-};
-const isAlbumOwned = (ownerId: string) => (eb: ExpressionBuilder<DB, 'album'>) =>
+
+const ownedByUser = (ownerId: string) => (eb: ExpressionBuilder<DB, 'album'>) =>
   eb.exists(
     eb
       .selectFrom('album_user')
@@ -212,40 +246,49 @@ const isAlbumOwned = (ownerId: string) => (eb: ExpressionBuilder<DB, 'album'>) =
       .where('album_user.role', '=', AlbumUserRole.Owner)
       .where('album_user.userId', '=', ownerId),
   );
-/** One album as a person's directory sees it, for checking a custom order (FL-52). */
-export type DirectoryItem = {
-  libraryScope?: LibraryScope;
-  role?: AlbumUserRole;
-  id: string;
-  kind: string;
-  parentId: string | null;
+
+const albumHasExternalShare = (eb: ExpressionBuilder<DB, 'album' | 'album_user'>) =>
+  eb.or([
+    eb.exists(
+      eb
+        .selectFrom('album_user as au')
+        .whereRef('au.albumId', '=', 'album.id')
+        .where('au.role', '!=', sql.lit(AlbumUserRole.Owner)),
+    ),
+    eb.exists(eb.selectFrom('shared_link').whereRef('shared_link.albumId', '=', 'album.id')),
+  ]);
+
+const compareDisplayOrder = (
+  left: Pick<MapAlbumDto, 'sortOrder' | 'createdAt'>,
+  right: Pick<MapAlbumDto, 'sortOrder' | 'createdAt'>,
+): number => {
+  if (left.sortOrder === null && right.sortOrder !== null) {
+    return 1;
+  }
+  if (left.sortOrder !== null && right.sortOrder === null) {
+    return -1;
+  }
+  return (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || right.createdAt.getTime() - left.createdAt.getTime();
 };
-/** What deleting an album changed: the sub-album access to announce, and the albums that moved up out of it. */
-export type AlbumDeletion = { access: SubAlbumAccessChange[]; childIds: string[] };
 
 @Injectable()
 export class AlbumRepository {
   private readonly smartAlbums: SmartAlbumRepository;
-  /** FL-1092 / FL-1093: photos that look like they belong to an album's trip. */
   readonly suggestions: AlbumSuggestionRepository;
-  /** FL-869 / FL-881: custom photo order and text cards. */
   readonly order: AlbumOrderRepository;
-  constructor(
-    @InjectKysely()
-    private db: Kysely<DB>,
-  ) {
+
+  constructor(@InjectKysely() private db: Kysely<DB>) {
     this.db = publicationDatabase(this.db);
     this.smartAlbums = new SmartAlbumRepository(this.db);
     this.suggestions = new AlbumSuggestionRepository(this.db);
     this.order = new AlbumOrderRepository(this.db);
   }
 
-  /** Serialize album membership decisions with source sync, while preserving transaction ownership. */
   async withMembershipWrite<T>(
     albumIds: string[],
     write: (tx: Kysely<DB>, album: AlbumRepository) => Promise<T>,
   ): Promise<T> {
-    const execute = async (tx: Kysely<DB>) => {
+    const run = async (tx: Kysely<DB>) => {
       if (albumIds.length > 0) {
         await tx
           .selectFrom('album')
@@ -257,37 +300,37 @@ export class AlbumRepository {
       }
       return write(tx, new AlbumRepository(tx));
     };
-    return this.db.isTransaction ? execute(this.db) : this.db.transaction().execute(execute);
+
+    return this.db.isTransaction ? run(this.db) : this.db.transaction().execute(run);
   }
 
   @GenerateSql({ params: [DummyValue.UUID, { withAssets: true }, DummyValue.UUID] })
   async getById(id: string, options: AlbumInfoOptions, authUserId?: string) {
-    const row = await this.db
+    const album = await this.db
       .with('album_user', (qb) => qb.selectFrom('album_user').selectAll().where('album_user.albumId', '=', id))
       .selectFrom('album')
       .selectAll('album')
       .where('album.id', '=', id)
       .where('album.deletedAt', 'is', null)
-      .select(withAlbumUsers(authUserId))
-      .select(withSharedLink)
-      .$if(options.withAssets, (eb) => eb.select(withAssets(options)))
-      .$narrowType<{
-        assets: NotNull;
-      }>()
+      .select(selectAlbumUsers(authUserId))
+      .select(selectAlbumSharedLinks)
+      .$if(options.withAssets, (qb) => qb.select(selectAlbumAssets(options)))
+      .$narrowType<{ assets: NotNull }>()
       .executeTakeFirst();
-    if (!row) {
-      return;
-    }
-    return row;
+
+    return album ?? undefined;
   }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, { excludeNsfw: true }] })
   async getByAssetId(ownerId: string, assetId: string, options: HiddenContentQueryOptions = {}) {
-    const rows = await this.db
+    return this.db
       .selectFrom('album')
       .selectAll('album')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
       .$call((qb) =>
-        qb.innerJoin('asset', 'asset.id', 'album_asset.assetId').$call((qb) => withHiddenContentFilter(qb, options)),
+        qb
+          .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+          .$call((inner) => withHiddenContentFilter(inner, options)),
       )
       .where((eb) =>
         eb.exists(
@@ -299,18 +342,19 @@ export class AlbumRepository {
       )
       .where('album_asset.assetId', '=', assetId)
       .where('album.deletedAt', 'is', null)
-      .select(withAlbumUsers(ownerId))
+      .select(selectAlbumUsers(ownerId))
       .orderBy('album.createdAt', 'desc')
       .execute();
-    return rows;
   }
+
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   @ChunkedSet({ paramIndex: 1 })
   async getByAssetIds(ownerId: string, assetIds: string[]): Promise<Map<string, string[]>> {
     if (assetIds.length === 0) {
       return new Map();
     }
-    const results = await this.db
+
+    const rows = await this.db
       .selectFrom('album')
       .select('album.id')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
@@ -326,77 +370,70 @@ export class AlbumRepository {
       .where('album.deletedAt', 'is', null)
       .select('album_asset.assetId')
       .execute();
-    // Group by assetId
-    const map = new Map<string, string[]>();
-    for (const row of results) {
-      const existing = map.get(row.assetId) ?? [];
-      existing.push(row.id);
-      map.set(row.assetId, existing);
+
+    const albumsByAsset = new Map<string, string[]>();
+    for (const row of rows) {
+      const list = albumsByAsset.get(row.assetId);
+      if (list) {
+        list.push(row.id);
+      } else {
+        albumsByAsset.set(row.assetId, [row.id]);
+      }
     }
-    return map;
+    return albumsByAsset;
   }
+
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @ChunkedArray()
   async getMetadataForIds(ids: string[], options: AlbumReadOptions = {}): Promise<AlbumAssetCount[]> {
-    // Guard against running invalid query when ids list is empty.
     if (ids.length === 0) {
       return [];
     }
-    return (
-      this.db
-        .selectFrom('asset')
-        .$call((qb) => withAlbumVisibility(qb, options.lockedOwnerId))
-        .$call((qb) => withHiddenContentFilter(qb, options))
-        .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
-        .select('album_asset.albumId as albumId')
-        // FL-1410: a date that cannot be right (a clock set to 2031, a camera's 1970) never stretches the range
-        .select((eb) =>
-          eb.fn
-            .min(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`)
-            .filterWhere(hasGoodDate())
-            .as('startDate'),
-        )
-        .select((eb) =>
-          eb.fn
-            .max(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`)
-            .filterWhere(hasGoodDate())
-            .as('endDate'),
-        )
-        // lastModifiedAssetTimestamp is only used in mobile app, please remove if not need
-        .select((eb) => eb.fn.max('asset.updatedAt').as('lastModifiedAssetTimestamp'))
-        // only the hidden-content view reads it; sorting every album's items for it took seconds on big libraries
-        .$if(!!options.onlyHiddenContent, (qb) =>
-          qb.select(
-            sql<string | null>`(array_agg("asset"."id" order by "asset"."fileCreatedAt" desc))[1]`.as(
-              'thumbnailAssetId',
-            ),
-          ),
-        )
-        .select((eb) => sql<number>`${eb.fn.count('asset.id')}::int`.as('assetCount'))
-        .where('album_asset.albumId', 'in', ids)
-        .where('asset.deletedAt', 'is', null)
-        .groupBy('album_asset.albumId')
-        .execute()
-    );
+
+    return this.db
+      .selectFrom('asset')
+      .$call((qb) => withAlbumVisibility(qb, options.lockedOwnerId))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+      .select('album_asset.albumId as albumId')
+      .select((eb) =>
+        eb.fn
+          .min(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`)
+          .filterWhere(hasGoodDate())
+          .as('startDate'),
+      )
+      .select((eb) =>
+        eb.fn
+          .max(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`)
+          .filterWhere(hasGoodDate())
+          .as('endDate'),
+      )
+      .select((eb) => eb.fn.max('asset.updatedAt').as('lastModifiedAssetTimestamp'))
+      .$if(Boolean(options.onlyHiddenContent), (qb) =>
+        qb.select(
+          sql<string | null>`(array_agg("asset"."id" order by "asset"."fileCreatedAt" desc))[1]`.as('thumbnailAssetId'),
+        ),
+      )
+      .select((eb) => sql<number>`${eb.fn.count('asset.id')}::int`.as('assetCount'))
+      .where('album_asset.albumId', 'in', ids)
+      .where('asset.deletedAt', 'is', null)
+      .groupBy('album_asset.albumId')
+      .execute();
   }
 
-  /** FL-1814: this account just added items to these albums; they lead its picker's "Used lately". */
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   async recordUse(userId: string, albumIds: string[]): Promise<void> {
     if (albumIds.length === 0) {
       return;
     }
+
     await this.db
       .insertInto('album_recent_use')
       .values([...new Set(albumIds)].map((albumId) => ({ userId, albumId })))
-      .onConflict((oc) => oc.columns(['userId', 'albumId']).doUpdateSet({ usedAt: sql`now()` }))
+      .onConflict((conflict) => conflict.columns(['userId', 'albumId']).doUpdateSet({ usedAt: sql`now()` }))
       .execute();
   }
 
-  /**
-   * FL-1814: the albums this account itself last added items to, most recent first, among those it may
-   * still add to (owner or editor, not deleted), in the same library scope as the album list.
-   */
   @GenerateSql({ params: [DummyValue.UUID, { libraryScope: LibraryScope.Personal }] })
   async getRecentlyUsedIds(
     userId: string,
@@ -414,7 +451,7 @@ export class AlbumRepository {
       .where('album_user.role', 'in', [AlbumUserRole.Owner, AlbumUserRole.Editor])
       .where('album.deletedAt', 'is', null)
       .$if(options.excludeLocked === true, (qb) => qb.where('album.isLocked', '=', false))
-      .$if(!!options.libraryScope, (qb) =>
+      .$if(Boolean(options.libraryScope), (qb) =>
         qb.where((eb) =>
           eb.or([
             libraryScopePredicate(options.libraryScope!, 'album'),
@@ -425,18 +462,13 @@ export class AlbumRepository {
         ),
       )
       .orderBy('album_recent_use.usedAt', 'desc')
-      // one bulk add uses several albums at the same instant
       .orderBy('album_recent_use.albumId')
       .limit(limit)
       .execute();
+
     return rows.map(({ albumId }) => albumId);
   }
 
-  /**
-   * Albums the user owns or edits, the one that most recently received a visible item first.
-   * ponytail: reads the user's album memberships on each picker open; add an (albumId, createdAt)
-   * index or a stored value if this shows up as slow on very large libraries.
-   */
   @GenerateSql({ params: [DummyValue.UUID, { libraryScope: LibraryScope.Personal }] })
   async getRecentlyAddedIds(
     userId: string,
@@ -456,8 +488,7 @@ export class AlbumRepository {
       .where('album.deletedAt', 'is', null)
       .where('asset.deletedAt', 'is', null)
       .$if(options.excludeLocked === true, (qb) => qb.where('album.isLocked', '=', false))
-      // As the album list: an album shared with this user counts as Personal, whatever its owner's scope.
-      .$if(!!options.libraryScope, (qb) =>
+      .$if(Boolean(options.libraryScope), (qb) =>
         qb.where((eb) =>
           eb.or([
             libraryScopePredicate(options.libraryScope!, 'album'),
@@ -471,18 +502,16 @@ export class AlbumRepository {
       .orderBy((eb) => eb.fn.max('album_asset.createdAt'), 'desc')
       .limit(limit)
       .execute();
+
     return rows.map(({ albumId }) => albumId);
   }
 
-  /**
-   * FL-1298: how many photos each album holds for its owner, Locked ones included, whatever the session's PIN
-   * state. What decides a merge's winner, so it can never depend on who happens to be looking.
-   */
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.UUID] })
   async getOwnerAssetCounts(ids: string[], ownerId: string): Promise<Map<string, number>> {
     if (ids.length === 0) {
       return new Map();
     }
+
     const rows = await this.db
       .selectFrom('asset')
       .$call((qb) => withAlbumVisibility(qb, ownerId))
@@ -493,10 +522,10 @@ export class AlbumRepository {
       .where('asset.deletedAt', 'is', null)
       .groupBy('album_asset.albumId')
       .execute();
+
     return new Map(rows.map(({ albumId, count }) => [albumId, count]));
   }
 
-  /** FL-1298: what a merge of two albums would hold, counting a photo in both once, as this session may see it. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, { lockedOwnerId: DummyValue.UUID }] })
   async getMergeCounts(
     firstId: string,
@@ -522,26 +551,27 @@ export class AlbumRepository {
       .executeTakeFirstOrThrow();
   }
 
-  /** FL-1298: which of these albums are linked into a shared space. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async getLinkedToSpaceIds(ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) {
       return new Set();
     }
+
     const rows = await this.db
       .selectFrom('shared_space_album')
       .select('linkedAlbumId')
       .distinct()
       .where('linkedAlbumId', 'in', ids)
       .execute();
+
     return new Set(rows.map(({ linkedAlbumId }) => linkedAlbumId));
   }
 
-  /** Links in each album that this session may see, as an album's own page counts them. */
   async getBookmarkCounts(auth: AuthDto, ids: string[]): Promise<Map<string, number>> {
     if (ids.length === 0) {
       return new Map();
     }
+
     const rows = await this.db
       .selectFrom('bookmark')
       .innerJoin('album_bookmark', 'album_bookmark.bookmarkId', 'bookmark.id')
@@ -552,14 +582,10 @@ export class AlbumRepository {
       .where(bookmarkVisible(auth))
       .groupBy('album_bookmark.albumId')
       .execute();
+
     return new Map(rows.map(({ albumId, count }) => [albumId, count]));
   }
-  /**
-   * FL-349: the few items a shared space shows someone invited to it, newest first. Only Timeline and
-   * Archive media that is not Locked (so never hidden motion parts), never trashed, and never media
-   * marked sensitive or matching its owner's Locked rules (FL-446), whoever owns it: the same reading
-   * as the preview counts.
-   */
+
   async getSpacePreviewAssetIds(albumId: string, limit: number): Promise<string[]> {
     const rows = await this.db
       .selectFrom('asset')
@@ -573,74 +599,13 @@ export class AlbumRepository {
       .orderBy('asset.id', 'asc')
       .limit(limit)
       .execute();
+
     return rows.map(({ id }) => id);
   }
-  private buildAlbumBaseQuery(
-    ownerId: string,
-    {
-      isOwned,
-      isShared,
-    }: {
-      isOwned?: boolean;
-      isShared?: boolean;
-    },
-  ) {
-    return this.db
-      .selectFrom('album')
-      .innerJoin('album_user', (join) =>
-        join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', ownerId),
-      )
-      .where('album.deletedAt', 'is', null)
-      .$if(isOwned === true, (qb) => qb.where('album_user.role', '=', sql.lit(AlbumUserRole.Owner)))
-      .$if(isOwned === false, (qb) => qb.where('album_user.role', '!=', sql.lit(AlbumUserRole.Owner)))
-      .$if(isShared !== undefined, (qb) =>
-        qb.where((eb) => {
-          const isSharedAlbum = eb.or([
-            eb.exists(
-              eb
-                .selectFrom('album_user as au')
-                .whereRef('au.albumId', '=', 'album.id')
-                .where('au.role', '!=', sql.lit(AlbumUserRole.Owner)),
-            ),
-            eb.exists(eb.selectFrom('shared_link').whereRef('shared_link.albumId', '=', 'album.id')),
-          ]);
-          return isShared ? isSharedAlbum : eb.not(isSharedAlbum);
-        }),
-      );
-  }
-  /** The albums a list shows one person: the base rule, minus `excludeIds`, inside `libraryScope`. */
-  private buildListQuery(
-    ownerId: string,
-    options: { isOwned?: boolean; isShared?: boolean; excludeIds?: string[]; libraryScope?: LibraryViewScope },
-  ) {
-    return this.buildAlbumBaseQuery(ownerId, options)
-      .$if(!!options.excludeIds?.length, (qb) => qb.where('album.id', 'not in', options.excludeIds!))
-      .$if(!!options.libraryScope, (qb) =>
-        qb.where((eb) =>
-          eb.or([
-            libraryScopePredicate(options.libraryScope!, 'album'),
-            ...(options.libraryScope === LibraryScope.Personal
-              ? [
-                  eb.exists(
-                    eb
-                      .selectFrom('album_user')
-                      .whereRef('album_user.albumId', '=', 'album.id')
-                      .where('album_user.userId', '=', ownerId)
-                      .where('album_user.role', '!=', AlbumUserRole.Owner),
-                  ),
-                ]
-              : []),
-          ]),
-        ),
-      );
-  }
-  /**
-   * FL-1791: what the library rail draws for each album, in the same order as `getAll`, without the
-   * members and shared links `getAll` reads for every album. `role` is the viewer's own.
-   */
+
   @GenerateSql({ params: [DummyValue.UUID, { libraryScope: LibraryScope.Personal }] })
   getRail(ownerId: string, options: { excludeIds?: string[]; libraryScope?: LibraryViewScope } = {}) {
-    return this.buildListQuery(ownerId, options)
+    return this.selectScopedAlbums(ownerId, options)
       .select([
         'album.id',
         'album.albumName',
@@ -670,28 +635,22 @@ export class AlbumRepository {
       .orderBy('album.createdAt', 'desc')
       .execute();
   }
+
   async getStatistics(
     ownerId: string,
     options: { libraryScope?: LibraryViewScope } = {},
   ): Promise<{ owned: number; shared: number; notShared: number }> {
-    const isSharedAlbum = (eb: ExpressionBuilder<DB, 'album' | 'album_user'>) =>
-      eb.or([
-        eb.exists(
-          eb
-            .selectFrom('album_user as au')
-            .whereRef('au.albumId', '=', 'album.id')
-            .where('au.role', '!=', sql.lit(AlbumUserRole.Owner)),
-        ),
-        eb.exists(eb.selectFrom('shared_link').whereRef('shared_link.albumId', '=', 'album.id')),
-      ]);
-    const row = await this.buildListQuery(ownerId, options)
+    const row = await this.selectScopedAlbums(ownerId, options)
       .select((eb) => [
         eb.fn.countAll<number>().filterWhere('album_user.role', '=', sql.lit(AlbumUserRole.Owner)).as('owned'),
-        eb.fn.countAll<number>().filterWhere(isSharedAlbum(eb)).as('shared'),
+        eb.fn.countAll<number>().filterWhere(albumHasExternalShare(eb)).as('shared'),
         eb.fn
           .countAll<number>()
-          .filterWhere((eb) =>
-            eb.and([eb('album_user.role', '=', sql.lit(AlbumUserRole.Owner)), eb.not(isSharedAlbum(eb))]),
+          .filterWhere((inner) =>
+            inner.and([
+              inner('album_user.role', '=', sql.lit(AlbumUserRole.Owner)),
+              inner.not(albumHasExternalShare(inner)),
+            ]),
           )
           .as('notShared'),
       ])
@@ -703,6 +662,7 @@ export class AlbumRepository {
       notShared: Number(row.notShared),
     };
   }
+
   @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
   async getAll(
     ownerId: string,
@@ -711,45 +671,31 @@ export class AlbumRepository {
       isOwned?: boolean;
       isShared?: boolean;
       name?: string;
-      /** FL-647: only albums whose name contains this text, ignoring case */
       search?: string;
       take?: number;
-      /** albums to leave out before `take` applies (smart albums the person hid) */
       excludeIds?: string[];
       excludeLocked?: boolean;
       libraryScope?: LibraryViewScope;
     } = {},
   ): Promise<MapAlbumDto[]> {
-    const rows = await this.buildListQuery(ownerId, options)
+    const rows = await this.selectScopedAlbums(ownerId, options)
       .selectAll('album')
-      .select(withAlbumUsers(ownerId))
-      .select(withSharedLink)
-      .$if(!!options.id, (qb) => qb.where('album.id', '=', options.id!))
-      .$if(!!options.name, (qb) => qb.where('album.albumName', '=', options.name!))
+      .select(selectAlbumUsers(ownerId))
+      .select(selectAlbumSharedLinks)
+      .$if(Boolean(options.id), (qb) => qb.where('album.id', '=', options.id!))
+      .$if(Boolean(options.name), (qb) => qb.where('album.albumName', '=', options.name!))
       .$if(options.excludeLocked === true, (qb) => qb.where('album.isLocked', '=', false))
-      .$if(!!options.search, (qb) =>
+      .$if(Boolean(options.search), (qb) =>
         qb.where(sql<boolean>`strpos(lower("album"."albumName"), lower(${options.search})) > 0`),
       )
       .orderBy('album.sortOrder', sql`asc nulls last`)
       .orderBy('album.createdAt', 'desc')
-      .$if(!!options.take, (qb) => qb.limit(options.take!))
+      .$if(Boolean(options.take), (qb) => qb.limit(options.take!))
       .execute();
-    const albums = rows;
-    return albums.sort((left, right) => {
-      if (left.sortOrder === null && right.sortOrder !== null) {
-        return 1;
-      }
-      if (left.sortOrder !== null && right.sortOrder === null) {
-        return -1;
-      }
-      return (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || right.createdAt.getTime() - left.createdAt.getTime();
-    });
+
+    return rows.sort(compareDisplayOrder);
   }
-  /**
-   * Top standalone albums for lightweight previews (e.g. Explore), ordered by `updatedAt` descending.
-   * Uses the same visibility, scope, and exclusion semantics as `getAll` + `buildAlbumTree`: only
-   * `AlbumKind.Album` rows whose parent is not a visible collection in the same directory.
-   */
+
   @GenerateSql({ params: [DummyValue.UUID, { libraryScope: LibraryScope.Personal, limit: 6 }] })
   async getStandalone(
     ownerId: string,
@@ -759,10 +705,10 @@ export class AlbumRepository {
       limit: number;
     },
   ): Promise<MapAlbumDto[]> {
-    return this.buildListQuery(ownerId, options)
+    return this.selectScopedAlbums(ownerId, options)
       .selectAll('album')
-      .select(withAlbumUsers(ownerId))
-      .select(withSharedLink)
+      .select(selectAlbumUsers(ownerId))
+      .select(selectAlbumSharedLinks)
       .where('album.kind', '=', AlbumKind.Album)
       .where((eb) =>
         eb.or([
@@ -777,8 +723,10 @@ export class AlbumRepository {
                 .whereRef('parent_album.id', '=', 'album.parentId')
                 .where('parent_album.deletedAt', 'is', null)
                 .where('parent_album.kind', '=', AlbumKind.Collection)
-                .$if(!!options.excludeIds?.length, (qb) => qb.where('parent_album.id', 'not in', options.excludeIds!))
-                .$if(!!options.libraryScope, (qb) =>
+                .$if(Boolean(options.excludeIds?.length), (qb) =>
+                  qb.where('parent_album.id', 'not in', options.excludeIds!),
+                )
+                .$if(Boolean(options.libraryScope), (qb) =>
                   qb.where((peb) =>
                     peb.or([
                       libraryScopePredicate(options.libraryScope!, 'parent_album'),
@@ -797,29 +745,24 @@ export class AlbumRepository {
       .limit(options.limit)
       .execute();
   }
+
   @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
-  async getAllIds(
-    ownerId: string,
-    options: {
-      isOwned?: boolean;
-      isShared?: boolean;
-    } = {},
-  ): Promise<string[]> {
-    const rows = await this.buildAlbumBaseQuery(ownerId, options)
+  async getAllIds(ownerId: string, options: { isOwned?: boolean; isShared?: boolean } = {}): Promise<string[]> {
+    const rows = await this.selectMemberAlbums(ownerId, options)
       .select('album.id')
       .orderBy('album.createdAt', 'desc')
       .execute();
-    return rows.map((r) => r.id);
+    return rows.map((entry) => entry.id);
   }
-  /** FL-2070: also returns whose access to shared albums changed, to tell their open pages. */
+
   async restoreAll(userId: string): Promise<SubAlbumAccessChange[]> {
     return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
+
       const restored = await tx
         .updateTable('album')
         .set({ deletedAt: null })
-        .where(isAlbumOwned(userId))
-        // FL-1298: a merged-away album stays gone until its merge is undone or purged.
+        .where(ownedByUser(userId))
         .where(({ not, exists, selectFrom }) =>
           not(
             exists(
@@ -834,97 +777,93 @@ export class AlbumRepository {
         )
         .returning('album.id')
         .execute();
-      const ids = restored.map(({ id }) => id);
-      // the albums in a restored space, and a restored album that is in somebody's space
-      const toReconcile = new Set([...ids, ...(await this.getAlbumIdsInSpaces(tx, ids))]);
+
+      const restoredIds = restored.map(({ id }) => id);
+      const linkedInSpaces = await this.findLinkedAlbumsInSpaces(tx, restoredIds);
+      const affectedIds = new Set([...restoredIds, ...linkedInSpaces]);
+
       const changes: SubAlbumAccessChange[] = [];
-      for (const id of toReconcile) {
-        changes.push(...(await reconcileSubAlbumAccess(tx, id)));
+      for (const albumId of affectedIds) {
+        changes.push(...(await reconcileSubAlbumAccess(tx, albumId)));
       }
       return changes;
     });
   }
+
   async softDeleteAll(userId: string): Promise<SubAlbumAccessChange[]> {
     return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
-      // Match derivative publication's album order before the bulk update acquires any row locks.
-      const albums = await tx
+
+      const ownedRows = await tx
         .selectFrom('album')
         .select('id')
-        .where(isAlbumOwned(userId))
+        .where(ownedByUser(userId))
         .orderBy('id')
         .forNoKeyUpdate()
         .execute();
-      await tx
-        .updateTable('album')
-        .set({ deletedAt: new Date() })
-        .where('id', '=', anyUuid(albums.map(({ id }) => id)))
-        .execute();
-      const inSpaces = await this.getAlbumIdsInSpaces(
-        tx,
-        albums.map(({ id }) => id),
-      );
+
+      const ownedIds = ownedRows.map(({ id }) => id);
+      await tx.updateTable('album').set({ deletedAt: new Date() }).where('id', '=', anyUuid(ownedIds)).execute();
+
+      const linkedInSpaces = await this.findLinkedAlbumsInSpaces(tx, ownedIds);
       const changes: SubAlbumAccessChange[] = [];
-      for (const id of inSpaces) changes.push(...(await reconcileSubAlbumAccess(tx, id)));
+      for (const albumId of linkedInSpaces) {
+        changes.push(...(await reconcileSubAlbumAccess(tx, albumId)));
+      }
       return changes;
     });
   }
+
   async deleteAll(userId: string): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
-      const albums = await tx.selectFrom('album').select('id').where(isAlbumOwned(userId)).execute();
-      const inSpaces = await this.getAlbumIdsInSpaces(
-        tx,
-        albums.map(({ id }) => id),
-      );
-      await this.smartAlbums.deleteAlbums(
-        albums.map(({ id }) => id),
-        tx,
-      );
+
+      const ownedRows = await tx.selectFrom('album').select('id').where(ownedByUser(userId)).execute();
+      const ownedIds = ownedRows.map(({ id }) => id);
+      const linkedInSpaces = await this.findLinkedAlbumsInSpaces(tx, ownedIds);
+
+      await this.smartAlbums.deleteAlbums(ownedIds, tx);
       await this.smartAlbums.deleteOwner(userId, tx);
-      await this.deletePositions({ albumIds: albums.map(({ id }) => id), userId }, tx);
-      await this.deleteCoverFollowsNewest(
-        albums.map(({ id }) => id),
-        tx,
-      );
-      await tx.deleteFrom('album').where(isAlbumOwned(userId)).execute();
-      for (const id of inSpaces) await reconcileSubAlbumAccess(tx, id);
+      await this.removeCustomPositions({ albumIds: ownedIds, userId }, tx);
+      await this.removeFollowNewestFlags(ownedIds, tx);
+      await tx.deleteFrom('album').where(ownedByUser(userId)).execute();
+
+      for (const albumId of linkedInSpaces) {
+        await reconcileSubAlbumAccess(tx, albumId);
+      }
     });
   }
-  /** FL-2070: the albums in any of these spaces, whose view access ends when the space goes. */
-  private async getAlbumIdsInSpaces(tx: Kysely<DB>, spaceIds: string[]): Promise<string[]> {
-    const rows = await tx
-      .selectFrom('shared_space_album')
-      .select('linkedAlbumId')
-      .distinct()
-      .where('albumId', '=', anyUuid(spaceIds))
-      .where('includeSubAlbums', 'is not', null)
-      .execute();
-    return rows.map(({ linkedAlbumId }) => linkedAlbumId);
-  }
+
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @Chunked()
   async removeAssetsFromAll(assetIds: string[]): Promise<void> {
     if (assetIds.length === 0) {
       return;
     }
-    const execute = async (tx: Kysely<DB>) => {
-      const albums = await tx.selectFrom('album_asset').select('albumId').where('assetId', 'in', assetIds).execute();
-      const repository = new AlbumRepository(tx);
-      await repository.withMembershipWrite(
-        albums.map(({ albumId }) => albumId),
+
+    const run = async (tx: Kysely<DB>) => {
+      const memberships = await tx
+        .selectFrom('album_asset')
+        .select('albumId')
+        .where('assetId', 'in', assetIds)
+        .execute();
+      const txRepo = new AlbumRepository(tx);
+      await txRepo.withMembershipWrite(
+        memberships.map(({ albumId }) => albumId),
         async () => {
-          const removed = await tx
+          const deleted = await tx
             .deleteFrom('album_asset')
             .where('assetId', 'in', assetIds)
             .returning(['albumId', 'assetId'])
             .execute();
-          await repository.invalidateSourceMemberships(removed);
+          await txRepo.clearSourceProvenance(deleted);
         },
       );
     };
-    await (this.db.isTransaction ? execute(this.db) : this.db.transaction().execute(execute));
+
+    await (this.db.isTransaction ? run(this.db) : this.db.transaction().execute(run));
   }
+
   @Chunked({ paramIndex: 1 })
   async removeAssetIds(albumId: string, assetIds: string[]): Promise<void> {
     if (assetIds.length === 0) {
@@ -932,45 +871,16 @@ export class AlbumRepository {
     }
 
     await this.withMembershipWrite([albumId], async (tx) => {
-      const removed = await tx
+      const deleted = await tx
         .deleteFrom('album_asset')
         .where('albumId', '=', albumId)
         .where('assetId', 'in', assetIds)
         .returning('assetId')
         .execute();
-      await new AlbumRepository(tx).invalidateSourceMemberships(removed.map(({ assetId }) => ({ albumId, assetId })));
+      await new AlbumRepository(tx).clearSourceProvenance(deleted.map(({ assetId }) => ({ albumId, assetId })));
     });
   }
 
-  /** Only actual removals end source ownership. A future manual re-add is a new membership. */
-  private async invalidateSourceMemberships(removed: { albumId: string; assetId: string }[]): Promise<void> {
-    if (removed.length === 0) {
-      return;
-    }
-    await sql`DELETE FROM public.album_source_asset provenance
-      USING public.album_source_link link,
-        unnest(${removed.map(({ albumId }) => albumId)}::uuid[], ${removed.map(({ assetId }) => assetId)}::uuid[])
-          AS removed("albumId", "assetId")
-      WHERE provenance."linkId" = link.id AND link."albumId" = removed."albumId"
-        AND provenance."assetId" = removed."assetId"`.execute(this.db);
-    await sql`UPDATE public.icloud_membership provenance SET "addedBySync"=false
-      FROM unnest(${removed.map(({ albumId }) => albumId)}::uuid[], ${removed.map(({ assetId }) => assetId)}::uuid[])
-        AS removed("albumId", "assetId")
-      WHERE provenance."albumId"=removed."albumId" AND provenance."assetId"=removed."assetId"`.execute(this.db);
-  }
-  /**
-   * Get asset IDs for the given album ID.
-   *
-   * @param albumId Album ID to get asset IDs for.
-   * @param assetIds Optional list of asset IDs to filter on.
-   * @returns Set of Asset IDs for the given album ID.
-   */
-  /**
-   * Items in locked albums that the album's owner owns and that are not locked yet, trashed ones included:
-   * what a locked album still has to lock. Reads the lock state as it is now, so a caller that has just
-   * added items sees a lock turned on meanwhile. Narrowed to one album and to some items when given; in
-   * item order, after `afterAssetId` when given, so a sweep can page past items it could not lock.
-   */
   @GenerateSql({
     params: [{ albumId: DummyValue.UUID, assetIds: [DummyValue.UUID], afterAssetId: DummyValue.UUID, limit: 1000 }],
   })
@@ -1010,45 +920,52 @@ export class AlbumRepository {
     if (assetIds.length === 0) {
       return new Set();
     }
-    return this.db
+
+    const rows = await this.db
       .selectFrom('album_asset')
       .selectAll()
       .where('album_asset.albumId', '=', albumId)
       .where('album_asset.assetId', 'in', assetIds)
-      .execute()
-      .then((results) => new Set(results.map(({ assetId }) => assetId)));
+      .execute();
+
+    return new Set(rows.map(({ assetId }) => assetId));
   }
+
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   async addAssetIds(albumId: string, assetIds: string[]): Promise<void> {
     await this.addAssetIdsReturning(albumId, assetIds);
   }
 
-  /** Return only memberships this insertion actually created, including their exact generations. */
   async addAssetIdsReturning(albumId: string, assetIds: string[]): Promise<{ assetId: string; updateId: string }[]> {
     if (assetIds.length === 0) {
       return [];
     }
 
     return this.withMembershipWrite([albumId], async (tx) => {
-      const added = await tx
+      const inserted = await tx
         .insertInto('album_asset')
         .expression((eb) =>
           eb.selectFrom(dummy).select([asUuid(albumId).as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
         )
-        .onConflict((oc) => oc.doNothing())
+        .onConflict((conflict) => conflict.doNothing())
         .returning(['assetId', 'updateId'])
         .execute();
-      // FL-1986: what joins a Boards album follows "Show Boards albums in Photos"
-      const owner = await tx
+
+      const ownerRow = await tx
         .selectFrom('album_user')
         .select('userId')
         .where('albumId', '=', albumId)
         .where('role', '=', AlbumUserRole.Owner)
         .executeTakeFirst();
-      if (owner) await showBoardsItemsInPhotos(tx, owner.userId, assetIds);
-      return added;
+
+      if (ownerRow) {
+        await showBoardsItemsInPhotos(tx, ownerRow.userId, assetIds);
+      }
+
+      return inserted;
     });
   }
+
   @GenerateSql({
     params: [
       { albumName: DummyValue.STRING },
@@ -1062,27 +979,32 @@ export class AlbumRepository {
     albumUsers: AlbumUserCreateDto[],
     authUserId: string,
   ) {
-    if (albumUsers.every((u) => u.role !== AlbumUserRole.Owner)) {
+    const ownerEntry = albumUsers.find((member) => member.role === AlbumUserRole.Owner);
+    if (!ownerEntry) {
       throw new Error('Album must have an owner');
     }
-    const userIds = albumUsers.map((u) => u.userId);
-    const roles = albumUsers.map((u) => u.role);
-    const execute = async (tx: Kysely<DB>) => {
-      // FL-1986: with "Show Boards albums in Photos" on, a new Boards album is in Photos from the start. The
-      // setting is read after a save of it in flight, never beside it.
-      const ownerId = albumUsers.find((u) => u.role === AlbumUserRole.Owner)!.userId;
-      if (album.libraryScope === LibraryScope.Design) await holdBoardsPreference(tx, ownerId);
-      // an album on its own is under no other, so it waits for nobody's album moves (FL-2202)
-      if (album.parentId) await lockAlbumHierarchy(tx);
+
+    const userIds = albumUsers.map((member) => member.userId);
+    const roles = albumUsers.map((member) => member.role);
+
+    const run = async (tx: Kysely<DB>) => {
+      if (album.libraryScope === LibraryScope.Design) {
+        await holdBoardsPreference(tx, ownerEntry.userId);
+      }
+      if (album.parentId) {
+        await lockAlbumHierarchy(tx);
+      }
       await assertAlbumDepth(tx, album.parentId, 1);
-      const values =
-        album.libraryScope === LibraryScope.Design && (await showsBoardsInPhotos(tx, ownerId))
+
+      const albumValues =
+        album.libraryScope === LibraryScope.Design && (await showsBoardsInPhotos(tx, ownerEntry.userId))
           ? { ...album, libraryScope: LibraryScope.Both }
           : album;
-      const result = await tx
-        .with('album', (db) => db.insertInto('album').values(values).returningAll())
-        .with('album_user', (db) =>
-          db
+
+      const created = await tx
+        .with('album', (cte) => cte.insertInto('album').values(albumValues).returningAll())
+        .with('album_user', (cte) =>
+          cte
             .insertInto('album_user')
             .expression((eb) =>
               eb
@@ -1095,72 +1017,72 @@ export class AlbumRepository {
             )
             .returning(['album_user.albumId', 'album_user.userId', 'album_user.role']),
         )
-        .with('album_asset', (db) =>
-          db
+        .with('album_asset', (cte) =>
+          cte
             .insertInto('album_asset')
             .expression((eb) =>
               eb
                 .selectFrom('album')
                 .select(({ ref }) => [ref('album.id').as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
             )
-            .onConflict((oc) => oc.doNothing())
+            .onConflict((conflict) => conflict.doNothing())
             .returning(['album_asset.albumId', 'album_asset.assetId']),
         )
         .selectFrom('album')
         .selectAll('album')
-        .select(withAlbumUsers(authUserId))
-        .select(withAssets({ withAssets: true }))
-        .$narrowType<{
-          assets: NotNull;
-        }>()
+        .select(selectAlbumUsers(authUserId))
+        .select(selectAlbumAssets({ withAssets: true }))
+        .$narrowType<{ assets: NotNull }>()
         .executeTakeFirstOrThrow();
-      // Closure table: every album is its own ancestor.
-      await tx.insertInto('album_closure').values({ id_ancestor: result.id, id_descendant: result.id }).execute();
-      await showBoardsItemsInPhotos(tx, ownerId, assetIds);
-      // If parented, copy every ancestor of the parent to be an ancestor of this new node.
-      if (result.parentId) {
-        const newId = result.id;
+
+      await tx.insertInto('album_closure').values({ id_ancestor: created.id, id_descendant: created.id }).execute();
+      await showBoardsItemsInPhotos(tx, ownerEntry.userId, assetIds);
+
+      if (created.parentId) {
         await tx
           .insertInto('album_closure')
           .columns(['id_ancestor', 'id_descendant'])
           .expression(
             tx
               .selectFrom('album_closure')
-              .where('id_descendant', '=', result.parentId)
-              .select(['id_ancestor', sql<string>`${newId}::uuid`.as('id_descendant')]),
+              .where('id_descendant', '=', created.parentId)
+              .select(['id_ancestor', sql<string>`${created.id}::uuid`.as('id_descendant')]),
           )
           .execute();
-        // FL-2068: people the album above was shared with, sub-albums included, get this one too
-        await reconcileSubAlbumAccess(tx, newId);
+        await reconcileSubAlbumAccess(tx, created.id);
       }
-      return result;
+
+      return created;
     };
-    return this.db.isTransaction ? execute(this.db) : this.db.transaction().execute(execute);
+
+    return this.db.isTransaction ? run(this.db) : this.db.transaction().execute(run);
   }
-  update(id: string, album: Updateable<AlbumTable>, authUserId: string) {
+
+  update(id: string, patch: Updateable<AlbumTable>, authUserId: string) {
     return this.db.transaction().execute(async (tx) => {
-      if (album.isLocked !== undefined) {
+      if (patch.isLocked !== undefined) {
         await lockAlbumHierarchy(tx);
       }
-      const result = await tx
+
+      const updated = await tx
         .updateTable('album')
-        .set(album)
+        .set(patch)
         .where('album.id', '=', id)
         .returningAll('album')
-        .returning(withSharedLink)
-        .returning(withAlbumUsers(authUserId))
+        .returning(selectAlbumSharedLinks)
+        .returning(selectAlbumUsers(authUserId))
         .executeTakeFirstOrThrow();
-      if (album.isLocked !== undefined) {
-        // FL-2068: a Locked album, and what is below it, is not shared by an album above
+
+      if (patch.isLocked !== undefined) {
         await reconcileSubAlbumAccess(tx, id);
       }
-      return result;
+
+      return updated;
     });
   }
 
-  /** Caller holds the album row fence; a source name can only replace the last followed name. */
   async updateSourceName(id: string, expectedName: string, albumName: string): Promise<boolean> {
-    const result = await this.db
+    const updated = await this.db
       .updateTable('album')
       .set({ albumName })
       .where('id', '=', id)
@@ -1168,7 +1090,7 @@ export class AlbumRepository {
       .where('deletedAt', 'is', null)
       .returning('id')
       .executeTakeFirst();
-    return !!result;
+    return updated !== undefined;
   }
 
   async delete(id: string): Promise<AlbumDeletion> {
@@ -1177,79 +1099,70 @@ export class AlbumRepository {
       return this.deleteIn(tx, id);
     });
   }
+
   async deleteFailedClassificationAlbum(id: string, ownerId: string): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
-      const album = await tx
+      const albumRow = await tx
         .selectFrom('album')
         .select('id')
         .where('id', '=', id)
-        .where(isAlbumOwned(ownerId))
+        .where(ownedByUser(ownerId))
         .forUpdate()
         .executeTakeFirst();
-      if (!album) return;
-      // The row lock waits for an uncertain rule insert's foreign-key lock before this fresh read.
-      const rule = await tx.selectFrom('classification_rule').select('id').where('albumId', '=', id).executeTakeFirst();
-      if (!rule) await this.deleteIn(tx, id);
+
+      if (!albumRow) {
+        return;
+      }
+
+      const attachedRule = await tx
+        .selectFrom('classification_rule')
+        .select('id')
+        .where('albumId', '=', id)
+        .executeTakeFirst();
+
+      if (!attachedRule) {
+        await this.deleteIn(tx, id);
+      }
     });
   }
-  /** Kept for existing callers; every album deletion now preserves children. */
+
   async deleteCollection(id: string): Promise<AlbumDeletion> {
     return this.delete(id);
   }
 
   async deleteIn(tx: Transaction<DB>, id: string): Promise<AlbumDeletion> {
-    const album = await tx.selectFrom('album').select('parentId').where('id', '=', id).forUpdate().executeTakeFirst();
-    if (!album) return { access: [], childIds: [] };
-    const changes: SubAlbumAccessChange[] = [];
-    const children = await tx.selectFrom('album').select('id').where('parentId', '=', id).forUpdate().execute();
-    for (const child of children) {
-      // nobody moved the child itself: a partner's copy of it goes on following its source (FL-2203)
-      changes.push(...(await this.reparentIn(tx, child.id, album.parentId, undefined, { following: true })));
+    const albumRow = await tx
+      .selectFrom('album')
+      .select('parentId')
+      .where('id', '=', id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!albumRow) {
+      return { access: [], childIds: [] };
     }
+
+    const accessChanges: SubAlbumAccessChange[] = [];
+    const childRows = await tx.selectFrom('album').select('id').where('parentId', '=', id).forUpdate().execute();
+
+    for (const child of childRows) {
+      accessChanges.push(...(await this.reparentIn(tx, child.id, albumRow.parentId, undefined, { following: true })));
+    }
+
     await this.smartAlbums.deleteAlbums([id], tx);
-    await this.deletePositions({ albumIds: [id] }, tx);
-    await this.deleteCoverFollowsNewest([id], tx);
-    const inSpace = await this.getAlbumIdsInSpaces(tx, [id]);
+    await this.removeCustomPositions({ albumIds: [id] }, tx);
+    await this.removeFollowNewestFlags([id], tx);
+
+    const linkedInSpace = await this.findLinkedAlbumsInSpaces(tx, [id]);
     await tx.deleteFrom('album').where('id', '=', id).execute();
-    for (const albumId of inSpace) changes.push(...(await reconcileSubAlbumAccess(tx, albumId)));
-    return { access: changes, childIds: children.map((child) => child.id) };
-  }
-  /**
-   * FL-52: forget custom-order rows for deleted albums, or for a deleted person. Cleanup never
-   * blocks the delete itself: while the fork schema is not writable (a handoff runs) the rows are
-   * left, and reading the order ignores albums nobody can see any more.
-   */
-  private async deletePositions(
-    {
-      albumIds = [],
-      userId,
-    }: {
-      albumIds?: string[];
-      userId?: string;
-    },
-    tx: Transaction<DB>,
-  ): Promise<void> {
-    if (albumIds.length === 0 && !userId) {
-      return;
+
+    for (const linkedAlbumId of linkedInSpace) {
+      accessChanges.push(...(await reconcileSubAlbumAccess(tx, linkedAlbumId)));
     }
-    await sql`
-      DELETE FROM public.album_position
-      WHERE "albumId" = ANY(${albumIds}::uuid[]) OR "userId" = ${userId ?? null}::uuid
-    `.execute(tx);
+
+    return { access: accessChanges, childIds: childRows.map((child) => child.id) };
   }
-  /**
-   * FL-83: forget "cover follows the newest item" for deleted albums. Like `deletePositions`, cleanup
-   * never blocks the delete; a row whose album is gone is never read.
-   */
-  private async deleteCoverFollowsNewest(albumIds: string[], tx: Transaction<DB>): Promise<void> {
-    if (albumIds.length === 0) {
-      return;
-    }
-    await sql`
-      DELETE FROM public.album_cover_follows_newest WHERE "albumId" = ANY(${albumIds}::uuid[])
-    `.execute(tx);
-  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async getDescendantIds(id: string): Promise<Set<string>> {
     const rows = await this.db
@@ -1258,9 +1171,9 @@ export class AlbumRepository {
       .where('id_ancestor', '=', id)
       .where('id_descendant', '!=', id)
       .execute();
-    return new Set(rows.map((r) => r.id_descendant));
+    return new Set(rows.map((entry) => entry.id_descendant));
   }
-  /** Direct children only (albums whose parent is `id`), in display order. */
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async getChildIds(id: string): Promise<string[]> {
     const rows = await this.db
@@ -1271,8 +1184,9 @@ export class AlbumRepository {
       .orderBy('sortOrder', sql`asc nulls last`)
       .orderBy('createdAt', 'desc')
       .execute();
-    return rows.map((row) => row.id);
+    return rows.map((entry) => entry.id);
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAncestorIds(id: string): Promise<string[]> {
     const rows = await this.db
@@ -1281,35 +1195,20 @@ export class AlbumRepository {
       .where('id_descendant', '=', id)
       .where('id_ancestor', '!=', id)
       .execute();
-    return rows.map((r) => r.id_ancestor);
+    return rows.map((entry) => entry.id_ancestor);
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async getDescendantCount(id: string): Promise<number> {
-    const row = await this.db
+    const { count } = await this.db
       .selectFrom('album_closure')
       .select((eb) => sql<number>`${eb.fn.count('id_descendant')}::int`.as('count'))
       .where('id_ancestor', '=', id)
       .where('id_descendant', '!=', id)
       .executeTakeFirstOrThrow();
-    return row.count;
+    return count;
   }
-  /**
-   * Move an album (and its entire subtree) to a new parent. Closure-table rewrite
-   * uses the standard two-step algorithm:
-   *   1. Delete all ancestor->descendant rows where the descendant is in the moving
-   *      subtree but the ancestor is NOT (clears stale paths from the old parent chain).
-   *   2. If newParentId is set, insert a row for every (oldParentAncestor, subtreeNode)
-   *      pair so the subtree picks up the new chain.
-   * Self-rows are preserved by step 1 (subtree ancestors are also subtree descendants).
-   *
-   * Cycle prevention is atomic: the descendant check below runs inside the same
-   * transaction as the parent update, reading `album_closure` under the
-   * transaction's snapshot. This closes the TOCTOU window that existed when the
-   * caller checked descendants in a separate statement before calling reparent.
-   * The DB-level `album_parent_cycle_check` trigger (migration 2100000000020) is
-   * the final backstop and will abort the transaction if a concurrent writer
-   * still manages to introduce a cycle.
-   */
+
   async reparent(
     id: string,
     newParentId: string | null,
@@ -1317,11 +1216,7 @@ export class AlbumRepository {
   ): Promise<SubAlbumAccessChange[]> {
     return this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
   }
-  /**
-   * FL-2203: moves a partner's album copy to where `findParentId` says its source's place is, unless its owner
-   * arranged it themselves: then the answer is undefined. `parentIds` is empty when it was already there. Takes the
-   * hierarchy lock before the origin row, as every other move does.
-   */
+
   async followParent(
     id: string,
     findParentId: (tx: Transaction<DB>) => Promise<string | null>,
@@ -1329,77 +1224,90 @@ export class AlbumRepository {
     return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
       const { rows } = await sql<{ parentId: string | null }>`
-        SELECT album."parentId" FROM public.album_origin origin JOIN album ON album.id = origin."albumId"
-        WHERE origin."albumId" = ${id}::uuid AND origin.following AND album."deletedAt" IS NULL
+        SELECT album."parentId"
+        FROM public.album_origin origin
+        JOIN album ON album.id = origin."albumId"
+        WHERE origin."albumId" = ${id}::uuid
+          AND origin.following
+          AND album."deletedAt" IS NULL
           AND NOT (${AlbumOriginField.Parent} = ANY(origin."overriddenFields"))
         FOR UPDATE OF origin
       `.execute(tx);
+
       if (!rows[0]) {
         return;
       }
-      const previous = rows[0].parentId;
-      const parentId = await findParentId(tx);
-      if (parentId === previous) {
+
+      const previousParentId = rows[0].parentId;
+      const targetParentId = await findParentId(tx);
+      if (targetParentId === previousParentId) {
         return { parentIds: [], access: [] };
       }
-      const access = await this.reparentIn(tx, id, parentId, undefined, { following: true });
-      return { parentIds: [previous, parentId].filter((parent): parent is string => !!parent), access };
+
+      const access = await this.reparentIn(tx, id, targetParentId, undefined, { following: true });
+      const touchedParents = [previousParentId, targetParentId].filter((value): value is string => Boolean(value));
+      return { parentIds: touchedParents, access };
     });
   }
+
   async reparentIn(
     tx: Transaction<DB>,
     id: string,
     newParentId: string | null,
     expectedParentId?: string | null,
-    /** FL-2203: a partner copy moving because its source did, not because somebody moved it. */
     { following = false }: { following?: boolean } = {},
   ): Promise<SubAlbumAccessChange[]> {
     await lockAlbumHierarchy(tx);
-    if (newParentId === id) throw new BadRequestException('An album cannot be its own parent');
+    if (newParentId === id) {
+      throw new BadRequestException('An album cannot be its own parent');
+    }
+
     if (expectedParentId !== undefined) {
-      // FL-52: a move made from an outdated directory (the album was moved elsewhere since the
-      // client loaded it) is refused rather than silently undoing the other change.
       const current = await tx
         .selectFrom('album')
         .select('parentId')
         .where('id', '=', id)
         .forUpdate()
         .executeTakeFirst();
+
       if (!current || current.parentId !== expectedParentId) {
         throw new ConflictException('The album was moved since the directory was loaded');
       }
     }
-    const _subtree = await tx
-      .selectFrom('album_closure')
-      .select('id_descendant')
-      .where('id_ancestor', '=', id)
-      .execute();
+
+    await tx.selectFrom('album_closure').select('id_descendant').where('id_ancestor', '=', id).execute();
+
     if (newParentId !== null) {
-      const cycle = await tx
+      const cycleDetected = await tx
         .selectFrom('album_closure')
         .select('id_descendant')
         .where('id_ancestor', '=', id)
         .where('id_descendant', '=', newParentId)
         .where('id_descendant', '!=', id)
         .executeTakeFirst();
-      if (cycle) {
+
+      if (cycleDetected) {
         throw new BadRequestException('Cannot move an album under one of its own descendants');
       }
     }
-    const { rows: heights } = await sql<{ height: number }>`
+
+    const { rows: heightRows } = await sql<{ height: number }>`
       SELECT count(*)::int AS height FROM album_closure
       WHERE id_ancestor IN (SELECT id_descendant FROM album_closure WHERE id_ancestor = ${id}::uuid)
       GROUP BY id_descendant ORDER BY height DESC LIMIT 1
     `.execute(tx);
-    await assertAlbumDepth(tx, newParentId, heights[0]?.height ?? 1);
+
+    await assertAlbumDepth(tx, newParentId, heightRows[0]?.height ?? 1);
     await tx.updateTable('album').set({ parentId: newParentId }).where('id', '=', id).execute();
+
     if (!following) {
-      // every other move is the copy owner's own arrangement, however it was made: it stops following
       await sql`
-        UPDATE public.album_origin SET "overriddenFields" = array_append("overriddenFields", ${AlbumOriginField.Parent})
+        UPDATE public.album_origin
+        SET "overriddenFields" = array_append("overriddenFields", ${AlbumOriginField.Parent})
         WHERE "albumId" = ${id}::uuid AND NOT (${AlbumOriginField.Parent} = ANY("overriddenFields"))
       `.execute(tx);
     }
+
     await tx
       .deleteFrom('album_closure')
       .where('id_descendant', 'in', (eb) =>
@@ -1409,6 +1317,7 @@ export class AlbumRepository {
         eb.selectFrom('album_closure as sub2').select('sub2.id_descendant').where('sub2.id_ancestor', '=', id),
       )
       .execute();
+
     if (newParentId !== null) {
       await tx
         .insertInto('album_closure')
@@ -1416,46 +1325,37 @@ export class AlbumRepository {
         .expression(
           tx
             .selectFrom('album_closure as supertree')
-            .innerJoin('album_closure as subtree', (j) => j.onTrue())
+            .innerJoin('album_closure as subtree', (join) => join.onTrue())
             .where('supertree.id_descendant', '=', newParentId)
             .where('subtree.id_ancestor', '=', id)
             .select(['supertree.id_ancestor as id_ancestor', 'subtree.id_descendant as id_descendant']),
         )
         .execute();
     }
-    // FL-2068: access that came from an album above follows the move
+
     return reconcileSubAlbumAccess(tx, id);
   }
-  /**
-   * FL-52: the custom order one person gave their album directory, as album id → position. Only
-   * that person's rows are read; an album they can no longer see is simply never looked up.
-   */
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async getPositions(userId: string): Promise<Map<string, number>> {
-    const { rows } = await sql<{
-      albumId: string;
-      position: number;
-    }>`
+    const { rows } = await sql<{ albumId: string; position: number }>`
       SELECT "albumId"::text AS "albumId", position
       FROM public.album_position
       WHERE "userId" = ${userId}::uuid
     `.execute(this.db);
     return new Map(rows.map(({ albumId, position }) => [albumId, position]));
   }
-  /**
-   * FL-52: saves one group of the person's directory in the given order (index = position).
-   * Organization only — no album, membership or access row is touched. Like every fork-owned
-   * writer, it refuses while the fork schema is not writable or a handoff runs.
-   */
+
   async setPositions(userId: string, albumIds: string[], validate?: (visible: DirectoryItem[]) => void): Promise<void> {
     if (albumIds.length === 0) {
       return;
     }
+
     await this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
+
       if (validate) {
-        // Everything the person can see, as it is now, locked until the order is written.
-        const rows = await tx
+        const visibleRows = await tx
           .selectFrom('album')
           .innerJoin('album_user', (join) =>
             join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', userId),
@@ -1472,8 +1372,9 @@ export class AlbumRepository {
           ])
           .modifyEnd(sql`FOR SHARE OF album`)
           .execute();
-        validate(rows);
+        validate(visibleRows);
       }
+
       await sql`
         INSERT INTO public.album_position ("userId", "albumId", position)
         SELECT ${userId}::uuid, ordered.id, (ordered.ordinality - 1)::integer
@@ -1483,36 +1384,25 @@ export class AlbumRepository {
       `.execute(tx);
     });
   }
+
   @Chunked({ chunkSize: 30_000 })
-  async addAssetIdsToAlbums(
-    values: {
-      albumId: string;
-      assetId: string;
-    }[],
-  ): Promise<void> {
+  async addAssetIdsToAlbums(values: { albumId: string; assetId: string }[]): Promise<void> {
     if (values.length === 0) {
       return;
     }
+
     await this.withMembershipWrite(
       values.map(({ albumId }) => albumId),
       async (tx) => {
         await tx
           .insertInto('album_asset')
           .values(values)
-          // Allow idempotent album sync without failing on existing album memberships.
-          .onConflict((oc) => oc.columns(['albumId', 'assetId']).doNothing())
+          .onConflict((conflict) => conflict.columns(['albumId', 'assetId']).doNothing())
           .execute();
       },
     );
   }
 
-  /**
-   * FL-838: one library's folder albums take their folders' photos. `add` puts each folder's photos (see
-   * `isFolderPhoto`) in its album, each only once (`library_folder_album_asset` remembers it), so a photo the owner
-   * took out stays out; `remove` takes out of an album the items of its folder whose file is gone (offline) and
-   * forgets them, so they join again if their file comes back. Nothing else an album holds is touched, so photos the
-   * owner put in by hand stay. Returns the memberships made and ended.
-   */
   @GenerateSql({
     params: [
       DummyValue.UUID,
@@ -1526,11 +1416,12 @@ export class AlbumRepository {
     remove: { folderPath: string; albumId: string }[],
     stale?: { members: { folderPath: string; albumId: string }[]; albumIds: string[] },
   ): Promise<{ added: { albumId: string; assetId: string }[]; removed: { albumId: string; assetId: string }[] }> {
-    const albumIds = [...[...add, ...remove].map(({ albumId }) => albumId), ...(stale?.albumIds ?? [])];
-    if (albumIds.length === 0) {
+    const affectedAlbumIds = [...[...add, ...remove].map(({ albumId }) => albumId), ...(stale?.albumIds ?? [])];
+    if (affectedAlbumIds.length === 0) {
       return { added: [], removed: [] };
     }
-    return this.withMembershipWrite(albumIds, async (tx, repository) => {
+
+    return this.withMembershipWrite(affectedAlbumIds, async (tx, txRepo) => {
       const added =
         add.length === 0
           ? []
@@ -1553,8 +1444,10 @@ export class AlbumRepository {
                 FROM seen
                 JOIN library_folder_album link ON link.id = seen."folderAlbumId"
                 ON CONFLICT DO NOTHING
-                RETURNING "albumId", "assetId"`.execute(tx)
+                RETURNING "albumId", "assetId"
+              `.execute(tx)
             ).rows;
+
       const removed =
         remove.length === 0
           ? []
@@ -1567,11 +1460,12 @@ export class AlbumRepository {
                 WHERE member."assetId" = asset.id AND member."albumId" = folder."albumId"
                   AND asset."libraryId" = ${asUuid(libraryId)} AND asset."isOffline" = true
                   AND folder.path = ${folderOf('asset')}
-                RETURNING member."albumId", member."assetId"`.execute(tx)
+                RETURNING member."albumId", member."assetId"
+              `.execute(tx)
             ).rows;
-      // FL-1837: a photo the sync put in an album whose folder no longer joins it (the rules changed) comes out of it
+
       if (stale && stale.albumIds.length > 0) {
-        const { rows } = await sql<{ albumId: string; assetId: string }>`
+        const { rows: staleRemoved } = await sql<{ albumId: string; assetId: string }>`
           WITH gone AS (
             DELETE FROM library_folder_album_asset seen
             USING library_folder_album link, asset
@@ -1588,28 +1482,26 @@ export class AlbumRepository {
           DELETE FROM album_asset member
           USING gone
           WHERE member."albumId" = gone."albumId" AND member."assetId" = gone."assetId"
-          RETURNING member."albumId", member."assetId"`.execute(tx);
-        removed.push(...rows);
+          RETURNING member."albumId", member."assetId"
+        `.execute(tx);
+        removed.push(...staleRemoved);
       }
+
       if (removed.length > 0) {
         await sql`
           DELETE FROM library_folder_album_asset seen
           USING library_folder_album link,
             unnest(${removed.map(({ albumId }) => albumId)}::uuid[], ${removed.map(({ assetId }) => assetId)}::uuid[])
               AS gone("albumId", "assetId")
-          WHERE seen."folderAlbumId" = link.id AND link."albumId" = gone."albumId" AND seen."assetId" = gone."assetId"`.execute(
-          tx,
-        );
+          WHERE seen."folderAlbumId" = link.id AND link."albumId" = gone."albumId" AND seen."assetId" = gone."assetId"
+        `.execute(tx);
       }
-      await repository.invalidateSourceMemberships(removed);
+
+      await txRepo.clearSourceProvenance(removed);
       return { added, removed };
     });
   }
 
-  /**
-   * FL-1837: the folder photos the sync has not yet put in their album (`folders` names the folders whose photos join
-   * each album), read once per sync without locking any album; `syncFolderMemberships` then adds them in batches.
-   */
   @GenerateSql({ params: [DummyValue.UUID, [{ folderPath: DummyValue.STRING, albumId: DummyValue.UUID }]] })
   async getFolderPhotosToAdd(
     libraryId: string,
@@ -1618,6 +1510,7 @@ export class AlbumRepository {
     if (folders.length === 0) {
       return [];
     }
+
     const { rows } = await sql<{ albumId: string; assetId: string }>`
       SELECT folder."albumId", asset.id AS "assetId"
       FROM asset
@@ -1626,17 +1519,20 @@ export class AlbumRepository {
       JOIN library_folder_album link ON link."albumId" = folder."albumId" AND link."libraryId" = ${asUuid(libraryId)}
       WHERE asset."libraryId" = ${asUuid(libraryId)} AND ${isFolderPhoto('asset')}
         AND NOT EXISTS (
-          SELECT 1 FROM library_folder_album_asset seen WHERE seen."folderAlbumId" = link.id AND seen."assetId" = asset.id
-        )`.execute(this.db);
+          SELECT 1 FROM library_folder_album_asset seen
+          WHERE seen."folderAlbumId" = link.id AND seen."assetId" = asset.id
+        )
+    `.execute(this.db);
+
     return rows;
   }
 
-  /** FL-1837: which of these albums someone besides their owner can see, by invitation or a shared link. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async getSharedAlbumIds(albumIds: string[]): Promise<Set<string>> {
     if (albumIds.length === 0) {
       return new Set();
     }
+
     const rows = await this.db
       .selectFrom('album')
       .select('album.id')
@@ -1653,13 +1549,10 @@ export class AlbumRepository {
         ]),
       )
       .execute();
+
     return new Set(rows.map(({ id }) => id));
   }
 
-  /**
-   * FL-1838: the folder link behind an album made from a folder, with its own folder choices and its library's, for
-   * whoever may read the album. Null when the album was not made from a folder.
-   */
   @GenerateSql({ params: [DummyValue.UUID] })
   getFolderAlbumLink(albumId: string) {
     return this.db
@@ -1680,10 +1573,8 @@ export class AlbumRepository {
       .executeTakeFirst();
   }
 
-  /** FL-1838: the album's items that are not in the trash, each with the folder inside the album's folder holding it. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   getFolderAlbumItems(albumId: string, folderPath: string, viewer: VersionViewer = {}) {
-    // FL-1841: Locked items take part in the versions too; each read decides who may see them
     return this.db
       .selectFrom('album_asset')
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
@@ -1705,10 +1596,6 @@ export class AlbumRepository {
       .execute();
   }
 
-  /**
-   * FL-1838: the folder albums made for folders directly inside this album's folder (FL-1837's "album inside"), with
-   * how many items each holds and its cover.
-   */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, DummyValue.STRING] })
   getFolderAlbumChildren(albumId: string, libraryId: string, folderPath: string) {
     const prefix = folderPath === '/' ? '/' : `${folderPath}/`;
@@ -1721,7 +1608,7 @@ export class AlbumRepository {
         'album.albumThumbnailAssetId as coverAssetId',
         eb
           .selectFrom('album_asset')
-          .select((eb) => eb.fn.countAll<number>().as('count'))
+          .select((inner) => inner.fn.countAll<number>().as('count'))
           .whereRef('album_asset.albumId', '=', 'album.id')
           .as('count'),
       ])
@@ -1733,7 +1620,6 @@ export class AlbumRepository {
       .execute();
   }
 
-  /** FL-1838: the album's versions as stored. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getFolderVersionRows(albumId: string) {
     return this.db
@@ -1743,7 +1629,6 @@ export class AlbumRepository {
       .execute();
   }
 
-  /** FL-1838: the albums from a library that follow its folder choices, having none of their own. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getFolderAlbumsFollowingLibrary(libraryId: string) {
     return this.db
@@ -1754,18 +1639,17 @@ export class AlbumRepository {
       .execute();
   }
 
-  /** FL-1838: the album's versions, worked out again (`matchAlbumVersions`). */
   async replaceFolderVersions(albumId: string, rows: { assetId: string; frontAssetId: string; matchedBy: string }[]) {
     await this.db.transaction().execute(async (tx) => {
-      // one writer per album at a time, so two recomputes never leave a mix of both
       await sql`select pg_advisory_xact_lock(hashtext(${`album_folder_version:${albumId}`}))`.execute(tx);
       await tx.deleteFrom('album_folder_version').where('albumId', '=', asUuid(albumId)).execute();
-      for (const part of chunk(rows, 1000)) {
+
+      for (const batch of chunk(rows, FOLDER_VERSION_BATCH_SIZE)) {
         await tx
           .insertInto('album_folder_version')
-          .values(part.map((row) => ({ ...row, albumId })))
-          .onConflict((oc) =>
-            oc.columns(['albumId', 'assetId']).doUpdateSet((eb) => ({
+          .values(batch.map((row) => ({ ...row, albumId })))
+          .onConflict((conflict) =>
+            conflict.columns(['albumId', 'assetId']).doUpdateSet((eb) => ({
               frontAssetId: eb.ref('excluded.frontAssetId'),
               matchedBy: eb.ref('excluded.matchedBy'),
             })),
@@ -1775,7 +1659,6 @@ export class AlbumRepository {
     });
   }
 
-  /** FL-1838: the versions of the photo `assetId` in the album, the one in front first; empty when it has none. */
   @GenerateSql({
     params: [
       DummyValue.UUID,
@@ -1791,10 +1674,10 @@ export class AlbumRepository {
     ],
   })
   getFolderVersions(albumId: string, assetId: string, view: AlbumFolderView, viewer: VersionViewer) {
-    // FL-1841: the versions this viewer may see; the first from a folder shown with the others is in front for them
-    const folder = sql<string>`lower(${subfolderSql(view.folderPath)})`;
-    const candidate =
-      view.exclude.length > 0 ? sql<boolean>`${folder} <> all(${view.exclude}::text[])` : sql<boolean>`true`;
+    const normalizedFolder = sql<string>`lower(${subfolderSql(view.folderPath)})`;
+    const isEligible =
+      view.exclude.length > 0 ? sql<boolean>`${normalizedFolder} <> all(${view.exclude}::text[])` : sql<boolean>`true`;
+
     return this.db
       .selectFrom('album_folder_version as mine')
       .innerJoin('album_folder_version as version', (join) =>
@@ -1809,19 +1692,18 @@ export class AlbumRepository {
         'asset.originalFileName',
         'version.matchedBy',
         subfolderSql(view.folderPath).as('folder'),
-        candidate.as('isCandidate'),
+        isEligible.as('isCandidate'),
       ])
       .where('mine.albumId', '=', asUuid(albumId))
       .where('mine.assetId', '=', asUuid(assetId))
       .where(versionVisibleTo('asset', viewer))
-      .orderBy(candidate, 'desc')
-      .orderBy(sql`coalesce(array_position(${view.prefer}::text[], ${folder}), 100000)`)
-      .orderBy(folder)
+      .orderBy(isEligible, 'desc')
+      .orderBy(sql`coalesce(array_position(${view.prefer}::text[], ${normalizedFolder}), 100000)`)
+      .orderBy(normalizedFolder)
       .orderBy(sql`asset.id::text`)
       .execute();
   }
 
-  /** FL-1838: this album's own folder choices; null follows its library's. */
   async setFolderAlbumChoices(linkId: string, choices: AlbumFolderChoices | null) {
     await this.db
       .updateTable('library_folder_album')
@@ -1830,7 +1712,6 @@ export class AlbumRepository {
       .execute();
   }
 
-  /** FL-1838: the library's folder choices, for every album from it without a choice of its own. */
   async setLibraryFolderChoices(libraryId: string, choices: AlbumFolderChoices) {
     await this.db
       .updateTable('library')
@@ -1839,7 +1720,6 @@ export class AlbumRepository {
       .execute();
   }
 
-  /** FL-838: the library folder behind each of these albums, told only to the library's owner. */
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.UUID] })
   async getFolderAlbumSources(
     albumIds: string[],
@@ -1848,6 +1728,7 @@ export class AlbumRepository {
     if (albumIds.length === 0) {
       return new Map();
     }
+
     const rows = await this.db
       .selectFrom('library_folder_album')
       .innerJoin('library', 'library.id', 'library_folder_album.libraryId')
@@ -1856,57 +1737,41 @@ export class AlbumRepository {
       .where('library.ownerId', '=', asUuid(viewerId))
       .where('library.deletedAt', 'is', null)
       .execute();
+
     return new Map(rows.map(({ albumId, libraryId, folderPath }) => [albumId, { libraryId, folderPath }]));
   }
 
-  /** FL-1956: which of these albums are iCloud Shared Albums, told only to the iCloud connection's owner. */
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.UUID] })
   async getICloudSharedAlbums(albumIds: string[], viewerId: string): Promise<Map<string, string>> {
     if (albumIds.length === 0) {
       return new Map();
     }
+
     const { rows } = await sql<{ albumId: string; shared: string }>`
       SELECT a."albumId", a.source->>'sharedCollection' AS shared
       FROM icloud_album a JOIN icloud_connection c ON c.id=a."connectionId"
       WHERE a."albumId"=ANY(${albumIds}::uuid[]) AND c."ownerId"=${viewerId}::uuid
-        AND a.source->>'sharedCollection' IN ('made','joined','ended')`.execute(this.db);
+        AND a.source->>'sharedCollection' IN ('made','joined','ended')
+    `.execute(this.db);
+
     return new Map(rows.map(({ albumId, shared }) => [albumId, shared]));
   }
 
-  /**
-   * Makes sure all thumbnails for albums are updated by:
-   * - Removing thumbnails from albums without assets
-   * - Removing references of thumbnails to assets outside the album
-   * - Setting a thumbnail when none is set and the album contains assets
-   * - Replacing a trashed thumbnail, or a Locked one the album's owner does not own (see `albumCoverCandidates`)
-   *
-   * The replacement is the same picker `releaseLockedCoverReferences` uses when a Locked photo
-   * releases the cover it was (FL-53, `albumCoverReplacement`): a Best Photo first, the highest score
-   * first, then the newest; never trashed, Locked only after every unlocked one, and never sensitive for an album someone besides
-   * its owner sees (a member, a shared link, or one linked into a shared space). One picker, so an
-   * automatic cover never disagrees with what a Locked or trashed cover falls back to.
-   *
-   * @returns Amount of updated album thumbnails or undefined when unknown
-   */
   async updateThumbnails(scope?: AlbumCoverScope): Promise<number | undefined> {
-    if (isEmptyCoverScope(scope)) {
+    if (hasEmptyCoverScope(scope)) {
       return 0;
     }
-    // Albums whose cover follows the newest item (FL-83) take it first; the rules below then only
-    // touch albums that have no valid cover.
+
     await this.updateNewestCovers(scope);
-    // Subquery for getting a new thumbnail.
     const scores = await getBestPhotoScoreTable(this.db);
-    const result = await this.db
+
+    const outcome = await this.db
       .updateTable('album')
       .set((eb) => ({ albumThumbnailAssetId: albumCoverReplacement(eb, scores) }))
-      .$if(scope !== undefined, (qb) => qb.where((eb) => inCoverScope(eb, scope!)))
+      .$if(scope !== undefined, (qb) => qb.where((eb) => matchesCoverScope(eb, scope!)))
       .where((eb) =>
         eb.or([
-          eb.and([
-            eb('albumThumbnailAssetId', 'is', null),
-            eb.exists(albumCoverCandidates(eb).select(sql`1`.as('1'))), // Has assets
-          ]),
+          eb.and([eb('albumThumbnailAssetId', 'is', null), eb.exists(albumCoverCandidates(eb).select(sql`1`.as('1')))]),
           eb.and([
             eb('albumThumbnailAssetId', 'is not', null),
             eb.not(
@@ -1920,31 +1785,25 @@ export class AlbumRepository {
         ]),
       )
       .execute();
-    return Number(result[0].numUpdatedRows);
+
+    return Number(outcome[0].numUpdatedRows);
   }
-  /**
-   * FL-83 (AL-13): whether the album's cover follows its newest item.
-   */
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async isCoverFollowingNewest(albumId: string): Promise<boolean> {
-    const { rows } = await sql<{
-      albumId: string;
-    }>`
+    const { rows } = await sql<{ albumId: string }>`
       SELECT "albumId" FROM public.album_cover_follows_newest WHERE "albumId" = ${albumId}::uuid
     `.execute(this.db);
     return rows.length > 0;
   }
-  /**
-   * FL-83 (AL-13): turns "Always use the newest item" on or off for an album. Turning it on makes the
-   * newest item the cover straight away; turning it off keeps the current cover. Like every
-   * fork-owned writer, it refuses while the fork schema is not writable or a handoff runs.
-   */
+
   async setCoverFollowsNewest(albumId: string, enabled: boolean): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
       if (!enabled) {
         await sql`DELETE FROM public.album_cover_follows_newest WHERE "albumId" = ${albumId}::uuid`.execute(tx);
         return;
       }
+
       await sql`
         INSERT INTO public.album_cover_follows_newest ("albumId")
         VALUES (${albumId}::uuid)
@@ -1953,15 +1812,12 @@ export class AlbumRepository {
       await this.updateNewestCovers([albumId], tx);
     });
   }
-  /**
-   * FL-83 (AL-13): points every album whose cover follows the newest item (or only `albumIds`) at
-   * its newest item (`albumNewestCover`); an album left without a possible cover gets none. Albums
-   * whose cover is already right are not written.
-   */
+
   async updateNewestCovers(scope?: AlbumCoverScope, kysely: Kysely<DB> = this.db): Promise<void> {
-    if (isEmptyCoverScope(scope)) {
+    if (hasEmptyCoverScope(scope)) {
       return;
     }
+
     await kysely
       .updateTable('album')
       .set((eb) => ({ albumThumbnailAssetId: albumNewestCover(eb) }))
@@ -1973,16 +1829,11 @@ export class AlbumRepository {
             .where(sql.ref('newest.albumId'), '=', sql.ref('album.id')),
         ),
       )
-      .$if(scope !== undefined, (qb) => qb.where((eb) => inCoverScope(eb, scope!)))
+      .$if(scope !== undefined, (qb) => qb.where((eb) => matchesCoverScope(eb, scope!)))
       .where((eb) => eb('album.albumThumbnailAssetId', 'is distinct from', albumNewestCover(eb)))
       .execute();
   }
-  /**
-   * Picks the best cover candidate from `assetIds` using the unified weighted picker (favorites,
-   * 4-5 star ratings, Best Photos >= 0.9 overriding newest only when present). Never picks trashed
-   * items; a Locked item is eligible only when `ownerId` owns it, and comes after every unlocked one
-   * unless strictly more than 80% of the non-deleted items in `assetIds` are Locked.
-   */
+
   async getFirstCoverCandidate(
     assetIds: string[],
     options: { ownerId?: string; shared?: boolean } = {},
@@ -1990,31 +1841,33 @@ export class AlbumRepository {
     if (assetIds.length === 0) {
       return undefined;
     }
+
     const scores = await getBestPhotoScoreTable(this.db);
-    const mostlyLocked = sql<boolean>`(
+    const mostlyLockedExpr = sql<boolean>`(
       select count(*) filter (where ${isLocked('candidate')}) * 5 > count(*) * 4
       from asset as candidate
       where candidate.id = ${anyUuid(assetIds)}
         and candidate."deletedAt" is null
     )`;
-    const ownedByOwner = options.ownerId
+    const ownedByTarget = options.ownerId
       ? sql<boolean>`asset."ownerId" = ${asUuid(options.ownerId)}`
       : sql<boolean>`false`;
-    const row = await this.db
+
+    const best = await this.db
       .selectFrom('asset')
       .select('asset.id')
       .where('asset.id', '=', anyUuid(assetIds))
       .where('asset.deletedAt', 'is', null)
-      .where((eb) => eb.or([isNotLocked('asset'), ownedByOwner]))
-      .$if(!!options.shared, (qb) =>
+      .where((eb) => eb.or([isNotLocked('asset'), ownedByTarget]))
+      .$if(Boolean(options.shared), (qb) =>
         qb.where((eb) =>
           eb.or([
             sql<boolean>`not ${nsfwAssetIdExists(sql.ref('asset.id'))}`,
-            eb.and([ownedByOwner, eb.or([isLocked('asset'), mostlyLocked])]),
+            eb.and([ownedByTarget, eb.or([isLocked('asset'), mostlyLockedExpr])]),
           ]),
         ),
       )
-      .orderBy(sql<boolean>`(${isLocked('asset')} and not ${mostlyLocked})`, 'asc')
+      .orderBy(sql<boolean>`(${isLocked('asset')} and not ${mostlyLockedExpr})`, 'asc')
       .orderBy(sql<boolean>`${nsfwAssetIdExists(sql.ref('asset.id'))}`, 'asc')
       .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
       .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
@@ -2023,10 +1876,10 @@ export class AlbumRepository {
       .orderBy('asset.id', 'desc')
       .limit(1)
       .executeTakeFirst();
-    return row?.id;
+
+    return best?.id;
   }
 
-  /** Whether more than 80% of the album is Locked, so that it takes a Locked automatic cover like any other. */
   async isMostlyLocked(albumId: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('album')
@@ -2036,25 +1889,22 @@ export class AlbumRepository {
     return row?.mostlyLocked === true;
   }
 
-  /**
-   * The covers these albums show someone other than their owner (a member or a shared-link visitor): each `coverId`
-   * the viewer can open, else a photo they can, else null (`sharedViewerAlbumCover`). Never changes an album row.
-   */
   async getSharedViewerCovers(
     covers: { albumId: string; coverId: string }[],
     scope: SharedViewerCoverScope,
     options: HiddenContentQueryOptions = {},
   ): Promise<Map<string, string | null>> {
-    const shown = new Map(covers.map(({ albumId, coverId }) => [albumId, coverId]));
-    if (shown.size === 0) {
+    const requested = new Map(covers.map(({ albumId, coverId }) => [albumId, coverId]));
+    if (requested.size === 0) {
       return new Map();
     }
+
     const scores = await getBestPhotoScoreTable(this.db);
     const rows = await this.db
       .selectFrom('album')
       .innerJoin(
         sql<{ albumId: string; coverId: string }>`unnest(
-          ${shown.keys().toArray()}::uuid[], ${shown.values().toArray()}::uuid[]
+          ${requested.keys().toArray()}::uuid[], ${requested.values().toArray()}::uuid[]
         )`.as<'shown'>(sql`shown("albumId", "coverId")`),
         'shown.albumId',
         'album.id',
@@ -2070,26 +1920,18 @@ export class AlbumRepository {
         ).as('coverAssetId'),
       )
       .execute();
+
     return new Map(rows.map(({ id, coverAssetId }) => [id, coverAssetId ?? null]));
   }
-  /**
-   * Get per-user asset contribution counts for a single album.
-   * Excludes deleted assets; orders by count desc.
-   *
-   * Hidden items (such as the video half of a Live Photo) still count toward the person who added
-   * them (owner decision, September 22, 2026), so this does not use `withAlbumVisibility`. Locked
-   * media counts only for its owner in an elevated session (`lockedOwnerId`); anyone else's Locked
-   * media never counts, so the numbers never reveal it.
-   */
+
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
   getContributorCounts(id: string, options: AlbumReadOptions = {}) {
-    const { lockedOwnerId } = options;
     return this.db
       .selectFrom('album_asset')
       .innerJoin('asset', 'asset.id', 'assetId')
       .where('asset.deletedAt', 'is', sql.lit(null))
       .where('album_asset.albumId', '=', id)
-      .where(notLockedOrOwnedBy(lockedOwnerId, 'asset'))
+      .where(notLockedOrOwnedBy(options.lockedOwnerId, 'asset'))
       .$call((qb) => withHiddenContentFilter(qb, options))
       .select('asset.ownerId as userId')
       .select((eb) => eb.fn.countAll<number>().as('assetCount'))
@@ -2097,6 +1939,7 @@ export class AlbumRepository {
       .orderBy('assetCount', 'desc')
       .execute();
   }
+
   @GenerateSql({ params: [{ sourceAssetId: DummyValue.UUID, targetAssetId: DummyValue.UUID }] })
   async copyAlbums({ sourceAssetId, targetAssetId }: { sourceAssetId: string; targetAssetId: string }) {
     return this.db
@@ -2104,10 +1947,110 @@ export class AlbumRepository {
       .expression((eb) =>
         eb
           .selectFrom('album_asset')
-          .select((eb) => ['album_asset.albumId', eb.val(targetAssetId).as('assetId')])
+          .select((inner) => ['album_asset.albumId', inner.val(targetAssetId).as('assetId')])
           .where('album_asset.assetId', '=', sourceAssetId),
       )
-      .onConflict((oc) => oc.doNothing())
+      .onConflict((conflict) => conflict.doNothing())
       .execute();
+  }
+
+  private selectMemberAlbums(ownerId: string, { isOwned, isShared }: { isOwned?: boolean; isShared?: boolean }) {
+    return this.db
+      .selectFrom('album')
+      .innerJoin('album_user', (join) =>
+        join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', ownerId),
+      )
+      .where('album.deletedAt', 'is', null)
+      .$if(isOwned === true, (qb) => qb.where('album_user.role', '=', sql.lit(AlbumUserRole.Owner)))
+      .$if(isOwned === false, (qb) => qb.where('album_user.role', '!=', sql.lit(AlbumUserRole.Owner)))
+      .$if(isShared !== undefined, (qb) =>
+        qb.where((eb) => {
+          const shared = albumHasExternalShare(eb);
+          return isShared ? shared : eb.not(shared);
+        }),
+      );
+  }
+
+  private selectScopedAlbums(
+    ownerId: string,
+    options: { isOwned?: boolean; isShared?: boolean; excludeIds?: string[]; libraryScope?: LibraryViewScope },
+  ) {
+    return this.selectMemberAlbums(ownerId, options)
+      .$if(Boolean(options.excludeIds?.length), (qb) => qb.where('album.id', 'not in', options.excludeIds!))
+      .$if(Boolean(options.libraryScope), (qb) =>
+        qb.where((eb) =>
+          eb.or([
+            libraryScopePredicate(options.libraryScope!, 'album'),
+            ...(options.libraryScope === LibraryScope.Personal
+              ? [
+                  eb.exists(
+                    eb
+                      .selectFrom('album_user')
+                      .whereRef('album_user.albumId', '=', 'album.id')
+                      .where('album_user.userId', '=', ownerId)
+                      .where('album_user.role', '!=', AlbumUserRole.Owner),
+                  ),
+                ]
+              : []),
+          ]),
+        ),
+      );
+  }
+
+  private async findLinkedAlbumsInSpaces(tx: Kysely<DB>, spaceIds: string[]): Promise<string[]> {
+    const rows = await tx
+      .selectFrom('shared_space_album')
+      .select('linkedAlbumId')
+      .distinct()
+      .where('albumId', '=', anyUuid(spaceIds))
+      .where('includeSubAlbums', 'is not', null)
+      .execute();
+    return rows.map(({ linkedAlbumId }) => linkedAlbumId);
+  }
+
+  private async clearSourceProvenance(removed: { albumId: string; assetId: string }[]): Promise<void> {
+    if (removed.length === 0) {
+      return;
+    }
+
+    const albumIds = removed.map(({ albumId }) => albumId);
+    const assetIds = removed.map(({ assetId }) => assetId);
+
+    await sql`
+      DELETE FROM public.album_source_asset provenance
+      USING public.album_source_link link,
+        unnest(${albumIds}::uuid[], ${assetIds}::uuid[]) AS removed("albumId", "assetId")
+      WHERE provenance."linkId" = link.id
+        AND link."albumId" = removed."albumId"
+        AND provenance."assetId" = removed."assetId"
+    `.execute(this.db);
+
+    await sql`
+      UPDATE public.icloud_membership provenance SET "addedBySync"=false
+      FROM unnest(${albumIds}::uuid[], ${assetIds}::uuid[]) AS removed("albumId", "assetId")
+      WHERE provenance."albumId"=removed."albumId" AND provenance."assetId"=removed."assetId"
+    `.execute(this.db);
+  }
+
+  private async removeCustomPositions(
+    { albumIds = [], userId }: { albumIds?: string[]; userId?: string },
+    tx: Transaction<DB>,
+  ): Promise<void> {
+    if (albumIds.length === 0 && !userId) {
+      return;
+    }
+    await sql`
+      DELETE FROM public.album_position
+      WHERE "albumId" = ANY(${albumIds}::uuid[]) OR "userId" = ${userId ?? null}::uuid
+    `.execute(tx);
+  }
+
+  private async removeFollowNewestFlags(albumIds: string[], tx: Transaction<DB>): Promise<void> {
+    if (albumIds.length === 0) {
+      return;
+    }
+    await sql`
+      DELETE FROM public.album_cover_follows_newest WHERE "albumId" = ANY(${albumIds}::uuid[])
+    `.execute(tx);
   }
 }

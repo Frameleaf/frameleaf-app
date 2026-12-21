@@ -1,18 +1,25 @@
-# Frameleaf machine learning
+# Frameleaf Machine Learning
 
-- Incorporación de CLIP
-- Reconocimiento facial
+Servicio de inferencia local de Frameleaf para búsqueda inteligente (CLIP), reconocimiento facial, OCR y tareas de enriquecimiento de imágenes y vídeo.
 
-# Configuración
+## Configuración
 
-Este proyecto utiliza [uv](https://docs.astral.sh/uv/getting-started/installation/), así que asegúrate de instalarlo primero.
-Ejecutar `uv sync --extra cpu` instalará todo lo necesario en un entorno virtual aislado. Para usar aceleración, sustituye `--extra cpu` por `--extra cuda`, `--extra rocm` o `--extra openvino`.
+Este proyecto utiliza [uv](https://docs.astral.sh/uv/getting-started/installation/). Para crear el entorno virtual e instalar las dependencias en CPU:
 
-Para agregar o eliminar dependencias, puedes utilizar los comandos `uv add $PACKAGE_NAME` y `uv remove $PACKAGE_NAME`, respectivamente.
-Asegúrate de hacer commit de los archivos `uv.lock` y `pyproject.toml` para reflejar cualquier cambio en las dependencias.
+```sh
+uv sync --extra cpu
+```
 
-# Pruebas de carga
+Para aceleración por hardware, sustituye `--extra cpu` por `--extra cuda`, `--extra rocm` o `--extra openvino`.
 
-Para medir la velocidad y latencia de inferencia, puedes utilizar [Locust](https://locust.io/) con el archivo `locustfile.py` proporcionado.
-Locust funciona haciendo consultas a los puntos finales del modelo y agregando estadísticas, lo que significa que la aplicación debe estar desplegada.
-Ejecuta `locust --web-host 127.0.0.1` y abre `localhost:8089` en un navegador para acceder a la interfaz; consulta la [documentación](https://docs.locust.io/en/stable/index.html). Ten en cuenta que, en la jerga de Locust, la concurrencia se mide en `usuarios`, y cada usuario ejecuta una tarea a la vez. Para lograr una concurrencia específica por punto final, multiplica ese número por la cantidad de puntos finales que se desean consultar. Por ejemplo, si hay 3 puntos finales y deseas que cada uno de ellos reciba 8 solicitudes al mismo tiempo, debes configurar el número de usuarios en 24.
+Administra las dependencias con `uv add <paquete>` y `uv remove <paquete>`, manteniendo sincronizados `pyproject.toml` y `uv.lock` mediante `uv lock`.
+
+## Pruebas de carga
+
+Para medir el rendimiento y la latencia contra una instancia desplegada, utiliza [Locust](https://locust.io/) con `locustfile.py`:
+
+```sh
+locust --web-host 127.0.0.1
+```
+
+Abre `http://localhost:8089` para configurar usuarios concurrentes, modelos y umbrales. Como cada usuario ejecuta una solicitud a la vez, define el número total de usuarios como `concurrencia_por_endpoint * numero_de_endpoints`.

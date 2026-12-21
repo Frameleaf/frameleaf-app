@@ -3,6 +3,7 @@ import { languageManager } from '$lib/managers/language-manager.svelte';
 
 describe('reading direction (FL-139)', () => {
   afterEach(() => {
+    languageManager.rtl = false;
     languageManager.setLanguage('en');
   });
 
@@ -14,7 +15,7 @@ describe('reading direction (FL-139)', () => {
   });
 
   it('swaps them in a right-to-left page, and leaves every other key alone', () => {
-    languageManager.setLanguage('ar');
+    languageManager.rtl = true;
     expect(readingKey('ArrowLeft')).toBe('ArrowRight');
     expect(readingKey('ArrowRight')).toBe('ArrowLeft');
     expect(readingKey('ArrowUp')).toBe('ArrowUp');

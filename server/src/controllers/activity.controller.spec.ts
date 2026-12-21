@@ -6,59 +6,58 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(ActivityController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(ActivityService);
+  const activityService = mockBaseService(ActivityService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
-    ctx = await controllerSetup(ActivityController, [{ provide: ActivityService, useValue: service }]);
+    ctx = await controllerSetup(ActivityController, [{ provide: ActivityService, useValue: activityService }]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    activityService.resetAllMocks();
     ctx.reset();
   });
 
   describe('GET /activities', () => {
-    it('should require an albumId', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/activities');
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['albumId'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
-    });
+    it.each([
+      {
+        label: 'missing albumId',
+        query: {},
+        expected: [{ path: ['albumId'], message: 'Invalid input: expected string, received undefined' }],
+      },
+      {
+        label: 'malformed albumId',
+        query: { albumId: 'not-a-uuid' },
+        expected: [{ path: ['albumId'], message: 'Invalid UUID' }],
+      },
+      {
+        label: 'malformed assetId',
+        query: { albumId: factory.uuid(), assetId: 'not-a-uuid' },
+        expected: [{ path: ['assetId'], message: 'Invalid UUID' }],
+      },
+    ])('rejects query with $label', async ({ query, expected }) => {
+      const res = await client().get('/activities').query(query);
 
-    it('should reject an invalid albumId', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/activities').query({ albumId: '123' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['albumId'], message: 'Invalid UUID' }]));
-    });
-
-    it('should reject an invalid assetId', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get('/activities')
-        .query({ albumId: factory.uuid(), assetId: '123' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['assetId'], message: 'Invalid UUID' }]));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
     });
   });
 
   describe('POST /activities', () => {
-    it('should require an albumId', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/activities')
-        .send({ albumId: '123', type: 'like' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['albumId'], message: 'Invalid UUID' }]));
+    it('rejects a non-UUID albumId', async () => {
+      const res = await client().post('/activities').send({ albumId: 'bad-id', type: 'like' });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['albumId'], message: 'Invalid UUID' }]));
     });
 
-    it('should require a comment when type is comment', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/activities')
-        .send({ albumId: factory.uuid(), type: 'comment', comment: null });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
+    it('rejects a null comment for comment activity type', async () => {
+      const res = await client().post('/activities').send({ albumId: factory.uuid(), type: 'comment', comment: null });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         factory.responses.validationError([
           { path: ['comment'], message: 'Invalid input: expected string, received null' },
         ]),
@@ -67,10 +66,11 @@ describe(ActivityController.name, () => {
   });
 
   describe('DELETE /activities/:id', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).delete(`/activities/123`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    it('rejects a non-UUID activity id', async () => {
+      const res = await client().delete('/activities/bad-id');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
   });
 });

@@ -345,9 +345,9 @@ describe(uuidV7Floor.name, () => {
   it('sorts below every id made in that millisecond or later, and above earlier ones', async () => {
     const at = new Date();
     const { rows } = await sql<{ earlier: string; same: string; later: string }>`
-      SELECT immich_uuid_v7(${new Date(at.getTime() - 1)}::timestamptz) AS earlier,
-        immich_uuid_v7(${at}::timestamptz) AS same,
-        immich_uuid_v7(${new Date(at.getTime() + 1)}::timestamptz) AS later
+      SELECT uuidv7(${new Date(at.getTime() - 1)}::timestamptz - clock_timestamp()) AS earlier,
+        uuidv7(${at}::timestamptz - clock_timestamp()) AS same,
+        uuidv7(${new Date(at.getTime() + 1)}::timestamptz - clock_timestamp()) AS later
     `.execute(defaultDatabase);
     const floor = uuidV7Floor(at);
     expect(rows[0].earlier < floor).toBe(true);

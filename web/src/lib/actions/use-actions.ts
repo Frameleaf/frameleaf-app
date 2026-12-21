@@ -1,8 +1,3 @@
-/**
- * @license Apache-2.0
- * https://github.com/hperrin/svelte-material-ui/blob/master/packages/common/src/internal/useActions.ts
- */
-
 export type SvelteActionReturnType<P> = void | {
   update?: (newParams?: P) => void;
   destroy?: () => void;
@@ -24,83 +19,104 @@ export type SVGActionArray = SVGActionEntry[];
 
 export type ActionArray = HTMLActionArray | SVGActionArray;
 
-export function useActions(node: HTMLElement | SVGElement, actions: ActionArray) {
-  const handlers: SvelteActionReturnType<unknown>[] = [];
-  let stopped = false;
-  let cleaning = false;
+type MountedHandle = SvelteActionReturnType<unknown>;
+type ComposedActionFn = (node: HTMLElement & SVGElement, params?: unknown) => MountedHandle;
 
-  const release = () => {
-    if (cleaning) {
+const mountEntry = (node: HTMLElement | SVGElement, entry: HTMLActionEntry | SVGActionEntry): MountedHandle => {
+  const target = node as HTMLElement & SVGElement;
+  if (Array.isArray(entry)) {
+    const fn = entry[0] as ComposedActionFn;
+    return entry.length > 1 ? fn(target, entry[1]) : fn(target);
+  }
+  const fn = entry as ComposedActionFn;
+  return fn(target);
+};
+
+/**
+ * Composes a fixed-length list of Svelte actions onto a single HTML or SVG node,
+ * preserving parameter forwarding, failure rollback, and reentrancy safety.
+ */
+export function useActions(node: HTMLElement | SVGElement, actions: ActionArray) {
+  const mounted: MountedHandle[] = [];
+  let disposed = false;
+  let destroying = false;
+
+  const teardownAll = () => {
+    if (destroying) {
       return;
     }
-    stopped = true;
-    cleaning = true;
-    const failures: unknown[] = [];
+
+    disposed = true;
+    destroying = true;
+    const errors: unknown[] = [];
+
     try {
-      for (let index = 0; index < handlers.length; index++) {
-        const handler = handlers[index];
-        handlers[index] = undefined;
+      for (let i = 0; i < mounted.length; i++) {
+        const handle = mounted[i];
+        mounted[i] = undefined;
         try {
-          handler?.destroy?.();
+          handle?.destroy?.();
         } catch (error) {
-          handlers[index] = handler;
-          failures.push(error);
+          mounted[i] = handle;
+          errors.push(error);
         }
       }
     } finally {
-      cleaning = false;
+      destroying = false;
     }
-    if (failures.length > 0) {
-      throw failures[0];
+
+    if (errors.length > 0) {
+      throw errors[0];
     }
-    handlers.length = 0;
+
+    mounted.length = 0;
   };
 
   try {
     for (const entry of actions ?? []) {
-      const action = Array.isArray(entry) ? entry[0] : entry;
-      handlers.push(
-        Array.isArray(entry) && entry.length > 1
-          ? action(node as HTMLElement & SVGElement, entry[1])
-          : action(node as HTMLElement & SVGElement),
-      );
+      mounted.push(mountEntry(node, entry));
     }
-  } catch (error) {
-    const failures = [error];
+  } catch (setupError) {
+    const failures: unknown[] = [setupError];
     try {
-      release();
+      teardownAll();
     } catch (cleanupError) {
       failures.push(cleanupError);
     }
+
     if (failures.length > 1) {
-      throw new AggregateError(failures, 'Action setup failed and cleanup did not finish.', { cause: error });
+      throw new AggregateError(failures, 'Action setup failed and cleanup did not finish.', { cause: setupError });
     }
-    throw error;
+    throw setupError;
   }
 
   return {
     update(nextActions: ActionArray) {
-      if (stopped) {
+      if (disposed) {
         return;
       }
-      if ((nextActions?.length ?? 0) !== handlers.length) {
+
+      const incoming = nextActions ?? [];
+      if (incoming.length !== mounted.length) {
         throw new Error('You must not change the length of an actions array.');
       }
-      for (let index = 0; index < handlers.length && !stopped; index++) {
-        const handler = handlers[index];
-        if (!handler?.update) {
+
+      for (let i = 0; i < mounted.length && !disposed; i++) {
+        const handle = mounted[i];
+        if (!handle?.update) {
           continue;
         }
-        const entry = nextActions[index];
+
+        const entry = incoming[i];
         if (Array.isArray(entry) && entry.length > 1) {
-          handler.update(entry[1]);
+          handle.update(entry[1]);
         } else {
-          handler.update();
+          handle.update();
         }
       }
     },
     destroy() {
-      release();
+      teardownAll();
     },
   };
 }

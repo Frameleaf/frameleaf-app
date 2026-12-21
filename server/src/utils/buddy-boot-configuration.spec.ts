@@ -39,12 +39,9 @@ describe('Declared Buddy boot configuration', () => {
   it.each([
     ['FRAMELEAF_TRUSTED_PROXIES', '', undefined],
     ['FRAMELEAF_TRUSTED_PROXIES', ' '.repeat(3), []],
-    ['IMMICH_TRUSTED_PROXIES', '', undefined],
-    ['IMMICH_TRUSTED_PROXIES', ' '.repeat(3), []],
   ] as const)('round-trips normalized empty proxy inputs from %s (%j)', (key, raw, effective) => {
     expect(EnvSchema.parse({ FRAMELEAF_TRUSTED_PROXIES: raw }).FRAMELEAF_TRUSTED_PROXIES).toEqual(effective);
     vi.stubEnv('FRAMELEAF_TRUSTED_PROXIES', undefined);
-    vi.stubEnv('IMMICH_TRUSTED_PROXIES', undefined);
     vi.stubEnv(key, raw);
     const captured = captureBuddyBootConfiguration({ version: 1, environmentKeys: ['FRAMELEAF_TRUSTED_PROXIES'] });
     expect(captured.entries).toEqual([
@@ -56,7 +53,7 @@ describe('Declared Buddy boot configuration', () => {
   });
 
   it('derives declaration names from the canonical PostgreSQL environment validators', () => {
-    const keys = Object.keys(EnvSchema.shape).filter((key) => !key.startsWith('IMMICH_'));
+    const keys = Object.keys(EnvSchema.shape);
     expect(BuddyBootDeclarationSchema.parse({ version: 1, environmentKeys: keys }).environmentKeys).toEqual(keys);
     expect(BuddyBootDeclarationSchema.safeParse({ version: 1, environmentKeys: ['REDIS_PASSWORD'] }).success).toBe(
       false,
@@ -108,9 +105,8 @@ describe('Declared Buddy boot configuration', () => {
     ).toBe(true);
   });
 
-  it('validates effective aliases, unset inputs and canonical typed values without exposing secrets', async () => {
-    vi.stubEnv('FRAMELEAF_PORT', undefined);
-    vi.stubEnv('IMMICH_PORT', '2285');
+  it('validates canonical values, unset inputs and typed values without exposing secrets', async () => {
+    vi.stubEnv('FRAMELEAF_PORT', '2285');
     vi.stubEnv('DB_PASSWORD', undefined);
     const configuration = captureBuddyBootConfiguration({
       version: 1,
@@ -146,7 +142,7 @@ describe('Declared Buddy boot configuration', () => {
       },
     ])
       expect(() => readBuddyBootConfiguration(input)).toThrow(/declared boot configuration/i);
-    vi.stubEnv('IMMICH_PORT', 'invalid-port');
+    vi.stubEnv('FRAMELEAF_PORT', 'invalid-port');
     expect(() => captureBuddyBootConfiguration({ version: 1, environmentKeys: ['FRAMELEAF_PORT'] })).toThrow(
       'Invalid declared boot configuration values',
     );
@@ -168,16 +164,11 @@ describe('Declared Buddy boot configuration', () => {
     );
   });
 
-  it('uses actual report-only help fallback and preserves complete declared shutdown context', () => {
-    vi.stubEnv('FRAMELEAF_DOCS_URL', undefined);
-    vi.stubEnv('IMMICH_THIRD_PARTY_DOCUMENTATION_URL', ' https://legacy.example.test/docs/// ');
+  it('normalizes canonical help links and preserves complete declared shutdown context', () => {
+    vi.stubEnv('FRAMELEAF_DOCS_URL', ' https://docs.example.test/docs/// ');
     vi.stubEnv('FRAMELEAF_SUPPORT_URL', ' https://canonical.example.test/support/ ');
-    vi.stubEnv('IMMICH_THIRD_PARTY_SUPPORT_URL', 'https://legacy.example.test/support');
     vi.stubEnv('FRAMELEAF_BUG_FEATURE_URL', '');
-    // Invalid legacy HTTP must remain inert in report-only fallback.
-    vi.stubEnv('IMMICH_THIRD_PARTY_BUG_FEATURE_URL', 'http://invalid-legacy.example.test');
     vi.stubEnv('FRAMELEAF_SOURCE_URL', ' ');
-    vi.stubEnv('IMMICH_THIRD_PARTY_SOURCE_URL', 'https://legacy.example.test/source/');
     const declaration = {
       version: 1,
       environmentKeys: [
@@ -188,10 +179,10 @@ describe('Declared Buddy boot configuration', () => {
       ],
     };
     expect(captureBuddyBootConfiguration(declaration).entries).toEqual([
-      { key: 'FRAMELEAF_DOCS_URL', state: 'value', value: 'https://legacy.example.test/docs' },
+      { key: 'FRAMELEAF_DOCS_URL', state: 'value', value: 'https://docs.example.test/docs' },
       { key: 'FRAMELEAF_SUPPORT_URL', state: 'value', value: 'https://canonical.example.test/support' },
       { key: 'FRAMELEAF_BUG_FEATURE_URL', state: 'unset' },
-      { key: 'FRAMELEAF_SOURCE_URL', state: 'value', value: 'https://legacy.example.test/source' },
+      { key: 'FRAMELEAF_SOURCE_URL', state: 'unset' },
     ]);
     // Invalid canonical HTTP must exercise capture refusal.
     vi.stubEnv('FRAMELEAF_DOCS_URL', 'http://invalid-canonical.example.test');

@@ -6,26 +6,34 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(NotificationAdminController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(NotificationAdminService);
+  const adminNotificationService = mockBaseService(NotificationAdminService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
     ctx = await controllerSetup(NotificationAdminController, [
-      { provide: NotificationAdminService, useValue: service },
+      { provide: NotificationAdminService, useValue: adminNotificationService },
     ]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    adminNotificationService.resetAllMocks();
     ctx.reset();
   });
 
   describe('POST /admin/notifications', () => {
-    it('should accept a null readAt', async () => {
-      await request(ctx.getHttpServer())
-        .post(`/admin/notifications`)
-        .send({ title: 'Test', userId: factory.uuid(), readAt: null });
-      expect(service.create).toHaveBeenCalledWith(undefined, expect.objectContaining({ readAt: null }));
+    it('forwards null readAt when creating a notification', async () => {
+      await client().post('/admin/notifications').send({
+        title: 'Test',
+        userId: factory.uuid(),
+        readAt: null,
+      });
+
+      expect(adminNotificationService.create).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ readAt: null }),
+      );
     });
   });
 });

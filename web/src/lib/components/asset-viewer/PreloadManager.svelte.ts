@@ -3,107 +3,127 @@ import { loadImage } from '$lib/actions/image-loader.svelte';
 import { getAssetUrls } from '$lib/utils';
 import { AdaptiveImageLoader, type QualityList } from '$lib/utils/adaptive-image-loader.svelte';
 
-type AssetCursor = {
+export interface PreloadCursor {
   current: AssetResponseDto;
   nextAsset?: AssetResponseDto;
   previousAsset?: AssetResponseDto;
+}
+
+type NavigationDirection = 'previous' | 'next';
+
+const createPreloadQualities = (
+  asset: AssetResponseDto,
+  sharedLink: SharedLinkResponseDto | undefined,
+): QualityList => {
+  const urls = getAssetUrls(asset, sharedLink);
+  const advanceToPreview = (loader: AdaptiveImageLoader) => loader.trigger('preview');
+
+  return [
+    {
+      quality: 'thumbnail',
+      url: urls.thumbnail,
+      onAfterLoad: advanceToPreview,
+      onAfterError: advanceToPreview,
+    },
+    {
+      quality: 'preview',
+      url: urls.preview,
+      onAfterError: (loader) => loader.trigger('original'),
+    },
+    {
+      quality: 'original',
+      url: urls.original,
+    },
+  ];
 };
 
 export class PreloadManager {
-  private currentPreloader: AdaptiveImageLoader | undefined;
-  private nextPreloader: AdaptiveImageLoader | undefined;
-  private previousPreloader: AdaptiveImageLoader | undefined;
+  private activeLoader: AdaptiveImageLoader | undefined;
+  private forwardLoader: AdaptiveImageLoader | undefined;
+  private backwardLoader: AdaptiveImageLoader | undefined;
 
-  private startPreloader(
+  private launchLoader(
     asset: AssetResponseDto | undefined,
-    sharedlink: SharedLinkResponseDto | undefined,
+    sharedLink: SharedLinkResponseDto | undefined,
   ): AdaptiveImageLoader | undefined {
     if (!asset) {
-      return;
+      return undefined;
     }
-    const urls = getAssetUrls(asset, sharedlink);
-    const afterThumbnail = (loader: AdaptiveImageLoader) => loader.trigger('preview');
-    const qualityList: QualityList = [
-      {
-        quality: 'thumbnail',
-        url: urls.thumbnail,
-        onAfterLoad: afterThumbnail,
-        onAfterError: afterThumbnail,
-      },
-      {
-        quality: 'preview',
-        url: urls.preview,
-        onAfterError: (loader) => loader.trigger('original'),
-      },
-      { quality: 'original', url: urls.original },
-    ];
-    const loader = new AdaptiveImageLoader(qualityList, undefined, loadImage);
+
+    const loader = new AdaptiveImageLoader(createPreloadQualities(asset, sharedLink), undefined, loadImage);
     loader.start();
     return loader;
   }
 
-  private destroyPreviousPreloader() {
-    this.previousPreloader?.destroy();
-    this.previousPreloader = undefined;
+  private releaseActive() {
+    this.activeLoader?.destroy();
+    this.activeLoader = undefined;
   }
 
-  private destroyNextPreloader() {
-    this.nextPreloader?.destroy();
-    this.nextPreloader = undefined;
+  private releaseForward() {
+    this.forwardLoader?.destroy();
+    this.forwardLoader = undefined;
   }
 
-  cancelBeforeNavigation(direction: 'previous' | 'next') {
-    switch (direction) {
-      case 'next': {
-        this.destroyPreviousPreloader();
-        break;
-      }
-      case 'previous': {
-        this.destroyNextPreloader();
-        break;
-      }
-    }
+  private releaseBackward() {
+    this.backwardLoader?.destroy();
+    this.backwardLoader = undefined;
   }
 
-  updateAfterNavigation(oldCursor: AssetCursor, newCursor: AssetCursor, sharedlink: SharedLinkResponseDto | undefined) {
-    const movedForward = newCursor.current.id === oldCursor.nextAsset?.id;
-    const movedBackward = newCursor.current.id === oldCursor.previousAsset?.id;
-    this.currentPreloader?.destroy();
-    this.currentPreloader = undefined;
-
-    if (movedForward) {
-      this.currentPreloader = this.nextPreloader;
-      this.nextPreloader = undefined;
-      this.destroyPreviousPreloader();
-      this.nextPreloader = this.startPreloader(newCursor.nextAsset, sharedlink);
-    } else if (movedBackward) {
-      this.currentPreloader = this.previousPreloader;
-      this.previousPreloader = undefined;
-      this.destroyNextPreloader();
-      this.previousPreloader = this.startPreloader(newCursor.previousAsset, sharedlink);
+  cancelBeforeNavigation(direction: NavigationDirection) {
+    if (direction === 'next') {
+      this.releaseBackward();
     } else {
-      this.destroyPreviousPreloader();
-      this.destroyNextPreloader();
-      this.previousPreloader = this.startPreloader(newCursor.previousAsset, sharedlink);
-      this.nextPreloader = this.startPreloader(newCursor.nextAsset, sharedlink);
+      this.releaseForward();
     }
   }
 
-  initializePreloads(cursor: AssetCursor, sharedlink: SharedLinkResponseDto | undefined) {
+  updateAfterNavigation(
+    previousCursor: PreloadCursor,
+    nextCursor: PreloadCursor,
+    sharedLink: SharedLinkResponseDto | undefined,
+  ) {
+    const steppedForward = nextCursor.current.id === previousCursor.nextAsset?.id;
+    const steppedBackward = nextCursor.current.id === previousCursor.previousAsset?.id;
+
+    this.releaseActive();
+
+    if (steppedForward) {
+      this.activeLoader = this.forwardLoader;
+      this.forwardLoader = undefined;
+      this.releaseBackward();
+      this.forwardLoader = this.launchLoader(nextCursor.nextAsset, sharedLink);
+      return;
+    }
+
+    if (steppedBackward) {
+      this.activeLoader = this.backwardLoader;
+      this.backwardLoader = undefined;
+      this.releaseForward();
+      this.backwardLoader = this.launchLoader(nextCursor.previousAsset, sharedLink);
+      return;
+    }
+
+    this.releaseBackward();
+    this.releaseForward();
+    this.backwardLoader = this.launchLoader(nextCursor.previousAsset, sharedLink);
+    this.forwardLoader = this.launchLoader(nextCursor.nextAsset, sharedLink);
+  }
+
+  initializePreloads(cursor: PreloadCursor, sharedLink: SharedLinkResponseDto | undefined) {
     this.destroy();
     if (cursor.nextAsset) {
-      this.nextPreloader = this.startPreloader(cursor.nextAsset, sharedlink);
+      this.forwardLoader = this.launchLoader(cursor.nextAsset, sharedLink);
     }
     if (cursor.previousAsset) {
-      this.previousPreloader = this.startPreloader(cursor.previousAsset, sharedlink);
+      this.backwardLoader = this.launchLoader(cursor.previousAsset, sharedLink);
     }
   }
 
   destroy() {
-    this.currentPreloader?.destroy();
-    this.currentPreloader = undefined;
-    this.destroyNextPreloader();
-    this.destroyPreviousPreloader();
+    this.releaseActive();
+    this.releaseForward();
+    this.releaseBackward();
   }
 }
 

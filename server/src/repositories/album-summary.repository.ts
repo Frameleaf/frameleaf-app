@@ -14,7 +14,7 @@ export type AlbumSummary = Pick<
 
 /**
  * The lowest UUIDv7 that a change made at this moment can have, so a range over `updateId` can use its
- * index. `immich_uuid_v7` will not do: it is volatile, and Postgres cannot scan an index with that.
+ * index. `uuidv7()` will not do: it is volatile, and Postgres cannot scan an index with that.
  */
 export const uuidV7Floor = (date: Date) => {
   const hex = date.getTime().toString(16).padStart(12, '0');

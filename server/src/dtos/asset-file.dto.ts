@@ -5,6 +5,10 @@ import { AssetFileTypeSchema } from 'src/enum.js';
 import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { isoDatetimeToDate, stringToBool } from 'src/validation.js';
 
+// ============================================================================
+// Request & Response Schemas
+// ============================================================================
+
 const AssetFileSearchSchema = z
   .object({
     assetId: z.uuidv4().describe('Asset ID to filter files by'),
@@ -28,18 +32,20 @@ const AssetFileResponseSchema = z
   })
   .meta({ id: 'AssetFileResponseDto' });
 
+// ============================================================================
+// DTO Classes & Mappers
+// ============================================================================
+
 export class AssetFileSearchDto extends createZodDto(AssetFileSearchSchema) {}
 export class AssetFileResponseDto extends createZodDto(AssetFileResponseSchema) {}
 
-export const mapAssetFile = (file: Selectable<AssetFileTable>): AssetFileResponseDto => {
-  return {
-    id: file.id,
-    createdAt: file.createdAt,
-    updatedAt: file.updatedAt,
-    type: file.type,
-    path: file.path,
-    isEdited: file.isEdited,
-    isProgressive: file.isProgressive,
-    isTransparent: file.isTransparent,
-  };
-};
+export const mapAssetFile = (file: Selectable<AssetFileTable>): AssetFileResponseDto => ({
+  id: file.id,
+  createdAt: file.createdAt,
+  updatedAt: file.updatedAt,
+  type: file.type,
+  path: file.path,
+  isEdited: file.isEdited,
+  isProgressive: file.isProgressive,
+  isTransparent: file.isTransparent,
+});

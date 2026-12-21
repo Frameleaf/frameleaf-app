@@ -10,19 +10,27 @@ import { type LockedVisibilityOptions, getLockedVisibilityOptions } from 'src/ut
 import { findOrFail } from 'src/utils/misc.js';
 import { UUIDAssetIDParamDto } from 'src/validation.js';
 
+const AUTO_STACK_REQUIRED_PERMISSIONS = [Permission.StackCreate, Permission.StackUpdate, Permission.AssetUpdate];
+const MAX_SIMILAR_WINDOW_SECONDS = 60;
+const SIMILAR_SEARCH_PAGE_SIZE = 50;
+
+const normalizeStem = (filename: string): string => filename.replace(/\.[^.]*$/, '').toLowerCase();
+
+const clampWindowMs = (seconds: number): number => {
+  const safeSeconds = Math.min(Math.max(seconds || 0, 0), MAX_SIMILAR_WINDOW_SECONDS);
+  return safeSeconds * 1000;
+};
+
 @Injectable()
 export class StackService extends BaseService {
   async search(auth: AuthDto, dto: StackSearchDto): Promise<StackResponseDto[]> {
-    const options = this.nsfwOptions(auth);
     const query = {
       ownerId: auth.user.id,
       primaryAssetId: dto.primaryAssetId,
-      ...options,
-      // a stack led by Locked media, and its Locked members, only for the owner's elevated session
+      ...this.nsfwFilter(auth),
       ...getLockedVisibilityOptions(auth),
     };
     const stacks = await this.stackRepository.search(query);
-
     return stacks.map((stack) => mapStack(stack, { auth }));
   }
 
@@ -30,104 +38,116 @@ export class StackService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds });
 
     let sequenced = false;
-    const stack = await this.stackRepository.create({ ownerId: auth.user.id }, dto.assetIds, auth, (value) => {
-      sequenced = value;
+    const created = await this.stackRepository.create({ ownerId: auth.user.id }, dto.assetIds, auth, (flag) => {
+      sequenced = flag;
     });
-    // a stack that holds a Locked photo became Locked as a whole (FL-53)
-    if (stack.lockedAssetIds.length > 0) {
-      await this.afterAssetsLocked(stack.lockedAssetIds, sequenced);
-      // push a real-time update for every asset the new stack carried into the Locked folder, so an
-      // open web client reflects the whole stack at once, not only the photo that was already Locked
-      if (!sequenced) await this.notifyAssetsUpdated(stack.lockedAssetIds, auth.user.id);
+
+    if (created.lockedAssetIds.length > 0) {
+      await this.afterAssetsLocked(created.lockedAssetIds, sequenced);
+      if (!sequenced) {
+        await this.notifyAssetsUpdated(created.lockedAssetIds, auth.user.id);
+      }
     }
 
-    if (sequenced) await this.stackRepository.enqueueLocalEffects();
-    else await this.eventRepository.emit('StackCreate', { stackId: stack.id, userId: auth.user.id });
+    await this.finalizeMutation(sequenced, () =>
+      this.eventRepository.emit('StackCreate', { stackId: created.id, userId: auth.user.id }),
+    );
 
-    return mapStack(stack, { auth });
+    return mapStack(created, { auth });
   }
 
   /**
-   * FL-1971: the "Stack with similar" automation action. Stacks the photo with the owner's other photos
-   * taken within `seconds` of it (a burst) or, with `match: 'name'`, only those that also share its file
-   * name without the extension (a RAW and its JPEG). The photo taken first is on top. Locked photos are
-   * never pulled in, since a stack holding one goes Locked as a whole. With nothing to stack with, or when
-   * they are already one stack, nothing changes.
+   * Stacks an unlocked asset with nearby owner photos captured within `seconds`, optionally requiring
+   * a matching filename stem. Earliest capture becomes the stack primary.
    */
   async stackSimilar(
     auth: AuthDto,
     { assetId, match = 'time', seconds = 2 }: { assetId: string; match?: 'time' | 'name'; seconds?: number },
   ): Promise<{ stacked: number }> {
-    const [asset] = await this.assetRepository.getByIds([assetId]);
-    if (!asset || asset.ownerId !== auth.user.id || asset.deletedAt || asset.visibility === AssetVisibility.Locked) {
+    const [target] = await this.assetRepository.getByIds([assetId]);
+    if (
+      !target ||
+      target.ownerId !== auth.user.id ||
+      target.deletedAt ||
+      target.visibility === AssetVisibility.Locked
+    ) {
       return { stacked: 0 };
     }
-    const window = Math.min(Math.max(Number(seconds) || 0, 0), 60) * 1000;
-    const taken = new Date(asset.fileCreatedAt).getTime();
-    const baseName = (name: string) => name.replace(/\.[^.]*$/, '').toLowerCase();
+
+    const deltaMs = clampWindowMs(seconds);
+    const captureTime = new Date(target.fileCreatedAt).getTime();
+    const targetStem = normalizeStem(target.originalFileName);
+
     const { items } = await this.searchRepository.searchMetadata(
-      { page: 1, size: 50 },
+      { page: 1, size: SIMILAR_SEARCH_PAGE_SIZE },
       {
         userIds: [auth.user.id],
-        takenAfter: new Date(taken - window),
-        takenBefore: new Date(taken + window),
+        takenAfter: new Date(captureTime - deltaMs),
+        takenBefore: new Date(captureTime + deltaMs),
         withStacked: true,
-        ...this.nsfwOptions(auth),
+        ...this.nsfwFilter(auth),
       },
     );
-    const others = items.filter(
-      (item) =>
-        item.id !== asset.id &&
-        item.ownerId === auth.user.id &&
-        item.visibility !== AssetVisibility.Locked &&
-        !item.isLocked &&
-        (match !== 'name' || baseName(item.originalFileName) === baseName(asset.originalFileName)),
-    );
-    if (others.length === 0 || (asset.stackId && others.every((item) => item.stackId === asset.stackId))) {
+
+    const matches = items.filter((candidate) => {
+      if (candidate.id === target.id || candidate.ownerId !== auth.user.id) {
+        return false;
+      }
+      if (candidate.visibility === AssetVisibility.Locked || candidate.isLocked) {
+        return false;
+      }
+      return match !== 'name' || normalizeStem(candidate.originalFileName) === targetStem;
+    });
+
+    const alreadyUnified = Boolean(target.stackId && matches.every((item) => item.stackId === target.stackId));
+    if (matches.length === 0 || alreadyUnified) {
       return { stacked: 0 };
     }
-    const assetIds = [asset, ...others]
-      .map((item) => ({ id: item.id, taken: new Date(item.fileCreatedAt).getTime() }))
-      .sort((a, b) => a.taken - b.taken)
-      .map(({ id }) => id);
-    await this.create(auth, { assetIds });
-    return { stacked: assetIds.length };
+
+    const orderedIds = [target, ...matches]
+      .map((item) => ({ id: item.id, timestamp: new Date(item.fileCreatedAt).getTime() }))
+      .sort((left, right) => left.timestamp - right.timestamp)
+      .map((entry) => entry.id);
+
+    await this.create(auth, { assetIds: orderedIds });
+    return { stacked: orderedIds.length };
   }
 
   async get(auth: AuthDto, id: string): Promise<StackResponseDto> {
     await this.requireAccess({ auth, permission: Permission.StackRead, ids: [id] });
-    const stack = await this.findOrFail(id, this.readOptions(auth));
+    const stack = await this.loadStackOrFail(id, this.visibilityOptions(auth));
     return mapStack(stack, { auth });
   }
 
   async update(auth: AuthDto, id: string, dto: StackUpdateDto): Promise<StackResponseDto> {
     await this.requireAccess({ auth, permission: Permission.StackUpdate, ids: [id] });
-    const stack = await this.findOrFail(id, this.readOptions(auth));
-    if (dto.primaryAssetId && stack.assets.every(({ id }) => id !== dto.primaryAssetId)) {
+
+    const options = this.visibilityOptions(auth);
+    const existing = await this.loadStackOrFail(id, options);
+    if (dto.primaryAssetId && existing.assets.every((member) => member.id !== dto.primaryAssetId)) {
       throw new BadRequestException('Primary asset must be in the stack');
     }
 
-    const options = this.readOptions(auth);
-    // FL-953: a top photo the owner chose is kept; automatic stacking stops picking it
-    const update = { id, primaryAssetId: dto.primaryAssetId, ...(dto.primaryAssetId && { autoVersion: null }) };
-    let sequenced = false;
-    const updatedStack = await this.stackRepository.update(id, update, options, auth, (value) => {
-      sequenced = value;
-    });
-    if (sequenced) await this.stackRepository.enqueueLocalEffects();
-    else await this.eventRepository.emit('StackUpdate', { stackId: id, userId: auth.user.id });
+    const patch = {
+      id,
+      primaryAssetId: dto.primaryAssetId,
+      ...(dto.primaryAssetId && { autoVersion: null }),
+    };
 
-    return mapStack(updatedStack, { auth });
+    let sequenced = false;
+    const updated = await this.stackRepository.update(id, patch, options, auth, (flag) => {
+      sequenced = flag;
+    });
+
+    await this.finalizeMutation(sequenced, () =>
+      this.eventRepository.emit('StackUpdate', { stackId: id, userId: auth.user.id }),
+    );
+
+    return mapStack(updated, { auth });
   }
 
   async runAutoStack(auth: AuthDto): Promise<void> {
-    if (
-      auth.apiKey &&
-      !isGranted({
-        requested: [Permission.StackCreate, Permission.StackUpdate, Permission.AssetUpdate],
-        current: auth.apiKey.permissions,
-      })
-    ) {
+    if (auth.apiKey && !isGranted({ requested: AUTO_STACK_REQUIRED_PERMISSIONS, current: auth.apiKey.permissions })) {
       throw new ForbiddenException('Missing required permission');
     }
     await this.jobRepository.queue({ name: JobName.AutoStack, data: { userId: auth.user.id } });
@@ -135,72 +155,95 @@ export class StackService extends BaseService {
 
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.StackDelete, ids: [id] });
+
     let sequenced = false;
-    await this.stackRepository.delete(id, auth, (value) => {
-      sequenced = value;
+    await this.stackRepository.delete(id, auth, (flag) => {
+      sequenced = flag;
     });
-    if (sequenced) await this.stackRepository.enqueueLocalEffects();
-    else await this.eventRepository.emit('StackDelete', { stackId: id, userId: auth.user.id });
+
+    await this.finalizeMutation(sequenced, () =>
+      this.eventRepository.emit('StackDelete', { stackId: id, userId: auth.user.id }),
+    );
   }
 
   async deleteAll(auth: AuthDto, dto: BulkIdsDto): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.StackDelete, ids: dto.ids });
+
     let sequenced = false;
-    await this.stackRepository.deleteAll(dto.ids, auth, (value) => {
-      sequenced = value;
+    await this.stackRepository.deleteAll(dto.ids, auth, (flag) => {
+      sequenced = flag;
     });
-    if (sequenced) await this.stackRepository.enqueueLocalEffects();
-    else await this.eventRepository.emit('StackDeleteAll', { stackIds: dto.ids, userId: auth.user.id });
+
+    await this.finalizeMutation(sequenced, () =>
+      this.eventRepository.emit('StackDeleteAll', { stackIds: dto.ids, userId: auth.user.id }),
+    );
   }
 
   async unstackSelection(auth: AuthDto, stackIds: string[], assetIds: string[], elevated: boolean) {
-    if (!auth.system || auth.sharedLink) throw new ForbiddenException('Bulk unstack requires the owner worker');
+    if (!auth.system || auth.sharedLink) {
+      throw new ForbiddenException('Bulk unstack requires the owner worker');
+    }
+
     let sequenced = false;
-    const result = await this.stackRepository.unstackSelection(auth, stackIds, assetIds, elevated, (value) => {
-      sequenced = value;
+    const outcome = await this.stackRepository.unstackSelection(auth, stackIds, assetIds, elevated, (flag) => {
+      sequenced = flag;
     });
-    if (sequenced) await this.stackRepository.enqueueLocalEffects();
-    else if (result.deletedStackIds.length > 0)
-      await this.eventRepository.emit('StackDeleteAll', { stackIds: result.deletedStackIds, userId: auth.user.id });
-    return result;
+
+    await this.finalizeMutation(sequenced, async () => {
+      if (outcome.deletedStackIds.length > 0) {
+        await this.eventRepository.emit('StackDeleteAll', {
+          stackIds: outcome.deletedStackIds,
+          userId: auth.user.id,
+        });
+      }
+    });
+
+    return outcome;
   }
 
   async removeAsset(auth: AuthDto, dto: UUIDAssetIDParamDto): Promise<void> {
     const { id: stackId, assetId } = dto;
     await this.requireAccess({ auth, permission: Permission.StackUpdate, ids: [stackId] });
 
-    const stack = await this.stackRepository.getForAssetRemoval(assetId);
-
-    if (!stack?.id || stack.id !== stackId) {
+    const membership = await this.stackRepository.getForAssetRemoval(assetId);
+    if (!membership?.id || membership.id !== stackId) {
       throw new BadRequestException('Asset not in stack');
     }
-
-    if (stack.primaryAssetId === assetId) {
+    if (membership.primaryAssetId === assetId) {
       throw new BadRequestException("Cannot remove stack's primary asset");
     }
 
     let sequenced = false;
-    await this.stackRepository.removeMember(stackId, assetId, auth, (value) => {
-      sequenced = value;
+    await this.stackRepository.removeMember(stackId, assetId, auth, (flag) => {
+      sequenced = flag;
     });
-    if (sequenced) await this.stackRepository.enqueueLocalEffects();
-    else await this.eventRepository.emit('StackUpdate', { stackId, userId: auth.user.id });
+
+    await this.finalizeMutation(sequenced, () =>
+      this.eventRepository.emit('StackUpdate', { stackId, userId: auth.user.id }),
+    );
   }
 
-  private findOrFail(id: string, options?: HiddenContentQueryOptions & LockedVisibilityOptions) {
+  private async finalizeMutation(sequenced: boolean, emitLegacyEvent: () => Promise<void>): Promise<void> {
+    if (sequenced) {
+      await this.stackRepository.enqueueLocalEffects();
+    } else {
+      await emitLegacyEvent();
+    }
+  }
+
+  private loadStackOrFail(id: string, options?: HiddenContentQueryOptions & LockedVisibilityOptions) {
     return findOrFail(
       () => (options ? this.stackRepository.getById(id, options) : this.stackRepository.getById(id)),
       'Asset stack',
     );
   }
 
-  private nsfwOptions(auth: AuthDto) {
+  private nsfwFilter(auth: AuthDto): HiddenContentQueryOptions | undefined {
     return auth.hideNsfwAssets ? getHiddenContentQueryOptions(auth) : undefined;
   }
 
-  /** What a stack read may show this viewer: hidden-content settings, and their Locked media only when elevated. */
-  private readOptions(auth: AuthDto): (HiddenContentQueryOptions & LockedVisibilityOptions) | undefined {
-    const options = { ...this.nsfwOptions(auth), ...getLockedVisibilityOptions(auth) };
-    return Object.keys(options).length > 0 ? options : undefined;
+  private visibilityOptions(auth: AuthDto): (HiddenContentQueryOptions & LockedVisibilityOptions) | undefined {
+    const combined = { ...this.nsfwFilter(auth), ...getLockedVisibilityOptions(auth) };
+    return Object.keys(combined).length > 0 ? combined : undefined;
   }
 }

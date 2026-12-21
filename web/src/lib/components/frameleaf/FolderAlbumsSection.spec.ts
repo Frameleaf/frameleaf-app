@@ -37,11 +37,11 @@ beforeEach(() => {
 const events = {
   complete: true,
   folders: [
-    { path: '/mnt/nas/family/2026-11-19 - Nathan/Capture', count: 158 },
-    { path: '/mnt/nas/family/2026-11-19 - Nathan/Videos', count: 6 },
-    { path: '/mnt/nas/family/2026-11-19 - Nathan/Export', count: 161 },
-    { path: '/mnt/nas/family/2026-11-20 - Park/Capture', count: 40 },
-    { path: '/mnt/nas/family/2026-11-20 - Park/Export', count: 12 },
+    { path: '/mnt/nas/family/2026-11-19 - Nathan/Capture', count: 158, skipped: 0 },
+    { path: '/mnt/nas/family/2026-11-19 - Nathan/Videos', count: 6, skipped: 0 },
+    { path: '/mnt/nas/family/2026-11-19 - Nathan/Export', count: 161, skipped: 0 },
+    { path: '/mnt/nas/family/2026-11-20 - Park/Capture', count: 40, skipped: 0 },
+    { path: '/mnt/nas/family/2026-11-20 - Park/Export', count: 12, skipped: 0 },
     { path: '/mnt/nas/family/2026-11-19 - Nathan/RAW', count: 0, skipped: 158 },
     { path: '/mnt/nas/family/2026-11-20 - Park/RAW', count: 0, skipped: 40 },
   ],

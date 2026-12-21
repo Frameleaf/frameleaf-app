@@ -33,7 +33,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags('Workflows')
 @Controller('workflows')
 export class WorkflowController {
-  constructor(private service: WorkflowService) {}
+  constructor(private readonly workflowService: WorkflowService) {}
+
+  // ---------------------------------------------------------------------------
+  // Collection, Discovery, Simulation & Suggestions (ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
 
   @Post()
   @Authenticated({ permission: Permission.WorkflowCreate })
@@ -42,8 +46,8 @@ export class WorkflowController {
     description: 'Create a new workflow, the workflow can also be created with empty filters and actions.',
     history: HistoryBuilder.v3(),
   })
-  createWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowCreateDto): Promise<WorkflowResponseDto> {
-    return this.service.create(auth, dto);
+  createWorkflow(@Auth() auth: AuthDto, @Body() body: WorkflowCreateDto): Promise<WorkflowResponseDto> {
+    return this.workflowService.create(auth, body);
   }
 
   @Get()
@@ -53,8 +57,8 @@ export class WorkflowController {
     description: 'Retrieve a list of workflows available to the authenticated user.',
     history: HistoryBuilder.v3(),
   })
-  searchWorkflows(@Auth() auth: AuthDto, @Query() dto: WorkflowSearchDto): Promise<WorkflowResponseDto[]> {
-    return this.service.search(auth, dto);
+  searchWorkflows(@Auth() auth: AuthDto, @Query() query: WorkflowSearchDto): Promise<WorkflowResponseDto[]> {
+    return this.workflowService.search(auth, query);
   }
 
   @Get('triggers')
@@ -65,7 +69,7 @@ export class WorkflowController {
     history: HistoryBuilder.v3(),
   })
   getWorkflowTriggers(): LegacyWorkflowTriggerResponseDto[] {
-    return this.service.getTriggers();
+    return this.workflowService.getTriggers();
   }
 
   @Get('automation/discovery')
@@ -77,19 +81,19 @@ export class WorkflowController {
     history: HistoryBuilder.v3(),
   })
   getWorkflowDiscovery(@Auth() auth: AuthDto): Promise<WorkflowDiscoveryResponseDto> {
-    return this.service.discovery(auth);
+    return this.workflowService.discovery(auth);
   }
 
   @Get('automation/capabilities')
   @Authenticated({ permission: false })
   getWorkflowCapabilities(): Promise<WorkflowCapabilitiesDto> {
-    return this.service.capabilities();
+    return this.workflowService.capabilities();
   }
 
   @Post('preview')
   @Authenticated({ permission: Permission.WorkflowRead })
-  previewWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowPreviewDto): Promise<WorkflowPreviewResponseDto> {
-    return this.service.preview(auth, dto);
+  previewWorkflow(@Auth() auth: AuthDto, @Body() body: WorkflowPreviewDto): Promise<WorkflowPreviewResponseDto> {
+    return this.workflowService.preview(auth, body);
   }
 
   @Post('test-run')
@@ -101,8 +105,8 @@ export class WorkflowController {
       'Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.',
     history: HistoryBuilder.v3(),
   })
-  testRunWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowPreviewDto): Promise<WorkflowTestRunResponseDto> {
-    return this.service.testRun(auth, dto);
+  testRunWorkflow(@Auth() auth: AuthDto, @Body() body: WorkflowPreviewDto): Promise<WorkflowTestRunResponseDto> {
+    return this.workflowService.testRun(auth, body);
   }
 
   @Get('suggestions')
@@ -114,7 +118,7 @@ export class WorkflowController {
     history: HistoryBuilder.v3(),
   })
   getWorkflowSuggestions(@Auth() auth: AuthDto): Promise<WorkflowSuggestionResponseDto[]> {
-    return this.service.getSuggestions(auth);
+    return this.workflowService.getSuggestions(auth);
   }
 
   @Post('suggestions/dismiss')
@@ -125,9 +129,13 @@ export class WorkflowController {
     description: 'Stop suggesting this template.',
     history: HistoryBuilder.v3(),
   })
-  dismissWorkflowSuggestion(@Auth() auth: AuthDto, @Body() dto: WorkflowSuggestionDismissDto): Promise<void> {
-    return this.service.dismissSuggestion(auth, dto.templateKey);
+  dismissWorkflowSuggestion(@Auth() auth: AuthDto, @Body() body: WorkflowSuggestionDismissDto): Promise<void> {
+    return this.workflowService.dismissSuggestion(auth, body.templateKey);
   }
+
+  // ---------------------------------------------------------------------------
+  // Pending Approvals (declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
 
   @Get('approvals')
   @Authenticated({ permission: Permission.WorkflowRead })
@@ -137,7 +145,7 @@ export class WorkflowController {
     history: HistoryBuilder.v3(),
   })
   getWorkflowApprovals(@Auth() auth: AuthDto): Promise<WorkflowApprovalResponseDto[]> {
-    return this.service.getApprovals(auth);
+    return this.workflowService.getApprovals(auth);
   }
 
   @Post('approvals/:id')
@@ -150,64 +158,15 @@ export class WorkflowController {
   })
   answerWorkflowApproval(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: WorkflowApprovalAnswerDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: WorkflowApprovalAnswerDto,
   ): Promise<void> {
-    return this.service.answerApproval(auth, id, dto.answer);
+    return this.workflowService.answerApproval(auth, params.id, body.answer);
   }
 
-  @Get(':id/waiting')
-  @Authenticated({ permission: Permission.WorkflowRead })
-  @Endpoint({
-    summary: 'Count waiting photos',
-    description: 'How many photos are stopped in the workflow at a Wait, Ask me first or At most block.',
-    history: HistoryBuilder.v3(),
-  })
-  getWorkflowWaiting(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<WorkflowWaitingResponseDto> {
-    return this.service.getWaiting(auth, id);
-  }
-
-  @Delete(':id/waiting')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Authenticated({ permission: Permission.WorkflowUpdate })
-  @Endpoint({
-    summary: 'Cancel waiting photos',
-    description: 'Forget the photos stopped in the workflow. None of their remaining steps run.',
-    history: HistoryBuilder.v3(),
-  })
-  cancelWorkflowWaiting(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.cancelWaiting(auth, id);
-  }
-
-  @Post(':id/batches')
-  @Authenticated({ permission: Permission.WorkflowUpdate })
-  runWorkflow(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<WorkflowBatchResponseDto> {
-    return this.service.runBatch(auth, id);
-  }
-
-  @Get(':id/batches')
-  @Authenticated({ permission: Permission.WorkflowRead })
-  getWorkflowBatches(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<WorkflowBatchResponseDto[]> {
-    return this.service.getBatches(auth, id);
-  }
-
-  @Get(':id/batches/:batchId')
-  @Authenticated({ permission: Permission.WorkflowRead })
-  getWorkflowBatch(
-    @Auth() auth: AuthDto,
-    @Param() { id, batchId }: WorkflowBatchParamsDto,
-  ): Promise<WorkflowBatchResponseDto> {
-    return this.service.getBatch(auth, id, batchId);
-  }
-
-  @Post(':id/batches/:batchId/cancel')
-  @Authenticated({ permission: Permission.WorkflowUpdate })
-  cancelWorkflowBatch(
-    @Auth() auth: AuthDto,
-    @Param() { id, batchId }: WorkflowBatchParamsDto,
-  ): Promise<WorkflowBatchResponseDto> {
-    return this.service.cancelBatch(auth, id, batchId);
-  }
+  // ---------------------------------------------------------------------------
+  // Individual Workflow CRUD & Sharing
+  // ---------------------------------------------------------------------------
 
   @Get(':id')
   @Authenticated({ permission: Permission.WorkflowRead })
@@ -216,8 +175,8 @@ export class WorkflowController {
     description: 'Retrieve information about a specific workflow by its ID.',
     history: HistoryBuilder.v3(),
   })
-  getWorkflow(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<WorkflowResponseDto> {
-    return this.service.get(auth, id);
+  getWorkflow(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<WorkflowResponseDto> {
+    return this.workflowService.get(auth, params.id);
   }
 
   @Get(':id/share')
@@ -227,8 +186,8 @@ export class WorkflowController {
     description: 'Retrieve a workflow details without ids, default values, etc.',
     history: HistoryBuilder.v3(),
   })
-  getWorkflowForShare(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<WorkflowShareResponseDto> {
-    return this.service.share(auth, id);
+  getWorkflowForShare(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<WorkflowShareResponseDto> {
+    return this.workflowService.share(auth, params.id);
   }
 
   @Put(':id')
@@ -241,10 +200,10 @@ export class WorkflowController {
   })
   updateWorkflow(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: WorkflowUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: WorkflowUpdateDto,
   ): Promise<WorkflowResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.workflowService.update(auth, params.id, body);
   }
 
   @Patch(':id')
@@ -252,10 +211,10 @@ export class WorkflowController {
   @Authenticated({ permission: Permission.WorkflowUpdate })
   updateWorkflowV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: WorkflowUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: WorkflowUpdateDto,
   ): Promise<WorkflowResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.workflowService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -266,8 +225,62 @@ export class WorkflowController {
     description: 'Delete a workflow by its ID.',
     history: HistoryBuilder.v3(),
   })
-  deleteWorkflow(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
+  deleteWorkflow(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.workflowService.delete(auth, params.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Execution Control: Waiting Items, Batches, Retries & Logs
+  // ---------------------------------------------------------------------------
+
+  @Get(':id/waiting')
+  @Authenticated({ permission: Permission.WorkflowRead })
+  @Endpoint({
+    summary: 'Count waiting photos',
+    description: 'How many photos are stopped in the workflow at a Wait, Ask me first or At most block.',
+    history: HistoryBuilder.v3(),
+  })
+  getWorkflowWaiting(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<WorkflowWaitingResponseDto> {
+    return this.workflowService.getWaiting(auth, params.id);
+  }
+
+  @Delete(':id/waiting')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.WorkflowUpdate })
+  @Endpoint({
+    summary: 'Cancel waiting photos',
+    description: 'Forget the photos stopped in the workflow. None of their remaining steps run.',
+    history: HistoryBuilder.v3(),
+  })
+  cancelWorkflowWaiting(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.workflowService.cancelWaiting(auth, params.id);
+  }
+
+  @Post(':id/batches')
+  @Authenticated({ permission: Permission.WorkflowUpdate })
+  runWorkflow(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<WorkflowBatchResponseDto> {
+    return this.workflowService.runBatch(auth, params.id);
+  }
+
+  @Get(':id/batches')
+  @Authenticated({ permission: Permission.WorkflowRead })
+  getWorkflowBatches(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<WorkflowBatchResponseDto[]> {
+    return this.workflowService.getBatches(auth, params.id);
+  }
+
+  @Get(':id/batches/:batchId')
+  @Authenticated({ permission: Permission.WorkflowRead })
+  getWorkflowBatch(@Auth() auth: AuthDto, @Param() params: WorkflowBatchParamsDto): Promise<WorkflowBatchResponseDto> {
+    return this.workflowService.getBatch(auth, params.id, params.batchId);
+  }
+
+  @Post(':id/batches/:batchId/cancel')
+  @Authenticated({ permission: Permission.WorkflowUpdate })
+  cancelWorkflowBatch(
+    @Auth() auth: AuthDto,
+    @Param() params: WorkflowBatchParamsDto,
+  ): Promise<WorkflowBatchResponseDto> {
+    return this.workflowService.cancelBatch(auth, params.id, params.batchId);
   }
 
   @Post(':id/runs/:runId/retry')
@@ -279,8 +292,8 @@ export class WorkflowController {
       'Run a logged workflow run again, as its next attempt, for the photo or video that started it. The workflow must be enabled and able to run.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  retryWorkflowRun(@Auth() auth: AuthDto, @Param() { id, runId }: WorkflowRunParamsDto): Promise<void> {
-    return this.service.retryRun(auth, id, runId);
+  retryWorkflowRun(@Auth() auth: AuthDto, @Param() params: WorkflowRunParamsDto): Promise<void> {
+    return this.workflowService.retryRun(auth, params.id, params.runId);
   }
 
   @Get(':id/logs')
@@ -292,9 +305,9 @@ export class WorkflowController {
   })
   getWorkflowLogs(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: WorkflowGetLogsDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: WorkflowGetLogsDto,
   ): Promise<WorkflowLogEntryDto[]> {
-    return this.service.getLogs(auth, id, dto);
+    return this.workflowService.getLogs(auth, params.id, query);
   }
 }

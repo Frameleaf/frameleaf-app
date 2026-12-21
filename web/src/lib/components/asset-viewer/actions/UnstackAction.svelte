@@ -8,21 +8,28 @@
   import { t } from 'svelte-i18n';
   import type { OnAction } from './action';
 
-  interface Props {
-    /** The menu's wording; the viewer's More menu passes the template's label (FL-35, V-11). */
+  type UnstackActionProps = {
+    /** Menu label override passed by the viewer's More menu (FL-35, V-11). */
     text?: string;
     stack: StackResponseDto;
     onAction: OnAction;
-  }
-
-  let { stack, onAction, text }: Props = $props();
-
-  const handleUnstack = async () => {
-    const unstackedAssets = await deleteStack([stack.id]);
-    if (unstackedAssets) {
-      onAction({ type: AssetAction.UNSTACK, assets: unstackedAssets.map((asset) => toTimelineAsset(asset)) });
-    }
   };
+
+  const { stack, onAction, text }: UnstackActionProps = $props();
+
+  const optionLabel = $derived(text ?? $t('unstack'));
+
+  async function releaseStack() {
+    const releasedAssets = await deleteStack([stack.id]);
+    if (!releasedAssets) {
+      return;
+    }
+
+    onAction({
+      type: AssetAction.UNSTACK,
+      assets: releasedAssets.map((item) => toTimelineAsset(item)),
+    });
+  }
 </script>
 
-<MenuOption icon={mdiImageOffOutline} onClick={handleUnstack} text={text ?? $t('unstack')} />
+<MenuOption icon={mdiImageOffOutline} text={optionLabel} onClick={releaseStack} />

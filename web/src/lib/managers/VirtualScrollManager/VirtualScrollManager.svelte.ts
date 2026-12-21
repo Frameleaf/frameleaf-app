@@ -1,319 +1,254 @@
 import { debounce, isEqual } from 'lodash-es';
 import type { CellGridOptions } from '$lib/frameleaf/library-grid';
 
-type LayoutOptions = {
+type LayoutConfig = {
   headerHeight: number;
   rowHeight: number;
   gap: number;
-  /**
-   * Frameleaf (FL-33): lay groups out with the filling justified algorithm, so the last row of a
-   * day group spans the timeline instead of trailing off. Off by default; the Frameleaf library
-   * layouts turn it on.
-   */
+  /** Stretch the final row of each day group to fill available timeline width. */
   fillRowWidth: boolean;
-  /**
-   * Frameleaf (FL-33): lay each month out as a grid of equal cells instead of justified rows — the
-   * Browse square grid and the Work grid. `null` keeps the justified rows (Timeline).
-   */
+  /** Fixed cell grid layout (Browse/Work square grids), or `null` for justified rows. */
   cells: CellGridOptions | null;
-  /**
-   * Frameleaf (FL-33, T-7): a caption row under every justified Timeline row. The photo keeps the
-   * row height and the row pitch grows by this much (template timeline-library.css `.tl-row .at-open
-   * { height: var(--tl-h) }` with `.at-caption` 6px below it).
-   */
+  /** Extra vertical pitch below each justified row for caption text. */
   captionHeight: number;
-  /**
-   * Frameleaf: every day group starts a row of its own across the full width, as the prototype's
-   * `.tl-group` sections do, instead of sharing a row with the day before it when both fit. A day
-   * with one or two photos then still has the whole width for its heading. Off by default; the
-   * Frameleaf Timeline turns it on.
-   */
+  /** Place every day group on its own full-width row rather than packing short days side by side. */
   dayRows: boolean;
-  /**
-   * Frameleaf (FL-1392): on phones a day's places sit on a second line under its date, so the header
-   * of a day that has places is this much taller. 0 (the default) keeps every header one height.
-   */
+  /** Extra day header height on mobile when place names wrap onto a second line. */
   placeLineHeight: number;
-  /**
-   * Frameleaf: justified rows run on from one month into the next over the whole library, as the
-   * Browse and Work cell grids do. The View menu's Comfortable Browse and Work turn it on.
-   */
+  /** Flow justified rows continuously across month boundaries (Comfortable Browse/Work). */
   continuousRows: boolean;
 };
+
+const DEFAULT_LAYOUT: LayoutConfig = {
+  headerHeight: 48,
+  rowHeight: 235,
+  gap: 12,
+  fillRowWidth: false,
+  cells: null,
+  captionHeight: 0,
+  dayRows: false,
+  placeLineHeight: 0,
+  continuousRows: false,
+};
+
+const IDLE_RESET_MS = 1000;
+
 export abstract class VirtualScrollManager {
   topSectionHeight = $state(0);
   bodySectionHeight = $state(0);
   bottomSectionHeight = $state(0);
-  totalViewerHeight = $derived.by(() => this.topSectionHeight + this.bodySectionHeight + this.bottomSectionHeight);
+  totalViewerHeight = $derived(this.topSectionHeight + this.bodySectionHeight + this.bottomSectionHeight);
 
-  visibleWindow = $derived.by(() => ({
-    top: this.#scrollTop,
-    bottom: this.#scrollTop + this.viewportHeight,
-  }));
+  #viewHeight = $state(0);
+  #viewWidth = $state(0);
+  #scrollPosition = $state(0);
 
-  #viewportHeight = $state(0);
-  #viewportWidth = $state(0);
-  #scrollTop = $state(0);
-  #rowHeight = $state(235);
-  #headerHeight = $state(48);
-  #gap = $state(12);
-  #fillRowWidth = $state(false);
-  #cells = $state<CellGridOptions | null>(null);
-  #captionHeight = $state(0);
-  #dayRows = $state(false);
-  #placeLineHeight = $state(0);
-  #continuousRows = $state(false);
-  #scrolling = $state(false);
-  #suspendTransitions = $state(false);
-  #resetScrolling = debounce(() => (this.#scrolling = false), 1000);
-  #resetSuspendTransitions = debounce(() => (this.suspendTransitions = false), 1000);
-  #justifiedLayoutOptions = $derived({
-    // Comfortable rows keep the gutter of the grid they replace, and break evenly (`balanced`).
-    spacing: this.#continuousRows ? this.#gap : 2,
+  visibleWindow = $derived({
+    top: this.#scrollPosition,
+    bottom: this.#scrollPosition + this.#viewHeight,
+  });
+
+  #layout = $state<Omit<LayoutConfig, 'cells'>>({
+    headerHeight: DEFAULT_LAYOUT.headerHeight,
+    rowHeight: DEFAULT_LAYOUT.rowHeight,
+    gap: DEFAULT_LAYOUT.gap,
+    fillRowWidth: DEFAULT_LAYOUT.fillRowWidth,
+    captionHeight: DEFAULT_LAYOUT.captionHeight,
+    dayRows: DEFAULT_LAYOUT.dayRows,
+    placeLineHeight: DEFAULT_LAYOUT.placeLineHeight,
+    continuousRows: DEFAULT_LAYOUT.continuousRows,
+  });
+  #cells = $state.raw<CellGridOptions | null>(DEFAULT_LAYOUT.cells);
+
+  #isScrolling = $state(false);
+  #transitionsSuspended = $state(false);
+
+  #clearScrolling = debounce(() => {
+    this.#isScrolling = false;
+  }, IDLE_RESET_MS);
+
+  #clearSuspendTransitions = debounce(() => {
+    this.suspendTransitions = false;
+  }, IDLE_RESET_MS);
+
+  #justifiedOptions = $derived({
+    spacing: this.#layout.continuousRows ? this.#layout.gap : 2,
     heightTolerance: 0.5,
-    balanced: this.#continuousRows,
-    rowHeight: this.#rowHeight,
-    rowWidth: Math.floor(this.viewportWidth),
-    fillRowWidth: this.#fillRowWidth,
-    captionHeight: this.#captionHeight,
+    balanced: this.#layout.continuousRows,
+    rowHeight: this.#layout.rowHeight,
+    rowWidth: Math.floor(this.#viewWidth),
+    fillRowWidth: this.#layout.fillRowWidth,
+    captionHeight: this.#layout.captionHeight,
   });
 
   constructor() {
     this.setLayoutOptions();
   }
 
-  get scrollTop() {
+  get scrollTop(): number {
     return 0;
   }
 
   get justifiedLayoutOptions() {
-    return this.#justifiedLayoutOptions;
+    return this.#justifiedOptions;
   }
 
-  get maxScrollPercent() {
-    const totalHeight = this.totalViewerHeight;
-    return (totalHeight - this.viewportHeight) / totalHeight;
+  get maxScroll(): number {
+    return this.totalViewerHeight - this.#viewHeight;
   }
 
-  get maxScroll() {
-    return this.totalViewerHeight - this.viewportHeight;
+  get maxScrollPercent(): number {
+    const total = this.totalViewerHeight;
+    return (total - this.#viewHeight) / total;
   }
 
-  #setHeaderHeight(value: number) {
-    if (this.#headerHeight === value) {
-      return false;
-    }
-    this.#headerHeight = value;
-    return true;
+  get headerHeight(): number {
+    return this.#layout.headerHeight;
   }
 
-  get headerHeight() {
-    return this.#headerHeight;
+  get gap(): number {
+    return this.#layout.gap;
   }
 
-  #setGap(value: number) {
-    if (this.#gap === value) {
-      return false;
-    }
-    this.#gap = value;
-    return true;
+  get rowHeight(): number {
+    return this.#layout.rowHeight;
   }
 
-  get gap() {
-    return this.#gap;
+  get fillRowWidth(): boolean {
+    return this.#layout.fillRowWidth;
   }
 
-  #setRowHeight(value: number) {
-    if (this.#rowHeight === value) {
-      return false;
-    }
-    this.#rowHeight = value;
-    return true;
+  /** Height reserved below each justified row for captions, or 0. */
+  get captionHeight(): number {
+    return this.#layout.captionHeight;
   }
 
-  get rowHeight() {
-    return this.#rowHeight;
-  }
-
-  #setFillRowWidth(value: boolean) {
-    if (this.#fillRowWidth === value) {
-      return false;
-    }
-    this.#fillRowWidth = value;
-    return true;
-  }
-
-  get fillRowWidth() {
-    return this.#fillRowWidth;
-  }
-
-  #setCells(value: CellGridOptions | null) {
-    if (isEqual(this.#cells, value)) {
-      return false;
-    }
-    this.#cells = value;
-    return true;
-  }
-
-  #setCaptionHeight(value: number) {
-    if (this.#captionHeight === value) {
-      return false;
-    }
-    this.#captionHeight = value;
-    return true;
-  }
-
-  /** The caption row under each justified row (Timeline captions), or 0. */
-  get captionHeight() {
-    return this.#captionHeight;
-  }
-
-  /** The Browse or Work cell grid, or `null` for justified rows. */
-  get cells() {
+  /** Active cell grid options for Browse/Work, or `null` for justified rows. */
+  get cells(): CellGridOptions | null {
     return this.#cells;
   }
 
-  #setDayRows(value: boolean) {
-    if (this.#dayRows === value) {
-      return false;
-    }
-    this.#dayRows = value;
-    return true;
+  /** Whether every day group starts on its own full-width row. */
+  get dayRows(): boolean {
+    return this.#layout.dayRows;
   }
 
-  /** Each day group starts its own full-width row (the Frameleaf Timeline). */
-  get dayRows() {
-    return this.#dayRows;
+  /** Extra header height on mobile for a day's places line, or 0. */
+  get placeLineHeight(): number {
+    return this.#layout.placeLineHeight;
   }
 
-  #setPlaceLineHeight(value: number) {
-    if (this.#placeLineHeight === value) {
-      return false;
-    }
-    this.#placeLineHeight = value;
-    return true;
+  /** Whether justified rows flow continuously across the full library. */
+  get continuousRows(): boolean {
+    return this.#layout.continuousRows;
   }
 
-  /** How much taller the header of a day with places is (a phone's second line), or 0. */
-  get placeLineHeight() {
-    return this.#placeLineHeight;
+  get scrolling(): boolean {
+    return this.#isScrolling;
   }
 
-  #setContinuousRows(value: boolean) {
-    if (this.#continuousRows === value) {
-      return false;
-    }
-    this.#continuousRows = value;
-    return true;
-  }
-
-  /** Justified rows are one flow over the whole library (Comfortable Browse and Work). */
-  get continuousRows() {
-    return this.#continuousRows;
-  }
-
-  set scrolling(value: boolean) {
-    this.#scrolling = value;
-    if (value) {
+  set scrolling(active: boolean) {
+    this.#isScrolling = active;
+    if (active) {
       this.suspendTransitions = true;
-      this.#resetScrolling();
+      this.#clearScrolling();
     }
   }
 
-  get scrolling() {
-    return this.#scrolling;
+  get suspendTransitions(): boolean {
+    return this.#transitionsSuspended;
   }
 
-  set suspendTransitions(value: boolean) {
-    this.#suspendTransitions = value;
-    if (value) {
-      this.#resetSuspendTransitions();
+  set suspendTransitions(suspended: boolean) {
+    this.#transitionsSuspended = suspended;
+    if (suspended) {
+      this.#clearSuspendTransitions();
     }
   }
 
-  get suspendTransitions() {
-    return this.#suspendTransitions;
+  get viewportWidth(): number {
+    return this.#viewWidth;
   }
 
-  set viewportWidth(value: number) {
-    const changed = value !== this.#viewportWidth;
-    this.#viewportWidth = value;
+  set viewportWidth(width: number) {
+    const widthChanged = width !== this.#viewWidth;
+    this.#viewWidth = width;
     this.suspendTransitions = true;
-    void this.updateViewportGeometry(changed);
+    this.updateViewportGeometry(widthChanged);
   }
 
-  get viewportWidth() {
-    return this.#viewportWidth;
+  get viewportHeight(): number {
+    return this.#viewHeight;
   }
 
-  set viewportHeight(value: number) {
-    this.#viewportHeight = value;
-    this.#suspendTransitions = true;
-    void this.updateViewportGeometry(false);
-  }
-
-  get viewportHeight() {
-    return this.#viewportHeight;
-  }
-
-  /** Sets both dimensions and lays out once; each setter on its own lays out again. */
-  protected setViewportSize(width: number, height: number) {
-    const changedWidth = width !== this.#viewportWidth;
-    this.#viewportWidth = width;
-    this.#viewportHeight = height;
+  set viewportHeight(height: number) {
+    this.#viewHeight = height;
     this.suspendTransitions = true;
-    this.updateViewportGeometry(changedWidth);
+    this.updateViewportGeometry(false);
   }
 
-  get hasEmptyViewport() {
-    return this.viewportWidth === 0 || this.viewportHeight === 0;
+  /** Updates both viewport axes in one pass so geometry only recalculates once. */
+  protected setViewportSize(width: number, height: number): void {
+    const widthChanged = width !== this.#viewWidth;
+    this.#viewWidth = width;
+    this.#viewHeight = height;
+    this.suspendTransitions = true;
+    this.updateViewportGeometry(widthChanged);
+  }
+
+  get hasEmptyViewport(): boolean {
+    return this.#viewWidth === 0 || this.#viewHeight === 0;
   }
 
   protected updateViewportProximities(): void {}
 
-  protected updateViewportGeometry(_: boolean) {}
+  protected updateViewportGeometry(_: boolean): void {}
 
-  setLayoutOptions({
-    headerHeight = 48,
-    rowHeight = 235,
-    gap = 12,
-    fillRowWidth = false,
-    cells = null,
-    captionHeight = 0,
-    dayRows = false,
-    placeLineHeight = 0,
-    continuousRows = false,
-  }: Partial<LayoutOptions> = {}) {
-    // Note: every setter must run. `||=` short-circuits, so the first option that reported a change
-    // used to stop the rest from being applied at all — switching to the mobile layout set the
-    // header height and silently kept the desktop row height.
-    const changes = [
-      this.#setHeaderHeight(headerHeight),
-      this.#setGap(gap),
-      this.#setRowHeight(rowHeight),
-      this.#setFillRowWidth(fillRowWidth),
-      this.#setCells(cells),
-      this.#setCaptionHeight(captionHeight),
-      this.#setDayRows(dayRows),
-      this.#setPlaceLineHeight(placeLineHeight),
-      this.#setContinuousRows(continuousRows),
-    ];
-    if (changes.includes(true)) {
+  setLayoutOptions(options: Partial<LayoutConfig> = {}): void {
+    const next: LayoutConfig = { ...DEFAULT_LAYOUT, ...options };
+    const scalarKeys = [
+      'headerHeight',
+      'gap',
+      'rowHeight',
+      'fillRowWidth',
+      'captionHeight',
+      'dayRows',
+      'placeLineHeight',
+      'continuousRows',
+    ] as const;
+
+    let changed = false;
+    for (const key of scalarKeys) {
+      if (this.#layout[key] !== next[key]) {
+        (this.#layout[key] as LayoutConfig[typeof key]) = next[key];
+        changed = true;
+      }
+    }
+
+    if (!isEqual(this.#cells, next.cells)) {
+      this.#cells = next.cells;
+      changed = true;
+    }
+
+    if (changed) {
       this.refreshLayout();
     }
   }
 
-  updateSlidingWindow() {
-    const scrollTop = this.scrollTop;
-    if (this.#scrollTop !== scrollTop) {
-      this.#scrollTop = scrollTop;
+  updateSlidingWindow(): void {
+    const top = this.scrollTop;
+    if (this.#scrollPosition !== top) {
+      this.#scrollPosition = top;
       this.updateViewportProximities();
     }
   }
 
-  refreshLayout() {
+  refreshLayout(): void {
     this.updateViewportProximities();
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.#clearScrolling.cancel();
+    this.#clearSuspendTransitions.cancel();
+  }
 }

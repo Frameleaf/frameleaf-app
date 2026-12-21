@@ -9,7 +9,7 @@ import { serverVersion } from 'src/constants.js';
 import { DatabaseLock, ExitCode, FrameleafWorker, LogLevel, SystemMetadataKey } from 'src/enum.js';
 import { superviseQueueWorker } from 'src/queue/supervisor.js';
 import { WorkerStopProofRecorder } from 'src/queue/worker-stop-proof.js';
-import { ConfigRepository, warnDeprecatedEnv } from 'src/repositories/config.repository.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { type DB } from 'src/schema/index.js';
 import { renderBanner } from 'src/utils/banner.js';
@@ -376,7 +376,7 @@ export class Workers {
       return;
     }
 
-    // restart immich server
+    // restart frameleaf server
     if (exitCode === ExitCode.AppRestart || this.restarting) {
       if (!this.restarting) this.invalidateWorkerRestarts();
       this.restarting = true;
@@ -510,27 +510,24 @@ export class Workers {
 
 /** Runs an admin command, or prints the banner and starts every server worker. */
 async function main() {
-  const immichApp = process.argv[2];
-  if (immichApp) {
+  const subcommand = process.argv[2];
+  if (subcommand) {
     process.argv.splice(2, 1);
   }
 
-  // FL-294: `frameleaf-admin`; `immich-admin` is its deprecated alias
-  if (immichApp === 'frameleaf-admin' || immichApp === 'immich-admin') {
+  if (subcommand === 'frameleaf-admin') {
     if (process.argv[2] === 'buddy-backup') {
       const { runBuddyBackupCommand } = await import('./utils/buddy-backup-offline.js');
       return runBuddyBackupCommand(process.argv.slice(3));
     }
     process.title = 'frameleaf_admin_cli';
     process.env.FRAMELEAF_LOG_LEVEL = LogLevel.Warn;
-    // the old name would otherwise conflict with the level set here
-    delete process.env.IMMICH_LOG_LEVEL;
 
     // imported lazily, so that the supervisor process does not build the whole application
     // graph on every start.
-    const { ImmichAdminModule } = await import('./app.module.js');
+    const { FrameleafAdminModule } = await import('./app.module.js');
 
-    return CommandFactory.run(ImmichAdminModule, {
+    return CommandFactory.run(FrameleafAdminModule, {
       serviceErrorHandler: (error) => {
         console.error(error);
         process.exitCode = 1;
@@ -538,22 +535,20 @@ async function main() {
     });
   }
 
-  if (immichApp === 'immich' || immichApp === 'microservices') {
+  if (subcommand === 'immich' || subcommand === 'microservices') {
     console.error(
-      `Using "start.sh ${immichApp}" has been deprecated. Start the container without a command; the server runs every worker by default.`,
+      `Using "start.sh ${subcommand}" has been deprecated. Start the container without a command; the server runs every worker by default.`,
     );
     process.exit(1);
   }
 
-  if (immichApp) {
-    console.error(`Unknown command: "${immichApp}"`);
+  if (subcommand) {
+    console.error(`Unknown command: "${subcommand}"`);
     process.exit(1);
   }
 
   process.title = 'frameleaf';
   console.log(renderBanner('Frameleaf', `v${serverVersion}`));
-  // FL-294: one warning per start for deprecated IMMICH_ variables (the workers stay quiet)
-  warnDeprecatedEnv();
   const workers = new Workers();
   if (process.env.FRAMELEAF_NATIVE_OWNER === '1') {
     if (!process.connected || !process.send) {

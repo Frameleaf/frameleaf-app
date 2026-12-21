@@ -1,7 +1,8 @@
 import { authenticate } from '$lib/utils/auth';
 import type { LayoutLoad } from './$types';
 
-// Every /admin address only redirects into the Command Center, which loads the settings it needs.
-export const load = (async ({ url }) => {
-  await authenticate(url, { admin: true });
-}) satisfies LayoutLoad;
+const ADMIN_GUARD = { admin: true } as const;
+
+export const load: LayoutLoad = async ({ url }) => {
+  await authenticate(url, ADMIN_GUARD);
+};

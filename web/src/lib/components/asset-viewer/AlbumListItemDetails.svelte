@@ -2,14 +2,16 @@
   import type { AlbumResponseDto } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
-  interface Props {
+  type AlbumListItemDetailsProps = {
     album: AlbumResponseDto;
-  }
+  };
 
-  let { album }: Props = $props();
+  const { album }: AlbumListItemDetailsProps = $props();
+
+  const countText = $derived($t('items_count', { values: { count: album.assetCount } }));
 </script>
 
-<span>{$t('items_count', { values: { count: album.assetCount } })}</span>
+<span>{countText}</span>
 {#if album.shared}
   <span>• {$t('shared')}</span>
 {/if}

@@ -1,26 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
-  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
-  import { shortcut } from '$lib/actions/shortcut';
-  import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
-  import PublicViewerShell from '$lib/components/frameleaf/PublicViewerShell.svelte';
-  import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
-  import Portal from '$lib/elements/Portal.svelte';
-  import { addToLibraryWithFeedback, linkSource } from '$lib/frameleaf/add-to-library';
-  import { namedArchiveName } from '$lib/frameleaf/archive-name';
-  import { librarySession } from '$lib/frameleaf/library-session.svelte';
-  import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { eventManager } from '$lib/managers/event-manager.svelte';
-  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-  import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
-  import { handleDownloadAlbum } from '$lib/services/album.service';
-  import { getDropUploadContext } from '$lib/stores/drag-and-drop-files.store';
-  import { getAssetMediaUrl, handlePromiseError, setSharedLink } from '$lib/utils';
-  import { downloadArchive, ignoreCancelledDownload, navigateToAsset } from '$lib/utils/asset-utils';
-  import { fileUploadHandler, openFileUploadDialog } from '$lib/utils/file-uploader';
   import {
     AlbumKind,
     AssetMediaSize,
@@ -33,28 +13,49 @@
   import { mdiChevronRight, mdiFolderOutline, mdiImageMultipleOutline } from '@mdi/js';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { shortcut } from '$lib/actions/shortcut';
+  import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
+  import PublicViewerShell from '$lib/components/frameleaf/PublicViewerShell.svelte';
+  import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
+  import Portal from '$lib/elements/Portal.svelte';
+  import { addToLibraryWithFeedback, linkSource } from '$lib/frameleaf/add-to-library';
+  import { namedArchiveName } from '$lib/frameleaf/archive-name';
+  import { librarySession } from '$lib/frameleaf/library-session.svelte';
+  import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
+  import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
+  import { handleDownloadAlbum } from '$lib/services/album.service';
+  import { getDropUploadContext } from '$lib/stores/drag-and-drop-files.store';
+  import { getAssetMediaUrl, handlePromiseError, setSharedLink } from '$lib/utils';
+  import { downloadArchive, ignoreCancelledDownload, navigateToAsset } from '$lib/utils/asset-utils';
+  import { fileUploadHandler, openFileUploadDialog } from '$lib/utils/file-uploader';
 
   /**
-   * A public album link (FL-56, prototype `PublicViewer.jsx`): the album's photos in the Frameleaf
-   * timeline inside the public shell. Select mode picks tiles with a plain click; the header's
-   * download takes everything or the selection, and only exists when the link allows downloads.
+   * Public album share view (FL-56): renders the linked album and any exposed sub-albums inside
+   * the public viewer shell, supporting selection, downloads, and root-album uploads.
    */
-  interface Props {
+  type AlbumViewerProps = {
     sharedLink: SharedLinkResponseDto;
-  }
+  };
 
-  let { sharedLink }: Props = $props();
+  let { sharedLink }: AlbumViewerProps = $props();
 
-  const album = $derived(sharedLink.album as AlbumResponseDto);
+  const rootAlbum = $derived(sharedLink.album as AlbumResponseDto);
   const subAlbums = $derived<SharedLinkSubAlbumResponseDto[]>(sharedLink.subAlbums ?? []);
-  const subAlbumById = $derived(new Map(subAlbums.map((sub) => [sub.id, sub])));
-  /** The open sub-album lives in the address (`?album=`), so Back, reload and a copied link all keep it. */
-  const activeAlbumId = $derived(page.url.searchParams.get('album'));
-  const activeSubAlbum = $derived(activeAlbumId ? subAlbumById.get(activeAlbumId) : undefined);
+  const subAlbumIndex = $derived(new Map(subAlbums.map((entry) => [entry.id, entry])));
+
+  /** Active sub-album id is stored in `?album=` so navigation history and shared URLs stay consistent. */
+  const requestedSubAlbumId = $derived(page.url.searchParams.get('album'));
+  const activeSubAlbum = $derived(requestedSubAlbumId ? subAlbumIndex.get(requestedSubAlbumId) : undefined);
+
   const currentAlbum = $derived<AlbumResponseDto>(
     activeSubAlbum
       ? {
-          ...album,
+          ...rootAlbum,
           id: activeSubAlbum.id,
           parentId: activeSubAlbum.parentId,
           albumName: activeSubAlbum.albumName,
@@ -65,173 +66,176 @@
           order: activeSubAlbum.order,
           isCustomOrder: activeSubAlbum.isCustomOrder,
         }
-      : album,
+      : rootAlbum,
   );
-  /** Uploads through a link go into the album it was made for, so a sub-album's page does not offer them. */
+
+  /** Uploads target the root shared album only, so nested sub-albums hide upload controls. */
   const canUpload = $derived(sharedLink.allowUpload && !activeSubAlbum);
-  const childSubAlbums = $derived(subAlbums.filter((sub) => sub.parentId === currentAlbum.id));
+  const childSubAlbums = $derived(subAlbums.filter((entry) => entry.parentId === currentAlbum.id));
+
   const breadcrumbs = $derived.by(() => {
     if (!activeSubAlbum) {
-      return [] as { id: string | null; name: string }[];
+      return [] as Array<{ id: string | null; name: string }>;
     }
-    const trail: { id: string | null; name: string }[] = [];
-    const seen = new Set<string>();
-    let cursor: SharedLinkSubAlbumResponseDto | undefined = activeSubAlbum;
-    while (cursor && !seen.has(cursor.id)) {
-      seen.add(cursor.id);
-      trail.push({ id: cursor.id, name: cursor.albumName });
-      cursor = cursor.parentId ? subAlbumById.get(cursor.parentId) : undefined;
+    const chain: Array<{ id: string | null; name: string }> = [];
+    const visited = new Set<string>();
+    let node: SharedLinkSubAlbumResponseDto | undefined = activeSubAlbum;
+    while (node && !visited.has(node.id)) {
+      visited.add(node.id);
+      chain.push({ id: node.id, name: node.albumName });
+      node = node.parentId ? subAlbumIndex.get(node.parentId) : undefined;
     }
-    trail.push({ id: null, name: album.albumName });
-    return trail.reverse();
+    chain.push({ id: null, name: rootAlbum.albumName });
+    return chain.reverse();
   });
 
-  const options = $derived({ albumId: currentAlbum.id, order: currentAlbum.order });
+  const timelineOptions = $derived({ albumId: currentAlbum.id, order: currentAlbum.order });
+  const isCustomOrder = $derived(Boolean(currentAlbum.isCustomOrder) && childSubAlbums.length === 0);
+  const bulkContext = $derived({ sharedLinkId: sharedLink.id, readOnly: true });
+  const downloadFileName = $derived(namedArchiveName(currentAlbum.albumName, $t('frameleaf_archive_name_album')));
+
   let timelineManager = $state<TimelineManager>() as TimelineManager;
-  /** FL-869: an album in Custom order shows that order here too, with its text cards (FL-881), read-only. */
-  const customOrder = $derived(!!currentAlbum.isCustomOrder && childSubAlbums.length === 0);
   let customView = $state<AlbumCustomOrderView>();
-  let viewerInvisible = $state(false);
+  let viewerHidden = $state(false);
   let selectMode = $state(false);
 
   const selectedCount = $derived(librarySession.selection.length);
-  // A tile picked by its own checkbox is a selection too, so the header follows it.
   const selecting = $derived(selectMode || selectedCount > 0);
-  const downloadFileName = $derived(namedArchiveName(currentAlbum.albumName, $t('frameleaf_archive_name_album')));
 
-  const openSubAlbum = (id: string | null) => {
-    const url = new URL(page.url.href);
-    if (id && id !== album.id) {
-      url.searchParams.set('album', id);
+  let mounted = true;
+  let viewGeneration = 0;
+  let trackedLinkId: string | undefined;
+  let trackedAlbumId: string | undefined;
+
+  $effect.pre(() => {
+    if (sharedLink.id === trackedLinkId && rootAlbum.id === trackedAlbumId) {
+      return;
+    }
+    trackedLinkId = sharedLink.id;
+    trackedAlbumId = rootAlbum.id;
+    viewGeneration += 1;
+    selectMode = false;
+  });
+
+  const captureOwnershipGuard = () => {
+    const ownerGen = viewGeneration;
+    const authParams = { ...authManager.params };
+    const sessionStillActive = authManager.captureSession();
+    return () =>
+      mounted &&
+      ownerGen === viewGeneration &&
+      sessionStillActive() &&
+      authParams.key === authManager.params.key &&
+      authParams.slug === authManager.params.slug;
+  };
+
+  const navigateSubAlbum = (subAlbumId: string | null) => {
+    const nextUrl = new URL(page.url.href);
+    if (subAlbumId && subAlbumId !== rootAlbum.id) {
+      nextUrl.searchParams.set('album', subAlbumId);
     } else {
-      url.searchParams.delete('album');
+      nextUrl.searchParams.delete('album');
     }
     selectMode = false;
     librarySession.clearSelection();
-    handlePromiseError(goto(url));
+    handlePromiseError(goto(nextUrl));
   };
 
-  /**
-   * A shared link is not a library: its recipients get no bulk actions beyond the header's
-   * download, so the library's selection bar is not mounted here.
-   */
-  const bulkContext = $derived({ sharedLinkId: sharedLink.id, readOnly: true });
-
-  let alive = true;
-  let generation = 0;
-  let previousLinkId: string | undefined;
-  let previousAlbumId: string | undefined;
-  $effect.pre(() => {
-    if (sharedLink.id === previousLinkId && album.id === previousAlbumId) {
-      return;
-    }
-    previousLinkId = sharedLink.id;
-    previousAlbumId = album.id;
-    generation++;
-    selectMode = false;
-  });
-  const captureView = () => {
-    const owner = generation;
-    const params = { ...authManager.params };
-    const isCurrentSession = authManager.captureSession();
-    return () =>
-      alive &&
-      owner === generation &&
-      isCurrentSession() &&
-      params.key === authManager.params.key &&
-      params.slug === authManager.params.slug;
-  };
-
-  const stopDropUploads = getDropUploadContext()?.register((files) => {
-    if (canUpload) {
-      handlePromiseError(announceUploads(fileUploadHandler({ files, albumId: album.id })));
-    }
-  });
-  const stopRetries = eventManager.on({ UploadRetry: (upload) => handlePromiseError(announceUploads(upload)) });
-  onDestroy(() => {
-    alive = false;
-    stopRetries();
-    stopDropUploads?.();
-  });
-
-  /**
-   * FL-56 (`PublicViewer.jsx` handleFiles): "N items added to this share." A visitor has no event socket, so the
-   * link and the photos are read again here to show what was added (FL-2120).
-   */
-  const announceUploads = async (upload: Promise<(string | undefined)[]>) => {
-    const params = { ...authManager.params };
-    const isCurrent = captureView();
+  const announceUploads = async (uploadPromise: Promise<Array<string | undefined>>) => {
+    const requestParams = { ...authManager.params };
+    const isStillCurrent = captureOwnershipGuard();
     try {
-      const uploaded = await upload;
-      if (!isCurrent()) {
+      const uploadedIds = await uploadPromise;
+      if (!isStillCurrent()) {
         return;
       }
-      const count = uploaded.filter(Boolean).length;
-      if (count === 0) {
+      const addedCount = uploadedIds.filter(Boolean).length;
+      if (addedCount === 0) {
         return;
       }
-      toastManager.success($t('frameleaf_public_added', { values: { count } }));
-      const updated = await getMySharedLink(params);
-      if (!isCurrent()) {
+      toastManager.success($t('frameleaf_public_added', { values: { count: addedCount } }));
+      const refreshedLink = await getMySharedLink(requestParams);
+      if (!isStillCurrent()) {
         return;
       }
-      // Kept for the route too: opening a photo loads the page again from this copy.
-      setSharedLink(updated);
-      sharedLink = updated;
+      setSharedLink(refreshedLink);
+      sharedLink = refreshedLink;
       await Promise.all([timelineManager?.refresh(), customView?.reload()]);
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         throw error;
       }
     }
   };
 
-  const setSelecting = (next: boolean) => {
-    selectMode = next;
+  const unsubscribeDropUploads = getDropUploadContext()?.register((files) => {
+    if (canUpload) {
+      handlePromiseError(announceUploads(fileUploadHandler({ files, albumId: rootAlbum.id })));
+    }
+  });
+
+  const unsubscribeUploadRetries = eventManager.on({
+    UploadRetry: (upload) => handlePromiseError(announceUploads(upload)),
+  });
+
+  onDestroy(() => {
+    mounted = false;
+    unsubscribeUploadRetries();
+    unsubscribeDropUploads?.();
+  });
+
+  const updateSelectionMode = (active: boolean) => {
+    selectMode = active;
     librarySession.clearSelection();
   };
 
-  /** Everything in the album, loading the months the timeline has not loaded yet. */
-  const selectAll = async () => {
-    if (customOrder) {
+  const exitSelectionOnEscape = () => {
+    if (!assetViewerManager.isViewing && selecting) {
+      updateSelectionMode(false);
+    }
+  };
+
+  const selectAllItems = async () => {
+    if (isCustomOrder) {
       librarySession.selectAll(customView?.assetIds() ?? []);
       return;
     }
-    const manager = timelineManager;
-    if (!manager) {
+    const activeTimeline = timelineManager;
+    if (!activeTimeline) {
       return;
     }
-    const isCurrentView = captureView();
-    const isCurrent = () => manager === timelineManager && isCurrentView();
+    const viewValid = captureOwnershipGuard();
+    const isStillOwner = () => activeTimeline === timelineManager && viewValid();
+
     try {
-      const months = manager.months;
-      const ids: string[] = [];
-      for (const month of months) {
-        if (!isCurrent()) {
+      const monthBuckets = activeTimeline.months;
+      const collectedIds: string[] = [];
+      for (const bucket of monthBuckets) {
+        if (!isStillOwner()) {
           return;
         }
-        if (!month.isLoaded) {
-          await manager.loadTimelineMonth(month.yearMonth);
+        if (!bucket.isLoaded) {
+          await activeTimeline.loadTimelineMonth(bucket.yearMonth);
         }
-        if (!isCurrent() || manager.months !== months || !month.isLoaded) {
+        if (!isStillOwner() || activeTimeline.months !== monthBuckets || !bucket.isLoaded) {
           return;
         }
-        for (const asset of month.assetsIterator()) {
-          ids.push(asset.id);
+        for (const item of bucket.assetsIterator()) {
+          collectedIds.push(item.id);
         }
       }
-      if (!isCurrent()) {
+      if (!isStillOwner()) {
         return;
       }
-      librarySession.selectAll(ids);
+      librarySession.selectAll(collectedIds);
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillOwner()) {
         throw error;
       }
     }
   };
 
-  const downloadSelected = () =>
+  const downloadSelection = () =>
     handlePromiseError(
       downloadArchive(downloadFileName, { assetIds: [...librarySession.selection] }).catch(ignoreCancelledDownload),
     );
@@ -240,15 +244,11 @@
 <svelte:document
   use:shortcut={{
     shortcut: { key: 'Escape' },
-    onShortcut: () => {
-      if (!assetViewerManager.isViewing && selecting) {
-        setSelecting(false);
-      }
-    },
+    onShortcut: exitSelectionOnEscape,
   }}
 />
 
-{#snippet description()}
+{#snippet headerContent()}
   {#if breadcrumbs.length > 0}
     <nav class="pv-breadcrumbs" aria-label={$t('frameleaf_album_breadcrumbs')}>
       {#each breadcrumbs as crumb, index (crumb.id ?? 'root')}
@@ -258,36 +258,42 @@
         {#if index === breadcrumbs.length - 1}
           <span class="pv-crumb-current" aria-current="page">{crumb.name}</span>
         {:else}
-          <button type="button" class="pv-crumb" onclick={() => openSubAlbum(crumb.id)}>{crumb.name}</button>
+          <button type="button" class="pv-crumb" onclick={() => navigateSubAlbum(crumb.id)}>{crumb.name}</button>
         {/if}
       {/each}
     </nav>
   {/if}
+
   {#if sharedLink.description && !activeSubAlbum && sharedLink.description !== currentAlbum.description}
     <p class="pv-album-description">{sharedLink.description}</p>
   {/if}
+
   {#if currentAlbum.description}
     <p class="pv-album-description">{currentAlbum.description}</p>
   {/if}
+
   {#if childSubAlbums.length > 0}
     <section class="pv-subalbums" aria-label={$t('frameleaf_sharing.sub_albums')}>
       <div class="pv-subalbum-grid">
-        {#each childSubAlbums as sub (sub.id)}
-          <button type="button" class="pv-subalbum-card" onclick={() => openSubAlbum(sub.id)}>
+        {#each childSubAlbums as subAlbum (subAlbum.id)}
+          <button type="button" class="pv-subalbum-card" onclick={() => navigateSubAlbum(subAlbum.id)}>
             <span class="pv-subalbum-thumb" aria-hidden="true">
-              {#if sub.albumThumbnailAssetId}
+              {#if subAlbum.albumThumbnailAssetId}
                 <img
-                  src={getAssetMediaUrl({ id: sub.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })}
+                  src={getAssetMediaUrl({ id: subAlbum.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })}
                   alt=""
                   loading="lazy"
                 />
               {:else}
-                <Icon icon={sub.kind === AlbumKind.Collection ? mdiFolderOutline : mdiImageMultipleOutline} size="24" />
+                <Icon
+                  icon={subAlbum.kind === AlbumKind.Collection ? mdiFolderOutline : mdiImageMultipleOutline}
+                  size="24"
+                />
               {/if}
             </span>
             <span class="pv-subalbum-meta">
-              <strong>{sub.albumName}</strong>
-              <small>{$t('frameleaf_sharing.individual_items', { values: { count: sub.assetCount } })}</small>
+              <strong>{subAlbum.albumName}</strong>
+              <small>{$t('frameleaf_sharing.individual_items', { values: { count: subAlbum.assetCount } })}</small>
             </span>
           </button>
         {/each}
@@ -302,17 +308,17 @@
   count={currentAlbum.assetCount}
   {selecting}
   {selectedCount}
-  onSelectingChange={setSelecting}
-  onUpload={() => handlePromiseError(announceUploads(openFileUploadDialog({ albumId: album.id })))}
+  onSelectingChange={updateSelectionMode}
+  onUpload={() => handlePromiseError(announceUploads(openFileUploadDialog({ albumId: rootAlbum.id })))}
   onDownloadAll={() => handlePromiseError(handleDownloadAlbum(currentAlbum))}
-  onDownloadSelected={downloadSelected}
+  onDownloadSelected={downloadSelection}
   onSendCopy={() => void sendCopiesWithFeedback([...librarySession.selection])}
   onAddToLibrary={() => void addToLibraryWithFeedback([...librarySession.selection], linkSource(sharedLink))}
-  onSelectAll={() => handlePromiseError(selectAll())}
+  onSelectAll={() => handlePromiseError(selectAllItems())}
   onClear={() => librarySession.clearSelection()}
 >
   <div class="pv-album h-full">
-    {#if customOrder}
+    {#if isCustomOrder}
       <div class="h-full overflow-y-auto">
         {#await import('$lib/components/frameleaf/AlbumCustomOrderView.svelte') then { default: CustomOrderView }}
           <CustomOrderView
@@ -323,7 +329,7 @@
             selectionMode={selecting}
             {bulkContext}
             {downloadFileName}
-            header={description}
+            header={headerContent}
             onOpen={(asset) => void navigateToAsset(asset)}
           />
         {/await}
@@ -334,7 +340,7 @@
         syncUrl={false}
         selectAll="loaded"
         bind:timelineManager
-        {options}
+        options={timelineOptions}
         destination={{ kind: 'album', id: currentAlbum.id }}
         {bulkContext}
         {downloadFileName}
@@ -343,7 +349,7 @@
         publicView
         onOpen={(asset) => void navigateToAsset(asset)}
       >
-        {@render description()}
+        {@render headerContent()}
 
         {#snippet empty()}
           {#if childSubAlbums.length === 0}
@@ -357,7 +363,7 @@
         {#snippet viewer()}
           <Portal target="body">
             {#if assetViewerManager.isViewing}
-              <TimelineAssetViewer bind:invisible={viewerInvisible} {timelineManager} album={currentAlbum} />
+              <TimelineAssetViewer bind:invisible={viewerHidden} {timelineManager} album={currentAlbum} />
             {/if}
           </Portal>
         {/snippet}
@@ -367,19 +373,16 @@
 </PublicViewerShell>
 
 <style>
-  /*
-   * PublicViewer (sharing.css .pv-grid): the photos start under the page header, not on its rule. The
-   * space is outside the scrolling grid: as padding on the grid's own header it was scrolled away as
-   * the page opened, because the grid opens on its first photo (FL-1870).
-   */
   .pv-album {
     padding-top: var(--fl-space-3);
   }
+
   .pv-album-description {
     margin: 0 0 1rem;
     color: var(--fl-muted);
     white-space: pre-line;
   }
+
   .pv-breadcrumbs {
     display: flex;
     flex-wrap: wrap;
@@ -389,6 +392,7 @@
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
+
   .pv-crumb {
     padding: var(--fl-space-1) var(--fl-space-2);
     border: 0;
@@ -398,22 +402,27 @@
     font: inherit;
     cursor: pointer;
   }
+
   .pv-crumb:hover {
     background: var(--fl-raised);
   }
+
   .pv-crumb-current {
     padding: var(--fl-space-1) var(--fl-space-2);
     color: var(--fl-muted);
     font-weight: 500;
   }
+
   .pv-subalbums {
     margin-bottom: var(--fl-space-5);
   }
+
   .pv-subalbum-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
     gap: var(--fl-space-3);
   }
+
   .pv-subalbum-card {
     display: flex;
     flex-direction: column;
@@ -429,10 +438,12 @@
       background var(--fl-motion-fast) var(--fl-ease),
       border-color var(--fl-motion-fast) var(--fl-ease);
   }
+
   .pv-subalbum-card:hover {
     background: var(--fl-raised);
     border-color: var(--fl-accent);
   }
+
   .pv-subalbum-thumb {
     display: grid;
     place-items: center;
@@ -442,11 +453,13 @@
     background: var(--fl-raised);
     color: var(--fl-muted);
   }
+
   .pv-subalbum-thumb img {
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
+
   .pv-subalbum-meta {
     display: flex;
     flex-direction: column;
@@ -454,6 +467,7 @@
     padding: var(--fl-space-3);
     min-width: 0;
   }
+
   .pv-subalbum-meta strong {
     font-size: var(--fl-font-small);
     font-weight: 600;
@@ -461,6 +475,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
   .pv-subalbum-meta small {
     font-size: 0.75rem;
     color: var(--fl-muted);

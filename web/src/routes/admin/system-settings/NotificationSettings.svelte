@@ -1,29 +1,14 @@
 <script lang="ts">
-  /**
-   * Notifications › Email delivery (FL-368, after the approved prototype
-   * `settings-v2/server/notifications.jsx`). It starts with "Which email should Frameleaf send
-   * from?": a provider is only a preset that fills in today's saved values (mail server, port and
-   * encryption), and which provider is shown is read back from those values, so nothing new is
-   * stored. "Other" shows every field in plain words.
-   *
-   * The password stays the write-only credential it was (FL-67): it is never part of the draft.
-   * The server tests with the saved password only when the mail server, port, account, encryption
-   * and certificate setting are the saved ones, so a test is offered once those are saved, and its
-   * result stays on the page. Which step of a test failed is the server's to say; until it does,
-   * the one reason it gives is shown as it is.
-   *
-   * FL-379: Gmail and Microsoft can be connected by signing in instead (`MailSignInPanel`), with no
-   * mail server or password at all. Signing in and disconnecting are the server's own steps, not
-   * part of the draft: the server points email at the account and this page then follows the saved
-   * settings. Gmail keeps its app password route beside it; Microsoft is sign-in only, and is only
-   * offered when Frameleaf Cloud offers it (or to say why it cannot be used yet).
-   *
-   * ADMIN-P3: who the emails come from. "How it looks in an inbox" shows the sender as an inbox
-   * will (the saved sender, or the signed-in account's own address when the saved one names
-   * another), and Advanced holds the sender's name; the address is the account's. The old template
-   * editor is now "The emails themselves": each email's wording in plain words, in a dialog with a
-   * preview (`EmailWordingDialog`), over the same `templates.email.*` settings.
-   */
+  import {
+    ConfigCredential,
+    MailConnectionStatus,
+    MailTransportType,
+    sendTestEmailAdmin,
+    type MailDisconnectResponseDto,
+  } from '@frameleaf/sdk';
+  import { mdiEmailAlertOutline, mdiEmailCheckOutline, mdiEmailOffOutline } from '@mdi/js';
+  import { onMount } from 'svelte';
+  import { t, type Translations } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import CredentialRow from '$lib/components/frameleaf/settings/CredentialRow.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
@@ -66,293 +51,308 @@
   import { systemConfigManager } from '$lib/managers/system-config-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
-  import {
-    ConfigCredential,
-    MailConnectionStatus,
-    MailTransportType,
-    sendTestEmailAdmin,
-    type MailDisconnectResponseDto,
-  } from '@frameleaf/sdk';
-  import { mdiEmailAlertOutline, mdiEmailCheckOutline, mdiEmailOffOutline } from '@mdi/js';
-  import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
 
-  const disabled = $derived(featureFlagsManager.value.configFile);
-  const settingsDraft = requireSystemConfigDraft();
-  const smtp = $derived(settingsDraft.draft.notifications.smtp);
-  const saved = $derived(settingsDraft.baseline.notifications.smtp);
+  const SAVED_TRANSPORT_KEYS = ['host', 'port', 'username', 'secure', 'ignoreCert'] as const;
 
-  /** What just happened, said once at the top of the page. */
-  let said = $state('');
-  /** Disconnecting could not remove Frameleaf at this provider; the person can, on this page of theirs. */
-  let leftover = $state<{ who: string; href: string } | null>(null);
+  type TestSendState = { ok: true; at: Date; saved: boolean } | { ok: false; reason: string; account: boolean } | null;
 
-  const mail = new MailSignInStore(async (connection) => {
-    // the server pointed email at the account; the page follows what is saved now
-    await settingsDraft.refresh();
-    leftover = null;
-    said = $t('frameleaf_notify_signin_said_connected', {
-      values: { who: signInProviderFor(connection.provider)?.who ?? '', email: connection.email },
+  const draftStore = requireSystemConfigDraft();
+  const isLocked = $derived(featureFlagsManager.value.configFile);
+  const smtpDraft = $derived(draftStore.draft.notifications.smtp);
+  const savedSmtp = $derived(draftStore.baseline.notifications.smtp);
+  const emailTemplates = $derived(draftStore.draft.templates.email);
+
+  let statusAnnouncement = $state('');
+  let manualRevokeNotice = $state<{ who: string; href: string } | null>(null);
+  let chosenProviderId = $state<string | undefined>(undefined);
+  let explicitPasswordMode = $state<boolean | undefined>(undefined);
+  let activeWordingDialog = $state<Wording | undefined>(undefined);
+  let isSendingTest = $state(false);
+  let testResult = $state<TestSendState>(null);
+
+  const signInStore = new MailSignInStore(async (connectedAccount) => {
+    await draftStore.refresh();
+    manualRevokeNotice = null;
+    statusAnnouncement = $t('frameleaf_notify_signin_said_connected', {
+      values: {
+        who: signInProviderFor(connectedAccount.provider)?.who ?? '',
+        email: connectedAccount.email,
+      },
     });
   });
+
   onMount(() => {
-    void mail.load();
-    return () => mail.stop();
+    void signInStore.load();
+    return () => signInStore.stop();
   });
 
-  /** The tile picked on this page; otherwise the provider is read back from the saved values. */
-  let picked = $state<string>();
-  /** Gmail only: "Use an app password instead" (true) or "Sign in with Google instead" (false), chosen here. */
-  let passwordChosen = $state<boolean>();
-  const detected = $derived(providerOf(smtp.transport));
-  const provider = $derived(picked ?? detected);
-  const signIn = $derived(signInProviderFor(provider));
+  const translateKey = (key: Translations) => $t(key);
 
-  /** Sign-in is not on offer for a provider when a linked server's Frameleaf Cloud does not list it. */
-  const notOffered = (id: 'gmail' | 'microsoft') => {
-    const item = signInProviderFor(id);
-    const state = mail.state;
-    return (
-      !!item &&
-      !!state &&
-      !state.unavailableReason &&
-      !state.providers.includes(item.provider) &&
-      state.connection?.provider !== id
-    );
-  };
-  /** Gmail is saved with an app password: its mail server is what is saved, and no account is signed in. */
-  const gmailSavedByPassword = $derived(
-    (saved.transport.type ?? MailTransportType.Smtp) === MailTransportType.Smtp &&
-      providerOf(saved.transport) === 'gmail',
-  );
-  const byPassword = $derived(
-    provider === 'gmail' && (passwordChosen ?? (gmailSavedByPassword || notOffered('gmail'))),
-  );
-  /** The provider is used by signing in: no mail server, port or password. */
-  const oneClick = $derived(signIn && !byPassword ? signIn : undefined);
-  const preset = $derived(oneClick ? undefined : MAIL_PROVIDERS.find((item) => item.id === provider));
-  const connection = $derived(oneClick && mail.connection?.provider === oneClick.provider ? mail.connection : null);
-  const signedIn = $derived(connection?.status === MailConnectionStatus.Connected);
-  /** The rows of a way of sending that is set up: a mail server's form, or a signed-in account. */
-  const settled = $derived(!!provider && (!oneClick || signedIn));
+  const inferredProvider = $derived(providerOf(smtpDraft.transport));
+  const currentProviderId = $derived(chosenProviderId ?? inferredProvider);
+  const signInDescriptor = $derived(signInProviderFor(currentProviderId));
 
-  /** The address emails go out from: the signed-in account's, or the sender's, or the account name. */
-  const senderAddress = $derived(
-    oneClick ? (connection?.email ?? '') : senderParts(smtp.from).address || smtp.transport.username,
+  function isSignInUnavailable(id: 'gmail' | 'microsoft'): boolean {
+    const providerInfo = signInProviderFor(id);
+    const serverState = signInStore.state;
+    if (!providerInfo || !serverState || serverState.unavailableReason) {
+      return false;
+    }
+    return !serverState.providers.includes(providerInfo.provider) && serverState.connection?.provider !== id;
+  }
+
+  const gmailUsesSavedSmtp = $derived(
+    (savedSmtp.transport.type ?? MailTransportType.Smtp) === MailTransportType.Smtp &&
+      providerOf(savedSmtp.transport) === 'gmail',
   );
-  /** Who the emails come from, as an inbox shows them. */
-  const inbox = $derived.by(() => {
-    const shown = shownSender(smtp.from, oneClick ? connection?.email : undefined);
-    return { name: shown.name, address: shown.address || senderAddress };
+
+  const usingAppPassword = $derived(
+    currentProviderId === 'gmail' && (explicitPasswordMode ?? (gmailUsesSavedSmtp || isSignInUnavailable('gmail'))),
+  );
+
+  const oauthProvider = $derived(signInDescriptor && !usingAppPassword ? signInDescriptor : undefined);
+  const smtpPreset = $derived(
+    oauthProvider ? undefined : MAIL_PROVIDERS.find((entry) => entry.id === currentProviderId),
+  );
+  const activeOAuthConnection = $derived(
+    oauthProvider && signInStore.connection?.provider === oauthProvider.provider ? signInStore.connection : null,
+  );
+  const isOAuthConnected = $derived(activeOAuthConnection?.status === MailConnectionStatus.Connected);
+  const hasReadyTransport = $derived(Boolean(currentProviderId) && (!oauthProvider || isOAuthConnected));
+
+  const effectiveSenderAddress = $derived(
+    oauthProvider
+      ? (activeOAuthConnection?.email ?? '')
+      : senderParts(smtpDraft.from).address || smtpDraft.transport.username,
+  );
+
+  const inboxDisplay = $derived.by(() => {
+    const resolved = shownSender(smtpDraft.from, oauthProvider ? activeOAuthConnection?.email : undefined);
+    return { name: resolved.name, address: resolved.address || effectiveSenderAddress };
   });
-  const setSenderName = (value: string) => {
-    settingsDraft.draft.notifications.smtp.from = senderOf(value, senderAddress);
-  };
-  const setSenderAddress = (value: string) => {
-    settingsDraft.draft.notifications.smtp.from = senderOf(senderParts(smtp.from).name, value);
-  };
 
-  /** The email whose wording is being changed, in its dialog. */
-  let editing = $state<Wording>();
-  const tr = (key: Translations) => $t(key);
-  const useWording = (wording: Wording, words: string) => {
-    settingsDraft.draft.templates.email[wording.key] = words.trim() ? toTemplate(words, wording, tr) : '';
-    said = $t(words.trim() ? 'frameleaf_notify_wording_said_yours' : 'frameleaf_notify_wording_said_standard', {
-      values: { name: $t(wording.name) },
-    });
-  };
+  const readableFirstLine = $derived(toWords(emailTemplates.invitationFirstLine ?? '', FIRST_LINE, translateKey));
 
-  const emails = $derived(settingsDraft.draft.templates.email);
-  /** FL-426: the invitation's first line in plain words; the server keeps codes such as `{recipientName}`. */
-  const firstLine = $derived(toWords(emails.invitationFirstLine ?? '', FIRST_LINE, tr));
-  const setFirstLine = (words: string) => {
-    settingsDraft.draft.templates.email.invitationFirstLine = toTemplate(words, FIRST_LINE, tr);
-  };
-
-  const tiles = $derived.by(() => {
-    const presets = MAIL_PROVIDERS.map((item) => ({ id: item.id, name: item.name, hint: $t(item.hint) }));
-    const microsoft =
-      smtp.transport.type === MailTransportType.Microsoft || (!!mail.state && !notOffered('microsoft'))
-        ? [{ id: MICROSOFT_TILE.id, name: MICROSOFT_TILE.name, hint: $t(MICROSOFT_TILE.hint) }]
-        : [];
+  const providerTileOptions = $derived.by(() => {
+    const standardTiles = MAIL_PROVIDERS.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      hint: $t(entry.hint),
+    }));
+    const includeMicrosoft =
+      smtpDraft.transport.type === MailTransportType.Microsoft ||
+      (Boolean(signInStore.state) && !isSignInUnavailable('microsoft'));
+    const microsoftEntry = includeMicrosoft
+      ? [{ id: MICROSOFT_TILE.id, name: MICROSOFT_TILE.name, hint: $t(MICROSOFT_TILE.hint) }]
+      : [];
     return [
-      ...presets.slice(0, 2),
-      ...microsoft,
-      ...presets.slice(2),
-      { id: 'other', name: $t('frameleaf_notify_delivery_other'), hint: $t('frameleaf_notify_delivery_other_hint') },
+      ...standardTiles.slice(0, 2),
+      ...microsoftEntry,
+      ...standardTiles.slice(2),
+      {
+        id: 'other',
+        name: $t('frameleaf_notify_delivery_other'),
+        hint: $t('frameleaf_notify_delivery_other_hint'),
+      },
     ];
   });
 
-  const usePreset = (id: string) => {
-    const next = MAIL_PROVIDERS.find((item) => item.id === id);
-    smtp.transport.type = MailTransportType.Smtp;
-    if (next) {
-      smtp.transport.host = next.host;
-      smtp.transport.port = next.port;
-      smtp.transport.secure = next.secure;
-    }
-  };
-  const choose = (id: string) => {
-    picked = id;
-    passwordChosen = undefined;
-    const item = signInProviderFor(id);
-    if (item && !(id === 'gmail' && (gmailSavedByPassword || notOffered('gmail')))) {
-      // Signing in is the server's step, so nothing is written to the draft, except to point email
-      // back at an account that is already signed in.
-      if (mail.connection?.provider === item.provider) {
-        smtp.transport.type = item.transport;
-      }
-      return;
-    }
-    usePreset(id);
-  };
-  const usePassword = () => {
-    passwordChosen = true;
-    usePreset('gmail');
-  };
-  const useSignIn = () => {
-    passwordChosen = false;
-    // back to what is saved: the app password form's mail server is not wanted any more
-    smtp.transport.type = saved.transport.type;
-    smtp.transport.host = saved.transport.host;
-    smtp.transport.port = saved.transport.port;
-    smtp.transport.secure = saved.transport.secure;
-  };
-  /**
-   * With a provider, the email address is the account name and the sender's address: a sender that
-   * is empty or uses the account's old address follows it, keeping its name.
-   */
-  const setAddress = (value: string) => {
-    const parts = senderParts(smtp.from);
-    if (!parts.address || parts.address === smtp.transport.username) {
-      smtp.from = senderOf(parts.name, value);
-    }
-    smtp.transport.username = value;
-  };
+  const hasUnsavedTransportChanges = $derived(
+    !oauthProvider && SAVED_TRANSPORT_KEYS.some((field) => smtpDraft.transport[field] !== savedSmtp.transport[field]),
+  );
 
-  const disconnected = async (result: MailDisconnectResponseDto) => {
-    const item = signInProviderFor(result.provider);
-    // the provider stays chosen, back at "Sign in with …"
-    picked = item?.id;
-    passwordChosen = undefined;
-    await settingsDraft.refresh();
-    leftover = !result.revoked && item?.permissions ? { who: item.who, href: item.permissions } : null;
-    said = $t('frameleaf_notify_signin_said_disconnected', { values: { who: item?.who ?? '' } });
-  };
-
-  const TESTED = ['host', 'port', 'username', 'secure', 'ignoreCert'] as const;
-  /** The server can only test what is saved (see above). A signed-in account has nothing to save first. */
-  const unsaved = $derived(!oneClick && TESTED.some((key) => smtp.transport[key] !== saved.transport[key]));
-  /** The mail server is signed in to (an account name is set) and no password is stored yet. */
-  const needsPassword = $derived(
-    !oneClick &&
-      !!smtp.transport.username.trim() &&
+  const missingStoredPassword = $derived(
+    !oauthProvider &&
+      Boolean(smtpDraft.transport.username.trim()) &&
       !isCredentialConfigured(systemConfigManager.value, ConfigCredential.SmtpPassword),
   );
 
-  let sending = $state(false);
-  let result = $state<{ ok: true; at: Date; saved: boolean } | { ok: false; reason: string; account: boolean } | null>(
-    null,
-  );
-  const sendTest = async () => {
-    if (sending) {
-      return;
-    }
-    sending = true;
-    const account = oneClick;
-    const testedSettings = JSON.stringify(smtp);
-    try {
-      await sendTestEmailAdmin({
-        adminConfigSmtpDto: {
-          enabled: smtp.enabled,
-          transport: {
-            type: account ? account.transport : MailTransportType.Smtp,
-            host: smtp.transport.host,
-            port: smtp.transport.port,
-            secure: smtp.transport.secure,
-            username: smtp.transport.username,
-            // FL-67: never sent from the browser; the server uses the stored password for the
-            // stored server and account.
-            password: '',
-            ignoreCert: smtp.transport.ignoreCert,
-          },
-          from: smtp.from,
-          // FL-71: the test uses the reply-to address being edited, as a real email would
-          replyTo: smtp.replyTo,
-        },
-      });
-      const at = new Date();
-      result = { ok: true, at, saved: false };
-      // FL-66: a successful delivery test saves the email settings only, against the draft's
-      // revision; every other pending change stays in the draft for review. A signed-in account
-      // was saved by the server when it was connected.
-      // Edits made while the test ran still need their own review and save.
-      if (!disabled && !account && testedSettings === JSON.stringify(smtp)) {
-        // FL-630: the draft notice no longer names the area, so the result says it was saved
-        const saved = await settingsDraft.saveKeys(['notifications']);
-        result = { ok: true, at, saved };
-      }
-    } catch (error) {
-      result = {
-        ok: false,
-        reason: getServerErrorMessage(error) ?? $t('frameleaf_notify_test_failed_unknown'),
-        account: !!account,
-      };
-      if (account) {
-        // a refused renewal is found by sending: show "Sign in again" if that is what happened
-        await mail.load();
-      }
-    } finally {
-      sending = false;
-    }
-  };
-
-  const hasAccount = $derived(!!saved.transport.host.trim());
-  /** The account email is saved to go through, when it goes through a signed-in account. */
-  const savedSignIn = $derived(signInProviderFor(providerOf(saved.transport)));
-  const savedConnection = $derived(
-    savedSignIn &&
-      (saved.transport.type ?? MailTransportType.Smtp) !== MailTransportType.Smtp &&
-      mail.connection?.provider === savedSignIn.provider
-      ? mail.connection
+  const savedHostConfigured = $derived(Boolean(savedSmtp.transport.host.trim()));
+  const savedSignInDescriptor = $derived(signInProviderFor(providerOf(savedSmtp.transport)));
+  const savedOAuthConnection = $derived(
+    savedSignInDescriptor &&
+      (savedSmtp.transport.type ?? MailTransportType.Smtp) !== MailTransportType.Smtp &&
+      signInStore.connection?.provider === savedSignInDescriptor.provider
+      ? signInStore.connection
       : null,
   );
-  const hero = $derived.by(() => {
-    if (!saved.enabled) {
+
+  const heroBanner = $derived.by(() => {
+    if (!savedSmtp.enabled) {
       return {
         tone: 'quiet' as const,
         icon: mdiEmailOffOutline,
-        title: hasAccount || savedConnection ? $t('frameleaf_notify_hero_paused') : $t('frameleaf_notify_hero_off'),
+        title:
+          savedHostConfigured || savedOAuthConnection
+            ? $t('frameleaf_notify_hero_paused')
+            : $t('frameleaf_notify_hero_off'),
         body: $t('frameleaf_notify_delivery_off_body'),
       };
     }
-    if (savedSignIn && savedConnection?.status === MailConnectionStatus.NeedsSignIn) {
+
+    if (savedSignInDescriptor && savedOAuthConnection?.status === MailConnectionStatus.NeedsSignIn) {
       return {
         tone: 'warn' as const,
         icon: mdiEmailAlertOutline,
         title: $t('frameleaf_notify_hero_stopped'),
-        body: $t('frameleaf_notify_hero_stopped_signin', { values: { who: savedSignIn.who } }),
+        body: $t('frameleaf_notify_hero_stopped_signin', { values: { who: savedSignInDescriptor.who } }),
       };
     }
+
     return {
       tone: 'good' as const,
       icon: mdiEmailCheckOutline,
       title: $t('frameleaf_notify_hero_on'),
-      body: savedConnection
-        ? $t('frameleaf_notify_hero_on_from', { values: { email: savedConnection.email } })
+      body: savedOAuthConnection
+        ? $t('frameleaf_notify_hero_on_from', { values: { email: savedOAuthConnection.email } })
         : $t('frameleaf_notify_hero_on_body'),
     };
   });
+
+  function applySmtpPreset(providerId: string) {
+    const matched = MAIL_PROVIDERS.find((entry) => entry.id === providerId);
+    draftStore.draft.notifications.smtp.transport.type = MailTransportType.Smtp;
+    if (matched) {
+      draftStore.draft.notifications.smtp.transport.host = matched.host;
+      draftStore.draft.notifications.smtp.transport.port = matched.port;
+      draftStore.draft.notifications.smtp.transport.secure = matched.secure;
+    }
+  }
+
+  function selectProviderTile(providerId: string) {
+    chosenProviderId = providerId;
+    explicitPasswordMode = undefined;
+    const candidate = signInProviderFor(providerId);
+    const shouldUseOAuth =
+      candidate && !(providerId === 'gmail' && (gmailUsesSavedSmtp || isSignInUnavailable('gmail')));
+
+    if (shouldUseOAuth) {
+      if (signInStore.connection?.provider === candidate.provider) {
+        draftStore.draft.notifications.smtp.transport.type = candidate.transport;
+      }
+      return;
+    }
+
+    applySmtpPreset(providerId);
+  }
+
+  function switchToGmailAppPassword() {
+    explicitPasswordMode = true;
+    applySmtpPreset('gmail');
+  }
+
+  function switchBackToGoogleSignIn() {
+    explicitPasswordMode = false;
+    draftStore.draft.notifications.smtp.transport.type = savedSmtp.transport.type;
+    draftStore.draft.notifications.smtp.transport.host = savedSmtp.transport.host;
+    draftStore.draft.notifications.smtp.transport.port = savedSmtp.transport.port;
+    draftStore.draft.notifications.smtp.transport.secure = savedSmtp.transport.secure;
+  }
+
+  function updatePresetEmailAddress(address: string) {
+    const currentParts = senderParts(smtpDraft.from);
+    if (!currentParts.address || currentParts.address === smtpDraft.transport.username) {
+      draftStore.draft.notifications.smtp.from = senderOf(currentParts.name, address);
+    }
+    draftStore.draft.notifications.smtp.transport.username = address;
+  }
+
+  function updateSenderDisplayName(name: string) {
+    draftStore.draft.notifications.smtp.from = senderOf(name, effectiveSenderAddress);
+  }
+
+  function updateSenderEmail(address: string) {
+    draftStore.draft.notifications.smtp.from = senderOf(senderParts(smtpDraft.from).name, address);
+  }
+
+  function updateInvitationFirstLine(plainWords: string) {
+    draftStore.draft.templates.email.invitationFirstLine = toTemplate(plainWords, FIRST_LINE, translateKey);
+  }
+
+  function applyEditedWording(wording: Wording, plainWords: string) {
+    const trimmed = plainWords.trim();
+    draftStore.draft.templates.email[wording.key] = trimmed ? toTemplate(plainWords, wording, translateKey) : '';
+    statusAnnouncement = $t(
+      trimmed ? 'frameleaf_notify_wording_said_yours' : 'frameleaf_notify_wording_said_standard',
+      { values: { name: $t(wording.name) } },
+    );
+  }
+
+  async function handleAccountDisconnected(disconnectInfo: MailDisconnectResponseDto) {
+    const providerInfo = signInProviderFor(disconnectInfo.provider);
+    chosenProviderId = providerInfo?.id;
+    explicitPasswordMode = undefined;
+    await draftStore.refresh();
+    manualRevokeNotice =
+      !disconnectInfo.revoked && providerInfo?.permissions
+        ? { who: providerInfo.who, href: providerInfo.permissions }
+        : null;
+    statusAnnouncement = $t('frameleaf_notify_signin_said_disconnected', {
+      values: { who: providerInfo?.who ?? '' },
+    });
+  }
+
+  async function handleSendTestEmail() {
+    if (isSendingTest) {
+      return;
+    }
+    isSendingTest = true;
+    const oauthTarget = oauthProvider;
+    const testedSnapshot = JSON.stringify(smtpDraft);
+
+    try {
+      await sendTestEmailAdmin({
+        adminConfigSmtpDto: {
+          enabled: smtpDraft.enabled,
+          transport: {
+            type: oauthTarget ? oauthTarget.transport : MailTransportType.Smtp,
+            host: smtpDraft.transport.host,
+            port: smtpDraft.transport.port,
+            secure: smtpDraft.transport.secure,
+            username: smtpDraft.transport.username,
+            password: '',
+            ignoreCert: smtpDraft.transport.ignoreCert,
+          },
+          from: smtpDraft.from,
+          replyTo: smtpDraft.replyTo,
+        },
+      });
+
+      const sentAt = new Date();
+      testResult = { ok: true, at: sentAt, saved: false };
+
+      if (!isLocked && !oauthTarget && testedSnapshot === JSON.stringify(smtpDraft)) {
+        const persisted = await draftStore.saveKeys(['notifications']);
+        testResult = { ok: true, at: sentAt, saved: persisted };
+      }
+    } catch (error) {
+      testResult = {
+        ok: false,
+        reason: getServerErrorMessage(error) ?? $t('frameleaf_notify_test_failed_unknown'),
+        account: Boolean(oauthTarget),
+      };
+      if (oauthTarget) {
+        await signInStore.load();
+      }
+    } finally {
+      isSendingTest = false;
+    }
+  }
 </script>
 
 <KitPage>
-  <Said message={said} onDismiss={() => (said = '')} />
+  <Said
+    message={statusAnnouncement}
+    onDismiss={() => {
+      statusAnnouncement = '';
+    }}
+  />
 
   <Hero
-    tone={hero.tone}
-    icon={hero.icon}
-    title={hero.title}
-    body={hero.body}
+    tone={heroBanner.tone}
+    icon={heroBanner.icon}
+    title={heroBanner.title}
+    body={heroBanner.body}
     label={$t('frameleaf_notify_hero_label')}
   />
 
@@ -362,72 +362,84 @@
   >
     <Tiles
       label={$t('frameleaf_notify_delivery_which')}
-      value={provider}
-      {disabled}
-      options={tiles}
-      onChange={choose}
+      value={currentProviderId}
+      disabled={isLocked}
+      options={providerTileOptions}
+      onChange={selectProviderTile}
     />
 
-    {#if leftover}
-      <div class="notice">
-        <Notice title={$t('frameleaf_notify_signin_leftover_title', { values: { who: leftover.who } })}>
+    {#if manualRevokeNotice}
+      <div class="revoke-banner">
+        <Notice title={$t('frameleaf_notify_signin_leftover_title', { values: { who: manualRevokeNotice.who } })}>
           {#snippet action()}
-            <TextLink href={leftover?.href} external>
-              {$t('frameleaf_notify_signin_leftover_link', { values: { who: leftover?.who ?? '' } })}
+            <TextLink href={manualRevokeNotice?.href} external>
+              {$t('frameleaf_notify_signin_leftover_link', { values: { who: manualRevokeNotice?.who ?? '' } })}
             </TextLink>
           {/snippet}
-          {$t('frameleaf_notify_signin_leftover_body', { values: { who: leftover.who } })}
+          {$t('frameleaf_notify_signin_leftover_body', { values: { who: manualRevokeNotice.who } })}
         </Notice>
       </div>
     {/if}
 
-    {#if oneClick}
-      <MailSignInPanel signIn={oneClick} store={mail} {disabled} onDisconnected={disconnected} />
-      {#if oneClick.id === 'gmail' && !signedIn && !disabled}
-        <p class="hint">
-          <TextLink onclick={usePassword}>{$t('frameleaf_notify_signin_use_password')}</TextLink>
+    {#if oauthProvider}
+      <MailSignInPanel
+        signIn={oauthProvider}
+        store={signInStore}
+        disabled={isLocked}
+        onDisconnected={handleAccountDisconnected}
+      />
+      {#if oauthProvider.id === 'gmail' && !isOAuthConnected && !isLocked}
+        <p class="inline-note">
+          <TextLink onclick={switchToGmailAppPassword}>
+            {$t('frameleaf_notify_signin_use_password')}
+          </TextLink>
         </p>
       {/if}
     {/if}
 
-    {#if settled}
+    {#if hasReadyTransport}
       <Row
         label={$t('frameleaf_notify_delivery_send')}
-        help={smtp.enabled ? $t('frameleaf_notify_delivery_send_on') : $t('frameleaf_notify_delivery_send_off')}
+        help={smtpDraft.enabled ? $t('frameleaf_notify_delivery_send_on') : $t('frameleaf_notify_delivery_send_off')}
       >
         <Switch
           label={$t('frameleaf_notify_delivery_send')}
-          checked={smtp.enabled}
-          held={disabled}
-          onChange={(value) => (settingsDraft.draft.notifications.smtp.enabled = value)}
+          checked={smtpDraft.enabled}
+          held={isLocked}
+          onChange={(enabled) => {
+            draftStore.draft.notifications.smtp.enabled = enabled;
+          }}
         />
       </Row>
     {/if}
-    {#if provider && !oneClick}
-      {#if preset}
-        {#if signIn && !notOffered('gmail') && !disabled}
-          <p class="hint is-row">
-            <TextLink onclick={useSignIn}
-              >{$t('frameleaf_notify_signin_use_signin', { values: { who: signIn.who } })}</TextLink
-            >{$t('frameleaf_notify_signin_use_signin_tail')}
+
+    {#if currentProviderId && !oauthProvider}
+      {#if smtpPreset}
+        {#if signInDescriptor && !isSignInUnavailable('gmail') && !isLocked}
+          <p class="inline-note row-divider">
+            <TextLink onclick={switchBackToGoogleSignIn}>
+              {$t('frameleaf_notify_signin_use_signin', { values: { who: signInDescriptor.who } })}
+            </TextLink>{$t('frameleaf_notify_signin_use_signin_tail')}
           </p>
         {/if}
+
         <Row label={$t('frameleaf_notify_delivery_address')} help={$t('frameleaf_notify_delivery_address_help')}>
           <Field
             wide
             type="email"
             label={$t('frameleaf_notify_delivery_address')}
-            value={smtp.transport.username}
-            {disabled}
-            onChange={setAddress}
+            value={smtpDraft.transport.username}
+            disabled={isLocked}
+            onChange={updatePresetEmailAddress}
           />
         </Row>
+
         <Row
           label={$t('frameleaf_notify_delivery_app_password')}
-          help={$t('frameleaf_notify_delivery_app_password_help', { values: { provider: preset.name } })}
+          help={$t('frameleaf_notify_delivery_app_password_help', { values: { provider: smtpPreset.name } })}
           link={{
-            text: $t('frameleaf_notify_delivery_app_password_how', { values: { provider: preset.name } }),
-            href: preset.guide,
+            text: $t('frameleaf_notify_delivery_app_password_how', { values: { provider: smtpPreset.name } }),
+            href: smtpPreset.guide,
             external: true,
           }}
         />
@@ -436,34 +448,43 @@
           <Field
             wide
             label={$t('frameleaf_notify_delivery_host')}
-            value={smtp.transport.host}
+            value={smtpDraft.transport.host}
             placeholder="smtp.example.com"
-            {disabled}
-            onChange={(value) => (settingsDraft.draft.notifications.smtp.transport.host = value)}
+            disabled={isLocked}
+            onChange={(host) => {
+              draftStore.draft.notifications.smtp.transport.host = host;
+            }}
           />
         </Row>
+
         <Row label={$t('frameleaf_notify_delivery_account')} help={$t('frameleaf_notify_delivery_account_help')}>
           <Field
             wide
             label={$t('frameleaf_notify_delivery_account')}
-            value={smtp.transport.username}
-            {disabled}
-            onChange={(value) => (settingsDraft.draft.notifications.smtp.transport.username = value)}
+            value={smtpDraft.transport.username}
+            disabled={isLocked}
+            onChange={(username) => {
+              draftStore.draft.notifications.smtp.transport.username = username;
+            }}
           />
         </Row>
+
         <Row
           label={$t('frameleaf_notify_delivery_secure')}
-          help={smtp.transport.secure
+          help={smtpDraft.transport.secure
             ? $t('frameleaf_notify_delivery_secure_on')
             : $t('frameleaf_notify_delivery_secure_off')}
         >
           <Switch
             label={$t('frameleaf_notify_delivery_secure')}
-            checked={smtp.transport.secure}
-            held={disabled}
-            onChange={(value) => (settingsDraft.draft.notifications.smtp.transport.secure = value)}
+            checked={smtpDraft.transport.secure}
+            held={isLocked}
+            onChange={(secure) => {
+              draftStore.draft.notifications.smtp.transport.secure = secure;
+            }}
           />
         </Row>
+
         <Row
           label={$t('frameleaf_notify_delivery_sender_address')}
           help={$t('frameleaf_notify_delivery_sender_address_help')}
@@ -472,34 +493,37 @@
             wide
             type="email"
             label={$t('frameleaf_notify_delivery_sender_address')}
-            value={senderParts(smtp.from).address}
+            value={senderParts(smtpDraft.from).address}
             placeholder="photos@example.com"
-            {disabled}
-            onChange={setSenderAddress}
+            disabled={isLocked}
+            onChange={updateSenderEmail}
           />
         </Row>
       {/if}
-      <!-- FL-67: the password is write-only and never part of this page's draft. -->
-      <div class="credential">
+
+      <div class="password-row">
         <CredentialRow
           name={ConfigCredential.SmtpPassword}
-          {disabled}
-          reason={disabled ? $t('frameleaf_credentials_config_file') : undefined}
+          disabled={isLocked}
+          reason={isLocked ? $t('frameleaf_credentials_config_file') : undefined}
         />
       </div>
     {/if}
 
-    {#if settled}
+    {#if hasReadyTransport}
       <Row label={$t('frameleaf_notify_inbox')} help={$t('frameleaf_notify_inbox_help')}>
-        <span class="inbox" aria-live="polite">
-          {#if inbox.name || inbox.address}
-            <strong>{inbox.name || inbox.address}</strong>
-            {#if inbox.name && inbox.address}<span class="value">{inbox.address}</span>{/if}
+        <span class="sender-preview" aria-live="polite">
+          {#if inboxDisplay.name || inboxDisplay.address}
+            <strong>{inboxDisplay.name || inboxDisplay.address}</strong>
+            {#if inboxDisplay.name && inboxDisplay.address}
+              <span class="muted-value">{inboxDisplay.address}</span>
+            {/if}
           {:else}
-            <span class="value">{$t('frameleaf_notify_inbox_none')}</span>
+            <span class="muted-value">{$t('frameleaf_notify_inbox_none')}</span>
           {/if}
         </span>
       </Row>
+
       <Advanced>
         <Row
           label={$t('frameleaf_notify_delivery_sender_name')}
@@ -508,52 +532,62 @@
           <Field
             wide
             label={$t('frameleaf_notify_delivery_sender_name')}
-            value={senderParts(smtp.from).name}
-            {disabled}
-            onChange={setSenderName}
+            value={senderParts(smtpDraft.from).name}
+            disabled={isLocked}
+            onChange={updateSenderDisplayName}
           />
         </Row>
+
         <Row label={$t('frameleaf_notify_delivery_reply')} help={$t('frameleaf_notify_delivery_reply_help')}>
           <Field
             wide
             type="email"
             label={$t('frameleaf_notify_delivery_reply')}
-            value={smtp.replyTo}
-            {disabled}
-            onChange={(value) => (settingsDraft.draft.notifications.smtp.replyTo = value)}
+            value={smtpDraft.replyTo}
+            disabled={isLocked}
+            onChange={(replyTo) => {
+              draftStore.draft.notifications.smtp.replyTo = replyTo;
+            }}
           />
         </Row>
-        {#if oneClick}
-          <!-- FL-379: a signed-in account has no mail server, port, password or certificate to set. -->
+
+        {#if oauthProvider}
           <Row label={$t('frameleaf_notify_delivery_type')} help={$t('frameleaf_notify_signin_how_sent_help')}>
-            <span class="value">{$t('frameleaf_notify_signin_how_sent', { values: { who: oneClick.who } })}</span>
+            <span class="muted-value">
+              {$t('frameleaf_notify_signin_how_sent', { values: { who: oauthProvider.who } })}
+            </span>
           </Row>
         {:else}
           <Row
             label={$t('frameleaf_notify_delivery_port')}
-            help={preset
-              ? $t('frameleaf_notify_delivery_port_preset', { values: { provider: preset.name } })
+            help={smtpPreset
+              ? $t('frameleaf_notify_delivery_port_preset', { values: { provider: smtpPreset.name } })
               : $t('frameleaf_notify_delivery_port_help')}
           >
             <Amount
               label={$t('frameleaf_notify_delivery_port')}
-              value={smtp.transport.port}
+              value={smtpDraft.transport.port}
               unit=""
               min={1}
               max={65_535}
-              disabled={disabled || !!preset}
-              onChange={(value) => (settingsDraft.draft.notifications.smtp.transport.port = value)}
+              disabled={isLocked || Boolean(smtpPreset)}
+              onChange={(port) => {
+                draftStore.draft.notifications.smtp.transport.port = port;
+              }}
             />
           </Row>
+
           <Row
             label={$t('frameleaf_notify_delivery_ignore_cert')}
             help={$t('frameleaf_notify_delivery_ignore_cert_help')}
           >
             <Switch
               label={$t('frameleaf_notify_delivery_ignore_cert')}
-              checked={smtp.transport.ignoreCert}
-              held={disabled}
-              onChange={(value) => (settingsDraft.draft.notifications.smtp.transport.ignoreCert = value)}
+              checked={smtpDraft.transport.ignoreCert}
+              held={isLocked}
+              onChange={(ignoreCert) => {
+                draftStore.draft.notifications.smtp.transport.ignoreCert = ignoreCert;
+              }}
             />
           </Row>
         {/if}
@@ -561,45 +595,54 @@
     {/if}
   </Section>
 
-  {#if settled}
+  {#if hasReadyTransport}
     <Section
       title={$t('frameleaf_notify_test_title')}
-      description={oneClick ? $t('frameleaf_notify_signin_test_description') : $t('frameleaf_notify_test_description')}
+      description={oauthProvider
+        ? $t('frameleaf_notify_signin_test_description')
+        : $t('frameleaf_notify_test_description')}
     >
       {#snippet action()}
-        <Button disabled={sending || unsaved || !smtp.enabled} onclick={sendTest}>
-          {sending ? $t('frameleaf_notify_test_sending') : $t('frameleaf_notify_test_send')}
+        <Button
+          disabled={isSendingTest || hasUnsavedTransportChanges || !smtpDraft.enabled}
+          onclick={handleSendTestEmail}
+        >
+          {isSendingTest ? $t('frameleaf_notify_test_sending') : $t('frameleaf_notify_test_send')}
         </Button>
       {/snippet}
-      {#if unsaved || !smtp.enabled}
-        <p class="hint">
-          {unsaved
-            ? needsPassword
+
+      {#if hasUnsavedTransportChanges || !smtpDraft.enabled}
+        <p class="inline-note">
+          {#if hasUnsavedTransportChanges}
+            {missingStoredPassword
               ? $t('frameleaf_notify_test_save_first')
-              : $t('frameleaf_notify_test_save_first_no_password')
-            : $t('frameleaf_notify_test_turn_on_first')}
+              : $t('frameleaf_notify_test_save_first_no_password')}
+          {:else}
+            {$t('frameleaf_notify_test_turn_on_first')}
+          {/if}
         </p>
       {/if}
-      {#if result}
-        <div class="result">
-          {#if result.ok}
+
+      {#if testResult}
+        <div class="test-outcome">
+          {#if testResult.ok}
             <Notice
               title={$t('frameleaf_notify_test_sent', {
                 values: {
                   email: authManager.user.email,
-                  time: formatTime(result.at, { hour: 'numeric', minute: '2-digit' }, $locale),
+                  time: formatTime(testResult.at, { hour: 'numeric', minute: '2-digit' }, $locale),
                 },
               })}
             >
               {$t('frameleaf_notify_test_sent_body')}
-              {#if result.saved}
+              {#if testResult.saved}
                 {$t('frameleaf_notify_test_saved')}
               {/if}
             </Notice>
           {:else}
             <Notice tone="warn" title={$t('frameleaf_notify_test_failed')}>
-              {result.reason}
-              {result.account ? '' : $t('frameleaf_notify_test_failed_body')}
+              {testResult.reason}
+              {testResult.account ? '' : $t('frameleaf_notify_test_failed_body')}
             </Notice>
           {/if}
         </div>
@@ -609,86 +652,101 @@
 
   <Section title={$t('frameleaf_notify_wording_title')} description={$t('frameleaf_notify_wording_description')}>
     <Advanced summary={$t('frameleaf_notify_wording_change')}>
-      {#each WORDINGS as wording (wording.key)}
-        {@const ownWording = settingsDraft.draft.templates.email[wording.key]}
-        <Row label={$t(wording.name)} help={$t(wording.when)}>
-          <span class="value">
-            {ownWording ? $t('frameleaf_notify_wording_yours') : $t('frameleaf_notify_wording_standard')}
+      {#each WORDINGS as wordingEntry (wordingEntry.key)}
+        {@const customTemplate = emailTemplates[wordingEntry.key]}
+        <Row label={$t(wordingEntry.name)} help={$t(wordingEntry.when)}>
+          <span class="muted-value">
+            {customTemplate ? $t('frameleaf_notify_wording_yours') : $t('frameleaf_notify_wording_standard')}
           </span>
           <Button
-            {disabled}
-            label={$t('frameleaf_notify_wording_edit_label', { values: { name: $t(wording.name) } })}
-            onclick={() => (editing = wording)}
+            disabled={isLocked}
+            label={$t('frameleaf_notify_wording_edit_label', { values: { name: $t(wordingEntry.name) } })}
+            onclick={() => {
+              activeWordingDialog = wordingEntry;
+            }}
           >
             {$t('frameleaf_notify_wording_edit')}
           </Button>
         </Row>
       {/each}
-      <!-- FL-426: the invitation's first line and the header, beside the wordings (notifications.jsx). -->
+
       <Row
         label={$t('frameleaf_notify_first_line')}
-        help={emails.albumInviteTemplate
+        help={emailTemplates.albumInviteTemplate
           ? `${$t('frameleaf_notify_first_line_help')} ${$t('frameleaf_notify_first_line_own_wording')}`
           : $t('frameleaf_notify_first_line_help')}
       >
         <Field
           wide
           label={$t('frameleaf_notify_first_line')}
-          value={firstLine}
+          value={readableFirstLine}
           placeholder={$t('frameleaf_notify_first_line_placeholder')}
-          {disabled}
-          onChange={setFirstLine}
+          disabled={isLocked}
+          onChange={updateInvitationFirstLine}
         />
       </Row>
+
       <Row label={$t('frameleaf_notify_branding')} help={$t('frameleaf_notify_branding_help')}>
         <Switch
           label={$t('frameleaf_notify_branding')}
-          checked={emails.showBranding ?? true}
-          held={disabled}
-          onChange={(value) => (settingsDraft.draft.templates.email.showBranding = value)}
+          checked={emailTemplates.showBranding ?? true}
+          held={isLocked}
+          onChange={(showBranding) => {
+            draftStore.draft.templates.email.showBranding = showBranding;
+          }}
         />
       </Row>
     </Advanced>
   </Section>
 
-  {#if editing}
+  {#if activeWordingDialog}
     <EmailWordingDialog
-      wording={editing}
-      words={toWords(settingsDraft.draft.templates.email[editing.key], editing, tr)}
-      {firstLine}
-      showBranding={emails.showBranding ?? true}
-      onUse={(words) => editing && useWording(editing, words)}
-      onClose={() => (editing = undefined)}
+      wording={activeWordingDialog}
+      words={toWords(emailTemplates[activeWordingDialog.key], activeWordingDialog, translateKey)}
+      firstLine={readableFirstLine}
+      showBranding={emailTemplates.showBranding ?? true}
+      onUse={(plainWords) => {
+        if (activeWordingDialog) {
+          applyEditedWording(activeWordingDialog, plainWords);
+        }
+      }}
+      onClose={() => {
+        activeWordingDialog = undefined;
+      }}
     />
   {/if}
 
-  <SettingActions keys={['notifications', 'templates']} {disabled} />
+  <SettingActions keys={['notifications', 'templates']} disabled={isLocked} />
 </KitPage>
 
 <style>
-  .credential {
+  .password-row {
     border-top: 1px solid var(--fl-border);
   }
-  .notice {
+
+  .revoke-banner {
     padding-bottom: var(--fl-space-4);
   }
-  .hint {
+
+  .inline-note {
     margin: 0;
     padding-bottom: var(--fl-space-5);
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
     line-height: 1.5;
   }
-  .hint.is-row {
+
+  .inline-note.row-divider {
     padding: var(--fl-space-4) 0;
     border-top: 1px solid var(--fl-border);
   }
-  .value {
+
+  .muted-value {
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
   }
-  /* The sender as an inbox lists it: the name, then the address (notifications.jsx `srv-wrap`). */
-  .inbox {
+
+  .sender-preview {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -698,10 +756,12 @@
     font-size: var(--fl-font-callout);
     overflow-wrap: anywhere;
   }
-  .inbox strong {
+
+  .sender-preview strong {
     font-weight: 600;
   }
-  .result {
+
+  .test-outcome {
     padding-bottom: var(--fl-space-5);
   }
 </style>

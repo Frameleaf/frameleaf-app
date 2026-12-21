@@ -1,83 +1,76 @@
-# Remote Machine Learning
+# Offloading Machine Learning to a Remote Host
 
 import ComposeBuilder from '/docs/partials/_compose-builder.mdx';
 
-To alleviate [performance issues on low-memory systems](/FAQ.mdx#why-is-frameleaf-slow-on-low-memory-systems-like-the-raspberry-pi) like the Raspberry Pi, you may also host Frameleaf's machine learning container on a more powerful system, such as your laptop or desktop computer. The server container will send requests containing the image preview to the remote machine learning container for processing. The machine learning container does not persist this data or associate it with a particular user.
+When your main Frameleaf host has limited RAM or CPU—such as a Raspberry Pi (see the [low-memory FAQ](/FAQ.mdx#why-is-frameleaf-slow-on-low-memory-systems-like-the-raspberry-pi))—you can run `frameleaf-machine-learning` on a faster desktop or workstation. Frameleaf sends resized image previews over the network to the remote container; the container does not store user media or retain account identities.
 
-:::info
-Smart Search and Face Detection will use this feature, but Facial Recognition will not. This is because Facial Recognition uses the _outputs_ of these models that have already been saved to the database. As such, its processing is between the server container and the database.
+:::info[Which jobs use remote ML]
+Visual search and face detection offload to remote ML containers. Facial recognition clustering runs inside the server against embeddings already stored in PostgreSQL and does not call the ML container.
 :::
 
-:::danger
-Image previews are sent to the remote machine learning container. Use this option carefully when running this on a public computer or a paid processing cloud. Additionally, as an internal service, the machine learning container has no security measures whatsoever. Please be mindful of where it's deployed and who can access it.
+:::danger[Network privacy and authentication]
+`frameleaf-machine-learning` is an internal inference worker with no built-in authentication, and image previews transit in plaintext over plain `http://`. Only expose it over a private VLAN, VPN, or a TLS reverse proxy restricted strictly to your Frameleaf server's IP.
 :::
 
-1. Ensure the remote server has Docker installed
-2. Copy the following `docker-compose.yml` to the remote server
+## Deploying the remote ML container
 
-:::info
-If using hardware acceleration, the [hwaccel.ml.yml](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/hwaccel.ml.yml) file also needs to be added and the `docker-compose.yml` needs to be configured as described in the [hardware acceleration documentation](/features/ml-hardware-acceleration)
-:::
+1. Install Docker and Docker Compose on the remote machine.
+2. Save the Compose file below on the remote machine. If you want GPU inference on the remote host, also download [`hwaccel.ml.yml`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/hwaccel.ml.yml) and follow [Hardware-Accelerated Machine Learning](/features/ml-hardware-acceleration).
 
-```yaml
+```yaml title="docker-compose.yml"
 name: frameleaf_remote_ml
 
 services:
   frameleaf-machine-learning:
     container_name: frameleaf_machine_learning
-    # For hardware acceleration, add one of -[armnn, cuda, rocm, openvino, rknn] to the image tag.
-    # Example tag: ${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}-cuda
-    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}
+    # Append -cuda, -rocm, or -openvino for GPU inference (e.g., ${FRAMELEAF_VERSION:-latest}-cuda)
+    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}
     # extends:
     #   file: hwaccel.ml.yml
-    #   service: # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference - use the `-wsl` version for WSL2 where applicable
+    #   service: cuda # Choose cuda, rocm, openvino, or openvino-wsl
     volumes:
       - model-cache:/cache
     environment:
-      # The Studio render worker can only enrol on the server's host; see the note below.
+      # Studio render workers can only enroll on the main server host.
       FRAMELEAF_STUDIO_WORKER: 'false'
     restart: always
-    # The worker has no authentication, and this publishes it on every interface of the host. Allow only
-    # the Frameleaf server to reach port 3003 (an allowlist firewall rule or ACL), or put both hosts on an
-    # isolated private network. Binding to a private address (for example 192.168.1.10:3003:3003) is
-    # extra defence in depth, not enough on its own: every device on that network could still reach it.
-    # Plain http:// is not encrypted, so image previews cross the network readable. Across an untrusted
-    # network, put the worker behind an HTTPS (TLS) reverse proxy that still lets only the Frameleaf
-    # server through (TLS encrypts, it does not restrict callers), or reach it only through a VPN, and
-    # use that address.
+    # Restrict port 3003 via firewall/ACL, VPN, or an authenticated TLS reverse proxy so only
+    # your Frameleaf server can reach this container. Binding to a LAN IP alone still exposes
+    # unauthenticated HTTP to every host on that subnet.
     ports:
-      - 3003:3003
+      - '3003:3003'
 
 volumes:
   model-cache:
 ```
 
-3. Start the remote machine learning container by running `docker compose up -d`
+3. Start the remote container with `docker compose up -d`.
 
-:::note Studio
-Studio's render worker runs only in a machine learning container on the same host as the server, because it enrols through the `studio-worker` volume the two containers share. A remote container cannot share it; without the setting above, its worker logs `Cannot enrol: no studio-worker volume is mounted` and stops. Keep the local `frameleaf-machine-learning` container if you use web Studio. If you remove it (see [Forcing remote processing](#forcing-remote-processing)), Studio reports that it is not available on this server. See [Studio render worker](/install/environment-variables#studio-render-worker).
+:::note[Web Studio render worker]
+Studio's render worker enrolls through the shared `studio-worker` volume on the server host and cannot run on a remote ML machine (leaving `FRAMELEAF_STUDIO_WORKER` enabled remotely logs `Cannot enrol: no studio-worker volume is mounted` and exits the worker). Keep a local `frameleaf-machine-learning` container if you use web Studio; removing it causes Studio to report that rendering is unavailable. See [Studio render worker](/install/environment-variables#studio-render-worker).
 :::
 
-:::info
-Version mismatches between both hosts may cause bugs and instability, so remember to update this container as well when updating the local Frameleaf instance.
+:::info[Keep versions aligned]
+Update the remote ML container alongside every Frameleaf server upgrade to prevent protocol or schema mismatches.
 :::
 
-4. Open **Settings → Search & intelligence** and expand **Advanced: the helper program’s address**
-5. Select **Add address**
-6. Fill the new field with the URL to the remote machine learning container, e.g. `http://ip:port`, then select **Save changes**
+4. In Frameleaf, open **Settings → Search & intelligence** and expand **Advanced: the helper program’s address**.
+5. Choose **Add address**, enter the remote worker URL (for example `http://192.168.1.50:3003`), and click **Save changes**.
 
-## Forcing remote processing
+## Forcing remote processing {#forcing-remote-processing}
 
-Adding a new URL to the settings is recommended over replacing the existing URL (http://frameleaf-machine-learning:3003), so the local container stays available as a destination. Each kind of library work is tried first on the worker it is routed to under **Library analysis routes** (see [Workers and endpoints](/administration/workers-and-endpoints)). If that worker is unavailable, the work moves to the next available destination in the processing order that is turned on and allowed that work, so with the local URL kept, Smart Search and Face Detection continue locally while the remote worker is down. The work waits only when no destination in the order can take it; a job that starts while none is available is assigned to the first destination in the order and waits for that one, even if another comes back first. Once a destination is chosen, the request is sent only there; it is not retried against another URL. If you never want machine learning tasks processed locally, you can instead replace the existing URL and only provide the remote container's URL. If doing this, you can remove the `frameleaf-machine-learning` section of the local `docker-compose.yml` file to save resources, as this service will never be used.
+Keeping the local address (`http://frameleaf-machine-learning:3003`) alongside your remote URL lets Frameleaf fall back smoothly. Each workload first tries its assigned route under **Library analysis routes** (see [Workers and endpoints](/administration/workers-and-endpoints)) and steps down to the next enabled, eligible destination if the primary worker is unreachable. Jobs wait only when no eligible destination is available—a job dispatched while all targets are down queues for the first target in order and waits for it even if another comes up sooner. Once dispatched to a chosen worker, a request is not automatically retried against a different URL.
+
+To force all inference strictly onto the remote machine, replace the default URL with only the remote URL and remove `frameleaf-machine-learning` from your main server's `docker-compose.yml`.
 
 <ComposeBuilder query="machineLearning.external=true" />
 
-Do note that when the remote instance is the only destination that can take this work, Smart Search and Face Detection jobs cannot be processed while it is not available. Jobs that start while it is down wait for it and run when it comes back. Jobs that were already running on it when it went down are refused, so tasks dependent on these features—Duplicate Detection and Facial Recognition—will not run for those assets. To retry them, select **Catch up** for **Visual search** and **Face detection** under **Settings → Computers & background work → Background work**; it processes every photo still missing those results, which includes the refused ones, and does not redo finished photos. Waiting jobs do not need it.
+When the remote host is your sole ML worker and goes offline, newly started visual-search and face-detection jobs pause until it returns, whereas in-flight jobs fail immediately (blocking downstream duplicate detection and facial recognition for those assets). Once the remote worker is back online, open **Settings → Computers & background work → Background work** and run **Catch up** on **Visual search** and **Face detection** to process only the assets still missing results.
 
-## Load balancing
+## Load balancing and sharing one worker
 
-While several URLs can be provided in the settings, each kind of work is routed to one of them; there is no attempt to distribute load across multiple containers. It is recommended to use a dedicated load balancer for such use-cases and specify it as the only URL. Among other things, it may enable the use of different APIs on the same server by running multiple containers with different configurations. For example, one might run an OpenVINO container in addition to a CUDA container, or run a standard release container to maximize both CPU and GPU utilization.
+Frameleaf routes each workload to a single configured URL rather than load-balancing across multiple entries. To distribute inference across multiple GPUs or heterogeneous hosts (for example, pairing a CUDA machine with an OpenVINO machine), place an external reverse proxy / load balancer in front of your ML containers and register that single load-balancer URL in Frameleaf.
 
-:::tip
-The machine learning container can be shared among several Frameleaf instances regardless of the models a particular instance uses. However, using different models will lead to higher peak memory usage.
+:::tip[Sharing across Frameleaf instances]
+One `frameleaf-machine-learning` deployment can serve multiple Frameleaf servers even if they select different models, though loading distinct models simultaneously increases peak RAM/VRAM usage.
 :::

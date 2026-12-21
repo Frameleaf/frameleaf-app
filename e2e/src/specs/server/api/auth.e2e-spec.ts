@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const accessTokenCookie = (headers: Record<string, unknown>) => {
   const cookies = (headers['set-cookie'] as unknown as string[] | undefined) ?? [];
-  const cookie = cookies.find((value) => value.startsWith('immich_access_token='));
+  const cookie = cookies.find((value) => value.startsWith('frameleaf_access_token='));
   expect(cookie).toBeDefined();
   return cookie as string;
 };

@@ -1,4 +1,4 @@
-import { Inference } from '@frameleaf/sdk';
+import { Inference, LocationInsightConfidence } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -22,7 +22,7 @@ const insight = () => ({
   address: '10 Main Street',
   mapsUrl: 'https://www.google.com/maps/search/?api=1&query_place_id=place-1',
   relation: 'near' as 'at' | 'near',
-  confidence: 'medium' as const,
+  confidence: LocationInsightConfidence.Medium,
   distanceM: 18,
   matchedAt: '2026-10-30T10:00:00Z',
   attributions: [{ displayName: 'Maps contributor', uri: 'https://maps.google.com/contributor/example' }],

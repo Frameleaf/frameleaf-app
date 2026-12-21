@@ -1,14 +1,22 @@
-import type { LibraryScope, ImageEnrichmentFilter, QueueResponseDto } from '@frameleaf/sdk';
+import type { ImageEnrichmentFilter, LibraryScope, QueueResponseDto } from '@frameleaf/sdk';
 import type { ActionItem } from '@frameleaf/ui';
 import type { DateTime } from 'luxon';
 import type { SvelteSet } from 'svelte/reactivity';
-import { MediaType } from '$lib/constants';
+import type { MediaType } from '$lib/constants';
 
-export type LatLng = { lng: number; lat: number };
+export type LatLng = {
+  lng: number;
+  lat: number;
+};
 
-export type QueueSnapshot = { timestamp: number; snapshot?: QueueResponseDto[] };
+export type QueueSnapshot = {
+  timestamp: number;
+  snapshot?: QueueResponseDto[];
+};
 
-export type HeaderButtonActionItem = ActionItem & { data?: { title?: string } };
+export type HeaderButtonActionItem = ActionItem & {
+  data?: { title?: string };
+};
 
 export enum UploadState {
   PENDING,
@@ -16,7 +24,7 @@ export enum UploadState {
   DONE,
   ERROR,
   DUPLICATED,
-  /** FL-835: the account deleted this and asked for deleted items not to be uploaded again. */
+  /** FL-835: skipped because the user previously deleted this item and disabled re-uploading deleted files. */
   SKIPPED,
 }
 
@@ -24,13 +32,13 @@ export type UploadAsset = {
   id: string;
   file: File;
   sidecarFile?: File;
-  /** FL-2188: the Photos adjustment data (AAE) kept with it, so a retry sends it again. */
+  /** FL-2188: paired Photos adjustment data (AAE) preserved across retries. */
   adjustmentFile?: File;
   assetId?: string;
   isTrashed?: boolean;
   albumId?: string;
   libraryScope?: LibraryScope;
-  /** Sent to the Locked folder; a retry must go there again. */
+  /** Targets the Locked folder and must be preserved across retries. */
   isLockedAssets?: boolean;
   progress?: number;
   state?: UploadState;
@@ -39,9 +47,9 @@ export type UploadAsset = {
   speed?: number;
   error?: unknown;
   message?: string;
-  /** FL-835: in flight but stopped for a lost connection; it carries on by itself. */
+  /** FL-835: temporarily paused due to a network drop and will auto-resume. */
   paused?: boolean;
-  /** FL-835: carrying on from bytes the server already had (after a pause, or a file picked again). */
+  /** FL-835: continuing an upload from bytes already received by the server. */
   resumed?: boolean;
 };
 

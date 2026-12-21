@@ -38,7 +38,7 @@ describe('landmarks after a real database backup and restore (FL-382)', () => {
       await writeFile(geodata.dateFile, '2026-10-11');
       const databaseUrl = async (db: Kysely<DB>) => {
         const { rows } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
-        return canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, rows[0].name);
+        return canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, rows[0].name);
       };
 
       try {

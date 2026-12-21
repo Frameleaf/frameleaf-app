@@ -11,6 +11,8 @@
  * fast links; add it here when a caller measures the need.
  */
 
+import { joinUrl } from './runtime.js';
+
 export interface ResumableUploadOptions {
   /** The API base, as for the generated client (`https://photos.example.com/api` or `/api`). */
   baseUrl: string;
@@ -146,7 +148,7 @@ const number = (header: string | null, name: string) => {
   return match ? Number(match[1]) : null;
 };
 
-const join = (baseUrl: string, path: string) => `${trimTrailingChar(baseUrl, '/')}${path}`;
+const join = (baseUrl: string, path: string) => joinUrl(baseUrl, path);
 
 const isAbort = (error: unknown) => error instanceof Error && error.name === 'AbortError';
 

@@ -1,37 +1,39 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadImage, type LoadImageFunction } from '$lib/actions/image-loader.svelte';
-import { AdaptiveImageLoader, type QualityList } from '$lib/utils/adaptive-image-loader.svelte';
-import { cancelImageUrl } from '$lib/utils/sw-messaging';
+import {
+  AdaptiveImageLoader as ImageQualityLoader,
+  type QualityList as ImageQualityList,
+} from '$lib/utils/adaptive-image-loader.svelte';
+import { cancelImageUrl as cancelSwUrl } from '$lib/utils/sw-messaging';
 
-vi.mock('$lib/utils/sw-messaging', () => ({
-  cancelImageUrl: vi.fn(),
-}));
-
-function createQualityList(overrides?: {
-  onAfterLoad?: Record<string, (loader: AdaptiveImageLoader) => void>;
-  onAfterError?: Record<string, (loader: AdaptiveImageLoader) => void>;
-}): QualityList {
-  return [
-    {
-      quality: 'thumbnail',
-      url: '/thumbnail.jpg',
-      onAfterLoad: overrides?.onAfterLoad?.thumbnail,
-      onAfterError: overrides?.onAfterError?.thumbnail,
-    },
-    {
-      quality: 'preview',
-      url: '/preview.jpg',
-      onAfterLoad: overrides?.onAfterLoad?.preview,
-      onAfterError: overrides?.onAfterError?.preview,
-    },
-    {
-      quality: 'original',
-      url: '/original.jpg',
-      onAfterLoad: overrides?.onAfterLoad?.original,
-      onAfterError: overrides?.onAfterError?.original,
-    },
-  ];
-}
-
+const AdaptiveImageLoader = ImageQualityLoader;
+const cancelImageUrl = cancelSwUrl;
+vi.mock('$lib/utils/sw-messaging', () => ({ cancelImageUrl: vi.fn() }));
+type StageCallbacks = Partial<Record<'thumbnail' | 'preview' | 'original', (loader: ImageQualityLoader) => void>>;
+const createQualityList = (hooks?: {
+  onAfterLoad?: StageCallbacks;
+  onAfterError?: StageCallbacks;
+  urls?: Partial<Record<'thumbnail' | 'preview' | 'original', string>>;
+}): ImageQualityList => [
+  {
+    quality: 'thumbnail',
+    url: hooks?.urls?.thumbnail ?? '/thumbnail.jpg',
+    onAfterLoad: hooks?.onAfterLoad?.thumbnail,
+    onAfterError: hooks?.onAfterError?.thumbnail,
+  },
+  {
+    quality: 'preview',
+    url: hooks?.urls?.preview ?? '/preview.jpg',
+    onAfterLoad: hooks?.onAfterLoad?.preview,
+    onAfterError: hooks?.onAfterError?.preview,
+  },
+  {
+    quality: 'original',
+    url: hooks?.urls?.original ?? '/original.jpg',
+    onAfterLoad: hooks?.onAfterLoad?.original,
+    onAfterError: hooks?.onAfterError?.original,
+  },
+];
 function controlledImageLoader() {
   const requests: {
     url: string;
@@ -48,277 +50,222 @@ function controlledImageLoader() {
   };
   return { imageLoader, requests };
 }
-
-describe('AdaptiveImageLoader', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  describe('constructor', () => {
-    it('initializes with thumbnail URL set', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-      expect(loader.status.urls.thumbnail).toBe('/thumbnail.jpg');
-      expect(loader.status.urls.preview).toBeUndefined();
-      expect(loader.status.urls.original).toBeUndefined();
-    });
-
-    it('initializes all qualities as unloaded', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-      expect(loader.status.quality.thumbnail).toBe('unloaded');
-      expect(loader.status.quality.preview).toBe('unloaded');
-      expect(loader.status.quality.original).toBe('unloaded');
-    });
-  });
-
-  describe('onStart', () => {
-    it('sets started to true', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-      expect(loader.status.started).toBe(false);
-      loader.onStart('thumbnail');
-      expect(loader.status.started).toBe(true);
-    });
-
-    it('is a no-op after destroy', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-      loader.destroy();
-      loader.onStart('thumbnail');
-      expect(loader.status.started).toBe(false);
-    });
-  });
-
-  describe('onLoad', () => {
-    it('sets quality to success and calls callbacks', () => {
-      const onUrlChange = vi.fn();
-      const onImageReady = vi.fn();
-      const loader = new AdaptiveImageLoader(createQualityList(), { onUrlChange, onImageReady });
-
-      loader.onLoad('thumbnail');
-
-      expect(loader.status.quality.thumbnail).toBe('success');
-      expect(onUrlChange).toHaveBeenCalledWith('/thumbnail.jpg');
-      expect(onImageReady).toHaveBeenCalledOnce();
-    });
-
-    it('calls onAfterLoad callback', () => {
-      const onAfterLoad = vi.fn();
-      const qualityList = createQualityList({ onAfterLoad: { thumbnail: onAfterLoad } });
-      const loader = new AdaptiveImageLoader(qualityList);
-
-      loader.onLoad('thumbnail');
-
-      expect(onAfterLoad).toHaveBeenCalledWith(loader);
-    });
-
-    it('ignores load if URL is not set', () => {
-      const onImageReady = vi.fn();
-      const loader = new AdaptiveImageLoader(createQualityList(), { onImageReady });
-
-      loader.onLoad('preview');
-
-      expect(loader.status.quality.preview).toBe('unloaded');
-      expect(onImageReady).not.toHaveBeenCalled();
-    });
-
-    it('ignores load if a higher quality is already loaded', () => {
-      const onUrlChange = vi.fn();
-      const loader = new AdaptiveImageLoader(createQualityList(), { onUrlChange });
-
-      loader.onLoad('thumbnail');
-      loader.trigger('preview');
-      loader.onLoad('preview');
-
-      onUrlChange.mockClear();
-      loader.onLoad('thumbnail');
-
-      expect(onUrlChange).not.toHaveBeenCalled();
-    });
-
-    it('is a no-op after destroy', () => {
-      const onImageReady = vi.fn();
-      const loader = new AdaptiveImageLoader(createQualityList(), { onImageReady });
-
-      loader.destroy();
-      loader.onLoad('thumbnail');
-
-      expect(onImageReady).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('onError', () => {
-    it('sets quality to error and clears URL', () => {
-      const onError = vi.fn();
-      const loader = new AdaptiveImageLoader(createQualityList(), { onError });
-
-      loader.onError('thumbnail');
-
-      expect(loader.status.quality.thumbnail).toBe('error');
-      expect(loader.status.urls.thumbnail).toBeUndefined();
-      expect(loader.status.hasError).toBe(true);
-      expect(onError).toHaveBeenCalledOnce();
-    });
-
-    it('calls onAfterError callback', () => {
-      const onAfterError = vi.fn();
-      const qualityList = createQualityList({ onAfterError: { thumbnail: onAfterError } });
-      const loader = new AdaptiveImageLoader(qualityList);
-
-      loader.onError('thumbnail');
-
-      expect(onAfterError).toHaveBeenCalledWith(loader);
-    });
-
-    it('is a no-op after destroy', () => {
-      const onError = vi.fn();
-      const loader = new AdaptiveImageLoader(createQualityList(), { onError });
-
-      loader.destroy();
-      loader.onError('thumbnail');
-
-      expect(onError).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('trigger', () => {
-    it('sets the URL for the quality', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-
-      loader.trigger('preview');
-
-      expect(loader.status.urls.preview).toBe('/preview.jpg');
-    });
-
-    it('returns true if URL is already set', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-
-      expect(loader.trigger('thumbnail')).toBe(true);
-    });
-
-    it('returns false when triggering a new quality', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-
-      expect(loader.trigger('preview')).toBe(false);
-    });
-
-    it('clears hasError when triggering', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-
-      loader.onError('thumbnail');
-      expect(loader.status.hasError).toBe(true);
-
-      loader.trigger('preview');
-      expect(loader.status.hasError).toBe(false);
-    });
-
-    it('calls imageLoader when provided', () => {
-      const imageLoader = vi.fn(() => vi.fn());
-      const loader = new AdaptiveImageLoader(createQualityList(), undefined, imageLoader);
-
-      loader.trigger('preview');
-
-      expect(imageLoader).toHaveBeenCalledWith(
-        '/preview.jpg',
-        expect.any(Function),
-        expect.any(Function),
-        expect.any(Function),
-      );
-    });
-
-    it('returns false after destroy', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-
-      loader.destroy();
-
-      expect(loader.trigger('preview')).toBe(false);
-    });
-
-    it('calls onAfterError if URL is empty', () => {
-      const onAfterError = vi.fn();
-      const qualityList = createQualityList({ onAfterError: { preview: onAfterError } });
-      (qualityList[1] as { url: string }).url = '';
-      const loader = new AdaptiveImageLoader(qualityList);
-
-      expect(loader.trigger('preview')).toBe(false);
-      expect(onAfterError).toHaveBeenCalledWith(loader);
-    });
-  });
-
-  describe('start', () => {
-    it('throws if no imageLoader is provided', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-      expect(() => loader.start()).toThrow('Start requires imageLoader to be specified');
-    });
-
-    it('calls imageLoader with thumbnail URL', () => {
-      const imageLoader = vi.fn(() => vi.fn());
-      const loader = new AdaptiveImageLoader(createQualityList(), undefined, imageLoader);
-
-      loader.start();
-
-      expect(imageLoader).toHaveBeenCalledWith(
-        '/thumbnail.jpg',
-        expect.any(Function),
-        expect.any(Function),
-        expect.any(Function),
-      );
-    });
-  });
-
-  describe('destroy', () => {
-    it('cancels all image URLs when no imageLoader', () => {
-      const loader = new AdaptiveImageLoader(createQualityList());
-
-      loader.destroy();
-
-      expect(cancelImageUrl).toHaveBeenCalledWith('/thumbnail.jpg');
-      expect(cancelImageUrl).toHaveBeenCalledWith('/preview.jpg');
-      expect(cancelImageUrl).toHaveBeenCalledWith('/original.jpg');
-    });
-
-    it('calls destroy functions when imageLoader is provided', () => {
-      const destroyFn = vi.fn();
-      const imageLoader = vi.fn(() => destroyFn);
-      const loader = new AdaptiveImageLoader(createQualityList(), undefined, imageLoader);
-
-      loader.start();
-      loader.destroy();
-
-      expect(destroyFn).toHaveBeenCalledOnce();
-      expect(cancelImageUrl).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('progressive loading flow', () => {
-    it('thumbnail load triggers preview via onAfterLoad', () => {
-      const triggerSpy = vi.fn();
-      const qualityList = createQualityList({
-        onAfterLoad: {
-          thumbnail: (loader) => {
-            triggerSpy();
-            loader.trigger('preview');
-          },
-        },
-      });
-      const loader = new AdaptiveImageLoader(qualityList);
-
-      loader.onLoad('thumbnail');
-
-      expect(triggerSpy).toHaveBeenCalledOnce();
-      expect(loader.status.urls.preview).toBe('/preview.jpg');
-    });
-
-    it('thumbnail error triggers preview via onAfterError', () => {
-      const qualityList = createQualityList({
-        onAfterError: {
-          thumbnail: (loader) => loader.trigger('preview'),
-        },
-      });
-      const loader = new AdaptiveImageLoader(qualityList);
-
-      loader.onError('thumbnail');
-
-      expect(loader.status.urls.preview).toBe('/preview.jpg');
-    });
-  });
+function coreStateSuite() {
+  beforeEach(() => void vi.clearAllMocks());
+  function initialStateSuite() {
+    function checksInitialUrls() {
+      const instance = new ImageQualityLoader(createQualityList());
+      expect(instance.status.urls).toEqual({ thumbnail: '/thumbnail.jpg', preview: undefined, original: undefined });
+    }
+    function checksInitialQualities() {
+      const instance = new ImageQualityLoader(createQualityList());
+      expect(instance.status.quality).toEqual({ thumbnail: 'unloaded', preview: 'unloaded', original: 'unloaded' });
+    }
+    it('populates only the thumbnail URL on construction', checksInitialUrls);
+    it('marks every quality tier as unloaded before loading begins', checksInitialQualities);
+  }
+  function onStartSuite() {
+    function marksStartedOnTierStart() {
+      const instance = new ImageQualityLoader(createQualityList());
+      expect(instance.status.started).toBe(false);
+      instance.onStart('thumbnail');
+      expect(instance.status.started).toBe(true);
+    }
+    function ignoresStartAfterDestroy() {
+      const instance = new ImageQualityLoader(createQualityList());
+      instance.destroy();
+      instance.onStart('thumbnail');
+      expect(instance.status.started).toBe(false);
+    }
+    it('flips started to true when a tier starts loading', marksStartedOnTierStart);
+    it('does nothing once the loader has been destroyed', ignoresStartAfterDestroy);
+  }
+  function onLoadSuite() {
+    function marksSuccessAndNotifies() {
+      const handleUrlChange = vi.fn();
+      const handleReady = vi.fn();
+      const callbacks = { onUrlChange: handleUrlChange, onImageReady: handleReady };
+      const instance = new ImageQualityLoader(createQualityList(), callbacks);
+      instance.onLoad('thumbnail');
+      expect(instance.status.quality.thumbnail).toBe('success');
+      expect(handleUrlChange).toHaveBeenCalledWith('/thumbnail.jpg');
+      expect(handleReady).toHaveBeenCalledOnce();
+    }
+    function runsAfterLoadHook() {
+      const afterLoadSpy = vi.fn();
+      const instance = new ImageQualityLoader(createQualityList({ onAfterLoad: { thumbnail: afterLoadSpy } }));
+      instance.onLoad('thumbnail');
+      expect(afterLoadSpy).toHaveBeenCalledWith(instance);
+    }
+    function ignoresUnactivatedTier() {
+      const handleReady = vi.fn();
+      const instance = new ImageQualityLoader(createQualityList(), { onImageReady: handleReady });
+      instance.onLoad('preview');
+      expect(instance.status.quality.preview).toBe('unloaded');
+      expect(handleReady).not.toHaveBeenCalled();
+    }
+    function preventsDowngradeAfterHigherTier() {
+      const handleUrlChange = vi.fn();
+      const instance = new ImageQualityLoader(createQualityList(), { onUrlChange: handleUrlChange });
+      instance.onLoad('thumbnail');
+      instance.trigger('preview');
+      instance.onLoad('preview');
+      handleUrlChange.mockClear();
+      instance.onLoad('thumbnail');
+      expect(handleUrlChange).not.toHaveBeenCalled();
+    }
+    function ignoresLoadAfterDestroy() {
+      const handleReady = vi.fn();
+      const instance = new ImageQualityLoader(createQualityList(), { onImageReady: handleReady });
+      instance.destroy();
+      instance.onLoad('thumbnail');
+      expect(handleReady).not.toHaveBeenCalled();
+    }
+    it('marks the tier as succeeded and notifies url and readiness callbacks', marksSuccessAndNotifies);
+    it('invokes the tier onAfterLoad hook with the loader instance', runsAfterLoadHook);
+    it('skips handling load events for tiers whose URL has not been activated', ignoresUnactivatedTier);
+    it(
+      'does not downgrade the active URL when a lower tier finishes after a higher tier',
+      preventsDowngradeAfterHigherTier,
+    );
+    it('does nothing when called after destroy', ignoresLoadAfterDestroy);
+  }
+  function onErrorSuite() {
+    function marksErrorAndClearsUrl() {
+      const handleError = vi.fn();
+      const instance = new ImageQualityLoader(createQualityList(), { onError: handleError });
+      instance.onError('thumbnail');
+      expect(instance.status.quality.thumbnail).toBe('error');
+      expect(instance.status.urls.thumbnail).toBeUndefined();
+      expect(instance.status.hasError).toBe(true);
+      expect(handleError).toHaveBeenCalledOnce();
+    }
+    function runsAfterErrorHook() {
+      const afterErrorSpy = vi.fn();
+      const instance = new ImageQualityLoader(createQualityList({ onAfterError: { thumbnail: afterErrorSpy } }));
+      instance.onError('thumbnail');
+      expect(afterErrorSpy).toHaveBeenCalledWith(instance);
+    }
+    function ignoresErrorAfterDestroy() {
+      const handleError = vi.fn();
+      const instance = new ImageQualityLoader(createQualityList(), { onError: handleError });
+      instance.destroy();
+      instance.onError('thumbnail');
+      expect(handleError).not.toHaveBeenCalled();
+    }
+    it('records the tier error, clears its URL, sets hasError, and fires onError', marksErrorAndClearsUrl);
+    it('invokes the tier onAfterError hook with the loader instance', runsAfterErrorHook);
+    it('does nothing after destroy', ignoresErrorAfterDestroy);
+  }
+  function triggerSuite() {
+    const anyCallback = expect.any(Function);
+    function activatesNewTier() {
+      const instance = new ImageQualityLoader(createQualityList());
+      const alreadyActive = instance.trigger('preview');
+      expect(alreadyActive).toBe(false);
+      expect(instance.status.urls.preview).toBe('/preview.jpg');
+    }
+    function returnsTrueForActiveTier() {
+      const instance = new ImageQualityLoader(createQualityList());
+      expect(instance.trigger('thumbnail')).toBe(true);
+    }
+    function clearsErrorOnNextTrigger() {
+      const instance = new ImageQualityLoader(createQualityList());
+      instance.onError('thumbnail');
+      expect(instance.status.hasError).toBe(true);
+      instance.trigger('preview');
+      expect(instance.status.hasError).toBe(false);
+    }
+    function invokesCustomLoader() {
+      const customLoader = vi.fn(() => vi.fn());
+      const instance = new ImageQualityLoader(createQualityList(), undefined, customLoader);
+      instance.trigger('preview');
+      expect(customLoader).toHaveBeenCalledWith('/preview.jpg', anyCallback, anyCallback, anyCallback);
+    }
+    function returnsFalseAfterDestroy() {
+      const instance = new ImageQualityLoader(createQualityList());
+      instance.destroy();
+      expect(instance.trigger('preview')).toBe(false);
+    }
+    function callsAfterErrorForEmptyUrl() {
+      const afterErrorSpy = vi.fn();
+      const list = createQualityList({ urls: { preview: '' }, onAfterError: { preview: afterErrorSpy } });
+      const instance = new ImageQualityLoader(list);
+      expect(instance.trigger('preview')).toBe(false);
+      expect(afterErrorSpy).toHaveBeenCalledWith(instance);
+    }
+    it('activates the requested tier URL and returns false for a newly triggered tier', activatesNewTier);
+    it('returns true when the tier URL is already populated', returnsTrueForActiveTier);
+    it('resets hasError when triggering a subsequent tier', clearsErrorOnNextTrigger);
+    it('dispatches the custom imageLoader with the tier URL and callbacks', invokesCustomLoader);
+    it('returns false without mutating state after destroy', returnsFalseAfterDestroy);
+    it('invokes onAfterError immediately and returns false when the tier URL is empty', callsAfterErrorForEmptyUrl);
+  }
+  function startSuite() {
+    const anyCallback = expect.any(Function);
+    function throwsWithoutLoader() {
+      const instance = new ImageQualityLoader(createQualityList());
+      expect(() => instance.start()).toThrow('Start requires imageLoader to be specified');
+    }
+    function startsThumbnailWithLoader() {
+      const customLoader = vi.fn(() => vi.fn());
+      const instance = new ImageQualityLoader(createQualityList(), undefined, customLoader);
+      instance.start();
+      expect(customLoader).toHaveBeenCalledWith('/thumbnail.jpg', anyCallback, anyCallback, anyCallback);
+    }
+    it('throws when invoked without an imageLoader configured', throwsWithoutLoader);
+    it('begins loading the thumbnail tier through the provided imageLoader', startsThumbnailWithLoader);
+  }
+  function destroySuite() {
+    function cancelsAllUrlsWithoutLoader() {
+      const instance = new ImageQualityLoader(createQualityList());
+      instance.destroy();
+      expect(vi.mocked(cancelSwUrl).mock.calls).toEqual([['/thumbnail.jpg'], ['/preview.jpg'], ['/original.jpg']]);
+    }
+    function runsLoaderTeardown() {
+      const teardown = vi.fn();
+      const customLoader = vi.fn(() => teardown);
+      const instance = new ImageQualityLoader(createQualityList(), undefined, customLoader);
+      instance.start();
+      instance.destroy();
+      expect(teardown).toHaveBeenCalledOnce();
+      expect(cancelSwUrl).not.toHaveBeenCalled();
+    }
+    it(
+      'sends cancellation messages for all configured URLs when no imageLoader is supplied',
+      cancelsAllUrlsWithoutLoader,
+    );
+    it('invokes active imageLoader teardown callbacks instead of service worker cancellation', runsLoaderTeardown);
+  }
+  function progressiveChainingSuite() {
+    function chainsFromAfterLoad() {
+      const chainedSpy = vi.fn();
+      function onThumbnailLoaded(current: ImageQualityLoader) {
+        chainedSpy();
+        current.trigger('preview');
+      }
+      const instance = new ImageQualityLoader(createQualityList({ onAfterLoad: { thumbnail: onThumbnailLoaded } }));
+      instance.onLoad('thumbnail');
+      expect(chainedSpy).toHaveBeenCalledOnce();
+      expect(instance.status.urls.preview).toBe('/preview.jpg');
+    }
+    function chainsFromAfterError() {
+      const onAfterError: StageCallbacks = { thumbnail: (current) => current.trigger('preview') };
+      const instance = new ImageQualityLoader(createQualityList({ onAfterError }));
+      instance.onError('thumbnail');
+      expect(instance.status.urls.preview).toBe('/preview.jpg');
+    }
+    it('advances to preview from the thumbnail onAfterLoad hook', chainsFromAfterLoad);
+    it('falls back to preview from the thumbnail onAfterError hook', chainsFromAfterError);
+  }
+  describe('initial state', initialStateSuite);
+  describe('onStart behavior', onStartSuite);
+  describe('onLoad behavior', onLoadSuite);
+  describe('onError behavior', onErrorSuite);
+  describe('trigger behavior', triggerSuite);
+  describe('start behavior', startSuite);
+  describe('destroy cleanup', destroySuite);
+  describe('progressive tier chaining', progressiveChainingSuite);
   describe('request lifecycle', () => {
     afterEach(() => vi.restoreAllMocks());
     it('starts the thumbnail only once, including after it completes', () => {
@@ -458,4 +405,5 @@ describe('AdaptiveImageLoader', () => {
       expect(cancelImageUrl).toHaveBeenCalledOnce();
     });
   });
-});
+}
+describe('AdaptiveImageLoader suite', coreStateSuite);

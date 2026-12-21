@@ -3,20 +3,21 @@ import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
 import type { PageLoad } from './$types';
 
-export const load = (async ({ params, url }) => {
+export const load: PageLoad = async ({ params, url }) => {
   await authenticate(url);
 
-  const [person, statistics] = await Promise.all([
-    getPerson({ id: params.personId }),
-    getPersonStatistics({ id: params.personId }),
+  const id = params.personId;
+  const [person, statistics, translate] = await Promise.all([
+    getPerson({ id }),
+    getPersonStatistics({ id }),
+    getFormatter(),
   ]);
-  const $t = await getFormatter();
 
   return {
     person,
     statistics,
     meta: {
-      title: person.name || $t('person'),
+      title: person.name || translate('person'),
     },
   };
-}) satisfies PageLoad;
+};

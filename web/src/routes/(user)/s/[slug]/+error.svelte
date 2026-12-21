@@ -1,5 +1,5 @@
 <script lang="ts">
-  import SharedLinkErrorPage from '$lib/components/pages/SharedLinkErrorPage.svelte';
+  import SharedLinkErrorView from '$lib/components/pages/SharedLinkErrorPage.svelte';
 </script>
 
-<SharedLinkErrorPage />
+<SharedLinkErrorView />

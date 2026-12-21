@@ -1,74 +1,61 @@
+const EPOCH_FIXTURE_DATE = '2021-01-01';
+
+const makeFixtureAccount = (email: string, name: string, password: string) => ({
+  email,
+  name,
+  password,
+});
+
 export const uuidDto = {
-  // valid uuid v4
   notFound: '00000000-0000-4000-a000-000000000000',
   dummy: '00000000-0000-4000-a000-000000000001',
 };
 
-const adminLoginDto = {
+const defaultAdminCredentials = {
   email: 'admin@example.com',
   password: 'password',
 };
-const adminSignupDto = { ...adminLoginDto, name: 'Immich Admin' };
 
 export const loginDto = {
-  admin: adminLoginDto,
+  admin: defaultAdminCredentials,
 };
 
 export const signupDto = {
-  admin: adminSignupDto,
+  admin: {
+    ...defaultAdminCredentials,
+    name: 'Immich Admin',
+  },
 };
+
+const primaryUser = makeFixtureAccount('user1@example.com', 'User 1', 'password1');
 
 export const createUserDto = {
   create(key: string) {
-    return {
-      email: `${key}@example.com`,
-      name: `Generated User ${key}`,
-      password: `password-${key}`,
-    };
+    return makeFixtureAccount(`${key}@example.com`, `Generated User ${key}`, `password-${key}`);
   },
-  user1: {
-    email: 'user1@example.com',
-    name: 'User 1',
-    password: 'password1',
-  },
-  user2: {
-    email: 'user2@example.com',
-    name: 'User 2',
-    password: 'password12',
-  },
-  user3: {
-    email: 'user3@example.com',
-    name: 'User 3',
-    password: 'password123',
-  },
-  user4: {
-    email: 'user4@example.com',
-    name: 'User 4',
-    password: 'password123',
-  },
+  user1: primaryUser,
+  user2: makeFixtureAccount('user2@example.com', 'User 2', 'password12'),
+  user3: makeFixtureAccount('user3@example.com', 'User 3', 'password123'),
+  user4: makeFixtureAccount('user4@example.com', 'User 4', 'password123'),
   userQuota: {
-    email: 'user-quota@example.com',
-    name: 'User Quota',
-    password: 'password-quota',
+    ...makeFixtureAccount('user-quota@example.com', 'User Quota', 'password-quota'),
     quotaSizeInBytes: 512,
   },
 };
 
 export const userDto = {
   user1: {
-    name: createUserDto.user1.name,
-    email: createUserDto.user1.email,
-    password: createUserDto.user1.password,
-    storageLabel: null,
-    oauthId: '',
-    shouldChangePassword: false,
-    profileImagePath: '',
-    createdAt: new Date('2021-01-01'),
-    deletedAt: null,
-    updatedAt: new Date('2021-01-01'),
-    tags: [],
+    ...primaryUser,
     assets: [],
+    createdAt: new Date(EPOCH_FIXTURE_DATE),
+    deletedAt: null,
+    oauthId: '',
+    profileImagePath: '',
     quotaSizeInBytes: null,
     quotaUsageInBytes: 0,
+    shouldChangePassword: false,
+    storageLabel: null,
+    tags: [],
+    updatedAt: new Date(EPOCH_FIXTURE_DATE),
   },
 };

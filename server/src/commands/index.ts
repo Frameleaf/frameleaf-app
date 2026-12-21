@@ -19,32 +19,38 @@ import { SchemaCheck } from 'src/commands/schema-check.js';
 import { ValidateRestoreCommand } from 'src/commands/validate-restore.command.js';
 import { VersionCommand } from 'src/commands/version.command.js';
 
-// Frameleaf administration commands.
-export const commandsAndQuestions = [
+const importAndRecoveryCommands = [
   ImportImmichCommand,
   ImportLibraryCommand,
   RestoreStateCommand,
   ValidateRestoreCommand,
-  // FL-164: bare-metal restore from a cloud backup bucket
   ...cloudBackupCommands,
-  // FL-1673: Manager's Server Backup shares this server's licence
   BackupMachineStatementCommand,
+];
+
+const accountAndAuthCommands = [
   ResetAdminPasswordCommand,
   PromptPasswordResetQuestions,
   ResetSignInPolicyCommand,
+  GrantAdminCommand,
+  RevokeAdminCommand,
   PromptEmailQuestion,
   EnablePasswordLoginCommand,
   DisablePasswordLoginCommand,
-  EnableMaintenanceModeCommand,
-  DisableMaintenanceModeCommand,
   EnableOAuthLogin,
   DisableOAuthLogin,
   ListUsersCommand,
-  VersionCommand,
-  GrantAdminCommand,
-  RevokeAdminCommand,
+];
+
+const serverOpsCommands = [
+  EnableMaintenanceModeCommand,
+  DisableMaintenanceModeCommand,
   ChangeMediaLocationCommand,
   PromptMediaLocationQuestions,
   PromptConfirmMoveQuestions,
   SchemaCheck,
+  VersionCommand,
 ];
+
+/** Nest Commander providers registered for the Frameleaf admin CLI. */
+export const commandsAndQuestions = [...importAndRecoveryCommands, ...accountAndAuthCommands, ...serverOpsCommands];

@@ -1,5 +1,6 @@
+import type { ReactElement } from 'react';
 import { Redirect } from '@docusaurus/router';
 
-export default function Home(): JSX.Element {
+export default function DocsIndexRedirect(): ReactElement {
   return <Redirect to="/overview/quick-start" />;
 }

@@ -2,17 +2,9 @@ import { Command, CommandRunner, InquirerService, Question, QuestionSet } from '
 import { UserAdminResponseDto } from 'src/dtos/user.dto.js';
 import { CliService } from 'src/services/cli.service.js';
 
-const prompt = (inquirer: InquirerService) => {
-  return (admin: UserAdminResponseDto) => {
-    const { id, oauthId, email, name } = admin;
-    console.log(`Found Admin:
-- ID=${id}
-- OAuth ID=${oauthId}
-- Email=${email}
-- Name=${name}`);
-
-    return inquirer.ask<{ newPassword: string; invalidateSessions: boolean }>('prompt-password-reset', {});
-  };
+type PasswordResetAnswers = {
+  newPassword: string;
+  invalidateSessions: boolean;
 };
 
 @Command({
@@ -21,20 +13,31 @@ const prompt = (inquirer: InquirerService) => {
 })
 export class ResetAdminPasswordCommand extends CommandRunner {
   constructor(
-    private service: CliService,
-    private inquirer: InquirerService,
+    private readonly cli: CliService,
+    private readonly inquirer: InquirerService,
   ) {
     super();
   }
 
+  private readonly requestResetOptions = (account: UserAdminResponseDto): Promise<PasswordResetAnswers> => {
+    const details = [
+      'Found Admin:',
+      `- ID=${account.id}`,
+      `- OAuth ID=${account.oauthId}`,
+      `- Email=${account.email}`,
+      `- Name=${account.name}`,
+    ].join('\n');
+    console.log(details);
+    return this.inquirer.ask<PasswordResetAnswers>('prompt-password-reset', {});
+  };
+
   async run(): Promise<void> {
     try {
-      const { password, provided } = await this.service.resetAdminPassword(prompt(this.inquirer));
-
-      if (provided) {
-        console.log(`The admin password has been updated.`);
+      const outcome = await this.cli.resetAdminPassword(this.requestResetOptions);
+      if (outcome.provided) {
+        console.log('The admin password has been updated.');
       } else {
-        console.log(`The admin password has been updated to:\n${password}`);
+        console.log(`The admin password has been updated to:\n${outcome.password}`);
       }
     } catch (error) {
       console.error(error);
@@ -50,8 +53,8 @@ export class PromptPasswordResetQuestions {
     message: 'Please choose a new password (optional)',
     name: 'newPassword',
   })
-  parsePassword(value: string) {
-    return value;
+  parsePassword(input: string): string {
+    return input;
   }
 
   @Question({
@@ -60,7 +63,7 @@ export class PromptPasswordResetQuestions {
     default: true,
     name: 'invalidateSessions',
   })
-  parseInvalidate(value: boolean): boolean {
-    return value;
+  parseInvalidate(confirmed: boolean): boolean {
+    return confirmed;
   }
 }

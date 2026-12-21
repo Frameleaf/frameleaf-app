@@ -8,23 +8,26 @@ import { getFormatter } from '$lib/utils/i18n';
 import type { PageLoad } from './$types';
 import { PEOPLE_PAGE_SIZE } from './people-page';
 
-export const load = (async ({ url }) => {
+export const load: PageLoad = async ({ url }) => {
   await authenticate(url);
 
-  const name = url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim();
-  const people = await getAllPeople({
-    withHidden: true,
-    size: PEOPLE_PAGE_SIZE,
-    // the order last chosen on the page; its values are the server's own
-    sort: asPeopleGridSort(get(peopleGridSort)) as PeopleSort,
-    ...(name && { name }),
-  });
-  const $t = await getFormatter();
+  const searchName = url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim();
+  const preferredSort = asPeopleGridSort(get(peopleGridSort)) as PeopleSort;
+
+  const [people, translate] = await Promise.all([
+    getAllPeople({
+      withHidden: true,
+      size: PEOPLE_PAGE_SIZE,
+      sort: preferredSort,
+      ...(searchName && { name: searchName }),
+    }),
+    getFormatter(),
+  ]);
 
   return {
     people,
     meta: {
-      title: $t('people'),
+      title: translate('people'),
     },
   };
-}) satisfies PageLoad;
+};

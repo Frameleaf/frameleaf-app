@@ -1,9 +1,10 @@
 {
   "name": "@frameleaf/scripts",
-  "version": "3.0.0-rc.2",
+  "version": "1.4.0",
+  "description": "Repository release and maintenance automation scripts for Frameleaf",
   "private": true,
   "type": "module",
-  "main": "pump-wrapper.ts",
+  "main": "dist/main.js",
   "license": "GNU Affero General Public License version 3",
   "repository": {
     "type": "git",
@@ -29,9 +30,9 @@
   "devDependencies": {
     "@types/node": "^26.6.5",
     "@types/semver": "^7.8.0",
+    "typescript": "7.1.0-beta",
     "vite": "^8.3.4",
-    "vitest": "^5.0.4",
-    "typescript": "7.1.0-beta"
+    "vitest": "^5.0.4"
   },
   "packageManager": "pnpm@12.11.2"
 }

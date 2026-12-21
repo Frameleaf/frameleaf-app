@@ -1,39 +1,39 @@
 ---
 sidebar_position: 30
+title: Docker Compose
 ---
-
-# Docker Compose [Recommended]
-
-Docker Compose is the recommended method to run Frameleaf. Use the files attached to a published [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases); they select the Frameleaf server and machine-learning images.
-
-Start with a fresh canonical PostgreSQL 19 database and data volume. Import a supported source library through the [one-time offline importer](/administration/import-immich.md), using independent verified media copies.
-
-When updating an existing canonical Frameleaf installation, retain its Compose project name, `.env`, storage paths and volume names. The displayed container names are `frameleaf_*`; service identifiers and the [deprecated environment aliases](/install/environment-variables#deprecated-names) remain available. Review the [container installation notes](https://github.com/Frameleaf/frameleaf-app/blob/main/docker/README.md) before upgrading; do not create a second stack against the same database directory.
 
 import ComposeBuilder from '/docs/partials/_compose-builder.mdx';
 import DockerComposeSteps from '/docs/partials/_docker-compose-install-steps.mdx';
+
+# Installing with Docker Compose
+
+Docker Compose is the recommended way to run Frameleaf. Always download the Compose files attached to a published [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases), which reference Frameleaf's server, machine-learning, and PostgreSQL 19 images.
+
+New deployments start with a fresh canonical PostgreSQL 19 database and dedicated data directory. To bring in an existing library from a supported source installation, follow the [one-time offline importer](/administration/import-immich.md) using independent, verified media copies.
+
+When upgrading an existing Frameleaf stack, preserve its Compose project name, `.env` file, storage paths, and named volumes—never spin up a second stack against the same database directory. Displayed container names use the `frameleaf_*` convention; consult the [Docker release notes](https://github.com/Frameleaf/frameleaf-app/blob/main/docker/README.md) before upgrading.
 
 <ComposeBuilder />
 
 <DockerComposeSteps />
 
-:::info Docker version
-If you get an error such as `unknown shorthand flag: 'd' in -d` or `open <location of your .env file>: permission denied`, you are probably running the wrong Docker version. (This happens, for example, with the docker.io package in Ubuntu 22.04.3 LTS.) You can correct the problem by following the complete [Docker Engine install](https://docs.docker.com/engine/install/) procedure for your distribution, crucially the "Uninstall old versions" and "Install using the apt/rpm repository" sections. These replace the distro's Docker packages with Docker's official ones.
+:::info[Docker Engine & Compose v2 requirement]
+Errors like `unknown shorthand flag: 'd' in -d` or `open <path to .env>: permission denied` usually come from outdated distro packages (for example, `docker.io` on Ubuntu 22.04 LTS). Remove legacy distro packages and install Docker's official repository packages following the [Docker Engine installation guide](https://docs.docker.com/engine/install/).
 
-Note that the correct command really is `docker compose`, not `docker-compose`. If you try the latter on vanilla Ubuntu 22.04, it will fail in a different way:
+Always invoke `docker compose` (Compose v2 plugin) rather than the deprecated `docker-compose` v1 binary, which rejects top-level `name:` keys with:
 
-```
+```text
 The Compose file './docker-compose.yml' is invalid because:
 'name' does not match any of the regexes: '^x-'
 ```
 
-See the previous paragraph about installing from the official Docker repository.
 :::
 
-:::info Health check start interval
-If you get an error `can't set healthcheck.start_interval as feature require Docker Engine v25 or later`, it helps to comment out the line for `start_interval` in the `database` section of the `docker-compose.yml` file.
+:::info[Docker Engine older than v25]
+If Compose reports `can't set healthcheck.start_interval as feature require Docker Engine v25 or later`, comment out `start_interval` under the `database` service in `docker-compose.yml`.
 :::
 
-## Next Steps
+## Continuing setup
 
-Read the [Post Installation](/install/post-install.mdx) steps and [upgrade instructions](/install/upgrading.md).
+After the stack starts, complete [Post Installation](/install/post-install.mdx) and review the [upgrade workflow](/install/upgrading.md) for future releases.

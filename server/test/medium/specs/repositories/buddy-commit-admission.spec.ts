@@ -21,7 +21,10 @@ it('persists shared commit admission through parsing, lock wait, success, failur
     ...env,
     database: {
       ...env.database,
-      config: { connectionType: 'url', url: canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, rows[0].name) },
+      config: {
+        connectionType: 'url',
+        url: canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, rows[0].name),
+      },
     },
   });
   const rates = Array.from({ length: 3 }, () => new RateLimitRepository(config));

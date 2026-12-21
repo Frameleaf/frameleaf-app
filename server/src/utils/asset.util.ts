@@ -12,22 +12,60 @@ import { FrameleafFile, IBulkAsset, UploadFile, UploadRequest } from 'src/types.
 import { checkAccess } from 'src/utils/access.js';
 import { VideoProjection, isStitchedVideoProjection } from 'src/utils/video-360.js';
 
-export const getAssetFile = (files: AssetFile[], type: AssetFileType, { isEdited }: { isEdited: boolean }) => {
-  return files.find((file) => file.type === type && file.isEdited === isEdited);
+export type LivePhotoLinkRepositories = {
+  asset: Pick<AssetRepository, 'update'>;
+  album: Pick<AlbumRepository, 'removeAssetsFromAll'>;
 };
 
-type AssetFileSlot =
-  | 'fullsizeFile'
-  | 'previewFile'
-  | 'thumbnailFile'
-  | 'sidecarFile'
-  | 'editedFullsizeFile'
-  | 'editedPreviewFile'
-  | 'editedThumbnailFile'
-  | 'encodedVideoFile';
+type AssetFileBuckets = {
+  fullsizeFile: AssetFile | undefined;
+  previewFile: AssetFile | undefined;
+  thumbnailFile: AssetFile | undefined;
+  sidecarFile: AssetFile | undefined;
+  editedFullsizeFile: AssetFile | undefined;
+  editedPreviewFile: AssetFile | undefined;
+  editedThumbnailFile: AssetFile | undefined;
+  encodedVideoFile: AssetFile | undefined;
+};
 
-export const getAssetFiles = (files: AssetFile[]) => {
-  const selected: Record<AssetFileSlot, AssetFile | undefined> = {
+const SLOT_COUNT = 8;
+const ROTATED_ORIENTATIONS = new Set([5, 6, 7, 8, -90, 90]);
+
+const resolveFileSlot = (file: AssetFile): keyof AssetFileBuckets | undefined => {
+  if (typeof file.isEdited !== 'boolean') {
+    return undefined;
+  }
+
+  switch (file.type) {
+    case AssetFileType.FullSize: {
+      return file.isEdited ? 'editedFullsizeFile' : 'fullsizeFile';
+    }
+    case AssetFileType.Preview: {
+      return file.isEdited ? 'editedPreviewFile' : 'previewFile';
+    }
+    case AssetFileType.Thumbnail: {
+      return file.isEdited ? 'editedThumbnailFile' : 'thumbnailFile';
+    }
+    case AssetFileType.Sidecar: {
+      return file.isEdited ? undefined : 'sidecarFile';
+    }
+    case AssetFileType.EncodedVideo: {
+      return file.isEdited ? undefined : 'encodedVideoFile';
+    }
+    default: {
+      return undefined;
+    }
+  }
+};
+
+export const getAssetFile = (
+  files: AssetFile[],
+  type: AssetFileType,
+  { isEdited }: { isEdited: boolean },
+): AssetFile | undefined => files.find((entry) => entry.type === type && entry.isEdited === isEdited);
+
+export const getAssetFiles = (files: AssetFile[]): AssetFileBuckets => {
+  const buckets: AssetFileBuckets = {
     fullsizeFile: undefined,
     previewFile: undefined,
     thumbnailFile: undefined,
@@ -37,157 +75,106 @@ export const getAssetFiles = (files: AssetFile[]) => {
     editedThumbnailFile: undefined,
     encodedVideoFile: undefined,
   };
-  for (let index = 0; index < files.length; index++) {
-    const file = files[index];
-    const isEdited = file.isEdited;
-    if (typeof isEdited !== 'boolean') {
+
+  let filled = 0;
+  for (const file of files) {
+    const slot = resolveFileSlot(file);
+    if (!slot || buckets[slot]) {
       continue;
     }
-    switch (file.type) {
-      case AssetFileType.FullSize: {
-        if (isEdited) {
-          selected.editedFullsizeFile ??= file;
-        } else {
-          selected.fullsizeFile ??= file;
-        }
-        break;
-      }
-      case AssetFileType.Preview: {
-        if (isEdited) {
-          selected.editedPreviewFile ??= file;
-        } else {
-          selected.previewFile ??= file;
-        }
-        break;
-      }
-      case AssetFileType.Thumbnail: {
-        if (isEdited) {
-          selected.editedThumbnailFile ??= file;
-        } else {
-          selected.thumbnailFile ??= file;
-        }
-        break;
-      }
-      case AssetFileType.Sidecar: {
-        if (!isEdited) {
-          selected.sidecarFile ??= file;
-        }
-        break;
-      }
-      case AssetFileType.EncodedVideo: {
-        if (!isEdited) {
-          selected.encodedVideoFile ??= file;
-        }
-        break;
-      }
-      case AssetFileType.HdrFullSize:
-      case AssetFileType.HdrPreview: {
-        break;
-      }
-    }
-    if (
-      selected.fullsizeFile &&
-      selected.previewFile &&
-      selected.thumbnailFile &&
-      selected.sidecarFile &&
-      selected.editedFullsizeFile &&
-      selected.editedPreviewFile &&
-      selected.editedThumbnailFile &&
-      selected.encodedVideoFile
-    ) {
+    buckets[slot] = file;
+    filled++;
+    if (filled === SLOT_COUNT) {
       break;
     }
   }
-  return selected;
+
+  return buckets;
 };
 
 export const addAssets = async (
   auth: AuthDto,
   repositories: { access: AccessRepository; bulk: IBulkAsset },
   dto: { parentId: string; assetIds: string[]; permission: Permission },
-) => {
+): Promise<BulkIdResponseDto[]> => {
   const { access, bulk } = repositories;
-  const existingAssetIds = await bulk.getAssetIds(dto.parentId, dto.assetIds);
-  const notPresentAssetIds = dto.assetIds.filter((id) => !existingAssetIds.has(id));
-  const allowedAssetIds = await checkAccess(access, {
+  const presentIds = await bulk.getAssetIds(dto.parentId, dto.assetIds);
+  const candidateIds = dto.assetIds.filter((id) => !presentIds.has(id));
+  const permittedIds = await checkAccess(access, {
     auth,
     permission: dto.permission,
-    ids: notPresentAssetIds,
+    ids: candidateIds,
   });
 
-  const results: BulkIdResponseDto[] = [];
-  const newAssetIds: string[] = [];
-  for (const assetId of dto.assetIds) {
-    const hasAsset = existingAssetIds.has(assetId);
-    if (hasAsset) {
-      results.push({ id: assetId, success: false, error: BulkIdErrorReason.DUPLICATE });
+  const outcomes: BulkIdResponseDto[] = [];
+  const toInsert: string[] = [];
+
+  for (const id of dto.assetIds) {
+    if (presentIds.has(id)) {
+      outcomes.push({ id, success: false, error: BulkIdErrorReason.DUPLICATE });
       continue;
     }
-
-    const hasAccess = allowedAssetIds.has(assetId);
-    if (!hasAccess) {
-      results.push({ id: assetId, success: false, error: BulkIdErrorReason.NO_PERMISSION });
+    if (!permittedIds.has(id)) {
+      outcomes.push({ id, success: false, error: BulkIdErrorReason.NO_PERMISSION });
       continue;
     }
-
-    existingAssetIds.add(assetId);
-    newAssetIds.push(assetId);
-    results.push({ id: assetId, success: true });
+    presentIds.add(id);
+    toInsert.push(id);
+    outcomes.push({ id, success: true });
   }
 
-  if (newAssetIds.length > 0) {
-    await bulk.addAssetIds(dto.parentId, newAssetIds);
+  if (toInsert.length > 0) {
+    await bulk.addAssetIds(dto.parentId, toInsert);
   }
 
-  return results;
+  return outcomes;
 };
 
 export const removeAssets = async (
   auth: AuthDto,
   repositories: { access: AccessRepository; bulk: IBulkAsset },
   dto: { parentId: string; assetIds: string[]; canAlwaysRemove: Permission },
-) => {
+): Promise<BulkIdResponseDto[]> => {
   const { access, bulk } = repositories;
+  const parentAccess = await checkAccess(access, {
+    auth,
+    permission: dto.canAlwaysRemove,
+    ids: [dto.parentId],
+  });
+  const presentIds = await bulk.getAssetIds(dto.parentId, dto.assetIds);
+  const privacyFilter = auth.hiddenContent ?? auth.hideNsfwAssets;
 
-  // check if the user can always remove from the parent album, memory, etc.
-  const canAlwaysRemove = await checkAccess(access, { auth, permission: dto.canAlwaysRemove, ids: [dto.parentId] });
-  const existingAssetIds = await bulk.getAssetIds(dto.parentId, dto.assetIds);
-  // Same privacy value checkAccess uses, so a hidden-content filter is never bypassed.
-  const privacy = auth.hiddenContent ?? auth.hideNsfwAssets;
-  const allowedAssetIds =
-    canAlwaysRemove.has(dto.parentId) && !privacy
-      ? existingAssetIds
+  const removableIds =
+    parentAccess.has(dto.parentId) && !privacyFilter
+      ? presentIds
       : await checkAccess(access, {
           auth,
-          permission: privacy ? Permission.AssetRead : Permission.AssetShare,
-          ids: existingAssetIds,
+          permission: privacyFilter ? Permission.AssetRead : Permission.AssetShare,
+          ids: presentIds,
         });
 
-  const results: BulkIdResponseDto[] = [];
-  const removedIds: string[] = [];
-  for (const assetId of dto.assetIds) {
-    const hasAsset = existingAssetIds.has(assetId);
-    if (!hasAsset) {
-      results.push({ id: assetId, success: false, error: BulkIdErrorReason.NOT_FOUND });
+  const outcomes: BulkIdResponseDto[] = [];
+  const toDelete: string[] = [];
+
+  for (const id of dto.assetIds) {
+    if (!presentIds.has(id)) {
+      outcomes.push({ id, success: false, error: BulkIdErrorReason.NOT_FOUND });
       continue;
     }
-
-    const hasAccess = allowedAssetIds.has(assetId);
-    if (!hasAccess) {
-      results.push({ id: assetId, success: false, error: BulkIdErrorReason.NO_PERMISSION });
+    if (!removableIds.has(id)) {
+      outcomes.push({ id, success: false, error: BulkIdErrorReason.NO_PERMISSION });
       continue;
     }
-
-    existingAssetIds.delete(assetId);
-    removedIds.push(assetId);
-    results.push({ id: assetId, success: true });
+    presentIds.delete(id);
+    toDelete.push(id);
+    outcomes.push({ id, success: true });
   }
 
-  if (removedIds.length > 0) {
-    await bulk.removeAssetIds(dto.parentId, removedIds);
+  if (toDelete.length > 0) {
+    await bulk.removeAssetIds(dto.parentId, toDelete);
   }
 
-  return results;
+  return outcomes;
 };
 
 export const getLivePhotoMotion = async (
@@ -195,29 +182,19 @@ export const getLivePhotoMotion = async (
   userId: string,
   livePhotoVideoId: string,
 ) => {
-  const motionAsset = await assetRepository.getById(livePhotoVideoId);
-  if (!motionAsset) {
+  const motion = await assetRepository.getById(livePhotoVideoId);
+  if (!motion) {
     throw new BadRequestException('Live photo video not found');
   }
-  if (motionAsset.type !== AssetType.Video) {
+  if (motion.type !== AssetType.Video) {
     throw new BadRequestException('Live photo video must be a video');
   }
-  if (motionAsset.ownerId !== userId) {
+  if (motion.ownerId !== userId) {
     throw new BadRequestException('Live photo video does not belong to the user');
   }
-  return motionAsset;
+  return motion;
 };
 
-export type LivePhotoLinkRepositories = {
-  asset: Pick<AssetRepository, 'update'>;
-  album: Pick<AlbumRepository, 'removeAssetsFromAll'>;
-};
-
-/**
- * Link a still image to its motion video as a live photo: point the photo at the
- * video, hide the video from the timeline and remove it from any albums.
- * Callers supply transaction-bound repositories and announce the link after commit.
- */
 export const linkLivePhotoAssets = async (
   { asset: assetRepository, album: albumRepository }: LivePhotoLinkRepositories,
   { photoAssetId, motionAssetId }: { photoAssetId: string; motionAssetId: string },
@@ -238,19 +215,12 @@ export function mapToUploadFile(file: FrameleafFile): UploadFile {
   };
 }
 
-export const asUploadRequest = (request: AuthRequest, file: Express.Multer.File): UploadRequest => {
-  return {
-    auth: request.user || null,
-    body: request.body,
-    fieldName: file.fieldname as UploadFieldName,
-    file: mapToUploadFile(file as FrameleafFile),
-  };
-};
-
-const isFlipped = (orientation?: string | null) => {
-  const value = Number(orientation);
-  return value && [5, 6, 7, 8, -90, 90].includes(value);
-};
+export const asUploadRequest = (request: AuthRequest, file: Express.Multer.File): UploadRequest => ({
+  auth: request.user || null,
+  body: request.body,
+  fieldName: file.fieldname as UploadFieldName,
+  file: mapToUploadFile(file as FrameleafFile),
+});
 
 export const getDimensions = ({
   exifImageHeight: height,
@@ -260,23 +230,20 @@ export const getDimensions = ({
   exifImageHeight: number | null;
   exifImageWidth: number | null;
   orientation: string | null;
-}) => {
+}): { width: number; height: number } => {
   if (!width || !height) {
     return { width: 0, height: 0 };
   }
 
-  if (isFlipped(orientation)) {
+  const numericOrientation = Number(orientation);
+  if (numericOrientation && ROTATED_ORIENTATIONS.has(numericOrientation)) {
     return { width: height, height: width };
   }
 
   return { width, height };
 };
 
-export const isPanorama = (asset: { projectionType: string | null; originalFileName: string }) => {
-  return (
-    asset.projectionType === VideoProjection.Equirectangular ||
-    // FL-968: raw 360° video, played from its stitched equirectangular copy
-    isStitchedVideoProjection(asset.projectionType) ||
-    asset.originalFileName.toLowerCase().endsWith('.insp')
-  );
-};
+export const isPanorama = (asset: { projectionType: string | null; originalFileName: string }): boolean =>
+  asset.projectionType === VideoProjection.Equirectangular ||
+  isStitchedVideoProjection(asset.projectionType) ||
+  asset.originalFileName.toLowerCase().endsWith('.insp');

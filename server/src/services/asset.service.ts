@@ -182,12 +182,9 @@ export class AssetService extends BaseService {
     if (dto.visibility === AssetVisibility.Locked) {
       requireElevatedPermission(auth);
     }
-
-    const stats = await this.assetRepository.getStatistics(auth.user.id, {
-      ...dto,
-      ...getHiddenContentQueryOptions(auth),
-    });
-    return mapStats(stats);
+    const queryScope = { ...dto, ...getHiddenContentQueryOptions(auth) };
+    const rawStats = await this.assetRepository.getStatistics(auth.user.id, queryScope);
+    return mapStats(rawStats);
   }
 
   /**
@@ -240,27 +237,28 @@ export class AssetService extends BaseService {
 
   async get(auth: AuthDto, id: string): Promise<AssetResponseDto | SanitizedAssetResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
-
-    const data = await this.readAsset(auth, id);
-    if (!data) {
+    const mapped = await this.readAsset(auth, id);
+    if (!mapped) {
       throw new BadRequestException('Asset not found');
     }
-    // FL-1957: who added the owner's iCloud Shared Library photo; only the connected account can be named. Here only,
-    // not in the batch read: one indexed lookup for the photo being viewed.
-    if (!auth.sharedLink && 'ownerId' in data && data.ownerId === auth.user.id) {
-      const shared = await this.assetRepository.getICloudContributors(id, auth.user.id);
-      if (shared) {
-        // the CPLAsset's list first, else the CPLMaster's, each through the parser so only well-formed ids count
-        const lists = [{ value: shared.parsed }, shared.asset, shared.master].map((contributors) =>
-          iCloudContributors({ contributors }),
-        );
-        const addedBy = iCloudAddedBy(lists.find((list) => list.length > 0) ?? [], shared.account ?? undefined);
+
+    if (!auth.sharedLink && 'ownerId' in mapped && mapped.ownerId === auth.user.id) {
+      const contributorRecord = await this.assetRepository.getICloudContributors(id, auth.user.id);
+      if (contributorRecord) {
+        const candidateLists = [
+          { value: contributorRecord.parsed },
+          contributorRecord.asset,
+          contributorRecord.master,
+        ].map((contributors) => iCloudContributors({ contributors }));
+        const firstPopulated = candidateLists.find((entries) => entries.length > 0) ?? [];
+        const addedBy = iCloudAddedBy(firstPopulated, contributorRecord.account ?? undefined);
         if (addedBy) {
-          data.icloudAddedBy = addedBy;
+          mapped.icloudAddedBy = addedBy;
         }
       }
     }
-    return data;
+
+    return mapped;
   }
 
   /**
@@ -292,86 +290,75 @@ export class AssetService extends BaseService {
     auth: AuthDto,
     id: string,
   ): Promise<AssetResponseDto | SanitizedAssetResponseDto | undefined> {
-    const asset = await this.assetRepository.getById(id, {
+    const record = await this.assetRepository.getById(id, {
       exifInfo: true,
       owner: true,
       faces: { person: true, viewingUserId: auth.user.id },
-      // a stack led by Locked media stays off the asset unless it is the viewer's own and unlocked
       stack: { assets: true, ...getLockedVisibilityOptions(auth) },
       edits: true,
       tags: true,
-      // FL-630: the viewer offers "Play optimized" only when the video has a playback copy
       files: true,
     });
 
-    if (!asset) {
+    if (!record) {
       return undefined;
     }
 
-    if (auth.hideNsfwAssets && asset.livePhotoVideoId) {
-      const nsfwMotionAssetIds = await this.assetRepository.getHiddenContentAssetIds(
-        [asset.livePhotoVideoId],
+    if (auth.hideNsfwAssets && record.livePhotoVideoId) {
+      const hiddenMotionIds = await this.assetRepository.getHiddenContentAssetIds(
+        [record.livePhotoVideoId],
         getHiddenContentQueryOptions(auth),
       );
-      if (nsfwMotionAssetIds.has(asset.livePhotoVideoId)) {
-        asset.livePhotoVideoId = null;
+      if (hiddenMotionIds.has(record.livePhotoVideoId)) {
+        record.livePhotoVideoId = null;
       }
     }
 
     if (auth.sharedLink && !auth.sharedLink.showExif) {
-      return mapAsset(asset, { stripMetadata: true, withStack: true, auth });
+      return mapAsset(record, { stripMetadata: true, withStack: true, auth });
     }
 
-    // FL-786: on an item someone else owns, the heart shown is the viewer's own
-    const sharedFavorite =
-      asset.ownerId !== auth.user.id && (await this.assetRepository.getSharedFavoriteIds(auth.user.id, [id])).size > 0;
-    const data = mapAsset(asset, { withStack: true, auth, sharedFavorite });
+    const isSharedFavorite =
+      record.ownerId !== auth.user.id && (await this.assetRepository.getSharedFavoriteIds(auth.user.id, [id])).size > 0;
+    const response = mapAsset(record, { withStack: true, auth, sharedFavorite: isSharedFavorite });
 
     if (auth.sharedLink) {
-      delete data.owner;
+      delete response.owner;
+      response.people = [];
     }
 
-    if (auth.sharedLink) {
-      data.people = [];
-    }
+    await this.withLandmarks(response);
+    await this.withNamedPlace(response, auth.sharedLink ? undefined : auth.user.id);
+    await this.localizeAssetPlaces(auth, [response]);
+    response.fileProblem = await this.fileProblemFor(auth, record);
 
-    await this.withLandmarks(data);
-    // FL-949: the viewer's own name for the spot; never through a shared link
-    await this.withNamedPlace(data, auth.sharedLink ? undefined : auth.user.id);
-    await this.localizeAssetPlaces(auth, [data]);
-
-    data.fileProblem = await this.fileProblemFor(auth, asset);
-
-    // FL-804: validated C2PA content credentials summary (hidden on shared links that hide metadata via the early return above)
     if (this.contentCredentialRepository) {
-      const credential = await this.contentCredentialRepository.getByAssetId(asset.id);
+      const credential = await this.contentCredentialRepository.getByAssetId(record.id);
       if (credential) {
-        data.contentCredentials = mapContentCredentialsSummary(credential);
+        response.contentCredentials = mapContentCredentialsSummary(credential);
       }
     }
 
-    // FL-326: the viewer's own copy from a partner names the library it came from (info panel)
-    if (!auth.sharedLink && asset.ownerId === auth.user.id) {
-      const labels = await this.partnerOriginRepository.getOriginLabels('asset', [asset.id], auth.user.id);
-      const origin = labels.get(asset.id);
+    if (!auth.sharedLink && record.ownerId === auth.user.id) {
+      const originLabels = await this.partnerOriginRepository.getOriginLabels('asset', [record.id], auth.user.id);
+      const origin = originLabels.get(record.id);
       if (origin) {
-        data.origin = origin;
-        // FL-721 (spec §6.2): a Locked copy whose file the partner encrypted says whether it opens
-        if (asset.isLocked) {
-          const lockedEncryption = await this.lockedEncryption.getPartnerItemView(
+        response.origin = origin;
+        if (record.isLocked) {
+          const encryptionView = await this.lockedEncryption.getPartnerItemView(
             auth.user.id,
             origin.rootOwnerId,
             origin.rootOwnerName,
-            asset.originalPath,
+            record.originalPath,
           );
-          if (lockedEncryption) {
-            data.lockedEncryption = lockedEncryption;
+          if (encryptionView) {
+            response.lockedEncryption = encryptionView;
           }
         }
       }
     }
 
-    return data;
+    return response;
   }
 
   /**
@@ -397,21 +384,20 @@ export class AssetService extends BaseService {
     dto: UpdateAssetDto,
     { dateIsInstant = false }: { dateIsInstant?: boolean } = {},
   ): Promise<AssetResponseDto> {
-    // FL-786: a heart on an item shared with the caller is theirs alone and changes nothing of the owner's
     if (isFavoriteOnly(dto) && (await this.setSharedFavorites(auth, [id], dto.isFavorite!)).length === 0) {
-      const data = await this.readAsset(auth, id);
-      if (!data) {
+      const sharedAsset = await this.readAsset(auth, id);
+      if (!sharedAsset) {
         throw new BadRequestException('Asset not found');
       }
-      return data as AssetResponseDto;
+      return sharedAsset as AssetResponseDto;
     }
+
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
     if (dto.visibility) {
       await this.assertNoPrintBack([id]);
     }
 
-    // FL-936: a year or a decade is stored as the day it starts; `dateAccuracy` goes to the asset row with `rest`
-    const { libraryScope, ...editDto } = withApproximateDate(dto);
+    const { libraryScope, ...editPayload } = withApproximateDate(dto);
     const {
       description,
       title,
@@ -425,18 +411,25 @@ export class AssetService extends BaseService {
       city,
       state,
       country,
-      ...rest
-    } = editDto;
-    const locking = visibility === AssetVisibility.Locked;
-    const originIds = locking
-      ? await this.assetRepository.findLockGroupIds([id, ...(rest.livePhotoVideoId ? [rest.livePhotoVideoId] : [])])
+      ...directFields
+    } = editPayload;
+    const isLocking = visibility === AssetVisibility.Locked;
+    const originTargetIds = isLocking
+      ? await this.assetRepository.findLockGroupIds([
+          id,
+          ...(directFields.livePhotoVideoId ? [directFields.livePhotoVideoId] : []),
+        ])
       : [id];
-    const admitted = new Set(originIds);
-    const newlyFavorite = dto.isFavorite === true ? await this.notYetFavorite([id]) : [];
-    const result = await this.partnerOriginRepository.withOriginEdit('asset', originIds, [], async () => {
-      let result: Awaited<ReturnType<AssetService['updateLivePhoto']>>;
-      if (rest.livePhotoVideoId !== undefined) {
-        result = await this.updateLivePhoto(auth, id, { ...editDto, livePhotoVideoId: rest.livePhotoVideoId });
+    const admittedLockIds = new Set(originTargetIds);
+    const newlyFavoritedIds = dto.isFavorite === true ? await this.notYetFavorite([id]) : [];
+
+    const outcome = await this.partnerOriginRepository.withOriginEdit('asset', originTargetIds, [], async () => {
+      let stepResult: Awaited<ReturnType<AssetService['updateLivePhoto']>>;
+      if (directFields.livePhotoVideoId !== undefined) {
+        stepResult = await this.updateLivePhoto(auth, id, {
+          ...editPayload,
+          livePhotoVideoId: directFields.livePhotoVideoId,
+        });
       } else {
         const sidecarIds = await this.updateExif({
           id,
@@ -452,50 +445,71 @@ export class AssetService extends BaseService {
           state,
           country,
         });
-        const locked =
-          visibility === AssetVisibility.Locked
-            ? await this.assetRepository.lock([id], AssetLockReason.Marked, auth.user.id)
-            : [];
-        const asset = await this.assetRepository.update({
+        const locked = isLocking ? await this.assetRepository.lock([id], AssetLockReason.Marked, auth.user.id) : [];
+        const updatedAsset = await this.assetRepository.update({
           id,
           ...getAssetDateTimeUpdates(dateTimeOriginal),
-          ...rest,
+          ...directFields,
           ...(visibility && visibility !== AssetVisibility.Locked && { visibility }),
         });
-        if (!asset) throw new BadRequestException('Asset not found');
-        result = { asset, sidecarIds, locked, hiddenId: undefined, shownId: undefined, lockIds: locking ? [id] : [] };
+        if (!updatedAsset) {
+          throw new BadRequestException('Asset not found');
+        }
+        stepResult = {
+          asset: updatedAsset,
+          sidecarIds,
+          locked,
+          hiddenId: undefined,
+          shownId: undefined,
+          lockIds: isLocking ? [id] : [],
+        };
       }
-      const visibilityIds = locking ? await this.assetRepository.findLockGroupIds(result.lockIds) : [];
-      if (visibilityIds.some((id) => !admitted.has(id)))
+
+      const visibilityIds = isLocking ? await this.assetRepository.findLockGroupIds(stepResult.lockIds) : [];
+      if (visibilityIds.some((memberId) => !admittedLockIds.has(memberId))) {
         throw new ConflictException('Lock group changed; retry the update');
+      }
+
       await this.partnerOriginRepository.markOverridden('asset', [id], getAssetEditFields(dto), auth.user.id);
-      if (visibilityIds.length > 0)
+      if (visibilityIds.length > 0) {
         await this.partnerOriginRepository.markOverridden(
           'asset',
           visibilityIds,
           [AssetOriginField.Visibility],
           auth.user.id,
         );
+      }
+
       const scopeIds =
         libraryScope === undefined ? [] : await this.assetRepository.setLibraryScope([id], auth.user.id, libraryScope);
-      if (libraryScope !== undefined) result.asset.libraryScope = libraryScope;
-      return { ...result, visibilityIds, scopeIds };
+      if (libraryScope !== undefined) {
+        stepResult.asset.libraryScope = libraryScope;
+      }
+
+      return { ...stepResult, visibilityIds, scopeIds };
     });
-    const { asset } = result;
-    const release = dateIsInstant ? { releaseDateLock: ['timeZone' as const] } : {};
-    for (const id of result.sidecarIds)
-      await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id, ...release } });
-    if (result.locked.length > 0) {
-      await this.afterAssetsLocked(result.locked);
+
+    const { asset } = outcome;
+    const dateLockRelease = dateIsInstant ? { releaseDateLock: ['timeZone' as const] } : {};
+    for (const sidecarAssetId of outcome.sidecarIds) {
+      await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id: sidecarAssetId, ...dateLockRelease } });
+    }
+
+    if (outcome.locked.length > 0) {
+      await this.afterAssetsLocked(outcome.locked);
       await this.notifyAssetsUpdated(
-        result.locked.filter((assetId) => assetId !== id),
+        outcome.locked.filter((assetId) => assetId !== id),
         auth.user.id,
       );
     }
-    if (result.hiddenId)
-      await this.eventRepository.emit('AssetHide', { assetId: result.hiddenId, userId: auth.user.id });
-    if (result.shownId) await this.eventRepository.emit('AssetShow', { assetId: result.shownId, userId: auth.user.id });
-    // FL-326: an edited field of a partner copy is the owner's from now on; copies of this item follow it
+
+    if (outcome.hiddenId) {
+      await this.eventRepository.emit('AssetHide', { assetId: outcome.hiddenId, userId: auth.user.id });
+    }
+    if (outcome.shownId) {
+      await this.eventRepository.emit('AssetShow', { assetId: outcome.shownId, userId: auth.user.id });
+    }
+
     await recordAssetEdit(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
       auth.user.id,
@@ -503,37 +517,35 @@ export class AssetService extends BaseService {
       getAssetEditFields(dto),
     );
 
-    const siblingVisibilityIds = result.visibilityIds.filter((assetId) => assetId !== id);
-    if (siblingVisibilityIds.length > 0)
+    const siblingVisibilityIds = outcome.visibilityIds.filter((assetId) => assetId !== id);
+    if (siblingVisibilityIds.length > 0) {
       await recordAssetEdit(
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         auth.user.id,
         siblingVisibilityIds,
         [AssetOriginField.Visibility],
       );
+    }
 
-    // A visibility change that locks or unlocks a whole stack also changes the siblings `id` never
-    // mentions (FL-34, FL-53); push the same real-time update to `id` and to every one of them, so every
-    // open session reflects the move at once.
     if (visibility !== undefined) {
       const siblingIds = asset.stackId ? ((await this.assetRepository.getStackSiblingIds([id])) ?? []) : [];
       await this.notifyAssetsUpdated([id, ...siblingIds], auth.user.id);
     }
 
-    if (libraryScope !== undefined) await this.afterLibraryScopeChange(result.scopeIds, auth.user.id);
-    await this.eventRepository.emit('AssetChanged', { assetId: id });
-    // FL-1974: an automation can start when a photo is marked favourite
-    if (newlyFavorite.length > 0) {
-      await this.eventRepository.emit('AssetsFavorited', { assetIds: newlyFavorite, userId: auth.user.id });
+    if (libraryScope !== undefined) {
+      await this.afterLibraryScopeChange(outcome.scopeIds, auth.user.id);
     }
 
-    // Locking needs no PIN, but a session without it can no longer read what it just locked (FL-34):
-    // answer from the updated row instead of refusing a change that was made.
+    await this.eventRepository.emit('AssetChanged', { assetId: id });
+    if (newlyFavoritedIds.length > 0) {
+      await this.eventRepository.emit('AssetsFavorited', { assetIds: newlyFavoritedIds, userId: auth.user.id });
+    }
+
     if (visibility === AssetVisibility.Locked && !auth.session?.hasElevatedPermission) {
       return mapAsset({ ...asset, isLocked: true }, { auth });
     }
 
-    return this.get(auth, id) as Promise<AssetResponseDto>;
+    return (await this.get(auth, id)) as AssetResponseDto;
   }
 
   /**
@@ -853,6 +865,7 @@ export class AssetService extends BaseService {
   }
 
   async updateAll(auth: AuthDto, dto: AssetBulkUpdateDto, sharedFavoritesSet = false): Promise<void> {
+    const normalized = withApproximateDate(dto);
     const {
       ids,
       isFavorite,
@@ -868,17 +881,20 @@ export class AssetService extends BaseService {
       copyright,
       duplicateId,
       dateTimeRelative,
-      timeZone: givenTimeZone,
       dateAccuracy,
       dateDetail,
-    } = withApproximateDate(dto);
-    // FL-936: a year or a decade starts at midnight UTC, whatever zone came with it
-    const timeZone = dateAccuracy ? undefined : givenTimeZone;
-    // FL-786: hearts on items shared with the caller are theirs; their own items keep the owner's mark
+    } = normalized;
+    const timeZone = dateAccuracy ? undefined : normalized.timeZone;
+
     if (!sharedFavoritesSet && isFavoriteOnly(dto)) {
-      const owned = await this.setSharedFavorites(auth, ids, isFavorite!);
-      return owned.length === 0 ? undefined : this.updateAll(auth, { ids: owned, isFavorite }, true);
+      const ownedIds = await this.setSharedFavorites(auth, ids, isFavorite!);
+      if (ownedIds.length === 0) {
+        return;
+      }
+      await this.updateAll(auth, { ids: ownedIds, isFavorite }, true);
+      return;
     }
+
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids });
     if (visibility) {
       await this.assertNoPrintBack(ids);
@@ -1285,9 +1301,8 @@ export class AssetService extends BaseService {
     await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
   }
 
-  async copy(
-    auth: AuthDto,
-    {
+  async copy(auth: AuthDto, dto: AssetCopyDto): Promise<void> {
+    const {
       sourceId,
       targetId,
       albums = true,
@@ -1295,16 +1310,17 @@ export class AssetService extends BaseService {
       sharedLinks = true,
       stack = true,
       favorite = true,
-    }: AssetCopyDto,
-  ) {
-    await this.requireAccess({ auth, permission: Permission.AssetCopy, ids: [sourceId, targetId] });
-    const sourceAsset = await this.assetRepository.getForCopy(sourceId);
-    const targetAsset = await this.assetRepository.getForCopy(targetId);
+    } = dto;
 
-    if (!sourceAsset || !targetAsset) {
+    await this.requireAccess({ auth, permission: Permission.AssetCopy, ids: [sourceId, targetId] });
+    const [source, target] = await Promise.all([
+      this.assetRepository.getForCopy(sourceId),
+      this.assetRepository.getForCopy(targetId),
+    ]);
+
+    if (!source || !target) {
       throw new BadRequestException('Both assets must exist');
     }
-
     if (sourceId === targetId) {
       throw new BadRequestException('Source and target id must be distinct');
     }
@@ -1312,49 +1328,41 @@ export class AssetService extends BaseService {
     if (albums) {
       await this.albumRepository.copyAlbums({ sourceAssetId: sourceId, targetAssetId: targetId });
     }
-
     if (sharedLinks) {
       await this.sharedLinkAssetRepository.copySharedLinks({ sourceAssetId: sourceId, targetAssetId: targetId });
     }
-
     if (stack) {
-      await this.copyStack(auth, { sourceAsset, targetAsset });
+      await this.copyStack(auth, { sourceAsset: source, targetAsset: target });
     }
-
     if (favorite) {
-      await this.assetRepository.update({ id: targetId, isFavorite: sourceAsset.isFavorite });
+      await this.assetRepository.update({ id: targetId, isFavorite: source.isFavorite });
     }
-
     if (sidecar) {
-      await this.copySidecar({ sourceAsset, targetAsset });
+      await this.copySidecar({ sourceAsset: source, targetAsset: target });
     }
   }
 
   private async copyStack(
     auth: AuthDto,
-    {
-      sourceAsset,
-      targetAsset,
-    }: {
+    pair: {
       sourceAsset: { id: string; stackId: string | null };
       targetAsset: { id: string; stackId: string | null };
     },
-  ) {
-    if (!sourceAsset.stackId) {
+  ): Promise<void> {
+    if (!pair.sourceAsset.stackId) {
       return;
     }
 
     let sequenced = false;
-    await this.stackRepository.copyMembership(sourceAsset.id, targetAsset.id, auth, (value) => {
-      sequenced = value;
+    await this.stackRepository.copyMembership(pair.sourceAsset.id, pair.targetAsset.id, auth, (flag) => {
+      sequenced = flag;
     });
-    if (sequenced) await this.stackRepository.enqueueLocalEffects();
+    if (sequenced) {
+      await this.stackRepository.enqueueLocalEffects();
+    }
   }
 
-  private async copySidecar({
-    sourceAsset,
-    targetAsset,
-  }: {
+  private async copySidecar(pair: {
     sourceAsset: { files: AssetFile[] };
     targetAsset: {
       id: string;
@@ -1364,36 +1372,36 @@ export class AssetService extends BaseService {
       physicalOriginalFileId?: string | null;
       libraryReadOnly: boolean | null;
     };
-  }) {
-    const { sidecarFile: sourceFile } = getAssetFiles(sourceAsset.files);
-    if (!sourceFile?.path) {
+  }): Promise<void> {
+    const { sourceAsset, targetAsset } = pair;
+    const sourceSidecar = getAssetFiles(sourceAsset.files).sidecarFile;
+    if (!sourceSidecar?.path) {
       return;
     }
 
-    // universal storage: beside a shared original lives the primary owner's sidecar, so a non-primary
-    // target writes its own, in its owner's upload folder (as metadata extraction does)
-    const isSharedNonCanonical =
-      !!targetAsset.physicalOriginalFileId &&
-      !(await this.physicalFileRepository.isOriginalCanonical(targetAsset.id, targetAsset.physicalOriginalFileId));
-    const targetPath =
-      targetAsset.libraryReadOnly || isSharedNonCanonical
-        ? StorageCore.getNestedPath(StorageFolder.Upload, targetAsset.ownerId, `${targetAsset.id}.xmp`)
-        : `${targetAsset.originalPath}.xmp`;
+    const isNonCanonicalShared =
+      Boolean(targetAsset.physicalOriginalFileId) &&
+      !(await this.physicalFileRepository.isOriginalCanonical(targetAsset.id, targetAsset.physicalOriginalFileId!));
+    const useUploadSidecarPath = Boolean(targetAsset.libraryReadOnly) || isNonCanonicalShared;
+    const destinationPath = useUploadSidecarPath
+      ? StorageCore.getNestedPath(StorageFolder.Upload, targetAsset.ownerId, `${targetAsset.id}.xmp`)
+      : `${targetAsset.originalPath}.xmp`;
 
-    const { sidecarFile: targetFile } = getAssetFiles(targetAsset.files ?? []);
+    const existingSidecar = getAssetFiles(targetAsset.files ?? []).sidecarFile;
 
-    if (targetAsset.libraryReadOnly || isSharedNonCanonical) {
-      this.storageCore.ensureFolders(targetPath);
+    if (useUploadSidecarPath) {
+      this.storageCore.ensureFolders(destinationPath);
     }
-    await this.storageRepository.copyFile(sourceFile.path, targetPath);
+
+    await this.storageRepository.copyFile(sourceSidecar.path, destinationPath);
     await this.assetRepository.upsertFile({
       assetId: targetAsset.id,
-      path: targetPath,
+      path: destinationPath,
       type: AssetFileType.Sidecar,
     });
-    // the replaced sidecar is released through the reference-counted FileDelete, never unlinked here
-    if (targetFile?.path && targetFile.path !== targetPath && !targetAsset.libraryReadOnly) {
-      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [targetFile.path] } });
+
+    if (existingSidecar?.path && existingSidecar.path !== destinationPath && !targetAsset.libraryReadOnly) {
+      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [existingSidecar.path] } });
     }
     await this.assetRepository.unlockProperties(targetAsset.id, ['dateTimeOriginal']);
     await this.jobRepository.queue({ name: JobName.AssetExtractMetadata, data: { id: targetAsset.id } });
@@ -1401,43 +1409,36 @@ export class AssetService extends BaseService {
 
   @OnJob({ name: JobName.AssetDeleteCheck, queue: QueueName.BackgroundTask })
   async handleAssetDeletionCheck(): Promise<JobStatus> {
-    const config = await this.getConfig({ withCache: false });
-    const trashedDays = config.trash.enabled ? config.trash.days : 0;
-    const trashedBefore = DateTime.now()
-      .minus(Duration.fromObject({ days: trashedDays }))
+    const settings = await this.getConfig({ withCache: false });
+    const retentionDays = settings.trash.enabled ? settings.trash.days : 0;
+    const expirationCutoff = DateTime.now()
+      .minus(Duration.fromObject({ days: retentionDays }))
       .toJSDate();
 
-    // an external original the library scan found missing is active with a deletion date; the scan,
-    // not this check, decides its fate, and `streamForDeletedJob` leaves it out
-    for await (const assets of batched(this.assetJobRepository.streamForDeletedJob(trashedBefore))) {
+    for await (const batch of batched(this.assetJobRepository.streamForDeletedJob(expirationCutoff))) {
       await this.jobRepository.queueAll(
-        assets.map(({ id, isOffline }) => ({ name: JobName.AssetDelete, data: { id, deleteOnDisk: !isOffline } })),
+        batch.map(({ id, isOffline }) => ({ name: JobName.AssetDelete, data: { id, deleteOnDisk: !isOffline } })),
       );
-      advanceJobProgress(assets.length);
+      advanceJobProgress(batch.length);
     }
 
-    // FL-2026: saved links wait in the trash for the same number of days. With the Trash off that is none,
-    // so links trashed before this release first get time to be seen.
-    const linksHeldUntil = bookmarksHeldUntil(await this.trashRepository.startBookmarkClock());
-    if (config.trash.enabled || linksHeldUntil.getTime() <= Date.now()) {
-      const links = await this.trashRepository.deleteExpiredBookmarks(trashedBefore);
-      if (links > 0) {
-        this.logger.log(`Permanently deleted ${links} saved link(s) from the trash`);
-        advanceJobProgress(links);
+    const bookmarkHoldUntil = bookmarksHeldUntil(await this.trashRepository.startBookmarkClock());
+    if (settings.trash.enabled || bookmarkHoldUntil.getTime() <= Date.now()) {
+      const purgedBookmarks = await this.trashRepository.deleteExpiredBookmarks(expirationCutoff);
+      if (purgedBookmarks > 0) {
+        this.logger.log(`Permanently deleted ${purgedBookmarks} saved link(s) from the trash`);
+        advanceJobProgress(purgedBookmarks);
       }
     }
 
-    // FL-39: video versions whose asset is gone (left behind while fork writes were disabled, or
-    // archived by a handoff return) release their files here.
-    const orphanedVersionPaths = await this.assetEditRepository.releaseOrphanedVideoVersions();
-    if (orphanedVersionPaths.length > 0) {
-      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: orphanedVersionPaths } });
+    const orphanedVersions = await this.assetEditRepository.releaseOrphanedVideoVersions();
+    if (orphanedVersions.length > 0) {
+      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: orphanedVersions } });
     }
-    // FL-97: Studio HDR intermediates whose asset is gone, whose original changed, that an edit now
-    // covers or that no project used for 30 days.
-    const orphanedHdrPaths = await this.assetRepository.releaseStudioHdrIntermediates();
-    if (orphanedHdrPaths.length > 0) {
-      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: orphanedHdrPaths } });
+
+    const orphanedHdr = await this.assetRepository.releaseStudioHdrIntermediates();
+    if (orphanedHdr.length > 0) {
+      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: orphanedHdr } });
     }
 
     return JobStatus.Success;
@@ -1445,14 +1446,13 @@ export class AssetService extends BaseService {
 
   @OnJob({ name: JobName.AssetDelete, queue: QueueName.BackgroundTask })
   async handleAssetDeletion(job: JobOf<JobName.AssetDelete>): Promise<JobStatus> {
-    // Take publication admission and the queue catalogue before any asset or file-path locks.
-    if (
-      deferJobAdoption(async () => {
-        if ((await this.deleteAsset(job)) === JobStatus.Failed) {
-          throw new Error('Asset deletion could not publish');
-        }
-      })
-    ) {
+    const deferred = deferJobAdoption(async () => {
+      const status = await this.deleteAsset(job);
+      if (status === JobStatus.Failed) {
+        throw new Error('Asset deletion could not publish');
+      }
+    });
+    if (deferred) {
       return JobStatus.Success;
     }
     return this.deleteAsset(job);
@@ -1460,181 +1460,156 @@ export class AssetService extends BaseService {
 
   private async deleteAsset(job: JobOf<JobName.AssetDelete>): Promise<JobStatus> {
     const { id, deleteOnDisk } = job;
-    const queued = !!queueExecution.getStore();
+    const isQueuedExecution = Boolean(queueExecution.getStore());
 
-    const asset = await this.assetJobRepository.getForAssetDeletion(id);
-
-    // Already removed, e.g. by its account's purge racing a library deletion: whoever removed it
-    // released its files, so there is nothing left to do or to retry.
-    if (!asset) {
+    const record = await this.assetJobRepository.getForAssetDeletion(id);
+    if (!record) {
       this.logger.debug(`Skipped deleting asset ${id}: it is already gone`);
       return JobStatus.Skipped;
     }
 
-    // FL-71: a failed deletion can be retried long after it was queued. Only an asset that is still in
-    // the trash (or force-deleted) goes, or a live photo's hidden motion part that no photo uses any
-    // more; one restored since is kept.
-    if (!asset.deletedAt && !(await this.isOrphanedMotionPart(asset))) {
+    if (!record.deletedAt && !(await this.isOrphanedMotionPart(record))) {
       this.logger.warn(`Skipped deleting asset ${id}: it is no longer in the trash`);
       return JobStatus.Skipped;
     }
 
-    // FL-179: the removal also dissolves the asset's stack, or promotes a new primary, in its own
-    // transaction, so a removal that rolls back leaves the stack as it was.
-    // FL-169: the file cleanup is queued inside the removal's transaction, from the files read there
-    // under the asset's row lock. If it cannot be queued the row stays and a retry runs the whole
-    // deletion again; once the row is gone, its files are queued. The job names the asset, so a job
-    // whose removal rolled back after it was queued deletes nothing; FileDelete also keeps any file
-    // another asset references (a deduplicated original).
     let removedOriginalPath: string | undefined;
     let additionalOriginals: JobOf<JobName.FileDelete>['additionalOriginals'];
-    // FL-412: read before the row goes. A shared original's file is the other assets' too.
-    const sharedOriginal = await this.physicalFileRepository.isOriginalShared(id);
-    const removedAsset = await this.assetRepository.remove(asset, {
-      files: (removed) => {
-        const assetFiles = getAssetFiles(removed.files);
-        const files = [
-          assetFiles.thumbnailFile?.path,
-          assetFiles.previewFile?.path,
-          assetFiles.fullsizeFile?.path,
-          assetFiles.editedFullsizeFile?.path,
-          assetFiles.editedPreviewFile?.path,
-          assetFiles.editedThumbnailFile?.path,
-          assetFiles.encodedVideoFile?.path,
-          // FL-651: the CLIP frames of the retired video duplicate check, which may still be on disk
-          ...(asset.type === AssetType.Video
-            ? StorageCore.getLegacyVideoDuplicateFramePaths(asset.ownerId, asset.id)
+    const isSharedOriginal = await this.physicalFileRepository.isOriginalShared(id);
+
+    const removed = await this.assetRepository.remove(record, {
+      files: (snapshot) => {
+        const mappedFiles = getAssetFiles(snapshot.files);
+        const pathsToDelete: (string | null | undefined)[] = [
+          mappedFiles.thumbnailFile?.path,
+          mappedFiles.previewFile?.path,
+          mappedFiles.fullsizeFile?.path,
+          mappedFiles.editedFullsizeFile?.path,
+          mappedFiles.editedPreviewFile?.path,
+          mappedFiles.editedThumbnailFile?.path,
+          mappedFiles.encodedVideoFile?.path,
+          ...(record.type === AssetType.Video
+            ? StorageCore.getLegacyVideoDuplicateFramePaths(record.ownerId, record.id)
             : []),
-          ...(removed.videoEditPaths ?? []),
-          // restoration and develop outputs; never the original they were made from
-          ...removed.derivedPaths,
+          ...(snapshot.videoEditPaths ?? []),
+          ...snapshot.derivedPaths,
         ];
 
-        // FL-78: an external library item only references its original, which stays in the library's
-        // folder whatever happens to the item; its sidecar there is the owner's too. Generated files
-        // above are Frameleaf's own and go either way.
-        const ownsOriginal = deleteOnDisk && !asset.isOffline && !asset.libraryId;
+        const ownsOriginalFile = deleteOnDisk && !record.isOffline && !record.libraryId;
         if (
-          asset.libraryId &&
-          assetFiles.sidecarFile &&
-          assetFiles.sidecarFile.path ===
-            StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${asset.id}.xmp`)
+          record.libraryId &&
+          mappedFiles.sidecarFile &&
+          mappedFiles.sidecarFile.path ===
+            StorageCore.getNestedPath(StorageFolder.Upload, record.ownerId, `${record.id}.xmp`)
         ) {
-          files.push(assetFiles.sidecarFile.path);
+          pathsToDelete.push(mappedFiles.sidecarFile.path);
         }
-        if (ownsOriginal) {
-          additionalOriginals = removed.additionalOriginals.map((original) => ({
-            ...original,
-            checksum: original.checksum.toString('hex'),
-            ownerId: asset.ownerId,
+
+        if (ownsOriginalFile) {
+          additionalOriginals = snapshot.additionalOriginals.map((extra) => ({
+            ...extra,
+            checksum: extra.checksum.toString('hex'),
+            ownerId: record.ownerId,
             assetId: id,
           }));
-          files.push(
-            ...additionalOriginals.map((original) => original.path),
-            assetFiles.sidecarFile?.path,
-            removed.originalPath,
-            removed.reservationTemporaryPath ?? undefined,
+          pathsToDelete.push(
+            ...additionalOriginals.map((extra) => extra.path),
+            mappedFiles.sidecarFile?.path,
+            snapshot.originalPath,
+            snapshot.reservationTemporaryPath ?? undefined,
           );
-          removedOriginalPath = removed.originalPath;
+          removedOriginalPath = snapshot.originalPath;
         }
 
-        // FL-179: a storage move that never committed can have left the file at either of its paths,
-        // and a copy across filesystems staged beside the new one (always Frameleaf's own)
-        for (const move of removed.pendingMoves) {
-          const isOwnersFile = move.pathType === AssetPathType.Original || move.pathType === AssetFileType.Sidecar;
-          // FL-412: a shared original's unfinished move can have left the only copy at either path, and the
-          // assets that keep the file still need it: both stay on disk (Library Care's missing-file check
-          // finds the copy if it is at the new path)
-          const keepsSharedOriginal = sharedOriginal && move.pathType === AssetPathType.Original;
-          if ((ownsOriginal || !isOwnersFile) && !keepsSharedOriginal) {
-            files.push(move.oldPath, move.newPath);
+        for (const pendingMove of snapshot.pendingMoves) {
+          const isOwnerOwnedPath =
+            pendingMove.pathType === AssetPathType.Original || pendingMove.pathType === AssetFileType.Sidecar;
+          const preserveSharedOriginal = isSharedOriginal && pendingMove.pathType === AssetPathType.Original;
+          if ((ownsOriginalFile || !isOwnerOwnedPath) && !preserveSharedOriginal) {
+            pathsToDelete.push(pendingMove.oldPath, pendingMove.newPath);
           }
-          files.push(move.stagedPath);
+          pathsToDelete.push(pendingMove.stagedPath);
         }
 
-        // a path can be named twice (a version file that is also a generated file); delete it once
-        return [...new Set(files.filter((file): file is string => !!file))];
+        return [...new Set(pathsToDelete.filter((filePath): filePath is string => Boolean(filePath)))];
       },
-      // the row must still be the one judged above: restored (or restored and trashed again) since, it stays
-      deletedAt: asset.deletedAt,
+      deletedAt: record.deletedAt,
       queue: (files) =>
         this.jobRepository.queue({
           name: JobName.FileDelete,
           data: {
             files,
             removedAssetId: id,
-            ...(queued && { removedAssetOwnerId: asset.ownerId }),
+            ...(isQueuedExecution && { removedAssetOwnerId: record.ownerId }),
             ...(additionalOriginals?.length && { additionalOriginals }),
-            // universal storage: once nothing references it, the original goes to the file trash with who held it
             ...(removedOriginalPath && {
               original: {
                 path: removedOriginalPath,
-                ownerId: asset.ownerId,
+                ownerId: record.ownerId,
                 assetId: id,
-                originalFileName: asset.originalFileName,
-                checksum: Buffer.from(asset.checksum).toString('hex'),
-                sizeInBytes: asset.exifInfo?.fileSizeInByte ?? 0,
+                originalFileName: record.originalFileName,
+                checksum: Buffer.from(record.checksum).toString('hex'),
+                sizeInBytes: record.exifInfo?.fileSizeInByte ?? 0,
               },
             }),
           },
         }),
     });
-    if (!removedAsset) {
+
+    if (!removed) {
       this.logger.debug(`Skipped deleting asset ${id}: it was removed meanwhile`);
       return JobStatus.Skipped;
     }
 
-    // FL-169: the row is gone from here on, so a retry could not repeat or repair any of the steps
-    // below. Each runs even when another fails, and a failure is logged rather than failing the job.
     await this.afterAssetRemoval(id, 'update the storage usage', async () => {
-      if (!asset.libraryId) {
-        const originalBytes = removedAsset.additionalOriginals.reduce(
-          (total, original) => total + original.sizeInBytes,
-          0,
-        );
-        await this.userRepository.updateUsage(asset.ownerId, -((asset.exifInfo?.fileSizeInByte || 0) + originalBytes));
+      if (!record.libraryId) {
+        const extraBytes = removed.additionalOriginals.reduce((sum, item) => sum + item.sizeInBytes, 0);
+        await this.userRepository.updateUsage(record.ownerId, -((record.exifInfo?.fileSizeInByte || 0) + extraBytes));
       }
     });
 
-    // FL-2057: a removed library's last item finishes the library, rather than waiting for a night that may not check
-    if (asset.libraryId) {
-      const libraryId = asset.libraryId;
+    if (record.libraryId) {
+      const targetLibraryId = record.libraryId;
       await this.afterAssetRemoval(id, 'finish removing its library', async () => {
-        if (await this.libraryRepository.deleteIfRemovedAndEmpty(libraryId)) {
-          this.logger.log(`Deleted library ${libraryId}: its last item is gone`);
+        if (await this.libraryRepository.deleteIfRemovedAndEmpty(targetLibraryId)) {
+          this.logger.log(`Deleted library ${targetLibraryId}: its last item is gone`);
         }
       });
     }
 
-    if (!queued) {
+    if (!isQueuedExecution) {
       await this.afterAssetRemoval(id, 'announce the deletion', () =>
-        this.eventRepository.emit('AssetDelete', { assetId: id, userId: asset.ownerId }),
+        this.eventRepository.emit('AssetDelete', { assetId: id, userId: record.ownerId }),
       );
     }
 
-    // Queued removal, primary election and its migration intent must commit together.
-    const handoff = async () => {
-      if (!asset.physicalOriginalFileId) {
+    const electNextOwner = async () => {
+      if (!record.physicalOriginalFileId) {
         return;
       }
-      const next = await this.physicalFileRepository.electNextCanonical(asset.physicalOriginalFileId);
-      if (next) {
-        await this.jobRepository.queue({ name: JobName.StorageTemplateMigrationSingle, data: { id: next.assetId } });
+      const nextCanonical = await this.physicalFileRepository.electNextCanonical(record.physicalOriginalFileId);
+      if (nextCanonical) {
+        await this.jobRepository.queue({
+          name: JobName.StorageTemplateMigrationSingle,
+          data: { id: nextCanonical.assetId },
+        });
       }
     };
-    if (queued) await handoff();
-    else await this.afterAssetRemoval(id, 'hand its shared file to another asset', handoff);
+    if (isQueuedExecution) {
+      await electNextOwner();
+    } else {
+      await this.afterAssetRemoval(id, 'hand its shared file to another asset', electNextOwner);
+    }
 
-    // delete the motion if it is not used by another asset
     await this.afterAssetRemoval(id, 'queue the deletion of its motion part', async () => {
-      if (!asset.livePhotoVideoId) {
+      if (!record.livePhotoVideoId) {
         return;
       }
-      const count = await this.assetRepository.getLivePhotoCount(asset.livePhotoVideoId);
-      if (count === 0) {
+      const remainingRefs = await this.assetRepository.getLivePhotoCount(record.livePhotoVideoId);
+      if (remainingRefs === 0) {
         await this.jobRepository.queue({
           name: JobName.AssetDelete,
-          data: { id: asset.livePhotoVideoId, deleteOnDisk },
+          data: { id: record.livePhotoVideoId, deleteOnDisk },
         });
       }
     });
@@ -1642,11 +1617,11 @@ export class AssetService extends BaseService {
     return JobStatus.Success;
   }
 
-  private async afterAssetRemoval(id: string, action: string, step: () => Promise<void>) {
+  private async afterAssetRemoval(id: string, actionLabel: string, operation: () => Promise<void>): Promise<void> {
     try {
-      await step();
+      await operation();
     } catch (error: any) {
-      this.logger.error(`Deleted asset ${id} but could not ${action}: ${error}`, error?.stack);
+      this.logger.error(`Deleted asset ${id} but could not ${actionLabel}: ${error}`, error?.stack);
     }
   }
 
@@ -1671,72 +1646,84 @@ export class AssetService extends BaseService {
     dto: AssetBulkDeleteDto,
     onlyPhotosItems = false,
   ): Promise<AssetBulkDeleteResponseDto | void> {
-    const { ids, force } = dto;
+    const targetIds = dto.ids;
+    const forceDelete = dto.force;
 
-    await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
-    await this.assertNoPrintBack(ids);
-    // FL-1986: nothing done in Photos removes an item from Boards. Trashed from Photos, an item that also
-    // shows in Boards goes back to Boards only; it is trashed for real from Boards. An item already
-    // Boards-only is left alone, so the same request sent again (a retry, a lost answer) trashes nothing more.
-    if (!force && dto.libraryScope === LibraryScope.Personal) {
-      const own = (await this.assetRepository.getByIds(ids)).filter((asset) => asset.ownerId === auth.user.id);
-      // a Live Photo video follows its still: named on its own it is left where it is, never split from the still
-      const paired = new Set(await this.assetRepository.getLivePhotoVideoIds(ids));
-      const follows = (asset: { id: string }) => paired.has(asset.id);
-      const shared = own
-        .filter((asset) => asset.libraryScope === LibraryScope.Both && !follows(asset))
-        .map(({ id }) => id);
-      const boardsOnly = own
+    await this.requireAccess({ auth, permission: Permission.AssetDelete, ids: targetIds });
+    await this.assertNoPrintBack(targetIds);
+
+    if (!forceDelete && dto.libraryScope === LibraryScope.Personal) {
+      const ownAssets = (await this.assetRepository.getByIds(targetIds)).filter(
+        (asset) => asset.ownerId === auth.user.id,
+      );
+      const pairedVideoIds = new Set(await this.assetRepository.getLivePhotoVideoIds(targetIds));
+      const isPairedMotion = (asset: { id: string }) => pairedVideoIds.has(asset.id);
+
+      const sharedScopeIds = ownAssets
+        .filter((asset) => asset.libraryScope === LibraryScope.Both && !isPairedMotion(asset))
+        .map((asset) => asset.id);
+      const boardsOnlyIds = ownAssets
         .filter(
           (asset) =>
-            asset.libraryScope === LibraryScope.Design || (asset.libraryScope === LibraryScope.Both && follows(asset)),
+            asset.libraryScope === LibraryScope.Design ||
+            (asset.libraryScope === LibraryScope.Both && isPairedMotion(asset)),
         )
-        .map(({ id }) => id);
-      // `setLibraryScope` also answers with the Live Photo videos it moved: a still and its video stay together
-      const moved =
-        shared.length > 0 ? await this.assetRepository.setLibraryScope(shared, auth.user.id, LibraryScope.Design) : [];
-      if (moved.length > 0) await this.afterLibraryScopeChange(moved, auth.user.id);
-      const keep = new Set([...shared, ...boardsOnly, ...moved]);
-      const rest = ids.filter((id) => !keep.has(id));
-      // the trash checks again, under its own locks, that each item is still only in Photos: one that a
-      // download put into Boards a moment ago is left where it is
-      if (rest.length > 0) await this.deleteAll(auth, { ids: rest }, true);
-      // and that one leaves Photos as the others did, so the answer and what Photos shows agree
-      const late =
-        rest.length > 0
-          ? (await this.assetRepository.getByIds(rest))
+        .map((asset) => asset.id);
+
+      const movedToBoardsIds =
+        sharedScopeIds.length > 0
+          ? await this.assetRepository.setLibraryScope(sharedScopeIds, auth.user.id, LibraryScope.Design)
+          : [];
+      if (movedToBoardsIds.length > 0) {
+        await this.afterLibraryScopeChange(movedToBoardsIds, auth.user.id);
+      }
+
+      const retainedSet = new Set([...sharedScopeIds, ...boardsOnlyIds, ...movedToBoardsIds]);
+      const trashCandidateIds = targetIds.filter((id) => !retainedSet.has(id));
+      if (trashCandidateIds.length > 0) {
+        await this.deleteAll(auth, { ids: trashCandidateIds }, true);
+      }
+
+      const newlySharedIds =
+        trashCandidateIds.length > 0
+          ? (await this.assetRepository.getByIds(trashCandidateIds))
               .filter(
                 (asset) =>
                   asset.ownerId === auth.user.id &&
                   asset.libraryScope === LibraryScope.Both &&
                   !asset.deletedAt &&
-                  !follows(asset),
+                  !isPairedMotion(asset),
               )
-              .map(({ id }) => id)
+              .map((asset) => asset.id)
           : [];
-      const movedLate =
-        late.length > 0 ? await this.assetRepository.setLibraryScope(late, auth.user.id, LibraryScope.Design) : [];
-      if (movedLate.length > 0) await this.afterLibraryScopeChange(movedLate, auth.user.id);
-      // only what this request took out of Photos: Undo puts these back, and must not pull a Boards-only item in.
-      // A video that another still keeps in Photos was covered by the move but did not leave, so it is not listed.
-      const covered = [...new Set([...shared, ...moved, ...late, ...movedLate])];
-      const taken = new Set(
-        (covered.length > 0 ? await this.assetRepository.getByIds(covered) : [])
+      const movedLateIds =
+        newlySharedIds.length > 0
+          ? await this.assetRepository.setLibraryScope(newlySharedIds, auth.user.id, LibraryScope.Design)
+          : [];
+      if (movedLateIds.length > 0) {
+        await this.afterLibraryScopeChange(movedLateIds, auth.user.id);
+      }
+
+      const allCoveredIds = [...new Set([...sharedScopeIds, ...movedToBoardsIds, ...newlySharedIds, ...movedLateIds])];
+      const keptSet = new Set(
+        (allCoveredIds.length > 0 ? await this.assetRepository.getByIds(allCoveredIds) : [])
           .filter((asset) => asset.libraryScope === LibraryScope.Design)
-          .map(({ id }) => id),
+          .map((asset) => asset.id),
       );
-      return { keptInBoards: ids.filter((id) => taken.has(id)) };
+      return { keptInBoards: targetIds.filter((id) => keptSet.has(id)) };
     }
-    if (force) {
-      await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });
-      await this.eventRepository.emit('AssetDeleteAll', { assetIds: ids, userId: auth.user.id });
+
+    if (forceDelete) {
+      await this.assetRepository.updateAll(targetIds, { deletedAt: new Date(), status: AssetStatus.Deleted });
+      await this.eventRepository.emit('AssetDeleteAll', { assetIds: targetIds, userId: auth.user.id });
       return;
     }
-    let sequenced: string[] = [];
-    const changed = await this.trashRepository.applyReviewed(
+
+    let sequencedIds: string[] = [];
+    const trashedIds = await this.trashRepository.applyReviewed(
       auth.user.id,
       TrashReviewAction.Trash,
-      ids,
+      targetIds,
       {
         lockedOwnerId: getLockedOwnerId(auth),
         privacy: getHiddenContentQueryOptions(auth),
@@ -1744,15 +1731,19 @@ export class AssetService extends BaseService {
       },
       () => true,
       auth,
-      (value) => {
-        sequenced = value;
+      (captured) => {
+        sequencedIds = captured;
       },
     );
-    if (sequenced.length > 0) await this.trashRepository.enqueueLocalEffects();
-    const sequencedIds = new Set(sequenced);
-    const ordinary = (changed ?? []).filter((id) => !sequencedIds.has(id));
-    if (ordinary.length > 0)
-      await this.eventRepository.emit('AssetTrashAll', { assetIds: ordinary, userId: auth.user.id });
+
+    if (sequencedIds.length > 0) {
+      await this.trashRepository.enqueueLocalEffects();
+    }
+    const sequencedSet = new Set(sequencedIds);
+    const unsequencedIds = (trashedIds ?? []).filter((id) => !sequencedSet.has(id));
+    if (unsequencedIds.length > 0) {
+      await this.eventRepository.emit('AssetTrashAll', { assetIds: unsequencedIds, userId: auth.user.id });
+    }
   }
 
   async getProcessingFailures(auth: AuthDto, query: ProcessingFailureQueryDto) {
@@ -1850,7 +1841,8 @@ export class AssetService extends BaseService {
 
   async getMetadata(auth: AuthDto, id: string): Promise<AssetMetadataResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
-    return (await this.assetRepository.getMetadata(id)).filter((item) => item.key !== PHOTOGRAPHY_INTAKE_CREDITS_KEY);
+    const entries = await this.assetRepository.getMetadata(id);
+    return entries.filter((entry) => entry.key !== PHOTOGRAPHY_INTAKE_CREDITS_KEY);
   }
 
   /** FL-1359: what a font in Boards says about itself. Until the file has been read, its name stands in. */
@@ -1886,125 +1878,97 @@ export class AssetService extends BaseService {
 
   async getOcr(auth: AuthDto, id: string): Promise<AssetOcrResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
-    const ocr = await this.ocrRepository.getByAssetId(id);
-    const asset = await this.assetRepository.getForOcr(id);
+    const [ocrEntries, assetRecord] = await Promise.all([
+      this.ocrRepository.getByAssetId(id),
+      this.assetRepository.getForOcr(id),
+    ]);
 
-    if (!asset) {
+    if (!assetRecord) {
       throw new BadRequestException('Asset not found');
     }
 
-    const dimensions = getDimensions({
-      exifImageHeight: asset.exifImageHeight,
-      exifImageWidth: asset.exifImageWidth,
-      orientation: asset.orientation,
+    const imageDimensions = getDimensions({
+      exifImageHeight: assetRecord.exifImageHeight,
+      exifImageWidth: assetRecord.exifImageWidth,
+      orientation: assetRecord.orientation,
     });
 
-    return ocr.map((item) => transformOcrBoundingBox(item, asset.edits, dimensions));
+    return ocrEntries.map((entry) => transformOcrBoundingBox(entry, assetRecord.edits, imageDimensions));
   }
 
   async upsertBulkMetadata(auth: AuthDto, dto: AssetMetadataBulkUpsertDto): Promise<AssetMetadataBulkResponseDto[]> {
-    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.items.map((item) => item.assetId) });
+    const assetIds = dto.items.map((entry) => entry.assetId);
+    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: assetIds });
 
-    const uniqueKeys = new Set<string>();
-    for (const item of dto.items) {
-      const key = `(${item.assetId}, ${item.key})`;
-      if (uniqueKeys.has(key)) {
-        throw new BadRequestException(`Duplicate items are not allowed: "${key}"`);
+    const seenKeys = new Set<string>();
+    for (const entry of dto.items) {
+      const compositeKey = `(${entry.assetId}, ${entry.key})`;
+      if (seenKeys.has(compositeKey)) {
+        throw new BadRequestException(`Duplicate items are not allowed: "${compositeKey}"`);
       }
-
-      uniqueKeys.add(key);
+      seenKeys.add(compositeKey);
     }
 
-    // The repository centralizes the asset.is_nsfw denormalization sync for
-    // 'ml-enrichment' items, so a malicious or curious user who writes
-    // 'ml-enrichment' here cannot leave the boolean column out of sync with
-    // the JSONB. See AssetRepository.syncIsNsfwForItems.
     return this.lockSensitiveMetadata(auth, dto.items, () => this.assetRepository.upsertBulkMetadata(dto.items));
   }
 
   async upsertMetadata(auth: AuthDto, id: string, dto: AssetMetadataUpsertDto): Promise<AssetMetadataResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
 
-    const uniqueKeys = new Set<string>();
-    for (const { key } of dto.items) {
-      if (uniqueKeys.has(key)) {
-        throw new BadRequestException(`Duplicate items are not allowed: "${key}"`);
+    const seenKeys = new Set<string>();
+    for (const entry of dto.items) {
+      if (seenKeys.has(entry.key)) {
+        throw new BadRequestException(`Duplicate items are not allowed: "${entry.key}"`);
       }
-
-      uniqueKeys.add(key);
+      seenKeys.add(entry.key);
     }
 
-    // See `upsertBulkMetadata` — the repository handles the asset.is_nsfw
-    // sync for any 'ml-enrichment' items in the payload.
-    return this.lockSensitiveMetadata(
-      auth,
-      dto.items.map((item) => ({ assetId: id, ...item })),
-      () => this.assetRepository.upsertMetadata(id, dto.items),
-    );
+    const scopedItems = dto.items.map((entry) => ({ assetId: id, ...entry }));
+    return this.lockSensitiveMetadata(auth, scopedItems, () => this.assetRepository.upsertMetadata(id, dto.items));
   }
 
   async getMetadataByKey(auth: AuthDto, id: string, key: string): Promise<AssetMetadataResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
 
-    const item =
+    const entry =
       key === PHOTOGRAPHY_INTAKE_CREDITS_KEY ? undefined : await this.assetRepository.getMetadataByKey(id, key);
-    if (!item) {
+    if (!entry) {
       throw new BadRequestException(`Metadata with key "${key}" not found for asset with id "${id}"`);
     }
-    return item;
+    return entry;
   }
 
   async deleteMetadataByKey(auth: AuthDto, id: string, key: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
-    if (key === PHOTOGRAPHY_INTAKE_CREDITS_KEY) throw new BadRequestException('Metadata key is reserved');
+    if (key === PHOTOGRAPHY_INTAKE_CREDITS_KEY) {
+      throw new BadRequestException('Metadata key is reserved');
+    }
     await this.assetRepository.deleteMetadataByKey(id, key);
   }
 
-  async deleteBulkMetadata(auth: AuthDto, dto: AssetMetadataBulkDeleteDto) {
-    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.items.map((item) => item.assetId) });
+  async deleteBulkMetadata(auth: AuthDto, dto: AssetMetadataBulkDeleteDto): Promise<void> {
+    const targetIds = dto.items.map((entry) => entry.assetId);
+    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: targetIds });
     await this.assetRepository.deleteBulkMetadata(dto.items);
   }
 
-  async run(auth: AuthDto, dto: AssetJobsDto) {
+  async run(auth: AuthDto, dto: AssetJobsDto): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds });
 
-    const jobs: JobItem[] = [];
+    const jobNameByAction = {
+      [AssetJobName.REFRESH_FACES]: JobName.AssetDetectFaces,
+      [AssetJobName.REFRESH_METADATA]: JobName.AssetExtractMetadata,
+      [AssetJobName.REFRESH_OCR]: JobName.Ocr,
+      [AssetJobName.REGENERATE_THUMBNAIL]: JobName.AssetGenerateThumbnails,
+      [AssetJobName.TRANSCODE_VIDEO]: JobName.AssetEncodeVideo,
+    } as const;
 
-    for (const id of dto.assetIds) {
-      // FL-1744: a person asking for this file again overrides "set aside after repeated failures";
-      // without it the queue drops the request silently and the refresh does nothing.
-      const data = { id, includeSetAside: true };
-      switch (dto.name) {
-        case AssetJobName.REFRESH_FACES: {
-          jobs.push({ name: JobName.AssetDetectFaces, data });
-          break;
-        }
+    const targetJobName = jobNameByAction[dto.name];
+    const queuedJobs: JobItem[] = targetJobName
+      ? dto.assetIds.map((id) => ({ name: targetJobName, data: { id, includeSetAside: true } }))
+      : [];
 
-        case AssetJobName.REFRESH_METADATA: {
-          jobs.push({ name: JobName.AssetExtractMetadata, data });
-          break;
-        }
-
-        case AssetJobName.REFRESH_OCR: {
-          // FL-63: the same text recognition job the library runs; it admits the request only against
-          // the destination routed for text recognition (FL-110) and never picks another one
-          jobs.push({ name: JobName.Ocr, data });
-          break;
-        }
-
-        case AssetJobName.REGENERATE_THUMBNAIL: {
-          jobs.push({ name: JobName.AssetGenerateThumbnails, data });
-          break;
-        }
-
-        case AssetJobName.TRANSCODE_VIDEO: {
-          jobs.push({ name: JobName.AssetEncodeVideo, data });
-          break;
-        }
-      }
-    }
-
-    await this.jobRepository.queueAll(jobs);
+    await this.jobRepository.queueAll(queuedJobs);
   }
 
   private findOrFail(id: string) {
@@ -2025,21 +1989,17 @@ export class AssetService extends BaseService {
       city?: string | null;
       state?: string | null;
       country?: string | null;
-      /** FL-1299: this date was estimated, and is marked so. Any later date change ends the estimate. */
       dateEstimated?: boolean;
-      /** FL-794: with dateTimeOriginal, its zone by name; otherwise the zone is read from the date's offset. */
       timeZone?: string | null;
     },
     assets = this.assetRepository,
     motionIds?: string[],
-  ) {
-    const sidecarIds: string[] = [];
-    const { id, description, dateTimeOriginal, latitude, longitude, rating } = dto;
-    // FL-51: null coordinates remove the location, and with it any typed place names
-    const clearLocation = latitude === null && longitude === null;
-    // FL-36 (V-24): a typed place name is stored as typed (an empty one clears it) and locked, so
-    // reverse geocoding keeps it; moving the item without naming its place lets geocoding name it again.
-    const place = clearLocation
+  ): Promise<string[]> {
+    const affectedSidecarIds: string[] = [];
+    const assetId = dto.id;
+    const isClearingLocation = dto.latitude === null && dto.longitude === null;
+
+    const placeUpdates = isClearingLocation
       ? {}
       : omitBy(
           {
@@ -2049,51 +2009,48 @@ export class AssetService extends BaseService {
           },
           isUndefined,
         );
-    const writes = omitBy(
+
+    const exifPatch = omitBy(
       {
-        description,
+        description: dto.description,
         title: dto.title,
         artist: dto.artist,
         copyright: dto.copyright,
-        dateTimeOriginal: withDateTimeOffset(dateTimeOriginal),
-        estimatedDateTimeOriginal: dto.dateEstimated ? withDateTimeOffset(dateTimeOriginal) : undefined,
-        timeZone: dateTimeOriginal ? (dto.timeZone ?? extractTimeZone(dateTimeOriginal)?.name) : undefined,
-        latitude: clearLocation ? undefined : (latitude ?? undefined),
-        longitude: clearLocation ? undefined : (longitude ?? undefined),
-        rating,
-        ...place,
+        dateTimeOriginal: withDateTimeOffset(dto.dateTimeOriginal),
+        estimatedDateTimeOriginal: dto.dateEstimated ? withDateTimeOffset(dto.dateTimeOriginal) : undefined,
+        timeZone: dto.dateTimeOriginal ? (dto.timeZone ?? extractTimeZone(dto.dateTimeOriginal)?.name) : undefined,
+        latitude: isClearingLocation ? undefined : (dto.latitude ?? undefined),
+        longitude: isClearingLocation ? undefined : (dto.longitude ?? undefined),
+        rating: dto.rating,
+        ...placeUpdates,
       },
       isUndefined,
     );
 
-    const moved = !clearLocation && (isNumber(latitude) || isNumber(longitude));
-    if (moved && Object.keys(place).length === 0) {
-      await assets.unlockProperties(id, [...placeProperties]);
+    const coordinatesMoved = !isClearingLocation && (isNumber(dto.latitude) || isNumber(dto.longitude));
+    if (coordinatesMoved && Object.keys(placeUpdates).length === 0) {
+      await assets.unlockProperties(assetId, [...placeProperties]);
     }
 
-    if (clearLocation) {
-      // FL-51: the Live Photo's paired video loses its location with the photo
-      const videoIds = motionIds ?? (await this.getLivePhotoVideoIds([id]));
-      await assets.clearLocation([id, ...videoIds]);
-      if (Object.keys(writes).length === 0) {
-        sidecarIds.push(id);
+    const hasExifPatch = Object.keys(exifPatch).length > 0;
+    if (isClearingLocation) {
+      const pairedVideoIds = motionIds ?? (await this.getLivePhotoVideoIds([assetId]));
+      await assets.clearLocation([assetId, ...pairedVideoIds]);
+      if (!hasExifPatch) {
+        affectedSidecarIds.push(assetId);
       }
-      for (const videoId of videoIds) {
-        sidecarIds.push(videoId);
-      }
+      affectedSidecarIds.push(...pairedVideoIds);
     }
 
-    if (Object.keys(writes).length > 0) {
+    if (hasExifPatch) {
       await assets.upsertExif({
-        exif: updateLockedColumns({
-          assetId: id,
-          ...writes,
-        }),
+        exif: updateLockedColumns({ assetId, ...exifPatch }),
         lockedPropertiesBehavior: 'append',
       });
-      sidecarIds.push(id);
+      affectedSidecarIds.push(assetId);
     }
-    return sidecarIds;
+
+    return affectedSidecarIds;
   }
 
   private placeName(value: string | null | undefined): string | null | undefined {
@@ -2105,21 +2062,22 @@ export class AssetService extends BaseService {
 
   async getAssetEdits(auth: AuthDto, id: string): Promise<AssetEditsResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
-    const asset = await this.assetRepository.getById(id);
-    if (!asset) throw new BadRequestException('Asset not found');
-    // Best effort: clients that only list edits must not fail because the original cannot be probed.
-    // Saving still requires the original's bounds (see editAsset).
+    const record = await this.assetRepository.getById(id);
+    if (!record) {
+      throw new BadRequestException('Asset not found');
+    }
+
     let originalVideo: AssetEditsResponseDto['originalVideo'];
-    if (asset.type === AssetType.Video) {
+    if (record.type === AssetType.Video) {
       try {
-        originalVideo = await this.getOriginalVideoMetadata(asset.originalPath);
+        originalVideo = await this.getOriginalVideoMetadata(record.originalPath);
       } catch (error: any) {
         this.logger.warn(`Original video metadata is unavailable for asset ${id}: ${error?.message ?? error}`);
       }
     }
-    const edits = await this.assetEditRepository.getAll(id);
 
-    return { assetId: id, edits, ...(originalVideo && { originalVideo }) };
+    const savedEdits = await this.assetEditRepository.getAll(id);
+    return { assetId: id, edits: savedEdits, ...(originalVideo && { originalVideo }) };
   }
 
   /**
@@ -2211,127 +2169,124 @@ export class AssetService extends BaseService {
   ): Promise<AssetEditsResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetEditCreate, ids: [id] });
 
-    const asset = await this.assetRepository.getForEdit(id);
-    if (!asset) {
+    const editableAsset = await this.assetRepository.getForEdit(id);
+    if (!editableAsset) {
       throw new BadRequestException('Asset not found');
     }
 
-    const edits =
-      asset.type === AssetType.Video && !exact
+    const editItems =
+      editableAsset.type === AssetType.Video && !exact
         ? await this.withDefaultTrimMode(dto.edits as AssetEditActionItem[])
         : (dto.edits as AssetEditActionItem[]);
-    const supportedActions = asset.type === AssetType.Video ? videoEditActions : imageEditActions;
-    const unsupportedAction = edits.find((edit) => !supportedActions.has(edit.action));
-    if (unsupportedAction) {
+    const allowedActions = editableAsset.type === AssetType.Video ? videoEditActions : imageEditActions;
+    const invalidAction = editItems.find((entry) => !allowedActions.has(entry.action));
+    if (invalidAction) {
       throw new BadRequestException(
-        `Edit action '${unsupportedAction.action}' is not supported for ${asset.type} assets`,
+        `Edit action '${invalidAction.action}' is not supported for ${editableAsset.type} assets`,
       );
     }
 
-    if (![AssetType.Image, AssetType.Video].includes(asset.type)) {
+    if (editableAsset.type !== AssetType.Image && editableAsset.type !== AssetType.Video) {
       throw new BadRequestException('Only images and videos can be edited');
     }
-
-    if (asset.livePhotoVideoId) {
+    if (editableAsset.livePhotoVideoId) {
       throw new BadRequestException('Editing live photos is not supported');
     }
-
-    if (isPanorama(asset)) {
+    if (isPanorama(editableAsset)) {
       throw new BadRequestException('Editing panorama media is not supported');
     }
 
-    if (asset.type === AssetType.Image && asset.originalPath?.toLowerCase().endsWith('.gif')) {
+    const lowercasePath = editableAsset.originalPath?.toLowerCase();
+    if (editableAsset.type === AssetType.Image && lowercasePath?.endsWith('.gif')) {
       throw new BadRequestException('Editing GIF images is not supported');
     }
-
-    if (asset.type === AssetType.Image && asset.originalPath?.toLowerCase().endsWith('.svg')) {
+    if (editableAsset.type === AssetType.Image && lowercasePath?.endsWith('.svg')) {
       throw new BadRequestException('Editing SVG images is not supported');
     }
 
-    const originalVideo =
-      asset.type === AssetType.Video ? await this.getOriginalVideoMetadata(asset.originalPath) : undefined;
-    const { width: assetWidth, height: assetHeight } = originalVideo ?? getDimensions(asset);
-    if (!assetWidth || !assetHeight) {
+    const videoProbe =
+      editableAsset.type === AssetType.Video
+        ? await this.getOriginalVideoMetadata(editableAsset.originalPath)
+        : undefined;
+    const { width: mediaWidth, height: mediaHeight } = videoProbe ?? getDimensions(editableAsset);
+    if (!mediaWidth || !mediaHeight) {
       throw new BadRequestException('Asset dimensions are not available for editing');
     }
 
-    const originalDurationMs = originalVideo?.durationMs ?? null;
-
-    // FL-113/FL-101: an edited version that cannot be decoded or rendered honestly is refused here, before
-    // anything is queued, with the reason; the original is never touched. Reverting to the original stays allowed.
-    if (originalVideo?.colorPolicy === 'unsupported' && purpose === 'save' && edits.length > 0) {
-      throw new BadRequestException(originalVideo.colorReason ?? 'This video cannot be edited on this server');
+    if (videoProbe?.colorPolicy === 'unsupported' && purpose === 'save' && editItems.length > 0) {
+      throw new BadRequestException(videoProbe.colorReason ?? 'This video cannot be edited on this server');
     }
 
-    const crop = edits.find((e) => e.action === AssetEditAction.Crop);
-    if (crop) {
-      if (edits[0].action !== AssetEditAction.Crop) {
+    const cropAction = editItems.find((entry) => entry.action === AssetEditAction.Crop);
+    if (cropAction) {
+      if (editItems[0].action !== AssetEditAction.Crop) {
         throw new BadRequestException('Crop action must be the first edit action');
       }
-
-      const { x, y, width, height } = crop.parameters;
-      if (x + width > assetWidth || y + height > assetHeight) {
+      const { x, y, width, height } = cropAction.parameters;
+      if (x + width > mediaWidth || y + height > mediaHeight) {
         throw new BadRequestException('Crop parameters are out of bounds');
       }
     }
 
-    if (asset.type === AssetType.Video) {
-      const durationMs = originalDurationMs!;
-      const trimEdit = edits.find(
-        (edit): edit is Extract<AssetEditActionItem, { action: AssetEditAction.Trim }> =>
-          edit.action === AssetEditAction.Trim,
-      );
-      const trimStartMs = trimEdit?.parameters.startMs ?? 0;
-      const trimEndMs = trimEdit?.parameters.endMs ?? durationMs;
-      const speedEdits = edits.filter((edit) => edit.action === AssetEditAction.Speed);
-      const globalSpeedEdits = speedEdits.filter(
-        (edit) => edit.parameters.startMs === undefined && edit.parameters.endMs === undefined,
-      );
-      const speedSegments = speedEdits
-        .filter((edit) => edit.parameters.startMs !== undefined && edit.parameters.endMs !== undefined)
-        .sort((a, b) => a.parameters.startMs! - b.parameters.startMs!);
+    if (editableAsset.type === AssetType.Video) {
+      this.validateVideoEditBounds(editItems, videoProbe!.durationMs);
+    }
 
-      // FL-113: a whole-clip speed and speed ranges combine. The ranges override it and it plays in
-      // the gaps between them (`MediaService.getVideoEditTimeline`, `develop.mjs` speedAt).
-      if (globalSpeedEdits.length > 1) {
-        throw new BadRequestException('Only one whole-clip speed edit is allowed');
-      }
+    const persistedEdits = await withVideoVersionErrors(() =>
+      this.assetEditRepository.replaceAll(id, editItems, purpose),
+    );
+    await this.queueEditRender({
+      id,
+      ownerId: auth.user.id,
+      type: editableAsset.type,
+      label: editableAsset.originalFileName,
+    });
 
-      for (let index = 1; index < speedSegments.length; index++) {
-        if (speedSegments[index].parameters.startMs! < speedSegments[index - 1].parameters.endMs!) {
-          throw new BadRequestException('Speed segments cannot overlap');
-        }
-      }
+    return { assetId: id, edits: persistedEdits };
+  }
 
-      for (const edit of edits) {
-        if (edit.action === AssetEditAction.Trim && edit.parameters.endMs > durationMs) {
-          throw new BadRequestException('Trim parameters are out of bounds');
-        }
+  private validateVideoEditBounds(editItems: AssetEditActionItem[], durationMs: number): void {
+    const trimAction = editItems.find(
+      (entry): entry is Extract<AssetEditActionItem, { action: AssetEditAction.Trim }> =>
+        entry.action === AssetEditAction.Trim,
+    );
+    const trimStartMs = trimAction?.parameters.startMs ?? 0;
+    const trimEndMs = trimAction?.parameters.endMs ?? durationMs;
 
-        if (edit.action === AssetEditAction.Speed || edit.action === AssetEditAction.TextOverlay) {
-          const { startMs, endMs } = edit.parameters;
-          if ((startMs !== undefined && startMs > durationMs) || (endMs !== undefined && endMs > durationMs)) {
-            throw new BadRequestException(`${edit.action} parameters are out of bounds`);
-          }
+    const speedActions = editItems.filter((entry) => entry.action === AssetEditAction.Speed);
+    const wholeClipSpeeds = speedActions.filter(
+      (entry) => entry.parameters.startMs === undefined && entry.parameters.endMs === undefined,
+    );
+    if (wholeClipSpeeds.length > 1) {
+      throw new BadRequestException('Only one whole-clip speed edit is allowed');
+    }
 
-          if (
-            trimEdit &&
-            ((startMs !== undefined && startMs < trimStartMs) || (endMs !== undefined && endMs > trimEndMs))
-          ) {
-            throw new BadRequestException(`${edit.action} parameters must be within the trimmed video range`);
-          }
-        }
+    const rangedSpeeds = speedActions
+      .filter((entry) => entry.parameters.startMs !== undefined && entry.parameters.endMs !== undefined)
+      .sort((left, right) => left.parameters.startMs! - right.parameters.startMs!);
+    for (let index = 1; index < rangedSpeeds.length; index++) {
+      if (rangedSpeeds[index].parameters.startMs! < rangedSpeeds[index - 1].parameters.endMs!) {
+        throw new BadRequestException('Speed segments cannot overlap');
       }
     }
 
-    const newEdits = await withVideoVersionErrors(() => this.assetEditRepository.replaceAll(id, edits, purpose));
-    await this.queueEditRender({ id, ownerId: auth.user.id, type: asset.type, label: asset.originalFileName });
-
-    // Return the asset and its applied edits
-    return {
-      assetId: id,
-      edits: newEdits,
-    };
+    for (const entry of editItems) {
+      if (entry.action === AssetEditAction.Trim && entry.parameters.endMs > durationMs) {
+        throw new BadRequestException('Trim parameters are out of bounds');
+      }
+      if (entry.action === AssetEditAction.Speed || entry.action === AssetEditAction.TextOverlay) {
+        const { startMs, endMs } = entry.parameters;
+        if ((startMs !== undefined && startMs > durationMs) || (endMs !== undefined && endMs > durationMs)) {
+          throw new BadRequestException(`${entry.action} parameters are out of bounds`);
+        }
+        if (
+          trimAction &&
+          ((startMs !== undefined && startMs < trimStartMs) || (endMs !== undefined && endMs > trimEndMs))
+        ) {
+          throw new BadRequestException(`${entry.action} parameters must be within the trimmed video range`);
+        }
+      }
+    }
   }
 
   /**
@@ -2417,32 +2372,31 @@ export class AssetService extends BaseService {
     await this.clearAssetEdits(id, 'save');
   }
 
-  /** Restoring a version with an empty recipe is an edit, not a deletion; callers check access. */
   private async clearAssetEdits(id: string, purpose: 'save' | 'revert'): Promise<void> {
-    const asset = await this.assetRepository.getById(id, { files: true });
-    if (!asset) {
+    const record = await this.assetRepository.getById(id, { files: true });
+    if (!record) {
       throw new BadRequestException('Asset not found');
     }
 
     await withVideoVersionErrors(() => this.assetEditRepository.replaceAll(id, [], purpose));
 
-    const requested =
-      asset.type === AssetType.Video
+    const requestedVersion =
+      record.type === AssetType.Video
         ? await withVideoVersionErrors(() => this.assetEditRepository.getRequestedVideoVersion(id))
         : undefined;
-    // A retained version owns its files; only legacy (history-less) edits are deleted here.
-    if (asset.type === AssetType.Video && !requested) {
-      const editedFiles = asset.files?.filter((file) => file.isEdited) ?? [];
-      if (editedFiles.length > 0) {
+
+    if (record.type === AssetType.Video && !requestedVersion) {
+      const legacyEditedFiles = record.files?.filter((entry) => entry.isEdited) ?? [];
+      if (legacyEditedFiles.length > 0) {
         await this.jobRepository.queue({
           name: JobName.FileDelete,
-          data: { files: editedFiles.map((file) => file.path) },
+          data: { files: legacyEditedFiles.map((entry) => entry.path) },
         });
-        await this.assetRepository.deleteFiles(editedFiles);
+        await this.assetRepository.deleteFiles(legacyEditedFiles);
       }
     }
 
-    await this.queueEditRender({ id, ownerId: asset.ownerId, type: asset.type, label: asset.originalFileName });
+    await this.queueEditRender({ id, ownerId: record.ownerId, type: record.type, label: record.originalFileName });
   }
 
   private editTracker?: EditOperationTracker;

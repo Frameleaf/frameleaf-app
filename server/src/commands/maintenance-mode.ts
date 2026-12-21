@@ -7,15 +7,17 @@ import { maintenanceLoginHint } from 'src/utils/maintenance.js';
   description: 'Enable maintenance mode or regenerate the maintenance token',
 })
 export class EnableMaintenanceModeCommand extends CommandRunner {
-  constructor(private service: CliService) {
+  constructor(private readonly cli: CliService) {
     super();
   }
 
   async run(): Promise<void> {
-    const { authUrl, alreadyEnabled } = await this.service.enableMaintenanceMode();
-
-    console.info(alreadyEnabled ? 'The server is already in maintenance mode!' : 'Maintenance mode has been enabled.');
-    console.info(`\n${maintenanceLoginHint(authUrl)}:\n${authUrl}`);
+    const result = await this.cli.enableMaintenanceMode();
+    const banner = result.alreadyEnabled
+      ? 'The server is already in maintenance mode!'
+      : 'Maintenance mode has been enabled.';
+    console.info(banner);
+    console.info(`\n${maintenanceLoginHint(result.authUrl)}:\n${result.authUrl}`);
   }
 }
 
@@ -24,15 +26,15 @@ export class EnableMaintenanceModeCommand extends CommandRunner {
   description: 'Disable maintenance mode',
 })
 export class DisableMaintenanceModeCommand extends CommandRunner {
-  constructor(private service: CliService) {
+  constructor(private readonly cli: CliService) {
     super();
   }
 
   async run(): Promise<void> {
-    const { alreadyDisabled } = await this.service.disableMaintenanceMode();
-
-    console.log(
-      alreadyDisabled ? 'The server is already out of maintenance mode!' : 'Maintenance mode has been disabled.',
-    );
+    const result = await this.cli.disableMaintenanceMode();
+    const banner = result.alreadyDisabled
+      ? 'The server is already out of maintenance mode!'
+      : 'Maintenance mode has been disabled.';
+    console.log(banner);
   }
 }

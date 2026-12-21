@@ -1,86 +1,77 @@
-import {
-  AfterDeleteTrigger,
-  Column,
-  CreateDateColumn,
-  DeleteDateColumn,
-  ForeignKeyColumn,
-  Index,
-  PrimaryGeneratedColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { MemoryType } from 'src/enum.js';
-import { memory_delete_audit } from 'src/schema/functions.js';
+import * as fn from 'src/schema/functions.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table('memory')
-// FL-1213: the memories list reads one owner's memories newest first; with this order it stops at a page
-@Index({
+/** Supports newest-first paginated memory feeds per owner (FL-1213). */
+const OWNER_SHOW_ORDER_INDEX: sql.IndexOptions = {
   name: 'memory_owner_show_order_idx',
   expression: '"ownerId", "showAt" DESC NULLS LAST, "memoryAt" DESC',
   where: '"deletedAt" IS NULL',
-})
-@UpdatedAtTrigger('memory_updatedAt')
-@AfterDeleteTrigger({
+};
+
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: memory_delete_audit,
+  function: fn.memory_delete_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
-})
+};
+
+/** Frameleaf 1.4.0 schema definition for generated timeline and occasion memories. */
+@sql.Table({ name: 'memory' })
+@sql.Index(OWNER_SHOW_ORDER_INDEX)
+@schema.UpdatedAtTrigger('memory_updatedAt')
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
 export class MemoryTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @DeleteDateColumn()
-  deletedAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  deletedAt!: sql.Timestamp | null;
 
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false })
+  @sql.ForeignKeyColumn(() => UserTable, { nullable: false, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   ownerId!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   type!: MemoryType;
 
-  @Column({ type: 'jsonb' })
+  @sql.Column({ type: 'jsonb' })
   data!: Record<string, unknown>;
 
-  /** unless set to true, will be automatically deleted in the future */
-  @Column({ type: 'boolean', default: false })
-  isSaved!: Generated<boolean>;
+  /** Prevents scheduled cleanup from expiring the memory when true. */
+  @sql.Column({ type: 'boolean', default: false })
+  isSaved!: sql.Generated<boolean>;
 
-  /** memories are sorted in ascending order by this value */
-  @Column({ type: 'timestamp with time zone' })
-  memoryAt!: Timestamp;
+  /** Reference timestamp governing ascending memory ordering. */
+  @sql.Column({ type: 'timestamp with time zone' })
+  memoryAt!: sql.Timestamp;
 
-  /** when the user last viewed the memory */
-  @Column({ type: 'timestamp with time zone', nullable: true })
-  seenAt!: Timestamp | null;
+  /** Timestamp when the owner last viewed this memory. */
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  seenAt!: sql.Timestamp | null;
 
-  @Column({ type: 'timestamp with time zone', nullable: true })
-  showAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  showAt!: sql.Timestamp | null;
 
-  @Column({ type: 'timestamp with time zone', nullable: true })
-  hideAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  hideAt!: sql.Timestamp | null;
 
-  /** FL-880: the occasion a person recap was made for (`OccasionKind`); null for every other memory */
-  @Column({ type: 'text', nullable: true })
+  /** Occasion classifier for person recap memories; null for other memory types (FL-880). */
+  @sql.Column({ type: 'text', nullable: true })
   occasion!: string | null;
 
-  /**
-   * FL-829: the shared space a memory of other members' items was made from; null for the owner's own. Deleting
-   * the space deletes its memories; leaving it hides them at once and the next generation removes them.
-   */
-  @ForeignKeyColumn(() => AlbumTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: true })
+  /** Shared space that sourced a cross-member memory; null for owner-only memories (FL-829). */
+  @sql.ForeignKeyColumn(() => AlbumTable, { nullable: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   sourceSpaceId!: string | null;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

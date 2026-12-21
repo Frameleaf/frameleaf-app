@@ -1,50 +1,55 @@
 <script lang="ts">
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { getAssetUrl } from '$lib/utils';
   import { AssetMediaSize, viewAsset, type AssetResponseDto } from '@frameleaf/sdk';
   import { LoadingSpinner } from '@frameleaf/ui';
   import { t } from 'svelte-i18n';
   import { motionFade } from '$lib/frameleaf/motion';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { getAssetUrl } from '$lib/utils';
 
-  type Props = {
+  interface Props {
     asset: AssetResponseDto;
-  };
+  }
 
-  let { asset }: Props = $props();
+  const { asset }: Props = $props();
 
-  const assetId = $derived(asset.id);
+  const currentAssetId = $derived(asset.id);
+  const originalSource = $derived(getAssetUrl({ asset, forceOriginal: true }));
+  const adapterModule = import('./PhotoSphereViewerAdapter.svelte');
 
-  const adapter = import('./PhotoSphereViewerAdapter.svelte');
-  let assetData = $state<Promise<string>>();
+  let previewUrlPromise = $state<Promise<string>>();
+
   $effect(() => {
-    const controller = new AbortController();
-    let objectUrl: string | undefined;
-    assetData = viewAsset(
-      { ...authManager.params, id: assetId, size: AssetMediaSize.Preview },
-      { signal: controller.signal },
-    ).then((data) => {
-      controller.signal.throwIfAborted();
-      return (objectUrl = URL.createObjectURL(data));
+    const abortController = new AbortController();
+    let activeBlobUrl: string | undefined;
+
+    previewUrlPromise = viewAsset(
+      { ...authManager.params, id: currentAssetId, size: AssetMediaSize.Preview },
+      { signal: abortController.signal },
+    ).then((blob) => {
+      abortController.signal.throwIfAborted();
+      activeBlobUrl = URL.createObjectURL(blob);
+      return activeBlobUrl;
     });
+
     return () => {
-      controller.abort();
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
+      abortController.abort();
+      if (activeBlobUrl) {
+        URL.revokeObjectURL(activeBlobUrl);
       }
     };
   });
 </script>
 
-{#if assetData}
-  {#key assetData}
+{#if previewUrlPromise}
+  {#key previewUrlPromise}
     <div
       transition:motionFade={{ duration: 150 }}
       class="flex h-full place-content-center place-items-center select-none"
     >
-      {#await Promise.all([assetData, adapter])}
+      {#await Promise.all([previewUrlPromise, adapterModule])}
         <LoadingSpinner />
-      {:then [data, { default: PhotoSphereViewer }]}
-        <PhotoSphereViewer panorama={data} originalPanorama={getAssetUrl({ asset, forceOriginal: true })} />
+      {:then [previewUrl, { default: PhotoSphereViewer }]}
+        <PhotoSphereViewer panorama={previewUrl} originalPanorama={originalSource} />
       {:catch}
         {$t('errors.failed_to_load_asset')}
       {/await}

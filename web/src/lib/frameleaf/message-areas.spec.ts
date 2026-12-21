@@ -124,7 +124,7 @@ describe('messages split by area (FL-1797)', () => {
     expect(Object.keys(bundles)).toEqual(['core']);
   });
 
-  it('lists every language file', () => {
-    expect(languageCodes(directory)).toEqual(expect.arrayContaining(['en', 'de', 'nb_NO', 'zh_Hant']));
+  it('lists every shipped language file', () => {
+    expect(languageCodes(directory)).toEqual(SHIPPED_LANGUAGES.map(({ code }) => code).sort());
   });
 });

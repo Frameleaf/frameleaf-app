@@ -5,12 +5,11 @@ import z from 'zod';
 import { parseHelpLinks } from './app-releases.ts';
 import { BUDDY_UUID } from './buddy-backup-crypto.ts';
 import { createBuddyDirectory, writeBuddyFile } from './buddy-backup-vault.ts';
-import { ENV_ALIASES, resolveEnvAliases } from './env-aliases.ts';
 import { EnvSchema } from './environment-schema.ts';
 
 // Private capture grants no activation authority, including for identity/link/security inputs.
-// The authoritative schema owns the complete canonical registry; old aliases are not declarations.
-const keys = Object.keys(EnvSchema.shape).filter((key) => !key.startsWith('IMMICH_'));
+// The authoritative schema owns the complete canonical registry.
+const keys = Object.keys(EnvSchema.shape);
 const keySchema = z.enum(keys);
 const hasShutdownContext = (names: string[]) =>
   names.includes('FRAMELEAF_SHUTDOWN_GRACE_SECONDS') === names.includes('FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS');
@@ -89,16 +88,12 @@ export const captureBuddyBootConfiguration = (declaration: unknown): BuddyBootCo
   const selected: Record<string, string | undefined> = {};
   for (const key of checked.data.environmentKeys) {
     selected[key] = process.env[key];
-    for (const alias of ENV_ALIASES) {
-      if (alias.current === key) selected[alias.legacy] = process.env[alias.legacy];
-    }
   }
-  const { env } = resolveEnvAliases(selected);
-  const effective = effectiveBuddyBootValues(env);
+  const effective = effectiveBuddyBootValues(selected);
   return readBuddyBootConfiguration({
     version: 1,
     entries: checked.data.environmentKeys.map((key) =>
-      (Object.hasOwn(helpLinkKeys, key) ? effective[key] : env[key]) === undefined || effective[key] === undefined
+      (Object.hasOwn(helpLinkKeys, key) ? effective[key] : selected[key]) === undefined || effective[key] === undefined
         ? { key, state: 'unset' }
         : { key, state: 'value', value: effective[key] },
     ),

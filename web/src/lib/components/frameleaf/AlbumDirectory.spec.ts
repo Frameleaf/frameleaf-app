@@ -292,7 +292,7 @@ describe('AlbumDirectory', () => {
     sdkMock.moveAlbumToCollection.mockResolvedValue({ ...rockies, parentId: 'winter' });
     renderWithTooltips(AlbumDirectory, { tree, onRefresh: vi.fn() });
     const dataTransfer = {
-      types: ['application/x-immich-album-id'],
+      types: ['application/x-frameleaf-album-id'],
       getData: () => 'rockies',
       setData: vi.fn(),
       effectAllowed: 'move',
@@ -331,7 +331,7 @@ describe('AlbumDirectory', () => {
 
     const rootDrop = document.querySelector('.root-drop') as HTMLElement;
     const dataTransfer = {
-      types: ['application/x-immich-album-id'],
+      types: ['application/x-frameleaf-album-id'],
       getData: () => 'cabin',
       setData: vi.fn(),
       effectAllowed: 'move',
@@ -369,7 +369,7 @@ describe('AlbumDirectory', () => {
     app.page.url = new URL('http://localhost/albums?in=family');
     renderWithTooltips(AlbumDirectory, { tree, onRefresh: vi.fn() });
     const dataTransfer = {
-      types: ['application/x-immich-album-id'],
+      types: ['application/x-frameleaf-album-id'],
       getData: () => 'cabin',
       setData: vi.fn(),
       effectAllowed: 'move',
@@ -978,7 +978,7 @@ describe('AlbumDirectory', () => {
       sdkMock.setAlbumOrder.mockResolvedValue(undefined as never);
       renderWithTooltips(AlbumDirectory, { tree, onRefresh: vi.fn() });
       const dataTransfer = {
-        types: ['application/x-immich-album-id'],
+        types: ['application/x-frameleaf-album-id'],
         getData: () => 'winter',
         setData: vi.fn(),
         effectAllowed: 'move',

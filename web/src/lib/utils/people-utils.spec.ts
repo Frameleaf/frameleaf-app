@@ -1,73 +1,51 @@
-import type { Faces } from '$lib/managers/asset-viewer-manager.svelte';
-import type { Size } from '$lib/utils/container-utils';
-import { getBoundingBox } from '$lib/utils/people-utils';
+/** Face bounding box projection tests. */
+import { describe, expect, it } from 'vitest';
+import type { Faces as ViewerFace } from '$lib/managers/asset-viewer-manager.svelte';
+import type { Size as DisplaySize } from '$lib/utils/container-utils';
+import * as peopleUtils from '$lib/utils/people-utils';
 
-const makeFace = (overrides: Partial<Faces> = {}): Faces => ({
-  id: 'face-1',
-  imageWidth: 4000,
-  imageHeight: 3000,
-  boundingBoxX1: 1000,
-  boundingBoxY1: 750,
-  boundingBoxX2: 2000,
-  boundingBoxY2: 1500,
-  ...overrides,
-});
-
-describe('getBoundingBox', () => {
-  it('should scale face coordinates to display dimensions', () => {
-    const face = makeFace();
-    const imageSize: Size = { width: 800, height: 600 };
-
-    const boxes = getBoundingBox([face], imageSize);
-
-    expect(boxes).toHaveLength(1);
-    expect(boxes[0]).toEqual({
-      id: 'face-1',
-      top: 600 * (750 / 3000),
-      left: 800 * (1000 / 4000),
-      width: 800 * (2000 / 4000) - 800 * (1000 / 4000),
-      height: 600 * (1500 / 3000) - 600 * (750 / 3000),
-    });
-  });
-
-  it('should map full-image face to full display area', () => {
-    const face = makeFace({
-      imageWidth: 1000,
-      imageHeight: 1000,
-      boundingBoxX1: 0,
-      boundingBoxY1: 0,
-      boundingBoxX2: 1000,
-      boundingBoxY2: 1000,
-    });
-    const imageSize: Size = { width: 600, height: 600 };
-
-    const boxes = getBoundingBox([face], imageSize);
-
-    expect(boxes[0]).toEqual({
-      id: 'face-1',
-      top: 0,
-      left: 0,
-      width: 600,
-      height: 600,
-    });
-  });
-
-  it('should return empty array for empty faces', () => {
-    expect(getBoundingBox([], { width: 800, height: 600 })).toEqual([]);
-  });
-
-  it('should handle multiple faces', () => {
-    const faces = [
-      makeFace({ id: 'face-1', boundingBoxX1: 0, boundingBoxY1: 0, boundingBoxX2: 1000, boundingBoxY2: 1000 }),
-      makeFace({ id: 'face-2', boundingBoxX1: 2000, boundingBoxY1: 1500, boundingBoxX2: 3000, boundingBoxY2: 2500 }),
-    ];
-
-    const boxes = getBoundingBox(faces, { width: 800, height: 600 });
-
-    expect(boxes).toHaveLength(2);
-    expect(boxes[0].left).toBeLessThan(boxes[1].left);
-  });
-
+const getBoundingBox = peopleUtils.getBoundingBox;
+function buildFaceFromTuple(
+  id: string,
+  modelDims: readonly [number, number],
+  bounds: readonly [number, number, number, number],
+): ViewerFace {
+  const [imageWidth, imageHeight] = modelDims;
+  const [boundingBoxX1, boundingBoxY1, boundingBoxX2, boundingBoxY2] = bounds;
+  return { id, imageWidth, imageHeight, boundingBoxX1, boundingBoxY1, boundingBoxX2, boundingBoxY2 };
+}
+function makeFace(patch: Partial<ViewerFace> = {}): ViewerFace {
+  return { ...buildFaceFromTuple('face-1', [4000, 3000], [1000, 750, 2000, 1500]), ...patch };
+}
+function scalesModelSpaceFace() {
+  const displaySize: DisplaySize = { width: 800, height: 600 };
+  const [box] = peopleUtils.getBoundingBox([makeFace()], displaySize);
+  expect(box).toEqual({ id: 'face-1', top: 150, left: 200, width: 200, height: 150 });
+}
+function mapsFullFrameFace() {
+  const fullFrame = buildFaceFromTuple('face-1', [1000, 1000], [0, 0, 1000, 1000]);
+  expect(peopleUtils.getBoundingBox([fullFrame], { width: 600, height: 600 })).toEqual([
+    { id: 'face-1', top: 0, left: 0, width: 600, height: 600 },
+  ]);
+}
+function returnsEmptyForNoFaces() {
+  const viewport: DisplaySize = { width: 800, height: 600 };
+  expect(peopleUtils.getBoundingBox([], viewport)).toEqual([]);
+}
+function ordersMultipleFacesHorizontally() {
+  const leftFace = buildFaceFromTuple('face-1', [4000, 3000], [0, 0, 1000, 1000]);
+  const rightFace = buildFaceFromTuple('face-2', [4000, 3000], [2000, 1500, 3000, 2500]);
+  const projected = peopleUtils.getBoundingBox([leftFace, rightFace], { width: 800, height: 600 });
+  expect(projected).toHaveLength(2);
+  expect(projected[0].left).toBeLessThan(projected[1].left);
+}
+function faceProjectionSuite() {
+  it('converts model-space face coordinates into rendered display pixels', scalesModelSpaceFace);
+  it('spans the full display dimensions for a full-frame face box', mapsFullFrameFace);
+  it('returns an empty list when given no faces', returnsEmptyForNoFaces);
+  it('projects multiple faces while preserving relative horizontal placement', ordersMultipleFacesHorizontally);
+}
+function faceInvariantSuite() {
   it('uses each face model resolution independently', () => {
     const faces = [
       makeFace(),
@@ -133,4 +111,6 @@ describe('getBoundingBox', () => {
       { id: 'face-1', top: -20, left: -20, width: -20, height: 140 },
     ]);
   });
-});
+}
+describe('face bounding box projection', faceProjectionSuite);
+describe('face bounding box invariants', faceInvariantSuite);

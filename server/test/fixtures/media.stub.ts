@@ -10,435 +10,238 @@ import {
   HevcProfile,
 } from 'src/enum.js';
 
-const probeStubDefaultFormat: VideoFormat = {
+const QUICKTIME_FORMAT: VideoFormat = {
   formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
   formatLongName: 'QuickTime / MOV',
   duration: 0,
   bitrate: 0,
 };
 
-const probeStubDefaultVideoStream: VideoStreamInfo[] = [
-  {
-    index: 0,
-    height: 1080,
-    width: 1920,
-    codecName: 'hevc',
-    frameCount: 100,
-    rotation: 0,
-    bitrate: 0,
-    colorPrimaries: ColorPrimaries.Bt709,
-    colorTransfer: ColorTransfer.Bt709,
-    colorMatrix: ColorMatrix.Bt709,
-    pixelFormat: 'yuv420p',
-    frameRate: 60,
-    timeBase: 600,
-    profile: HevcProfile.Main,
-    level: null,
-    dvBlSignalCompatibilityId: null,
-    dvLevel: null,
-    dvProfile: null,
-  },
-];
-
-const probeStubDefaultAudioStream: AudioStreamInfo[] = [{ index: 3, codecName: 'mp3', bitrate: 100, profile: null }];
-
-const probeStubDefault: VideoInfo = {
-  format: probeStubDefaultFormat,
-  videoStreams: probeStubDefaultVideoStream,
-  audioStreams: probeStubDefaultAudioStream,
+const MATROSKA_FORMAT: VideoFormat = {
+  formatName: 'matroska,webm',
+  formatLongName: 'Matroska / WebM',
+  duration: 0,
+  bitrate: 0,
 };
 
-/** Fixtures in the shape `mediaRepository.probe()` returns (arrays of streams, raw ffprobe format). */
+const BASE_VIDEO_STREAM: VideoStreamInfo = {
+  index: 0,
+  width: 1920,
+  height: 1080,
+  codecName: 'hevc',
+  profile: HevcProfile.Main,
+  level: null,
+  frameCount: 100,
+  frameRate: 60,
+  timeBase: 600,
+  rotation: 0,
+  bitrate: 0,
+  pixelFormat: 'yuv420p',
+  colorPrimaries: ColorPrimaries.Bt709,
+  colorTransfer: ColorTransfer.Bt709,
+  colorMatrix: ColorMatrix.Bt709,
+  dvProfile: null,
+  dvLevel: null,
+  dvBlSignalCompatibilityId: null,
+};
+
+const BASE_AUDIO_STREAM: AudioStreamInfo = {
+  index: 3,
+  codecName: 'mp3',
+  bitrate: 100,
+  profile: null,
+};
+
+function makeVideoStream(overrides: Partial<VideoStreamInfo> = {}): VideoStreamInfo {
+  return { ...BASE_VIDEO_STREAM, ...overrides };
+}
+
+function makeAudioStream(overrides: Partial<AudioStreamInfo> = {}): AudioStreamInfo {
+  return { ...BASE_AUDIO_STREAM, ...overrides };
+}
+
+function makeFormat(overrides: Partial<VideoFormat> = {}): VideoFormat {
+  return { ...QUICKTIME_FORMAT, ...overrides };
+}
+
+function makeVideoInfo(overrides: Partial<VideoInfo> = {}): Readonly<VideoInfo> {
+  return Object.freeze<VideoInfo>({
+    format: QUICKTIME_FORMAT,
+    videoStreams: [BASE_VIDEO_STREAM],
+    audioStreams: [BASE_AUDIO_STREAM],
+    ...overrides,
+  });
+}
+
+/** Fixtures shaped identically to `mediaRepository.probe()` outputs. */
 export const videoInfoStub = {
-  noVideoStreams: Object.freeze<VideoInfo>({ ...probeStubDefault, videoStreams: [] }),
-  noAudioStreams: Object.freeze<VideoInfo>({ ...probeStubDefault, audioStreams: [] }),
-  multipleVideoStreams: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  noVideoStreams: makeVideoInfo({ videoStreams: [] }),
+  noAudioStreams: makeVideoInfo({ audioStreams: [] }),
+  multipleVideoStreams: makeVideoInfo({
     videoStreams: [
-      {
-        index: 1,
-        height: 1080,
-        width: 400,
-        codecName: 'hevc',
-        frameCount: 2,
-        rotation: 0,
-        bitrate: 101,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
-        profile: HevcProfile.Main,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
-      {
-        index: 0,
-        height: 1080,
-        width: 400,
-        codecName: 'hevc',
-        frameCount: 1,
-        rotation: 0,
-        bitrate: 100,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
-        profile: HevcProfile.Main,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
-      {
-        index: 2,
-        height: 1080,
-        width: 400,
-        codecName: 'h7000',
-        frameCount: 3,
-        rotation: 0,
-        bitrate: 99,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
-        profile: HevcProfile.Main,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+      makeVideoStream({ index: 1, width: 400, frameCount: 2, bitrate: 101 }),
+      makeVideoStream({ index: 0, width: 400, frameCount: 1, bitrate: 100 }),
+      makeVideoStream({ index: 2, width: 400, codecName: 'h7000', frameCount: 3, bitrate: 99 }),
     ],
   }),
-  multipleAudioStreams: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  multipleAudioStreams: makeVideoInfo({
     audioStreams: [
-      { index: 2, codecName: 'mp3', bitrate: 102, profile: null },
-      { index: 1, codecName: 'mp3', bitrate: 101, profile: null },
-      { index: 0, codecName: 'mp3', bitrate: 100, profile: null },
+      makeAudioStream({ index: 2, bitrate: 102 }),
+      makeAudioStream({ index: 1, bitrate: 101 }),
+      makeAudioStream({ index: 0, bitrate: 100 }),
     ],
   }),
-  noHeight: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    videoStreams: [
-      {
-        index: 0,
-        height: 0,
-        width: 400,
-        codecName: 'hevc',
-        frameCount: 100,
-        rotation: 0,
-        bitrate: 0,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
-        profile: HevcProfile.Main,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
-    ],
+  noHeight: makeVideoInfo({
+    videoStreams: [makeVideoStream({ height: 0, width: 400 })],
   }),
-  videoStream2160p: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    videoStreams: [
-      {
-        index: 0,
-        height: 2160,
-        width: 3840,
-        codecName: 'h264',
-        frameCount: 100,
-        rotation: 0,
-        bitrate: 0,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
-        profile: HevcProfile.Main,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
-    ],
+  videoStream2160p: makeVideoInfo({
+    videoStreams: [makeVideoStream({ width: 3840, height: 2160, codecName: 'h264' })],
   }),
-  videoStream40Mbps: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    videoStreams: [{ ...probeStubDefaultVideoStream[0], bitrate: 40_000_000, codecName: 'h264' }],
+  videoStream40Mbps: makeVideoInfo({
+    videoStreams: [makeVideoStream({ codecName: 'h264', bitrate: 40_000_000 })],
   }),
-  videoStreamMTS: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    format: {
+  videoStreamMTS: makeVideoInfo({
+    format: makeFormat({
       formatName: 'mpegts',
       formatLongName: 'MPEG-TS (MPEG-2 Transport Stream)',
-      duration: 0,
-      bitrate: 0,
-    },
+    }),
   }),
-  videoStreamHDR: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStreamHDR: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 480,
+      makeVideoStream({
         width: 480,
+        height: 480,
         codecName: 'h264',
-        frameCount: 100,
-        rotation: 0,
+        profile: H264Profile.High10,
+        pixelFormat: 'yuv420p10le',
         colorPrimaries: ColorPrimaries.Bt2020,
         colorMatrix: ColorMatrix.Bt2020Nc,
         colorTransfer: ColorTransfer.Smpte2084,
-        bitrate: 0,
-        pixelFormat: 'yuv420p10le',
-        frameRate: 60,
-        timeBase: 600,
-        profile: H264Profile.High10,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+      }),
     ],
   }),
-  videoStream10Bit: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStream10Bit: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 480,
+      makeVideoStream({
         width: 480,
+        height: 480,
         codecName: 'h264',
-        frameCount: 100,
-        rotation: 0,
-        bitrate: 0,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p10le',
-        frameRate: 60,
-        timeBase: 600,
         profile: H264Profile.High10,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+        pixelFormat: 'yuv420p10le',
+      }),
     ],
   }),
-  videoStream4K10Bit: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStream4K10Bit: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 2160,
+      makeVideoStream({
         width: 3840,
+        height: 2160,
         codecName: 'h264',
-        frameCount: 100,
-        rotation: 0,
-        bitrate: 0,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p10le',
-        frameRate: 60,
-        timeBase: 600,
         profile: H264Profile.High10,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+        pixelFormat: 'yuv420p10le',
+      }),
     ],
   }),
-  videoStreamVertical2160p: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStreamVertical2160p: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 2160,
+      makeVideoStream({
         width: 3840,
+        height: 2160,
         codecName: 'h264',
-        frameCount: 100,
         rotation: 90,
-        bitrate: 0,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
         profile: H264Profile.High,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+      }),
     ],
   }),
-  videoStreamOddHeight: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStreamOddHeight: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 355,
+      makeVideoStream({
         width: 1586,
+        height: 355,
         codecName: 'h264',
-        frameCount: 100,
-        rotation: 0,
-        bitrate: 0,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
         profile: H264Profile.Main,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+      }),
     ],
   }),
-  videoStreamOddWidth: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStreamOddWidth: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 1586,
+      makeVideoStream({
         width: 355,
+        height: 1586,
         codecName: 'h264',
-        frameCount: 100,
-        rotation: 0,
-        bitrate: 0,
-        colorPrimaries: ColorPrimaries.Bt709,
-        colorTransfer: ColorTransfer.Bt709,
-        colorMatrix: ColorMatrix.Bt709,
-        pixelFormat: 'yuv420p',
-        frameRate: 60,
-        timeBase: 600,
         profile: H264Profile.Main,
-        level: null,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+      }),
     ],
   }),
-  audioStreamAac: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    audioStreams: [{ index: 1, codecName: 'aac', bitrate: 100, profile: AacProfile.Lc }],
+  audioStreamAac: makeVideoInfo({
+    audioStreams: [makeAudioStream({ index: 1, codecName: 'aac', profile: AacProfile.Lc })],
   }),
-  audioStreamMp3: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    audioStreams: [{ index: 1, codecName: 'mp3', bitrate: 100, profile: null }],
+  audioStreamMp3: makeVideoInfo({
+    audioStreams: [makeAudioStream({ index: 1, codecName: 'mp3' })],
   }),
-  audioStreamOpus: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    audioStreams: [{ index: 1, codecName: 'opus', bitrate: 100, profile: null }],
+  audioStreamOpus: makeVideoInfo({
+    audioStreams: [makeAudioStream({ index: 1, codecName: 'opus' })],
   }),
-  audioStreamUnknown: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  audioStreamUnknown: makeVideoInfo({
     audioStreams: [
-      { index: 0, codecName: 'aac', bitrate: 100, profile: AacProfile.Lc },
-      { index: 1, codecName: 'unknown', bitrate: 200, profile: null },
+      makeAudioStream({ index: 0, codecName: 'aac', bitrate: 100, profile: AacProfile.Lc }),
+      makeAudioStream({ index: 1, codecName: 'unknown', bitrate: 200, profile: null }),
     ],
   }),
-  matroskaContainer: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    format: {
-      formatName: 'matroska,webm',
-      formatLongName: 'Matroska / WebM',
-      duration: 0,
-      bitrate: 0,
-    },
+  matroskaContainer: makeVideoInfo({
+    format: MATROSKA_FORMAT,
   }),
-  videoStreamVp9: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    videoStreams: [{ ...probeStubDefaultVideoStream[0], codecName: 'vp9' }],
-    format: {
-      formatName: 'matroska,webm',
-      formatLongName: 'Matroska / WebM',
-      duration: 0,
-      bitrate: 0,
-    },
+  videoStreamVp9: makeVideoInfo({
+    videoStreams: [makeVideoStream({ codecName: 'vp9' })],
+    format: MATROSKA_FORMAT,
   }),
-  videoStreamH264: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    videoStreams: [{ ...probeStubDefaultVideoStream[0], codecName: 'h264' }],
+  videoStreamH264: makeVideoInfo({
+    videoStreams: [makeVideoStream({ codecName: 'h264' })],
   }),
-  videoStreamAvi: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
-    videoStreams: [{ ...probeStubDefaultVideoStream[0], codecName: 'h264' }],
-    format: {
+  videoStreamAvi: makeVideoInfo({
+    videoStreams: [makeVideoStream({ codecName: 'h264' })],
+    format: makeFormat({
       formatName: 'avi',
       formatLongName: 'AVI (Audio Video Interleaved)',
-      duration: 0,
-      bitrate: 0,
-    },
+    }),
   }),
-  videoStreamReserved: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStreamReserved: makeVideoInfo({
     videoStreams: [
-      {
-        ...probeStubDefaultVideoStream[0],
+      makeVideoStream({
         colorPrimaries: ColorPrimaries.Reserved,
         colorMatrix: ColorMatrix.Reserved,
         colorTransfer: ColorTransfer.Reserved,
-      },
+      }),
     ],
   }),
-  videoStreamHDR10: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStreamHDR10: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 2160,
+      makeVideoStream({
         width: 3840,
+        height: 2160,
         codecName: 'hevc',
         profile: 2,
         level: 153,
         frameCount: 1208,
         frameRate: 59.94,
-        rotation: 0,
         bitrate: 64_000_000,
         pixelFormat: 'yuv420p10le',
         colorPrimaries: ColorPrimaries.Bt2020,
         colorMatrix: ColorMatrix.Bt2020Nc,
         colorTransfer: ColorTransfer.Smpte2084,
-        timeBase: 600,
-        dvBlSignalCompatibilityId: null,
-        dvLevel: null,
-        dvProfile: null,
-      },
+      }),
     ],
   }),
-  videoStreamDolbyVision: Object.freeze<VideoInfo>({
-    ...probeStubDefault,
+  videoStreamDolbyVision: makeVideoInfo({
     videoStreams: [
-      {
-        index: 0,
-        height: 2160,
+      makeVideoStream({
         width: 3840,
+        height: 2160,
         codecName: 'hevc',
         profile: 2,
         level: 153,
         frameCount: 1299,
         frameRate: 59.94,
-        rotation: 0,
         bitrate: 53_500_000,
         pixelFormat: 'yuv420p10le',
         colorPrimaries: ColorPrimaries.Bt2020,
@@ -447,8 +250,7 @@ export const videoInfoStub = {
         dvProfile: DvProfile.Dvhe08,
         dvLevel: 10,
         dvBlSignalCompatibilityId: DvSignalCompatibility.Hlg,
-        timeBase: 600,
-      },
+      }),
     ],
   }),
 };
@@ -459,14 +261,16 @@ interface SelectedStreams {
   format: VideoFormat;
 }
 
-const toSelectedStreams = (info: VideoInfo) => ({
-  videoStream: info.videoStreams[0] ?? null,
-  audioStream: info.audioStreams[0] ?? null,
-  format: info.format,
-});
+function pickPrimaryStreams(info: VideoInfo): SelectedStreams {
+  return {
+    videoStream: (info.videoStreams[0] ?? null) as VideoStreamInfo & { timeBase: number },
+    audioStream: info.audioStreams[0] ?? null,
+    format: info.format,
+  };
+}
 
 export const probeStub = Object.fromEntries(
-  Object.entries(videoInfoStub).map(([key, info]) => [key, toSelectedStreams(info)]),
+  Object.entries(videoInfoStub).map(([name, info]) => [name, pickPrimaryStreams(info)]),
 ) as Record<keyof typeof videoInfoStub, SelectedStreams>;
 
 export const eiffelTower = {
@@ -492,9 +296,9 @@ export const eiffelTower = {
     dvBlSignalCompatibilityId: null,
   },
   audioStream: {
+    index: 1,
     codecName: 'aac',
     bitrate: 125_629,
-    index: 1,
     profile: AacProfile.Lc,
     channels: 2,
     channelLayout: 'stereo',
@@ -508,12 +312,10 @@ export const eiffelTower = {
     keyframeAccDuration: [3613, 466_115, 928_617, 1_214_067, 1_391_119, 1_546_491, 1_853_621],
     keyframeOwnDuration: [3613, 3613, 3613, 3613, 3613, 3614, 3613],
   },
-  format: {
-    formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
-    formatLongName: 'QuickTime / MOV',
+  format: makeFormat({
     duration: 22_616,
     bitrate: 5_128_622,
-  },
+  }),
 };
 
 export const waterfall = {
@@ -539,9 +341,9 @@ export const waterfall = {
     dvBlSignalCompatibilityId: null,
   },
   audioStream: {
+    index: 1,
     codecName: 'aac',
     bitrate: 191_878,
-    index: 1,
     profile: null,
     channels: 2,
     channelLayout: 'stereo',
@@ -557,12 +359,10 @@ export const waterfall = {
     ],
     keyframeOwnDuration: [2999, 3000, 3000, 3000, 3000, 2998, 2999, 2999, 3009, 3001, 3001],
   },
-  format: {
-    formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
-    formatLongName: 'QuickTime / MOV',
+  format: makeFormat({
     duration: 10_359,
     bitrate: 43_363_499,
-  },
+  }),
 };
 
 export const train = {
@@ -588,9 +388,9 @@ export const train = {
     dvBlSignalCompatibilityId: DvSignalCompatibility.Hlg,
   },
   audioStream: {
+    index: 1,
     codecName: 'aac',
     bitrate: 175_477,
-    index: 1,
     profile: AacProfile.Lc,
     channels: 2,
     channelLayout: 'stereo',
@@ -610,10 +410,8 @@ export const train = {
     ],
     keyframeOwnDuration: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 11, 10, 10, 10, 10, 10, 10, 10, 10, 20, 20],
   },
-  format: {
-    formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
-    formatLongName: 'QuickTime / MOV',
+  format: makeFormat({
     duration: 21_738,
     bitrate: 12_595_191,
-  },
+  }),
 };

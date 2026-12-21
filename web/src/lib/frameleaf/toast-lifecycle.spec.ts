@@ -3,14 +3,14 @@ import type { ToastShow } from '@frameleaf/ui';
 const svelte = vi.hoisted(() => ({ mount: vi.fn(), unmount: vi.fn() }));
 vi.mock('svelte', async (original) => ({ ...(await original<object>()), ...svelte }));
 
-type ToastManager = typeof import('../../../../packages/ui/dist/services/toast-manager.svelte.js').toastManager;
+type ToastManager = typeof import('@frameleaf/ui').toastManager;
 let manager: ToastManager;
 
 beforeEach(async () => {
   vi.resetModules();
   svelte.mount.mockReset().mockImplementation(() => ({}));
   svelte.unmount.mockReset().mockResolvedValue(undefined);
-  manager = (await import('../../../../packages/ui/dist/services/toast-manager.svelte.js')).toastManager;
+  manager = (await import('@frameleaf/ui')).toastManager;
 });
 
 afterEach(async () => {

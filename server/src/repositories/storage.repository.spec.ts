@@ -4,203 +4,133 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
-import { CrawlOptionsDto } from 'src/dtos/library.dto.js';
-import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { StorageRepository } from 'src/repositories/storage.repository.js';
-import { automock } from 'test/utils.js';
+import type { CrawlOptionsDto } from 'src/dtos/library.dto.js';
+import { LoggingRepository as LoggerRepo } from 'src/repositories/logging.repository.js';
+import { StorageRepository as StorageRepo } from 'src/repositories/storage.repository.js';
+import { automock as createAutoMock } from 'test/utils.js';
 
-interface Test {
-  test: string;
-  options: CrawlOptionsDto;
-  files: Record<string, boolean>;
+interface CrawlScenario {
+  label: string;
+  crawlOptions: CrawlOptionsDto;
+  include: string[];
+  exclude?: string[];
 }
 
-const cwd = process.cwd();
+const workingDir = process.cwd();
 
-const tests: Test[] = [
+const crawlScenarios: CrawlScenario[] = [
+  { label: 'returns an empty list when pathsToCrawl is empty', crawlOptions: { pathsToCrawl: [] }, include: [] },
   {
-    test: 'should return empty when crawling an empty path list',
-    options: {
-      pathsToCrawl: [],
-    },
-    files: {},
+    label: 'finds media inside a single root path with trailing slash',
+    crawlOptions: { pathsToCrawl: ['/photos/'] },
+    include: ['/photos/image.jpg'],
   },
   {
-    test: 'should crawl a single path',
-    options: {
-      pathsToCrawl: ['/photos/'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-    },
+    label: 'skips files matching an extension exclusion pattern',
+    crawlOptions: { pathsToCrawl: ['/photos/'], exclusionPatterns: ['**/*.tif'] },
+    include: ['/photos/image.jpg'],
+    exclude: ['/photos/image.tif'],
   },
   {
-    test: 'should exclude by file extension',
-    options: {
-      pathsToCrawl: ['/photos/'],
-      exclusionPatterns: ['**/*.tif'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-      '/photos/image.tif': false,
-    },
+    label: 'matches exclusion patterns case-insensitively',
+    crawlOptions: { pathsToCrawl: ['/photos/'], exclusionPatterns: ['**/*.TIF'] },
+    include: ['/photos/image.jpg'],
+    exclude: ['/photos/image.tif'],
   },
   {
-    test: 'should exclude by file extension without case sensitivity',
-    options: {
-      pathsToCrawl: ['/photos/'],
-      exclusionPatterns: ['**/*.TIF'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-      '/photos/image.tif': false,
-    },
+    label: 'skips entire folders matching a directory exclusion glob',
+    crawlOptions: { pathsToCrawl: ['/photos/'], exclusionPatterns: ['**/raw/**'] },
+    include: ['/photos/image.jpg', '/photos/raw2/image.jpg', '/photos/crawl/image.jpg'],
+    exclude: ['/photos/raw/image.jpg', '/photos/folder/raw/image.jpg'],
   },
   {
-    test: 'should exclude by folder',
-    options: {
-      pathsToCrawl: ['/photos/'],
-      exclusionPatterns: ['**/raw/**'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-      '/photos/raw/image.jpg': false,
-      '/photos/raw2/image.jpg': true,
-      '/photos/folder/raw/image.jpg': false,
-      '/photos/crawl/image.jpg': true,
-    },
+    label: 'crawls across multiple disjoint root directories',
+    crawlOptions: { pathsToCrawl: ['/photos/', '/images/', '/albums/'] },
+    include: ['/photos/image1.jpg', '/images/image2.jpg', '/albums/image3.jpg'],
   },
   {
-    test: 'should crawl multiple paths',
-    options: {
-      pathsToCrawl: ['/photos/', '/images/', '/albums/'],
-    },
-    files: {
-      '/photos/image1.jpg': true,
-      '/images/image2.jpg': true,
-      '/albums/image3.jpg': true,
-    },
+    label: 'finds media when root path omits a trailing slash',
+    crawlOptions: { pathsToCrawl: ['/photos'] },
+    include: ['/photos/image.jpg'],
   },
   {
-    test: 'should crawl a single path without trailing slash',
-    options: {
-      pathsToCrawl: ['/photos'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-    },
+    label: 'descends into nested subfolders while ignoring files outside the root',
+    crawlOptions: { pathsToCrawl: ['/photos/'] },
+    include: ['/photos/image.jpg', '/photos/subfolder/image1.jpg', '/photos/subfolder/image2.jpg'],
+    exclude: ['/image1.jpg'],
   },
   {
-    test: 'should crawl a single path',
-    options: {
-      pathsToCrawl: ['/photos/'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-      '/photos/subfolder/image1.jpg': true,
-      '/photos/subfolder/image2.jpg': true,
-      '/image1.jpg': false,
-    },
+    label: 'ignores unsupported extensions and extensionless files',
+    crawlOptions: { pathsToCrawl: ['/photos/'] },
+    include: ['/photos/image.jpg'],
+    exclude: ['/photos/image.txt', '/photos/1'],
   },
   {
-    test: 'should filter file extensions',
-    options: {
-      pathsToCrawl: ['/photos/'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-      '/photos/image.txt': false,
-      '/photos/1': false,
-    },
+    label: 'discovers standard photo, RAW, and video extensions',
+    crawlOptions: { pathsToCrawl: ['/photos/', '/videos/'] },
+    include: [
+      ...['jpg', 'jpeg', 'heic', 'heif', 'png', 'gif', 'tif', 'tiff', 'webp', 'dng', 'nef'].map(
+        (ext) => `/photos/image.${ext}`,
+      ),
+      ...['mp4', 'mov', 'webm'].map((ext) => `/videos/video.${ext}`),
+    ],
   },
   {
-    test: 'should include photo and video extensions',
-    options: {
-      pathsToCrawl: ['/photos/', '/videos/'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-      '/photos/image.jpeg': true,
-      '/photos/image.heic': true,
-      '/photos/image.heif': true,
-      '/photos/image.png': true,
-      '/photos/image.gif': true,
-      '/photos/image.tif': true,
-      '/photos/image.tiff': true,
-      '/photos/image.webp': true,
-      '/photos/image.dng': true,
-      '/photos/image.nef': true,
-      '/videos/video.mp4': true,
-      '/videos/video.mov': true,
-      '/videos/video.webm': true,
-    },
+    label: 'accepts mixed-case media extensions',
+    crawlOptions: { pathsToCrawl: ['/photos/'] },
+    include: [
+      '/photos/image1.jpg',
+      '/photos/image2.Jpg',
+      '/photos/image3.jpG',
+      '/photos/image4.JPG',
+      '/photos/image5.jpEg',
+      '/photos/image6.TIFF',
+      '/photos/image7.tif',
+      '/photos/image8.dng',
+      '/photos/image9.NEF',
+    ],
   },
   {
-    test: 'should check file extensions without case sensitivity',
-    options: {
-      pathsToCrawl: ['/photos/'],
-    },
-    files: {
-      '/photos/image1.jpg': true,
-      '/photos/image2.Jpg': true,
-      '/photos/image3.jpG': true,
-      '/photos/image4.JPG': true,
-      '/photos/image5.jpEg': true,
-      '/photos/image6.TIFF': true,
-      '/photos/image7.tif': true,
-      '/photos/image8.dng': true,
-      '/photos/image9.NEF': true,
-    },
+    label: 'normalizes parent directory segments in crawl roots',
+    crawlOptions: { pathsToCrawl: ['/photos/1/../2'] },
+    include: ['/photos/2/image.jpg'],
+    exclude: ['/photos/1/image.jpg'],
   },
   {
-    test: 'should normalize the path',
-    options: {
-      pathsToCrawl: ['/photos/1/../2'],
-    },
-    files: {
-      '/photos/1/image.jpg': false,
-      '/photos/2/image.jpg': true,
-    },
+    label: 'resolves relative crawl roots to absolute paths',
+    crawlOptions: { pathsToCrawl: ['photos'] },
+    include: [`${workingDir}/photos/1.jpg`, `${workingDir}/photos/2.jpg`],
+    exclude: ['/photos/3.jpg'],
   },
   {
-    test: 'should return absolute paths',
-    options: {
-      pathsToCrawl: ['photos'],
-    },
-    files: {
-      [`${cwd}/photos/1.jpg`]: true,
-      [`${cwd}/photos/2.jpg`]: true,
-      [`/photos/3.jpg`]: false,
-    },
-  },
-  {
-    test: 'should support special characters in paths',
-    options: {
-      pathsToCrawl: ['/photos (new)'],
-    },
-    files: {
-      ['/photos (new)/1.jpg']: true,
-    },
+    label: 'handles parentheses and spaces in directory names',
+    crawlOptions: { pathsToCrawl: ['/photos (new)'] },
+    include: ['/photos (new)/1.jpg'],
   },
 ];
 
-describe(StorageRepository.name, () => {
-  let sut: StorageRepository;
-  let directory: string;
-  const fixturePath = (path: string) =>
-    path.startsWith(`${cwd}/`) ? join(directory, 'cwd', path.slice(cwd.length)) : join(directory, path);
-  const writeFiles = async (files: Record<string, string>) => {
-    for (const [file, content] of Object.entries(files)) {
-      const path = fixturePath(file);
-      await fs.mkdir(dirname(path), { recursive: true });
-      await fs.writeFile(path, content);
+describe('StorageRepository', () => {
+  let sut!: StorageRepo;
+  let directory!: string;
+  const fixturePath = (target: string) =>
+    target.startsWith(`${workingDir}/`)
+      ? join(directory, 'cwd', target.slice(workingDir.length))
+      : join(directory, target);
+  const writeFiles = async (entries: Record<string, string>) => {
+    for (const [relOrAbs, payload] of Object.entries(entries)) {
+      const resolved = fixturePath(relOrAbs);
+      await fs.mkdir(dirname(resolved), { recursive: true });
+      await fs.writeFile(resolved, payload);
     }
+  };
+  const createStorageSut = () => {
+    const loggerArgs: unknown[] = [undefined, { getEnv: () => ({}) }];
+    return new StorageRepo(createAutoMock(LoggerRepo, { args: loggerArgs as never, strict: false }));
   };
 
   beforeEach(async () => {
     directory = await fs.mkdtemp(join(tmpdir(), 'frameleaf-storage-'));
-    // eslint-disable-next-line no-sparse-arrays
-    sut = new StorageRepository(automock(LoggingRepository, { args: [, { getEnv: () => ({}) }], strict: false }));
+    sut = createStorageSut();
   });
 
   afterEach(async () => {
@@ -610,24 +540,18 @@ describe(StorageRepository.name, () => {
     });
   });
 
-  describe('crawl', () => {
-    for (const { test, options, files } of tests) {
-      it(test, async () => {
-        await writeFiles(Object.fromEntries(Object.keys(files).map((file) => [file, ''])));
+  describe('crawl path filtering', () => {
+    it.each(crawlScenarios)('$label', async ({ crawlOptions, include, exclude = [] }) => {
+      await writeFiles(Object.fromEntries([...include, ...exclude].map((entry) => [entry, ''])));
 
-        const actual = await sut.crawl({
-          ...options,
-          pathsToCrawl: options.pathsToCrawl.map((path) =>
-            isAbsolute(path) ? `${directory}${path}` : relative(cwd, join(directory, 'cwd', path)),
-          ),
-        });
-        const expected = Object.entries(files)
-          .filter((entry) => entry[1])
-          .map(([file]) => fixturePath(file));
+      const resolvedRoots = crawlOptions.pathsToCrawl.map((root) =>
+        isAbsolute(root) ? `${directory}${root}` : relative(workingDir, join(directory, 'cwd', root)),
+      );
+      const found = await sut.crawl({ ...crawlOptions, pathsToCrawl: resolvedRoots });
+      const expectedFiles = include.map((entry) => fixturePath(entry));
 
-        expect(actual.toSorted()).toEqual(expected.toSorted());
-      });
-    }
+      expect(found.toSorted()).toEqual(expectedFiles.toSorted());
+    });
   });
 
   describe('managed-storage walkers and symlinks', () => {

@@ -27,19 +27,15 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { getAssetFile } from 'src/utils/asset.util.js';
 
 /**
- * FL-2140: the one file a sidecar's move may replace: the asset's own former sidecar. Both run while the move
- * holds the locks of its paths, and neither throws.
+ * Callback pair allowing a sidecar move to displace an asset's previous sidecar while path locks are held (FL-2140).
  */
 export interface DisplacedFile {
-  /** Checks that the file at the new path is the former sidecar and copies it aside; false keeps it there. */
   backUp: () => Promise<boolean>;
-  /** The move did not go through: the former sidecar is at the new path again, and its copy is gone. */
   restore: () => Promise<void>;
 }
 
 export interface MoveRequest {
   entityId: string;
-  /** a person is owned, so the owner is needed to save the new path */
   ownerId?: string;
   pathType: PathType;
   oldPath: string | null;
@@ -52,54 +48,49 @@ export interface MoveRequest {
 }
 
 export type ThumbnailPathEntity = { id: string; ownerId: string };
-
 export type PersonThumbnailPathEntity = { personGroupId: string; ownerId: string };
-
 export type HlsSessionFolder = { ownerId: string; sessionId: string };
-
 export type HlsVariantFolder = { ownerId: string; sessionId: string; variantIndex: number };
-
 export type ImagePathOptions = { fileType: AssetFileType; format: ImageFormat | RawExtractedFormat; isEdited: boolean };
 
-let instance: StorageCore | null;
+type LinkMoveOutcome = 'renamed' | 'cross-device' | 'exists' | 'failed';
+type AssetVerificationInfo = { sizeInBytes: number; checksum: Buffer };
 
-/**
- * FL-1333: the files a move never puts onto another file, which could be someone's photo: an original and its
- * sidecar. Every other file (a thumbnail, preview, full-size image, encoded video or face) can be made again,
- * so a leftover at its new path is replaced rather than left to block the move for good.
- */
-const NEVER_REPLACED_PATH_TYPES: ReadonlySet<PathType> = new Set<PathType>([
-  AssetPathType.Original,
-  AssetFileType.Sidecar,
-]);
+/** Originals and sidecars are irreplaceable and must never overwrite an unrelated file (FL-1333). */
+const PROTECTED_PATH_TYPES: ReadonlySet<PathType> = new Set<PathType>([AssetPathType.Original, AssetFileType.Sidecar]);
 
-/**
- * FL-1333: the errors from removing a name that certainly left it in place (refused before anything changed).
- * Any other error, such as a network share's EIO or ETIMEDOUT, may come after the server removed the name.
- */
-const UNLINK_LEFT_THE_NAME: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EROFS', 'EBUSY']);
+/** Errno codes guaranteed to have failed before removing the source directory entry. */
+const DEFINITE_UNLINK_REFUSALS: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EROFS', 'EBUSY']);
 
-let mediaLocation: string | undefined;
+/** Errno codes indicating the underlying filesystem does not support hard links. */
+const UNSUPPORTED_LINK_CODES: ReadonlySet<string> = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
+
+const ensureTrailingSlash = (value: string): string => (value.endsWith('/') ? value : `${value}/`);
+
+const sanitizeTrashFileName = (raw: string): string => {
+  const cleaned = raw.replaceAll('/', '_').replaceAll('\0', '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    return 'original';
+  }
+  return cleaned;
+};
+
+let singleton: StorageCore | null = null;
+let configuredMediaLocation: string | undefined;
 
 export class StorageCore {
-  /**
-   * FL-179: recorded moves already reported as kept (mismatched, or FL-1333 a new path another record names), so a
-   * nightly retry does not warn again. Keyed by the reason and the move.
-   */
-  private reportedMoves = new Set<string>();
-
-  /** Folders moves made whose entry in their parent is not flushed to disk yet. */
-  private unflushedFolders = new Set<string>();
+  private readonly loggedDeferrals = new Set<string>();
+  private readonly pendingDirectorySyncs = new Set<string>();
 
   private constructor(
-    private assetRepository: AssetRepository,
-    private configRepository: ConfigRepository,
-    private cryptoRepository: CryptoRepository,
-    private moveRepository: MoveRepository,
-    private personRepository: PersonRepository,
-    private storageRepository: StorageRepository,
-    private systemMetadataRepository: SystemMetadataRepository,
-    private logger: LoggingRepository,
+    private readonly assets: AssetRepository,
+    private readonly config: ConfigRepository,
+    private readonly crypto: CryptoRepository,
+    private readonly moves: MoveRepository,
+    private readonly people: PersonRepository,
+    private readonly storage: StorageRepository,
+    private readonly systemMetadata: SystemMetadataRepository,
+    private readonly logger: LoggingRepository,
   ) {
     this.logger.setContext(StorageCore.name);
   }
@@ -113,58 +104,59 @@ export class StorageCore {
     storageRepository: StorageRepository,
     systemMetadataRepository: SystemMetadataRepository,
     logger: LoggingRepository,
-  ) {
-    if (!instance) {
-      instance = new StorageCore(
-        assetRepository,
-        configRepository,
-        cryptoRepository,
-        moveRepository,
-        personRepository,
-        storageRepository,
-        systemMetadataRepository,
-        logger,
-      );
-    }
-
-    return instance;
+  ): StorageCore {
+    singleton ??= new StorageCore(
+      assetRepository,
+      configRepository,
+      cryptoRepository,
+      moveRepository,
+      personRepository,
+      storageRepository,
+      systemMetadataRepository,
+      logger,
+    );
+    return singleton;
   }
 
-  static reset() {
-    instance = null;
+  static reset(): void {
+    singleton = null;
+  }
+
+  static setMediaLocation(location: string): void {
+    configuredMediaLocation = location;
   }
 
   static getMediaLocation(): string {
-    if (mediaLocation === undefined) {
+    if (configuredMediaLocation === undefined) {
       throw new Error('Media location is not set.');
     }
-
-    return mediaLocation;
+    return configuredMediaLocation;
   }
 
-  /** Universal storage file trash: `<media>/file-trash/<folderId>/<file name>`, one folder per entry. */
-  static getFileTrashPath(folderId: string, originalFileName: string) {
-    const name = originalFileName.replaceAll('/', '_').replaceAll('\0', '') || 'original';
-    return join(
-      StorageCore.getMediaLocation(),
-      'file-trash',
-      folderId,
-      name === '.' || name === '..' ? 'original' : name,
-    );
+  // -------------------------------------------------------------------------
+  // Deterministic storage layout paths
+  // -------------------------------------------------------------------------
+
+  static getBaseFolder(folder: StorageFolder): string {
+    return join(StorageCore.getMediaLocation(), folder);
   }
 
-  /**
-   * FL-1477: every server's own folder for exports copied in to import (`<media>/imports`). It sits
-   * beside the library and is never crawled into it; Google Photos and Eagle imports may always read it.
-   */
-  static getImportsFolder() {
+  static getFolderLocation(folder: StorageFolder, userId: string): string {
+    return join(StorageCore.getBaseFolder(folder), userId);
+  }
+
+  static getLibraryFolder(user: { storageLabel: string | null; id: string }): string {
+    return join(StorageCore.getBaseFolder(StorageFolder.Library), user.storageLabel || user.id);
+  }
+
+  static getFileTrashPath(folderId: string, originalFileName: string): string {
+    return join(StorageCore.getMediaLocation(), 'file-trash', folderId, sanitizeTrashFileName(originalFileName));
+  }
+
+  static getImportsFolder(): string {
     return join(StorageCore.getMediaLocation(), 'imports');
   }
 
-  /**
-   * The folders administrators may import from: the built-in Imports folder (id `imports`), then
-   * `FRAMELEAF_IMPORT_ROOTS` numbered by position, so ids stored with earlier imports stay the same.
-   */
   static getImportRoots(configured: readonly string[]) {
     return [
       { id: 'imports', path: StorageCore.getImportsFolder(), builtIn: true },
@@ -172,44 +164,32 @@ export class StorageCore {
     ];
   }
 
-  static setMediaLocation(location: string) {
-    mediaLocation = location;
+  static getNestedFolder(folder: StorageFolder, ownerId: string, filename: string): string {
+    return join(StorageCore.getFolderLocation(folder, ownerId), filename.slice(0, 2), filename.slice(2, 4));
   }
 
-  static getFolderLocation(folder: StorageFolder, userId: string) {
-    return join(StorageCore.getBaseFolder(folder), userId);
+  static getNestedPath(folder: StorageFolder, ownerId: string, filename: string): string {
+    return join(StorageCore.getNestedFolder(folder, ownerId, filename), filename);
   }
 
-  static getLibraryFolder(user: { storageLabel: string | null; id: string }) {
-    return join(StorageCore.getBaseFolder(StorageFolder.Library), user.storageLabel || user.id);
-  }
-
-  static getBaseFolder(folder: StorageFolder) {
-    return join(StorageCore.getMediaLocation(), folder);
-  }
-
-  static getPersonThumbnailPath(person: PersonThumbnailPathEntity) {
+  static getPersonThumbnailPath(person: PersonThumbnailPathEntity): string {
     return StorageCore.getNestedPath(StorageFolder.Thumbnails, person.ownerId, `${person.personGroupId}.jpeg`);
   }
 
-  static getImagePath(asset: ThumbnailPathEntity, { fileType, format, isEdited }: ImagePathOptions) {
+  static getImagePath(asset: ThumbnailPathEntity, { fileType, format, isEdited }: ImagePathOptions): string {
+    const suffix = isEdited ? '_edited' : '';
     return StorageCore.getNestedPath(
       StorageFolder.Thumbnails,
       asset.ownerId,
-      `${asset.id}_${fileType}${isEdited ? '_edited' : ''}.${format}`,
+      `${asset.id}_${fileType}${suffix}.${format}`,
     );
   }
 
-  static getEncodedVideoPath(asset: ThumbnailPathEntity) {
+  static getEncodedVideoPath(asset: ThumbnailPathEntity): string {
     return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${asset.id}.mp4`);
   }
 
-  /** FL-97: the Studio HDR intermediate, beside the playback transcode. */
-  /**
-   * FL-97: one Studio HDR intermediate generation. Every generation gets its own name, so no
-   * encode ever overwrites a file a row still names or a queued FileDelete will remove.
-   */
-  static getStudioHdrProxyPath(asset: ThumbnailPathEntity, generation: string) {
+  static getStudioHdrProxyPath(asset: ThumbnailPathEntity, generation: string): string {
     return StorageCore.getNestedPath(
       StorageFolder.EncodedVideo,
       asset.ownerId,
@@ -217,69 +197,78 @@ export class StorageCore {
     );
   }
 
-  static getHlsSessionFolder({ ownerId, sessionId }: HlsSessionFolder) {
+  static getHlsSessionFolder({ ownerId, sessionId }: HlsSessionFolder): string {
     return StorageCore.getNestedPath(StorageFolder.EncodedVideo, ownerId, sessionId);
   }
 
-  static getHlsVariantFolder({ ownerId, sessionId, variantIndex }: HlsVariantFolder) {
-    return join(StorageCore.getHlsSessionFolder({ ownerId, sessionId }), variantIndex.toString());
+  static getHlsVariantFolder({ ownerId, sessionId, variantIndex }: HlsVariantFolder): string {
+    return join(StorageCore.getHlsSessionFolder({ ownerId, sessionId }), String(variantIndex));
   }
 
-  static getAndroidMotionPath(asset: ThumbnailPathEntity, uuid: string) {
+  static getAndroidMotionPath(asset: ThumbnailPathEntity, uuid: string): string {
     return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${uuid}-MP.mp4`);
   }
 
-  static isAndroidMotionPath(originalPath: string) {
-    return originalPath.startsWith(StorageCore.getBaseFolder(StorageFolder.EncodedVideo) + '/');
+  static isAndroidMotionPath(originalPath: string): boolean {
+    return originalPath.startsWith(ensureTrailingSlash(StorageCore.getBaseFolder(StorageFolder.EncodedVideo)));
   }
 
-  static isImmichPath(path: string) {
-    const resolvedPath = resolve(path);
-    const resolvedAppMediaLocation = StorageCore.getMediaLocation();
-    const normalizedPath = resolvedPath.endsWith('/') ? resolvedPath : resolvedPath + '/';
-    const normalizedAppMediaLocation = resolvedAppMediaLocation.endsWith('/')
-      ? resolvedAppMediaLocation
-      : resolvedAppMediaLocation + '/';
-    return normalizedPath.startsWith(normalizedAppMediaLocation);
+  static isImmichPath(targetPath: string): boolean {
+    const normalizedTarget = ensureTrailingSlash(resolve(targetPath));
+    const normalizedRoot = ensureTrailingSlash(StorageCore.getMediaLocation());
+    return normalizedTarget.startsWith(normalizedRoot);
   }
 
-  async moveAssetImage(asset: StorageAsset, fileType: AssetFileType, format: ImageFormat) {
-    const { id: entityId, files } = asset;
-    const oldFile = getAssetFile(files, fileType, { isEdited: false });
+  static getLegacyVideoDuplicateFramePaths(ownerId: string, assetId: string): string[] {
+    return Array.from({ length: 8 }, (_, idx) =>
+      StorageCore.getNestedPath(StorageFolder.Thumbnails, ownerId, `${assetId}_video_duplicate_${idx}.jpeg`),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // High-level file move operations
+  // -------------------------------------------------------------------------
+
+  async moveAssetImage(asset: StorageAsset, fileType: AssetFileType, format: ImageFormat): Promise<boolean> {
+    const existing = getAssetFile(asset.files, fileType, { isEdited: false });
     return this.moveFile({
-      entityId,
+      entityId: asset.id,
       pathType: fileType,
-      oldPath: oldFile?.path || null,
+      oldPath: existing?.path || null,
       newPath: StorageCore.getImagePath(asset, { fileType, format, isEdited: false }),
     });
   }
 
-  async moveAssetVideo(asset: StorageAsset) {
-    const encodedVideoFile = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
+  async moveAssetVideo(asset: StorageAsset): Promise<boolean> {
+    const existing = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
     return this.moveFile({
       entityId: asset.id,
       pathType: AssetPathType.EncodedVideo,
-      oldPath: encodedVideoFile?.path || null,
+      oldPath: existing?.path || null,
       newPath: StorageCore.getEncodedVideoPath(asset),
     });
   }
 
-  async movePersonFile(person: PersonThumbnailPathEntity & { thumbnailPath: string }, pathType: PersonPathType) {
-    const { ownerId, personGroupId, thumbnailPath } = person;
-    switch (pathType) {
-      case PersonPathType.Face: {
-        await this.moveFile({
-          entityId: personGroupId,
-          ownerId,
-          pathType,
-          oldPath: thumbnailPath,
-          newPath: StorageCore.getPersonThumbnailPath(person),
-        });
-      }
+  async movePersonFile(
+    person: PersonThumbnailPathEntity & { thumbnailPath: string },
+    pathType: PersonPathType,
+  ): Promise<void> {
+    if (pathType !== PersonPathType.Face) {
+      return;
     }
+    await this.moveFile({
+      entityId: person.personGroupId,
+      ownerId: person.ownerId,
+      pathType,
+      oldPath: person.thumbnailPath,
+      newPath: StorageCore.getPersonThumbnailPath(person),
+    });
   }
 
-  /** Whether the file is at `newPath` and recorded there when this returns. */
+  /**
+   * Crash-safe file relocation backed by the `move` ledger. Returns true only once the file resides at
+   * `newPath` and its database pointer has been committed.
+   */
   async moveFile(request: MoveRequest): Promise<boolean> {
     const { entityId, ownerId, pathType, oldPath, newPath, assetInfo, displaces } = request;
     if (!oldPath) {
@@ -289,42 +278,11 @@ export class StorageCore {
       return true;
     }
 
-    this.ensureMoveFolders(newPath);
+    this.prepareDestinationFolders(newPath);
 
-    let move = await this.moveRepository.getByEntity(entityId, pathType);
-    if (move) {
-      // an attempt that stopped, perhaps in another process, may have made folders and not flushed them
-      this.markUnflushed(resolve(dirname(newPath)), StorageCore.getMediaLocation());
-      this.logger.log(`Attempting to finish incomplete move: ${move.oldPath} => ${move.newPath}`);
-      const isOldPathExists = await this.storageRepository.checkFileExists(move.oldPath);
-      const isNewPathExists = await this.storageRepository.checkFileExists(move.newPath);
-      const newPathCheck = isNewPathExists ? move.newPath : null;
-      const actualPath = isOldPathExists ? move.oldPath : newPathCheck;
-      if (!actualPath) {
-        this.logger.warn('Unable to complete move. File does not exist at either location.');
-        return false;
-      }
-
-      const isFileAtNewLocation = actualPath === move.newPath;
-      this.logger.log(`Found file at ${isFileAtNewLocation ? 'new' : 'old'} location`);
-
-      if (
-        isFileAtNewLocation &&
-        !(await this.verifyNewPathContentsMatchesExpected(move.oldPath, move.newPath, assetInfo))
-      ) {
-        this.logger.fatal(
-          `Skipping move as file verification failed, old file is missing and new file is different to what was expected`,
-        );
-        return false;
-      }
-
-      // FL-179: a copy an interrupted attempt staged for the recorded new path is not needed any more
-      if (move.newPath !== newPath) {
-        await this.clearStaged(getStagedMovePath(move.newPath, move.id));
-      }
-      move = await this.moveRepository.update(move.id, { id: move.id, oldPath: actualPath, newPath });
-    } else {
-      move = await this.moveRepository.create({ entityId, pathType, oldPath, newPath });
+    const record = await this.resumeOrRecordMove(entityId, pathType, oldPath, newPath, assetInfo);
+    if (!record) {
+      return false;
     }
 
     if (pathType === AssetPathType.Original && !assetInfo) {
@@ -332,279 +290,335 @@ export class StorageCore {
       return false;
     }
 
-    const source = move.oldPath;
-    const replace = !NEVER_REPLACED_PATH_TYPES.has(pathType);
+    const currentSource = record.oldPath;
+    const allowOverwrite = !PROTECTED_PATH_TYPES.has(pathType);
 
     if (!ASSET_MOVE_PATH_TYPES.has(pathType)) {
-      if (source !== newPath && !(await this.moveAcrossFilesystems(source, newPath, move.id, replace, assetInfo))) {
+      if (
+        currentSource !== newPath &&
+        !(await this.relocateNonAssetFile(currentSource, newPath, record.id, allowOverwrite, assetInfo))
+      ) {
         return false;
       }
-      await this.savePath(pathType, entityId, newPath, ownerId);
-      await this.moveRepository.delete(move.id);
+      await this.persistNonAssetPath(pathType, entityId, newPath, ownerId);
+      await this.moves.delete(record.id);
       return true;
     }
 
-    // FL-179: an asset's file is moved and its new path saved as one unit, under the path locks and the
-    // asset's row lock, so the move cannot race the asset's removal. Only a rename runs in that unit; a
-    // move across filesystems is copied and verified first, beside the new path, and then renamed. The
-    // move stays recorded until the new path is saved, so one interrupted in between is finished next time.
-    const moveArgs = {
-      moveId: move.id,
+    return this.relocateTrackedAssetFile({
+      moveId: record.id,
       assetId: entityId,
       pathType: pathType as AssetMovePathType,
-      from: oldPath,
-      source,
-      to: newPath,
-    };
-    // what the filesystem side did, set from inside the move's transaction
-    const state = { crossDevice: false, placed: false };
-    let result = await this.assetRepository.moveFile(moveArgs, {
+      recordedOldPath: oldPath,
+      source: currentSource,
+      target: newPath,
+      allowOverwrite,
+      assetInfo,
+      displaces,
+    });
+  }
+
+  ensureFolders(filePath: string): void {
+    this.storage.mkdirSync(dirname(filePath));
+  }
+
+  removeEmptyDirs(folder: StorageFolder) {
+    return this.storage.removeEmptyDirs(StorageCore.getBaseFolder(folder));
+  }
+
+  async getVideoInterfaces(): Promise<VideoInterfaces> {
+    const [dri, mali] = await Promise.all([this.readDriDevices(), this.detectMaliOpenCL()]);
+    return { dri, mali };
+  }
+
+  // -------------------------------------------------------------------------
+  // Move ledger recovery & transactional asset moves
+  // -------------------------------------------------------------------------
+
+  private async resumeOrRecordMove(
+    entityId: string,
+    pathType: PathType,
+    oldPath: string,
+    newPath: string,
+    assetInfo?: AssetVerificationInfo,
+  ) {
+    const existing = await this.moves.getByEntity(entityId, pathType);
+    if (!existing) {
+      return this.moves.create({ entityId, pathType, oldPath, newPath });
+    }
+
+    // A prior interrupted process may have created parent directories without fsyncing them.
+    this.trackUnflushedAncestors(resolve(dirname(newPath)), StorageCore.getMediaLocation());
+    this.logger.log(`Attempting to finish incomplete move: ${existing.oldPath} => ${existing.newPath}`);
+
+    const [oldExists, newExists] = await Promise.all([
+      this.storage.checkFileExists(existing.oldPath),
+      this.storage.checkFileExists(existing.newPath),
+    ]);
+    const locatedPath = oldExists ? existing.oldPath : newExists ? existing.newPath : null;
+    if (!locatedPath) {
+      this.logger.warn('Unable to complete move. File does not exist at either location.');
+      return null;
+    }
+
+    const foundAtDestination = locatedPath === existing.newPath;
+    this.logger.log(`Found file at ${foundAtDestination ? 'new' : 'old'} location`);
+
+    if (foundAtDestination && !(await this.verifyFileContents(existing.oldPath, existing.newPath, assetInfo))) {
+      this.logger.fatal(
+        'Skipping move as file verification failed, old file is missing and new file is different to what was expected',
+      );
+      return null;
+    }
+
+    if (existing.newPath !== newPath) {
+      await this.cleanupStagedIfPresent(getStagedMovePath(existing.newPath, existing.id));
+    }
+
+    return this.moves.update(existing.id, { id: existing.id, oldPath: locatedPath, newPath });
+  }
+
+  private async relocateTrackedAssetFile(params: {
+    moveId: string;
+    assetId: string;
+    pathType: AssetMovePathType;
+    recordedOldPath: string;
+    source: string;
+    target: string;
+    allowOverwrite: boolean;
+    assetInfo?: AssetVerificationInfo;
+    displaces?: DisplacedFile;
+  }): Promise<boolean> {
+    const { moveId, assetId, pathType, recordedOldPath, source, target, allowOverwrite, assetInfo, displaces } = params;
+    const txArgs = { moveId, assetId, pathType, from: recordedOldPath, source, to: target };
+    const progress = { crossDevice: false, stagedPlaced: false };
+
+    let outcome = await this.assets.moveFile(txArgs, {
       rename: async () => {
-        if (source === newPath) {
+        if (source === target) {
           return true;
         }
-        const renamed = await this.renameOrDisplace(source, newPath, replace, displaces);
-        state.crossDevice = renamed === 'cross-device';
-        return renamed === 'renamed';
+        const status = await this.linkMoveWithDisplacement(source, target, allowOverwrite, displaces);
+        progress.crossDevice = status === 'cross-device';
+        return status === 'renamed';
       },
       undo: async () => {
-        if (source !== newPath) {
-          await this.undoRename(newPath, source, replace);
+        if (source !== target) {
+          await this.revertRename(target, source, allowOverwrite);
           await displaces?.restore();
         }
       },
       finish: () => Promise.resolve(),
     });
 
-    if (result === 'failed' && state.crossDevice) {
-      const staged = await this.stageCopy(source, getStagedMovePath(newPath, move.id), assetInfo);
-      if (!staged) {
+    if (outcome === 'failed' && progress.crossDevice) {
+      const stagedPath = await this.copyAndVerifyToStaging(source, getStagedMovePath(target, moveId), assetInfo);
+      if (!stagedPath) {
         return false;
       }
       try {
-        result = await this.assetRepository.moveFile(moveArgs, {
+        outcome = await this.assets.moveFile(txArgs, {
           rename: async () => {
-            state.placed = await this.placeStaged(staged, newPath, replace, displaces);
-            return state.placed;
+            progress.stagedPlaced = await this.commitStagedFile(stagedPath, target, allowOverwrite, displaces);
+            return progress.stagedPlaced;
           },
-          // the source is untouched until the new path is saved
           undo: async () => {
-            state.placed = false;
-            await this.undoRename(newPath, staged, replace);
+            progress.stagedPlaced = false;
+            await this.revertRename(target, stagedPath, allowOverwrite);
             await displaces?.restore();
           },
-          finish: () => this.removeSource(source),
+          finish: () => this.unlinkSourceAfterMove(source),
         });
       } finally {
-        if (!state.placed) {
-          await this.removeStaged(staged);
+        if (!progress.stagedPlaced) {
+          await this.removeStagedFile(stagedPath);
         }
       }
     }
 
-    switch (result) {
+    await this.logAssetMoveOutcome(outcome, { moveId, assetId, recordedOldPath, source, target });
+    return outcome === 'moved';
+  }
+
+  private async logAssetMoveOutcome(
+    outcome: Awaited<ReturnType<AssetRepository['moveFile']>>,
+    ctx: { moveId: string; assetId: string; recordedOldPath: string; source: string; target: string },
+  ): Promise<void> {
+    const { moveId, assetId, recordedOldPath, source, target } = ctx;
+    switch (outcome) {
       case 'removed': {
-        this.logger.log(`Skipped moving ${oldPath}: asset ${entityId} was removed`);
-        break;
+        this.logger.log(`Skipped moving ${recordedOldPath}: asset ${assetId} was removed`);
+        return;
       }
       case 'changed': {
-        this.logger.log(`Skipped moving ${oldPath}: asset ${entityId} no longer uses it`);
-        break;
+        this.logger.log(`Skipped moving ${recordedOldPath}: asset ${assetId} no longer uses it`);
+        return;
       }
       case 'deferred': {
-        this.logger.log(`Deferred moving ${oldPath}: records that cannot change now name it; the nightly job retries`);
-        break;
+        this.logger.log(
+          `Deferred moving ${recordedOldPath}: records that cannot change now name it; the nightly job retries`,
+        );
+        return;
       }
       case 'mismatched': {
-        this.reportKeptMove(
-          `mismatched:${move.id}`,
-          `Deferred moving ${oldPath}: asset ${entityId} is mapped to another file; the move is kept until they agree`,
+        this.logDeferralOnce(
+          `mismatched:${moveId}`,
+          `Deferred moving ${recordedOldPath}: asset ${assetId} is mapped to another file; the move is kept until they agree`,
         );
-        break;
+        return;
       }
       case 'taken': {
-        // FL-1333: the file was found at a name another record holds (a recorded move whose old path is gone), or the
-        // new path was taken since the template chose it. Read again only to say which.
-        if (source !== oldPath && (await this.assetRepository.isPathNamedByOthers(entityId, source))) {
-          this.reportKeptMove(
-            `taken-source:${move.id}`,
-            `Deferred moving ${oldPath}: its file was found at ${source}, but another record names ${source}; nothing is moved from there and the move is kept`,
+        if (source !== recordedOldPath && (await this.assets.isPathNamedByOthers(assetId, source))) {
+          this.logDeferralOnce(
+            `taken-source:${moveId}`,
+            `Deferred moving ${recordedOldPath}: its file was found at ${source}, but another record names ${source}; nothing is moved from there and the move is kept`,
           );
         } else {
-          this.reportKeptMove(
-            `taken:${move.id}`,
-            `Deferred moving ${oldPath} to ${newPath}: another record names ${newPath}; the move is kept and the next run picks another name`,
+          this.logDeferralOnce(
+            `taken:${moveId}`,
+            `Deferred moving ${recordedOldPath} to ${target}: another record names ${target}; the move is kept and the next run picks another name`,
           );
         }
-        break;
+        return;
       }
       case 'moved':
       case 'failed': {
-        break;
+        return;
       }
     }
-    return result === 'moved';
   }
 
-  /** A kept move is retried every night: it is reported once per recorded move and reason, then only in debug. */
-  private reportKeptMove(key: string, message: string) {
-    if (this.reportedMoves.has(key)) {
+  private logDeferralOnce(key: string, message: string): void {
+    if (this.loggedDeferrals.has(key)) {
       this.logger.debug(message);
-    } else {
-      this.reportedMoves.add(key);
-      this.logger.warn(message);
+      return;
     }
+    this.loggedDeferrals.add(key);
+    this.logger.warn(message);
   }
 
-  /**
-   * Moves a file within one filesystem without replacing a file at `to` (FL-1333): the file is linked at `to`,
-   * which fails when anything is there, and only then is its old name removed. When `to` is this file already
-   * (an interrupted move linked it there and stopped), the move is finished. Any other file there is kept
-   * (`exists`) unless `replace`, for a file that can be made again. `exists` changed nothing; `failed` left the
-   * file at `from`, or under both names when removing `from` failed unclearly, for the recorded move to finish. A
-   * move to another filesystem is reported rather than attempted.
-   */
-  private async rename(
-    from: string,
-    to: string,
-    replace = false,
-  ): Promise<'renamed' | 'cross-device' | 'exists' | 'failed'> {
+  // -------------------------------------------------------------------------
+  // Atomic hard-link rename & cross-device copy-verify-sync primitives
+  // -------------------------------------------------------------------------
+
+  private async linkMove(from: string, to: string, allowOverwrite = false): Promise<LinkMoveOutcome> {
     this.logger.debug(`Attempting to rename file: ${from} => ${to}`);
     try {
-      await this.storageRepository.link(from, to);
+      await this.storage.link(from, to);
     } catch (error: any) {
-      switch (error?.code) {
-        case 'EEXIST': {
-          return this.renameOntoExisting(from, to, replace);
-        }
-        case 'EXDEV': {
-          return 'cross-device';
-        }
-        case 'EPERM':
-        case 'ENOTSUP':
-        case 'EOPNOTSUPP':
-        case 'ENOSYS': {
-          return this.renameWithoutLink(from, to, replace);
-        }
-        default: {
-          this.logger.warn(
-            `Unable to complete move. Error linking file with code ${error?.code} and message: ${error?.message}`,
-          );
-          return 'failed';
-        }
+      const code = error?.code as string | undefined;
+      if (code === 'EEXIST') {
+        return this.resolveExistingDestination(from, to, allowOverwrite);
       }
+      if (code === 'EXDEV') {
+        return 'cross-device';
+      }
+      if (code && UNSUPPORTED_LINK_CODES.has(code)) {
+        return this.renameWithoutHardLinks(from, to, allowOverwrite);
+      }
+      this.logger.warn(`Unable to complete move. Error linking file with code ${code} and message: ${error?.message}`);
+      return 'failed';
     }
+
     try {
-      await this.storageRepository.unlink(from);
+      await this.storage.unlink(from);
       return 'renamed';
     } catch (error: any) {
       this.logger.warn(`Unable to complete move. Error removing ${from} once linked at ${to}: ${error}`);
-      return this.afterFailedUnlink(from, to, error, true);
+      return this.reconcileFailedUnlink(from, to, error, true);
     }
   }
 
-  /** `rename`, which may also replace the file `displaces` vouches for, once that file has a copy (FL-2140). */
-  private async renameOrDisplace(from: string, to: string, replace: boolean, displaces?: DisplacedFile) {
-    const result = await this.rename(from, to, replace);
-    if (result !== 'exists' || !displaces || !(await displaces.backUp())) {
-      return result;
-    }
-    const replaced = await this.rename(from, to, true);
-    if (replaced !== 'renamed') {
-      await displaces.restore();
-    }
-    return replaced;
-  }
-
-  /**
-   * Removing `from`, once the file was linked at `to`, failed. An unclear failure (a network drive that timed
-   * out after removing the name) may have removed it anyway, leaving `to` the file's only name, and the check
-   * that follows may be answered from the share's cache, so nothing is taken back on trust:
-   * - `from` is gone: the move is made (`renamed`).
-   * - `from` still names the file, and the error certainly left it (`takeBack` and an error such as EACCES):
-   *   the link at `to` is removed (`failed`, as if nothing was tried).
-   * - anything else, or it cannot tell: both names stay (`failed`), and the next run finishes the move.
-   */
-  private async afterFailedUnlink(
+  private async linkMoveWithDisplacement(
     from: string,
     to: string,
-    error: unknown,
-    takeBack: boolean,
+    allowOverwrite: boolean,
+    displaces?: DisplacedFile,
+  ): Promise<LinkMoveOutcome> {
+    const initial = await this.linkMove(from, to, allowOverwrite);
+    if (initial !== 'exists' || !displaces || !(await displaces.backUp())) {
+      return initial;
+    }
+    const displaced = await this.linkMove(from, to, true);
+    if (displaced !== 'renamed') {
+      await displaces.restore();
+    }
+    return displaced;
+  }
+
+  private async reconcileFailedUnlink(
+    from: string,
+    to: string,
+    unlinkErr: unknown,
+    canRollBackLink: boolean,
   ): Promise<'renamed' | 'failed'> {
-    let stillLinked = false;
+    let sameFile = false;
     try {
-      stillLinked = await this.storageRepository.isOtherLinkOf(from, to);
-    } catch (checkError: any) {
-      if (checkError?.code === 'ENOENT' && checkError?.path === from) {
-        this.logger.log(`Removed ${from} despite the error (${error}): the file is at ${to}`);
+      sameFile = await this.storage.isOtherLinkOf(from, to);
+    } catch (error: any) {
+      if (error?.code === 'ENOENT' && error?.path === from) {
+        this.logger.log(`Removed ${from} despite the error (${unlinkErr}): the file is at ${to}`);
         return 'renamed';
       }
-      this.logger.warn(`Unable to tell whether ${from} still names the file at ${to}: ${checkError}`);
+      this.logger.warn(`Unable to tell whether ${from} still names the file at ${to}: ${error}`);
     }
-    if (!stillLinked) {
+
+    if (!sameFile) {
       this.logger.warn(`Keeping ${from} and ${to}: ${from} is not known to name the file still`);
       return 'failed';
     }
-    if (!takeBack) {
+    if (!canRollBackLink) {
       return 'failed';
     }
-    if (!UNLINK_LEFT_THE_NAME.has((error as { code?: string } | undefined)?.code ?? '')) {
+
+    const code = (unlinkErr as { code?: string } | undefined)?.code ?? '';
+    if (!DEFINITE_UNLINK_REFUSALS.has(code)) {
       this.logger.warn(`Keeping ${from} and ${to}: removing ${from} may have gone through despite the error`);
       return 'failed';
     }
-    // the file was never anywhere but `from`: the new link is taken back
+
     try {
-      await this.storageRepository.unlink(to);
-    } catch (unlinkError: any) {
-      this.logger.error(
-        `Unable to remove ${to}, a second name of ${from}; the recorded move keeps both: ${unlinkError}`,
-      );
+      await this.storage.unlink(to);
+    } catch (error: any) {
+      this.logger.error(`Unable to remove ${to}, a second name of ${from}; the recorded move keeps both: ${error}`);
     }
     return 'failed';
   }
 
-  /** A file is at `to` already: this file under a second name, or another file. */
-  private async renameOntoExisting(
+  private async resolveExistingDestination(
     from: string,
     to: string,
-    replace: boolean,
-  ): Promise<'renamed' | 'cross-device' | 'exists' | 'failed'> {
-    if (await this.isOtherLinkOf(from, to)) {
+    allowOverwrite: boolean,
+  ): Promise<LinkMoveOutcome> {
+    if (await this.checkHardLinkMatch(from, to)) {
       this.logger.log(`Finishing an interrupted move: ${from} is linked at ${to} already`);
       try {
-        await this.storageRepository.unlink(from);
+        await this.storage.unlink(from);
         return 'renamed';
       } catch (error: any) {
-        // both names stay, as the interrupted move left them, for the next run
         this.logger.warn(`Unable to complete move. Error removing ${from}, linked at ${to} already: ${error}`);
-        return this.afterFailedUnlink(from, to, error, false);
+        return this.reconcileFailedUnlink(from, to, error, false);
       }
     }
-    if (replace) {
+    if (allowOverwrite) {
       this.logger.log(`Replacing ${to}, a leftover file that can be made again or has a copy`);
-      return this.renameInPlace(from, to);
+      return this.directRename(from, to);
     }
     this.logger.warn(`Unable to move ${from} to ${to}: another file is already there and is never replaced`);
     return 'exists';
   }
 
-  private async renameWithoutLink(
-    from: string,
-    to: string,
-    replace: boolean,
-  ): Promise<'renamed' | 'cross-device' | 'exists' | 'failed'> {
-    // ponytail: no hard links on this drive; asset moves hold the path lock (lockFilePath), but an outside writer can still race the check
-    if (!replace && (await this.storageRepository.checkFileExists(to))) {
+  private async renameWithoutHardLinks(from: string, to: string, allowOverwrite: boolean): Promise<LinkMoveOutcome> {
+    if (!allowOverwrite && (await this.storage.checkFileExists(to))) {
       this.logger.warn(`Unable to move ${from} to ${to}: another file is already there and is never replaced`);
       return 'exists';
     }
-    return this.renameInPlace(from, to);
+    return this.directRename(from, to);
   }
 
-  /** `fs.rename`, which replaces a file at `to`. */
-  private async renameInPlace(from: string, to: string): Promise<'renamed' | 'cross-device' | 'failed'> {
+  private async directRename(from: string, to: string): Promise<'renamed' | 'cross-device' | 'failed'> {
     try {
-      await this.storageRepository.rename(from, to);
+      await this.storage.rename(from, to);
       return 'renamed';
     } catch (error: any) {
       if (error?.code === 'EXDEV') {
@@ -617,264 +631,212 @@ export class StorageCore {
     }
   }
 
-  /** Whether `second` is another name of the file at `first`; when that cannot be told, it is not. */
-  private async isOtherLinkOf(first: string, second: string): Promise<boolean> {
+  private async checkHardLinkMatch(first: string, second: string): Promise<boolean> {
     try {
-      return await this.storageRepository.isOtherLinkOf(first, second);
+      return await this.storage.isOtherLinkOf(first, second);
     } catch (error: any) {
       this.logger.warn(`Unable to compare ${first} with ${second}: ${error}`);
       return false;
     }
   }
 
-  /**
-   * Puts a moved file back where the rows still name it, as `rename` would move it (an original or sidecar
-   * never onto another file there). Never throws: a file it cannot put back stays where it is, and the
-   * recorded move resolves it on the next run.
-   */
-  private async undoRename(from: string, to: string, replace: boolean) {
-    const result = await this.rename(from, to, replace);
-    if (result !== 'renamed') {
-      this.logger.warn(`Unable to move ${from} back to ${to} (${result}); the recorded move finishes it`);
+  private async revertRename(from: string, to: string, allowOverwrite: boolean): Promise<void> {
+    const status = await this.linkMove(from, to, allowOverwrite);
+    if (status !== 'renamed') {
+      this.logger.warn(`Unable to move ${from} back to ${to} (${status}); the recorded move finishes it`);
     }
   }
 
-  /**
-   * Copies a file to `staged`, beside its new path (so the final step is a rename on one filesystem),
-   * verifies the copy and flushes it to disk. A copy an interrupted attempt left there is removed first, and the copy is only
-   * ever made where nothing is. Returns the staged path, or nothing when the copy failed or did not match,
-   * having removed it.
-   */
-  private async stageCopy(
+  private async copyAndVerifyToStaging(
     source: string,
     staged: string,
-    assetInfo?: { sizeInBytes: number; checksum: Buffer },
+    assetInfo?: AssetVerificationInfo,
   ): Promise<string | undefined> {
-    this.logger.debug(`Unable to rename file. Falling back to copy, verify and delete`);
-    await this.clearStaged(staged);
+    this.logger.debug('Unable to rename file. Falling back to copy, verify and delete');
+    await this.cleanupStagedIfPresent(staged);
     try {
-      await this.storageRepository.copyFile(source, staged, constants.COPYFILE_EXCL);
-      if (!(await this.verifyNewPathContentsMatchesExpected(source, staged, assetInfo))) {
+      await this.storage.copyFile(source, staged, constants.COPYFILE_EXCL);
+      if (!(await this.verifyFileContents(source, staged, assetInfo))) {
         this.logger.warn(`Skipping move: the copy does not match ${source}`);
-        await this.removeStaged(staged);
-        return;
+        await this.removeStagedFile(staged);
+        return undefined;
       }
-      const { atime, mtime } = await this.storageRepository.stat(source);
-      await this.storageRepository.utimes(staged, atime, mtime);
-      // the source is removed later, so by then the copy is on disk and not only in memory
-      await this.storageRepository.syncFile(staged);
+      const { atime, mtime } = await this.storage.stat(source);
+      await this.storage.utimes(staged, atime, mtime);
+      await this.storage.syncFile(staged);
       return staged;
     } catch (error: any) {
       this.logger.warn(`Unable to copy ${source} for its move: ${error}`);
-      await this.removeStaged(staged);
+      await this.removeStagedFile(staged);
+      return undefined;
     }
   }
 
-  /**
-   * Renames a staged copy to its new path and flushes the new directory entries. When they cannot be flushed the
-   * copy is taken back, so the source is only ever removed once its copy would survive a power cut.
-   */
-  private async placeStaged(staged: string, to: string, replace: boolean, displaces?: DisplacedFile): Promise<boolean> {
-    if ((await this.renameOrDisplace(staged, to, replace, displaces)) !== 'renamed') {
+  private async commitStagedFile(
+    staged: string,
+    target: string,
+    allowOverwrite: boolean,
+    displaces?: DisplacedFile,
+  ): Promise<boolean> {
+    if ((await this.linkMoveWithDisplacement(staged, target, allowOverwrite, displaces)) !== 'renamed') {
       return false;
     }
     try {
-      await this.storageRepository.syncDirectory(dirname(to));
-      await this.flushFolders(to);
+      await this.storage.syncDirectory(dirname(target));
+      await this.syncPendingAncestors(target);
       return true;
     } catch (error: any) {
-      this.logger.warn(`Unable to complete move. Error flushing ${dirname(to)} to disk: ${error}`);
-      await this.undoRename(to, staged, replace);
+      this.logger.warn(`Unable to complete move. Error flushing ${dirname(target)} to disk: ${error}`);
+      await this.revertRename(target, staged, allowOverwrite);
       await displaces?.restore();
       return false;
     }
   }
 
-  private async removeStaged(staged: string) {
+  private async removeStagedFile(staged: string): Promise<void> {
     try {
-      await this.storageRepository.unlink(staged);
+      await this.storage.unlink(staged);
     } catch (error: any) {
       this.logger.warn(`Unable to remove the temporary copy ${staged}: ${error}`);
     }
   }
 
-  /** Removes a temporary copy an interrupted attempt may have left; that there is none is not reported. */
-  private async clearStaged(staged: string) {
+  private async cleanupStagedIfPresent(staged: string): Promise<void> {
     try {
-      await this.storageRepository.unlinkIfExists(staged);
+      await this.storage.unlinkIfExists(staged);
     } catch (error: any) {
       this.logger.warn(`Unable to remove the temporary copy ${staged}: ${error}`);
     }
   }
 
-  private async removeSource(source: string) {
+  private async unlinkSourceAfterMove(source: string): Promise<void> {
     try {
-      await this.storageRepository.unlink(source);
+      await this.storage.unlink(source);
     } catch (error: any) {
       this.logger.warn(`Unable to delete old file, it will now no longer be tracked by Frameleaf: ${error.message}`);
     }
   }
 
-  /**
-   * A move that is not an asset's (a person's thumbnail): rename, or copy, verify and delete. The move and the
-   * placing of its copy replace a file at `to` only when `replace`.
-   */
-  private async moveAcrossFilesystems(
+  private async relocateNonAssetFile(
     source: string,
-    to: string,
+    target: string,
     moveId: string,
-    replace: boolean,
-    assetInfo?: { sizeInBytes: number; checksum: Buffer },
+    allowOverwrite: boolean,
+    assetInfo?: AssetVerificationInfo,
   ): Promise<boolean> {
-    const renamed = await this.rename(source, to, replace);
-    if (renamed !== 'cross-device') {
-      return renamed === 'renamed';
+    const attempt = await this.linkMove(source, target, allowOverwrite);
+    if (attempt !== 'cross-device') {
+      return attempt === 'renamed';
     }
-    const staged = await this.stageCopy(source, getStagedMovePath(to, moveId), assetInfo);
+    const staged = await this.copyAndVerifyToStaging(source, getStagedMovePath(target, moveId), assetInfo);
     if (!staged) {
       return false;
     }
-    if (!(await this.placeStaged(staged, to, replace))) {
-      await this.removeStaged(staged);
+    if (!(await this.commitStagedFile(staged, target, allowOverwrite))) {
+      await this.removeStagedFile(staged);
       return false;
     }
-    await this.removeSource(source);
+    await this.unlinkSourceAfterMove(source);
     return true;
   }
 
-  /**
-   * Whether `newPath` holds the file: its size, then its bytes (FL-1333: always, whatever
-   * `storageTemplate.hashVerificationEnabled` says). An asset's file is compared with its recorded checksum;
-   * one without (a sidecar, preview or face) with the file at `oldPath`.
-   */
-  private async verifyNewPathContentsMatchesExpected(
-    oldPath: string,
-    newPath: string,
-    assetInfo?: { sizeInBytes: number; checksum: Buffer },
-  ) {
-    const newStat = await this.storageRepository.stat(newPath);
-    const oldPathSize = assetInfo ? assetInfo.sizeInBytes : (await this.storageRepository.stat(oldPath)).size;
-    const newPathSize = newStat.size;
-    this.logger.debug(`File size check: ${newPathSize} === ${oldPathSize}`);
-    if (newPathSize !== oldPathSize) {
-      this.logger.warn(`Unable to complete move. File size mismatch: ${newPathSize} !== ${oldPathSize}`);
+  private async verifyFileContents(
+    sourcePath: string,
+    candidatePath: string,
+    assetInfo?: AssetVerificationInfo,
+  ): Promise<boolean> {
+    const candidateStat = await this.storage.stat(candidatePath);
+    const expectedSize = assetInfo ? assetInfo.sizeInBytes : (await this.storage.stat(sourcePath)).size;
+    const actualSize = candidateStat.size;
+
+    this.logger.debug(`File size check: ${actualSize} === ${expectedSize}`);
+    if (actualSize !== expectedSize) {
+      this.logger.warn(`Unable to complete move. File size mismatch: ${actualSize} !== ${expectedSize}`);
       return false;
     }
-    let expected: Buffer;
-    let actual: Buffer;
-    if (assetInfo) {
-      expected = assetInfo.checksum;
-      // Match algorithm to the stored checksum length (SHA-1 = 20 bytes legacy,
-      // SHA-256 = 32 bytes new). Re-uploads in either era should verify cleanly.
-      actual = await this.cryptoRepository.hashFileMatching(newPath, expected);
-    } else {
-      expected = await this.cryptoRepository.hashFile(oldPath, 'sha256');
-      actual = await this.cryptoRepository.hashFile(newPath, 'sha256');
-    }
-    if (!actual.equals(expected)) {
+
+    const expectedDigest = assetInfo ? assetInfo.checksum : await this.crypto.hashFile(sourcePath, 'sha256');
+    const actualDigest = assetInfo
+      ? await this.crypto.hashFileMatching(candidatePath, expectedDigest)
+      : await this.crypto.hashFile(candidatePath, 'sha256');
+
+    if (!actualDigest.equals(expectedDigest)) {
       this.logger.warn(
-        `Unable to complete move. File checksum mismatch: ${actual.toString('base64')} !== ${expected.toString('base64')}`,
+        `Unable to complete move. File checksum mismatch: ${actualDigest.toString('base64')} !== ${expectedDigest.toString('base64')}`,
       );
       return false;
     }
-    this.logger.debug(`File checksum check: ${actual.toString('base64')} === ${expected.toString('base64')}`);
+
+    this.logger.debug(
+      `File checksum check: ${actualDigest.toString('base64')} === ${expectedDigest.toString('base64')}`,
+    );
     return true;
   }
 
-  ensureFolders(input: string) {
-    this.storageRepository.mkdirSync(dirname(input));
-  }
+  // -------------------------------------------------------------------------
+  // Directory durability & hardware device inspection
+  // -------------------------------------------------------------------------
 
-  /** `ensureFolders` for a move, remembering the folders it made until `flushFolders` flushes them. */
-  private ensureMoveFolders(newPath: string) {
-    const folder = resolve(dirname(newPath));
+  private prepareDestinationFolders(targetPath: string): void {
+    const destinationDir = resolve(dirname(targetPath));
     try {
-      const first = this.storageRepository.mkdirSync(folder);
-      if (first) {
-        this.markUnflushed(folder, dirname(resolve(first)));
+      const firstCreated = this.storage.mkdirSync(destinationDir);
+      if (firstCreated) {
+        this.trackUnflushedAncestors(destinationDir, dirname(resolve(firstCreated)));
       }
     } catch (error) {
-      // some of them may have been made
-      this.markUnflushed(folder, StorageCore.getMediaLocation());
+      this.trackUnflushedAncestors(destinationDir, StorageCore.getMediaLocation());
       throw error;
     }
   }
 
-  private markUnflushed(folder: string, existing: string) {
-    for (let current = folder; current !== existing && current !== dirname(current); current = dirname(current)) {
-      this.unflushedFolders.add(current);
+  private trackUnflushedAncestors(leafDir: string, existingBoundary: string): void {
+    let dir = leafDir;
+    while (dir !== existingBoundary && dir !== dirname(dir)) {
+      this.pendingDirectorySyncs.add(dir);
+      dir = dirname(dir);
     }
   }
 
-  /** Flushes the parent of every folder above `file` that is not flushed yet, whichever move made it. */
-  private async flushFolders(file: string) {
-    for (let folder = resolve(dirname(file)); folder !== dirname(folder); folder = dirname(folder)) {
-      if (this.unflushedFolders.has(folder)) {
-        await this.storageRepository.syncDirectory(dirname(folder));
-        this.unflushedFolders.delete(folder);
+  private async syncPendingAncestors(targetFile: string): Promise<void> {
+    let dir = resolve(dirname(targetFile));
+    while (dir !== dirname(dir)) {
+      if (this.pendingDirectorySyncs.has(dir)) {
+        await this.storage.syncDirectory(dirname(dir));
+        this.pendingDirectorySyncs.delete(dir);
       }
+      dir = dirname(dir);
     }
   }
 
-  removeEmptyDirs(folder: StorageFolder) {
-    return this.storageRepository.removeEmptyDirs(StorageCore.getBaseFolder(folder));
-  }
-
-  async getVideoInterfaces(): Promise<VideoInterfaces> {
-    const [dri, mali] = await Promise.all([this.getDevices(), this.hasMaliOpenCL()]);
-    return { dri, mali };
-  }
-
-  /** Saves a moved file that is not an asset's; an asset's is saved by `AssetRepository.moveFile`. */
-  private savePath(pathType: PathType, id: string, newPath: string, ownerId?: string) {
-    switch (pathType) {
-      case PersonPathType.Face: {
-        if (!ownerId) {
-          this.logger.warn('Unable to save person path without an owner');
-          return;
-        }
-
-        return this.personRepository.update({ ownerId, personGroupId: id, thumbnailPath: newPath });
-      }
-
-      default: {
-        this.logger.warn('Unexpected path type:', pathType);
+  private persistNonAssetPath(pathType: PathType, id: string, newPath: string, ownerId?: string) {
+    if (pathType === PersonPathType.Face) {
+      if (!ownerId) {
+        this.logger.warn('Unable to save person path without an owner');
         return;
       }
+      return this.people.update({ ownerId, personGroupId: id, thumbnailPath: newPath });
     }
+    this.logger.warn('Unexpected path type:', pathType);
+    return;
   }
 
-  static getNestedFolder(folder: StorageFolder, ownerId: string, filename: string): string {
-    return join(StorageCore.getFolderLocation(folder, ownerId), filename.slice(0, 2), filename.slice(2, 4));
-  }
-
-  /** FL-651: where the retired video duplicate check kept up to 8 CLIP frames of a video. */
-  static getLegacyVideoDuplicateFramePaths(ownerId: string, assetId: string): string[] {
-    return Array.from({ length: 8 }, (_, index) =>
-      StorageCore.getNestedPath(StorageFolder.Thumbnails, ownerId, `${assetId}_video_duplicate_${index}.jpeg`),
-    );
-  }
-
-  static getNestedPath(folder: StorageFolder, ownerId: string, filename: string): string {
-    return join(StorageCore.getNestedFolder(folder, ownerId, filename), filename);
-  }
-
-  private async getDevices() {
+  private async readDriDevices(): Promise<string[]> {
     try {
-      return await this.storageRepository.readdir('/dev/dri');
+      return await this.storage.readdir('/dev/dri');
     } catch {
       this.logger.debug('No devices found in /dev/dri.');
       return [];
     }
   }
 
-  private async hasMaliOpenCL() {
+  private async detectMaliOpenCL(): Promise<boolean> {
     try {
-      const [maliIcdStat, maliDeviceStat] = await Promise.all([
-        this.storageRepository.stat('/etc/OpenCL/vendors/mali.icd'),
-        this.storageRepository.stat('/dev/mali0'),
+      const [icdStat, devStat] = await Promise.all([
+        this.storage.stat('/etc/OpenCL/vendors/mali.icd'),
+        this.storage.stat('/dev/mali0'),
       ]);
-      return maliIcdStat.isFile() && maliDeviceStat.isCharacterDevice();
+      return icdStat.isFile() && devStat.isCharacterDevice();
     } catch {
       this.logger.debug('OpenCL not available for transcoding, so RKMPP acceleration will use CPU tonemapping');
       return false;

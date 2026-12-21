@@ -8,7 +8,7 @@ import { setupAssetViewerFixture } from './utils';
  */
 const expectMovedOn = async (page: Page, fromId: string) => {
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('#immich-asset-viewer')).not.toHaveAttribute('data-asset-id', fromId);
+  await expect(page.locator('#frameleaf-asset-viewer')).not.toHaveAttribute('data-asset-id', fromId);
 };
 
 test.describe('arrow keys after touching a video', () => {
@@ -49,7 +49,7 @@ test.describe('arrow keys after touching a video', () => {
 
   test('after the picture is pressed', async ({ page }) => {
     const video = await openVideo(page);
-    await page.locator('#immich-asset-viewer video').click();
+    await page.locator('#frameleaf-asset-viewer video').click();
     await expectMovedOn(page, video.id);
   });
 

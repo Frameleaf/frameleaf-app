@@ -9,19 +9,23 @@ type BoundingBox = {
   y2: number;
 };
 
-export const boundingBoxOverlap = (boxA: BoundingBox, boxB: BoundingBox) => {
-  const overlapX1 = Math.max(boxA.x1, boxB.x1);
-  const overlapY1 = Math.max(boxA.y1, boxB.y1);
-  const overlapX2 = Math.min(boxA.x2, boxB.x2);
-  const overlapY2 = Math.min(boxA.y2, boxB.y2);
+type FaceBounds = Pick<
+  AssetFace,
+  'boundingBoxX1' | 'boundingBoxY1' | 'boundingBoxX2' | 'boundingBoxY2' | 'imageWidth' | 'imageHeight' | 'isVisible'
+>;
 
-  const overlapArea = Math.max(0, overlapX2 - overlapX1) * Math.max(0, overlapY2 - overlapY1);
-  const faceArea = (boxA.x2 - boxA.x1) * (boxA.y2 - boxA.y1);
-  return overlapArea / faceArea;
+const VISIBILITY_OVERLAP_THRESHOLD = 0.5;
+
+export const boundingBoxOverlap = (subject: BoundingBox, clip: BoundingBox): number => {
+  const intersectWidth = Math.max(0, Math.min(subject.x2, clip.x2) - Math.max(subject.x1, clip.x1));
+  const intersectHeight = Math.max(0, Math.min(subject.y2, clip.y2) - Math.max(subject.y1, clip.y1));
+  const subjectArea = (subject.x2 - subject.x1) * (subject.y2 - subject.y1);
+  return (intersectWidth * intersectHeight) / subjectArea;
 };
 
-const scale = (box: BoundingBox, target: ImageDimensions, source?: ImageDimensions) => {
-  const { width: sourceWidth = 1, height: sourceHeight = 1 } = source ?? {};
+const projectBox = (box: BoundingBox, target: ImageDimensions, source?: ImageDimensions): BoundingBox => {
+  const sourceWidth = source?.width ?? 1;
+  const sourceHeight = source?.height ?? 1;
 
   return {
     x1: (box.x1 / sourceWidth) * target.width,
@@ -31,28 +35,42 @@ const scale = (box: BoundingBox, target: ImageDimensions, source?: ImageDimensio
   };
 };
 
-type FaceBox = Pick<
-  AssetFace,
-  'boundingBoxX1' | 'boundingBoxY1' | 'boundingBoxX2' | 'boundingBoxY2' | 'imageWidth' | 'imageHeight' | 'isVisible'
->;
-
-export const checkFaceVisibility = <T extends FaceBox = AssetFace>(
-  faces: T[],
-  originalAssetDimensions: ImageDimensions,
-  crop?: BoundingBox,
-): { visible: T[]; hidden: T[] } => {
+const partitionByCrop = <T extends { isVisible: boolean }, R = T>(
+  items: T[],
+  crop: BoundingBox | undefined,
+  toBox: (item: T) => BoundingBox,
+): { visible: R[]; hidden: R[] } => {
   if (!crop) {
     return {
-      visible: faces.filter((face) => !face.isVisible),
+      visible: items.filter((item) => !item.isVisible) as unknown as R[],
       hidden: [],
     };
   }
 
-  const visible: T[] = [];
-  const hidden: T[] = [];
-  // eslint-disable-next-line unicorn/no-for-each -- Match map/filter traversal of sparse arrays.
-  faces.forEach((face) => {
-    const scaledFace = scale(
+  const visible: R[] = [];
+  const hidden: R[] = [];
+  for (let index = 0; index < items.length; index++) {
+    if (!(index in items)) {
+      continue;
+    }
+    const item = items[index];
+    if (boundingBoxOverlap(toBox(item), crop) >= VISIBILITY_OVERLAP_THRESHOLD) {
+      visible.push(item as unknown as R);
+    } else {
+      hidden.push(item as unknown as R);
+    }
+  }
+
+  return { visible, hidden };
+};
+
+export const checkFaceVisibility = <T extends FaceBounds = AssetFace>(
+  faces: T[],
+  originalAssetDimensions: ImageDimensions,
+  crop?: BoundingBox,
+): { visible: T[]; hidden: T[] } =>
+  partitionByCrop<T, T>(faces, crop, (face) =>
+    projectBox(
       {
         x1: face.boundingBoxX1,
         y1: face.boundingBoxY1,
@@ -61,35 +79,16 @@ export const checkFaceVisibility = <T extends FaceBox = AssetFace>(
       },
       originalAssetDimensions,
       { width: face.imageWidth, height: face.imageHeight },
-    );
-
-    if (boundingBoxOverlap(scaledFace, crop) >= 0.5) {
-      visible.push(face);
-    } else {
-      hidden.push(face);
-    }
-  });
-
-  return { visible, hidden };
-};
+    ),
+  );
 
 export const checkOcrVisibility = (
   ocrs: (AssetOcrResponseDto & { isVisible: boolean })[],
   originalAssetDimensions: ImageDimensions,
   crop?: BoundingBox,
-): { visible: AssetOcrResponseDto[]; hidden: AssetOcrResponseDto[] } => {
-  if (!crop) {
-    return {
-      visible: ocrs.filter((ocr) => !ocr.isVisible),
-      hidden: [],
-    };
-  }
-
-  const visible: AssetOcrResponseDto[] = [];
-  const hidden: AssetOcrResponseDto[] = [];
-  // eslint-disable-next-line unicorn/no-for-each -- Match map/filter traversal of sparse arrays.
-  ocrs.forEach((ocr) => {
-    const ocrBox = scale(
+): { visible: AssetOcrResponseDto[]; hidden: AssetOcrResponseDto[] } =>
+  partitionByCrop<AssetOcrResponseDto & { isVisible: boolean }, AssetOcrResponseDto>(ocrs, crop, (ocr) =>
+    projectBox(
       {
         x1: Math.min(ocr.x1, ocr.x2, ocr.x3, ocr.x4),
         y1: Math.min(ocr.y1, ocr.y2, ocr.y3, ocr.y4),
@@ -97,14 +96,5 @@ export const checkOcrVisibility = (
         y2: Math.max(ocr.y1, ocr.y2, ocr.y3, ocr.y4),
       },
       originalAssetDimensions,
-    );
-
-    if (boundingBoxOverlap(ocrBox, crop) >= 0.5) {
-      visible.push(ocr);
-    } else {
-      hidden.push(ocr);
-    }
-  });
-
-  return { visible, hidden };
-};
+    ),
+  );

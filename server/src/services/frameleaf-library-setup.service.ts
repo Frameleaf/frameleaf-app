@@ -20,7 +20,6 @@ import { DB } from 'src/schema/index.js';
 import { LibraryScanService } from 'src/services/library-scan.service.js';
 import { MediaHealthService } from 'src/services/media-health.service.js';
 import { SystemConfigService } from 'src/services/system-config.service.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { parseScanResult } from 'src/utils/media-health-operation.js';
 import { QUIET_HOURS_NEVER } from 'src/utils/overnight.js';
 import { fromAck } from 'src/utils/sync.js';
@@ -260,7 +259,7 @@ export class FrameleafLibrarySetupService {
       }
       // An imported server that read its settings from a file keeps that file: Manager writes the processing choice
       // into it and passes no FRAMELEAF_MANAGER_ML_ENABLED, so the choice is already applied.
-      if (identity.origin === 'new_import' && ml === undefined && readAliasedEnv('FRAMELEAF_CONFIG_FILE')) {
+      if (identity.origin === 'new_import' && ml === undefined && process.env.FRAMELEAF_CONFIG_FILE) {
         processingChoiceApplied = true;
       }
       const hasAdmin = await this.users.hasAdmin();

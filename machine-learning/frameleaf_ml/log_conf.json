@@ -8,14 +8,10 @@
   },
   "loggers": {
     "gunicorn.error": {
-      "handlers": [
-        "console"
-      ]
+      "handlers": ["console"]
     }
   },
   "root": {
-    "handlers": [
-      "console"
-    ]
+    "handlers": ["console"]
   }
 }

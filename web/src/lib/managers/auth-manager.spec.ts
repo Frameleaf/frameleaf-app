@@ -244,7 +244,7 @@ describe('authManager.load', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     authManager.reset();
-    cookie = vi.spyOn(document, 'cookie', 'get').mockReturnValue('theme=dark; immich_is_authenticated=true');
+    cookie = vi.spyOn(document, 'cookie', 'get').mockReturnValue('theme=dark; frameleaf_is_authenticated=true');
     sdkMock.getMyUser.mockResolvedValue(user as never);
     sdkMock.getMyPreferences.mockResolvedValue(preferences as never);
   });

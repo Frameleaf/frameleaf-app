@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { Link, Section, Text } from 'react-email';
-import { ImmichButton } from 'src/emails/components/button.component.js';
+import { FrameleafButton } from 'src/emails/components/button.component.js';
 import { EmailMessage, useEmailText } from 'src/emails/components/email-locale.js';
 import { invitationFirstLine } from 'src/emails/components/first-line.js';
-import ImmichLayout from 'src/emails/components/immich.layout.js';
+import FrameleafLayout from 'src/emails/components/frameleaf.layout.js';
 import { ItemShareEmailProps } from 'src/repositories/email.repository.js';
 
 /**
@@ -25,7 +25,7 @@ export const ItemShareEmail = ({
   const greeting = invitationFirstLine(firstLine, { recipientName, senderName });
 
   return (
-    <ImmichLayout
+    <FrameleafLayout
       baseUrl={baseUrl}
       showBranding={showBranding}
       preview={t(count === 1 ? 'item_share_preview_one' : 'item_share_preview_many', { senderName, count })}
@@ -43,7 +43,7 @@ export const ItemShareEmail = ({
       {link ? (
         <>
           <Section className="flex justify-center my-6">
-            <ImmichButton href={link}>{t('view_shared_items')}</ImmichButton>
+            <FrameleafButton href={link}>{t('view_shared_items')}</FrameleafButton>
           </Section>
 
           <Text className="text-xs">
@@ -55,7 +55,7 @@ export const ItemShareEmail = ({
       ) : (
         <Text>{t('no_link_item_share')}</Text>
       )}
-    </ImmichLayout>
+    </FrameleafLayout>
   );
 };
 

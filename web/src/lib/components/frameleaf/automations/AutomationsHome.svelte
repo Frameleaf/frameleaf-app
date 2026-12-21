@@ -225,7 +225,7 @@
         : { ...emptyDraft(), name: workflowName || null };
       if (workflowAlbum) {
         draft.steps.push({
-          method: 'immich-plugin-core#assetAddToAlbums',
+          method: 'frameleaf-plugin-core#assetAddToAlbums',
           config: { albumIds: [workflowAlbum] },
           enabled: true,
           extra: {},

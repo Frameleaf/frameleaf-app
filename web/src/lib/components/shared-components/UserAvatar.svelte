@@ -4,10 +4,10 @@
 
 <script lang="ts">
   import { getProfileImageUrl } from '$lib/utils';
-  import { type UserAvatarColor } from '@frameleaf/sdk';
+  import type { UserAvatarColor } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
-  interface User {
+  interface AvatarUser {
     id: string;
     name: string;
     email: string;
@@ -17,18 +17,15 @@
   }
 
   interface Props {
-    user: User;
+    user: AvatarUser;
     size?: Size;
     noTitle?: boolean;
     label?: string | undefined;
   }
 
-  let { user, size = 'full', noTitle = false, label = undefined }: Props = $props();
+  const { user, size = 'full', noTitle = false, label = undefined }: Props = $props();
 
-  let img: HTMLImageElement | undefined = $state();
-  let showFallback = $state(true);
-
-  const colorClasses: Record<UserAvatarColor, string> = {
+  const TONE_MAP: Record<UserAvatarColor, string> = {
     primary: 'bg-primary text-light dark:text-light',
     pink: 'bg-pink-400 text-light dark:text-dark',
     red: 'bg-red-500 text-light dark:text-dark',
@@ -41,9 +38,8 @@
     amber: 'bg-amber-600 text-light dark:text-dark',
   };
 
-  const sizeClasses: Record<Size, string> = {
+  const DIMENSION_MAP: Record<Size, string> = {
     full: 'w-full h-full',
-    // The prototype's 18px face in avatar stacks (AlbumCard.jsx AvatarStack size 18).
     xs: 'w-4.5 h-4.5',
     sm: 'w-7 h-7',
     md: 'w-10 h-10',
@@ -53,62 +49,71 @@
     xxxl: 'w-28 h-28',
   };
 
+  const INITIAL_TEXT_MAP: Partial<Record<Size, string>> = {
+    xs: 'text-[0.625rem]',
+    sm: 'text-xs',
+    lg: 'text-lg',
+    xl: 'text-xl',
+    xxl: 'text-2xl',
+    xxxl: 'text-3xl',
+  };
+
+  let photoEl = $state<HTMLImageElement | undefined>();
+  let useInitialFallback = $state(true);
+
+  const photoUrl = $derived(user.profileImagePath ? getProfileImageUrl(user) : undefined);
+  const avatarToneClass = $derived(TONE_MAP[user.avatarColor]);
+  const figureSizeClass = $derived(DIMENSION_MAP[size]);
+  const initialSizeClass = $derived(INITIAL_TEXT_MAP[size] ?? '');
+  const resolvedLabel = $derived(label ?? (user.email ? `${user.name} (${user.email})` : user.name));
+  const initialLetter = $derived(user.name[0] || '');
+
   $effect(() => {
-    const image = img;
-    const source = user.profileImagePath ? getProfileImageUrl(user) : undefined;
-    showFallback = true;
-    if (!image || !source) {
+    const img = photoEl;
+    const src = photoUrl;
+    useInitialFallback = true;
+
+    if (!img || !src) {
       return;
     }
-    let active = true;
-    void image
+
+    let current = true;
+    void img
       .decode()
       .then(() => {
-        if (active) {
-          showFallback = false;
+        if (current) {
+          useInitialFallback = false;
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        // Retain fallback tile when the profile image fails to decode.
+      });
+
     return () => {
-      active = false;
+      current = false;
     };
   });
-
-  let colorClass = $derived(colorClasses[user.avatarColor]);
-  let sizeClass = $derived(sizeClasses[size]);
-  // FL-1743: another person who shares an album or a space comes without an address
-  let title = $derived(label ?? (user.email ? `${user.name} (${user.email})` : user.name));
 </script>
 
-<!--
-  The figure is only the squircle (app.css masks it) and carries no colour or border of its own. A
-  square border under that mask shows as four slivers at the sides, and a tile colour painted
-  behind the photo shows at the photo's edge at fractional pixel ratios, so the colour belongs to
-  the fallback tile alone and is gone once the photo is up.
--->
-<figure class="{sizeClass} fl-squircle overflow-hidden shadow-md" title={noTitle ? undefined : title}>
-  {#if user.profileImagePath}
+<figure class={[figureSizeClass, 'fl-squircle overflow-hidden shadow-md']} title={noTitle ? undefined : resolvedLabel}>
+  {#if photoUrl}
     <img
-      bind:this={img}
-      src={getProfileImageUrl(user)}
-      alt={$t('profile_image_of_user', { values: { user: title } })}
-      class="size-full object-cover"
-      class:hidden={showFallback}
+      bind:this={photoEl}
+      src={photoUrl}
+      alt={$t('profile_image_of_user', { values: { user: resolvedLabel } })}
+      class={['size-full object-cover', useInitialFallback && 'hidden']}
       draggable="false"
     />
   {/if}
-  {#if showFallback}
+  {#if useInitialFallback}
     <span
-      class="{colorClass} flex size-full items-center justify-center font-medium uppercase select-none {size === 'xs'
-        ? 'text-[0.625rem]'
-        : ''}"
-      class:text-xs={size === 'sm'}
-      class:text-lg={size === 'lg'}
-      class:text-xl={size === 'xl'}
-      class:text-2xl={size === 'xxl'}
-      class:text-3xl={size === 'xxxl'}
+      class={[
+        avatarToneClass,
+        initialSizeClass,
+        'flex size-full items-center justify-center font-medium uppercase select-none',
+      ]}
     >
-      {user.name[0] || ''}
+      {initialLetter}
     </span>
   {/if}
 </figure>

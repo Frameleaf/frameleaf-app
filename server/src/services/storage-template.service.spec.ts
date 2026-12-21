@@ -4,25 +4,47 @@ import { Stats, constants } from 'node:fs';
 import type { PendingAssetMove } from 'src/repositories/move.repository.js';
 import { SystemConfig, defaults } from 'src/dtos/config.dto.js';
 import { AssetFileType, AssetPathType, AssetType, JobName, JobStatus, QueueName } from 'src/enum.js';
-import { StorageTemplateService } from 'src/services/storage-template.service.js';
-import { AlbumFactory } from 'test/factories/album.factory.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { UserFactory } from 'test/factories/user.factory.js';
-import { userStub } from 'test/fixtures/user.stub.js';
-import { getForAlbum, getForStorageTemplate } from 'test/mappers.js';
+import { StorageTemplateService as StorageTemplateSvc } from 'src/services/storage-template.service.js';
+import * as albumFactoryMod from 'test/factories/album.factory.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as userFactoryMod from 'test/factories/user.factory.js';
+import * as userFixtureMod from 'test/fixtures/user.stub.js';
+import * as mappersMod from 'test/mappers.js';
 import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
-const motionAsset = AssetFactory.from({ type: AssetType.Video }).exif().build();
-const stillAsset = AssetFactory.from({ livePhotoVideoId: motionAsset.id }).exif().build();
+const { AlbumFactory } = albumFactoryMod;
+const { AssetFactory } = assetFactoryMod;
+const { UserFactory } = userFactoryMod;
+const { userStub } = userFixtureMod;
+const { getForAlbum, getForStorageTemplate } = mappersMod;
 
-describe(StorageTemplateService.name, () => {
-  let sut: StorageTemplateService;
-  let mocks: ServiceMocks;
+const makeAlbumWithExif = () =>
+  AlbumFactory.from()
+    .asset({}, (builder) => builder.exif())
+    .build();
+const makeExifAsset = (
+  overrides?: Parameters<typeof AssetFactory.from>[0],
+  exif?: Parameters<ReturnType<typeof AssetFactory.from>['exif']>[0],
+) => AssetFactory.from(overrides).exif(exif).build();
+const makeOwnedExifAsset = (
+  owner: ReturnType<typeof UserFactory.create>,
+  overrides?: Parameters<typeof AssetFactory.from>[0],
+  exif?: Parameters<ReturnType<typeof AssetFactory.from>['exif']>[0],
+) => AssetFactory.from(overrides).owner(owner).exif(exif).build();
+const sampleCaptureDate = new Date('2022-06-19T23:41:36.910Z');
 
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
+const sharedMotionClip = AssetFactory.from({ type: AssetType.Video }).exif().build();
+const sharedStillPhoto = AssetFactory.from({ livePhotoVideoId: sharedMotionClip.id }).exif().build();
 
+describe('StorageTemplateService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: StorageTemplateSvc, mocks: ServiceMocks;
+  let service: StorageTemplateSvc, deps: ServiceMocks;
+
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
   /**
    * The originals whose move committed (FL-179): the rename and the new path are one unit in
    * `AssetRepository.moveFile`, whose mock runs the rename as the repository does.
@@ -38,14 +60,22 @@ describe(StorageTemplateService.name, () => {
     return moved;
   };
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(StorageTemplateService));
-
-    mocks.systemMetadata.get.mockResolvedValue({ storageTemplate: { enabled: true } });
-
-    sut.onConfigInit({ newConfig: defaults });
-  });
-
+  const applyTemplate = (template: string) => {
+    const nextConfig = structuredClone(defaults);
+    nextConfig.storageTemplate.template = template;
+    sut.onConfigInit({ newConfig: nextConfig });
+  };
+  function stubMoveRow(entityId: string, oldPath: string, newPath: string, id = '123') {
+    return { id, entityId, pathType: AssetPathType.Original, oldPath, newPath };
+  }
+  const initHarness = () => {
+    const harness = newTestService(StorageTemplateSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+    deps.systemMetadata.get.mockResolvedValue({ storageTemplate: { enabled: true } });
+    service.onConfigInit({ newConfig: defaults });
+  };
+  beforeEach(initHarness);
   describe('storage migration (FL-349)', () => {
     const counts = { active: 0, completed: 3, failed: 0, delayed: 0, waiting: 0, paused: 0 };
 
@@ -96,72 +126,70 @@ describe(StorageTemplateService.name, () => {
     });
   });
 
-  describe('onConfigValidate', () => {
-    it('should allow valid templates', () => {
-      expect(() =>
-        sut.onConfigValidate({
-          newConfig: {
-            storageTemplate: {
-              template:
-                '{{y}}{{M}}{{W}}{{d}}{{h}}{{m}}{{s}}{{filename}}{{ext}}{{filetype}}{{filetypefull}}{{assetId}}{{#if album}}{{album}}{{else}}other{{/if}}',
-            },
-          } as SystemConfig,
-          oldConfig: {} as SystemConfig,
-        }),
-      ).not.toThrow();
-    });
+  describe('template validation and option catalog', suiteBlock_3);
+  function suiteBlock_3() {
+    const emptyPrior = {} as SystemConfig;
 
-    it('should fail for an invalid template', () => {
-      expect(() =>
-        sut.onConfigValidate({
-          newConfig: {
-            storageTemplate: {
-              template: '{{foo}}',
-            },
-          } as SystemConfig,
-          oldConfig: {} as SystemConfig,
-        }),
-      ).toThrow(/Invalid storage template.*/);
-    });
-  });
+    it('accepts templates referencing supported datetime, file, and album variables', specCase_4);
+    function specCase_4() {
+      const validTemplate =
+        '{{y}}{{M}}{{W}}{{d}}{{h}}{{m}}{{s}}{{filename}}{{ext}}{{filetype}}{{filetypefull}}{{assetId}}{{#if album}}{{album}}{{else}}other{{/if}}';
+      const validateValid = () =>
+        service.onConfigValidate({
+          newConfig: { storageTemplate: { template: validTemplate } } as SystemConfig,
+          oldConfig: emptyPrior,
+        });
+      expect(validateValid).not.toThrow();
+    }
+    it('rejects templates referencing unknown variables', specCase_5);
+    function specCase_5() {
+      const validateBad = () =>
+        service.onConfigValidate({
+          newConfig: { storageTemplate: { template: '{{foo}}' } } as SystemConfig,
+          oldConfig: emptyPrior,
+        });
+      expect(validateBad).toThrow(/Invalid storage template.*/);
+    }
+    it('returns the full set of datetime token options and presets', specCase_6);
+    function specCase_6() {
+      const presets = [
+        '{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}',
+        '{{y}}/{{MM}}-{{dd}}/{{filename}}',
+        '{{y}}/{{MMMM}}-{{dd}}/{{filename}}',
+        '{{y}}/{{MM}}/{{filename}}',
+        '{{y}}/{{#if album}}{{album}}{{else}}Other/{{MM}}{{/if}}/{{filename}}',
+        '{{#if album}}{{album-startDate-y}}/{{album}}{{else}}{{y}}/Other/{{MM}}{{/if}}/{{filename}}',
+        '{{y}}/{{MMM}}/{{filename}}',
+        '{{y}}/{{MMMM}}/{{filename}}',
+        '{{y}}/{{MM}}/{{dd}}/{{filename}}',
+        '{{y}}/{{MMMM}}/{{dd}}/{{filename}}',
+        '{{y}}/{{y}}-{{MM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}',
+        '{{y}}-{{MM}}-{{dd}}/{{filename}}',
+        '{{y}}-{{MMM}}-{{dd}}/{{filename}}',
+        '{{y}}-{{MMMM}}-{{dd}}/{{filename}}',
+        '{{y}}/{{y}}-{{MM}}/{{filename}}',
+        '{{y}}/{{y}}-{{WW}}/{{filename}}',
+        '{{y}}/{{y}}-{{MM}}-{{dd}}/{{assetId}}',
+        '{{y}}/{{y}}-{{MM}}/{{assetId}}',
+        '{{y}}/{{y}}-{{WW}}/{{assetId}}',
+        '{{album}}/{{filename}}',
+        '{{make}}/{{model}}/{{lensModel}}/{{filename}}',
+      ];
 
-  describe('getStorageTemplateOptions', () => {
-    it('should send back the datetime variables', () => {
-      expect(sut.getStorageTemplateOptions()).toEqual({
-        dayOptions: ['d', 'dd'],
-        hourOptions: ['h', 'hh', 'H', 'HH'],
-        minuteOptions: ['m', 'mm'],
-        monthOptions: ['M', 'MM', 'MMM', 'MMMM'],
-        presetOptions: [
-          '{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}',
-          '{{y}}/{{MM}}-{{dd}}/{{filename}}',
-          '{{y}}/{{MMMM}}-{{dd}}/{{filename}}',
-          '{{y}}/{{MM}}/{{filename}}',
-          '{{y}}/{{#if album}}{{album}}{{else}}Other/{{MM}}{{/if}}/{{filename}}',
-          '{{#if album}}{{album-startDate-y}}/{{album}}{{else}}{{y}}/Other/{{MM}}{{/if}}/{{filename}}',
-          '{{y}}/{{MMM}}/{{filename}}',
-          '{{y}}/{{MMMM}}/{{filename}}',
-          '{{y}}/{{MM}}/{{dd}}/{{filename}}',
-          '{{y}}/{{MMMM}}/{{dd}}/{{filename}}',
-          '{{y}}/{{y}}-{{MM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}',
-          '{{y}}-{{MM}}-{{dd}}/{{filename}}',
-          '{{y}}-{{MMM}}-{{dd}}/{{filename}}',
-          '{{y}}-{{MMMM}}-{{dd}}/{{filename}}',
-          '{{y}}/{{y}}-{{MM}}/{{filename}}',
-          '{{y}}/{{y}}-{{WW}}/{{filename}}',
-          '{{y}}/{{y}}-{{MM}}-{{dd}}/{{assetId}}',
-          '{{y}}/{{y}}-{{MM}}/{{assetId}}',
-          '{{y}}/{{y}}-{{WW}}/{{assetId}}',
-          '{{album}}/{{filename}}',
-          '{{make}}/{{model}}/{{lensModel}}/{{filename}}',
-        ],
-        secondOptions: ['s', 'ss', 'SSS'],
-        weekOptions: ['W', 'WW'],
-        yearOptions: ['y', 'yy'],
-      });
-    });
-  });
-
+      const catalog = service.getStorageTemplateOptions();
+      const expectedCatalog = {
+        dayOptions: 'd dd'.split(' '),
+        hourOptions: 'h hh H HH'.split(' '),
+        minuteOptions: 'm mm'.split(' '),
+        monthOptions: 'M MM MMM MMMM'.split(' '),
+        presetOptions: presets,
+        secondOptions: 's ss SSS'.split(' '),
+        weekOptions: 'W WW'.split(' '),
+        yearOptions: 'y yy'.split(' '),
+      };
+      expect(catalog).toEqual(expectedCatalog);
+    }
+  }
   describe('onAssetMetadataExtracted', () => {
     it('queues the move while the template is on', async () => {
       await sut.onAssetMetadataExtracted({ source: 'upload', assetId: 'asset-1' } as never);
@@ -187,7 +215,8 @@ describe(StorageTemplateService.name, () => {
     });
   });
 
-  describe('handleMigrationSingle', () => {
+  describe('single-asset template migration', suiteBlock_7);
+  function suiteBlock_7() {
     it.each(['../owner-sibling/{{filename}}', '../owner'])(
       'refuses destination outside its library: %s',
       async (template) => {
@@ -217,21 +246,20 @@ describe(StorageTemplateService.name, () => {
       expect(mocks.storage.link).not.toHaveBeenCalled();
     });
 
-    it('should skip when storage template is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ storageTemplate: { enabled: false } });
-
-      await expect(sut.handleMigrationSingle({ id: testAsset.id })).resolves.toBe(JobStatus.Skipped);
-
-      expect(mocks.asset.getByIds).not.toHaveBeenCalled();
-      expect(mocks.storage.checkFileExists).not.toHaveBeenCalled();
-      expect(mocks.storage.link).not.toHaveBeenCalled();
-      expect(mocks.storage.copyFile).not.toHaveBeenCalled();
+    it('skips migration immediately when storage templates are disabled', specCase_8);
+    async function specCase_8() {
+      deps.systemMetadata.get.mockResolvedValue({ storageTemplate: { enabled: false } });
+      const status = await service.handleMigrationSingle({ id: testAsset.id });
+      expect(status).toBe(JobStatus.Skipped);
+      expect(deps.asset.getByIds).not.toHaveBeenCalled();
+      expect(deps.storage.checkFileExists).not.toHaveBeenCalled();
+      expect(deps.storage.link).not.toHaveBeenCalled();
+      expect(deps.storage.copyFile).not.toHaveBeenCalled();
       expect(await movedOriginals()).toEqual([]);
-      expect(mocks.move.create).not.toHaveBeenCalled();
-      expect(mocks.move.update).not.toHaveBeenCalled();
-      expect(mocks.storage.stat).not.toHaveBeenCalled();
-    });
-
+      expect(deps.move.create).not.toHaveBeenCalled();
+      expect(deps.move.update).not.toHaveBeenCalled();
+      expect(deps.storage.stat).not.toHaveBeenCalled();
+    }
     it('moves nothing for a primary deleted while its move was queued (Review Focus 2)', async () => {
       mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(void 0);
 
@@ -322,721 +350,437 @@ describe(StorageTemplateService.name, () => {
       });
     });
 
-    it('should migrate single moving picture', async () => {
-      const motionAsset = AssetFactory.from({
-        type: AssetType.Video,
+    it('moves both still image and paired Live Photo motion video', specCase_9);
+    async function specCase_9() {
+      const taken = new Date('2022-06-19T23:41:36.910Z');
+      const motion = AssetFactory.from({ type: AssetType.Video, fileCreatedAt: taken }).exif().build();
+      const still = AssetFactory.from({ livePhotoVideoId: motion.id, fileCreatedAt: taken }).exif().build();
 
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-      const stillAsset = AssetFactory.from({
-        livePhotoVideoId: motionAsset.id,
+      const destMotion = `/data/library/${motion.ownerId}/2022/2022-06-19/${still.originalFileName.slice(0, -4)}.mp4`;
+      const destStill = `/data/library/${still.ownerId}/2022/2022-06-19/${still.originalFileName}`;
 
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
+      deps.user.get.mockResolvedValue(userStub.user1);
+      deps.assetJob.getForStorageTemplateJob
+        .mockResolvedValueOnce(getForStorageTemplate(still))
+        .mockResolvedValueOnce(getForStorageTemplate(motion));
+      deps.move.create
+        .mockResolvedValueOnce(stubMoveRow(still.id, still.originalPath, destStill, '123'))
+        .mockResolvedValueOnce(stubMoveRow(motion.id, motion.originalPath, destMotion, '124'));
 
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      const newMotionPicturePath = `/data/library/${motionAsset.ownerId}/2022/2022-06-19/${stillAsset.originalFileName.slice(0, -4)}.mp4`;
-      const newStillPicturePath = `/data/library/${stillAsset.ownerId}/2022/2022-06-19/${stillAsset.originalFileName}`;
+      const status = await service.handleMigrationSingle({ id: still.id });
+      expect(status).toBe(JobStatus.Success);
+      expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(2);
+      expect(await movedOriginals()).toContainEqual({ id: still.id, originalPath: destStill });
+      expect(await movedOriginals()).toContainEqual({ id: motion.id, originalPath: destMotion });
+    }
+    it('moves paired Live Photo video into the still photo album folder', specCase_10);
+    async function specCase_10() {
+      const taken = new Date('2022-06-19T23:41:36.910Z');
+      const motion = makeExifAsset({ type: AssetType.Video, fileCreatedAt: taken });
+      const still = makeExifAsset({ livePhotoVideoId: motion.id, fileCreatedAt: taken });
+      const targetAlbum = makeAlbumWithExif();
+      applyTemplate('{{y}}/{{#if album}}{{album}}{{else}}other/{{MM}}{{/if}}/{{filename}}');
 
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(stillAsset));
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(motionAsset));
+      const destMotion = `/data/library/${motion.ownerId}/2022/${targetAlbum.albumName}/${still.originalFileName.slice(0, -4)}.mp4`;
+      const destStill = `/data/library/${still.ownerId}/2022/${targetAlbum.albumName}/${still.originalFileName}`;
 
-      mocks.move.create.mockResolvedValueOnce({
-        id: '123',
-        entityId: stillAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: stillAsset.originalPath,
-        newPath: newStillPicturePath,
-      });
+      deps.user.get.mockResolvedValue(userStub.user1);
+      deps.assetJob.getForStorageTemplateJob
+        .mockResolvedValueOnce(getForStorageTemplate(still))
+        .mockResolvedValueOnce(getForStorageTemplate(motion));
+      deps.album.getByAssetId.mockResolvedValue([getForAlbum(targetAlbum)]);
+      deps.move.create
+        .mockResolvedValueOnce(stubMoveRow(still.id, still.originalPath, destStill, '123'))
+        .mockResolvedValueOnce(stubMoveRow(motion.id, motion.originalPath, destMotion, '124'));
 
-      mocks.move.create.mockResolvedValueOnce({
-        id: '124',
-        entityId: motionAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: motionAsset.originalPath,
-        newPath: newMotionPicturePath,
-      });
+      const status = await service.handleMigrationSingle({ id: still.id });
+      expect(status).toBe(JobStatus.Success);
+      expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(2);
+      expect(deps.album.getByAssetId).toHaveBeenCalledWith(still.ownerId, still.id);
+      expect(await movedOriginals()).toContainEqual({ id: still.id, originalPath: destStill });
+      expect(await movedOriginals()).toContainEqual({ id: motion.id, originalPath: destMotion });
+    }
+    it('renders the Handlebars #if album branch when an asset belongs to an album', specCase_11);
+    async function specCase_11() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner);
+      const targetAlbum = makeAlbumWithExif();
+      applyTemplate('{{y}}/{{#if album}}{{album}}{{else}}other/{{MM}}{{/if}}/{{filename}}');
 
-      await expect(sut.handleMigrationSingle({ id: stillAsset.id })).resolves.toBe(JobStatus.Success);
+      deps.user.get.mockResolvedValue(owner);
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(item));
+      deps.album.getByAssetId.mockResolvedValueOnce([getForAlbum(targetAlbum)]);
 
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(2);
-      expect(await movedOriginals()).toContainEqual({ id: stillAsset.id, originalPath: newStillPicturePath });
-      expect(await movedOriginals()).toContainEqual({ id: motionAsset.id, originalPath: newMotionPicturePath });
-    });
-
-    it('should migrate live photo motion video alongside the still image using album in path', async () => {
-      const motionAsset = AssetFactory.from({
-        type: AssetType.Video,
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-      const stillAsset = AssetFactory.from({
-        livePhotoVideoId: motionAsset.id,
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-
-      const album = AlbumFactory.from()
-        .asset({}, (builder) => builder.exif())
-        .build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template = '{{y}}/{{#if album}}{{album}}{{else}}other/{{MM}}{{/if}}/{{filename}}';
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.user.get.mockResolvedValue(userStub.user1);
-
-      const newMotionPicturePath = `/data/library/${motionAsset.ownerId}/2022/${album.albumName}/${stillAsset.originalFileName.slice(0, -4)}.mp4`;
-      const newStillPicturePath = `/data/library/${stillAsset.ownerId}/2022/${album.albumName}/${stillAsset.originalFileName}`;
-
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(stillAsset));
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(motionAsset));
-      mocks.album.getByAssetId.mockResolvedValue([getForAlbum(album)]);
-
-      mocks.move.create.mockResolvedValueOnce({
-        id: '123',
-        entityId: stillAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: stillAsset.originalPath,
-        newPath: newStillPicturePath,
-      });
-
-      mocks.move.create.mockResolvedValueOnce({
-        id: '124',
-        entityId: motionAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: motionAsset.originalPath,
-        newPath: newMotionPicturePath,
-      });
-
-      await expect(sut.handleMigrationSingle({ id: stillAsset.id })).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(2);
-      expect(mocks.album.getByAssetId).toHaveBeenCalledWith(stillAsset.ownerId, stillAsset.id);
-      expect(await movedOriginals()).toContainEqual({ id: stillAsset.id, originalPath: newStillPicturePath });
-      expect(await movedOriginals()).toContainEqual({ id: motionAsset.id, originalPath: newMotionPicturePath });
-    });
-
-    it('should use handlebar if condition for album', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from().owner(user).exif().build();
-      const album = AlbumFactory.from()
-        .asset({}, (builder) => builder.exif())
-        .build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template = '{{y}}/{{#if album}}{{album}}{{else}}other/{{MM}}{{/if}}/{{filename}}';
-
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(asset));
-      mocks.album.getByAssetId.mockResolvedValueOnce([getForAlbum(album)]);
-
-      expect(await sut.handleMigrationSingle({ id: asset.id })).toBe(JobStatus.Success);
-
-      expect(mocks.move.create).toHaveBeenCalledWith({
-        entityId: asset.id,
-        newPath: expect.stringContaining(
-          `/data/library/${user.id}/${asset.fileCreatedAt.getFullYear()}/${album.albumName}/${asset.originalFileName}`,
-        ),
-        oldPath: asset.originalPath,
-        pathType: AssetPathType.Original,
-      });
-    });
-
-    it('should use handlebar else condition for album', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from().owner(user).exif().build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template = '{{y}}/{{#if album}}{{album}}{{else}}other//{{MM}}{{/if}}/{{filename}}';
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(asset));
-
-      expect(await sut.handleMigrationSingle({ id: asset.id })).toBe(JobStatus.Success);
-
-      const month = (asset.fileCreatedAt.getMonth() + 1).toString().padStart(2, '0');
-      expect(mocks.move.create).toHaveBeenCalledWith({
-        entityId: asset.id,
-        newPath: expect.stringContaining(
-          `/data/library/${user.id}/${asset.fileCreatedAt.getFullYear()}/other/${month}/${asset.originalFileName}`,
-        ),
-        oldPath: asset.originalPath,
-        pathType: AssetPathType.Original,
-      });
-    });
-
-    it('should handle album startDate', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from().owner(user).exif().build();
-      const album = AlbumFactory.from()
-        .asset({}, (builder) => builder.exif())
-        .build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template =
-        '{{#if album}}{{album-startDate-y}}/{{album-startDate-MM}} - {{album}}{{else}}{{y}}/{{MM}}/{{/if}}/{{filename}}';
-
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(asset));
-      mocks.album.getByAssetId.mockResolvedValueOnce([getForAlbum(album)]);
-      mocks.album.getMetadataForIds.mockResolvedValueOnce([
-        {
-          startDate: asset.fileCreatedAt,
-          endDate: asset.fileCreatedAt,
-          albumId: album.id,
-          assetCount: 1,
-          lastModifiedAssetTimestamp: null,
-        },
-      ]);
-
-      const parse = vi.spyOn(DateTime, 'fromJSDate');
-      try {
-        expect(await sut.handleMigrationSingle({ id: asset.id })).toBe(JobStatus.Success);
-        expect(parse.mock.calls.filter(([date]) => date === asset.fileCreatedAt)).toHaveLength(3);
-      } finally {
-        parse.mockRestore();
-      }
-
-      const month = (asset.fileCreatedAt.getMonth() + 1).toString().padStart(2, '0');
-      expect(mocks.move.create).toHaveBeenCalledWith({
-        entityId: asset.id,
-        newPath: expect.stringContaining(
-          `/data/library/${user.id}/${asset.fileCreatedAt.getFullYear()}/${month} - ${album.albumName}/${asset.originalFileName}`,
-        ),
-        oldPath: asset.originalPath,
-        pathType: AssetPathType.Original,
-      });
-    });
-
-    it('should handle else condition from album startDate', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from().owner(user).exif().build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template =
-        '{{#if album}}{{album-startDate-y}}/{{album-startDate-MM}} - {{album}}{{else}}{{y}}/{{MM}}/{{/if}}/{{filename}}';
-
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(asset));
-
-      expect(await sut.handleMigrationSingle({ id: asset.id })).toBe(JobStatus.Success);
-
-      const month = (asset.fileCreatedAt.getMonth() + 1).toString().padStart(2, '0');
-      expect(mocks.move.create).toHaveBeenCalledWith({
-        entityId: asset.id,
-        newPath: `/data/library/${user.id}/${asset.fileCreatedAt.getFullYear()}/${month}/${asset.originalFileName}`,
-        oldPath: asset.originalPath,
-        pathType: AssetPathType.Original,
-      });
-    });
-
-    it('should file a photo with no album when album date tokens sit outside an album condition', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from().owner(user).exif().build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template = '{{y}}/{{album-startDate-y}}/{{filename}}';
-
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(asset));
-
-      expect(await sut.handleMigrationSingle({ id: asset.id })).toBe(JobStatus.Success);
-      expect(mocks.move.create).toHaveBeenCalledWith({
-        entityId: asset.id,
-        newPath: `/data/library/${user.id}/${asset.fileCreatedAt.getFullYear()}/${asset.originalFileName}`,
-        oldPath: asset.originalPath,
-        pathType: AssetPathType.Original,
-      });
-    });
-
-    it('should render storage datetime tokens in server timezone to preserve chronological filename ordering across time zones', async () => {
-      const user = UserFactory.create();
-      const assetBerlin = AssetFactory.from({
-        fileCreatedAt: new Date('2025-12-02T14:00:00.000Z'),
-        originalFileName: 'A.jpg',
-      })
-        .owner(user)
-        .exif({ timeZone: 'Europe/Berlin' })
-        .build();
-      const assetLondon = AssetFactory.from({
-        fileCreatedAt: new Date('2025-12-02T14:55:00.000Z'),
-        originalFileName: 'B.jpg',
-      })
-        .owner(user)
-        .exif({ timeZone: 'Europe/London' })
-        .build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template = '{{y}}{{MM}}{{dd}}_{{HH}}{{mm}}{{ss}}/{{filename}}';
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(assetBerlin));
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(assetLondon));
-
-      await expect(sut.handleMigrationSingle({ id: assetBerlin.id })).resolves.toBe(JobStatus.Success);
-      await expect(sut.handleMigrationSingle({ id: assetLondon.id })).resolves.toBe(JobStatus.Success);
-
-      const formatStorageDateTime = (date: Date) => {
-        const year = date.getFullYear().toString();
-        const month = (date.getMonth() + 1).toString().padStart(2, '0');
-        const day = date.getDate().toString().padStart(2, '0');
-        const hour = date.getHours().toString().padStart(2, '0');
-        const minute = date.getMinutes().toString().padStart(2, '0');
-        const second = date.getSeconds().toString().padStart(2, '0');
-        return `${year}${month}${day}_${hour}${minute}${second}`;
+      expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
+      const expectedSubpath = `/data/library/${owner.id}/${item.fileCreatedAt.getFullYear()}/${targetAlbum.albumName}/${item.originalFileName}`;
+      const expectedMove = {
+        entityId: item.id,
+        newPath: expect.stringContaining(expectedSubpath),
+        oldPath: item.originalPath,
+        pathType: AssetPathType.Original as AssetPathType,
       };
-
-      expect(mocks.move.create).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          entityId: assetBerlin.id,
-          newPath: `/data/library/${user.id}/${formatStorageDateTime(assetBerlin.fileCreatedAt)}/A.jpg`,
-        }),
+      expect(deps.move.create).toHaveBeenCalledWith(expectedMove);
+    }
+    it('renders the Handlebars else branch when an asset has no album', specCase_12);
+    async function specCase_12() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner);
+      applyTemplate('{{y}}/{{#if album}}{{album}}{{else}}other//{{MM}}{{/if}}/{{filename}}');
+      deps.user.get.mockResolvedValue(owner);
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(item));
+      expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
+      const paddedMonth = String(item.fileCreatedAt.getMonth() + 1).padStart(2, '0');
+      const expectedSubpath = `/data/library/${owner.id}/${item.fileCreatedAt.getFullYear()}/other/${paddedMonth}/${item.originalFileName}`;
+      const expectedMove = {
+        entityId: item.id,
+        newPath: expect.stringContaining(expectedSubpath),
+        oldPath: item.originalPath,
+        pathType: AssetPathType.Original as AssetPathType,
+      };
+      expect(deps.move.create).toHaveBeenCalledWith(expectedMove);
+    }
+    it('resolves album-startDate tokens when an asset belongs to an album', specCase_13);
+    async function specCase_13() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner);
+      const targetAlbum = makeAlbumWithExif();
+      applyTemplate(
+        '{{#if album}}{{album-startDate-y}}/{{album-startDate-MM}} - {{album}}{{else}}{{y}}/{{MM}}/{{/if}}/{{filename}}',
       );
-      expect(mocks.move.create).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          entityId: assetLondon.id,
-          newPath: `/data/library/${user.id}/${formatStorageDateTime(assetLondon.fileCreatedAt)}/B.jpg`,
-        }),
-      );
-    });
+      deps.user.get.mockResolvedValue(owner);
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(item));
+      deps.album.getByAssetId.mockResolvedValueOnce([getForAlbum(targetAlbum)]);
+      const albumMeta = {
+        albumId: targetAlbum.id,
+        assetCount: 1,
+        endDate: item.fileCreatedAt,
+        lastModifiedAssetTimestamp: null,
+        startDate: item.fileCreatedAt,
+      };
+      deps.album.getMetadataForIds.mockResolvedValueOnce([albumMeta]);
+      const fromJsDateSpy = vi.spyOn(DateTime, 'fromJSDate');
+      try {
+        expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
+        expect(fromJsDateSpy.mock.calls.filter(([date]) => date === item.fileCreatedAt)).toHaveLength(3);
+      } finally {
+        fromJsDateSpy.mockRestore();
+      }
+      const paddedMonth = String(item.fileCreatedAt.getMonth() + 1).padStart(2, '0');
+      const expectedSubpath = `/data/library/${owner.id}/${item.fileCreatedAt.getFullYear()}/${paddedMonth} - ${targetAlbum.albumName}/${item.originalFileName}`;
+      const recordedMove = deps.move.create.mock.calls[0][0];
+      expect(recordedMove.entityId).toBe(item.id);
+      expect(recordedMove.newPath).toContain(expectedSubpath);
+      expect(recordedMove.oldPath).toBe(item.originalPath);
+      expect(recordedMove.pathType).toBe(AssetPathType.Original);
+    }
+    it('falls back to the else branch of album-startDate templates when no album matches', specCase_14);
+    async function specCase_14() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner);
+      const branchA = '{{album-startDate-y}}/{{album-startDate-MM}} - {{album}}';
+      applyTemplate(`{{#if album}}${branchA}{{else}}{{y}}/{{MM}}/{{/if}}/{{filename}}`);
+      deps.user.get.mockResolvedValue(owner);
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(item));
+      expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
+      const paddedMonth = String(item.fileCreatedAt.getMonth() + 1).padStart(2, '0');
+      const expectedPath = `/data/library/${owner.id}/${item.fileCreatedAt.getFullYear()}/${paddedMonth}/${item.originalFileName}`;
+      const recordedMove = deps.move.create.mock.calls[0][0];
+      expect(Object.keys(recordedMove).sort()).toEqual(['entityId', 'newPath', 'oldPath', 'pathType']);
+      expect([recordedMove.entityId, recordedMove.oldPath, recordedMove.newPath, recordedMove.pathType]).toEqual([
+        item.id,
+        item.originalPath,
+        expectedPath,
+        AssetPathType.Original,
+      ]);
+    }
+    it('should file a photo with no album when album date tokens sit outside an album condition', specCase_1);
+    async function specCase_1() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner);
+      applyTemplate('{{y}}/{{album-startDate-y}}/{{filename}}');
+      deps.user.get.mockResolvedValue(owner);
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(item));
+      expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
+      const expectedPath = `/data/library/${owner.id}/${item.fileCreatedAt.getFullYear()}/${item.originalFileName}`;
+      const createdMove = deps.move.create.mock.calls[0][0];
+      expect(createdMove).toMatchObject({ entityId: item.id, newPath: expectedPath, oldPath: item.originalPath });
+      expect(createdMove.pathType).toBe(AssetPathType.Original);
+    }
+    it('evaluates datetime template tokens in server timezone for consistent ordering across zones', specCase_15);
+    async function specCase_15() {
+      const owner = UserFactory.create();
+      const berlinStamp = new Date('2025-12-02T14:00:00.000Z');
+      const londonStamp = new Date('2025-12-02T14:55:00.000Z');
+      const berlinOpts = { fileCreatedAt: berlinStamp, originalFileName: 'A.jpg' };
+      const londonOpts = { fileCreatedAt: londonStamp, originalFileName: 'B.jpg' };
+      const berlinPhoto = makeOwnedExifAsset(owner, berlinOpts, { timeZone: 'Europe/Berlin' });
+      const londonPhoto = makeOwnedExifAsset(owner, londonOpts, { timeZone: 'Europe/London' });
+      applyTemplate('{{y}}{{MM}}{{dd}}_{{HH}}{{mm}}{{ss}}/{{filename}}');
+      deps.user.get.mockResolvedValue(owner);
+      deps.assetJob.getForStorageTemplateJob
+        .mockResolvedValueOnce(getForStorageTemplate(berlinPhoto))
+        .mockResolvedValueOnce(getForStorageTemplate(londonPhoto));
+      expect(await service.handleMigrationSingle({ id: berlinPhoto.id })).toBe(JobStatus.Success);
+      expect(await service.handleMigrationSingle({ id: londonPhoto.id })).toBe(JobStatus.Success);
+      function formatLocalStamp(d: Date) {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      }
+      const firstPath = `/data/library/${owner.id}/${formatLocalStamp(berlinPhoto.fileCreatedAt)}/A.jpg`;
+      const secondPath = `/data/library/${owner.id}/${formatLocalStamp(londonPhoto.fileCreatedAt)}/B.jpg`;
+      const firstMatcher = expect.objectContaining({ entityId: berlinPhoto.id, newPath: firstPath });
+      const secondMatcher = expect.objectContaining({ entityId: londonPhoto.id, newPath: secondPath });
+      expect(deps.move.create).toHaveBeenNthCalledWith(1, firstMatcher);
+      expect(deps.move.create).toHaveBeenNthCalledWith(2, secondMatcher);
+    }
+    it('recovers a previously interrupted move from the still-present original path', specCase_16);
+    async function specCase_16() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner, { fileCreatedAt: sampleCaptureDate });
+      const staleDest = `/data/library/${owner.id}/2023/Feb/${item.originalFileName}`;
+      const targetDest = `/data/library/${owner.id}/2022/2022-06-19/${item.originalFileName}`;
 
-    it('should migrate previously failed move from original path when it still exists', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .owner(user)
-        .exif()
-        .build();
+      deps.user.get.mockResolvedValue(owner);
+      deps.storage.checkFileExists.mockImplementation((p) => Promise.resolve(p === item.originalPath));
+      deps.move.getByEntity.mockResolvedValue(stubMoveRow(item.id, item.originalPath, staleDest));
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(item));
+      deps.move.update.mockResolvedValue(stubMoveRow(item.id, item.originalPath, targetDest));
 
-      mocks.user.get.mockResolvedValue(user);
+      expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
 
-      const previousFailedNewPath = `/data/library/${user.id}/2023/Feb/${asset.originalFileName}`;
-      const newPath = `/data/library/${user.id}/2022/2022-06-19/${asset.originalFileName}`;
+      expect(deps.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(item.id);
+      expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(3);
+      expect(deps.storage.link).toHaveBeenCalledWith(item.originalPath, targetDest);
+      expect(deps.storage.unlink).toHaveBeenCalledWith(item.originalPath);
+      const expectedUpdate = { id: '123', newPath: targetDest, oldPath: item.originalPath };
+      expect(deps.move.update).toHaveBeenCalledWith('123', expectedUpdate);
+      expect(await movedOriginals()).toContainEqual({ id: item.id, originalPath: targetDest });
+    }
+    it('recovers an interrupted move from the prior destination after verifying size and checksum', specCase_28);
+    async function specCase_28() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner, { fileCreatedAt: sampleCaptureDate }, { fileSizeInByte: 5000 });
+      const priorDest = `/data/library/${item.ownerId}/2022/June/${item.originalFileName}`;
+      const targetDest = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
 
-      mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === asset.originalPath));
-      mocks.move.getByEntity.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath: previousFailedNewPath,
-      });
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
-      mocks.move.update.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath,
-      });
+      deps.user.get.mockResolvedValue(owner);
+      deps.storage.checkFileExists.mockImplementation((p) => Promise.resolve(p === priorDest));
+      deps.storage.stat.mockResolvedValue({ size: 5000 } as Stats);
+      deps.crypto.hashFileMatching.mockResolvedValue(item.checksum);
+      deps.move.getByEntity.mockResolvedValue(stubMoveRow(item.id, item.originalPath, priorDest));
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(item));
+      deps.move.update.mockResolvedValue(stubMoveRow(item.id, priorDest, targetDest));
 
-      await expect(sut.handleMigrationSingle({ id: asset.id })).resolves.toBe(JobStatus.Success);
+      expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
 
-      expect(mocks.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(asset.id);
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(3);
-      expect(mocks.storage.link).toHaveBeenCalledWith(asset.originalPath, newPath);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(asset.originalPath);
-      expect(mocks.move.update).toHaveBeenCalledWith('123', {
-        id: '123',
-        oldPath: asset.originalPath,
-        newPath,
-      });
-      expect(await movedOriginals()).toContainEqual({
-        id: asset.id,
-        originalPath: newPath,
-      });
-    });
+      expect(deps.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(item.id);
+      expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(3);
+      expect(deps.storage.stat).toHaveBeenCalledWith(priorDest);
+      expect(deps.storage.link).toHaveBeenCalledWith(priorDest, targetDest);
+      expect(deps.storage.unlink).toHaveBeenCalledWith(priorDest);
+      expect(deps.storage.copyFile).not.toHaveBeenCalled();
+      expect(deps.move.update).toHaveBeenCalledWith('123', { id: '123', newPath: targetDest, oldPath: priorDest });
+      expect(await movedOriginals()).toContainEqual({ id: item.id, originalPath: targetDest });
+    }
+    it('aborts cross-filesystem copy and cleans up the staged file when checksum differs (FL-179)', specCase_17);
+    async function specCase_17() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner, { fileCreatedAt: sampleCaptureDate });
+      const targetDest = `/data/library/${owner.id}/2022/2022-06-19/${item.originalFileName}`;
+      const stagedPath = `${targetDest}.123.moving`;
 
-    it('should migrate previously failed move from previous new path when old path no longer exists, should validate file size still matches before moving', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .owner(user)
-        .exif({ fileSizeInByte: 5000 })
-        .build();
+      deps.user.get.mockResolvedValue(owner);
+      deps.storage.link.mockRejectedValue({ code: 'EXDEV' });
+      deps.storage.stat.mockResolvedValue({ size: 5000 } as Stats);
+      deps.crypto.hashFileMatching.mockResolvedValue(Buffer.from('different-hash', 'utf8'));
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(item));
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, item.originalPath, targetDest));
 
-      mocks.user.get.mockResolvedValue(user);
+      expect(await service.handleMigrationSingle({ id: item.id })).toBe(JobStatus.Success);
 
-      const previousFailedNewPath = `/data/library/${asset.ownerId}/2022/June/${asset.originalFileName}`;
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-
-      mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === previousFailedNewPath));
-      mocks.storage.stat.mockResolvedValue({ size: 5000 } as Stats);
-      mocks.crypto.hashFileMatching.mockResolvedValue(asset.checksum);
-      mocks.move.getByEntity.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath: previousFailedNewPath,
-      });
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
-      mocks.move.update.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: previousFailedNewPath,
-        newPath,
-      });
-
-      await expect(sut.handleMigrationSingle({ id: asset.id })).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(asset.id);
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(3);
-      expect(mocks.storage.stat).toHaveBeenCalledWith(previousFailedNewPath);
-      expect(mocks.storage.link).toHaveBeenCalledWith(previousFailedNewPath, newPath);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(previousFailedNewPath);
-      expect(mocks.storage.copyFile).not.toHaveBeenCalled();
-      expect(mocks.move.update).toHaveBeenCalledWith('123', { id: '123', oldPath: previousFailedNewPath, newPath });
-      expect(await movedOriginals()).toContainEqual({ id: asset.id, originalPath: newPath });
-    });
-
-    it('should fail move if copying and hash of asset and the new file do not match', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .owner(user)
-        .exif()
-        .build();
-
-      mocks.user.get.mockResolvedValue(user);
-      const newPath = `/data/library/${user.id}/2022/2022-06-19/${asset.originalFileName}`;
-
-      mocks.storage.link.mockRejectedValue({ code: 'EXDEV' });
-      mocks.storage.stat.mockResolvedValue({ size: 5000 } as Stats);
-      mocks.crypto.hashFileMatching.mockResolvedValue(Buffer.from('different-hash', 'utf8'));
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath,
-      });
-
-      await expect(sut.handleMigrationSingle({ id: asset.id })).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(asset.id);
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(1);
-      // FL-179: the copy is made and checked beside the new path, outside the move's transaction
-      const staged = `${newPath}.123.moving`;
-      expect(mocks.storage.stat).toHaveBeenCalledWith(staged);
-      expect(mocks.move.create).toHaveBeenCalledWith({
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath,
-      });
-      expect(mocks.storage.link).toHaveBeenCalledWith(asset.originalPath, newPath);
-      expect(mocks.storage.copyFile).toHaveBeenCalledWith(asset.originalPath, staged, constants.COPYFILE_EXCL);
-      // a leftover copy is cleared before copying (quietly when there is none), and the copy that did not match after
-      expect(mocks.storage.unlinkIfExists.mock.calls).toEqual([[staged]]);
-      expect(mocks.storage.unlink.mock.calls).toEqual([[staged]]);
+      expect(deps.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(item.id);
+      expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(1);
+      expect(deps.storage.stat).toHaveBeenCalledWith(stagedPath);
+      const createdMove = deps.move.create.mock.calls[0][0];
+      expect(Object.keys(createdMove).sort()).toEqual(['entityId', 'newPath', 'oldPath', 'pathType']);
+      expect([createdMove.entityId, createdMove.oldPath, createdMove.newPath, createdMove.pathType]).toEqual([
+        item.id,
+        item.originalPath,
+        targetDest,
+        AssetPathType.Original,
+      ]);
+      expect(deps.storage.link).toHaveBeenCalledWith(item.originalPath, targetDest);
+      expect(deps.storage.copyFile).toHaveBeenCalledWith(item.originalPath, stagedPath, constants.COPYFILE_EXCL);
+      expect(deps.storage.unlinkIfExists.mock.calls).toEqual([[stagedPath]]);
+      expect(deps.storage.unlink.mock.calls).toEqual([[stagedPath]]);
       expect(await movedOriginals()).toEqual([]);
-    });
+    }
+    const recoveryAsset = makeExifAsset(undefined, { fileSizeInByte: 12_345 });
+    const testAsset = recoveryAsset;
 
-    const testAsset = AssetFactory.from().exif({ fileSizeInByte: 12_345 }).build();
-
-    it.each`
-      failedPathChecksum                     | failedPathSize                       | reason
-      ${testAsset.checksum}                  | ${500}                               | ${'file size'}
-      ${Buffer.from('bad checksum', 'utf8')} | ${testAsset.exifInfo.fileSizeInByte} | ${'checksum'}
-    `(
-      'should fail to migrate previously failed move from previous new path when old path no longer exists if $reason validation fails',
-      async ({ failedPathChecksum, failedPathSize }) => {
-        mocks.user.get.mockResolvedValue(userStub.user1);
-        const previousFailedNewPath = `/data/library/${userStub.user1.id}/2023/Feb/${testAsset.originalFileName}`;
-        const newPath = `/data/library/${userStub.user1.id}/2023/2023-02-23/${testAsset.originalFileName}`;
-
-        mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(previousFailedNewPath === path));
-        mocks.storage.stat.mockResolvedValue({ size: failedPathSize } as Stats);
-        mocks.crypto.hashFileMatching.mockResolvedValue(failedPathChecksum);
-        mocks.move.getByEntity.mockResolvedValue({
-          id: '123',
-          entityId: testAsset.id,
-          pathType: AssetPathType.Original,
-          oldPath: testAsset.originalPath,
-          newPath: previousFailedNewPath,
-        });
-        mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(testAsset));
-        mocks.move.update.mockResolvedValue({
-          id: '123',
-          entityId: testAsset.id,
-          pathType: AssetPathType.Original,
-          oldPath: previousFailedNewPath,
-          newPath,
-        });
-
-        await expect(sut.handleMigrationSingle({ id: testAsset.id })).resolves.toBe(JobStatus.Success);
-
-        expect(mocks.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(testAsset.id);
-        expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(3);
-        expect(mocks.storage.stat).toHaveBeenCalledWith(previousFailedNewPath);
-        expect(mocks.storage.link).not.toHaveBeenCalled();
-        expect(mocks.storage.copyFile).not.toHaveBeenCalled();
-        expect(mocks.move.update).not.toHaveBeenCalled();
+    const recoveryFailCases = [
+      { label: 'file size', checksum: recoveryAsset.checksum, size: 500 },
+      { label: 'checksum', checksum: Buffer.from('bad checksum', 'utf8'), size: recoveryAsset.exifInfo.fileSizeInByte },
+    ];
+    for (const { label, checksum, size } of recoveryFailCases) {
+      it(`refuses recovery from prior destination when ${label} check fails`, runRecoveryFailCase);
+      async function runRecoveryFailCase() {
+        const priorDest = `/data/library/${userStub.user1.id}/2023/Feb/${recoveryAsset.originalFileName}`;
+        const targetDest = `/data/library/${userStub.user1.id}/2023/2023-02-23/${recoveryAsset.originalFileName}`;
+        deps.user.get.mockResolvedValue(userStub.user1);
+        deps.storage.checkFileExists.mockImplementation((p) => Promise.resolve(priorDest === p));
+        deps.storage.stat.mockResolvedValue({ size } as Stats);
+        deps.crypto.hashFileMatching.mockResolvedValue(checksum);
+        deps.move.getByEntity.mockResolvedValue(stubMoveRow(recoveryAsset.id, recoveryAsset.originalPath, priorDest));
+        deps.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(recoveryAsset));
+        deps.move.update.mockResolvedValue(stubMoveRow(recoveryAsset.id, priorDest, targetDest));
+        expect(await service.handleMigrationSingle({ id: recoveryAsset.id })).toBe(JobStatus.Success);
+        expect(deps.assetJob.getForStorageTemplateJob).toHaveBeenCalledWith(recoveryAsset.id);
+        expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(3);
+        expect(deps.storage.stat).toHaveBeenCalledWith(priorDest);
+        expect(deps.storage.link).not.toHaveBeenCalled();
+        expect(deps.storage.copyFile).not.toHaveBeenCalled();
+        expect(deps.move.update).not.toHaveBeenCalled();
         expect(await movedOriginals()).toEqual([]);
-      },
-    );
-  });
-
-  describe('handle template migration', () => {
-    it('should handle no assets', async () => {
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([]));
-      mocks.user.getList.mockResolvedValue([]);
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-    });
-
-    it('should handle an asset with a duplicate destination', async () => {
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-
-      const oldPath = asset.originalPath;
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-      const newPath2 = newPath.replace('.jpg', '+1.jpg');
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath,
-        newPath,
-      });
-
-      mocks.storage.checkFileExists.mockResolvedValueOnce(true);
-      mocks.storage.checkFileExists.mockResolvedValueOnce(false);
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(2);
-      expect(await movedOriginals()).toContainEqual({ id: asset.id, originalPath: newPath2 });
-      expect(mocks.user.getList).toHaveBeenCalled();
-    });
-
-    it('reuses a destination that is another name of the asset’s own file (FL-1333)', async () => {
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-
-      const oldPath = asset.originalPath;
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath,
-        newPath,
-      });
+      }
+    }
+  }
+  describe('bulk template migration', suiteBlock_18);
+  function suiteBlock_18() {
+    it('completes cleanly when the asset stream is empty', specCase_19);
+    async function specCase_19() {
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([]));
+      deps.user.getList.mockResolvedValue([]);
+      await service.handleMigration();
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+    }
+    it('appends +1 suffix when the primary template destination already exists', specCase_20);
+    async function specCase_20() {
+      const item = makeExifAsset({ fileCreatedAt: sampleCaptureDate });
+      const desired = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
+      const deduplicated = desired.replace('.jpg', '+1.jpg');
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, item.originalPath, desired));
+      deps.storage.checkFileExists.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await service.handleMigration();
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+      expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(2);
+      expect(await movedOriginals()).toContainEqual({ id: item.id, originalPath: deduplicated });
+      expect(deps.user.getList).toHaveBeenCalled();
+    }
+    it('reuses a destination that is another name of the asset’s own file (FL-1333)', specCase_3);
+    async function specCase_3() {
+      const item = makeExifAsset({ fileCreatedAt: sampleCaptureDate });
+      const oldPath = item.originalPath;
+      const primaryDest = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, oldPath, primaryDest));
       // an interrupted move left the photo linked at its template path as well
-      mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === newPath));
-      mocks.storage.isOtherLinkOf.mockImplementation((first, second) =>
-        Promise.resolve(first === oldPath && second === newPath),
-      );
-      mocks.storage.link.mockRejectedValue(Object.assign(new Error('EEXIST'), { code: 'EEXIST' }));
-
-      await sut.handleMigration();
-
-      expect(mocks.storage.isOtherLinkOf).toHaveBeenCalledWith(oldPath, newPath);
-      expect(mocks.storage.checkFileExists).not.toHaveBeenCalledWith(newPath.replace('.jpg', '+1.jpg'));
-      expect(await movedOriginals()).toEqual([{ id: asset.id, originalPath: newPath }]);
+      deps.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === primaryDest));
+      const isSameLink = (first: string, second: string) =>
+        Promise.resolve(first === oldPath && second === primaryDest);
+      deps.storage.isOtherLinkOf.mockImplementation(isSameLink);
+      deps.storage.link.mockRejectedValue(Object.assign(new Error('EEXIST'), { code: 'EEXIST' }));
+      await service.handleMigration();
+      expect(deps.storage.isOtherLinkOf).toHaveBeenCalledWith(oldPath, primaryDest);
+      expect(deps.storage.checkFileExists).not.toHaveBeenCalledWith(primaryDest.replace('.jpg', '+1.jpg'));
+      expect(await movedOriginals()).toEqual([{ id: item.id, originalPath: primaryDest }]);
       // the move finishes by removing the old name, so the photo keeps one name
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(oldPath);
-    });
-
-    it('never reuses a name of the asset’s file that another photo is recorded at (FL-1333)', async () => {
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-
-      const oldPath = asset.originalPath;
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-      const newPath2 = newPath.replace('.jpg', '+1.jpg');
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath,
-        newPath: newPath2,
-      });
-      // an in-place import keeps two photos' originals as two names of one file: the other photo is at newPath
-      mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === newPath));
-      mocks.storage.isOtherLinkOf.mockImplementation((first, second) =>
-        Promise.resolve(first === oldPath && second === newPath),
-      );
-      mocks.asset.isPathNamedByOthers.mockImplementation((assetId, path) =>
-        Promise.resolve(assetId === asset.id && path === newPath),
-      );
-
-      await sut.handleMigration();
-
-      expect(await movedOriginals()).toEqual([{ id: asset.id, originalPath: newPath2 }]);
-      expect(mocks.asset.isPathNamedByOthers).toHaveBeenCalledWith(asset.id, newPath);
+      expect(deps.storage.unlink).toHaveBeenCalledWith(oldPath);
+    }
+    it('never reuses a name of the asset’s file that another photo is recorded at (FL-1333)', specCase_7);
+    async function specCase_7() {
+      const item = makeExifAsset({ fileCreatedAt: sampleCaptureDate });
+      const oldPath = item.originalPath;
+      const primaryDest = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
+      const alternateDest = primaryDest.replace('.jpg', '+1.jpg');
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, oldPath, alternateDest));
+      // an in-place import keeps two photos' originals as two names of one file: the other photo is at primaryDest
+      deps.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === primaryDest));
+      const isSameLink = (first: string, second: string) =>
+        Promise.resolve(first === oldPath && second === primaryDest);
+      deps.storage.isOtherLinkOf.mockImplementation(isSameLink);
+      const isNamedByOther = (assetId: string, path: string) =>
+        Promise.resolve(assetId === item.id && path === primaryDest);
+      deps.asset.isPathNamedByOthers.mockImplementation(isNamedByOther);
+      await service.handleMigration();
+      expect(await movedOriginals()).toEqual([{ id: item.id, originalPath: alternateDest }]);
+      expect(deps.asset.isPathNamedByOthers).toHaveBeenCalledWith(item.id, primaryDest);
       // the other photo's name is never touched
-      expect(mocks.storage.unlink).not.toHaveBeenCalledWith(newPath);
-      expect(mocks.storage.link).not.toHaveBeenCalledWith(oldPath, newPath);
-    });
-
-    it('skips a name another photo is recorded at even when nothing is on disk there (FL-1333)', async () => {
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-
-      const oldPath = asset.originalPath;
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-      const newPath2 = newPath.replace('.jpg', '+1.jpg');
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath,
-        newPath: newPath2,
-      });
+      expect(deps.storage.unlink).not.toHaveBeenCalledWith(primaryDest);
+      expect(deps.storage.link).not.toHaveBeenCalledWith(oldPath, primaryDest);
+    }
+    it('skips a name another photo is recorded at even when nothing is on disk there (FL-1333)', specCase_18);
+    async function specCase_18() {
+      const item = makeExifAsset({ fileCreatedAt: sampleCaptureDate });
+      const oldPath = item.originalPath;
+      const primaryDest = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
+      const alternateDest = primaryDest.replace('.jpg', '+1.jpg');
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, oldPath, alternateDest));
       // another photo is recorded at the name, though its file is missing (an offline or lost original)
-      mocks.storage.checkFileExists.mockResolvedValue(false);
-      mocks.asset.isPathNamedByOthers.mockImplementation((assetId, path) =>
-        Promise.resolve(assetId === asset.id && path === newPath),
-      );
-
-      await sut.handleMigration();
-
-      expect(await movedOriginals()).toEqual([{ id: asset.id, originalPath: newPath2 }]);
-      expect(mocks.asset.isPathNamedByOthers).toHaveBeenCalledWith(asset.id, newPath);
-      expect(mocks.storage.link).not.toHaveBeenCalledWith(oldPath, newPath);
-    });
-
-    it('takes the next name when it cannot tell whether a destination is the asset’s own file', async () => {
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-      const newPath2 = newPath.replace('.jpg', '+1.jpg');
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath: newPath2,
-      });
-      mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === newPath));
-      mocks.storage.isOtherLinkOf.mockRejectedValue(Object.assign(new Error('EIO'), { code: 'EIO' }));
-
-      await sut.handleMigration();
-
-      expect(await movedOriginals()).toEqual([{ id: asset.id, originalPath: newPath2 }]);
-    });
-
-    it('should skip when an asset already matches the template', async () => {
-      const asset = AssetFactory.from({
-        originalPath: '/data/library/user-id/2023/2023-02-23/asset-id.jpg',
-      })
-        .exif()
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).not.toHaveBeenCalled();
-      expect(mocks.storage.copyFile).not.toHaveBeenCalled();
-      expect(mocks.storage.checkFileExists).not.toHaveBeenCalledTimes(2);
-      expect(await movedOriginals()).toEqual([]);
-    });
-
-    it('should skip when an asset is probably a duplicate', async () => {
-      const asset = AssetFactory.from({
-        originalPath: '/data/library/user-id/2023/2023-02-23/asset-id+1.jpg',
-      })
-        .exif()
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).not.toHaveBeenCalled();
-      expect(mocks.storage.copyFile).not.toHaveBeenCalled();
-      expect(mocks.storage.checkFileExists).not.toHaveBeenCalledTimes(2);
-      expect(await movedOriginals()).toEqual([]);
-    });
-
-    it('should move an asset', async () => {
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-
-      const oldPath = asset.originalPath;
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath,
-      });
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(oldPath, newPath);
-      expect(mocks.storage.unlink).toHaveBeenCalledWith(oldPath);
-      expect(mocks.storage.rename).not.toHaveBeenCalled();
-      expect(await movedOriginals()).toContainEqual({ id: asset.id, originalPath: newPath });
-    });
-
-    describe('empty upload folders (OPS-08)', () => {
+      deps.storage.checkFileExists.mockResolvedValue(false);
+      const isNamedByOther = (assetId: string, path: string) =>
+        Promise.resolve(assetId === item.id && path === primaryDest);
+      deps.asset.isPathNamedByOthers.mockImplementation(isNamedByOther);
+      await service.handleMigration();
+      expect(await movedOriginals()).toEqual([{ id: item.id, originalPath: alternateDest }]);
+      expect(deps.asset.isPathNamedByOthers).toHaveBeenCalledWith(item.id, primaryDest);
+      expect(deps.storage.link).not.toHaveBeenCalledWith(oldPath, primaryDest);
+    }
+    it('takes the next name when it cannot tell whether a destination is the asset’s own file', specCase_29);
+    async function specCase_29() {
+      const item = makeExifAsset({ fileCreatedAt: sampleCaptureDate });
+      const primaryDest = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
+      const alternateDest = primaryDest.replace('.jpg', '+1.jpg');
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, item.originalPath, alternateDest));
+      deps.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === primaryDest));
+      deps.storage.isOtherLinkOf.mockRejectedValue(Object.assign(new Error('EIO'), { code: 'EIO' }));
+      await service.handleMigration();
+      expect(await movedOriginals()).toEqual([{ id: item.id, originalPath: alternateDest }]);
+    }
+    const skipMoveCases = [
+      { label: 'already matching the template', suffix: '' },
+      { label: 'already carrying a duplicate +1 suffix', suffix: '+1' },
+    ];
+    for (const { label, suffix } of skipMoveCases) {
+      it(`skips moving an asset ${label}`, runSkipMoveCase);
+      async function runSkipMoveCase() {
+        const originalPath = `/data/library/user-id/2023/2023-02-23/asset-id${suffix}.jpg`;
+        const item = makeExifAsset({ originalPath });
+        deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+        deps.user.getList.mockResolvedValue([userStub.user1]);
+        await service.handleMigration();
+        expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+        expect(deps.storage.link).not.toHaveBeenCalled();
+        expect(deps.storage.copyFile).not.toHaveBeenCalled();
+        expect(deps.storage.checkFileExists).not.toHaveBeenCalledTimes(2);
+        expect(await movedOriginals()).toEqual([]);
+      }
+    }
+    it('links and unlinks an asset onto its computed template path', specCase_21);
+    async function specCase_21() {
+      const item = makeExifAsset({ fileCreatedAt: sampleCaptureDate });
+      const targetDest = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, item.originalPath, targetDest));
+      await service.handleMigration();
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+      expect(deps.storage.link).toHaveBeenCalledWith(item.originalPath, targetDest);
+      expect(deps.storage.unlink).toHaveBeenCalledWith(item.originalPath);
+      expect(deps.storage.rename).not.toHaveBeenCalled();
+      expect(await movedOriginals()).toContainEqual({ id: item.id, originalPath: targetDest });
+    }
+    describe('empty upload folders (OPS-08)', runEmptyUploadDirSpecs);
+    function runEmptyUploadDirSpecs() {
       const uploaded = (folder: (ownerId: string) => string, sidecarFolder?: (ownerId: string) => string) => {
         const factory = AssetFactory.from({ fileCreatedAt: new Date('2022-06-19T23:41:36.910Z') }).exif();
         const ownerId = factory.build().ownerId;
@@ -1053,428 +797,254 @@ describe(StorageTemplateService.name, () => {
         mocks.move.create.mockImplementation((move) => Promise.resolve({ id: `move-${move.pathType}`, ...move }));
         await sut.handleMigration();
       };
-
-      it('removes the xx/yy folders a moved upload leaves empty, never the user folder', async () => {
+      it('removes the xx/yy folders a moved upload leaves empty, never the user folder', runUploadDirCase);
+      async function runUploadDirCase() {
         mocks.storage.removeDirIfEmpty.mockResolvedValue(true);
         const asset = uploaded((owner) => `/data/upload/${owner}/ab/cd`);
-
         await run(asset);
-
         expect(await movedOriginals()).toHaveLength(1);
         expect(mocks.storage.removeDirIfEmpty.mock.calls).toEqual([
           [`/data/upload/${asset.ownerId}/ab/cd`],
           [`/data/upload/${asset.ownerId}/ab`],
         ]);
-      });
-
-      it('also removes the folders an uploaded sidecar leaves empty', async () => {
+      }
+      it('also removes the folders an uploaded sidecar leaves empty', runSidecarDirCase);
+      async function runSidecarDirCase() {
         mocks.storage.removeDirIfEmpty.mockResolvedValue(true);
         const asset = uploaded(
           (owner) => `/data/upload/${owner}/ab/cd`,
           (owner) => `/data/upload/${owner}/ef/gh`,
         );
-
         await run(asset);
-
         expect(mocks.storage.removeDirIfEmpty.mock.calls).toEqual([
           [`/data/upload/${asset.ownerId}/ef/gh`],
           [`/data/upload/${asset.ownerId}/ef`],
           [`/data/upload/${asset.ownerId}/ab/cd`],
           [`/data/upload/${asset.ownerId}/ab`],
         ]);
-      });
-
-      it('stops at a folder that still holds files', async () => {
+      }
+      it('stops at a folder that still holds files', runNonEmptyDirCase);
+      async function runNonEmptyDirCase() {
         mocks.storage.removeDirIfEmpty.mockResolvedValue(false);
         const asset = uploaded((owner) => `/data/upload/${owner}/ab/cd`);
-
         await run(asset);
-
         expect(mocks.storage.removeDirIfEmpty.mock.calls).toEqual([[`/data/upload/${asset.ownerId}/ab/cd`]]);
-      });
-
-      it('leaves folders alone when the move fails or the file is outside upload/<user>/xx/yy', async () => {
+      }
+      it('leaves folders alone when the move fails or the file is outside upload/<user>/xx/yy', runLeaveDirsCase);
+      async function runLeaveDirsCase() {
         await run(uploaded((owner) => `/data/library/${owner}/old`));
         await run(uploaded((owner) => `/data/upload/${owner}`));
         mocks.storage.link.mockRejectedValue(new Error('Read only system'));
         mocks.storage.copyFile.mockRejectedValue(new Error('Read only system'));
         await run(uploaded((owner) => `/data/upload/${owner}/ab/cd`));
-
         expect(mocks.storage.removeDirIfEmpty).not.toHaveBeenCalled();
-      });
-    });
+      }
+    }
+    it('places moved originals under the owner configured storageLabel', specCase_22);
+    async function specCase_22() {
+      const owner = UserFactory.create({ storageLabel: 'label-1' });
+      const item = makeOwnedExifAsset(owner, { fileCreatedAt: sampleCaptureDate });
+      const expectedSegment = `/data/library/${owner.storageLabel}/2022/2022-06-19/${item.originalFileName}`;
 
-    it('should use the user storage label', async () => {
-      const user = UserFactory.create({ storageLabel: 'label-1' });
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .owner(user)
-        .exif()
-        .build();
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.user.getList.mockResolvedValue([owner]);
+      const labelDest = `/data/library/${owner.storageLabel}/2023/2023-02-23/${item.originalFileName}`;
+      const moveRow = stubMoveRow(item.id, item.originalPath, labelDest);
+      deps.move.create.mockResolvedValue(moveRow);
+      await service.handleMigration();
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+      expect(deps.storage.link).toHaveBeenCalledWith(item.originalPath, expect.stringContaining(expectedSegment));
+      const expectedEntry = { id: item.id, originalPath: expect.stringContaining(expectedSegment) };
+      expect(await movedOriginals()).toContainEqual(expectedEntry);
+    }
+    it('falls back to staged copy, checksum verification, utimes, and link on EXDEV (FL-179)', specCase_23);
+    async function specCase_23() {
+      const sourcePath = '/path/to/original.jpg';
+      const exdevOpts = { fileCreatedAt: sampleCaptureDate, originalPath: sourcePath };
+      const item = makeExifAsset(exdevOpts, { fileSizeInByte: 5000 });
+      const targetDest = `/data/library/${item.ownerId}/2022/2022-06-19/${item.originalFileName}`;
+      const stagedPath = `${targetDest}.123.moving`;
 
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([user]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath: `/data/library/${user.storageLabel}/2023/2023-02-23/${asset.originalFileName}`,
-      });
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(
-        asset.originalPath,
-        expect.stringContaining(`/data/library/${user.storageLabel}/2022/2022-06-19/${asset.originalFileName}`),
-      );
-      expect(await movedOriginals()).toContainEqual({
-        id: asset.id,
-        originalPath: expect.stringContaining(
-          `/data/library/${user.storageLabel}/2022/2022-06-19/${asset.originalFileName}`,
-        ),
-      });
-    });
-
-    it('should copy the file if rename fails due to EXDEV (rename across filesystems)', async () => {
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-        originalPath: '/path/to/original.jpg',
-      })
-        .exif({ fileSizeInByte: 5000 })
-        .build();
-
-      const oldPath = asset.originalPath;
-      const newPath = `/data/library/${asset.ownerId}/2022/2022-06-19/${asset.originalFileName}`;
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.storage.link.mockRejectedValueOnce({ code: 'EXDEV' });
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath,
-        newPath,
-      });
-      mocks.storage.stat.mockImplementation((path) => {
-        if (path !== oldPath && path !== `${newPath}.123.moving`) {
-          throw new Error(`Unexpected file metadata request: ${path}`);
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.storage.link.mockRejectedValueOnce({ code: 'EXDEV' });
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, item.originalPath, targetDest));
+      deps.storage.stat.mockImplementation((filePath) => {
+        if (filePath !== item.originalPath && filePath !== stagedPath) {
+          throw new Error(`Unexpected file metadata request: ${filePath}`);
         }
         return Promise.resolve({ size: 5000, atime: new Date(), mtime: new Date() } as Stats);
       });
-      mocks.crypto.hashFileMatching.mockResolvedValue(asset.checksum);
+      deps.crypto.hashFileMatching.mockResolvedValue(item.checksum);
 
-      await sut.handleMigration();
+      await service.handleMigration();
 
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      // FL-179: copied and checked beside the new path first, then renamed in place in the move's unit
-      const staged = `${newPath}.123.moving`;
-      expect(mocks.storage.link).toHaveBeenCalledWith(oldPath, newPath);
-      expect(mocks.storage.copyFile).toHaveBeenCalledWith(oldPath, staged, constants.COPYFILE_EXCL);
-      expect(mocks.storage.stat).toHaveBeenCalledWith(oldPath);
-      expect(mocks.storage.stat).toHaveBeenCalledWith(staged);
-      expect(mocks.storage.utimes).toHaveBeenCalledWith(staged, expect.any(Date), expect.any(Date));
-      expect(mocks.storage.link).toHaveBeenCalledWith(staged, newPath);
-      expect(mocks.storage.rename).not.toHaveBeenCalled();
-      // a leftover copy is cleared first; the copy's own name goes once it is linked into place
-      expect(mocks.storage.unlinkIfExists.mock.calls).toEqual([[staged]]);
-      expect(mocks.storage.unlink.mock.calls).toEqual([[staged], [oldPath]]);
-      expect(await movedOriginals()).toContainEqual({ id: asset.id, originalPath: newPath });
-    });
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+      expect(deps.storage.link).toHaveBeenCalledWith(item.originalPath, targetDest);
+      expect(deps.storage.copyFile).toHaveBeenCalledWith(item.originalPath, stagedPath, constants.COPYFILE_EXCL);
+      expect(deps.storage.stat).toHaveBeenCalledWith(item.originalPath);
+      expect(deps.storage.stat).toHaveBeenCalledWith(stagedPath);
+      expect(deps.storage.utimes).toHaveBeenCalledWith(stagedPath, expect.any(Date), expect.any(Date));
+      expect(deps.storage.link).toHaveBeenCalledWith(stagedPath, targetDest);
+      expect(deps.storage.rename).not.toHaveBeenCalled();
+      expect(deps.storage.unlinkIfExists.mock.calls).toEqual([[stagedPath]]);
+      expect(deps.storage.unlink.mock.calls).toEqual([[stagedPath], [item.originalPath]]);
+      expect(await movedOriginals()).toContainEqual({ id: item.id, originalPath: targetDest });
+    }
+    it('leaves the database unchanged when a copied EXDEV file has the wrong size', specCase_24);
+    async function specCase_24() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner, { fileCreatedAt: sampleCaptureDate });
+      const expectedSegment = `/data/library/${owner.id}/2022/2022-06-19/${item.originalFileName}`;
 
-    it('should not update the database if the move fails due to incorrect newPath filesize', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .owner(user)
-        .exif()
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.storage.link.mockRejectedValue({ code: 'EXDEV' });
-      mocks.user.getList.mockResolvedValue([user]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath: `/data/library/user-id/2022/2022-06-19/${asset.originalFileName}`,
-      });
-      mocks.storage.stat.mockResolvedValue({
-        size: 100,
-      } as Stats);
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(
-        asset.originalPath,
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/${asset.originalFileName}`),
-      );
-      expect(mocks.storage.copyFile).toHaveBeenCalledWith(
-        asset.originalPath,
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/${asset.originalFileName}`),
-        constants.COPYFILE_EXCL,
-      );
-      expect(mocks.storage.stat).toHaveBeenCalledWith(
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/${asset.originalFileName}`),
-      );
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.storage.link.mockRejectedValue({ code: 'EXDEV' });
+      deps.user.getList.mockResolvedValue([owner]);
+      const wrongSizeDest = `/data/library/user-id/2022/2022-06-19/${item.originalFileName}`;
+      const wrongSizeMove = stubMoveRow(item.id, item.originalPath, wrongSizeDest);
+      deps.move.create.mockResolvedValue(wrongSizeMove);
+      deps.storage.stat.mockResolvedValue({ size: 100 } as Stats);
+      await service.handleMigration();
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+      const segMatcher = expect.stringContaining(expectedSegment);
+      expect(deps.storage.link).toHaveBeenCalledWith(item.originalPath, segMatcher);
+      expect(deps.storage.copyFile).toHaveBeenCalledWith(item.originalPath, segMatcher, constants.COPYFILE_EXCL);
+      expect(deps.storage.stat).toHaveBeenCalledWith(segMatcher);
       expect(await movedOriginals()).toEqual([]);
-    });
-
-    it('should not update the database if the move fails', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .owner(user)
-        .exif()
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.storage.link.mockRejectedValue(new Error('Read only system'));
-      mocks.storage.copyFile.mockRejectedValue(new Error('Read only system'));
-      mocks.move.create.mockResolvedValue({
-        id: 'move-123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: asset.originalPath,
-        newPath: '',
-      });
-      mocks.user.getList.mockResolvedValue([user]);
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(
-        asset.originalPath,
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/${asset.originalFileName}`),
-      );
+    }
+    it('leaves the database unchanged when both link and copy fail', specCase_25);
+    async function specCase_25() {
+      const owner = UserFactory.create();
+      const item = makeOwnedExifAsset(owner, { fileCreatedAt: sampleCaptureDate });
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+      deps.storage.link.mockRejectedValue(new Error('Read only system'));
+      deps.storage.copyFile.mockRejectedValue(new Error('Read only system'));
+      deps.move.create.mockResolvedValue(stubMoveRow(item.id, item.originalPath, '', 'move-123'));
+      deps.user.getList.mockResolvedValue([owner]);
+      await service.handleMigration();
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+      const destMatcher = expect.stringContaining(`/data/library/${owner.id}/2022/2022-06-19/${item.originalFileName}`);
+      expect(deps.storage.link).toHaveBeenCalledWith(item.originalPath, destMatcher);
       expect(await movedOriginals()).toEqual([]);
-    });
+    }
+    it('moves Live Photo motion video alongside its still image during bulk migration', specCase_26);
+    async function specCase_26() {
+      const taken = sampleCaptureDate;
+      const motion = makeExifAsset({ type: AssetType.Video, fileCreatedAt: taken });
+      const still = makeExifAsset({ livePhotoVideoId: motion.id, fileCreatedAt: taken });
+      const targetAlbum = makeAlbumWithExif();
+      applyTemplate('{{y}}/{{#if album}}{{album}}{{else}}other/{{MM}}{{/if}}/{{filename}}');
 
-    it('should migrate live photo motion video alongside the still image', async () => {
-      const motionAsset = AssetFactory.from({
-        type: AssetType.Video,
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-      const stillAsset = AssetFactory.from({
-        livePhotoVideoId: motionAsset.id,
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-      })
-        .exif()
-        .build();
-      const album = AlbumFactory.from()
-        .asset({}, (builder) => builder.exif())
-        .build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template = '{{y}}/{{#if album}}{{album}}{{else}}other/{{MM}}{{/if}}/{{filename}}';
-      sut.onConfigInit({ newConfig: config });
+      const destMotion = `/data/library/${motion.ownerId}/2022/${targetAlbum.albumName}/${still.originalFileName.slice(0, -4)}.mp4`;
+      const destStill = `/data/library/${still.ownerId}/2022/${targetAlbum.albumName}/${still.originalFileName}`;
 
-      const newMotionPicturePath = `/data/library/${motionAsset.ownerId}/2022/${album.albumName}/${stillAsset.originalFileName.slice(0, -4)}.mp4`;
-      const newStillPicturePath = `/data/library/${stillAsset.ownerId}/2022/${album.albumName}/${stillAsset.originalFileName}`;
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(still)]));
+      deps.user.getList.mockResolvedValue([userStub.user1]);
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(motion));
+      deps.album.getByAssetId.mockResolvedValue([getForAlbum(targetAlbum)]);
+      deps.move.create
+        .mockResolvedValueOnce(stubMoveRow(still.id, still.originalPath, destStill, '123'))
+        .mockResolvedValueOnce(stubMoveRow(motion.id, motion.originalPath, destMotion, '124'));
 
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(stillAsset)]));
-      mocks.user.getList.mockResolvedValue([userStub.user1]);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(motionAsset));
-      mocks.album.getByAssetId.mockResolvedValue([getForAlbum(album)]);
+      await service.handleMigration();
 
-      mocks.move.create.mockResolvedValueOnce({
-        id: '123',
-        entityId: stillAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: stillAsset.originalPath,
-        newPath: newStillPicturePath,
-      });
+      expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+      expect(deps.storage.checkFileExists).toHaveBeenCalledTimes(2);
+      expect(await movedOriginals()).toContainEqual({ id: still.id, originalPath: destStill });
+      expect(await movedOriginals()).toContainEqual({ id: motion.id, originalPath: destMotion });
+    }
+    it('uses the still photo album lookup when migrating its paired Live Photo video', specCase_27);
+    async function specCase_27() {
+      const owner = userStub.user1;
+      const targetAlbum = makeAlbumWithExif();
+      applyTemplate('{{y}}/{{#if album}}{{album}}{{else}}other{{/if}}/{{filename}}');
 
-      mocks.move.create.mockResolvedValueOnce({
-        id: '124',
-        entityId: motionAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: motionAsset.originalPath,
-        newPath: newMotionPicturePath,
-      });
+      deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(sharedStillPhoto)]));
+      deps.user.getList.mockResolvedValue([owner]);
+      deps.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(sharedMotionClip));
+      deps.album.getByAssetId.mockResolvedValue([getForAlbum(targetAlbum)]);
+      deps.move.create
+        .mockResolvedValueOnce(
+          stubMoveRow(
+            sharedStillPhoto.id,
+            sharedStillPhoto.originalPath,
+            `/data/library/${owner.id}/2022/${targetAlbum.albumName}/${sharedStillPhoto.originalFileName}`,
+            '123',
+          ),
+        )
+        .mockResolvedValueOnce(
+          stubMoveRow(
+            sharedMotionClip.id,
+            sharedMotionClip.originalPath,
+            `/data/library/${owner.id}/2022/${targetAlbum.albumName}/${sharedMotionClip.originalFileName}`,
+            '124',
+          ),
+        );
+      await service.handleMigration();
+      expect(deps.album.getByAssetId).toHaveBeenCalledWith(sharedStillPhoto.ownerId, sharedStillPhoto.id);
+      expect(deps.album.getByAssetId).toHaveBeenCalledTimes(2);
+      const albumSegment = expect.stringContaining(`/${targetAlbum.albumName}/`);
+      expect(await movedOriginals()).toContainEqual({ id: sharedStillPhoto.id, originalPath: albumSegment });
+      expect(await movedOriginals()).toContainEqual({ id: sharedMotionClip.id, originalPath: albumSegment });
+    }
+  }
 
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(2);
-      expect(await movedOriginals()).toContainEqual({ id: stillAsset.id, originalPath: newStillPicturePath });
-      expect(await movedOriginals()).toContainEqual({ id: motionAsset.id, originalPath: newMotionPicturePath });
-    });
-
-    it('should use still photo album info when migrating live photo motion video', async () => {
-      const user = userStub.user1;
-      const album = AlbumFactory.from()
-        .asset({}, (builder) => builder.exif())
-        .build();
-      const config = structuredClone(defaults);
-      config.storageTemplate.template = '{{y}}/{{#if album}}{{album}}{{else}}other{{/if}}/{{filename}}';
-
-      sut.onConfigInit({ newConfig: config });
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(stillAsset)]));
-      mocks.user.getList.mockResolvedValue([user]);
-      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(motionAsset));
-      mocks.album.getByAssetId.mockResolvedValue([getForAlbum(album)]);
-
-      mocks.move.create.mockResolvedValueOnce({
-        id: '123',
-        entityId: stillAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: stillAsset.originalPath,
-        newPath: `/data/library/${user.id}/2022/${album.albumName}/${stillAsset.originalFileName}`,
-      });
-
-      mocks.move.create.mockResolvedValueOnce({
-        id: '124',
-        entityId: motionAsset.id,
-        pathType: AssetPathType.Original,
-        oldPath: motionAsset.originalPath,
-        newPath: `/data/library/${user.id}/2022/${album.albumName}/${motionAsset.originalFileName}`,
-      });
-
-      await sut.handleMigration();
-
-      expect(mocks.album.getByAssetId).toHaveBeenCalledWith(stillAsset.ownerId, stillAsset.id);
-      expect(mocks.album.getByAssetId).toHaveBeenCalledTimes(2);
-      expect(await movedOriginals()).toContainEqual({
-        id: stillAsset.id,
-        originalPath: expect.stringContaining(`/${album.albumName}/`),
-      });
-      expect(await movedOriginals()).toContainEqual({
-        id: motionAsset.id,
-        originalPath: expect.stringContaining(`/${album.albumName}/`),
-      });
-    });
-  });
-
-  describe('file rename correctness', () => {
-    it('should not create double extensions when filename has lower extension', async () => {
-      const user = UserFactory.create({ storageLabel: 'label-1' });
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-        originalPath: `/data/library/${user.id}/2022/2022-06-19/IMG_7065.heic`,
-        originalFileName: 'IMG_7065.HEIC',
-      })
-        .owner(user)
-        .exif()
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([user]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: `/data/library/${user.id}/2022/2022-06-19/IMG_7065.heic`,
-        newPath: `/data/library/${user.id}/2023/2023-02-23/IMG_7065.heic`,
-      });
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/IMG_7065.heic`),
-        expect.stringContaining(`/data/library/${user.storageLabel}/2022/2022-06-19/IMG_7065.heic`),
-      );
-    });
-
-    it('should not create double extensions when filename has uppercase extension', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-        originalPath: `/data/library/${user.id}/2022/2022-06-19/IMG_7065.HEIC`,
-        originalFileName: 'IMG_7065.HEIC',
-      })
-        .owner(user)
-        .exif({ fileSizeInByte: 12_345 })
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([user]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: `/data/library/${user.id}/2022/2022-06-19/IMG_7065.HEIC`,
-        newPath: `/data/library/${user.id}/2023/2023-02-23/IMG_7065.heic`,
-      });
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/IMG_7065.HEIC`),
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/IMG_7065.heic`),
-      );
-    });
-
-    it('should normalize the filename to lowercase (JPEG > jpg)', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-        originalPath: `/data/library/${user.id}/2022/2022-06-19/IMG_7065.JPEG`,
-        originalFileName: 'IMG_7065.JPEG',
-      })
-        .owner(user)
-        .exif()
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([user]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: `/data/library/${user.id}/2022/2022-06-19/IMG_7065.JPEG`,
-        newPath: `/data/library/${user.id}/2023/2023-02-23/IMG_7065.jpg`,
-      });
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/IMG_7065.JPEG`),
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/IMG_7065.jpg`),
-      );
-    });
-
-    it('should normalize the filename to lowercase (JPG > jpg)', async () => {
-      const user = UserFactory.create();
-      const asset = AssetFactory.from({
-        fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-        originalPath: '/data/library/user-id/2022/2022-06-19/IMG_7065.JPG',
-        originalFileName: 'IMG_7065.JPG',
-      })
-        .owner(user)
-        .exif()
-        .build();
-
-      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
-      mocks.user.getList.mockResolvedValue([user]);
-      mocks.move.create.mockResolvedValue({
-        id: '123',
-        entityId: asset.id,
-        pathType: AssetPathType.Original,
-        oldPath: `/data/library/${user.id}/2022/2022-06-19/IMG_7065.JPG`,
-        newPath: `/data/library/${user.id}/2023/2023-02-23/IMG_7065.jpg`,
-      });
-
-      await sut.handleMigration();
-
-      expect(mocks.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
-      expect(mocks.storage.link).toHaveBeenCalledWith(
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/IMG_7065.JPG`),
-        expect.stringContaining(`/data/library/${user.id}/2022/2022-06-19/IMG_7065.jpg`),
-      );
-    });
-  });
+  describe('extension normalization during moves', suiteBlock_28);
+  function suiteBlock_28() {
+    const extCases = [
+      {
+        label: 'preserves lowercase heic without doubling extension for storageLabel user',
+        storageLabel: 'label-1',
+        srcExt: 'heic',
+        origName: 'IMG_7065.HEIC',
+        destExt: 'heic',
+        size: undefined,
+      },
+      {
+        label: 'lowercases uppercase HEIC without doubling extension',
+        storageLabel: undefined,
+        srcExt: 'HEIC',
+        origName: 'IMG_7065.HEIC',
+        destExt: 'heic',
+        size: 12_345,
+      },
+      {
+        label: 'normalizes JPEG extension to jpg',
+        storageLabel: undefined,
+        srcExt: 'JPEG',
+        origName: 'IMG_7065.JPEG',
+        destExt: 'jpg',
+        size: undefined,
+      },
+      {
+        label: 'normalizes JPG extension to jpg',
+        storageLabel: undefined,
+        srcExt: 'JPG',
+        origName: 'IMG_7065.JPG',
+        destExt: 'jpg',
+        size: undefined,
+      },
+    ];
+    for (const { label, storageLabel, srcExt, origName, destExt, size } of extCases) {
+      it(label, runExtCase);
+      async function runExtCase() {
+        const owner = UserFactory.create(storageLabel ? { storageLabel } : undefined);
+        const srcPath = `/data/library/${owner.id}/2022/2022-06-19/IMG_7065.${srcExt}`;
+        const overrides = { fileCreatedAt: sampleCaptureDate, originalPath: srcPath, originalFileName: origName };
+        const item = makeOwnedExifAsset(owner, overrides, size ? { fileSizeInByte: size } : undefined);
+        const folderOwner = storageLabel ?? owner.id;
+        deps.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(item)]));
+        deps.user.getList.mockResolvedValue([owner]);
+        const destRow = stubMoveRow(item.id, srcPath, `/data/library/${owner.id}/2023/2023-02-23/IMG_7065.${destExt}`);
+        deps.move.create.mockResolvedValue(destRow);
+        await service.handleMigration();
+        expect(deps.assetJob.streamForStorageTemplateJob).toHaveBeenCalled();
+        const srcMatcher = expect.stringContaining(srcPath);
+        const destMatcher = expect.stringContaining(`/data/library/${folderOwner}/2022/2022-06-19/IMG_7065.${destExt}`);
+        expect(deps.storage.link).toHaveBeenCalledWith(srcMatcher, destMatcher);
+      }
+    }
+  }
 
   describe('a move racing the asset’s removal (FL-179)', () => {
     const setupMove = () => {
@@ -1813,4 +1383,4 @@ describe(StorageTemplateService.name, () => {
       expect(mocks.job.queueAll).not.toHaveBeenCalled();
     });
   });
-});
+}

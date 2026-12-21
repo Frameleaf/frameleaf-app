@@ -1,35 +1,35 @@
-Frameleaf allows the admin user to set the uploaded filename pattern at the directory and filename level as well as the [storage label for a user](/administration/user-management/#set-storage-label-for-user).
+Administrators can define custom folder and filename patterns for uploaded assets, paired with per-user [storage labels](/administration/user-management/#set-storage-label-for-user).
 
 :::tip
-Back up the database and matching media together before moving stored files. See [what to preserve](/administration/backup-and-restore#what-to-preserve).
+Take a synchronized backup of both PostgreSQL and your media storage before reorganizing files on disk. Review [what to preserve](/administration/backup-and-restore#what-to-preserve).
 :::
 
-The admin user can set the template by using the template builder in **Settings → Storage & originals → Originals & folder structure**. Frameleaf provides a set of variables that you can use in constructing the template, along with additional custom text. If the template produces multiple files with the same filename, they won't be overwritten as a sequence number is appended to the filename.
+Configure your pattern using the template editor under **Settings → Storage & originals → Originals & folder structure**. Combine built-in placeholder variables with literal path text; if two assets resolve to the same filename, Frameleaf appends a numeric suffix automatically instead of overwriting either file.
 
-Date and time variables in storage templates are rendered in the server's local timezone.
+All date and time placeholders evaluate in the server's configured local timezone.
 
-```bash title="Default template"
+```bash title="Default storage template"
 {{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}
 ```
 
-If you want to change the storage template during the initial setup:
+To enable or customize the template:
 
-1. In **Settings → Storage & originals → Originals & folder structure**, turn on **Enable storage template engine**. Leave hash verification on unless you are certain of the implications.
-2. Choose a preset, or type your own template using the variables listed on the page. The preview shows the resulting path for a sample asset.
-3. Select **Save changes**.
+1. Open **Settings → Storage & originals → Originals & folder structure** and enable **Enable storage template engine**. Keep hash verification active unless you fully understand the trade-offs.
+2. Pick a built-in preset or author a custom Handlebars expression using the listed tokens, verifying the live path preview.
+3. Click **Save changes**.
 
 :::info
-The **Storage organization** job can be run after enabling this feature or changing the template, in order to apply the changes to the existing library. Start it from **Settings → Computers & background work → Background work**.
+Template edits apply immediately to future uploads. To move existing uploaded files into the updated folder structure, trigger the **Storage organization** job under **Settings → Computers & background work → Background work**.
 :::
 
 :::tip
-If an asset is in multiple albums, `{{album}}` will be set to the name of the album which was most recently created. By default, special characters will be converted to an HTML entity (for example, `&` -> `&amp;`). To prevent this, wrap the variable in an extra set of braces (for example, `{{{album}}}`). You can learn more about this in the [Handlebars documentation](https://handlebarsjs.com/guide/expressions.html#html-escaping).
+When an asset belongs to multiple albums, `{{album}}` resolves to the most recently created album. Handlebars escapes HTML characters by default (`&` becomes `&amp;`); use triple braces (`{{{album}}}`) to emit raw characters, as explained in the [Handlebars escaping reference](https://handlebarsjs.com/guide/expressions.html#html-escaping).
 :::
 
-Frameleaf also provides a mechanism to migrate between templates so that if the template you set now doesn't work in the future, you can always migrate all the existing files to the new template. The mechanism is run as the **Storage organization** job.
+Whenever you adjust your pattern later, running the **Storage organization** job migrates existing assets cleanly to the new layout.
 
-If you want to store assets in album folders, but you also have assets that do not belong to any album, you can use `{{#if album}}`, `{{else}}` and `{{/if}}` to create a conditional statement. For example, the following template will store assets in album folders if they belong to an album, and in a folder named "Other/Month" if they do not belong to an album:
+You can branch on album membership with `{{#if album}}`, `{{else}}`, and `{{/if}}`. The expression below places album photos under their album directory and uncategorized assets under `Other/<month>`:
 
-```
+```handlebars
 {{y}}/{{#if album}}{{album}}{{else}}Other{{/if}}/{{MM}}/{{filename}}
 ```

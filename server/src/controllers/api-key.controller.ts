@@ -11,7 +11,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.ApiKeys)
 @Controller('api-keys')
 export class ApiKeyController {
-  constructor(private service: ApiKeyService) {}
+  constructor(private readonly apiKeyService: ApiKeyService) {}
+
+  // =========================================================================
+  // Collection & Current Key Lookup
+  // =========================================================================
 
   @Post()
   @Authenticated({ permission: Permission.ApiKeyCreate })
@@ -20,8 +24,8 @@ export class ApiKeyController {
     description: 'Creates a new API key. It will be limited to the permissions specified.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createApiKey(@Auth() auth: AuthDto, @Body() dto: ApiKeyCreateDto): Promise<ApiKeyCreateResponseDto> {
-    return this.service.create(auth, dto);
+  createApiKey(@Auth() auth: AuthDto, @Body() payload: ApiKeyCreateDto): Promise<ApiKeyCreateResponseDto> {
+    return this.apiKeyService.create(auth, payload);
   }
 
   @Get()
@@ -32,7 +36,7 @@ export class ApiKeyController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getApiKeys(@Auth() auth: AuthDto): Promise<ApiKeyResponseDto[]> {
-    return this.service.getAll(auth);
+    return this.apiKeyService.getAll(auth);
   }
 
   @Get('me')
@@ -42,9 +46,13 @@ export class ApiKeyController {
     description: 'Retrieve the API key that is used to access this endpoint.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  async getMyApiKey(@Auth() auth: AuthDto): Promise<ApiKeyResponseDto> {
-    return this.service.getMine(auth);
+  getMyApiKey(@Auth() auth: AuthDto): Promise<ApiKeyResponseDto> {
+    return this.apiKeyService.getMine(auth);
   }
+
+  // =========================================================================
+  // Key Lifecycle by ID
+  // =========================================================================
 
   @Get(':id')
   @Authenticated({ permission: Permission.ApiKeyRead })
@@ -53,8 +61,8 @@ export class ApiKeyController {
     description: 'Retrieve an API key by its ID. The current user must own this API key.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getApiKey(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<ApiKeyResponseDto> {
-    return this.service.getById(auth, id);
+  getApiKey(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<ApiKeyResponseDto> {
+    return this.apiKeyService.getById(auth, params.id);
   }
 
   @Put(':id')
@@ -70,10 +78,10 @@ export class ApiKeyController {
   })
   updateApiKey(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: ApiKeyUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: ApiKeyUpdateDto,
   ): Promise<ApiKeyResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.apiKeyService.update(auth, params.id, payload);
   }
 
   @Patch(':id')
@@ -81,10 +89,10 @@ export class ApiKeyController {
   @Authenticated({ permission: Permission.ApiKeyUpdate })
   updateApiKeyV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: ApiKeyUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: ApiKeyUpdateDto,
   ): Promise<ApiKeyResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.apiKeyService.update(auth, params.id, payload);
   }
 
   @Post(':id/rotate')
@@ -95,8 +103,8 @@ export class ApiKeyController {
       'Generates a new secret for an API key, immediately invalidating the previous one. The current user must own this API key.',
     history: new HistoryBuilder().added('v3'),
   })
-  rotateApiKey(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<ApiKeyCreateResponseDto> {
-    return this.service.rotate(auth, id);
+  rotateApiKey(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<ApiKeyCreateResponseDto> {
+    return this.apiKeyService.rotate(auth, params.id);
   }
 
   @Delete(':id')
@@ -107,7 +115,7 @@ export class ApiKeyController {
     description: 'Deletes an API key identified by its ID. The current user must own this API key.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteApiKey(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
+  deleteApiKey(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.apiKeyService.delete(auth, params.id);
   }
 }

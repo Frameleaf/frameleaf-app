@@ -1,6 +1,5 @@
 import { tick } from 'svelte';
-// @ts-expect-error Plain tsc cannot see component module exports compiled by Vite.
-import { portal } from './Portal.svelte';
+import { portal } from './portal';
 
 afterEach(() => {
   document.body.replaceChildren();

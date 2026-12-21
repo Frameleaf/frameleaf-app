@@ -1,43 +1,54 @@
-/**
- * Generator functions for timeline model objects
- */
-
 import { faker } from '@faker-js/faker';
 import { AssetVisibility } from '@frameleaf/sdk';
 import { DateTime } from 'luxon';
 import { writeFileSync } from 'node:fs';
 import { SeededRandom } from 'src/ui/generators/timeline/utils.js';
-import type { DayPattern, MonthDistribution } from './distribution-patterns';
-import { ASSET_DISTRIBUTION, DAY_DISTRIBUTION } from './distribution-patterns';
-import type { MockTimelineAsset, MockTimelineData, SerializedTimelineData, TimelineConfig } from './timeline-config';
-import { ASPECT_RATIO_WEIGHTS, GENERATION_CONSTANTS, validateTimelineConfig } from './timeline-config';
+import { ASSET_DISTRIBUTION, DAY_DISTRIBUTION, type DayPattern, type MonthDistribution } from './distribution-patterns';
+import {
+  ASPECT_RATIO_WEIGHTS,
+  GENERATION_CONSTANTS,
+  validateTimelineConfig,
+  type MockAlbum,
+  type MockTimelineAsset,
+  type MockTimelineData,
+  type SerializedTimelineData,
+  type TimelineConfig,
+} from './timeline-config';
 
-/**
- * Generate a random aspect ratio based on weighted probabilities
- */
+const parseAspectRatio = (label: string): number => {
+  const [w, h] = label.split(':', 2);
+  return Number(w) / Number(h);
+};
+
+const sortNewestFirst = (items: MockTimelineAsset[]): MockTimelineAsset[] =>
+  items.toSorted(
+    (left, right) => DateTime.fromISO(right.localDateTime).toMillis() - DateTime.fromISO(left.localDateTime).toMillis(),
+  );
+
 export function generateAspectRatio(rng: SeededRandom): string {
-  const random = rng.next();
-  let cumulative = 0;
+  const roll = rng.next();
+  let threshold = 0;
 
-  for (const [ratio, weight] of Object.entries(ASPECT_RATIO_WEIGHTS)) {
-    cumulative += weight;
-    if (random < cumulative) {
-      return ratio;
+  for (const [label, probability] of Object.entries(ASPECT_RATIO_WEIGHTS)) {
+    threshold += probability;
+    if (roll < threshold) {
+      return label;
     }
   }
-  return '16:9'; // Default fallback
+  return '16:9';
 }
 
 export function generateThumbhash(rng: SeededRandom): string {
-  return Array.from({ length: 10 }, () => rng.nextInt(0, 256).toString(16).padStart(2, '0')).join('');
+  const bytes = Array.from({ length: 10 }, () => rng.nextInt(0, 256).toString(16).padStart(2, '0'));
+  return bytes.join('');
 }
 
 export function generateDuration(rng: SeededRandom): number {
-  return (
-    rng.nextInt(GENERATION_CONSTANTS.MIN_VIDEO_DURATION_SECONDS, GENERATION_CONSTANTS.MAX_VIDEO_DURATION_SECONDS) *
-      1000 +
-    rng.nextInt(0, 1000)
+  const wholeSeconds = rng.nextInt(
+    GENERATION_CONSTANTS.MIN_VIDEO_DURATION_SECONDS,
+    GENERATION_CONSTANTS.MAX_VIDEO_DURATION_SECONDS,
   );
+  return wholeSeconds * 1000 + rng.nextInt(0, 1000);
 }
 
 export function generateUUID(): string {
@@ -51,23 +62,22 @@ export function generateAsset(
   ownerId: string,
   rng: SeededRandom,
 ): MockTimelineAsset {
-  const from = DateTime.fromObject({ year, month, day }, { zone: 'UTC' });
-  const to = from.endOf('day');
-  const date = faker.date.between({ from: from.toJSDate(), to: to.toJSDate() });
+  const dayStart = DateTime.fromObject({ year, month, day }, { zone: 'UTC' });
+  const captured = faker.date.between({ from: dayStart.toJSDate(), to: dayStart.endOf('day').toJSDate() });
+  const isoTimestamp = captured.toISOString();
+
   const isVideo = rng.next() < GENERATION_CONSTANTS.VIDEO_PROBABILITY;
+  const id = generateUUID();
+  const includeLocation = rng.next() < GENERATION_CONSTANTS.GPS_PERCENTAGE;
+  const aspectRatioLabel = generateAspectRatio(rng);
 
-  const assetId = generateUUID();
-  const hasGPS = rng.next() < GENERATION_CONSTANTS.GPS_PERCENTAGE;
-
-  const ratio = generateAspectRatio(rng);
-
-  const asset: MockTimelineAsset = {
-    id: assetId,
+  return {
+    id,
     ownerId,
-    ratio: Number(ratio.split(':', 1)[0]) / Number(ratio.split(':', 2)[1]),
+    ratio: parseAspectRatio(aspectRatioLabel),
     thumbhash: generateThumbhash(rng),
-    localDateTime: date.toISOString(),
-    fileCreatedAt: date.toISOString(),
+    localDateTime: isoTimestamp,
+    fileCreatedAt: isoTimestamp,
     isFavorite: rng.next() < GENERATION_CONSTANTS.FAVORITE_PROBABILITY,
     isTrashed: false,
     isVideo,
@@ -75,23 +85,18 @@ export function generateAsset(
     duration: isVideo ? generateDuration(rng) : null,
     projectionType: null,
     livePhotoVideoId: null,
-    city: hasGPS ? faker.location.city() : null,
-    country: hasGPS ? faker.location.country() : null,
+    city: includeLocation ? faker.location.city() : null,
+    country: includeLocation ? faker.location.country() : null,
     people: null,
-    latitude: hasGPS ? faker.location.latitude() : null,
-    longitude: hasGPS ? faker.location.longitude() : null,
+    latitude: includeLocation ? faker.location.latitude() : null,
+    longitude: includeLocation ? faker.location.longitude() : null,
     visibility: AssetVisibility.Timeline,
     stack: null,
     fileSizeInByte: faker.number.int({ min: 510, max: 5_000_000 }),
     checksum: faker.string.alphanumeric({ length: 5 }),
   };
-
-  return asset;
 }
 
-/**
- * Generate assets for a specific day
- */
 export function generateDayAssets(
   year: number,
   month: number,
@@ -103,11 +108,6 @@ export function generateDayAssets(
   return Array.from({ length: assetCount }, () => generateAsset(year, month, day, ownerId, rng));
 }
 
-/**
- * Distribute assets evenly across consecutive days
- *
- * @returns Array of generated timeline assets
- */
 export function generateConsecutiveDays(
   year: number,
   month: number,
@@ -117,25 +117,18 @@ export function generateConsecutiveDays(
   ownerId: string,
   rng: SeededRandom,
 ): MockTimelineAsset[] {
-  const assets: MockTimelineAsset[] = [];
-  const assetsPerDay = Math.floor(totalAssets / numDays);
+  const items: MockTimelineAsset[] = [];
+  const perDayBase = Math.floor(totalAssets / numDays);
 
-  for (let i = 0; i < numDays; i++) {
-    const dayAssets =
-      i === numDays - 1
-        ? totalAssets - assetsPerDay * (numDays - 1) // Remainder on last day
-        : assetsPerDay;
-    // Create a new RNG with a different seed for each day
-    const dayRng = new SeededRandom(rng.nextInt(0, 1_000_000) + i * 100);
-    assets.push(...generateDayAssets(year, month, startDay + i, dayAssets, ownerId, dayRng));
+  for (let offset = 0; offset < numDays; offset++) {
+    const quota = offset === numDays - 1 ? totalAssets - perDayBase * (numDays - 1) : perDayBase;
+    const dayRng = new SeededRandom(rng.nextInt(0, 1_000_000) + offset * 100);
+    items.push(...generateDayAssets(year, month, startDay + offset, quota, ownerId, dayRng));
   }
 
-  return assets;
+  return items;
 }
 
-/**
- * Generate assets for a month with specified distribution pattern
- */
 export function generateMonthAssets(
   year: number,
   month: number,
@@ -145,123 +138,87 @@ export function generateMonthAssets(
   rng: SeededRandom,
 ): MockTimelineAsset[] {
   const daysInMonth = new Date(year, month, 0).getDate();
-
   if (distribution === 'empty') {
     return [];
   }
 
-  const distributionStrategy = ASSET_DISTRIBUTION[distribution];
-  if (!distributionStrategy) {
+  const countSampler = ASSET_DISTRIBUTION[distribution];
+  if (!countSampler) {
     console.warn(`Unknown distribution: ${distribution}, defaulting to medium`);
     return [];
   }
-  const totalAssets = distributionStrategy(rng);
+  const totalCount = countSampler(rng);
 
-  const dayStrategy = DAY_DISTRIBUTION[pattern];
-  if (!dayStrategy) {
+  const placement = DAY_DISTRIBUTION[pattern];
+  if (!placement) {
     console.warn(`Unknown pattern: ${pattern}, defaulting to consecutive-large`);
-    // Fallback to consecutive-large pattern
-    const numDays = Math.min(5, Math.floor(totalAssets / 15));
-    const startDay = rng.nextInt(1, daysInMonth - numDays + 2);
-    const assets = generateConsecutiveDays(year, month, startDay, numDays, totalAssets, ownerId, rng);
-    assets.sort((a, b) => DateTime.fromISO(b.localDateTime).diff(DateTime.fromISO(a.localDateTime)).milliseconds);
-    return assets;
+    const span = Math.min(5, Math.floor(totalCount / 15));
+    const firstDay = rng.nextInt(1, daysInMonth - span + 2);
+    return sortNewestFirst(generateConsecutiveDays(year, month, firstDay, span, totalCount, ownerId, rng));
   }
 
-  const assets = dayStrategy(year, month, daysInMonth, totalAssets, ownerId, rng);
-  assets.sort((a, b) => DateTime.fromISO(b.localDateTime).diff(DateTime.fromISO(a.localDateTime)).milliseconds);
-  return assets;
+  return sortNewestFirst(placement(year, month, daysInMonth, totalCount, ownerId, rng));
 }
 
-/**
- * Main generator function for timeline data
- */
+const buildSampleAlbum = (allAssets: MockTimelineAsset[], rng: SeededRandom): MockAlbum => {
+  const desiredCount = Math.min(allAssets.length, rng.nextInt(10, 31));
+  const picked: MockTimelineAsset[] = [];
+  const chosenIndices = new Set<number>();
+
+  while (picked.length < desiredCount && chosenIndices.size < allAssets.length) {
+    const candidateIdx = rng.nextInt(0, allAssets.length);
+    if (!chosenIndices.has(candidateIdx)) {
+      chosenIndices.add(candidateIdx);
+      picked.push(allAssets[candidateIdx]);
+    }
+  }
+
+  const assetIds = sortNewestFirst(picked).map((item) => item.id);
+  const timestamp = new Date().toISOString();
+
+  return {
+    id: generateUUID(),
+    albumName: 'Test Album',
+    description: 'A mock album for testing',
+    assetIds,
+    thumbnailAssetId: assetIds[0] ?? null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+};
+
 export function generateTimelineData(config: TimelineConfig): MockTimelineData {
   validateTimelineConfig(config);
 
   const buckets = new Map<string, MockTimelineAsset[]>();
-  const monthStats: Record<string, { count: number; distribution: MonthDistribution; pattern: DayPattern }> = {};
+  const rootRng = new SeededRandom(config.seed || GENERATION_CONSTANTS.DEFAULT_SEED);
+  faker.seed(rootRng.nextInt(0, 1_000_000));
 
-  const globalRng = new SeededRandom(config.seed || GENERATION_CONSTANTS.DEFAULT_SEED);
-  faker.seed(globalRng.nextInt(0, 1_000_000));
-  for (const monthConfig of config.months) {
-    const { year, month, distribution, pattern } = monthConfig;
+  for (const spec of config.months) {
+    const monthRng = new SeededRandom(rootRng.nextInt(0, 1_000_000));
+    const owner = config.ownerId || generateUUID();
+    const assets = generateMonthAssets(spec.year, spec.month, owner, spec.distribution, spec.pattern, monthRng);
 
-    const monthSeed = globalRng.nextInt(0, 1_000_000);
-    const monthRng = new SeededRandom(monthSeed);
-
-    const monthAssets = generateMonthAssets(
-      year,
-      month,
-      config.ownerId || generateUUID(),
-      distribution,
-      pattern,
-      monthRng,
-    );
-
-    if (monthAssets.length > 0) {
-      const monthKey = `${year}-${month.toString().padStart(2, '0')}`;
-      monthStats[monthKey] = {
-        count: monthAssets.length,
-        distribution,
-        pattern,
-      };
-
-      // Create bucket key (YYYY-MM-01)
-      const bucketKey = `${year}-${month.toString().padStart(2, '0')}-01`;
-      buckets.set(bucketKey, monthAssets);
+    if (assets.length > 0) {
+      const paddedMonth = String(spec.month).padStart(2, '0');
+      buckets.set(`${spec.year}-${paddedMonth}-01`, assets);
     }
   }
 
-  // Create a mock album from random assets
-  const allAssets = buckets.values().toArray().flat();
+  const flattenedAssets = buckets.values().toArray().flat();
+  const album = buildSampleAlbum(flattenedAssets, rootRng);
 
-  // Select 10-30 random assets for the album (or all assets if less than 10)
-  const albumSize = Math.min(allAssets.length, globalRng.nextInt(10, 31));
-  const selectedAssetConfigs: MockTimelineAsset[] = [];
-  const usedIndices = new Set<number>();
-
-  while (selectedAssetConfigs.length < albumSize && usedIndices.size < allAssets.length) {
-    const randomIndex = globalRng.nextInt(0, allAssets.length);
-    if (!usedIndices.has(randomIndex)) {
-      usedIndices.add(randomIndex);
-      selectedAssetConfigs.push(allAssets[randomIndex]);
-    }
-  }
-
-  // Sort selected assets by date (newest first)
-  selectedAssetConfigs.sort(
-    (a, b) => DateTime.fromISO(b.localDateTime).diff(DateTime.fromISO(a.localDateTime)).milliseconds,
-  );
-
-  const selectedAssets = selectedAssetConfigs.map((asset) => asset.id);
-
-  const now = new Date().toISOString();
-  const album = {
-    id: generateUUID(),
-    albumName: 'Test Album',
-    description: 'A mock album for testing',
-    assetIds: selectedAssets,
-    thumbnailAssetId: selectedAssets.length > 0 ? selectedAssets[0] : null,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  // Write to file if configured
   if (config.writeToFile) {
-    const outputPath = config.outputPath || '/tmp/timeline-data.json';
-
-    // Convert Map to object for serialization
-    const serializedData: SerializedTimelineData = {
+    const destination = config.outputPath || '/tmp/timeline-data.json';
+    const serialized: SerializedTimelineData = {
       buckets: Object.fromEntries(buckets),
       album,
     };
-
     try {
-      writeFileSync(outputPath, JSON.stringify(serializedData, null, 2));
-      console.log(`Timeline data written to ${outputPath}`);
+      writeFileSync(destination, JSON.stringify(serialized, null, 2));
+      console.log(`Timeline data written to ${destination}`);
     } catch (error) {
-      console.error(`Failed to write timeline data to ${outputPath}:`, error);
+      console.error(`Failed to write timeline data to ${destination}:`, error);
     }
   }
 

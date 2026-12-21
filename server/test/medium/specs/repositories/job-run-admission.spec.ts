@@ -471,7 +471,7 @@ describe('atomic initial run admission', () => {
     await db
       .transaction()
       .execute((tx) =>
-        queueExecution.run(context, () => jobs['openLibraryScanRun'](tx, { operationId: scan, libraryId })),
+        queueExecution.run(context, () => jobs['ensureLibraryScanRunRow'](tx, { operationId: scan, libraryId })),
       );
     expect(await selectionOf(scan)).toEqual({ libraryId, night });
 

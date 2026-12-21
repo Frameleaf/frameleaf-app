@@ -5,12 +5,12 @@ import {
   GpuWorkingBudgetHeadroomBytes,
   GpuWorkingBudgetMeasuredBytes,
   GpuWorkingBudgetMetric,
-} from "../build/fetch-client.js";
+} from "../build/index.js";
 
 test("generated GPU contracts preserve decimal budgets, strict receipt identity and nullable compatibility", async () => {
   const schemas = JSON.parse(
     await readFile(
-      new URL("../../../open-api/immich-openapi-specs.json", import.meta.url),
+      new URL("../../../open-api/frameleaf-openapi.json", import.meta.url),
     ),
   ).components.schemas;
   for (const name of [

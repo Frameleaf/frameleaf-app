@@ -1,21 +1,21 @@
 <script lang="ts">
+  import type { AlbumResponseDto } from '@frameleaf/sdk';
+  import { IconButton } from '@frameleaf/ui';
+  import { mdiDotsVertical } from '@mdi/js';
+  import { t } from 'svelte-i18n';
   import AlbumCover from '$lib/components/album-page/AlbumCover.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getContextMenuPositionFromEvent, type ContextMenuPosition } from '$lib/utils/context-menu';
   import { getShortDateRange } from '$lib/utils/date-time';
-  import { type AlbumResponseDto } from '@frameleaf/sdk';
-  import { IconButton } from '@frameleaf/ui';
-  import { mdiDotsVertical } from '@mdi/js';
-  import { t } from 'svelte-i18n';
 
-  interface Props {
+  type AlbumCardProps = {
     album: AlbumResponseDto;
     showOwner?: boolean;
     showDateRange?: boolean;
     showItemCount?: boolean;
     preload?: boolean;
     onShowContextMenu?: ((position: ContextMenuPosition) => unknown) | undefined;
-  }
+  };
 
   let {
     album,
@@ -24,12 +24,29 @@
     showItemCount = false,
     preload = false,
     onShowContextMenu,
-  }: Props = $props();
+  }: AlbumCardProps = $props();
 
-  const showAlbumContextMenu = (e: MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    onShowContextMenu?.(getContextMenuPositionFromEvent(e));
+  const dateRangeLabel = $derived(
+    showDateRange && album.startDate && album.endDate ? getShortDateRange(album.startDate, album.endDate) : null,
+  );
+
+  const ownershipLabel = $derived.by(() => {
+    if (showOwner) {
+      const primaryUser = album.albumUsers[0]?.user;
+      if (!primaryUser) {
+        return null;
+      }
+      return primaryUser.id === authManager.user.id
+        ? $t('owned')
+        : $t('shared_by_user', { values: { user: primaryUser.name } });
+    }
+    return album.shared ? $t('shared') : null;
+  });
+
+  const handleContextButtonClick = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+    onShowContextMenu?.(getContextMenuPositionFromEvent(event));
   };
 </script>
 
@@ -51,7 +68,7 @@
         variant="filled"
         size="medium"
         class="icon-white-drop-shadow"
-        onclick={showAlbumContextMenu}
+        onclick={handleContextButtonClick}
       />
     </div>
   {/if}
@@ -67,34 +84,23 @@
       {album.albumName}
     </p>
 
-    {#if showDateRange && album.startDate && album.endDate}
-      <p class="flex text-sm capitalize dark:text-immich-dark-fg">
-        {getShortDateRange(album.startDate, album.endDate)}
+    {#if dateRangeLabel}
+      <p class="flex text-sm capitalize dark:text-dark">
+        {dateRangeLabel}
       </p>
     {/if}
 
-    <span class="flex gap-2 text-sm dark:text-immich-dark-fg" data-testid="album-details">
+    <span class="flex gap-2 text-sm dark:text-dark" data-testid="album-details">
       {#if showItemCount}
-        <p>
-          {$t('items_count', { values: { count: album.assetCount } })}
-        </p>
+        <p>{$t('items_count', { values: { count: album.assetCount } })}</p>
       {/if}
 
-      {#if (showOwner || album.shared) && showItemCount}
+      {#if showItemCount && ownershipLabel}
         <p>•</p>
       {/if}
 
-      {#if showOwner}
-        {@const owner = album.albumUsers[0].user}
-        {#if owner.id === authManager.user.id}
-          <p>{$t('owned')}</p>
-        {:else}
-          <p>
-            {$t('shared_by_user', { values: { user: owner.name } })}
-          </p>
-        {/if}
-      {:else if album.shared}
-        <p>{$t('shared')}</p>
+      {#if ownershipLabel}
+        <p>{ownershipLabel}</p>
       {/if}
     </span>
   </div>

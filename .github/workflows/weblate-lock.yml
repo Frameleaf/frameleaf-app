@@ -1,17 +1,17 @@
-# No owned Weblate instance or credentials are configured.
-# No scheduled/event-driven mutations or foreign credentials are retained.
-name: Weblate checks
+# Frameleaf 1.4.0 inert workflow stub.
+# Weblate synchronization checks are disabled; no external Weblate instance is configured.
+name: Disabled — Weblate Checks
 'on':
   workflow_dispatch: null
-permissions: {}
-jobs:
+permissions: {} # no repository permissions granted
+jobs: # single inert status job
   disabled:
-    name: Legacy automation is disabled
+    name: Disabled automation
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' }}
     runs-on: ubuntu-24.04
-    permissions: {}
-    steps:
-      - name: Explain the retired automation
-        run:
-          printf '%s\n' 'No owned Weblate instance or credentials are configured.' 'No external action was taken. Configure
-          an owned replacement in a reviewed change before enabling automation.'
+    permissions: {} # no job permissions granted
+    steps: # informational notice only
+      - name: Report disabled workflow status
+        run: >-
+          printf '%s\n' 'Weblate synchronization checks are disabled; no external Weblate instance is configured.'
+          'No external action was taken. Configure an owned replacement in a reviewed change before enabling.'

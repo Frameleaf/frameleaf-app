@@ -1,16 +1,10 @@
-global:
-  scrape_interval: 15s
-  evaluation_interval: 15s
+# Frameleaf 1.4.0 Prometheus scrape configuration.
+global: { scrape_interval: '15s', evaluation_interval: '15s' }
 
 scrape_configs:
-  - job_name: frameleaf_api
-    static_configs:
-      - targets: ['frameleaf-server:8081']
-
-  - job_name: frameleaf_microservices
-    static_configs:
-      - targets: ['frameleaf-server:8082']
-
-  - job_name: frameleaf_ml
-    static_configs:
-      - targets: ['frameleaf-machine-learning:3003']
+  - job_name: 'frameleaf_api'
+    static_configs: [{ targets: ['frameleaf-server:8081'] }]
+  - job_name: 'frameleaf_microservices'
+    static_configs: [{ targets: ['frameleaf-server:8082'] }]
+  - job_name: 'frameleaf_ml'
+    static_configs: [{ targets: ['frameleaf-machine-learning:3003'] }]

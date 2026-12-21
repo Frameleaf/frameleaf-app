@@ -1,62 +1,61 @@
-import {
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  Index,
-  PrimaryColumn,
-  PrimaryGeneratedColumn,
-  Table,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import type { VideoSegmentCodec } from 'src/enum.js';
-import { video_stream_variant_codec_enum } from 'src/schema/enums.js';
+import * as enums from 'src/schema/enums.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
-@Table('video_stream_session')
-export class VideoStreamSessionTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+const VARIANT_SPEC_UNIQUE_INDEX: sql.IndexOptions = {
+  columns: ['sessionId', 'bitrate', 'resolution', 'codec'],
+  unique: true,
+};
 
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE' })
+/** Frameleaf 1.4.0 active HLS/adaptive video streaming session state per asset. */
+@sql.Table({ name: 'video_stream_session' })
+export class VideoStreamSessionTable {
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
+
+  @sql.ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE' })
   assetId!: string;
 
-  @Column({ type: 'timestamp with time zone', index: true })
-  expiresAt!: Timestamp;
+  @sql.Column({ type: 'timestamp with time zone', index: true })
+  expiresAt!: sql.Timestamp;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 }
 
-@Index({ columns: ['sessionId', 'bitrate', 'resolution', 'codec'], unique: true })
-@Table('video_stream_variant')
+/** Frameleaf 1.4.0 transcode rendition variants negotiated within a video streaming session. */
+@sql.Index(VARIANT_SPEC_UNIQUE_INDEX)
+@sql.Table({ name: 'video_stream_variant' })
 export class VideoStreamVariantTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @ForeignKeyColumn(() => VideoStreamSessionTable, { onDelete: 'CASCADE', index: false })
+  @sql.ForeignKeyColumn(() => VideoStreamSessionTable, { onDelete: 'CASCADE', index: false })
   sessionId!: string;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   bitrate!: number;
 
-  @Column({ enum: video_stream_variant_codec_enum })
+  @sql.Column({ enum: enums.video_stream_variant_codec_enum })
   codec!: VideoSegmentCodec;
 
-  @Column({ type: 'smallint' })
+  @sql.Column({ type: 'smallint' })
   resolution!: number;
 }
 
-@Table('video_stream_segment')
+/** Frameleaf 1.4.0 individual media segment durations produced for a streaming variant. */
+@sql.Table({ name: 'video_stream_segment' })
 export class VideoStreamSegmentTable {
-  @ForeignKeyColumn(() => VideoStreamVariantTable, { onDelete: 'CASCADE', primary: true, index: false })
+  @sql.ForeignKeyColumn(() => VideoStreamVariantTable, { primary: true, onDelete: 'CASCADE', index: false })
   variantId!: string;
 
-  @PrimaryColumn({ type: 'integer' })
+  @sql.PrimaryColumn({ type: 'integer' })
   index!: number;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   durationUs!: number;
 }

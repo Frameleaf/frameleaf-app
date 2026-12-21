@@ -1,22 +1,18 @@
 import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
 
+/**
+ * Reactive sidebar layout state: tracks open/closed state derived from the desktop breakpoint
+ * (writable for mobile drawer toggling) and active resize-handle dragging.
+ */
 class SidebarStore {
-  isOpen = $derived.by(() => mediaQueryManager.isFullSidebar);
-
-  /** True while the user is dragging the resize handle; used to suppress width transitions. */
+  isOpen = $derived(mediaQueryManager.isFullSidebar);
   isResizing = $state(false);
 
-  /**
-   * Reset the sidebar visibility to the default, based on the current screen width.
-   */
-  reset() {
+  reset(): void {
     this.isOpen = mediaQueryManager.isFullSidebar;
   }
 
-  /**
-   * Toggles the sidebar visibility, if available at the current screen width.
-   */
-  toggle() {
+  toggle(): void {
     this.isOpen = mediaQueryManager.isFullSidebar ? true : !this.isOpen;
   }
 }

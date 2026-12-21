@@ -89,7 +89,7 @@ it('creates album membership without a cached custom enum-array serializer', asy
   const { user: editor } = await ctx.newUser();
   const { asset } = await ctx.newAsset({ ownerId: owner.id });
   const { rows } = await sql<{ name: string }>`select current_database() as name`.execute(db);
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${rows[0].name}`;
   const client = postgres(url.href, { max: 1 });
   const fallbackDb = new Kysely<DB>({ dialect: new PostgresJSDialect({ postgres: client }) });

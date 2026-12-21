@@ -100,7 +100,7 @@ describe.skipIf(process.platform !== 'linux')('common import lifecycle on native
           rows: [row],
         } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
         if (!/^frameleaf_[a-f0-9]{32}$/.test(row.name)) throw new Error('A fresh synthetic database is required');
-        const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+        const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
         url.pathname = `/${row.name}`;
         const state = join(directory, 'state');
         await mkdir(state, { mode: 0o700 });

@@ -5,78 +5,94 @@ import { SyncTestContext } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const EXIF_REQUEST = [SyncRequestType.AssetExifsV1];
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
+let sharedDb: Kysely<DB>;
+
+const syncCompleteMatcher = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
+
+const defaultExifRecord = (assetId: string, overrides: Record<string, unknown> = {}) => ({
+  assetId,
+  city: null,
+  country: null,
+  dateTimeOriginal: null,
+  description: '',
+  exifImageHeight: null,
+  exifImageWidth: null,
+  exposureTime: null,
+  fNumber: null,
+  fileSizeInByte: null,
+  focalLength: null,
+  fps: null,
+  imageEncoding: null,
+  iso: null,
+  latitude: null,
+  lensModel: null,
+  longitude: null,
+  make: null,
+  model: null,
+  modifyDate: null,
+  orientation: null,
+  profileDescription: null,
+  projectionType: null,
+  rating: null,
+  state: null,
+  timeZone: null,
+  ...overrides,
+});
+
+const createExifSyncHarness = async (database: Kysely<DB> = sharedDb) => {
+  const syncCtx = new SyncTestContext(database);
+  const { auth, user, session } = await syncCtx.newSyncAuthUser();
+
+  const pullExifEvents = (viewer = auth) => syncCtx.syncStream(viewer, EXIF_REQUEST);
+
+  const acknowledgeAndVerifyEmpty = async (events: Array<{ type: string; ack: string }>, viewer = auth) => {
+    await syncCtx.syncAckAll(viewer, events);
+    await syncCtx.assertSyncIsComplete(viewer, EXIF_REQUEST);
+  };
+
+  return { syncCtx, auth, user, session, pullExifEvents, acknowledgeAndVerifyEmpty };
 };
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-describe(SyncRequestType.AssetExifsV1, () => {
-  it('should detect and sync the first asset exif', async () => {
-    const { auth, ctx } = await setup();
-    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
+describe('Asset EXIF sync stream (AssetExifsV1)', () => {
+  it('streams the full EXIF payload for a newly added asset and completes after ack', async () => {
+    const { syncCtx, auth, pullExifEvents, acknowledgeAndVerifyEmpty } = await createExifSyncHarness();
+    const { asset } = await syncCtx.newAsset({ ownerId: auth.user.id });
+    await syncCtx.newExif({ assetId: asset.id, make: 'Canon' });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetExifsV1]);
-    expect(response).toEqual([
+    const events = await pullExifEvents();
+    expect(events).toEqual([
       {
         ack: expect.any(String),
-        data: {
-          assetId: asset.id,
-          city: null,
-          country: null,
-          dateTimeOriginal: null,
-          description: '',
-          exifImageHeight: null,
-          exifImageWidth: null,
-          exposureTime: null,
-          fNumber: null,
-          fileSizeInByte: null,
-          focalLength: null,
-          fps: null,
-          imageEncoding: null,
-          iso: null,
-          latitude: null,
-          lensModel: null,
-          longitude: null,
-          make: 'Canon',
-          model: null,
-          modifyDate: null,
-          orientation: null,
-          profileDescription: null,
-          projectionType: null,
-          rating: null,
-          state: null,
-          timeZone: null,
-        },
         type: SyncEntityType.AssetExifV1,
+        data: defaultExifRecord(asset.id, { make: 'Canon' }),
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      syncCompleteMatcher(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetExifsV1]);
+    await acknowledgeAndVerifyEmpty(events);
   });
 
-  it('should only sync asset exif for own user', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    await ctx.newPartner({ sharedById: user2.id, sharedWithId: auth.user.id });
-    const { asset } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-    const { session } = await ctx.newSession({ userId: user2.id });
-    const auth2 = factory.auth({ session, user: user2 });
+  it('delivers EXIF events only to the owning user even when partner sharing is active', async () => {
+    const { syncCtx, auth, pullExifEvents } = await createExifSyncHarness();
+    const { user: partnerUser } = await syncCtx.newUser();
+    await syncCtx.newPartner({ sharedById: partnerUser.id, sharedWithId: auth.user.id });
 
-    await expect(ctx.syncStream(auth2, [SyncRequestType.AssetExifsV1])).resolves.toEqual([
+    const { asset: partnerAsset } = await syncCtx.newAsset({ ownerId: partnerUser.id });
+    await syncCtx.newExif({ assetId: partnerAsset.id, make: 'Canon' });
+
+    const { session: partnerSession } = await syncCtx.newSession({ userId: partnerUser.id });
+    const partnerAuth = factory.auth({ session: partnerSession, user: partnerUser });
+
+    await expect(pullExifEvents(partnerAuth)).resolves.toEqual([
       expect.objectContaining({ type: SyncEntityType.AssetExifV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      syncCompleteMatcher(),
     ]);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetExifsV1]);
+    await syncCtx.assertSyncIsComplete(auth, EXIF_REQUEST);
   });
 });

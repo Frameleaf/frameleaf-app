@@ -1,114 +1,111 @@
-#
-# WARNING: To install Frameleaf, follow the guide in this release: docker/README.md
-#
-# Make sure to use the docker-compose.yml of the current release:
-#
+# Frameleaf 1.4.0 production Docker Compose deployment stack.
+# Installation instructions: docker/README.md
+# Always download the release-matched Compose bundle from:
 # https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.yml
-#
-# The compose file on main may not be compatible with the latest release.
-
-# Stacks created by Frameleaf 1.1.12 or earlier run as project "immich": keep it by adding
-# COMPOSE_PROJECT_NAME=immich to .env, so Compose reuses the same containers, network and volumes.
+# Stacks created on Frameleaf 1.1.12 or earlier used project "immich"; set
+# COMPOSE_PROJECT_NAME=immich in .env to retain existing containers, network, and volumes.
 name: frameleaf
 
 services:
   frameleaf-server:
     container_name: frameleaf_server
-    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}
-    # extends:
-    #   file: hwaccel.transcoding.yml
-    #   service: cpu # set to one of [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl] for accelerated transcoding
-    volumes:
-      # Do not edit the next line. If you want to change the media storage location on your system, edit the value of UPLOAD_LOCATION in the .env file
-      - ${UPLOAD_LOCATION}:/data
-      - /etc/localtime:/etc/localtime:ro
-      # FL-408: the bundled Studio worker's enrolment, shared read-only with machine learning
-      - studio-worker:/run/frameleaf/studio-worker
-    env_file:
-      - .env
-    ports:
-      - "${FRAMELEAF_HOST_PORT:-2283}:2283"
-      # Frameleaf Cloud remote access: the direct HTTPS listener (LAN names and direct connections)
-      - "${FRAMELEAF_HOST_HTTPS_PORT:-2443}:2443"
-    depends_on:
-      database:
-        condition: service_healthy
-    restart: always
-    # FL-721: encrypted Locked files are decrypted into /dev/shm (RAM) for thumbnails, video and ML; Docker's
-    # default 64 MB is too small for videos and RAW files. Lower it on a NAS with little memory.
-    shm_size: 2gb
-    # must exceed FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS (9 s by default): running jobs finish or go back to waiting first
+    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}
+    # Optional hardware transcoding (choose nvenc, quicksync, rkmpp, vaapi, or vaapi-wsl):
+    # extends: { file: hwaccel.transcoding.yml, service: cpu }
+    restart: 'always'
+    # Exceeds FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS (default 9s) so graceful shutdown finishes cleanly.
     stop_grace_period: 10s
-    healthcheck:
-      disable: false
+    # FL-721: Locked media decrypts into /dev/shm for thumbnails, video, and ML; lower on low-RAM NAS hosts.
+    shm_size: 2gb
+    env_file: ['.env']
+    ports: ['${FRAMELEAF_HOST_PORT:-2283}:2283', '${FRAMELEAF_HOST_HTTPS_PORT:-2443}:2443'] # HTTP + Frameleaf Cloud direct HTTPS
+    volumes:
+      # Configure media storage via UPLOAD_LOCATION in .env rather than modifying this target path.
+      - '${UPLOAD_LOCATION}:/data'
+      - '/etc/localtime:/etc/localtime:ro'
+      # FL-408: bundled Studio worker enrolment shared read-only with the ML container.
+      - 'studio-worker:/run/frameleaf/studio-worker'
+    depends_on: { database: { condition: service_healthy } }
+    healthcheck: { disable: false }
 
-  # Bonjour must use the host network to reach phones; the application and database remain isolated.
+  # Host-network Bonjour advertiser so mobile clients discover the LAN instance while core services stay isolated.
   frameleaf-lan-discovery:
-    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}
-    entrypoint: ["node", "/usr/src/app/server/bin/frameleaf-lan-discovery.mjs"]
-    network_mode: host
-    user: "65534:65534"
+    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}
+    entrypoint: ['node', '/usr/src/app/server/bin/frameleaf-lan-discovery.mjs']
+    network_mode: 'host'
+    user: '65534:65534'
     read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    cap_drop: ['ALL']
+    security_opt: ['no-new-privileges:true']
     environment:
-      FRAMELEAF_DISCOVERY_URL: http://127.0.0.1:${FRAMELEAF_HOST_PORT:-2283}
-    depends_on: [frameleaf-server]
-    restart: always
-    healthcheck:
-      test: ["CMD", "node", "-e", ""]
-      interval: 30s
+      FRAMELEAF_DISCOVERY_URL: 'http://127.0.0.1:${FRAMELEAF_HOST_PORT:-2283}'
+    depends_on: ['frameleaf-server']
+    restart: 'always'
+    healthcheck: { test: ['CMD', 'node', '-e', ''], interval: 30s }
 
   frameleaf-machine-learning:
-    networks:
-      default:
-        aliases: [immich-machine-learning]
     container_name: frameleaf_machine_learning
-    # For hardware acceleration, add one of -[armnn, cuda, rocm, openvino, rknn] to the image tag.
-    # Example tag: ${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}-cuda
-    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}
-    # extends: # uncomment this section for hardware acceleration - see https://help.frameleaf.app/features/ml-hardware-acceleration
-    #   file: hwaccel.ml.yml
-    #   service: cpu # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference - use the `-wsl` version for WSL2 where applicable
-    volumes:
-      - model-cache:/cache
-      # FL-408: the Studio render worker enrols from here (FRAMELEAF_STUDIO_WORKER=false turns it off)
-      - studio-worker:/run/frameleaf/studio-worker:ro
-    # Keep server credentials out of the inference worker.
-    env_file:
-      - path: .env.ml
-        required: false
-    restart: always
-    healthcheck:
-      disable: false
+    # Append -cuda, -rocm, or -openvino for accelerated inference (e.g. ${FRAMELEAF_VERSION:-latest}-cuda).
+    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}
+    # Optional ML accelerator overlay (https://help.frameleaf.app/features/ml-hardware-acceleration):
+    # extends: { file: hwaccel.ml.yml, service: cpu }
+    networks:
+      default: { aliases: ['immich-machine-learning'] }
+    restart: 'always'
+    # Isolate inference from server credentials; place ML-only overrides in .env.ml.
+    env_file: [{ path: '.env.ml', required: false }]
+    # FL-408: Studio render worker enrolment (disable with FRAMELEAF_STUDIO_WORKER=false).
+    volumes: ['model-cache:/cache', 'studio-worker:/run/frameleaf/studio-worker:ro']
+    healthcheck: { disable: false }
 
   database:
     container_name: frameleaf_postgres
-    # Coming from PostgreSQL 19 beta 4 (frameleaf-postgres:19beta4-*)? RC 1 cannot open that database folder.
-    # Frameleaf Manager 1.2.6 or later moves it for you during the update (update Manager first). For a plain
-    # Compose install, follow "Moving to a new PostgreSQL build" in the Postgres administration docs before starting this.
+    # Digest-pinned Frameleaf PostgreSQL 19 + pgvector 0.8.7 image.
+    # Upgrading from PostgreSQL 19 beta 4 requires Frameleaf Manager >= 1.2.6 or the documented manual migration.
     image: ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7@sha256:2f2403e2215ffbdec795220b63fd0c8bbbf52f5dc6114e2e2f7ecf651c95fde7
-    environment:
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_DB: ${DB_DATABASE_NAME}
-      POSTGRES_INITDB_ARGS: "--data-checksums"
-    # Background work writes a lot of WAL and churns hot status/job tables: compress WAL, checkpoint less often,
-    # keep autovacuum ahead of dead tuples, and log long lock waits. Frameleaf Manager sizes these to your machine.
-    command: ['postgres', '-c', 'wal_compression=zstd', '-c', 'checkpoint_timeout=15min', '-c', 'checkpoint_completion_target=0.9', '-c', 'max_wal_size=4GB', '-c', 'wal_buffers=32MB', '-c', 'random_page_cost=1.1', '-c', 'effective_io_concurrency=200', '-c', 'autovacuum_naptime=15s', '-c', 'autovacuum_vacuum_cost_limit=1000', '-c', 'autovacuum_vacuum_cost_delay=2ms', '-c', 'log_lock_waits=on', '-c', 'max_connections=200']
-    volumes:
-      # Do not edit the next line. If you want to change the database storage location on your system, edit the value of DB_DATA_LOCATION in the .env file
-      - ${DB_DATA_LOCATION}:/var/lib/postgresql
+    restart: 'always'
     shm_size: 512mb
-    restart: always
+    environment:
+      POSTGRES_PASSWORD: '${DB_PASSWORD}'
+      POSTGRES_USER: '${DB_USERNAME}'
+      POSTGRES_DB: '${DB_DATABASE_NAME}'
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    # Tuned defaults for WAL compression, checkpoints, autovacuum throughput, and lock-wait diagnostics.
+    command:
+      - 'postgres'
+      - '-c'
+      - 'wal_compression=zstd'
+      - '-c'
+      - 'checkpoint_timeout=15min'
+      - '-c'
+      - 'checkpoint_completion_target=0.9'
+      - '-c'
+      - 'max_wal_size=4GB'
+      - '-c'
+      - 'wal_buffers=32MB'
+      - '-c'
+      - 'random_page_cost=1.1'
+      - '-c'
+      - 'effective_io_concurrency=200'
+      - '-c'
+      - 'autovacuum_naptime=15s'
+      - '-c'
+      - 'autovacuum_vacuum_cost_limit=1000'
+      - '-c'
+      - 'autovacuum_vacuum_cost_delay=2ms'
+      - '-c'
+      - 'log_lock_waits=on'
+      - '-c'
+      - 'max_connections=200'
+    # Configure database storage via DB_DATA_LOCATION in .env rather than modifying this target path.
+    volumes: ['${DB_DATA_LOCATION}:/var/lib/postgresql']
     healthcheck:
-      # Over TCP: during first-boot initdb the temporary server answers only on the socket, which
-      # passed the image check and let the server connect before PostgreSQL listened.
-      test: ["CMD-SHELL", "pg_isready --host=127.0.0.1 --dbname=\"$${POSTGRES_DB}\" --username=\"$${POSTGRES_USER}\" && /usr/local/bin/healthcheck.sh"]
+      # TCP readiness probe avoids matching the temporary initdb Unix socket during first-boot setup.
+      test: ['CMD-SHELL', 'pg_isready --host=127.0.0.1 --dbname="$${POSTGRES_DB}" --username="$${POSTGRES_USER}" && /usr/local/bin/healthcheck.sh']
       interval: 30s
       start_period: 5m
       start_interval: 5s
 
 volumes:
-  model-cache:
-  studio-worker:
+  model-cache: null
+  studio-worker: null

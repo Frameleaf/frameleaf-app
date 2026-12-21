@@ -9,6 +9,9 @@ import { LockedKeyUnavailableError, lockedKeyHttpException } from 'src/utils/loc
 import { isHttpException, onRouteError } from 'src/utils/logger.js';
 import { serverErrorDisplay } from 'src/utils/server-error-display.js';
 
+const PRIVATE_NO_STORE_PATH =
+  /^\/(?:api\/)?(?:icloud-sync\/edits\/evidence|system-config\/config-file\/(?:activation|reload))\/?$/i;
+
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter<Error> {
   constructor(
@@ -18,84 +21,82 @@ export class GlobalExceptionFilter implements ExceptionFilter<Error> {
     this.logger.setContext(GlobalExceptionFilter.name);
   }
 
-  catch(error: Error, host: ArgumentsHost) {
+  catch(error: Error, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     this.handleError(http.getRequest<Request>(), http.getResponse<Response>(), error);
   }
 
-  handleError(req: Request, res: Response, error: Error) {
-    // FL-721 (spec §8): a request that needs a Locked key that isn't loaded answers 423
-    if (error instanceof LockedKeyUnavailableError) {
-      error = lockedKeyHttpException(error);
-    }
-    const { canWrite } = onRouteError(req, res, error, this.logger);
+  handleError(req: Request, res: Response, error: Error): void {
+    const resolvedError = error instanceof LockedKeyUnavailableError ? lockedKeyHttpException(error) : error;
+    const { canWrite } = onRouteError(req, res, resolvedError, this.logger);
     if (!canWrite) {
       return;
     }
 
-    const { status, body } = this.fromError(error);
+    const { status, body } = this.serializeError(resolvedError);
+    const retryAfter =
+      (status === 429 || status === 503) &&
+      'retryAfter' in body &&
+      typeof body.retryAfter === 'number' &&
+      body.retryAfter > 0
+        ? String(body.retryAfter)
+        : undefined;
+
+    const cacheControl = PRIVATE_NO_STORE_PATH.test(req.path ?? '') ? 'private, no-store' : 'no-store';
 
     res
       .header({
         [RequestHeader.CorrelationId]: this.cls.getId(),
         'Content-Type': 'application/json',
-        ...((status === 429 || status === 503) &&
-        'retryAfter' in body &&
-        typeof body.retryAfter === 'number' &&
-        body.retryAfter > 0
-          ? { 'Retry-After': String(body.retryAfter) }
-          : {}),
-        'Cache-Control':
-          /^\/(?:api\/)?(?:icloud-sync\/edits\/evidence|system-config\/config-file\/(?:activation|reload))\/?$/i.test(
-            req.path ?? '',
-          )
-            ? 'private, no-store'
-            : 'no-store',
+        ...(retryAfter ? { 'Retry-After': retryAfter } : {}),
+        'Cache-Control': cacheControl,
       })
       .status(status)
       .json(body);
   }
 
-  private fromError(error: Error) {
-    if (isHttpException(error)) {
-      const status = error.getStatus();
-      const response = error.getResponse();
-      const body: Record<string, unknown> =
-        typeof response === 'string' ? { message: response } : { ...(response as object) };
-
-      // handle both request and response validation errors
-      if (error instanceof ZodValidationException || error instanceof ZodSerializationException) {
-        const zodError = error.getZodError();
-        if (zodError instanceof ZodError && zodError.issues.length > 0) {
-          const validationBody = { message: 'Validation failed', errors: zodError.issues };
-          return {
-            status,
-            body: {
-              ...validationBody,
-              displayError: serverErrorDisplay(
-                status,
-                validationBody,
-                error instanceof ZodValidationException ? 'request_validation_failed' : 'response_validation_failed',
-              ),
-            },
-          };
-        }
-      }
-
-      // remove fields injected by NestJS that duplicate the HTTP response line; an OAuth error
-      // (FL-803, RFC 6749 §5.2) keeps `error`, which there is the error code apps read
-      if (!('error_description' in body)) {
-        delete body['error'];
-      }
-      delete body['statusCode'];
-      return { status, body: { ...body, displayError: serverErrorDisplay(status, body) } };
+  private serializeError(error: Error): { status: number; body: Record<string, unknown> } {
+    if (!isHttpException(error)) {
+      return {
+        status: 500,
+        body: {
+          message: 'Internal server error',
+          displayError: serverErrorDisplay(500, {}),
+        },
+      };
     }
 
+    const status = error.getStatus();
+    if (error instanceof ZodValidationException || error instanceof ZodSerializationException) {
+      const zodError = error.getZodError();
+      if (zodError instanceof ZodError && zodError.issues.length > 0) {
+        const validationPayload = { message: 'Validation failed', errors: zodError.issues };
+        const errorCode =
+          error instanceof ZodValidationException ? 'request_validation_failed' : 'response_validation_failed';
+        return {
+          status,
+          body: {
+            ...validationPayload,
+            displayError: serverErrorDisplay(status, validationPayload, errorCode),
+          },
+        };
+      }
+    }
+
+    const rawResponse = error.getResponse();
+    const payload: Record<string, unknown> =
+      typeof rawResponse === 'string' ? { message: rawResponse } : { ...(rawResponse as object) };
+
+    if (!('error_description' in payload)) {
+      delete payload.error;
+    }
+    delete payload.statusCode;
+
     return {
-      status: 500,
+      status,
       body: {
-        message: 'Internal server error',
-        displayError: serverErrorDisplay(500, {}),
+        ...payload,
+        displayError: serverErrorDisplay(status, payload),
       },
     };
   }

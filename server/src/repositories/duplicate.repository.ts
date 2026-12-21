@@ -18,8 +18,9 @@ import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { isDefaultVisible, isLocked } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
-// Maximum number of candidate duplicates to return from vector search
-const DUPLICATE_SEARCH_LIMIT = 64;
+const MAX_DUPLICATE_CANDIDATES = 64;
+const MAX_ATOMIC_GROUP_MEMBERS = 512;
+
 interface DuplicateSearch {
   assetId: string;
   embedding: string;
@@ -27,138 +28,171 @@ interface DuplicateSearch {
   type: AssetType;
   userIds: string[];
 }
+
 interface DuplicateMergeOptions {
   targetId: string | null;
   assetIds: string[];
   sourceIds: string[];
 }
+
 type DuplicatePrivacyOptions = HiddenContentQueryOptions;
 
-/**
- * FL-1601: serializes every read-then-rewrite of one owner's look-alike groups (detection, resolution,
- * decisions and their undo). Order: queue fences → job row → this lock → per-asset locks → rows.
- */
 export const lockDuplicateOwner = (tx: Transaction<DB>, ownerId: string) =>
   sql`select pg_advisory_xact_lock(-1601, hashtext(${ownerId})::int)`.execute(tx);
+
 @Injectable()
 export class DuplicateRepository {
-  constructor(
-    @InjectKysely()
-    private db: Kysely<DB>,
-  ) {
+  constructor(@InjectKysely() private db: Kysely<DB>) {
     this.db = publicationDatabase(db);
   }
-  /** FL-1958, see `recordICloudSuccessor`. */
+
   recordICloudSuccessor(ownerId: string, keptId: string, trashedIds: string[], trashedAt: Date) {
     return recordICloudSuccessor(this.db, ownerId, keptId, trashedIds, trashedAt);
   }
 
-  /** One atomic decision; concurrent membership changes abort rather than partially dispose. */
   async withResolutionLock<T>(duplicateId: string, callback: (tx: Transaction<DB>) => Promise<T>): Promise<T> {
     return this.db
       .transaction()
       .setIsolationLevel('serializable')
       .execute(async (tx) => {
         await sql`SET LOCAL lock_timeout = '5s'`.execute(tx);
-        const context = queueExecution.getStore();
-        context?.signal.throwIfAborted();
-        if (context) {
-          const { rows } =
-            await sql`select id from job where id = ${context.claim.id}::uuid and token = ${context.claim.token}::uuid and state = 'active' and "leaseExpiresAt" > clock_timestamp() and "cancelRequestedAt" is null for update`.execute(
-              tx,
-            );
-          if (rows.length === 0) throw new Error('Duplicate decision lost its claim');
+
+        const execution = queueExecution.getStore();
+        execution?.signal.throwIfAborted();
+
+        if (execution) {
+          const claimCheck = await sql`
+            select id from job
+            where id = ${execution.claim.id}::uuid
+              and token = ${execution.claim.token}::uuid
+              and state = 'active'
+              and "leaseExpiresAt" > clock_timestamp()
+              and "cancelRequestedAt" is null
+            for update
+          `.execute(tx);
+          if (claimCheck.rows.length === 0) {
+            throw new Error('Duplicate decision lost its claim');
+          }
         }
-        // a group never spans owners: detection, identical files and decisions all stay within one
-        const owner = await tx
+
+        const ownerRow = await tx
           .selectFrom('asset')
           .select('ownerId')
           .where('duplicateId', '=', asUuid(duplicateId))
           .limit(1)
           .executeTakeFirst();
-        if (owner) await lockDuplicateOwner(tx, owner.ownerId);
+
+        if (ownerRow) {
+          await lockDuplicateOwner(tx, ownerRow.ownerId);
+        }
+
         const members = await tx
           .selectFrom('asset')
           .select(['id', 'livePhotoVideoId'])
           .where('duplicateId', '=', asUuid(duplicateId))
           .execute();
-        if (members.length > 512) throw new Error('Duplicate group exceeds atomic resolution limit');
-        const ids = [
+
+        if (members.length > MAX_ATOMIC_GROUP_MEMBERS) {
+          throw new Error('Duplicate group exceeds atomic resolution limit');
+        }
+
+        const lockedAssetIds = [
           ...new Set(members.flatMap(({ id, livePhotoVideoId }) => (livePhotoVideoId ? [id, livePhotoVideoId] : [id]))),
         ].toSorted();
-        if (ids.length > 0) {
-          const memberIds = members.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b));
+
+        if (lockedAssetIds.length > 0) {
+          const sortedMemberIds = members.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b));
           await sql`
             SELECT pg_advisory_xact_lock(-1, hashtext(id::text)::int) IS NULL
-            FROM unnest(${ids}::uuid[]) AS u(id)
+            FROM unnest(${lockedAssetIds}::uuid[]) AS u(id)
             UNION ALL
             SELECT pg_advisory_xact_lock(hashtextextended('asset_develop_revision:' || id::text, 0)) IS NULL
-            FROM unnest(${memberIds}::uuid[]) AS u(id)
+            FROM unnest(${sortedMemberIds}::uuid[]) AS u(id)
           `.execute(tx);
-          await tx.selectFrom('asset').select('id').where('id', '=', anyUuid(ids)).orderBy('id').forUpdate().execute();
+
+          await tx
+            .selectFrom('asset')
+            .select('id')
+            .where('id', '=', anyUuid(lockedAssetIds))
+            .orderBy('id')
+            .forUpdate()
+            .execute();
         }
+
         return publicationTransaction.run(tx, () => callback(tx));
       });
   }
 
-  /** A reference may move only when every disposable motion proves the same owned pair. */
   async findMotionTransfer(ownerId: string, keeperId: string, trashIds: string[]): Promise<string | undefined> {
-    if (trashIds.length === 0) return;
+    if (trashIds.length === 0) {
+      return undefined;
+    }
     const transfers = await this.findMotionTransfers(ownerId, [{ keeperId, trashIds }]);
     return transfers.get(keeperId);
   }
 
-  /** Batched variant of {@link findMotionTransfer} across a page of duplicate groups. */
   async findMotionTransfers(
     ownerId: string,
     candidates: Array<{ keeperId: string; trashIds: string[] }>,
   ): Promise<Map<string, string>> {
-    const result = new Map<string, string>();
-    const nonEmpty = candidates.filter(({ trashIds }) => trashIds.length > 0);
-    if (nonEmpty.length === 0) return result;
+    const resolved = new Map<string, string>();
+    const activeCandidates = candidates.filter(({ trashIds }) => trashIds.length > 0);
+    if (activeCandidates.length === 0) {
+      return resolved;
+    }
 
-    const keeperIds = [...new Set(nonEmpty.map(({ keeperId }) => keeperId))];
-    const keepers = await this.db
+    const uniqueKeeperIds = [...new Set(activeCandidates.map(({ keeperId }) => keeperId))];
+    const keeperRows = await this.db
       .selectFrom('asset')
       .select(['id', 'originalFileName', 'livePhotoVideoId'])
-      .where('id', '=', anyUuid(keeperIds))
+      .where('id', '=', anyUuid(uniqueKeeperIds))
       .where('ownerId', '=', ownerId)
       .execute();
-    const eligibleKeepers = new Set(
-      keepers
-        .filter((keeper) => !keeper.livePhotoVideoId && mimeTypes.isHeic(keeper.originalFileName))
-        .map(({ id }) => id),
-    );
-    const withEligibleKeeper = nonEmpty.filter(({ keeperId }) => eligibleKeepers.has(keeperId));
-    if (withEligibleKeeper.length === 0) return result;
 
-    const allTrashIds = [...new Set(withEligibleKeeper.flatMap(({ trashIds }) => trashIds))];
-    const sources = await this.db
+    const eligibleKeepers = new Set(
+      keeperRows.filter((row) => !row.livePhotoVideoId && mimeTypes.isHeic(row.originalFileName)).map(({ id }) => id),
+    );
+    const filteredCandidates = activeCandidates.filter(({ keeperId }) => eligibleKeepers.has(keeperId));
+    if (filteredCandidates.length === 0) {
+      return resolved;
+    }
+
+    const allDisposableIds = [...new Set(filteredCandidates.flatMap(({ trashIds }) => trashIds))];
+    const motionSources = await this.db
       .selectFrom('asset')
       .select(['id', 'livePhotoVideoId'])
-      .where('id', '=', anyUuid(allTrashIds))
+      .where('id', '=', anyUuid(allDisposableIds))
       .where('livePhotoVideoId', 'is not', null)
       .execute();
-    const motionBySourceId = new Map(sources.map(({ id, livePhotoVideoId }) => [id, livePhotoVideoId!]));
+    const motionBySource = new Map(motionSources.map(({ id, livePhotoVideoId }) => [id, livePhotoVideoId!]));
 
-    const expectedCounts = new Map<string, number>();
-    const pairKeeperIds: string[] = [];
-    const pairSourceIds: string[] = [];
-    for (const { keeperId, trashIds } of withEligibleKeeper) {
-      const groupSources = [...new Set(trashIds)].filter((id) => motionBySourceId.has(id));
-      if (groupSources.length === 0) continue;
-      if (new Set(groupSources.map((id) => motionBySourceId.get(id))).size !== 1) continue;
-      expectedCounts.set(keeperId, groupSources.length);
-      for (const sourceId of groupSources) {
-        pairKeeperIds.push(keeperId);
-        pairSourceIds.push(sourceId);
+    const expectedPerKeeper = new Map<string, number>();
+    const keeperColumn: string[] = [];
+    const sourceColumn: string[] = [];
+
+    for (const { keeperId, trashIds } of filteredCandidates) {
+      const matchingSources = [...new Set(trashIds)].filter((id) => motionBySource.has(id));
+      if (matchingSources.length === 0) {
+        continue;
+      }
+      const distinctMotions = new Set(matchingSources.map((id) => motionBySource.get(id)));
+      if (distinctMotions.size !== 1) {
+        continue;
+      }
+      expectedPerKeeper.set(keeperId, matchingSources.length);
+      for (const sourceId of matchingSources) {
+        keeperColumn.push(keeperId);
+        sourceColumn.push(sourceId);
       }
     }
-    if (pairKeeperIds.length === 0) return result;
+
+    if (keeperColumn.length === 0) {
+      return resolved;
+    }
 
     const { rows } = await sql<{ keeperId: string; sourceId: string; motionId: string }>`
       select keeper.id as "keeperId", source.id as "sourceId", video.id as "motionId"
-      from unnest(${pairKeeperIds}::uuid[], ${pairSourceIds}::uuid[]) as pairs(keeper_id, source_id)
+      from unnest(${keeperColumn}::uuid[], ${sourceColumn}::uuid[]) as pairs(keeper_id, source_id)
       join asset source on source.id = pairs.source_id
       join asset keeper on keeper.id = pairs.keeper_id
       join asset video on video.id = source."livePhotoVideoId"
@@ -177,110 +211,85 @@ export class DuplicateRepository {
         and not ${isLocked('video')}
     `.execute(this.db);
 
-    const matchedByKeeper = new Map<string, { count: number; motionId: string }>();
+    const matchedCounts = new Map<string, { count: number; motionId: string }>();
     for (const row of rows) {
-      const entry = matchedByKeeper.get(row.keeperId);
-      if (entry) {
-        entry.count++;
+      const existing = matchedCounts.get(row.keeperId);
+      if (existing) {
+        existing.count += 1;
       } else {
-        matchedByKeeper.set(row.keeperId, { count: 1, motionId: row.motionId });
+        matchedCounts.set(row.keeperId, { count: 1, motionId: row.motionId });
       }
     }
-    for (const [keeperId, expected] of expectedCounts) {
-      const matched = matchedByKeeper.get(keeperId);
-      if (matched && matched.count === expected) {
-        result.set(keeperId, matched.motionId);
+
+    for (const [keeperId, required] of expectedPerKeeper) {
+      const matched = matchedCounts.get(keeperId);
+      if (matched && matched.count === required) {
+        resolved.set(keeperId, matched.motionId);
       }
     }
-    return result;
+
+    return resolved;
   }
-  /**
-   * FL-1660: the copies whose original cannot be relied on: offline, or with an open missing or corrupt
-   * health finding (the `damaged` predicate of `MediaRecoveryRepository.candidates`).
-   */
+
   async getDamagedIds(assetIds: string[]): Promise<Set<string>> {
-    if (assetIds.length === 0) return new Set();
+    if (assetIds.length === 0) {
+      return new Set();
+    }
     const { rows } = await sql<{ id: string }>`
-      select a.id from asset a where a.id = any(${assetIds}::uuid[]) and (a."isOffline" or exists (
-        select 1 from asset_health h where h."assetId" = a.id and h.category in ('missing', 'corrupt')
-          and h."resolvedAt" is null and h.status not in ('resolved', 'relinked', 'trashed')))
+      select a.id from asset a
+      where a.id = any(${assetIds}::uuid[])
+        and (a."isOffline" or exists (
+          select 1 from asset_health h
+          where h."assetId" = a.id
+            and h.category in ('missing', 'corrupt')
+            and h."resolvedAt" is null
+            and h.status not in ('resolved', 'relinked', 'trashed')
+        ))
     `.execute(this.db);
     return new Set(rows.map(({ id }) => id));
   }
-  /**
-   * FL-2090: what each photo's file holds, as one comparable value: the SHA-256 and size the identical-files
-   * check read from disk. Photos of one owner never share `asset.checksum` (it is unique, so an identical
-   * twin keeps its SHA-1). A photo not read yet, or whose own checksum has changed since, is left out.
-   */
+
   async getFileContents(assetIds: string[]): Promise<Map<string, string>> {
-    if (assetIds.length === 0) return new Map();
+    if (assetIds.length === 0) {
+      return new Map();
+    }
     const { rows } = await sql<{ id: string; content: string }>`
       select a.id, encode(c.sha256, 'hex') || ':' || c."sizeInBytes" as content
-      from asset a join asset_checksum c on c."assetId" = a.id
+      from asset a
+      join asset_checksum c on c."assetId" = a.id
       where a.id = any(${assetIds}::uuid[]) and a.checksum in (c.sha1, c.sha256)
     `.execute(this.db);
     return new Map(rows.map(({ id, content }) => [id, content]));
   }
-  /** Read-only owner projection using the same eligibility predicates as getAll. */
+
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
   getSyncGroups(userId: string, options: DuplicatePrivacyOptions = {}, groupId?: string | string[]) {
-    return (
-      this.db
-        .selectFrom('asset')
-        .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-        .$call((qb) => withDefaultVisibility(qb, options.revealLockedOwnerId))
-        .where('asset.ownerId', '=', asUuid(userId))
-        .where('asset.duplicateId', 'is not', null)
-        .$narrowType<{
-          duplicateId: NotNull;
-        }>()
-        .$if(!!groupId, (qb) =>
-          qb.where('asset.duplicateId', '=', Array.isArray(groupId) ? anyUuid(groupId) : asUuid(groupId!)),
-        )
-        .where('asset.deletedAt', 'is', null)
-        .where('asset.stackId', 'is', null)
-        .$call((qb) => withHiddenContentFilter(qb, options))
-        .select('asset.duplicateId as groupId')
-        .$narrowType<{
-          groupId: NotNull;
-        }>()
-        .select(sql<string[]>`array_agg(asset.id order by asset.id)`.as('assetIds'))
-        .groupBy('asset.duplicateId')
-        .having((eb) => eb.fn.count('asset.id'), '>', 1)
-        // Keep ordering in PostgreSQL: JS Date would discard sub-millisecond precision.
-        .orderBy(sql`max(asset."localDateTime")`, 'desc')
-        .orderBy('asset.duplicateId', 'desc')
-        .execute()
-    );
-  }
-  /**
-   * The owner's photos the review reads its groups from: not deleted, not in a stack, with metadata, on
-   * the timeline or in the archive (FL-195: the owner's revealed locks too) and not hidden from the session.
-   */
-  private reviewAssets(userId: string, options: DuplicatePrivacyOptions) {
     return this.db
       .selectFrom('asset')
+      .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .$call((qb) => withDefaultVisibility(qb, options.revealLockedOwnerId))
       .where('asset.ownerId', '=', asUuid(userId))
       .where('asset.duplicateId', 'is not', null)
       .$narrowType<{ duplicateId: NotNull }>()
+      .$if(Boolean(groupId), (qb) =>
+        qb.where('asset.duplicateId', '=', Array.isArray(groupId) ? anyUuid(groupId) : asUuid(groupId!)),
+      )
       .where('asset.deletedAt', 'is', null)
       .where('asset.stackId', 'is', null)
-      .where((eb) =>
-        eb.exists(
-          eb.selectFrom('asset_exif').select('asset_exif.assetId').whereRef('asset_exif.assetId', '=', 'asset.id'),
-        ),
-      )
-      .$call((qb) => withHiddenContentFilter(qb, options));
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .select('asset.duplicateId as groupId')
+      .$narrowType<{ groupId: NotNull }>()
+      .select(sql<string[]>`array_agg(asset.id order by asset.id)`.as('assetIds'))
+      .groupBy('asset.duplicateId')
+      .having((eb) => eb.fn.count('asset.id'), '>', 1)
+      .orderBy(sql`max(asset."localDateTime")`, 'desc')
+      .orderBy('asset.duplicateId', 'desc')
+      .execute();
   }
 
-  /**
-   * FL-1907: every group the review lists (two or more photos the session sees), with those photos' ids
-   * in id order: what the lane counts and totals are kept against, without building a photo.
-   */
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
   getReviewGroupMembers(userId: string, options: DuplicatePrivacyOptions = {}) {
-    return this.reviewAssets(userId, options)
+    return this.selectReviewableAssets(userId, options)
       .select(sql<string>`asset."duplicateId"`.as('duplicateId'))
       .select(sql<string[]>`array_agg(asset.id order by asset.id)`.as('assetIds'))
       .groupBy('asset.duplicateId')
@@ -296,88 +305,74 @@ export class DuplicateRepository {
   getAll(
     userId: string,
     options: DuplicatePrivacyOptions = {},
-    /**
-     * FL-1795: at most `take` groups, in group id order, starting after the group `after`; or (FL-1907)
-     * only the groups `ids`.
-     */
     page?: { take: number; after?: string } | { ids: string[] },
   ) {
-    // FL-1907: a page's groups are picked by id first, so only they are built
-    const picked =
+    const pagedGroupQuery =
       page && 'take' in page
-        ? this.reviewAssets(userId, options)
+        ? this.selectReviewableAssets(userId, options)
             .select('asset.duplicateId')
-            .$if(!!page.after, (qb) => qb.where('asset.duplicateId', '>', asUuid(page.after!)))
+            .$if(Boolean(page.after), (qb) => qb.where('asset.duplicateId', '>', asUuid(page.after!)))
             .groupBy('asset.duplicateId')
-            // a group of one is left out before the cut, so only the last page is ever short
             .having((eb) => eb.fn.countAll(), '>', 1)
             .orderBy('asset.duplicateId')
             .limit(page.take)
         : undefined;
-    const ids = page && 'ids' in page ? page.ids : undefined;
-    return (
-      this.db
-        .with('duplicates', (qb) =>
-          qb
-            .selectFrom('asset')
-            // FL-195: the owner's own revealed locks group like any other item in an unlocked session
-            .$call((qb) => withDefaultVisibility(qb, options.revealLockedOwnerId))
-            // Use innerJoinLateral to build a composite object per asset that includes
-            // exifInfo and tags. This "asset2" object is then aggregated via jsonAgg.
-            // Tags must be included here (not via separate joins) so they appear in the
-            // final MapAsset[] output - needed for tag synchronization during resolution.
-            .innerJoinLateral(
-              (qb) =>
-                qb
-                  .selectFrom('asset_exif')
-                  .selectAll('asset')
-                  .select(isLocked('asset').as('isLocked'))
-                  .select((eb) =>
-                    eb.fn
-                      .toJson('asset_exif')
-                      .$castTo<ShallowDehydrateObject<Selectable<AssetExifTable>>>()
-                      .as('exifInfo'),
-                  )
-                  .select((eb) =>
-                    jsonArrayFrom(
-                      eb
-                        .selectFrom('tag')
-                        .select(columns.tag)
-                        .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
-                        .whereRef('tag_asset.assetId', '=', 'asset.id'),
-                    ).as('tags'),
-                  )
-                  .whereRef('asset_exif.assetId', '=', 'asset.id')
-                  .as('asset2'),
-              (join) => join.onTrue(),
-            )
-            .select('asset.duplicateId')
-            .select((eb) =>
-              eb.fn.jsonAgg('asset2').orderBy('asset.localDateTime', 'asc').$castTo<MapAsset[]>().as('assets'),
-            )
-            .where('asset.ownerId', '=', asUuid(userId))
-            .where('asset.duplicateId', 'is not', null)
-            .$narrowType<{
-              duplicateId: NotNull;
-            }>()
-            .where('asset.deletedAt', 'is', null)
-            .where('asset.stackId', 'is', null)
-            .$call((qb) => withHiddenContentFilter(qb, options))
-            .$if(!!picked, (qb) => qb.where('asset.duplicateId', 'in', picked!))
-            .$if(!!ids, (qb) => qb.where('asset.duplicateId', '=', anyUuid(ids!)))
-            .groupBy('asset.duplicateId'),
-        )
-        .selectFrom('duplicates')
-        .selectAll()
-        // Filter out singleton groups (only 1 asset) directly in the query
-        .where((eb) => eb(eb.fn('json_array_length', ['assets']), '>', 1))
-        .$if(!!page, (qb) => qb.orderBy('duplicates.duplicateId'))
-        .execute()
-    );
+
+    const explicitIds = page && 'ids' in page ? page.ids : undefined;
+
+    return this.db
+      .with('duplicates', (qb) =>
+        qb
+          .selectFrom('asset')
+          .$call((inner) => withDefaultVisibility(inner, options.revealLockedOwnerId))
+          .innerJoinLateral(
+            (inner) =>
+              inner
+                .selectFrom('asset_exif')
+                .selectAll('asset')
+                .select(isLocked('asset').as('isLocked'))
+                .select((eb) =>
+                  eb.fn
+                    .toJson('asset_exif')
+                    .$castTo<ShallowDehydrateObject<Selectable<AssetExifTable>>>()
+                    .as('exifInfo'),
+                )
+                .select((eb) =>
+                  jsonArrayFrom(
+                    eb
+                      .selectFrom('tag')
+                      .select(columns.tag)
+                      .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
+                      .whereRef('tag_asset.assetId', '=', 'asset.id'),
+                  ).as('tags'),
+                )
+                .whereRef('asset_exif.assetId', '=', 'asset.id')
+                .as('asset2'),
+            (join) => join.onTrue(),
+          )
+          .select('asset.duplicateId')
+          .select((eb) =>
+            eb.fn.jsonAgg('asset2').orderBy('asset.localDateTime', 'asc').$castTo<MapAsset[]>().as('assets'),
+          )
+          .where('asset.ownerId', '=', asUuid(userId))
+          .where('asset.duplicateId', 'is not', null)
+          .$narrowType<{ duplicateId: NotNull }>()
+          .where('asset.deletedAt', 'is', null)
+          .where('asset.stackId', 'is', null)
+          .$call((inner) => withHiddenContentFilter(inner, options))
+          .$if(Boolean(pagedGroupQuery), (inner) => inner.where('asset.duplicateId', 'in', pagedGroupQuery!))
+          .$if(Boolean(explicitIds), (inner) => inner.where('asset.duplicateId', '=', anyUuid(explicitIds!)))
+          .groupBy('asset.duplicateId'),
+      )
+      .selectFrom('duplicates')
+      .selectAll()
+      .where((eb) => eb(eb.fn('json_array_length', ['assets']), '>', 1))
+      .$if(Boolean(page), (qb) => qb.orderBy('duplicates.duplicateId'))
+      .execute();
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async cleanupSingletonGroups(userId: string): Promise<void> {
-    // Remove duplicateId from assets that are the only member of their duplicate group
     await this.db
       .with('singletons', (qb) =>
         qb
@@ -385,9 +380,7 @@ export class DuplicateRepository {
           .select('duplicateId')
           .where('ownerId', '=', asUuid(userId))
           .where('duplicateId', 'is not', null)
-          .$narrowType<{
-            duplicateId: NotNull;
-          }>()
+          .$narrowType<{ duplicateId: NotNull }>()
           .where('deletedAt', 'is', null)
           .where('stackId', 'is', null)
           .groupBy('duplicateId')
@@ -399,14 +392,14 @@ export class DuplicateRepository {
       .whereRef('asset.duplicateId', '=', 'singletons.duplicateId')
       .execute();
   }
-  /** FL-519: groups of two or more of the owner's timeline photos waiting for a decision. */
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async countGroupsForOwner(ownerId: string): Promise<number> {
     const { count } = await this.db
       .selectFrom((qb) =>
         qb
           .selectFrom('asset')
-          .$call((qb) => withDefaultVisibility(qb))
+          .$call((inner) => withDefaultVisibility(inner))
           .select('asset.duplicateId')
           .where('asset.ownerId', '=', asUuid(ownerId))
           .where('asset.duplicateId', 'is not', null)
@@ -418,6 +411,7 @@ export class DuplicateRepository {
       )
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow();
+
     return Number(count);
   }
 
@@ -425,20 +419,10 @@ export class DuplicateRepository {
   async get(
     duplicateId: string,
     options: DuplicatePrivacyOptions = {},
-  ): Promise<
-    | {
-        duplicateId: string;
-        assets: MapAsset[];
-      }
-    | undefined
-  > {
-    const result = await this.db
+  ): Promise<{ duplicateId: string; assets: MapAsset[] } | undefined> {
+    const row = await this.db
       .selectFrom('asset')
       .$call((qb) => withDefaultVisibility(qb, options.revealLockedOwnerId))
-      // Use innerJoinLateral to build a composite object per asset that includes
-      // exifInfo and tags. This "asset2" object is then aggregated via jsonAgg.
-      // Tags must be included here (not via separate joins) so they appear in the
-      // final MapAsset[] output - needed for tag synchronization during resolution.
       .innerJoinLateral(
         (qb) =>
           qb
@@ -467,11 +451,14 @@ export class DuplicateRepository {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .groupBy('asset.duplicateId')
       .executeTakeFirst();
-    if (!result || !result.duplicateId) {
-      return;
+
+    if (!row?.duplicateId) {
+      return undefined;
     }
-    return { duplicateId: result.duplicateId, assets: result.assets };
+
+    return { duplicateId: row.duplicateId, assets: row.assets };
   }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
   async delete(userId: string, id: string): Promise<void> {
     await this.db
@@ -481,6 +468,7 @@ export class DuplicateRepository {
       .where('duplicateId', '=', id)
       .execute();
   }
+
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   @Chunked({ paramIndex: 1 })
   async deleteAll(userId: string, ids: string[]): Promise<void> {
@@ -494,6 +482,7 @@ export class DuplicateRepository {
       .where('duplicateId', 'in', ids)
       .execute();
   }
+
   @GenerateSql({
     params: [
       {
@@ -506,10 +495,11 @@ export class DuplicateRepository {
     ],
   })
   search({ assetId, embedding, maxDistance, type, userIds }: DuplicateSearch) {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`set local hnsw.ef_search = 100`.execute(trx);
-      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
-      return await trx
+    return this.db.transaction().execute(async (tx) => {
+      await sql`set local hnsw.ef_search = 100`.execute(tx);
+      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(tx);
+
+      return tx
         .with('cte', (qb) =>
           qb
             .selectFrom('asset')
@@ -526,84 +516,29 @@ export class DuplicateRepository {
             .where('asset.id', '!=', asUuid(assetId))
             .where('asset.stackId', 'is', null)
             .orderBy('distance')
-            .limit(DUPLICATE_SEARCH_LIMIT),
+            .limit(MAX_DUPLICATE_CANDIDATES),
         )
         .selectFrom('cte')
         .selectAll()
-        .where('cte.distance', '<=', maxDistance as number)
+        .where('cte.distance', '<=', maxDistance)
         .execute();
     });
   }
-  /**
-   * FL-520: for a random sample of photos and videos that can be compared, the distance to the nearest
-   * other item of the same kind in the same library (`Infinity` when it has none). The look-alike
-   * estimate reads how many fall under each "How alike" choice; the time taken is the time estimate.
-   */
+
   sampleNearestDistances(sampleSize: number): Promise<number[]> {
     if (sampleSize <= 0) {
       return Promise.resolve([]);
     }
-    return this.db.transaction().execute(async (trx) => {
-      await sql`set local hnsw.ef_search = 100`.execute(trx);
-      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
-      // Avoid sorting the full smart_search embedding table (multi-GB on large libraries): sample asset IDs first
-      // (using TABLESAMPLE SYSTEM when the table is large enough) and fetch embeddings only for the sampled rows.
-      const estimate = await sql<{ estimated: number }>`
-        select greatest(reltuples, 0)::double precision as estimated
-        from pg_class
-        where oid = 'public.asset'::regclass
-      `.execute(trx);
-      const estimatedRows = Number(estimate.rows[0]?.estimated ?? 0);
-      let sample: Array<{ id: string; ownerId: string; type: AssetType; embedding: string }> = [];
-      if (estimatedRows > sampleSize * 50) {
-        const pct = Math.min(100, Math.max(0.1, ((sampleSize * 20) / estimatedRows) * 100));
-        const sampled = await sql<{ id: string; ownerId: string; type: AssetType; embedding: string }>`
-          with picked as (
-            select asset.id, asset."ownerId", asset.type
-            from public.asset tablesample system (${sql.raw(pct.toFixed(4))})
-            where ${isDefaultVisible('asset')}
-              and asset."deletedAt" is null
-              and asset."stackId" is null
-              and asset.type in (${AssetType.Image}, ${AssetType.Video})
-              and exists (select 1 from public.smart_search s where s."assetId" = asset.id)
-            order by random()
-            limit ${sampleSize}
-          )
-          select picked.id, picked."ownerId", picked.type, s.embedding
-          from picked
-          join public.smart_search s on s."assetId" = picked.id
-        `.execute(trx);
-        sample = sampled.rows;
-      }
-      if (sample.length < sampleSize) {
-        sample = await trx
-          .with('picked', (qb) =>
-            qb
-              .selectFrom('asset')
-              .$call(withDefaultVisibility)
-              .select(['asset.id', 'asset.ownerId', 'asset.type'])
-              .where('asset.deletedAt', 'is', null)
-              .where('asset.stackId', 'is', null)
-              .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
-              .where((eb) =>
-                eb.exists(
-                  eb
-                    .selectFrom('smart_search')
-                    .select('smart_search.assetId')
-                    .whereRef('smart_search.assetId', '=', 'asset.id'),
-                ),
-              )
-              .orderBy(sql`random()`)
-              .limit(sampleSize),
-          )
-          .selectFrom('picked')
-          .innerJoin('smart_search', 'picked.id', 'smart_search.assetId')
-          .select(['picked.id', 'picked.ownerId', 'picked.type', 'smart_search.embedding'])
-          .execute();
-      }
-      const distances: number[] = [];
-      for (const item of sample) {
-        const nearest = await trx
+
+    return this.db.transaction().execute(async (tx) => {
+      await sql`set local hnsw.ef_search = 100`.execute(tx);
+      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(tx);
+
+      const sampledAssets = await this.sampleComparableAssets(tx, sampleSize);
+      const nearestDistances: number[] = [];
+
+      for (const item of sampledAssets) {
+        const neighbor = await tx
           .selectFrom('asset')
           .$call(withDefaultVisibility)
           .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
@@ -616,13 +551,14 @@ export class DuplicateRepository {
           .orderBy('distance')
           .limit(1)
           .executeTakeFirst();
-        distances.push(nearest ? Number(nearest.distance) : Infinity);
+
+        nearestDistances.push(neighbor ? Number(neighbor.distance) : Infinity);
       }
-      return distances;
+
+      return nearestDistances;
     });
   }
 
-  /** FL-520: photos and videos that duplicate detection compares, and the look-alike groups it has made. */
   async countComparable(): Promise<{ comparable: number; groups: number; grouped: number }> {
     const { rows } = await sql<{ comparable: number; groups: number; grouped: number }>`
       SELECT
@@ -634,7 +570,9 @@ export class DuplicateRepository {
         SELECT count(*) AS members FROM public.asset
         WHERE "duplicateId" IS NOT NULL AND "deletedAt" IS NULL
         GROUP BY "duplicateId" HAVING count(*) > 1
-      ) g`.execute(this.db);
+      ) g
+    `.execute(this.db);
+
     return rows[0];
   }
 
@@ -650,23 +588,20 @@ export class DuplicateRepository {
       )
       .execute();
   }
+
   getVideoFingerprints(assetIds: string[]) {
     if (assetIds.length === 0) {
       return Promise.resolve([]);
     }
-    return (
-      this.db
-        .selectFrom('asset_video_fingerprint')
-        // as JSON strings: the driver would read bigint[] as lossy numbers
-        .select(['assetId', 'durationMs', sql<Array<string | null>>`to_json("hashes"::text[])`.as('hashes')])
-        .where('assetId', '=', anyUuid(assetIds))
-        .execute()
-    );
+    return this.db
+      .selectFrom('asset_video_fingerprint')
+      .select(['assetId', 'durationMs', sql<Array<string | null>>`to_json("hashes"::text[])`.as('hashes')])
+      .where('assetId', '=', anyUuid(assetIds))
+      .execute();
   }
 
-  /** FL-651: the other members of the look-alike group an asset is in. */
   async getGroupMateIds(assetId: string): Promise<string[]> {
-    const rows = await this.db
+    const peers = await this.db
       .selectFrom('asset')
       .select('asset.id')
       .where('asset.duplicateId', '=', (eb) =>
@@ -675,15 +610,16 @@ export class DuplicateRepository {
       .where('asset.id', '!=', asUuid(assetId))
       .where('asset.deletedAt', 'is', null)
       .execute();
-    return rows.map(({ id }) => id);
+
+    return peers.map(({ id }) => id);
   }
 
   async upsertVideoFingerprint(fingerprint: Insertable<AssetVideoFingerprintTable>) {
     await this.db
       .insertInto('asset_video_fingerprint')
       .values(fingerprint)
-      .onConflict((oc) =>
-        oc.column('assetId').doUpdateSet((eb) => ({
+      .onConflict((conflict) =>
+        conflict.column('assetId').doUpdateSet((eb) => ({
           durationMs: eb.ref('excluded.durationMs'),
           hashes: eb.ref('excluded.hashes'),
         })),
@@ -691,12 +627,6 @@ export class DuplicateRepository {
       .execute();
   }
 
-  /**
-   * FL-651: the same videos `search` may return, here found by a filmstrip frame within `maxBits` of
-   * one of `hashes`, so copies whose first frame differs are still compared.
-   * ponytail: scans the owner's fingerprints (~120 hashes each); an index on frame hashes if large
-   * video libraries make the duplicate queue slow.
-   */
   async searchVideoFingerprints(options: {
     assetId: string;
     hashes: string[];
@@ -706,6 +636,7 @@ export class DuplicateRepository {
     if (options.hashes.length === 0) {
       return [];
     }
+
     return this.db
       .with('cte', (qb) =>
         qb
@@ -715,11 +646,10 @@ export class DuplicateRepository {
           .select([
             'asset.id as assetId',
             'asset.duplicateId',
-            // the closest frame, in bits
             sql<number>`(
-                select min(bit_count((frame # wanted)::bit(64)))
-                from unnest(fingerprint.hashes) frame, unnest(${options.hashes}::bigint[]) wanted
-              )`.as('distance'),
+              select min(bit_count((frame # wanted)::bit(64)))
+              from unnest(fingerprint.hashes) frame, unnest(${options.hashes}::bigint[]) wanted
+            )`.as('distance'),
           ])
           .where('asset.ownerId', '=', anyUuid(options.userIds))
           .where('asset.deletedAt', 'is', null)
@@ -731,7 +661,85 @@ export class DuplicateRepository {
       .selectAll()
       .where('cte.distance', '<=', options.maxBits)
       .orderBy('cte.distance')
-      .limit(DUPLICATE_SEARCH_LIMIT)
+      .limit(MAX_DUPLICATE_CANDIDATES)
+      .execute();
+  }
+
+  private selectReviewableAssets(userId: string, options: DuplicatePrivacyOptions) {
+    return this.db
+      .selectFrom('asset')
+      .$call((qb) => withDefaultVisibility(qb, options.revealLockedOwnerId))
+      .where('asset.ownerId', '=', asUuid(userId))
+      .where('asset.duplicateId', 'is not', null)
+      .$narrowType<{ duplicateId: NotNull }>()
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.stackId', 'is', null)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('asset_exif').select('asset_exif.assetId').whereRef('asset_exif.assetId', '=', 'asset.id'),
+        ),
+      )
+      .$call((qb) => withHiddenContentFilter(qb, options));
+  }
+
+  private async sampleComparableAssets(
+    tx: Transaction<DB>,
+    sampleSize: number,
+  ): Promise<Array<{ id: string; ownerId: string; type: AssetType; embedding: string }>> {
+    const estimateResult = await sql<{ estimated: number }>`
+      select greatest(reltuples, 0)::double precision as estimated
+      from pg_class
+      where oid = 'public.asset'::regclass
+    `.execute(tx);
+
+    const estimatedTotal = Number(estimateResult.rows[0]?.estimated ?? 0);
+    if (estimatedTotal > sampleSize * 50) {
+      const percentage = Math.min(100, Math.max(0.1, ((sampleSize * 20) / estimatedTotal) * 100));
+      const { rows } = await sql<{ id: string; ownerId: string; type: AssetType; embedding: string }>`
+        with picked as (
+          select asset.id, asset."ownerId", asset.type
+          from public.asset tablesample system (${sql.raw(percentage.toFixed(4))})
+          where ${isDefaultVisible('asset')}
+            and asset."deletedAt" is null
+            and asset."stackId" is null
+            and asset.type in (${AssetType.Image}, ${AssetType.Video})
+            and exists (select 1 from public.smart_search s where s."assetId" = asset.id)
+          order by random()
+          limit ${sampleSize}
+        )
+        select picked.id, picked."ownerId", picked.type, s.embedding
+        from picked
+        join public.smart_search s on s."assetId" = picked.id
+      `.execute(tx);
+
+      if (rows.length >= sampleSize) {
+        return rows;
+      }
+    }
+
+    return tx
+      .with('picked', (qb) =>
+        qb
+          .selectFrom('asset')
+          .$call(withDefaultVisibility)
+          .select(['asset.id', 'asset.ownerId', 'asset.type'])
+          .where('asset.deletedAt', 'is', null)
+          .where('asset.stackId', 'is', null)
+          .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+          .where((eb) =>
+            eb.exists(
+              eb
+                .selectFrom('smart_search')
+                .select('smart_search.assetId')
+                .whereRef('smart_search.assetId', '=', 'asset.id'),
+            ),
+          )
+          .orderBy(sql`random()`)
+          .limit(sampleSize),
+      )
+      .selectFrom('picked')
+      .innerJoin('smart_search', 'picked.id', 'smart_search.assetId')
+      .select(['picked.id', 'picked.ownerId', 'picked.type', 'smart_search.embedding'])
       .execute();
   }
 }

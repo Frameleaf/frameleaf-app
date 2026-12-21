@@ -75,7 +75,7 @@ describe('retained video render entry publication (PR201)', { concurrent: false 
     if (databaseName) {
       // Only the disposable database this file actually created; never the template.
       expect(databaseName).toMatch(/^frameleaf_[a-z0-9]+$/);
-      const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+      const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
       url.pathname = '/postgres';
       const admin = createPostgres({ maxConnections: 1, connection: { connectionType: 'url', url: url.href } });
       try {

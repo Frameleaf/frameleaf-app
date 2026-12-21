@@ -10,13 +10,30 @@ import {
 } from 'src/enum.js';
 import { QUEUE_PROBLEM_CAUSES } from 'src/queue/run-failure-cause.js';
 
+// ============================================================================
+// Queue Control & Parameter Schemas
+// ============================================================================
+
 const QueueNameParamSchema = z
   .object({
     name: QueueNameSchema,
   })
   .meta({ id: 'QueueNameParamDto' });
 
-const QueueCommandSchemaDto = z
+const QueueJobParamSchema = z
+  .object({
+    name: QueueNameSchema,
+    id: z.uuidv4().describe('Job ID'),
+  })
+  .meta({ id: 'QueueJobParamDto' });
+
+const QueueRunOneSchema = z
+  .object({
+    assetId: z.uuidv4().describe('The photo or video to run this task on'),
+  })
+  .meta({ id: 'QueueRunOneDto' });
+
+const QueueCommandPayloadSchema = z
   .object({
     command: QueueCommandSchema,
     force: z.boolean().optional().describe('Force the command execution (if applicable)'),
@@ -42,9 +59,9 @@ const QueueDeleteSchema = z
 
 const QueueJobSearchSchema = z
   .object({
-    // A single ?status=failed arrives as a string (the SDK explodes one-element arrays), so wrap it.
+    // Single-value query params arrive as a bare string; normalize into a one-element array.
     status: z
-      .preprocess((val) => (typeof val === 'string' ? [val] : val), z.array(QueueJobStatusSchema))
+      .preprocess((value) => (typeof value === 'string' ? [value] : value), z.array(QueueJobStatusSchema))
       .optional()
       .describe('Filter jobs by status'),
     ownerId: z.uuidv4().optional().describe('Only jobs whose item belongs to this account (FL-71 account filter)'),
@@ -57,7 +74,24 @@ const QueueOwnerStatisticsSearchSchema = z
   })
   .meta({ id: 'QueueOwnerStatisticsSearchDto' });
 
-/** FL-71: the Job manager's Account column (`JobsManager.jsx` 760, 784). Administrators only. */
+// ============================================================================
+// Job & Statistics Schemas
+// ============================================================================
+
+export const QueueProblemCauseSchema = z
+  .enum(QUEUE_PROBLEM_CAUSES)
+  .describe(
+    "What went wrong: drive (an external library can't be reached), missing (the file is gone), damaged, unsupported (a format that can't be read), writeDenied (a folder could not be written to), mlUnavailable (the machine-learning helper did not answer), tooLong (the job ran past its deadline), interrupted (the server restarted or lost the job before it finished), connection (another service could not be reached), or other",
+  )
+  .meta({ id: 'QueueProblemCause' });
+
+export const QueueIdleReasonSchema = z
+  .enum(['paused', 'quietHours', 'waitingFor', 'featureOff'])
+  .describe(
+    'Why a queue is not running: paused (by a person, or by the server while it moves the library), quietHours (closed until closedUntil), waitingFor (its jobs wait for the waitingFor queue), featureOff',
+  )
+  .meta({ id: 'QueueIdleReason' });
+
 const QueueJobAccountSchema = z
   .object({
     id: z.uuidv4().describe('Account ID'),
@@ -65,24 +99,12 @@ const QueueJobAccountSchema = z
   })
   .meta({ id: 'QueueJobAccountDto' });
 
-/** FL-71: the Job manager's Worker column (`JobsManager.jsx` 761, 786-795). */
 const QueueJobWorkerSchema = z
   .object({
     kind: QueueJobWorkerKindSchema,
     name: z.string().nullable().describe('The processing destination name, for a machine-learning worker'),
   })
   .meta({ id: 'QueueJobWorkerDto' });
-
-/**
- * FL-1486: Background work › Advanced. Its own enums: `JobRunFailureCause` and the queue fields above are decoded
- * strictly by the native apps, so richer values are only ever sent here.
- */
-export const QueueProblemCauseSchema = z
-  .enum(QUEUE_PROBLEM_CAUSES)
-  .describe(
-    "What went wrong: drive (an external library can't be reached), missing (the file is gone), damaged, unsupported (a format that can't be read), writeDenied (a folder could not be written to), mlUnavailable (the machine-learning helper did not answer), tooLong (the job ran past its deadline), interrupted (the server restarted or lost the job before it finished), connection (another service could not be reached), or other",
-  )
-  .meta({ id: 'QueueProblemCause' });
 
 const QueueJobResponseSchema = z
   .object({
@@ -99,20 +121,6 @@ const QueueJobResponseSchema = z
     worker: QueueJobWorkerSchema.describe('Where the job runs or ran'),
   })
   .meta({ id: 'QueueJobResponseDto' });
-
-// Approved design (2026-11-04): one job at a time, from the jobs manager's rows and details.
-const QueueJobParamSchema = z
-  .object({
-    name: QueueNameSchema,
-    id: z.uuidv4().describe('Job ID'),
-  })
-  .meta({ id: 'QueueJobParamDto' });
-
-const QueueRunOneSchema = z
-  .object({
-    assetId: z.uuidv4().describe('The photo or video to run this task on'),
-  })
-  .meta({ id: 'QueueRunOneDto' });
 
 const QueueRetryFailedResponseSchema = z
   .object({
@@ -137,11 +145,6 @@ export const QueueStatisticsSchema = z
   })
   .meta({ id: 'QueueStatisticsDto' });
 
-/**
- * FL-71 (J-1): one account's jobs in a queue, for the Job manager's account filter. Jobs are
- * attributed through the item they name and counted over the whole queue; `truncated` is kept
- * for older apps and is always false.
- */
 const QueueOwnerStatisticsResponseSchema = QueueStatisticsSchema.extend({
   truncated: z.boolean().describe('Whether a state had more jobs than were scanned, so its count is a lower bound'),
 }).meta({ id: 'QueueOwnerStatisticsResponseDto' });
@@ -156,6 +159,10 @@ const QueueResponseSchema = z
     statistics: QueueStatisticsSchema,
   })
   .meta({ id: 'QueueResponseDto' });
+
+// ============================================================================
+// Queue Overview, Problems & Storage Migration Schemas
+// ============================================================================
 
 const QueueProblemSchema = z
   .object({
@@ -172,12 +179,7 @@ const QueueProblemSchema = z
       .describe('One raw error message, from a job that may show it on a photo the caller may see; null when none may'),
   })
   .meta({ id: 'QueueProblemDto' });
-export const QueueIdleReasonSchema = z
-  .enum(['paused', 'quietHours', 'waitingFor', 'featureOff'])
-  .describe(
-    'Why a queue is not running: paused (by a person, or by the server while it moves the library), quietHours (closed until closedUntil), waitingFor (its jobs wait for the waitingFor queue), featureOff',
-  )
-  .meta({ id: 'QueueIdleReason' });
+
 const QueueTaskSchema = z
   .object({
     name: QueueNameSchema,
@@ -199,12 +201,14 @@ const QueueTaskSchema = z
       .describe('Jobs finished an hour at the pace of the last ten minutes; absent when none finished'),
   })
   .meta({ id: 'QueueTaskDto' });
+
 const QueueOverviewResponseSchema = z
   .object({
     problems: z.array(QueueProblemSchema).describe('Failures by what went wrong, across every queue, most first'),
     tasks: z.array(QueueTaskSchema).describe('One per queue'),
   })
   .meta({ id: 'QueueOverviewResponseDto' });
+
 const QueueProblemActionSchema = z
   .object({
     cause: QueueProblemCauseSchema,
@@ -214,14 +218,13 @@ const QueueProblemActionSchema = z
       .meta({ id: 'QueueProblemAction' }),
   })
   .meta({ id: 'QueueProblemActionDto' });
+
 const QueueProblemActionResponseSchema = z
-  .object({ count: z.int().min(0).describe('Jobs put back, or photos stopped') })
+  .object({
+    count: z.int().min(0).describe('Jobs put back, or photos stopped'),
+  })
   .meta({ id: 'QueueProblemActionResponseDto' });
 
-/**
- * FL-349: the storage template migration — moving originals to the paths the storage template names —
- * as one status for the native apps' Migration page. It is the `storageTemplateMigration` queue.
- */
 const StorageMigrationStatusResponseSchema = z
   .object({
     enabled: z.boolean().describe('Whether the storage template is turned on; a run moves nothing while it is off'),
@@ -239,11 +242,15 @@ const StorageMigrationStatusResponseSchema = z
   })
   .meta({ id: 'StorageMigrationStatusResponseDto' });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
 export class StorageMigrationStatusResponseDto extends createZodDto(StorageMigrationStatusResponseSchema) {}
 export class QueueNameParamDto extends createZodDto(QueueNameParamSchema) {}
 export class QueueJobParamDto extends createZodDto(QueueJobParamSchema) {}
 export class QueueRunOneDto extends createZodDto(QueueRunOneSchema) {}
-export class QueueCommandDto extends createZodDto(QueueCommandSchemaDto) {}
+export class QueueCommandDto extends createZodDto(QueueCommandPayloadSchema) {}
 export class QueueUpdateDto extends createZodDto(QueueUpdateSchema) {}
 export class QueueDeleteDto extends createZodDto(QueueDeleteSchema) {}
 export class QueueJobSearchDto extends createZodDto(QueueJobSearchSchema) {}

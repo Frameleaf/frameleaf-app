@@ -1,4 +1,4 @@
-import { JobName, LoginResponseDto, QueueCommand, QueueName, getQueue, updateConfig } from '@frameleaf/sdk';
+import { getQueue, JobName, LoginResponseDto, QueueCommand, QueueName, updateConfig } from '@frameleaf/sdk';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -9,279 +9,205 @@ import { app, asBearerAuth, testAssetDir, utils } from 'src/utils.js';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-describe('/jobs', () => {
-  let admin: LoginResponseDto;
+const MANAGED_QUEUES = [
+  QueueName.MetadataExtraction,
+  QueueName.ThumbnailGeneration,
+  QueueName.FaceDetection,
+  QueueName.SmartSearch,
+  QueueName.DuplicateDetection,
+] as const;
+
+const sendQueueAction = (token: string, queue: QueueName, command: QueueCommand) =>
+  utils.queueCommand(token, queue, { command, force: false });
+
+const uploadDiskFile = async (token: string, filePath: string) =>
+  utils.createAsset(token, { assetData: { bytes: await readFile(filePath), filename: basename(filePath) } });
+
+describe('/jobs and /queues API', () => {
+  let adminSession: LoginResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-    admin = await utils.adminSetup({ onboarding: false });
+    adminSession = await utils.adminSetup({ onboarding: false });
   });
 
-  describe('PUT /jobs', () => {
+  describe('missing-work queue commands (PUT /jobs)', () => {
     afterEach(async () => {
-      await utils.queueCommand(admin.accessToken, QueueName.MetadataExtraction, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
-
-      await utils.queueCommand(admin.accessToken, QueueName.ThumbnailGeneration, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
-
-      await utils.queueCommand(admin.accessToken, QueueName.FaceDetection, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
-
-      await utils.queueCommand(admin.accessToken, QueueName.SmartSearch, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
-
-      await utils.queueCommand(admin.accessToken, QueueName.DuplicateDetection, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
-
-      const config = await utils.getSystemConfig(admin.accessToken);
-      config.machineLearning.duplicateDetection.enabled = false;
-      config.machineLearning.enabled = false;
-      config.metadata.faces.import = false;
-      config.machineLearning.clip.enabled = false;
-      await updateConfig({ adminConfigDto: config }, { headers: asBearerAuth(admin.accessToken) });
-    });
-
-    it('should queue metadata extraction for missing assets', async () => {
-      const path = `${testAssetDir}/formats/raw/Nikon/D700/philadelphia.nef`;
-
-      await utils.queueCommand(admin.accessToken, QueueName.MetadataExtraction, {
-        command: QueueCommand.Pause,
-        force: false,
-      });
-
-      const { id } = await utils.createAsset(admin.accessToken, {
-        assetData: { bytes: await readFile(path), filename: basename(path) },
-      });
-
-      const paused = await utils.waitForQueueIdle(admin.accessToken, 'metadataExtraction');
-      expect(paused.isPaused).toBe(true);
-      expect(paused.hasUnfinishedWork).toBe(true);
-      expect(paused.statistics.paused).toBeGreaterThan(0);
-
-      {
-        const asset = await utils.getAssetInfo(admin.accessToken, id);
-
-        expect(asset.exifInfo).toBeDefined();
-        expect(asset.exifInfo?.make).toBeNull();
+      for (const queue of MANAGED_QUEUES) {
+        await sendQueueAction(adminSession.accessToken, queue, QueueCommand.Resume);
       }
 
-      await utils.queueCommand(admin.accessToken, QueueName.MetadataExtraction, {
-        command: QueueCommand.Empty,
-        force: false,
-      });
+      const cfg = await utils.getSystemConfig(adminSession.accessToken);
+      cfg.machineLearning.duplicateDetection.enabled = false;
+      cfg.machineLearning.enabled = false;
+      cfg.metadata.faces.import = false;
+      cfg.machineLearning.clip.enabled = false;
+      await updateConfig({ adminConfigDto: cfg }, { headers: asBearerAuth(adminSession.accessToken) });
+    });
 
-      await utils.waitForQueueFinish(admin.accessToken, 'metadataExtraction');
+    it('queues metadata extraction for assets lacking EXIF data', async () => {
+      const samplePath = `${testAssetDir}/formats/raw/Nikon/D700/philadelphia.nef`;
+      await sendQueueAction(adminSession.accessToken, QueueName.MetadataExtraction, QueueCommand.Pause);
 
-      await utils.queueCommand(admin.accessToken, QueueName.MetadataExtraction, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
+      const { id } = await uploadDiskFile(adminSession.accessToken, samplePath);
+      const pausedState = await utils.waitForQueueIdle(adminSession.accessToken, 'metadataExtraction');
+      expect(pausedState.isPaused).toBe(true);
+      expect(pausedState.hasUnfinishedWork).toBe(true);
+      expect(pausedState.statistics.paused).toBeGreaterThan(0);
 
-      await utils.queueCommand(admin.accessToken, QueueName.MetadataExtraction, {
-        command: QueueCommand.Start,
-        force: false,
-      });
+      const before = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(before.exifInfo).toBeDefined();
+      expect(before.exifInfo?.make).toBeNull();
 
-      await utils.waitForQueueFinish(admin.accessToken, 'metadataExtraction');
+      await sendQueueAction(adminSession.accessToken, QueueName.MetadataExtraction, QueueCommand.Empty);
+      await utils.waitForQueueFinish(adminSession.accessToken, 'metadataExtraction');
 
-      {
-        const asset = await utils.getAssetInfo(admin.accessToken, id);
+      await sendQueueAction(adminSession.accessToken, QueueName.MetadataExtraction, QueueCommand.Resume);
+      await sendQueueAction(adminSession.accessToken, QueueName.MetadataExtraction, QueueCommand.Start);
+      await utils.waitForQueueFinish(adminSession.accessToken, 'metadataExtraction');
 
-        expect(asset.exifInfo).toBeDefined();
-        expect(asset.exifInfo?.make).toBe('NIKON CORPORATION');
+      const after = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(after.exifInfo).toBeDefined();
+      expect(after.exifInfo?.make).toBe('NIKON CORPORATION');
+    });
+
+    it('skips metadata re-extraction for assets that already have EXIF data', async () => {
+      const stagingPath = `${testAssetDir}/temp/metadata/asset.jpg`;
+      cpSync(`${testAssetDir}/formats/raw/Nikon/D700/philadelphia.nef`, stagingPath);
+
+      try {
+        const { id } = await uploadDiskFile(adminSession.accessToken, stagingPath);
+        await utils.waitForQueueFinish(adminSession.accessToken, 'metadataExtraction');
+
+        const initial = await utils.getAssetInfo(adminSession.accessToken, id);
+        expect(initial.exifInfo?.model).toBe('NIKON D700');
+
+        cpSync(`${testAssetDir}/formats/raw/Nikon/D80/glarus.nef`, stagingPath);
+        await sendQueueAction(adminSession.accessToken, QueueName.MetadataExtraction, QueueCommand.Start);
+        await utils.waitForQueueFinish(adminSession.accessToken, 'metadataExtraction');
+
+        const unchanged = await utils.getAssetInfo(adminSession.accessToken, id);
+        expect(unchanged.exifInfo?.model).toBe('NIKON D700');
+      } finally {
+        rmSync(stagingPath);
       }
     });
 
-    it('should not re-extract metadata for existing assets', async () => {
-      const path = `${testAssetDir}/temp/metadata/asset.jpg`;
+    it('generates thumbnails for assets missing thumbhashes when triggered', async () => {
+      const samplePath = `${testAssetDir}/albums/nature/tanners_ridge.jpg`;
+      await sendQueueAction(adminSession.accessToken, QueueName.ThumbnailGeneration, QueueCommand.Pause);
 
-      cpSync(`${testAssetDir}/formats/raw/Nikon/D700/philadelphia.nef`, path);
+      const { id } = await uploadDiskFile(adminSession.accessToken, samplePath);
+      await utils.waitForQueueFinish(adminSession.accessToken, QueueName.MetadataExtraction);
+      await utils.waitForQueueFinish(adminSession.accessToken, QueueName.StorageTemplateMigration);
 
-      const { id } = await utils.createAsset(admin.accessToken, {
-        assetData: { bytes: await readFile(path), filename: basename(path) },
-      });
+      const pausedState = await utils.waitForQueueIdle(adminSession.accessToken, QueueName.ThumbnailGeneration);
+      expect(pausedState.isPaused).toBe(true);
+      expect(pausedState.hasUnfinishedWork).toBe(true);
+      expect(pausedState.statistics.paused).toBeGreaterThan(0);
 
-      await utils.waitForQueueFinish(admin.accessToken, 'metadataExtraction');
+      const beforeThumb = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(beforeThumb.thumbhash).toBeNull();
 
-      {
-        const asset = await utils.getAssetInfo(admin.accessToken, id);
+      await sendQueueAction(adminSession.accessToken, QueueName.ThumbnailGeneration, QueueCommand.Empty);
+      await utils.waitForQueueFinish(adminSession.accessToken, QueueName.MetadataExtraction);
+      await utils.waitForQueueFinish(adminSession.accessToken, QueueName.ThumbnailGeneration);
 
-        expect(asset.exifInfo).toBeDefined();
-        expect(asset.exifInfo?.model).toBe('NIKON D700');
-      }
+      await sendQueueAction(adminSession.accessToken, QueueName.ThumbnailGeneration, QueueCommand.Resume);
+      await sendQueueAction(adminSession.accessToken, QueueName.ThumbnailGeneration, QueueCommand.Start);
+      await utils.waitForQueueFinish(adminSession.accessToken, QueueName.MetadataExtraction);
+      await utils.waitForQueueFinish(adminSession.accessToken, QueueName.ThumbnailGeneration);
 
-      cpSync(`${testAssetDir}/formats/raw/Nikon/D80/glarus.nef`, path);
-
-      await utils.queueCommand(admin.accessToken, QueueName.MetadataExtraction, {
-        command: QueueCommand.Start,
-        force: false,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, 'metadataExtraction');
-
-      {
-        const asset = await utils.getAssetInfo(admin.accessToken, id);
-
-        expect(asset.exifInfo).toBeDefined();
-        expect(asset.exifInfo?.model).toBe('NIKON D700');
-      }
-
-      rmSync(path);
+      const afterThumb = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(afterThumb.thumbhash).not.toBeNull();
     });
 
-    it('should queue thumbnail extraction for assets missing thumbs', async () => {
-      const path = `${testAssetDir}/albums/nature/tanners_ridge.jpg`;
+    it('preserves existing thumbnails when starting a missing-thumbnail pass', async () => {
+      const stagingPath = `${testAssetDir}/temp/thumbs/asset1.jpg`;
+      cpSync(`${testAssetDir}/albums/nature/tanners_ridge.jpg`, stagingPath);
 
-      await utils.queueCommand(admin.accessToken, QueueName.ThumbnailGeneration, {
-        command: QueueCommand.Pause,
-        force: false,
-      });
+      try {
+        const { id } = await uploadDiskFile(adminSession.accessToken, stagingPath);
+        await utils.waitForQueueFinish(adminSession.accessToken, QueueName.MetadataExtraction);
+        await utils.waitForQueueFinish(adminSession.accessToken, QueueName.ThumbnailGeneration);
 
-      const { id } = await utils.createAsset(admin.accessToken, {
-        assetData: { bytes: await readFile(path), filename: basename(path) },
-      });
+        const initial = await utils.getAssetInfo(adminSession.accessToken, id);
+        cpSync(`${testAssetDir}/albums/nature/notocactus_minimus.jpg`, stagingPath);
 
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.MetadataExtraction);
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.StorageTemplateMigration);
-      const paused = await utils.waitForQueueIdle(admin.accessToken, QueueName.ThumbnailGeneration);
-      expect(paused.isPaused).toBe(true);
-      expect(paused.hasUnfinishedWork).toBe(true);
-      expect(paused.statistics.paused).toBeGreaterThan(0);
+        await sendQueueAction(adminSession.accessToken, QueueName.ThumbnailGeneration, QueueCommand.Resume);
+        await sendQueueAction(adminSession.accessToken, QueueName.ThumbnailGeneration, QueueCommand.Start);
+        await utils.waitForQueueFinish(adminSession.accessToken, QueueName.MetadataExtraction);
+        await utils.waitForQueueFinish(adminSession.accessToken, QueueName.ThumbnailGeneration);
 
-      const assetBefore = await utils.getAssetInfo(admin.accessToken, id);
-      expect(assetBefore.thumbhash).toBeNull();
-
-      await utils.queueCommand(admin.accessToken, QueueName.ThumbnailGeneration, {
-        command: QueueCommand.Empty,
-        force: false,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.MetadataExtraction);
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.ThumbnailGeneration);
-
-      await utils.queueCommand(admin.accessToken, QueueName.ThumbnailGeneration, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
-
-      await utils.queueCommand(admin.accessToken, QueueName.ThumbnailGeneration, {
-        command: QueueCommand.Start,
-        force: false,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.MetadataExtraction);
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.ThumbnailGeneration);
-
-      const assetAfter = await utils.getAssetInfo(admin.accessToken, id);
-      expect(assetAfter.thumbhash).not.toBeNull();
-    });
-
-    it('should not reload existing thumbnail when running thumb job for missing assets', async () => {
-      const path = `${testAssetDir}/temp/thumbs/asset1.jpg`;
-
-      cpSync(`${testAssetDir}/albums/nature/tanners_ridge.jpg`, path);
-
-      const { id } = await utils.createAsset(admin.accessToken, {
-        assetData: { bytes: await readFile(path), filename: basename(path) },
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.MetadataExtraction);
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.ThumbnailGeneration);
-
-      const assetBefore = await utils.getAssetInfo(admin.accessToken, id);
-
-      cpSync(`${testAssetDir}/albums/nature/notocactus_minimus.jpg`, path);
-
-      await utils.queueCommand(admin.accessToken, QueueName.ThumbnailGeneration, {
-        command: QueueCommand.Resume,
-        force: false,
-      });
-
-      // This runs the missing thumbnail job
-      await utils.queueCommand(admin.accessToken, QueueName.ThumbnailGeneration, {
-        command: QueueCommand.Start,
-        force: false,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.MetadataExtraction);
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.ThumbnailGeneration);
-
-      const assetAfter = await utils.getAssetInfo(admin.accessToken, id);
-
-      // Asset 1 thumbnail should be untouched since its thumb should not have been reloaded, even though the file was changed
-      expect(assetAfter.thumbhash).toEqual(assetBefore.thumbhash);
-
-      rmSync(path);
+        const after = await utils.getAssetInfo(adminSession.accessToken, id);
+        expect(after.thumbhash).toEqual(initial.thumbhash);
+      } finally {
+        rmSync(stagingPath);
+      }
     });
   });
 
-  describe('POST /queues/:name/jobs/retry-failed (FL-71)', () => {
-    let failed = 0;
-    const assetId = randomUUID();
-    const jobId = randomUUID();
-    const runId = randomUUID();
-    const workerId = randomUUID();
-    const failure = 'Seeded terminal failure for the queue API contract';
-    let db: Client | undefined;
-    let setup: Promise<void> | undefined;
-    let seeded = false;
-    let seedAttempted = false;
-    let originallyPaused = false;
+  describe('retrying failed queue jobs (POST /queues/:name/jobs/retry-failed, FL-71)', () => {
+    const fixtureIds = {
+      asset: randomUUID(),
+      job: randomUUID(),
+      run: randomUUID(),
+      worker: randomUUID(),
+    };
+    const failureMessage = 'Seeded terminal failure for the queue API contract';
+
+    let failedCount = 0;
+    let pgClient: Client | undefined;
+    let initPromise: Promise<void> | undefined;
+    let fixtureCommitted = false;
+    let commitAttempted = false;
+    let priorPausedFlag = false;
 
     beforeAll(() => {
-      setup = (async () => {
-        // This setup uses the existing default 10-second hook budget. It seeds API state;
-        // it does not prove worker failure, the 30-second backoff, or retry exhaustion.
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error('Terminal job fixture setup timed out')), 10_000);
-        const options = { headers: asBearerAuth(admin.accessToken), signal: controller.signal };
-        let transaction = false;
+      initPromise = (async () => {
+        const abortCtrl = new AbortController();
+        const deadline = setTimeout(() => abortCtrl.abort(new Error('Terminal job fixture setup timed out')), 10_000);
+        const sdkOpts = { headers: asBearerAuth(adminSession.accessToken), signal: abortCtrl.signal };
+        let inTx = false;
+
         try {
-          db = await utils.connectDatabase();
-          controller.signal.throwIfAborted();
-          await db.query("SET statement_timeout = '1s'; SET lock_timeout = '1s'");
-          const initial = await getQueue({ name: QueueName.ThumbnailGeneration }, options);
-          expect(initial.hasUnfinishedWork).toBe(false);
-          expect(initial.statistics.failed).toBe(0);
-          await db.query('BEGIN');
-          transaction = true;
-          await db.query("SET LOCAL statement_timeout = '1s'; SET LOCAL lock_timeout = '1s'");
-          const { rows: queueRows } = await db.query('SELECT paused FROM job_queue WHERE name = $1 FOR NO KEY UPDATE', [
-            QueueName.ThumbnailGeneration,
-          ]);
-          const [queue] = queueRows;
-          originallyPaused = queue.paused;
-          await db.query('UPDATE job_queue SET paused = true WHERE name = $1', [QueueName.ThumbnailGeneration]);
-          controller.signal.throwIfAborted();
-          // New, uniquely owned rows only. The queue stays paused through requeue and teardown,
-          // so the synthetic original path is never dispatched to a real media handler.
-          seedAttempted = true;
-          const { rows: insertedRows } = await db.query(
+          pgClient = await utils.connectDatabase();
+          abortCtrl.signal.throwIfAborted();
+          await pgClient.query("SET statement_timeout = '1s'; SET lock_timeout = '1s'");
+
+          const baseline = await getQueue({ name: QueueName.ThumbnailGeneration }, sdkOpts);
+          expect(baseline.hasUnfinishedWork).toBe(false);
+          expect(baseline.statistics.failed).toBe(0);
+
+          await pgClient.query('BEGIN');
+          inTx = true;
+          await pgClient.query("SET LOCAL statement_timeout = '1s'; SET LOCAL lock_timeout = '1s'");
+
+          const { rows: lockRows } = await pgClient.query(
+            'SELECT paused FROM job_queue WHERE name = $1 FOR NO KEY UPDATE',
+            [QueueName.ThumbnailGeneration],
+          );
+          priorPausedFlag = lockRows[0].paused;
+          await pgClient.query('UPDATE job_queue SET paused = true WHERE name = $1', [QueueName.ThumbnailGeneration]);
+          abortCtrl.signal.throwIfAborted();
+
+          // Insert synthetic failed job rows while queue remains paused so workers never dispatch the synthetic path.
+          commitAttempted = true;
+          const { rows: seededRows } = await pgClient.query(
             `
-            WITH fixture_asset AS (
+            WITH seed_asset AS (
               INSERT INTO asset (id, "ownerId", type, "originalPath", "originalFileName", checksum,
                 "checksumAlgorithm", "fileCreatedAt", "fileModifiedAt", "localDateTime")
               VALUES ($1::uuid, $7::uuid, 'IMAGE', '/test-assets/seeded-job/' || $1::text || '.png',
                 'seeded-terminal-job.png', $10::bytea, 'sha256', now(), now(), now()) RETURNING id
-            ), fixture_worker AS (
+            ), seed_worker AS (
               INSERT INTO job_worker (id, "startedAt", "heartbeatAt", state)
               VALUES ($4::uuid, now() - interval '35 seconds', now() - interval '1 second', 'lost') RETURNING id
-            ), fixture_run AS (
+            ), seed_run AS (
               INSERT INTO job_run (id, kind, selection, "enumerationDone", "createdAt", "finishedAt")
               VALUES ($3::uuid, 'e2e-terminal-failed-api', jsonb_build_object('fixture', 'terminal-failed-api'),
                 true, now() - interval '35 seconds', now() - interval '1 second') RETURNING id
-            ), fixture_job AS (
+            ), seed_job AS (
               INSERT INTO job (id, queue, name, data, state, "safeToRetry", sensitive, "deadlineMs", attempt,
                 "retryBaseAttempt", "runId", "itemKey", "rootItemKey", "workerId", "availableAt", "createdAt",
                 "startedAt", "finishedAt", "progressAt", error)
@@ -289,44 +215,45 @@ describe('/jobs', () => {
                 600000, 2, 0, r.id, a.id::text, a.id::text, w.id, now() + interval '29 seconds',
                 now() - interval '35 seconds', now() - interval '2 seconds', now() - interval '1 second',
                 now() - interval '2 seconds', $11::text
-              FROM fixture_run r CROSS JOIN fixture_asset a CROSS JOIN fixture_worker w RETURNING id
-            ), fixture_attempts AS (
+              FROM seed_run r CROSS JOIN seed_asset a CROSS JOIN seed_worker w RETURNING id
+            ), seed_attempts AS (
               INSERT INTO job_attempt ("jobId", attempt, token, "workerId", "startedAt", "finishedAt", outcome, error)
-              SELECT j.id, a.attempt, a.token, $4::uuid, now() - a.started, now() - a.finished, a.outcome, $11::text
-              FROM fixture_job j CROSS JOIN (VALUES
+              SELECT j.id, v.attempt, v.token, $4::uuid, now() - v.started, now() - v.finished, v.outcome, $11::text
+              FROM seed_job j CROSS JOIN (VALUES
                 (1, $5::uuid, interval '34 seconds', interval '33 seconds', 'pending'),
-                (2, $6::uuid, interval '2 seconds', interval '1 second', 'failed')) a(attempt, token, started, finished, outcome)
+                (2, $6::uuid, interval '2 seconds', interval '1 second', 'failed')) v(attempt, token, started, finished, outcome)
               RETURNING "jobId"
-            ) SELECT id, (SELECT count(*)::integer FROM fixture_attempts) attempts FROM fixture_job`,
+            ) SELECT id, (SELECT count(*)::integer FROM seed_attempts) attempts FROM seed_job`,
             [
-              assetId,
-              jobId,
-              runId,
-              workerId,
+              fixtureIds.asset,
+              fixtureIds.job,
+              fixtureIds.run,
+              fixtureIds.worker,
               randomUUID(),
               randomUUID(),
-              admin.userId,
+              adminSession.userId,
               QueueName.ThumbnailGeneration,
               JobName.AssetGenerateThumbnails,
-              createHash('sha256').update(`seeded-terminal-api:${assetId}`).digest(),
-              failure,
+              createHash('sha256').update(`seeded-terminal-api:${fixtureIds.asset}`).digest(),
+              failureMessage,
             ],
           );
-          const [inserted] = insertedRows;
-          expect(inserted).toEqual({ id: jobId, attempts: 2 });
-          controller.signal.throwIfAborted();
-          await db.query('COMMIT');
-          transaction = false;
-          seeded = true;
-          const current = await getQueue({ name: QueueName.ThumbnailGeneration }, options);
-          expect(current.isPaused).toBe(true);
-          expect(current.hasUnfinishedWork).toBe(false);
-          expect(current.statistics.failed).toBe(1);
-          failed = current.statistics.failed;
+          expect(seededRows[0]).toEqual({ id: fixtureIds.job, attempts: 2 });
+          abortCtrl.signal.throwIfAborted();
+
+          await pgClient.query('COMMIT');
+          inTx = false;
+          fixtureCommitted = true;
+
+          const afterSeed = await getQueue({ name: QueueName.ThumbnailGeneration }, sdkOpts);
+          expect(afterSeed.isPaused).toBe(true);
+          expect(afterSeed.hasUnfinishedWork).toBe(false);
+          expect(afterSeed.statistics.failed).toBe(1);
+          failedCount = afterSeed.statistics.failed;
         } catch (error) {
-          if (transaction && db) {
+          if (inTx && pgClient) {
             try {
-              await db.query('ROLLBACK');
+              await pgClient.query('ROLLBACK');
             } catch (error_) {
               throw new AggregateError([error, error_], 'Terminal fixture setup and rollback failed', {
                 cause: error_,
@@ -335,63 +262,63 @@ describe('/jobs', () => {
           }
           throw error;
         } finally {
-          clearTimeout(timer);
-          controller.abort(new Error('Terminal fixture setup settled'));
+          clearTimeout(deadline);
+          abortCtrl.abort(new Error('Terminal fixture setup settled'));
         }
       })();
-      return setup;
+      return initPromise;
     });
 
     afterAll(async () => {
-      // If the hook deadline won, first join its bounded request/SQL settlement. Never
-      // run teardown SQL concurrently with an old setup continuation on this connection.
       try {
-        await setup;
+        await initPromise;
       } catch {
-        // The setup hook reports its failure; still join it before owned cleanup.
+        // Setup failure is reported by beforeAll; await settlement before using the same connection.
       }
-      if (!db) {
+      if (!pgClient) {
         return;
       }
-      let cleanupError: unknown;
-      let cleanupFailed = false;
+
+      let teardownErr: unknown;
+      let teardownFailed = false;
       try {
-        if (seedAttempted && !seeded) {
-          // Resolve an ambiguous COMMIT using the exact fixture identity. All fixture
-          // rows and the pause change share one transaction, so absence means rollback.
-          const { rows: currentRows } = await db.query('SELECT EXISTS (SELECT 1 FROM job WHERE id = $1) present', [
-            jobId,
+        if (commitAttempted && !fixtureCommitted) {
+          const { rows } = await pgClient.query('SELECT EXISTS (SELECT 1 FROM job WHERE id = $1) present', [
+            fixtureIds.job,
           ]);
-          const [current] = currentRows;
-          seeded = current.present;
+          fixtureCommitted = rows[0].present;
         }
-        if (seeded) {
-          await db.query('BEGIN');
+
+        if (fixtureCommitted) {
+          await pgClient.query('BEGIN');
           try {
-            await db.query("SET LOCAL statement_timeout = '1s'; SET LOCAL lock_timeout = '1s'");
-            const { rows: queueRows } = await db.query(
+            await pgClient.query("SET LOCAL statement_timeout = '1s'; SET LOCAL lock_timeout = '1s'");
+            const { rows: lockRows } = await pgClient.query(
               'SELECT paused FROM job_queue WHERE name = $1 FOR NO KEY UPDATE',
               [QueueName.ThumbnailGeneration],
             );
-            const [queue] = queueRows;
-            expect(queue.paused).toBe(true);
-            const removed = await db.query(
+            expect(lockRows[0].paused).toBe(true);
+
+            const deleted = await pgClient.query(
               `DELETE FROM job WHERE id = $1 AND "workerId" = $2 AND attempt = 2
-              AND token IS NULL AND state IN ('failed', 'pending') RETURNING id`,
-              [jobId, workerId],
+               AND token IS NULL AND state IN ('failed', 'pending') RETURNING id`,
+              [fixtureIds.job, fixtureIds.worker],
             );
-            expect(removed.rows).toEqual([{ id: jobId }]);
-            await db.query('DELETE FROM job_run WHERE id = $1', [runId]);
-            await db.query('DELETE FROM job_worker WHERE id = $1', [workerId]);
-            await db.query('DELETE FROM asset WHERE id = $1 AND "ownerId" = $2', [assetId, admin.userId]);
-            await db.query('UPDATE job_queue SET paused = $2 WHERE name = $1', [
-              QueueName.ThumbnailGeneration,
-              originallyPaused,
+            expect(deleted.rows).toEqual([{ id: fixtureIds.job }]);
+            await pgClient.query('DELETE FROM job_run WHERE id = $1', [fixtureIds.run]);
+            await pgClient.query('DELETE FROM job_worker WHERE id = $1', [fixtureIds.worker]);
+            await pgClient.query('DELETE FROM asset WHERE id = $1 AND "ownerId" = $2', [
+              fixtureIds.asset,
+              adminSession.userId,
             ]);
-            await db.query('COMMIT');
+            await pgClient.query('UPDATE job_queue SET paused = $2 WHERE name = $1', [
+              QueueName.ThumbnailGeneration,
+              priorPausedFlag,
+            ]);
+            await pgClient.query('COMMIT');
           } catch (error) {
             try {
-              await db.query('ROLLBACK');
+              await pgClient.query('ROLLBACK');
             } catch (error_) {
               throw new AggregateError([error, error_], 'Terminal fixture cleanup and rollback failed', {
                 cause: error_,
@@ -401,86 +328,86 @@ describe('/jobs', () => {
           }
         }
       } catch (error) {
-        cleanupError = error;
-        cleanupFailed = true;
+        teardownErr = error;
+        teardownFailed = true;
       }
+
       try {
-        await utils.disconnectDatabase(db);
-      } catch (closeError) {
-        if (cleanupFailed) {
-          throw new AggregateError(
-            [cleanupError, closeError],
-            'Terminal fixture cleanup and owned connection close failed',
-            { cause: closeError },
-          );
+        await utils.disconnectDatabase(pgClient);
+      } catch (error) {
+        if (teardownFailed) {
+          throw new AggregateError([teardownErr, error], 'Terminal fixture cleanup and connection close failed', {
+            cause: error,
+          });
         }
-        throw closeError;
+        throw error;
       }
-      if (cleanupFailed) {
-        throw cleanupError;
+      if (teardownFailed) {
+        throw teardownErr;
       }
     });
 
-    it('lists the failed job with the account that owns its asset and the server as its worker', async () => {
-      expect(failed).toBe(1);
-      const { status, body } = await request(app)
+    it('lists the failed job with owner account metadata and server worker descriptor', async () => {
+      expect(failedCount).toBe(1);
+      const res = await request(app)
         .get(`/queues/${QueueName.ThumbnailGeneration}/jobs`)
         .query({ status: ['failed'] })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
+        .set('Authorization', `Bearer ${adminSession.accessToken}`);
 
-      expect(status).toBe(200);
-      expect(body).toHaveLength(failed);
-      const job = body.find((job: { id: string }) => job.id === jobId);
-      expect(job).toBeDefined();
-      expect(job.data.id).toBe(assetId);
-      expect(job.attemptsMade).toBe(2);
-      expect(job.failedReason).toBe(failure);
-      expect(job.account).toEqual({ id: admin.userId, name: expect.any(String) });
-      expect(job.worker).toEqual({ kind: 'server', name: null });
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(failedCount);
+      const entry = res.body.find((item: { id: string }) => item.id === fixtureIds.job);
+      expect(entry).toBeDefined();
+      expect(entry.data.id).toBe(fixtureIds.asset);
+      expect(entry.attemptsMade).toBe(2);
+      expect(entry.failedReason).toBe(failureMessage);
+      expect(entry.account).toEqual({ id: adminSession.userId, name: expect.any(String) });
+      expect(entry.worker).toEqual({ kind: 'server', name: null });
     });
 
-    it('is for administrators only', async () => {
-      const user = await utils.userSetup(admin.accessToken, createUserDto.user1);
-      const { status } = await request(app)
+    it('forbids non-admin accounts from retrying failed jobs', async () => {
+      const member = await utils.userSetup(adminSession.accessToken, createUserDto.user1);
+      const res = await request(app)
         .post(`/queues/${QueueName.ThumbnailGeneration}/jobs/retry-failed`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-
-      expect(status).toBe(403);
+        .set('Authorization', `Bearer ${member.accessToken}`);
+      expect(res.status).toBe(403);
     });
 
-    it('puts every failed job back in the queue and reports how many', async ({ signal }) => {
-      expect(failed).toBe(1);
-      const { status, body } = await request(app)
+    it('requeues failed jobs, reports requeued count, and updates job attempt state', async ({ signal }) => {
+      expect(failedCount).toBe(1);
+      const res = await request(app)
         .post(`/queues/${QueueName.ThumbnailGeneration}/jobs/retry-failed`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
+        .set('Authorization', `Bearer ${adminSession.accessToken}`);
 
-      expect(status).toBe(200);
-      expect(body).toEqual({ count: failed });
-      const current = await getQueue(
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ count: failedCount });
+
+      const queueState = await getQueue(
         { name: QueueName.ThumbnailGeneration },
-        { headers: asBearerAuth(admin.accessToken), signal },
+        { headers: asBearerAuth(adminSession.accessToken), signal },
       );
-      expect(current.isPaused).toBe(true);
-      expect(current.hasUnfinishedWork).toBe(true);
-      expect(current.statistics).toMatchObject({ failed: 0, paused: 1, active: 0 });
-      const { rows: retriedRows } = await db!.query(
+      expect(queueState.isPaused).toBe(true);
+      expect(queueState.hasUnfinishedWork).toBe(true);
+      expect(queueState.statistics).toMatchObject({ failed: 0, paused: 1, active: 0 });
+
+      const { rows: jobRows } = await pgClient!.query(
         `SELECT j.state, j.attempt, j."retryBaseAttempt", j.token, r."finishedAt" AS "runFinishedAt"
-        FROM job j JOIN job_run r ON r.id = j."runId" WHERE j.id = $1`,
-        [jobId],
+         FROM job j JOIN job_run r ON r.id = j."runId" WHERE j.id = $1`,
+        [fixtureIds.job],
       );
-      const [retried] = retriedRows;
-      expect(retried).toEqual({
+      expect(jobRows[0]).toEqual({
         state: 'pending',
         attempt: 2,
         retryBaseAttempt: 2,
         token: null,
         runFinishedAt: null,
       });
-      const { rows: attempts } = await db!.query(
+
+      const { rows: attemptRows } = await pgClient!.query(
         'SELECT attempt, outcome FROM job_attempt WHERE "jobId" = $1 ORDER BY attempt',
-        [jobId],
+        [fixtureIds.job],
       );
-      expect(attempts).toEqual([
+      expect(attemptRows).toEqual([
         { attempt: 1, outcome: 'pending' },
         { attempt: 2, outcome: 'failed' },
       ]);

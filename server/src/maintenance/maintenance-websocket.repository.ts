@@ -12,18 +12,21 @@ import { MaintenanceAuthDto, MaintenanceStatusResponseDto } from 'src/dtos/maint
 import { AppRepository } from 'src/repositories/app.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 
-interface ServerEventMap {
+interface MaintenanceServerEvents {
   AppRestart: [AppRestartEvent];
   MaintenanceStatus: [MaintenanceStatusResponseDto];
 }
 
-interface ClientEventMap {
+interface MaintenanceClientEvents {
   AppRestartV1: [AppRestartEvent];
   MaintenanceStatusV1: [MaintenanceStatusResponseDto];
 }
 
-type AuthFn = (client: Socket) => Promise<MaintenanceAuthDto>;
-type StatusUpdateFn = (status: MaintenanceStatusResponseDto) => void;
+type SocketAuthenticator = (client: Socket) => Promise<MaintenanceAuthDto>;
+type StatusListener = (status: MaintenanceStatusResponseDto) => void;
+
+const PRIVATE_ROOM = 'private';
+const PUBLIC_ROOM = 'public';
 
 @WebSocketGateway({
   cors: true,
@@ -32,8 +35,8 @@ type StatusUpdateFn = (status: MaintenanceStatusResponseDto) => void;
 })
 @Injectable()
 export class MaintenanceWebsocketRepository implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit {
-  private authFn?: AuthFn;
-  private statusUpdateFn?: StatusUpdateFn;
+  private authenticator?: SocketAuthenticator;
+  private onStatusChange?: StatusListener;
 
   @WebSocketServer()
   private server?: Server;
@@ -45,51 +48,56 @@ export class MaintenanceWebsocketRepository implements OnGatewayConnection, OnGa
     this.logger.setContext(MaintenanceWebsocketRepository.name);
   }
 
-  afterInit(server: Server) {
+  afterInit(server: Server): void {
     this.logger.log('Initialized websocket server');
-    server.on('MaintenanceStatus', (status) => this.statusUpdateFn?.(status));
+    server.on('MaintenanceStatus', (status: MaintenanceStatusResponseDto) => {
+      this.onStatusChange?.(status);
+    });
     server.on('AppRestart', (event: ArgsOf<'AppRestart'>, ack?: (ok: 'ok') => void) => {
       this.logger.log(`Restarting due to event... ${JSON.stringify(event)}`);
-
       ack?.('ok');
       this.appRepository.exitApp();
     });
   }
 
-  clientSend<T extends keyof ClientEventMap>(event: T, room: string, ...data: ClientEventMap[T]) {
+  clientSend<T extends keyof MaintenanceClientEvents>(
+    event: T,
+    room: string,
+    ...data: MaintenanceClientEvents[T]
+  ): void {
     this.server?.to(room).emit(event, ...data);
   }
 
-  clientBroadcast<T extends keyof ClientEventMap>(event: T, ...data: ClientEventMap[T]) {
+  clientBroadcast<T extends keyof MaintenanceClientEvents>(event: T, ...data: MaintenanceClientEvents[T]): void {
     this.server?.emit(event, ...data);
   }
 
-  serverSend<T extends keyof ServerEventMap>(event: T, ...args: ServerEventMap[T]): void {
+  serverSend<T extends keyof MaintenanceServerEvents>(event: T, ...args: MaintenanceServerEvents[T]): void {
     this.logger.debug(`Server event: ${event} (send)`);
     this.server?.serverSideEmit(event, ...args);
   }
 
-  async handleConnection(client: Socket) {
+  async handleConnection(client: Socket): Promise<void> {
     try {
-      await this.authFn!(client);
-      await client.join('private');
-      this.logger.log(`Websocket Connect:    ${client.id} (private)`);
+      await this.authenticator!(client);
+      await client.join(PRIVATE_ROOM);
+      this.logger.log(`Websocket Connect:    ${client.id} (${PRIVATE_ROOM})`);
     } catch {
-      await client.join('public');
-      this.logger.log(`Websocket Connect:    ${client.id} (public)`);
+      await client.join(PUBLIC_ROOM);
+      this.logger.log(`Websocket Connect:    ${client.id} (${PUBLIC_ROOM})`);
     }
   }
 
-  async handleDisconnect(client: Socket) {
+  async handleDisconnect(client: Socket): Promise<void> {
     this.logger.log(`Websocket Disconnect: ${client.id}`);
-    await Promise.allSettled([client.leave('private'), client.leave('public')]);
+    await Promise.allSettled([client.leave(PRIVATE_ROOM), client.leave(PUBLIC_ROOM)]);
   }
 
-  setAuthFn(fn: (client: Socket) => Promise<MaintenanceAuthDto>) {
-    this.authFn = fn;
+  setAuthFn(fn: SocketAuthenticator): void {
+    this.authenticator = fn;
   }
 
-  setStatusUpdateFn(fn: (status: MaintenanceStatusResponseDto) => void) {
-    this.statusUpdateFn = fn;
+  setStatusUpdateFn(fn: StatusListener): void {
+    this.onStatusChange = fn;
   }
 }

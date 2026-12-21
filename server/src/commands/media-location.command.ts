@@ -1,6 +1,28 @@
 import { Command, CommandRunner, InquirerService, Question, QuestionSet } from 'nest-commander';
 import { CliService } from 'src/services/cli.service.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
+
+const configuredMediaRoot = process.env.FRAMELEAF_MEDIA_LOCATION || '';
+
+const locationPromptLabel = (phase: 'previous' | 'new'): string => {
+  const defaultSuffix = configuredMediaRoot ? ` [${configuredMediaRoot}]` : '';
+  return `Enter the ${phase} value of FRAMELEAF_MEDIA_LOCATION:${defaultSuffix}`;
+};
+
+const formatCompletionNote = (targetRoot: string): string =>
+  [
+    'Matching database file paths were updated successfully! 🎉',
+    '',
+    `  You may now set FRAMELEAF_MEDIA_LOCATION=${targetRoot} and restart!`,
+    '',
+    '  (please remember to update applicable volume mounts e.g',
+    '    services:',
+    '      frameleaf-server:',
+    '        ...',
+    '        volumes:',
+    '          - ${UPLOAD_LOCATION}:/data',
+    '        ...',
+    '  )',
+  ].join('\n');
 
 @Command({
   name: 'change-media-location',
@@ -8,67 +30,45 @@ import { readAliasedEnv } from 'src/utils/env-aliases.js';
 })
 export class ChangeMediaLocationCommand extends CommandRunner {
   constructor(
-    private service: CliService,
-    private inquirer: InquirerService,
+    private readonly cli: CliService,
+    private readonly inquirer: InquirerService,
   ) {
     super();
   }
 
-  private async showSamplePaths(hint?: string) {
-    hint = hint ? ` (${hint})` : '';
-
-    const paths = await this.service.getSampleFilePaths();
-    if (paths.length > 0) {
-      let message = `  Examples from the database${hint}:\n`;
-      for (const path of paths) {
-        message += `  - ${path}\n`;
-      }
-
-      console.log(`\n${message}`);
+  private async printPathSamples(qualifier?: string): Promise<void> {
+    const samples = await this.cli.getSampleFilePaths();
+    if (samples.length === 0) {
+      return;
     }
+    const header = `  Examples from the database${qualifier ? ` (${qualifier})` : ''}:`;
+    const bullets = samples.map((entry) => `  - ${entry}`);
+    console.log(`\n${header}\n${bullets.join('\n')}\n`);
   }
 
   async run(): Promise<void> {
     try {
-      await this.showSamplePaths();
+      await this.printPathSamples();
 
       const { oldValue, newValue } = await this.inquirer.ask<{ oldValue: string; newValue: string }>(
         'prompt-media-location',
         {},
       );
 
-      const isSuccess = await this.service.migrateFilePaths({
+      const updated = await this.cli.migrateFilePaths({
         oldValue,
         newValue,
         confirm: async ({ sourceFolder, targetFolder }) => {
-          console.log(`
-  Previous value: ${oldValue}
-  Current value:  ${newValue}
-
-  Changing  from "${sourceFolder}/*" to "${targetFolder}/*"
-`);
-
-          const { value: confirmed } = await this.inquirer.ask<{ value: boolean }>('prompt-confirm-move', {});
-          return confirmed;
+          console.log(
+            `\n  Previous value: ${oldValue}\n  Current value:  ${newValue}\n\n  Changing  from "${sourceFolder}/*" to "${targetFolder}/*"\n`,
+          );
+          const { value } = await this.inquirer.ask<{ value: boolean }>('prompt-confirm-move', {});
+          return value;
         },
       });
 
-      const successMessage = `Matching database file paths were updated successfully! 🎉
-
-  You may now set FRAMELEAF_MEDIA_LOCATION=${newValue} and restart!
-
-  (please remember to update applicable volume mounts e.g
-    services:
-      frameleaf-server:
-        ...
-        volumes:
-          - \${UPLOAD_LOCATION}:/data
-        ...
-  )`;
-
-      console.log(`\n  ${isSuccess ? successMessage : 'No rows were updated'}\n`);
-
-      await this.showSamplePaths('after');
+      console.log(`\n  ${updated ? formatCompletionNote(newValue) : 'No rows were updated'}\n`);
+      await this.printPathSamples('after');
     } catch (error) {
       console.error(error);
       console.error('Unable to update database file paths.');
@@ -77,22 +77,16 @@ export class ChangeMediaLocationCommand extends CommandRunner {
   }
 }
 
-const currentValue = readAliasedEnv('FRAMELEAF_MEDIA_LOCATION') || '';
-
-const makePrompt = (which: string) => {
-  return `Enter the ${which} value of FRAMELEAF_MEDIA_LOCATION:${currentValue ? ` [${currentValue}]` : ''}`;
-};
-
 @QuestionSet({ name: 'prompt-media-location' })
 export class PromptMediaLocationQuestions {
-  @Question({ message: makePrompt('previous'), name: 'oldValue' })
-  oldValue(value: string) {
-    return value || currentValue;
+  @Question({ message: locationPromptLabel('previous'), name: 'oldValue' })
+  oldValue(input: string): string {
+    return input || configuredMediaRoot;
   }
 
-  @Question({ message: makePrompt('new'), name: 'newValue' })
-  newValue(value: string) {
-    return value || currentValue;
+  @Question({ message: locationPromptLabel('new'), name: 'newValue' })
+  newValue(input: string): string {
+    return input || configuredMediaRoot;
   }
 }
 
@@ -102,7 +96,8 @@ export class PromptConfirmMoveQuestions {
     message: 'Do you want to proceed? [Y/n]',
     name: 'value',
   })
-  value(value: string): boolean {
-    return ['yes', 'y'].includes((value || 'y').toLowerCase());
+  value(input: string): boolean {
+    const normalized = (input || 'y').toLowerCase();
+    return normalized === 'y' || normalized === 'yes';
   }
 }

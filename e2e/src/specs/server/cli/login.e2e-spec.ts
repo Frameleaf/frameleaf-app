@@ -4,107 +4,112 @@ import { stat } from 'node:fs/promises';
 import { app, immichCli, utils } from 'src/utils.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-describe(`immich login`, () => {
+const AUTH_FILE_PATH = '/tmp/immich/auth.yml';
+
+describe('CLI login', () => {
   beforeEach(async () => {
     await utils.resetDatabase();
   });
 
-  it('should require a url', async () => {
-    const { stderr, exitCode } = await immichCli(['login']);
-    expect(stderr).toBe("error: missing required argument 'url'");
-    expect(exitCode).toBe(1);
+  it.each([
+    { label: 'url', args: ['login'], expectedError: "error: missing required argument 'url'" },
+    { label: 'key', args: ['login', app], expectedError: "error: missing required argument 'key'" },
+  ])('fails when required argument $label is missing', async ({ args, expectedError }) => {
+    const result = await immichCli(args);
+    expect(result.stderr).toBe(expectedError);
+    expect(result.exitCode).toBe(1);
   });
 
-  it('should require a key', async () => {
-    const { stderr, exitCode } = await immichCli(['login', app]);
-    expect(stderr).toBe("error: missing required argument 'key'");
-    expect(exitCode).toBe(1);
+  it('rejects an invalid API key', async () => {
+    const result = await immichCli(['login', app, 'invalid-api-key-value']);
+    expect(result.stderr).toContain('Failed to connect to server');
+    expect(result.stderr).toContain('Invalid API key');
+    expect(result.stderr).toContain('401');
+    expect(result.exitCode).toBe(1);
   });
 
-  it('should require a valid key', async () => {
-    const { stderr, exitCode } = await immichCli(['login', app, 'immich-is-so-cool']);
-    expect(stderr).toContain('Failed to connect to server');
-    expect(stderr).toContain('Invalid API key');
-    expect(stderr).toContain('401');
-    expect(exitCode).toBe(1);
-  });
-
-  it('should clear unclaimed periodic work without retaining a reset administrator', { timeout: 60_000 }, async () => {
+  it('cancels unclaimed periodic jobs on reset without leaving a transient admin', { timeout: 60_000 }, async () => {
     const db = await utils.connectDatabase();
-    const identityCounts = `SELECT
+    const countQuery = `SELECT
       (SELECT count(*)::int FROM "user") AS users,
       (SELECT count(*)::int FROM cluster_group) AS groups,
       (SELECT count(*)::int FROM session) AS sessions,
       (SELECT count(*)::int FROM user_audit) AS audits`;
-    const before = await db.query(identityCounts);
-    expect(before.rows[0].users).toBe(0);
-    const setupState =
+    const metadataQuery =
       "SELECT key, value FROM system_metadata WHERE key IN ('admin-onboarding', 'frameleaf-setup') ORDER BY key";
-    const setupBefore = await db.query(setupState);
-    const { rows: queues } = await db.query("SELECT paused FROM job_queue WHERE name = 'backgroundTask'");
-    const jobIds = [randomUUID(), randomUUID()];
+
+    const countsBefore = await db.query(countQuery);
+    expect(countsBefore.rows[0].users).toBe(0);
+    const metaBefore = await db.query(metadataQuery);
+    const { rows: queueBefore } = await db.query("SELECT paused FROM job_queue WHERE name = 'backgroundTask'");
+
+    const pendingJobIds = [randomUUID(), randomUUID()];
     try {
       await db.query("UPDATE job_queue SET paused = true WHERE name = 'backgroundTask'");
-      // Real periodic payloads, with no attempt, worker, run or executor to stop.
       await db.query(
         `INSERT INTO job (id, queue, name, data, "safeToRetry", "deadlineMs") VALUES
           ($1, 'backgroundTask', 'CloudMlDescriptionBatch', '{}'::jsonb, false, 60000),
           ($2, 'backgroundTask', 'FrameleafHeartbeat', '{}'::jsonb, false, 60000)`,
-        jobIds,
+        pendingJobIds,
       );
 
-      // No table truncation: cleanup cannot hide behind full reset deleting the transient rows.
+      // Reset with an empty table list to verify job cancellation happens independently of truncation.
       await utils.resetDatabase([]);
 
-      const jobs = await db.query(
+      const jobStates = await db.query(
         'SELECT state, attempt, token, "finishedAt" IS NOT NULL AS finished FROM job WHERE id = ANY($1::uuid[])',
-        [jobIds],
+        [pendingJobIds],
       );
-      expect(jobs.rows).toHaveLength(2);
-      for (const job of jobs.rows) {
-        expect(job).toEqual({ state: 'cancelled', attempt: 0, token: null, finished: true });
+      expect(jobStates.rows).toHaveLength(2);
+      for (const row of jobStates.rows) {
+        expect(row).toEqual({ state: 'cancelled', attempt: 0, token: null, finished: true });
       }
-      const after = await db.query(identityCounts);
-      const setupAfter = await db.query(setupState);
-      const pauseAfter = await db.query("SELECT paused FROM job_queue WHERE name = 'backgroundTask'");
-      expect(after.rows).toEqual(before.rows);
-      expect(setupAfter.rows).toEqual(setupBefore.rows);
-      expect(pauseAfter.rows).toEqual([{ paused: true }]);
+
+      const [countsAfter, metaAfter, queueAfter] = await Promise.all([
+        db.query(countQuery),
+        db.query(metadataQuery),
+        db.query("SELECT paused FROM job_queue WHERE name = 'backgroundTask'"),
+      ]);
+      expect(countsAfter.rows).toEqual(countsBefore.rows);
+      expect(metaAfter.rows).toEqual(metaBefore.rows);
+      expect(queueAfter.rows).toEqual([{ paused: true }]);
     } finally {
-      await db.query("UPDATE job_queue SET paused = $1 WHERE name = 'backgroundTask'", [queues[0].paused]);
+      await db.query("UPDATE job_queue SET paused = $1 WHERE name = 'backgroundTask'", [queueBefore[0].paused]);
     }
-    // The ordinary first-administrator path remains available after temporary authority is revoked.
+
     await expect(utils.adminSetup()).resolves.toMatchObject({ isAdmin: true });
   });
 
-  it('should login and save auth.yml with 600', async () => {
-    const admin = await utils.adminSetup();
-    const apiKey = await utils.createApiKey(admin.accessToken, [Permission.All]);
-    const { stdout, stderr, exitCode } = await immichCli(['login', app, apiKey.secret]);
-    expect(stdout.split('\n')).toEqual([
+  it('authenticates with an /api URL and writes auth.yml with 0600 permissions', async () => {
+    const adminAccount = await utils.adminSetup();
+    const { secret } = await utils.createApiKey(adminAccount.accessToken, [Permission.All]);
+
+    const result = await immichCli(['login', app, secret]);
+    expect(result.stdout.split('\n')).toEqual([
       'Logging in to http://127.0.0.1:2285/api',
       'Logged in as admin@example.com',
-      'Wrote auth info to /tmp/immich/auth.yml',
+      `Wrote auth info to ${AUTH_FILE_PATH}`,
     ]);
-    expect(stderr).toBe('');
-    expect(exitCode).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.exitCode).toBe(0);
 
-    const stats = await stat('/tmp/immich/auth.yml');
-    const mode = (stats.mode & 0o777).toString(8);
-    expect(mode).toEqual('600');
+    const fileStat = await stat(AUTH_FILE_PATH);
+    expect((fileStat.mode & 0o777).toString(8)).toBe('600');
   });
 
-  it('should login without /api in the url', async () => {
-    const admin = await utils.adminSetup();
-    const apiKey = await utils.createApiKey(admin.accessToken, [Permission.All]);
-    const { stdout, stderr, exitCode } = await immichCli(['login', app.replaceAll('/api', ''), apiKey.secret]);
-    expect(stdout.split('\n')).toEqual([
+  it('discovers /api automatically when given a root server URL', async () => {
+    const adminAccount = await utils.adminSetup();
+    const { secret } = await utils.createApiKey(adminAccount.accessToken, [Permission.All]);
+    const rootUrl = app.replaceAll('/api', '');
+
+    const result = await immichCli(['login', rootUrl, secret]);
+    expect(result.stdout.split('\n')).toEqual([
       'Logging in to http://127.0.0.1:2285',
       'Discovered API at http://127.0.0.1:2285/api',
       'Logged in as admin@example.com',
-      'Wrote auth info to /tmp/immich/auth.yml',
+      `Wrote auth info to ${AUTH_FILE_PATH}`,
     ]);
-    expect(stderr).toBe('');
-    expect(exitCode).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.exitCode).toBe(0);
   });
 });

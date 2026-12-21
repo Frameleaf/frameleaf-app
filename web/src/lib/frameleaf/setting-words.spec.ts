@@ -272,12 +272,12 @@ describe('the page each Change history entry opens (FL-2124)', () => {
     };
     const system = `${ROUTES}/SystemSettings.svelte`;
     const loaders = new Map(
-      [...read(system).matchAll(/const (load\w+) = \(\) =>\s*import\('([^']+)'\)/g)].map((match) => [
+      [...read(system).matchAll(/const ((?:load|import)\w+) = \(\) =>\s*import\('([^']+)'\)/g)].map((match) => [
         match[1],
         match[2],
       ]),
     );
-    for (const [, loader, key] of read(system).matchAll(/load: (load\w+),[\S\s]*?key: '([^']+)'/g)) {
+    for (const [, loader, key] of read(system).matchAll(/load: ((?:load|import)\w+),[\S\s]*?key: '([^']+)'/g)) {
       add(`${areaForSection(key)}/${key}`, system, loaders.get(loader)!);
     }
     for (const list of [`${ROUTES}/UserSettingsList.svelte`, `${ROUTES}/sections/SectionBody.svelte`]) {

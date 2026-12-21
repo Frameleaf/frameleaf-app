@@ -9,7 +9,7 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   type FrameleafReleaseTag,
-  GitHubRelease,
+  type GitHubRelease,
   isReleaseOffered,
   newestFrameleafRelease,
   parseFrameleafFeedRelease,
@@ -31,33 +31,62 @@ export interface ServerBuildVersions {
   imagemagick: string;
 }
 
-const exec = promisify(execCallback);
-const maybeFirstLine = async (command: string): Promise<string> => {
+type BuildManifestEntry = {
+  name: string;
+  version: string;
+};
+
+type BuildManifest = {
+  sources: BuildManifestEntry[];
+  packages: BuildManifestEntry[];
+};
+
+const RELEASE_REQUEST_TIMEOUT_MS = 10_000;
+const RELEASE_USER_AGENT = 'Frameleaf-Server';
+const GITHUB_API_HEADERS = {
+  Accept: 'application/vnd.github+json',
+  'X-GitHub-Api-Version': '2022-11-28',
+} as const;
+
+const execAsync = promisify(execCallback);
+
+const readFirstCommandLine = async (command: string): Promise<string> => {
   try {
-    const { stdout } = await exec(command);
+    const { stdout } = await execAsync(command);
     return stdout.trim().split('\n', 1)[0] || '';
   } catch {
     return '';
   }
 };
 
-type BuildLockfile = {
-  sources: Array<{ name: string; version: string }>;
-  packages: Array<{ name: string; version: string }>;
-};
-
-const getLockfileVersion = (name: string, lockfile?: BuildLockfile) => {
-  if (!lockfile) {
-    return;
+const findManifestVersion = (component: string, manifest?: BuildManifest): string | undefined => {
+  if (!manifest) {
+    return undefined;
   }
 
-  const items = [...(lockfile.sources || []), ...(lockfile?.packages || [])];
-  const item = items.find((item) => item.name === name);
-  return item?.version;
+  const entries = [...(manifest.sources || []), ...(manifest.packages || [])];
+  return entries.find((entry) => entry.name === component)?.version;
+};
+
+const formatReleaseHttpError = (response: Response): Error => {
+  const parts = [`status ${response.status}`];
+  const retryAfter = response.headers.get('retry-after');
+  if (retryAfter) {
+    parts.push(`Retry-After ${retryAfter}s`);
+  }
+
+  const resetEpoch = Number(response.headers.get('x-ratelimit-reset'));
+  if (response.headers.get('x-ratelimit-remaining') === '0' && Number.isFinite(resetEpoch) && resetEpoch > 0) {
+    parts.push(`rate limit resets at ${new Date(resetEpoch * 1000).toISOString()}`);
+  }
+
+  return new Error(`Release lookup failed with ${parts.join(', ')}`);
 };
 
 @Injectable()
 export class ServerInfoRepository {
+  buildVersions?: ServerBuildVersions;
+
   constructor(
     private configRepository: ConfigRepository,
     private logger: LoggingRepository,
@@ -66,195 +95,178 @@ export class ServerInfoRepository {
   }
 
   /**
-   * The newest Frameleaf release on the channel that is offered to this server (FL-80 S-4 / O-8, FL-192,
-   * FL-142). Only Frameleaf is asked; no Immich service is contacted, and no instance identifier is sent to
-   * either source.
-   *
-   * The Frameleaf Cloud release feed (`versionCheck.url`, FC-70) is asked first with the channel
-   * (`stable` or `beta`). If it fails or answers with something that is not a release, Frameleaf's
-   * GitHub releases (`versionCheck.fallbackUrl`) are asked instead. The version is returned with a
-   * leading "v".
-   *
-   * Kill switch and staged rollout (FL-142): a release marked withdrawn, or staged to a share of servers this
-   * one is not in (`rolloutSeed` places it, and never leaves the server), is not offered. When the feed's
-   * release is not offered, its `fallback` (the newest earlier fully rolled-out release) is offered instead;
-   * `fallback: null` means the feed has nothing to offer. A feed without the field sends the check to GitHub
-   * releases for the newest earlier offered release, never the same version again. An invalid `fallback`
-   * makes the whole feed answer invalid, so GitHub is asked as for any other bad answer. `null` means no
-   * release is offered to this server now.
+   * Resolves the newest Frameleaf release offered to this server on `channel`, checking the primary
+   * Frameleaf Cloud release feed before falling back to GitHub releases. Returns `null` when releases
+   * exist but none is currently offered (withdrawn or outside the server's rollout cohort).
    */
   async getLatestRelease(channel: ReleaseChannel, rolloutSeed: string): Promise<VersionResponse | null> {
     const { versionCheck } = this.configRepository.getEnv();
-    let excluded: string | undefined;
+    let skippedVersion: string | undefined;
+
     try {
-      const release = await this.getFeedRelease(versionCheck.url, channel);
-      if (isReleaseOffered(release, rolloutSeed, release.version)) {
-        return { version: `v${release.version}`, published_at: release.publishedAt };
+      const feedRelease = await this.fetchFeedRelease(versionCheck.url, channel);
+      if (isReleaseOffered(feedRelease, rolloutSeed, feedRelease.version)) {
+        return { version: `v${feedRelease.version}`, published_at: feedRelease.publishedAt };
       }
-      const reason = release.withdrawn ? 'withdrawn' : 'not yet offered to this server';
-      // FL-142: the feed names the newest earlier release that is fully rolled out; null means there is none
-      if (release.fallback) {
-        if (isReleaseOffered(release.fallback, rolloutSeed, release.fallback.version)) {
-          this.logger.log(`Frameleaf release ${release.version} is ${reason}; offering ${release.fallback.version}`);
-          return { version: `v${release.fallback.version}`, published_at: release.fallback.publishedAt };
+
+      const reason = feedRelease.withdrawn ? 'withdrawn' : 'not yet offered to this server';
+      if (feedRelease.fallback) {
+        if (isReleaseOffered(feedRelease.fallback, rolloutSeed, feedRelease.fallback.version)) {
+          this.logger.log(
+            `Frameleaf release ${feedRelease.version} is ${reason}; offering ${feedRelease.fallback.version}`,
+          );
+          return { version: `v${feedRelease.fallback.version}`, published_at: feedRelease.fallback.publishedAt };
         }
         return null;
       }
-      if (release.fallback === null) {
-        this.logger.log(`Frameleaf release ${release.version} is ${reason}, and there is no earlier release to offer`);
+
+      if (feedRelease.fallback === null) {
+        this.logger.log(
+          `Frameleaf release ${feedRelease.version} is ${reason}, and there is no earlier release to offer`,
+        );
         return null;
       }
-      // a feed that predates `fallback`: look for the earlier release on GitHub, never this version again
-      excluded = release.version;
-      this.logger.log(`Frameleaf release ${release.version} is ${reason}; looking for an earlier release`);
+
+      skippedVersion = feedRelease.version;
+      this.logger.log(`Frameleaf release ${feedRelease.version} is ${reason}; looking for an earlier release`);
     } catch (error) {
-      this.logger.warn(
-        `Frameleaf release feed unavailable, asking GitHub releases instead: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      const detail = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Frameleaf release feed unavailable, asking GitHub releases instead: ${detail}`);
     }
 
     try {
-      return await this.getGitHubRelease(versionCheck.fallbackUrl, channel, rolloutSeed, excluded);
+      return await this.fetchGitHubRelease(versionCheck.fallbackUrl, channel, rolloutSeed, skippedVersion);
     } catch (error) {
-      if (excluded) {
-        // the feed answered: its release is not offered here, and nothing earlier could be found
+      if (skippedVersion) {
         return null;
       }
       throw new Error('Failed to fetch latest release', { cause: error });
     }
   }
 
-  private async getFeedRelease(url: string, channel: ReleaseChannel) {
-    const feedUrl = new URL(url);
-    feedUrl.searchParams.set('channel', releaseFeedChannel(channel));
-    const body = await this.fetchJson(feedUrl.href, { Accept: 'application/json' });
-    const release = parseFrameleafFeedRelease(body, channel);
-    if (!release) {
-      throw new Error('Release feed returned no release');
+  async getBuildVersions(): Promise<ServerBuildVersions> {
+    if (this.buildVersions) {
+      return this.buildVersions;
     }
-    return release;
+
+    const { nodeVersion, resourcePaths } = this.configRepository.getEnv();
+    const manifest = await this.readBuildManifest(resourcePaths.lockFile);
+
+    const [nodejs, ffmpeg, imagemagick, libraw, exiftoolVersion] = await Promise.all([
+      this.resolveToolVersion('node --version', undefined, nodeVersion),
+      this.resolveToolVersion(
+        'ffmpeg -version',
+        (line) => line.replaceAll('ffmpeg version ', ''),
+        findManifestVersion('ffmpeg', manifest),
+      ),
+      this.resolveToolVersion(
+        'magick --version',
+        (line) => line.replaceAll('Version: ImageMagick ', ''),
+        findManifestVersion('imagemagick', manifest),
+      ),
+      this.resolveToolVersion('dcraw_emu -v 2>&1', undefined, findManifestVersion('libraw', manifest)),
+      exiftool.version(),
+    ]);
+
+    // eslint-disable-next-line import-x/no-named-as-default-member
+    const libvips = findManifestVersion('libvips', manifest) || sharp.versions.vips;
+
+    this.buildVersions = {
+      nodejs,
+      exiftool: exiftoolVersion,
+      ffmpeg,
+      libvips,
+      libraw,
+      imagemagick,
+    };
+
+    return this.buildVersions;
   }
 
-  /**
-   * Stable reads the latest published GitHub release; Release candidate reads the recent releases and
-   * includes prereleases. The version is parsed from the `frameleaf-v<semver>` tag.
-   *
-   * Our release script never marks a GitHub release as a prerelease, so `/releases/latest` can be a
-   * release-candidate tag; Stable then falls back to the release list and its newest stable tag. A withdrawn
-   * release is marked a prerelease as well as withdrawn, so Stable skips it either way. Releases whose body
-   * withdraws them or stages them past this server, and the `excluded` version, are skipped; when Frameleaf
-   * releases exist but none is offered, the answer is `null`.
-   */
-  private async getGitHubRelease(
-    url: string,
+  private async fetchFeedRelease(baseUrl: string, channel: ReleaseChannel) {
+    const endpoint = new URL(baseUrl);
+    endpoint.searchParams.set('channel', releaseFeedChannel(channel));
+    const payload = await this.requestJson(endpoint.href, { Accept: 'application/json' });
+    const parsed = parseFrameleafFeedRelease(payload, channel);
+    if (!parsed) {
+      throw new Error('Release feed returned no release');
+    }
+    return parsed;
+  }
+
+  private async fetchGitHubRelease(
+    baseUrl: string,
     channel: ReleaseChannel,
     rolloutSeed: string,
-    excluded?: string,
+    excludedVersion?: string,
   ): Promise<VersionResponse | null> {
-    const includePrerelease = channel === ReleaseChannel.ReleaseCandidate;
-    const offered = (release: GitHubRelease, tag: FrameleafReleaseTag) =>
-      tag.version !== excluded && isReleaseOffered(parseReleaseBodyFlags(release.body), rolloutSeed, tag.version);
-    let newest = includePrerelease
+    const allowPrerelease = channel === ReleaseChannel.ReleaseCandidate;
+    const isEligible = (release: GitHubRelease, tag: FrameleafReleaseTag) =>
+      tag.version !== excludedVersion &&
+      isReleaseOffered(parseReleaseBodyFlags(release.body), rolloutSeed, tag.version);
+
+    let candidate = allowPrerelease
       ? undefined
-      : newestFrameleafRelease([(await this.fetchReleases(`${url}/latest`)) as GitHubRelease], false, offered);
-    if (!newest) {
-      const releases = await this.fetchReleases(`${url}?per_page=30`);
-      const list = Array.isArray(releases) ? releases : [releases];
-      newest = newestFrameleafRelease(list, includePrerelease, offered);
-      if (!newest && newestFrameleafRelease(list, true)) {
+      : newestFrameleafRelease(
+          [(await this.requestGitHubReleases(`${baseUrl}/latest`)) as GitHubRelease],
+          false,
+          isEligible,
+        );
+
+    if (!candidate) {
+      const payload = await this.requestGitHubReleases(`${baseUrl}?per_page=30`);
+      const releases = Array.isArray(payload) ? payload : [payload];
+      candidate = newestFrameleafRelease(releases, allowPrerelease, isEligible);
+      if (!candidate && newestFrameleafRelease(releases, true)) {
         return null;
       }
     }
-    if (!newest) {
+
+    if (!candidate) {
       throw new Error('No Frameleaf release tag found');
     }
-    return { version: `v${newest.tag.version}`, published_at: newest.release.published_at ?? '' };
+
+    return {
+      version: `v${candidate.tag.version}`,
+      published_at: candidate.release.published_at ?? '',
+    };
   }
 
-  private fetchReleases(url: string) {
-    return this.fetchJson(url, {
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    }) as Promise<GitHubRelease | GitHubRelease[]>;
+  private requestGitHubReleases(url: string): Promise<GitHubRelease | GitHubRelease[]> {
+    return this.requestJson(url, GITHUB_API_HEADERS) as Promise<GitHubRelease | GitHubRelease[]>;
   }
 
-  /**
-   * One release lookup. Every request gives up after 10 seconds, sends only a generic user agent, and a
-   * failure names the HTTP status and any rate-limit reset or Retry-After.
-   */
-  private async fetchJson(url: string, headers: Record<string, string>): Promise<unknown> {
+  private async requestJson(url: string, headers: Record<string, string>): Promise<unknown> {
     const response = await fetch(url, {
-      headers: { ...headers, 'User-Agent': 'Frameleaf-Server' },
-      signal: AbortSignal.timeout(10_000),
+      headers: { ...headers, 'User-Agent': RELEASE_USER_AGENT },
+      signal: AbortSignal.timeout(RELEASE_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      const details = [`status ${response.status}`];
-      const retryAfter = response.headers.get('retry-after');
-      if (retryAfter) {
-        details.push(`Retry-After ${retryAfter}s`);
-      }
-      const reset = Number(response.headers.get('x-ratelimit-reset'));
-      if (response.headers.get('x-ratelimit-remaining') === '0' && Number.isFinite(reset) && reset > 0) {
-        details.push(`rate limit resets at ${new Date(reset * 1000).toISOString()}`);
-      }
-      throw new Error(`Release lookup failed with ${details.join(', ')}`);
+      throw formatReleaseHttpError(response);
     }
     return response.json();
   }
 
-  buildVersions?: ServerBuildVersions;
-
-  private async retrieveVersionFallback(
-    command: string,
-    commandTransform?: (output: string) => string,
-    version?: string,
-  ): Promise<string> {
-    if (!version) {
-      const output = await maybeFirstLine(command);
-      version = commandTransform ? commandTransform(output) : output;
+  private async readBuildManifest(lockFilePath: string): Promise<BuildManifest | undefined> {
+    try {
+      const raw = await readFile(lockFilePath);
+      return JSON.parse(raw.toString()) as BuildManifest;
+    } catch {
+      this.logger.warn(`Failed to read ${lockFilePath}`);
+      return undefined;
     }
-    return version;
   }
 
-  async getBuildVersions(): Promise<ServerBuildVersions> {
-    if (!this.buildVersions) {
-      const { nodeVersion, resourcePaths } = this.configRepository.getEnv();
-
-      const lockfile: BuildLockfile | undefined = await readFile(resourcePaths.lockFile)
-        .then((buffer) => JSON.parse(buffer.toString()))
-
-        .catch(() => this.logger.warn(`Failed to read ${resourcePaths.lockFile}`));
-
-      const [nodejsVersion, ffmpegVersion, magickVersion, librawVersion, exiftoolVersion] = await Promise.all([
-        this.retrieveVersionFallback('node --version', undefined, nodeVersion),
-        this.retrieveVersionFallback(
-          'ffmpeg -version',
-          (output) => output.replaceAll('ffmpeg version ', ''),
-          getLockfileVersion('ffmpeg', lockfile),
-        ),
-        this.retrieveVersionFallback(
-          'magick --version',
-          (output) => output.replaceAll('Version: ImageMagick ', ''),
-          getLockfileVersion('imagemagick', lockfile),
-        ),
-        // `dcraw_emu -v` prints nothing and exits 1, so the build lock is the dependable answer (FL-1355).
-        this.retrieveVersionFallback('dcraw_emu -v 2>&1', undefined, getLockfileVersion('libraw', lockfile)),
-        exiftool.version(),
-      ]);
-
-      // eslint-disable-next-line import-x/no-named-as-default-member
-      const libvipsVersion = getLockfileVersion('libvips', lockfile) || sharp.versions.vips;
-
-      this.buildVersions = {
-        nodejs: nodejsVersion,
-        exiftool: exiftoolVersion,
-        ffmpeg: ffmpegVersion,
-        libvips: libvipsVersion,
-        libraw: librawVersion,
-        imagemagick: magickVersion,
-      };
+  private async resolveToolVersion(
+    command: string,
+    normalize?: (line: string) => string,
+    knownVersion?: string,
+  ): Promise<string> {
+    if (knownVersion) {
+      return knownVersion;
     }
 
-    return this.buildVersions;
+    const firstLine = await readFirstCommandLine(command);
+    return normalize ? normalize(firstLine) : firstLine;
   }
 }

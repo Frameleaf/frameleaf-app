@@ -8,193 +8,213 @@ import { UserService } from 'src/services/user.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, automock, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(UserController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(UserService);
+function createUserHarness() {
+  const userService = mockBaseService(UserService);
+  let context: ControllerContext;
 
-  beforeAll(async () => {
-    ctx = await controllerSetup(UserController, [
+  const init = async () => {
+    context = await controllerSetup(UserController, [
       { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
-      { provide: UserService, useValue: service },
+      { provide: UserService, useValue: userService },
       { provide: PinnedCollectionService, useValue: automock(PinnedCollectionService, { strict: false }) },
       { provide: FrameleafLicenseService, useValue: mockBaseService(FrameleafLicenseService) },
     ]);
-    return () => ctx.close();
+  };
+
+  const dispose = () => context.close();
+  const reset = () => {
+    userService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
+  const authenticate = () => context.authenticate;
+
+  return { authenticate, client, dispose, init, reset, userService };
+}
+
+describe('UserController', () => {
+  const harness = createUserHarness();
+  const authHeader = 'Bearer token';
+
+  beforeAll(async () => {
+    await harness.init();
+    return () => harness.dispose();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    ctx.reset();
+    harness.reset();
   });
 
   describe('GET /users/me/unseen-count', () => {
-    it('should be an authenticated route', async () => {
-      await request(ctx.getHttpServer()).get('/users/me/unseen-count');
-      expect(ctx.authenticate).toHaveBeenCalledWith(
+    it('enforces UserRead permission', async () => {
+      await harness.client().get('/users/me/unseen-count');
+
+      expect(harness.authenticate()).toHaveBeenCalledWith(
         expect.objectContaining({ metadata: expect.objectContaining({ permission: Permission.UserRead }) }),
       );
     });
 
-    it('should answer with the count', async () => {
-      service.getUnseenCount.mockResolvedValue({ count: 7 });
-      const { status, body } = await request(ctx.getHttpServer())
-        .get('/users/me/unseen-count')
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(200);
-      expect(body).toEqual({ count: 7 });
+    it('returns the unseen notification count', async () => {
+      harness.userService.getUnseenCount.mockResolvedValue({ count: 7 });
+
+      const response = await harness.client().get('/users/me/unseen-count').set('Authorization', authHeader);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ count: 7 });
     });
   });
 
   describe('PUT /users/me', () => {
-    for (const [key, message] of [
+    it.each([
       ['email', 'Invalid input: expected email, received object'],
       ['name', 'Invalid input: expected string, received null'],
-    ] as const) {
-      it(`should not allow null ${key}`, async () => {
-        const { status, body } = await request(ctx.getHttpServer())
-          .put(`/users/me`)
-          .set('Authorization', `Bearer token`)
-          .send({ [key]: null });
-        expect(status).toBe(400);
-        expect(body).toEqual(errorDto.validationError([{ path: [key], message }]));
-      });
-    }
+    ] as const)('rejects null %s', async (field, message) => {
+      const response = await harness
+        .client()
+        .put('/users/me')
+        .set('Authorization', authHeader)
+        .send({ [field]: null });
 
-    it('should allow an empty avatarColor', async () => {
-      await request(ctx.getHttpServer())
-        .put(`/users/me`)
-        .set('Authorization', `Bearer token`)
-        .send({ avatarColor: null });
-      expect(service.updateMe).toHaveBeenCalledWith(undefined, expect.objectContaining({ avatarColor: null }));
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path: [field], message }]));
+    });
+
+    it('accepts clearing avatarColor with null', async () => {
+      await harness.client().put('/users/me').set('Authorization', authHeader).send({ avatarColor: null });
+
+      expect(harness.userService.updateMe).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ avatarColor: null }),
+      );
     });
   });
 
   describe('PUT /users/me/preferences', () => {
-    it('should require an integer for download archive size', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/users/me/preferences`)
-        .set('Authorization', `Bearer token`)
-        .send({ download: { archiveSize: 1_234_567.89 } });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([
-          { path: ['download', 'archiveSize'], message: 'Invalid input: expected int, received number' },
-        ]),
-      );
+    const updatePreferences = (body: Record<string, unknown>) =>
+      harness.client().put('/users/me/preferences').set('Authorization', authHeader).send(body);
+
+    it.each([
+      {
+        label: 'non-integer download.archiveSize',
+        payload: { download: { archiveSize: 1_234_567.89 } },
+        path: ['download', 'archiveSize'],
+        message: 'Invalid input: expected int, received number',
+      },
+      {
+        label: 'non-boolean download.includeEmbeddedVideos',
+        payload: { download: { includeEmbeddedVideos: 1_234_567.89 } },
+        path: ['download', 'includeEmbeddedVideos'],
+        message: 'Invalid input: expected boolean, received number',
+      },
+    ])('rejects $label', async ({ payload, path, message }) => {
+      const response = await updatePreferences(payload);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path, message }]));
     });
 
-    it('should require a boolean for download include embedded videos', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/users/me/preferences`)
-        .set('Authorization', `Bearer token`)
-        .send({ download: { includeEmbeddedVideos: 1_234_567.89 } });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([
-          { path: ['download', 'includeEmbeddedVideos'], message: 'Invalid input: expected boolean, received number' },
-        ]),
-      );
-    });
-  });
+    it('trims and stores valid savedSearches payloads', async () => {
+      const response = await updatePreferences({
+        savedSearches: [{ name: ' Beach ', query: { filter: { city: { eq: 'Lisbon' } } } }],
+      });
 
-  describe('PUT /users/me/preferences savedSearches (FL-49)', () => {
-    const put = (savedSearches: unknown) =>
-      request(ctx.getHttpServer())
-        .put(`/users/me/preferences`)
-        .set('Authorization', `Bearer token`)
-        .send({ savedSearches });
-
-    it('accepts named search bodies', async () => {
-      const { status } = await put([{ name: ' Beach ', query: { filter: { city: { eq: 'Lisbon' } } } }]);
-      expect(status).toBe(200);
-      expect(service.updateMyPreferences).toHaveBeenCalledWith(
+      expect(response.status).toBe(200);
+      expect(harness.userService.updateMyPreferences).toHaveBeenCalledWith(
         undefined,
-        expect.objectContaining({ savedSearches: [{ name: 'Beach', query: { filter: { city: { eq: 'Lisbon' } } } }] }),
+        expect.objectContaining({
+          savedSearches: [{ name: 'Beach', query: { filter: { city: { eq: 'Lisbon' } } } }],
+        }),
       );
     });
 
-    it('rejects an empty name, duplicate names and too many searches', async () => {
-      expect((await put([{ name: '  ', query: {} }])).status).toBe(400);
-      expect(
-        (
-          await put([
-            { name: 'A', query: {} },
-            { name: 'a', query: {} },
-          ])
-        ).status,
-      ).toBe(400);
-      expect((await put(Array.from({ length: 51 }, (_, index) => ({ name: `s${index}`, query: {} })))).status).toBe(
-        400,
-      );
-    });
+    it.each([
+      { label: 'blank search name', savedSearches: [{ name: '  ', query: {} }] },
+      {
+        label: 'case-insensitive duplicate names',
+        savedSearches: [
+          { name: 'A', query: {} },
+          { name: 'a', query: {} },
+        ],
+      },
+      {
+        label: 'more than 50 saved searches',
+        savedSearches: Array.from({ length: 51 }, (_, idx) => ({ name: `s${idx}`, query: {} })),
+      },
+      { label: 'oversized query object', savedSearches: [{ name: 'big', query: { text: 'x'.repeat(9000) } }] },
+      { label: 'non-object array query', savedSearches: [{ name: 'list', query: ['a'] }] },
+    ])('rejects savedSearches with $label', async ({ savedSearches }) => {
+      const response = await updatePreferences({ savedSearches });
 
-    it('rejects an oversized query and a query that is not an object', async () => {
-      expect((await put([{ name: 'big', query: { text: 'x'.repeat(9000) } }])).status).toBe(400);
-      expect((await put([{ name: 'list', query: ['a'] }])).status).toBe(400);
+      expect(response.status).toBe(400);
     });
   });
 
-  describe('upload skips (FL-813)', () => {
-    const checksum = 'ab'.repeat(32);
+  describe('upload skips', () => {
+    const validChecksum = 'ab'.repeat(32);
 
-    it('lists a page with the preference read permission, 50 items unless asked otherwise', async () => {
-      service.getUploadSkips.mockResolvedValue({ enabled: true, items: [], total: 0 });
+    it('lists upload skips with UserPreferenceRead permission and default pagination', async () => {
+      harness.userService.getUploadSkips.mockResolvedValue({ enabled: true, items: [], total: 0 });
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/users/me/upload-skips');
-
-      expect(status).toBe(200);
-      expect(body).toEqual({ enabled: true, items: [], total: 0 });
-      expect(service.getUploadSkips).toHaveBeenCalledWith(undefined, { limit: 50, offset: 0 });
-      expect(ctx.authenticate).toHaveBeenCalledWith(
+      const firstPage = await harness.client().get('/users/me/upload-skips');
+      expect(firstPage.status).toBe(200);
+      expect(firstPage.body).toEqual({ enabled: true, items: [], total: 0 });
+      expect(harness.userService.getUploadSkips).toHaveBeenCalledWith(undefined, { limit: 50, offset: 0 });
+      expect(harness.authenticate()).toHaveBeenCalledWith(
         expect.objectContaining({
           metadata: expect.objectContaining({ adminRoute: false, permission: Permission.UserPreferenceRead }),
         }),
       );
 
-      await request(ctx.getHttpServer()).get('/users/me/upload-skips?limit=20&offset=40');
-      expect(service.getUploadSkips).toHaveBeenLastCalledWith(undefined, { limit: 20, offset: 40 });
+      await harness.client().get('/users/me/upload-skips?limit=20&offset=40');
+      expect(harness.userService.getUploadSkips).toHaveBeenLastCalledWith(undefined, { limit: 20, offset: 40 });
     });
 
-    it('refuses a page size outside 1 to 500', async () => {
-      const { status } = await request(ctx.getHttpServer()).get('/users/me/upload-skips?limit=501');
-      expect(status).toBe(400);
-      expect(service.getUploadSkips).not.toHaveBeenCalled();
+    it('rejects upload-skip limits above 500 without calling the service', async () => {
+      const response = await harness.client().get('/users/me/upload-skips?limit=501');
+
+      expect(response.status).toBe(400);
+      expect(harness.userService.getUploadSkips).not.toHaveBeenCalled();
     });
 
-    it('allows items again by checksum with the preference update permission', async () => {
-      service.allowUploadSkips.mockResolvedValue({ allowed: 1 });
+    it('re-allows skipped checksums with UserPreferenceUpdate permission', async () => {
+      harness.userService.allowUploadSkips.mockResolvedValue({ allowed: 1 });
 
-      const { status, body } = await request(ctx.getHttpServer())
+      const response = await harness
+        .client()
         .post('/users/me/upload-skips/allow')
-        .send({ checksums: [checksum] });
+        .send({ checksums: [validChecksum] });
 
-      expect(status).toBe(200);
-      expect(body).toEqual({ allowed: 1 });
-      expect(service.allowUploadSkips).toHaveBeenCalledWith(undefined, { checksums: [checksum] });
-      expect(ctx.authenticate).toHaveBeenCalledWith(
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ allowed: 1 });
+      expect(harness.userService.allowUploadSkips).toHaveBeenCalledWith(undefined, { checksums: [validChecksum] });
+      expect(harness.authenticate()).toHaveBeenCalledWith(
         expect.objectContaining({
           metadata: expect.objectContaining({ adminRoute: false, permission: Permission.UserPreferenceUpdate }),
         }),
       );
     });
 
-    it.each([{ checksums: [] }, { checksums: ['not-a-checksum'] }, {}])('refuses %j', async (dto) => {
-      const { status } = await request(ctx.getHttpServer()).post('/users/me/upload-skips/allow').send(dto);
-      expect(status).toBe(400);
-      expect(service.allowUploadSkips).not.toHaveBeenCalled();
-    });
+    it.each([{ checksums: [] }, { checksums: ['not-a-checksum'] }, {}])(
+      'rejects invalid allow payload %j',
+      async (payload) => {
+        const response = await harness.client().post('/users/me/upload-skips/allow').send(payload);
+
+        expect(response.status).toBe(400);
+        expect(harness.userService.allowUploadSkips).not.toHaveBeenCalled();
+      },
+    );
   });
 
-  describe('GET /users/me/preferences/history (FL-71 CC-10)', () => {
-    it("serves the signed-in account's own history with the preference read permission", async () => {
-      service.getMyPreferenceHistory.mockResolvedValue({ entries: [] });
+  describe('GET /users/me/preferences/history', () => {
+    it('returns preference history under UserPreferenceRead permission', async () => {
+      harness.userService.getMyPreferenceHistory.mockResolvedValue({ entries: [] });
 
-      const { status, body } = await request(ctx.getHttpServer()).get('/users/me/preferences/history');
+      const response = await harness.client().get('/users/me/preferences/history');
 
-      expect(status).toBe(200);
-      expect(body).toEqual({ entries: [] });
-      expect(service.getMyPreferenceHistory).toHaveBeenCalledWith(undefined);
-      expect(ctx.authenticate).toHaveBeenCalledWith(
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ entries: [] });
+      expect(harness.userService.getMyPreferenceHistory).toHaveBeenCalledWith(undefined);
+      expect(harness.authenticate()).toHaveBeenCalledWith(
         expect.objectContaining({
           metadata: expect.objectContaining({ adminRoute: false, permission: Permission.UserPreferenceRead }),
         }),

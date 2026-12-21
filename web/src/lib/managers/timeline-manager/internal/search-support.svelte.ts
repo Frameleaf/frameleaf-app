@@ -1,8 +1,38 @@
 import { AssetOrder, TimeBucketDateType, type AssetResponseDto } from '@frameleaf/sdk';
 import { getOrderingDate, getTimelineGroupDay, plainDateTimeCompare } from '$lib/utils/timeline-util';
-import { TimelineManager } from '../timeline-manager.svelte';
+import type { TimelineManager } from '../timeline-manager.svelte';
 import type { TimelineMonth } from '../timeline-month.svelte';
 import type { AssetDescriptor, Direction, TimelineAsset, TimelinePageKey } from '../types';
+
+export function findTimelineMonthForAsset(
+  timelineManager: TimelineManager,
+  id: string,
+): { timelineMonth: TimelineMonth; asset: TimelineAsset } | undefined {
+  const descriptor = { id };
+  for (const timelineMonth of timelineManager.months) {
+    const asset = timelineMonth.findAssetById(descriptor);
+    if (asset) {
+      return { timelineMonth, asset };
+    }
+  }
+  return undefined;
+}
+
+export function getTimelineMonthByDate(
+  timelineManager: TimelineManager,
+  targetYearMonth: TimelinePageKey,
+): TimelineMonth | undefined {
+  for (const month of timelineManager.months) {
+    if (
+      month.yearMonth.year === targetYearMonth.year &&
+      month.yearMonth.month === targetYearMonth.month &&
+      (targetYearMonth.page === undefined || month.yearMonth.page === targetYearMonth.page)
+    ) {
+      return month;
+    }
+  }
+  return undefined;
+}
 
 export async function getAssetWithOffset(
   timelineManager: TimelineManager,
@@ -10,195 +40,179 @@ export async function getAssetWithOffset(
   interval: 'asset' | 'day' | 'month' | 'year' = 'asset',
   direction: Direction,
 ): Promise<TimelineAsset | undefined> {
-  const timelineMonth = await timelineManager.findTimelineMonthForAsset(assetDescriptor);
-  if (!timelineMonth) {
-    return;
-  }
-  const asset = timelineMonth.findAssetById(assetDescriptor);
-  if (!asset) {
-    return;
+  const originMonth = await timelineManager.findTimelineMonthForAsset(assetDescriptor);
+  if (!originMonth) {
+    return undefined;
   }
 
-  switch (interval) {
-    case 'asset': {
-      return getAssetByAssetOffset(timelineManager, asset, timelineMonth, direction);
-    }
-    case 'day': {
-      return getAssetByDayOffset(timelineManager, asset, timelineMonth, direction);
-    }
-    case 'month': {
-      return getAssetByMonthOffset(timelineManager, timelineMonth, direction);
-    }
-    case 'year': {
-      return getAssetByYearOffset(timelineManager, timelineMonth, direction);
-    }
+  const originAsset = originMonth.findAssetById(assetDescriptor);
+  if (!originAsset) {
+    return undefined;
   }
+
+  if (interval === 'asset') {
+    return stepByAsset(timelineManager, originAsset, originMonth, direction);
+  }
+  if (interval === 'day') {
+    return stepByDay(timelineManager, originAsset, originMonth, direction);
+  }
+  if (interval === 'month') {
+    return stepByMonth(timelineManager, originMonth, direction);
+  }
+  return stepByYear(timelineManager, originMonth, direction);
 }
 
-export function findTimelineMonthForAsset(timelineManager: TimelineManager, id: string) {
-  for (const month of timelineManager.months) {
-    const asset = month.findAssetById({ id });
-    if (asset) {
-      return { timelineMonth: month, asset };
-    }
-  }
-}
-
-export function getTimelineMonthByDate(
+async function stepByAsset(
   timelineManager: TimelineManager,
-  targetYearMonth: TimelinePageKey,
-): TimelineMonth | undefined {
-  return timelineManager.months.find(
-    (month) =>
-      month.yearMonth.year === targetYearMonth.year &&
-      month.yearMonth.month === targetYearMonth.month &&
-      (targetYearMonth.page === undefined || month.yearMonth.page === targetYearMonth.page),
-  );
-}
-
-async function getAssetByAssetOffset(
-  timelineManager: TimelineManager,
-  asset: TimelineAsset,
-  timelineMonth: TimelineMonth,
+  originAsset: TimelineAsset,
+  originMonth: TimelineMonth,
   direction: Direction,
-) {
-  const timelineDay = timelineMonth.findTimelineDayForAsset(asset);
-  for await (const targetAsset of timelineManager.assetsIterator({
-    startTimelineMonth: timelineMonth,
-    startTimelineDay: timelineDay,
-    startAsset: asset,
+): Promise<TimelineAsset | undefined> {
+  const originDay = originMonth.findTimelineDayForAsset(originAsset);
+  for await (const candidate of timelineManager.assetsIterator({
+    startTimelineMonth: originMonth,
+    startTimelineDay: originDay,
+    startAsset: originAsset,
     direction,
   })) {
-    if (asset.id !== targetAsset.id) {
-      return targetAsset;
+    if (candidate.id !== originAsset.id) {
+      return candidate;
     }
   }
+  return undefined;
 }
 
-async function getAssetByDayOffset(
+async function stepByDay(
   timelineManager: TimelineManager,
-  asset: TimelineAsset,
-  timelineMonth: TimelineMonth,
+  originAsset: TimelineAsset,
+  originMonth: TimelineMonth,
   direction: Direction,
-) {
+): Promise<TimelineAsset | undefined> {
   const dateType = timelineManager.getDateType();
-  const startDate = getOrderingDate(asset, dateType);
-  const startGroupDay = getTimelineGroupDay(asset, dateType);
-  const timelineDay = timelineMonth.findTimelineDayForAsset(asset);
-  for await (const targetAsset of timelineManager.assetsIterator({
-    startTimelineMonth: timelineMonth,
-    startTimelineDay: timelineDay,
-    startAsset: asset,
+  const originDate = getOrderingDate(originAsset, dateType);
+  const originGroupDay = getTimelineGroupDay(originAsset, dateType);
+  const originDay = originMonth.findTimelineDayForAsset(originAsset);
+
+  for await (const candidate of timelineManager.assetsIterator({
+    startTimelineMonth: originMonth,
+    startTimelineDay: originDay,
+    startAsset: originAsset,
     direction,
   })) {
-    const targetDate = getOrderingDate(targetAsset, dateType);
+    const candidateDate = getOrderingDate(candidate, dateType);
     if (
-      targetDate.year !== startDate.year ||
-      targetDate.month !== startDate.month ||
-      getTimelineGroupDay(targetAsset, dateType) !== startGroupDay
+      candidateDate.year !== originDate.year ||
+      candidateDate.month !== originDate.month ||
+      getTimelineGroupDay(candidate, dateType) !== originGroupDay
     ) {
-      return targetAsset;
+      return candidate;
     }
   }
+  return undefined;
 }
 
-async function getAssetByMonthOffset(timelineManager: TimelineManager, month: TimelineMonth, direction: Direction) {
-  for (const targetMonth of timelineManager.timelineMonthIterator({ startTimelineMonth: month, direction })) {
-    if (targetMonth.yearMonth.year !== month.yearMonth.year || targetMonth.yearMonth.month !== month.yearMonth.month) {
-      for await (const asset of timelineManager.assetsIterator({ startTimelineMonth: targetMonth, direction })) {
-        return asset;
-      }
-      return;
-    }
+async function firstAssetInMonth(
+  timelineManager: TimelineManager,
+  month: TimelineMonth,
+  direction: Direction,
+): Promise<TimelineAsset | undefined> {
+  for await (const asset of timelineManager.assetsIterator({ startTimelineMonth: month, direction })) {
+    return asset;
   }
+  return undefined;
 }
 
-async function getAssetByYearOffset(timelineManager: TimelineManager, month: TimelineMonth, direction: Direction) {
-  for (const targetMonth of timelineManager.timelineMonthIterator({ startTimelineMonth: month, direction })) {
-    if (targetMonth.yearMonth.year !== month.yearMonth.year) {
-      for await (const asset of timelineManager.assetsIterator({ startTimelineMonth: targetMonth, direction })) {
-        return asset;
-      }
-      return;
+async function stepByMonth(
+  timelineManager: TimelineManager,
+  originMonth: TimelineMonth,
+  direction: Direction,
+): Promise<TimelineAsset | undefined> {
+  const { year, month } = originMonth.yearMonth;
+  for (const candidateMonth of timelineManager.timelineMonthIterator({ startTimelineMonth: originMonth, direction })) {
+    if (candidateMonth.yearMonth.year !== year || candidateMonth.yearMonth.month !== month) {
+      return firstAssetInMonth(timelineManager, candidateMonth, direction);
     }
   }
+  return undefined;
+}
+
+async function stepByYear(
+  timelineManager: TimelineManager,
+  originMonth: TimelineMonth,
+  direction: Direction,
+): Promise<TimelineAsset | undefined> {
+  const { year } = originMonth.yearMonth;
+  for (const candidateMonth of timelineManager.timelineMonthIterator({ startTimelineMonth: originMonth, direction })) {
+    if (candidateMonth.yearMonth.year !== year) {
+      return firstAssetInMonth(timelineManager, candidateMonth, direction);
+    }
+  }
+  return undefined;
 }
 
 /**
- * Compares two assets by their position in the timeline iteration order.
- *
- * Months and days are grouped/ordered by the ordering date (localDateTime for
- * "taken", createdAt for "added"), but assets *within a day* are ordered by
- * fileCreatedAt. The composite key below mirrors that exact layout, so a
- * descending timeline iterates newest-first and an ascending one oldest-first.
- *
- * Returns a negative number when `a` is reached before `b` while iterating,
- * positive when after, and zero when they share a position.
+ * Compares two assets in timeline iteration order: by ordering year/month, grouped day,
+ * and then `fileCreatedAt` within the day, reversed for descending timelines.
  */
-function compareTimelineOrder(order: AssetOrder, dateType: TimeBucketDateType, a: TimelineAsset, b: TimelineAsset) {
-  const aDate = getOrderingDate(a, dateType);
-  const bDate = getOrderingDate(b, dateType);
-  const diff =
-    aDate.year - bDate.year ||
-    aDate.month - bDate.month ||
-    getTimelineGroupDay(a, dateType) - getTimelineGroupDay(b, dateType) ||
-    plainDateTimeCompare(true, a.fileCreatedAt, b.fileCreatedAt);
-  return order === AssetOrder.Desc ? -diff : diff;
+function compareIterationOrder(
+  order: AssetOrder,
+  dateType: TimeBucketDateType,
+  left: TimelineAsset,
+  right: TimelineAsset,
+): number {
+  const leftDate = getOrderingDate(left, dateType);
+  const rightDate = getOrderingDate(right, dateType);
+  const ascendingDiff =
+    leftDate.year - rightDate.year ||
+    leftDate.month - rightDate.month ||
+    getTimelineGroupDay(left, dateType) - getTimelineGroupDay(right, dateType) ||
+    plainDateTimeCompare(true, left.fileCreatedAt, right.fileCreatedAt);
+  return order === AssetOrder.Desc ? -ascendingDiff : ascendingDiff;
 }
 
 export async function retrieveRange(
   timelineManager: TimelineManager,
   start: AssetDescriptor,
   end: AssetDescriptor,
-  /** A flat order (S-15) compares positions, not dates. */
+  /** Flat or calendar-paged timelines compare index positions instead of dates. */
   position?: (asset: TimelineAsset) => number,
-) {
-  let { asset: startAsset, timelineMonth: startTimelineMonth } =
-    findTimelineMonthForAsset(timelineManager, start.id) ?? {};
-  if (!startTimelineMonth || !startAsset) {
-    return [];
-  }
+): Promise<TimelineAsset[]> {
+  const startMatch = findTimelineMonthForAsset(timelineManager, start.id);
   const endMatch = findTimelineMonthForAsset(timelineManager, end.id);
-  let endAsset = endMatch?.asset;
-  const endTimelineMonth = endMatch?.timelineMonth;
-  if (!endTimelineMonth || !endAsset) {
+  if (!startMatch || !endMatch) {
     return [];
   }
-  const assetOrder: AssetOrder = timelineManager.getAssetOrder();
-  const dateType: TimeBucketDateType = timelineManager.getDateType();
-  // Ensure startAsset is the endpoint the iterator reaches first. The decision
-  // must follow the real iteration order (ordering date by day, then
-  // fileCreatedAt within a day); comparing localDateTime alone is wrong when the
-  // two endpoints share a day but have different UTC offsets, and would make the
-  // loop below run to the end of the timeline and select every asset.
-  // FL-1410: a timeline with a dates-to-check group is always given `position` (it pages by calendar), so
-  // the group's place after every dated photo comes from there, not from the dates.
+
+  let fromAsset = startMatch.asset;
+  let fromMonth = startMatch.timelineMonth;
+  let toAsset = endMatch.asset;
+
+  const order = timelineManager.getAssetOrder();
+  const dateType = timelineManager.getDateType();
   const compare = position
-    ? (a: TimelineAsset, b: TimelineAsset) => position(a) - position(b)
-    : (a: TimelineAsset, b: TimelineAsset) => compareTimelineOrder(assetOrder, dateType, a, b);
-  if (compare(startAsset, endAsset) > 0) {
-    [startAsset, endAsset] = [endAsset, startAsset];
+    ? (left: TimelineAsset, right: TimelineAsset) => position(left) - position(right)
+    : (left: TimelineAsset, right: TimelineAsset) => compareIterationOrder(order, dateType, left, right);
 
-    startTimelineMonth = endTimelineMonth;
+  if (compare(fromAsset, toAsset) > 0) {
+    [fromAsset, toAsset] = [toAsset, fromAsset];
+    fromMonth = endMatch.timelineMonth;
   }
 
-  const range: TimelineAsset[] = [];
-  const startTimelineDay = startTimelineMonth.findTimelineDayForAsset(startAsset);
-  for await (const targetAsset of timelineManager.assetsIterator({
-    startTimelineMonth,
+  const collected: TimelineAsset[] = [];
+  const startTimelineDay = fromMonth.findTimelineDayForAsset(fromAsset);
+  for await (const current of timelineManager.assetsIterator({
+    startTimelineMonth: fromMonth,
     startTimelineDay,
-    startAsset,
+    startAsset: fromAsset,
   })) {
-    // Safety net: stop if we've iterated past where endAsset should be without
-    // matching its id (e.g. an exact-timestamp tie), instead of selecting the
-    // remainder of the library.
-    if (compare(targetAsset, endAsset) > 0) {
+    if (compare(current, toAsset) > 0) {
       break;
     }
-    range.push(targetAsset);
-    if (targetAsset.id === endAsset.id) {
+    collected.push(current);
+    if (current.id === toAsset.id) {
       break;
     }
   }
-  return range;
+
+  return collected;
 }

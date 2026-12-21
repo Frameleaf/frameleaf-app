@@ -7,13 +7,15 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(JobController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(JobService);
+  const jobService = mockBaseService(JobService);
   const queueService = mockBaseService(QueueService);
   const runningJobService = { getRunning: vi.fn() };
 
+  const client = () => request(ctx.getHttpServer());
+
   beforeAll(async () => {
     ctx = await controllerSetup(JobController, [
-      { provide: JobService, useValue: service },
+      { provide: JobService, useValue: jobService },
       { provide: QueueService, useValue: queueService },
       { provide: RunningJobService, useValue: runningJobService },
     ]);
@@ -21,19 +23,14 @@ describe(JobController.name, () => {
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    jobService.resetAllMocks();
     queueService.resetAllMocks();
     runningJobService.getRunning.mockReset();
     ctx.reset();
   });
 
   describe('GET /jobs/running', () => {
-    it('should be an authenticated route', async () => {
-      await request(ctx.getHttpServer()).get('/jobs/running');
-      expect(ctx.authenticate).toHaveBeenCalled();
-    });
-
-    it('should not be read as a queue name', async () => {
+    it('authenticates and delegates to RunningJobService instead of matching :name', async () => {
       runningJobService.getRunning.mockResolvedValue({
         operations: [],
         memoryExports: [],
@@ -41,29 +38,30 @@ describe(JobController.name, () => {
         canManageQueues: false,
       });
 
-      const { status } = await request(ctx.getHttpServer()).get('/jobs/running');
+      const res = await client().get('/jobs/running');
 
-      expect(status).toBe(200);
+      expect(res.status).toBe(200);
+      expect(ctx.authenticate).toHaveBeenCalled();
       expect(runningJobService.getRunning).toHaveBeenCalled();
     });
   });
 
   describe('PUT /jobs/:name', () => {
-    it('should require a valid queue name', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put('/jobs/invalid')
-        .send({ command: 'start', force: false });
+    it.each([
+      {
+        label: 'unknown queue name',
+        path: '/jobs/invalid',
+        payload: { command: 'start', force: false },
+      },
+      {
+        label: 'unknown command',
+        path: '/jobs/metadataExtraction',
+        payload: { command: 'invalid', force: false },
+      },
+    ])('rejects request with $label', async ({ path, payload }) => {
+      const res = await client().put(path).send(payload);
 
-      expect(status).toBe(400);
-      expect(queueService.runCommandLegacy).not.toHaveBeenCalled();
-    });
-
-    it('should require a valid command', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put('/jobs/metadataExtraction')
-        .send({ command: 'invalid', force: false });
-
-      expect(status).toBe(400);
+      expect(res.status).toBe(400);
       expect(queueService.runCommandLegacy).not.toHaveBeenCalled();
     });
   });

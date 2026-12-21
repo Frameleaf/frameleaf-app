@@ -1,42 +1,53 @@
-import { Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
+import type { ApiKeyTable } from 'src/schema/tables/api-key.table.js';
+import type { ApiKeyLike, FactoryBuilder, UserLike } from 'test/factories/types.js';
 import { Permission } from 'src/enum.js';
-import { ApiKeyTable } from 'src/schema/tables/api-key.table.js';
 import { build } from 'test/factories/builder.factory.js';
-import { ApiKeyLike, FactoryBuilder, UserLike } from 'test/factories/types.js';
 import { UserFactory } from 'test/factories/user.factory.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createApiKeyRow(overrides: ApiKeyLike, resolvedUserId: string): Selectable<ApiKeyTable> {
+  return {
+    id: newUuid(),
+    userId: resolvedUserId,
+    name: 'API Key',
+    key: Buffer.from('api-key-buffer'),
+    permissions: [Permission.All],
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class ApiKeyFactory {
-  #user!: UserFactory;
+  readonly #row: Selectable<ApiKeyTable>;
+  #owner!: UserFactory;
 
-  private constructor(private value: Selectable<ApiKeyTable>) {}
-
-  static create(dto: ApiKeyLike = {}) {
-    return ApiKeyFactory.from(dto).build();
+  private constructor(row: Selectable<ApiKeyTable>) {
+    this.#row = row;
   }
 
-  static from(dto: ApiKeyLike = {}) {
-    const userId = dto.userId ?? newUuid();
-    return new ApiKeyFactory({
-      createdAt: newDate(),
-      id: newUuid(),
-      key: Buffer.from('api-key-buffer'),
-      name: 'API Key',
-      permissions: [Permission.All],
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      userId,
-      ...dto,
-    }).user({ id: userId });
+  static from(overrides: ApiKeyLike = {}): ApiKeyFactory {
+    const resolvedUserId = overrides.userId ?? newUuid();
+    return new ApiKeyFactory(createApiKeyRow(overrides, resolvedUserId)).user({ id: resolvedUserId });
   }
 
-  user(dto: UserLike = {}, builder?: FactoryBuilder<UserFactory>) {
-    this.#user = build(UserFactory.from(dto), builder);
-    this.value.userId = this.#user.build().id;
+  static create(overrides: ApiKeyLike = {}) {
+    return ApiKeyFactory.from(overrides).build();
+  }
+
+  user(overrides: UserLike = {}, configure?: FactoryBuilder<UserFactory>): this {
+    const ownerFactory = build(UserFactory.from(overrides), configure);
+    this.#owner = ownerFactory;
+    this.#row.userId = ownerFactory.build().id;
     return this;
   }
 
   build() {
-    return { ...this.value, user: this.#user.build() };
+    return {
+      ...this.#row,
+      user: this.#owner.build(),
+    };
   }
 }

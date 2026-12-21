@@ -9,46 +9,65 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(DownloadController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(DownloadService);
+  const downloadService = mockBaseService(DownloadService);
+
+  const client = () => request(ctx.getHttpServer());
+
+  const ensureListeningPort = async (): Promise<number> => {
+    const server = ctx.getHttpServer();
+    if (!server.listening) {
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+    }
+    return (server.address() as AddressInfo).port;
+  };
 
   beforeAll(async () => {
-    ctx = await controllerSetup(DownloadController, [{ provide: DownloadService, useValue: service }]);
+    ctx = await controllerSetup(DownloadController, [{ provide: DownloadService, useValue: downloadService }]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    downloadService.resetAllMocks();
     ctx.reset();
   });
 
   describe('POST /download/archive', () => {
-    it('should accept comma-separated assetIds string', async () => {
-      const downloadArchiveSpy = vi.spyOn(service, 'downloadArchive');
-      service.downloadArchive.mockResolvedValue({ stream: Readable.from('') });
+    it('coerces form-encoded comma-separated assetIds into a UUID array', async () => {
+      downloadService.downloadArchive.mockResolvedValue({ stream: Readable.from('') });
+      const assetIds = [factory.uuid(), factory.uuid()];
 
-      const ids = [factory.uuid(), factory.uuid()];
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/download/archive`)
+      const res = await client()
+        .post('/download/archive')
         .type('form')
-        .send({ assetIds: ids.join(',') });
-      expect(status).toBe(200);
-      expect(downloadArchiveSpy).toHaveBeenCalledWith(
+        .send({ assetIds: assetIds.join(',') });
+
+      expect(res.status).toBe(200);
+      expect(downloadService.downloadArchive).toHaveBeenCalledWith(
         undefined,
-        { assetIds: ids },
+        { assetIds },
         expect.objectContaining({ sessionToken: undefined }),
       );
     });
 
-    it('destroys the archive stream when the client goes away (FL-54 review B2)', async () => {
-      const stream = new Readable({ read() {} });
-      stream.push(Buffer.alloc(64 * 1024, 1)); // the archive has started, then stalls
-      service.downloadArchive.mockResolvedValue({ stream });
+    it('accepts JSON array payloads for assetIds', async () => {
+      downloadService.downloadArchive.mockResolvedValue({ stream: Readable.from('') });
+      const assetIds = [factory.uuid(), factory.uuid()];
 
-      const server = ctx.getHttpServer();
-      if (!server.listening) {
-        await new Promise<void>((resolve) => server.listen(0, resolve));
-      }
-      const { port } = server.address() as AddressInfo;
+      const res = await client().post('/download/archive').send({ assetIds });
+
+      expect(res.status).toBe(200);
+      expect(downloadService.downloadArchive).toHaveBeenCalledWith(
+        undefined,
+        { assetIds },
+        expect.objectContaining({ sessionToken: undefined }),
+      );
+    });
+
+    it('destroys the archive stream if the client disconnects mid-transfer', async () => {
+      const archiveStream = new Readable({ read() {} });
+      archiveStream.push(Buffer.alloc(64 * 1024, 1));
+      downloadService.downloadArchive.mockResolvedValue({ stream: archiveStream });
+      const port = await ensureListeningPort();
 
       await new Promise<void>((resolve, reject) => {
         const req = httpRequest(
@@ -60,28 +79,22 @@ describe(DownloadController.name, () => {
             });
           },
         );
-        req.on('error', (error) => (req.destroyed ? resolve() : reject(error)));
+        req.on('error', (err) => (req.destroyed ? resolve() : reject(err)));
         req.end(JSON.stringify({ assetIds: [factory.uuid()] }));
       });
 
-      await vi.waitFor(() => expect(stream.destroyed).toBe(true));
+      await vi.waitFor(() => expect(archiveStream.destroyed).toBe(true));
     });
 
-    it('destroys the archive stream when the client left before it was ready (FL-54 follow-up)', async () => {
-      const stream = new Readable({ read() {} });
-      let clientGone!: () => void;
-      const gone = new Promise<void>((resolve) => (clientGone = resolve));
-      service.downloadArchive.mockImplementation(async () => {
-        await gone; // the queries finish only after the client has disconnected
+    it('destroys the archive stream if the client disconnects before downloadArchive resolves', async () => {
+      const archiveStream = new Readable({ read() {} });
+      const { promise: clientDisconnected, resolve: releaseStream } = Promise.withResolvers<void>();
+      downloadService.downloadArchive.mockImplementation(async () => {
+        await clientDisconnected;
         await new Promise((resolve) => setTimeout(resolve, 50));
-        return { stream };
+        return { stream: archiveStream };
       });
-
-      const server = ctx.getHttpServer();
-      if (!server.listening) {
-        await new Promise<void>((resolve) => server.listen(0, resolve));
-      }
-      const { port } = server.address() as AddressInfo;
+      const port = await ensureListeningPort();
 
       const req = httpRequest({
         port,
@@ -91,27 +104,12 @@ describe(DownloadController.name, () => {
       });
       req.on('error', () => {});
       req.end(JSON.stringify({ assetIds: [factory.uuid()] }));
-      await vi.waitFor(() => expect(service.downloadArchive).toHaveBeenCalled());
+
+      await vi.waitFor(() => expect(downloadService.downloadArchive).toHaveBeenCalled());
       req.destroy();
-      clientGone();
+      releaseStream();
 
-      await vi.waitFor(() => expect(stream.destroyed).toBe(true));
-    });
-
-    it('should accept assetIds array', async () => {
-      const downloadArchiveSpy = vi.spyOn(service, 'downloadArchive');
-      service.downloadArchive.mockResolvedValue({ stream: Readable.from('') });
-
-      const ids = [factory.uuid(), factory.uuid()];
-      const { status } = await request(ctx.getHttpServer()).post(`/download/archive`).send({
-        assetIds: ids,
-      });
-      expect(status).toBe(200);
-      expect(downloadArchiveSpy).toHaveBeenCalledWith(
-        undefined,
-        { assetIds: ids },
-        expect.objectContaining({ sessionToken: undefined }),
-      );
+      await vi.waitFor(() => expect(archiveStream.destroyed).toBe(true));
     });
   });
 });

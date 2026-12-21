@@ -1,5 +1,5 @@
-import { AssetMediaResponseDto, LoginResponseDto } from '@frameleaf/sdk';
-import { expect } from '@playwright/test';
+import type { AssetMediaResponseDto, LoginResponseDto } from '@frameleaf/sdk';
+import { expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,113 +7,102 @@ import type { Socket } from 'socket.io-client';
 import { testAssetDir, utils } from 'src/utils.js';
 import { test, withAssetReadySetup } from 'src/web-test.js';
 
-test.describe('Photo Viewer', () => {
-  let admin: LoginResponseDto;
-  let asset: AssetMediaResponseDto;
-  let rawAsset: AssetMediaResponseDto;
-  let websocket: Socket;
-  let originalDigest: string;
+const sha256Hex = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
+
+const wheelZoomCenter = async (page: Page) => {
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(viewport.width / 2, viewport.height / 2);
+  await page.mouse.wheel(0, -1);
+};
+
+const visiblePreview = (page: Page) => page.getByTestId('preview').filter({ visible: true });
+const visibleOriginal = (page: Page) => page.getByTestId('original').filter({ visible: true });
+
+test.describe('Photo viewer rendition loading', () => {
+  let owner: LoginResponseDto;
+  let jpegAsset: AssetMediaResponseDto;
+  let nefAsset: AssetMediaResponseDto;
+  let socket: Socket;
+  let jpegChecksum: string;
 
   test.beforeAll(
     withAssetReadySetup(async (signal) => {
       utils.initSdk();
       await utils.resetDatabase();
-      admin = await utils.adminSetup();
-      // This case exercises native original loading; unknown PNG encoding stays on the rendition route.
-      const jpeg = await readFile(join(testAssetDir, 'formats/jpeg/el_torcal_rocks.jpeg'));
-      originalDigest = createHash('sha256').update(jpeg).digest('hex');
-      asset = await utils.createAsset(admin.accessToken, {
-        assetData: {
-          filename: 'el_torcal_rocks.jpeg',
-          bytes: jpeg,
-        },
+      owner = await utils.adminSetup();
+
+      const jpegBytes = await readFile(join(testAssetDir, 'formats/jpeg/el_torcal_rocks.jpeg'));
+      jpegChecksum = sha256Hex(jpegBytes);
+      jpegAsset = await utils.createAsset(owner.accessToken, {
+        assetData: { filename: 'el_torcal_rocks.jpeg', bytes: jpegBytes },
       });
-      // FL-281 renders RAW from the sensor, so this must be a real camera file, not a JPEG renamed to .arw.
-      rawAsset = await utils.createAsset(admin.accessToken, {
-        assetData: {
-          filename: 'glarus.nef',
-          bytes: await readFile(join(testAssetDir, 'formats/raw/Nikon/D80/glarus.nef')),
-        },
+
+      const nefBytes = await readFile(join(testAssetDir, 'formats/raw/Nikon/D80/glarus.nef'));
+      nefAsset = await utils.createAsset(owner.accessToken, {
+        assetData: { filename: 'glarus.nef', bytes: nefBytes },
       });
-      const ready = await utils.waitForAssetReady(admin.accessToken, asset.id, { signal });
-      expect(ready.imageEncoding?.dynamicRange).toBe('sdr');
-      expect(ready.isEdited).toBe(false);
-      await utils.waitForAssetReady(admin.accessToken, rawAsset.id, { signal });
-      websocket = await utils.connectWebsocket(admin.accessToken);
+
+      const readyJpeg = await utils.waitForAssetReady(owner.accessToken, jpegAsset.id, { signal });
+      expect(readyJpeg.imageEncoding?.dynamicRange).toBe('sdr');
+      expect(readyJpeg.isEdited).toBe(false);
+
+      await utils.waitForAssetReady(owner.accessToken, nefAsset.id, { signal });
+      socket = await utils.connectWebsocket(owner.accessToken);
     }),
   );
 
   test.afterAll(() => {
-    utils.disconnectWebsocket(websocket);
+    utils.disconnectWebsocket(socket);
   });
 
   test.beforeEach(async ({ context, page }) => {
-    // before each test, login as user
-    await utils.setAuthCookies(context, admin.accessToken);
+    await utils.setAuthCookies(context, owner.accessToken);
     await page.waitForLoadState('networkidle');
   });
 
-  test('loads original photo when zoomed', async ({ context, page }) => {
-    await page.goto(`/photos/${asset.id}`);
+  test('streams native original bytes when zooming a browser-compatible JPEG', async ({ context, page }) => {
+    await page.goto(`/photos/${jpegAsset.id}`);
+    await expect(visiblePreview(page)).toHaveAttribute('src', /.+/);
 
-    const preview = page.getByTestId('preview').filter({ visible: true });
-    await expect(preview).toHaveAttribute('src', /.+/);
-
-    // The service worker follows the redirect; its response belongs to the browser context.
-    const originalResponse = context.waitForEvent('response', {
-      predicate: (response) => new URL(response.url()).pathname.endsWith(`/assets/${asset.id}/original`),
+    const originalFetch = context.waitForEvent('response', {
+      predicate: (res) => new URL(res.url()).pathname.endsWith(`/assets/${jpegAsset.id}/original`),
     });
 
-    const { width, height } = page.viewportSize()!;
-    await page.mouse.move(width / 2, height / 2);
-    await page.mouse.wheel(0, -1);
+    await wheelZoomCenter(page);
 
-    const response = await originalResponse;
-    expect(response.status()).toBe(200);
-    expect(response.request().redirectedFrom()?.url()).toMatch(/thumbnail\?.*size=fullsize/);
-    expect(
-      createHash('sha256')
-        .update(await response.body())
-        .digest('hex'),
-    ).toBe(originalDigest);
+    const res = await originalFetch;
+    expect(res.status()).toBe(200);
+    expect(res.request().redirectedFrom()?.url()).toMatch(/thumbnail\?.*size=fullsize/);
+    expect(sha256Hex(await res.body())).toBe(jpegChecksum);
 
-    const original = page.getByTestId('original').filter({ visible: true });
-    // Redirects fetch original bytes without rewriting the image's requested rendition URL.
-    await expect(original).toHaveAttribute('src', /thumbnail\?.*size=fullsize/);
-    await expect(original).toBeVisible();
-    await expect(original).toHaveJSProperty('complete', true);
-    expect(await original.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    const fullImg = visibleOriginal(page);
+    await expect(fullImg).toHaveAttribute('src', /thumbnail\?.*size=fullsize/);
+    await expect(fullImg).toBeVisible();
+    await expect(fullImg).toHaveJSProperty('complete', true);
+    expect(await fullImg.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   });
 
-  test('loads fullsize image when zoomed and original is web-incompatible', async ({ page }) => {
-    await page.goto(`/photos/${rawAsset.id}`);
+  test('serves fullsize rendition when zooming a RAW camera file', async ({ page }) => {
+    await page.goto(`/photos/${nefAsset.id}`);
+    await expect(visiblePreview(page)).toHaveAttribute('src', /.+/);
 
-    const preview = page.getByTestId('preview').filter({ visible: true });
-    await expect(preview).toHaveAttribute('src', /.+/);
+    const fullsizeFetch = page.waitForResponse((res) => res.url().includes('fullsize'));
+    await wheelZoomCenter(page);
+    await fullsizeFetch;
 
-    const fullsizeResponse = page.waitForResponse((response) => response.url().includes('fullsize'));
-
-    const { width, height } = page.viewportSize()!;
-    await page.mouse.move(width / 2, height / 2);
-    await page.mouse.wheel(0, -1);
-
-    await fullsizeResponse;
-
-    const original = page.getByTestId('original').filter({ visible: true });
-    await expect(original).toHaveAttribute('src', /fullsize/);
+    await expect(visibleOriginal(page)).toHaveAttribute('src', /fullsize/);
   });
 
-  test('right-click targets the img element', async ({ page }) => {
-    await page.goto(`/photos/${asset.id}`);
-
-    const preview = page.getByTestId('preview').filter({ visible: true });
+  test('hits the IMG element directly at the preview center for context-menu actions', async ({ page }) => {
+    await page.goto(`/photos/${jpegAsset.id}`);
+    const preview = visiblePreview(page);
     await expect(preview).toHaveAttribute('src', /.+/);
 
-    const box = await preview.boundingBox();
-    const tagAtCenter = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, {
-      x: box!.x + box!.width / 2,
-      y: box!.y + box!.height / 2,
+    const rect = (await preview.boundingBox())!;
+    const hitTag = await page.evaluate(({ cx, cy }) => document.elementFromPoint(cx, cy)?.tagName, {
+      cx: rect.x + rect.width / 2,
+      cy: rect.y + rect.height / 2,
     });
-    expect(tagAtCenter).toBe('IMG');
+    expect(hitTag).toBe('IMG');
   });
 });

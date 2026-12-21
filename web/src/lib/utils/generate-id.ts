@@ -1,2 +1,3 @@
-let _count = 0;
-export const generateId = (): string => `id-${_count++}`;
+let sequence = 0;
+
+export const generateId = (): string => `id-${sequence++}`;

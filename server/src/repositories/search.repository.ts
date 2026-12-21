@@ -1,19 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Kysely,
-  NotNull,
-  OrderByDirection,
-  RawBuilder,
-  SelectQueryBuilder,
-  Selectable,
-  ShallowDehydrateObject,
-  sql,
-} from 'kysely';
+import { Kysely, NotNull, OrderByDirection, SelectQueryBuilder, Selectable, ShallowDehydrateObject, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import z from 'zod';
 import type { LibraryViewScope } from 'src/enum.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
+import type { SearchLine } from 'src/utils/search-relevance.js';
 import { LANDMARK_WIDE_RADIUS_M } from 'src/constants.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
@@ -35,6 +27,20 @@ import {
 } from 'src/enum.js';
 import { deferJobAdoption } from 'src/queue/context.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
+import {
+  LANDMARK_COVER_CANDIDATES,
+  type MatchedAssetsQuery,
+  UNRELATED_DISTANCE_MIN_SAMPLE,
+  UNRELATED_DISTANCE_SAMPLE,
+  bestLandmarkCover,
+  buildSmartSearchDistanceExpr,
+  buildSmartSearchLinePredicate,
+  configureHnswSession,
+  executeFacetsQuery,
+  executeHistogramQuery,
+  executeTagStatisticsQuery,
+  mostSpecificLandmark,
+} from 'src/repositories/internal/search-queries.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { type ClipEmbedding, clipEmbeddingForStorage } from 'src/utils/clip-embedding.js';
@@ -47,20 +53,19 @@ import {
   searchRandomV3Examples,
   searchSmartV3Examples,
   searchStatisticsV3Examples,
-  tagIsSuppressed,
-  tokenizeForSearch,
   validLandmarkMatch,
   withExifInner,
   withHiddenContentFilter,
   withSearchOrder,
 } from 'src/utils/database.js';
-import { hasGoodDate } from 'src/utils/date-sanity.js';
-import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
-import { CLOSE_MATCH_SHARE, type SearchLine } from 'src/utils/search-relevance.js';
 import { WILDLIFE_KEY, type WildlifeRecord } from 'src/utils/wildlife.js';
+
+// ============================================================================
+// Search Option & Result Types
+// ============================================================================
 
 export interface SearchAssetIdOptions {
   checksum?: Buffer;
@@ -70,7 +75,7 @@ export interface SearchAssetIdOptions {
 export interface SearchUserIdOptions {
   libraryId?: string | null;
   userIds?: string[];
-  /** FL-137: server derived; the search comes from a shared-link visitor, who never sees anything trashed. */
+  /** FL-137: server-derived flag for shared-link visitors, who never see trashed items. */
   sharedLink?: boolean;
 }
 
@@ -97,7 +102,6 @@ export interface SearchOneToOneRelationOptions {
 export interface SearchRelationOptions extends SearchOneToOneRelationOptions {
   withFaces?: boolean;
   withPeople?: boolean;
-  /** whose version of the people to select, required when selecting faces or people */
   viewingUserId?: string;
 }
 
@@ -134,11 +138,6 @@ export interface SearchExifOptions {
 export interface SearchEmbeddingOptions {
   embedding: string;
   userIds: string[];
-  /**
-   * Optional raw text query. When present, smart search blends OCR
-   * trigram similarity into the rank so text-in-image queries
-   * (signs, receipts, screenshots) surface alongside CLIP matches.
-   */
   query?: string;
 }
 
@@ -154,7 +153,6 @@ export interface SearchPeopleOptions {
   personIds?: string[];
 }
 
-/** FL-58: matched against `viewingUserId`'s own confirmed pet observations, never anyone else's. */
 export interface SearchPetOptions {
   petIds?: string[];
 }
@@ -191,16 +189,7 @@ type BaseAssetSearchOptions = SearchDateOptions &
   SearchImageEnrichmentOptions;
 
 export interface SearchLockedOwnerOptions {
-  /**
-   * The one owner whose Locked media a search may return: the viewer, in an elevated session. Server
-   * derived, never client controlled. Left out, no Locked media comes back; another owner's (a
-   * partner's, an album member's) never does.
-   */
   lockedOwnerId?: string;
-  /**
-   * Leave out live-photo motion parts of Locked stills other than `lockedOwnerId`'s (FL-34). Every
-   * interactive search sets it; the motion part keeps visibility `hidden` while its still is Locked.
-   */
   hideLockedMotion?: boolean;
 }
 
@@ -213,9 +202,7 @@ export type AssetSearchBuilderOptions = Omit<AssetSearchOptions, 'orderDirection
 export interface AssetSearchBuilderV3Options extends HiddenContentQueryOptions, SearchImageEnrichmentOptions {
   filter?: SearchFilter;
   libraryScope?: LibraryViewScope;
-  /** Server-derived ownership scope. Never client-controlled. */
   userIds?: string[];
-  /** whose version of the people to select, required when selecting faces or people */
   viewingUserId?: string;
   withExif?: boolean;
   withFaces?: boolean;
@@ -228,15 +215,7 @@ export type AssetSearchScope = {
   userIds: string[];
   lockedOwnerId: string;
   viewingUserId?: string;
-  /**
-   * Set by every interactive search (FL-34): leaves out live-photo motion parts of Locked stills
-   * except those of `lockedMotion.lockedOwnerId`, the viewer when their session is elevated.
-   */
   lockedMotion?: LockedVisibilityOptions;
-  /**
-   * FL-137: a shared-link visitor. The session carries the link creator's user id, but the visitor
-   * is not the owner: nothing from the trash is theirs to see.
-   */
   sharedLink?: boolean;
 };
 
@@ -253,40 +232,10 @@ export type SmartSearchOptions = SearchDateOptions &
   SearchImageEnrichmentOptions &
   SearchLockedOwnerOptions & { visibility?: AssetVisibility | 'not-locked'; viewingUserId?: string };
 
-/** What ranks a smart search, and where it ends: without a line every match with an embedding is a result. */
 export type SmartRankOptions = { embedding: string; query?: string; queryAssetId?: string; line?: SearchLine };
-
 export type OcrSearchOptions = SearchDateOptions & SearchOcrOptions;
-
 export type LargeAssetSearchOptions = AssetSearchOptions & { minFileSize?: number };
-
 type SearchSuggestionPrivacyOptions = HiddenContentQueryOptions;
-
-// Weighted hybrid-search bonuses subtracted from CLIP cosine distance when an
-// asset's text sidecars match the smart-search query. CLIP distance is in
-// [0, 2]; each bonus is in [0, weight]. Weights are tuned so a perfect text
-// match shifts an asset ahead of CLIP rivals within ~0.15-0.25 of cosine
-// distance, without letting text-only matches dominate visual matches.
-const OCR_FUSION_WEIGHT = 0.15;
-const DESCRIPTION_FUSION_WEIGHT = 0.1;
-// Description-embedding boost (FL-656). Query-to-description distances are
-// text-to-text CLIP distances, which sit on a much smaller scale than the
-// query-to-image distance (an unrelated description is ~0.58 away, a matching
-// photo ~0.85), so the two are never compared directly. Instead a description
-// closer than DESCRIPTION_MATCH_MAX_DISTANCE earns a bonus that grows linearly
-// to DESCRIPTION_MATCH_MAX_BONUS for an exact match. Unrelated descriptions
-// earn nothing, and a photo whose visual match is more than the cap better
-// always stays ahead of a described photo.
-export const DESCRIPTION_MATCH_MAX_DISTANCE = 0.45;
-export const DESCRIPTION_MATCH_MAX_BONUS = 0.1;
-// FL-2114: the bonus that means a photo's own words name the search, so it is a result however it
-// looks: most of the words in its description (0.1 for all of them), or half of them in its text.
-const NAMED_BY_WORDS_BONUS = 0.08;
-// FL-1393: the photos a search is measured against to learn what an unrelated photo scores for
-// it. The lowest file checksums are a fixed, evenly spread sample of a library, so the same search
-// gets the same answer every time. Fewer than the minimum with an embedding is too few to judge.
-const UNRELATED_DISTANCE_SAMPLE = 1000;
-const UNRELATED_DISTANCE_MIN_SAMPLE = 30;
 
 export interface FaceEmbeddingSearch extends Omit<SearchEmbeddingOptions, 'userIds'> {
   clusterGroupId: string;
@@ -331,20 +280,13 @@ export interface GetCameraLensModelsOptions {
   model?: string;
 }
 
-/**
- * FL-49: who is looking and what they may be told. Facets name people and tags from the viewer's own
- * records only, and leave out what the session keeps suppressed.
- */
 export interface SearchFacetOptions {
   viewerId: string;
   facets: SearchFacetField[];
   limit: number;
-  /** a session that is not unlocked: these people and tags (with their descendants) are never named */
   suppressedPersonIds: string[];
   suppressedTagIds: string[];
-  /** FL-58: the pet twin of `suppressedPersonIds` */
   suppressedPetIds: string[];
-  /** also pick, per value, the newest matching asset by capture time (Explore's card covers) */
   covers?: boolean;
 }
 
@@ -355,7 +297,9 @@ export type SearchFacetRow = {
   count: number;
   coverAssetId: string | null;
 };
+
 export type SearchFacetResult = { total: number; rows: SearchFacetRow[] };
+
 export type TagStatisticsRow = {
   tagId: string;
   count: number;
@@ -364,7 +308,12 @@ export type TagStatisticsRow = {
   startDate: Date;
   endDate: Date;
 };
+
 export type SearchHistogramRow = { date: string; count: number };
+
+// ============================================================================
+// SQL Snapshot Fixtures
+// ============================================================================
 
 const facetExample: SearchFacetOptions = {
   viewerId: DummyValue.UUID,
@@ -383,41 +332,21 @@ const smartRankExample: SmartRankOptions = {
   line: { unrelated: 1, atLeast: 0.95, bestUnder: 0.96 },
 };
 
-type MatchedAssets = SelectQueryBuilder<DB, 'asset', any>;
+const VALID_RESULT_LIMIT = z.int().min(1).max(1000);
 
-/** How many items a tag's cover shows. */
-const TAG_COVER_ASSETS = 4;
-
-/** ponytail: cover candidates per landmark; places sharing photos past this many may repeat a cover. */
-const LANDMARK_COVER_CANDIDATES = 12;
-
-const asUuidLiteral = (id: string) => sql`${id}::uuid`;
-
-const trimmed = (column: string) => sql`nullif(trim(${sql.ref(column)}), '')`;
-
-/**
- * How well a landmark labels a photo taken at it: a specific spot before the wide area around it
- * (Disneyland before its resort), and among specific spots the most famous (the Parthenon before the
- * lesser temples within reach of the same photo).
- */
-const mostSpecificLandmark = sql`(landmark."radiusM" > ${LANDMARK_WIDE_RADIUS_M}), landmark.rank desc, landmark."radiusM", landmark.id`;
-
-/**
- * How well an item covers a landmark (FL-395): scored by Best Photos first, then landscape (the same test as
- * the apps' `isPortrait`, an aspect ratio under 0.9; unknown sizes count as landscape), then the best score,
- * then the latest.
- */
-const bestCover = sql`asset_best_photo_score.score is not null desc,
-  coalesce(matched.width::float / nullif(matched.height, 0), 1.5) >= 0.9 desc,
-  asset_best_photo_score.score desc nulls last,
-  matched."localDateTime" desc,
-  matched."assetId"`;
+// ============================================================================
+// Search Repository
+// ============================================================================
 
 @Injectable()
 export class SearchRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {
     this.db = publicationDatabase(this.db);
   }
+
+  // --------------------------------------------------------------------------
+  // Legacy Metadata, Random, Large & Smart Search
+  // --------------------------------------------------------------------------
 
   @GenerateSql({
     params: [
@@ -520,7 +449,7 @@ export class SearchRepository {
     ],
   })
   searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions & SmartRankOptions) {
-    if (!z.int().min(1).max(1000).safeParse(pagination.size).success) {
+    if (!VALID_RESULT_LIMIT.safeParse(pagination.size).success) {
       throw new Error(`Invalid value for 'size': ${pagination.size}`);
     }
 
@@ -536,16 +465,6 @@ export class SearchRepository {
       );
   }
 
-  /**
-   * FL-1655: the ranked page of a smart search. The nearest `SMART_SEARCH_COUNT_CAP` matches by how
-   * they look are picked first, ordered by the plain embedding distance so `clip_index` can serve
-   * them; only those get the bonuses for their own words (`smartSearchOrder`) and are paged. Ordering
-   * every match by the blended score instead scored, and looked up the words of, every photo in the
-   * library on each search.
-   *
-   * ponytail: a photo outside the nearest thousand by look is not a result, however well its words
-   * match. Add text candidates (the trigram indexes on OCR text and description) if that is missed.
-   */
   private async rankSmartSearch<O extends object>(
     trx: Kysely<DB>,
     matched: SelectQueryBuilder<DB, any, O>,
@@ -560,23 +479,19 @@ export class SearchRepository {
       .limit(take + 1)
       .offset(skip)
       .execute();
-    // the generic row type does not survive the trip through the CTE
     return paginationHelper(items as unknown as Array<O & { visualDistance: number; searchDistance: number }>, take);
   }
 
-  /** The candidates of a smart search with what each is ranked by, down to its line (`SearchLine`) when it has one. */
   private async smartMatches<O extends object>(
     trx: Kysely<DB>,
     matched: SelectQueryBuilder<DB, any, O>,
     options: SmartRankOptions,
     candidates: number,
   ) {
-    await sql`set local hnsw.ef_search = 100`.execute(trx);
-    // keeps reading the index until the candidates are found, however many the filters turn away;
-    // the candidates are sorted again by the caller, so the index need not return them in strict order
-    await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
+    await configureHnswSession(trx);
     const visualDistance = sql<number>`(smart_search.embedding <=> ${options.embedding})`;
     const { line, queryAssetId } = options;
+
     return trx
       .with(
         (cte) => cte('candidate').materialized(),
@@ -588,43 +503,21 @@ export class SearchRepository {
             .limit(candidates),
       )
       .with(
-        // the words are compared once for each candidate, however often the line asks for the result
         (cte) => cte('ranked').materialized(),
         (qb) =>
-          qb.selectFrom('candidate').selectAll('candidate').select(this.smartSearchOrder(options).as('searchDistance')),
+          qb
+            .selectFrom('candidate')
+            .selectAll('candidate')
+            .select(buildSmartSearchDistanceExpr(options).as('searchDistance')),
       )
       .selectFrom('ranked')
-      .$if(!!line, (qb) => qb.where(this.withinLine(line!, queryAssetId, !!options.query)));
+      .$if(Boolean(line), (qb) => qb.where(buildSmartSearchLinePredicate(line!, queryAssetId, Boolean(options.query))));
   }
 
-  /** FL-2114: the results a `SearchLine` keeps, and for typed words those whose own words name them. */
-  private withinLine(line: SearchLine, queryAssetId: string | undefined, words: boolean) {
-    // a photo is not the photo most similar to itself
-    const best = sql`(
-      select min("visualDistance") from candidate
-      ${queryAssetId ? sql`where candidate.id != ${queryAssetId}::uuid` : sql``}
-    )`;
-    const share = sql.lit(CLOSE_MATCH_SHARE);
-    const limit = sql`greatest(
-      ${line.atLeast}::float8,
-      ${best} * (1 - ${share}) + ${line.unrelated}::float8 * ${share}
-    )`;
-    const looks =
-      line.bestUnder === undefined
-        ? sql`ranked."searchDistance" <= ${limit}`
-        : sql`(${best} < ${line.bestUnder}::float8 and ranked."searchDistance" <= ${limit})`;
-    return words
-      ? sql<boolean>`(${looks} or ranked."visualDistance" - ranked."searchDistance" >= ${sql.lit(NAMED_BY_WORDS_BONUS)})`
-      : sql<boolean>`${looks}`;
-  }
+  // --------------------------------------------------------------------------
+  // Embedding Calibration, Storage & Wildlife Queries
+  // --------------------------------------------------------------------------
 
-  /**
-   * FL-1393: what an unrelated photo scores for a search: the distance that nine in ten of a fixed
-   * sample of the person's library are within. Null when too few of them have an embedding. The
-   * ninetieth percentile rather than the middle, so a library that is mostly the thing searched
-   * for (a holiday of lakes, searched for "lake") still has unrelated photos to measure against.
-   * `hidden` leaves out what the person hides from themselves before the sample is taken (FL-2114).
-   */
   @GenerateSql({ params: [DummyValue.VECTOR, [DummyValue.UUID]] })
   async getUnrelatedSearchDistance(
     embedding: string,
@@ -688,18 +581,13 @@ export class SearchRepository {
       from sample
       inner join smart_search on smart_search."assetId" = sample.id
     `.execute(this.db);
+
     const row = rows[0];
     return !row || row.unrelated === null || Number(row.count) < UNRELATED_DISTANCE_MIN_SAMPLE
       ? null
       : Number(row.unrelated);
   }
 
-  /**
-   * FL-1970: how close the nearest photo of the person's library looks to a search, over the same
-   * photos `getUnrelatedSearchDistance` measures. Null when none has an embedding. The index returns
-   * its nearest few slightly out of order, so the closest of them is taken. `hidden` leaves out what
-   * the person hides from themselves, so it never shapes what they see (FL-2114).
-   */
   @GenerateSql({ params: [DummyValue.VECTOR, [DummyValue.UUID]] })
   getNearestSearchDistance(
     embedding: string,
@@ -708,8 +596,7 @@ export class SearchRepository {
     hidden: HiddenContentQueryOptions = {},
   ): Promise<number | null> {
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local hnsw.ef_search = 100`.execute(trx);
-      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
+      await configureHnswSession(trx);
       const distance = sql<number>`(smart_search.embedding <=> ${embedding})`;
       const { nearest } = await trx
         .with(
@@ -734,23 +621,18 @@ export class SearchRepository {
     });
   }
 
-  @GenerateSql({
-    params: [DummyValue.UUID],
-  })
+  @GenerateSql({ params: [DummyValue.UUID] })
   async getEmbedding(assetId: string) {
     return this.db.selectFrom('smart_search').selectAll().where('assetId', '=', assetId).executeTakeFirst();
   }
 
-  /* ---------------- FL-1002 wildlife ---------------- */
-
-  /** Up to `limit` visual-search embeddings after `afterAssetId`, in id order, of photos not in the trash. */
   getEmbeddingPage(afterAssetId: string | null, limit: number) {
     return this.db
       .selectFrom('smart_search')
       .innerJoin('asset', 'asset.id', 'smart_search.assetId')
       .select(['smart_search.assetId', 'smart_search.embedding'])
       .where('asset.deletedAt', 'is', null)
-      .$if(!!afterAssetId, (qb) => qb.where('smart_search.assetId', '>', afterAssetId!))
+      .$if(Boolean(afterAssetId), (qb) => qb.where('smart_search.assetId', '>', afterAssetId!))
       .orderBy('smart_search.assetId')
       .limit(limit)
       .execute();
@@ -766,18 +648,13 @@ export class SearchRepository {
     return Number(row?.count ?? 0);
   }
 
-  /**
-   * The owner's named photos in Photos: never Locked, hidden by the session (Locked people, pets and tags), in
-   * the trash, hidden, or Boards-only; `groups` limits automatic names to the groups being named while keeping
-   * user-chosen names.
-   */
   private ownWildlife(ownerId: string, hidden: HiddenContentQueryOptions, groups?: string[]) {
     return this.db
       .selectFrom('asset_metadata')
       .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
       .where('asset_metadata.key', '=', WILDLIFE_KEY)
       .where(sql<boolean>`asset_metadata.value->>'name' is not null`)
-      .$if(!!groups, (qb) =>
+      .$if(Boolean(groups), (qb) =>
         qb.where(
           sql<boolean>`(asset_metadata.value->>'source' = 'user' or asset_metadata.value->>'group' = any(${groups}::text[]))`,
         ),
@@ -790,7 +667,6 @@ export class SearchRepository {
       .$call((qb) => withHiddenContentFilter(qb, hidden));
   }
 
-  /** Each wildlife name among the owner's photos, most photos first. */
   async getWildlifeCounts(
     ownerId: string,
     hidden: HiddenContentQueryOptions,
@@ -815,10 +691,11 @@ export class SearchRepository {
     options: { name?: string; group?: string; groups?: string[]; offset: number; limit: number },
   ): Promise<{ total: number; assetIds: string[] }> {
     const query = this.ownWildlife(ownerId, hidden, options.groups)
-      .$if(!!options.name, (qb) =>
+      .$if(Boolean(options.name), (qb) =>
         qb.where(sql<boolean>`lower(asset_metadata.value->>'name') = lower(${options.name})`),
       )
-      .$if(!!options.group, (qb) => qb.where(sql<boolean>`asset_metadata.value->>'group' = ${options.group}`));
+      .$if(Boolean(options.group), (qb) => qb.where(sql<boolean>`asset_metadata.value->>'group' = ${options.group}`));
+
     const [total, rows] = await Promise.all([
       query.select((eb) => eb.fn.countAll<number>().as('count')).executeTakeFirst(),
       query
@@ -832,7 +709,6 @@ export class SearchRepository {
     return { total: Number(total?.count ?? 0), assetIds: rows.map(({ id }) => id) };
   }
 
-  /** The wildlife record of each of these photos that has one. */
   async getWildlifeRecords(assetIds: string[]): Promise<Map<string, WildlifeRecord>> {
     if (assetIds.length === 0) {
       return new Map();
@@ -846,10 +722,6 @@ export class SearchRepository {
     return new Map(rows.map((row) => [row.assetId, row.value as WildlifeRecord]));
   }
 
-  /**
-   * Write (or, with null, remove) Frameleaf's own name for a photo. Checked in the same statement, so a name the
-   * owner chose or removed a moment ago is never overwritten.
-   */
   async setAutoWildlife(assetId: string, record: WildlifeRecord | null): Promise<void> {
     if (!record) {
       await this.db
@@ -866,6 +738,10 @@ export class SearchRepository {
       where asset_metadata.value->>'source' = 'auto'`.execute(this.db);
   }
 
+  // --------------------------------------------------------------------------
+  // Faces, Places, Pets, Landmarks & Embeddings Mutations
+  // --------------------------------------------------------------------------
+
   @GenerateSql({
     params: [
       {
@@ -877,16 +753,13 @@ export class SearchRepository {
     ],
   })
   searchFaces({ clusterGroupId, embedding, numResults, maxDistance, hasPerson, minBirthDate }: FaceEmbeddingSearch) {
-    if (!z.int().min(1).max(1000).safeParse(numResults).success) {
+    if (!VALID_RESULT_LIMIT.safeParse(numResults).success) {
       throw new Error(`Invalid value for 'numResults': ${numResults}`);
     }
 
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local hnsw.ef_search = 100`.execute(trx);
-      // keeps reading the index until enough matches pass the filters; candidates are materialized and
-      // re-sorted by exact distance below so relaxed_order never returns faces out of distance order
-      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
-      return await trx
+      await configureHnswSession(trx);
+      return trx
         .with(
           (cte) => cte('cte').materialized(),
           (qb) =>
@@ -904,8 +777,8 @@ export class SearchRepository {
               )
               .where('asset.deletedAt', 'is', null)
               .where(libraryScopePredicate(LibraryScope.Personal))
-              .$if(!!hasPerson, (qb) => qb.where('asset_face.personGroupId', 'is not', null))
-              .$if(!!minBirthDate, (qb) =>
+              .$if(Boolean(hasPerson), (qb) => qb.where('asset_face.personGroupId', 'is not', null))
+              .$if(Boolean(minBirthDate), (qb) =>
                 qb.where((eb) =>
                   eb.not(
                     eb.exists(
@@ -924,14 +797,15 @@ export class SearchRepository {
         .selectFrom('cte')
         .selectAll()
         .where('cte.distance', '<=', maxDistance)
-        // `+ 0` prevents PostgreSQL 17+ from eliding the outer sort against the relaxed_order index scan.
         .orderBy(sql`cte.distance + 0`)
         .execute();
     });
   }
 
   async findGalleryFaces(ownerId: string, assetIds: string[], embedding: string, maxDistance: number) {
-    if (assetIds.length === 0) return [];
+    if (assetIds.length === 0) {
+      return [];
+    }
     const rows = await this.db
       .selectFrom('asset_face')
       .innerJoin('asset', 'asset.id', 'asset_face.assetId')
@@ -958,7 +832,6 @@ export class SearchRepository {
       .selectAll()
       .where(
         () =>
-          // kysely doesn't support trigram %>> or <->>> operators
           sql`
             f_unaccent(name) %>> f_unaccent(${placeName}) or
             f_unaccent("admin2Name") %>> f_unaccent(${placeName}) or
@@ -978,11 +851,6 @@ export class SearchRepository {
       .execute();
   }
 
-  /**
-   * FL-1027: cities whose name in `lang` matches any of `spellings`, closest first, by the same trigram rule as
-   * `searchPlaces`. An empty table (no pack yet) finds nothing.
-   */
-  // ponytail: scans one language's names (about 7,000 rows) per search; add a trigram index if that ever shows up
   searchPlacesByLocalName(lang: string, spellings: string[]) {
     const matches = spellings.map((spelling) => sql`f_unaccent(name_row.name) %>> f_unaccent(${spelling})`);
     const distances = spellings.map((spelling) => sql`f_unaccent(name_row.name) <->>> f_unaccent(${spelling})`);
@@ -997,14 +865,6 @@ export class SearchRepository {
       .execute();
   }
 
-  /**
-   * FL-49: the pet twin of `PersonRepository.getByName`, for Ask Search. The same trigram rule and
-   * order (word similarity 0.5, closest first), over the owner's own, not hidden pets only, and only a
-   * pet with at least one confirmed photo the caller may see (timeline, not trashed, not hidden
-   * content), so a suppressed pet never resolves in a session that is not unlocked.
-   *
-   * Like the pet repository it reads, it carries no `@GenerateSql` example and adds no snapshot.
-   */
   searchPetsByName(ownerId: string, petName: string, options: HiddenContentQueryOptions = {}) {
     return this.db
       .with('similarity_threshold', (db) =>
@@ -1040,25 +900,25 @@ export class SearchRepository {
   getAssetsByCity(userIds: string[], options: SearchSuggestionPrivacyOptions = {}) {
     return this.db
       .withRecursive('cte', (qb) => {
-        const base = qb
-          .selectFrom('asset_exif')
-          .select(['city', 'assetId'])
-          .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
-          .where('asset.ownerId', '=', anyUuid(userIds))
-          .where(isTimelineVisible('asset', options.revealLockedOwnerId))
-          .where(libraryScopePredicate(LibraryScope.Personal))
-          .where('asset.type', '=', AssetType.Image)
-          .where('asset.deletedAt', 'is', null)
-          .$call((qb) => withHiddenContentFilter(qb, options))
-          .orderBy('city')
-          .limit(1);
+        const buildCityStep = (inner: typeof qb) =>
+          inner
+            .selectFrom('asset_exif')
+            .select(['city', 'assetId'])
+            .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+            .where('asset.ownerId', '=', anyUuid(userIds))
+            .where(isTimelineVisible('asset', options.revealLockedOwnerId))
+            .where(libraryScopePredicate(LibraryScope.Personal))
+            .where('asset.type', '=', AssetType.Image)
+            .where('asset.deletedAt', 'is', null)
+            .$call((q) => withHiddenContentFilter(q, options));
 
+        const base = buildCityStep(qb).orderBy('city').limit(1);
         const recursive = qb
           .selectFrom('cte')
           .select(['l.city', 'l.assetId'])
           .innerJoinLateral(
-            (qb) =>
-              qb
+            (inner) =>
+              inner
                 .selectFrom('asset_exif')
                 .select(['city', 'assetId'])
                 .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
@@ -1067,7 +927,7 @@ export class SearchRepository {
                 .where(libraryScopePredicate(LibraryScope.Personal))
                 .where('asset.type', '=', AssetType.Image)
                 .where('asset.deletedAt', 'is', null)
-                .$call((qb) => withHiddenContentFilter(qb, options))
+                .$call((q) => withHiddenContentFilter(q, options))
                 .whereRef('asset_exif.city', '>', 'cte.city')
                 .orderBy('city')
                 .limit(1)
@@ -1092,11 +952,6 @@ export class SearchRepository {
       .execute();
   }
 
-  /**
-   * Media per city for the places page (FL-51): the same owners and privacy rules as `getAssetsByCity`
-   * (timeline-visible, not Locked, hidden content filtered), but counting photos and videos, so a city
-   * with only videos has a count here and no entry in `getAssetsByCity`, which lists photos only.
-   */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   getCityAssetCounts(userIds: string[], options: SearchSuggestionPrivacyOptions = {}) {
     return this.db
@@ -1115,24 +970,9 @@ export class SearchRepository {
       .execute();
   }
 
-  /**
-   * Landmarks the viewer has media at (FL-353), with the same owners and privacy rules as
-   * `getCityAssetCounts`. Region names come only from recorded matches: a distant depiction must not
-   * move the landmark to the place the photo was taken.
-   *
-   * The cover is the best item taken there (FL-395), by the score the Best Photos list ranks by: scored
-   * items first, a landscape one before a portrait one (it fronts a wide card), then the highest score, then
-   * the latest. Unscored items fall back to the latest. Only the items counted here are candidates, so an
-   * archived, hidden, Locked or trashed item never covers a landmark.
-   *
-   * Around a famous site a photo matches every minor monument within reach of it, so a landmark is listed
-   * only when it is the best label for at least one item, or is a wide area (a park, a resort) that
-   * contains items. Its count is still every item taken there.
-   */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   getVisitedLandmarks(userIds: string[], options: SearchSuggestionPrivacyOptions = {}) {
     return this.db.transaction().execute(async (trx) => {
-      // The cover's order would otherwise be sorted in with every joined column: 300 MB on disk for two million items.
       await sql`set local enable_presorted_aggregate = off`.execute(trx);
       return trx
         .with('matched', (qb) =>
@@ -1142,7 +982,6 @@ export class SearchRepository {
             .innerJoin('asset', 'asset.id', 'asset_landmark.assetId')
             .where(validLandmarkMatch())
             .select(['asset_landmark.assetId', 'asset_landmark.landmarkId', 'asset_landmark.inference'])
-            // read here, where the item is joined for the privacy rules anyway, not by a second pass over every item
             .select(['asset.localDateTime', 'asset.width', 'asset.height'])
             .select(
               sql<number>`row_number() over (partition by asset_landmark."assetId" order by asset_landmark.inference is not null, ${mostSpecificLandmark})`.as(
@@ -1171,10 +1010,9 @@ export class SearchRepository {
           eb.fn.countAll<number>().as('assetCount'),
           eb.fn.min('matched.localDateTime').as('firstTakenAt'),
           eb.fn.max('matched.localDateTime').as('lastTakenAt'),
-          // the best few, so the service can give overlapping places (a resort and its park) different covers
           sql<
             string[]
-          >`(array_agg(matched."assetId" order by ${bestCover}))[1:${sql.lit(LANDMARK_COVER_CANDIDATES)}]`.as(
+          >`(array_agg(matched."assetId" order by ${bestLandmarkCover}))[1:${sql.lit(LANDMARK_COVER_CANDIDATES)}]`.as(
             'coverAssetIds',
           ),
           sql<
@@ -1195,7 +1033,6 @@ export class SearchRepository {
     });
   }
 
-  /** Recorded locations first, then labelled inferences about nearby photos or the scene. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getAssetLandmarks(assetId: string) {
     const rows = await this.db
@@ -1230,10 +1067,6 @@ export class SearchRepository {
     }
   }
 
-  /**
-   * FL-2056: give up to `limit` search vectors stored without a producer key (this server's own AI before 1.3.11)
-   * `modelKey`. Returns how many were keyed; 0 once none are left.
-   */
   async keyLegacyEmbeddings(modelKey: string, limit: number): Promise<number> {
     const { numUpdatedRows } = await this.db
       .updateTable('smart_search')
@@ -1263,9 +1096,13 @@ export class SearchRepository {
     await this.db.deleteFrom('smart_search_description').where('assetId', '=', assetId).execute();
   }
 
+  // --------------------------------------------------------------------------
+  // EXIF Autocomplete Suggestions
+  // --------------------------------------------------------------------------
+
   async getCountries(userIds: string[], options: SearchSuggestionPrivacyOptions = {}): Promise<string[]> {
-    const res = await this.getExifField('country', userIds, options).execute();
-    return res.map((row) => row.country!);
+    const rows = await this.getExifField('country', userIds, options).execute();
+    return rows.map((row) => row.country!);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.STRING] })
@@ -1273,11 +1110,10 @@ export class SearchRepository {
     userIds: string[],
     { country, ...options }: GetStatesOptions & SearchSuggestionPrivacyOptions,
   ): Promise<string[]> {
-    const res = await this.getExifField('state', userIds, options)
-      .$if(!!country, (qb) => qb.where('country', '=', country!))
+    const rows = await this.getExifField('state', userIds, options)
+      .$if(Boolean(country), (qb) => qb.where('country', '=', country!))
       .execute();
-
-    return res.map((row) => row.state!);
+    return rows.map((row) => row.state!);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.STRING, DummyValue.STRING] })
@@ -1285,12 +1121,11 @@ export class SearchRepository {
     userIds: string[],
     { country, state, ...options }: GetCitiesOptions & SearchSuggestionPrivacyOptions,
   ): Promise<string[]> {
-    const res = await this.getExifField('city', userIds, options)
-      .$if(!!country, (qb) => qb.where('country', '=', country!))
-      .$if(!!state, (qb) => qb.where('state', '=', state!))
+    const rows = await this.getExifField('city', userIds, options)
+      .$if(Boolean(country), (qb) => qb.where('country', '=', country!))
+      .$if(Boolean(state), (qb) => qb.where('state', '=', state!))
       .execute();
-
-    return res.map((row) => row.city!);
+    return rows.map((row) => row.city!);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.STRING, DummyValue.STRING] })
@@ -1298,12 +1133,11 @@ export class SearchRepository {
     userIds: string[],
     { model, lensModel, ...options }: GetCameraMakesOptions & SearchSuggestionPrivacyOptions,
   ): Promise<string[]> {
-    const res = await this.getExifField('make', userIds, options)
-      .$if(!!model, (qb) => qb.where('model', '=', model!))
-      .$if(!!lensModel, (qb) => qb.where('lensModel', '=', lensModel!))
+    const rows = await this.getExifField('make', userIds, options)
+      .$if(Boolean(model), (qb) => qb.where('model', '=', model!))
+      .$if(Boolean(lensModel), (qb) => qb.where('lensModel', '=', lensModel!))
       .execute();
-
-    return res.map((row) => row.make!);
+    return rows.map((row) => row.make!);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.STRING, DummyValue.STRING] })
@@ -1311,12 +1145,11 @@ export class SearchRepository {
     userIds: string[],
     { make, lensModel, ...options }: GetCameraModelsOptions & SearchSuggestionPrivacyOptions,
   ): Promise<string[]> {
-    const res = await this.getExifField('model', userIds, options)
-      .$if(!!make, (qb) => qb.where('make', '=', make!))
-      .$if(!!lensModel, (qb) => qb.where('lensModel', '=', lensModel!))
+    const rows = await this.getExifField('model', userIds, options)
+      .$if(Boolean(make), (qb) => qb.where('make', '=', make!))
+      .$if(Boolean(lensModel), (qb) => qb.where('lensModel', '=', lensModel!))
       .execute();
-
-    return res.map((row) => row.model!);
+    return rows.map((row) => row.model!);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.STRING] })
@@ -1324,13 +1157,16 @@ export class SearchRepository {
     userIds: string[],
     { make, model, ...options }: GetCameraLensModelsOptions & SearchSuggestionPrivacyOptions,
   ): Promise<string[]> {
-    const res = await this.getExifField('lensModel', userIds, options)
-      .$if(!!make, (qb) => qb.where('make', '=', make!))
-      .$if(!!model, (qb) => qb.where('model', '=', model!))
+    const rows = await this.getExifField('lensModel', userIds, options)
+      .$if(Boolean(make), (qb) => qb.where('make', '=', make!))
+      .$if(Boolean(model), (qb) => qb.where('model', '=', model!))
       .execute();
-
-    return res.map((row) => row.lensModel!);
+    return rows.map((row) => row.lensModel!);
   }
+
+  // --------------------------------------------------------------------------
+  // Structured V3 Search, Facets, Tag Statistics, Histogram & Smart Counts
+  // --------------------------------------------------------------------------
 
   @GenerateSql(...searchMetadataV3Examples)
   async searchMetadataV3(pagination: PaginationOptions, options: AssetSearchBuilderV3Options, scope: AssetSearchScope) {
@@ -1343,7 +1179,6 @@ export class SearchRepository {
     return paginationHelper(items, pagination.take);
   }
 
-  // TODO(v4): drop the V3 suffix once the legacy methods are removed
   @GenerateSql(...searchRandomV3Examples)
   searchRandomV3(
     size: number,
@@ -1358,7 +1193,6 @@ export class SearchRepository {
       .execute();
   }
 
-  // TODO(v4): drop the V3 suffix once the legacy methods are removed
   @GenerateSql(...searchSmartV3Examples)
   searchSmartV3(
     pagination: PaginationOptions,
@@ -1377,7 +1211,6 @@ export class SearchRepository {
       );
   }
 
-  // TODO(v4): drop the V3 suffix once the legacy methods are removed
   @GenerateSql(...searchStatisticsV3Examples)
   searchStatisticsV3(options: AssetSearchBuilderV3Options, scope: AssetSearchScope) {
     return searchAssetBuilder(this.db, options, scope)
@@ -1385,107 +1218,45 @@ export class SearchRepository {
       .executeTakeFirstOrThrow();
   }
 
-  /** FL-49: facet counts for a legacy (flat) search body */
   @GenerateSql({ params: [legacySearchExample, facetExample] })
   searchFacets(options: AssetSearchOptions, facets: SearchFacetOptions): Promise<SearchFacetResult> {
-    return this.facetsOf(searchAssetBuilderLegacy(this.db, options), facets);
+    return executeFacetsQuery(this.db, searchAssetBuilderLegacy(this.db, options), facets);
   }
 
-  /** FL-49: facet counts for a structured search body */
   @GenerateSql({ params: [{ filter: { isFavorite: { eq: true } } }, v3ScopeExample, facetExample] })
   searchFacetsV3(
     options: AssetSearchBuilderV3Options,
     scope: AssetSearchScope,
     facets: SearchFacetOptions,
   ): Promise<SearchFacetResult> {
-    return this.facetsOf(searchAssetBuilder(this.db, options, scope) as MatchedAssets, facets);
+    return executeFacetsQuery(this.db, searchAssetBuilder(this.db, options, scope) as MatchedAssetsQuery, facets);
   }
 
-  /**
-   * FL-46: every tag of the viewer's that the matched assets carry, with how many carry exactly that
-   * tag (`count`) and how many carry it or any tag under it (`total`, the tag filter's own closure
-   * semantics). Unlike the tags facet there is no limit, since the Tags browser counts every row of
-   * its tree. A suppressed tag, and every tag under one, is left out.
-   *
-   * Each tag also gets what its card shows of the `total` items: the newest few by capture time for a
-   * cover, and the first and last capture day, read as an album's start and end dates are. FL-1410: a
-   * date that cannot be right (`utils/date-sanity.ts`) is left out of that range; a tag whose every date
-   * is one keeps the range it had, since the response always carries both dates.
-   */
   async searchTagStatistics(
     options: AssetSearchOptions,
     { viewerId, suppressedTagIds }: { viewerId: string; suppressedTagIds: string[] },
   ): Promise<TagStatisticsRow[]> {
-    const matched = searchAssetBuilderLegacy(this.db, options);
-    // An item reaches a tag once for each of the tag's subtags it carries (and once directly, the
-    // `direct` row). Those rows are peers in the tag's newest-first order, so one sort ranks the
-    // items (`rank`) and marks one row of each (`first`: `rank()` is the row number a group of peers
-    // starts at) for the total and the cover. The dates are the album's `min(day)` and `max(day)`,
-    // taken as the day of the earliest and latest capture so the day is worked out once per tag.
-    const { rows } = await sql<{
-      tagId: string;
-      count: string;
-      total: string;
-      coverAssetIds: string[] | null;
-      startDate: Date;
-      endDate: Date;
-    }>`
-      with matched as materialized (${matched.select(['asset.id', 'asset.localDateTime', hasGoodDate().as('goodDate')])}),
-      ranked as (
-        select t.id as "tagId", m.id as "assetId", m."localDateTime", m."goodDate", (ta."tagId" = t.id) as direct,
-          dense_rank() over newest as rank,
-          (row_number() over newest = rank() over newest) as first
-        from matched m
-        inner join tag_asset ta on ta."assetId" = m.id
-        inner join tag_closure tc on tc.id_descendant = ta."tagId"
-        inner join tag t on t.id = tc.id_ancestor and t."userId" = ${asUuidLiteral(viewerId)}
-        where ${suppressedTagIds.length > 0 ? sql`not ${tagIsSuppressed(sql.ref('t.id'), suppressedTagIds)}` : sql`true`}
-        window newest as (partition by t.id order by m."localDateTime" desc, m.id asc)
-      )
-      select r."tagId"::text as "tagId",
-        count(*) filter (where r.direct) as count,
-        count(*) filter (where r.first) as total,
-        array_agg(r."assetId"::text order by r.rank) filter (
-          where r.first and r.rank <= ${sql.lit(TAG_COVER_ASSETS)}
-        ) as "coverAssetIds",
-        (coalesce(min(r."localDateTime") filter (where r."goodDate"), min(r."localDateTime")) at time zone 'UTC')::date
-          as "startDate",
-        (coalesce(max(r."localDateTime") filter (where r."goodDate"), max(r."localDateTime")) at time zone 'UTC')::date
-          as "endDate"
-      from ranked r
-      group by r."tagId"
-      order by r."tagId"
-    `.execute(this.db);
-    return rows.map((row) => ({
-      tagId: row.tagId,
-      count: Number(row.count),
-      total: Number(row.total),
-      coverAssetIds: row.coverAssetIds ?? [],
-      startDate: row.startDate,
-      endDate: row.endDate,
-    }));
+    return executeTagStatisticsQuery(this.db, searchAssetBuilderLegacy(this.db, options), viewerId, suppressedTagIds);
   }
 
-  /** FL-49: matches per local capture day, month or year for a legacy (flat) search body */
   @GenerateSql({ params: [legacySearchExample, SearchHistogramGranularity.Month] })
   searchHistogram(options: AssetSearchOptions, granularity: SearchHistogramGranularity) {
-    return this.histogramOf(searchAssetBuilderLegacy(this.db, options), granularity);
+    return executeHistogramQuery(this.db, searchAssetBuilderLegacy(this.db, options), granularity);
   }
 
-  /** FL-49: matches per local capture day, month or year for a structured search body */
   @GenerateSql({ params: [{}, v3ScopeExample, SearchHistogramGranularity.Day] })
   searchHistogramV3(
     options: AssetSearchBuilderV3Options,
     scope: AssetSearchScope,
     granularity: SearchHistogramGranularity,
   ) {
-    return this.histogramOf(searchAssetBuilder(this.db, options, scope) as MatchedAssets, granularity);
+    return executeHistogramQuery(
+      this.db,
+      searchAssetBuilder(this.db, options, scope) as MatchedAssetsQuery,
+      granularity,
+    );
   }
 
-  /**
-   * FL-49: how many results smart search has for a legacy (flat) body, up to the cap: the same
-   * candidates and the same line (FL-2114) as the search itself.
-   */
   @GenerateSql({ params: [legacySearchExample, smartRankExample] })
   searchSmartCount(options: AssetSearchOptions, rank: SmartRankOptions) {
     return this.db
@@ -1493,13 +1264,12 @@ export class SearchRepository {
       .execute((trx) => this.countSmartMatches(trx, searchAssetBuilderLegacy(trx, options), rank));
   }
 
-  /** FL-49: the structured twin of `searchSmartCount` */
   @GenerateSql({ params: [{}, v3ScopeExample, smartRankExample] })
   searchSmartCountV3(options: AssetSearchBuilderV3Options, scope: AssetSearchScope, rank: SmartRankOptions) {
     return this.db
       .transaction()
       .execute((trx) =>
-        this.countSmartMatches(trx, searchAssetBuilder(trx, options, scope) as unknown as MatchedAssets, rank),
+        this.countSmartMatches(trx, searchAssetBuilder(trx, options, scope) as unknown as MatchedAssetsQuery, rank),
       );
   }
 
@@ -1509,260 +1279,8 @@ export class SearchRepository {
       const { total } = await matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow();
       return Number(total);
     };
-    // the candidates the results are paged from; only when all of them match can there be more
     const total = await count(SMART_SEARCH_COUNT_CAP);
     return { total, capped: total === SMART_SEARCH_COUNT_CAP && (await count(SMART_SEARCH_COUNT_CAP + 1)) > total };
-  }
-
-  private async histogramOf(matched: MatchedAssets, granularity: SearchHistogramGranularity) {
-    const unit = sql.lit({ day: 'day', month: 'month', year: 'year' }[granularity]);
-    const { rows } = await sql<{ date: string; count: string }>`
-      with matched as (${matched.select('asset.localDateTime')})
-      select
-        to_char(date_trunc(${unit}, matched."localDateTime" at time zone 'UTC'), 'YYYY-MM-DD') as date,
-        count(*) as count
-      from matched
-      group by 1
-      order by 1
-    `.execute(this.db);
-    return rows.map((row): SearchHistogramRow => ({ date: row.date, count: Number(row.count) }));
-  }
-
-  private async facetsOf(matched: MatchedAssets, options: SearchFacetOptions): Promise<SearchFacetResult> {
-    const wanted = new Set(options.facets);
-    const viewer = asUuidLiteral(options.viewerId);
-    // Explore's covers: the newest match per value, from the same matched set as the count. The max of a
-    // binary "time + id" key is the same pick as ordering by both, without sorting every row: the
-    // timestamp's own 8 bytes with the sign bit flipped (so earlier sorts first, infinities included)
-    // then the uuid's 16. FL-1335: a text key from to_char cost a third of Explore's facet request.
-    // Computed once per matched asset so every facet branch aggregates max(m."coverKey") directly.
-    const coverKeyExpr = sql<Buffer>`set_byte(timestamptz_send(asset."fileCreatedAt"), 0, get_byte(timestamptz_send(asset."fileCreatedAt"), 0) # 128) || uuid_send(asset.id)`;
-    const cover = options.covers ? sql`max(m."coverKey")` : sql`null::bytea`;
-
-    const exifFacetFields: SearchFacetField[] = [
-      SearchFacetField.Rating,
-      SearchFacetField.City,
-      SearchFacetField.Country,
-      SearchFacetField.Make,
-      SearchFacetField.Model,
-      SearchFacetField.LensModel,
-      SearchFacetField.MediaKinds,
-    ];
-    const requestedExifCount = exifFacetFields.filter((field) => wanted.has(field)).length;
-    const useSharedExifCte = requestedExifCount > 1;
-
-    const exifSelectColumns: RawBuilder<unknown>[] = [];
-    if (useSharedExifCte) {
-      if (options.covers) exifSelectColumns.push(sql`m."coverKey"`);
-      if (wanted.has(SearchFacetField.Rating)) exifSelectColumns.push(sql`e.rating`);
-      if (wanted.has(SearchFacetField.City)) exifSelectColumns.push(sql`${trimmed('e.city')} as city`);
-      if (wanted.has(SearchFacetField.Country)) exifSelectColumns.push(sql`${trimmed('e.country')} as country`);
-      if (wanted.has(SearchFacetField.Make)) exifSelectColumns.push(sql`${trimmed('e.make')} as make`);
-      if (wanted.has(SearchFacetField.Model)) exifSelectColumns.push(sql`${trimmed('e.model')} as model`);
-      if (wanted.has(SearchFacetField.LensModel)) {
-        exifSelectColumns.push(sql`${trimmed('e.lensModel')} as "lensModel"`);
-      }
-      if (wanted.has(SearchFacetField.MediaKinds)) exifSelectColumns.push(sql`e."mediaKinds"`);
-    }
-    const exifJoin = wanted.has(SearchFacetField.Rating) ? sql`left join` : sql`inner join`;
-    const matchedExifCte = useSharedExifCte
-      ? sql`, matched_exif as materialized (
-          select ${sql.join(exifSelectColumns, sql`, `)}
-          from matched m
-          ${exifJoin} asset_exif e on e."assetId" = m.id
-        )`
-      : sql``;
-
-    const exifFacet = (field: SearchFacetField, column: string) =>
-      useSharedExifCte
-        ? sql`select ${field}::text as field, ${sql.ref(`m.${column}`)} as value, null::text as label, count(*) as count,
-            ${cover} as cover
-          from matched_exif m
-          where ${sql.ref(`m.${column}`)} is not null
-          group by 2`
-        : sql`select ${field}::text as field, ${trimmed(`e.${column}`)} as value, null::text as label, count(*) as count,
-            ${cover} as cover
-          from matched m
-          inner join asset_exif e on e."assetId" = m.id
-          where ${trimmed(`e.${column}`)} is not null
-          group by 2`;
-
-    const parts: Array<[SearchFacetField, RawBuilder<unknown>]> = [
-      [
-        SearchFacetField.Type,
-        sql`select ${SearchFacetField.Type}::text as field, m.type::text as value, null::text as label, count(*) as count,
-            ${cover} as cover
-          from matched m group by 2`,
-      ],
-      [
-        SearchFacetField.IsFavorite,
-        // favourites are personal: a partner's favourite is not the viewer's
-        sql`select ${SearchFacetField.IsFavorite}::text as field,
-            (${favoriteFor(options.viewerId, 'm')})::text as value, null::text as label, count(*) as count,
-            ${cover} as cover
-          from matched m group by 2`,
-      ],
-      [
-        SearchFacetField.Rating,
-        useSharedExifCte
-          ? sql`select ${SearchFacetField.Rating}::text as field,
-              case when m.rating between 1 and 5 then m.rating::text else 'unrated' end as value,
-              null::text as label, count(*) as count, ${cover} as cover
-            from matched_exif m group by 2`
-          : sql`select ${SearchFacetField.Rating}::text as field,
-              case when e.rating between 1 and 5 then e.rating::text else 'unrated' end as value,
-              null::text as label, count(*) as count, ${cover} as cover
-            from matched m left join asset_exif e on e."assetId" = m.id group by 2`,
-      ],
-      [SearchFacetField.City, exifFacet(SearchFacetField.City, 'city')],
-      [SearchFacetField.Country, exifFacet(SearchFacetField.Country, 'country')],
-      [SearchFacetField.Make, exifFacet(SearchFacetField.Make, 'make')],
-      [SearchFacetField.Model, exifFacet(SearchFacetField.Model, 'model')],
-      [SearchFacetField.LensModel, exifFacet(SearchFacetField.LensModel, 'lensModel')],
-      [
-        SearchFacetField.MediaKinds,
-        // FL-1284: an asset counts once under each capture kind it has
-        useSharedExifCte
-          ? sql`select ${SearchFacetField.MediaKinds}::text as field, k.kind::text as value, null::text as label,
-              count(*) as count, ${cover} as cover
-            from matched_exif m
-            cross join lateral unnest(m."mediaKinds") as k(kind)
-            where cardinality(m."mediaKinds") > 0
-            group by 2`
-          : sql`select ${SearchFacetField.MediaKinds}::text as field, k.kind::text as value, null::text as label,
-              count(*) as count, ${cover} as cover
-            from matched m
-            inner join asset_exif e on e."assetId" = m.id
-            cross join lateral unnest(e."mediaKinds") as k(kind)
-            where cardinality(e."mediaKinds") > 0
-            group by 2`,
-      ],
-      [
-        SearchFacetField.People,
-        // An asset counts once per person even with two of their faces in it: the pairs are made
-        // distinct first (a hash, where count(distinct) sorts every face row and spills to disk)
-        sql`select ${SearchFacetField.People}::text as field, m."personGroupId"::text as value,
-            max(nullif(p.name, '')) as label, count(*) as count, ${cover} as cover
-          from (
-            select distinct f."personGroupId", m.id${options.covers ? sql`, m."coverKey"` : sql``}
-            from matched m
-            inner join asset_face f on f."assetId" = m.id and f."deletedAt" is null and f."isVisible" is true
-          ) m
-          inner join person p on p."personGroupId" = m."personGroupId" and p."ownerId" = ${viewer} and not p."isHidden"
-          where ${
-            options.suppressedPersonIds.length > 0
-              ? sql`not (m."personGroupId" = ${anyUuid(options.suppressedPersonIds)})`
-              : sql`true`
-          }
-          group by m."personGroupId"`,
-      ],
-      [
-        SearchFacetField.Tags,
-        // a tag counts the assets tagged with it or with any tag under it, as the tag filter matches;
-        // an asset reaches an ancestor once per tag under it, so the pairs are made distinct first
-        sql`select ${SearchFacetField.Tags}::text as field, t.id::text as value, max(t.value) as label,
-            count(*) as count, ${cover} as cover
-          from (
-            select distinct tc.id_ancestor as "tagId", m.id${options.covers ? sql`, m."coverKey"` : sql``}
-            from matched m
-            inner join tag_asset ta on ta."assetId" = m.id
-            inner join tag_closure tc on tc.id_descendant = ta."tagId"
-          ) m
-          inner join tag t on t.id = m."tagId" and t."userId" = ${viewer}
-          where ${options.suppressedTagIds.length > 0 ? sql`not ${tagIsSuppressed(sql.ref('t.id'), options.suppressedTagIds)}` : sql`true`}
-          group by t.id`,
-      ],
-      [
-        SearchFacetField.Pets,
-        // FL-58: the viewer's confirmed observations of their own pets, exactly as the petIds filter matches
-        sql`select ${SearchFacetField.Pets}::text as field, pet.id::text as value,
-            max(nullif(pet.name, '')) as label, count(distinct m.id) as count, ${cover} as cover
-          from matched m
-          inner join pet_observation po on po."assetId" = m.id and po.state = ${PetObservationState.Confirmed}
-          inner join pet on pet.id = po."petId" and pet."ownerId" = ${viewer} and not pet."isHidden"
-          where ${options.suppressedPetIds.length > 0 ? sql`not (pet.id = ${anyUuid(options.suppressedPetIds)})` : sql`true`}
-          group by pet.id`,
-      ],
-    ];
-
-    const selected = parts.filter(([field]) => wanted.has(field)).map(([, query]) => query);
-    // the total comes from the same matched set in the same statement, so it never needs its own scan
-    const total = sql`select 'total'::text as field, null::text as value, null::text as label, count(*) as count,
-      null::bytea as cover
-      from matched`;
-
-    const matchedSelection = matched
-      .select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isFavorite'])
-      .$if(!!options.covers, (qb) => qb.select(coverKeyExpr.as('coverKey')));
-
-    const { rows } = await sql<{
-      field: SearchFacetField | 'total';
-      value: string;
-      label: string | null;
-      count: string;
-      cover: string | null;
-    }>`
-      with matched as materialized (${matchedSelection})${matchedExifCte},
-      facet_rows as (${sql.join([...selected, total], sql` union all `)}),
-      ranked as (
-        select *, row_number() over (partition by field order by count desc, value asc) as rank
-        from facet_rows
-      )
-      select field, value, label, count, encode(substring(cover from 9), 'hex')::uuid::text as cover
-      from ranked where rank <= ${options.limit} order by field, rank
-    `.execute(this.db);
-    return {
-      total: Number(rows.find((row) => row.field === 'total')?.count ?? 0),
-      rows: rows
-        .filter((row): row is typeof row & { field: SearchFacetField } => row.field !== 'total')
-        .map(({ cover, ...row }) => ({ ...row, count: Number(row.count), coverAssetId: cover })),
-    };
-  }
-
-  /**
-   * What a candidate of `rankSmartSearch` is ranked by: how far it looks from the search (its
-   * `visualDistance`), less bounded bonuses for its own words.
-   */
-  private smartSearchOrder(options: { embedding: string; query?: string }) {
-    const text = options.query?.trim();
-    const fusionText = text ? tokenizeForSearch(text).join(' ') : null;
-    // CLIP cosine distance is the primary signal. When a raw text query is
-    // available, subtract bounded trigram-similarity bonuses from text
-    // sidecars (OCR + description) so text-aware matches surface alongside
-    // visual matches.
-    // <=> returns [0, 2]; (1 - <->>>) returns [0, 1] when the sidecar row
-    // exists, NULL otherwise.
-    // Visual distance minus a capped bonus for a close description match (see
-    // DESCRIPTION_MATCH_MAX_DISTANCE). No description embedding yet means no
-    // bonus.
-    const blendedClipDistance = sql<number>`(
-      candidate."visualDistance"
-      - ${DESCRIPTION_MATCH_MAX_BONUS / DESCRIPTION_MATCH_MAX_DISTANCE} * coalesce(
-          greatest(
-            0,
-            ${DESCRIPTION_MATCH_MAX_DISTANCE}
-              - (select embedding <=> ${options.embedding} from smart_search_description where "assetId" = candidate.id)
-          ),
-          0
-        )
-    )`;
-    const orderExpr = fusionText
-      ? sql<number>`
-        ${blendedClipDistance}
-        - ${OCR_FUSION_WEIGHT} * coalesce(
-            1 - least(
-              f_unaccent((select text from ocr_search where "assetId" = candidate.id)) <->>> f_unaccent(${fusionText}),
-              f_unaccent((select "searchText" from asset_print_back where "frontAssetId" = candidate.id)) <->>> f_unaccent(${fusionText})
-            ),
-            0
-          )
-        - ${DESCRIPTION_FUSION_WEIGHT} * coalesce(
-            1 - (f_unaccent((select description from asset_exif where "assetId" = candidate.id)) <->>> f_unaccent(${fusionText})),
-            0
-          )
-        `
-      : blendedClipDistance;
-    return orderExpr;
   }
 
   private getExifField(
@@ -1784,3 +1302,8 @@ export class SearchRepository {
       .where(field, '!=', '');
   }
 }
+
+export {
+  DESCRIPTION_MATCH_MAX_BONUS,
+  DESCRIPTION_MATCH_MAX_DISTANCE,
+} from 'src/repositories/internal/search-queries.js';

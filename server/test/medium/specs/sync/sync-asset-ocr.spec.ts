@@ -7,482 +7,250 @@ import { SyncTestContext } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const OCR_STREAM = [SyncRequestType.AssetOcrV1];
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
+type OcrRegionInput = {
+  assetId: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  x3: number;
+  y3: number;
+  x4: number;
+  y4: number;
+  boxScore: number;
+  textScore: number;
+  text: string;
+  isVisible: boolean;
+};
+
+let sharedDb: Kysely<DB>;
+
+const completeEvent = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
+
+const buildOcrRegion = (assetId: string, overrides: Partial<OcrRegionInput> = {}): OcrRegionInput => ({
+  assetId,
+  x1: 0.1,
+  y1: 0.2,
+  x2: 0.9,
+  y2: 0.2,
+  x3: 0.9,
+  y3: 0.8,
+  x4: 0.1,
+  y4: 0.8,
+  boxScore: 0.95,
+  textScore: 0.92,
+  text: 'Hello World',
+  isVisible: true,
+  ...overrides,
+});
+
+const ocrUpsertEvent = (region: OcrRegionInput) => ({
+  ack: expect.any(String),
+  type: SyncEntityType.AssetOcrV1,
+  data: {
+    id: expect.any(String),
+    ...region,
+  },
+});
+
+const ocrDeleteEvent = (assetId: string) => ({
+  ack: expect.any(String),
+  type: SyncEntityType.AssetOcrDeleteV1,
+  data: {
+    id: expect.any(String),
+    assetId,
+    deletedAt: expect.any(String),
+  },
+});
+
+const createOcrSyncHarness = async (database: Kysely<DB> = sharedDb) => {
+  const syncCtx = new SyncTestContext(database);
+  const { auth, user, session } = await syncCtx.newSyncAuthUser();
+  const ocrRepo = syncCtx.get(OcrRepository);
+
+  const streamOcr = (viewer: AuthDto = auth) => syncCtx.syncStream(viewer, OCR_STREAM);
+
+  const ackAndVerifyDrained = async (events: Array<{ type: string; ack: string }>, viewer: AuthDto = auth) => {
+    await syncCtx.syncAckAll(viewer, events);
+    await syncCtx.assertSyncIsComplete(viewer, OCR_STREAM);
+  };
+
+  const seedInitialRegion = async (overrides: Partial<OcrRegionInput> = {}) => {
+    const { asset } = await syncCtx.newAsset({ ownerId: user.id });
+    const region = buildOcrRegion(asset.id, overrides);
+    await ocrRepo.upsert(asset.id, [region], region.text);
+    return { asset, region };
+  };
+
+  return { syncCtx, auth, user, session, ocrRepo, streamOcr, ackAndVerifyDrained, seedInitialRegion };
 };
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-describe(SyncEntityType.AssetOcrV1, () => {
-  it('should detect and sync new asset OCR', async () => {
-    const { auth, user, ctx } = await setup();
+describe('Asset OCR sync stream (AssetOcrV1)', () => {
+  it('emits newly persisted OCR boxes and drains after acknowledgement', async () => {
+    const { streamOcr, ackAndVerifyDrained, seedInitialRegion } = await createOcrSyncHarness();
+    const { region } = await seedInitialRegion();
 
-    const ocrRepo = ctx.get(OcrRepository);
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ocrRepo.upsert(
-      asset.id,
-      [
-        {
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-      ],
-      'Hello World',
-    );
+    const events = await streamOcr();
+    expect(events).toEqual([ocrUpsertEvent(region), completeEvent()]);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-        type: 'AssetOcrV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetOcrV1]);
+    await ackAndVerifyDrained(events);
   });
 
-  it('should update asset OCR', async () => {
-    const { auth, user, ctx } = await setup();
+  it('emits delete followed by upsert when OCR data is replaced via upsert', async () => {
+    const { auth, syncCtx, ocrRepo, streamOcr, ackAndVerifyDrained, seedInitialRegion } = await createOcrSyncHarness();
+    const { asset, region: initialRegion } = await seedInitialRegion();
 
-    const ocrRepo = ctx.get(OcrRepository);
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ocrRepo.upsert(
-      asset.id,
-      [
-        {
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-      ],
-      'Hello World',
-    );
+    const initialEvents = await streamOcr();
+    expect(initialEvents).toEqual([ocrUpsertEvent(initialRegion), completeEvent()]);
+    await syncCtx.syncAckAll(auth, initialEvents);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-        type: 'AssetOcrV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const replacedRegion = buildOcrRegion(asset.id, {
+      x1: 0.15,
+      y1: 0.25,
+      x2: 0.85,
+      y2: 0.25,
+      x3: 0.85,
+      y3: 0.75,
+      x4: 0.15,
+      y4: 0.75,
+      boxScore: 0.98,
+      textScore: 0.96,
+      text: 'Updated Text',
+      isVisible: true,
+    });
+    await ocrRepo.upsert(asset.id, [replacedRegion], replacedRegion.text);
 
-    await ctx.syncAckAll(auth, response);
+    const replacementEvents = await streamOcr();
+    expect(replacementEvents).toEqual([ocrDeleteEvent(asset.id), ocrUpsertEvent(replacedRegion), completeEvent()]);
 
-    // Update OCR data (upsert deletes old entries first, then inserts new ones)
-    await ocrRepo.upsert(
-      asset.id,
-      [
-        {
-          assetId: asset.id,
-          x1: 0.15,
-          y1: 0.25,
-          x2: 0.85,
-          y2: 0.25,
-          x3: 0.85,
-          y3: 0.75,
-          x4: 0.15,
-          y4: 0.75,
-          boxScore: 0.98,
-          textScore: 0.96,
-          text: 'Updated Text',
-          isVisible: true,
-        },
-      ],
-      'Updated Text',
-    );
-
-    const updatedResponse = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    // upsert() deletes old entries first, so we expect both delete and upsert events
-    expect(updatedResponse).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          deletedAt: expect.any(String),
-        },
-        type: 'AssetOcrDeleteV1',
-      },
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          x1: 0.15,
-          y1: 0.25,
-          x2: 0.85,
-          y2: 0.25,
-          x3: 0.85,
-          y3: 0.75,
-          x4: 0.15,
-          y4: 0.75,
-          boxScore: 0.98,
-          textScore: 0.96,
-          text: 'Updated Text',
-          isVisible: true,
-        },
-        type: 'AssetOcrV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-
-    await ctx.syncAckAll(auth, updatedResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetOcrV1]);
+    await ackAndVerifyDrained(replacementEvents);
   });
 
-  it('should update asset OCR visibility flag', async () => {
-    const { auth, user, ctx } = await setup();
+  it('emits delete followed by upsert when OCR visibility changes through replacement', async () => {
+    const { auth, syncCtx, ocrRepo, streamOcr, ackAndVerifyDrained, seedInitialRegion } = await createOcrSyncHarness();
+    const { asset, region: initialRegion } = await seedInitialRegion();
 
-    const ocrRepo = ctx.get(OcrRepository);
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ocrRepo.upsert(
-      asset.id,
-      [
-        {
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-      ],
-      'Hello World',
-    );
+    const initialEvents = await streamOcr();
+    expect(initialEvents).toEqual([ocrUpsertEvent(initialRegion), completeEvent()]);
+    await syncCtx.syncAckAll(auth, initialEvents);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-        type: 'AssetOcrV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const hiddenRegion = buildOcrRegion(asset.id, { isVisible: false });
+    await ocrRepo.upsert(asset.id, [hiddenRegion], hiddenRegion.text);
 
-    await ctx.syncAckAll(auth, response);
+    const visibilityEvents = await streamOcr();
+    expect(visibilityEvents).toEqual([ocrDeleteEvent(asset.id), ocrUpsertEvent(hiddenRegion), completeEvent()]);
 
-    await ocrRepo.upsert(
-      asset.id,
-      [
-        {
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: false,
-        },
-      ],
-      'Hello World',
-    );
-
-    const updatedResponse = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    expect(updatedResponse).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          deletedAt: expect.any(String),
-        },
-        type: 'AssetOcrDeleteV1',
-      },
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: false,
-        },
-        type: 'AssetOcrV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-
-    await ctx.syncAckAll(auth, updatedResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetOcrV1]);
+    await ackAndVerifyDrained(visibilityEvents);
   });
 
-  it('should sync in-place OCR visibility toggles (e.g. after an asset edit)', async () => {
-    const { auth, user, ctx } = await setup();
+  it('emits an in-place OCR update when visibility is toggled after an edit', async () => {
+    const { auth, syncCtx, ocrRepo, streamOcr, ackAndVerifyDrained, seedInitialRegion } = await createOcrSyncHarness();
+    const { asset } = await seedInitialRegion();
 
-    const ocrRepo = ctx.get(OcrRepository);
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ocrRepo.upsert(
-      asset.id,
-      [
-        {
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-      ],
-      'Hello World',
-    );
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    const ocrId = (response[0] as { data: { id: string } }).data.id;
-    await ctx.syncAckAll(auth, response);
+    const initialEvents = await streamOcr();
+    const recordId = (initialEvents[0] as { data: { id: string } }).data.id;
+    await syncCtx.syncAckAll(auth, initialEvents);
 
     await ocrRepo.updateOcrVisibilities(
       asset.id,
       [],
-      [factory.assetOcr({ id: ocrId, assetId: asset.id, text: 'Hello World' })],
+      [factory.assetOcr({ id: recordId, assetId: asset.id, text: 'Hello World' })],
     );
 
-    const updatedResponse = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    expect(updatedResponse).toEqual([
+    const updatedEvents = await streamOcr();
+    expect(updatedEvents).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.AssetOcrV1,
         data: expect.objectContaining({
-          id: ocrId,
+          id: recordId,
           assetId: asset.id,
           isVisible: false,
         }),
-        type: 'AssetOcrV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, updatedResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetOcrV1]);
+    await ackAndVerifyDrained(updatedEvents);
   });
 });
 
-describe(SyncEntityType.AssetOcrDeleteV1, () => {
-  it('should delete and sync asset OCR', async () => {
-    const { auth, user, ctx } = await setup();
+describe('Asset OCR deletion stream (AssetOcrDeleteV1)', () => {
+  it('emits an AssetOcrDeleteV1 event when all OCR rows for an asset are cleared', async () => {
+    const { auth, syncCtx, ocrRepo, streamOcr, seedInitialRegion } = await createOcrSyncHarness();
+    const { asset, region } = await seedInitialRegion();
 
-    const ocrRepo = ctx.get(OcrRepository);
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ocrRepo.upsert(
-      asset.id,
-      [
-        {
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-      ],
-      'Hello World',
-    );
+    const initialEvents = await streamOcr();
+    expect(initialEvents).toEqual([ocrUpsertEvent(region), completeEvent()]);
+    await syncCtx.syncAckAll(auth, initialEvents);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetOcrV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          id: expect.any(String),
-          assetId: asset.id,
-          x1: 0.1,
-          y1: 0.2,
-          x2: 0.9,
-          y2: 0.2,
-          x3: 0.9,
-          y3: 0.8,
-          x4: 0.1,
-          y4: 0.8,
-          boxScore: 0.95,
-          textScore: 0.92,
-          text: 'Hello World',
-          isVisible: true,
-        },
-        type: 'AssetOcrV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-
-    await ctx.syncAckAll(auth, response);
-
-    // Delete OCR data
     await ocrRepo.upsert(asset.id, [], '');
 
-    await expect(ctx.syncStream(auth, [SyncRequestType.AssetOcrV1])).resolves.toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          assetId: asset.id,
-          deletedAt: expect.any(String),
-          id: expect.any(String),
-        },
-        type: 'AssetOcrDeleteV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    await expect(streamOcr()).resolves.toEqual([ocrDeleteEvent(asset.id), completeEvent()]);
   });
 });
 
-describe('OCR sync hidden-content boundary', () => {
-  it.each(['nsfw', 'suppression'] as const)('filters %s content in upserts and deletes', async (kind) => {
-    const { auth, user, ctx } = await setup();
-    const { user: other } = await ctx.newUser();
-    const { asset: visible } = await ctx.newAsset({ ownerId: user.id });
-    const { asset: hidden } = await ctx.newAsset({ ownerId: user.id, is_nsfw: true });
-    const { asset: unrelated } = await ctx.newAsset({ ownerId: other.id });
-    for (const asset of [visible, hidden, unrelated]) {
-      await defaultDatabase
-        .insertInto('asset_ocr')
-        .values(factory.assetOcr({ assetId: asset.id }))
+describe('Hidden-content filtering on OCR sync', () => {
+  it.each(['nsfw', 'suppression'] as const)(
+    'withholds %s-restricted OCR upserts and deletions while delivering visible rows',
+    async (restrictionMode) => {
+      const { syncCtx, auth, user, streamOcr } = await createOcrSyncHarness();
+      const { user: peerUser } = await syncCtx.newUser();
+      const { asset: visibleAsset } = await syncCtx.newAsset({ ownerId: user.id });
+      const { asset: nsfwAsset } = await syncCtx.newAsset({ ownerId: user.id, is_nsfw: true });
+      const { asset: peerAsset } = await syncCtx.newAsset({ ownerId: peerUser.id });
+
+      for (const candidate of [visibleAsset, nsfwAsset, peerAsset]) {
+        await sharedDb
+          .insertInto('asset_ocr')
+          .values(factory.assetOcr({ assetId: candidate.id }))
+          .execute();
+      }
+
+      const restrictedAuth: AuthDto =
+        restrictionMode === 'nsfw'
+          ? { ...auth, hideNsfwAssets: true }
+          : {
+              ...auth,
+              hiddenContent: {
+                userId: user.id,
+                includeNsfw: true,
+                tagIds: [],
+                personIds: [],
+                petIds: [],
+                scope: 'owned' as const,
+              },
+            };
+
+      const nonCompleteEvents = async (viewer: AuthDto = restrictedAuth) =>
+        (await streamOcr(viewer)).filter(({ type }) => type !== SyncEntityType.SyncCompleteV1);
+
+      expect(await nonCompleteEvents(auth)).toHaveLength(2);
+      expect(await nonCompleteEvents()).toEqual([
+        expect.objectContaining({
+          type: SyncEntityType.AssetOcrV1,
+          data: expect.objectContaining({ assetId: visibleAsset.id }),
+        }),
+      ]);
+
+      await sharedDb
+        .deleteFrom('asset_ocr')
+        .where('assetId', 'in', [visibleAsset.id, nsfwAsset.id, peerAsset.id])
         .execute();
-    }
-    const restricted =
-      kind === 'nsfw'
-        ? { ...auth, hideNsfwAssets: true }
-        : {
-            ...auth,
-            hiddenContent: {
-              userId: user.id,
-              includeNsfw: true,
-              tagIds: [],
-              personIds: [],
-              petIds: [],
-              scope: 'owned' as const,
-            },
-          };
-    const rows = async (viewer: AuthDto = restricted) =>
-      (await ctx.syncStream(viewer, [SyncRequestType.AssetOcrV1])).filter(
-        ({ type }) => type !== SyncEntityType.SyncCompleteV1,
-      );
-    expect(await rows(auth)).toHaveLength(2);
-    expect(await rows()).toEqual([
-      expect.objectContaining({
-        type: SyncEntityType.AssetOcrV1,
-        data: expect.objectContaining({ assetId: visible.id }),
-      }),
-    ]);
-    await defaultDatabase
-      .deleteFrom('asset_ocr')
-      .where('assetId', 'in', [visible.id, hidden.id, unrelated.id])
-      .execute();
-    expect(await rows(auth)).toHaveLength(2);
-    expect(await rows()).toEqual([
-      expect.objectContaining({
-        type: SyncEntityType.AssetOcrDeleteV1,
-        data: expect.objectContaining({ assetId: visible.id }),
-      }),
-    ]);
-  });
+
+      expect(await nonCompleteEvents(auth)).toHaveLength(2);
+      expect(await nonCompleteEvents()).toEqual([
+        expect.objectContaining({
+          type: SyncEntityType.AssetOcrDeleteV1,
+          data: expect.objectContaining({ assetId: visibleAsset.id }),
+        }),
+      ]);
+    },
+  );
 });

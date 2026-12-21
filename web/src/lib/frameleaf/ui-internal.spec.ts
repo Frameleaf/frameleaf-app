@@ -1,6 +1,5 @@
-import { cleanup, render } from '@testing-library/svelte';
-import CommandPaletteItem from '../../../../packages/ui/dist/components/CommandPalette/CommandPaletteItem.svelte';
 import {
+  CommandPaletteItem,
   asArray,
   cleanClass,
   escapeHtml,
@@ -8,7 +7,8 @@ import {
   highlightHtml,
   isIconLike,
   resolveIcon,
-} from '../../../../packages/ui/dist/utilities/internal.js';
+} from '@frameleaf/ui/internal';
+import { cleanup, render } from '@testing-library/svelte';
 
 afterEach(cleanup);
 

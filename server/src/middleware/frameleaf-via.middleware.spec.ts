@@ -211,17 +211,22 @@ describe('frameleafViaMiddleware (FL-161)', () => {
   );
 
   it('decides every X-Frameleaf-* request header this server names', () => {
-    // sent to other servers (Frameleaf Cloud, the machine learning container, a workflow's address) or in a response,
-    // never read from a request
+    // sent to other servers (Frameleaf Cloud, the machine learning container, a workflow's address),
+    // emitted in responses, or used only as OpenAPI specification extensions — never read from a request
     const sent = new Set([
+      'x-frameleaf-admin-only',
       'x-frameleaf-delivery',
       'x-frameleaf-hdr-histogram',
+      'x-frameleaf-history',
       'x-frameleaf-link-token',
       'x-frameleaf-min-score',
       'x-frameleaf-ml-routing',
       'x-frameleaf-model-download-key',
+      'x-frameleaf-permission',
       'x-frameleaf-promotion-pricing',
+      'x-frameleaf-required',
       'x-frameleaf-signature',
+      'x-frameleaf-state',
       'x-frameleaf-timestamp',
       'x-frameleaf-user-fingerprint',
     ]);

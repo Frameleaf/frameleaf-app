@@ -1,25 +1,26 @@
 import { SyncRequestType } from 'src/enum.js';
 import { SYNC_TYPES_ORDER } from 'src/services/sync.service.js';
 
-describe('types', () => {
-  it('should have all the types in the ordering variable', () => {
-    for (const key in SyncRequestType) {
-      expect(SYNC_TYPES_ORDER.includes(key as SyncRequestType)).toBe(true);
+const positionOf = (requestType: SyncRequestType) => SYNC_TYPES_ORDER.indexOf(requestType);
+
+describe('sync stream request ordering invariants', () => {
+  it('registers every SyncRequestType enum member exactly once in SYNC_TYPES_ORDER', () => {
+    const allRequestTypes = Object.keys(SyncRequestType) as SyncRequestType[];
+
+    for (const requestType of allRequestTypes) {
+      expect(SYNC_TYPES_ORDER).toContain(requestType);
     }
 
-    expect(SYNC_TYPES_ORDER.length).toBe(Object.keys(SyncRequestType).length);
+    expect(SYNC_TYPES_ORDER).toHaveLength(allRequestTypes.length);
   });
 
-  it('should ensure album follows albums assets', () => {
-    const albumIndex = SYNC_TYPES_ORDER.indexOf(SyncRequestType.AlbumsV1);
-    const albumAssetsIndex = SYNC_TYPES_ORDER.indexOf(SyncRequestType.AlbumAssetsV1);
-
-    expect(albumIndex).toBeGreaterThan(albumAssetsIndex);
+  it('orders album metadata after album asset payloads', () => {
+    expect(positionOf(SyncRequestType.AlbumsV1)).toBeGreaterThan(positionOf(SyncRequestType.AlbumAssetsV1));
   });
 
-  it("should send the account's own photos before any stream that is reconciled in full first", () => {
-    const photos = SYNC_TYPES_ORDER.indexOf(SyncRequestType.AssetsV3);
-    for (const type of [
+  it('delivers account assets ahead of streams requiring full reconciliation', () => {
+    const ownAssetsPosition = positionOf(SyncRequestType.AssetsV3);
+    const fullReconciliationStreams: SyncRequestType[] = [
       SyncRequestType.AlbumAssetAccessV1,
       SyncRequestType.PartnerAssetAccessV1,
       SyncRequestType.PinnedCollectionEventsV1,
@@ -29,21 +30,19 @@ describe('types', () => {
       SyncRequestType.SharedSpacePeopleV1,
       SyncRequestType.PetsV1,
       SyncRequestType.PetObservationsV1,
-    ]) {
-      expect(SYNC_TYPES_ORDER.indexOf(type)).toBeGreaterThan(photos);
+    ];
+
+    for (const streamType of fullReconciliationStreams) {
+      expect(positionOf(streamType)).toBeGreaterThan(ownAssetsPosition);
     }
   });
 
-  it('should keep revocations ahead of the album and partner items they remove', () => {
-    expect(SYNC_TYPES_ORDER.indexOf(SyncRequestType.AlbumAssetAccessV1)).toBeLessThan(
-      SYNC_TYPES_ORDER.indexOf(SyncRequestType.AlbumAssetsV1),
-    );
-    expect(SYNC_TYPES_ORDER.indexOf(SyncRequestType.PartnerAssetAccessV1)).toBeLessThan(
-      SYNC_TYPES_ORDER.indexOf(SyncRequestType.PartnerAssetsV1),
-    );
+  it('places access-revocation streams before their corresponding album and partner asset streams', () => {
+    expect(positionOf(SyncRequestType.AlbumAssetAccessV1)).toBeLessThan(positionOf(SyncRequestType.AlbumAssetsV1));
+    expect(positionOf(SyncRequestType.PartnerAssetAccessV1)).toBeLessThan(positionOf(SyncRequestType.PartnerAssetsV1));
   });
 
-  it('should send the per-item trash and tag streams last, after photos and their details', () => {
+  it('places per-item trash states and tag streams at the tail of the sync sequence', () => {
     expect(SYNC_TYPES_ORDER.slice(-3)).toEqual([
       SyncRequestType.AssetTrashStatesV1,
       SyncRequestType.TagsV1,

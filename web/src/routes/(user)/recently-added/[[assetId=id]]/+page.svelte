@@ -1,53 +1,47 @@
 <script lang="ts">
   import LibraryEmptyState from '$lib/components/frameleaf/LibraryEmptyState.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
-  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import { AssetAction } from '$lib/constants';
   import Portal from '$lib/elements/Portal.svelte';
   import { brandedArchiveName } from '$lib/frameleaf/archive-name';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-  import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
+  import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { navigate } from '$lib/utils/navigation';
   import { AssetVisibility, TimeBucketDateType } from '@frameleaf/sdk';
   import { mdiClockOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
-  import type { PageData } from './$types';
+  import type { PageData as RecentPageData } from './$types';
 
-  /**
-   * Recently added (FL-33 cleanup): the Frameleaf library ordered by when items arrived.
-   *
-   * The Frameleaf selection bar replaces the legacy select bar and carries the same actions,
-   * including stacking, Live Photo linking and the refresh jobs.
-   */
-  interface Props {
-    data: PageData;
-  }
+  const { data }: { data: RecentPageData } = $props();
 
-  let { data }: Props = $props();
+  let timeline = $state<TimelineManager>() as TimelineManager;
+  let hideViewer = $state(false);
 
-  let timelineManager = $state<TimelineManager>() as TimelineManager;
-  let viewerInvisible = $state(false);
-  const options = {
+  const queryOptions = {
     visibility: AssetVisibility.Timeline,
     withStacked: true,
     dateType: TimeBucketDateType.Added,
   };
+
+  function openAssetInViewer(item: { id: string }): void {
+    void navigate({ targetRoute: 'current', assetId: item.id });
+  }
 </script>
 
-<UserPageLayout scrollbar={false}>
+<PageShell scrollbar={false}>
   <LibraryView
-    bind:timelineManager
+    bind:timelineManager={timeline}
     title={data.meta.title}
-    {options}
+    options={queryOptions}
     destination={{ kind: 'library' }}
     downloadFileName={brandedArchiveName($t('frameleaf_archive_name_recently_added'))}
     enableRouting
     selectAll="loaded"
-    onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
+    onOpen={openAssetInViewer}
   >
     {#snippet empty()}
-      <!-- FL-1960 (A13): the empty-page pattern's title and line (prototype EmptyState.jsx). -->
       <LibraryEmptyState
         icon={mdiClockOutline}
         title={$t('frameleaf_recently_added_empty_title')}
@@ -59,8 +53,8 @@
       <Portal target="body">
         {#if assetViewerManager.isViewing}
           <TimelineAssetViewer
-            bind:invisible={viewerInvisible}
-            {timelineManager}
+            bind:invisible={hideViewer}
+            timelineManager={timeline}
             removeAction={AssetAction.ARCHIVE}
             withStacked
           />
@@ -68,4 +62,4 @@
       </Portal>
     {/snippet}
   </LibraryView>
-</UserPageLayout>
+</PageShell>

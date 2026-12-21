@@ -7,28 +7,31 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(MemoryController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(MemoryService);
+  const memoryService = mockBaseService(MemoryService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
-    ctx = await controllerSetup(MemoryController, [{ provide: MemoryService, useValue: service }]);
+    ctx = await controllerSetup(MemoryController, [{ provide: MemoryService, useValue: memoryService }]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    memoryService.resetAllMocks();
     ctx.reset();
   });
 
   describe('GET /memories', () => {
-    it('should not require any parameters', async () => {
-      await request(ctx.getHttpServer()).get('/memories').query({});
-      expect(service.search).toHaveBeenCalled();
+    it('delegates search requests without requiring query filters', async () => {
+      await client().get('/memories').query({});
+
+      expect(memoryService.search).toHaveBeenCalled();
     });
   });
 
   describe('POST /memories', () => {
-    it('should validate data when type is on this day', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
+    it('rejects on_this_day memory data missing a year', async () => {
+      const res = await client()
         .post('/memories')
         .send({
           type: 'on_this_day',
@@ -36,10 +39,8 @@ describe(MemoryController.name, () => {
           memoryAt: new Date(2021).toISOString(),
         });
 
-      expect(status).toBe(400);
-      // Memory data is a union of event story, year in review and on this day (FL-62), so zod
-      // reports the miss on `data` and nests each branch; the on-this-day branch still needs a year.
-      expect(body).toEqual({
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
         message: 'Validation failed',
         displayError: errorDto.validationError().displayError,
         errors: [
@@ -59,8 +60,8 @@ describe(MemoryController.name, () => {
       });
     });
 
-    it('should accept showAt and hideAt', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('accepts optional showAt and hideAt schedule bounds', async () => {
+      const res = await client()
         .post('/memories')
         .send({
           type: 'on_this_day',
@@ -70,30 +71,31 @@ describe(MemoryController.name, () => {
           hideAt: new Date(2023).toISOString(),
         });
 
-      expect(status).toBe(201);
+      expect(res.status).toBe(201);
     });
   });
 
-  describe('GET /memories/:id', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get(`/memories/invalid`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
+  describe('GET and PUT /memories/:id', () => {
+    it('rejects non-UUID id on GET /memories/:id', async () => {
+      const res = await client().get('/memories/invalid');
 
-  describe('PUT /memories/:id', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put(`/memories/invalid`).send({ isSaved: true });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-      expect(service.update).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
 
-    it('should require at least one field', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put(`/memories/${factory.uuid()}`).send({});
-      expect(status).toBe(400);
-      expect(body).toEqual(
+    it('rejects non-UUID id on PUT /memories/:id', async () => {
+      const res = await client().put('/memories/invalid').send({ isSaved: true });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(memoryService.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty update payload with no editable fields', async () => {
+      const res = await client().put(`/memories/${factory.uuid()}`).send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         errorDto.validationError([
           {
             path: [],
@@ -103,64 +105,47 @@ describe(MemoryController.name, () => {
         ]),
       );
     });
+
+    it.each([
+      { label: 'whitespace-only title', payload: { title: ' '.repeat(3) } },
+      { label: 'non-UUID assetOrder entry', payload: { assetOrder: ['nope'] } },
+    ])('rejects curation update with $label', async ({ payload }) => {
+      const res = await client().put(`/memories/${factory.uuid()}`).send(payload);
+
+      expect(res.status).toBe(400);
+    });
   });
 
-  describe('PUT /memories/:id/assets', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put(`/memories/invalid/assets`).send({ ids: [] });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+  describe('memory asset membership routes', () => {
+    it.each([
+      { method: 'put' as const, path: '/memories/invalid/assets', payload: { ids: [] } },
+      { method: 'delete' as const, path: '/memories/invalid/assets', payload: undefined },
+    ])('rejects non-UUID memory id on $method $path', async ({ method, path, payload }) => {
+      const req = client()[method](path);
+      const res = payload ? await req.send(payload) : await req;
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
 
-    it('should require a valid asset id', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/memories/${factory.uuid()}/assets`)
+    it.each(['put', 'delete'] as const)('rejects non-UUID asset id on %s /memories/:id/assets', async (method) => {
+      const res = await client()
+        [method](`/memories/${factory.uuid()}/assets`)
         .send({ ids: ['invalid'] });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
     });
   });
 
-  describe('DELETE /memories/:id/assets', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).delete(`/memories/invalid/assets`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
+  describe('POST /memories/show-less', () => {
+    it.each([
+      { label: 'unsupported suppression kind', payload: { kind: 'album', value: 'x' } },
+      { label: 'empty suppression value', payload: { kind: 'date', value: '' } },
+    ])('rejects show-less payload with $label', async ({ payload }) => {
+      const res = await client().post('/memories/show-less').send(payload);
 
-    it('should require a valid asset id', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .delete(`/memories/${factory.uuid()}/assets`)
-        .send({ ids: ['invalid'] });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
-    });
-  });
-
-  describe('POST /memories/show-less (FL-62)', () => {
-    it('should require a known kind and a value', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .post('/memories/show-less')
-        .send({ kind: 'album', value: 'x' });
-      expect(status).toBe(400);
-
-      const empty = await request(ctx.getHttpServer()).post('/memories/show-less').send({ kind: 'date', value: '' });
-      expect(empty.status).toBe(400);
-    });
-  });
-
-  describe('PUT /memories/:id curation (FL-62)', () => {
-    it('should refuse an empty title and an item order with an invalid id', async () => {
-      const id = factory.uuid();
-      const title = await request(ctx.getHttpServer())
-        .put(`/memories/${id}`)
-        .send({ title: ' '.repeat(3) });
-      expect(title.status).toBe(400);
-
-      const order = await request(ctx.getHttpServer())
-        .put(`/memories/${id}`)
-        .send({ assetOrder: ['nope'] });
-      expect(order.status).toBe(400);
+      expect(res.status).toBe(400);
     });
   });
 });

@@ -1,14 +1,18 @@
 import { NotificationLevel, NotificationType } from 'src/enum.js';
 
-export const notificationStub = {
-  albumEvent: {
+function createAlbumInviteNotification() {
+  return {
     id: 'notification-album-event',
     type: NotificationType.AlbumInvite,
-    description: 'You have been invited to a shared album',
-    title: 'Album Invitation',
-    createdAt: new Date('2024-01-01'),
-    data: { albumId: 'album-id' },
     level: NotificationLevel.Success,
+    title: 'Album Invitation',
+    description: 'You have been invited to a shared album',
+    data: { albumId: 'album-id' },
+    createdAt: new Date('2024-01-01'),
     readAt: null,
-  },
+  };
+}
+
+export const notificationStub = {
+  albumEvent: createAlbumInviteNotification(),
 };

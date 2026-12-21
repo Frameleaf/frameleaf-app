@@ -9,7 +9,6 @@ import { ICloudConnection, ICloudResource, ICloudSyncRepository } from 'src/repo
 import { ICloudTransportRepository, bundledICloudDirectory } from 'src/repositories/icloud-transport.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { getDiskUsageBigInt } from 'src/utils/disk-usage.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { isWithinDirectory } from 'src/utils/icloud-sync.js';
 
 /**
@@ -42,7 +41,7 @@ export class ICloudStagingService {
    * hour. A disk that really is full is then read at most twice a minute.
    */
   private async fits(directory: string, bytes: number): Promise<boolean> {
-    const watermark = BigInt(readAliasedEnv('FRAMELEAF_ICLOUD_FREE_SPACE_BYTES') ?? 1024 ** 3);
+    const watermark = BigInt(process.env.FRAMELEAF_ICLOUD_FREE_SPACE_BYTES || 1024 ** 3);
     const need = BigInt(bytes) + watermark;
     for (const reread of [false, true]) {
       const last = this.space;
@@ -75,7 +74,7 @@ export class ICloudStagingService {
   }
 
   async root(): Promise<string> {
-    const configured = readAliasedEnv('FRAMELEAF_ICLOUD_STAGING_PATH');
+    const configured = process.env.FRAMELEAF_ICLOUD_STAGING_PATH || undefined;
     const mediaLocation = StorageCore.getMediaLocation();
     const key = `${configured ?? ''}\0${mediaLocation}`;
     const cached = this.verifiedRoot;

@@ -1,4 +1,5 @@
-name: Test
+# Frameleaf 1.4.0 continuous integration and release-qualification workflow.
+name: Test # Frameleaf CI workflow
 'on':
   workflow_dispatch:
     inputs:
@@ -7,41 +8,33 @@ name: Test
         required: false
         default: false
         type: boolean
-  pull_request:
-    branches:
-      - main
+  pull_request: { branches: [main] }
   # Main is tested when someone starts a run (a release does), not per push and not on a timer: the hourly run
   # took every runner for hours and held up releases.
 # FL-1733: a dispatch is a release candidate for the exact commit it started on. It has its own group, so a
 # later change to main cannot cancel it.
-concurrency:
+concurrency: # per-ref PR cancellation and per-SHA candidate isolation
   group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('candidate-{0}', github.sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
-permissions:
-  contents: read
-jobs:
+permissions: { contents: read }
+jobs: # Frameleaf CI jobs
   development-validation:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.development_validation == true || inputs.development_validation == 'true') && github.repository == 'Frameleaf/frameleaf-app' }}
     uses: ./.github/workflows/development-validation.yml
-    permissions:
-      contents: read
+    permissions: { contents: read }
   # FL-1764: the first job. It decides which suites this run needs (scripts/ci-plan.mjs).
   plan:
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
+    permissions: { contents: read, actions: read }
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
       app: ${{ steps.plan.outputs.app }}
-    steps:
-      - name: Checkout code
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
+          { persist-credentials: false, fetch-depth: 0, filter: 'blob:none' }
       - name: Choose the suites this run needs
         id: plan
         env:
@@ -53,36 +46,31 @@ jobs:
   cloud-consumer-tests:
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
-    permissions:
-      contents: read
-      packages: read
+    permissions: { contents: read, packages: read }
     uses: ./.github/workflows/frameleaf-cloud-consumers.yml
     secrets:
       PACKAGES_READ_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
-  script-unit-tests:
-    name: Scripts unit tests
+  script-unit-tests: # workspace script and workflow contract tests
+    name: Scripts unit tests # required job
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.checks == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          # The style token check diffs the pull request against its base (the merge's first parent).
-          fetch-depth: 2
-      - name: Setup Mise
+        # Fetch two commits so the style-token check can diff against the merge parent.
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
       - name: Install script test dependencies
         run: pnpm --filter @frameleaf/scripts --filter 'frameleaf...' --filter 'frameleaf-e2e...' install --frozen-lockfile
-      - name: Run unit tests
+      - name: Execute workspace script unit tests
         run: pnpm --filter @frameleaf/scripts test
       - name: Validate Frameleaf workflow contracts
         run: node --test scripts/frameleaf-workflows.test.mjs scripts/frameleaf-development-workflow.test.mjs scripts/frameleaf-cloud-consumer-workflow.test.mjs
@@ -144,13 +132,12 @@ jobs:
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     env:
       NODE_OPTIONS: --max-old-space-size=6144
-    strategy:
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         lane:
           [
             format-types,
@@ -162,14 +149,13 @@ jobs:
             unit-3,
             runtime,
           ]
-    steps:
-      - name: Checkout code
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
@@ -230,114 +216,101 @@ jobs:
       - plan
       - server-unit-lanes
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     if: ${{ always() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
-    steps:
+    steps: # job steps
       - name: Verify every server lane succeeded
         env:
           RESULT: ${{ needs.server-unit-lanes.result }}
         run: test "$RESULT" = success
     timeout-minutes: 5
-  cli-unit-tests:
-    name: Unit Test CLI
+  cli-unit-tests: # Linux CLI unit tests
+    name: Unit Test CLI # required check
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ./packages/cli
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    defaults: { run: { working-directory: './packages/cli' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Run ci-unit
-        run: mise run ci-unit
+      - name: Execute ci-unit suite
+        run: mise run ci-unit # package ci-unit task
     timeout-minutes: 60
-  cli-unit-tests-win:
-    name: Unit Test CLI (Windows)
+  cli-unit-tests-win: # Windows CLI unit tests
+    name: Unit Test CLI (Windows) # GitHub-hosted lane
     # Forgejo has no Windows runner; the release gate drops this lane there (FL-1678).
     if: ${{ github.server_url == 'https://github.com' && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) }}
     runs-on: windows-latest
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ./packages/cli
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    defaults: { run: { working-directory: './packages/cli' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Run setup @frameleaf/sdk
-        run: mise run //:sdk:install && mise run //:sdk:build
-      - name: Run pnpm install
-        run: pnpm install --frozen-lockfile
-      - name: Run tsc
-        run: pnpm check
-        if: ${{ !cancelled() }}
-      - name: Run unit tests & coverage
-        run: pnpm test
-        if: ${{ !cancelled() }}
+      - name: Build @frameleaf/sdk dependency
+        run: mise run //:sdk:install && mise run //:sdk:build # SDK build
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile # frozen lockfile
+      - name: Run TypeScript type check
+        run: pnpm run check
+        if: ${{ !cancelled() }} # execute unless cancelled
+      - name: Execute CLI unit tests
+        run: pnpm run test
+        if: ${{ !cancelled() }} # execute unless cancelled
     timeout-minutes: 60
   web-lint-shards:
     name: Lint Web Half
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     # FL-1442: the type-aware lint of the whole web app runs out of memory late in the run
     # (ERR_WORKER_OUT_OF_MEMORY), so it is split in two jobs of about 1,200 files each: the components,
     # and everything else. Each job also keeps FL-1441's larger heap (6 GB per worker, two workers).
-    strategy:
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         half: [components, rest]
     env:
       NODE_OPTIONS: --max-old-space-size=6144
       HALF: ${{ matrix.half }}
-    defaults:
-      run:
-        working-directory: ./web
-    steps:
-      - name: Checkout code
+    defaults: { run: { working-directory: './web' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Run setup @frameleaf/sdk
-        run: mise run //:sdk:install && mise run //:sdk:build
-      - name: Run pnpm install
-        run: pnpm install --frozen-lockfile
-      - name: Run linter
+      - name: Build @frameleaf/sdk dependency
+        run: mise run //:sdk:install && mise run //:sdk:build # SDK build
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile # frozen lockfile
+      - name: Run linter # primary web lint gate
         run: |
           . ../scripts/web-lint-half.sh
           pnpm exec eslint "$@" --max-warnings 0 --concurrency 2
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() }} # execute unless cancelled
       - name: Capture automatic lint fixes
         if: failure()
         run: |
@@ -359,10 +332,9 @@ jobs:
       - plan
       - web-lint-shards
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     if: ${{ always() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
-    steps:
+    steps: # job steps
       - name: Verify both web lint halves succeeded
         env:
           RESULT: ${{ needs.web-lint-shards.result }}
@@ -376,28 +348,24 @@ jobs:
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    strategy:
+    permissions: { contents: read }
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         lane:
           - format-build
           - check
           - unit-1
           - unit-2
           - unit-3
-    defaults:
-      run:
-        working-directory: ./web
-    steps:
-      - name: Checkout code
+    defaults: { run: { working-directory: './web' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
@@ -449,87 +417,79 @@ jobs:
       - plan
       - web-unit-lanes
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     if: ${{ always() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
-    steps:
+    steps: # job steps
       - name: Verify every web lane succeeded
         env:
           RESULT: ${{ needs.web-unit-lanes.result }}
         run: test "$RESULT" = success
     timeout-minutes: 5
-  i18n-tests:
-    name: Test i18n
+  i18n-tests: # localization catalogue formatting
+    name: Test i18n # i18n check
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Install dependencies
-        run: pnpm -w install --frozen-lockfile
-      - name: Format
-        run: pnpm format:fix
-      - name: Find file changes
+      - name: Install root formatter dependencies
+        run: pnpm --workspace-root install --frozen-lockfile
+      - name: Reformat localization catalogues
+        run: pnpm run format:fix
+      - id: check-i18n-diff
+        name: Detect localization formatting drift
         uses: tj-actions/verify-changed-files@a1c6acee9df209257a246f2cc6ae8cb6581c1edf
-        id: verify-changed-files
-        with:
-          files: |
-            i18n/**
-      - name: Verify files have not changed
-        if: steps.verify-changed-files.outputs.files_changed == 'true'
+        with: { files: 'i18n/**' }
+      - name: Fail if localization catalogues drifted
+        if: steps.check-i18n-diff.outputs.files_changed == 'true'
         env:
-          CHANGED_FILES: ${{ steps.verify-changed-files.outputs.changed_files }}
-        run: |
-          echo "ERROR: i18n files not up to date!"
-          echo "Changed files: ${CHANGED_FILES}"
-          exit 1
+          {
+            DRIFTED_FILES: '${{ steps.check-i18n-diff.outputs.changed_files }}',
+          }
+        run: |-
+          printf '::error::Localization catalogues require formatting: %s\n' "$DRIFTED_FILES"
+          exit 1 # fail on drift
     timeout-minutes: 60
-  e2e-tests-lint:
-    name: End-to-End Lint
+  e2e-tests-lint: # E2E lint and UI fixture checks
+    name: End-to-End Lint # E2E lint check
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ./e2e
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    defaults: { run: { working-directory: './e2e' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Run ci-unit
-        run: mise run ci-unit
-        if: ${{ !cancelled() }}
+      - name: Execute ci-unit suite
+        run: mise run ci-unit # package ci-unit task
+        if: ${{ !cancelled() }} # execute unless cancelled
       # The UI fixture specs import web code that extends the SvelteKit-generated tsconfig
       # ($app/tsconfig), so the web workspace needs installing and syncing first (FL-449).
       - name: Setup web for the UI fixture specs
         run: pnpm install --frozen-lockfile && pnpm exec svelte-kit sync
         working-directory: ./web
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() }} # execute unless cancelled
       - name: Run UI fixture specs
         run: pnpm test:ui-fixtures
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() }} # execute unless cancelled
       - name: Capture automatic E2E formatting fixes
         if: failure()
         run: |
@@ -562,9 +522,8 @@ jobs:
       - sql-schema-up-to-date
     if: ${{ !cancelled() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.checks == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
+    permissions: { contents: read }
+    steps: # job steps
       - name: Verify the fast checks passed
         env:
           RESULTS: ${{ toJSON(needs) }}
@@ -586,17 +545,12 @@ jobs:
     name: Medium Test Image
     if: ${{ !cancelled() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.gate.result == 'success' && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: read
-    defaults:
-      run:
-        working-directory: ./server
-    steps:
-      - name: Checkout code
+    permissions: { contents: read, packages: read }
+    defaults: { run: { working-directory: './server' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Configure public Docker Hub mirror
         working-directory: .
         run: bash scripts/configure-dockerhub-mirror.sh
@@ -616,7 +570,7 @@ jobs:
           password: ${{ github.event_name != 'pull_request' && secrets.GH_PUBLISH_TOKEN || github.token }}
       - name: Build medium native runner
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
+        with: # medium-test target
           context: .
           file: server/Dockerfile
           target: medium-test
@@ -652,21 +606,16 @@ jobs:
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) }}
     needs: server-medium-image
     runs-on: ubuntu-24.04
-    strategy:
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         shard: [1, 2, 3, 4, 5, 6]
-    permissions:
-      contents: read
-      packages: read
-    defaults:
-      run:
-        working-directory: ./server
-    steps:
-      - name: Checkout code
+    permissions: { contents: read, packages: read }
+    defaults: { run: { working-directory: './server' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Retrieve frozen media fixtures
         working-directory: .
         run: bash scripts/checkout-test-assets.sh
@@ -682,7 +631,7 @@ jobs:
         working-directory: .
         run: docker load -i "$RUNNER_TEMP/medium-image/medium.tar"
       - name: Run all medium tests in the native runner
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() }} # execute unless cancelled
         working-directory: .
         env:
           MEDIUM_CONTAINER: frameleaf-medium-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
@@ -724,21 +673,16 @@ jobs:
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) }}
     needs: server-medium-image
     runs-on: ubuntu-24.04
-    strategy:
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         shard: [1, 2, 3, 4, 5, 6]
-    permissions:
-      contents: read
-      packages: read
-    defaults:
-      run:
-        working-directory: ./server
-    steps:
-      - name: Checkout code
+    permissions: { contents: read, packages: read }
+    defaults: { run: { working-directory: './server' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Retrieve frozen media fixtures
         working-directory: .
         run: bash scripts/checkout-test-assets.sh
@@ -754,7 +698,7 @@ jobs:
         working-directory: .
         run: docker load -i "$RUNNER_TEMP/medium-image/medium.tar"
       - name: Run the medium scale suite in the native runner
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() }} # execute unless cancelled
         working-directory: .
         env:
           MEDIUM_CONTAINER: frameleaf-medium-scale-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
@@ -850,10 +794,9 @@ jobs:
       - gate
       - server-medium-core-tests
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     if: ${{ always() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.gate.result == 'success' && needs.plan.outputs.app == 'true' }}
-    steps:
+    steps: # job steps
       - name: Verify every medium shard succeeded
         env:
           RESULT: ${{ needs.server-medium-core-tests.result }}
@@ -866,10 +809,9 @@ jobs:
       - gate
       - server-medium-scale-tests
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     if: ${{ always() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.gate.result == 'success' && needs.plan.outputs.app == 'true' }}
-    steps:
+    steps: # job steps
       - name: Verify every medium shard succeeded
         env:
           RESULT: ${{ needs.server-medium-scale-tests.result }}
@@ -881,12 +823,11 @@ jobs:
     name: End-to-End Scope
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: { contents: read }
     outputs:
       arm-exclude: ${{ steps.scope.outputs.arm-exclude }}
       server-exclude: ${{ steps.scope.outputs.server-exclude }}
-    steps:
+    steps: # job steps
       - name: Choose the end-to-end architectures
         id: scope
         env:
@@ -914,22 +855,19 @@ jobs:
       FRAMELEAF_CI_POSTGRES_IMAGE: docker.io/library/postgres@sha256:4c736732289da844c2ab892451adc1a6e376e7d0ac54ca9571a2e1cfd14176a1
     name: End-to-End Image
     if: ${{ !cancelled() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.gate.result == 'success' && needs.plan.outputs.app == 'true' }}
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-      packages: read
-    strategy:
+    runs-on: '${{ matrix.runner }}' # architecture runner
+    permissions: { contents: read, packages: read }
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         runner:
           - ubuntu-24.04
           - ubuntu-24.04-arm
         exclude: ${{ fromJSON(needs.e2e-scope.outputs.arm-exclude) }}
-    steps:
-      - name: Checkout code
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Configure public Docker Hub mirror
         run: bash scripts/configure-dockerhub-mirror.sh
       - name: Login to owned GHCR namespace for the build cache
@@ -960,24 +898,20 @@ jobs:
           retention-days: 2
           compression-level: 1
     timeout-minutes: 120
-  e2e-tests-server-cli:
+  e2e-tests-server-cli: # server and CLI end-to-end matrix
     env:
       FRAMELEAF_CI_NODE_IMAGE: mirror.gcr.io/library/node@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf
       FRAMELEAF_CI_STUDIO_NODE_IMAGE: mirror.gcr.io/library/node@sha256:2bd396628eceb5c999a6e43731fab69d5fb98b94ba9d9d90b5f64575c5178765
       FRAMELEAF_CI_POSTGRES_IMAGE: docker.io/library/postgres@sha256:4c736732289da844c2ab892451adc1a6e376e7d0ac54ca9571a2e1cfd14176a1
-    name: End-to-End Tests (Server & CLI)
+    name: End-to-End Tests (Server & CLI) # E2E server matrix
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) }}
     needs: [e2e-scope, e2e-image]
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-      packages: read
-    defaults:
-      run:
-        working-directory: ./e2e
-    strategy:
+    runs-on: '${{ matrix.runner }}' # architecture runner
+    permissions: { contents: read, packages: read }
+    defaults: { run: { working-directory: './e2e' } }
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         runner:
           - ubuntu-24.04
           - ubuntu-24.04-arm
@@ -994,11 +928,10 @@ jobs:
             accounting,
           ]
         exclude: ${{ fromJSON(needs.e2e-scope.outputs.server-exclude) }}
-    steps:
-      - name: Checkout code
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Retrieve frozen media fixtures
         if: ${{ !cancelled() && (startsWith(matrix.suite, 'api-') || matrix.suite == 'maintenance' || matrix.suite == 'accounting' || matrix.suite == 'cloud') }}
         working-directory: .
@@ -1007,21 +940,21 @@ jobs:
         if: ${{ !cancelled() && matrix.suite == 'transport' }}
         working-directory: .
         run: mkdir -p e2e/test-assets
-      - name: Setup pnpm
+      - name: Configure pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
-      - name: Setup Node
+      - name: Configure Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
+        with: # pinned Node runtime
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: '**/pnpm-lock.yaml'
-      - name: Setup packages
+      - name: Install and build workspace packages
         run:
           pnpm --filter @frameleaf/sdk --filter @frameleaf/cli --filter @frameleaf/plugin-sdk install --frozen-lockfile && pnpm
           --filter @frameleaf/sdk --filter @frameleaf/cli --filter @frameleaf/plugin-sdk build
-      - name: Install dependencies
+      - name: Install dependencies # E2E + server closure
         run: pnpm --filter 'frameleaf-e2e...' --filter 'frameleaf...' install --frozen-lockfile
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() }} # execute unless cancelled
       - name: Configure public Docker Hub mirror
         working-directory: .
         run: bash scripts/configure-dockerhub-mirror.sh
@@ -1042,8 +975,8 @@ jobs:
       - name: Load the server image
         id: load-image
         run: docker load -i "$RUNNER_TEMP/e2e-image/server.tar"
-      - name: Start Docker Compose
-        id: docker
+      - id: docker # E2E Compose stack
+        name: Start Docker Compose
         run: docker compose up -d --no-build --renew-anon-volumes --force-recreate --remove-orphans --wait --wait-timeout 300
         if: ${{ !cancelled() && (startsWith(matrix.suite, 'api-') || matrix.suite == 'maintenance') }}
       - name: Wait for Frameleaf server readiness
@@ -1107,10 +1040,12 @@ jobs:
               sudo rmdir "$trace_instance" || true
             fi
           fi
-      - name: Run e2e tests (api & cli)
+      - name: Run e2e tests (api & cli) # sharded API & CLI suite
         env:
-          VITEST_DISABLE_DOCKER_SETUP: true
-          API_SHARD: ${{ matrix.suite }}
+          {
+            VITEST_DISABLE_DOCKER_SETUP: true,
+            API_SHARD: '${{ matrix.suite }}',
+          }
         run: pnpm test --shard="${API_SHARD#api-}/4"
         if: ${{ !cancelled() && steps.server-ready.outcome == 'success' && startsWith(matrix.suite, 'api-') }}
       - name: Capture server diagnostics after API tests
@@ -1136,10 +1071,9 @@ jobs:
             done < <(docker compose ps --all --quiet)
             docker compose logs --no-color --timestamps || true
           } > docker-diagnostics-after-api-tests.txt 2>&1
-      - name: Run e2e tests (maintenance)
-        env:
-          VITEST_DISABLE_DOCKER_SETUP: true
-        run: pnpm test:maintenance
+      - name: Run e2e tests (maintenance) # maintenance suite
+        env: { VITEST_DISABLE_DOCKER_SETUP: true }
+        run: pnpm test:maintenance # maintenance vitest run
         if: ${{ !cancelled() && steps.server-ready.outcome == 'success' && matrix.suite == 'maintenance' }}
       # The next fixture recreates these containers, so retain maintenance restart failures first.
       - name: Capture server diagnostics after maintenance tests
@@ -1261,10 +1195,10 @@ jobs:
       - name: Run e2e tests (Frameleaf Cloud consent)
         run: pnpm test:cloud
         if: ${{ !cancelled() && steps.cloud-fixture.outcome == 'success' && matrix.suite == 'cloud' }}
-      - name: Capture Docker logs
+      - name: Capture Docker logs # cloud fixture logs
         if: ${{ always() && matrix.suite == 'cloud' }}
+        working-directory: './e2e'
         run: docker compose -f docker-compose.yml -f docker-compose.frameleaf-cloud-fixture.yml logs --no-color > docker-compose-logs.txt
-        working-directory: ./e2e
       # Accounting owns a fresh stack, separate from the consent lane.
       - name: Start the description accounting fixture
         id: cloud-accounting-fixture
@@ -1297,10 +1231,10 @@ jobs:
       - name: Capture sub-path Docker logs
         if: ${{ always() && matrix.suite == 'accounting' }}
         run: docker compose -f docker-compose.yml -f docker-compose.base-path.yml logs --no-color > docker-base-path-logs.txt
-      - name: Archive Docker logs
+      - name: Archive Docker logs # retain server/fixture logs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
+        if: always() # collect even on failure
+        with: # diagnostic log bundle
           name: e2e-server-docker-logs-${{ matrix.runner }}-${{ matrix.suite }}
           path: |
             e2e/docker-compose-logs.txt
@@ -1314,24 +1248,20 @@ jobs:
             e2e/docker-base-path-logs.txt
     # The server image compiles its own media libraries (FL-191), which lengthens the Compose build.
     timeout-minutes: 120
-  e2e-tests-web:
+  e2e-tests-web: # browser Playwright end-to-end matrix
     env:
       FRAMELEAF_CI_NODE_IMAGE: mirror.gcr.io/library/node@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf
       FRAMELEAF_CI_STUDIO_NODE_IMAGE: mirror.gcr.io/library/node@sha256:2bd396628eceb5c999a6e43731fab69d5fb98b94ba9d9d90b5f64575c5178765
       FRAMELEAF_CI_POSTGRES_IMAGE: docker.io/library/postgres@sha256:4c736732289da844c2ab892451adc1a6e376e7d0ac54ca9571a2e1cfd14176a1
-    name: End-to-End Tests (Web)
+    name: End-to-End Tests (Web) # E2E browser matrix
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) }}
     needs: [e2e-scope, e2e-image]
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-      packages: read
-    defaults:
-      run:
-        working-directory: ./e2e
-    strategy:
+    runs-on: '${{ matrix.runner }}' # architecture runner
+    permissions: { contents: read, packages: read }
+    defaults: { run: { working-directory: './e2e' } }
+    strategy: # parallel matrix execution
       fail-fast: false
-      matrix:
+      matrix: # lane axes
         runner:
           - ubuntu-24.04
           - ubuntu-24.04-arm
@@ -1340,34 +1270,33 @@ jobs:
         # FL-1148: the ui project is split by file into ui-1 and ui-2 (see PLAYWRIGHT_UI_SHARD in e2e/playwright.config.ts).
         shard: [1, 2, 3, ui-1, ui-2, maintenance, icloud]
         exclude: ${{ fromJSON(needs.e2e-scope.outputs.arm-exclude) }}
-    steps:
-      - name: Checkout code
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Retrieve frozen media fixtures
         working-directory: .
         run: bash scripts/checkout-test-assets.sh
-      - name: Setup pnpm
+      - name: Configure pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
-      - name: Setup Node
+      - name: Configure Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
+        with: # pinned Node runtime
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: '**/pnpm-lock.yaml'
       - name: Run setup @frameleaf/sdk
         run: pnpm --filter @frameleaf/sdk install --frozen-lockfile && pnpm --filter @frameleaf/sdk build
-        if: ${{ !cancelled() }}
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-        if: ${{ !cancelled() }}
-      - name: Install Playwright Browsers
+        if: ${{ !cancelled() }} # execute unless cancelled
+      - name: Install E2E dependencies
+        run: pnpm install --frozen-lockfile # frozen lockfile
+        if: ${{ !cancelled() }} # execute unless cancelled
+      - name: Install Playwright Browsers # Chromium shell only
         # FL-1148: no --with-deps. Both runner images already carry Chromium's libraries, so it only
         # added CJK/X fonts from the Azure apt mirror, which stalled 5-10 minutes on about one job in ten.
         # No spec compares screenshots, and the launch check below fails fast if a library goes missing.
         run: pnpm exec playwright install chromium --only-shell
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() }} # execute unless cancelled
       - name: Verify Playwright browser launch
         timeout-minutes: 1
         run: |
@@ -1396,56 +1325,63 @@ jobs:
       - name: Load the server image
         id: load-image
         run: docker load -i "$RUNNER_TEMP/e2e-image/server.tar"
-      - name: Docker build
-        id: docker
+      - id: docker # E2E web stack
+        name: Docker build
         run: docker compose -f docker-compose.yml -f docker-compose.ml-fixture.yml up -d --no-build --renew-anon-volumes --force-recreate --remove-orphans --wait --wait-timeout 300
         if: ${{ !cancelled() && matrix.shard != 'icloud' }}
-      - name: Run e2e tests (web)
-        env:
-          PLAYWRIGHT_DISABLE_WEBSERVER: true
-          FL144_ML_FIXTURE: 'true'
+      - name: Run e2e tests (web) # Playwright web shard
+        env: { PLAYWRIGHT_DISABLE_WEBSERVER: true, FL144_ML_FIXTURE: 'true' }
         run: pnpm test:web --shard=${{ matrix.shard }}/3
         if: ${{ !cancelled() && steps.docker.outcome == 'success' && (matrix.shard == 1 || matrix.shard == 2 || matrix.shard == 3) }}
-      - name: Archive e2e test (web) results
+      - name: Archive e2e test (web) results # Playwright report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ (success() || failure()) && (matrix.shard == 1 || matrix.shard == 2 || matrix.shard == 3) }}
         with:
-          name: e2e-web-test-results-${{ matrix.runner }}-${{ matrix.shard }}
-          path: e2e/playwright-report/
-      - name: Run ui tests (web)
+          {
+            name: 'e2e-web-test-results-${{ matrix.runner }}-${{ matrix.shard }}',
+            path: 'e2e/playwright-report/',
+          }
+      - name: Run ui tests (web) # Playwright UI shard
         env:
-          PLAYWRIGHT_DISABLE_WEBSERVER: true
-          PLAYWRIGHT_UI_SHARD: ${{ matrix.shard }}
+          {
+            PLAYWRIGHT_DISABLE_WEBSERVER: true,
+            PLAYWRIGHT_UI_SHARD: '${{ matrix.shard }}',
+          }
         # Split by file, not with --shard: test-level sharding previously grouped the heavy timeline cases and timed out.
         run: pnpm test:web:ui
         if: ${{ !cancelled() && steps.docker.outcome == 'success' && startsWith(matrix.shard, 'ui-') }}
-      - name: Archive ui test (web) results
+      - name: Archive ui test (web) results # Playwright UI report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ (success() || failure()) && startsWith(matrix.shard, 'ui-') }}
         with:
-          name: e2e-ui-test-results-${{ matrix.runner }}-${{ matrix.shard }}
-          path: e2e/playwright-report/
-      - name: Run maintenance tests
-        env:
-          PLAYWRIGHT_DISABLE_WEBSERVER: true
-        run: pnpm test:web:maintenance
+          {
+            name: 'e2e-ui-test-results-${{ matrix.runner }}-${{ matrix.shard }}',
+            path: 'e2e/playwright-report/',
+          }
+      - name: Run maintenance tests # Playwright maintenance suite
+        env: { PLAYWRIGHT_DISABLE_WEBSERVER: true }
+        run: pnpm test:web:maintenance # maintenance web run
         if: ${{ !cancelled() && steps.docker.outcome == 'success' && matrix.shard == 'maintenance' }}
-      - name: Archive maintenance tests (web) results
+      - name: Archive maintenance tests (web) results # maintenance report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ (success() || failure()) && matrix.shard == 'maintenance' }}
         with:
-          name: e2e-maintenance-isolated-test-results-${{ matrix.runner }}-${{ matrix.shard }}
-          path: e2e/playwright-report/
-      - name: Capture Docker logs
-        if: always()
-        run: docker compose logs --no-color > docker-compose-logs.txt
-        working-directory: ./e2e
-      - name: Archive Docker logs
+          {
+            name: 'e2e-maintenance-isolated-test-results-${{ matrix.runner }}-${{ matrix.shard }}',
+            path: 'e2e/playwright-report/',
+          }
+      - name: Capture web E2E Docker logs
+        if: always() # collect even on failure
+        working-directory: './e2e'
+        run: docker compose logs --no-color > docker-compose-logs.txt # dump stack logs
+      - name: Archive web E2E Docker logs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() # retain web logs
         with:
-          name: e2e-web-docker-logs-${{ matrix.runner }}-${{ matrix.shard }}
-          path: e2e/docker-compose-logs.txt
+          {
+            name: 'e2e-web-docker-logs-${{ matrix.runner }}-${{ matrix.shard }}',
+            path: 'e2e/docker-compose-logs.txt',
+          }
       # FL-144: FL-68 iCloud Photos sync against the test-only fake bridge. The whole stack restarts fresh
       # with the bridge override (after the main logs above are kept); the main web run never sees it.
       - name: Start the fake iCloud bridge
@@ -1474,18 +1410,17 @@ jobs:
           path: e2e/docker-icloud-logs.txt
     # The server image compiles its own media libraries (FL-191), which lengthens the Compose build.
     timeout-minutes: 120
-  success-check-e2e:
-    name: End-to-End Tests Success
+  success-check-e2e: # aggregate E2E status gate
+    name: End-to-End Tests Success # E2E gate
     needs:
       - plan
       - gate
       - e2e-tests-server-cli
       - e2e-tests-web
-    permissions:
-      contents: read
+    permissions: { contents: read }
     runs-on: ubuntu-24.04
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.gate.result == 'success' && needs.plan.outputs.app == 'true' && !cancelled() }}
-    steps:
+    steps: # job steps
       - name: Verify required E2E jobs succeeded
         env:
           REQUIRED_JOBS: ${{ toJSON(needs) }}
@@ -1496,48 +1431,42 @@ jobs:
           if (failed.length) throw new Error('Required E2E jobs failed: ' + failed.map(([name, job]) => name + '=' + job.result).join(', '));
           JS
     timeout-minutes: 60
-  ml-unit-tests:
-    name: Unit Test ML
+  ml-unit-tests: # machine learning unit tests
+    name: Unit Test ML # ML lane
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ./machine-learning
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+    permissions: { contents: read }
+    defaults: { run: { working-directory: './machine-learning' } }
+    steps: # job steps
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Run ci-unit
-        run: mise run ci-unit
+      - name: Execute ci-unit suite
+        run: mise run ci-unit # package ci-unit task
     timeout-minutes: 60
   home-assistant-tests:
     name: Test Home Assistant integration
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ./machine-learning
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+    permissions: { contents: read }
+    defaults: { run: { working-directory: './machine-learning' } }
+    steps: # job steps
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
       # FL-866: the integration's own tests, with uv from the ML service's tools
-      - name: Setup Mise
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
@@ -1549,34 +1478,30 @@ jobs:
       - name: Run tests
         run: mise exec -- uv --directory ../integrations/home-assistant run --locked --python 3.14 pytest -q
     timeout-minutes: 20
-  github-files-formatting:
-    name: .github Files Formatting
+  github-files-formatting: # Prettier check on .github
+    name: .github Files Formatting # formatting check
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.checks == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ./.github
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    defaults: { run: { working-directory: './.github' } }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Run pnpm install
-        run: pnpm install --frozen-lockfile
-      - name: Run formatter
-        id: github-format
-        run: pnpm format
-        if: ${{ !cancelled() }}
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile # frozen lockfile
+      - id: github-format
+        name: Check .github Prettier formatting
+        run: pnpm run format
+        if: ${{ !cancelled() }} # execute unless cancelled
       - name: Capture diagnosed formatter correction
         if: ${{ failure() && steps.github-format.outcome == 'failure' }}
         run: |
@@ -1591,89 +1516,81 @@ jobs:
           if-no-files-found: error
           retention-days: 7
     timeout-minutes: 60
-  shellcheck:
+  shellcheck: # shell script static analysis
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.checks == 'true' }}
-    name: ShellCheck
+    name: ShellCheck # required check
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Run ShellCheck
+    permissions: { contents: read }
+    steps: # job steps
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Execute ShellCheck audit
         uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38
-        with:
-          ignore_paths: '**/open-api/** **/openapi** **/node_modules/**'
+        with: { ignore_paths: '**/open-api/** **/openapi** **/node_modules/**' }
     timeout-minutes: 60
-  generated-api-up-to-date:
+  generated-api-up-to-date: # OpenAPI and SDK freshness
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
-    name: OpenAPI Clients
+    name: OpenAPI Clients # required check
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    steps: # job steps
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Setup Mise
+        with: { persist-credentials: false }
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Install server dependencies
+      - name: Install locked server closure
         run: pnpm --filter 'frameleaf...' install --frozen-lockfile
       - name: Verify generated API artifacts are tracked
-        run: git ls-files --error-unmatch -- open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
-      - name: Run API generation
+        run: git ls-files --error-unmatch -- open-api/frameleaf-openapi.json packages/sdk/src/generated/index.ts
+      - name: Run API generation # OpenAPI + TypeScript SDK
         run: |
           mise run //:plugins
           mise run //server:build
           mise run //server:sync-open-api
           mise run //:open-api-typescript
-      - name: Find file changes
+      - id: check-api-diff
+        name: Detect generated OpenAPI/SDK drift
         uses: tj-actions/verify-changed-files@a1c6acee9df209257a246f2cc6ae8cb6581c1edf
-        id: verify-changed-files
-        with:
-          files: |
-            packages/sdk
-            open-api/immich-openapi-specs.json
-      - name: Verify files have not changed
-        if: steps.verify-changed-files.outputs.files_changed == 'true'
+        with: # checked OpenAPI & SDK paths
+          files: |-
+            open-api/frameleaf-openapi.json
+            packages/sdk/**
+      - name: Fail if generated API artifacts drifted
+        if: steps.check-api-diff.outputs.files_changed == 'true'
         env:
-          CHANGED_FILES: ${{ steps.verify-changed-files.outputs.changed_files }}
-        run: |
-          echo "ERROR: Generated files not up to date!"
-          echo "Changed files: ${CHANGED_FILES}"
-          exit 1
+          { DRIFTED_FILES: '${{ steps.check-api-diff.outputs.changed_files }}' }
+        run: |-
+          printf '::error::Generated OpenAPI/SDK artifacts are out of date: %s\n' "$DRIFTED_FILES"
+          exit 1 # fail on drift
       - name: Archive generated API files
-        if: failure() && steps.verify-changed-files.outputs.files_changed == 'true'
+        if: failure() && steps.check-api-diff.outputs.files_changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frameleaf-generated-api
           path: |
-            packages/sdk/src/fetch-client.ts
-            open-api/immich-openapi-specs.json
+            packages/sdk/src/generated
+            open-api/frameleaf-openapi.json
           retention-days: 7
     timeout-minutes: 60
-  sql-schema-up-to-date:
+  sql-schema-up-to-date: # Postgres schema and query freshness
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
-    name: SQL Schema Checks
+    name: SQL Schema Checks # required check
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
+    permissions: { contents: read }
+    steps: # job steps
+      - name: Check out repository with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        with: { fetch-depth: 0, persist-credentials: false }
       - name: Configure public Docker Hub mirror
         working-directory: .
         run: bash scripts/configure-dockerhub-mirror.sh
@@ -1698,15 +1615,15 @@ jobs:
           docker logs postgres
           echo "::error::Postgres did not become ready."
           exit 1
-      - name: Setup Mise
+      - name: Configure Mise toolchain
         uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
-        with:
+        with: # locked toolchain install
           persist_github_token: true
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Install server dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile # locked install
       - name: Verify canonical schema authority and immutable baseline history
         env:
           SCHEMA_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -1719,9 +1636,9 @@ jobs:
           [[ "$schema_base" =~ ^[a-f0-9]{40}$ ]] || { echo '::error::Invalid schema history base'; exit 1; }
           git cat-file -e "$schema_base^{commit}"
           pnpm --filter frameleaf exec tsx scripts/verify-frameleaf-schema.ts "$schema_base"
-      - name: Build plugins
+      - name: Build workspace plugins
         run: mise run //:plugins
-      - name: Build the app
+      - name: Build Frameleaf server
         run: mise run //server:build
       - name: Test SQL-tools comparison and migration loading
         run: node --test packages/sql-tools/test/*.test.mjs
@@ -1749,7 +1666,7 @@ jobs:
             git diff -- packages/backup-core/dist
             exit 1
           fi
-      - name: Run existing migrations
+      - name: Apply canonical database migrations
         run: pnpm --filter frameleaf migrations:run
       - name: Capture exact canonical catalog for reconciliation
         run: pnpm --filter frameleaf exec tsx scripts/snapshot-frameleaf-schema-catalog.ts /tmp/frameleaf-catalog.json
@@ -1761,27 +1678,26 @@ jobs:
           name: frameleaf-catalog-diagnostic
           path: /tmp/frameleaf-catalog.json
           retention-days: 7
-      - name: Test npm run schema:reset command works
+      - name: Verify schema:reset workflow
         run: pnpm --filter frameleaf schema:reset
-      - name: Generate new migrations
+      - name: Generate new migrations # check for uncaptured schema drift
         run: pnpm --filter frameleaf migrations:generate src/schema/migrations/TestMigration
-      - name: Find file changes
+      - id: check-migration-diff
+        name: Detect uncaptured schema migration drift
         uses: tj-actions/verify-changed-files@a1c6acee9df209257a246f2cc6ae8cb6581c1edf
-        id: verify-changed-files
-        with:
-          files: |
-            server/src
-      - name: Verify migration files have not changed
-        if: steps.verify-changed-files.outputs.files_changed == 'true'
+        with: { files: 'server/src' }
+      - name: Fail if new schema migrations were generated
+        if: steps.check-migration-diff.outputs.files_changed == 'true'
         env:
-          CHANGED_FILES: ${{ steps.verify-changed-files.outputs.changed_files }}
-        run: |
-          echo "ERROR: Generated migration files not up to date!"
-          echo "Changed files: ${CHANGED_FILES}"
+          {
+            DRIFTED_FILES: '${{ steps.check-migration-diff.outputs.changed_files }}',
+          }
+        run: |-
+          printf '::error::Schema migrations are out of date: %s\n' "$DRIFTED_FILES"
           cat ./server/src/schema/migrations/*-TestMigration.ts
-          exit 1
+          exit 1 # fail on drift
       - name: Archive generated migration diagnostics
-        if: failure() && steps.verify-changed-files.outputs.files_changed == 'true'
+        if: failure() && steps.check-migration-diff.outputs.files_changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sql-schema-migration-diagnostics
@@ -1789,27 +1705,23 @@ jobs:
             server/src/schema/migrations/*-TestMigration.ts
             server/src/schema/migrations/ORDER
           retention-days: 7
-      - name: Run SQL generation
+      - name: Regenerate SQL query definitions
         run: mise run //:sql
-        env:
-          DB_URL: postgres://postgres:postgres@localhost:5432/frameleaf
-      - name: Find file changes
+        env: { DB_URL: 'postgres://postgres:postgres@localhost:5432/frameleaf' }
+      - id: check-sql-diff
+        name: Detect generated SQL query drift
         uses: tj-actions/verify-changed-files@a1c6acee9df209257a246f2cc6ae8cb6581c1edf
-        id: verify-changed-sql-files
-        with:
-          files: |
-            server/src/queries
-      - name: Verify SQL files have not changed
-        if: steps.verify-changed-sql-files.outputs.files_changed == 'true'
+        with: { files: 'server/src/queries' }
+      - name: Fail if generated SQL queries drifted
+        if: steps.check-sql-diff.outputs.files_changed == 'true'
         env:
-          CHANGED_FILES: ${{ steps.verify-changed-sql-files.outputs.changed_files }}
-        run: |
-          echo "ERROR: Generated SQL files not up to date!"
-          echo "Changed files: ${CHANGED_FILES}"
-          git diff
-          exit 1
+          { DRIFTED_FILES: '${{ steps.check-sql-diff.outputs.changed_files }}' }
+        run: |-
+          printf '::error::Generated SQL query files are out of date: %s\n' "$DRIFTED_FILES"
+          git diff -- server/src/queries
+          exit 1 # fail on drift
       - name: Archive generated SQL files
-        if: failure() && steps.verify-changed-sql-files.outputs.files_changed == 'true'
+        if: failure() && steps.check-sql-diff.outputs.files_changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frameleaf-generated-sql

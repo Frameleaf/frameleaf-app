@@ -22,7 +22,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Tags)
 @Controller('tags')
 export class TagController {
-  constructor(private service: TagService) {}
+  constructor(private readonly tagService: TagService) {}
+
+  // ---------------------------------------------------------------------------
+  // Collection, Search, Statistics & Bulk Tagging (ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
 
   @Post()
   @Authenticated({ permission: Permission.TagCreate })
@@ -31,8 +35,8 @@ export class TagController {
     description: 'Create a new tag by providing a name and optional color.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createTag(@Auth() auth: AuthDto, @Body() dto: TagCreateDto): Promise<TagResponseDto> {
-    return this.service.create(auth, dto);
+  createTag(@Auth() auth: AuthDto, @Body() body: TagCreateDto): Promise<TagResponseDto> {
+    return this.tagService.create(auth, body);
   }
 
   @Get()
@@ -43,7 +47,7 @@ export class TagController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getAllTags(@Auth() auth: AuthDto): Promise<TagResponseDto[]> {
-    return this.service.getAll(auth);
+    return this.tagService.getAll(auth);
   }
 
   @Get('search')
@@ -54,8 +58,8 @@ export class TagController {
       'Retrieve the tags whose value contains the text, ignoring case, at most `take` of them: a search-as-you-type picker, instead of the whole list.',
     history: new HistoryBuilder().added('v3'),
   })
-  searchTags(@Auth() auth: AuthDto, @Query() dto: TagSearchDto): Promise<TagResponseDto[]> {
-    return this.service.getAll(auth, dto);
+  searchTags(@Auth() auth: AuthDto, @Query() query: TagSearchDto): Promise<TagResponseDto[]> {
+    return this.tagService.getAll(auth, query);
   }
 
   @Get('statistics')
@@ -67,7 +71,7 @@ export class TagController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getTagStatistics(@Auth() auth: AuthDto): Promise<TagStatisticsResponseDto[]> {
-    return this.service.getStatistics(auth);
+    return this.tagService.getStatistics(auth);
   }
 
   @Put()
@@ -77,8 +81,8 @@ export class TagController {
     description: 'Create or update multiple tags in a single request.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  upsertTags(@Auth() auth: AuthDto, @Body() dto: TagUpsertDto): Promise<TagResponseDto[]> {
-    return this.service.upsert(auth, dto);
+  upsertTags(@Auth() auth: AuthDto, @Body() body: TagUpsertDto): Promise<TagResponseDto[]> {
+    return this.tagService.upsert(auth, body);
   }
 
   @Put('assets')
@@ -88,9 +92,13 @@ export class TagController {
     description: 'Add multiple tags to multiple assets in a single request.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  bulkTagAssets(@Auth() auth: AuthDto, @Body() dto: TagBulkAssetsDto): Promise<TagBulkAssetsResponseDto> {
-    return this.service.bulkTagAssets(auth, dto);
+  bulkTagAssets(@Auth() auth: AuthDto, @Body() body: TagBulkAssetsDto): Promise<TagBulkAssetsResponseDto> {
+    return this.tagService.bulkTagAssets(auth, body);
   }
+
+  // ---------------------------------------------------------------------------
+  // Individual Tag CRUD, Merge & Asset Associations
+  // ---------------------------------------------------------------------------
 
   @Get(':id')
   @Authenticated({ permission: Permission.TagRead })
@@ -99,8 +107,8 @@ export class TagController {
     description: 'Retrieve a specific tag by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getTagById(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<TagResponseDto> {
-    return this.service.get(auth, id);
+  getTagById(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<TagResponseDto> {
+    return this.tagService.get(auth, params.id);
   }
 
   @Put(':id')
@@ -110,8 +118,8 @@ export class TagController {
     description: 'Update an existing tag identified by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2').deprecated('v3', { replacementId: 'updateTag' }),
   })
-  updateTag(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto, @Body() dto: TagUpdateDto): Promise<TagResponseDto> {
-    return this.service.update(auth, id, dto);
+  updateTag(@Auth() auth: AuthDto, @Param() params: UUIDParamDto, @Body() body: TagUpdateDto): Promise<TagResponseDto> {
+    return this.tagService.update(auth, params.id, body);
   }
 
   @Patch(':id')
@@ -119,10 +127,10 @@ export class TagController {
   @Authenticated({ permission: Permission.TagUpdate })
   updateTagV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: TagUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: TagUpdateDto,
   ): Promise<TagResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.tagService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -133,8 +141,8 @@ export class TagController {
     description: 'Delete a specific tag by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteTag(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.remove(auth, id);
+  deleteTag(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.tagService.remove(auth, params.id);
   }
 
   @Post(':id/merge')
@@ -146,8 +154,8 @@ export class TagController {
       'Merge the tag in the path into the target tag and answer the target. Every item the merged tag is on carries the target afterwards, including archived, trashed and Locked items; the tags nested under it move under the target, and one that meets a tag of the same name there is merged into it the same way. The merged tag is then deleted. The target keeps its name, colour and place. A tag cannot be merged into itself or a tag nested under it. An API key also needs the permission to update tags.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  mergeTag(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto, @Body() dto: TagMergeDto): Promise<TagResponseDto> {
-    return this.service.merge(auth, id, dto);
+  mergeTag(@Auth() auth: AuthDto, @Param() params: UUIDParamDto, @Body() body: TagMergeDto): Promise<TagResponseDto> {
+    return this.tagService.merge(auth, params.id, body);
   }
 
   @Put(':id/assets')
@@ -159,10 +167,10 @@ export class TagController {
   })
   tagAssets(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: BulkIdsDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: BulkIdsDto,
   ): Promise<BulkIdResponseDto[]> {
-    return this.service.addAssets(auth, id, dto);
+    return this.tagService.addAssets(auth, params.id, body);
   }
 
   @Delete(':id/assets')
@@ -174,9 +182,9 @@ export class TagController {
   })
   untagAssets(
     @Auth() auth: AuthDto,
-    @Body() dto: BulkIdsDto,
-    @Param() { id }: UUIDParamDto,
+    @Body() body: BulkIdsDto,
+    @Param() params: UUIDParamDto,
   ): Promise<BulkIdResponseDto[]> {
-    return this.service.removeAssets(auth, id, dto);
+    return this.tagService.removeAssets(auth, params.id, body);
   }
 }

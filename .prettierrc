@@ -1,5 +1,1 @@
-{
-  "jsonRecursiveSort": true,
-  "jsonSortOrder": "{\"/.*/\": \"lexical\"}",
-  "plugins": ["prettier-plugin-sort-json"]
-}
+{"jsonRecursiveSort":true,"jsonSortOrder":"{\"/.*/\":\"lexical\"}","plugins":["prettier-plugin-sort-json"]}

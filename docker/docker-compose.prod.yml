@@ -1,104 +1,73 @@
-#
-# WARNING: To install Frameleaf, follow the guide in this release: docker/README.md
-#
-# Make sure to use the docker-compose.yml of the current release:
-#
+# Frameleaf 1.4.0 local production-build Docker Compose stack.
+# For standard deployments, use the release-matched docker-compose.yml described in docker/README.md:
 # https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.yml
-#
-# The compose file on main may not be compatible with the latest release.
-
-name: immich-prod
+name: 'immich-prod'
 
 services:
   frameleaf-server:
     container_name: frameleaf_server
     image: frameleaf-server:local
-    # extends:
-    #   file: hwaccel.transcoding.yml
-    #   service: cpu # set to one of [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl] for accelerated transcoding
-    build:
-      context: ../
-      dockerfile: server/Dockerfile
-      target: prod
-    volumes:
-      - ${UPLOAD_LOCATION}/photos:/data
-      - /etc/localtime:/etc/localtime:ro
-      # FL-408: the bundled Studio worker's enrolment, shared read-only with machine learning
-      - studio-worker:/run/frameleaf/studio-worker
-    env_file:
-      - .env
-    ports:
-      - 2283:2283
-      # Frameleaf Cloud remote access: the direct HTTPS listener (LAN names and direct connections)
-      - 2443:2443
-    depends_on:
-      - database
-    restart: always
-    # FL-721: encrypted Locked files are decrypted into /dev/shm (RAM) for thumbnails, video and ML; Docker's
-    # default 64 MB is too small for videos and RAW files. Lower it on a NAS with little memory.
-    shm_size: 2gb
-    # must exceed FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS (9 s by default): running jobs finish or go back to waiting first
+    # Optional hardware transcoding (choose nvenc, quicksync, rkmpp, vaapi, or vaapi-wsl):
+    # extends: { file: hwaccel.transcoding.yml, service: cpu }
+    build: { context: '..', dockerfile: 'server/Dockerfile', target: 'prod' }
+    restart: 'always'
+    # Exceeds FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS (default 9s) so graceful shutdown finishes cleanly.
     stop_grace_period: 10s
-    healthcheck:
-      disable: false
+    # FL-721: Locked media decrypts into /dev/shm for thumbnails, video, and ML; lower on low-RAM NAS hosts.
+    shm_size: 2gb
+    env_file: ['.env']
+    ports:
+      - '2283:2283'
+      # Direct HTTPS listener for LAN hostnames and Frameleaf Cloud remote connections.
+      - '2443:2443'
+    volumes:
+      - '${UPLOAD_LOCATION}/photos:/data'
+      - '/etc/localtime:/etc/localtime:ro'
+      # FL-408: bundled Studio worker enrolment shared read-only with the ML container.
+      - 'studio-worker:/run/frameleaf/studio-worker'
+    depends_on: ['database']
+    healthcheck: { disable: false }
 
   frameleaf-machine-learning:
-    networks:
-      default:
-        aliases: [immich-machine-learning]
     container_name: frameleaf_machine_learning
     image: frameleaf-machine-learning:local
-    # extends:
-    #   file: hwaccel.ml.yml
-    #   service: cpu # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference
+    # Optional ML accelerator overlay (choose cuda, rocm, openvino, or openvino-wsl):
+    # extends: { file: hwaccel.ml.yml, service: cpu }
+    networks:
+      default: { aliases: ['immich-machine-learning'] }
     build:
-      context: ../machine-learning
-      dockerfile: Dockerfile
-      target: prod
-      # FL-408: the Studio worker stage builds from the repository
-      additional_contexts:
-        frameleaf: ..
-      args:
-        - DEVICE=cpu # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference
-    # The worker has no token here, so it is published on loopback only. The server reaches it
-    # over the Compose network; for a remote worker see docs/docs/guides/remote-machine-learning.md.
-    ports:
-      - 127.0.0.1:3003:3003
-    volumes:
-      - model-cache:/cache
-      # FL-408: the Studio render worker enrols from here (FRAMELEAF_STUDIO_WORKER=false turns it off)
-      - studio-worker:/run/frameleaf/studio-worker:ro
-    # Keep server credentials out of the inference worker.
-    env_file:
-      - path: .env.ml
-        required: false
-    restart: always
-    healthcheck:
-      disable: false
+      context: '../machine-learning'
+      dockerfile: 'Dockerfile'
+      target: 'prod'
+      # FL-408: Studio worker stage builds from the monorepo root context.
+      additional_contexts: { frameleaf: '..' }
+      args: ['DEVICE=cpu'] # override with cuda, rocm, or openvino for accelerated builds
+    restart: 'always'
+    # Bound to loopback because the local worker has no auth token; see docs/docs/guides/remote-machine-learning.md.
+    ports: ['127.0.0.1:3003:3003']
+    # Isolate inference from server credentials; place ML-only overrides in .env.ml.
+    env_file: [{ path: '.env.ml', required: false }]
+    # FL-408: Studio render worker enrolment (disable with FRAMELEAF_STUDIO_WORKER=false).
+    volumes: ['model-cache:/cache', 'studio-worker:/run/frameleaf/studio-worker:ro']
+    healthcheck: { disable: false }
 
   database:
     container_name: frameleaf_postgres
     image: frameleaf-postgres:local
-    # Built from Frameleaf's own Postgres image source (docker/postgres).
-    build:
-      context: ./postgres
-      dockerfile: Dockerfile
-    env_file:
-      - .env
-    environment:
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_DB: ${DB_DATABASE_NAME}
-      POSTGRES_INITDB_ARGS: "--data-checksums"
-    volumes:
-      - ${UPLOAD_LOCATION}/postgres19:/var/lib/postgresql
-    ports:
-      - 5432:5432
+    # Local source build of the Frameleaf PostgreSQL 19 + pgvector image.
+    build: { context: './postgres', dockerfile: 'Dockerfile' }
+    restart: 'always'
     shm_size: 512mb
-    restart: always
-    healthcheck:
-      disable: false
+    env_file: ['.env']
+    environment:
+      POSTGRES_PASSWORD: '${DB_PASSWORD}'
+      POSTGRES_USER: '${DB_USERNAME}'
+      POSTGRES_DB: '${DB_DATABASE_NAME}'
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    ports: ['5432:5432']
+    volumes: ['${UPLOAD_LOCATION}/postgres19:/var/lib/postgresql']
+    healthcheck: { disable: false }
 
 volumes:
-  model-cache:
-  studio-worker:
+  model-cache: null
+  studio-worker: null

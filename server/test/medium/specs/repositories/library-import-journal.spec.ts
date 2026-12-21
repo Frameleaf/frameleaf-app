@@ -126,7 +126,7 @@ it('retains binding and mappings after reconnect and does not replay a committed
     rows: [identity],
   } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
   await db.destroy();
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${identity.name}`;
   db = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: url.href }));
   await expect(journal().begin(input)).resolves.toMatchObject({ status: 'copying' });

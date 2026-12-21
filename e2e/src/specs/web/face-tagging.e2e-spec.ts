@@ -264,7 +264,7 @@ test.describe('Face tagging (FL-38)', () => {
       const ownerTile = page.locator(`[data-asset-id="${asset.id}"]`);
       await expect(ownerTile).toBeVisible();
       await ownerTile.locator('button').first().click();
-      await expect(page.locator('#immich-asset-viewer')).toHaveAttribute('data-asset-id', asset.id);
+      await expect(page.locator('#frameleaf-asset-viewer')).toHaveAttribute('data-asset-id', asset.id);
       await page.keyboard.press('i');
       const ownerPanel = page.locator('#detail-panel');
       await expect(ownerPanel).toBeVisible();
@@ -282,7 +282,7 @@ test.describe('Face tagging (FL-38)', () => {
         })
         .toBe(jamie.id);
       await page.goBack();
-      await expect(page.locator('#immich-asset-viewer')).toHaveCount(0);
+      await expect(page.locator('#frameleaf-asset-viewer')).toHaveCount(0);
       await expect(ownerTile).toBeVisible();
 
       await memberPage.reload();

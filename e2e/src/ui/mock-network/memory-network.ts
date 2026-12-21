@@ -1,18 +1,13 @@
 import { StudioExportFormat, type MemoryResponseDto } from '@frameleaf/sdk';
-import { BrowserContext } from '@playwright/test';
+import { type BrowserContext, type Route } from '@playwright/test';
 
-export type MemoryChanges = {
-  memoryDeletions: string[];
-  assetRemovals: Map<string, string[]>;
-  /** FL-62: memories the owner hid; listed only when the index asks for isHidden=true. */
-  hiddenMemories?: string[];
-  /** FL-62: the owner's title, item order and favorite, saved through PUT /memories/:id. */
-  curations?: Map<string, { title?: string | null; assetOrder?: string[]; isSaved?: boolean }>;
-  /** FL-62: private highlight export runs; a run started while `holdExports` is set stays running. */
-  exports?: MemoryExportMock[];
-  holdExports?: boolean;
-  /** FL-194: highlight videos saved to the library, by run id. */
-  savedHighlights?: string[];
+type MemoryHighlightState = {
+  lengthSeconds: number;
+  resolution: string;
+  audio: string;
+  destination: string;
+  progress: number;
+  savedAssetId: string | null;
 };
 
 type MemoryExportMock = {
@@ -32,25 +27,39 @@ type MemoryExportMock = {
   startedAt: string | null;
   finishedAt: string | null;
   expiresAt: string | null;
-  /** FL-194: a highlight video's settings and render state. */
-  highlight: {
-    lengthSeconds: number;
-    resolution: string;
-    audio: string;
-    destination: string;
-    progress: number;
-    savedAssetId: string | null;
-  } | null;
+  highlight: MemoryHighlightState | null;
 };
 
-const curate = (memory: MemoryResponseDto, changes: MemoryChanges): MemoryResponseDto => {
-  const removedAssets = changes.assetRemovals.get(memory.id) ?? [];
+export type MemoryChanges = {
+  memoryDeletions: string[];
+  assetRemovals: Map<string, string[]>;
+  hiddenMemories?: string[];
+  curations?: Map<string, { title?: string | null; assetOrder?: string[]; isSaved?: boolean }>;
+  exports?: MemoryExportMock[];
+  holdExports?: boolean;
+  savedHighlights?: string[];
+};
+
+const ACTIVE_EXPORT_STATUSES = new Set(['pending', 'running', 'cancelling']);
+const START_EXPORT_PATTERN = /^\/api\/memories\/([^/]+)\/exports$/;
+const EXPORT_ITEM_PATTERN = /^\/api\/memories\/exports\/([^/]+)(?:\/(cancel|download|library))?$/;
+const EXPORTS_ROUTE_PATTERN = /\/api\/memories\/(?:exports(?:\?.*)?$|exports\/.+|[^/]+\/exports$)/;
+const ONE_DAY_MS = 86_400_000;
+const GPU_VRAM_16_GIB = 16 * 1024 ** 3;
+
+const replyJson = (route: Route, json: unknown, status = 200) =>
+  route.fulfill({ status, contentType: 'application/json', json });
+
+const applyCuration = (memory: MemoryResponseDto, changes: MemoryChanges): MemoryResponseDto => {
+  const removed = changes.assetRemovals.get(memory.id) ?? [];
   const curation = changes.curations?.get(memory.id) ?? {};
-  let assets = memory.assets.filter((asset) => !removedAssets.includes(asset.id));
+  let assets = memory.assets.filter((item) => !removed.includes(item.id));
+
   if (curation.assetOrder) {
     const order = curation.assetOrder;
-    assets = assets.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    assets = assets.toSorted((left, right) => order.indexOf(left.id) - order.indexOf(right.id));
   }
+
   return {
     ...memory,
     ...(curation.title !== undefined && { title: curation.title }),
@@ -60,194 +69,195 @@ const curate = (memory: MemoryResponseDto, changes: MemoryChanges): MemoryRespon
   };
 };
 
+const buildRenderCapabilities = () => ({
+  workloads: [],
+  studio: {
+    gpuWorker: true,
+    renderWorker: true,
+    restorationWorker: false,
+    transcriptionWorker: false,
+    render: [
+      {
+        destination: 'local',
+        sessions: 1,
+        gpuMemoryBytes: GPU_VRAM_16_GIB,
+        codecs: ['hevc_nvenc', 'h264_nvenc'],
+        maxBitDepth: 10,
+        hdr10: true,
+        dolbyVision: false,
+        candidates: [
+          {
+            gpuMemoryBytes: GPU_VRAM_16_GIB,
+            outputFormats: [StudioExportFormat.Mp4HevcMain10, StudioExportFormat.Mp4H264],
+            maxBitDepth: 10,
+            hdr10: true,
+            dolbyVision: false,
+            sdrTenBit: true,
+          },
+        ],
+      },
+    ],
+  },
+  probedAt: new Date().toISOString(),
+});
+
+const createExportRun = (
+  memory: MemoryResponseDto,
+  format: 'archive' | 'highlight',
+  held: boolean,
+  highlightOverrides: Partial<MemoryHighlightState> | undefined,
+  nowIso: string,
+): MemoryExportMock => ({
+  id: crypto.randomUUID(),
+  memoryId: memory.id,
+  ownerId: memory.ownerId,
+  title: 'Memory',
+  format,
+  status: held ? 'running' : 'ready',
+  assetCount: memory.assets.length,
+  processedAssets: held ? 1 : memory.assets.length,
+  sizeInBytes: held ? null : 42,
+  error: null,
+  isDownloadable: !held,
+  createdAt: nowIso,
+  updatedAt: nowIso,
+  startedAt: nowIso,
+  finishedAt: held ? null : nowIso,
+  expiresAt: held || format === 'highlight' ? null : new Date(Date.now() + ONE_DAY_MS).toISOString(),
+  highlight:
+    format === 'highlight'
+      ? {
+          lengthSeconds: highlightOverrides?.lengthSeconds ?? 60,
+          resolution: highlightOverrides?.resolution ?? '2160p',
+          audio: highlightOverrides?.audio ?? 'original',
+          destination: highlightOverrides?.destination ?? 'local',
+          progress: held ? 30 : 100,
+          savedAssetId: null,
+        }
+      : null,
+});
+
 export const setupMemoryMockApiRoutes = async (
   context: BrowserContext,
   memories: MemoryResponseDto[],
   changes: MemoryChanges,
 ) => {
-  await context.route('**/api/memories*', async (route, request) => {
-    const url = new URL(request.url());
-    const pathname = url.pathname;
-
-    if (pathname === '/api/memories' && request.method() === 'GET') {
-      const hidden = changes.hiddenMemories ?? [];
-      const wantHidden = url.searchParams.get('isHidden') === 'true';
-      const activeMemories = memories
-        .filter((memory) => !changes.memoryDeletions.includes(memory.id))
-        .filter((memory) => hidden.includes(memory.id) === wantHidden)
-        .map((memory) => curate(memory, changes))
-        .filter((memory) => memory.assets.length > 0);
-
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        json: activeMemories,
-      });
+  await context.route('**/api/memories*', async (route, req) => {
+    const parsedUrl = new URL(req.url());
+    if (parsedUrl.pathname !== '/api/memories' || req.method() !== 'GET') {
+      await route.fallback();
+      return;
     }
 
-    await route.fallback();
+    const hiddenIds = changes.hiddenMemories ?? [];
+    const wantHidden = parsedUrl.searchParams.get('isHidden') === 'true';
+    const visible = memories
+      .filter((item) => !changes.memoryDeletions.includes(item.id) && hiddenIds.includes(item.id) === wantHidden)
+      .map((item) => applyCuration(item, changes))
+      .filter((item) => item.assets.length > 0);
+
+    return replyJson(route, visible);
   });
 
-  // FL-62: hide/restore and the owner's curation (PUT /memories/:id) and show-less rules.
-  await context.route('**/api/memories/*', async (route, request) => {
-    const url = new URL(request.url());
-    const id = url.pathname.split('/').pop()!;
-    if (id === 'show-less') {
-      return request.method() === 'GET'
-        ? route.fulfill({ status: 200, contentType: 'application/json', json: [] })
-        : route.fulfill({ status: 204 });
+  await context.route('**/api/memories/*', async (route, req) => {
+    const memoryId = new URL(req.url()).pathname.split('/').pop()!;
+    if (memoryId === 'show-less') {
+      return req.method() === 'GET' ? replyJson(route, []) : route.fulfill({ status: 204 });
     }
-    const memory = memories.find((item) => item.id === id);
-    // `**/api/memories*` never matches a path with another segment, so single-memory reads and deletes live here.
-    if (memory && request.method() === 'GET') {
-      if (changes.memoryDeletions.includes(id)) {
-        return route.fulfill({ status: 404 });
-      }
-      return route.fulfill({ status: 200, contentType: 'application/json', json: curate(memory, changes) });
+
+    const memory = memories.find((item) => item.id === memoryId);
+    if (!memory) {
+      await route.fallback();
+      return;
     }
-    if (memory && request.method() === 'DELETE') {
-      changes.memoryDeletions.push(id);
+
+    if (req.method() === 'GET') {
+      return changes.memoryDeletions.includes(memoryId)
+        ? route.fulfill({ status: 404 })
+        : replyJson(route, applyCuration(memory, changes));
+    }
+
+    if (req.method() === 'DELETE') {
+      changes.memoryDeletions.push(memoryId);
       return route.fulfill({ status: 204 });
     }
-    if (memory && request.method() === 'PUT') {
-      const body = request.postDataJSON() as {
+
+    if (req.method() === 'PUT') {
+      const payload = req.postDataJSON() as {
         isHidden?: boolean;
         isSaved?: boolean;
         title?: string | null;
         assetOrder?: string[];
       };
       changes.curations ??= new Map();
-      const { title, assetOrder, isSaved } = body;
-      const curation = Object.fromEntries(
-        Object.entries({ title, assetOrder, isSaved }).filter(([, value]) => value !== undefined),
+      const definedFields = Object.fromEntries(
+        Object.entries({
+          title: payload.title,
+          assetOrder: payload.assetOrder,
+          isSaved: payload.isSaved,
+        }).filter(([, val]) => val !== undefined),
       );
-      changes.curations.set(id, { ...changes.curations.get(id), ...curation });
+      changes.curations.set(memoryId, { ...changes.curations.get(memoryId), ...definedFields });
+
       changes.hiddenMemories ??= [];
-      if (body.isHidden === true && !changes.hiddenMemories.includes(id)) {
-        changes.hiddenMemories.push(id);
+      if (payload.isHidden === true && !changes.hiddenMemories.includes(memoryId)) {
+        changes.hiddenMemories.push(memoryId);
+      } else if (payload.isHidden === false) {
+        changes.hiddenMemories = changes.hiddenMemories.filter((entry) => entry !== memoryId);
       }
-      if (body.isHidden === false) {
-        changes.hiddenMemories = changes.hiddenMemories.filter((item) => item !== id);
-      }
-      return route.fulfill({ status: 200, contentType: 'application/json', json: curate(memory, changes) });
+
+      return replyJson(route, applyCuration(memory, changes));
     }
+
     await route.fallback();
   });
 
-  // FL-194: the render workers a highlight video's dialog judges its choices against.
-  await context.route('**/api/ml-destinations/capabilities', async (route) => {
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      json: {
-        workloads: [],
-        studio: {
-          gpuWorker: true,
-          renderWorker: true,
-          restorationWorker: false,
-          transcriptionWorker: false,
-          render: [
-            {
-              destination: 'local',
-              sessions: 1,
-              gpuMemoryBytes: 16 * 1024 ** 3,
-              codecs: ['hevc_nvenc', 'h264_nvenc'],
-              maxBitDepth: 10,
-              hdr10: true,
-              dolbyVision: false,
-              candidates: [
-                {
-                  gpuMemoryBytes: 16 * 1024 ** 3,
-                  outputFormats: [StudioExportFormat.Mp4HevcMain10, StudioExportFormat.Mp4H264],
-                  maxBitDepth: 10,
-                  hdr10: true,
-                  dolbyVision: false,
-                  // FL-674: a GPU worker that writes Main10 for an SDR picture too.
-                  sdrTenBit: true,
-                },
-              ],
-            },
-          ],
-        },
-        probedAt: new Date().toISOString(),
-      },
-    });
-  });
+  await context.route('**/api/ml-destinations/capabilities', (route) => replyJson(route, buildRenderCapabilities()));
 
-  // FL-62: the private highlight export's durable run, as the server keeps it.
-  await context.route(/\/api\/memories\/(?:exports(?:\?.*)?$|exports\/.+|[^/]+\/exports$)/, async (route, request) => {
-    const url = new URL(request.url());
-    const pathname = url.pathname;
+  await context.route(EXPORTS_ROUTE_PATTERN, async (route, req) => {
+    const parsedUrl = new URL(req.url());
+    const pathname = parsedUrl.pathname;
     changes.exports ??= [];
-    const now = new Date().toISOString();
+    const nowIso = new Date().toISOString();
 
-    const start = pathname.match(/^\/api\/memories\/([^/]+)\/exports$/);
-    if (start && request.method() === 'POST') {
-      const memory = memories.find((item) => item.id === start[1])!;
-      const body = (request.postDataJSON() ?? {}) as {
+    const startMatch = pathname.match(START_EXPORT_PATTERN);
+    if (startMatch && req.method() === 'POST') {
+      const targetMemory = memories.find((item) => item.id === startMatch[1])!;
+      const payload = (req.postDataJSON() ?? {}) as {
         format?: 'archive' | 'highlight';
-        highlight?: Partial<NonNullable<MemoryExportMock['highlight']>>;
+        highlight?: Partial<MemoryHighlightState>;
       };
-      const format = body.format ?? 'archive';
-      const inFlight = changes.exports.find(
-        (run) =>
-          run.memoryId === memory.id &&
-          run.format === format &&
-          ['pending', 'running', 'cancelling'].includes(run.status),
+      const format = payload.format ?? 'archive';
+      const activeRun = changes.exports.find(
+        (run) => run.memoryId === targetMemory.id && run.format === format && ACTIVE_EXPORT_STATUSES.has(run.status),
       );
-      if (inFlight) {
-        return route.fulfill({ status: 201, contentType: 'application/json', json: inFlight });
+      if (activeRun) {
+        return replyJson(route, activeRun, 201);
       }
-      const held = !!changes.holdExports;
-      const run: MemoryExportMock = {
-        id: crypto.randomUUID(),
-        memoryId: memory.id,
-        ownerId: memory.ownerId,
-        title: 'Memory',
-        format,
-        status: held ? 'running' : 'ready',
-        assetCount: memory.assets.length,
-        processedAssets: held ? 1 : memory.assets.length,
-        sizeInBytes: held ? null : 42,
-        error: null,
-        isDownloadable: !held,
-        createdAt: now,
-        updatedAt: now,
-        startedAt: now,
-        finishedAt: held ? null : now,
-        expiresAt: held || format === 'highlight' ? null : new Date(Date.now() + 86_400_000).toISOString(),
-        highlight:
-          format === 'highlight'
-            ? {
-                lengthSeconds: body.highlight?.lengthSeconds ?? 60,
-                resolution: body.highlight?.resolution ?? '2160p',
-                audio: body.highlight?.audio ?? 'original',
-                destination: body.highlight?.destination ?? 'local',
-                progress: held ? 30 : 100,
-                savedAssetId: null,
-              }
-            : null,
-      };
-      changes.exports.unshift(run);
-      return route.fulfill({ status: 201, contentType: 'application/json', json: run });
+
+      const createdRun = createExportRun(targetMemory, format, Boolean(changes.holdExports), payload.highlight, nowIso);
+      changes.exports.unshift(createdRun);
+      return replyJson(route, createdRun, 201);
     }
 
-    if (pathname === '/api/memories/exports' && request.method() === 'GET') {
-      const memoryId = url.searchParams.get('memoryId');
-      const runs = changes.exports.filter((run) => !memoryId || run.memoryId === memoryId);
-      return route.fulfill({ status: 200, contentType: 'application/json', json: runs });
+    if (pathname === '/api/memories/exports' && req.method() === 'GET') {
+      const filterMemoryId = parsedUrl.searchParams.get('memoryId');
+      const matchingRuns = changes.exports.filter((run) => !filterMemoryId || run.memoryId === filterMemoryId);
+      return replyJson(route, matchingRuns);
     }
 
-    const one = pathname.match(/^\/api\/memories\/exports\/([^/]+)(?:\/(cancel|download|library))?$/);
-    const run = one ? changes.exports.find((item) => item.id === one[1]) : undefined;
-    if (one && !run) {
+    const itemMatch = pathname.match(EXPORT_ITEM_PATTERN);
+    const run = itemMatch ? changes.exports.find((entry) => entry.id === itemMatch[1]) : undefined;
+    if (itemMatch && !run) {
       return route.fulfill({ status: 404 });
     }
-    if (run && one?.[2] === 'cancel' && request.method() === 'POST') {
-      Object.assign(run, { status: 'cancelled', isDownloadable: false, finishedAt: now, updatedAt: now });
-      return route.fulfill({ status: 201, contentType: 'application/json', json: run });
+
+    const subAction = itemMatch?.[2];
+    if (run && subAction === 'cancel' && req.method() === 'POST') {
+      Object.assign(run, { status: 'cancelled', isDownloadable: false, finishedAt: nowIso, updatedAt: nowIso });
+      return replyJson(route, run, 201);
     }
-    if (run && one?.[2] === 'download' && request.method() === 'GET') {
+    if (run && subAction === 'download' && req.method() === 'GET') {
       if (!run.isDownloadable) {
         return route.fulfill({ status: 400 });
       }
@@ -255,24 +265,17 @@ export const setupMemoryMockApiRoutes = async (
         ? route.fulfill({ status: 200, contentType: 'video/mp4', body: Buffer.from('mp4') })
         : route.fulfill({ status: 200, contentType: 'application/zip', body: Buffer.from('PK') });
     }
-    if (run?.highlight && one?.[2] === 'library' && request.method() === 'POST') {
+    if (run?.highlight && subAction === 'library' && req.method() === 'POST') {
       run.highlight.savedAssetId = crypto.randomUUID();
       (changes.savedHighlights ??= []).push(run.id);
-      return route.fulfill({ status: 200, contentType: 'application/json', json: run });
+      return replyJson(route, run);
     }
-    if (run && request.method() === 'GET') {
-      return route.fulfill({ status: 200, contentType: 'application/json', json: run });
+    if (run && req.method() === 'GET') {
+      return replyJson(route, run);
     }
+
     await route.fallback();
   });
 
-  await context.route('**/api/memories/statistics*', async (route) => {
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      json: {
-        total: memories.length,
-      },
-    });
-  });
+  await context.route('**/api/memories/statistics*', (route) => replyJson(route, { total: memories.length }));
 };

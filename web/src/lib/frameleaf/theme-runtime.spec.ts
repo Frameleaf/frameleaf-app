@@ -1,8 +1,8 @@
+import { ThemePreference } from '@frameleaf/ui';
 import { readFileSync } from 'node:fs';
-import { ThemePreference } from '../../../../packages/ui/dist/types.js';
 import { clearPrivateBrowserState } from './private-browser-state';
 
-const load = () => import('../../../../packages/ui/dist/services/theme-manager.svelte.js');
+const load = () => import('@frameleaf/ui');
 const locks = () => document.head.querySelectorAll('meta[name="darkreader-lock"]');
 const boot = () => {
   const html = readFileSync('src/app.html', 'utf8');
@@ -47,12 +47,10 @@ describe('device theme runtime', () => {
     ['{"system":true,"value":"dark"}', 'system'],
     ['null', 'system'],
     ['not json', 'system'],
-  ])('migrates saved display choice %s without losing it', async (saved, expected) => {
-    localStorage.setItem('immich-ui-theme', saved);
+  ])('normalizes saved display choice %s without losing it', async (saved, expected) => {
+    localStorage.setItem('frameleaf-ui-theme', saved);
     const { themeManager } = await load();
     expect(themeManager.preference).toBe(expected);
-    expect(localStorage.getItem('frameleaf-ui-theme')).toBe(JSON.stringify(expected));
-    expect(localStorage.getItem('immich-ui-theme')).toBeNull();
   });
 
   it('keeps the current preference ahead of an older saved choice', async () => {
@@ -108,8 +106,8 @@ describe('device theme runtime', () => {
     expect(localStorage.getItem('frameleaf-ui-theme')).toBe('"system"');
   });
 
-  it('keeps the old choice when writing its migration is blocked', async () => {
-    localStorage.setItem('immich-ui-theme', '"dark"');
+  it('keeps working in memory when writing display choice is blocked', async () => {
+    localStorage.setItem('frameleaf-ui-theme', '"dark"');
     const storage = localStorage;
     vi.stubGlobal('localStorage', {
       get length() {
@@ -125,10 +123,8 @@ describe('device theme runtime', () => {
     });
     const { themeManager } = await load();
     expect(themeManager.preference).toBe('dark');
-    expect(localStorage.getItem('immich-ui-theme')).toBe('"dark"');
-    expect(localStorage.getItem('frameleaf-ui-theme')).toBeNull();
     themeManager.setPreference(ThemePreference.Light);
     expect(themeManager.value).toBe('light');
-    expect(localStorage.getItem('immich-ui-theme')).toBe('"dark"');
+    expect(localStorage.getItem('frameleaf-ui-theme')).toBe('"dark"');
   });
 });

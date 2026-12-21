@@ -1,6 +1,6 @@
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 
-export type OcrBoundingBox = {
+export interface OcrBoundingBox {
   id: string;
   assetId: string;
   x1: number;
@@ -14,116 +14,124 @@ export type OcrBoundingBox = {
   boxScore: number;
   textScore: number;
   text: string;
-};
+}
 
-/** The four corners of a region, normalized to the photo as it is shown. */
+/** Normalized four-corner coordinates of an OCR region within the rendered asset. */
 export type OcrRegion = Pick<OcrBoundingBox, 'x1' | 'y1' | 'x2' | 'y2' | 'x3' | 'y3' | 'x4' | 'y4'>;
 
+/** Per-asset owner text overrides: a string replaces recognized text, while `null` hides that box. */
+export interface OcrDocumentText {
+  assetId: string;
+  overrides: Map<string, string | null>;
+}
+
+function createGate(): { promise: Promise<void>; release: () => void } {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
 /**
- * FL-63: what the owner decided about the photo's text, for the overlay. Keyed by recognized line
- * id: a string is the owner's correction, `null` a line they dismissed. Tied to one asset, so a
- * decision about one photo can never be drawn over another.
+ * Reactive OCR overlay store managing recognized bounding boxes, owner document-text overrides,
+ * highlighted regions, and generation-scoped request deduplication.
  */
-export type OcrDocumentText = { assetId: string; overrides: Map<string, string | null> };
-
-class OcrManager {
-  #data = $state<OcrBoundingBox[]>([]);
+class OcrStore {
   showOverlay = $state(false);
-  #hasOcrData = $derived(this.#data.length > 0);
-  #loading: Promise<void> | undefined;
-  #generation = 0;
-  #document = $state<OcrDocumentText | null>(null);
-  #highlight = $state<OcrBoundingBox | null>(null);
+  #rawBoxes = $state<OcrBoundingBox[]>([]);
+  #documentOverrides = $state<OcrDocumentText | null>(null);
+  #activeHighlight = $state<OcrBoundingBox | null>(null);
+  #inflight: Promise<void> | undefined;
+  #epoch = 0;
 
-  /** The recognized boxes with the owner's corrections applied and their dismissed lines left out. */
-  #effective = $derived.by(() => {
-    const document = this.#document;
-    const data = this.#data;
-    if (!document) {
-      return data;
+  readonly #hasRawOcr = $derived(this.#rawBoxes.length > 0);
+
+  readonly #resolvedBoxes = $derived.by(() => {
+    const doc = this.#documentOverrides;
+    const raw = this.#rawBoxes;
+    if (!doc) {
+      return raw;
     }
 
-    const effective: OcrBoundingBox[] = [];
-    const length = data.length;
-    for (let index = 0; index < length; index++) {
-      // Match the prior array filtering when a caller leaves a sparse array.
-      if (!Reflect.has(data, index)) {
+    const result: OcrBoundingBox[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (!Object.hasOwn(raw, i)) {
         continue;
       }
-      const box = data[index];
-      const text = box.assetId === document.assetId ? document.overrides.get(box.id) : undefined;
-      if (text !== null) {
-        effective.push(typeof text === 'string' ? { ...box, text } : box);
+      const box = raw[i];
+      const override = box.assetId === doc.assetId ? doc.overrides.get(box.id) : undefined;
+      if (override === null) {
+        continue;
       }
+      result.push(typeof override === 'string' ? { ...box, text: override } : box);
     }
-    return effective;
+    return result;
   });
 
-  get data() {
-    return this.#effective;
+  get data(): OcrBoundingBox[] {
+    return this.#resolvedBoxes;
   }
 
-  get hasOcrData() {
-    return this.#hasOcrData;
+  get hasOcrData(): boolean {
+    return this.#hasRawOcr;
   }
 
-  /** The one region the information panel is pointing at, drawn over the photo. */
-  get highlight() {
-    return this.#highlight;
+  get highlight(): OcrBoundingBox | null {
+    return this.#activeHighlight;
   }
 
-  /** Refresh after invalidating the shared cache when a new recognition replaces the boxes. */
-  async getAssetOcr(id: string, refresh = false) {
+  /** Loads OCR bounding boxes for an asset; pass `refresh = true` to discard prior boxes and force a new read. */
+  async getAssetOcr(id: string, refresh = false): Promise<void> {
     if (refresh) {
-      this.#generation++;
-      this.#loading = undefined;
-      this.#data = [];
+      this.#epoch += 1;
+      this.#inflight = undefined;
+      this.#rawBoxes = [];
     }
-    if (this.#loading) {
-      await this.#loading;
+
+    if (this.#inflight) {
+      await this.#inflight;
       return;
     }
-    const generation = this.#generation;
-    let resolve!: () => void;
-    const pending = new Promise<void>((done) => {
-      resolve = done;
-    });
-    this.#loading = pending;
+
+    const requestEpoch = this.#epoch;
+    const gate = createGate();
+    this.#inflight = gate.promise;
+
     try {
       const boxes = await assetCacheManager.getAssetOcr(id);
-      if (generation === this.#generation && this.#loading === pending) {
-        this.#data = boxes;
+      if (requestEpoch === this.#epoch && this.#inflight === gate.promise) {
+        this.#rawBoxes = boxes;
       }
     } catch {
-      if (generation === this.#generation && this.#loading === pending) {
-        this.#loading = undefined;
+      if (requestEpoch === this.#epoch && this.#inflight === gate.promise) {
+        this.#inflight = undefined;
       }
     } finally {
-      resolve();
+      gate.release();
     }
   }
 
-  clear() {
-    this.#generation++;
-    this.#loading = undefined;
-    this.#data = [];
+  clear(): void {
+    this.#epoch += 1;
+    this.#inflight = undefined;
+    this.#rawBoxes = [];
     this.showOverlay = false;
-    this.#highlight = null;
+    this.#activeHighlight = null;
   }
 
-  toggleOcrBoundingBox() {
+  toggleOcrBoundingBox(): void {
     this.showOverlay = !this.showOverlay;
   }
 
-  setDocumentText(document: OcrDocumentText | null) {
-    this.#document = document;
+  setDocumentText(document: OcrDocumentText | null): void {
+    this.#documentOverrides = document;
   }
 
-  /** Point at a region of `assetId`, or stop pointing with `null`. */
-  setHighlight(assetId: string | null, region: OcrRegion | null = null) {
-    this.#highlight =
+  setHighlight(assetId: string | null, region: OcrRegion | null = null): void {
+    this.#activeHighlight =
       assetId && region ? { ...region, id: 'document-highlight', assetId, text: '', boxScore: 1, textScore: 1 } : null;
   }
 }
 
-export const ocrManager = new OcrManager();
+export const ocrManager = new OcrStore();

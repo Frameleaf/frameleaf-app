@@ -8,15 +8,11 @@ import type { PageLoad } from './$types';
 export const ssr = false;
 export const csr = true;
 
-/**
- * The address everyone lands on first. FL-708 (UI review items 1 and B5): a server nobody has set up
- * goes straight to setup's one welcome (`/auth/register`), which also offers "Restore from a backup";
- * there is no second welcome page in front of it.
- */
 export const load = (async ({ fetch }) => {
   await init(fetch);
 
-  if (serverConfigManager.value.maintenanceMode) {
+  const config = serverConfigManager.value;
+  if (config.maintenanceMode) {
     redirect(307, Route.maintenanceMode());
   }
 
@@ -25,5 +21,6 @@ export const load = (async ({ fetch }) => {
     redirect(307, Route.photos());
   }
 
-  redirect(307, serverConfigManager.value.isInitialized ? Route.login() : Route.register());
+  const landingRoute = config.isInitialized ? Route.login() : Route.register();
+  redirect(307, landingRoute);
 }) satisfies PageLoad;

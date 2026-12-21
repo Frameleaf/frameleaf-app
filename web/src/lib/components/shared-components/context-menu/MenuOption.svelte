@@ -1,6 +1,9 @@
 <script lang="ts">
-  import type { Shortcut } from '$lib/actions/shortcut';
-  import { shortcut as bindShortcut, shortcutLabel as computeShortcutLabel } from '$lib/actions/shortcut';
+  import {
+    shortcut as attachShortcut,
+    shortcutLabel as formatShortcutLabel,
+    type Shortcut,
+  } from '$lib/actions/shortcut';
   import { getContextMenu } from '$lib/stores/context-menu.store';
   import { generateId } from '$lib/utils/generate-id';
   import { Icon, type IconLike } from '@frameleaf/ui';
@@ -11,16 +14,16 @@
     text: string;
     subtitle?: string;
     icon?: IconLike;
-    /** A destructive entry, in the danger colour (`.mv-menu [role="menuitem"].danger`). */
+    /** Styles the menu entry as a destructive action. */
     danger?: boolean;
     onClick: () => void;
     shortcut?: Shortcut | null;
     shortcutLabel?: string;
-    /** Set on a row that opens more rows in place (FL-1811): it shows a chevron and leaves the menu open. */
+    /** Renders an inline disclosure chevron and keeps the menu open when clicked. */
     expanded?: boolean;
   }
 
-  let {
+  const {
     text,
     subtitle = '',
     icon,
@@ -31,46 +34,43 @@
     expanded = undefined,
   }: Props = $props();
 
-  let id: string = generateId();
-  const context = getContextMenu();
-  const selectedIdStore = context?.selectedId ?? writable<string | undefined>(undefined);
+  const optionId = generateId();
+  const menuContext = getContextMenu();
+  const activeSelectionStore = menuContext?.selectedId ?? writable<string | undefined>(undefined);
 
-  let isActive = $derived($selectedIdStore === id);
+  const isHighlighted = $derived($activeSelectionStore === optionId);
+  const resolvedShortcutText = $derived(shortcutLabel || (shortcut ? formatShortcutLabel(shortcut) : ''));
 
-  const handleClick = (event: MouseEvent) => {
+  const handleOptionClick = (event: MouseEvent) => {
     if (expanded === undefined) {
-      context?.onOptionClick();
+      menuContext?.onOptionClick();
     } else {
-      // The menu closes on any click that reaches the document; this row only opens its section.
       event.stopPropagation();
     }
     onClick();
   };
 
-  if (shortcut && !shortcutLabel) {
-    shortcutLabel = computeShortcutLabel(shortcut);
-  }
-  const bindShortcutIfSet = shortcut
-    ? (n: HTMLElement) => bindShortcut(n, { shortcut, onShortcut: onClick })
-    : () => {};
+  const registerDocumentShortcut = (node: HTMLElement) =>
+    shortcut ? attachShortcut(node, { shortcut, onShortcut: onClick }) : undefined;
 </script>
 
-<svelte:document use:bindShortcutIfSet />
+<svelte:document use:registerDocumentShortcut />
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_mouse_events_have_key_events -->
 <li
-  {id}
-  onclick={handleClick}
-  onmouseover={() => ($selectedIdStore = id)}
-  onmouseleave={() => ($selectedIdStore = undefined)}
-  class="fl-menu-option"
-  class:active={isActive}
-  class:danger
+  id={optionId}
   role="menuitem"
   aria-expanded={expanded}
+  class={['fl-menu-option', isHighlighted && 'active', danger && 'danger']}
+  onclick={handleOptionClick}
+  onmouseover={() => {
+    $activeSelectionStore = optionId;
+  }}
+  onmouseleave={() => {
+    $activeSelectionStore = undefined;
+  }}
 >
-  <!-- The slot stays when a row has no icon (a choice that is not ticked), so every label starts on the same line. -->
   <span class="fl-menu-option-icon" aria-hidden="true">
     {#if icon}
       <Icon {icon} aria-hidden size="18" />
@@ -79,25 +79,22 @@
   <div class="fl-menu-option-text">
     <div class="fl-menu-option-line">
       {text}
-      {#if shortcutLabel}
-        <span class="fl-menu-option-hint">
-          {shortcutLabel}
-        </span>
+      {#if resolvedShortcutText}
+        <span class="fl-menu-option-hint">{resolvedShortcutText}</span>
       {/if}
     </div>
     {#if subtitle}
-      <p class="fl-menu-option-hint">
-        {subtitle}
-      </p>
+      <p class="fl-menu-option-hint">{subtitle}</p>
     {/if}
   </div>
   {#if expanded !== undefined}
-    <span class="fl-menu-option-chevron" aria-hidden="true"><Icon icon={mdiChevronDown} aria-hidden size="16" /></span>
+    <span class="fl-menu-option-chevron" aria-hidden="true">
+      <Icon icon={mdiChevronDown} aria-hidden size="16" />
+    </span>
   {/if}
 </li>
 
 <style>
-  /* One entry of the viewer's menu (.mv-menu [role="menuitem"], media-viewer.css:161-190). */
   .fl-menu-option {
     display: flex;
     align-items: center;
@@ -124,7 +121,6 @@
     color: var(--fl-viewer-muted);
   }
 
-  /* The pointer and the arrow keys share one highlight: the menu's active option. */
   .fl-menu-option.active {
     background: color-mix(in srgb, var(--fl-viewer-text) 6%, transparent);
   }
@@ -153,7 +149,6 @@
     font-size: var(--fl-font-micro);
   }
 
-  /* FL-1811 (.mv-menu-section): the chevron turns when the section is open, and its rows sit under its label. */
   .fl-menu-option-chevron {
     display: inline-flex;
     flex: none;
@@ -166,7 +161,6 @@
     padding-inline-start: var(--fl-space-10);
   }
 
-  /* Touch: the row is the tap target (tokens.css --fl-control-height). */
   @media (pointer: coarse) {
     .fl-menu-option {
       min-height: var(--fl-control-height);

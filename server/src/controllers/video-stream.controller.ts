@@ -19,13 +19,25 @@ import { HlsService } from 'src/services/hls.service.js';
 import { sendFile } from 'src/utils/file.js';
 import { UUIDParamDto } from 'src/validation.js';
 
+const validateHeaders = <T>(parse: (input: T) => T, rawHeaders: T): T => {
+  try {
+    return parse(rawHeaders);
+  } catch (error) {
+    throw new ZodValidationException(error);
+  }
+};
+
 @ApiTags(ApiTag.Assets)
 @Controller(RouteKey.Asset)
 export class VideoStreamController {
   constructor(
-    private logger: LoggingRepository,
-    private service: HlsService,
+    private readonly logger: LoggingRepository,
+    private readonly hlsService: HlsService,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // HLS Playlists
+  // ---------------------------------------------------------------------------
 
   @Get(':id/video/stream/main.m3u8')
   @Authenticated({ permission: Permission.AssetView, sharedLink: true })
@@ -37,8 +49,8 @@ export class VideoStreamController {
     description: 'Returns an HLS main playlist with all available variants for the asset.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  getMainPlaylist(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto) {
-    return this.service.getMainPlaylist(auth, id);
+  getMainPlaylist(@Auth() auth: AuthDto, @Param() params: UUIDParamDto) {
+    return this.hlsService.getMainPlaylist(auth, params.id);
   }
 
   @Get(':id/video/stream/:sessionId/:variantIndex/playlist.m3u8')
@@ -53,16 +65,22 @@ export class VideoStreamController {
   })
   getMediaPlaylist(
     @Auth() auth: AuthDto,
-    @Param() { id, sessionId, variantIndex }: HlsVariantParamDto,
+    @Param() params: HlsVariantParamDto,
     @Headers() headers: HlsPlaylistHeaderDto,
   ) {
-    try {
-      headers = HlsPlaylistHeaderDto.create(headers);
-    } catch (error) {
-      throw new ZodValidationException(error);
-    }
-    return this.service.getMediaPlaylist(auth, id, sessionId, variantIndex, headers[RequestHeader.HlsPosition]);
+    const parsedHeaders = validateHeaders(HlsPlaylistHeaderDto.create, headers);
+    return this.hlsService.getMediaPlaylist(
+      auth,
+      params.id,
+      params.sessionId,
+      params.variantIndex,
+      parsedHeaders[RequestHeader.HlsPosition],
+    );
   }
+
+  // ---------------------------------------------------------------------------
+  // HLS Media Segments & Session Teardown
+  // ---------------------------------------------------------------------------
 
   @Get(':id/video/stream/:sessionId/:variantIndex/:filename')
   @FileResponse()
@@ -74,20 +92,24 @@ export class VideoStreamController {
   })
   async getSegment(
     @Auth() auth: AuthDto,
-    @Param() { id, sessionId, variantIndex, filename }: HlsSegmentParamDto,
+    @Param() params: HlsSegmentParamDto,
     @Headers() headers: HlsSegmentHeaderDto,
     @Res() res: Response,
     @Next() next: NextFunction,
-  ) {
-    try {
-      headers = HlsSegmentHeaderDto.create(headers);
-    } catch (error) {
-      throw new ZodValidationException(error);
-    }
+  ): Promise<void> {
+    const parsedHeaders = validateHeaders(HlsSegmentHeaderDto.create, headers);
     await sendFile(
       res,
       next,
-      () => this.service.getSegment(auth, id, sessionId, variantIndex, filename, headers[RequestHeader.HlsInitSegment]),
+      () =>
+        this.hlsService.getSegment(
+          auth,
+          params.id,
+          params.sessionId,
+          params.variantIndex,
+          params.filename,
+          parsedHeaders[RequestHeader.HlsInitSegment],
+        ),
       this.logger,
     );
   }
@@ -100,7 +122,7 @@ export class VideoStreamController {
     description: 'Releases server resources for the streaming session.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  async endSession(@Auth() auth: AuthDto, @Param() { id, sessionId }: HlsSessionParamDto) {
-    await this.service.endSession(auth, id, sessionId);
+  async endSession(@Auth() auth: AuthDto, @Param() params: HlsSessionParamDto): Promise<void> {
+    await this.hlsService.endSession(auth, params.id, params.sessionId);
   }
 }

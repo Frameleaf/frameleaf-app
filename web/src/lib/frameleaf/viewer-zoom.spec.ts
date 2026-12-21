@@ -39,7 +39,7 @@ const addTile = (assetId: string) => {
 
 const addViewer = (options: { withChrome?: boolean; chromeHidden?: boolean; fixedToolbar?: boolean } = {}) => {
   const section = document.createElement('section');
-  section.id = 'immich-asset-viewer';
+  section.id = 'frameleaf-asset-viewer';
   if (options.chromeHidden) {
     section.classList.add('chrome-hidden');
   }
@@ -96,7 +96,7 @@ describe('the zoom elements', () => {
   it('finds the tile image but never a copy inside the viewer', () => {
     const image = addTile('a');
     const inViewer = document.createElement('div');
-    inViewer.id = 'immich-asset-viewer';
+    inViewer.id = 'frameleaf-asset-viewer';
     inViewer.dataset.assetId = 'a';
     document.body.prepend(inViewer);
     expect(findTileImage('a')).toBe(image);
@@ -287,7 +287,7 @@ describe('viewerZoomInPlace', () => {
 
     const hero = findViewerHero()!;
     const closing = viewerZoomInPlace({ kind: 'close', assetId: 'a' }, () => {
-      document.querySelector('#immich-asset-viewer')?.remove();
+      document.querySelector('#frameleaf-asset-viewer')?.remove();
     });
 
     // The interrupted opening transition finishes after closing has already prepared its state.

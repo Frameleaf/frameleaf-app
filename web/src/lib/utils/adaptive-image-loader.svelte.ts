@@ -31,12 +31,22 @@ export type QualityList = [
   QualityConfig & { quality: 'original' },
 ];
 
+type PendingRequest = {
+  cleanup?: () => void;
+};
+
+const QUALITY_RANK: Record<ImageQuality, number> = {
+  thumbnail: 0,
+  preview: 1,
+  original: 2,
+};
+
 export class AdaptiveImageLoader {
-  private activeLoads = new Map<ImageQuality, { destroy?: () => void }>();
-  private preloadStarted = false;
-  private qualityConfigs: Record<ImageQuality, QualityConfig>;
-  private highestLoadedQualityIndex = -1;
-  private destroyed = false;
+  #inflight = new Map<ImageQuality, PendingRequest>();
+  #configs: Record<ImageQuality, QualityConfig>;
+  #preloading = false;
+  #bestRank = -1;
+  #disposed = false;
 
   status = $state<ImageLoaderStatus>({
     started: false,
@@ -46,11 +56,11 @@ export class AdaptiveImageLoader {
   });
 
   constructor(
-    private readonly qualityList: QualityList,
+    readonly qualityList: QualityList,
     private readonly callbacks?: ImageLoaderCallbacks,
     private readonly imageLoader?: LoadImageFunction,
   ) {
-    this.qualityConfigs = {
+    this.#configs = {
       thumbnail: qualityList[0],
       preview: qualityList[1],
       original: qualityList[2],
@@ -58,141 +68,147 @@ export class AdaptiveImageLoader {
     this.status.urls.thumbnail = qualityList[0].url;
   }
 
-  start() {
-    if (this.destroyed || this.preloadStarted) {
+  start(): void {
+    if (this.#disposed || this.#preloading) {
       return;
     }
     if (!this.imageLoader) {
       throw new Error('Start requires imageLoader to be specified');
     }
-    this.preloadStarted = true;
-    this.loadQuality('thumbnail');
+
+    this.#preloading = true;
+    this.#beginLoad('thumbnail');
   }
 
-  private loadQuality(quality: ImageQuality) {
-    if (!this.imageLoader) {
-      return;
-    }
-    const request: { destroy?: () => void } = {};
-    this.activeLoads.set(quality, request);
-    const finish = (callback: () => void) => {
-      if (this.destroyed || this.activeLoads.get(quality) !== request) {
-        return;
-      }
-      this.activeLoads.delete(quality);
-      request.destroy?.();
-      callback();
-    };
-    const destroy = this.imageLoader(
-      this.qualityConfigs[quality].url,
-      () => finish(() => this.onLoad(quality)),
-      () => finish(() => this.onError(quality)),
-      () => {
-        if (this.activeLoads.get(quality) === request) {
-          this.onStart(quality);
-        }
-      },
-    );
-    // A synchronous callback may have completed the request or destroyed the loader.
-    if (this.activeLoads.get(quality) === request) {
-      request.destroy = destroy;
-    } else {
-      destroy();
-    }
-  }
-
-  onStart(_: ImageQuality) {
-    if (this.destroyed) {
+  onStart(_: ImageQuality): void {
+    if (this.#disposed) {
       return;
     }
     this.status.started = true;
   }
 
-  onLoad(quality: ImageQuality) {
-    if (this.destroyed) {
+  onLoad(quality: ImageQuality): void {
+    if (this.#disposed) {
       return;
     }
 
-    const config = this.qualityConfigs[quality];
-
-    // eslint-disable-next-line unicorn/no-computed-property-existence-check
-    if (!this.status.urls[quality]) {
+    const activeUrl = this.status.urls[quality];
+    if (!activeUrl) {
       return;
     }
 
-    const index = this.qualityList.indexOf(config);
-    if (index <= this.highestLoadedQualityIndex) {
+    const rank = QUALITY_RANK[quality];
+    if (rank <= this.#bestRank) {
       return;
     }
 
-    this.highestLoadedQualityIndex = index;
+    const config = this.#configs[quality];
+    this.#bestRank = rank;
     this.status.quality[quality] = 'success';
+
     this.callbacks?.onUrlChange?.(config.url);
-    if (this.destroyed) {
+    if (this.#disposed) {
       return;
     }
+
     this.callbacks?.onImageReady?.();
-    if (!this.destroyed) {
+    if (!this.#disposed) {
       config.onAfterLoad?.(this);
     }
   }
 
-  onError(quality: ImageQuality) {
-    if (this.destroyed) {
+  onError(quality: ImageQuality): void {
+    if (this.#disposed) {
       return;
     }
 
-    const config = this.qualityConfigs[quality];
-
+    const config = this.#configs[quality];
     this.status.hasError = true;
     this.status.quality[quality] = 'error';
     this.status.urls[quality] = undefined;
-    this.callbacks?.onError?.();
 
-    if (!this.destroyed) {
+    this.callbacks?.onError?.();
+    if (!this.#disposed) {
       config.onAfterError?.(this);
     }
   }
 
-  trigger(quality: ImageQuality) {
-    if (this.destroyed) {
+  trigger(quality: ImageQuality): boolean {
+    if (this.#disposed) {
       return false;
     }
 
-    const url = this.qualityConfigs[quality].url;
-    if (!url) {
-      this.qualityConfigs[quality].onAfterError?.(this);
+    const config = this.#configs[quality];
+    if (!config.url) {
+      config.onAfterError?.(this);
       return false;
     }
 
-    // eslint-disable-next-line unicorn/no-computed-property-existence-check
-    if (this.status.urls[quality]) {
+    const existingUrl = this.status.urls[quality];
+    if (existingUrl) {
       return true;
     }
 
     this.status.hasError = false;
     this.status.quality[quality] = 'unloaded';
-    this.status.urls[quality] = url;
-    this.loadQuality(quality);
+    this.status.urls[quality] = config.url;
+    this.#beginLoad(quality);
     return false;
   }
 
-  destroy() {
-    if (this.destroyed) {
+  destroy(): void {
+    if (this.#disposed) {
       return;
     }
-    this.destroyed = true;
+    this.#disposed = true;
+
     if (this.imageLoader) {
-      const requests = [...this.activeLoads.values()];
-      this.activeLoads.clear();
-      for (const request of requests) {
-        request.destroy?.();
+      const pending = [...this.#inflight.values()];
+      this.#inflight.clear();
+      for (const request of pending) {
+        request.cleanup?.();
       }
       return;
     }
 
-    for (const config of Object.values(this.qualityConfigs)) {
+    for (const config of this.qualityList) {
       cancelImageUrl(config.url);
+    }
+  }
+
+  #beginLoad(quality: ImageQuality): void {
+    if (!this.imageLoader) {
+      return;
+    }
+
+    const handle: PendingRequest = {};
+    this.#inflight.set(quality, handle);
+
+    const settle = (notify: () => void) => {
+      if (this.#disposed || this.#inflight.get(quality) !== handle) {
+        return;
+      }
+      this.#inflight.delete(quality);
+      handle.cleanup?.();
+      notify();
+    };
+
+    const cleanup = this.imageLoader(
+      this.#configs[quality].url,
+      () => settle(() => this.onLoad(quality)),
+      () => settle(() => this.onError(quality)),
+      () => {
+        if (this.#inflight.get(quality) === handle) {
+          this.onStart(quality);
+        }
+      },
+    );
+
+    // Handle loaders that settle or destroy synchronously before returning their cleanup hook.
+    if (this.#inflight.get(quality) === handle) {
+      handle.cleanup = cleanup;
+    } else {
+      cleanup();
     }
   }
 }

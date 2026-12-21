@@ -1,12 +1,12 @@
 import {
   AssetMediaResponseDto,
-  LoginResponseDto,
-  Permission,
-  TagCreateDto,
-  TagResponseDto,
   createTag,
   getAllTags,
+  LoginResponseDto,
+  Permission,
   tagAssets,
+  TagCreateDto,
+  TagResponseDto,
   upsertTags,
 } from '@frameleaf/sdk';
 import { withApiAssetReadiness } from 'src/api-asset-readiness.js';
@@ -16,188 +16,153 @@ import { app, asBearerAuth, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-const create = (accessToken: string, dto: TagCreateDto) =>
-  createTag({ tagCreateDto: dto }, { headers: asBearerAuth(accessToken) });
+const MISSING_TAG_UUID = '00000000-0000-4000-8000-000000000000';
+const RESET_BUDGET_MS = process.env.CI ? 98_000 : 48_000;
 
-const upsert = (accessToken: string, tags: string[]) =>
-  upsertTags({ tagUpsertDto: { tags } }, { headers: asBearerAuth(accessToken) });
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-const merge = (accessToken: string, id: string, targetId: string) =>
-  request(app).post(`/tags/${id}/merge`).send({ targetId }).set('Authorization', `Bearer ${accessToken}`);
+const makeTag = (token: string, tagCreateDto: TagCreateDto) =>
+  createTag({ tagCreateDto }, { headers: asBearerAuth(token) });
 
-// Tagging writes each sidecar and reads it back. A read still on its way when a tag goes would create
-// that tag again from the list it started with, as it would after a delete.
-const settleTagging = async (adminAccessToken: string) => {
-  await utils.waitForQueueFinish(adminAccessToken, 'sidecar');
-  await utils.waitForQueueFinish(adminAccessToken, 'metadataExtraction');
+const upsertTagPaths = (token: string, tags: string[]) =>
+  upsertTags({ tagUpsertDto: { tags } }, { headers: asBearerAuth(token) });
+
+const mergeTag = (token: string, sourceId: string, targetId: string) =>
+  request(app).post(`/tags/${sourceId}/merge`).set(bearer(token)).send({ targetId });
+
+const expectedTagShape = (fields: { name: string; value: string; parentId?: string }) => ({
+  id: expect.any(String),
+  ...fields,
+  createdAt: expect.any(String),
+  updatedAt: expect.any(String),
+});
+
+// Sidecar writes re-enqueue metadata extraction; drain both queues before mutating or resetting tags.
+const drainTagQueues = async (adminToken: string, signal?: AbortSignal) => {
+  await utils.waitForQueueFinish(adminToken, 'sidecar', undefined, signal);
+  await utils.waitForQueueFinish(adminToken, 'metadataExtraction', undefined, signal);
 };
 
-describe('/tags', () => {
-  let admin: LoginResponseDto;
-  let user: LoginResponseDto;
-  let userAsset: AssetMediaResponseDto;
+describe('Tag API (/tags)', () => {
+  let adminAccount: LoginResponseDto;
+  let memberAccount: LoginResponseDto;
+  let memberAsset: AssetMediaResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-
-    admin = await utils.adminSetup();
-    user = await utils.userSetup(admin.accessToken, createUserDto.user1);
-    userAsset = await utils.createAsset(user.accessToken);
+    adminAccount = await utils.adminSetup();
+    memberAccount = await utils.userSetup(adminAccount.accessToken, createUserDto.user1);
+    memberAsset = await utils.createAsset(memberAccount.accessToken);
   });
 
-  // Ordered sidecar/metadata waits share this hook's budget; the existing reset limits remain unchanged.
-  const tagResetTimeout = process.env.CI ? 98_000 : 48_000;
   beforeEach(
-    withApiAssetReadiness(tagResetTimeout, async (signal) => {
-      // Sidecar completion enqueues metadata; wait for the producer before its consumer.
-      await utils.waitForQueueFinish(admin.accessToken, 'sidecar', undefined, signal);
-      await utils.waitForQueueFinish(admin.accessToken, 'metadataExtraction', undefined, signal);
+    withApiAssetReadiness(RESET_BUDGET_MS, async (signal) => {
+      await drainTagQueues(adminAccount.accessToken, signal);
       await utils.resetDatabase(['tag'], signal);
     }),
-    tagResetTimeout,
+    RESET_BUDGET_MS,
   );
 
-  describe('POST /tags', () => {
-    it('should work with tag.create', async () => {
-      const { secret } = await utils.createApiKey(user.accessToken, [Permission.TagCreate]);
-      const { status, body } = await request(app).post('/tags').set('x-api-key', secret).send({ name: 'TagA' });
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'TagA',
-        value: 'TagA',
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-      });
-      expect(status).toBe(201);
+  describe('creating tags (POST /tags)', () => {
+    it('creates a tag when authenticated with a tag.create API key', async () => {
+      const { secret } = await utils.createApiKey(memberAccount.accessToken, [Permission.TagCreate]);
+      const res = await request(app).post('/tags').set('x-api-key', secret).send({ name: 'TagA' });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual(expectedTagShape({ name: 'TagA', value: 'TagA' }));
     });
 
-    it('should create a tag', async () => {
-      const { status, body } = await request(app)
-        .post('/tags')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ name: 'TagA' });
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'TagA',
-        value: 'TagA',
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-      });
-      expect(status).toBe(201);
-    });
+    it('creates flat, per-user duplicate-named, idempotent, and nested tags', async () => {
+      const adminRes = await request(app).post('/tags').set(bearer(adminAccount.accessToken)).send({ name: 'TagA' });
+      expect(adminRes.status).toBe(201);
+      expect(adminRes.body).toEqual(expectedTagShape({ name: 'TagA', value: 'TagA' }));
 
-    it('should allow multiple users to create tags with the same value', async () => {
-      await create(admin.accessToken, { name: 'TagA' });
-      const { status, body } = await request(app)
-        .post('/tags')
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ name: 'TagA' });
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'TagA',
-        value: 'TagA',
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-      });
-      expect(status).toBe(201);
-    });
+      const memberRes = await request(app).post('/tags').set(bearer(memberAccount.accessToken)).send({ name: 'TagA' });
+      expect(memberRes.status).toBe(201);
+      expect(memberRes.body).toEqual(expectedTagShape({ name: 'TagA', value: 'TagA' }));
 
-    // owner decision, September 27, 2026 ("use the existing tag regardless", FL-46)
-    it('should answer an existing name with that tag instead of an error', async () => {
-      const existing = await create(admin.accessToken, { name: 'TagA' });
-      const { status, body } = await request(app)
+      // FL-46: re-creating an existing tag name returns the existing tag unchanged
+      const repeated = await request(app)
         .post('/tags')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .set(bearer(adminAccount.accessToken))
         .send({ name: 'TagA', color: '#00ff00' });
-      expect(status).toBe(201);
-      expect(body).toEqual(expect.objectContaining({ id: existing.id, name: 'TagA', value: 'TagA' }));
-      expect(body.color).toBeUndefined();
-    });
+      expect(repeated.status).toBe(201);
+      expect(repeated.body).toEqual(expect.objectContaining({ id: adminRes.body.id, name: 'TagA', value: 'TagA' }));
+      expect(repeated.body.color).toBeUndefined();
 
-    it('should create a nested tag', async () => {
-      const parent = await create(admin.accessToken, { name: 'TagA' });
-      const { status, body } = await request(app)
+      const childRes = await request(app)
         .post('/tags')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ name: 'TagB', parentId: parent.id });
-      expect(body).toEqual({
-        id: expect.any(String),
-        parentId: parent.id,
-        name: 'TagB',
-        value: 'TagA/TagB',
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-      });
-      expect(status).toBe(201);
+        .set(bearer(adminAccount.accessToken))
+        .send({ name: 'TagB', parentId: adminRes.body.id });
+      expect(childRes.status).toBe(201);
+      expect(childRes.body).toEqual(expectedTagShape({ parentId: adminRes.body.id, name: 'TagB', value: 'TagA/TagB' }));
     });
   });
 
-  describe('GET /tags', () => {
-    it('should start off empty', async () => {
-      const { status, body } = await request(app).get('/tags').set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([]);
-      expect(status).toEqual(200);
-    });
+  describe('listing tags (GET /tags)', () => {
+    it('returns an empty array initially and lists flat tags once created', async () => {
+      const emptyRes = await request(app).get('/tags').set(bearer(adminAccount.accessToken));
+      expect(emptyRes.status).toBe(200);
+      expect(emptyRes.body).toEqual([]);
 
-    it('should return a list of tags', async () => {
-      const [tagA, tagB, tagC] = await Promise.all([
-        create(admin.accessToken, { name: 'TagA' }),
-        create(admin.accessToken, { name: 'TagB' }),
-        create(admin.accessToken, { name: 'TagC' }),
+      const created = await Promise.all([
+        makeTag(adminAccount.accessToken, { name: 'TagA' }),
+        makeTag(adminAccount.accessToken, { name: 'TagB' }),
+        makeTag(adminAccount.accessToken, { name: 'TagC' }),
       ]);
-      const { status, body } = await request(app).get('/tags').set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toHaveLength(3);
-      expect(body).toEqual([tagA, tagB, tagC]);
-      expect(status).toEqual(200);
+
+      const listRes = await request(app).get('/tags').set(bearer(adminAccount.accessToken));
+      expect(listRes.status).toBe(200);
+      expect(listRes.body).toHaveLength(3);
+      expect(listRes.body).toEqual(created);
     });
 
-    it('should return a nested tags', async () => {
-      await upsert(admin.accessToken, ['TagA/TagB/TagC', 'TagD']);
-      const { status, body } = await request(app).get('/tags').set('Authorization', `Bearer ${admin.accessToken}`);
+    it('returns nested tag hierarchies with parent references', async () => {
+      await upsertTagPaths(adminAccount.accessToken, ['TagA/TagB/TagC', 'TagD']);
+      const res = await request(app).get('/tags').set(bearer(adminAccount.accessToken));
 
-      expect(body).toHaveLength(4);
-      expect(status).toEqual(200);
+      expect(res.status).toBe(200);
+      const list = res.body as TagResponseDto[];
+      expect(list).toHaveLength(4);
 
-      const tags = body as TagResponseDto[];
-      const tagA = tags.find((tag) => tag.value === 'TagA') as TagResponseDto;
-      const tagB = tags.find((tag) => tag.value === 'TagA/TagB') as TagResponseDto;
-      const tagC = tags.find((tag) => tag.value === 'TagA/TagB/TagC') as TagResponseDto;
-      const tagD = tags.find((tag) => tag.value === 'TagD') as TagResponseDto;
+      const byValue = new Map(list.map((tag) => [tag.value, tag]));
+      const nodeA = byValue.get('TagA')!;
+      const nodeB = byValue.get('TagA/TagB')!;
+      const nodeC = byValue.get('TagA/TagB/TagC')!;
+      const nodeD = byValue.get('TagD')!;
 
-      expect(tagA).toEqual(expect.objectContaining({ name: 'TagA', value: 'TagA' }));
-      expect(tagB).toEqual(expect.objectContaining({ name: 'TagB', value: 'TagA/TagB', parentId: tagA.id }));
-      expect(tagC).toEqual(expect.objectContaining({ name: 'TagC', value: 'TagA/TagB/TagC', parentId: tagB.id }));
-      expect(tagD).toEqual(expect.objectContaining({ name: 'TagD', value: 'TagD' }));
+      expect(nodeA).toEqual(expect.objectContaining({ name: 'TagA', value: 'TagA' }));
+      expect(nodeB).toEqual(expect.objectContaining({ name: 'TagB', value: 'TagA/TagB', parentId: nodeA.id }));
+      expect(nodeC).toEqual(expect.objectContaining({ name: 'TagC', value: 'TagA/TagB/TagC', parentId: nodeB.id }));
+      expect(nodeD).toEqual(expect.objectContaining({ name: 'TagD', value: 'TagD' }));
     });
   });
 
-  describe('GET /tags/statistics', () => {
-    it('should require authentication', async () => {
-      const { status } = await request(app).get('/tags/statistics');
-      expect(status).toBe(401);
+  describe('tag statistics (GET /tags/statistics, FL-46)', () => {
+    it('requires authentication', async () => {
+      const res = await request(app).get('/tags/statistics');
+      expect(res.status).toBe(401);
     });
 
-    it('should count items per tag, including subtags, and never an archived or trashed one (FL-46)', async () => {
-      const [rockies] = await upsert(user.accessToken, ['trips/rockies']);
-      const [trips] = await upsert(user.accessToken, ['trips']);
-      await upsert(user.accessToken, ['empty']);
-      const visible = await utils.createAsset(user.accessToken);
-      const tripsOnly = await utils.createAsset(user.accessToken);
-      // a hidden descendant item: tagged with the subtag, but archived, so never counted
-      const archived = await utils.createAsset(user.accessToken);
-      const trashed = await utils.createAsset(user.accessToken);
-      await utils.archiveAssets(user.accessToken, [archived.id]);
-      await utils.deleteAssets(user.accessToken, [trashed.id]);
-      await utils.tagAssets(user.accessToken, rockies.id, [visible.id, archived.id, trashed.id]);
-      await utils.tagAssets(user.accessToken, trips.id, [tripsOnly.id]);
+    it('rolls up visible subtag items while excluding archived and trashed assets', async () => {
+      const [rockies] = await upsertTagPaths(memberAccount.accessToken, ['trips/rockies']);
+      const [trips] = await upsertTagPaths(memberAccount.accessToken, ['trips']);
+      await upsertTagPaths(memberAccount.accessToken, ['empty']);
 
-      const { status, body } = await request(app)
-        .get('/tags/statistics')
-        .set('Authorization', `Bearer ${user.accessToken}`);
+      const visible = await utils.createAsset(memberAccount.accessToken);
+      const topLevel = await utils.createAsset(memberAccount.accessToken);
+      const archived = await utils.createAsset(memberAccount.accessToken);
+      const trashed = await utils.createAsset(memberAccount.accessToken);
 
-      expect(status).toBe(200);
-      expect(body).toHaveLength(2);
-      expect(body).toEqual(
+      await utils.archiveAssets(memberAccount.accessToken, [archived.id]);
+      await utils.deleteAssets(memberAccount.accessToken, [trashed.id]);
+      await utils.tagAssets(memberAccount.accessToken, rockies.id, [visible.id, archived.id, trashed.id]);
+      await utils.tagAssets(memberAccount.accessToken, trips.id, [topLevel.id]);
+
+      const res = await request(app).get('/tags/statistics').set(bearer(memberAccount.accessToken));
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(2);
+      expect(res.body).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: trips.id, count: 1, total: 2 }),
           expect.objectContaining({ id: rockies.id, count: 1, total: 1 }),
@@ -205,43 +170,34 @@ describe('/tags', () => {
       );
     });
 
-    it("should not count another user's tags", async () => {
-      const [tag] = await upsert(user.accessToken, ['mine']);
-      await utils.tagAssets(user.accessToken, tag.id, [userAsset.id]);
+    it('does not include another user’s tag counts', async () => {
+      const [mine] = await upsertTagPaths(memberAccount.accessToken, ['mine']);
+      await utils.tagAssets(memberAccount.accessToken, mine.id, [memberAsset.id]);
 
-      const { status, body } = await request(app)
-        .get('/tags/statistics')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual([]);
+      const res = await request(app).get('/tags/statistics').set(bearer(adminAccount.accessToken));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([]);
     });
   });
 
-  describe('PUT /tags', () => {
-    it('should upsert tags', async () => {
-      const { status, body } = await request(app)
-        .put(`/tags`)
-        .send({ tags: ['TagA/TagB/TagC/TagD'] })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ name: 'TagD', value: 'TagA/TagB/TagC/TagD' })]);
-    });
+  describe('upserting tags (PUT /tags)', () => {
+    it('upserts nested tag paths cleanly even under concurrent requests', async () => {
+      const res = await request(app)
+        .put('/tags')
+        .set(bearer(memberAccount.accessToken))
+        .send({ tags: ['TagA/TagB/TagC/TagD'] });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([expect.objectContaining({ name: 'TagD', value: 'TagA/TagB/TagC/TagD' })]);
 
-    it('should upsert tags in parallel without conflicts', async () => {
-      const [[tag1], [tag2], [tag3], [tag4]] = await Promise.all([
-        upsert(admin.accessToken, ['TagA/TagB/TagC/TagD']),
-        upsert(admin.accessToken, ['TagA/TagB/TagC/TagD']),
-        upsert(admin.accessToken, ['TagA/TagB/TagC/TagD']),
-        upsert(admin.accessToken, ['TagA/TagB/TagC/TagD']),
-      ]);
-
-      const { id, parentId, createdAt } = tag1;
-      for (const tag of [tag1, tag2, tag3, tag4]) {
-        expect(tag).toMatchObject({
-          id,
-          parentId,
-          createdAt,
+      const concurrent = await Promise.all(
+        Array.from({ length: 4 }, () => upsertTagPaths(adminAccount.accessToken, ['TagA/TagB/TagC/TagD'])),
+      );
+      const [canonical] = concurrent[0];
+      for (const [candidate] of concurrent) {
+        expect(candidate).toMatchObject({
+          id: canonical.id,
+          parentId: canonical.parentId,
+          createdAt: canonical.createdAt,
           name: 'TagD',
           value: 'TagA/TagB/TagC/TagD',
         });
@@ -249,402 +205,366 @@ describe('/tags', () => {
     });
   });
 
-  describe('PUT /tags/assets', () => {
-    it('should skip assets that are not owned by the user', async () => {
-      const [tagA, tagB, tagC, assetA, assetB] = await Promise.all([
-        create(user.accessToken, { name: 'TagA' }),
-        create(user.accessToken, { name: 'TagB' }),
-        create(user.accessToken, { name: 'TagC' }),
-        utils.createAsset(user.accessToken),
-        utils.createAsset(admin.accessToken),
-      ]);
-      const { status, body } = await request(app)
-        .put(`/tags/assets`)
-        .send({ tagIds: [tagA.id, tagB.id, tagC.id], assetIds: [assetA.id, assetB.id] })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual({ count: 3 });
-    });
+  describe('bulk tagging (PUT /tags/assets)', () => {
+    it.each([
+      {
+        label: 'skips foreign assets',
+        setup: async () => {
+          const [t1, t2, t3, own, foreign] = await Promise.all([
+            makeTag(memberAccount.accessToken, { name: 'TagA' }),
+            makeTag(memberAccount.accessToken, { name: 'TagB' }),
+            makeTag(memberAccount.accessToken, { name: 'TagC' }),
+            utils.createAsset(memberAccount.accessToken),
+            utils.createAsset(adminAccount.accessToken),
+          ]);
+          return { tagIds: [t1.id, t2.id, t3.id], assetIds: [own.id, foreign.id], expectedCount: 3 };
+        },
+      },
+      {
+        label: 'skips foreign tags',
+        setup: async () => {
+          const [t1, t2, foreignTag, a1, a2] = await Promise.all([
+            makeTag(memberAccount.accessToken, { name: 'TagA' }),
+            makeTag(memberAccount.accessToken, { name: 'TagB' }),
+            makeTag(adminAccount.accessToken, { name: 'TagC' }),
+            utils.createAsset(memberAccount.accessToken),
+            utils.createAsset(memberAccount.accessToken),
+          ]);
+          return { tagIds: [t1.id, t2.id, foreignTag.id], assetIds: [a1.id, a2.id], expectedCount: 4 };
+        },
+      },
+      {
+        label: 'tags all owned asset/tag combinations',
+        setup: async () => {
+          const [t1, t2, t3, a1, a2] = await Promise.all([
+            makeTag(memberAccount.accessToken, { name: 'TagA' }),
+            makeTag(memberAccount.accessToken, { name: 'TagB' }),
+            makeTag(memberAccount.accessToken, { name: 'TagC' }),
+            utils.createAsset(memberAccount.accessToken),
+            utils.createAsset(memberAccount.accessToken),
+          ]);
+          return { tagIds: [t1.id, t2.id, t3.id], assetIds: [a1.id, a2.id], expectedCount: 6 };
+        },
+      },
+    ])('$label', async ({ setup }) => {
+      const { tagIds, assetIds, expectedCount } = await setup();
+      const res = await request(app)
+        .put('/tags/assets')
+        .set(bearer(memberAccount.accessToken))
+        .send({ tagIds, assetIds });
 
-    it('should skip tags that are not owned by the user', async () => {
-      const [tagA, tagB, tagC, assetA, assetB] = await Promise.all([
-        create(user.accessToken, { name: 'TagA' }),
-        create(user.accessToken, { name: 'TagB' }),
-        create(admin.accessToken, { name: 'TagC' }),
-        utils.createAsset(user.accessToken),
-        utils.createAsset(user.accessToken),
-      ]);
-      const { status, body } = await request(app)
-        .put(`/tags/assets`)
-        .send({ tagIds: [tagA.id, tagB.id, tagC.id], assetIds: [assetA.id, assetB.id] })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual({ count: 4 });
-    });
-
-    it('should bulk tag assets', async () => {
-      const [tagA, tagB, tagC, assetA, assetB] = await Promise.all([
-        create(user.accessToken, { name: 'TagA' }),
-        create(user.accessToken, { name: 'TagB' }),
-        create(user.accessToken, { name: 'TagC' }),
-        utils.createAsset(user.accessToken),
-        utils.createAsset(user.accessToken),
-      ]);
-      const { status, body } = await request(app)
-        .put(`/tags/assets`)
-        .send({ tagIds: [tagA.id, tagB.id, tagC.id], assetIds: [assetA.id, assetB.id] })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual({ count: 6 });
-    });
-  });
-
-  describe('GET /tags/:id', () => {
-    it('should get tag details', async () => {
-      const tag = await create(user.accessToken, { name: 'TagA' });
-      const { status, body } = await request(app)
-        .get(`/tags/${tag.id}`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'TagA',
-        value: 'TagA',
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-      });
-    });
-
-    it('should get nested tag details', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const tagB = await create(user.accessToken, { name: 'TagB', parentId: tagA.id });
-      const tagC = await create(user.accessToken, { name: 'TagC', parentId: tagB.id });
-      const tagD = await create(user.accessToken, { name: 'TagD', parentId: tagC.id });
-
-      const { status, body } = await request(app)
-        .get(`/tags/${tagD.id}`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        id: expect.any(String),
-        parentId: tagC.id,
-        name: 'TagD',
-        value: 'TagA/TagB/TagC/TagD',
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-      });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ count: expectedCount });
     });
   });
 
-  describe('PUT /tags/:id', () => {
-    it('should update a tag', async () => {
-      const tag = await create(user.accessToken, { name: 'tagA' });
-      const { status, body } = await request(app)
-        .put(`/tags/${tag.id}`)
-        .send({ color: '#000000' })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual(expect.objectContaining({ color: `#000000` }));
+  describe('tag detail, update, and deletion (/tags/:id)', () => {
+    it('returns details for both top-level and deeply nested tags', async () => {
+      const tA = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const flatRes = await request(app).get(`/tags/${tA.id}`).set(bearer(memberAccount.accessToken));
+      expect(flatRes.status).toBe(200);
+      expect(flatRes.body).toEqual(expectedTagShape({ name: 'TagA', value: 'TagA' }));
+
+      const tB = await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: tA.id });
+      const tC = await makeTag(memberAccount.accessToken, { name: 'TagC', parentId: tB.id });
+      const tD = await makeTag(memberAccount.accessToken, { name: 'TagD', parentId: tC.id });
+
+      const deepRes = await request(app).get(`/tags/${tD.id}`).set(bearer(memberAccount.accessToken));
+      expect(deepRes.status).toBe(200);
+      expect(deepRes.body).toEqual(expectedTagShape({ parentId: tC.id, name: 'TagD', value: 'TagA/TagB/TagC/TagD' }));
     });
 
-    it('should update a tag color without a # prefix', async () => {
-      const tag = await create(user.accessToken, { name: 'tagA' });
-      const { status, body } = await request(app)
+    it.each(['#000000', '000000'])('normalizes color updates (%s -> #000000)', async (colorInput) => {
+      const tag = await makeTag(memberAccount.accessToken, { name: 'tagA' });
+      const res = await request(app)
         .put(`/tags/${tag.id}`)
-        .send({ color: '000000' })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual(expect.objectContaining({ color: `#000000` }));
+        .set(bearer(memberAccount.accessToken))
+        .send({ color: colorInput });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ color: '#000000' }));
     });
 
-    it('should move a nested tag and its children to the top level', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const tagB = await create(user.accessToken, { name: 'TagB', parentId: tagA.id });
-      const tagC = await create(user.accessToken, { name: 'TagC', parentId: tagB.id });
-      const { status, body } = await request(app)
-        .put(`/tags/${tagB.id}`)
-        .send({ parentId: null })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual(expect.objectContaining({ id: tagB.id, value: 'TagB' }));
-      expect(body.parentId).toBeUndefined();
-      const tags = await getAllTags({ headers: asBearerAuth(user.accessToken) });
-      expect(tags).toEqual(
+    it('promotes a nested tag and its descendants to root level', async () => {
+      const tA = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const tB = await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: tA.id });
+      const tC = await makeTag(memberAccount.accessToken, { name: 'TagC', parentId: tB.id });
+
+      const res = await request(app)
+        .put(`/tags/${tB.id}`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ parentId: null });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ id: tB.id, value: 'TagB' }));
+      expect(res.body.parentId).toBeUndefined();
+
+      const remaining = await getAllTags({ headers: asBearerAuth(memberAccount.accessToken) });
+      expect(remaining).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: tagA.id, value: 'TagA' }),
-          expect.objectContaining({ id: tagC.id, value: 'TagB/TagC', parentId: tagB.id }),
+          expect.objectContaining({ id: tA.id, value: 'TagA' }),
+          expect.objectContaining({ id: tC.id, value: 'TagB/TagC', parentId: tB.id }),
         ]),
       );
     });
 
-    it('should not move a tag under its own child', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const tagB = await create(user.accessToken, { name: 'TagB', parentId: tagA.id });
-      const { status, body } = await request(app)
-        .put(`/tags/${tagA.id}`)
-        .send({ parentId: tagB.id })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('A tag cannot be moved under itself or one of its descendants'));
+    it('prevents moving a tag beneath one of its own children', async () => {
+      const tA = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const tB = await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: tA.id });
+
+      const res = await request(app)
+        .put(`/tags/${tA.id}`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ parentId: tB.id });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest('A tag cannot be moved under itself or one of its descendants'));
+    });
+
+    it('deletes standalone, root (cascading), and leaf tags cleanly', async () => {
+      const solo = await makeTag(memberAccount.accessToken, { name: 'Solo' });
+      const soloRes = await request(app).delete(`/tags/${solo.id}`).set(bearer(memberAccount.accessToken));
+      expect(soloRes.status).toBe(204);
+
+      const rootA = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: rootA.id });
+      const rootARes = await request(app).delete(`/tags/${rootA.id}`).set(bearer(memberAccount.accessToken));
+      expect(rootARes.status).toBe(204);
+      await expect(getAllTags({ headers: asBearerAuth(memberAccount.accessToken) })).resolves.toHaveLength(0);
+
+      const rootB = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const leafB = await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: rootB.id });
+      const leafBRes = await request(app).delete(`/tags/${leafB.id}`).set(bearer(memberAccount.accessToken));
+      expect(leafBRes.status).toBe(204);
+      await expect(getAllTags({ headers: asBearerAuth(memberAccount.accessToken) })).resolves.toEqual([rootB]);
     });
   });
 
-  describe('DELETE /tags/:id', () => {
-    it('should delete a tag', async () => {
-      const tag = await create(user.accessToken, { name: 'TagA' });
-      const { status } = await request(app)
-        .delete(`/tags/${tag.id}`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(204);
+  describe('merging tags (POST /tags/:id/merge)', () => {
+    it('requires authentication and targetId validation', async () => {
+      const [src, dst] = await Promise.all([
+        makeTag(memberAccount.accessToken, { name: 'TagA' }),
+        makeTag(memberAccount.accessToken, { name: 'TagB' }),
+      ]);
+
+      const unauth = await request(app).post(`/tags/${src.id}/merge`).send({ targetId: dst.id });
+      expect(unauth.status).toBe(401);
+
+      const missingTarget = await request(app)
+        .post(`/tags/${src.id}/merge`)
+        .set(bearer(memberAccount.accessToken))
+        .send({});
+      expect(missingTarget.status).toBe(400);
     });
 
-    it('should delete a nested tag (root)', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      await create(user.accessToken, { name: 'TagB', parentId: tagA.id });
-      const { status } = await request(app)
-        .delete(`/tags/${tagA.id}`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(204);
-      const tags = await getAllTags({ headers: asBearerAuth(user.accessToken) });
-      expect(tags.length).toBe(0);
-    });
+    it('requires both tag.delete and tag.update permissions on an API key', async () => {
+      const [src, dst] = await Promise.all([
+        makeTag(memberAccount.accessToken, { name: 'TagA' }),
+        makeTag(memberAccount.accessToken, { name: 'TagB' }),
+      ]);
 
-    it('should delete a nested tag (leaf)', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const tagB = await create(user.accessToken, { name: 'TagB', parentId: tagA.id });
-      const { status } = await request(app)
-        .delete(`/tags/${tagB.id}`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(204);
-      const tags = await getAllTags({ headers: asBearerAuth(user.accessToken) });
-      expect(tags.length).toBe(1);
-      expect(tags[0]).toEqual(tagA);
-    });
-  });
-
-  describe('POST /tags/:id/merge', () => {
-    it('should require authentication', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const tagB = await create(user.accessToken, { name: 'TagB' });
-      const { status } = await request(app).post(`/tags/${tagA.id}/merge`).send({ targetId: tagB.id });
-      expect(status).toBe(401);
-    });
-
-    it('should need both tag.delete and tag.update from an API key', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const tagB = await create(user.accessToken, { name: 'TagB' });
-      const withKey = async (permissions: Permission[]) => {
-        const { secret } = await utils.createApiKey(user.accessToken, permissions);
-        return request(app).post(`/tags/${tagA.id}/merge`).set('x-api-key', secret).send({ targetId: tagB.id });
+      const callWithPerms = async (permissions: Permission[]) => {
+        const { secret } = await utils.createApiKey(memberAccount.accessToken, permissions);
+        return request(app).post(`/tags/${src.id}/merge`).set('x-api-key', secret).send({ targetId: dst.id });
       };
 
-      const updateOnly = await withKey([Permission.TagUpdate]);
-      expect(updateOnly.status).toBe(403);
-      expect(updateOnly.body).toEqual(errorDto.forbidden('Missing required permission: tag.delete'));
-      const deleteOnly = await withKey([Permission.TagDelete]);
-      expect(deleteOnly.status).toBe(403);
-      expect(deleteOnly.body).toEqual(errorDto.forbidden('Missing required permission: tag.update'));
-      expect(await getAllTags({ headers: asBearerAuth(user.accessToken) })).toHaveLength(2);
+      const onlyUpdate = await callWithPerms([Permission.TagUpdate]);
+      expect(onlyUpdate.status).toBe(403);
+      expect(onlyUpdate.body).toEqual(errorDto.forbidden('Missing required permission: tag.delete'));
 
-      const both = await withKey([Permission.TagDelete, Permission.TagUpdate]);
-      expect(both.status).toBe(200);
-      expect(both.body).toEqual(expect.objectContaining({ id: tagB.id, value: 'TagB' }));
+      const onlyDelete = await callWithPerms([Permission.TagDelete]);
+      expect(onlyDelete.status).toBe(403);
+      expect(onlyDelete.body).toEqual(errorDto.forbidden('Missing required permission: tag.update'));
+      await expect(getAllTags({ headers: asBearerAuth(memberAccount.accessToken) })).resolves.toHaveLength(2);
+
+      const complete = await callWithPerms([Permission.TagDelete, Permission.TagUpdate]);
+      expect(complete.status).toBe(200);
+      expect(complete.body).toEqual(expect.objectContaining({ id: dst.id, value: 'TagB' }));
     });
 
-    it('should give every item the other tag, move the tags inside it and delete the merged tag', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const inside = await create(user.accessToken, { name: 'Inside', parentId: tagA.id });
-      const tagB = await create(user.accessToken, { name: 'TagB', color: '#5794f7' });
-      const onBoth = await utils.createAsset(user.accessToken);
-      const onInside = await utils.createAsset(user.accessToken);
-      // an item the Tags screen does not count still carries the other tag afterwards
-      const archived = await utils.createAsset(user.accessToken);
-      await utils.archiveAssets(user.accessToken, [archived.id]);
-      await utils.tagAssets(user.accessToken, tagA.id, [userAsset.id, onBoth.id, archived.id]);
-      await utils.tagAssets(user.accessToken, tagB.id, [onBoth.id]);
-      await utils.tagAssets(user.accessToken, inside.id, [onInside.id]);
-      await settleTagging(admin.accessToken);
+    it('reassigns assets, reparents child tags, updates counts, and removes the source tag', async () => {
+      const src = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const child = await makeTag(memberAccount.accessToken, { name: 'Inside', parentId: src.id });
+      const dst = await makeTag(memberAccount.accessToken, { name: 'TagB', color: '#5794f7' });
 
-      const { status, body } = await merge(user.accessToken, tagA.id, tagB.id);
-      expect(status).toBe(200);
-      expect(body).toEqual(expect.objectContaining({ id: tagB.id, name: 'TagB', value: 'TagB', color: '#5794f7' }));
-      expect(body.parentId).toBeUndefined();
+      const sharedAsset = await utils.createAsset(memberAccount.accessToken);
+      const childAsset = await utils.createAsset(memberAccount.accessToken);
+      const archivedAsset = await utils.createAsset(memberAccount.accessToken);
+      await utils.archiveAssets(memberAccount.accessToken, [archivedAsset.id]);
 
-      const tags = await getAllTags({ headers: asBearerAuth(user.accessToken) });
-      expect(tags).toHaveLength(2);
-      expect(tags).toEqual(
+      await utils.tagAssets(memberAccount.accessToken, src.id, [memberAsset.id, sharedAsset.id, archivedAsset.id]);
+      await utils.tagAssets(memberAccount.accessToken, dst.id, [sharedAsset.id]);
+      await utils.tagAssets(memberAccount.accessToken, child.id, [childAsset.id]);
+      await drainTagQueues(adminAccount.accessToken);
+
+      const res = await mergeTag(memberAccount.accessToken, src.id, dst.id);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ id: dst.id, name: 'TagB', value: 'TagB', color: '#5794f7' }));
+      expect(res.body.parentId).toBeUndefined();
+
+      const remaining = await getAllTags({ headers: asBearerAuth(memberAccount.accessToken) });
+      expect(remaining).toHaveLength(2);
+      expect(remaining).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: tagB.id, value: 'TagB' }),
-          expect.objectContaining({ id: inside.id, value: 'TagB/Inside', parentId: tagB.id }),
+          expect.objectContaining({ id: dst.id, value: 'TagB' }),
+          expect.objectContaining({ id: child.id, value: 'TagB/Inside', parentId: dst.id }),
         ]),
       );
-      const statistics = await request(app).get('/tags/statistics').set('Authorization', `Bearer ${user.accessToken}`);
-      expect(statistics.body).toHaveLength(2);
-      expect(statistics.body).toEqual(
+
+      const stats = await request(app).get('/tags/statistics').set(bearer(memberAccount.accessToken));
+      expect(stats.body).toHaveLength(2);
+      expect(stats.body).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: tagB.id, count: 2, total: 3 }),
-          expect.objectContaining({ id: inside.id, count: 1, total: 1 }),
+          expect.objectContaining({ id: dst.id, count: 2, total: 3 }),
+          expect.objectContaining({ id: child.id, count: 1, total: 1 }),
         ]),
       );
-      for (const id of [userAsset.id, onBoth.id, archived.id]) {
-        const asset = await utils.getAssetInfo(user.accessToken, id);
-        expect(asset.tags?.map((tag) => tag.value)).toEqual(['TagB']);
+
+      for (const assetId of [memberAsset.id, sharedAsset.id, archivedAsset.id]) {
+        const info = await utils.getAssetInfo(memberAccount.accessToken, assetId);
+        expect(info.tags?.map((tag) => tag.value)).toEqual(['TagB']);
       }
-      const moved = await utils.getAssetInfo(user.accessToken, onInside.id);
-      expect(moved.tags?.map((tag) => tag.value)).toEqual(['TagB/Inside']);
-      const gone = await request(app).get(`/tags/${tagA.id}`).set('Authorization', `Bearer ${user.accessToken}`);
+      const childInfo = await utils.getAssetInfo(memberAccount.accessToken, childAsset.id);
+      expect(childInfo.tags?.map((tag) => tag.value)).toEqual(['TagB/Inside']);
+
+      const gone = await request(app).get(`/tags/${src.id}`).set(bearer(memberAccount.accessToken));
       expect(gone.status).toBe(404);
     });
 
-    it('should merge a tag inside it into the tag of the same name there', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const insideA = await create(user.accessToken, { name: 'Same', parentId: tagA.id });
-      const deeper = await create(user.accessToken, { name: 'Deeper', parentId: insideA.id });
-      const tagB = await create(user.accessToken, { name: 'TagB' });
-      const insideB = await create(user.accessToken, { name: 'Same', parentId: tagB.id });
-      await utils.tagAssets(user.accessToken, insideA.id, [userAsset.id]);
-      await settleTagging(admin.accessToken);
+    it('recursively merges colliding child tag names', async () => {
+      const src = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const srcChild = await makeTag(memberAccount.accessToken, { name: 'Same', parentId: src.id });
+      const grandChild = await makeTag(memberAccount.accessToken, { name: 'Deeper', parentId: srcChild.id });
+      const dst = await makeTag(memberAccount.accessToken, { name: 'TagB' });
+      const dstChild = await makeTag(memberAccount.accessToken, { name: 'Same', parentId: dst.id });
 
-      const { status } = await merge(user.accessToken, tagA.id, tagB.id);
-      expect(status).toBe(200);
+      await utils.tagAssets(memberAccount.accessToken, srcChild.id, [memberAsset.id]);
+      await drainTagQueues(adminAccount.accessToken);
 
-      const tags = await getAllTags({ headers: asBearerAuth(user.accessToken) });
-      expect(tags.map(({ id, value }) => [id, value])).toEqual([
-        [tagB.id, 'TagB'],
-        [insideB.id, 'TagB/Same'],
-        [deeper.id, 'TagB/Same/Deeper'],
+      const res = await mergeTag(memberAccount.accessToken, src.id, dst.id);
+      expect(res.status).toBe(200);
+
+      const remaining = await getAllTags({ headers: asBearerAuth(memberAccount.accessToken) });
+      expect(remaining.map(({ id, value }) => [id, value])).toEqual([
+        [dst.id, 'TagB'],
+        [dstChild.id, 'TagB/Same'],
+        [grandChild.id, 'TagB/Same/Deeper'],
       ]);
-      const asset = await utils.getAssetInfo(user.accessToken, userAsset.id);
-      expect(asset.tags?.map((tag) => tag.id)).toEqual([insideB.id]);
+      const asset = await utils.getAssetInfo(memberAccount.accessToken, memberAsset.id);
+      expect(asset.tags?.map((tag) => tag.id)).toEqual([dstChild.id]);
     });
 
-    it('should not merge a tag into itself or a tag inside it', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const tagB = await create(user.accessToken, { name: 'TagB', parentId: tagA.id });
-      for (const targetId of [tagA.id, tagB.id]) {
-        const { status, body } = await merge(user.accessToken, tagA.id, targetId);
-        expect(status).toBe(400);
-        expect(body).toEqual(errorDto.badRequest('A tag cannot be merged into itself or one of its descendants'));
+    it('rejects self-merges and merges into a descendant', async () => {
+      const parent = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const child = await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: parent.id });
+
+      for (const invalidTarget of [parent.id, child.id]) {
+        const res = await mergeTag(memberAccount.accessToken, parent.id, invalidTarget);
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual(errorDto.badRequest('A tag cannot be merged into itself or one of its descendants'));
       }
-      expect(await getAllTags({ headers: asBearerAuth(user.accessToken) })).toHaveLength(2);
+      await expect(getAllTags({ headers: asBearerAuth(memberAccount.accessToken) })).resolves.toHaveLength(2);
     });
 
-    it("should answer another user's tag, in either place, like a tag that does not exist", async () => {
-      const mine = await create(user.accessToken, { name: 'Mine' });
-      const theirs = await create(admin.accessToken, { name: 'Theirs' });
-      for (const [id, targetId] of [
-        [mine.id, theirs.id],
-        [theirs.id, mine.id],
-        [mine.id, '00000000-0000-4000-8000-000000000000'],
+    it('treats foreign or non-existent tags as 404 in either merge role', async () => {
+      const own = await makeTag(memberAccount.accessToken, { name: 'Mine' });
+      const foreign = await makeTag(adminAccount.accessToken, { name: 'Theirs' });
+
+      for (const [srcId, dstId] of [
+        [own.id, foreign.id],
+        [foreign.id, own.id],
+        [own.id, MISSING_TAG_UUID],
       ]) {
-        const { status, body } = await merge(user.accessToken, id, targetId);
-        expect(status).toBe(404);
-        expect(body).toEqual(errorDto.notFound('Tag not found'));
+        const res = await mergeTag(memberAccount.accessToken, srcId, dstId);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual(errorDto.notFound('Tag not found'));
       }
-      expect(await getAllTags({ headers: asBearerAuth(user.accessToken) })).toEqual([mine]);
-      expect(await getAllTags({ headers: asBearerAuth(admin.accessToken) })).toEqual([theirs]);
-    });
-
-    it('should require the tag to merge into', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const { status } = await request(app)
-        .post(`/tags/${tagA.id}/merge`)
-        .send({})
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(400);
+      await expect(getAllTags({ headers: asBearerAuth(memberAccount.accessToken) })).resolves.toEqual([own]);
+      await expect(getAllTags({ headers: asBearerAuth(adminAccount.accessToken) })).resolves.toEqual([foreign]);
     });
   });
 
-  describe('PUT /tags/:id/assets', () => {
-    it('should be able to tag own asset', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const { status, body } = await request(app)
-        .put(`/tags/${tagA.id}/assets`)
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ ids: [userAsset.id] });
+  describe('single-tag asset membership (/tags/:id/assets)', () => {
+    it('tags an owned asset and rejects tagging into another user’s tag', async () => {
+      const ownTag = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const ok = await request(app)
+        .put(`/tags/${ownTag.id}/assets`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ ids: [memberAsset.id] });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toEqual([expect.objectContaining({ id: memberAsset.id, success: true })]);
 
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ id: userAsset.id, success: true })]);
+      const foreignTag = await makeTag(adminAccount.accessToken, { name: 'TagA' });
+      const denied = await request(app)
+        .put(`/tags/${foreignTag.id}/assets`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ ids: [memberAsset.id] });
+      expect(denied.status).toBe(404);
+      expect(denied.body).toEqual(errorDto.notFound('Tag not found'));
     });
 
-    it("should not be able to add assets to another user's tag", async () => {
-      const tagA = await create(admin.accessToken, { name: 'TagA' });
-      const { status, body } = await request(app)
-        .put(`/tags/${tagA.id}/assets`)
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ ids: [userAsset.id] });
-
-      expect(status).toBe(404);
-      expect(body).toEqual(errorDto.notFound('Tag not found'));
-    });
-
-    // FL-36: a bulk tag reports each item of a mixed or stale selection instead of failing the batch.
-    it('reports each item of a mixed selection', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagMixed' });
-      const [ownAsset, otherAsset] = await Promise.all([
-        utils.createAsset(user.accessToken),
-        utils.createAsset(admin.accessToken),
+    // FL-36: mixed/stale batch returns per-item outcomes instead of aborting
+    it('reports per-item status for mixed owned, foreign, and missing assets', async () => {
+      const tag = await makeTag(memberAccount.accessToken, { name: 'TagMixed' });
+      const [ownAsset, foreignAsset] = await Promise.all([
+        utils.createAsset(memberAccount.accessToken),
+        utils.createAsset(adminAccount.accessToken),
       ]);
-      const staleId = '00000000-0000-4000-8000-000000000000';
-      const { status, body } = await request(app)
-        .put(`/tags/${tagA.id}/assets`)
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ ids: [ownAsset.id, otherAsset.id, staleId] });
 
-      expect(status).toBe(200);
-      expect(body).toEqual([
+      const res = await request(app)
+        .put(`/tags/${tag.id}/assets`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ ids: [ownAsset.id, foreignAsset.id, MISSING_TAG_UUID] });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([
         expect.objectContaining({ id: ownAsset.id, success: true }),
-        expect.objectContaining({ id: otherAsset.id, success: false, error: 'no_permission' }),
-        expect.objectContaining({ id: staleId, success: false, error: 'no_permission' }),
+        expect.objectContaining({ id: foreignAsset.id, success: false, error: 'no_permission' }),
+        expect.objectContaining({ id: MISSING_TAG_UUID, success: false, error: 'no_permission' }),
       ]);
     });
 
-    it('should add duplicate assets only once', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
-      const { status, body } = await request(app)
-        .put(`/tags/${tagA.id}/assets`)
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ ids: [userAsset.id, userAsset.id] });
+    it('marks duplicate asset ids in a single add request', async () => {
+      const tag = await makeTag(memberAccount.accessToken, { name: 'TagA' });
+      const res = await request(app)
+        .put(`/tags/${tag.id}/assets`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ ids: [memberAsset.id, memberAsset.id] });
 
-      expect(status).toBe(200);
-      expect(body).toEqual([
-        expect.objectContaining({ id: userAsset.id, success: true }),
-        expect.objectContaining({ id: userAsset.id, success: false, error: 'duplicate' }),
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([
+        expect.objectContaining({ id: memberAsset.id, success: true }),
+        expect.objectContaining({ id: memberAsset.id, success: false, error: 'duplicate' }),
       ]);
     });
-  });
 
-  describe('DELETE /tags/:id/assets', () => {
-    it('should be able to remove own asset from own tag', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
+    it('removes an owned asset from an owned tag', async () => {
+      const tag = await makeTag(memberAccount.accessToken, { name: 'TagA' });
       await tagAssets(
-        { id: tagA.id, bulkIdsDto: { ids: [userAsset.id] } },
-        { headers: asBearerAuth(user.accessToken) },
+        { id: tag.id, bulkIdsDto: { ids: [memberAsset.id] } },
+        { headers: asBearerAuth(memberAccount.accessToken) },
       );
-      const { status, body } = await request(app)
-        .delete(`/tags/${tagA.id}/assets`)
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ ids: [userAsset.id] });
 
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ id: userAsset.id, success: true })]);
+      const res = await request(app)
+        .delete(`/tags/${tag.id}/assets`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ ids: [memberAsset.id] });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([expect.objectContaining({ id: memberAsset.id, success: true })]);
     });
 
-    it.skip('should remove duplicate assets only once', async () => {
-      const tagA = await create(user.accessToken, { name: 'TagA' });
+    it.skip('reports duplicate removals cleanly', async () => {
+      const tag = await makeTag(memberAccount.accessToken, { name: 'TagA' });
       await tagAssets(
-        { id: tagA.id, bulkIdsDto: { ids: [userAsset.id] } },
-        { headers: asBearerAuth(user.accessToken) },
+        { id: tag.id, bulkIdsDto: { ids: [memberAsset.id] } },
+        { headers: asBearerAuth(memberAccount.accessToken) },
       );
-      const { status, body } = await request(app)
-        .delete(`/tags/${tagA.id}/assets`)
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({ ids: [userAsset.id, userAsset.id] });
 
-      expect(status).toBe(200);
-      expect(body).toEqual([
-        expect.objectContaining({ id: userAsset.id, success: true }),
-        expect.objectContaining({ id: userAsset.id, success: false, error: 'not_found' }),
+      const res = await request(app)
+        .delete(`/tags/${tag.id}/assets`)
+        .set(bearer(memberAccount.accessToken))
+        .send({ ids: [memberAsset.id, memberAsset.id] });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([
+        expect.objectContaining({ id: memberAsset.id, success: true }),
+        expect.objectContaining({ id: memberAsset.id, success: false, error: 'not_found' }),
       ]);
     });
   });

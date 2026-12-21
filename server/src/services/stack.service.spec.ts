@@ -1,117 +1,144 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AssetVisibility, JobName, Permission } from 'src/enum.js';
 import { StackService } from 'src/services/stack.service.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { StackFactory } from 'test/factories/stack.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
-import { getForStack } from 'test/mappers.js';
-import { newUuid } from 'test/small.factory.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as stackFactoryMod from 'test/factories/stack.factory.js';
+import * as authStubMod from 'test/fixtures/auth.stub.js';
+import * as mappersMod from 'test/mappers.js';
+import * as smallFactoryMod from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(StackService.name, () => {
-  let sut: StackService;
-  let mocks: ServiceMocks;
+const { AssetFactory } = assetFactoryMod;
+const { AuthFactory } = authFactoryMod;
+const { StackFactory } = stackFactoryMod;
+const { authStub } = authStubMod;
+const { getForStack } = mappersMod;
+const { newUuid } = smallFactoryMod;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(StackService));
-  });
+const buildTwoAssetStack = () => {
+  const lead = AssetFactory.from().exif().build();
+  const child = AssetFactory.from().exif().build();
+  const stack = StackFactory.from()
+    .primaryAsset(lead, (builder) => builder.exif())
+    .asset(child, (builder) => builder.exif())
+    .build();
+  return { lead, child, stack };
+};
 
-  it('should be defined', () => {
-    expect(sut).toBeDefined();
-  });
+describe('StackService', suiteBlock_1);
+function suiteBlock_1() {
+  let service: StackService;
+  let deps: ServiceMocks;
 
+  const initHarness = () => {
+    const harness = newTestService(StackService);
+    service = harness.sut;
+    deps = harness.mocks;
+  };
+
+  beforeEach(initHarness);
+
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
   describe('runAutoStack', () => {
-    it('queues automatic stacking for the signed-in account', async () => {
-      await sut.runAutoStack(authStub.user1);
-      expect(mocks.job.queue).toHaveBeenCalledWith({
+    it('queues an AutoStack job for the signed-in user', async () => {
+      await service.runAutoStack(authStub.user1);
+
+      expect(deps.job.queue).toHaveBeenCalledWith({
         name: JobName.AutoStack,
         data: { userId: authStub.user1.user.id },
       });
     });
 
-    it('rejects an API key that lacks stack.update or asset.update', async () => {
-      const auth = AuthFactory.from()
+    it('rejects API keys missing stack.update or asset.update permissions', async () => {
+      const restricted = AuthFactory.from()
         .apiKey({ permissions: [Permission.StackCreate] })
         .build();
-      await expect(sut.runAutoStack(auth)).rejects.toBeInstanceOf(ForbiddenException);
-      expect(mocks.job.queue).not.toHaveBeenCalled();
+
+      await expect(service.runAutoStack(restricted)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
     });
 
-    it('allows an API key with stack.create, stack.update, and asset.update', async () => {
-      const auth = AuthFactory.from()
+    it('permits API keys carrying stack.create, stack.update, and asset.update', specCase_autoStackOk);
+    async function specCase_autoStackOk() {
+      const permitted = AuthFactory.from()
         .apiKey({ permissions: [Permission.StackCreate, Permission.StackUpdate, Permission.AssetUpdate] })
         .build();
-      await sut.runAutoStack(auth);
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AutoStack,
-        data: { userId: auth.user.id },
-      });
-    });
+      await service.runAutoStack(permitted);
+      const expectedJob = { name: JobName.AutoStack, data: { userId: permitted.user.id } };
+      expect(deps.job.queue).toHaveBeenCalledWith(expectedJob);
+    }
   });
 
-  describe('search', () => {
-    it('should search stacks', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.from().exif().build();
-      const stack = StackFactory.from()
-        .primaryAsset(asset, (builder) => builder.exif())
-        .build();
-      mocks.stack.search.mockResolvedValue([getForStack(stack)]);
+  describe('searching stacks', suiteBlock_3);
+  function suiteBlock_3() {
+    it('queries stacks scoped to ownerId and optional primaryAssetId', specCase_4);
+    async function specCase_4() {
+      const caller = AuthFactory.create();
+      const cover = AssetFactory.from().exif().build();
+      const stackBuilder = StackFactory.from().primaryAsset(cover, (b) => b.exif());
+      const builtStack = stackBuilder.build();
+      deps.stack.search.mockResolvedValue([getForStack(builtStack)]);
 
-      await sut.search(auth, { primaryAssetId: asset.id });
-      expect(mocks.stack.search).toHaveBeenCalledWith({
-        ownerId: auth.user.id,
-        primaryAssetId: asset.id,
-      });
-    });
+      await service.search(caller, { primaryAssetId: cover.id });
 
-    it('should hide private NSFW stack assets when requested', async () => {
-      const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
-      const asset = AssetFactory.from().exif().build();
-      const stack = StackFactory.from()
-        .primaryAsset(asset, (builder) => builder.exif())
-        .build();
-      mocks.stack.search.mockResolvedValue([getForStack(stack)]);
+      const expectedQuery = { ownerId: caller.user.id, primaryAssetId: cover.id };
+      expect(deps.stack.search).toHaveBeenCalledWith(expectedQuery);
+    }
 
-      await sut.search(auth, { primaryAssetId: asset.id });
-      expect(mocks.stack.search).toHaveBeenCalledWith({
-        ownerId: auth.user.id,
-        primaryAssetId: asset.id,
+    it('passes excludeNsfw when the caller hides NSFW media', async () => {
+      const caller = { ...AuthFactory.create(), hideNsfwAssets: true };
+      const cover = AssetFactory.from().exif().build();
+      const stackBuilder = StackFactory.from().primaryAsset(cover, (builder) => builder.exif());
+      const builtStack = stackBuilder.build();
+      deps.stack.search.mockResolvedValue([getForStack(builtStack)]);
+
+      await service.search(caller, { primaryAssetId: cover.id });
+
+      expect(deps.stack.search).toHaveBeenCalledWith({
+        ownerId: caller.user.id,
+        primaryAssetId: cover.id,
         excludeNsfw: true,
       });
     });
 
-    it('should name the caller as the Locked owner only in an elevated session (FL-34)', async () => {
-      const auth = AuthFactory.from().session({ hasElevatedPermission: true }).build();
-      mocks.stack.search.mockResolvedValue([]);
+    it('sets lockedOwnerId only for elevated sessions (FL-34)', async () => {
+      const elevated = AuthFactory.from().session({ hasElevatedPermission: true }).build();
+      deps.stack.search.mockResolvedValue([]);
 
-      await sut.search(auth, {});
-      expect(mocks.stack.search).toHaveBeenCalledWith({
-        ownerId: auth.user.id,
+      await service.search(elevated, {});
+
+      expect(deps.stack.search).toHaveBeenCalledWith({
+        ownerId: elevated.user.id,
         primaryAssetId: undefined,
-        lockedOwnerId: auth.user.id,
+        lockedOwnerId: elevated.user.id,
       });
     });
 
-    it('should never map a Locked member the viewer has not unlocked (FL-34)', async () => {
-      const auth = AuthFactory.create();
-      const primary = AssetFactory.from({ ownerId: auth.user.id }).exif().build();
-      const locked = AssetFactory.from({ ownerId: auth.user.id, visibility: AssetVisibility.Locked }).exif().build();
+    it('omits locked stack members when the viewer session is not elevated (FL-34)', async () => {
+      const caller = AuthFactory.create();
+      const visible = AssetFactory.from({ ownerId: caller.user.id }).exif().build();
+      const locked = AssetFactory.from({ ownerId: caller.user.id, visibility: AssetVisibility.Locked }).exif().build();
       const stack = StackFactory.from()
-        .primaryAsset(primary, (builder) => builder.exif())
+        .primaryAsset(visible, (builder) => builder.exif())
         .asset(locked, (builder) => builder.exif())
         .build();
-      mocks.stack.search.mockResolvedValue([getForStack(stack)]);
+      deps.stack.search.mockResolvedValue([getForStack(stack)]);
 
-      await expect(sut.search(auth, {})).resolves.toEqual([
-        expect.objectContaining({ primaryAssetId: primary.id, assets: [expect.objectContaining({ id: primary.id })] }),
+      await expect(service.search(caller, {})).resolves.toEqual([
+        expect.objectContaining({
+          primaryAssetId: visible.id,
+          assets: [expect.objectContaining({ id: visible.id })],
+        }),
       ]);
     });
-  });
-
-  describe('stackSimilar (FL-1971)', () => {
-    const at = (iso: string, extra: Record<string, unknown> = {}) => ({
+  }
+  describe('stackSimilar (FL-1971)', suiteBlock_2);
+  function suiteBlock_2() {
+    const makeCandidate = (iso: string, overrides: Record<string, unknown> = {}) => ({
       id: newUuid(),
       ownerId: authStub.user1.user.id,
       fileCreatedAt: new Date(iso),
@@ -120,24 +147,25 @@ describe(StackService.name, () => {
       isLocked: false,
       stackId: null,
       deletedAt: null,
-      ...extra,
+      ...overrides,
     });
 
     beforeEach(() => {
-      vi.spyOn(sut, 'create').mockResolvedValue({} as never);
+      vi.spyOn(service, 'create').mockResolvedValue({} as never);
     });
 
-    it('stacks a burst with the photo taken first on top, and leaves out Locked photos', async () => {
-      const photo = at('2026-01-01T10:00:01Z');
-      const earlier = at('2026-01-01T10:00:00Z');
-      const locked = at('2026-01-01T10:00:02Z', { visibility: AssetVisibility.Locked });
-      mocks.asset.getByIds.mockResolvedValue([photo] as never);
-      mocks.search.searchMetadata.mockResolvedValue({ items: [photo, earlier, locked], hasNextPage: false } as never);
+    it('groups a time burst with the earliest photo first and excludes Locked items', async () => {
+      const anchor = makeCandidate('2026-01-01T10:00:01Z');
+      const earlier = makeCandidate('2026-01-01T10:00:00Z');
+      const locked = makeCandidate('2026-01-01T10:00:02Z', { visibility: AssetVisibility.Locked });
+      deps.asset.getByIds.mockResolvedValue([anchor] as never);
+      deps.search.searchMetadata.mockResolvedValue({ items: [anchor, earlier, locked], hasNextPage: false } as never);
 
-      await expect(sut.stackSimilar(authStub.user1, { assetId: photo.id, seconds: 2 })).resolves.toEqual({
+      await expect(service.stackSimilar(authStub.user1, { assetId: anchor.id, seconds: 2 })).resolves.toEqual({
         stacked: 2,
       });
-      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
+
+      expect(deps.search.searchMetadata).toHaveBeenCalledWith(
         { page: 1, size: 50 },
         expect.objectContaining({
           userIds: [authStub.user1.user.id],
@@ -145,379 +173,347 @@ describe(StackService.name, () => {
           takenBefore: new Date('2026-01-01T10:00:03Z'),
         }),
       );
-      expect(sut.create).toHaveBeenCalledWith(authStub.user1, { assetIds: [earlier.id, photo.id] });
+      expect(service.create).toHaveBeenCalledWith(authStub.user1, { assetIds: [earlier.id, anchor.id] });
     });
 
-    it('by name, stacks only files with the same name', async () => {
-      const raw = at('2026-01-01T10:00:00Z', { originalFileName: 'DSCF0001.RAF' });
-      const jpeg = at('2026-01-01T10:00:00Z', { originalFileName: 'dscf0001.jpg' });
-      const other = at('2026-01-01T10:00:00Z', { originalFileName: 'DSCF0002.JPG' });
-      mocks.asset.getByIds.mockResolvedValue([raw] as never);
-      mocks.search.searchMetadata.mockResolvedValue({ items: [raw, jpeg, other], hasNextPage: false } as never);
+    it('matches case-insensitively by filename stem when match is name', async () => {
+      const raw = makeCandidate('2026-01-01T10:00:00Z', { originalFileName: 'DSCF0001.RAF' });
+      const jpg = makeCandidate('2026-01-01T10:00:00Z', { originalFileName: 'dscf0001.jpg' });
+      const unrelated = makeCandidate('2026-01-01T10:00:00Z', { originalFileName: 'DSCF0002.JPG' });
+      deps.asset.getByIds.mockResolvedValue([raw] as never);
+      deps.search.searchMetadata.mockResolvedValue({ items: [raw, jpg, unrelated], hasNextPage: false } as never);
 
-      await sut.stackSimilar(authStub.user1, { assetId: raw.id, match: 'name' });
-      expect(sut.create).toHaveBeenCalledWith(authStub.user1, { assetIds: [raw.id, jpeg.id] });
+      await service.stackSimilar(authStub.user1, { assetId: raw.id, match: 'name' });
+
+      expect(service.create).toHaveBeenCalledWith(authStub.user1, { assetIds: [raw.id, jpg.id] });
     });
 
-    it("changes nothing for another person's photo, or when they are already one stack", async () => {
-      const mine = at('2026-01-01T10:00:00Z', { stackId: 's1' });
-      const twin = at('2026-01-01T10:00:00Z', { stackId: 's1' });
-      mocks.asset.getByIds.mockResolvedValueOnce([{ ...mine, ownerId: newUuid() }] as never);
-      await expect(sut.stackSimilar(authStub.user1, { assetId: mine.id })).resolves.toEqual({ stacked: 0 });
+    it('returns zero without creating a stack for another owner or an already unified stack', specCase_3);
+    async function specCase_3() {
+      const first = makeCandidate('2026-01-01T10:00:00Z', { stackId: 's1' });
+      const second = makeCandidate('2026-01-01T10:00:00Z', { stackId: 's1' });
 
-      mocks.asset.getByIds.mockResolvedValueOnce([mine] as never);
-      mocks.search.searchMetadata.mockResolvedValue({ items: [mine, twin], hasNextPage: false } as never);
-      await expect(sut.stackSimilar(authStub.user1, { assetId: mine.id })).resolves.toEqual({ stacked: 0 });
-      expect(sut.create).not.toHaveBeenCalled();
-    });
-  });
+      deps.asset.getByIds.mockResolvedValueOnce([{ ...first, ownerId: newUuid() }] as never);
+      await expect(service.stackSimilar(authStub.user1, { assetId: first.id })).resolves.toEqual({ stacked: 0 });
 
-  describe('create', () => {
-    it('should require asset.update permissions', async () => {
-      const auth = AuthFactory.create();
-      const [primaryAsset, asset] = [AssetFactory.create(), AssetFactory.create()];
+      deps.asset.getByIds.mockResolvedValueOnce([first] as never);
+      deps.search.searchMetadata.mockResolvedValue({ items: [first, second], hasNextPage: false } as never);
+      await expect(service.stackSimilar(authStub.user1, { assetId: first.id })).resolves.toEqual({ stacked: 0 });
+      expect(service.create).not.toHaveBeenCalled();
+    }
+  }
 
-      await expect(sut.create(auth, { assetIds: [primaryAsset.id, asset.id] })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+  describe('creating stacks', suiteBlock_5);
+  function suiteBlock_5() {
+    it('rejects creation when the caller lacks owner access to the assets', specCase_6);
+    async function specCase_6() {
+      const caller = AuthFactory.create();
+      const first = AssetFactory.create();
+      const second = AssetFactory.create();
 
-      expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalled();
-      expect(mocks.stack.create).not.toHaveBeenCalled();
-    });
+      const attempt = service.create(caller, { assetIds: [first.id, second.id] });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
 
-    it('should create a stack', async () => {
-      const auth = AuthFactory.create();
-      const [primaryAsset, asset] = [AssetFactory.from().exif().build(), AssetFactory.from().exif().build()];
-      const stack = StackFactory.from()
-        .primaryAsset(primaryAsset, (builder) => builder.exif())
-        .asset(asset, (builder) => builder.exif())
-        .build();
+      expect(deps.access.asset.checkOwnerAccess).toHaveBeenCalled();
+      expect(deps.stack.create).not.toHaveBeenCalled();
+    }
 
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([primaryAsset.id, asset.id]));
-      mocks.stack.create.mockResolvedValue({ ...getForStack(stack), lockedAssetIds: [] });
+    it('creates a manual stack and emits StackCreate without locked follow-up when none locked', specCase_7);
+    async function specCase_7() {
+      const caller = AuthFactory.create();
+      const { lead, child, stack: created } = buildTwoAssetStack();
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([lead.id, child.id]));
+      deps.stack.create.mockResolvedValue({ ...getForStack(created), lockedAssetIds: [] });
 
-      await expect(sut.create(auth, { assetIds: [primaryAsset.id, asset.id] })).resolves.toEqual({
+      const result = await service.create(caller, { assetIds: [lead.id, child.id] });
+      const expectedCreated = {
+        id: created.id,
+        primaryAssetId: lead.id,
+        assets: [expect.objectContaining({ id: lead.id }), expect.objectContaining({ id: child.id })],
+        isAutomatic: false,
+      };
+      expect(result).toEqual(expectedCreated);
+      expect(deps.event.emit).toHaveBeenCalledWith('StackCreate', { stackId: created.id, userId: caller.user.id });
+      expect(deps.access.asset.checkOwnerAccess).toHaveBeenCalled();
+      expect(deps.person.getMissingThumbnailsForAssets).not.toHaveBeenCalled();
+      expect(deps.user.getLockedProfileImageSources).not.toHaveBeenCalled();
+    }
+
+    it('triggers locked follow-ups when joining a locked stack locks sibling assets (FL-53)', specCase_8);
+    async function specCase_8() {
+      const caller = AuthFactory.create();
+      const { lead, child, stack } = buildTwoAssetStack();
+      deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([lead.id, child.id]));
+      deps.stack.create.mockResolvedValue({ ...getForStack(stack), lockedAssetIds: [child.id] });
+
+      await service.create(caller, { assetIds: [lead.id, child.id] });
+
+      expect(deps.person.getMissingThumbnailsForAssets).toHaveBeenCalledWith([child.id]);
+      expect(deps.user.getLockedProfileImageSources).toHaveBeenCalled();
+    }
+  }
+
+  describe('reading stack details', suiteBlock_9);
+  function suiteBlock_9() {
+    it('rejects reads when owner access is denied', specCase_10);
+    async function specCase_10() {
+      await expect(service.get(authStub.admin, 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(deps.access.stack.checkOwnerAccess).toHaveBeenCalled();
+      expect(deps.stack.getById).not.toHaveBeenCalled();
+    }
+
+    it('throws BadRequestException when the stack does not exist', specCase_11);
+    async function specCase_11() {
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
+      deps.stack.getById.mockResolvedValue(undefined);
+
+      await expect(service.get(authStub.admin, 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(deps.access.stack.checkOwnerAccess).toHaveBeenCalled();
+      expect(deps.stack.getById).toHaveBeenCalledWith('stack-id');
+    }
+
+    it('returns the mapped stack detail for an authorized owner', specCase_12);
+    async function specCase_12() {
+      const caller = AuthFactory.create();
+      const { lead, child, stack: target } = buildTwoAssetStack();
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([target.id]));
+      deps.stack.getById.mockResolvedValue(getForStack(target));
+
+      const detail = await service.get(caller, target.id);
+      const expectedDetail = {
+        id: target.id,
+        primaryAssetId: lead.id,
+        assets: [expect.objectContaining({ id: lead.id }), expect.objectContaining({ id: child.id })],
+        isAutomatic: false,
+      };
+      expect(detail).toEqual(expectedDetail);
+      expect(deps.access.stack.checkOwnerAccess).toHaveBeenCalled();
+      expect(deps.stack.getById).toHaveBeenCalledWith(target.id);
+    }
+
+    it('propagates excludeNsfw to access check and stack lookup when hiding NSFW media', async () => {
+      const caller = { ...AuthFactory.create(), hideNsfwAssets: true };
+      const { lead, child, stack } = buildTwoAssetStack();
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
+      deps.stack.getById.mockResolvedValue(getForStack(stack));
+
+      await expect(service.get(caller, stack.id)).resolves.toEqual({
         id: stack.id,
-        primaryAssetId: primaryAsset.id,
-        assets: [expect.objectContaining({ id: primaryAsset.id }), expect.objectContaining({ id: asset.id })],
+        primaryAssetId: lead.id,
+        assets: [expect.objectContaining({ id: lead.id }), expect.objectContaining({ id: child.id })],
         isAutomatic: false,
       });
-
-      expect(mocks.event.emit).toHaveBeenCalledWith('StackCreate', {
-        stackId: stack.id,
-        userId: auth.user.id,
-      });
-      expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalled();
-      // nothing became Locked by joining the stack
-      expect(mocks.person.getMissingThumbnailsForAssets).not.toHaveBeenCalled();
-      expect(mocks.user.getLockedProfileImageSources).not.toHaveBeenCalled();
+      expect(deps.access.stack.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([stack.id]), true);
+      expect(deps.stack.getById).toHaveBeenCalledWith(stack.id, { excludeNsfw: true });
     });
+  }
 
-    it('follows up on photos a Locked stack member locked with it (FL-53)', async () => {
-      const auth = AuthFactory.create();
-      const [primaryAsset, asset] = [AssetFactory.from().exif().build(), AssetFactory.from().exif().build()];
-      const stack = StackFactory.from()
-        .primaryAsset(primaryAsset, (builder) => builder.exif())
-        .asset(asset, (builder) => builder.exif())
-        .build();
+  describe('updating stacks', suiteBlock_13);
+  function suiteBlock_13() {
+    it('rejects updates when owner access is denied', specCase_14);
+    async function specCase_14() {
+      await expect(service.update(AuthFactory.create(), 'stack-id', {})).rejects.toBeInstanceOf(BadRequestException);
 
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([primaryAsset.id, asset.id]));
-      // the primary was Locked, so the other photo became Locked with it
-      mocks.stack.create.mockResolvedValue({ ...getForStack(stack), lockedAssetIds: [asset.id] });
+      expect(deps.stack.getById).not.toHaveBeenCalled();
+      expect(deps.stack.update).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-      await sut.create(auth, { assetIds: [primaryAsset.id, asset.id] });
+    it('throws BadRequestException when the stack cannot be found', specCase_15);
+    async function specCase_15() {
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
+      deps.stack.getById.mockResolvedValue(undefined);
 
-      // face thumbnails and profile pictures released by the photo the stack moved into Locked
-      expect(mocks.person.getMissingThumbnailsForAssets).toHaveBeenCalledWith([asset.id]);
-      expect(mocks.user.getLockedProfileImageSources).toHaveBeenCalled();
-    });
-  });
+      await expect(service.update(AuthFactory.create(), 'stack-id', {})).rejects.toBeInstanceOf(BadRequestException);
 
-  describe('get', () => {
-    it('should require stack.read permissions', async () => {
-      await expect(sut.get(authStub.admin, 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.stack.getById).toHaveBeenCalledWith('stack-id');
+      expect(deps.stack.update).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalled();
-      expect(mocks.stack.getById).not.toHaveBeenCalled();
-    });
+    it('rejects a primaryAssetId that does not belong to the stack', specCase_16);
+    async function specCase_16() {
+      const caller = AuthFactory.create();
+      const { stack } = buildTwoAssetStack();
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
+      deps.stack.getById.mockResolvedValue(getForStack(stack));
 
-    it('should fail if stack could not be found', async () => {
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
-      mocks.stack.getById.mockResolvedValue(void 0);
+      const attempt = service.update(caller, stack.id, { primaryAssetId: 'unknown-asset' });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
 
-      await expect(sut.get(authStub.admin, 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.stack.getById).toHaveBeenCalledWith(stack.id);
+      expect(deps.stack.update).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalled();
-      expect(mocks.stack.getById).toHaveBeenCalledWith('stack-id');
-    });
+    it('updates primaryAssetId, clears autoVersion, and emits StackUpdate (FL-953)', specCase_17);
+    async function specCase_17() {
+      const caller = AuthFactory.create();
+      const { child, stack } = buildTwoAssetStack();
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
+      deps.stack.getById.mockResolvedValue(getForStack(stack));
+      deps.stack.update.mockResolvedValue(getForStack(stack));
 
-    it('should get stack', async () => {
-      const auth = AuthFactory.create();
-      const [primaryAsset, asset] = [AssetFactory.from().exif().build(), AssetFactory.from().exif().build()];
-      const stack = StackFactory.from()
-        .primaryAsset(primaryAsset, (builder) => builder.exif())
-        .asset(asset, (builder) => builder.exif())
-        .build();
+      await service.update(caller, stack.id, { primaryAssetId: child.id });
 
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
-      mocks.stack.getById.mockResolvedValue(getForStack(stack));
-
-      await expect(sut.get(auth, stack.id)).resolves.toEqual({
-        id: stack.id,
-        primaryAssetId: primaryAsset.id,
-        assets: [expect.objectContaining({ id: primaryAsset.id }), expect.objectContaining({ id: asset.id })],
-        isAutomatic: false,
-      });
-      expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalled();
-      expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id);
-    });
-
-    it('should hide private NSFW assets from stack detail when requested', async () => {
-      const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
-      const [primaryAsset, asset] = [AssetFactory.from().exif().build(), AssetFactory.from().exif().build()];
-      const stack = StackFactory.from()
-        .primaryAsset(primaryAsset, (builder) => builder.exif())
-        .asset(asset, (builder) => builder.exif())
-        .build();
-
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
-      mocks.stack.getById.mockResolvedValue(getForStack(stack));
-
-      await expect(sut.get(auth, stack.id)).resolves.toEqual({
-        id: stack.id,
-        primaryAssetId: primaryAsset.id,
-        assets: [expect.objectContaining({ id: primaryAsset.id }), expect.objectContaining({ id: asset.id })],
-        isAutomatic: false,
-      });
-      expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, new Set([stack.id]), true);
-      expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id, { excludeNsfw: true });
-    });
-  });
-
-  describe('update', () => {
-    it('should require stack.update permissions', async () => {
-      await expect(sut.update(AuthFactory.create(), 'stack-id', {})).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.stack.getById).not.toHaveBeenCalled();
-      expect(mocks.stack.update).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
-
-    it('should fail if stack could not be found', async () => {
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
-      mocks.stack.getById.mockResolvedValue(void 0);
-
-      await expect(sut.update(AuthFactory.create(), 'stack-id', {})).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.stack.getById).toHaveBeenCalledWith('stack-id');
-      expect(mocks.stack.update).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
-
-    it('should fail if the provided primary asset id is not in the stack', async () => {
-      const auth = AuthFactory.create();
-      const stack = StackFactory.from()
-        .primaryAsset({}, (builder) => builder.exif())
-        .asset({}, (builder) => builder.exif())
-        .build();
-
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
-      mocks.stack.getById.mockResolvedValue(getForStack(stack));
-
-      await expect(sut.update(auth, stack.id, { primaryAssetId: 'unknown-asset' })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-
-      expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id);
-      expect(mocks.stack.update).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
-
-    it('should update stack', async () => {
-      const auth = AuthFactory.create();
-      const [primaryAsset, asset] = [AssetFactory.from().exif().build(), AssetFactory.from().exif().build()];
-      const stack = StackFactory.from()
-        .primaryAsset(primaryAsset, (builder) => builder.exif())
-        .asset(asset, (builder) => builder.exif())
-        .build();
-
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
-      mocks.stack.getById.mockResolvedValue(getForStack(stack));
-      mocks.stack.update.mockResolvedValue(getForStack(stack));
-
-      await sut.update(auth, stack.id, { primaryAssetId: asset.id });
-
-      expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id);
-      expect(mocks.stack.update).toHaveBeenCalledWith(
+      expect(deps.stack.getById).toHaveBeenCalledWith(stack.id);
+      expect(deps.stack.update).toHaveBeenCalledWith(
         stack.id,
-        {
-          id: stack.id,
-          primaryAssetId: asset.id,
-          // FL-953: the owner's pick is kept; automatic stacking stops choosing the top photo
-          autoVersion: null,
-        },
+        { id: stack.id, primaryAssetId: child.id, autoVersion: null },
         undefined,
-        auth,
+        caller,
         expect.any(Function),
       );
-      expect(mocks.event.emit).toHaveBeenCalledWith('StackUpdate', {
-        stackId: stack.id,
-        userId: auth.user.id,
-      });
-    });
+      expect(deps.event.emit).toHaveBeenCalledWith('StackUpdate', { stackId: stack.id, userId: caller.user.id });
+    }
 
-    it('awaits the durable stream wake and omits the legacy stack event after a sequenced commit', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.from().exif().build();
+    it('awaits local effect wake and skips legacy StackUpdate after a sequenced commit', specCase_5);
+    async function specCase_5() {
+      const caller = AuthFactory.create();
+      const cover = AssetFactory.from().exif().build();
       const stack = StackFactory.from()
-        .primaryAsset(asset, (builder) => builder.exif())
+        .primaryAsset(cover, (builder) => builder.exif())
         .build();
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
-      mocks.stack.getById.mockResolvedValue(getForStack(stack));
-      mocks.stack.update.mockImplementation((_id, _update, _privacy, _auth, capture) => {
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
+      deps.stack.getById.mockResolvedValue(getForStack(stack));
+      deps.stack.update.mockImplementation((_id, _patch, _privacy, _auth, capture) => {
         capture?.(true);
         return Promise.resolve(getForStack(stack));
       });
-      const release = Promise.withResolvers<number>();
-      mocks.stack.enqueueLocalEffects.mockReturnValue(release.promise);
-      let finished = false;
-      const pending = sut.update(auth, stack.id, { primaryAssetId: asset.id }).then((value) => {
-        finished = true;
-        return value;
+      const gate = Promise.withResolvers<number>();
+      deps.stack.enqueueLocalEffects.mockReturnValue(gate.promise);
+      let settled = false;
+      const inFlight = service.update(caller, stack.id, { primaryAssetId: cover.id }).then((res) => {
+        settled = true;
+        return res;
       });
-      await vi.waitFor(() => expect(mocks.stack.enqueueLocalEffects).toHaveBeenCalledOnce());
-      expect(finished).toBe(false);
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-      release.resolve(1);
-      await expect(pending).resolves.toMatchObject({ id: stack.id, primaryAssetId: asset.id });
-      expect(finished).toBe(true);
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
-
-    it('should hide private NSFW assets from updated stack responses when requested', async () => {
-      const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
-      const [primaryAsset, asset] = [AssetFactory.from().exif().build(), AssetFactory.from().exif().build()];
-      const stack = StackFactory.from()
-        .primaryAsset(primaryAsset, (builder) => builder.exif())
-        .asset(asset, (builder) => builder.exif())
-        .build();
-
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
-      mocks.stack.getById.mockResolvedValue(getForStack(stack));
-      mocks.stack.update.mockResolvedValue(getForStack(stack));
-
-      await sut.update(auth, stack.id, { primaryAssetId: asset.id });
-
-      expect(mocks.stack.update).toHaveBeenCalledWith(
+      await vi.waitFor(() => expect(deps.stack.enqueueLocalEffects).toHaveBeenCalledOnce());
+      expect(settled).toBe(false);
+      expect(deps.event.emit).not.toHaveBeenCalled();
+      gate.resolve(1);
+      await expect(inFlight).resolves.toMatchObject({ id: stack.id, primaryAssetId: cover.id });
+      expect(settled).toBe(true);
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
+    it('passes excludeNsfw when updating a stack for a caller hiding NSFW items', specCase_9);
+    async function specCase_9() {
+      const caller = { ...AuthFactory.create(), hideNsfwAssets: true };
+      const { child, stack } = buildTwoAssetStack();
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
+      deps.stack.getById.mockResolvedValue(getForStack(stack));
+      deps.stack.update.mockResolvedValue(getForStack(stack));
+      await service.update(caller, stack.id, { primaryAssetId: child.id });
+      expect(deps.stack.update).toHaveBeenCalledWith(
         stack.id,
-        {
-          id: stack.id,
-          primaryAssetId: asset.id,
-          // FL-953: the owner's pick is kept; automatic stacking stops choosing the top photo
-          autoVersion: null,
-        },
+        { id: stack.id, primaryAssetId: child.id, autoVersion: null },
         { excludeNsfw: true },
-        auth,
+        caller,
         expect.any(Function),
       );
-    });
-  });
+    }
+  }
 
-  describe('delete', () => {
-    it('should require stack.delete permissions', async () => {
-      await expect(sut.delete(AuthFactory.create(), 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
+  describe('deleting a stack', suiteBlock_18);
+  function suiteBlock_18() {
+    it('rejects deletion without owner permission', specCase_19);
+    async function specCase_19() {
+      await expect(service.delete(AuthFactory.create(), 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(mocks.stack.delete).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
+      expect(deps.stack.delete).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-    it('should delete stack', async () => {
-      const auth = AuthFactory.create();
+    it('deletes an owned stack and emits StackDelete', specCase_20);
+    async function specCase_20() {
+      const caller = AuthFactory.create();
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
+      deps.stack.delete.mockResolvedValue();
 
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
-      mocks.stack.delete.mockResolvedValue();
+      await service.delete(caller, 'stack-id');
 
-      await sut.delete(auth, 'stack-id');
+      expect(deps.stack.delete).toHaveBeenCalledWith('stack-id', caller, expect.any(Function));
+      expect(deps.event.emit).toHaveBeenCalledWith('StackDelete', { stackId: 'stack-id', userId: caller.user.id });
+    }
+  }
 
-      expect(mocks.stack.delete).toHaveBeenCalledWith('stack-id', auth, expect.any(Function));
-      expect(mocks.event.emit).toHaveBeenCalledWith('StackDelete', {
-        stackId: 'stack-id',
-        userId: auth.user.id,
-      });
-    });
-  });
+  describe('bulk stack deletion', suiteBlock_21);
+  function suiteBlock_21() {
+    it('rejects bulk deletion without owner permission', specCase_22);
+    async function specCase_22() {
+      const attempt = service.deleteAll(authStub.admin, { ids: ['stack-id'] });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
 
-  describe('deleteAll', () => {
-    it('should require stack.delete permissions', async () => {
-      await expect(sut.deleteAll(authStub.admin, { ids: ['stack-id'] })).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.stack.deleteAll).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.stack.deleteAll).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
+    it('deletes all owned stacks and emits StackDeleteAll', specCase_23);
+    async function specCase_23() {
+      const ids = ['stack-id'];
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set(ids));
+      deps.stack.deleteAll.mockResolvedValue();
 
-    it('should delete all stacks', async () => {
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
-      mocks.stack.deleteAll.mockResolvedValue();
+      await service.deleteAll(authStub.admin, { ids });
 
-      await sut.deleteAll(authStub.admin, { ids: ['stack-id'] });
+      expect(deps.stack.deleteAll).toHaveBeenCalledWith(ids, authStub.admin, expect.any(Function));
+      expect(deps.event.emit).toHaveBeenCalledWith('StackDeleteAll', { stackIds: ids, userId: authStub.admin.user.id });
+    }
+  }
 
-      expect(mocks.stack.deleteAll).toHaveBeenCalledWith(['stack-id'], authStub.admin, expect.any(Function));
-      expect(mocks.event.emit).toHaveBeenCalledWith('StackDeleteAll', {
-        stackIds: ['stack-id'],
-        userId: authStub.admin.user.id,
-      });
-    });
-  });
+  describe('detaching stack assets', suiteBlock_24);
+  function suiteBlock_24() {
+    it('rejects asset removal without owner permission', specCase_25);
+    async function specCase_25() {
+      const attempt = service.removeAsset(authStub.admin, { id: 'stack-id', assetId: 'asset-id' });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
 
-  describe('removeAsset', () => {
-    it('should require stack.update permissions', async () => {
-      await expect(sut.removeAsset(authStub.admin, { id: 'stack-id', assetId: 'asset-id' })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      expect(deps.stack.getForAssetRemoval).not.toHaveBeenCalled();
+      expect(deps.asset.update).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.stack.getForAssetRemoval).not.toHaveBeenCalled();
-      expect(mocks.asset.update).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
+    it('rejects when the target asset is not a member of the stack', specCase_26);
+    async function specCase_26() {
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
+      deps.stack.getForAssetRemoval.mockResolvedValue({ id: null, primaryAssetId: null });
 
-    it('should fail if the asset is not in the stack', async () => {
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
-      mocks.stack.getForAssetRemoval.mockResolvedValue({ id: null, primaryAssetId: null });
+      const attempt = service.removeAsset(authStub.admin, { id: 'stack-id', assetId: newUuid() });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
 
-      await expect(sut.removeAsset(authStub.admin, { id: 'stack-id', assetId: newUuid() })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      expect(deps.asset.update).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.asset.update).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
+    it('rejects removing the primary asset from its stack', specCase_27);
+    async function specCase_27() {
+      const lead = AssetFactory.create();
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
+      deps.stack.getForAssetRemoval.mockResolvedValue({ id: 'stack-id', primaryAssetId: lead.id });
 
-    it('should fail if the assetId is the primaryAssetId', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
-      mocks.stack.getForAssetRemoval.mockResolvedValue({ id: 'stack-id', primaryAssetId: asset.id });
+      const attempt = service.removeAsset(authStub.admin, { id: 'stack-id', assetId: lead.id });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
 
-      await expect(sut.removeAsset(authStub.admin, { id: 'stack-id', assetId: asset.id })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      expect(deps.asset.update).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.asset.update).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
+    it('detaches a non-primary member from the stack and emits StackUpdate', specCase_28);
+    async function specCase_28() {
+      const lead = AssetFactory.create();
+      const member = AssetFactory.create();
+      const targetStackId = 'stack-id';
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([targetStackId]));
+      deps.stack.getForAssetRemoval.mockResolvedValue({ id: targetStackId, primaryAssetId: lead.id });
+      deps.stack.removeMember.mockResolvedValue(undefined);
 
-    it("should update the asset to nullify it's stack-id", async () => {
-      const [primaryAsset, asset] = [AssetFactory.create(), AssetFactory.create()];
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
-      mocks.stack.getForAssetRemoval.mockResolvedValue({ id: 'stack-id', primaryAssetId: primaryAsset.id });
-      mocks.stack.removeMember.mockResolvedValue(undefined);
+      await service.removeAsset(authStub.admin, { id: targetStackId, assetId: member.id });
 
-      await sut.removeAsset(authStub.admin, { id: 'stack-id', assetId: asset.id });
-
-      expect(mocks.stack.removeMember).toHaveBeenCalledWith('stack-id', asset.id, authStub.admin, expect.any(Function));
-      expect(mocks.event.emit).toHaveBeenCalledWith('StackUpdate', {
-        stackId: 'stack-id',
-        userId: authStub.admin.user.id,
-      });
-    });
-  });
-});
+      const cb = expect.any(Function);
+      expect(deps.stack.removeMember).toHaveBeenCalledWith(targetStackId, member.id, authStub.admin, cb);
+      const expectedEvent = { stackId: targetStackId, userId: authStub.admin.user.id };
+      expect(deps.event.emit).toHaveBeenCalledWith('StackUpdate', expectedEvent);
+    }
+  }
+}

@@ -1,7 +1,3 @@
-/**
- * REST API output functions for converting timeline data to API response formats
- */
-
 import {
   AlbumKind,
   AlbumUserRole,
@@ -21,63 +17,99 @@ import { signupDto } from 'src/fixtures.js';
 import { parseTimeBucketKey } from 'src/ui/generators/timeline/utils.js';
 import type { MockTimelineAsset, MockTimelineData } from './timeline-config';
 
-/**
- * Convert timeline/asset models to columnar format (parallel arrays)
- */
+export type Changes = {
+  albumAdditions: string[];
+  assetDeletions: string[];
+  assetArchivals: string[];
+  assetFavorites: string[];
+};
+
+type ChangeLookup = {
+  deleted: Set<string>;
+  archived: Set<string>;
+  favorited: Set<string>;
+};
+
+const indexChanges = (changes: Changes): ChangeLookup => ({
+  deleted: new Set(changes.assetDeletions),
+  archived: new Set(changes.assetArchivals),
+  favorited: new Set(changes.assetFavorites),
+});
+
+const matchesFilter = (
+  asset: MockTimelineAsset,
+  isTrashed: boolean | undefined,
+  isArchived: boolean | undefined,
+  isFavorite: boolean | undefined,
+  lookup: ChangeLookup,
+): boolean => {
+  const effectiveTrashed = asset.isTrashed || lookup.deleted.has(asset.id);
+  const effectiveArchived = asset.visibility === 'archive' || lookup.archived.has(asset.id);
+  const effectiveFavorite = asset.isFavorite || lookup.favorited.has(asset.id);
+
+  if (isTrashed !== undefined && effectiveTrashed !== isTrashed) {
+    return false;
+  }
+  if (isArchived !== undefined && effectiveArchived !== isArchived) {
+    return false;
+  }
+  return isFavorite === undefined || effectiveFavorite === isFavorite;
+};
+
+const applyAssetOverrides = (asset: MockTimelineAsset, lookup: ChangeLookup): MockTimelineAsset => {
+  const deleted = lookup.deleted.has(asset.id);
+  const archived = lookup.archived.has(asset.id);
+  const favorited = lookup.favorited.has(asset.id);
+  if (!deleted && !archived && !favorited) {
+    return asset;
+  }
+  return {
+    ...asset,
+    isFavorite: favorited ? true : asset.isFavorite,
+    isTrashed: deleted ? true : asset.isTrashed,
+    visibility: archived ? AssetVisibility.Archive : asset.visibility,
+  };
+};
+
+const buildFallbackOwner = (ownerId: string): UserResponseDto => ({
+  id: ownerId,
+  email: signupDto.admin.email,
+  name: signupDto.admin.name,
+  profileImagePath: '',
+  profileChangedAt: new Date().toISOString(),
+  avatarColor: UserAvatarColor.Blue,
+});
+
 export function toColumnarFormat(assets: MockTimelineAsset[]): TimeBucketAssetResponseDto {
-  const result: TimeBucketAssetResponseDto = {
-    id: [],
-    ownerId: [],
-    ratio: [],
-    thumbhash: [],
-    fileCreatedAt: [],
-    createdAt: [],
-    localOffsetHours: [],
-    isFavorite: [],
-    isTrashed: [],
-    isImage: [],
-    duration: [],
-    projectionType: [],
-    livePhotoVideoId: [],
-    city: [],
-    country: [],
-    visibility: [],
+  const hasCoordinates = assets.some((item) => item.latitude !== null || item.longitude !== null);
+  const columns: TimeBucketAssetResponseDto = {
+    id: assets.map((item) => item.id),
+    ownerId: assets.map((item) => item.ownerId),
+    ratio: assets.map((item) => item.ratio),
+    thumbhash: assets.map((item) => item.thumbhash),
+    fileCreatedAt: assets.map((item) => item.fileCreatedAt),
+    createdAt: assets.map((item) => item.fileCreatedAt),
+    localOffsetHours: assets.map(() => 0),
+    isFavorite: assets.map((item) => item.isFavorite),
+    isTrashed: assets.map((item) => item.isTrashed),
+    isImage: assets.map((item) => item.isImage),
+    duration: assets.map((item) => item.duration),
+    projectionType: assets.map((item) => item.projectionType),
+    livePhotoVideoId: assets.map((item) => item.livePhotoVideoId),
+    city: assets.map((item) => item.city),
+    country: assets.map((item) => item.country),
+    visibility: assets.map((item) => item.visibility),
+    stack: assets.map(() => null),
   };
 
-  for (const asset of assets) {
-    result.id.push(asset.id);
-    result.ownerId.push(asset.ownerId);
-    result.ratio.push(asset.ratio);
-    result.thumbhash.push(asset.thumbhash);
-    result.fileCreatedAt.push(asset.fileCreatedAt);
-    result.createdAt.push(asset.fileCreatedAt);
-    result.localOffsetHours.push(0); // Assuming UTC for mocks
-    result.isFavorite.push(asset.isFavorite);
-    result.isTrashed.push(asset.isTrashed);
-    result.isImage.push(asset.isImage);
-    result.duration.push(asset.duration);
-    result.projectionType.push(asset.projectionType);
-    result.livePhotoVideoId.push(asset.livePhotoVideoId);
-    result.city?.push(asset.city);
-    result.country?.push(asset.country);
-    result.visibility.push(asset.visibility);
+  if (hasCoordinates) {
+    columns.latitude = assets.map((item) => item.latitude);
+    columns.longitude = assets.map((item) => item.longitude);
   }
 
-  if (assets.some((a) => a.latitude !== null || a.longitude !== null)) {
-    result.latitude = assets.map((a) => a.latitude);
-    result.longitude = assets.map((a) => a.longitude);
-  }
-
-  result.stack = assets.map(() => null);
-  return result;
+  return columns;
 }
 
-/**
- * Extract a single bucket from timeline data (mimics getTimeBucket API)
- * Automatically handles both ISO timestamp and simple month formats
- * Returns data in columnar format matching the actual API
- * When albumId is provided, only returns assets from that album
- */
 export function getTimeBucket(
   timelineData: MockTimelineData,
   timeBucket: string,
@@ -87,100 +119,26 @@ export function getTimeBucket(
   albumId: string | undefined,
   changes: Changes,
 ): TimeBucketAssetResponseDto {
-  const bucketKey = parseTimeBucketKey(timeBucket);
-  let assets = timelineData.buckets.get(bucketKey);
-
-  if (!assets) {
+  const bucketItems = timelineData.buckets.get(parseTimeBucketKey(timeBucket));
+  if (!bucketItems) {
     return toColumnarFormat([]);
   }
 
-  // Create sets for quick lookups
-  const deletedAssetIds = new Set(changes.assetDeletions);
-  const archivedAssetIds = new Set(changes.assetArchivals);
-  const favoritedAssetIds = new Set(changes.assetFavorites);
+  const lookup = indexChanges(changes);
+  let visible = bucketItems.filter((item) => matchesFilter(item, isTrashed, isArchived, isFavorite, lookup));
 
-  // Filter assets based on trashed/archived status
-  assets = assets.filter((asset) =>
-    shouldIncludeAsset(asset, isTrashed, isArchived, isFavorite, deletedAssetIds, archivedAssetIds, favoritedAssetIds),
-  );
-
-  // Filter to only include assets from the specified album
   if (albumId) {
     const album = timelineData.album;
     if (!album || album.id !== albumId) {
       return toColumnarFormat([]);
     }
-
-    // Create a Set for faster lookup
-    const albumAssetIds = new Set([...album.assetIds, ...changes.albumAdditions]);
-    assets = assets.filter((asset) => albumAssetIds.has(asset.id));
+    const memberIds = new Set([...album.assetIds, ...changes.albumAdditions]);
+    visible = visible.filter((item) => memberIds.has(item.id));
   }
 
-  // Override properties for assets in changes arrays
-  const assetsWithOverrides = assets.map((asset) => {
-    if (deletedAssetIds.has(asset.id) || archivedAssetIds.has(asset.id) || favoritedAssetIds.has(asset.id)) {
-      return {
-        ...asset,
-        isFavorite: favoritedAssetIds.has(asset.id) ? true : asset.isFavorite,
-        isTrashed: deletedAssetIds.has(asset.id) ? true : asset.isTrashed,
-        visibility: archivedAssetIds.has(asset.id) ? AssetVisibility.Archive : asset.visibility,
-      };
-    }
-    return asset;
-  });
-
-  return toColumnarFormat(assetsWithOverrides);
+  return toColumnarFormat(visible.map((item) => applyAssetOverrides(item, lookup)));
 }
 
-export type Changes = {
-  // ids of assets that are newly added to the album
-  albumAdditions: string[];
-  // ids of assets that are newly deleted
-  assetDeletions: string[];
-  // ids of assets that are newly archived
-  assetArchivals: string[];
-  // ids of assets that are newly favorited
-  assetFavorites: string[];
-};
-
-/**
- * Helper function to determine if an asset should be included based on filter criteria
- * @param asset - The asset to check
- * @param isTrashed - Filter for trashed status (undefined means no filter)
- * @param isArchived - Filter for archived status (undefined means no filter)
- * @param isFavorite - Filter for favorite status (undefined means no filter)
- * @param deletedAssetIds - Set of IDs for assets that have been deleted
- * @param archivedAssetIds - Set of IDs for assets that have been archived
- * @param favoritedAssetIds - Set of IDs for assets that have been favorited
- * @returns true if the asset matches all filter criteria
- */
-function shouldIncludeAsset(
-  asset: MockTimelineAsset,
-  isTrashed: boolean | undefined,
-  isArchived: boolean | undefined,
-  isFavorite: boolean | undefined,
-  deletedAssetIds: Set<string>,
-  archivedAssetIds: Set<string>,
-  favoritedAssetIds: Set<string>,
-): boolean {
-  // Determine actual status (property or in changes)
-  const actuallyTrashed = asset.isTrashed || deletedAssetIds.has(asset.id);
-  const actuallyArchived = asset.visibility === 'archive' || archivedAssetIds.has(asset.id);
-  const actuallyFavorited = asset.isFavorite || favoritedAssetIds.has(asset.id);
-
-  // Apply filters
-  if (isTrashed !== undefined && actuallyTrashed !== isTrashed) {
-    return false;
-  }
-  if (isArchived !== undefined && actuallyArchived !== isArchived) {
-    return false;
-  }
-  return isFavorite === undefined || actuallyFavorited === isFavorite;
-}
-/**
- * Get summary for all buckets (mimics getTimeBuckets API)
- * When albumId is provided, only includes buckets that contain assets from that album
- */
 export function getTimeBuckets(
   timelineData: MockTimelineData,
   isTrashed: boolean | undefined,
@@ -189,114 +147,50 @@ export function getTimeBuckets(
   albumId: string | undefined,
   changes: Changes,
 ): TimeBucketsResponseDto[] {
-  const summary: TimeBucketsResponseDto[] = [];
+  const lookup = indexChanges(changes);
+  let albumMemberIds: Set<string> | undefined;
 
-  // Create sets for quick lookups
-  const deletedAssetIds = new Set(changes.assetDeletions);
-  const archivedAssetIds = new Set(changes.assetArchivals);
-  const favoritedAssetIds = new Set(changes.assetFavorites);
-
-  // If no albumId is specified, return summary for all assets
   if (albumId) {
-    // Filter to only include buckets with assets from the specified album
     const album = timelineData.album;
     if (!album || album.id !== albumId) {
       return [];
     }
-
-    // Create a Set for faster lookup
-    const albumAssetIds = new Set([...album.assetIds, ...changes.albumAdditions]);
-    for (const removed of changes.assetDeletions) {
-      albumAssetIds.delete(removed);
-    }
-    for (const [bucketKey, assets] of timelineData.buckets) {
-      // Count how many assets in this bucket are in the album and match trashed/archived filters
-      const albumAssetsInBucket = assets.filter((asset) => {
-        // Must be in the album
-        if (!albumAssetIds.has(asset.id)) {
-          return false;
-        }
-
-        return shouldIncludeAsset(
-          asset,
-          isTrashed,
-          isArchived,
-          isFavorite,
-          deletedAssetIds,
-          archivedAssetIds,
-          favoritedAssetIds,
-        );
-      });
-
-      if (albumAssetsInBucket.length > 0) {
-        summary.push({
-          timeBucket: bucketKey,
-          count: albumAssetsInBucket.length,
-        });
-      }
-    }
-  } else {
-    for (const [bucketKey, assets] of timelineData.buckets) {
-      // Filter assets based on trashed/archived status
-      const filteredAssets = assets.filter((asset) =>
-        shouldIncludeAsset(
-          asset,
-          isTrashed,
-          isArchived,
-          isFavorite,
-          deletedAssetIds,
-          archivedAssetIds,
-          favoritedAssetIds,
-        ),
-      );
-
-      if (filteredAssets.length > 0) {
-        summary.push({
-          timeBucket: bucketKey,
-          count: filteredAssets.length,
-        });
-      }
+    albumMemberIds = new Set([...album.assetIds, ...changes.albumAdditions]);
+    for (const removedId of changes.assetDeletions) {
+      albumMemberIds.delete(removedId);
     }
   }
 
-  // Sort summary by date (newest first) using luxon
-  summary.sort((a, b) => {
-    const dateA = DateTime.fromISO(a.timeBucket);
-    const dateB = DateTime.fromISO(b.timeBucket);
-    return dateB.diff(dateA).milliseconds;
-  });
+  const buckets: TimeBucketsResponseDto[] = [];
+  for (const [bucketKey, items] of timelineData.buckets) {
+    const matchingCount = items.filter((item) => {
+      if (albumMemberIds && !albumMemberIds.has(item.id)) {
+        return false;
+      }
+      return matchesFilter(item, isTrashed, isArchived, isFavorite, lookup);
+    }).length;
 
-  return summary;
+    if (matchingCount > 0) {
+      buckets.push({ timeBucket: bucketKey, count: matchingCount });
+    }
+  }
+
+  return buckets.toSorted(
+    (left, right) => DateTime.fromISO(right.timeBucket).toMillis() - DateTime.fromISO(left.timeBucket).toMillis(),
+  );
 }
 
-const createDefaultOwner = (ownerId: string) => {
-  const defaultOwner: UserResponseDto = {
-    id: ownerId,
-    email: signupDto.admin.email,
-    name: signupDto.admin.name,
-    profileImagePath: '',
-    profileChangedAt: new Date().toISOString(),
-    avatarColor: UserAvatarColor.Blue,
-  };
-  return defaultOwner;
-};
-
-/**
- * Convert a TimelineAssetConfig to a full AssetResponseDto
- * This matches the response from GET /api/assets/:id
- */
 export function toAssetResponseDto(asset: MockTimelineAsset, owner?: UserResponseDto): AssetResponseDto {
-  const now = new Date().toISOString();
-
-  // Default owner if not provided
-  const defaultOwner = createDefaultOwner(asset.ownerId);
+  const nowIso = new Date().toISOString();
+  const baseWidth = asset.ratio > 1 ? 4000 : 3000;
+  const computedHeight = Math.round(baseWidth / asset.ratio);
+  const extension = asset.isVideo ? 'mp4' : 'jpg';
 
   const exifInfo: ExifResponseDto = {
     make: null,
     model: null,
-    exifImageWidth: asset.ratio > 1 ? 4000 : 3000,
-    // ratio is width / height, so a portrait item is taller than it is wide
-    exifImageHeight: Math.round((asset.ratio > 1 ? 4000 : 3000) / asset.ratio),
+    exifImageWidth: baseWidth,
+    exifImageHeight: computedHeight,
     fileSizeInByte: asset.fileSizeInByte,
     orientation: '1',
     dateTimeOriginal: asset.fileCreatedAt,
@@ -318,17 +212,17 @@ export function toAssetResponseDto(asset: MockTimelineAsset, owner?: UserRespons
   return {
     id: asset.id,
     ownerId: asset.ownerId,
-    owner: owner || defaultOwner,
+    owner: owner ?? buildFallbackOwner(asset.ownerId),
     libraryId: `library-${asset.ownerId}`,
     type: asset.isVideo ? AssetTypeEnum.Video : AssetTypeEnum.Image,
-    originalPath: `/original/${asset.id}.${asset.isVideo ? 'mp4' : 'jpg'}`,
-    originalFileName: `${asset.id}.${asset.isVideo ? 'mp4' : 'jpg'}`,
+    originalPath: `/original/${asset.id}.${extension}`,
+    originalFileName: `${asset.id}.${extension}`,
     originalMimeType: asset.isVideo ? 'video/mp4' : 'image/jpeg',
     thumbhash: asset.thumbhash,
     fileCreatedAt: asset.fileCreatedAt,
     fileModifiedAt: asset.fileCreatedAt,
     localDateTime: asset.localDateTime,
-    updatedAt: now,
+    updatedAt: nowIso,
     createdAt: asset.fileCreatedAt,
     isFavorite: asset.isFavorite,
     isArchived: false,
@@ -351,70 +245,55 @@ export function toAssetResponseDto(asset: MockTimelineAsset, owner?: UserRespons
   };
 }
 
-/**
- * Get a single asset by ID from timeline data
- * This matches the response from GET /api/assets/:id
- */
 export function getAsset(
   timelineData: MockTimelineData,
   assetId: string,
   owner?: UserResponseDto,
 ): AssetResponseDto | undefined {
-  // Search through all buckets for the asset
-  const buckets = timelineData.buckets.values().toArray();
-  for (const assets of buckets) {
-    const asset = assets.find((a) => a.id === assetId);
-    if (asset) {
-      return toAssetResponseDto(asset, owner);
+  for (const items of timelineData.buckets.values()) {
+    const found = items.find((item) => item.id === assetId);
+    if (found) {
+      return toAssetResponseDto(found, owner);
     }
   }
   return undefined;
 }
 
-/**
- * Get a mock album from timeline data
- * This matches the response from GET /api/albums/:id
- */
 export function getAlbum(
   timelineData: MockTimelineData,
   ownerId: string,
   albumId: string | undefined,
   changes: Changes,
 ): AlbumResponseDto | undefined {
-  if (!timelineData.album) {
-    return undefined;
-  }
-
-  // If albumId is provided and doesn't match, return undefined
-  if (albumId && albumId !== timelineData.album.id) {
-    return undefined;
-  }
-
   const album = timelineData.album;
-  const albumOwner = createDefaultOwner(ownerId);
-
-  // Get the actual asset objects from the timeline data
-  const albumAssets: AssetResponseDto[] = [];
-  const allAssets = timelineData.buckets.values().toArray().flat();
-
-  for (const assetId of album.assetIds) {
-    const assetConfig = allAssets.find((a) => a.id === assetId);
-    if (assetConfig) {
-      albumAssets.push(toAssetResponseDto(assetConfig, albumOwner));
-    }
+  if (!album || (albumId && albumId !== album.id)) {
+    return undefined;
   }
-  for (const assetId of changes.albumAdditions ?? []) {
-    const assetConfig = allAssets.find((a) => a.id === assetId);
-    if (assetConfig) {
-      albumAssets.push(toAssetResponseDto(assetConfig, albumOwner));
+
+  const owner = buildFallbackOwner(ownerId);
+  const assetsById = new Map<string, MockTimelineAsset>();
+  for (const items of timelineData.buckets.values()) {
+    for (const item of items) {
+      assetsById.set(item.id, item);
     }
   }
 
-  albumAssets.sort((a, b) => DateTime.fromISO(b.localDateTime).diff(DateTime.fromISO(a.localDateTime)).milliseconds);
+  const resolvedAssets: AssetResponseDto[] = [];
+  for (const id of [...album.assetIds, ...(changes.albumAdditions ?? [])]) {
+    const found = assetsById.get(id);
+    if (found) {
+      resolvedAssets.push(toAssetResponseDto(found, owner));
+    }
+  }
 
-  // For a basic mock album, we don't include any albumUsers (shared users)
-  // The owner is represented by the owner field, not in albumUsers
-  const response: AlbumResponseDto = {
+  resolvedAssets.sort(
+    (left, right) => DateTime.fromISO(right.localDateTime).toMillis() - DateTime.fromISO(left.localDateTime).toMillis(),
+  );
+
+  const newest = resolvedAssets[0];
+  const oldest = resolvedAssets.at(-1);
+
+  return {
     kind: AlbumKind.Album,
     id: album.id,
     albumName: album.albumName,
@@ -422,28 +301,21 @@ export function getAlbum(
     albumThumbnailAssetId: album.thumbnailAssetId,
     createdAt: album.createdAt,
     updatedAt: album.updatedAt,
-    albumUsers: [{ user: albumOwner, role: AlbumUserRole.Owner }],
+    albumUsers: [{ user: owner, role: AlbumUserRole.Owner }],
     shared: false,
     hasSharedLink: false,
     isActivityEnabled: true,
-    assetCount: albumAssets.length,
+    assetCount: resolvedAssets.length,
     parentId: null,
     color: null,
     icon: null,
     sortOrder: null,
-    startDate: albumAssets.length > 0 ? albumAssets.at(-1)?.fileCreatedAt : undefined,
-    endDate: albumAssets.length > 0 ? albumAssets[0].fileCreatedAt : undefined,
-    lastModifiedAssetTimestamp: albumAssets.length > 0 ? albumAssets[0].fileCreatedAt : undefined,
+    startDate: oldest?.fileCreatedAt,
+    endDate: newest?.fileCreatedAt,
+    lastModifiedAssetTimestamp: newest?.fileCreatedAt,
   };
-
-  return response;
 }
 
-/**
- * Curated Years and Months cards (mimics GET /timeline/highlights, FL-33): one entry per year or
- * month over the same filtered buckets as getTimeBuckets. The mock has no Best Photos scores or
- * ratings, so the key photo is the most recent capture, which is the server's last tie-breaker.
- */
 export function getTimelineHighlights(
   timelineData: MockTimelineData,
   grouping: 'year' | 'month',
@@ -454,29 +326,39 @@ export function getTimelineHighlights(
   albumId: string | undefined,
   changes: Changes,
 ): TimelineHighlightResponseDto[] {
-  const periods = new Map<string, { ids: string[]; cities: string[] }>();
-  for (const { timeBucket } of getTimeBuckets(timelineData, isTrashed, isArchived, isFavorite, albumId, changes)) {
-    const bucket = getTimeBucket(timelineData, timeBucket, isTrashed, isArchived, isFavorite, albumId, changes);
-    const key = grouping === 'year' ? `${timeBucket.slice(0, 4)}-01-01` : `${timeBucket.slice(0, 7)}-01`;
-    const period = periods.get(key) ?? { ids: [], cities: [] };
-    period.ids.push(...bucket.id);
-    period.cities.push(...(bucket.city ?? []).filter((city): city is string => !!city));
-    periods.set(key, period);
-  }
-  return Array.from(periods, ([timeBucket, { ids, cities }]) => {
-    const counts = new Map<string, number>();
-    for (const city of cities) {
-      counts.set(city, (counts.get(city) ?? 0) + 1);
+  const grouped = new Map<string, { assetIds: string[]; cities: string[] }>();
+  const bucketSummaries = getTimeBuckets(timelineData, isTrashed, isArchived, isFavorite, albumId, changes);
+
+  for (const { timeBucket } of bucketSummaries) {
+    const columnar = getTimeBucket(timelineData, timeBucket, isTrashed, isArchived, isFavorite, albumId, changes);
+    const periodKey = grouping === 'year' ? `${timeBucket.slice(0, 4)}-01-01` : `${timeBucket.slice(0, 7)}-01`;
+    const accumulator = grouped.get(periodKey) ?? { assetIds: [], cities: [] };
+    accumulator.assetIds.push(...columnar.id);
+    for (const city of columnar.city ?? []) {
+      if (city) {
+        accumulator.cities.push(city);
+      }
     }
+    grouped.set(periodKey, accumulator);
+  }
+
+  return Array.from(grouped, ([timeBucket, { assetIds, cities }]) => {
+    const cityFrequency = new Map<string, number>();
+    for (const city of cities) {
+      cityFrequency.set(city, (cityFrequency.get(city) ?? 0) + 1);
+    }
+
+    const topPlaces = [...cityFrequency]
+      .toSorted(([cityA, countA], [cityB, countB]) => countB - countA || cityA.localeCompare(cityB))
+      .slice(0, 3)
+      .map(([city]) => city);
+
     return {
       timeBucket,
-      count: ids.length,
-      keyAssetId: ids[0] ?? null,
-      highlightAssetIds: grouping === 'month' ? ids.slice(1, 1 + highlightCount) : [],
-      places: [...counts]
-        .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-        .slice(0, 3)
-        .map(([city]) => city),
+      count: assetIds.length,
+      keyAssetId: assetIds[0] ?? null,
+      highlightAssetIds: grouping === 'month' ? assetIds.slice(1, 1 + highlightCount) : [],
+      places: topPlaces,
     };
   });
 }

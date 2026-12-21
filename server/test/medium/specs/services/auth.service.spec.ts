@@ -19,11 +19,11 @@ import { mediumFactory, newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  return newMediumService(AuthService, {
-    database: db || defaultDatabase,
+const createHarness = (database?: Kysely<DB>) =>
+  newMediumService(AuthService, {
+    database: database ?? sharedDb,
     real: [
       AccessRepository,
       ClusterGroupRepository,
@@ -36,168 +36,186 @@ const setup = (db?: Kysely<DB>) => {
     ],
     mock: [LoggingRepository, StorageRepository, EventRepository],
   });
+
+const buildAuthRequest = (rawToken: string) => ({
+  headers: { cookie: `frameleaf_access_token=${rawToken}` },
+  queryParams: {},
+  metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
+});
+
+const pauseTokenLookup = (sessions: SessionRepository) => {
+  const originalGetByToken = sessions.getByToken.bind(sessions);
+  const lookupCaptured = Promise.withResolvers<void>();
+  const resumeLookup = Promise.withResolvers<void>();
+  const spy = vi.spyOn(sessions, 'getByToken').mockImplementationOnce(async (hashedToken) => {
+    const record = await originalGetByToken(hashedToken);
+    lookupCaptured.resolve();
+    await resumeLookup.promise;
+    return record;
+  });
+  return { lookupCaptured, resumeLookup, spy };
 };
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(AuthService.name, () => {
-  // FL-34 (ported from PR131 bebfed12ff): a stale authentication read never reverses a lock
-  describe('PIN refresh revocation race', () => {
-    it('elevates only while the PIN and password are the ones the unlock checked', async () => {
-      const { ctx } = setup();
-      const repository = ctx.get(SessionRepository);
-      const { user } = await ctx.newUser({ pinCode: 'old-pin-hash', password: 'password-hash' });
-      const { session } = await ctx.newSession({ userId: user.id });
-      const deadline = new Date(Date.now() + 3_600_000);
-      const checked = { pinCode: 'old-pin-hash', password: 'password-hash' };
+  describe('PIN elevation and revocation races', () => {
+    it('elevates a session only when the verified PIN and password hashes still match the user', async () => {
+      const { ctx } = createHarness();
+      const sessions = ctx.get(SessionRepository);
+      const { user: account } = await ctx.newUser({ pinCode: 'initial-pin-hash', password: 'password-hash' });
+      const { session } = await ctx.newSession({ userId: account.id });
+      const elevatedUntil = new Date(Date.now() + 3_600_000);
+      const verifiedSecrets = { pinCode: 'initial-pin-hash', password: 'password-hash' };
 
-      await expect(repository.elevate(session.id, user.id, checked, deadline)).resolves.toBe(true);
-      await repository.update(session.id, { pinExpiresAt: null });
-      // a PIN change (with its lockAll) lands between the check and the write
-      await ctx.get(UserRepository).update(user.id, { pinCode: 'new-pin-hash' });
-      await expect(repository.elevate(session.id, user.id, checked, deadline)).resolves.toBe(false);
-      expect(await repository.get(session.id)).toEqual(expect.objectContaining({ pinExpiresAt: null }));
-      // another account's session is never elevated
-      const { user: other } = await ctx.newUser({ pinCode: 'old-pin-hash', password: 'password-hash' });
-      await expect(repository.elevate(session.id, other.id, checked, deadline)).resolves.toBe(false);
+      await expect(sessions.elevate(session.id, account.id, verifiedSecrets, elevatedUntil)).resolves.toBe(true);
+      await sessions.update(session.id, { pinExpiresAt: null });
+
+      // Simulate a concurrent PIN rotation occurring between credential verification and elevation write.
+      await ctx.get(UserRepository).update(account.id, { pinCode: 'rotated-pin-hash' });
+      await expect(sessions.elevate(session.id, account.id, verifiedSecrets, elevatedUntil)).resolves.toBe(false);
+      await expect(sessions.get(session.id)).resolves.toEqual(expect.objectContaining({ pinExpiresAt: null }));
+
+      // Elevation must never apply across different user accounts.
+      const { user: anotherAccount } = await ctx.newUser({
+        pinCode: 'initial-pin-hash',
+        password: 'password-hash',
+      });
+      await expect(sessions.elevate(session.id, anotherAccount.id, verifiedSecrets, elevatedUntil)).resolves.toBe(
+        false,
+      );
     });
 
-    it('refreshes an active elevation but cannot resurrect an expired or deleted session', async () => {
-      const { ctx } = setup();
-      const repository = ctx.get(SessionRepository);
-      const { user } = await ctx.newUser();
-      const { session } = await ctx.newSession({ userId: user.id, pinExpiresAt: new Date(Date.now() + 60_000) });
-      const deadline = new Date(Date.now() + 3_600_000);
-      await expect(repository.refreshPinExpiry(session.id, deadline)).resolves.toBe(true);
-      expect(await repository.get(session.id)).toEqual(expect.objectContaining({ pinExpiresAt: deadline }));
-      const expired = new Date(Date.now() - 1000);
-      await repository.update(session.id, { pinExpiresAt: expired });
-      await expect(repository.refreshPinExpiry(session.id, deadline)).resolves.toBe(false);
-      expect(await repository.get(session.id)).toEqual(expect.objectContaining({ pinExpiresAt: expired }));
-      await repository.delete(session.id);
-      await expect(repository.refreshPinExpiry(session.id, deadline)).resolves.toBe(false);
+    it('extends active PIN elevation without reviving expired or removed sessions', async () => {
+      const { ctx } = createHarness();
+      const sessions = ctx.get(SessionRepository);
+      const { user: account } = await ctx.newUser();
+      const { session } = await ctx.newSession({
+        userId: account.id,
+        pinExpiresAt: new Date(Date.now() + 60_000),
+      });
+      const extendedUntil = new Date(Date.now() + 3_600_000);
+
+      await expect(sessions.refreshPinExpiry(session.id, extendedUntil)).resolves.toBe(true);
+      await expect(sessions.get(session.id)).resolves.toEqual(expect.objectContaining({ pinExpiresAt: extendedUntil }));
+
+      const pastExpiry = new Date(Date.now() - 1000);
+      await sessions.update(session.id, { pinExpiresAt: pastExpiry });
+      await expect(sessions.refreshPinExpiry(session.id, extendedUntil)).resolves.toBe(false);
+      await expect(sessions.get(session.id)).resolves.toEqual(expect.objectContaining({ pinExpiresAt: pastExpiry }));
+
+      await sessions.delete(session.id);
+      await expect(sessions.refreshPinExpiry(session.id, extendedUntil)).resolves.toBe(false);
     });
 
     it.each(['lock', 'lockAll'] as const)(
-      'does not renew elevation after %s supersedes a session read',
-      async (lock) => {
-        const { sut, ctx } = setup();
-        const repository = ctx.get(SessionRepository);
-        const { user } = await ctx.newUser();
-        const token = 'pin-refresh-race-token';
+      'prevents stale authentication reads from re-elevating after %s',
+      async (revocationMode) => {
+        const { sut, ctx } = createHarness();
+        const sessions = ctx.get(SessionRepository);
+        const { user: account } = await ctx.newUser();
+        const rawToken = 'pin-refresh-race-token';
         const { session } = await ctx.newSession({
-          userId: user.id,
-          token: ctx.get(CryptoRepository).hashSha256(token),
+          userId: account.id,
+          token: ctx.get(CryptoRepository).hashSha256(rawToken),
           pinExpiresAt: new Date(Date.now() + 60_000),
           updatedAt: new Date(),
         });
-        const read = repository.getByToken.bind(repository);
-        const snapshotRead = Promise.withResolvers<void>();
-        const releaseRead = Promise.withResolvers<void>();
-        const spy = vi.spyOn(repository, 'getByToken').mockImplementationOnce(async (token) => {
-          const snapshot = await read(token);
-          snapshotRead.resolve();
-          await releaseRead.promise;
-          return snapshot;
-        });
-        const pending = sut.authenticate({
-          headers: { cookie: `immich_access_token=${token}` },
-          queryParams: {},
-          metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
-        });
+
+        const { lookupCaptured, resumeLookup, spy } = pauseTokenLookup(sessions);
+        const inFlightAuth = sut.authenticate(buildAuthRequest(rawToken));
+
         try {
-          await snapshotRead.promise;
-          if (lock === 'lock') {
-            await repository.update(session.id, { pinExpiresAt: null });
+          await lookupCaptured.promise;
+          if (revocationMode === 'lock') {
+            await sessions.update(session.id, { pinExpiresAt: null });
           } else {
-            await repository.lockAll(user.id);
+            await sessions.lockAll(account.id);
           }
-          releaseRead.resolve();
-          const auth = await pending;
+          resumeLookup.resolve();
+
+          const auth = await inFlightAuth;
           expect(auth.session?.hasElevatedPermission).toBe(false);
-          const stored = await repository.get(session.id);
-          expect(stored?.pinExpiresAt).toBeNull();
+
+          const persisted = await sessions.get(session.id);
+          expect(persisted?.pinExpiresAt).toBeNull();
         } finally {
-          releaseRead.resolve();
-          await pending.catch(() => {});
+          resumeLookup.resolve();
+          await inFlightAuth.catch(() => {});
           spy.mockRestore();
         }
       },
     );
 
-    it.each(['delete', 'expire'] as const)('rejects a session %sd after its stale PIN snapshot', async (change) => {
-      const { sut, ctx } = setup();
-      const repository = ctx.get(SessionRepository);
-      const { user } = await ctx.newUser();
-      const token = `pin-refresh-${change}`;
-      const { session } = await ctx.newSession({
-        userId: user.id,
-        token: ctx.get(CryptoRepository).hashSha256(token),
-        pinExpiresAt: new Date(Date.now() + 60_000),
-        updatedAt: new Date(),
-      });
-      const read = repository.getByToken.bind(repository);
-      const snapshotRead = Promise.withResolvers<void>();
-      const releaseRead = Promise.withResolvers<void>();
-      const spy = vi.spyOn(repository, 'getByToken').mockImplementationOnce(async (hashed) => {
-        const snapshot = await read(hashed);
-        snapshotRead.resolve();
-        await releaseRead.promise;
-        return snapshot;
-      });
-      const pending = sut.authenticate({
-        headers: { cookie: `immich_access_token=${token}` },
-        queryParams: {},
-        metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
-      });
-      try {
-        await snapshotRead.promise;
-        await (change === 'delete'
-          ? repository.delete(session.id)
-          : repository.update(session.id, { expiresAt: new Date(Date.now() - 1000) }));
-        releaseRead.resolve();
-        await expect(pending).rejects.toThrow('Invalid user token');
-      } finally {
-        releaseRead.resolve();
-        await pending.catch(() => {});
-        spy.mockRestore();
-      }
-    });
+    it.each(['delete', 'expire'] as const)(
+      'rejects authentication when a session is %sd after a stale PIN snapshot',
+      async (invalidationMode) => {
+        const { sut, ctx } = createHarness();
+        const sessions = ctx.get(SessionRepository);
+        const { user: account } = await ctx.newUser();
+        const rawToken = `pin-refresh-${invalidationMode}`;
+        const { session } = await ctx.newSession({
+          userId: account.id,
+          token: ctx.get(CryptoRepository).hashSha256(rawToken),
+          pinExpiresAt: new Date(Date.now() + 60_000),
+          updatedAt: new Date(),
+        });
+
+        const { lookupCaptured, resumeLookup, spy } = pauseTokenLookup(sessions);
+        const inFlightAuth = sut.authenticate(buildAuthRequest(rawToken));
+
+        try {
+          await lookupCaptured.promise;
+          if (invalidationMode === 'delete') {
+            await sessions.delete(session.id);
+          } else {
+            await sessions.update(session.id, { expiresAt: new Date(Date.now() - 1000) });
+          }
+          resumeLookup.resolve();
+
+          await expect(inFlightAuth).rejects.toThrow('Invalid user token');
+        } finally {
+          resumeLookup.resolve();
+          await inFlightAuth.catch(() => {});
+          spy.mockRestore();
+        }
+      },
+    );
   });
 
-  // FL-34: every revocation tells the revoked sessions' tabs, so the bulk delete names what it removed
-  describe('session deletion notices', () => {
-    it('returns exactly the sessions a bulk revocation deleted', async () => {
-      const { ctx } = setup();
-      const repository = ctx.get(SessionRepository);
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const { session: current } = await ctx.newSession({ userId: user.id });
-      const { session: first } = await ctx.newSession({ userId: user.id });
-      const { session: second } = await ctx.newSession({ userId: user.id });
-      const { session: foreign } = await ctx.newSession({ userId: other.id });
+  describe('bulk session invalidation reporting', () => {
+    it('returns the exact set of session IDs removed during bulk revocation', async () => {
+      const { ctx } = createHarness();
+      const sessions = ctx.get(SessionRepository);
+      const { user: account } = await ctx.newUser();
+      const { user: separateAccount } = await ctx.newUser();
+      const { session: activeSession } = await ctx.newSession({ userId: account.id });
+      const { session: staleA } = await ctx.newSession({ userId: account.id });
+      const { session: staleB } = await ctx.newSession({ userId: account.id });
+      const { session: unrelatedSession } = await ctx.newSession({ userId: separateAccount.id });
 
-      const deleted = await repository.invalidateAll({ userId: user.id, excludeId: current.id });
-      expect(deleted.toSorted()).toEqual([first.id, second.id].toSorted());
-      await expect(repository.invalidateAll({ userId: user.id, excludeId: current.id })).resolves.toEqual([]);
-      await expect(repository.invalidateAll({ userId: user.id })).resolves.toEqual([current.id]);
-      expect(await repository.get(foreign.id)).toBeDefined();
+      const removedOthers = await sessions.invalidateAll({ userId: account.id, excludeId: activeSession.id });
+      expect(removedOthers.toSorted()).toEqual([staleA.id, staleB.id].toSorted());
+
+      await expect(sessions.invalidateAll({ userId: account.id, excludeId: activeSession.id })).resolves.toEqual([]);
+      await expect(sessions.invalidateAll({ userId: account.id })).resolves.toEqual([activeSession.id]);
+      await expect(sessions.get(unrelatedSession.id)).resolves.toBeDefined();
     });
   });
 
   describe('adminSignUp', () => {
-    it(`should sign up the admin`, async () => {
-      const { sut, ctx } = setup();
+    it('provisions the initial administrator account', async () => {
+      const { sut, ctx } = createHarness();
       ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const dto = { name: 'Admin', email: 'admin@example.com', password: 'password' };
+      const payload = { name: 'Admin', email: 'admin@example.com', password: 'password' };
 
-      await expect(sut.adminSignUp(dto, { ip: '127.0.0.1', via: null })).resolves.toEqual(
+      await expect(sut.adminSignUp(payload, { ip: '127.0.0.1', via: null })).resolves.toEqual(
         expect.objectContaining({
           id: expect.any(String),
-          email: dto.email,
-          name: dto.name,
+          email: payload.email,
+          name: payload.name,
           isAdmin: true,
         }),
       );
@@ -205,97 +223,92 @@ describe(AuthService.name, () => {
   });
 
   describe('login', () => {
-    it('should reject an incorrect password', async () => {
-      const { sut, ctx } = setup();
-      const password = 'password';
-      const passwordHashed = await hash(password, 10);
-      const { user } = await ctx.newUser({ password: passwordHashed });
-      const dto = { email: user.email, password: 'wrong-password' };
+    it('rejects credentials with a mismatched password', async () => {
+      const { sut, ctx } = createHarness();
+      const hashedPassword = await hash('correct-password', 10);
+      const { user: account } = await ctx.newUser({ password: hashedPassword });
 
-      await expect(sut.login(dto, mediumFactory.loginDetails())).rejects.toThrow('Incorrect email or password');
+      await expect(
+        sut.login({ email: account.email, password: 'incorrect-password' }, mediumFactory.loginDetails()),
+      ).rejects.toThrow('Incorrect email or password');
     });
 
-    it('should accept a correct password and return a login response', async () => {
-      const { sut, ctx } = setup();
-      const password = 'password';
-      const passwordHashed = await hash(password, 10);
-      const { user } = await ctx.newUser({ password: passwordHashed, shouldChangePassword: false });
-      const dto = { email: user.email, password };
+    it('returns a populated login payload for valid credentials', async () => {
+      const { sut, ctx } = createHarness();
+      const plainPassword = 'valid-password';
+      const hashedPassword = await hash(plainPassword, 10);
+      const { user: account } = await ctx.newUser({ password: hashedPassword, shouldChangePassword: false });
 
-      await expect(sut.login(dto, mediumFactory.loginDetails())).resolves.toEqual({
+      await expect(
+        sut.login({ email: account.email, password: plainPassword }, mediumFactory.loginDetails()),
+      ).resolves.toEqual({
         accessToken: expect.any(String),
-        isAdmin: user.isAdmin,
+        isAdmin: account.isAdmin,
         isOnboarded: false,
-        name: user.name,
-        profileImagePath: user.profileImagePath,
-        userId: user.id,
-        userEmail: user.email,
-        shouldChangePassword: user.shouldChangePassword,
+        name: account.name,
+        profileImagePath: account.profileImagePath,
+        userId: account.id,
+        userEmail: account.email,
+        shouldChangePassword: account.shouldChangePassword,
       });
     });
   });
 
   describe('logout', () => {
-    it('should logout', async () => {
-      const { sut } = setup();
-      const auth = factory.auth();
-      await expect(sut.logout(auth, AuthType.Password)).resolves.toEqual({
+    it('returns the standard post-logout redirect payload', async () => {
+      const { sut } = createHarness();
+
+      await expect(sut.logout(factory.auth(), AuthType.Password)).resolves.toEqual({
         successful: true,
         redirectUri: '/auth/login?autoLaunch=0',
       });
     });
 
-    it('should cleanup the session', async () => {
-      const { sut, ctx } = setup();
-      const sessionRepo = ctx.get(SessionRepository);
-      const eventRepo = ctx.getMock(EventRepository);
-      const { user } = await ctx.newUser();
-      const { session } = await ctx.newSession({ userId: user.id });
-      const auth = factory.auth({ session, user });
-      eventRepo.emit.mockResolvedValue();
+    it('deletes the persisted session record upon logout', async () => {
+      const { sut, ctx } = createHarness();
+      const sessions = ctx.get(SessionRepository);
+      ctx.getMock(EventRepository).emit.mockResolvedValue();
+      const { user: account } = await ctx.newUser();
+      const { session } = await ctx.newSession({ userId: account.id });
+      const auth = factory.auth({ session, user: account });
 
-      await expect(sessionRepo.get(session.id)).resolves.toEqual(expect.objectContaining({ id: session.id }));
+      await expect(sessions.get(session.id)).resolves.toEqual(expect.objectContaining({ id: session.id }));
       await expect(sut.logout(auth, AuthType.Password)).resolves.toEqual({
         successful: true,
         redirectUri: '/auth/login?autoLaunch=0',
       });
-      await expect(sessionRepo.get(session.id)).resolves.toBeUndefined();
+      await expect(sessions.get(session.id)).resolves.toBeUndefined();
     });
   });
 
   describe('changePassword', () => {
-    it('should change the password and login with it', async () => {
-      const { sut, ctx } = setup();
+    it('updates the stored password hash, strips sensitive fields, and permits login with the new password', async () => {
+      const { sut, ctx } = createHarness();
       ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const dto = { password: 'password', newPassword: 'new-password' };
-      const passwordHashed = await hash(dto.password, 10);
-      const { user } = await ctx.newUser({ password: passwordHashed });
-      const auth = factory.auth({ user });
+      const credentials = { password: 'old-password', newPassword: 'updated-password' };
+      const hashedPassword = await hash(credentials.password, 10);
+      const { user: account } = await ctx.newUser({ password: hashedPassword });
 
-      const response = await sut.changePassword(auth, dto);
-      expect(response).toEqual(
-        expect.objectContaining({
-          id: user.id,
-          email: user.email,
-        }),
-      );
-      expect((response as any).password).not.toBeDefined();
+      const updatedUser = await sut.changePassword(factory.auth({ user: account }), credentials);
 
+      expect(updatedUser).toEqual(expect.objectContaining({ id: account.id, email: account.email }));
+      expect((updatedUser as unknown as Record<string, unknown>).password).toBeUndefined();
       await expect(
-        sut.login({ email: user.email, password: dto.newPassword }, mediumFactory.loginDetails()),
+        sut.login({ email: account.email, password: credentials.newPassword }, mediumFactory.loginDetails()),
       ).resolves.toBeDefined();
     });
 
-    it('should validate the current password', async () => {
-      const { sut, ctx } = setup();
-      const dto = { password: 'wrong-password', newPassword: 'new-password' };
-      const passwordHashed = await hash('password', 10);
-      const { user } = await ctx.newUser({ password: passwordHashed });
-      const auth = factory.auth({ user });
+    it('rejects password changes when the supplied current password is invalid', async () => {
+      const { sut, ctx } = createHarness();
+      const hashedPassword = await hash('actual-password', 10);
+      const { user: account } = await ctx.newUser({ password: hashedPassword });
+      const attempt = sut.changePassword(factory.auth({ user: account }), {
+        password: 'wrong-password',
+        newPassword: 'updated-password',
+      });
 
-      const response = sut.changePassword(auth, dto);
-      await expect(response).rejects.toThrow(BadRequestException);
-      await expect(response).rejects.toThrow('Wrong password');
+      await expect(attempt).rejects.toThrow(BadRequestException);
+      await expect(attempt).rejects.toThrow('Wrong password');
     });
   });
 });

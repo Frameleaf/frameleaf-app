@@ -43,33 +43,33 @@ import { respondWithCookie } from 'src/utils/response.js';
 import { sessionTokenOf } from 'src/utils/shared-link-activity.js';
 import { UUIDParamDto } from 'src/validation.js';
 
-const getAuthTokens = (cookies: Record<string, string> | undefined) => {
-  return cookies?.[AuthCookie.SharedLinkToken]?.split(',') || [];
+// Cache embedded direct images for at most one hour so revoked or restricted links expire promptly.
+const DIRECT_IMAGE_CACHE_HEADER = 'public, max-age=3600';
+
+const extractSharedLinkTokens = (cookies: Record<string, string> | undefined): string[] => {
+  const raw = cookies?.[AuthCookie.SharedLinkToken];
+  return raw ? raw.split(',') : [];
 };
 
-/**
- * FL-788: a direct image may sit in other sites' pages and in shared caches, but for an hour at most, so
- * a link that is removed, gets a password or stops allowing downloads stops serving it within that hour.
- * Cross-origin embedding is allowed even where the server sends the security headers that would block it.
- */
-const DIRECT_IMAGE_CACHE_CONTROL = 'public, max-age=3600';
-
-const merge = (cookies: Record<string, string> | undefined, token: string) => {
-  const authTokens = getAuthTokens(cookies);
-  if (!authTokens.includes(token)) {
-    authTokens.push(token);
+const appendSharedLinkToken = (cookies: Record<string, string> | undefined, token: string): string => {
+  const existingTokens = extractSharedLinkTokens(cookies);
+  if (!existingTokens.includes(token)) {
+    existingTokens.push(token);
   }
-
-  return authTokens.join(',');
+  return existingTokens.join(',');
 };
 
 @ApiTags(ApiTag.SharedLinks)
 @Controller('shared-links')
 export class SharedLinkController {
   constructor(
-    private service: SharedLinkService,
-    private logger: LoggingRepository,
+    private readonly sharedLinkService: SharedLinkService,
+    private readonly logger: LoggingRepository,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Collection, Pagination & Public Access (declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.SharedLinkRead })
@@ -78,8 +78,8 @@ export class SharedLinkController {
     description: 'Retrieve a list of all shared links.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getAllSharedLinks(@Auth() auth: AuthDto, @Query() dto: SharedLinkSearchDto): Promise<SharedLinkResponseDto[]> {
-    return this.service.getAll(auth, dto);
+  getAllSharedLinks(@Auth() auth: AuthDto, @Query() query: SharedLinkSearchDto): Promise<SharedLinkResponseDto[]> {
+    return this.sharedLinkService.getAll(auth, query);
   }
 
   @Get('page')
@@ -90,8 +90,8 @@ export class SharedLinkController {
       'Your shared links, newest first, a page at a time, with how many album links and links to chosen items you have in all.',
     history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
   })
-  getSharedLinkPage(@Auth() auth: AuthDto, @Query() dto: SharedLinkPageDto): Promise<SharedLinkPageResponseDto> {
-    return this.service.getPage(auth, dto);
+  getSharedLinkPage(@Auth() auth: AuthDto, @Query() query: SharedLinkPageDto): Promise<SharedLinkPageResponseDto> {
+    return this.sharedLinkService.getPage(auth, query);
   }
 
   @Post('login')
@@ -104,16 +104,16 @@ export class SharedLinkController {
   })
   async sharedLinkLogin(
     @Auth() auth: AuthDto,
-    @Body() dto: SharedLinkLoginDto,
+    @Body() body: SharedLinkLoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
     @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<SharedLinkResponseDto> {
-    const { sharedLink, token } = await this.service.login(auth, dto, loginDetails, sessionTokenOf(req));
+    const { sharedLink, token } = await this.sharedLinkService.login(auth, body, loginDetails, sessionTokenOf(req));
 
     return respondWithCookie(res, sharedLink, {
       isSecure: loginDetails.isSecure,
-      values: [{ key: AuthCookie.SharedLinkToken, value: merge(req.cookies, token) }],
+      values: [{ key: AuthCookie.SharedLinkToken, value: appendSharedLinkToken(req.cookies, token) }],
     });
   }
 
@@ -127,14 +127,18 @@ export class SharedLinkController {
   getMySharedLink(
     @Auth() auth: AuthDto,
     @Req() req: Request,
-    @GetLoginDetails() details: LoginDetails,
+    @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<SharedLinkResponseDto> {
-    // FL-915: the address tells a repeat visit apart and is not kept; the session cookie tells the owner apart
-    return this.service.getMine(auth, getAuthTokens(req.cookies), {
-      address: details.securityClientIp || details.clientIp,
+    // Pass client address and session token for transient visit deduplication without storing IPs.
+    return this.sharedLinkService.getMine(auth, extractSharedLinkTokens(req.cookies), {
+      address: loginDetails.securityClientIp || loginDetails.clientIp,
       sessionToken: sessionTokenOf(req),
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Direct Image Embeds (declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
 
   @Get('direct/s/:slug.jpg')
   @Authenticated({ public: true })
@@ -147,12 +151,12 @@ export class SharedLinkController {
   })
   getSharedLinkDirectImageBySlug(
     @Param('slug') slug: string,
-    @Query() dto: SharedLinkDirectImageDto,
+    @Query() query: SharedLinkDirectImageDto,
     @Req() req: Request,
     @Res() res: Response,
     @Next() next: NextFunction,
-  ) {
-    return this.sendDirectImage({ slug }, dto, req, res, next);
+  ): Promise<void> {
+    return this.streamDirectImage({ slug }, query, req, res, next);
   }
 
   @Get('direct/key/:key.jpg')
@@ -166,33 +170,17 @@ export class SharedLinkController {
   })
   getSharedLinkDirectImageByKey(
     @Param('key') key: string,
-    @Query() dto: SharedLinkDirectImageDto,
+    @Query() query: SharedLinkDirectImageDto,
     @Req() req: Request,
     @Res() res: Response,
     @Next() next: NextFunction,
-  ) {
-    return this.sendDirectImage({ key }, dto, req, res, next);
+  ): Promise<void> {
+    return this.streamDirectImage({ key }, query, req, res, next);
   }
 
-  private async sendDirectImage(
-    address: DirectImageAddress,
-    dto: SharedLinkDirectImageDto,
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ) {
-    await sendFile(
-      res,
-      next,
-      async () => {
-        const file = await this.service.getDirectImage(address, dto, requestVia(req));
-        res.header('Cache-Control', DIRECT_IMAGE_CACHE_CONTROL);
-        res.header('Cross-Origin-Resource-Policy', 'cross-origin');
-        return file;
-      },
-      this.logger,
-    );
-  }
+  // ---------------------------------------------------------------------------
+  // Individual Shared Link CRUD & Asset Membership
+  // ---------------------------------------------------------------------------
 
   @Get(':id')
   @Authenticated({ permission: Permission.SharedLinkRead })
@@ -201,8 +189,8 @@ export class SharedLinkController {
     description: 'Retrieve a specific shared link by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getSharedLinkById(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SharedLinkResponseDto> {
-    return this.service.get(auth, id);
+  getSharedLinkById(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<SharedLinkResponseDto> {
+    return this.sharedLinkService.get(auth, params.id);
   }
 
   @Get(':id/uploads')
@@ -213,8 +201,8 @@ export class SharedLinkController {
       "FL-887: the items visitors added through the owner's link, newest first, with the name each visitor gave. Items in the Trash or in the Locked folder are left out.",
     history: new HistoryBuilder().added('v3'),
   })
-  getSharedLinkUploads(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SharedLinkUploadResponseDto[]> {
-    return this.service.getUploads(auth, id);
+  getSharedLinkUploads(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<SharedLinkUploadResponseDto[]> {
+    return this.sharedLinkService.getUploads(auth, params.id);
   }
 
   @Post()
@@ -224,8 +212,8 @@ export class SharedLinkController {
     description: 'Create a new shared link.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createSharedLink(@Auth() auth: AuthDto, @Body() dto: SharedLinkCreateDto) {
-    return this.service.create(auth, dto);
+  createSharedLink(@Auth() auth: AuthDto, @Body() body: SharedLinkCreateDto) {
+    return this.sharedLinkService.create(auth, body);
   }
 
   @Patch(':id')
@@ -237,10 +225,10 @@ export class SharedLinkController {
   })
   updateSharedLink(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: SharedLinkEditDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: SharedLinkEditDto,
   ): Promise<SharedLinkResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.sharedLinkService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -251,8 +239,8 @@ export class SharedLinkController {
     description: 'Delete a specific shared link by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  removeSharedLink(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.remove(auth, id);
+  removeSharedLink(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.sharedLinkService.remove(auth, params.id);
   }
 
   @Put(':id/assets')
@@ -265,10 +253,10 @@ export class SharedLinkController {
   })
   addSharedLinkAssets(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AssetIdsDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: AssetIdsDto,
   ): Promise<AssetIdsResponseDto[]> {
-    return this.service.addAssets(auth, id, dto);
+    return this.sharedLinkService.addAssets(auth, params.id, body);
   }
 
   @Delete(':id/assets')
@@ -281,9 +269,29 @@ export class SharedLinkController {
   })
   removeSharedLinkAssets(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AssetIdsDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: AssetIdsDto,
   ): Promise<AssetIdsResponseDto[]> {
-    return this.service.removeAssets(auth, id, dto);
+    return this.sharedLinkService.removeAssets(auth, params.id, body);
+  }
+
+  private async streamDirectImage(
+    address: DirectImageAddress,
+    query: SharedLinkDirectImageDto,
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    await sendFile(
+      res,
+      next,
+      async () => {
+        const mediaFile = await this.sharedLinkService.getDirectImage(address, query, requestVia(req));
+        res.header('Cache-Control', DIRECT_IMAGE_CACHE_HEADER);
+        res.header('Cross-Origin-Resource-Policy', 'cross-origin');
+        return mediaFile;
+      },
+      this.logger,
+    );
   }
 }

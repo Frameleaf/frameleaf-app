@@ -90,11 +90,10 @@ jobs:
           docker cp fork-integration-mise:/usr/local/bin/mise "$RUNNER_TEMP/mise"
           docker rm fork-integration-mise
           "$RUNNER_TEMP/mise" trust mise.toml
-          "$RUNNER_TEMP/mise" install --locked node github:extism/js-pdk github:webassembly/binaryen npm:oazapfts github:jellyfin/jellyfin-ffmpeg
+          "$RUNNER_TEMP/mise" install --locked node github:extism/js-pdk github:webassembly/binaryen github:jellyfin/jellyfin-ffmpeg
           {
             "$RUNNER_TEMP/mise" where github:extism/js-pdk
             echo "$("$RUNNER_TEMP/mise" where github:webassembly/binaryen)/bin"
-            "$RUNNER_TEMP/mise" bin-paths npm:oazapfts
             # the server unit tests' byte-level clip checks (FL-162) run real ffmpeg and ffprobe
             "$RUNNER_TEMP/mise" bin-paths github:jellyfin/jellyfin-ffmpeg
           } >> "$GITHUB_PATH"
@@ -106,7 +105,7 @@ jobs:
           pnpm --filter @frameleaf/plugin-sdk build
           pnpm --filter @frameleaf/plugin-core build
       - name: Verify generated API artifacts are tracked
-        run: git ls-files --error-unmatch -- open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
+        run: git ls-files --error-unmatch -- open-api/frameleaf-openapi.json packages/sdk/src/generated/index.ts
       - name: Generate OpenAPI and TypeScript client
         id: api-generation
         run: |
@@ -119,12 +118,12 @@ jobs:
         with:
           name: generated-api-${{ github.sha }}
           path: |
-            open-api/immich-openapi-specs.json
-            packages/sdk/src/fetch-client.ts
+            open-api/frameleaf-openapi.json
+            packages/sdk/src/generated
           if-no-files-found: error
       - name: Verify OpenAPI and TypeScript client freshness
         run: |
-          git diff --exit-code -- open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
+          git diff --exit-code -- open-api/frameleaf-openapi.json packages/sdk/src/generated
           pnpm --filter @frameleaf/sdk build
           pnpm --filter @frameleaf/sdk test
       # Server lint/types and web types/unit tests run in test.yml (Test & Lint Server, Test Web),

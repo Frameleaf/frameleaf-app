@@ -1,10 +1,15 @@
+# Test media fixtures (fetched via bootstrap or CI artifacts)
+/test-assets/
+
+# Dependencies & build output
 node_modules/
-/test-results/
+/dist
+
+# Playwright & runner reports
+/playwright/.cache/
 /playwright-report/
 /blob-report/
-/playwright/.cache/
-/dist
-.env
+/test-results/
 
-# Frozen media fixtures are retrieved by the owned bootstrap or artifact workflow.
-/test-assets/
+# Local environment overrides
+.env

@@ -26,23 +26,41 @@ import { DiskUsage, StorageRepository } from 'src/repositories/storage.repositor
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { asUploadRequest, mapToUploadFile } from 'src/utils/asset.util.js';
 
-/** Uploaded files a route handler took: from then on, the service it passes them to removes what it does not keep. */
-const takenFiles = new WeakSet<object>();
+export interface DuplicateUploadRequest extends AuthRequest {
+  duplicateUpload?: {
+    checksum: string;
+    answer: AssetMediaResponseDto;
+    settle?: (error?: unknown) => void;
+    head?: Buffer[];
+  };
+}
 
-export function takeUploadedFiles(...files: (Express.Multer.File | undefined)[]) {
+type TaggedMulterFile = Express.Multer.File & { uuid: string };
+
+interface StorageCallback<T> {
+  (error: Error): void;
+  (error: null, result: T): void;
+}
+
+const MAX_FORM_PREFIX_BYTES = 1024 * 1024;
+const BOUNDARY_HEADER_PATTERN = /boundary=(?:"([^"]+)"|([^;\s]+))/i;
+const STORAGE_FULL_CODES = new Set(['ENOSPC', 'EDQUOT']);
+const claimedFiles = new WeakSet<object>();
+
+export function takeUploadedFiles(...files: (Express.Multer.File | undefined)[]): void {
   for (const file of files) {
     if (file) {
-      takenFiles.add(file);
+      claimedFiles.add(file);
     }
   }
 }
 
-export function getFile(files: UploadFiles, property: 'assetData' | 'sidecarData') {
-  const file = files[property]?.[0];
-  return file ? mapToUploadFile(file) : file;
+export function getFile(files: UploadFiles, property: 'assetData' | 'sidecarData'): UploadFile | undefined {
+  const entry = files[property]?.[0];
+  return entry ? mapToUploadFile(entry) : entry;
 }
 
-export function getFiles(files: UploadFiles) {
+export function getFiles(files: UploadFiles): { file: UploadFile; sidecarFile: UploadFile | undefined } {
   takeUploadedFiles(...Object.values(files).flat());
   return {
     file: getFile(files, 'assetData') as UploadFile,
@@ -50,60 +68,43 @@ export function getFiles(files: UploadFiles) {
   };
 }
 
-/** FL-1852: an upload its checksum header already names as a duplicate (`AssetUploadInterceptor`). */
-export interface DuplicateUploadRequest extends AuthRequest {
-  duplicateUpload?: {
-    checksum: string;
-    answer: AssetMediaResponseDto;
-    /** Answers the request now, its file unread: with the duplicate, or with why it cannot be received. */
-    settle?: (error?: unknown) => void;
-    /** The form as received so far, up to the file. */
-    head?: Buffer[];
-  };
-}
+const createInsufficientStorageException = () => new HttpException('Insufficient upload storage', 507);
 
-/** More form than this before its file, and the file is read. */
-const MAX_FORM_HEAD = 1024 * 1024;
+const normalizeUploadError = (error: NodeJS.ErrnoException) =>
+  error.code && STORAGE_FULL_CODES.has(error.code) ? createInsufficientStorageException() : error;
 
-type UploadMulterFile = Express.Multer.File & { uuid: string };
-
-interface Callback<T> {
-  (error: Error): void;
-  (error: null, result: T): void;
-}
-
-const insufficientStorage = () => new HttpException('Insufficient upload storage', 507);
-
-const asUploadError = (error: NodeJS.ErrnoException) =>
-  error.code === 'ENOSPC' || error.code === 'EDQUOT' ? insufficientStorage() : error;
-
-/** Whether a multipart request of `size` file bytes holds nothing after that file. Unknown reads as no. */
-const endsAfterFile = (request: Request, head: Buffer, size: number) => {
-  const length = Number(request.headers['content-length']);
-  const boundary = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(request.headers['content-type'] ?? '');
-  if (!length || !boundary) {
+const hasNoTrailingFields = (request: Request, prefix: Buffer, fileSize: number): boolean => {
+  const contentLength = Number(request.headers['content-length']);
+  const boundaryMatch = BOUNDARY_HEADER_PATTERN.exec(request.headers['content-type'] ?? '');
+  if (!contentLength || !boundaryMatch) {
     return false;
   }
-  const delimiter = `--${boundary[1] ?? boundary[2]}`;
-  let part = head.indexOf(delimiter);
-  while (part !== -1) {
-    const start = head.indexOf('\r\n\r\n', part);
-    if (start === -1) {
+
+  const boundaryMarker = `--${boundaryMatch[1] ?? boundaryMatch[2]}`;
+  const closingOverhead = `\r\n${boundaryMarker}--\r\n`.length;
+  let cursor = prefix.indexOf(boundaryMarker);
+
+  while (cursor !== -1) {
+    const headerEnd = prefix.indexOf('\r\n\r\n', cursor);
+    if (headerEnd === -1) {
       return false;
     }
-    if (head.subarray(part, start).toString().includes(`name="${UploadFieldName.ASSET_DATA}"`)) {
-      // only the closing delimiter is left, with or without a line end
-      const rest = length - (start + 4) - size;
-      return rest > 0 && rest <= `\r\n${delimiter}--\r\n`.length;
+
+    const partHeaders = prefix.subarray(cursor, headerEnd).toString();
+    if (partHeaders.includes(`name="${UploadFieldName.ASSET_DATA}"`)) {
+      const trailingBytes = contentLength - (headerEnd + 4) - fileSize;
+      return trailingBytes > 0 && trailingBytes <= closingOverhead;
     }
-    part = head.indexOf(delimiter, start);
+
+    cursor = prefix.indexOf(boundaryMarker, headerEnd);
   }
+
   return false;
 };
 
 @Injectable()
 export class FileUploadInterceptor implements NestInterceptor {
-  private handlers: {
+  private readonly handlers: {
     userProfile: RequestHandler;
     assetUpload: RequestHandler;
   };
@@ -116,17 +117,17 @@ export class FileUploadInterceptor implements NestInterceptor {
   ) {
     this.logger.setContext(FileUploadInterceptor.name);
 
-    const instance = multer({
-      fileFilter: this.fileFilter.bind(this),
+    const uploader = multer({
+      fileFilter: (req, file, cb) => this.filterIncomingFile(req as AuthRequest, file, cb),
       storage: {
-        _handleFile: this.handleFile.bind(this),
-        _removeFile: this.removeFile.bind(this),
+        _handleFile: (req, file, cb) => this.streamIncomingFile(req as AuthRequest, file, cb),
+        _removeFile: (req, file, cb) => this.removeIncomingFile(req as AuthRequest, file, cb),
       },
     });
 
     this.handlers = {
-      userProfile: instance.single(UploadFieldName.PROFILE_DATA),
-      assetUpload: instance.fields([
+      userProfile: uploader.single(UploadFieldName.PROFILE_DATA),
+      assetUpload: uploader.fields([
         { name: UploadFieldName.ASSET_DATA, maxCount: 1 },
         { name: UploadFieldName.SIDECAR_DATA, maxCount: 1 },
       ]),
@@ -134,138 +135,165 @@ export class FileUploadInterceptor implements NestInterceptor {
   }
 
   async intercept(context: ExecutionContext, next: CallHandler<any>): Promise<Observable<any>> {
-    const context_ = context.switchToHttp();
-    const route = this.reflect.get<string>(PATH_METADATA, context.getClass());
+    const http = context.switchToHttp();
+    const request = http.getRequest<DuplicateUploadRequest>();
+    const response = http.getResponse<Response>();
+    const route = this.reflect.get<string>(PATH_METADATA, context.getClass()) as RouteKey;
+    const handler = this.resolveRouteHandler(route);
 
-    const handler: RequestHandler | null = this.getHandler(route as RouteKey);
     if (handler) {
-      const duplicate = (context_.getRequest() as DuplicateUploadRequest).duplicateUpload;
-      if ((route as RouteKey) === RouteKey.Asset && !duplicate) {
-        await this.requireFreeSpace(context_.getRequest());
+      const duplicate = request.duplicateUpload;
+      if (route === RouteKey.Asset && !duplicate) {
+        await this.ensureUploadDiskSpace(request);
       }
-      let answered = false;
-      await new Promise<void>((resolve, reject) => {
-        const next: NextFunction = (error) => (error ? reject(transformException(asUploadError(error))) : resolve());
-        if (duplicate) {
-          duplicate.settle = (error) => {
-            answered = true;
-            if (error) {
-              reject(error as Error);
-            } else {
-              resolve();
-            }
-          };
-          this.keepFormHead(context_.getRequest());
-        }
-        const maybePromise = handler(context_.getRequest(), context_.getResponse(), next);
-        Promise.resolve(maybePromise).catch((error) => reject(error));
-      });
-      if (duplicate && answered) {
-        context_.getResponse<Response>().status(200);
+
+      const settledAsDuplicate = await this.executeMulterHandler(handler, request, response, duplicate);
+      if (duplicate && settledAsDuplicate) {
+        response.status(200);
         return of(duplicate.answer);
       }
     } else {
       this.logger.warn(`Skipping invalid file upload route: ${route}`);
     }
 
-    // the request is checked after its files are stored: those of a refused one are removed
     return next.handle().pipe(
       catchError(async (error) => {
-        await this.discardUntakenFiles(context_.getRequest());
+        await this.cleanupUnclaimedFiles(request);
         throw error;
       }),
     );
   }
 
-  /** Refuses an upload the drive has no room for before its bytes are read, as a resumable upload is. */
-  private async requireFreeSpace(request: Request) {
-    const length = Number(request.headers['content-length']);
-    if (!length) {
+  private executeMulterHandler(
+    handler: RequestHandler,
+    request: DuplicateUploadRequest,
+    response: Response,
+    duplicate: DuplicateUploadRequest['duplicateUpload'],
+  ): Promise<boolean> {
+    let earlyAnswered = false;
+
+    return new Promise<boolean>((resolve, reject) => {
+      const onComplete: NextFunction = (error) => {
+        if (error) {
+          reject(transformException(normalizeUploadError(error)));
+        } else {
+          resolve(earlyAnswered);
+        }
+      };
+
+      if (duplicate) {
+        duplicate.settle = (error) => {
+          earlyAnswered = true;
+          if (error) {
+            reject(error as Error);
+          } else {
+            resolve(true);
+          }
+        };
+        this.bufferFormPrefix(request);
+      }
+
+      const result = handler(request, response, onComplete);
+      Promise.resolve(result).catch((error) => reject(error));
+    });
+  }
+
+  private async ensureUploadDiskSpace(request: Request): Promise<void> {
+    const contentLength = Number(request.headers['content-length']);
+    if (!contentLength) {
       return;
     }
-    let usage: DiskUsage;
+
+    let diskUsage: DiskUsage;
     try {
-      usage = await this.storageRepository.checkDiskUsage(StorageCore.getBaseFolder(StorageFolder.Upload));
+      diskUsage = await this.storageRepository.checkDiskUsage(StorageCore.getBaseFolder(StorageFolder.Upload));
     } catch (error) {
       this.logger.debug(`Unable to read the free space for an upload: ${error}`);
       return;
     }
-    // a mount that does not report its size reports zeros
-    if (usage.total > 0 && length > usage.available) {
-      throw insufficientStorage();
+
+    if (diskUsage.total > 0 && contentLength > diskUsage.available) {
+      throw createInsufficientStorageException();
     }
   }
 
-  private async discardUntakenFiles(request: Request) {
-    const files = [request.file, ...Object.values(request.files ?? {}).flat()];
-    for (const file of files) {
-      if (file && !takenFiles.has(file)) {
-        await this.discard(file.path);
+  private async cleanupUnclaimedFiles(request: Request): Promise<void> {
+    const uploaded = [request.file, ...Object.values(request.files ?? {}).flat()];
+    for (const file of uploaded) {
+      if (file && !claimedFiles.has(file)) {
+        await this.removeFileSafely(file.path);
       }
     }
   }
 
-  private async discard(path: string) {
+  private async removeFileSafely(filePath: string): Promise<void> {
     try {
-      await this.storageRepository.unlinkIfExists(path);
+      await this.storageRepository.unlinkIfExists(filePath);
     } catch (error) {
-      this.logger.warn(`Unable to remove ${path}, left by an upload that failed: ${error}`);
+      this.logger.warn(`Unable to remove ${filePath}, left by an upload that failed: ${error}`);
     }
   }
 
-  private keepFormHead(request: DuplicateUploadRequest) {
+  private bufferFormPrefix(request: DuplicateUploadRequest): void {
     const duplicate = request.duplicateUpload!;
-    const head: Buffer[] = [];
-    let size = 0;
-    duplicate.head = head;
-    const onData = (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_FORM_HEAD) {
+    const chunks: Buffer[] = [];
+    let bufferedBytes = 0;
+    duplicate.head = chunks;
+
+    const handleChunk = (chunk: Buffer) => {
+      bufferedBytes += chunk.length;
+      if (bufferedBytes > MAX_FORM_PREFIX_BYTES) {
         duplicate.head = undefined;
       }
       if (duplicate.head) {
-        head.push(chunk);
+        chunks.push(chunk);
       } else {
-        request.off('data', onData);
+        request.off('data', handleChunk);
       }
     };
-    request.on('data', onData);
+
+    request.on('data', handleChunk);
   }
 
-  /**
-   * FL-1852: a known duplicate is answered with its file unread only when its form cannot ask for Locked: another
-   * `visibility` came before the file, or the file ends the form. Otherwise it is received like any upload, and the
-   * service answers with the whole form.
-   */
-  private async isDuplicateAnswered(request: DuplicateUploadRequest): Promise<boolean> {
+  private async canShortCircuitDuplicate(request: DuplicateUploadRequest): Promise<boolean> {
     const duplicate = request.duplicateUpload;
     if (!duplicate || !request.user) {
       return false;
     }
-    const head = duplicate.head;
+
+    const prefixChunks = duplicate.head;
     duplicate.head = undefined;
+
     const { visibility } = request.body ?? {};
     if (visibility !== undefined) {
       return visibility !== AssetVisibility.Locked;
     }
-    const size = head && (await this.assetService.getUploadDuplicateSize(request.user, duplicate.checksum));
-    return !!size && endsAfterFile(request, Buffer.concat(head), size);
+
+    const existingSize =
+      prefixChunks && (await this.assetService.getUploadDuplicateSize(request.user, duplicate.checksum));
+    return Boolean(existingSize) && hasNoTrailingFields(request, Buffer.concat(prefixChunks!), existingSize!);
   }
 
-  private fileFilter(request: AuthRequest, file: Express.Multer.File, callback: multer.FileFilterCallback) {
+  private filterIncomingFile(
+    request: AuthRequest,
+    file: Express.Multer.File,
+    callback: multer.FileFilterCallback,
+  ): void {
     const duplicate = (request as DuplicateUploadRequest).duplicateUpload;
     if (file.fieldname !== UploadFieldName.ASSET_DATA || !duplicate) {
-      return this.acceptFile(request, file, callback);
+      this.validateFileAllowance(request, file, callback);
+      return;
     }
-    this.isDuplicateAnswered(request)
-      .then(async (isAnswered) => {
-        if (isAnswered) {
+
+    this.canShortCircuitDuplicate(request)
+      .then(async (shortCircuit) => {
+        if (shortCircuit) {
           duplicate.settle!();
-          // multer reads the rest of the request off and stores nothing
-          return callback(new Error('Duplicate upload'));
+          callback(new Error('Duplicate upload'));
+          return;
         }
-        await this.requireFreeSpace(request);
-        this.acceptFile(request, file, callback);
+        await this.ensureUploadDiskSpace(request);
+        this.validateFileAllowance(request, file, callback);
       })
       .catch((error) => {
         duplicate.settle!(error);
@@ -273,7 +301,11 @@ export class FileUploadInterceptor implements NestInterceptor {
       });
   }
 
-  private acceptFile(request: AuthRequest, file: Express.Multer.File, callback: multer.FileFilterCallback) {
+  private validateFileAllowance(
+    request: AuthRequest,
+    file: Express.Multer.File,
+    callback: multer.FileFilterCallback,
+  ): void {
     try {
       callback(null, this.assetService.canUploadFile(asUploadRequest(request, file)));
     } catch (error: any) {
@@ -281,7 +313,11 @@ export class FileUploadInterceptor implements NestInterceptor {
     }
   }
 
-  private handleFile(request: AuthRequest, file: Express.Multer.File, callback: Callback<Partial<FrameleafFile>>) {
+  private streamIncomingFile(
+    request: AuthRequest,
+    file: Express.Multer.File,
+    callback: StorageCallback<Partial<FrameleafFile>>,
+  ): void {
     request.on('error', (error) => {
       if ('code' in error && error.code === 'ECONNRESET') {
         this.logger.debug('Upload was cancelled');
@@ -292,65 +328,41 @@ export class FileUploadInterceptor implements NestInterceptor {
     });
 
     try {
-      (file as UploadMulterFile).uuid = randomUUID();
-
-      const uploadRequest = asUploadRequest(request, file);
-
-      const path = join(
-        this.assetService.getUploadFolder(uploadRequest),
-        this.assetService.getUploadFilename(uploadRequest),
+      (file as TaggedMulterFile).uuid = randomUUID();
+      const uploadReq = asUploadRequest(request, file);
+      const destination = join(
+        this.assetService.getUploadFolder(uploadReq),
+        this.assetService.getUploadFilename(uploadReq),
       );
 
-      // opened now, with the folder `getUploadFolder` just made; made again if a tidy removed it meanwhile
-      const writeStream = this.storageRepository.createWriteStreamInFolder(path);
-      // SHA-256 over SHA-1 (CWE-327, SHAttered):
-      // - The persisted digest is 32 bytes; the column is `bytea` so length is
-      //   variable and pre-existing 20-byte SHA-1 rows are unaffected.
-      // - Deduplication keys on `(checksum, fileSizeInByte)`. Mixed-algorithm
-      //   rows never collide (different byte content), so a re-upload of an
-      //   existing SHA-1 asset by the same user simply becomes a separate
-      //   master rather than linking — the conservative outcome — until the
-      //   nightly checksum check verifies that asset's file and moves it to
-      //   SHA-256 (IntegrityService), after which the re-upload links.
-      // - The corresponding `checksumAlgorithm` column is set to
-      //   `ChecksumAlgorithm.sha256File` by the upload service so consumers
-      //   can disambiguate by length AND by algorithm tag.
-      // - Clients that send a precomputed checksum via the
-      //   `x-immich-checksum` header may still send SHA-1 (legacy detection)
-      //   OR SHA-256 (new path); `fromChecksum` (utils/request.ts) decodes
-      //   based on the encoded string length.
-      const hash = file.fieldname === UploadFieldName.ASSET_DATA ? createHash('sha256') : null;
-      // Frameleaf's apps send SHA-256, but upstream Immich clients pre-check
-      // for duplicates with SHA-1 (`bulk-upload-check`), which never matches
-      // the SHA-256 this fork persists, so every file would be re-uploaded only
-      // to be rejected at the unique constraint. Hash both while the bytes are
-      // already streaming; the SHA-1 is recorded alongside the asset so the
-      // pre-check can translate.
-      const legacyHash = hash ? createHash('sha1') : null;
+      const sink = this.storageRepository.createWriteStreamInFolder(destination);
+      const isAssetPayload = file.fieldname === UploadFieldName.ASSET_DATA;
+      const sha256Hash = isAssetPayload ? createHash('sha256') : null;
+      const sha1Hash = isAssetPayload ? createHash('sha1') : null;
 
-      let size = 0;
-
-      file.stream.on('data', (chunk) => {
-        hash?.update(chunk);
-        legacyHash?.update(chunk);
-        size += chunk.length;
+      let totalBytes = 0;
+      file.stream.on('data', (chunk: Buffer) => {
+        sha256Hash?.update(chunk);
+        sha1Hash?.update(chunk);
+        totalBytes += chunk.length;
       });
 
-      // multer removes only files it was told are stored, so one that failed is removed here
-      pipeline(file.stream, writeStream, (error) => {
+      pipeline(file.stream, sink, (error) => {
         if (error) {
-          hash?.destroy();
-          legacyHash?.destroy();
-          return void this.discard(path).then(() => callback(error));
+          sha256Hash?.destroy();
+          sha1Hash?.destroy();
+          void this.removeFileSafely(destination).then(() => callback(error));
+          return;
         }
-        if (size === 0) {
-          return void this.discard(path).then(() => callback(new BadRequestException('File is empty')));
+        if (totalBytes === 0) {
+          void this.removeFileSafely(destination).then(() => callback(new BadRequestException('File is empty')));
+          return;
         }
         callback(null, {
-          path,
-          size,
-          checksum: hash?.digest(),
-          legacyChecksum: legacyHash?.digest(),
+          path: destination,
+          size: totalBytes,
+          checksum: sha256Hash?.digest(),
+          legacyChecksum: sha1Hash?.digest(),
         });
       });
     } catch (error: any) {
@@ -358,23 +370,25 @@ export class FileUploadInterceptor implements NestInterceptor {
     }
   }
 
-  private removeFile(_request: AuthRequest, file: Express.Multer.File, callback: (error: Error | null) => void) {
+  private removeIncomingFile(
+    _request: AuthRequest,
+    file: Express.Multer.File,
+    callback: (error: Error | null) => void,
+  ): void {
     this.storageRepository
       .unlink(file.path)
       .then(() => callback(null))
       .catch(callback);
   }
 
-  private getHandler(route: RouteKey) {
+  private resolveRouteHandler(route: RouteKey): RequestHandler | null {
     switch (route) {
       case RouteKey.Asset: {
         return this.handlers.assetUpload;
       }
-
       case RouteKey.User: {
         return this.handlers.userProfile;
       }
-
       default: {
         return null;
       }

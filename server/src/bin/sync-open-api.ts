@@ -5,13 +5,13 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { ApiModule } from 'src/app.module.js';
 import { useSwagger } from 'src/utils/misc.js';
 
-const sync = async () => {
+const exportOpenApiSpec = async (): Promise<void> => {
   const app = await NestFactory.create<NestExpressApplication>(ApiModule, { preview: true });
   useSwagger(app, { write: true });
   await app.close();
 };
 
-sync()
+exportOpenApiSpec()
   .then(() => {
     console.log('Done');
     process.exit(0);

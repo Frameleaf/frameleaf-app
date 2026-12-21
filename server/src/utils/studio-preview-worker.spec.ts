@@ -53,7 +53,7 @@ describe('Studio preview worker admission', () => {
 
   it('keeps both additive capability fields optional and synchronized with the API checkpoint', () => {
     const checkpoint = JSON.parse(
-      readFileSync(new URL('../../../open-api/immich-openapi-specs.json', import.meta.url), 'utf8'),
+      readFileSync(new URL('../../../open-api/frameleaf-openapi.json', import.meta.url), 'utf8'),
     );
     expect(checkpoint.components.schemas.StudioWorkerCapability.enum).toEqual(
       StudioResourceInventoryDto.schema.shape.items.element.shape.capability.unwrap().options,

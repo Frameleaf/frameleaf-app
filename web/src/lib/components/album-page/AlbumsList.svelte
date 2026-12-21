@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { AlbumUserRole, type AlbumResponseDto, type SharedLinkResponseDto } from '@frameleaf/sdk';
+  import type { Snippet } from 'svelte';
+  import { t } from 'svelte-i18n';
   import AlbumCardGroup from '$lib/components/album-page/AlbumCardGroup.svelte';
   import AlbumsTable from '$lib/components/album-page/AlbumsTable.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
@@ -14,19 +17,16 @@
     type AlbumViewSettings,
   } from '$lib/stores/preferences.store';
   import {
-    getSelectedAlbumGroupOption,
-    groupAlbumsByYear,
-    groupAlbumsByOwner,
     createAlbumSearchPredicate,
+    getSelectedAlbumGroupOption,
+    groupAlbumsByOwner,
+    groupAlbumsByYear,
     sortAlbums,
     stringToSortOrder,
     type AlbumGroup,
   } from '$lib/utils/album-utils';
-  import { AlbumUserRole, type AlbumResponseDto, type SharedLinkResponseDto } from '@frameleaf/sdk';
-  import { type Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
 
-  interface Props {
+  type AlbumsListProps = {
     ownedAlbums?: AlbumResponseDto[];
     sharedAlbums?: AlbumResponseDto[];
     searchQuery?: string;
@@ -38,7 +38,7 @@
     canAcceptDrop?: (draggedId: string, targetAlbum: AlbumResponseDto) => boolean;
     draggedId?: string | null;
     empty?: Snippet;
-  }
+  };
 
   let {
     ownedAlbums = $bindable([]),
@@ -53,100 +53,93 @@
     canAcceptDrop = undefined,
     draggedId = $bindable(null),
     empty,
-  }: Props = $props();
+  }: AlbumsListProps = $props();
 
-  interface AlbumGroupOption {
-    [option: string]: (order: SortOrder, albums: AlbumResponseDto[]) => AlbumGroup[];
-  }
+  const visibleAlbums = $derived.by<AlbumResponseDto[]>(() => {
+    if (userSettings.filter === AlbumFilter.Owned) {
+      return ownedAlbums;
+    }
+    if (userSettings.filter === AlbumFilter.Shared) {
+      return sharedAlbums;
+    }
 
-  const groupOptions: AlbumGroupOption = {
-    /** No grouping */
-    [AlbumGroupBy.None]: (order, albums): AlbumGroup[] => {
-      return [
-        {
-          id: $t('albums'),
-          name: $t('albums'),
-          albums,
-        },
-      ];
-    },
+    const currentUserId = authManager.user.id;
+    const externalShared = sharedAlbums.filter(
+      (album) => album.albumUsers.find(({ user }) => user.id === currentUserId)?.role !== AlbumUserRole.Owner,
+    );
+    return externalShared.length > 0 ? [...ownedAlbums, ...externalShared] : ownedAlbums;
+  });
 
-    [AlbumGroupBy.Year]: (order, albums) =>
-      groupAlbumsByYear(albums, order, userSettings.sortBy === AlbumSortBy.OldestPhoto, $t('unknown_year')),
-    [AlbumGroupBy.Owner]: (order, albums) =>
-      groupAlbumsByOwner(albums, order, authManager.user.id, $locale, $t('my_albums')),
-  };
+  const matchingAlbums = $derived(
+    searchQuery ? visibleAlbums.filter(createAlbumSearchPredicate(searchQuery)) : visibleAlbums,
+  );
 
-  let albums = $derived.by(() => {
-    switch (userSettings.filter) {
-      case AlbumFilter.Owned: {
-        return ownedAlbums;
+  const selectedGrouping = $derived(getSelectedAlbumGroupOption(userSettings));
+
+  const buildGroups = (mode: string, order: SortOrder, items: AlbumResponseDto[]): AlbumGroup[] => {
+    switch (mode) {
+      case AlbumGroupBy.Year: {
+        return groupAlbumsByYear(items, order, userSettings.sortBy === AlbumSortBy.OldestPhoto, $t('unknown_year'));
       }
-      case AlbumFilter.Shared: {
-        return sharedAlbums;
+      case AlbumGroupBy.Owner: {
+        return groupAlbumsByOwner(items, order, authManager.user.id, $locale, $t('my_albums'));
       }
       default: {
-        const nonOwnedAlbums = sharedAlbums.filter(
-          (album) =>
-            album.albumUsers.find(({ user: { id } }) => id === authManager.user.id)?.role !== AlbumUserRole.Owner,
-        );
-        return nonOwnedAlbums.length > 0 ? ownedAlbums.concat(nonOwnedAlbums) : ownedAlbums;
+        const label = $t('albums');
+        return [{ id: label, name: label, albums: items }];
       }
     }
-  });
-  let filteredAlbums = $derived(searchQuery ? albums.filter(createAlbumSearchPredicate(searchQuery)) : albums);
+  };
 
-  let albumGroupOption = $derived(getSelectedAlbumGroupOption(userSettings));
-  let groupedAlbums = $derived.by(() => {
-    const groupFunc = groupOptions[albumGroupOption] ?? groupOptions[AlbumGroupBy.None];
-    const groupedAlbums = groupFunc(stringToSortOrder(userSettings.groupOrder), filteredAlbums);
-
-    return groupedAlbums.map((group) => ({
+  const albumGroups = $derived.by<AlbumGroup[]>(() => {
+    const rawGroups = buildGroups(selectedGrouping, stringToSortOrder(userSettings.groupOrder), matchingAlbums);
+    return rawGroups.map((group) => ({
       id: group.id,
       name: group.name,
       albums: sortAlbums(group.albums, { sortBy: userSettings.sortBy, orderBy: userSettings.sortOrder }),
     }));
   });
 
-  // TODO get rid of this
   $effect(() => {
-    albumGroupIds = groupedAlbums.map(({ id }) => id);
+    albumGroupIds = albumGroups.map((group) => group.id);
   });
 
-  const findAndUpdate = (albums: AlbumResponseDto[], album: AlbumResponseDto) => {
-    const target = albums.find(({ id }) => id === album.id);
-    if (target) {
-      Object.assign(target, album);
+  const patchAlbumInList = (list: AlbumResponseDto[], updated: AlbumResponseDto) => {
+    const match = list.find((entry) => entry.id === updated.id);
+    if (match) {
+      Object.assign(match, updated);
     }
-
-    return albums;
+    return list;
   };
 
-  const onAlbumUpdate = (album: AlbumResponseDto) => {
-    ownedAlbums = findAndUpdate(ownedAlbums, album);
-    sharedAlbums = findAndUpdate(sharedAlbums, album);
+  const handleAlbumUpdate = (album: AlbumResponseDto) => {
+    ownedAlbums = patchAlbumInList(ownedAlbums, album);
+    sharedAlbums = patchAlbumInList(sharedAlbums, album);
   };
 
-  const onAlbumDelete = (album: AlbumResponseDto) => {
-    ownedAlbums = ownedAlbums.filter(({ id }) => id !== album.id);
-    sharedAlbums = sharedAlbums.filter(({ id }) => id !== album.id);
+  const handleAlbumDelete = (album: AlbumResponseDto) => {
+    ownedAlbums = ownedAlbums.filter((entry) => entry.id !== album.id);
+    sharedAlbums = sharedAlbums.filter((entry) => entry.id !== album.id);
   };
 
-  const onSharedLinkCreate = (sharedLink: SharedLinkResponseDto) => {
-    if (sharedLink.album) {
-      onAlbumUpdate(sharedLink.album);
+  const handleSharedLinkCreate = (link: SharedLinkResponseDto) => {
+    if (link.album) {
+      handleAlbumUpdate(link.album);
     }
   };
 </script>
 
-<OnEvents {onAlbumUpdate} {onAlbumDelete} {onSharedLinkCreate} />
+<OnEvents
+  onAlbumUpdate={handleAlbumUpdate}
+  onAlbumDelete={handleAlbumDelete}
+  onSharedLinkCreate={handleSharedLinkCreate}
+/>
 
-{#if albums.length > 0}
+{#if visibleAlbums.length > 0}
   {#if userSettings.view === AlbumViewMode.Cover}
-    <!-- Album Cards -->
-    {#if albumGroupOption === AlbumGroupBy.None}
+    {#if selectedGrouping === AlbumGroupBy.None}
       <AlbumCardGroup
-        albums={groupedAlbums[0].albums}
+        albums={albumGroups[0].albums}
         {showOwner}
         showDateRange
         showItemCount
@@ -156,10 +149,10 @@
         bind:draggedId
       />
     {:else}
-      {#each groupedAlbums as albumGroup (albumGroup.id)}
+      {#each albumGroups as group (group.id)}
         <AlbumCardGroup
-          albums={albumGroup.albums}
-          group={albumGroup}
+          albums={group.albums}
+          {group}
           {showOwner}
           showDateRange
           showItemCount
@@ -171,10 +164,8 @@
       {/each}
     {/if}
   {:else if userSettings.view === AlbumViewMode.List}
-    <!-- Album Table -->
-    <AlbumsTable {groupedAlbums} {albumGroupOption} />
+    <AlbumsTable groupedAlbums={albumGroups} albumGroupOption={selectedGrouping} />
   {/if}
 {:else}
-  <!-- Empty Message -->
   {@render empty?.()}
 {/if}

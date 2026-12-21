@@ -13,76 +13,70 @@ import {
   PushEventType,
   UserMetadataKey,
 } from 'src/enum.js';
-import { NotificationService } from 'src/services/notification.service.js';
+import { NotificationService as NotificationSvc } from 'src/services/notification.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { NOTIFICATION_CATALOGS, type NotificationCatalogs } from 'src/utils/notification-locale.js';
 import { tryPromise } from 'src/utils/promise.js';
-import { AlbumFactory } from 'test/factories/album.factory.js';
-import { AssetFileFactory } from 'test/factories/asset-file.factory.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { UserFactory } from 'test/factories/user.factory.js';
-import { notificationStub } from 'test/fixtures/notification.stub.js';
+import * as albumFactoryMod from 'test/factories/album.factory.js';
+import * as assetFileFactoryMod from 'test/factories/asset-file.factory.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as userFactoryMod from 'test/factories/user.factory.js';
+import * as notificationFixtureMod from 'test/fixtures/notification.stub.js';
 import localeFixtures from 'test/fixtures/system-notification-locale.json' with { type: 'json' };
-import { userStub } from 'test/fixtures/user.stub.js';
+import * as userFixtureMod from 'test/fixtures/user.stub.js';
 import { getForAlbum, getForAsset } from 'test/mappers.js';
-import { newUuid } from 'test/small.factory.js';
+import * as smallFactoryMod from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-const configs = {
-  smtpDisabled: Object.freeze<SystemConfig>({
-    ...defaults,
-    notifications: {
-      ...defaults.notifications,
-      smtp: {
-        ...defaults.notifications.smtp,
-        enabled: false,
-      },
-    },
-  }),
-  smtpEnabled: Object.freeze<SystemConfig>({
-    ...defaults,
-    notifications: {
-      ...defaults.notifications,
-      smtp: {
-        ...defaults.notifications.smtp,
-        enabled: true,
-      },
-    },
-  }),
-  smtpTransport: Object.freeze<SystemConfig>({
-    ...defaults,
-    notifications: {
-      ...defaults.notifications,
-      smtp: {
-        ...defaults.notifications.smtp,
-        enabled: true,
-        transport: {
-          ...defaults.notifications.smtp.transport,
-          ignoreCert: false,
-          host: 'localhost',
-          port: 587,
-          secure: false,
-          username: 'test',
-          password: 'test',
-        },
-      },
-    },
-  }),
-};
+const { newUuid } = smallFactoryMod;
 
-describe(NotificationService.name, () => {
-  let sut: NotificationService;
-  let mocks: ServiceMocks;
+const { AlbumFactory } = albumFactoryMod;
+const { AssetFileFactory } = assetFileFactoryMod;
+const { AssetFactory } = assetFactoryMod;
+const { AuthFactory } = authFactoryMod;
+const { UserFactory } = userFactoryMod;
+const { notificationStub } = notificationFixtureMod;
+const { userStub } = userFixtureMod;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(NotificationService));
-    mocks.user.getMetadata.mockResolvedValue([]);
-    // Existing positive fixtures represent a current authorized owner; individual refusals override it.
-    mocks.access.album.checkOwnerAccess.mockImplementation((_user, ids) => Promise.resolve(new Set(ids)));
-    mocks.access.asset.checkOwnerAccess.mockImplementation((_user, ids) => Promise.resolve(new Set(ids)));
-  });
+function buildSmtpSystemConfig(
+  enabled: boolean,
+  transportOverrides: Partial<SystemConfig['notifications']['smtp']['transport']> = {},
+): SystemConfig {
+  const smtpBlock = {
+    ...defaults.notifications.smtp,
+    enabled,
+    transport: { ...defaults.notifications.smtp.transport, ...transportOverrides },
+  };
+  return Object.freeze({ ...defaults, notifications: { ...defaults.notifications, smtp: smtpBlock } });
+}
+const smtpCreds = Object.freeze({
+  host: 'localhost',
+  ignoreCert: false,
+  password: 'test',
+  port: 587,
+  secure: false,
+  username: 'test',
+});
+const smtpFixtures = Object.freeze({
+  disabled: buildSmtpSystemConfig(false),
+  enabled: buildSmtpSystemConfig(true),
+  withCredentials: buildSmtpSystemConfig(true, smtpCreds),
+});
+describe('NotificationService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: NotificationSvc, mocks: ServiceMocks;
+  let service: NotificationSvc, deps: ServiceMocks;
+  const initHarness = () => {
+    const harness = newTestService(NotificationSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+    deps.user.getMetadata.mockResolvedValue([]);
+    deps.access.album.checkOwnerAccess.mockImplementation((_userId, ids) => Promise.resolve(new Set(ids)));
+    deps.access.asset.checkOwnerAccess.mockImplementation((_userId, ids) => Promise.resolve(new Set(ids)));
+  };
 
+  beforeEach(initHarness);
   describe('import lost-originals report (FL-1313)', () => {
     const auth = AuthFactory.create();
     const report = {
@@ -146,10 +140,10 @@ describe(NotificationService.name, () => {
     expect(mocks.websocket.serverSendAndFlush).not.toHaveBeenCalled();
   });
 
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
   it('persists origin-rendered text without template metadata and falls back when locale lookup fails (FL-329)', async () => {
     mocks.user.get.mockResolvedValue({
       ...userStub.user1,
@@ -419,85 +413,72 @@ describe(NotificationService.name, () => {
     });
   });
 
-  describe('onConfigUpdate', () => {
+  describe('live configuration updates (onConfigUpdate)', suiteBlock_3);
+  function suiteBlock_3() {
     it('waits for configuration reconciliation before completing the update', async () => {
       let finish!: () => void;
       const reconcile = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-      Reflect.set(mocks.websocket, 'awaitConfigUpdate', reconcile);
-      const update = { oldConfig: defaults, newConfig: defaults };
+      Reflect.set(deps.websocket, 'awaitConfigUpdate', reconcile);
+      const changeEvent = { newConfig: defaults, oldConfig: defaults };
       let completed = false;
-      const pending = Promise.resolve(sut.onConfigUpdate(update)).then(() => (completed = true));
+      const pending = Promise.resolve(service.onConfigUpdate(changeEvent)).then(() => (completed = true));
       await Promise.resolve();
       expect(completed).toBe(false);
-      expect(mocks.websocket.clientBroadcast).toHaveBeenCalledWith('on_config_update');
-      expect(reconcile).toHaveBeenCalledWith(update);
+      expect(deps.websocket.clientBroadcast).toHaveBeenCalledWith('on_config_update');
+      expect(reconcile).toHaveBeenCalledWith(changeEvent);
       finish();
       await pending;
       expect(completed).toBe(true);
     });
 
-    it('propagates failed remote reconciliation to the configuration caller', async () => {
+    it('propagates failed remote reconciliation to the configuration caller', specCase_4);
+    async function specCase_4() {
       const failure = new Error('Remote configuration reconciliation failed');
       const reconcile = vi.fn().mockRejectedValue(failure);
-      Reflect.set(mocks.websocket, 'awaitConfigUpdate', reconcile);
-      await expect(tryPromise(() => sut.onConfigUpdate({ oldConfig: defaults, newConfig: defaults }))).rejects.toBe(
+      Reflect.set(deps.websocket, 'awaitConfigUpdate', reconcile);
+      await expect(tryPromise(() => service.onConfigUpdate({ newConfig: defaults, oldConfig: defaults }))).rejects.toBe(
         failure,
       );
+    }
+  }
+  describe('SMTP configuration validation', suiteBlock_5);
+  function suiteBlock_5() {
+    const verifySmtpCases = [
+      { label: 'enabling SMTP', oldConfig: smtpFixtures.disabled, newConfig: smtpFixtures.enabled },
+      {
+        label: 'modifying SMTP transport fields',
+        oldConfig: smtpFixtures.enabled,
+        newConfig: smtpFixtures.withCredentials,
+      },
+    ];
+    for (const { label, oldConfig, newConfig } of verifySmtpCases) {
+      it(`verifies SMTP transport when ${label}`, runVerifySmtpCase);
+      async function runVerifySmtpCase() {
+        deps.email.verifySmtp.mockResolvedValue(true);
+        await expect(service.onConfigValidate({ oldConfig, newConfig })).resolves.not.toThrow();
+        expect(deps.email.verifySmtp).toHaveBeenCalledWith(newConfig.notifications.smtp.transport);
+      }
+    }
+    it.each([
+      { label: 'config is unchanged', oldConfig: { ...smtpFixtures.enabled }, newConfig: { ...smtpFixtures.enabled } },
+      {
+        label: 'AdminConfigDto is unchanged',
+        oldConfig: { ...smtpFixtures.enabled },
+        newConfig: smtpFixtures.enabled as AdminConfigDto,
+      },
+      { label: 'SMTP is turned off', oldConfig: { ...smtpFixtures.enabled }, newConfig: { ...smtpFixtures.disabled } },
+    ])('skips SMTP verification when $label', async ({ oldConfig, newConfig }) => {
+      await expect(service.onConfigValidate({ oldConfig, newConfig })).resolves.not.toThrow();
+      expect(deps.email.verifySmtp).not.toHaveBeenCalled();
     });
-  });
-
-  describe('onConfigValidateEvent', () => {
-    it('validates smtp config when enabling smtp', async () => {
-      const oldConfig = configs.smtpDisabled;
-      const newConfig = configs.smtpEnabled;
-
-      mocks.email.verifySmtp.mockResolvedValue(true);
-      await expect(sut.onConfigValidate({ oldConfig, newConfig })).resolves.not.toThrow();
-      expect(mocks.email.verifySmtp).toHaveBeenCalledWith(newConfig.notifications.smtp.transport);
-    });
-
-    it('validates smtp config when transport changes', async () => {
-      const oldConfig = configs.smtpEnabled;
-      const newConfig = configs.smtpTransport;
-
-      mocks.email.verifySmtp.mockResolvedValue(true);
-      await expect(sut.onConfigValidate({ oldConfig, newConfig })).resolves.not.toThrow();
-      expect(mocks.email.verifySmtp).toHaveBeenCalledWith(newConfig.notifications.smtp.transport);
-    });
-
-    it('skips smtp validation when there are no changes', async () => {
-      const oldConfig = { ...configs.smtpEnabled };
-      const newConfig = { ...configs.smtpEnabled };
-
-      await expect(sut.onConfigValidate({ oldConfig, newConfig })).resolves.not.toThrow();
-      expect(mocks.email.verifySmtp).not.toHaveBeenCalled();
-    });
-
-    it('skips smtp validation with DTO when there are no changes', async () => {
-      const oldConfig = { ...configs.smtpEnabled };
-      const newConfig = configs.smtpEnabled as AdminConfigDto;
-
-      await expect(sut.onConfigValidate({ oldConfig, newConfig })).resolves.not.toThrow();
-      expect(mocks.email.verifySmtp).not.toHaveBeenCalled();
-    });
-
-    it('skips smtp validation when smtp is disabled', async () => {
-      const oldConfig = { ...configs.smtpEnabled };
-      const newConfig = { ...configs.smtpDisabled };
-
-      await expect(sut.onConfigValidate({ oldConfig, newConfig })).resolves.not.toThrow();
-      expect(mocks.email.verifySmtp).not.toHaveBeenCalled();
-    });
-
-    it('should fail if smtp configuration is invalid', async () => {
-      const oldConfig = configs.smtpDisabled;
-      const newConfig = configs.smtpEnabled;
-
-      mocks.email.verifySmtp.mockRejectedValue(new Error('Failed validating smtp'));
-      await expect(sut.onConfigValidate({ oldConfig, newConfig })).rejects.toBeInstanceOf(Error);
-    });
-  });
-
+    it('rejects config save when SMTP verification fails', specCase_6);
+    async function specCase_6() {
+      deps.email.verifySmtp.mockRejectedValue(new Error('Failed validating smtp'));
+      await expect(
+        service.onConfigValidate({ oldConfig: smtpFixtures.disabled, newConfig: smtpFixtures.enabled }),
+      ).rejects.toBeInstanceOf(Error);
+    }
+  }
   describe('onJobError (FL-71)', () => {
     beforeEach(() => {
       mocks.user.getAdmin.mockResolvedValue(UserFactory.create({ isAdmin: true }));
@@ -602,13 +583,14 @@ describe(NotificationService.name, () => {
     );
   });
 
-  describe('onAssetHide', () => {
-    it('should send connected clients an event', () => {
-      sut.onAssetHide({ assetId: 'asset-id', userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_hidden', 'user-id', 'asset-id');
-    });
-  });
-
+  describe('asset visibility websocket events', suiteBlock_7);
+  function suiteBlock_7() {
+    it('broadcasts on_asset_hidden when an asset is hidden', specCase_8);
+    function specCase_8() {
+      service.onAssetHide({ assetId: 'asset-id', userId: 'user-id' });
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_asset_hidden', 'user-id', 'asset-id');
+    }
+  }
   describe('onAssetMetadataExtracted', () => {
     it('routes designer updates away from legacy personal clients', async () => {
       const asset = AssetFactory.create({ libraryScope: LibraryScope.Design });
@@ -730,43 +712,34 @@ describe(NotificationService.name, () => {
     });
   });
 
-  describe('onAssetShow', () => {
-    it('should queue the generate thumbnail job', async () => {
-      await sut.onAssetShow({ assetId: 'asset-id', userId: 'user-id' });
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetGenerateThumbnails,
-        data: { id: 'asset-id', notify: true },
-      });
-    });
-  });
-
-  describe('onUserSignupEvent', () => {
-    it('skips when notify is false', async () => {
-      await sut.onUserSignup({ id: '', notify: false });
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-    });
-
-    it('should queue notify signup event if notify is true', async () => {
-      await sut.onUserSignup({ id: '', notify: true });
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.NotifyUserSignup,
-        data: { id: '' },
-      });
-      expect(JSON.stringify(mocks.job.queue.mock.calls)).not.toContain('password');
-    });
-  });
-
-  describe('onAlbumUpdateEvent', () => {
-    it('should send a websocket event to every user and queue notify jobs for recipients', async () => {
-      await sut.onAlbumUpdate({ id: 'album', userIds: ['1', '42'], recipientIds: ['42'] });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_album_update', '1', 'album');
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_album_update', '42', 'album');
-      expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({
-        name: JobName.NotifyAlbumUpdate,
-        data: { id: 'album', recipientId: '42', delay: 300_000 },
-      });
-    });
-
+  describe('asset show, signup, and album event dispatchers', suiteBlock_9);
+  function suiteBlock_9() {
+    it('queues thumbnail generation with notify enabled on asset show', specCase_10);
+    async function specCase_10() {
+      const assetRef = 'show-asset-1';
+      await service.onAssetShow({ assetId: assetRef, userId: 'user-id' });
+      const expectedJob = { data: { id: assetRef, notify: true }, name: JobName.AssetGenerateThumbnails };
+      expect(deps.job.queue).toHaveBeenCalledWith(expectedJob);
+    }
+    it('skips queuing welcome notification when signup notify flag is false', specCase_11);
+    async function specCase_11() {
+      await service.onUserSignup({ id: '', notify: false });
+      expect(deps.job.queue).not.toHaveBeenCalled();
+    }
+    it('queues NotifyUserSignup without password data when notify is true', specCase_12);
+    async function specCase_12() {
+      await service.onUserSignup({ id: '', notify: true });
+      expect(deps.job.queue).toHaveBeenCalledWith({ data: { id: '' }, name: JobName.NotifyUserSignup });
+      expect(JSON.stringify(deps.job.queue.mock.calls)).not.toContain('password');
+    }
+    it('broadcasts on_album_update to all members and delays NotifyAlbumUpdate for recipients', specCase_13);
+    async function specCase_13() {
+      await service.onAlbumUpdate({ id: 'album', userIds: ['1', '42'], recipientIds: ['42'] });
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_album_update', '1', 'album');
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_album_update', '42', 'album');
+      const delayedJob = { data: { delay: 300_000, id: 'album', recipientId: '42' }, name: JobName.NotifyAlbumUpdate };
+      expect(deps.job.queue).toHaveBeenCalledExactlyOnceWith(delayedJob);
+    }
     it('names the album and who added to it, in sentence case (FL-2126)', async () => {
       const user = UserFactory.create();
       const album = AlbumFactory.from({ albumName: 'Trip' }).albumUser({ userId: user.id }).build();
@@ -791,23 +764,19 @@ describe(NotificationService.name, () => {
       );
     });
 
-    it('should not queue email jobs when there are no recipients', async () => {
-      await sut.onAlbumUpdate({ id: 'album', userIds: ['1'], recipientIds: [] });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_album_update', '1', 'album');
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('onAlbumInviteEvent', () => {
-    it('should queue notify album invite event', async () => {
-      await sut.onAlbumInvite({ id: '', userId: '42', senderName: 'foo' });
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.NotifyAlbumInvite,
-        data: { id: '', recipientId: '42', senderName: 'foo' },
-      });
-    });
-  });
-
+    it('broadcasts album updates without queuing mail when recipientIds is empty', specCase_14);
+    async function specCase_14() {
+      await service.onAlbumUpdate({ id: 'album', userIds: ['1'], recipientIds: [] });
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_album_update', '1', 'album');
+      expect(deps.job.queue).not.toHaveBeenCalled();
+    }
+    it('queues NotifyAlbumInvite on album invite events', specCase_15);
+    async function specCase_15() {
+      await service.onAlbumInvite({ id: '', userId: '42', senderName: 'alice' });
+      const inviteJob = { data: { id: '', recipientId: '42', senderName: 'alice' }, name: JobName.NotifyAlbumInvite };
+      expect(deps.job.queue).toHaveBeenCalledWith(inviteJob);
+    }
+  }
   describe('onSharedSpaceReply', () => {
     it('tells the author of the answered comment in the app only, never by email', async () => {
       const album = AlbumFactory.create({ albumName: 'Family' });
@@ -856,99 +825,91 @@ describe(NotificationService.name, () => {
     });
   });
 
-  describe('onSessionDeleteEvent', () => {
-    it('should send a on_session_delete client event', () => {
-      vi.useFakeTimers();
+  describe('session, asset, and stack websocket relays', suiteBlock_16);
+  function suiteBlock_16() {
+    it('emits on_session_delete after 500ms and disconnects the socket after 1500ms', specCase_17);
+    function specCase_17() {
+      vi.useFakeTimers({ shouldAdvanceTime: false });
       try {
-        sut.onSessionDelete({ sessionId: 'id' });
-        expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
-
+        service.onSessionDelete({ sessionId: 'id' });
+        expect(deps.websocket.clientSend).not.toHaveBeenCalled();
         vi.advanceTimersByTime(500);
-
-        expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_session_delete', 'id', 'id');
-        expect(mocks.websocket.clientDisconnect).not.toHaveBeenCalled();
+        expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_session_delete', 'id', 'id');
+        expect(deps.websocket.clientDisconnect).not.toHaveBeenCalled();
 
         vi.advanceTimersByTime(1000);
-
-        expect(mocks.websocket.clientDisconnect).toHaveBeenCalledWith('id');
+        expect(deps.websocket.clientDisconnect).toHaveBeenCalledWith('id');
       } finally {
         vi.useRealTimers();
       }
+    }
+    it.each([
+      {
+        label: 'onAssetTrash',
+        trigger: () => service.onAssetTrash({ assetId: 'asset-id', userId: 'user-id' }),
+        expected: ['on_asset_trash', 'user-id', ['asset-id']],
+      },
+      {
+        label: 'onAssetDelete',
+        trigger: () => service.onAssetDelete({ assetId: 'asset-id', userId: 'user-id' }),
+        expected: ['on_asset_delete', 'user-id', 'asset-id'],
+      },
+      {
+        label: 'onAssetsTrash',
+        trigger: () => service.onAssetsTrash({ assetIds: ['asset-id'], userId: 'user-id' }),
+        expected: ['on_asset_trash', 'user-id', ['asset-id']],
+      },
+      {
+        label: 'onAssetsRestore',
+        trigger: () => service.onAssetsRestore({ assetIds: ['asset-id'], userId: 'user-id' }),
+        expected: ['on_asset_restore', 'user-id', ['asset-id']],
+      },
+      {
+        label: 'onStackCreate',
+        trigger: () => service.onStackCreate({ stackId: 'stack-id', userId: 'user-id' }),
+        expected: ['on_asset_stack_update', 'user-id'],
+      },
+      {
+        label: 'onStackUpdate',
+        trigger: () => service.onStackUpdate({ stackId: 'stack-id', userId: 'user-id' }),
+        expected: ['on_asset_stack_update', 'user-id'],
+      },
+      {
+        label: 'onStackDelete',
+        trigger: () => service.onStackDelete({ stackId: 'stack-id', userId: 'user-id' }),
+        expected: ['on_asset_stack_update', 'user-id'],
+      },
+      {
+        label: 'onStacksDelete',
+        trigger: () => service.onStacksDelete({ stackIds: ['stack-id'], userId: 'user-id' }),
+        expected: ['on_asset_stack_update', 'user-id'],
+      },
+    ])('forwards $label to websocket clients', ({ trigger, expected }) => {
+      trigger();
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith(...expected);
     });
-  });
+  }
 
-  describe('onAssetTrash', () => {
-    it('should send connected clients an websocket', () => {
-      sut.onAssetTrash({ assetId: 'asset-id', userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_trash', 'user-id', ['asset-id']);
-    });
-  });
-
-  describe('onAssetDelete', () => {
-    it('should send connected clients an event', () => {
-      sut.onAssetDelete({ assetId: 'asset-id', userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_delete', 'user-id', 'asset-id');
-    });
-  });
-
-  describe('onAssetsTrash', () => {
-    it('should send connected clients an event', () => {
-      sut.onAssetsTrash({ assetIds: ['asset-id'], userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_trash', 'user-id', ['asset-id']);
-    });
-  });
-
-  describe('onAssetsRestore', () => {
-    it('should send connected clients an event', () => {
-      sut.onAssetsRestore({ assetIds: ['asset-id'], userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_restore', 'user-id', ['asset-id']);
-    });
-  });
-
-  describe('onStackCreate', () => {
-    it('should send connected clients an event', () => {
-      sut.onStackCreate({ stackId: 'stack-id', userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_stack_update', 'user-id');
-    });
-  });
-
-  describe('onStackUpdate', () => {
-    it('should send connected clients an event', () => {
-      sut.onStackUpdate({ stackId: 'stack-id', userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_stack_update', 'user-id');
-    });
-  });
-
-  describe('onStackDelete', () => {
-    it('should send connected clients an event', () => {
-      sut.onStackDelete({ stackId: 'stack-id', userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_stack_update', 'user-id');
-    });
-  });
-
-  describe('onStacksDelete', () => {
-    it('should send connected clients an event', () => {
-      sut.onStacksDelete({ stackIds: ['stack-id'], userId: 'user-id' });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_stack_update', 'user-id');
-    });
-  });
-
-  describe('handleUserSignup', () => {
-    it('should skip if user could not be found', async () => {
-      await expect(sut.handleUserSignup({ id: '' })).resolves.toBe(JobStatus.Skipped);
-    });
-
-    it('should be successful', async () => {
-      mocks.user.get.mockResolvedValue(userStub.admin);
-      mocks.systemMetadata.get.mockResolvedValue({ server: {} });
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-
-      await expect(sut.handleUserSignup({ id: '' })).resolves.toBe(JobStatus.Success);
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.SendMail,
+  describe('welcome signup email job', suiteBlock_18);
+  function suiteBlock_18() {
+    it('skips when the newly signed-up user record cannot be found', specCase_19);
+    async function specCase_19() {
+      const outcome = await service.handleUserSignup({ id: '' });
+      expect(outcome).toBe(JobStatus.Skipped);
+    }
+    it('renders and queues a Welcome to Frameleaf email', specCase_20);
+    async function specCase_20() {
+      deps.user.get.mockResolvedValue(userStub.admin);
+      deps.systemMetadata.get.mockResolvedValue({ server: {} });
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      const outcome = await service.handleUserSignup({ id: '' });
+      expect(outcome).toBe(JobStatus.Success);
+      const welcomeMail = {
         data: expect.objectContaining({ subject: 'Welcome to Frameleaf' }),
-      });
-    });
+        name: JobName.SendMail,
+      };
+      expect(deps.job.queue).toHaveBeenCalledWith(welcomeMail);
+    }
 
     it('never renders a password, even from a job an older version queued (FL-1769)', async () => {
       mocks.user.get.mockResolvedValue(userStub.admin);
@@ -959,8 +920,7 @@ describe(NotificationService.name, () => {
 
       expect(JSON.stringify(mocks.email.renderEmail.mock.calls)).not.toContain('hunter2-secret');
     });
-  });
-
+  }
   describe('onItemShare (FL-83 AL-30b)', () => {
     const event = { ownerId: 'owner-1', userId: 'user-1', senderName: 'Taylor', count: 2, link: 'https://x/sharing' };
     const withPrefs = (albumInvite: boolean) =>
@@ -1061,129 +1021,79 @@ describe(NotificationService.name, () => {
     expect(mocks.email.sendEmail).not.toHaveBeenCalled();
   });
 
-  describe('handleAlbumInvite', () => {
-    it('should skip if album could not be found', async () => {
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Skipped,
-      );
-      expect(mocks.user.get).not.toHaveBeenCalled();
+  describe('album invitation notification job', suiteBlock_21);
+  function suiteBlock_21() {
+    const inviteSubject = expect.stringContaining('You have been added to a shared album');
+    const invitePayload = { id: '', recipientId: '', senderName: 'foo' };
+    function userWithInvitePrefs(enabled: boolean, albumInvite: boolean) {
+      const metadata = [{ key: UserMetadataKey.Preferences, value: { emailNotifications: { enabled, albumInvite } } }];
+      return Object.assign({}, userStub.user1, { metadata });
+    }
+    it('skips when the referenced album does not exist', specCase_22);
+    async function specCase_22() {
+      const outcome = await service.handleAlbumInvite(invitePayload);
+      expect(outcome).toBe(JobStatus.Skipped);
+      expect(deps.user.get).not.toHaveBeenCalled();
+    }
+    it('skips when the recipient user cannot be resolved', specCase_23);
+    async function specCase_23() {
+      deps.album.getById.mockResolvedValue(getForAlbum(AlbumFactory.create()));
+      const outcome = await service.handleAlbumInvite(invitePayload);
+      expect(outcome).toBe(JobStatus.Skipped);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+    }
+    it.each([
+      { label: 'all email notifications disabled', enabled: false, albumInvite: true },
+      { label: 'album invite emails disabled', enabled: true, albumInvite: false },
+    ])('skips sending mail when the recipient has $label', async ({ enabled, albumInvite }) => {
+      deps.album.getById.mockResolvedValue(getForAlbum(AlbumFactory.create()));
+      deps.user.get.mockResolvedValue(userWithInvitePrefs(enabled, albumInvite));
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+
+      const outcome = await service.handleAlbumInvite(invitePayload);
+      expect(outcome).toBe(JobStatus.Skipped);
     });
 
-    it('should skip if recipient could not be found', async () => {
-      mocks.album.getById.mockResolvedValue(getForAlbum(AlbumFactory.create()));
+    it('queues an album invite email when enabled in recipient preferences', async () => {
+      deps.album.getById.mockResolvedValue(getForAlbum(AlbumFactory.create()));
+      deps.user.get.mockResolvedValue(userWithInvitePrefs(true, true));
+      deps.systemMetadata.get.mockResolvedValue({ server: {} });
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
 
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Skipped,
-      );
-      expect(mocks.job.queue).not.toHaveBeenCalled();
+      const outcome = await service.handleAlbumInvite(invitePayload);
+      expect(outcome).toBe(JobStatus.Success);
+      const sendMailJob = { data: expect.objectContaining({ subject: inviteSubject }), name: JobName.SendMail };
+      expect(deps.job.queue).toHaveBeenCalledWith(sendMailJob);
     });
 
-    it('should skip if the recipient has email notifications disabled', async () => {
-      mocks.album.getById.mockResolvedValue(getForAlbum(AlbumFactory.create()));
-      mocks.user.get.mockResolvedValue({
-        ...userStub.user1,
-        metadata: [
-          {
-            key: UserMetadataKey.Preferences,
-            value: { emailNotifications: { enabled: false, albumInvite: true } },
-          },
-        ],
-      });
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
+    it('omits image attachments when the album cover thumbnail file is missing', specCase_24);
+    async function specCase_24() {
+      const targetAlbum = AlbumFactory.create({ albumThumbnailAssetId: newUuid() });
+      deps.album.getById.mockResolvedValue(getForAlbum(targetAlbum));
+      deps.user.get.mockResolvedValue(userWithInvitePrefs(true, true));
+      deps.systemMetadata.get.mockResolvedValue({ server: {} });
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      deps.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
 
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Skipped,
-      );
-    });
-
-    it('should skip if the recipient has email notifications for album invite disabled', async () => {
-      mocks.album.getById.mockResolvedValue(getForAlbum(AlbumFactory.create()));
-      mocks.user.get.mockResolvedValue({
-        ...userStub.user1,
-        metadata: [
-          {
-            key: UserMetadataKey.Preferences,
-            value: { emailNotifications: { enabled: true, albumInvite: false } },
-          },
-        ],
-      });
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Skipped,
-      );
-    });
-
-    it('should send invite email', async () => {
-      mocks.album.getById.mockResolvedValue(getForAlbum(AlbumFactory.create()));
-      mocks.user.get.mockResolvedValue({
-        ...userStub.user1,
-        metadata: [
-          {
-            key: UserMetadataKey.Preferences,
-            value: { emailNotifications: { enabled: true, albumInvite: true } },
-          },
-        ],
-      });
-      mocks.systemMetadata.get.mockResolvedValue({ server: {} });
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Success,
-      );
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.SendMail,
-        data: expect.objectContaining({ subject: expect.stringContaining('You have been added to a shared album') }),
-      });
-    });
-
-    it('should send invite email without album thumbnail if thumbnail asset does not exist', async () => {
-      const album = AlbumFactory.create({ albumThumbnailAssetId: newUuid() });
-      mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.user.get.mockResolvedValue({
-        ...userStub.user1,
-        metadata: [
-          {
-            key: UserMetadataKey.Preferences,
-            value: { emailNotifications: { enabled: true, albumInvite: true } },
-          },
-        ],
-      });
-      mocks.systemMetadata.get.mockResolvedValue({ server: {} });
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
-
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Success,
-      );
-      expect(mocks.assetJob.getAlbumThumbnailFiles).toHaveBeenCalledWith(
-        album.albumThumbnailAssetId,
-        AssetFileType.Thumbnail,
-      );
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.SendMail,
-        data: expect.objectContaining({
-          subject: expect.stringContaining('You have been added to a shared album'),
-          imageAttachments: undefined,
-        }),
-      });
-    });
-
+      const outcome = await service.handleAlbumInvite(invitePayload);
+      expect(outcome).toBe(JobStatus.Success);
+      const expectedThumbType = AssetFileType.Thumbnail;
+      const sendMailJob = JobName.SendMail;
+      const thumbAssetId = targetAlbum.albumThumbnailAssetId;
+      expect(deps.assetJob.getAlbumThumbnailFiles).toHaveBeenCalledWith(thumbAssetId, expectedThumbType);
+      const expectedMail = {
+        data: expect.objectContaining({ imageAttachments: undefined, subject: inviteSubject }),
+        name: sendMailJob,
+      };
+      expect(deps.job.queue).toHaveBeenCalledWith(expectedMail);
+    }
     it('should send invite email without album thumbnail when thumbnail asset is NSFW', async () => {
       const assetFile = AssetFileFactory.create({ type: AssetFileType.Thumbnail });
       const album = AlbumFactory.create({ albumThumbnailAssetId: assetFile.assetId });
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.user.get.mockResolvedValue({
-        ...userStub.user1,
-        metadata: [
-          {
-            key: UserMetadataKey.Preferences,
-            value: { emailNotifications: { enabled: true, albumInvite: true } },
-          },
-        ],
-      });
+      mocks.user.get.mockResolvedValue(userWithInvitePrefs(true, true));
       mocks.systemMetadata.get.mockResolvedValue({
         server: {},
         machineLearning: { nsfwDetection: { hideFromLibrary: true } },
@@ -1220,148 +1130,113 @@ describe(NotificationService.name, () => {
       });
     });
 
-    it('should send invite email with album thumbnail as jpeg', async () => {
-      const assetFile = AssetFileFactory.create({ type: AssetFileType.Thumbnail });
-      const album = AlbumFactory.create({ albumThumbnailAssetId: assetFile.assetId });
-      mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.user.get.mockResolvedValue({
-        ...userStub.user1,
-        metadata: [
-          {
-            key: UserMetadataKey.Preferences,
-            value: { emailNotifications: { enabled: true, albumInvite: true } },
-          },
-        ],
-      });
-      mocks.systemMetadata.get.mockResolvedValue({ server: {} });
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([assetFile]);
+    it('attaches album-thumbnail.jpg when a thumbnail file exists', specCase_25);
+    async function specCase_25() {
+      const thumbFile = AssetFileFactory.create({ type: AssetFileType.Thumbnail });
+      const targetAlbum = AlbumFactory.create({ albumThumbnailAssetId: thumbFile.assetId });
+      deps.album.getById.mockResolvedValue(getForAlbum(targetAlbum));
+      deps.user.get.mockResolvedValue(userWithInvitePrefs(true, true));
+      deps.systemMetadata.get.mockResolvedValue({ server: {} });
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      deps.assetJob.getAlbumThumbnailFiles.mockResolvedValue([thumbFile]);
 
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Success,
-      );
-      expect(mocks.assetJob.getAlbumThumbnailFiles).toHaveBeenCalledWith(
-        album.albumThumbnailAssetId,
-        AssetFileType.Thumbnail,
-      );
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.SendMail,
-        data: expect.objectContaining({
-          subject: expect.stringContaining('You have been added to a shared album'),
-          imageAttachments: [{ filename: 'album-thumbnail.jpg', path: expect.anything(), cid: expect.anything() }],
-        }),
-      });
+      const outcome = await service.handleAlbumInvite(invitePayload);
+      expect(outcome).toBe(JobStatus.Success);
+      const expectedThumbType = AssetFileType.Thumbnail;
+      const sendMailJob = JobName.SendMail;
+      const thumbAssetId = targetAlbum.albumThumbnailAssetId;
+      expect(deps.assetJob.getAlbumThumbnailFiles).toHaveBeenCalledWith(thumbAssetId, expectedThumbType);
+      const expectedAttachment = [{ cid: expect.anything(), filename: 'album-thumbnail.jpg', path: expect.anything() }];
+      const expectedMail = {
+        data: expect.objectContaining({ imageAttachments: expectedAttachment, subject: inviteSubject }),
+        name: sendMailJob,
+      };
+      expect(deps.job.queue).toHaveBeenCalledWith(expectedMail);
+    }
+    it('normalizes cover attachments with arbitrary source extensions to album-thumbnail.jpg', specCase_26);
+    async function specCase_26() {
+      const coverAsset = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).build();
+      const withExifCb = (b: { exif: () => unknown }) => b.exif();
+      const baseAlbum = AlbumFactory.from({ albumThumbnailAssetId: coverAsset.id });
+      const targetAlbum = baseAlbum.asset(coverAsset, withExifCb as never).build();
+      deps.album.getById.mockResolvedValue(getForAlbum(targetAlbum));
+      deps.user.get.mockResolvedValue(userWithInvitePrefs(true, true));
+      deps.systemMetadata.get.mockResolvedValue({ server: {} });
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      deps.assetJob.getAlbumThumbnailFiles.mockResolvedValue([coverAsset.files[0]]);
+
+      const outcome = await service.handleAlbumInvite(invitePayload);
+      expect(outcome).toBe(JobStatus.Success);
+      const expectedThumbType = AssetFileType.Thumbnail;
+      const sendMailJob = JobName.SendMail;
+      const thumbAssetId = targetAlbum.albumThumbnailAssetId;
+      expect(deps.assetJob.getAlbumThumbnailFiles).toHaveBeenCalledWith(thumbAssetId, expectedThumbType);
+      const expectedAttachment = [{ cid: expect.anything(), filename: 'album-thumbnail.jpg', path: expect.anything() }];
+      const expectedMail = {
+        data: expect.objectContaining({ imageAttachments: expectedAttachment, subject: inviteSubject }),
+        name: sendMailJob,
+      };
+      expect(deps.job.queue).toHaveBeenCalledWith(expectedMail);
+    }
+  }
+
+  describe('album update notification job', suiteBlock_27);
+  function suiteBlock_27() {
+    it('skips when the updated album does not exist', specCase_28);
+    async function specCase_28() {
+      const outcome = await service.handleAlbumUpdate({ id: '', recipientId: '1' });
+      expect(outcome).toBe(JobStatus.Skipped);
+      expect(deps.user.get).not.toHaveBeenCalled();
+    }
+    it('skips rendering mail when the recipient account cannot be found', specCase_29);
+    async function specCase_29() {
+      const missingUserId = 'missing-recipient';
+      const targetAlbum = AlbumFactory.from().albumUser({ userId: missingUserId }).build();
+      deps.album.getById.mockResolvedValue(getForAlbum(targetAlbum));
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      deps.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
+      await service.handleAlbumUpdate({ id: '', recipientId: missingUserId });
+      expect(deps.user.get).toHaveBeenCalledWith(missingUserId, { withDeleted: false });
+      expect(deps.email.renderEmail).not.toHaveBeenCalled();
+    }
+    it.each([
+      { label: 'all email notifications disabled', enabled: false, albumUpdate: true },
+      { label: 'albumUpdate emails disabled', enabled: true, albumUpdate: false },
+    ])('skips rendering update mail when recipient has $label', async ({ enabled, albumUpdate }) => {
+      const prefMeta = { key: UserMetadataKey.Preferences, value: { emailNotifications: { enabled, albumUpdate } } };
+      const recipient = UserFactory.from().metadata(prefMeta).build();
+      const targetAlbum = AlbumFactory.from().albumUser({ userId: recipient.id }).build();
+      deps.album.getById.mockResolvedValue(getForAlbum(targetAlbum));
+      deps.user.get.mockResolvedValue(recipient);
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      deps.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
+
+      await service.handleAlbumUpdate({ id: '', recipientId: recipient.id });
+
+      expect(deps.user.get).toHaveBeenCalledWith(recipient.id, { withDeleted: false });
+      expect(deps.email.renderEmail).not.toHaveBeenCalled();
     });
 
-    it('should send invite email with album thumbnail and arbitrary extension', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).build();
-      const album = AlbumFactory.from({ albumThumbnailAssetId: asset.id })
-        .asset(asset, (builder) => builder.exif())
-        .build();
-      mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.user.get.mockResolvedValue({
-        ...userStub.user1,
-        metadata: [
-          {
-            key: UserMetadataKey.Preferences,
-            value: { emailNotifications: { enabled: true, albumInvite: true } },
-          },
-        ],
-      });
-      mocks.systemMetadata.get.mockResolvedValue({ server: {} });
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([asset.files[0]]);
+    it('renders and queues an album update email for subscribed recipients', specCase_30);
+    async function specCase_30() {
+      const recipient = UserFactory.create();
+      const album = AlbumFactory.from().albumUser({ userId: recipient.id }).build();
+      deps.album.getById.mockResolvedValue(getForAlbum(album));
+      deps.user.get.mockResolvedValue(recipient);
+      deps.notification.create.mockResolvedValue(notificationStub.albumEvent);
+      deps.email.renderEmail.mockResolvedValue({ html: '', text: '' });
+      deps.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
 
-      await expect(sut.handleAlbumInvite({ id: '', recipientId: '', senderName: 'foo' })).resolves.toBe(
-        JobStatus.Success,
-      );
-      expect(mocks.assetJob.getAlbumThumbnailFiles).toHaveBeenCalledWith(
-        album.albumThumbnailAssetId,
-        AssetFileType.Thumbnail,
-      );
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.SendMail,
-        data: expect.objectContaining({
-          subject: expect.stringContaining('You have been added to a shared album'),
-          imageAttachments: [{ filename: 'album-thumbnail.jpg', path: expect.anything(), cid: expect.anything() }],
-        }),
-      });
-    });
-  });
+      await service.handleAlbumUpdate({ id: '', recipientId: recipient.id });
 
-  describe('handleAlbumUpdate', () => {
-    it('should skip if album could not be found', async () => {
-      await expect(sut.handleAlbumUpdate({ id: '', recipientId: '1' })).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.user.get).not.toHaveBeenCalled();
-    });
-
-    it('should skip recipient that could not be looked up', async () => {
-      const album = AlbumFactory.from().albumUser({ userId: 'non-existent' }).build();
-      mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
-
-      await sut.handleAlbumUpdate({ id: '', recipientId: 'non-existent' });
-      expect(mocks.user.get).toHaveBeenCalledWith('non-existent', { withDeleted: false });
-      expect(mocks.email.renderEmail).not.toHaveBeenCalled();
-    });
-
-    it('should skip recipient with disabled email notifications', async () => {
-      const user = UserFactory.from()
-        .metadata({
-          key: UserMetadataKey.Preferences,
-          value: { emailNotifications: { enabled: false, albumUpdate: true } },
-        })
-        .build();
-      const album = AlbumFactory.from().albumUser({ userId: user.id }).build();
-      mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.user.get.mockResolvedValue(user);
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
-
-      await sut.handleAlbumUpdate({ id: '', recipientId: user.id });
-      expect(mocks.user.get).toHaveBeenCalledWith(user.id, { withDeleted: false });
-      expect(mocks.email.renderEmail).not.toHaveBeenCalled();
-    });
-
-    it('should skip recipient with disabled email notifications for the album update event', async () => {
-      const user = UserFactory.from()
-        .metadata({
-          key: UserMetadataKey.Preferences,
-          value: { emailNotifications: { enabled: true, albumUpdate: false } },
-        })
-        .build();
-      const album = AlbumFactory.from().albumUser({ userId: user.id }).build();
-      mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.user.get.mockResolvedValue(user);
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
-
-      await sut.handleAlbumUpdate({ id: '', recipientId: user.id });
-      expect(mocks.user.get).toHaveBeenCalledWith(user.id, { withDeleted: false });
-      expect(mocks.email.renderEmail).not.toHaveBeenCalled();
-    });
-
-    it('should send email', async () => {
-      const user = UserFactory.create();
-      const album = AlbumFactory.from().albumUser({ userId: user.id }).build();
-      mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.user.get.mockResolvedValue(user);
-      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
-      mocks.email.renderEmail.mockResolvedValue({ html: '', text: '' });
-      mocks.assetJob.getAlbumThumbnailFiles.mockResolvedValue([]);
-
-      await sut.handleAlbumUpdate({ id: '', recipientId: user.id });
-      expect(mocks.user.get).toHaveBeenCalledWith(user.id, { withDeleted: false });
-      expect(mocks.email.renderEmail).toHaveBeenCalled();
-      expect(mocks.job.queue).toHaveBeenCalled();
-    });
-
+      expect(deps.user.get).toHaveBeenCalledWith(recipient.id, { withDeleted: false });
+      expect(deps.email.renderEmail).toHaveBeenCalled();
+      expect(deps.job.queue).toHaveBeenCalled();
+    }
     it('should send update email without album thumbnail when thumbnail asset is NSFW', async () => {
       const user = UserFactory.create();
       const assetFile = AssetFileFactory.create({ type: AssetFileType.Thumbnail });
@@ -1404,59 +1279,54 @@ describe(NotificationService.name, () => {
       });
     });
 
-    it('should add new recipients for new images if job is already queued', async () => {
-      await sut.onAlbumUpdate({ id: '1', userIds: ['2'], recipientIds: ['2'] });
-      expect(mocks.job.removeJob).toHaveBeenCalledWith(JobName.NotifyAlbumUpdate, '1/2');
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.NotifyAlbumUpdate,
-        data: {
-          id: '1',
-          delay: 300_000,
-          recipientId: '2',
-        },
-      });
-    });
-  });
-
-  describe('handleSendEmail', () => {
-    it('should skip if smtp notifications are disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: false } } });
-      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: '' })).resolves.toBe(JobStatus.Skipped);
-    });
-
-    it('should send mail successfully', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        notifications: { smtp: { enabled: true, from: 'test@immich.app' } },
-      });
-      mocks.email.sendEmail.mockResolvedValue({ messageId: '', response: '' });
-
-      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: 'someone@example.com' })).resolves.toBe(
-        JobStatus.Success,
-      );
-      expect(mocks.email.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ replyTo: 'test@immich.app' }));
-    });
-
-    it('should send mail with replyTo successfully', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        notifications: { smtp: { enabled: true, from: 'test@immich.app', replyTo: 'demo@immich.app' } },
-      });
-      mocks.email.sendEmail.mockResolvedValue({ messageId: '', response: '' });
-
-      await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: 'someone@example.com' })).resolves.toBe(
-        JobStatus.Success,
-      );
-      expect(mocks.email.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ replyTo: 'demo@immich.app' }));
-    });
+    it('replaces any already-queued delayed album update job for the same recipient', specCase_31);
+    async function specCase_31() {
+      await service.onAlbumUpdate({ id: '1', userIds: ['2'], recipientIds: ['2'] });
+      expect(deps.job.removeJob).toHaveBeenCalledWith(JobName.NotifyAlbumUpdate, '1/2');
+      const queuedUpdate = { data: { delay: 300_000, id: '1', recipientId: '2' }, name: JobName.NotifyAlbumUpdate };
+      expect(deps.job.queue).toHaveBeenCalledWith(queuedUpdate);
+    }
+  }
+  describe('outbound email job handler', suiteBlock_32);
+  function suiteBlock_32() {
+    it('skips sending when SMTP notifications are turned off', specCase_33);
+    async function specCase_33() {
+      deps.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: false } } });
+      const outcome = await service.handleSendEmail({ html: '', subject: '', text: '', to: '' });
+      expect(outcome).toBe(JobStatus.Skipped);
+    }
+    const replyToCases = [
+      {
+        label: 'defaults replyTo to the configured from address',
+        smtp: { enabled: true, from: 'test@frameleaf.app' },
+        expectedReplyTo: 'test@frameleaf.app',
+      },
+      {
+        label: 'honors an explicit replyTo override',
+        smtp: { enabled: true, from: 'test@frameleaf.app', replyTo: 'demo@frameleaf.app' },
+        expectedReplyTo: 'demo@frameleaf.app',
+      },
+    ];
+    for (const { label, smtp, expectedReplyTo } of replyToCases) {
+      it(label, runReplyToCase);
+      async function runReplyToCase() {
+        deps.systemMetadata.get.mockResolvedValue({ notifications: { smtp } });
+        deps.email.sendEmail.mockResolvedValue({ messageId: '', response: '' });
+        const outcome = await service.handleSendEmail({ html: '', subject: '', text: '', to: 'someone@example.com' });
+        expect(outcome).toBe(JobStatus.Success);
+        expect(deps.email.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ replyTo: expectedReplyTo }));
+      }
+    }
 
     it('sends nothing to an account without email (FL-790)', async () => {
       mocks.systemMetadata.get.mockResolvedValue({
-        notifications: { smtp: { enabled: true, from: 'test@immich.app' } },
+        notifications: { smtp: { enabled: true, from: 'test@frameleaf.app' } },
       });
 
       await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: '' })).resolves.toBe(JobStatus.Skipped);
       expect(mocks.email.sendEmail).not.toHaveBeenCalled();
     });
-  });
+  }
   describe('queued album current authority (FL-137)', () => {
     const album = getForAlbum(AlbumFactory.create());
     const recipient = userStub.user1;
@@ -1567,4 +1437,4 @@ describe(NotificationService.name, () => {
       expect(mocks.email.sendEmail).not.toHaveBeenCalled();
     });
   });
-});
+}

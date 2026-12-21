@@ -1,5 +1,3 @@
-import { DatabaseSchema, SchemaFromDatabaseOptions } from './types.js';
-/**
- * Load schema from a database url
- */
+import { type DatabaseSchema, type SchemaFromDatabaseOptions } from './types.js';
+/** Inspect a live PostgreSQL 19 database catalog and return its structured DatabaseSchema. */
 export declare const schemaFromDatabase: (options?: SchemaFromDatabaseOptions) => Promise<DatabaseSchema>;

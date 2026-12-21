@@ -1,459 +1,423 @@
-# FAQ
+# Frequently Asked Questions
 
-import ComposeBuilder from '/docs/partials/_compose-builder.mdx';
+import ComposeBuilderNotice from '/docs/partials/_compose-builder.mdx';
 
-## Commercial Guidelines
+## Licensing
 
-Frameleaf is available as open source under the terms of the GNU AGPL v3 License, like the upstream project it is built on. See the [acknowledgements](/overview/acknowledgements) for details.
-
----
-
-## User
-
-### How can I reset the admin password?
-
-The admin password can be reset by running the [reset-admin-password](/administration/server-commands.md) command on the server.
-
-### How can I see a list of all users in Frameleaf?
-
-You can see the list of all users by running [list-users](/administration/server-commands.md) command on the server.
-
-### How can I change my profile picture?
-
-View a single photo, press the three dots in the top-right to show context menu, and select "Set as profile picture". In the pop-up, use your mouse scroll wheel to zoom in the picture until it completely fills the circle. Click and drag the picture to align it to your liking. Press "Save" to save your changes.
+Frameleaf is distributed as open-source software under the GNU AGPL v3 License. Full third-party and attribution notices are published on the [acknowledgements](/overview/acknowledgements) page.
 
 ---
 
-## Mobile App
+## Accounts and Users
 
-### I cannot log into the application after an update. What can I do?
+### How do I reset the administrator password? {#how-can-i-reset-the-admin-password}
 
-Verify that the mobile app and server are both running the same version (major and minor).
+Use the [`reset-admin-password`](/administration/server-commands.md) CLI subcommand directly inside the server container.
 
-If you still cannot log in to the app, try the following:
+### How do I inspect all registered accounts? {#how-can-i-see-a-list-of-all-users-in-frameleaf}
 
-- Check the mobile logs
-- Make sure login credentials are correct by logging in on the web app
+Run [`list-users`](/administration/server-commands.md) through the Frameleaf server CLI to print every account on the instance.
 
-### Why does foreground backup stop when I navigate away from the app? Shouldn't it transfer the job to background backup?
+### How do I update my profile avatar? {#how-can-i-change-my-profile-picture}
 
-Foreground backup and background backup are two separate mechanisms. They don't communicate or interact with each other.
-
-Foreground backup is controlled by the user's action, while background backup is controlled by your device's operating system. When the app is put in the background, the invocation of background tasks is delegated to the device's operating system scheduler. It decides when the background task can run and how long it can run.
-
-The behaviors differ based on your device manufacturer and operating system, but most are related to battery-saving policies.
-
-### Why is background backup on iOS not working?
-
-On iOS (iPhone and iPad), the operating system determines if a particular app can invoke background tasks based on multiple factors, most of which the mobile app has no control over. To increase the likelihood that the background backup task is run, follow the steps below:
-
-- Enable Background App Refresh for the mobile app in the iOS settings at `Settings > General > Background App Refresh`.
-- Disable **Low Power Mode** when not needed, as this can prevent apps from running in the background.
-- Disable Background App Refresh for apps that don't need background tasks to run. This will reduce the competition for background task invocation for the mobile app.
-- Use the mobile app more often.
-
-### Why are features in the mobile app not working with a self-signed certificate, Basic Auth, custom headers, or mutual TLS?
-
-These network features are experimental. They often do not work with video playback, asset upload or download, and other features.
-Instead of these experimental features, we recommend using the URL switching feature, a VPN, or a [free trusted SSL certificate](https://letsencrypt.org/) for your domain.
-
-We are not actively developing these features and will not be able to provide support, but welcome contributions to improve them.
-Please discuss any large PRs with our dev team to ensure your time is not wasted.
-
-### Where do I get the mobile app?
-
-Install [Frameleaf from the App Store](https://apps.apple.com/us/app/frameleaf/id6821111014) on iPhone or iPad, or [Frameleaf from Google Play](https://play.google.com/store/apps/details?id=app.frameleaf.android) on Android. Keep the app up to date along with your server.
+Open any photo in the viewer, click the three-dot menu in the upper-right corner, and choose **Set as profile picture**. Scroll to scale the crop until the circular mask is filled, drag to position it, and click **Save**.
 
 ---
 
-## Assets
+## Mobile Applications {#mobile-app}
 
-### Does Frameleaf change the file?
+### Why can't I sign in to the mobile app right after upgrading? {#i-cannot-log-into-the-application-after-an-update-what-can-i-do}
 
-No, Frameleaf does not modify the original files.
-All edited metadata is saved in companion `.xmp` sidecar files and the database.
-However, Frameleaf will delete original files that have been trashed when the trash is emptied in the Frameleaf UI.
+Confirm that the server and mobile client share the same major and minor release version.
 
-### Why do my file names appear as a random string in the file manager?
+If sign-in still fails after matching versions:
 
-When Storage Template is off (default) Frameleaf saves the file names in a random string (also known as random UUIDs) to prevent duplicate file names.
-To retrieve the original file names, you must enable the Storage Template and then run the **Storage organization** job under **Settings → Computers & background work → Background work**.
-It is recommended to read about [Storage Template](/administration/storage-template) before activation.
+- Inspect the mobile client logs for connection or auth errors.
+- Test the same account credentials in the web app to rule out password or proxy issues.
 
-### Can I add my existing photo library?
+### Why does foreground upload pause when I switch away from the app? {#why-does-foreground-backup-stop-when-i-navigate-away-from-the-app-shouldnt-it-transfer-the-job-to-background-backup}
 
-Yes, with an [External Library](/features/libraries.md).
+Foreground uploads and background backups are independent pipelines that do not hand off active transfers to one another.
 
-### What happens to existing files after I choose a new [Storage Template](/administration/storage-template.mdx)?
+Foreground transfers run only while the app is open on screen. Once you switch apps or lock the phone, background scheduling belongs strictly to the operating system, which decides when and for how long background tasks may run according to battery and thermal policies.
 
-Template changes will only apply to _new_ assets. To retroactively apply the template to previously uploaded assets, run the **Storage organization** job (see [Jobs](/administration/jobs-workers/#jobs)) under **Settings → Computers & background work → Background work**.
+### Why are background backups infrequent on iOS? {#why-is-background-backup-on-ios-not-working}
 
-### Why are only photos and not videos being uploaded to Frameleaf?
+iOS schedules background execution using system heuristics outside the app's direct control. To give background backup the best chance of running regularly on iPhone and iPad:
 
-This often happens when using a reverse proxy in front of Frameleaf.
-Make sure to [set your reverse proxy](/administration/reverse-proxy/) to allow large requests.
-Also, check the disk space of your reverse proxy.
-In some cases, proxies cache requests to disk before passing them on, and if disk space runs out, the request fails.
+- Turn on **Background App Refresh** for Frameleaf under `Settings > General > Background App Refresh`.
+- Keep **Low Power Mode** off whenever possible, since it pauses background tasks.
+- Turn off Background App Refresh for unrelated apps that do not need it so Frameleaf faces less scheduler contention.
+- Open Frameleaf periodically so iOS treats it as an active app.
 
-If you are using Cloudflare Tunnel, please know that they set a maximum filesize of 100 MB that cannot be changed.
-At times, files larger than this may work, potentially up to 1 GB. However, the official limit is 100 MB.
-If you are having issues, we recommend switching to a different network deployment.
+### Why do custom TLS certificates, Basic Auth, custom headers, or mTLS break mobile features? {#why-are-features-in-the-mobile-app-not-working-with-a-self-signed-certificate-basic-auth-custom-headers-or-mutual-tls}
 
-### Why are some photos stored in the file system with the wrong date?
+Those advanced transport options are experimental on mobile and frequently interfere with streaming playback, uploads, and downloads.
 
-There are a few different scenarios that can lead to this situation. The solution is to rerun the storage migration job.
-The job is only automatically run once per asset after upload. If metadata extraction originally failed, the jobs were cleared/canceled, etc.,
-the job may not have run automatically the first time.
+For reliable day-to-day access, prefer URL switching, a private VPN, or a publicly trusted TLS certificate from [Let's Encrypt](https://letsencrypt.org/). Contributions improving experimental network modes are welcome, though larger changes should be discussed with maintainers first.
 
-### How can I hide a photo or video from the timeline?
+### Where can I download the official mobile apps? {#where-do-i-get-the-mobile-app}
 
-You can _archive_ them. This will hide the asset from the main timeline and folder view, but it will still show up in searches. All archived assets can be found in the _Archive_ view
+Download Frameleaf for iPhone and iPad on the [App Store](https://apps.apple.com/us/app/frameleaf/id6821111014), or for Android on [Google Play](https://play.google.com/store/apps/details?id=app.frameleaf.android). Keep mobile releases aligned with your server version.
 
-### How can I backup data from Frameleaf?
+---
 
-See [Backup and Restore](/administration/backup-and-restore.md).
+## Media and Storage
 
-### Does Frameleaf support reading existing face tag metadata?
+### Does Frameleaf alter my original photos or videos? {#does-frameleaf-change-the-file}
 
-Yes, it creates new faces and persons from the imported asset metadata.
+No. Original media files are left byte-for-byte intact. Metadata edits (dates, descriptions, ratings, coordinates) are written to companion `.xmp` sidecar files and PostgreSQL.
 
-### Does Frameleaf support the filtering of NSFW images?
+The only destructive file action Frameleaf performs on originals is deleting items permanently once you empty the trash in the UI.
 
-Frameleaf can optionally detect NSFW images and hide privately flagged NSFW assets from library views until the current session is unlocked with the locked-folder PIN. Hiding uses the private NSFW flag, not the visible `nsfw` tag, and album membership is preserved.
+### Why are uploaded filenames random UUIDs on disk? {#why-do-my-file-names-appear-as-a-random-string-in-the-file-manager}
 
-### Why are there so many thumbnail generation jobs?
+When the storage template is disabled (the default), Frameleaf names uploaded files using random UUIDs to prevent collisions.
 
-There are three thumbnail jobs for each asset:
+To organize files using readable directory paths and original names, review the [Storage Template](/administration/storage-template) guide, enable a template, and trigger the **Storage organization** job under **Settings → Computers & background work → Background work**.
 
-- Blurred (thumbhash)
-- Preview (Webp)
-- Thumbnail (Jpeg)
+### Can Frameleaf index an existing folder of photos without copying them? {#can-i-add-my-existing-photo-library}
 
-Also, there are additional jobs for person (face) thumbnails.
+Yes. Mount that directory as an [External Library](/features/libraries.md).
 
-### Why do files from WhatsApp not appear with the correct date?
+### Do storage template changes rename files that were already uploaded? {#what-happens-to-existing-files-after-i-choose-a-new-storage-template}
 
-Files sent on WhatsApp are saved without metadata on the file. Therefore, Frameleaf has no way of knowing the original date of the file when files are uploaded from WhatsApp,
-not the order of arrival on the device.
+Changing the template affects only newly uploaded assets. To reorganize previously uploaded files under the updated pattern, run the **Storage organization** job (documented in [Jobs and Workers](/administration/jobs-workers/#jobs)) from **Settings → Computers & background work → Background work**.
 
-### What happens if an asset exists in more than one account?
+### Why do photos upload cleanly while larger videos fail? {#why-are-only-photos-and-not-videos-being-uploaded-to-frameleaf}
 
-There are no requirements for assets to be unique across users. If multiple users upload the same image, it is processed as if it were a distinct asset, and jobs run and thumbnails are generated accordingly.
+This almost always points to a reverse proxy request-size limit or proxy buffer disk exhaustion.
 
-### Why do HDR videos appear pale in the Frameleaf player but look normal after download?
+- Verify your [reverse proxy configuration](/administration/reverse-proxy/) permits large request bodies.
+- Check available disk space on the host running your reverse proxy if it buffers uploads to disk before forwarding them.
+- If you route traffic through Cloudflare Tunnel, note that Cloudflare enforces a 100 MB request limit that cannot be raised on standard plans; larger videos require a direct connection, VPN, or another tunnel provider.
 
-Frameleaf uses a player with known HDR color display issues. We are experimenting with a different player that provides better color profiles for HDR content for future improvements.
+### Why did some photos end up under the wrong date folder on disk? {#why-are-some-photos-stored-in-the-file-system-with-the-wrong-date}
 
-### Why does Frameleaf transcode my videos to a lower quality?
+The storage template runs automatically once right after ingest. If EXIF extraction initially failed or background queues were cleared before completion, files can remain under a fallback date. Re-running the **Storage organization** job corrects their placement.
 
-Frameleaf always keeps your original files. Alongside that, it generates a transcoded version for compatibility and performance reasons.
+### How can I hide items from the main timeline without deleting them? {#how-can-i-hide-a-photo-or-video-from-the-timeline}
 
-### How can I delete transcoded videos without deleting the original?
+Use **Archive**. Archived assets stay searchable and remain accessible in the **Archive** view, while disappearing from the primary timeline and folder views.
 
-The transcoded version of an asset can be deleted by choosing a rule that makes it unnecessary and then remaking the playback copy for that asset. This can be done for a single asset with **Refresh encoded video** in the asset viewer's menu, or for all assets with **Remake every playback copy**.
+### How do I back up a Frameleaf server? {#how-can-i-backup-data-from-frameleaf}
 
-To change the rule, open **Settings → Editing & playback → Video playback copies** and choose **Which videos get a copy**. When a copy is remade, a video that still needs a copy under the new rule gets its copy overwritten; otherwise the existing copy is deleted.
+Follow the full [Backup and Restore](/administration/backup-and-restore.md) procedure to keep PostgreSQL snapshots and media storage consistent.
+
+### Can Frameleaf import existing face tags from image metadata? {#does-frameleaf-support-reading-existing-face-tag-metadata}
+
+Yes. Embedded face-region metadata is parsed during ingest to populate faces and people records.
+
+### Can Frameleaf detect and hide NSFW images? {#does-frameleaf-support-the-filtering-of-nsfw-images}
+
+Yes. Optional NSFW detection can privately flag matching items and hide them from standard library views until your session is unlocked with your locked-folder PIN. Filtering relies on the private NSFW flag rather than a visible `nsfw` tag, and existing album memberships stay intact.
+
+### Why are multiple thumbnail jobs queued for every single photo? {#why-are-there-so-many-thumbnail-generation-jobs}
+
+Each asset produces three visual derivatives:
+
+- A compact placeholder blur (`thumbhash`)
+- A medium preview (`WebP`)
+- A grid thumbnail (`JPEG`)
+
+Detected faces generate separate person-crop thumbnails as well.
+
+### Why do WhatsApp images show the wrong capture date? {#why-do-files-from-whatsapp-not-appear-with-the-correct-date}
+
+WhatsApp strips EXIF timestamps before saving media, leaving Frameleaf with only the file modification time or upload timestamp rather than the original shutter date.
+
+### What happens if two users upload the exact same photo? {#what-happens-if-an-asset-exists-in-more-than-one-account}
+
+Libraries are isolated per user. Identical files uploaded by different users are stored and processed independently, with separate thumbnails and job pipelines.
+
+### Why do HDR videos look washed out in the browser player but fine when downloaded? {#why-do-hdr-videos-appear-pale-in-the-frameleaf-player-but-look-normal-after-download}
+
+Browser video playback pipelines still have uneven HDR tone-mapping support across platforms. Downloading the original file plays it natively in your OS media player with full color metadata.
+
+### Does video transcoding replace my original video file? {#why-does-frameleaf-transcode-my-videos-to-a-lower-quality}
+
+No. Frameleaf always preserves the original file untouched and stores a separate playback-optimized copy for smooth streaming across browsers and mobile clients.
+
+### How can I remove transcoded copies without touching original videos? {#how-can-i-delete-transcoded-videos-without-deleting-the-original}
+
+Adjust your playback-copy policy under **Settings → Editing & playback → Video playback copies** (**Which videos get a copy**) so the videos you want cleaned up no longer qualify, then regenerate playback copies:
+
+- For a single video, open its viewer menu and select **Refresh encoded video**.
+- For the whole library, run **Remake every playback copy**.
+
+Videos that still qualify have their copies rebuilt; videos that no longer qualify have their existing playback copies removed.
 
 :::note
-For example, if you narrow the rule so that videos are no longer copied because of their resolution, remaking the copy of a video that was only copied for its resolution deletes that copy. Turning playback copies off and remaking every copy deletes all existing copies.
+Turning playback copies off and running **Remake every playback copy** removes all generated playback copies across the library while keeping every original intact.
 :::
 
-### Is it possible to compress images during backup?
+### Can Frameleaf compress photos during backup to save disk space? {#is-it-possible-to-compress-images-during-backup}
 
-No. Our design principle is that the original assets should always be untouched.
+No. Preserving untouched originals is a core Frameleaf guarantee.
 
-### How can I mount a CIFS/Samba volume within Docker?
+### How do I mount a CIFS/SMB share directly in Docker Compose? {#how-can-i-mount-a-cifssamba-volume-within-docker}
 
-If you aren't able to or prefer not to mount Samba on the host (such as Windows environment), you can mount the volume within Docker.
-Below is an example in the `docker-compose.yml`.
-
-Change your username, password, local IP, and share name, and see below where the line `- originals:/usr/src/app/originals`,
-correlates to the section where the volume `originals` was created. You can call this whatever you like, and map it to the docker container as you like.
-For example you could change `originals:` to `Photos:`, and change `- originals:/usr/src/app/originals` to `Photos:/usr/src/app/photos`.
+When host-level SMB mounts are inconvenient (for example on Windows hosts), define a CIFS driver volume directly inside `docker-compose.yml` and attach it to `frameleaf-server`. Adjust the volume name, container target path, credentials, IP address, and share name to fit your network:
 
 ```diff
-...
-services:
-  frameleaf-server:
-...
-    volumes:
-      # Do not edit the next line. If you want to change the media storage location on your system, edit the value of UPLOAD_LOCATION in the .env file
-      - ${UPLOAD_LOCATION}:/data
-      - /etc/localtime:/etc/localtime:ro
-+     - originals:/usr/src/app/originals
-...
-volumes:
-  model-cache:
-+ originals:
-+   driver_opts:
-+     type: cifs
-+     o: 'iocharset=utf8,username=USERNAMEHERE,password=PASSWORDHERE,rw' # change to `ro` if read only desired
-+     device: '//localipaddress/sharename'
+ ...
+ services:
+   frameleaf-server:
+ ...
+     volumes:
+       # Change UPLOAD_LOCATION in .env rather than editing this target path
+       - ${UPLOAD_LOCATION}:/data
+       - /etc/localtime:/etc/localtime:ro
++      - originals:/usr/src/app/originals
+ ...
+ volumes:
+   model-cache:
++  originals:
++    driver_opts:
++      type: cifs
++      o: 'iocharset=utf8,username=USERNAMEHERE,password=PASSWORDHERE,rw' # switch rw to ro for read-only
++      device: '//localipaddress/sharename'
 ```
 
 ---
 
 ## Albums
 
-### Can I keep my existing album structure while importing assets into Frameleaf?
+### Can I preserve folder names as albums when bulk-importing? {#can-i-keep-my-existing-album-structure-while-importing-assets-into-frameleaf}
 
-Yes, by using the [command-line interface](/features/command-line-interface) along with the `--album` flag.
+Yes. Use the [Frameleaf CLI](/features/command-line-interface) with the `--album` option.
 
-### Is there a way to reorder photos within an album?
+### Can I manually drag photos into a custom order inside an album? {#is-there-a-way-to-reorder-photos-within-an-album}
 
-No, not yet.
+Custom manual ordering inside albums is not supported yet.
 
 ---
 
-## External Library
+## External Libraries
 
-### Can I add an external library while keeping the existing album structure?
+### Can Frameleaf build albums automatically from external library folders? {#can-i-add-an-external-library-while-keeping-the-existing-album-structure}
 
-We haven't implemented an official mechanism for creating albums from external libraries, but there are some workarounds from the community to help you achieve that.
+Automatic album creation from external directory trees is not built in yet, though third-party scripts using the Frameleaf API can synchronize folder hierarchies to albums.
 
-### What happens to duplicates in external libraries?
+### How does duplicate detection behave for external libraries? {#what-happens-to-duplicates-in-external-libraries}
 
-Duplicate checking only exists for upload libraries, using the file hash. Furthermore, duplicate checking is not global, but _per library_. Therefore, a situation where the same file appears twice in the timeline is possible, especially for external libraries.
+Checksum-based deduplication runs only on upload libraries and is scoped per library rather than globally. If the same file resides in multiple paths or across an upload library and an external library, it may appear more than once.
 
-### Why are my edits to files not being saved in read-only external libraries?
+### Why can't I edit metadata on read-only external libraries? {#why-are-my-edits-to-files-not-being-saved-in-read-only-external-libraries}
 
-Images in read-write external libraries (the default) can be edited as normal.
-In read-only libraries (`:ro` in the `docker-compose.yml`), Frameleaf is unable to create the `.xmp` sidecar files to store edited file metadata.
-For this reason, the metadata (timestamp, location, description, star rating, etc.) cannot be edited for files in read-only external libraries.
+Metadata changes are stored in `.xmp` sidecar files alongside external media. When an external mount is configured read-only (`:ro`), Frameleaf cannot write those sidecars, so edits to timestamps, ratings, locations, or descriptions are disabled.
 
-### How are deletions of files handled in external libraries?
+### What happens when I delete an item from an external library? {#how-are-deletions-of-files-handled-in-external-libraries}
 
-Frameleaf will attempt to delete original files that have been trashed when the trash is emptied.
-In read-write external libraries (the default), Frameleaf will delete the original file.
-In read-only libraries (`:ro` in the `docker-compose.yml`), files can still be trashed in the UI.
-However, when the trash is emptied, the files will re-appear in the main timeline since Frameleaf is unable to delete the original file.
+Emptying the trash removes the underlying file on read-write mounts. On read-only (`:ro`) mounts, items can be placed in the UI trash, but emptying the trash cannot remove the file on disk, so the next library scan will index it again.
 
 ---
 
 ## Machine Learning
 
-### How does smart search work?
+### How does Smart Search understand text queries? {#how-does-smart-search-work}
 
-Frameleaf uses CLIP models. An ML model converts each image to an "embedding", which is essentially a string of numbers that semantically encodes what is in the image. The same is done for the text that you enter when you do a search, and that text embedding is then compared with those of the images to find similar ones. Smart Search itself does not generate visible tags, labels, or descriptions. If image enrichment is enabled, Frameleaf can run separate ML jobs to generate searchable descriptions and tags. For more information about CLIP and its capabilities, read about it [here](https://openai.com/research/clip).
+Smart Search relies on [CLIP](https://openai.com/research/clip) vision-language models. Images are converted into numerical embedding vectors during background indexing, and search queries are embedded into the same vector space so PostgreSQL (`pgvector`) can rank the closest visual matches. Smart Search itself does not emit visible text labels; if you want generated tags or captions, enable the separate image enrichment pipeline.
 
-### How does facial recognition work?
+### How does facial recognition group people? {#how-does-facial-recognition-work}
 
-See [How Facial Recognition Works](/features/facial-recognition#how-facial-recognition-works) for details.
+Read [How Facial Recognition Works](/features/facial-recognition#detection-pipeline) for a full walkthrough of detection and clustering.
 
-### How can I disable machine learning?
+### How can I disable machine learning? {#how-can-i-disable-machine-learning}
 
 :::info
-Disabling machine learning will result in a poor experience for searching and the 'Explore' page, as these are reliant on it to work as intended.
+Turning off machine learning limits Smart Search and Explore features that depend on embeddings and face clusters.
 :::
 
-Machine learning can be disabled under **Settings → Search & intelligence**, either entirely with the **Search and recognition** switch or per feature. For instance, you can turn off **Visual search** but keep **Faces & identity** on. This means that the machine learning service will only process the enabled jobs.
+Open **Settings → Search & intelligence** and toggle off **Search and recognition**, or disable individual capabilities (for example, turn off **Visual search** while keeping **Faces & identity** active).
 
-However, disabling all jobs will not disable the machine learning service itself. To prevent it from starting up at all in this case, you can comment out the `frameleaf-machine-learning` section of the docker-compose.yml.
+Disabling features in settings stops the server from dispatching ML jobs, though the container remains running unless you also comment out or remove the `frameleaf-machine-learning` service in `docker-compose.yml`.
 
-### I'm getting errors about models being corrupt or failing to download. What do I do?
+### What should I do if ML models fail to download or look corrupted? {#im-getting-errors-about-models-being-corrupt-or-failing-to-download-what-do-i-do}
 
-You can delete the model cache volume, where models are downloaded. This will give the service a clean environment to download the model again. If models are failing to download entirely, you can manually download them from the model source (by default the [Frameleaf organisation on Hugging Face][model-source], or the host set in `MACHINE_LEARNING_MODEL_SOURCE_URL`) and place them in the cache folder.
+Remove and recreate the `model-cache` Docker volume so the service downloads clean model weights on next start. On air-gapped or restricted networks, fetch the weights manually from the [Frameleaf organization on Hugging Face][model-source] (or your custom `MACHINE_LEARNING_MODEL_SOURCE_URL`) and copy them into the model cache directory.
 
-### Can I use a custom CLIP model?
+### Can I load an arbitrary custom CLIP model? {#can-i-use-a-custom-clip-model}
 
-No, this is not supported. Only models listed in [Searching](/features/searching#clip-models) are compatible. Feel free to make a feature request if there's a model not listed here that you think should be added.
+No. Only the models verified and listed under [Searching](/features/searching#choosing-a-clip-or-siglip-model) are supported. Open a feature discussion if there is another model you want evaluated.
 
-### I want to be able to search in other languages besides English. How can I do that?
+### How can I run Smart Search in languages other than English? {#i-want-to-be-able-to-search-in-other-languages-besides-english-how-can-i-do-that}
 
-You can change to a multilingual CLIP model. See [here](/features/searching#clip-models) for instructions.
+Switch to one of the multilingual CLIP models listed on the [Searching](/features/searching#choosing-a-clip-or-siglip-model) page, then re-run Smart Search indexing.
 
-### Does Frameleaf support Facial Recognition for videos?
+### Does facial recognition scan videos? {#does-frameleaf-support-facial-recognition-for-videos}
 
-Frameleaf's machine learning feature operates on the generated thumbnail. If a face is visible in the video's thumbnail it will be picked up by facial recognition.
-Scanning the entire video for faces may be implemented in the future.
+Facial detection currently inspects each video's generated thumbnail frame rather than scanning every frame in the video stream.
 
-### Does Frameleaf have animal recognition?
+### Does Frameleaf recognize pets or animals? {#does-frameleaf-have-animal-recognition}
 
-No.
+Dedicated pet-identity clustering is not implemented yet.
+
 :::tip
-You can use [Smart Search](/features/searching.md) for this to some extent. For example, if you have a Golden Retriever and a Chihuahua, type these words in the smart search and watch the results.
+[Smart Search](/features/searching.md) works well for finding animals by species or breed—try searching for terms like "golden retriever" or "tabby cat".
 :::
 
-### I'm getting a lot of "faces" that aren't faces, what can I do?
+### How do I cut down on false-positive face detections? {#im-getting-a-lot-of-faces-that-arent-faces-what-can-i-do}
 
-In **Settings → Search & intelligence → Faces & identity**, under **Advanced: face model and numbers**, you can increase **Face clarity needed** to 0.8 to help prevent bad thumbnails. Setting it too high (above 0.9) might filter out too many real faces depending on the library used. If you just want to hide specific faces, you can raise **Photos needed before someone appears**
-to increase the bar for what the algorithm considers a "core face" for that person, reducing the chance of bad thumbnails being chosen.
+Go to **Settings → Search & intelligence → Faces & identity** and expand **Advanced: face model and numbers**:
 
-### The frameleaf_model-cache volume takes up a lot of space, what could be the problem?
+- Raise **Face clarity needed** toward `0.8` to filter out blurry or non-face crops (values above `0.9` may hide genuine faces).
+- Increase **Photos needed before someone appears** so one-off false detections do not clutter the People view.
 
-If you installed several models and chose not to use some of them, it might be worth deleting the old models that are in frameleaf_model-cache (`immich_model-cache` on a stack that kept the `immich` project name). To do this you can mount the model cache and remove the undesired models.
+### Why is `frameleaf_model-cache` using so much disk space? {#the-frameleaf_model-cache-volume-takes-up-a-lot-of-space-what-could-be-the-problem}
+
+Switching between multiple CLIP or face-recognition models leaves previously downloaded weights in `frameleaf_model-cache`. You can inspect and prune unused model directories with a temporary container:
 
 <details>
-<summary>Steps</summary>
+<summary>Inspect and clean cached models</summary>
 
 ```bash
 docker run -it --rm -v frameleaf_model-cache:/mnt-models alpine sh
 cd /mnt-models
 ls clip/ facial-recognition/
-# rm -r clip/ABC facial-recognition/DEF # delete unused models
+# Example removal: rm -r clip/<unused-model> facial-recognition/<unused-model>
 ```
 
 </details>
 
 ---
 
-## Performance
+## Performance and Resource Tuning
 
-### Why is Frameleaf slow on low-memory systems like the Raspberry Pi?
+### Why does Frameleaf struggle on low-RAM boards such as a Raspberry Pi? {#why-is-frameleaf-slow-on-low-memory-systems-like-the-raspberry-pi}
 
-Frameleaf optionally uses transcoding and machine learning for several features. However, it can be too heavy to run on a Raspberry Pi. You can [mitigate](/FAQ#can-i-lower-cpu-and-ram-usage) this or host Frameleaf's machine-learning container on a [more powerful system](/guides/remote-machine-learning), or [disable](/FAQ#how-can-i-disable-machine-learning) machine learning entirely.
+Video transcoding and ML inference require substantial CPU and RAM. On constrained devices you can [reduce concurrency and model size](/FAQ#can-i-lower-cpu-and-ram-usage), offload inference to a [remote machine learning host](/guides/remote-machine-learning), or [disable machine learning](/FAQ#how-can-i-disable-machine-learning).
 
-### Can I lower CPU and RAM usage?
+### How can I reduce CPU and memory consumption? {#can-i-lower-cpu-and-ram-usage}
 
-The initial backup is the most intensive due to the number of jobs running. The most CPU-intensive ones are transcoding and machine learning jobs (Smart Search, Face Detection), and to a lesser extent thumbnail generation. Here are some ways to lower their CPU usage:
+Resource usage peaks during initial library ingest, driven primarily by video transcoding, Smart Search, facial detection, and thumbnail generation. To keep load manageable:
 
-- Lower the concurrency for these jobs to 1 under **Settings → Computers & background work → Background work**.
-- Under **Settings → Editing & playback → Video playback copies**, set **Processor cores for video** to a low number like 1 or 2.
-- Under **Settings → Search & intelligence → Faces & identity → Advanced: face model and numbers**, you can change the **Face model** to `buffalo_s` instead of `buffalo_l`. The former is a smaller and faster model, albeit not as good.
-  - For facial recognition on new images to work properly, you must re-run the Face detection job for all images after this.
-- At the container level, you can [set resource constraints](/FAQ#can-i-limit-cpu-and-ram-usage) to lower usage further.
-  - It's recommended to only apply these constraints _after_ taking some of the measures here for best performance.
-- If these changes are not enough, see [above](/FAQ#how-can-i-disable-machine-learning) for instructions on how to disable machine learning.
+- Set job **Concurrency** to `1` under **Settings → Computers & background work → Background work**.
+- Lower **Processor cores for video** to `1` or `2` under **Settings → Editing & playback → Video playback copies**.
+- Switch **Face model** from `buffalo_l` to the lighter `buffalo_s` under **Settings → Search & intelligence → Faces & identity → Advanced: face model and numbers**, then re-run Face Detection for existing photos.
+- Apply [container-level CPU/RAM limits](/FAQ#can-i-limit-cpu-and-ram-usage) only after tuning the in-app concurrency settings above.
+- If the host is still saturated, [disable machine learning](/FAQ#how-can-i-disable-machine-learning) or offload it to another computer.
 
-### Can I limit CPU and RAM usage?
+### How can I cap Docker CPU and RAM limits? {#can-i-limit-cpu-and-ram-usage}
 
-By default, a container has no resource constraints and can use as much of a given resource as the host's kernel scheduler allows. To limit this, you can add the following to the `docker-compose.yml` block of any containers that you want to have limited resources.
+Docker containers can consume all available host resources unless explicitly bounded. Add a `deploy.resources.limits` block to any service in `docker-compose.yml`:
 
 <details>
-<summary>docker-compose.yml</summary>
+<summary>Example resource limit snippet</summary>
 
 ```yaml
 deploy:
   resources:
     limits:
-      # Number of CPU threads
       cpus: '1.00'
-      # Gigabytes of memory
       memory: '1G'
 ```
 
 </details>
-For more details, you can look at the [original docker docs](https://docs.docker.com/config/containers/resource_constraints/) or use this [guide](https://www.baeldung.com/ops/docker-memory-limit).
 
-Note that memory constraints work by terminating the container, so this can introduce instability if set too low.
+Refer to the [Docker resource constraints reference](https://docs.docker.com/config/containers/resource_constraints/) or this [memory limits overview](https://www.baeldung.com/ops/docker-memory-limit) for additional options. Note that hitting a memory limit triggers an OOM kill, so avoid setting `memory` below what your chosen models need.
 
-### How can I boost machine learning speed?
+### How can I speed up machine learning jobs? {#how-can-i-boost-machine-learning-speed}
 
 :::note
-This advice improves throughput, not latency. This is to say that it will make Smart Search jobs process more quickly, but it won't make searching faster.
+Raising job concurrency increases batch processing throughput for indexing queues; it does not decrease single-query search latency.
 :::
 
-You can increase throughput by increasing the job concurrency for machine learning jobs (Smart Search, Face Detection). With higher concurrency, the host will work on more assets in parallel. You can do this under **Settings → Computers & background work → Background work** by increasing **Concurrency** as needed.
+Increase **Concurrency** for Smart Search and Face Detection under **Settings → Computers & background work → Background work** so multiple assets are processed simultaneously.
 
 :::danger
-On a normal machine, 2 or 3 concurrent jobs can probably max the CPU. Storage speed and latency can quickly become the limiting factor beyond this, particularly when using HDDs.
-
-The concurrency can be increased more comfortably with a GPU, but should still not be above 16 in most cases.
-
-Do not exaggerate with the job concurrency because you're probably thoroughly overloading the server.
+On typical CPU-only servers, 2–3 concurrent ML jobs will already saturate the CPU, and spinning-disk I/O often bottlenecks first. GPU-accelerated servers can sustain higher concurrency, though values above `16` rarely improve throughput and can overload the host.
 :::
 
-### My server shows Server Status Offline | Version Unknown. What can I do?
+### Why does the footer say `Server Status Offline | Version Unknown`? {#my-server-shows-server-status-offline--version-unknown-what-can-i-do}
 
-You need to [enable WebSockets](/administration/reverse-proxy/) on your reverse proxy.
+Your reverse proxy is not forwarding WebSocket upgrades. Review the [reverse proxy setup guide](/administration/reverse-proxy/) and enable WebSocket proxying.
 
 ---
 
-## Docker
+## Docker Operations
 
-### How can I see Frameleaf logs?
+### How do I read Frameleaf container logs? {#how-can-i-see-frameleaf-logs}
 
-Frameleaf components are typically deployed using docker. To see logs for deployed docker containers, you can use the [Docker CLI](https://docs.docker.com/engine/reference/commandline/cli/), specifically the `docker logs` command. For examples, see [Docker Help](/guides/docker-help.md).
+Use the [Docker CLI](https://docs.docker.com/engine/reference/commandline/cli/) (`docker logs` or `docker compose logs`). See [Docker Help](/guides/docker-help.md) for common log filtering commands.
 
-### How can I run Frameleaf as a non-root user?
+### How can I run Frameleaf containers as a non-root user? {#how-can-i-run-frameleaf-as-a-non-root-user}
 
-You can change the user in the container by setting the `user` argument in `docker-compose.yml` for each service.
+Use the rootless Compose template ([`docker-compose.rootless.yml`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.rootless.yml)), which sets `user` on each service container.
 
-[Example docker-compose.rootless.yml file](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.rootless.yml)
+<ComposeBuilderNotice query="rootless.enabled=true" />
 
-<ComposeBuilder query="rootless.enabled=true" />
-
-The non-root user/group needs read/write access to the volume mounts, including `UPLOAD_LOCATION` and `/cache` for machine-learning.
-
-Before the first `docker compose up`, create the rootless file's `./studio-worker` and `./ml-model-cache` folders, plus the media and database folders set by `UPLOAD_LOCATION` and `DB_DATA_LOCATION` in `.env`, and give them to that user. Otherwise Docker creates them owned by root, and the server and database cannot write to them, the Studio render worker cannot enrol and models cannot be cached. With the default `.env` (replace `./library` and `./postgres19` if you changed those values):
+Ensure the chosen UID/GID owns every mounted host folder (`UPLOAD_LOCATION`, `DB_DATA_LOCATION`, `./studio-worker`, and `./ml-model-cache`). Create and `chown` those directories _before_ the first `docker compose up` so Docker does not auto-create them as `root`:
 
 ```sh
 mkdir -p ./studio-worker ./ml-model-cache ./library ./postgres19
 sudo chown 1000:1000 ./studio-worker ./ml-model-cache ./library ./postgres19
 ```
 
-:::note Docker Compose Volumes
-The Docker Compose top level volume element does not support non-root access, all of the above volumes must be local volume mounts.
+:::note Named volumes vs. host mounts
+Top-level named Docker volumes default to root ownership; rootless deployments must use host bind mounts owned by the non-root UID/GID.
 :::
 
-For a further hardened system, you can add the following block to every container.
+To harden containers further, add privilege restrictions to each service definition:
 
 <details>
-<summary>docker-compose.yml</summary>
+<summary>Hardening snippet for docker-compose.yml</summary>
 
 ```yaml
 security_opt:
-  # Prevent escalation of privileges after the container is started
   - no-new-privileges:true
 cap_drop:
-  # Prevent access to raw network traffic
   - NET_RAW
 ```
 
 </details>
 
-### How can I purge data from Frameleaf?
+### How do I completely wipe and reset a Frameleaf installation? {#how-can-i-purge-data-from-frameleaf}
 
-Data for Frameleaf comes in two forms:
+Frameleaf persists state in two locations:
 
-1. **Metadata** stored in a Postgres database, stored in the `DB_DATA_LOCATION` folder (previously `pg_data` Docker volume).
-2. **Files** (originals, thumbs, profile, etc.), stored in the `UPLOAD_LOCATION` folder. Include external-library media roots in your backup as well; see [what to preserve](/administration/backup-and-restore#what-to-preserve).
+1. **PostgreSQL data** inside `DB_DATA_LOCATION` (accounts, settings, index metadata).
+2. **Media files** inside `UPLOAD_LOCATION` (originals, thumbnails, profiles). External library folders live outside `UPLOAD_LOCATION`; see [what to preserve](/administration/backup-and-restore#what-to-preserve) before wiping anything.
 
 :::warning
-This will destroy your database and reset your instance, meaning that you start from scratch.
+The steps below irreversibly destroy your database and uploaded media. Back up anything you want to keep first.
 :::
 
-```bash title="Remove Frameleaf (containers and volumes)"
+```bash title="Stop and delete containers and named volumes"
 docker compose down -v
 ```
 
-After removing the containers and volumes, there are a few directories that need to be deleted to reset Frameleaf to a new installation. Once they are deleted, Frameleaf can be started back up and will be a fresh installation.
+Then delete the `DB_DATA_LOCATION` and `UPLOAD_LOCATION` host directories before starting a clean stack.
 
-- `DB_DATA_LOCATION` contains the database, media info, and settings.
-- `UPLOAD_LOCATION` contains all the media uploaded to Frameleaf.
-
-:::note Portainer
-If you use portainer, bring down the stack in portainer. Go into the volumes section  
-and remove all the volumes related to Frameleaf, then restart the stack.
+:::note Portainer users
+Remove the stack from Portainer, delete the associated Frameleaf volumes under **Volumes**, clear the host bind directories, and redeploy.
 :::
 
-### Why does the machine learning service report workers crashing?
+### Why do machine learning logs mention worker crashes or exits? {#why-does-the-machine-learning-service-report-workers-crashing}
 
 :::note
-If the error says the worker is exiting, then this is normal. This is a feature intended to reduce RAM consumption when the service isn't being used.
+Messages stating that a worker is _exiting_ cleanly after idle time are expected—Frameleaf unloads idle ML workers to reclaim RAM.
 :::
 
-There are a few reasons why this can happen.
+Unexpected crashes indicate a host-level issue:
 
-If the error mentions SIGKILL or error code 137, it most likely means the service is running out of memory.
-Consider either increasing the server's RAM or moving the service to a server with more RAM.
+- **`SIGKILL` / exit code `137`**: The container ran out of memory. Allocate more RAM or offload ML to a larger machine.
+- **`SIGILL` / exit code `132`**: The host CPU lacks an instruction set required by the runtime.
 
-If it mentions SIGILL (note the lack of a K) or error code 132, it most likely means your server's CPU is incompatible with Frameleaf.
+---
 
-## Database
+## PostgreSQL Database
 
-### Why am I getting database ownership errors?
+### Why does PostgreSQL report data directory ownership errors on startup? {#why-am-i-getting-database-ownership-errors}
 
-If you get database errors such as `FATAL:  data directory "/var/lib/postgresql/19/docker" has wrong ownership` upon database startup, this is likely due to an issue with your filesystem.
-NTFS and ex/FAT/32 filesystems are not supported. See [here](/install/requirements#special-requirements-for-windows-users) for more details.
+Errors like `FATAL: data directory "/var/lib/postgresql/19/docker" has wrong ownership` happen when `DB_DATA_LOCATION` points to an unsupported filesystem such as NTFS, exFAT, or FAT32. Review [Windows storage requirements](/install/requirements#windows-and-wsl-2-database-volume-note).
 
-### How can I verify the integrity of my database?
+### How can I check PostgreSQL for data corruption? {#how-can-i-verify-the-integrity-of-my-database}
 
-Database checksums are enabled by default for new installations. You can check if they are enabled by running the following command.
-A result of `on` means that checksums are enabled.
+Fresh Frameleaf PostgreSQL 19 deployments enable data checksums automatically. Confirm they are active (`on`):
 
 <details>
-<summary>Check if checksums are enabled</summary>
+<summary>Verify data checksums are enabled</summary>
 
 ```bash
 docker exec -it frameleaf_postgres psql --dbname=postgres --username=<DB_USERNAME> --command="show data_checksums"
@@ -465,10 +429,10 @@ docker exec -it frameleaf_postgres psql --dbname=postgres --username=<DB_USERNAM
 
 </details>
 
-If checksums are enabled, you can check the status of the database with the following command. A normal result is all `0`s.
+Query `pg_stat_database` to check for recorded checksum failures (healthy databases report `0`):
 
 <details>
-<summary>Check for database corruption</summary>
+<summary>Inspect checksum failure counters</summary>
 
 ```bash
 docker exec -it frameleaf_postgres psql --dbname=postgres --username=<DB_USERNAME> --command="SELECT datname, checksum_failures, checksum_last_failure FROM pg_stat_database WHERE datname IS NOT NULL"
@@ -483,15 +447,16 @@ docker exec -it frameleaf_postgres psql --dbname=postgres --username=<DB_USERNAM
 
 </details>
 
-You can also scan the Postgres database file structure for errors:
+You can also perform an online structural verification with `pg_amcheck`:
 
 <details>
-<summary>Scan for file structure errors</summary>
+<summary>Run pg_amcheck across all relations</summary>
+
 ```bash
 docker exec -it frameleaf_postgres pg_amcheck --username=<DB_USERNAME> --heapallindexed --parent-check --rootdescend --progress --all --install-missing
 ```
 
-A normal result will end something like this and return with an exit code of `0`:
+A clean scan finishes with exit code `0` and progress output reaching `100%`:
 
 ```bash
 7470/8832 relations (84%), 730829/734735 pages (99%)
@@ -501,29 +466,24 @@ A normal result will end something like this and return with an exit code of `0`
 
 </details>
 
-If corruption is detected, you should immediately make a backup before performing any other work in the database.
-To do so, you may need to set the `zero_damaged_pages=on` flag for the database server to allow `pg_dumpall` to succeed.
-After taking a backup, the recommended next step is to restore the database from a healthy backup before corruption was detected.
-The damaged database dump can be used to manually recover any changes made since the last backup, if needed.
+If corruption appears, take an immediate dump (setting `zero_damaged_pages=on` if required for `pg_dumpall` to complete), then restore from the most recent healthy backup and use the damaged dump only to recover recent changes manually. Typical causes include unclean power loss, network-mounted database directories, or failing flash/disk media.
 
-The causes of possible corruption are many, but can include unexpected poweroffs or unmounts, use of a network share for Postgres data, or a poor storage medium such an SD card or failing HDD/SSD.
+### Should I manually upgrade PostgreSQL to a newer major release? {#should-i-upgrade-the-database-to-a-newer-major-version}
 
-### Should I upgrade the database to a newer major version?
+Stay on the PostgreSQL image version shipped in Frameleaf's official `docker-compose.yml` unless you have a specific reason to upgrade. Major PostgreSQL upgrades require an explicit migration process rather than simply bumping the image tag; see the [PostgreSQL upgrade guide](https://www.postgresql.org/docs/current/upgrading.html).
 
-We recommend using the same version of PostgreSQL as in our default docker-compose.yml, however newer versions are also supported. Do note that the major upgrade process is not as simple as just changing the version of the container image. See [the PostgreSQL documentation](https://www.postgresql.org/docs/current/upgrading.html) for more detail.
+---
 
-## Other
+## Project & Support
 
-### Will Frameleaf save me money?
+### Is self-hosting Frameleaf cheaper than cloud photo services? {#will-frameleaf-save-me-money}
 
-Probably not. At first glance, it seems like it might: compared to cloud-hosted commercial services, there are no monthly fees to run Frameleaf on your own server, and a supporter key is optional. However, there are many other costs like hardware, storage for backups, and your own time. There are many good reasons for self-hosting, but saving money is rarely one of them.
+Not necessarily. Running Frameleaf on your own hardware eliminates recurring cloud storage subscriptions, and supporter keys are optional, but you still invest in drives, redundant backups, electricity, and maintenance time. Most people self-host for privacy, longevity, and control rather than pure cost savings.
 
-### I really want a particular feature. Can I sponsor development of it?
+### Can I sponsor or place a bounty on a specific feature? {#i-really-want-a-particular-feature-can-i-sponsor-development-of-it}
 
-No, we have no feature sponsorship scheme. Frameleaf is funded by the people who use it: you can [support Frameleaf](/overview/support-the-project#supporter-key) with a supporter key. We do not sell development priorities.
+No. Frameleaf does not accept paid roadmap slots or issue bounties—you can read why bounties tend to hurt open-source maintainability in [this Zig article](https://ziglang.org/news/bounties-damage-open-source-projects/).
 
-A common alternative suggestion is to offer bounties that can be collected by anyone who submits a pull request, but we don't want those either; the Zig project has [explained the reason well](https://ziglang.org/news/bounties-damage-open-source-projects/).
-
-If you really want to pay someone to build a feature you like, you're welcome to hire somebody directly and pay them for their time, but please note that we provide no guarantee that we'll merge the resulting work so we recommend that you check in with us first.
+If you want to back ongoing development, purchase an optional [supporter key](/overview/support-the-project#supporter-key). If you hire an engineer to build a custom contribution, discuss the design with maintainers before investing significant time, since merging cannot be guaranteed in advance.
 
 [model-source]: https://huggingface.co/frameleaf

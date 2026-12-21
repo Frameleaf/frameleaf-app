@@ -35,6 +35,32 @@ import type { HeaderButtonActionItem } from '$lib/types';
 import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
+const EMAIL_UNAVAILABLE_MESSAGE = 'Email is not available';
+const USERNAME_UNAVAILABLE_MESSAGE = 'Username is not available';
+const PASSWORD_CHARSET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ,.-{}+!#$%/()=?';
+const DEFAULT_PASSWORD_LENGTH = 16;
+
+interface CreateUserAdminCallbacks {
+  onEmailTaken?: () => void;
+  onUsernameTaken?: () => void;
+  onFailed?: (reason?: string) => void;
+}
+
+const computeScheduledRemovalDate = (deletedAt: string): Date =>
+  DateTime.fromISO(deletedAt).plus({ days: serverConfigManager.value.userDeleteDelay }).toJSDate();
+
+const generateTemporaryPassword = (length = DEFAULT_PASSWORD_LENGTH): string => {
+  const sample = new Uint32Array(1);
+  let output = '';
+
+  for (let index = 0; index < length; index += 1) {
+    const unitFraction = crypto.getRandomValues(sample)[0] / 2 ** 32;
+    output += PASSWORD_CHARSET[Math.floor(unitFraction * PASSWORD_CHARSET.length)];
+  }
+
+  return output;
+};
+
 export const getUserAdminsActions = ($t: MessageFormatter) => {
   const Create: ActionItem = {
     title: $t('create_user'),
@@ -47,6 +73,8 @@ export const getUserAdminsActions = ($t: MessageFormatter) => {
 };
 
 export const getUserAdminActions = ($t: MessageFormatter, user: UserAdminResponseDto) => {
+  const isDifferentUser = () => authManager.user.id !== user.id;
+
   const Detail: ActionItem = {
     icon: mdiInformationOutline,
     title: $t('details'),
@@ -56,7 +84,6 @@ export const getUserAdminActions = ($t: MessageFormatter, user: UserAdminRespons
   const Update: ActionItem = {
     icon: mdiPencilOutline,
     title: $t('edit'),
-    // As the detail header's Edit account: only an active account can be edited.
     $if: () => accountLifecycle(user) === 'active',
     onAction: () => goto(Route.editUser(user)),
   };
@@ -65,33 +92,29 @@ export const getUserAdminActions = ($t: MessageFormatter, user: UserAdminRespons
     icon: mdiTrashCanOutline,
     title: $t('delete'),
     color: 'danger',
-    $if: () => authManager.user.id !== user.id && !user.deletedAt,
+    $if: () => isDifferentUser() && !user.deletedAt,
     onAction: () => modalManager.show(AccountDeleteDialog, { user }),
     shortcuts: { key: 'Backspace' },
     shortcutOptions: { ignoreInputFields: true },
   };
-
-  const getDeleteDate = (deletedAt: string): Date =>
-    DateTime.fromISO(deletedAt).plus({ days: serverConfigManager.value.userDeleteDelay }).toJSDate();
 
   const Restore: HeaderButtonActionItem = {
     icon: mdiDeleteRestore,
     title: $t('restore'),
     color: 'primary',
     data: {
-      // an account nobody removed has no date to name
       title: user.deletedAt
-        ? $t('admin.user_restore_scheduled_removal', { values: { date: getDeleteDate(user.deletedAt) } })
+        ? $t('admin.user_restore_scheduled_removal', { values: { date: computeScheduledRemovalDate(user.deletedAt) } })
         : undefined,
     },
-    $if: () => !!user.deletedAt && user.status === UserStatus.Deleted,
+    $if: () => Boolean(user.deletedAt) && user.status === UserStatus.Deleted,
     onAction: () => modalManager.show(AccountRestoreDialog, { user }),
   };
 
   const ResetPassword: ActionItem = {
     icon: mdiLockReset,
     title: $t('reset_password'),
-    $if: () => authManager.user.id !== user.id,
+    $if: isDifferentUser,
     onAction: () => modalManager.show(AccountPasswordResetDialog, { user }),
   };
 
@@ -104,49 +127,54 @@ export const getUserAdminActions = ($t: MessageFormatter, user: UserAdminRespons
   return { Detail, Update, Delete, Restore, ResetPassword, ResetPinCode };
 };
 
-/** The server's answer when the email or username belongs to another account (`BaseService.createUser`). */
-const isEmailTaken = (error: unknown) => getServerErrorMessage(error) === 'Email is not available';
-const isUsernameTaken = (error: unknown) => getServerErrorMessage(error) === 'Username is not available';
-
-/** `onEmailTaken` / `onUsernameTaken` let a form say it on the field instead of in a toast. */
+/** Create a user account with optional field-level conflict handlers for email or username collisions. */
 export const handleCreateUserAdmin = async (
   dto: UserAdminCreateDto,
-  options?: { onEmailTaken?: () => void; onUsernameTaken?: () => void; onFailed?: (reason?: string) => void },
-) => {
+  options?: CreateUserAdminCallbacks,
+): Promise<UserAdminResponseDto | undefined> => {
   const $t = await getFormatter();
 
   try {
-    const response = await createUserAdmin({ userAdminCreateDto: dto });
-    eventManager.emit('UserAdminCreate', response);
-    toastManager.primary($t('frameleaf_userpage_added', { values: { name: response.name } }));
-    return response;
+    const created = await createUserAdmin({ userAdminCreateDto: dto });
+    eventManager.emit('UserAdminCreate', created);
+    toastManager.primary($t('frameleaf_userpage_added', { values: { name: created.name } }));
+    return created;
   } catch (error) {
-    if (isEmailTaken(error)) {
+    const reason = getServerErrorMessage(error);
+
+    if (reason === EMAIL_UNAVAILABLE_MESSAGE) {
       if (options?.onEmailTaken) {
         options.onEmailTaken();
       } else {
         handleError(error, $t('frameleaf_userpage_email_taken'));
       }
-    } else if (isUsernameTaken(error)) {
+      return undefined;
+    }
+
+    if (reason === USERNAME_UNAVAILABLE_MESSAGE) {
       if (options?.onUsernameTaken) {
         options.onUsernameTaken();
       } else {
         handleError(error, $t('frameleaf_userpage_username_taken', { values: { name: dto.username ?? '' } }));
       }
-    } else if (options?.onFailed) {
-      options.onFailed(getServerErrorMessage(error));
-    } else {
-      handleError(error, $t('errors.unable_to_create_user'));
+      return undefined;
     }
+
+    if (options?.onFailed) {
+      options.onFailed(reason);
+      return undefined;
+    }
+
+    handleError(error, $t('errors.unable_to_create_user'));
   }
 };
 
-export const handleUpdateUserAdmin = async (user: UserAdminResponseDto, dto: UserAdminUpdateDto) => {
+export const handleUpdateUserAdmin = async (user: UserAdminResponseDto, dto: UserAdminUpdateDto): Promise<boolean> => {
   const $t = await getFormatter();
 
   try {
-    const response = await updateUserAdmin({ id: user.id, userAdminUpdateDto: dto });
-    eventManager.emit('UserAdminUpdate', response);
+    const updated = await updateUserAdmin({ id: user.id, userAdminUpdateDto: dto });
+    eventManager.emit('UserAdminUpdate', updated);
     toastManager.primary();
     return true;
   } catch (error) {
@@ -155,12 +183,15 @@ export const handleUpdateUserAdmin = async (user: UserAdminResponseDto, dto: Use
   }
 };
 
-export const handleDeleteUserAdmin = async (user: UserAdminResponseDto, dto: UserAdminDeleteDto) => {
+export const handleDeleteUserAdmin = async (
+  user: UserAdminResponseDto,
+  dto: UserAdminDeleteDto,
+): Promise<boolean | undefined> => {
   const $t = await getFormatter();
 
   try {
-    const result = await deleteUserAdmin({ id: user.id, userAdminDeleteDto: dto });
-    eventManager.emit('UserAdminDelete', result);
+    const deleted = await deleteUserAdmin({ id: user.id, userAdminDeleteDto: dto });
+    eventManager.emit('UserAdminDelete', deleted);
     toastManager.primary();
     return true;
   } catch (error) {
@@ -168,12 +199,12 @@ export const handleDeleteUserAdmin = async (user: UserAdminResponseDto, dto: Use
   }
 };
 
-export const handleRestoreUserAdmin = async (user: UserAdminResponseDto) => {
+export const handleRestoreUserAdmin = async (user: UserAdminResponseDto): Promise<boolean> => {
   const $t = await getFormatter();
 
   try {
-    const response = await restoreUserAdmin({ id: user.id });
-    eventManager.emit('UserAdminRestore', response);
+    const restored = await restoreUserAdmin({ id: user.id });
+    eventManager.emit('UserAdminRestore', restored);
     toastManager.primary();
     return true;
   } catch (error) {
@@ -182,40 +213,22 @@ export const handleRestoreUserAdmin = async (user: UserAdminResponseDto) => {
   }
 };
 
-// TODO move password reset server-side
-const generatePassword = (length: number = 16) => {
-  let generatedPassword = '';
-
-  const characterSet = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ,.-{}+!#$%/()=?';
-  const random = new Uint32Array(1);
-
-  for (let i = 0; i < length; i++) {
-    let randomNumber = crypto.getRandomValues(random)[0];
-    randomNumber /= 2 ** 32;
-    randomNumber = Math.floor(randomNumber * characterSet.length);
-
-    generatedPassword += characterSet[randomNumber];
-  }
-
-  return generatedPassword;
-};
-
 /**
- * FL-76: the reset itself, without any UI of its own. There is no server-side password reset
- * endpoint, so a password is generated here and sent through the admin update endpoint with
- * `shouldChangePassword`, which hashes it and forces a change at the next sign-in. The plain
- * value is returned to the caller so `AccountPasswordResetDialog` can show it once; it is
- * never stored, logged or emitted on an event.
+ * Generate a one-time temporary password, apply it with forced password rotation,
+ * and return the plaintext value to the caller for single-view display.
  */
 export const handleResetPasswordUserAdmin = async (user: UserAdminResponseDto): Promise<string | undefined> => {
   const $t = await getFormatter();
 
   try {
-    const dto = { password: generatePassword(), shouldChangePassword: true };
-    const response = await updateUserAdmin({ id: user.id, userAdminUpdateDto: dto });
-    eventManager.emit('UserAdminUpdate', response);
+    const password = generateTemporaryPassword();
+    const updated = await updateUserAdmin({
+      id: user.id,
+      userAdminUpdateDto: { password, shouldChangePassword: true },
+    });
+    eventManager.emit('UserAdminUpdate', updated);
     toastManager.primary();
-    return dto.password;
+    return password;
   } catch (error) {
     handleError(error, $t('errors.unable_to_reset_password'));
   }

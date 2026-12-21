@@ -74,10 +74,14 @@ import { UUIDParamDto } from 'src/validation.js';
 @Controller(RouteKey.Asset)
 export class AssetController {
   constructor(
-    private service: AssetService,
-    private imageEnrichmentService: ImageEnrichmentService,
-    private mediaHealthService: MediaHealthService,
+    private readonly assetService: AssetService,
+    private readonly imageEnrichmentService: ImageEnrichmentService,
+    private readonly mediaHealthService: MediaHealthService,
   ) {}
+
+  // =========================================================================
+  // Collection Queries, Statistics & Batch Operations
+  // =========================================================================
 
   @Get('statistics')
   @Authenticated({ permission: Permission.AssetStatistics })
@@ -86,8 +90,71 @@ export class AssetController {
     description: 'Retrieve various statistics about the assets owned by the authenticated user.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getAssetStatistics(@Auth() auth: AuthDto, @Query() dto: AssetStatsDto): Promise<AssetStatsResponseDto> {
-    return this.service.getStatistics(auth, dto);
+  getAssetStatistics(@Auth() auth: AuthDto, @Query() filter: AssetStatsDto): Promise<AssetStatsResponseDto> {
+    return this.assetService.getStatistics(auth, filter);
+  }
+
+  @Get('lost-originals')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'List the photos the server lost',
+    description:
+      "Lists the caller's own photos and videos whose original file the server cannot find anywhere, so a phone can look for them and send them back. Empty while asking phones is switched off.",
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  getLostOriginals(@Auth() auth: AuthDto, @Query() query: LostOriginalsQueryDto): Promise<LostOriginalsResponseDto> {
+    return this.mediaHealthService.listLostOriginals(auth, query);
+  }
+
+  @Post('lost-originals/checked')
+  @Authenticated({ permission: Permission.AssetUpload })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Report lost photos a phone does not have',
+    description:
+      "Says which of the caller's lost originals this phone looked for and does not have. Anything that is not one of the caller's open lost originals is ignored.",
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  reportLostOriginalsChecked(@Auth() auth: AuthDto, @Body() payload: LostOriginalsCheckedDto): Promise<void> {
+    return this.mediaHealthService.recordPhoneChecked(auth, payload);
+  }
+
+  @Get('processing-failures')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({ summary: 'List asset processing failures', history: new HistoryBuilder().added('v3').alpha('v3') })
+  getProcessingFailures(
+    @Auth() auth: AuthDto,
+    @Query() query: ProcessingFailureQueryDto,
+  ): Promise<ProcessingFailureResponseDto[]> {
+    return this.assetService.getProcessingFailures(auth, query);
+  }
+
+  @Post('processing-failures/retry')
+  @Authenticated({ permission: Permission.AssetUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({ summary: 'Retry asset processing failures', history: new HistoryBuilder().added('v3').alpha('v3') })
+  retryProcessingFailures(@Auth() auth: AuthDto, @Body() payload: ProcessingFailureActionDto): Promise<void> {
+    return this.assetService.retryProcessingFailures(auth, payload);
+  }
+
+  @Post('processing-failures/dismiss')
+  @Authenticated({ permission: Permission.AssetUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({ summary: 'Dismiss asset processing failures', history: new HistoryBuilder().added('v3').alpha('v3') })
+  dismissProcessingFailures(@Auth() auth: AuthDto, @Body() payload: ProcessingFailureActionDto): Promise<void> {
+    return this.assetService.dismissProcessingFailures(auth, payload);
+  }
+
+  @Get('favorites/shared')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Favorites shared with you',
+    description:
+      'Your own hearts on items someone else owns, grouped by the shared space or album you see them through. Not available through a shared link.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getSharedFavorites(@Auth() auth: AuthDto): Promise<SharedFavoritesResponseDto> {
+    return this.assetService.getSharedFavorites(auth);
   }
 
   @Post('jobs')
@@ -98,8 +165,8 @@ export class AssetController {
     description: 'Run a specific job on a set of assets.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  runAssetJobs(@Auth() auth: AuthDto, @Body() dto: AssetJobsDto): Promise<void> {
-    return this.service.run(auth, dto);
+  runAssetJobs(@Auth() auth: AuthDto, @Body() payload: AssetJobsDto): Promise<void> {
+    return this.assetService.run(auth, payload);
   }
 
   @Post('copy-to-library')
@@ -113,9 +180,48 @@ export class AssetController {
   })
   copyAssetsToLibrary(
     @Auth() auth: AuthDto,
-    @Body() dto: AssetCopyToLibraryDto,
+    @Body() payload: AssetCopyToLibraryDto,
   ): Promise<AssetCopyToLibraryResponseDto> {
-    return this.service.copyToLibrary(auth, dto);
+    return this.assetService.copyToLibrary(auth, payload);
+  }
+
+  @Post('info')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Retrieve several assets',
+    description:
+      'Retrieve detailed information about up to 200 assets in one request, each exactly as the single-asset read returns it and with the same access check. Assets the caller may not read, or that do not exist, are left out instead of failing the request.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAssetsInfo(@Auth() auth: AuthDto, @Body() payload: AssetInfoBatchDto): Promise<AssetInfoBatchResponseDto> {
+    return this.assetService.getMany(auth, payload);
+  }
+
+  @Post('lock')
+  @Authenticated({ permission: Permission.AssetUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Lock assets',
+    description:
+      'Locks assets: they keep their albums and organization, are hidden from every view except the Locked view of their owner in a PIN-unlocked session, and stacks and live photos lock as a whole.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  lockAssets(@Auth() auth: AuthDto, @Body() payload: BulkIdsDto): Promise<void> {
+    return this.assetService.lock(auth, payload);
+  }
+
+  @Post('unlock')
+  @Authenticated({ permission: Permission.AssetUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Unlock assets',
+    description:
+      'Unlocks assets the caller owns, whatever locked them, returning each exactly where it was. Requires a PIN-unlocked session.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  unlockAssets(@Auth() auth: AuthDto, @Body() payload: BulkIdsDto): Promise<void> {
+    return this.imageEnrichmentService.unlockAssets(auth, payload);
   }
 
   @Put()
@@ -130,16 +236,16 @@ export class AssetController {
       .stable('v2')
       .deprecated('v3', { replacementId: 'updateAssets' }),
   })
-  updateAssets(@Auth() auth: AuthDto, @Body() dto: AssetBulkUpdateDto): Promise<void> {
-    return this.service.updateAll(auth, dto);
+  updateAssets(@Auth() auth: AuthDto, @Body() payload: AssetBulkUpdateDto): Promise<void> {
+    return this.assetService.updateAll(auth, payload);
   }
 
   @Patch()
   @ApiExcludeEndpoint()
   @Authenticated({ permission: Permission.AssetUpdate })
   @HttpCode(HttpStatus.NO_CONTENT)
-  updateAssetsV3(@Auth() auth: AuthDto, @Body() dto: AssetBulkUpdateDto): Promise<void> {
-    return this.service.updateAll(auth, dto);
+  updateAssetsV3(@Auth() auth: AuthDto, @Body() payload: AssetBulkUpdateDto): Promise<void> {
+    return this.assetService.updateAll(auth, payload);
   }
 
   @Delete()
@@ -158,154 +264,14 @@ export class AssetController {
   @ApiResponse({ status: 204, description: 'Every other delete, `force` and `libraryScope: design` included' })
   async deleteAssets(
     @Auth() auth: AuthDto,
-    @Body() dto: AssetBulkDeleteDto,
-    @Res({ passthrough: true }) res: Response,
+    @Body() payload: AssetBulkDeleteDto,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<AssetBulkDeleteResponseDto | void> {
-    const result = await this.service.deleteAll(auth, dto);
-    if (result) res.status(HttpStatus.OK);
-    return result;
-  }
-
-  @Post('lock')
-  @Authenticated({ permission: Permission.AssetUpdate })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({
-    summary: 'Lock assets',
-    description:
-      'Locks assets: they keep their albums and organization, are hidden from every view except the Locked view of their owner in a PIN-unlocked session, and stacks and live photos lock as a whole.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  lockAssets(@Auth() auth: AuthDto, @Body() dto: BulkIdsDto): Promise<void> {
-    return this.service.lock(auth, dto);
-  }
-
-  @Post('unlock')
-  @Authenticated({ permission: Permission.AssetUpdate })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({
-    summary: 'Unlock assets',
-    description:
-      'Unlocks assets the caller owns, whatever locked them, returning each exactly where it was. Requires a PIN-unlocked session.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  unlockAssets(@Auth() auth: AuthDto, @Body() dto: BulkIdsDto): Promise<void> {
-    return this.imageEnrichmentService.unlockAssets(auth, dto);
-  }
-
-  @Post('info')
-  @Authenticated({ permission: Permission.AssetRead })
-  @HttpCode(HttpStatus.OK)
-  @Endpoint({
-    summary: 'Retrieve several assets',
-    description:
-      'Retrieve detailed information about up to 200 assets in one request, each exactly as the single-asset read returns it and with the same access check. Assets the caller may not read, or that do not exist, are left out instead of failing the request.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  getAssetsInfo(@Auth() auth: AuthDto, @Body() dto: AssetInfoBatchDto): Promise<AssetInfoBatchResponseDto> {
-    return this.service.getMany(auth, dto);
-  }
-
-  @Get('lost-originals')
-  @Authenticated({ permission: Permission.AssetRead })
-  @Endpoint({
-    summary: 'List the photos the server lost',
-    description:
-      "Lists the caller's own photos and videos whose original file the server cannot find anywhere, so a phone can look for them and send them back. Empty while asking phones is switched off.",
-    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
-  })
-  getLostOriginals(@Auth() auth: AuthDto, @Query() dto: LostOriginalsQueryDto): Promise<LostOriginalsResponseDto> {
-    return this.mediaHealthService.listLostOriginals(auth, dto);
-  }
-
-  @Post('lost-originals/checked')
-  @Authenticated({ permission: Permission.AssetUpload })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({
-    summary: 'Report lost photos a phone does not have',
-    description:
-      "Says which of the caller's lost originals this phone looked for and does not have. Anything that is not one of the caller's open lost originals is ignored.",
-    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
-  })
-  reportLostOriginalsChecked(@Auth() auth: AuthDto, @Body() dto: LostOriginalsCheckedDto): Promise<void> {
-    return this.mediaHealthService.recordPhoneChecked(auth, dto);
-  }
-
-  @Get('processing-failures')
-  @Authenticated({ permission: Permission.AssetRead })
-  @Endpoint({ summary: 'List asset processing failures', history: new HistoryBuilder().added('v3').alpha('v3') })
-  getProcessingFailures(
-    @Auth() auth: AuthDto,
-    @Query() query: ProcessingFailureQueryDto,
-  ): Promise<ProcessingFailureResponseDto[]> {
-    return this.service.getProcessingFailures(auth, query);
-  }
-
-  @Post('processing-failures/retry')
-  @Authenticated({ permission: Permission.AssetUpdate })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({ summary: 'Retry asset processing failures', history: new HistoryBuilder().added('v3').alpha('v3') })
-  retryProcessingFailures(@Auth() auth: AuthDto, @Body() dto: ProcessingFailureActionDto): Promise<void> {
-    return this.service.retryProcessingFailures(auth, dto);
-  }
-
-  @Post('processing-failures/dismiss')
-  @Authenticated({ permission: Permission.AssetUpdate })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({ summary: 'Dismiss asset processing failures', history: new HistoryBuilder().added('v3').alpha('v3') })
-  dismissProcessingFailures(@Auth() auth: AuthDto, @Body() dto: ProcessingFailureActionDto): Promise<void> {
-    return this.service.dismissProcessingFailures(auth, dto);
-  }
-
-  @Get('favorites/shared')
-  @Authenticated({ permission: Permission.AssetRead })
-  @Endpoint({
-    summary: 'Favorites shared with you',
-    description:
-      'Your own hearts on items someone else owns, grouped by the shared space or album you see them through. Not available through a shared link.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  getSharedFavorites(@Auth() auth: AuthDto): Promise<SharedFavoritesResponseDto> {
-    return this.service.getSharedFavorites(auth);
-  }
-
-  @Get(':id')
-  @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
-  @Endpoint({
-    summary: 'Retrieve an asset',
-    description: 'Retrieve detailed information about a specific asset.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  getAssetInfo(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetResponseDto> {
-    return this.service.get(auth, id) as Promise<AssetResponseDto>;
-  }
-
-  @Get(':id/image-enrichment')
-  @Authenticated({ permission: Permission.AssetUpdate })
-  @Endpoint({
-    summary: 'Get image enrichment metadata',
-    description: 'Retrieve private image description, tag, and NSFW detection metadata for a specific asset.',
-    history: new HistoryBuilder().added('v1').beta('v1'),
-  })
-  getAssetImageEnrichment(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-  ): Promise<AssetImageEnrichmentResponseDto> {
-    return this.imageEnrichmentService.getAssetEnrichment(auth, id);
-  }
-
-  @Put(':id/image-enrichment')
-  @Authenticated({ permission: Permission.AssetUpdate })
-  @Endpoint({
-    summary: 'Update image enrichment metadata',
-    description: 'Run repair actions for generated image descriptions, tags, and NSFW detection metadata.',
-    history: new HistoryBuilder().added('v1').beta('v1'),
-  })
-  updateAssetImageEnrichment(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AssetImageEnrichmentActionRequestDto,
-  ): Promise<AssetImageEnrichmentResponseDto> {
-    return this.imageEnrichmentService.updateAssetEnrichment(auth, id, dto);
+    const outcome = await this.assetService.deleteAll(auth, payload);
+    if (outcome) {
+      response.status(HttpStatus.OK);
+    }
+    return outcome;
   }
 
   @Put('copy')
@@ -316,8 +282,8 @@ export class AssetController {
     description: 'Copy asset information like albums, tags, etc. from one asset to another.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  copyAsset(@Auth() auth: AuthDto, @Body() dto: AssetCopyDto): Promise<void> {
-    return this.service.copy(auth, dto);
+  copyAsset(@Auth() auth: AuthDto, @Body() payload: AssetCopyDto): Promise<void> {
+    return this.assetService.copy(auth, payload);
   }
 
   @Put('metadata')
@@ -329,9 +295,9 @@ export class AssetController {
   })
   updateBulkAssetMetadata(
     @Auth() auth: AuthDto,
-    @Body() dto: AssetMetadataBulkUpsertDto,
+    @Body() payload: AssetMetadataBulkUpsertDto,
   ): Promise<AssetMetadataBulkResponseDto[]> {
-    return this.service.upsertBulkMetadata(auth, dto);
+    return this.assetService.upsertBulkMetadata(auth, payload);
   }
 
   @Delete('metadata')
@@ -342,8 +308,23 @@ export class AssetController {
     description: 'Delete metadata key-value pairs for multiple assets.',
     history: new HistoryBuilder().added('v1').beta('v2.5.0'),
   })
-  deleteBulkAssetMetadata(@Auth() auth: AuthDto, @Body() dto: AssetMetadataBulkDeleteDto): Promise<void> {
-    return this.service.deleteBulkMetadata(auth, dto);
+  deleteBulkAssetMetadata(@Auth() auth: AuthDto, @Body() payload: AssetMetadataBulkDeleteDto): Promise<void> {
+    return this.assetService.deleteBulkMetadata(auth, payload);
+  }
+
+  // =========================================================================
+  // Single Asset Read, Update & Enrichment
+  // =========================================================================
+
+  @Get(':id')
+  @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
+  @Endpoint({
+    summary: 'Retrieve an asset',
+    description: 'Retrieve detailed information about a specific asset.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  getAssetInfo(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetResponseDto> {
+    return this.assetService.get(auth, params.id) as Promise<AssetResponseDto>;
   }
 
   @Put(':id')
@@ -359,10 +340,10 @@ export class AssetController {
   })
   updateAsset(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UpdateAssetDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: UpdateAssetDto,
   ): Promise<AssetResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.assetService.update(auth, params.id, payload);
   }
 
   @Patch(':id')
@@ -370,17 +351,74 @@ export class AssetController {
   @Authenticated({ permission: Permission.AssetUpdate })
   updateAssetV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UpdateAssetDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: UpdateAssetDto,
   ): Promise<AssetResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.assetService.update(auth, params.id, payload);
   }
 
-  @Get(':id/metadata/all')
+  @Get(':id/image-enrichment')
+  @Authenticated({ permission: Permission.AssetUpdate })
+  @Endpoint({
+    summary: 'Get image enrichment metadata',
+    description: 'Retrieve private image description, tag, and NSFW detection metadata for a specific asset.',
+    history: new HistoryBuilder().added('v1').beta('v1'),
+  })
+  getAssetImageEnrichment(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+  ): Promise<AssetImageEnrichmentResponseDto> {
+    return this.imageEnrichmentService.getAssetEnrichment(auth, params.id);
+  }
+
+  @Put(':id/image-enrichment')
+  @Authenticated({ permission: Permission.AssetUpdate })
+  @Endpoint({
+    summary: 'Update image enrichment metadata',
+    description: 'Run repair actions for generated image descriptions, tags, and NSFW detection metadata.',
+    history: new HistoryBuilder().added('v1').beta('v1'),
+  })
+  updateAssetImageEnrichment(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: AssetImageEnrichmentActionRequestDto,
+  ): Promise<AssetImageEnrichmentResponseDto> {
+    return this.imageEnrichmentService.updateAssetEnrichment(auth, params.id, payload);
+  }
+
+  @Get(':id/font')
   @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
-  @Endpoint({ summary: 'Get original and sidecar metadata', history: new HistoryBuilder().added('v3') })
-  getAssetAllMetadata(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetAllMetadataResponseDto> {
-    return this.service.getAllMetadata(auth, id);
+  @Endpoint({
+    summary: 'Read what a font in Boards says about itself',
+    description:
+      'Family, style, weight, glyph count, variable axes and named styles, features, writing systems and licence of a font item (an asset of type OTHER in the design workspace). 404 for anything that is not a font. The font file is the asset original, which a shared link sends only when it allows downloads.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAssetFont(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetFontResponseDto> {
+    return this.assetService.getFont(auth, params.id);
+  }
+
+  @Post(':id/views')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Record an asset view',
+    description: 'Count one opening of the asset in a viewer, for Year in Review. Call once per open, not per render.',
+    history: new HistoryBuilder().added('v3.4.0').beta('v3.4.0'),
+  })
+  recordAssetView(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.assetService.recordView(auth, params.id);
+  }
+
+  @Get(':id/ocr')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Retrieve asset OCR data',
+    description: 'Retrieve all OCR (Optical Character Recognition) data associated with the specified asset.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  getAssetOcr(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetOcrResponseDto[]> {
+    return this.assetService.getOcr(auth, params.id);
   }
 
   @Get(':id/content-credentials')
@@ -393,9 +431,20 @@ export class AssetController {
   })
   getAssetContentCredentials(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
+    @Param() params: UUIDParamDto,
   ): Promise<AssetContentCredentialsDetailDto> {
-    return this.service.getContentCredentials(auth, id);
+    return this.assetService.getContentCredentials(auth, params.id);
+  }
+
+  // =========================================================================
+  // Single Asset Metadata
+  // =========================================================================
+
+  @Get(':id/metadata/all')
+  @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
+  @Endpoint({ summary: 'Get original and sidecar metadata', history: new HistoryBuilder().added('v3') })
+  getAssetAllMetadata(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetAllMetadataResponseDto> {
+    return this.assetService.getAllMetadata(auth, params.id);
   }
 
   @Get(':id/metadata')
@@ -405,43 +454,8 @@ export class AssetController {
     description: 'Retrieve all metadata key-value pairs associated with the specified asset.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getAssetMetadata(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetMetadataResponseDto[]> {
-    return this.service.getMetadata(auth, id);
-  }
-
-  @Get(':id/font')
-  @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
-  @Endpoint({
-    summary: 'Read what a font in Boards says about itself',
-    description:
-      'Family, style, weight, glyph count, variable axes and named styles, features, writing systems and licence of a font item (an asset of type OTHER in the design workspace). 404 for anything that is not a font. The font file is the asset original, which a shared link sends only when it allows downloads.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  getAssetFont(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetFontResponseDto> {
-    return this.service.getFont(auth, id);
-  }
-
-  @Post(':id/views')
-  @Authenticated({ permission: Permission.AssetRead })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({
-    summary: 'Record an asset view',
-    description: 'Count one opening of the asset in a viewer, for Year in Review. Call once per open, not per render.',
-    history: new HistoryBuilder().added('v3.4.0').beta('v3.4.0'),
-  })
-  recordAssetView(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.recordView(auth, id);
-  }
-
-  @Get(':id/ocr')
-  @Authenticated({ permission: Permission.AssetRead })
-  @Endpoint({
-    summary: 'Retrieve asset OCR data',
-    description: 'Retrieve all OCR (Optical Character Recognition) data associated with the specified asset.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  getAssetOcr(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetOcrResponseDto[]> {
-    return this.service.getOcr(auth, id);
+  getAssetMetadata(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetMetadataResponseDto[]> {
+    return this.assetService.getMetadata(auth, params.id);
   }
 
   @Put(':id/metadata')
@@ -453,10 +467,10 @@ export class AssetController {
   })
   updateAssetMetadata(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AssetMetadataUpsertDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: AssetMetadataUpsertDto,
   ): Promise<AssetMetadataResponseDto[]> {
-    return this.service.upsertMetadata(auth, id, dto);
+    return this.assetService.upsertMetadata(auth, params.id, payload);
   }
 
   @Get(':id/metadata/:key')
@@ -468,9 +482,9 @@ export class AssetController {
   })
   getAssetMetadataByKey(
     @Auth() auth: AuthDto,
-    @Param() { id, key }: AssetMetadataRouteParams,
+    @Param() params: AssetMetadataRouteParams,
   ): Promise<AssetMetadataResponseDto> {
-    return this.service.getMetadataByKey(auth, id, key);
+    return this.assetService.getMetadataByKey(auth, params.id, params.key);
   }
 
   @Delete(':id/metadata/:key')
@@ -481,9 +495,13 @@ export class AssetController {
     description: 'Delete a specific metadata key-value pair associated with the specified asset.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteAssetMetadata(@Auth() auth: AuthDto, @Param() { id, key }: AssetMetadataRouteParams): Promise<void> {
-    return this.service.deleteMetadataByKey(auth, id, key);
+  deleteAssetMetadata(@Auth() auth: AuthDto, @Param() params: AssetMetadataRouteParams): Promise<void> {
+    return this.assetService.deleteMetadataByKey(auth, params.id, params.key);
   }
+
+  // =========================================================================
+  // Non-Destructive Edits & Video Edit Versions
+  // =========================================================================
 
   @Get(':id/edits')
   @Authenticated({ permission: Permission.AssetEditGet })
@@ -492,8 +510,8 @@ export class AssetController {
     description: 'Retrieve a series of edit actions (crop, rotate, mirror) associated with the specified asset.',
     history: new HistoryBuilder().added('v2.5.0').beta('v2.5.0'),
   })
-  getAssetEdits(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetEditsResponseDto> {
-    return this.service.getAssetEdits(auth, id);
+  getAssetEdits(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetEditsResponseDto> {
+    return this.assetService.getAssetEdits(auth, params.id);
   }
 
   @Get(':id/edits/keyframes')
@@ -504,8 +522,8 @@ export class AssetController {
       "The keyframe times of the original video, so an editor can show where a fast (keyframe) trim actually cuts. Owner's edit permission only; never the edited version.",
     history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0'),
   })
-  getAssetEditKeyframes(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetEditKeyframesResponseDto> {
-    return this.service.getAssetEditKeyframes(auth, id);
+  getAssetEditKeyframes(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetEditKeyframesResponseDto> {
+    return this.assetService.getAssetEditKeyframes(auth, params.id);
   }
 
   @Put(':id/edits')
@@ -517,50 +535,10 @@ export class AssetController {
   })
   editAsset(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AssetEditsCreateDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: AssetEditsCreateDto,
   ): Promise<AssetEditsResponseDto> {
-    return this.service.editAsset(auth, id, dto);
-  }
-
-  @Get(':id/edit-versions')
-  @Authenticated({ permission: Permission.AssetEditGet })
-  @Endpoint({ summary: 'List saved video versions', history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0') })
-  getVideoEditVersions(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<VideoEditVersionResponseDto[]> {
-    return this.service.getVideoEditVersions(auth, id);
-  }
-
-  @Post(':id/edit-versions/export')
-  @Authenticated({ permission: Permission.AssetEditCreate })
-  @Endpoint({
-    summary: 'Export the current video version',
-    history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0'),
-  })
-  exportVideoEditVersion(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() _dto: VideoEditExportDto,
-  ): Promise<VideoEditVersionResponseDto> {
-    return this.service.exportVideoEditVersion(auth, id);
-  }
-
-  @Post(':id/edit-versions/:versionId/restore')
-  @Authenticated({ permission: Permission.AssetEditCreate })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({ summary: 'Restore a saved video version', history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0') })
-  restoreVideoEditVersion(@Auth() auth: AuthDto, @Param() { id, versionId }: VideoEditVersionParamsDto): Promise<void> {
-    return this.service.restoreVideoEditVersion(auth, id, versionId);
-  }
-
-  @Delete(':id/edit-versions/:versionId')
-  @Authenticated({ permission: Permission.AssetEditDelete })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({
-    summary: 'Prune an unselected video version',
-    history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0'),
-  })
-  pruneVideoEditVersion(@Auth() auth: AuthDto, @Param() { id, versionId }: VideoEditVersionParamsDto): Promise<void> {
-    return this.service.pruneVideoEditVersion(auth, id, versionId);
+    return this.assetService.editAsset(auth, params.id, payload);
   }
 
   @Delete(':id/edits')
@@ -571,7 +549,47 @@ export class AssetController {
     description: 'Removes all edit actions (crop, rotate, mirror) associated with the specified asset.',
     history: new HistoryBuilder().added('v2.5.0').beta('v2.5.0'),
   })
-  removeAssetEdits(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.removeAssetEdits(auth, id);
+  removeAssetEdits(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.assetService.removeAssetEdits(auth, params.id);
+  }
+
+  @Get(':id/edit-versions')
+  @Authenticated({ permission: Permission.AssetEditGet })
+  @Endpoint({ summary: 'List saved video versions', history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0') })
+  getVideoEditVersions(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<VideoEditVersionResponseDto[]> {
+    return this.assetService.getVideoEditVersions(auth, params.id);
+  }
+
+  @Post(':id/edit-versions/export')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @Endpoint({
+    summary: 'Export the current video version',
+    history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0'),
+  })
+  exportVideoEditVersion(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Body() _payload: VideoEditExportDto,
+  ): Promise<VideoEditVersionResponseDto> {
+    return this.assetService.exportVideoEditVersion(auth, params.id);
+  }
+
+  @Post(':id/edit-versions/:versionId/restore')
+  @Authenticated({ permission: Permission.AssetEditCreate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({ summary: 'Restore a saved video version', history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0') })
+  restoreVideoEditVersion(@Auth() auth: AuthDto, @Param() params: VideoEditVersionParamsDto): Promise<void> {
+    return this.assetService.restoreVideoEditVersion(auth, params.id, params.versionId);
+  }
+
+  @Delete(':id/edit-versions/:versionId')
+  @Authenticated({ permission: Permission.AssetEditDelete })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Prune an unselected video version',
+    history: new HistoryBuilder().added('v3.2.0').beta('v3.2.0'),
+  })
+  pruneVideoEditVersion(@Auth() auth: AuthDto, @Param() params: VideoEditVersionParamsDto): Promise<void> {
+    return this.assetService.pruneVideoEditVersion(auth, params.id, params.versionId);
   }
 }

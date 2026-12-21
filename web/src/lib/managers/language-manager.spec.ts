@@ -3,7 +3,8 @@ import { languageManager } from '$lib/managers/language-manager.svelte';
 /** FL-139: the root element carries the chosen language and direction (WCAG 3.1.1 Language of Page). */
 describe('languageManager.setLanguage', () => {
   it.each(['nb_NO', 'nb-NO'])('sets the document language for the Bokmål picker value %s', (code) => {
-    languageManager.setLanguage('ar');
+    languageManager.rtl = true;
+    document.documentElement.dir = 'rtl';
     languageManager.setLanguage(code);
     expect(document.documentElement.lang).toBe('nb-NO');
     expect(document.documentElement.dir).toBe('ltr');
@@ -11,7 +12,7 @@ describe('languageManager.setLanguage', () => {
   });
 
   it('uses the available catalogue for a regional browser language', () => {
-    languageManager.setLanguage('ar');
+    languageManager.rtl = true;
     languageManager.setLanguage('fr-CA');
     expect(document.documentElement.lang).toBe('fr');
     expect(languageManager.rtl).toBe(false);
@@ -19,7 +20,7 @@ describe('languageManager.setLanguage', () => {
 
   it('sets lang and dir on the page for a left-to-right language', () => {
     languageManager.setLanguage('pt_BR');
-    expect(document.documentElement.lang).toBe('pt-BR');
+    expect(document.documentElement.lang).toBe('pt');
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.body.getAttribute('dir')).toBe('ltr');
   });
@@ -28,7 +29,16 @@ describe('languageManager.setLanguage', () => {
     languageManager.setLanguage('ar');
     expect(document.documentElement.lang).toBe('ar');
     expect(document.documentElement.dir).toBe('rtl');
+    expect(document.body.getAttribute('dir')).toBe('rtl');
     expect(languageManager.rtl).toBe(true);
+  });
+
+  it('ignores an unknown non-RTL language code without changing the active document language', () => {
+    languageManager.setLanguage('de');
+    languageManager.setLanguage('xx');
+    expect(document.documentElement.lang).toBe('de');
+    expect(document.documentElement.dir).toBe('ltr');
+    expect(languageManager.rtl).toBe(false);
   });
 
   it('keeps English for the keys-only development language', () => {

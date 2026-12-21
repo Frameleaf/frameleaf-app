@@ -145,7 +145,7 @@ describe(FileUploadInterceptor.name, () => {
   describe('an upload its checksum header names as a duplicate (FL-1852)', () => {
     const duplicate = { status: AssetMediaStatus.DUPLICATE, id: factory.uuid() };
     const photo = Buffer.alloc(256 * 1024, 'photo');
-    const send = () => post().set('x-immich-checksum', 'a'.repeat(64));
+    const send = () => post().set('x-frameleaf-checksum', 'a'.repeat(64));
     beforeEach(() => {
       media.getUploadAssetIdByChecksum.mockResolvedValue(duplicate);
       media.getUploadDuplicateSize.mockResolvedValue(photo.length);
@@ -220,7 +220,7 @@ describe(FileUploadInterceptor.name, () => {
         headers: {
           'content-type': `multipart/form-data; boundary=${boundary}`,
           'content-length': head.length + photo.length + `\r\n--${boundary}--\r\n`.length,
-          'x-immich-checksum': 'a'.repeat(64),
+          'x-frameleaf-checksum': 'a'.repeat(64),
         },
       });
       client.on('error', () => {});

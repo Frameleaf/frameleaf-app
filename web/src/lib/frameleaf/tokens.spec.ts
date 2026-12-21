@@ -478,38 +478,23 @@ describe('Frameleaf theme contract', () => {
     expect(contrast(brand.neutral['500'], brand.neutral['100'])).toBeGreaterThanOrEqual(4);
     expect(contrast(brand.neutral['400'], brand.neutral['800'])).toBeGreaterThanOrEqual(4.5);
 
-    // The legacy colour utilities are RGB triplets of the same tokens.
-    const triplet = (color: string) =>
-      [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16)).join(' ');
-    for (const [name, value] of [
-      ['--immich-primary', brand.color.light.accent],
-      ['--immich-bg', brand.color.light.panel],
-      ['--immich-fg', brand.color.light.text],
-      ['--immich-gray', brand.color.light.canvas],
-      ['--immich-dark-primary', brand.color.dark.accent],
-      ['--immich-dark-bg', brand.color.dark.canvas],
-      ['--immich-dark-fg', brand.color.dark.text],
-      ['--immich-dark-gray', brand.color.dark.raised],
-    ]) {
-      expect(appCss, name).toContain(`${name}: ${triplet(value)};`);
-    }
-
-    // The kit's primary, status and neutral variables point at the tokens in both themes.
-    const kit = { light: blockAfter(appCss, ':root,\n.light {'), dark: blockAfter(appCss, '\n.dark {') };
+    // The UI kit theme reads the Frameleaf --fl-* tokens directly in both themes.
+    const uiThemeCss = readFileSync('node_modules/@frameleaf/ui/src/theme/default.css', 'utf8');
+    const kit = { light: blockAfter(uiThemeCss, ':root,\n  .light {'), dark: blockAfter(uiThemeCss, '\n  .dark {') };
     for (const theme of ['light', 'dark'] as const) {
-      expect(kit[theme]).toContain('--immich-ui-primary-500: var(--fl-accent);');
-      expect(kit[theme]).toContain('--immich-ui-danger-500: var(--fl-danger);');
-      expect(kit[theme]).toContain('--immich-ui-warning-500: var(--fl-warning);');
-      expect(kit[theme]).toContain('--immich-ui-info-500: var(--fl-blue);');
-      expect(kit[theme]).toContain('--immich-ui-dark: var(--fl-text);');
-      expect(kit[theme]).toContain('--immich-ui-default-border: var(--fl-border);');
+      expect(kit[theme]).toMatch(/--fl-ui-primary-500: var\(--fl-accent,/);
+      expect(kit[theme]).toMatch(/--fl-ui-danger-500: var\(--fl-danger,/);
+      expect(kit[theme]).toMatch(/--fl-ui-warning-500: var\(--fl-warning,/);
+      expect(kit[theme]).toMatch(/--fl-ui-info-500: var\(--fl-blue,/);
+      expect(kit[theme]).toMatch(/--fl-ui-dark: var\(--fl-text,/);
+      expect(kit[theme]).toMatch(/--fl-ui-border: var\(--fl-border,/);
       for (const step of [50, 100, 200, 300, 400, 600, 700, 800, 900, 950]) {
         expect(kit[theme], `primary-${step} (${theme})`).toMatch(
-          new RegExp(String.raw`--immich-ui-primary-${step}: color-mix\(in srgb, var\(--fl-accent\) \d+%, `),
+          new RegExp(String.raw`--fl-ui-primary-${step}: color-mix\(in srgb, var\(--fl-accent,[^)]+\) \d+%, `),
         );
       }
       // A filled kit button is `bg-<status> text-light`: `light` must be readable on every fill.
-      const light = /--immich-ui-light: var\(--fl-(\w+)\);/.exec(kit[theme])?.[1] as 'panel' | 'canvas';
+      const light = /--fl-ui-light: var\(--fl-(\w+),/.exec(kit[theme])?.[1] as 'panel' | 'canvas';
       expect(light).toBe(theme === 'light' ? 'panel' : 'canvas');
       for (const fill of ['accent', 'danger', 'warning', 'blue'] as const) {
         expect(
@@ -521,6 +506,7 @@ describe('Frameleaf theme contract', () => {
     // No trace of the earlier indigo.
     expect(appCss).not.toContain('66 80 175');
     expect(appCss).not.toContain('172 203 250');
+    expect(uiThemeCss).not.toContain('#4250af');
     // The app font is the Frameleaf stack, not the earlier bundled face.
     expect(appCss).toMatch(/--font-sans: Inter, -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;/);
   });
@@ -937,7 +923,7 @@ describe('Frameleaf theme contract', () => {
       selector: selector.trim(),
       body,
     }));
-    const exclusion = ":not([class~='ring-1'], .immich-form-input, [class~='ring-1'] > *)";
+    const exclusion = ":not([class~='ring-1'], .fl-form-input, [class~='ring-1'] > *)";
     const fieldChrome = rules.filter(
       ({ selector, body }) => /border(-color)?:/.test(body) && /\b(input|select|textarea)\b/.test(selector),
     );
@@ -947,8 +933,8 @@ describe('Frameleaf theme contract', () => {
       expect(selector).toContain(exclusion);
     }
     // The hook the exclusion relies on: @frameleaf/ui draws its field ring with the ring-1 utility.
-    const immichStyles = readFileSync('node_modules/@frameleaf/ui/dist/styles.js', 'utf8');
-    expect(immichStyles).toMatch(/inputContainerCommon: '[^']*\bring-1\b/);
+    const uiStyles = readFileSync('node_modules/@frameleaf/ui/src/styles.ts', 'utf8');
+    expect(uiStyles).toMatch(/inputContainerCommon:\s*\n?\s*'[^']*\bring-1\b/);
   });
 
   it('spaces only fields placed directly in a dialog, not those in a gap-spaced form', () => {

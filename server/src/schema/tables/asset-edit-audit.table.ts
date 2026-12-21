@@ -1,18 +1,18 @@
-import { Column, CreateDateColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { PrimaryGeneratedUuidV7Column } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 
-@Table('asset_edit_audit')
+/** Frameleaf 1.4.0 deletion audit log for asset edit records. */
+@sql.Table({ name: 'asset_edit_audit' })
 export class AssetEditAuditTable {
-  @PrimaryGeneratedUuidV7Column()
-  id!: Generated<string>;
+  @schema.PrimaryGeneratedUuidV7Column()
+  id!: sql.Generated<string>;
 
-  @Column({ type: 'uuid' })
+  @sql.Column({ type: 'uuid' })
   editId!: string;
 
-  @Column({ type: 'uuid', index: true })
+  @sql.Column({ type: 'uuid', index: true })
   assetId!: string;
 
-  @CreateDateColumn({ default: () => 'clock_timestamp()', index: true })
-  deletedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'clock_timestamp()', index: true })
+  deletedAt!: sql.Generated<sql.Timestamp>;
 }

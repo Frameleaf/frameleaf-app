@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import type { Request } from 'express';
 import { offlineAlbumHost } from 'src/controllers/desktop-offline-album.controller.js';
 
-const browser = { host: '127.0.0.1:2283', origin: 'http://127.0.0.1:2283', cookie: 'immich_access_token=synthetic' };
+const browser = { host: '127.0.0.1:2283', origin: 'http://127.0.0.1:2283', cookie: 'frameleaf_access_token=synthetic' };
 const request = (headers: Request['headers'], peer = '127.0.0.1', query = {}) =>
   ({ headers, socket: { remoteAddress: peer }, query }) as Request;
 

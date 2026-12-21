@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
 import type { AssetOcrResponseDto } from '@frameleaf/sdk';
-import { BrowserContext } from '@playwright/test';
+import { type BrowserContext } from '@playwright/test';
 
 export type MockOcrBox = {
   text: string;
@@ -14,42 +14,40 @@ export type MockOcrBox = {
   y4: number;
 };
 
-export const createMockOcrData = (assetId: string, boxes: MockOcrBox[]): AssetOcrResponseDto[] => {
-  return boxes.map((box) => ({
+const DEFAULT_BOX_CONFIDENCE = 0.95;
+const DEFAULT_TEXT_CONFIDENCE = 0.9;
+
+export const createMockOcrData = (assetId: string, boxes: MockOcrBox[]): AssetOcrResponseDto[] =>
+  boxes.map((region) => ({
     id: faker.string.uuid(),
     assetId,
-    x1: box.x1,
-    y1: box.y1,
-    x2: box.x2,
-    y2: box.y2,
-    x3: box.x3,
-    y3: box.y3,
-    x4: box.x4,
-    y4: box.y4,
-    boxScore: 0.95,
-    textScore: 0.9,
-    text: box.text,
+    x1: region.x1,
+    y1: region.y1,
+    x2: region.x2,
+    y2: region.y2,
+    x3: region.x3,
+    y3: region.y3,
+    x4: region.x4,
+    y4: region.y4,
+    boxScore: DEFAULT_BOX_CONFIDENCE,
+    textScore: DEFAULT_TEXT_CONFIDENCE,
+    text: region.text,
   }));
-};
 
 export const setupOcrMockApiRoutes = async (
   context: BrowserContext,
   ocrDataByAssetId: Map<string, AssetOcrResponseDto[]>,
 ) => {
-  await context.route('**/assets/*/ocr', async (route, request) => {
-    if (request.method() !== 'GET') {
+  await context.route('**/assets/*/ocr', (route, req) => {
+    if (req.method() !== 'GET') {
       return route.fallback();
     }
-    const url = new URL(request.url());
-    const segments = url.pathname.split('/');
-    const assetIdIndex = segments.indexOf('assets') + 1;
-    const assetId = segments[assetIdIndex];
-
-    const ocrData = ocrDataByAssetId.get(assetId) ?? [];
+    const parts = new URL(req.url()).pathname.split('/');
+    const assetId = parts[parts.indexOf('assets') + 1];
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      json: ocrData,
+      json: ocrDataByAssetId.get(assetId) ?? [],
     });
   });
 };

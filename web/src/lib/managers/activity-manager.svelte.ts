@@ -15,13 +15,14 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handlePromiseError } from '$lib/utils';
 import { handleError } from '$lib/utils/handle-error';
 
-type CacheKey = string;
-type ActivityCache = {
+type ActivitySnapshot = {
   activities: ActivityResponseDto[];
   commentCount: number;
   likeCount: number;
   isLiked: ActivityResponseDto | null;
 };
+
+const buildCacheKey = (albumId: string, assetId?: string): string => `${albumId}:${assetId ?? ''}`;
 
 class ActivityManager {
   #albumId = $state<string | undefined>();
@@ -31,208 +32,191 @@ class ActivityManager {
   #likeCount = $state(0);
   #isLiked = $state<ActivityResponseDto | null>(null);
 
-  #cache = new Map<CacheKey, ActivityCache>();
-
   isLoading = $state(false);
-  #viewVersion = 0;
+
+  #cache = new Map<string, ActivitySnapshot>();
+  #viewSeq = 0;
   #viewFailed = false;
-  /** The current view's load, which a repeated `init` for the same view waits on. */
-  #viewLoad: Promise<void> | undefined;
+  #viewLoad?: Promise<void>;
   #viewPending = false;
-  #refreshVersion = 0;
-  #cacheIsCurrent: (() => boolean) | undefined;
+  #refreshSeq = 0;
+  #sessionGuard?: () => boolean;
 
   constructor() {
     eventManager.on({
       AuthLogout: () => {
         this.reset();
         this.#cache.clear();
-        this.#cacheIsCurrent = undefined;
+        this.#sessionGuard = undefined;
       },
     });
   }
 
-  #prepareSession() {
-    if (!this.#cacheIsCurrent?.()) {
-      this.reset();
-      this.#cache.clear();
-      this.#cacheIsCurrent = authManager.captureSession();
-    }
-  }
-
-  #captureView() {
-    const version = this.#viewVersion;
-    const isSessionCurrent = authManager.captureSession();
-    return () => version === this.#viewVersion && isSessionCurrent();
-  }
-
-  get assetId() {
+  get assetId(): string | undefined {
     return this.#assetId;
   }
 
-  get activities() {
+  get activities(): ActivityResponseDto[] {
     return this.#activities;
   }
 
-  get commentCount() {
+  get commentCount(): number {
     return this.#commentCount;
   }
 
-  get likeCount() {
+  get likeCount(): number {
     return this.#likeCount;
   }
 
-  get isLiked() {
+  get isLiked(): ActivityResponseDto | null {
     return this.#isLiked;
   }
 
-  #getCacheKey(albumId: string, assetId?: string) {
-    return `${albumId}:${assetId ?? ''}`;
-  }
+  async init(albumId: string, assetId?: string): Promise<void> {
+    this.#syncSession();
 
-  async init(albumId: string, assetId?: string) {
-    this.#prepareSession();
-    // The same view (an album's own activity, or one of its items) is already loaded or loading. The
-    // album page asks again whenever its effect re-runs, which used to fetch the album's activity
-    // twice on every visit and drop the first answer.
-    // A view whose load failed, or whose cached answer a new reaction has since dropped, is asked for again.
-    // A caller asking again while the first load is still running waits for that same load.
-    if (
-      albumId === this.#albumId &&
-      assetId === this.#assetId &&
-      !this.#viewFailed &&
-      (this.#viewPending || this.#cache.has(this.#getCacheKey(albumId, assetId)))
-    ) {
-      return this.#viewLoad;
+    const key = buildCacheKey(albumId, assetId);
+    const sameTarget = albumId === this.#albumId && assetId === this.#assetId;
+    if (sameTarget && !this.#viewFailed && (this.#viewPending || this.#cache.has(key))) {
+      await this.#viewLoad;
+      return;
     }
 
-    this.#viewVersion++;
+    this.#viewSeq += 1;
     this.#albumId = albumId;
     this.#assetId = assetId;
     this.#viewFailed = false;
-    const isCurrent = this.#captureView();
     this.#viewPending = true;
+
+    const isCurrentView = this.#captureViewGuard();
     this.#viewLoad = this.refreshActivities(albumId, assetId)
       .catch((error: unknown) => {
-        if (isCurrent()) {
+        if (isCurrentView()) {
           this.#viewFailed = true;
           handleError(error, get(t)('errors.unable_to_get_comments_number'));
         }
       })
       .finally(() => {
-        if (isCurrent()) {
+        if (isCurrentView()) {
           this.#viewPending = false;
         }
       });
+
     await this.#viewLoad;
   }
 
-  #invalidateCache(albumId: string, assetId?: string) {
-    this.#cache.delete(this.#getCacheKey(albumId));
-    this.#cache.delete(this.#getCacheKey(albumId, assetId));
-  }
-
-  async addActivity(dto: ActivityCreateDto) {
-    this.#prepareSession();
+  async addActivity(dto: ActivityCreateDto): Promise<ActivityResponseDto | undefined> {
+    this.#syncSession();
     if (this.#albumId === undefined) {
-      return;
+      return undefined;
     }
 
     const albumId = this.#albumId;
     const assetId = this.#assetId;
-    const isSessionCurrent = authManager.captureSession();
-    const isCurrent = this.#captureView();
-    const activity = await createActivity({ activityCreateDto: dto }).catch((error: unknown) => {
-      if (isCurrent()) {
+    const isCurrentSession = authManager.captureSession();
+    const isCurrentView = this.#captureViewGuard();
+
+    const created = await createActivity({ activityCreateDto: dto }).catch((error: unknown) => {
+      if (isCurrentView()) {
         throw error;
       }
+      return undefined;
     });
-    if (activity && isSessionCurrent()) {
-      this.#invalidateCache(albumId, assetId);
-    }
-    if (!activity || !isCurrent()) {
-      return;
-    }
-    this.#activities = [...this.#activities, activity];
 
-    if (activity.type === ReactionType.Comment) {
-      this.#commentCount++;
+    if (created && isCurrentSession()) {
+      this.#dropCacheFor(albumId, assetId);
     }
 
-    if (activity.type === ReactionType.Like) {
-      this.#likeCount++;
+    if (!created || !isCurrentView()) {
+      return undefined;
     }
 
-    handlePromiseError(this.refreshActivities(this.#albumId, this.#assetId));
-    return activity;
+    this.#activities = [...this.#activities, created];
+    if (created.type === ReactionType.Comment) {
+      this.#commentCount += 1;
+    } else if (created.type === ReactionType.Like) {
+      this.#likeCount += 1;
+    }
+
+    handlePromiseError(this.refreshActivities(albumId, assetId));
+    return created;
   }
 
-  async deleteActivity(activity: ActivityResponseDto, _?: number) {
-    this.#prepareSession();
+  async deleteActivity(activity: ActivityResponseDto, _?: number): Promise<void> {
+    this.#syncSession();
     if (!this.#albumId) {
       return;
     }
+
     const albumId = this.#albumId;
     const assetId = this.#assetId;
-    const isSessionCurrent = authManager.captureSession();
-    const isCurrent = this.#captureView();
+    const isCurrentSession = authManager.captureSession();
+    const isCurrentView = this.#captureViewGuard();
+
     try {
       await deleteActivity({ id: activity.id });
     } catch (error) {
-      if (isCurrent()) {
+      if (isCurrentView()) {
         throw error;
       }
       return;
     }
-    if (isSessionCurrent()) {
-      this.#invalidateCache(albumId, assetId);
+
+    if (isCurrentSession()) {
+      this.#dropCacheFor(albumId, assetId);
     }
-    if (!isCurrent()) {
+
+    if (!isCurrentView()) {
       return;
     }
+
     this.#activities = this.#activities.filter(({ id }) => id !== activity.id);
     if (activity.type === ReactionType.Comment) {
-      this.#commentCount--;
+      this.#commentCount -= 1;
+    } else if (activity.type === ReactionType.Like) {
+      this.#likeCount -= 1;
     }
-    if (activity.type === ReactionType.Like) {
-      this.#likeCount--;
-    }
-    handlePromiseError(this.refreshActivities(this.#albumId, this.#assetId));
+
+    handlePromiseError(this.refreshActivities(albumId, assetId));
   }
 
-  async toggleLike() {
-    this.#prepareSession();
+  async toggleLike(): Promise<void> {
+    this.#syncSession();
     if (!this.#albumId) {
       return;
     }
-    const isCurrent = this.#captureView();
+
+    const isCurrentView = this.#captureViewGuard();
     if (this.#isLiked) {
       await this.deleteActivity(this.#isLiked);
-      if (isCurrent()) {
+      if (isCurrentView()) {
         this.#isLiked = null;
       }
-    } else {
-      const activity = await this.addActivity({
-        albumId: this.#albumId,
-        assetId: this.#assetId,
-        type: ReactionType.Like,
-      });
-      if (isCurrent()) {
-        this.#isLiked = activity ?? null;
-      }
+      return;
+    }
+
+    const created = await this.addActivity({
+      albumId: this.#albumId,
+      assetId: this.#assetId,
+      type: ReactionType.Like,
+    });
+    if (isCurrentView()) {
+      this.#isLiked = created ?? null;
     }
   }
 
-  async refreshActivities(albumId: string, assetId?: string) {
-    this.#prepareSession();
-    const version = ++this.#refreshVersion;
-    const isViewCurrent = this.#captureView();
-    const isCurrent = () => version === this.#refreshVersion && isViewCurrent();
+  async refreshActivities(albumId: string, assetId?: string): Promise<void> {
+    this.#syncSession();
+    const refreshSeq = ++this.#refreshSeq;
+    const isCurrentView = this.#captureViewGuard();
+    const isCurrent = () => refreshSeq === this.#refreshSeq && isCurrentView();
+
     this.isLoading = true;
     try {
-      const cacheKey = this.#getCacheKey(albumId, assetId);
-      let cached = this.#cache.get(cacheKey);
-      if (!cached) {
+      const key = buildCacheKey(albumId, assetId);
+      let snapshot = this.#cache.get(key);
+
+      if (!snapshot) {
         const userId = authManager.user.id;
         const [activities, [liked], { comments, likes }] = await Promise.all([
           getActivities({ albumId, assetId }),
@@ -245,16 +229,24 @@ class ActivityManager {
           }),
           getActivityStatistics({ albumId, assetId }),
         ]);
+
         if (!isCurrent()) {
           return;
         }
-        cached = { activities, commentCount: comments, likeCount: likes, isLiked: liked ?? null };
-        this.#cache.set(cacheKey, cached);
+
+        snapshot = {
+          activities,
+          commentCount: comments,
+          likeCount: likes,
+          isLiked: liked ?? null,
+        };
+        this.#cache.set(key, snapshot);
       }
-      this.#activities = cached.activities;
-      this.#commentCount = cached.commentCount;
-      this.#likeCount = cached.likeCount;
-      this.#isLiked = cached.isLiked;
+
+      this.#activities = snapshot.activities;
+      this.#commentCount = snapshot.commentCount;
+      this.#likeCount = snapshot.likeCount;
+      this.#isLiked = snapshot.isLiked;
     } catch (error) {
       if (isCurrent()) {
         throw error;
@@ -266,11 +258,12 @@ class ActivityManager {
     }
   }
 
-  reset() {
-    this.#viewVersion++;
+  reset(): void {
+    this.#viewSeq += 1;
     this.#viewFailed = false;
     this.#viewLoad = undefined;
-    this.#refreshVersion++;
+    this.#viewPending = false;
+    this.#refreshSeq += 1;
     this.isLoading = false;
     this.#isLiked = null;
     this.#albumId = undefined;
@@ -278,6 +271,25 @@ class ActivityManager {
     this.#activities = [];
     this.#commentCount = 0;
     this.#likeCount = 0;
+  }
+
+  #syncSession(): void {
+    if (!this.#sessionGuard?.()) {
+      this.reset();
+      this.#cache.clear();
+      this.#sessionGuard = authManager.captureSession();
+    }
+  }
+
+  #captureViewGuard(): () => boolean {
+    const seq = this.#viewSeq;
+    const isCurrentSession = authManager.captureSession();
+    return () => seq === this.#viewSeq && isCurrentSession();
+  }
+
+  #dropCacheFor(albumId: string, assetId?: string): void {
+    this.#cache.delete(buildCacheKey(albumId));
+    this.#cache.delete(buildCacheKey(albumId, assetId));
   }
 }
 

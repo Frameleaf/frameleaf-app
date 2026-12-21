@@ -7,9 +7,8 @@ import { initLanguage } from '$lib/utils';
 type Fetch = typeof fetch;
 
 async function _init(fetch: Fetch) {
-  // set event.fetch on the fetch-client used by @frameleaf/sdk
+  // Bind SvelteKit's event.fetch on @frameleaf/sdk's native Fetch runtime.
   // https://kit.svelte.dev/docs/load#making-fetch-requests
-  // https://github.com/oazapfts/oazapfts/blob/main/README.md#fetch-options
   setFetch(fetch);
   // FL-1798: language, config and the account do not depend on each other. The flags wait for all three:
   // config says whether maintenance skips them, and sign-in's own flags read saves them a request.

@@ -1,48 +1,56 @@
-const NON_ASCII = /[\u{80}-\u{10FFFF}]/u;
+const NON_ASCII_RE = /[\u{80}-\u{10FFFF}]/u;
+const COMBINING_DIACRITICS_RE = /[\u{300}-\u{36F}]/gu;
 
-export const removeAccents = (str: string) => {
-  if (typeof str === 'string' && !NON_ASCII.test(str)) {
+export const removeAccents = (str: string): string => {
+  if (typeof str === 'string' && !NON_ASCII_RE.test(str)) {
     return str;
   }
-  return str.normalize('NFD').replaceAll(/[\u{300}-\u{36F}]/gu, '');
+  return str.normalize('NFD').replaceAll(COMBINING_DIACRITICS_RE, '');
 };
 
-export const normalizeSearchString = (str: string) => {
-  return removeAccents(str.toLocaleLowerCase().trim());
-};
+export const normalizeSearchString = (str: string): string => removeAccents(str.toLocaleLowerCase().trim());
 
-let searchGraphemes: Intl.Segmenter | undefined;
-let searchGraphemeLocale: string | undefined;
+let cachedSegmenter: Intl.Segmenter | undefined;
+let cachedLocale: string | undefined;
+
+const graphemeSegmenterFor = (language?: string): Intl.Segmenter => {
+  if (!cachedSegmenter || cachedLocale !== language) {
+    cachedSegmenter = new Intl.Segmenter(language, { granularity: 'grapheme' });
+    cachedLocale = language;
+  }
+  return cachedSegmenter;
+};
 
 export const splitSearchMatch = (value: string, query: string, language?: string): [string, string, string] => {
-  const search = normalizeSearchString(query);
-  if (!search) {
+  const needle = normalizeSearchString(query);
+  if (!needle) {
     return [value, '', ''];
-  }
-  const match = removeAccents(value.toLocaleLowerCase()).indexOf(search);
-  if (match === -1) {
-    return [value, '', ''];
-  }
-  if (!NON_ASCII.test(value)) {
-    return [value.slice(0, match), value.slice(match, match + search.length), value.slice(match + search.length)];
   }
 
-  // Normalized offsets can expand syllables or remove accents; slice only at original grapheme boundaries.
-  let offset = 0;
-  let start = -1;
-  if (!searchGraphemes || searchGraphemeLocale !== language) {
-    searchGraphemes = new Intl.Segmenter(language, { granularity: 'grapheme' });
-    searchGraphemeLocale = language;
+  const normalizedHaystack = removeAccents(value.toLocaleLowerCase());
+  const matchStart = normalizedHaystack.indexOf(needle);
+  if (matchStart === -1) {
+    return [value, '', ''];
   }
-  for (const { segment, index } of searchGraphemes.segment(value)) {
-    offset += removeAccents(segment.toLocaleLowerCase()).length;
-    if (start === -1 && offset > match) {
-      start = index;
+
+  const matchEnd = matchStart + needle.length;
+  if (!NON_ASCII_RE.test(value)) {
+    return [value.slice(0, matchStart), value.slice(matchStart, matchEnd), value.slice(matchEnd)];
+  }
+
+  // Map normalized match offsets back onto original grapheme cluster boundaries.
+  let normalizedCursor = 0;
+  let sliceStart = -1;
+  for (const { segment, index } of graphemeSegmenterFor(language).segment(value)) {
+    normalizedCursor += removeAccents(segment.toLocaleLowerCase()).length;
+    if (sliceStart === -1 && normalizedCursor > matchStart) {
+      sliceStart = index;
     }
-    if (start !== -1 && offset >= match + search.length) {
-      const end = index + segment.length;
-      return [value.slice(0, start), value.slice(start, end), value.slice(end)];
+    if (sliceStart !== -1 && normalizedCursor >= matchEnd) {
+      const sliceEnd = index + segment.length;
+      return [value.slice(0, sliceStart), value.slice(sliceStart, sliceEnd), value.slice(sliceEnd)];
     }
   }
+
   return [value, '', ''];
 };

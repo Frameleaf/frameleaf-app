@@ -13,8 +13,7 @@ import { MlWorkload } from 'src/enum.js';
 import { cloudModelFor } from 'src/utils/frameleaf-cloud.js';
 import { getKeysDeep } from 'src/utils/misc.js';
 
-const PUBLIC_PROPERTIES = [
-  // FL-158: the Sign in with Frameleaf button
+const STORED_PUBLIC_KEYS = [
   'frameleafCloud.signIn.buttonText',
   'frameleafCloud.signIn.showOnLocalLogin',
   'oauth.autoLaunch',
@@ -22,17 +21,13 @@ const PUBLIC_PROPERTIES = [
   'oauth.enabled',
   'passwordLogin.enabled',
   'server.loginPageMessage',
-  // FL-426: the sign-in page shows the welcome message as typed or as cleaned web formatting.
   'server.loginPageMessageFormat',
-  // FL-1886: the server's own logo is shown on the sign-in page.
   'server.logo',
-  // FL-71 (CC-4): the server name is shown on the sign-in screen and in the Command Center.
   'server.name',
   'theme.customCss',
 ];
 
-/** FL-158: worked out per request, not stored configuration. */
-const FRAMELEAF_PUBLIC = [
+const COMPUTED_FRAMELEAF_PUBLIC_KEYS = [
   'frameleaf.localUrl',
   'frameleaf.relayHost',
   'frameleaf.sameNetwork',
@@ -42,41 +37,59 @@ const FRAMELEAF_PUBLIC = [
   'frameleaf.via',
 ];
 
-describe('config visibility', () => {
-  it('should expose every property to admins', () => {
-    const paths = getKeysDeep(defaults);
+function parseAdminConfig(overrides: Record<string, unknown>) {
+  return AdminConfigSchema.safeParse({ ...defaults, ...overrides });
+}
 
-    expect(paths).toEqual(expect.arrayContaining(PUBLIC_PROPERTIES));
-    expect(paths).toContain('oauth.clientSecret');
-    expect(paths.length).toBeGreaterThan(100);
+describe('config visibility and schema defaults', () => {
+  it('exposes the full configuration surface including secrets to administrators', () => {
+    const allPaths = getKeysDeep(defaults);
+
+    expect(allPaths).toEqual(expect.arrayContaining(STORED_PUBLIC_KEYS));
+    expect(allPaths).toContain('oauth.clientSecret');
+    expect(allPaths.length).toBeGreaterThan(100);
   });
 
-  it('should expose the public properties to everyone', () => {
-    expect(getKeysDeep(mapPublicConfig(defaults)).sort()).toEqual([...FRAMELEAF_PUBLIC, ...PUBLIC_PROPERTIES].sort());
+  it('restricts mapPublicConfig to public stored keys plus computed Frameleaf keys', () => {
+    const publicKeys = getKeysDeep(mapPublicConfig(defaults)).sort();
+    const expectedKeys = [...COMPUTED_FRAMELEAF_PUBLIC_KEYS, ...STORED_PUBLIC_KEYS].sort();
+
+    expect(publicKeys).toEqual(expectedKeys);
   });
 
-  it('should expose everything public to logged in users as well', () => {
-    expect(getKeysDeep(mapUserConfig(defaults))).toEqual(expect.arrayContaining(PUBLIC_PROPERTIES));
+  it('includes every public property in mapUserConfig output', () => {
+    expect(getKeysDeep(mapUserConfig(defaults))).toEqual(expect.arrayContaining(STORED_PUBLIC_KEYS));
   });
 
-  it('should accept the defaults with the admin schema', () => {
+  it('validates defaults across Admin, User, and Public DTO schemas', () => {
     expect(AdminConfigDto.schema.safeParse(defaults)).toEqual(expect.objectContaining({ success: true }));
+    expect(UserConfigDto.schema.safeParse(mapUserConfig(defaults))).toEqual(expect.objectContaining({ success: true }));
+    expect(PublicConfigDto.schema.safeParse(mapPublicConfig(defaults))).toEqual(
+      expect.objectContaining({ success: true }),
+    );
   });
 
-  it('should keep custom styling in use for a configuration that does not say (FL-368)', () => {
-    const parsed = AdminConfigSchema.safeParse({ ...defaults, theme: { customCss: 'body {}' } });
+  it('defaults theme.customCssEnabled to true when omitted and hides the toggle from public config', () => {
+    const parsed = parseAdminConfig({ theme: { customCss: 'body {}' } });
 
     expect(parsed.success).toBe(true);
     expect(parsed.data?.theme).toEqual({ customCss: 'body {}', customCssEnabled: true });
     expect(defaults.theme.customCssEnabled).toBe(true);
-    // The switch is for administrators: only the text itself is public, as before.
-    expect((mapPublicConfig(defaults) as Record<string, any>).theme).toEqual({ customCss: '' });
+    expect((mapPublicConfig(defaults) as unknown as Record<string, unknown>).theme).toEqual({ customCss: '' });
   });
 
-  it('should keep the FL-426 defaults for a configuration that does not name them', () => {
-    const { loginPageMessageFormat: _format, timeZone: _zone, ...server } = defaults.server;
-    const { invitationFirstLine: _line, showBranding: _branding, ...email } = defaults.templates.email;
-    const parsed = AdminConfigSchema.safeParse({ ...defaults, server, templates: { ...defaults.templates, email } });
+  it('applies default message format, timezone, and email template flags when omitted', () => {
+    const { loginPageMessageFormat: _format, timeZone: _timeZone, ...serverWithoutOptionals } = defaults.server;
+    const {
+      invitationFirstLine: _firstLine,
+      showBranding: _showBranding,
+      ...emailWithoutOptionals
+    } = defaults.templates.email;
+
+    const parsed = parseAdminConfig({
+      server: serverWithoutOptionals,
+      templates: { ...defaults.templates, email: emailWithoutOptionals },
+    });
 
     expect(parsed.success).toBe(true);
     expect(parsed.data?.server).toEqual(expect.objectContaining({ loginPageMessageFormat: 'plain', timeZone: '' }));
@@ -85,89 +98,88 @@ describe('config visibility', () => {
     );
   });
 
-  it('should keep the FL-1337 Library care fixes on for a configuration that does not name them', () => {
-    const { autoRepair: _repair, askPhones: _phones, ...libraryCare } = defaults.libraryCare;
-    const parsed = AdminConfigSchema.safeParse({ ...defaults, libraryCare });
+  it('defaults libraryCare repair flags to true when omitted while preserving explicit false settings', () => {
+    const { autoRepair: _autoRepair, askPhones: _askPhones, ...baseLibraryCare } = defaults.libraryCare;
 
-    expect(parsed.success).toBe(true);
-    expect(parsed.data?.libraryCare).toEqual(expect.objectContaining({ autoRepair: true, askPhones: true }));
-    // a stated choice is kept
-    expect(
-      AdminConfigSchema.safeParse({ ...defaults, libraryCare: { ...libraryCare, autoRepair: false, askPhones: false } })
-        .data?.libraryCare,
-    ).toEqual(expect.objectContaining({ autoRepair: false, askPhones: false }));
+    const defaulted = parseAdminConfig({ libraryCare: baseLibraryCare });
+    expect(defaulted.success).toBe(true);
+    expect(defaulted.data?.libraryCare).toEqual(expect.objectContaining({ autoRepair: true, askPhones: true }));
+
+    const explicitFalse = parseAdminConfig({
+      libraryCare: { ...baseLibraryCare, autoRepair: false, askPhones: false },
+    });
+    expect(explicitFalse.data?.libraryCare).toEqual(expect.objectContaining({ autoRepair: false, askPhones: false }));
   });
 
-  it('should map the defaults onto the user and public schemas', () => {
-    expect(UserConfigDto.schema.safeParse(mapUserConfig(defaults))).toEqual(expect.objectContaining({ success: true }));
-    expect(PublicConfigDto.schema.safeParse(mapPublicConfig(defaults))).toEqual(
-      expect.objectContaining({ success: true }),
-    );
-  });
+  it('excludes admin-only sections and sensitive oauth fields from public config', () => {
+    const publicConfig = mapPublicConfig(defaults) as unknown as Record<string, unknown>;
 
-  it('should not leak admin properties into the public config', () => {
-    const config = mapPublicConfig(defaults) as Record<string, any>;
-
-    expect(config.oauth).toEqual({
+    expect(publicConfig.oauth).toEqual({
       autoLaunch: defaults.oauth.autoLaunch,
       buttonText: defaults.oauth.buttonText,
       enabled: defaults.oauth.enabled,
     });
-    expect(config.job).toBeUndefined();
-    expect(config.image).toBeUndefined();
-    expect(config.notifications).toBeUndefined();
+    expect(publicConfig.job).toBeUndefined();
+    expect(publicConfig.image).toBeUndefined();
+    expect(publicConfig.notifications).toBeUndefined();
   });
 
-  it('should keep the visibility metadata out of the schemas', () => {
+  it('strips internal visibility metadata from emitted JSON schemas', () => {
     for (const schema of [AdminConfigDto.schema, UserConfigDto.schema, PublicConfigDto.schema]) {
-      const json = JSON.stringify(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }));
-      expect(json).not.toContain('visibility');
+      const serialized = JSON.stringify(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }));
+      expect(serialized).not.toContain('visibility');
     }
   });
 });
 
-describe('search and faces run in one place', () => {
-  // Their index comes from one model, so a "both" route for them is never kept: it is dropped where the
-  // settings are saved (the admin schema) and where they are read back. Their one place is the destination route.
-  const routing = { ...defaults.frameleafCloud.cloudMl.routing, search: 'both', faces: 'both', clip: 'both' };
+describe('cloud ML routing constraints', () => {
+  const dualRouting = { ...defaults.frameleafCloud.cloudMl.routing, search: 'both', faces: 'both', clip: 'both' };
 
-  it('drops a both route for search or faces when the settings are saved', () => {
-    const parsed = AdminConfigSchema.safeParse({
-      ...defaults,
-      frameleafCloud: { ...defaults.frameleafCloud, cloudMl: { ...defaults.frameleafCloud.cloudMl, routing } },
+  it('normalizes disallowed "both" routes for search, faces, and clip on save', () => {
+    const parsed = parseAdminConfig({
+      frameleafCloud: {
+        ...defaults.frameleafCloud,
+        cloudMl: { ...defaults.frameleafCloud.cloudMl, routing: dualRouting },
+      },
     });
+
     expect(parsed.success).toBe(true);
     expect(parsed.data?.frameleafCloud.cloudMl.routing).toEqual(defaults.frameleafCloud.cloudMl.routing);
   });
 
-  it('drops a both route for search or faces when the settings are read, keeping the rest', () => {
+  it('normalizes disallowed "both" routes on read without logging warnings', () => {
     const warn = vi.fn();
-    const read = readFrameleafCloudConfig(
-      { cloudMl: { ...defaults.frameleafCloud.cloudMl, enabled: true, routing } },
+    const loaded = readFrameleafCloudConfig(
+      { cloudMl: { ...defaults.frameleafCloud.cloudMl, enabled: true, routing: dualRouting } },
       warn,
     );
-    expect(read.cloudMl.enabled).toBe(true);
-    expect(read.cloudMl.routing).toEqual(defaults.frameleafCloud.cloudMl.routing);
+
+    expect(loaded.cloudMl.enabled).toBe(true);
+    expect(loaded.cloudMl.routing).toEqual(defaults.frameleafCloud.cloudMl.routing);
     expect(warn).not.toHaveBeenCalled();
   });
 });
 
-describe('Frameleaf Cloud models (FL-146, FL-183, FL-186)', () => {
-  it('has no model setting: the model is the SKU saved on the workload route or the catalogue default', () => {
+describe('Frameleaf Cloud model configuration and resolution', () => {
+  it('omits and strips any legacy cloudMl.models property during admin validation', () => {
     expect(defaults.frameleafCloud.cloudMl).not.toHaveProperty('models');
-    const parsed = AdminConfigSchema.safeParse({
-      ...defaults,
+
+    const parsed = parseAdminConfig({
       frameleafCloud: {
         ...defaults.frameleafCloud,
-        cloudMl: { ...defaults.frameleafCloud.cloudMl, models: { descriptions: 'Qwen/Qwen2.5-VL-3B-Instruct' } },
+        cloudMl: {
+          ...defaults.frameleafCloud.cloudMl,
+          models: { descriptions: 'Qwen/Qwen2.5-VL-3B-Instruct' },
+        },
       },
     });
+
     expect(parsed.success).toBe(true);
     expect(parsed.data?.frameleafCloud.cloudMl).not.toHaveProperty('models');
   });
 
-  it('drops the model slider positions an earlier version stored, keeping the rest, without a warning', () => {
-    const stored = {
+  it('strips persisted cloudMl.models on read without warning while retaining sibling settings', () => {
+    const persisted = {
       cloudMl: {
         ...defaults.frameleafCloud.cloudMl,
         enabled: true,
@@ -178,20 +190,18 @@ describe('Frameleaf Cloud models (FL-146, FL-183, FL-186)', () => {
     };
     const warn = vi.fn();
 
-    const read = readFrameleafCloudConfig(stored, warn);
+    const loaded = readFrameleafCloudConfig(persisted, warn);
+    const { models: _discarded, ...expectedCloudMl } = persisted.cloudMl;
 
-    const { models: _models, ...kept } = stored.cloudMl;
-    expect(read.cloudMl).toEqual(kept);
+    expect(loaded.cloudMl).toEqual(expectedCloudMl);
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('names the routed model or the catalogue default for cloud work, never a configured name (FL-183)', () => {
-    // A cloud job names the routed SKU or the catalogue's marked default, never a configured name.
+  it('resolves routed model SKU or catalog default via cloudModelFor', () => {
     expect(cloudModelFor(MlWorkload.Enrichment, '', { defaultModels: {} })).toBeNull();
     expect(cloudModelFor(MlWorkload.Enrichment, null, { defaultModels: { descriptions: 'ms_K6WT70CS' } })).toBe(
       'ms_K6WT70CS',
     );
-    // a chosen model is named as chosen, never swapped for the default; no model is local only (FL-451)
     expect(
       cloudModelFor(MlWorkload.Enrichment, 'Qwen/Qwen2.5-VL-3B-Instruct', {
         defaultModels: { descriptions: 'ms_K6WT70CS' },
@@ -201,55 +211,56 @@ describe('Frameleaf Cloud models (FL-146, FL-183, FL-186)', () => {
   });
 });
 
-describe('shared link default expiry (FL-922)', () => {
-  it('defaults to no expiry, also for a stored configuration that does not name it', () => {
-    const { sharedLinks: _sharedLinks, ...stored } = defaults;
+describe('sharedLinks.defaultExpiryDays', () => {
+  it('defaults to null in defaults and when omitted from stored config', () => {
+    const { sharedLinks: _sharedLinks, ...withoutSharedLinks } = defaults;
+
     expect(defaults.sharedLinks).toEqual({ defaultExpiryDays: null });
-    expect(AdminConfigSchema.safeParse(stored).data?.sharedLinks).toEqual({ defaultExpiryDays: null });
+    expect(AdminConfigSchema.safeParse(withoutSharedLinks).data?.sharedLinks).toEqual({ defaultExpiryDays: null });
   });
 
-  it('reaches signed-in people, so the share form can pre-fill it, but not the public config', () => {
-    const config = { ...defaults, sharedLinks: { defaultExpiryDays: 30 } };
-    expect((mapUserConfig(config) as Record<string, any>).sharedLinks).toEqual({ defaultExpiryDays: 30 });
-    expect((mapPublicConfig(config) as Record<string, any>).sharedLinks).toBeUndefined();
+  it('exposes defaultExpiryDays to signed-in users but excludes it from public config', () => {
+    const configured = { ...defaults, sharedLinks: { defaultExpiryDays: 30 } };
+
+    expect((mapUserConfig(configured) as Record<string, unknown>).sharedLinks).toEqual({ defaultExpiryDays: 30 });
+    expect((mapPublicConfig(configured) as unknown as Record<string, unknown>).sharedLinks).toBeUndefined();
   });
 
-  it.each([1, 30, 3650, null])('accepts %j days', (defaultExpiryDays) => {
-    expect(AdminConfigSchema.safeParse({ ...defaults, sharedLinks: { defaultExpiryDays } }).success).toBe(true);
+  it.each([1, 30, 3650, null])('accepts valid expiry duration %j', (defaultExpiryDays) => {
+    expect(parseAdminConfig({ sharedLinks: { defaultExpiryDays } }).success).toBe(true);
   });
 
-  it.each([0, -1, 1.5, 3651, '7'])('rejects %j days', (defaultExpiryDays) => {
-    expect(AdminConfigSchema.safeParse({ ...defaults, sharedLinks: { defaultExpiryDays } }).success).toBe(false);
+  it.each([0, -1, 1.5, 3651, '7'])('rejects invalid expiry duration %j', (defaultExpiryDays) => {
+    expect(parseAdminConfig({ sharedLinks: { defaultExpiryDays } }).success).toBe(false);
   });
 });
 
-describe("the server's own logo (FL-1886)", () => {
-  const withLogo = (logo: unknown) =>
-    AdminConfigSchema.safeParse({ ...defaults, server: { ...defaults.server, logo } });
-  const png = 'data:image/png;base64,iVBORw0KGgo=';
+describe('server.logo validation', () => {
+  const parseLogo = (logo: unknown) => parseAdminConfig({ server: { ...defaults.server, logo } });
 
-  it('is empty by default, also for a stored configuration that does not name it', () => {
-    const { logo: _logo, ...server } = defaults.server;
+  it('defaults to an empty string when absent from stored server settings', () => {
+    const { logo: _logo, ...serverWithoutLogo } = defaults.server;
+
     expect(defaults.server.logo).toBe('');
-    expect(AdminConfigSchema.safeParse({ ...defaults, server }).data?.server.logo).toBe('');
+    expect(parseAdminConfig({ server: serverWithoutLogo }).data?.server.logo).toBe('');
   });
 
   it.each([
-    png,
+    'data:image/png;base64,iVBORw0KGgo=',
     'data:image/svg+xml;base64,PHN2Zy8+',
     'data:image/jpeg;base64,AAAA',
     'data:image/webp;base64,AAAA',
     '',
-  ])('accepts %j', (logo) => {
-    expect(withLogo(logo).success).toBe(true);
+  ])('accepts supported logo value %j', (logo) => {
+    expect(parseLogo(logo).success).toBe(true);
   });
 
   it.each([
-    'https://example.com/logo.png',
-    'data:text/html;base64,PHNjcmlwdD4=',
-    'data:image/png;base64,not base64!',
-    `data:image/png;base64,${'A'.repeat(200_000)}`,
-  ])('rejects a link, another kind of file, bad data and an image that is too large', (logo) => {
-    expect(withLogo(logo).success).toBe(false);
+    { label: 'external URL', logo: 'https://example.com/logo.png' },
+    { label: 'non-image MIME type', logo: 'data:text/html;base64,PHNjcmlwdD4=' },
+    { label: 'invalid base64 payload', logo: 'data:image/png;base64,not base64!' },
+    { label: 'oversized image payload', logo: `data:image/png;base64,${'A'.repeat(200_000)}` },
+  ])('rejects $label', ({ logo }) => {
+    expect(parseLogo(logo).success).toBe(false);
   });
 });

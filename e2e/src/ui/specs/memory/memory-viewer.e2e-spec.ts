@@ -1,297 +1,234 @@
 import { faker } from '@faker-js/faker';
-import { AssetTypeEnum, type MemoryResponseDto } from '@frameleaf/sdk';
-import { expect, test, type Page } from '@playwright/test';
+import { type AssetResponseDto, AssetTypeEnum, type MemoryResponseDto } from '@frameleaf/sdk';
+import { expect, type Page, test } from '@playwright/test';
 import { generateMemoriesFromTimeline } from 'src/ui/generators/memory.js';
 import {
-  Changes,
+  type Changes,
   createDefaultTimelineConfig,
   generateTimelineData,
-  TimelineAssetConfig,
-  TimelineData,
+  type TimelineAssetConfig,
+  type TimelineData,
 } from 'src/ui/generators/timeline';
 import { setupBaseMockApiRoutes } from 'src/ui/mock-network/base-network.js';
-import { MemoryChanges, setupMemoryMockApiRoutes } from 'src/ui/mock-network/memory-network.js';
+import { type MemoryChanges, setupMemoryMockApiRoutes } from 'src/ui/mock-network/memory-network.js';
 import { setupTimelineMockApiRoutes, TimelineTestContext } from 'src/ui/mock-network/timeline-network.js';
 import { memoryAssetViewerUtils, memoryGalleryUtils, memoryViewerUtils } from './utils';
 
-test.describe.configure({ mode: 'parallel' });
+type MemoryPlan = { year: number; assetCount: number };
 
-/**
- * The last item of a memory whose last item is a photo, paused there: a video's own end (the
- * first memory's last item is a clip that ends in a moment) or a photo's timer would reach the
- * end card on its own, and a Next pressed after that goes on to the next memory.
- */
-const openLastItemPaused = async (page: Page, list: MemoryResponseDto[]) => {
-  const memory = list.find(({ assets }) => assets.at(-1)!.type === AssetTypeEnum.Image)!;
-  const lastAsset = memory.assets.at(-1)!;
-  await memoryViewerUtils.openMemoryPageWithAsset(page, memory.id, lastAsset.id);
-  // UI 22: Play/Pause sits in the transport under the stage, not beside the progress segments.
-  const controls = memoryViewerUtils.locator(page).locator('.fmp-controls');
-  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
-  await expect(controls.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
-  return { memory, lastAsset };
-};
-
-test.describe('Memory Viewer - Gallery Asset Viewer Navigation', () => {
-  let adminUserId: string;
-  let timelineRestData: TimelineData;
-  let memories: MemoryResponseDto[];
-  const assets: TimelineAssetConfig[] = [];
-  const testContext = new TimelineTestContext();
-  const changes: Changes = {
+const buildMemorySuiteHarness = (specs: MemoryPlan[], seed: number) => {
+  const ctx = new TimelineTestContext();
+  const timelineChanges: Changes = {
     albumAdditions: [],
     assetDeletions: [],
     assetArchivals: [],
     assetFavorites: [],
   };
-  const memoryChanges: MemoryChanges = {
+  const memChanges: MemoryChanges = {
     memoryDeletions: [],
     assetRemovals: new Map(),
   };
 
-  test.beforeAll(async () => {
-    adminUserId = faker.string.uuid();
-    testContext.adminId = adminUserId;
+  const state: {
+    ownerId: string;
+    timeline: TimelineData;
+    items: TimelineAssetConfig[];
+    list: MemoryResponseDto[];
+    changes: Changes;
+    memoryChanges: MemoryChanges;
+  } = {
+    ownerId: '',
+    timeline: undefined as unknown as TimelineData,
+    items: [],
+    list: [],
+    changes: timelineChanges,
+    memoryChanges: memChanges,
+  };
 
-    timelineRestData = generateTimelineData({
-      ...createDefaultTimelineConfig(),
-      ownerId: adminUserId,
-    });
-
-    assets.length = 0;
-    for (const timeBucket of timelineRestData.buckets.values()) {
-      assets.push(...timeBucket);
-    }
-
-    memories = generateMemoriesFromTimeline(
-      assets,
-      adminUserId,
-      [
-        { year: 2024, assetCount: 3 },
-        { year: 2023, assetCount: 2 },
-        { year: 2022, assetCount: 4 },
-      ],
-      42,
-    );
+  test.beforeAll(() => {
+    state.ownerId = faker.string.uuid();
+    ctx.adminId = state.ownerId;
+    state.timeline = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId: state.ownerId });
+    state.items = state.timeline.buckets.values().toArray().flat();
+    state.list = generateMemoriesFromTimeline(state.items, state.ownerId, specs, seed);
   });
 
   test.beforeEach(async ({ context }) => {
-    await setupBaseMockApiRoutes(context, adminUserId);
-    await setupTimelineMockApiRoutes(context, timelineRestData, changes, testContext);
-    await setupMemoryMockApiRoutes(context, memories, memoryChanges);
+    await setupBaseMockApiRoutes(context, state.ownerId);
+    await setupTimelineMockApiRoutes(context, state.timeline, timelineChanges, ctx);
+    await setupMemoryMockApiRoutes(context, state.list, memChanges);
   });
 
   test.afterEach(() => {
-    testContext.slowBucket = false;
-    changes.albumAdditions = [];
-    changes.assetDeletions = [];
-    changes.assetArchivals = [];
-    changes.assetFavorites = [];
-    memoryChanges.memoryDeletions = [];
-    memoryChanges.assetRemovals.clear();
-    memoryChanges.hiddenMemories = [];
-    memoryChanges.curations?.clear();
-    memoryChanges.exports = [];
-    memoryChanges.holdExports = false;
-    memoryChanges.savedHighlights = [];
+    ctx.slowBucket = false;
+    timelineChanges.albumAdditions = [];
+    timelineChanges.assetDeletions = [];
+    timelineChanges.assetArchivals = [];
+    timelineChanges.assetFavorites = [];
+    memChanges.memoryDeletions = [];
+    memChanges.assetRemovals.clear();
+    memChanges.hiddenMemories = [];
+    memChanges.curations?.clear();
+    memChanges.exports = [];
+    memChanges.holdExports = false;
+    memChanges.savedHighlights = [];
   });
 
-  test.describe('Asset viewer navigation from gallery', () => {
-    test('shows both prev/next buttons for middle asset within a memory', async ({ page }) => {
-      const firstMemory = memories[0];
-      const middleAsset = firstMemory.assets[1];
+  return state;
+};
 
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, middleAsset.id);
-      await memoryGalleryUtils.clickThumbnail(page, middleAsset.id);
+const openAssetFromMemoryGallery = async (page: Page, memory: MemoryResponseDto, asset: AssetResponseDto) => {
+  await memoryViewerUtils.openMemoryPageWithAsset(page, memory.id, asset.id);
+  await memoryGalleryUtils.clickThumbnail(page, asset.id);
+  await memoryAssetViewerUtils.waitForViewerOpen(page);
+  await memoryAssetViewerUtils.waitForAssetLoad(page, asset);
+};
 
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, middleAsset);
+const pauseOnLastPhotoOfMemory = async (page: Page, list: MemoryResponseDto[]) => {
+  const chosen = list.find((entry) => entry.assets.at(-1)!.type === AssetTypeEnum.Image)!;
+  const tail = chosen.assets.at(-1)!;
+  await memoryViewerUtils.openMemoryPageWithAsset(page, chosen.id, tail.id);
 
+  const transport = memoryViewerUtils.locator(page).locator('.fmp-controls');
+  await transport.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(transport.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  return { memory: chosen, lastAsset: tail };
+};
+
+test.describe.configure({ mode: 'parallel' });
+
+test.describe('Memory viewer flows', () => {
+  const harness = buildMemorySuiteHarness(
+    [
+      { year: 2024, assetCount: 3 },
+      { year: 2023, assetCount: 2 },
+      { year: 2022, assetCount: 4 },
+    ],
+    42,
+  );
+
+  test.describe('Gallery-to-viewer navigation', () => {
+    test('displays both directional arrows on an interior item', async ({ page }) => {
+      const first = harness.list[0];
+      await openAssetFromMemoryGallery(page, first, first.assets[1]);
       await memoryAssetViewerUtils.expectPreviousButtonVisible(page);
       await memoryAssetViewerUtils.expectNextButtonVisible(page);
     });
 
-    test('shows next button when at last asset of first memory (next memory exists)', async ({ page }) => {
-      const firstMemory = memories[0];
-      const lastAssetOfFirstMemory = firstMemory.assets.at(-1)!;
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, lastAssetOfFirstMemory.id);
-      await memoryGalleryUtils.clickThumbnail(page, lastAssetOfFirstMemory.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, lastAssetOfFirstMemory);
-
+    test('displays both directional arrows on the last item when another memory follows', async ({ page }) => {
+      const first = harness.list[0];
+      await openAssetFromMemoryGallery(page, first, first.assets.at(-1)!);
       await memoryAssetViewerUtils.expectNextButtonVisible(page);
       await memoryAssetViewerUtils.expectPreviousButtonVisible(page);
     });
 
-    test('shows prev button when at first asset of last memory (prev memory exists)', async ({ page }) => {
-      const lastMemory = memories.at(-1)!;
-      const firstAssetOfLastMemory = lastMemory.assets[0];
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, lastMemory.id, firstAssetOfLastMemory.id);
-      await memoryGalleryUtils.clickThumbnail(page, firstAssetOfLastMemory.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, firstAssetOfLastMemory);
-
+    test('displays both directional arrows on the first item of the final memory', async ({ page }) => {
+      const last = harness.list.at(-1)!;
+      await openAssetFromMemoryGallery(page, last, last.assets[0]);
       await memoryAssetViewerUtils.expectPreviousButtonVisible(page);
       await memoryAssetViewerUtils.expectNextButtonVisible(page);
     });
 
-    test('can navigate from last asset of memory to first asset of next memory', async ({ page }) => {
-      const firstMemory = memories[0];
-      const secondMemory = memories[1];
-      const lastAssetOfFirst = firstMemory.assets.at(-1)!;
-      const firstAssetOfSecond = secondMemory.assets[0];
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, lastAssetOfFirst.id);
-      await memoryGalleryUtils.clickThumbnail(page, lastAssetOfFirst.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, lastAssetOfFirst);
+    test('steps across from the end of one memory into the start of the next', async ({ page }) => {
+      const [first, second] = harness.list;
+      await openAssetFromMemoryGallery(page, first, first.assets.at(-1)!);
 
       await memoryAssetViewerUtils.clickNextButton(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, firstAssetOfSecond);
-
-      await memoryAssetViewerUtils.expectCurrentAssetId(page, firstAssetOfSecond.id);
+      await memoryAssetViewerUtils.waitForAssetLoad(page, second.assets[0]);
+      await memoryAssetViewerUtils.expectCurrentAssetId(page, second.assets[0].id);
     });
 
-    test('can navigate from first asset of memory to last asset of previous memory', async ({ page }) => {
-      const firstMemory = memories[0];
-      const secondMemory = memories[1];
-      const lastAssetOfFirst = firstMemory.assets.at(-1)!;
-      const firstAssetOfSecond = secondMemory.assets[0];
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, secondMemory.id, firstAssetOfSecond.id);
-      await memoryGalleryUtils.clickThumbnail(page, firstAssetOfSecond.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, firstAssetOfSecond);
+    test('steps back from the start of a memory into the end of the previous one', async ({ page }) => {
+      const [first, second] = harness.list;
+      await openAssetFromMemoryGallery(page, second, second.assets[0]);
 
       await memoryAssetViewerUtils.clickPreviousButton(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, lastAssetOfFirst);
+      await memoryAssetViewerUtils.waitForAssetLoad(page, first.assets.at(-1)!);
     });
 
-    test('hides prev button at very first asset (first memory, first asset, no prev memory)', async ({ page }) => {
-      const firstMemory = memories[0];
-      const veryFirstAsset = firstMemory.assets[0];
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, veryFirstAsset.id);
-      await memoryGalleryUtils.clickThumbnail(page, veryFirstAsset.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, veryFirstAsset);
-
+    test('hides previous arrow at the very first item of the first memory', async ({ page }) => {
+      const first = harness.list[0];
+      await openAssetFromMemoryGallery(page, first, first.assets[0]);
       await memoryAssetViewerUtils.expectPreviousButtonNotVisible(page);
       await memoryAssetViewerUtils.expectNextButtonVisible(page);
     });
 
-    test('hides next button at very last asset (last memory, last asset, no next memory)', async ({ page }) => {
-      const lastMemory = memories.at(-1)!;
-      const veryLastAsset = lastMemory.assets.at(-1)!;
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, lastMemory.id, veryLastAsset.id);
-      await memoryGalleryUtils.clickThumbnail(page, veryLastAsset.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, veryLastAsset);
-
+    test('hides next arrow at the very last item of the last memory', async ({ page }) => {
+      const last = harness.list.at(-1)!;
+      await openAssetFromMemoryGallery(page, last, last.assets.at(-1)!);
       await memoryAssetViewerUtils.expectNextButtonNotVisible(page);
       await memoryAssetViewerUtils.expectPreviousButtonVisible(page);
     });
   });
 
-  test.describe('Keyboard navigation', () => {
-    test('ArrowLeft navigates to previous asset across memory boundary', async ({ page }) => {
-      const firstMemory = memories[0];
-      const secondMemory = memories[1];
-      const lastAssetOfFirst = firstMemory.assets.at(-1)!;
-      const firstAssetOfSecond = secondMemory.assets[0];
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, secondMemory.id, firstAssetOfSecond.id);
-      await memoryGalleryUtils.clickThumbnail(page, firstAssetOfSecond.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, firstAssetOfSecond);
+  test.describe('Cross-memory keyboard navigation', () => {
+    test('ArrowLeft crosses backward into the preceding memory', async ({ page }) => {
+      const [first, second] = harness.list;
+      await openAssetFromMemoryGallery(page, second, second.assets[0]);
 
       await memoryAssetViewerUtils.previousButton(page).press('ArrowLeft');
-      await memoryAssetViewerUtils.waitForAssetLoad(page, lastAssetOfFirst);
+      await memoryAssetViewerUtils.waitForAssetLoad(page, first.assets.at(-1)!);
     });
 
-    test('ArrowRight navigates to next asset across memory boundary', async ({ page }) => {
-      const firstMemory = memories[0];
-      const secondMemory = memories[1];
-      const lastAssetOfFirst = firstMemory.assets.at(-1)!;
-      const firstAssetOfSecond = secondMemory.assets[0];
+    test('ArrowRight crosses forward into the following memory', async ({ page }) => {
+      const [first, second] = harness.list;
+      await openAssetFromMemoryGallery(page, first, first.assets.at(-1)!);
 
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, lastAssetOfFirst.id);
-      await memoryGalleryUtils.clickThumbnail(page, lastAssetOfFirst.id);
-
-      await memoryAssetViewerUtils.waitForViewerOpen(page);
-      await memoryAssetViewerUtils.waitForAssetLoad(page, lastAssetOfFirst);
-
-      // Focus navigation chrome; a focused video owns its arrow keys.
       await memoryAssetViewerUtils.nextButton(page).press('ArrowRight');
-      await memoryAssetViewerUtils.waitForAssetLoad(page, firstAssetOfSecond);
+      await memoryAssetViewerUtils.waitForAssetLoad(page, second.assets[0]);
     });
   });
 
-  // FL-62: the shared Memories engine opens a memory with its title card, then shows the lower third.
-  test.describe('Memories engine', () => {
-    test('opens with the title card and plays on from it', async ({ page }) => {
-      const firstMemory = memories[0];
+  test.describe('Memories playback engine', () => {
+    test('presents the title card at item zero and advances into lower-third playback', async ({ page }) => {
+      const first = harness.list[0];
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[0].id);
 
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, firstMemory.assets[0].id);
+      const player = memoryViewerUtils.locator(page);
+      const intro = player.locator('.fmp-title-card');
+      await expect(intro).toBeVisible();
+      await expect(intro.getByText('Memory', { exact: true })).toBeVisible();
+      await expect(intro.getByText(`${first.assets.length} items`)).toBeVisible();
+      await expect(intro.getByRole('button', { name: 'Play' })).toBeFocused();
 
-      const viewer = memoryViewerUtils.locator(page);
-      const titleCard = viewer.locator('.fmp-title-card');
-      await expect(titleCard).toBeVisible();
-      await expect(titleCard.getByText('Memory', { exact: true })).toBeVisible();
-      await expect(titleCard.getByText(`${firstMemory.assets.length} items`)).toBeVisible();
-      // data-initial-focus (MemoryPlayer.jsx:343)
-      await expect(titleCard.getByRole('button', { name: 'Play' })).toBeFocused();
-
-      await titleCard.getByRole('button', { name: 'Play' }).click();
-      await expect(titleCard).toHaveCount(0);
-      await expect(viewer.locator('.fmp-lower-third')).toBeVisible();
+      await intro.getByRole('button', { name: 'Play' }).click();
+      await expect(intro).toHaveCount(0);
+      await expect(player.locator('.fmp-lower-third')).toBeVisible();
     });
 
-    test('Previous from the first item returns to the title card', async ({ page }) => {
-      const firstMemory = memories[0];
+    test('ArrowLeft on the first item returns to the title card', async ({ page }) => {
+      const first = harness.list[0];
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[0].id);
 
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, firstMemory.assets[0].id);
-      const titleCard = memoryViewerUtils.locator(page).locator('.fmp-title-card');
-      await titleCard.getByRole('button', { name: 'Play' }).click();
-      await expect(titleCard).toHaveCount(0);
+      const intro = memoryViewerUtils.locator(page).locator('.fmp-title-card');
+      await intro.getByRole('button', { name: 'Play' }).click();
+      await expect(intro).toHaveCount(0);
 
       await page.keyboard.press('ArrowLeft');
-      await expect(titleCard).toBeVisible();
-      await expect(titleCard.locator('img.fmp-title-bg')).toHaveCount(1);
+      await expect(intro).toBeVisible();
+      await expect(intro.locator('img.fmp-title-bg')).toHaveCount(1);
     });
 
-    // MPY-4 (MemoryPlayer.jsx:403-446): the end card closes the memory after its last item.
-    test('ends a memory on its end card, and Previous returns to the last item', async ({ page }) => {
-      const { lastAsset } = await openLastItemPaused(page, memories);
-      const viewer = memoryViewerUtils.locator(page);
+    test('shows the end card after the final item and steps back with ArrowLeft', async ({ page }) => {
+      const { lastAsset } = await pauseOnLastPhotoOfMemory(page, harness.list);
+      const player = memoryViewerUtils.locator(page);
+
       await page.keyboard.press('ArrowRight');
-
-      const endCard = viewer.locator('.fmp-end-card');
-      await expect(endCard).toBeVisible();
-      await expect(endCard.getByText('That was', { exact: true })).toBeVisible();
-      // data-initial-focus (MemoryPlayer.jsx:414)
-      await expect(endCard.getByRole('button', { name: 'Play again' })).toBeFocused();
-      await expect(endCard.getByRole('button', { name: 'Back to memories' })).toBeVisible();
-      await expect(endCard.getByRole('button', { name: /^Next memory: / })).toBeVisible();
+      const outro = player.locator('.fmp-end-card');
+      await expect(outro).toBeVisible();
+      await expect(outro.getByText('That was', { exact: true })).toBeVisible();
+      await expect(outro.getByRole('button', { name: 'Play again' })).toBeFocused();
+      await expect(outro.getByRole('button', { name: 'Back to memories' })).toBeVisible();
+      await expect(outro.getByRole('button', { name: /^Next memory: / })).toBeVisible();
       await memoryAssetViewerUtils.expectCurrentAssetId(page, lastAsset.id);
 
       await page.keyboard.press('ArrowLeft');
-      await expect(endCard).toHaveCount(0);
+      await expect(outro).toHaveCount(0);
       await memoryAssetViewerUtils.expectCurrentAssetId(page, lastAsset.id);
     });
 
-    test('Play again starts the memory from its first item', async ({ page }) => {
-      const { memory } = await openLastItemPaused(page, memories);
+    test('restarts from item zero when Play again is clicked on the end card', async ({ page }) => {
+      const { memory } = await pauseOnLastPhotoOfMemory(page, harness.list);
       await page.keyboard.press('ArrowRight');
       await memoryViewerUtils
         .locator(page)
@@ -302,58 +239,55 @@ test.describe('Memory Viewer - Gallery Asset Viewer Navigation', () => {
       await memoryAssetViewerUtils.expectCurrentAssetId(page, memory.assets[0].id);
     });
 
-    test('does not show the title card when opened part way through', async ({ page }) => {
-      const firstMemory = memories[0];
-
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, firstMemory.assets[1].id);
-
+    test('skips the title card when deep-linked past the first item', async ({ page }) => {
+      const first = harness.list[0];
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[1].id);
       await expect(memoryViewerUtils.locator(page).locator('.fmp-title-card')).toHaveCount(0);
     });
   });
 
-  // FL-62 (MPY-5..MPY-10): the template's header, gallery, keys, Open item and Make a movie.
-  test.describe('Memory player controls', () => {
-    test('names each progress segment and shows all items with G', async ({ page }) => {
-      const firstMemory = memories[0];
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, firstMemory.assets[1].id);
+  test.describe('Player shortcuts and controls', () => {
+    test('labels progress segments and opens the item drawer with G', async ({ page }) => {
+      const first = harness.list[0];
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[1].id);
 
-      const progress = page.getByRole('group', { name: 'Memory progress' });
-      await expect(
-        progress.getByRole('link', { name: `Go to item 2 of ${firstMemory.assets.length}` }),
-      ).toHaveAttribute('aria-current', 'true');
+      const bar = page.getByRole('group', { name: 'Memory progress' });
+      await expect(bar.getByRole('link', { name: `Go to item 2 of ${first.assets.length}` })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
 
       await page.keyboard.press('g');
-      const gallery = page.getByRole('region', { name: 'All items in this memory' });
-      await expect(gallery).toBeVisible();
-      await gallery.getByRole('button', { name: new RegExp(`^Item 1: `) }).click();
-      await expect(gallery).toHaveCount(0);
-      await memoryAssetViewerUtils.expectCurrentAssetId(page, firstMemory.assets[0].id);
+      const drawer = page.getByRole('region', { name: 'All items in this memory' });
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name: /^Item 1: / }).click();
+      await expect(drawer).toHaveCount(0);
+      await memoryAssetViewerUtils.expectCurrentAssetId(page, first.assets[0].id);
     });
 
-    test('Home returns to the title card and End goes to the last item', async ({ page }) => {
-      const firstMemory = memories[0];
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, firstMemory.assets[1].id);
+    test('End jumps to the final item and Home returns to the title card', async ({ page }) => {
+      const first = harness.list[0];
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[1].id);
 
       await page.keyboard.press('End');
-      await memoryAssetViewerUtils.expectCurrentAssetId(page, firstMemory.assets.at(-1)!.id);
+      await memoryAssetViewerUtils.expectCurrentAssetId(page, first.assets.at(-1)!.id);
 
       await page.keyboard.press('Home');
       await expect(memoryViewerUtils.locator(page).locator('.fmp-title-card')).toBeVisible();
-      await memoryAssetViewerUtils.expectCurrentAssetId(page, firstMemory.assets[0].id);
+      await memoryAssetViewerUtils.expectCurrentAssetId(page, first.assets[0].id);
     });
 
-    test('M toggles the soundtrack', async ({ page }) => {
-      const firstMemory = memories[0];
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, firstMemory.assets[1].id);
+    test('M toggles soundtrack mute state', async ({ page }) => {
+      const first = harness.list[0];
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[1].id);
 
       await page.keyboard.press('m');
       await expect(page.getByRole('button', { name: 'Mute soundtrack' })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    // FL-561: the player's Make a movie opens the Make a movie sheet for the memory, not Studio.
-    test('Make a movie opens the Make a movie sheet for the memory', async ({ page }) => {
-      const firstMemory = memories[0];
-      await memoryViewerUtils.openMemoryPageWithAsset(page, firstMemory.id, firstMemory.assets[1].id);
+    test('Make a movie opens the dialog without navigating to Studio', async ({ page }) => {
+      const first = harness.list[0];
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[1].id);
 
       await page.getByRole('button', { name: 'Make a movie', exact: true }).click();
       await expect(page.getByRole('dialog', { name: 'Make a movie' })).toBeVisible();
@@ -361,197 +295,141 @@ test.describe('Memory Viewer - Gallery Asset Viewer Navigation', () => {
     });
   });
 
-  // FL-62 acceptance: edit, reorder and save a memory, and find it that way when it is reopened.
-  test.describe('Memory curation', () => {
-    test('renames, reorders and favorites a memory, and keeps them when reopened', async ({ page }) => {
-      const memory = memories[2];
-      const [first, second] = memory.assets;
-      await memoryViewerUtils.openMemoryPageWithAsset(page, memory.id, second.id);
+  test.describe('Memory curation persistence', () => {
+    test('persists rename, reorder and favorite state across reload', async ({ page }) => {
+      const target = harness.list[2];
+      const [itemA, itemB] = target.assets;
+      const escapedB = new RegExp(itemB.originalFileName.replaceAll('.', String.raw`\.`));
 
+      await memoryViewerUtils.openMemoryPageWithAsset(page, target.id, itemB.id);
       await page.keyboard.press('g');
-      const gallery = page.getByRole('region', { name: 'All items in this memory' });
-      await gallery.getByRole('button', { name: 'Rename memory' }).click();
+
+      const drawer = page.getByRole('region', { name: 'All items in this memory' });
+      await drawer.getByRole('button', { name: 'Rename memory' }).click();
       await page.getByRole('textbox', { name: 'Title' }).fill('Lake weekend');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
 
-      await gallery.getByRole('button', { name: 'Reorder' }).click();
-      await gallery.getByRole('button', { name: `Move ${first.originalFileName} later` }).click();
-      await expect(gallery.getByRole('button', { name: new RegExp('^Item 1: ') })).toHaveAccessibleName(
-        new RegExp(second.originalFileName.replaceAll('.', String.raw`\.`)),
-      );
-      await gallery.getByRole('button', { name: 'Favorite memory' }).click();
+      await drawer.getByRole('button', { name: 'Reorder' }).click();
+      await drawer.getByRole('button', { name: `Move ${itemA.originalFileName} later` }).click();
+      await expect(drawer.getByRole('button', { name: /^Item 1: / })).toHaveAccessibleName(escapedB);
+      await drawer.getByRole('button', { name: 'Favorite memory' }).click();
 
       await page.reload();
       await memoryViewerUtils.waitForMemoryLoad(page);
       await expect(memoryViewerUtils.locator(page).locator('.fmp-heading strong')).toHaveText('Lake weekend');
+
       await page.keyboard.press('g');
-      const reopened = page.getByRole('region', { name: 'All items in this memory' });
-      await expect(reopened.getByRole('button', { name: new RegExp('^Item 1: ') })).toHaveAccessibleName(
-        new RegExp(second.originalFileName.replaceAll('.', String.raw`\.`)),
-      );
-      await expect(reopened.getByRole('button', { name: 'Remove memory from favorites' })).toHaveAttribute(
+      const refreshed = page.getByRole('region', { name: 'All items in this memory' });
+      await expect(refreshed.getByRole('button', { name: /^Item 1: / })).toHaveAccessibleName(escapedB);
+      await expect(refreshed.getByRole('button', { name: 'Remove memory from favorites' })).toHaveAttribute(
         'aria-pressed',
         'true',
       );
     });
   });
 
-  // FL-62 acceptance: the private export is a job the owner starts, can cancel and retry, then downloads.
-  test.describe('Private highlight export', () => {
-    test('starts, cancels, retries and downloads an export only when asked', async ({ page }) => {
-      const memory = memories[0];
-      memoryChanges.holdExports = true;
-      await memoryViewerUtils.openMemoryPageWithAsset(page, memory.id, memory.assets[1].id);
-      // nothing is exported until the owner asks
-      expect(memoryChanges.exports ?? []).toHaveLength(0);
+  test.describe('Private memory archive export', () => {
+    test('runs, cancels, retries and downloads an archive only on demand', async ({ page }) => {
+      const first = harness.list[0];
+      harness.memoryChanges.holdExports = true;
+
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[1].id);
+      expect(harness.memoryChanges.exports ?? []).toHaveLength(0);
 
       await page.getByRole('button', { name: 'Export this memory' }).click();
-      await expect(page.getByRole('status', { name: `Exporting 1 of ${memory.assets.length}` })).toBeVisible();
+      await expect(page.getByRole('status', { name: `Exporting 1 of ${first.assets.length}` })).toBeVisible();
 
       await page.getByRole('button', { name: 'Cancel export' }).click();
       await expect(page.getByRole('button', { name: 'Export this memory' })).toBeVisible();
 
-      memoryChanges.holdExports = false;
+      harness.memoryChanges.holdExports = false;
       await page.getByRole('button', { name: 'Export this memory' }).click();
-      const download = page.waitForEvent('download');
-      await page.getByRole('button', { name: 'Download export' }).click();
-      const file = await download;
-      expect(file.suggestedFilename()).toBe('Memory.zip');
-      expect(memoryChanges.exports!.map((run) => run.status)).toEqual(['ready', 'cancelled']);
+      const [downloaded] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Download export' }).click(),
+      ]);
+
+      expect(downloaded.suggestedFilename()).toBe('Memory.zip');
+      expect(harness.memoryChanges.exports!.map((job) => job.status)).toEqual(['ready', 'cancelled']);
     });
   });
 
-  // FL-194 acceptance: a highlight video rendered from the memory — options, progress, cancel and
-  // retry, then download and save to the library, nothing rendered or saved until the owner asks.
-  test.describe('Highlight video', () => {
-    test('renders a highlight with the chosen options, cancels, retries, downloads and saves it', async ({ page }) => {
-      const memory = memories[0];
-      memoryChanges.holdExports = true;
-      await memoryViewerUtils.openMemoryPageWithAsset(page, memory.id, memory.assets[1].id);
-      expect(memoryChanges.exports ?? []).toHaveLength(0);
+  test.describe('Highlight video rendering', () => {
+    test('configures, cancels, retries, downloads and saves a highlight clip', async ({ page }) => {
+      const first = harness.list[0];
+      harness.memoryChanges.holdExports = true;
+
+      await memoryViewerUtils.openMemoryPageWithAsset(page, first.id, first.assets[1].id);
+      expect(harness.memoryChanges.exports ?? []).toHaveLength(0);
 
       await page.getByRole('button', { name: 'Highlight video', exact: true }).click();
-      const dialog = page.getByTestId('memory-highlight-dialog');
-      await expect(dialog.getByLabel('Length')).toHaveValue('60');
-      await expect(dialog.getByLabel('Resolution')).toHaveValue('2160p');
-      await dialog.getByLabel('Length').selectOption('30');
-      await dialog.getByLabel('Resolution').selectOption('1080p');
-      await dialog.getByLabel('Sound').selectOption('silent');
-      await dialog.getByRole('button', { name: 'Render' }).click();
+      const sheet = page.getByTestId('memory-highlight-dialog');
+      await expect(sheet.getByLabel('Length')).toHaveValue('60');
+      await expect(sheet.getByLabel('Resolution')).toHaveValue('2160p');
+
+      await sheet.getByLabel('Length').selectOption('30');
+      await sheet.getByLabel('Resolution').selectOption('1080p');
+      await sheet.getByLabel('Sound').selectOption('silent');
+      await sheet.getByRole('button', { name: 'Render' }).click();
 
       await expect(page.getByRole('status', { name: 'Rendering highlight video, 30%' })).toBeVisible();
-      expect(memoryChanges.exports![0]).toMatchObject({
+      expect(harness.memoryChanges.exports![0]).toMatchObject({
         format: 'highlight',
         highlight: { lengthSeconds: 30, resolution: '1080p', audio: 'silent', destination: 'local' },
       });
 
       await page.getByRole('button', { name: 'Stop the highlight video' }).click();
       await page.getByRole('button', { name: 'Try the highlight video again' }).click();
-      // a retry opens with the settings the owner chose before
-      await expect(dialog.getByLabel('Length')).toHaveValue('30');
-      memoryChanges.holdExports = false;
-      await dialog.getByRole('button', { name: 'Render' }).click();
+      await expect(sheet.getByLabel('Length')).toHaveValue('30');
 
-      const download = page.waitForEvent('download');
-      await page.getByRole('button', { name: 'Download highlight video' }).click();
-      const file = await download;
-      expect(file.suggestedFilename()).toBe('Memory.mp4');
-      expect(memoryChanges.savedHighlights ?? []).toHaveLength(0);
+      harness.memoryChanges.holdExports = false;
+      await sheet.getByRole('button', { name: 'Render' }).click();
+
+      const [downloaded] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Download highlight video' }).click(),
+      ]);
+      expect(downloaded.suggestedFilename()).toBe('Memory.mp4');
+      expect(harness.memoryChanges.savedHighlights ?? []).toHaveLength(0);
 
       await page.getByRole('button', { name: 'Save highlight video to library' }).click();
       await expect(page.getByRole('link', { name: 'Open the highlight video in your library' })).toBeVisible();
-      expect(memoryChanges.savedHighlights).toHaveLength(1);
-      expect(memoryChanges.exports!.map((run) => run.status)).toEqual(['ready', 'cancelled']);
+      expect(harness.memoryChanges.savedHighlights).toHaveLength(1);
+      expect(harness.memoryChanges.exports!.map((job) => job.status)).toEqual(['ready', 'cancelled']);
     });
   });
 
-  // FL-62 (MI-1): Hide memory replaces deletion, and Restore brings it back.
-  test.describe('Memories index', () => {
-    test('hides a memory and restores it from Hidden memories', async ({ page }) => {
+  test.describe('Memories index visibility', () => {
+    test('hides a memory and restores it from the Hidden memories drawer', async ({ page }) => {
       await page.goto('/memories');
-      const firstCardMenu = page.getByRole('button', { name: /^More actions for / }).first();
-      await firstCardMenu.click();
+      await page
+        .getByRole('button', { name: /^More actions for / })
+        .first()
+        .click();
       await page.getByRole('menuitem', { name: 'Hide memory' }).click();
 
-      const hidden = page.getByRole('region', { name: 'Hidden memories' });
-      await expect(hidden).toBeVisible();
-      await hidden.getByRole('button', { name: /^Show 1/ }).click();
-      await hidden.getByRole('button', { name: 'Restore' }).click();
-      await expect(hidden).toHaveCount(0);
+      const hiddenSection = page.getByRole('region', { name: 'Hidden memories' });
+      await expect(hiddenSection).toBeVisible();
+      await hiddenSection.getByRole('button', { name: /^Show 1/ }).click();
+      await hiddenSection.getByRole('button', { name: 'Restore' }).click();
+      await expect(hiddenSection).toHaveCount(0);
     });
   });
 });
 
-test.describe('Memory Viewer - Single Asset Memory Edge Cases', () => {
-  let adminUserId: string;
-  let timelineRestData: TimelineData;
-  let memories: MemoryResponseDto[];
-  const assets: TimelineAssetConfig[] = [];
-  const testContext = new TimelineTestContext();
-  const changes: Changes = {
-    albumAdditions: [],
-    assetDeletions: [],
-    assetArchivals: [],
-    assetFavorites: [],
-  };
-  const memoryChanges: MemoryChanges = {
-    memoryDeletions: [],
-    assetRemovals: new Map(),
-  };
+test.describe('Single-item memory boundary navigation', () => {
+  const harness = buildMemorySuiteHarness(
+    [
+      { year: 2024, assetCount: 2 },
+      { year: 2023, assetCount: 1 },
+      { year: 2022, assetCount: 2 },
+    ],
+    123,
+  );
 
-  test.beforeAll(async () => {
-    adminUserId = faker.string.uuid();
-    testContext.adminId = adminUserId;
-
-    timelineRestData = generateTimelineData({
-      ...createDefaultTimelineConfig(),
-      ownerId: adminUserId,
-    });
-
-    assets.length = 0;
-    for (const timeBucket of timelineRestData.buckets.values()) {
-      assets.push(...timeBucket);
-    }
-
-    memories = generateMemoriesFromTimeline(
-      assets,
-      adminUserId,
-      [
-        { year: 2024, assetCount: 2 },
-        { year: 2023, assetCount: 1 },
-        { year: 2022, assetCount: 2 },
-      ],
-      123,
-    );
-  });
-
-  test.beforeEach(async ({ context }) => {
-    await setupBaseMockApiRoutes(context, adminUserId);
-    await setupTimelineMockApiRoutes(context, timelineRestData, changes, testContext);
-    await setupMemoryMockApiRoutes(context, memories, memoryChanges);
-  });
-
-  test.afterEach(() => {
-    testContext.slowBucket = false;
-    changes.albumAdditions = [];
-    changes.assetDeletions = [];
-    changes.assetArchivals = [];
-    changes.assetFavorites = [];
-    memoryChanges.memoryDeletions = [];
-    memoryChanges.assetRemovals.clear();
-    memoryChanges.hiddenMemories = [];
-  });
-
-  test('single asset memory shows both prev/next when surrounded by other memories', async ({ page }) => {
-    const singleAssetMemory = memories[1];
-    const singleAsset = singleAssetMemory.assets[0];
-
-    await memoryViewerUtils.openMemoryPageWithAsset(page, singleAssetMemory.id, singleAsset.id);
-    await memoryGalleryUtils.clickThumbnail(page, singleAsset.id);
-
-    await memoryAssetViewerUtils.waitForViewerOpen(page);
-    await memoryAssetViewerUtils.waitForAssetLoad(page, singleAsset);
-
+  test('shows both previous and next buttons when surrounded by neighboring memories', async ({ page }) => {
+    const solo = harness.list[1];
+    await openAssetFromMemoryGallery(page, solo, solo.assets[0]);
     await memoryAssetViewerUtils.expectPreviousButtonVisible(page);
     await memoryAssetViewerUtils.expectNextButtonVisible(page);
   });

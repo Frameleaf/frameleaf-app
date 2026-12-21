@@ -1,21 +1,21 @@
-# Tags
+# Hierarchical Tags
 
-Frameleaf supports hierarchical tags, with the ability to read existing tags from the XMP `TagsList` field and IPTC `Keywords` field. Any changes to tags made through Frameleaf are also written back to a [sidecar](/features/xmp-sidecars) file. You can re-run the metadata extraction jobs for all assets to import your existing tags.
+Frameleaf supports nested, hierarchical tags and automatically imports existing keywords from XMP `TagsList` and IPTC `Keywords` metadata. Tag edits performed inside Frameleaf sync back out to [XMP sidecar files](/features/xmp-sidecars). To pull pre-existing tags from assets already in your library, re-run metadata extraction across all assets.
 
-## Enable tags feature
+## Turning on tags
 
-1. Open **Settings** from the sidebar and go to **Your preferences** → **Tools & sidebar**.
-2. In the **Tags** row, turn on **Use**.
-3. To keep a link to the view in the sidebar, also turn on **Show in sidebar** in the same row.
+1. Open **Settings** from the sidebar and navigate to **Your preferences → Tools & sidebar**.
+2. In the **Tags** row, switch **Use** on.
+3. Switch **Show in sidebar** on in the same row to pin **Tags** in the main navigation.
 
-## Creating tags
+## Assigning and creating tags
 
-Tags can be created and added to a photo or a video from the tags area of the info panel:
+Attach existing tags or define new ones directly from any asset's info drawer:
 
-1. Open the photo or video and show its information panel.
-2. In the tags area, choose to add a tag.
-3. Find and select an existing tag, or type a new tag to create it.
+1. Open a photo or video and expand its information panel.
+2. Locate the tags section and choose to add a tag.
+3. Select an existing tag from the suggestions or enter a new tag path to create it immediately.
 
-## Viewing tags
+## Browsing your tag hierarchy
 
-You can navigate to the **Tags** view from the sidebar or by clicking on the tag in the info panel. The view lists your tags as a tree and shows the photos and videos for the tag you pick.
+Select **Tags** in the sidebar—or click any tag chip inside an asset's info panel—to open the hierarchical tag tree and browse all photos and videos under the chosen branch.

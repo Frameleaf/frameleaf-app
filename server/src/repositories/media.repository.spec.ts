@@ -1,16 +1,16 @@
 import { exiftool } from 'exiftool-vendored';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import sharp from 'sharp';
-import { AssetEditAction, MirrorAxis } from 'src/dtos/editing.dto.js';
-import { Colorspace, ImageFormat } from 'src/enum.js';
+import { tmpdir as osTmpDir } from 'node:os';
+import { join as joinPath } from 'node:path';
+import sharpLib from 'sharp';
+import { AssetEditAction, AssetEditActionItem, MirrorAxis } from 'src/dtos/editing.dto.js';
+import { Colorspace as ColorSpaceEnum, ImageFormat as ImgFormatEnum } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { SharpOperations } from 'src/queue/sharp-operations.js';
 import { SharpOperationError, sharpProcessPool } from 'src/queue/sharp-pool.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
-import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { LoggingRepository as LoggerRepo } from 'src/repositories/logging.repository.js';
 import { MediaRepository, isSingleFrameCut, withPercentFreePath } from 'src/repositories/media.repository.js';
 import { cloudVideoClip, isPlainVideoStream } from 'src/utils/cloud-ml-job.js';
 import { DesignPreviewUnavailableError } from 'src/utils/design-preview.js';
@@ -24,7 +24,15 @@ import {
   reattachAudioOutputOptions,
   uploadClipOutputOptions,
 } from 'src/utils/media-privacy.js';
-import { automock } from 'test/utils.js';
+import { automock as buildAutoMock } from 'test/utils.js';
+
+const sharp = sharpLib;
+const Colorspace = ColorSpaceEnum;
+const ImageFormat = ImgFormatEnum;
+const tmpdir = osTmpDir;
+const join = joinPath;
+const LoggingRepository = LoggerRepo;
+const automock = buildAutoMock;
 
 const hasFfmpeg = (() => {
   try {
@@ -41,67 +49,58 @@ const hasFfmpeg = (() => {
   }
 })();
 
-const getPixelColor = async (buffer: Buffer, x: number, y: number) => {
-  const metadata = await sharp(buffer).metadata();
-  const width = metadata.width!;
-  const { data } = await sharp(buffer).raw().toBuffer({ resolveWithObject: true });
-  const idx = (y * width + x) * 4;
-  return {
-    r: data[idx],
-    g: data[idx + 1],
-    b: data[idx + 2],
-  };
+type RgbTuple = { r: number; g: number; b: number };
+
+const RGB_RED: RgbTuple = { r: 255, g: 0, b: 0 };
+const RGB_GREEN: RgbTuple = { r: 0, g: 255, b: 0 };
+const RGB_BLUE: RgbTuple = { r: 0, g: 0, b: 255 };
+const RGB_YELLOW: RgbTuple = { r: 255, g: 255, b: 0 };
+
+const sampleRgbAt = async (pngBuffer: Buffer, x: number, y: number): Promise<RgbTuple> => {
+  const { data, info } = await sharp(pngBuffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const offset = (y * info.width + x) * info.channels;
+  return { r: data[offset], g: data[offset + 1], b: data[offset + 2] };
 };
 
-const buildTestQuadImage = async () => {
-  // build a 4 quadrant image for testing mirroring
-  const base = sharp({
-    create: { width: 1000, height: 1000, channels: 3, background: { r: 0, g: 0, b: 0 } },
-  }).png();
+const renderFourQuadrantPng = async (): Promise<Buffer> => {
+  const makeTile = (background: RgbTuple) =>
+    sharp({ create: { width: 500, height: 500, channels: 3, background } })
+      .png()
+      .toBuffer();
 
-  const tl = await sharp({
-    create: { width: 500, height: 500, channels: 3, background: { r: 255, g: 0, b: 0 } },
-  })
-    .png()
-    .toBuffer();
-
-  const tr = await sharp({
-    create: { width: 500, height: 500, channels: 3, background: { r: 0, g: 255, b: 0 } },
-  })
-    .png()
-    .toBuffer();
-
-  const bl = await sharp({
-    create: { width: 500, height: 500, channels: 3, background: { r: 0, g: 0, b: 255 } },
-  })
-    .png()
-    .toBuffer();
-
-  const br = await sharp({
-    create: { width: 500, height: 500, channels: 3, background: { r: 255, g: 255, b: 0 } },
-  })
-    .png()
-    .toBuffer();
-
-  const image = base.composite([
-    { input: tl, left: 0, top: 0 }, // top-left
-    { input: tr, left: 500, top: 0 }, // top-right
-    { input: bl, left: 0, top: 500 }, // bottom-left
-    { input: br, left: 500, top: 500 }, // bottom-right
+  const [topLeft, topRight, bottomLeft, bottomRight] = await Promise.all([
+    makeTile(RGB_RED),
+    makeTile(RGB_GREEN),
+    makeTile(RGB_BLUE),
+    makeTile(RGB_YELLOW),
   ]);
 
-  return image.png().toBuffer();
+  const canvasSpec = { width: 1000, height: 1000, channels: 3 as const, background: { r: 0, g: 0, b: 0 } };
+  const composed = sharpLib({ create: canvasSpec }).composite([
+    { input: topLeft, left: 0, top: 0 },
+    { input: topRight, left: 500, top: 0 },
+    { input: bottomLeft, left: 0, top: 500 },
+    { input: bottomRight, left: 500, top: 500 },
+  ]);
+  return composed.png().toBuffer();
 };
 
-describe(MediaRepository.name, () => {
-  let sut: MediaRepository;
+const createMediaSut = () => {
+  const loggerArgs: unknown[] = [undefined, { getEnv: () => ({}) }];
+  return new MediaRepository(buildAutoMock(LoggerRepo, { args: loggerArgs as never, strict: false }));
+};
 
+const mirrorOp = (axis: MirrorAxis): AssetEditActionItem => ({ action: AssetEditAction.Mirror, parameters: { axis } });
+const rotateOp = (angle: number): AssetEditActionItem => ({ action: AssetEditAction.Rotate, parameters: { angle } });
+const cropOp = (x: number, y: number, width: number, height: number): AssetEditActionItem => ({
+  action: AssetEditAction.Crop,
+  parameters: { x, y, width, height },
+});
+
+describe('MediaRepository', () => {
+  let sut!: MediaRepository;
   afterAll(() => sharpProcessPool.close());
-
-  beforeEach(() => {
-    // eslint-disable-next-line no-sparse-arrays
-    sut = new MediaRepository(automock(LoggingRepository, { args: [, { getEnv: () => ({}) }], strict: false }));
-  });
+  beforeEach(() => void (sut = createMediaSut()));
 
   describe('design files (FL-1358)', () => {
     const options = { colorspace: Colorspace.Srgb, processInvalidImages: false };
@@ -213,260 +212,169 @@ describe(MediaRepository.name, () => {
     });
   });
 
-  describe('applyEdits (single actions)', () => {
-    it('should apply crop edit correctly', async () => {
-      const result = new SharpOperations().applyEdits(
-        sharp({
-          create: {
-            width: 1000,
-            height: 1000,
-            channels: 4,
-            background: { r: 255, g: 0, b: 0, alpha: 0.5 },
-          },
-        }).png(),
-        [
-          {
-            action: AssetEditAction.Crop,
-            parameters: {
-              x: 100,
-              y: 200,
-              width: 700,
-              height: 300,
-            },
-          },
-        ],
-      );
+  describe('SharpOperations.applyEdits single operations', () => {
+    const ops = new SharpOperations();
 
-      const metadata = await result.toBuffer().then((buf) => sharp(buf).metadata());
-      expect(metadata.width).toBe(700);
-      expect(metadata.height).toBe(300);
-    });
-    it('should apply rotate edit correctly', async () => {
-      const result = new SharpOperations().applyEdits(
-        sharp({
-          create: {
-            width: 500,
-            height: 1000,
-            channels: 4,
-            background: { r: 255, g: 0, b: 0, alpha: 0.5 },
-          },
-        }).png(),
-        [
-          {
-            action: AssetEditAction.Rotate,
-            parameters: {
-              angle: 90,
-            },
-          },
-        ],
-      );
+    it('crops an image to the requested dimensions', async () => {
+      const source = sharp({
+        create: { width: 1000, height: 1000, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 0.5 } },
+      }).png();
 
-      const metadata = await result.toBuffer().then((buf) => sharp(buf).metadata());
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(500);
+      const outBuffer = await ops
+        .applyEdits(source, [{ action: AssetEditAction.Crop, parameters: { x: 100, y: 200, width: 700, height: 300 } }])
+        .toBuffer();
+      const meta = await sharp(outBuffer).metadata();
+      expect(meta).toMatchObject({ width: 700, height: 300 });
     });
 
-    it('should apply mirror edit correctly', async () => {
-      const resultHorizontal = new SharpOperations().applyEdits(sharp(await buildTestQuadImage()), [
-        {
-          action: AssetEditAction.Mirror,
-          parameters: {
-            axis: MirrorAxis.Horizontal,
-          },
-        },
-      ]);
+    it('rotates an image 90 degrees and swaps width and height', async () => {
+      const source = sharp({
+        create: { width: 500, height: 1000, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 0.5 } },
+      }).png();
 
-      const bufferHorizontal = await resultHorizontal.toBuffer();
-      const metadataHorizontal = await resultHorizontal.metadata();
-      expect(metadataHorizontal.width).toBe(1000);
-      expect(metadataHorizontal.height).toBe(1000);
+      const outBuffer = await ops
+        .applyEdits(source, [{ action: AssetEditAction.Rotate, parameters: { angle: 90 } }])
+        .toBuffer();
+      const meta = await sharp(outBuffer).metadata();
+      expect(meta).toMatchObject({ width: 1000, height: 500 });
+    });
 
-      expect(await getPixelColor(bufferHorizontal, 10, 10)).toEqual({ r: 0, g: 255, b: 0 });
-      expect(await getPixelColor(bufferHorizontal, 990, 10)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(bufferHorizontal, 10, 990)).toEqual({ r: 255, g: 255, b: 0 });
-      expect(await getPixelColor(bufferHorizontal, 990, 990)).toEqual({ r: 0, g: 0, b: 255 });
+    it('mirrors a four-quadrant image horizontally and vertically', async () => {
+      const quadPng = await renderFourQuadrantPng();
 
-      const resultVertical = new SharpOperations().applyEdits(sharp(await buildTestQuadImage()), [
-        {
-          action: AssetEditAction.Mirror,
-          parameters: {
-            axis: MirrorAxis.Vertical,
-          },
-        },
-      ]);
+      const horizPipeline = ops.applyEdits(sharpLib(quadPng), [mirrorOp(MirrorAxis.Horizontal)]);
+      const horizBuf = await horizPipeline.toBuffer();
+      expect(await horizPipeline.metadata()).toMatchObject({ width: 1000, height: 1000 });
+      expect(await sampleRgbAt(horizBuf, 10, 10)).toEqual(RGB_GREEN);
+      expect(await sampleRgbAt(horizBuf, 990, 10)).toEqual(RGB_RED);
+      expect(await sampleRgbAt(horizBuf, 10, 990)).toEqual(RGB_YELLOW);
+      expect(await sampleRgbAt(horizBuf, 990, 990)).toEqual(RGB_BLUE);
 
-      const bufferVertical = await resultVertical.toBuffer();
-      const metadataVertical = await resultVertical.metadata();
-      expect(metadataVertical.width).toBe(1000);
-      expect(metadataVertical.height).toBe(1000);
-
-      // top-left should now be bottom-left (blue)
-      expect(await getPixelColor(bufferVertical, 10, 10)).toEqual({ r: 0, g: 0, b: 255 });
-      // top-right should now be bottom-right (yellow)
-      expect(await getPixelColor(bufferVertical, 990, 10)).toEqual({ r: 255, g: 255, b: 0 });
-      // bottom-left should now be top-left (red)
-      expect(await getPixelColor(bufferVertical, 10, 990)).toEqual({ r: 255, g: 0, b: 0 });
-      // bottom-right should now be top-right (blue)
-      expect(await getPixelColor(bufferVertical, 990, 990)).toEqual({ r: 0, g: 255, b: 0 });
+      const vertPipeline = ops.applyEdits(sharpLib(quadPng), [mirrorOp(MirrorAxis.Vertical)]);
+      const vertBuf = await vertPipeline.toBuffer();
+      expect(await vertPipeline.metadata()).toMatchObject({ width: 1000, height: 1000 });
+      expect(await sampleRgbAt(vertBuf, 10, 10)).toEqual(RGB_BLUE);
+      expect(await sampleRgbAt(vertBuf, 990, 10)).toEqual(RGB_YELLOW);
+      expect(await sampleRgbAt(vertBuf, 10, 990)).toEqual(RGB_RED);
+      expect(await sampleRgbAt(vertBuf, 990, 990)).toEqual(RGB_GREEN);
     });
   });
 
-  describe('applyEdits (multiple sequential edits)', () => {
-    it('should apply horizontal mirror then vertical mirror (equivalent to 180° rotation)', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } },
-      ]);
+  describe('SharpOperations.applyEdits chained operations', () => {
+    const editChains: Array<{
+      label: string;
+      actions: AssetEditActionItem[];
+      expectedSize: { width: number; height: number };
+      samples: Array<[number, number, RgbTuple]>;
+    }> = [
+      {
+        label: 'horizontal mirror followed by vertical mirror (180° equivalent)',
+        actions: [mirrorOp(MirrorAxis.Horizontal), mirrorOp(MirrorAxis.Vertical)],
+        expectedSize: { width: 1000, height: 1000 },
+        samples: [
+          [10, 10, RGB_YELLOW],
+          [990, 10, RGB_BLUE],
+          [10, 990, RGB_GREEN],
+          [990, 990, RGB_RED],
+        ],
+      },
+      {
+        label: '90° rotation followed by horizontal mirror',
+        actions: [rotateOp(90), mirrorOp(MirrorAxis.Horizontal)],
+        expectedSize: { width: 1000, height: 1000 },
+        samples: [
+          [10, 10, RGB_RED],
+          [990, 10, RGB_BLUE],
+          [10, 990, RGB_GREEN],
+          [990, 990, RGB_YELLOW],
+        ],
+      },
+      {
+        label: '180° rotation',
+        actions: [rotateOp(180)],
+        expectedSize: { width: 1000, height: 1000 },
+        samples: [
+          [10, 10, RGB_YELLOW],
+          [990, 10, RGB_BLUE],
+          [10, 990, RGB_GREEN],
+          [990, 990, RGB_RED],
+        ],
+      },
+      {
+        label: '270° rotation',
+        actions: [rotateOp(270)],
+        expectedSize: { width: 1000, height: 1000 },
+        samples: [
+          [10, 10, RGB_GREEN],
+          [990, 10, RGB_YELLOW],
+          [10, 990, RGB_RED],
+          [990, 990, RGB_BLUE],
+        ],
+      },
+      {
+        label: 'top-half crop followed by 90° rotation',
+        actions: [cropOp(0, 0, 1000, 500), rotateOp(90)],
+        expectedSize: { width: 500, height: 1000 },
+        samples: [
+          [10, 10, RGB_RED],
+          [10, 990, RGB_GREEN],
+        ],
+      },
+      {
+        label: 'left-half crop followed by 90° rotation',
+        actions: [cropOp(0, 0, 500, 1000), rotateOp(90)],
+        expectedSize: { width: 1000, height: 500 },
+        samples: [
+          [10, 10, RGB_BLUE],
+          [990, 10, RGB_RED],
+        ],
+      },
+      {
+        label: 'vertical mirror, horizontal mirror, and 90° rotation',
+        actions: [mirrorOp(MirrorAxis.Vertical), mirrorOp(MirrorAxis.Horizontal), rotateOp(90)],
+        expectedSize: { width: 1000, height: 1000 },
+        samples: [
+          [10, 10, RGB_GREEN],
+          [990, 10, RGB_YELLOW],
+          [10, 990, RGB_RED],
+          [990, 990, RGB_BLUE],
+        ],
+      },
+      {
+        label: 'single-quadrant crop followed by horizontal mirror',
+        actions: [cropOp(0, 0, 500, 500), mirrorOp(MirrorAxis.Horizontal)],
+        expectedSize: { width: 500, height: 500 },
+        samples: [
+          [10, 10, RGB_RED],
+          [490, 10, RGB_RED],
+          [10, 490, RGB_RED],
+          [490, 490, RGB_RED],
+        ],
+      },
+      {
+        label: 'crop, 90° rotation, and horizontal mirror combined',
+        actions: [cropOp(0, 0, 500, 1000), rotateOp(90), mirrorOp(MirrorAxis.Horizontal)],
+        expectedSize: { width: 1000, height: 500 },
+        samples: [
+          [10, 10, RGB_RED],
+          [990, 10, RGB_BLUE],
+        ],
+      },
+    ];
 
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(1000);
+    it.each(editChains)(
+      'produces expected dimensions and quadrant colors for $label',
+      async ({ actions, expectedSize, samples }) => {
+        const quadPng = await renderFourQuadrantPng();
+        const rendered = await new SharpOperations().applyEdits(sharp(quadPng), actions).png().toBuffer();
+        const meta = await sharp(rendered).metadata();
+        expect({ width: meta.width, height: meta.height }).toEqual(expectedSize);
 
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 255, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 990, 10)).toEqual({ r: 0, g: 0, b: 255 });
-      expect(await getPixelColor(buffer, 10, 990)).toEqual({ r: 0, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 990, 990)).toEqual({ r: 255, g: 0, b: 0 });
-    });
-
-    it('should apply rotate 90° then horizontal mirror', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(1000);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 990, 10)).toEqual({ r: 0, g: 0, b: 255 });
-      expect(await getPixelColor(buffer, 10, 990)).toEqual({ r: 0, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 990, 990)).toEqual({ r: 255, g: 255, b: 0 });
-    });
-
-    it('should apply 180° rotation', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Rotate, parameters: { angle: 180 } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(1000);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 255, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 990, 10)).toEqual({ r: 0, g: 0, b: 255 });
-      expect(await getPixelColor(buffer, 10, 990)).toEqual({ r: 0, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 990, 990)).toEqual({ r: 255, g: 0, b: 0 });
-    });
-
-    it('should apply 270° rotations', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Rotate, parameters: { angle: 270 } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(1000);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 0, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 990, 10)).toEqual({ r: 255, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 10, 990)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 990, 990)).toEqual({ r: 0, g: 0, b: 255 });
-    });
-
-    it('should apply crop then rotate 90°', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 1000, height: 500 } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(500);
-      expect(metadata.height).toBe(1000);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 10, 990)).toEqual({ r: 0, g: 255, b: 0 });
-    });
-
-    it('should apply rotate 90° then crop', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 500, height: 1000 } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(500);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 0, g: 0, b: 255 });
-      expect(await getPixelColor(buffer, 990, 10)).toEqual({ r: 255, g: 0, b: 0 });
-    });
-
-    it('should apply vertical mirror then horizontal mirror then rotate 90°', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(1000);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 0, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 990, 10)).toEqual({ r: 255, g: 255, b: 0 });
-      expect(await getPixelColor(buffer, 10, 990)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 990, 990)).toEqual({ r: 0, g: 0, b: 255 });
-    });
-
-    it('should apply crop to single quadrant then mirror', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 500, height: 500 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(500);
-      expect(metadata.height).toBe(500);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 490, 10)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 10, 490)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 490, 490)).toEqual({ r: 255, g: 0, b: 0 });
-    });
-
-    it('should apply all operations: crop, rotate, mirror', async () => {
-      const imageBuffer = await buildTestQuadImage();
-      const result = new SharpOperations().applyEdits(sharp(imageBuffer), [
-        { action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 500, height: 1000 } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-      ]);
-
-      const buffer = await result.png().toBuffer();
-      const metadata = await sharp(buffer).metadata();
-      expect(metadata.width).toBe(1000);
-      expect(metadata.height).toBe(500);
-
-      expect(await getPixelColor(buffer, 10, 10)).toEqual({ r: 255, g: 0, b: 0 });
-      expect(await getPixelColor(buffer, 990, 10)).toEqual({ r: 0, g: 0, b: 255 });
-    });
+        for (const [x, y, expectedColor] of samples) {
+          expect(await sampleRgbAt(rendered, x, y)).toEqual(expectedColor);
+        }
+      },
+    );
   });
 
   describe('renderDevelopGeometry (FL-113, FL-233)', () => {
@@ -610,25 +518,25 @@ describe(MediaRepository.name, () => {
     });
   });
 
-  describe('generateThumbnail', () => {
-    it('should process random Authentik thumbnail image', async () => {
-      const response = await fetch(
-        'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NHB4IiBoZWlnaHQ9IjY0cHgiIHZpZXdCb3g9IjAgMCA2NCA2NCIgdmVyc2lvbj0iMS4xIj48cmVjdCBmaWxsPSIjMzc3YjM3IiBjeD0iMzIiIGN5PSIzMiIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByPSIzMiIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBzdHlsZT0iY29sb3I6ICNmZmY7IGxpbmUtaGVpZ2h0OiAxOyBmb250LWZhbWlseTogJ1JlZEhhdFRleHQnLCdPdmVycGFzcycsb3ZlcnBhc3MsaGVsdmV0aWNhLGFyaWFsLHNhbnMtc2VyaWY7ICIgZmlsbD0iI2ZmZiIgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMjgiIGZvbnQtd2VpZ2h0PSI0MDAiIGR5PSIuMWVtIj5BQTwvdGV4dD48L3N2Zz4=',
-      );
-      const buffer = Buffer.from(await response.arrayBuffer());
-      // fs.mkdtempDisposableSync requires Node >= 24; use mkdtempSync + manual cleanup
-      const dirPath = mkdtempSync(join(tmpdir(), 'media-repository-'));
+  describe('generateThumbnail SVG rasterization', () => {
+    it('renders an inline SVG avatar data URI to a WebP thumbnail on disk', async () => {
+      const svgMarkup =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64px" height="64px" viewBox="0 0 64 64" version="1.1">' +
+        '<rect fill="#377b37" cx="32" cy="32" width="64" height="64" r="32"/>' +
+        '<text x="50%" y="50%" style="color: #fff; line-height: 1; font-family: sans-serif;" fill="#fff" text-anchor="middle" font-size="28" dy=".1em">AA</text>' +
+        '</svg>';
+      const inputBuffer = Buffer.from(svgMarkup, 'utf8');
+      const tempDir = mkdtempSync(joinPath(osTmpDir(), 'media-repository-'));
       try {
-        const file = join(dirPath, 'test.webp');
+        const outputFile = joinPath(tempDir, 'test.webp');
         await sut.generateThumbnail(
-          buffer,
+          inputBuffer,
           { colorspace: Colorspace.P3, quality: 80, format: ImageFormat.Webp, processInvalidImages: false },
-          file,
+          outputFile,
         );
-
-        expect(statSync(file).blksize).toBeGreaterThan(0);
+        expect(statSync(outputFile).blksize).toBeGreaterThan(0);
       } finally {
-        rmSync(dirPath, { recursive: true, force: true });
+        rmSync(tempDir, { recursive: true, force: true });
       }
     });
   });

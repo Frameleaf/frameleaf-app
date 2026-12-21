@@ -1,71 +1,68 @@
-import {
-  AfterDeleteTrigger,
-  Column,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { asset_ocr_delete_audit } from 'src/schema/functions.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
+import * as fn from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
-@Table('asset_ocr')
-@UpdatedAtTrigger('asset_ocr_updatedAt')
-@AfterDeleteTrigger({
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: asset_ocr_delete_audit,
+  function: fn.asset_ocr_delete_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
-})
-export class AssetOcrTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+};
 
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+/**
+ * Frameleaf 1.4.0 schema definition for recognized text regions per asset.
+ * Quad corner coordinates (`x1..y4`) are normalized to the [0, 1] image range.
+ */
+@sql.Table({ name: 'asset_ocr' })
+@schema.UpdatedAtTrigger('asset_ocr_updatedAt')
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+export class AssetOcrTable {
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
+
+  @sql.ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   assetId!: string;
 
-  // box positions are normalized, with values between 0 and 1
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   x1!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   y1!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   x2!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   y2!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   x3!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   y3!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   x4!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   y4!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   boxScore!: number;
 
-  @Column({ type: 'real' })
+  @sql.Column({ type: 'real' })
   textScore!: number;
 
-  @Column({ type: 'text' })
+  @sql.Column({ type: 'text' })
   text!: string;
 
-  @Column({ type: 'boolean', default: true })
-  isVisible!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: true })
+  isVisible!: sql.Generated<boolean>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

@@ -1,41 +1,50 @@
 import type { ActionReturn } from 'svelte/action';
 import { matchesShortcut } from '$lib/actions/shortcut';
 
-interface Options {
+interface ClickOutsideOptions {
   onOutclick?: () => void;
   onEscape?: () => void;
 }
 
-const escapeShortcut = { key: 'Escape' } as const;
+const ESCAPE_KEY = { key: 'Escape' } as const;
 
-/** Keeps outside-click and Escape callbacks current while retaining the same listeners. */
-export function clickOutside(node: HTMLElement, options: Options = {}): ActionReturn<Options | undefined> {
-  const handleClick = (event: MouseEvent) => {
-    if (node.contains(event.target as Node | null)) {
+/**
+ * Invokes callbacks when pointer clicks land outside `node` or when Escape is
+ * pressed inside `node`, keeping listener bindings stable across option updates.
+ */
+export function clickOutside(
+  node: HTMLElement,
+  initialOptions: ClickOutsideOptions = {},
+): ActionReturn<ClickOutsideOptions | undefined> {
+  let current = initialOptions;
+  const abortController = new AbortController();
+  const { signal } = abortController;
+
+  const onDocumentMouseDown = (event: MouseEvent) => {
+    const target = event.target as Node | null;
+    if (target && node.contains(target)) {
       return;
     }
-    const { onOutclick } = options;
-    onOutclick?.();
+    current.onOutclick?.();
   };
 
-  const handleKey = (event: KeyboardEvent) => {
-    const { onEscape } = options;
-    if (onEscape && matchesShortcut(event, escapeShortcut)) {
-      event.stopPropagation();
-      onEscape();
+  const onNodeKeyDown = (event: KeyboardEvent) => {
+    if (!current.onEscape || !matchesShortcut(event, ESCAPE_KEY)) {
+      return;
     }
+    event.stopPropagation();
+    current.onEscape();
   };
 
-  document.addEventListener('mousedown', handleClick);
-  node.addEventListener('keydown', handleKey);
+  document.addEventListener('mousedown', onDocumentMouseDown, { signal });
+  node.addEventListener('keydown', onNodeKeyDown, { signal });
 
   return {
-    update(next: Options = {}) {
-      options = next;
+    update(nextOptions: ClickOutsideOptions = {}) {
+      current = nextOptions;
     },
     destroy() {
-      document.removeEventListener('mousedown', handleClick);
-      node.removeEventListener('keydown', handleKey);
+      abortController.abort();
     },
   };
 }

@@ -31,7 +31,7 @@ export const VIEWER_HEADER_TRANSITION_NAME = 'fl-viewer-header';
 export const VIEWER_FOOTER_TRANSITION_NAME = 'fl-viewer-footer';
 export const VIEWER_STRIPS_TRANSITION_NAME = 'fl-viewer-strips';
 
-const VIEWER_SELECTOR = '#immich-asset-viewer';
+const VIEWER_SELECTOR = '#frameleaf-asset-viewer';
 
 /** The part of a SvelteKit navigation target the zoom reads. */
 export type ZoomNavigationTarget = {

@@ -1,51 +1,58 @@
-import { AuthSession } from 'src/database.js';
-import { AuthDto } from 'src/dtos/auth.dto.js';
+import type { AuthSession, AuthUser } from 'src/database.js';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 
-const authUser = {
-  admin: {
-    id: 'admin_id',
-    name: 'admin',
-    email: 'admin@test.com',
-    isAdmin: true,
+function createAuthUser(overrides: Partial<AuthUser> & Pick<AuthUser, 'id' | 'name' | 'email' | 'isAdmin'>): AuthUser {
+  return {
     quotaSizeInBytes: null,
     quotaUsageInBytes: 0,
-  },
-  user1: {
-    id: 'user-id',
-    name: 'User 1',
-    email: 'immich@test.com',
-    isAdmin: false,
-    quotaSizeInBytes: null,
-    quotaUsageInBytes: 0,
-  },
-};
+    ...overrides,
+  };
+}
+
+function createAuthContext(dto: AuthDto): Readonly<AuthDto> {
+  return Object.freeze<AuthDto>(dto);
+}
+
+const adminIdentity = createAuthUser({
+  id: 'admin_id',
+  name: 'admin',
+  email: 'admin@test.com',
+  isAdmin: true,
+});
+
+const standardIdentity = createAuthUser({
+  id: 'user-id',
+  name: 'User 1',
+  email: 'immich@test.com',
+  isAdmin: false,
+});
 
 export const authStub = {
-  admin: Object.freeze<AuthDto>({ user: authUser.admin }),
-  user1: Object.freeze<AuthDto>({
-    user: authUser.user1,
+  admin: createAuthContext({ user: adminIdentity }),
+  user1: createAuthContext({
+    user: standardIdentity,
     session: {
       id: 'token-id',
     } as AuthSession,
   }),
-  adminWithElevatedPermission: Object.freeze<AuthDto>({
-    user: authUser.admin,
+  adminWithElevatedPermission: createAuthContext({
+    user: adminIdentity,
     session: {
       id: 'token-id-elevated',
       hasElevatedPermission: true,
     } as AuthSession,
   }),
   adminSharedLink: Object.freeze({
-    user: authUser.admin,
+    user: adminIdentity,
     sharedLink: {
       id: '123',
+      userId: '42',
+      albumId: null,
       showExif: true,
       allowDownload: true,
       allowUpload: true,
-      albumId: null,
       expiresAt: null,
       password: null,
-      userId: '42',
     },
   }),
 };

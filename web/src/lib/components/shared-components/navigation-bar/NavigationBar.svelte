@@ -1,21 +1,19 @@
 <script lang="ts" module>
-  // The Frameleaf top bar repeats this id on its menu button; `Sidebar` focuses it
-  // when the mobile sidebar closes.
+  // Shared DOM identifier used by Sidebar to return focus when the mobile drawer closes.
   export const menuButtonId = 'top-menu-button';
 </script>
 
 <script lang="ts">
   import TopBar from '$lib/components/frameleaf/TopBar.svelte';
 
-  type Props = {
+  interface Props {
     onUploadClick?: () => void;
-    // TODO: remove once this is only used in <AppShellHeader>
     noBorder?: boolean;
-    /** False on pages without the library rail (Studio), so the phone menu button is not offered. */
+    /** Controls whether the mobile navigation drawer trigger is shown. */
     hasRail?: boolean;
-  };
+  }
 
-  let { onUploadClick, noBorder = false, hasRail = true }: Props = $props();
+  const { onUploadClick, noBorder = false, hasRail = true }: Props = $props();
 </script>
 
 <TopBar {onUploadClick} {noBorder} {hasRail} />

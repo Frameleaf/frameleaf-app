@@ -1,24 +1,68 @@
+interface BaseFileFixture {
+  uuid: string;
+  originalPath: string;
+  originalName: string;
+  checksum: Buffer;
+  size: number;
+}
+
+interface TypedFileFixture extends BaseFileFixture {
+  mimeType: string;
+}
+
+function buildFileFixture(spec: {
+  uuid: string;
+  name: string;
+  hashText: string;
+  size: number;
+}): Readonly<BaseFileFixture>;
+function buildFileFixture(spec: {
+  uuid: string;
+  name: string;
+  hashText: string;
+  size: number;
+  mimeType: string;
+}): Readonly<TypedFileFixture>;
+function buildFileFixture(spec: {
+  uuid: string;
+  name: string;
+  hashText: string;
+  size: number;
+  mimeType?: string;
+}): Readonly<BaseFileFixture | TypedFileFixture> {
+  const base: BaseFileFixture = {
+    uuid: spec.uuid,
+    originalPath: `fake_path/${spec.name}`,
+    originalName: spec.name,
+    checksum: Buffer.from(spec.hashText, 'utf8'),
+    size: spec.size,
+  };
+
+  if (spec.mimeType !== undefined) {
+    return Object.freeze<TypedFileFixture>({ ...base, mimeType: spec.mimeType });
+  }
+
+  return Object.freeze<BaseFileFixture>(base);
+}
+
 export const fileStub = {
-  livePhotoStill: Object.freeze({
+  livePhotoStill: buildFileFixture({
     uuid: 'random-uuid',
-    originalPath: 'fake_path/asset_1.jpeg',
-    checksum: Buffer.from('file hash', 'utf8'),
-    originalName: 'asset_1.jpeg',
+    name: 'asset_1.jpeg',
+    hashText: 'file hash',
     size: 42,
   }),
-  photo: Object.freeze({
+  photo: buildFileFixture({
     uuid: 'photo',
-    originalPath: 'fake_path/photo1.jpeg',
+    name: 'photo1.jpeg',
     mimeType: 'image/jpeg',
-    checksum: Buffer.from('photo file hash', 'utf8'),
-    originalName: 'photo1.jpeg',
+    hashText: 'photo file hash',
     size: 24,
   }),
-  photoSidecar: Object.freeze({
+  photoSidecar: buildFileFixture({
     uuid: 'photo-sidecar',
-    originalPath: 'fake_path/photo1.jpeg.xmp',
-    originalName: 'photo1.jpeg.xmp',
-    checksum: Buffer.from('photo-sidecar file hash', 'utf8'),
+    name: 'photo1.jpeg.xmp',
+    hashText: 'photo-sidecar file hash',
     size: 96,
   }),
 };

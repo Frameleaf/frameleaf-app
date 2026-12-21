@@ -1,13 +1,16 @@
-import { JustifiedLayout, type LayoutOptions } from '@frameleaf/justified-layout-wasm';
 import type { AssetResponseDto } from '@frameleaf/sdk';
 import createJustifiedLayout from 'justified-layout';
 import { filledJustifiedLayout } from '$lib/frameleaf/justified-rows';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 import { getAssetRatio } from '$lib/utils/asset-utils';
-import { isTimelineAsset, isTimelineAssets } from '$lib/utils/timeline-util';
-import { TUNABLES } from '$lib/utils/tunables';
+import { isTimelineAsset } from '$lib/utils/timeline-util';
 
-const useWasm = TUNABLES.LAYOUT.WASM;
+export type CommonPosition = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+};
 
 export type CommonJustifiedLayout = {
   containerWidth: number;
@@ -16,7 +19,7 @@ export type CommonJustifiedLayout = {
   getLeft(boxIdx: number): number;
   getWidth(boxIdx: number): number;
   getHeight(boxIdx: number): number;
-  getPosition(boxIdx: number): { top: number; left: number; width: number; height: number };
+  getPosition(boxIdx: number): CommonPosition;
 };
 
 export type CommonLayoutOptions = {
@@ -26,8 +29,7 @@ export type CommonLayoutOptions = {
   heightTolerance: number;
   /**
    * Frameleaf (FL-33): stretch the final row of a group to the container width when it fits inside
-   * the height tolerance, so a day group with only a few photos still fills the timeline. The
-   * upstream layouts leave that row ragged.
+   * the height tolerance, so a day group with only a few photos still fills the timeline.
    */
   fillRowWidth?: boolean;
   /**
@@ -42,107 +44,78 @@ export type CommonLayoutOptions = {
   balanced?: boolean;
 };
 
+const toAspectRatios = (assets: readonly (TimelineAsset | AssetResponseDto)[]): number[] =>
+  assets.map((asset) => (isTimelineAsset(asset) ? asset.ratio : (getAssetRatio(asset) ?? 1)));
+
+const firstRowWidth = (boxes: readonly CommonPosition[]): number => {
+  let width = 0;
+  for (const box of boxes) {
+    if (box.top !== 0) {
+      break;
+    }
+    width = box.left + box.width;
+  }
+  return width;
+};
+
+class NativeJustifiedLayout implements CommonJustifiedLayout {
+  readonly containerWidth: number;
+  readonly containerHeight: number;
+  readonly #boxes: readonly CommonPosition[];
+
+  constructor(boxes: readonly CommonPosition[], containerHeight: number) {
+    this.#boxes = boxes;
+    this.containerWidth = firstRowWidth(boxes);
+    this.containerHeight = containerHeight;
+  }
+
+  getTop(boxIdx: number): number {
+    return this.#boxes[boxIdx]?.top;
+  }
+
+  getLeft(boxIdx: number): number {
+    return this.#boxes[boxIdx]?.left;
+  }
+
+  getWidth(boxIdx: number): number {
+    return this.#boxes[boxIdx]?.width;
+  }
+
+  getHeight(boxIdx: number): number {
+    return this.#boxes[boxIdx]?.height;
+  }
+
+  getPosition(boxIdx: number): CommonPosition {
+    const box = this.#boxes[boxIdx];
+    return { top: box.top, left: box.left, width: box.width, height: box.height };
+  }
+}
+
 export function getJustifiedLayoutFromAssets(
   assets: TimelineAsset[] | AssetResponseDto[],
   options: CommonLayoutOptions,
 ): CommonJustifiedLayout {
   if (options.fillRowWidth) {
-    return filledJustifiedLayout(
-      assets.map((asset) => (isTimelineAsset(asset) ? asset.ratio : (getAssetRatio(asset) ?? 1))),
-      options,
-    );
-  }
-  if (useWasm) {
-    return isTimelineAssets(assets) ? wasmLayoutFromTimeline(assets, options) : wasmLayoutFromDto(assets, options);
+    return filledJustifiedLayout(toAspectRatios(assets), options);
   }
   return justifiedLayout(assets, options);
 }
 
-function wasmLayoutFromTimeline(assets: TimelineAsset[], options: LayoutOptions) {
-  const aspectRatios = new Float32Array(assets.length);
-  for (let i = 0; i < assets.length; i++) {
-    aspectRatios[i] = assets[i].ratio;
-  }
-  return new JustifiedLayout(aspectRatios, options);
-}
-
-function wasmLayoutFromDto(assets: AssetResponseDto[], options: LayoutOptions) {
-  const aspectRatios = new Float32Array(assets.length);
-  for (let i = 0; i < assets.length; i++) {
-    aspectRatios[i] = getAssetRatio(assets[i]) ?? 1;
-  }
-  return new JustifiedLayout(aspectRatios, options);
-}
-
-type Geometry = ReturnType<typeof createJustifiedLayout>;
-class Adapter {
-  result;
-  width;
-  constructor(result: Geometry) {
-    this.result = result;
-    this.width = 0;
-    for (const box of this.result.boxes) {
-      if (box.top === 0) {
-        this.width = box.left + box.width;
-      } else {
-        break;
-      }
-    }
-  }
-
-  get containerWidth() {
-    return this.width;
-  }
-
-  get containerHeight() {
-    return this.result.containerHeight;
-  }
-
-  getTop(boxIdx: number) {
-    return this.result.boxes[boxIdx]?.top;
-  }
-
-  getLeft(boxIdx: number) {
-    return this.result.boxes[boxIdx]?.left;
-  }
-
-  getWidth(boxIdx: number) {
-    return this.result.boxes[boxIdx]?.width;
-  }
-
-  getHeight(boxIdx: number) {
-    return this.result.boxes[boxIdx]?.height;
-  }
-
-  getPosition(boxIdx: number) {
-    const box = this.result.boxes[boxIdx];
-    return { top: box.top, left: box.left, width: box.width, height: box.height };
-  }
-}
-
-export function justifiedLayout(assets: (TimelineAsset | AssetResponseDto)[], options: CommonLayoutOptions) {
+export function justifiedLayout(
+  assets: (TimelineAsset | AssetResponseDto)[],
+  options: CommonLayoutOptions,
+): CommonJustifiedLayout {
   if (assets.length === 0) {
-    return new Adapter({ containerHeight: 0, widowCount: 0, boxes: [] });
+    return new NativeJustifiedLayout([], 0);
   }
 
-  const adapter: Parameters<typeof createJustifiedLayout>[1] = {
+  const geometry = createJustifiedLayout(toAspectRatios(assets), {
     targetRowHeight: options.rowHeight,
     containerWidth: options.rowWidth,
     boxSpacing: options.spacing,
     targetRowHeightTolerance: options.heightTolerance,
     containerPadding: 0,
-  };
+  });
 
-  const result = createJustifiedLayout(
-    assets.map((asset) => (isTimelineAsset(asset) ? asset.ratio : (getAssetRatio(asset) ?? 1))),
-    adapter,
-  );
-  return new Adapter(result);
+  return new NativeJustifiedLayout(geometry.boxes, geometry.containerHeight);
 }
-
-export type CommonPosition = {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-};

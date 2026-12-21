@@ -1,12 +1,16 @@
 import { BadRequestException } from '@nestjs/common';
 import z from 'zod';
 
-const SearchCursorPayloadSchema = z.object({
+const cursorSchema = z.object({
   offset: z.int().min(0),
 });
 
-export const encodeSearchCursor = (offset: number): string =>
-  Buffer.from(JSON.stringify({ offset } satisfies z.infer<typeof SearchCursorPayloadSchema>)).toString('base64url');
+type CursorPayload = z.infer<typeof cursorSchema>;
+
+export const encodeSearchCursor = (offset: number): string => {
+  const payload: CursorPayload = { offset };
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+};
 
 export const decodeSearchCursor = (cursor?: string): { offset: number } => {
   if (cursor === undefined) {
@@ -14,7 +18,8 @@ export const decodeSearchCursor = (cursor?: string): { offset: number } => {
   }
 
   try {
-    return SearchCursorPayloadSchema.parse(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')));
+    const raw = Buffer.from(cursor, 'base64url').toString('utf8');
+    return cursorSchema.parse(JSON.parse(raw));
   } catch {
     throw new BadRequestException('Invalid cursor');
   }

@@ -18,7 +18,7 @@ let connection: ReturnType<typeof connectImportDatabase>;
 beforeAll(async () => {
   db = await getKyselyDB();
   const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = '/' + name;
   connection = connectImportDatabase(url.href, false);
 });
@@ -74,7 +74,7 @@ it.each([false, true])('bounds multi-host reservation with all hosts unavailable
   const closed = once(listener, 'close');
   listener.close();
   await closed;
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   const [{ name }] = await connection.db.query('SELECT current_database() AS name');
   url.pathname = '/' + String(name);
   const unavailable = '127.0.0.1:' + address.port;
@@ -146,7 +146,7 @@ it('preserves the callback failure when its reserved connection also fails clean
 it.each(['cleanup', 'callback', 'transaction'])(
   'hard-closes stalled %s rollback and releases the session lock within its deadline',
   async (mode) => {
-    const port = Number(new URL(process.env.IMMICH_TEST_POSTGRES_URL!).port);
+    const port = Number(new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!).port);
     const stalled = new Set<Socket>();
     const originalWrite = Socket.prototype._write;
     const write = vi.spyOn(Socket.prototype, '_write').mockImplementation(function (
@@ -239,7 +239,7 @@ it('preserves TLS SNI and rejects a trusted certificate for another hostname', a
         },
       },
       (socket) => {
-        const upstream = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+        const upstream = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
         const peer = connect(Number(upstream.port), upstream.hostname);
         peers.add(socket);
         peers.add(peer);
@@ -254,7 +254,7 @@ it('preserves TLS SNI and rejects a trusted certificate for another hostname', a
     await new Promise<void>((resolve) => proxy!.listen(0, '127.0.0.1', resolve));
     const address = proxy.address();
     if (!address || typeof address === 'string') throw new Error('Missing synthetic TLS proxy address');
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
     url.hostname = 'localhost';
     url.port = String(address.port);

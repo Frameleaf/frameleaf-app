@@ -1,11 +1,10 @@
 <script lang="ts">
+  import { Icon, IconButton, LoadingSpinner } from '@frameleaf/ui';
+  import { mdiCastConnected, mdiPause, mdiPlay } from '@mdi/js';
+  import { t } from 'svelte-i18n';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { castManager, CastState } from '$lib/managers/cast-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
-  import { Icon, IconButton, LoadingSpinner } from '@frameleaf/ui';
-  import { mdiCastConnected, mdiPause, mdiPlay } from '@mdi/js';
-  import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
 
   interface Props {
     poster: string;
@@ -14,79 +13,79 @@
     onVideoEnded: () => void;
   }
 
-  let { poster, assetFileUrl, onVideoEnded, onVideoStarted }: Props = $props();
+  const { poster, assetFileUrl, onVideoStarted, onVideoEnded }: Props = $props();
 
-  let alive = true;
-  let castRequest = 0;
-  onDestroy(() => {
-    alive = false;
+  let mounted = true;
+  let requestSequence = 0;
+  let lastCastState: CastState | null = null;
+
+  $effect(() => () => {
+    mounted = false;
   });
 
-  let previousPlayerState: CastState | null = $state(null);
+  const isPlaying = $derived(castManager.castState === CastState.PLAYING);
+  const isBuffering = $derived(castManager.castState === CastState.BUFFERING);
 
-  const handlePlayPauseButton = async () => {
-    switch (castManager.castState) {
-      case CastState.PLAYING: {
-        castManager.pause();
-        break;
+  const loadOnReceiver = async (mediaUrl: string, forceReload = false) => {
+    if (!mediaUrl || !castManager.isCasting) {
+      return;
+    }
+
+    const ticket = ++requestSequence;
+    const isSameSession = authManager.captureSession();
+    const stillOwned = () =>
+      mounted && ticket === requestSequence && mediaUrl === assetFileUrl && castManager.isCasting && isSameSession();
+
+    const absoluteHref = new URL(mediaUrl, location.href).href;
+
+    try {
+      await castManager.loadMedia(absoluteHref, forceReload);
+      if (stillOwned()) {
+        onVideoStarted();
       }
-      case CastState.IDLE: {
-        await cast(assetFileUrl, true);
-        break;
-      }
-      default: {
-        castManager.play();
-        break;
+    } catch (error) {
+      if (stillOwned()) {
+        handleError(error, $t('frameleaf_cast_failed'));
       }
     }
   };
 
   $effect(() => {
     if (assetFileUrl) {
-      void cast(assetFileUrl);
+      void loadOnReceiver(assetFileUrl);
     }
   });
 
   $effect(() => {
-    if (
-      castManager.castState === CastState.IDLE &&
-      previousPlayerState !== null &&
-      previousPlayerState !== CastState.IDLE &&
-      previousPlayerState !== CastState.PAUSED
-    ) {
+    const nextState = castManager.castState;
+    const endedNaturally =
+      nextState === CastState.IDLE &&
+      lastCastState !== null &&
+      lastCastState !== CastState.IDLE &&
+      lastCastState !== CastState.PAUSED;
+
+    lastCastState = nextState;
+
+    if (endedNaturally) {
       onVideoEnded();
     }
-
-    previousPlayerState = castManager.castState;
   });
 
-  const cast = async (url: string, force: boolean = false) => {
-    if (!url || !castManager.isCasting) {
-      return;
-    }
-    const request = ++castRequest;
-    const isCurrentSession = authManager.captureSession();
-    const isCurrent = () =>
-      alive && request === castRequest && url === assetFileUrl && castManager.isCasting && isCurrentSession();
-    const fullUrl = new URL(url, location.href);
-
-    try {
-      await castManager.loadMedia(fullUrl.href, force);
-      if (isCurrent()) {
-        onVideoStarted();
-      }
-    } catch (error) {
-      if (isCurrent()) {
-        handleError(error, $t('frameleaf_cast_failed'));
-      }
-      return;
+  const togglePlayback = async () => {
+    const current = castManager.castState;
+    if (current === CastState.PLAYING) {
+      castManager.pause();
+    } else if (current === CastState.IDLE) {
+      await loadOnReceiver(assetFileUrl, true);
+    } else {
+      castManager.play();
     }
   };
 
-  function handleSeek(event: Event) {
-    const newTime = Number((event.target as HTMLInputElement).value);
-    castManager.seekTo(newTime);
-  }
+  const handleTimelineSeek = (event: Event) => {
+    const target = event.currentTarget as HTMLInputElement;
+    castManager.seekTo(Number(target.value));
+  };
 </script>
 
 <span class="flex items-center space-x-2 text-2xl font-bold text-gray-200">
@@ -97,7 +96,7 @@
 <img src={poster} alt="" class="m-4 rounded-xl" />
 
 <div class="flex place-content-center place-items-center">
-  {#if castManager.castState === CastState.BUFFERING}
+  {#if isBuffering}
     <div class="p-3">
       <LoadingSpinner />
     </div>
@@ -106,9 +105,9 @@
       color="primary"
       shape="round"
       variant="ghost"
-      icon={castManager.castState === CastState.PLAYING ? mdiPause : mdiPlay}
-      onclick={() => handlePlayPauseButton()}
-      aria-label={$t(castManager.castState === CastState.PLAYING ? 'pause' : 'play')}
+      icon={isPlaying ? mdiPause : mdiPlay}
+      aria-label={$t(isPlaying ? 'pause' : 'play')}
+      onclick={() => void togglePlayback()}
     />
   {/if}
 
@@ -117,7 +116,7 @@
     min="0"
     max={castManager.duration}
     value={castManager.currentTime ?? 0}
-    onchange={handleSeek}
+    onchange={handleTimelineSeek}
     class="h-4 w-full bg-primary"
   />
 </div>

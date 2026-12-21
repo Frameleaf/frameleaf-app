@@ -1,37 +1,34 @@
-const KiB = Math.pow(1024, 1);
-const MiB = Math.pow(1024, 2);
-const GiB = Math.pow(1024, 3);
-const TiB = Math.pow(1024, 4);
-const PiB = Math.pow(1024, 5);
+const BINARY_BASE = 1024;
+const DECIMAL_BASE = 1000;
+const DECIMAL_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'] as const;
 
-export const HumanReadableSize = { KiB, MiB, GiB, TiB, PiB };
+export const HumanReadableSize = {
+  KiB: BINARY_BASE ** 1,
+  MiB: BINARY_BASE ** 2,
+  GiB: BINARY_BASE ** 3,
+  TiB: BINARY_BASE ** 4,
+  PiB: BINARY_BASE ** 5,
+};
 
-/** D5: the GB a person types or reads (1 GB = 1,000,000,000 bytes), for quotas and download sizes. */
-export const DecimalSize = { KB: 1000, MB: 1000 ** 2, GB: 1000 ** 3, TB: 1000 ** 4 };
-
-// D5 (owner, 2026-10-16): sizes people read are always decimal (KB, MB, GB), never KiB
-const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
+export const DecimalSize = {
+  KB: DECIMAL_BASE ** 1,
+  MB: DECIMAL_BASE ** 2,
+  GB: DECIMAL_BASE ** 3,
+  TB: DECIMAL_BASE ** 4,
+};
 
 export function asHumanReadable(bytes: number, precision = 1): string {
-  let magnitude = 0;
-  let remainder = bytes;
-  while (remainder >= 1000) {
-    if (magnitude + 1 < units.length) {
-      magnitude++;
-      remainder /= 1000;
-    } else {
-      break;
-    }
+  let unitIndex = 0;
+  let scaled = bytes;
+
+  while (scaled >= DECIMAL_BASE && unitIndex + 1 < DECIMAL_UNITS.length) {
+    scaled /= DECIMAL_BASE;
+    unitIndex++;
   }
 
-  return `${remainder.toFixed(magnitude === 0 ? 0 : precision)} ${units[magnitude]}`;
+  const digits = unitIndex === 0 ? 0 : precision;
+  return `${scaled.toFixed(digits)} ${DECIMAL_UNITS[unitIndex]}`;
 }
 
-// if an asset is jsonified in the DB before being returned, its buffer fields will be hex-encoded strings
-export const hexOrBufferToBase64 = (encoded: string | Buffer) => {
-  if (typeof encoded === 'string') {
-    return Buffer.from(encoded.slice(2), 'hex').toString('base64');
-  }
-
-  return encoded.toString('base64');
-};
+export const hexOrBufferToBase64 = (encoded: string | Buffer): string =>
+  typeof encoded === 'string' ? Buffer.from(encoded.slice(2), 'hex').toString('base64') : encoded.toString('base64');

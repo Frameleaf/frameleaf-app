@@ -344,7 +344,7 @@ describe.skipIf(!process.env.FL111_CRASH_OWNER)(
               encoding: 'utf8',
               timeout: 90_000,
               maxBuffer: 65_536,
-              env: { PATH: '/usr/bin:/bin', IMMICH_TEST_POSTGRES_URL: process.env.IMMICH_TEST_POSTGRES_URL! },
+              env: { PATH: '/usr/bin:/bin', FRAMELEAF_TEST_POSTGRES_URL: process.env.FRAMELEAF_TEST_POSTGRES_URL! },
             },
           );
           // No recovery or fixture deletion after UNKNOWN ownership/closure.

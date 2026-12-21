@@ -55,156 +55,140 @@ import { remoteAccessPublication } from 'src/utils/public-url.js';
 import { systemTimeZone } from 'src/utils/server-time-zone.js';
 import { startupSummary } from 'src/utils/startup-summary.js';
 
+const BREAKDOWN_CACHE_TTL_MS = 5 * 60 * 1000;
+const BREAKDOWN_COLD_TIMEOUT_MS = 500;
+const DEFAULT_SERVER_NAME = 'Frameleaf server';
+const DEFAULT_HDR_RENDERER = 'frameleaf-develop-hdr/1';
+
+const createEmptyImageCapabilities = (): ImageCapabilitiesDto => ({
+  experimentalEnabled: false,
+  qualified: false,
+  renderer: null,
+  codecs: {},
+  decode: [],
+  render: [],
+  export: [],
+  unavailable: ['apple-gain-map-heic', 'iso-adaptive-heif', 'hdr-heic'],
+});
+
+const toUsageRow = (entry: UserStatsQueryResponse): UsageByUserDto =>
+  Object.assign(new UsageByUserDto(), {
+    userId: entry.userId,
+    userName: entry.userName,
+    photos: entry.photos,
+    videos: entry.videos,
+    usage: entry.usage,
+    usagePhotos: entry.usagePhotos,
+    usageVideos: entry.usageVideos,
+    quotaSizeInBytes: entry.quotaSizeInBytes,
+    lastActiveAt: entry.lastActiveAt ?? null,
+  });
+
+const waitWithUnref = (ms: number): { promise: Promise<undefined>; cancel: () => void } => {
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<undefined>((resolve) => {
+    handle = setTimeout(() => resolve(undefined), ms);
+    handle.unref?.();
+  });
+  return {
+    promise,
+    cancel: () => {
+      if (handle) {
+        clearTimeout(handle);
+      }
+    },
+  };
+};
+
 @Injectable()
 export class ServerService extends BaseService {
-  private static readonly STORAGE_BREAKDOWN_TTL_MS = 5 * 60 * 1000;
-  private static readonly STORAGE_BREAKDOWN_COLD_WAIT_MS = 500;
-  private storageBreakdownCache: { at: number; value: ServerStorageBreakdownDto } | null = null;
-  private storageBreakdownPending: Promise<ServerStorageBreakdownDto | undefined> | null = null;
-  /** Marks config-file servers as set up, logs feature flags and the startup summary, and loads the identity key. */
+  private breakdownCache: { capturedAt: number; value: ServerStorageBreakdownDto } | null = null;
+  private breakdownInFlight: Promise<ServerStorageBreakdownDto | undefined> | null = null;
+  private savedHomeAddress: { url: string; recordedAt: number } | null = null;
+
   @OnEvent({ name: 'AppBootstrap' })
   async onBootstrap(): Promise<void> {
-    const featureFlags = await this.getFeatures();
-    if (featureFlags.configFile) {
-      await this.systemMetadataRepository.set(SystemMetadataKey.AdminOnboarding, {
-        isOnboarded: true,
-      });
-      // FL-176: a configuration file owns the settings setup would change, so setup never runs.
-      const setup = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafSetup);
-      if (!setup?.completed) {
-        await this.systemMetadataRepository.set(SystemMetadataKey.FrameleafSetup, {
-          completed: true,
-          completedAt: new Date().toISOString(),
-          flow: setup?.flow ?? null,
-          progress: null,
-          updatedAt: new Date().toISOString(),
-        });
-      }
+    const features = await this.getFeatures();
+    if (features.configFile) {
+      await this.markConfigFileSetupComplete();
     }
+
     this.logger.log(`Feature Flags: ${JSON.stringify(await this.getFeatures())}`);
-    // Diagnostics only: a failure here must never stop the identity key or the rest of startup.
+
     try {
-      await this.logStartupSummary();
+      await this.emitStartupSummary();
     } catch (error) {
       this.logger.warn(`Could not print the startup summary: ${error}`);
     }
-    // FL-430: every server has an identity key from its first boot (not only once it links), so apps
-    // can pin it at sign-in; creation is exclusive, so workers booting together end with one key
+
     try {
-      await loadInstanceIdentity(this.identityDeps);
+      await loadInstanceIdentity(this.identityContext);
     } catch (error) {
       this.logger.warn(`Could not load this server's identity key: ${error}`);
     }
   }
 
-  /** Logs which worker, database, media folder, machine learning and port this process is using. */
-  private async logStartupSummary() {
-    const { database, storage, port } = this.configRepository.getEnv();
-    const { machineLearning } = await this.getConfig({ withCache: true });
-    for (const line of startupSummary({
-      worker: this.configRepository.getWorker(),
-      version: serverVersion.toString(),
-      database: database.config,
-      postgresVersion: await this.databaseRepository.getPostgresVersion(),
-      mediaLocation: StorageCore.getMediaLocation(),
-      importRoots: storage.importRoots,
-      machineLearning,
-      port,
-    })) {
-      this.logger.log(line);
-    }
-  }
-
-  private get identityDeps() {
-    return {
-      configRepository: this.configRepository,
-      databaseRepository: this.databaseRepository,
-      systemMetadataRepository: this.systemMetadataRepository,
-      instanceIdentityRepository: this.instanceIdentityRepository,
-      frameleafCloudRepository: this.frameleafCloudRepository,
-    };
-  }
-
-  /**
-   * FL-430: the signers for the current identity key and, during a rotation's overlap, the retiring
-   * one. The key a rotation (in another worker) swapped in is picked up by comparing the stored public
-   * record with the loaded key, so most requests take no lock and read no key file.
-   */
-  private async identitySigners(): Promise<{ current: FrameleafKeySigner; retiring: FrameleafKeySigner | null }> {
-    const stored = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafInstance);
-    let loaded: FrameleafKeySigner | null;
-    try {
-      loaded = this.instanceIdentityRepository.currentSigner();
-    } catch {
-      // not loaded in this worker yet
-      loaded = null;
-    }
-    const identity = stored && loaded?.kid === stored.kid ? stored : await loadInstanceIdentity(this.identityDeps);
-    const current = this.instanceIdentityRepository.currentSigner();
-    const retiring = await this.instanceIdentityRepository.retiringSigner(identity);
-    return { current, retiring: retiring && retiring.kid !== current.kid ? retiring : null };
-  }
-
-  /** FL-430 `GET /server/identity`: the identity keys an app pins (over a trusted path) at sign-in. */
   async getIdentity(): Promise<ServerIdentityResponseDto> {
-    const [{ id, linked }, { current, retiring }] = await Promise.all([
-      serverIdentity(this.identityDeps),
-      this.identitySigners(),
+    const [identity, signers] = await Promise.all([
+      serverIdentity(this.identityContext),
+      this.resolveIdentitySigners(),
     ]);
+
+    const activeSigners = signers.retiring ? [signers.current, signers.retiring] : [signers.current];
     return {
-      instanceId: id,
-      linked,
-      identityKeys: [current, ...(retiring ? [retiring] : [])].map(({ kid, publicJwk }) => ({ kid, jwk: publicJwk })),
+      instanceId: identity.id,
+      linked: identity.linked,
+      identityKeys: activeSigners.map((signer) => ({ kid: signer.kid, jwk: signer.publicJwk })),
     };
   }
 
-  /**
-   * FL-430 `POST /server/identity/challenge`: sign the app's nonce, this server's id and the origin the
-   * request arrived on with the identity key (and the retiring key during an overlap).
-   */
   async identityChallenge(nonce: string, origin: string): Promise<ServerIdentityChallengeResponseDto> {
     assertIdentityNonce(nonce);
-    const [{ id }, { current, retiring }] = await Promise.all([
-      serverIdentity(this.identityDeps),
-      this.identitySigners(),
+
+    const [identity, signers] = await Promise.all([
+      serverIdentity(this.identityContext),
+      this.resolveIdentitySigners(),
     ]);
-    const claims = { instanceId: id, nonce, iat: Math.floor(Date.now() / 1000), origin };
-    const sign = (signer: FrameleafKeySigner) => {
+
+    const claims = {
+      instanceId: identity.id,
+      nonce,
+      iat: Math.floor(Date.now() / 1000),
+      origin,
+    };
+
+    const signClaims = (signer: FrameleafKeySigner): string => {
       if (!signer.signBytes) {
         throw new Error('The identity key cannot sign raw bytes');
       }
       return signLanIdentity({ kid: signer.kid, signBytes: signer.signBytes }, claims);
     };
+
     return {
-      instanceId: id,
+      instanceId: identity.id,
       origin,
       iat: claims.iat,
-      proof: sign(current),
-      ...(retiring && { retiringProof: sign(retiring) }),
+      proof: signClaims(signers.current),
+      ...(signers.retiring && { retiringProof: signClaims(signers.retiring) }),
     };
   }
 
   async getAboutInfo(): Promise<ServerAboutResponseDto> {
-    const version = `v${serverVersion.toString()}`;
+    const versionTag = `v${serverVersion.toString()}`;
     const { buildMetadata } = this.configRepository.getEnv();
     const buildVersions = await this.serverInfoRepository.getBuildVersions();
-    // FL-156: licensed while the supporter key or the plan certificate is active or in grace
     const licenses = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLicense);
-    const licensed = isLicensed(licenses);
 
     return {
-      version,
-      // Releases are tagged frameleaf-v<version>-<n> (.github/frameleaf-release.cjs) and carry GitHub's generated notes;
-      // the server only knows <version>, so link the release search for it.
-      versionUrl: `https://github.com/Frameleaf/frameleaf-app/releases?q=frameleaf-${version}&expanded=true`,
-      licensed,
+      version: versionTag,
+      versionUrl: `https://github.com/Frameleaf/frameleaf-app/releases?q=frameleaf-${versionTag}&expanded=true`,
+      licensed: isLicensed(licenses),
       systemTimeZone: systemTimeZone(),
       ...buildMetadata,
       ...buildVersions,
     };
   }
 
-  /** The phone apps' store listings, for the Mobile apps page and the app card (FL-82, FL-1195). */
   getAppReleases(): ServerAppReleasesResponseDto {
     const { iosUrl, androidStoreUrl } = this.configRepository.getEnv().appReleases;
     return {
@@ -214,268 +198,105 @@ export class ServerService extends BaseService {
   }
 
   async getStorage(): Promise<ServerStorageResponseDto> {
-    const libraryBase = StorageCore.getBaseFolder(StorageFolder.Library);
-    const [diskInfo, breakdown] = await Promise.all([
-      this.storageRepository.checkDiskUsage(libraryBase),
-      this.getStorageBreakdown(),
+    const libraryRoot = StorageCore.getBaseFolder(StorageFolder.Library);
+    const [diskStats, breakdown] = await Promise.all([
+      this.storageRepository.checkDiskUsage(libraryRoot),
+      this.readStorageBreakdown(),
     ]);
 
-    const usagePercentage = (((diskInfo.total - diskInfo.free) / diskInfo.total) * 100).toFixed(2);
+    const usedBytes = diskStats.total - diskStats.free;
+    const usedPercent = Number(((usedBytes / diskStats.total) * 100).toFixed(2));
 
-    const serverInfo = new ServerStorageResponseDto();
-    serverInfo.diskAvailable = asHumanReadable(diskInfo.available);
-    serverInfo.diskSize = asHumanReadable(diskInfo.total);
-    serverInfo.diskUse = asHumanReadable(diskInfo.total - diskInfo.free);
-    serverInfo.diskAvailableRaw = diskInfo.available;
-    serverInfo.diskSizeRaw = diskInfo.total;
-    serverInfo.diskUseRaw = diskInfo.total - diskInfo.free;
-    serverInfo.diskUsagePercentage = Number(usagePercentage);
+    const dto = new ServerStorageResponseDto();
+    dto.diskAvailable = asHumanReadable(diskStats.available);
+    dto.diskSize = asHumanReadable(diskStats.total);
+    dto.diskUse = asHumanReadable(usedBytes);
+    dto.diskAvailableRaw = diskStats.available;
+    dto.diskSizeRaw = diskStats.total;
+    dto.diskUseRaw = usedBytes;
+    dto.diskUsagePercentage = usedPercent;
     if (breakdown) {
-      serverInfo.breakdown = breakdown;
+      dto.breakdown = breakdown;
     }
-    return serverInfo;
+
+    return dto;
   }
 
-  private async getStorageBreakdown(): Promise<ServerStorageBreakdownDto | undefined> {
-    const now = Date.now();
-    if (this.storageBreakdownCache) {
-      if (now - this.storageBreakdownCache.at >= ServerService.STORAGE_BREAKDOWN_TTL_MS) {
-        // Stale-while-revalidate: serve the cached breakdown immediately and refresh in the background
-        // so user-facing GET /api/server/storage requests never stall on recursive folder walks.
-        void this.refreshStorageBreakdown();
-      }
-      return this.storageBreakdownCache.value;
-    }
-    // Cold start: bound how long an HTTP request waits for the initial folder walk; on large NAS libraries
-    // the walk finishes in the background and warms the cache for subsequent calls.
-    const pending = this.refreshStorageBreakdown();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        pending,
-        new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), ServerService.STORAGE_BREAKDOWN_COLD_WAIT_MS);
-          timer.unref?.();
-        }),
-      ]);
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
-      }
-    }
-  }
-
-  private refreshStorageBreakdown(): Promise<ServerStorageBreakdownDto | undefined> {
-    if (this.storageBreakdownPending) {
-      return this.storageBreakdownPending;
-    }
-    const compute = async (): Promise<ServerStorageBreakdownDto | undefined> => {
-      try {
-        const [userStats, encodedVideosBytes, thumbnailsBytes, backupsBytes] = await Promise.all([
-          this.userRepository.getUserStats(),
-          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.EncodedVideo)),
-          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.Thumbnails)),
-          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.Backups)),
-        ]);
-        if (
-          !Array.isArray(userStats) ||
-          typeof encodedVideosBytes !== 'number' ||
-          typeof thumbnailsBytes !== 'number' ||
-          typeof backupsBytes !== 'number'
-        ) {
-          return undefined;
-        }
-        let originalsBytes = 0;
-        for (const user of userStats) {
-          originalsBytes += Math.max(0, (user.usage ?? 0) - (user.copyUsage ?? 0));
-        }
-        const value: ServerStorageBreakdownDto = {
-          originalsBytes: Math.max(0, Math.round(originalsBytes)),
-          encodedVideosBytes: Math.max(0, Math.round(encodedVideosBytes)),
-          thumbnailsBytes: Math.max(0, Math.round(thumbnailsBytes)),
-          backupsBytes: Math.max(0, Math.round(backupsBytes)),
-        };
-        this.storageBreakdownCache = { at: Date.now(), value };
-        return value;
-      } catch (error) {
-        this.logger.warn(`Could not compute storage breakdown: ${error}`);
-        return undefined;
-      } finally {
-        this.storageBreakdownPending = null;
-      }
-    };
-    this.storageBreakdownPending = compute();
-    return this.storageBreakdownPending;
-  }
-
-  /**
-   * FL-229 (NAPI-005): identity on every route, unauthenticated, so an app can confirm it reached
-   * the server it expects before signing in - see serverIdentity() for what `id`/`linked` mean.
-   */
   async ping(request?: { headers: IncomingHttpHeaders; peer: string | undefined }): Promise<ServerPingResponse> {
     if (request) {
-      await this.rememberHomeAddress(reportedHomeAddress({ ...request, gateways: defaultGateways }));
+      const address = reportedHomeAddress({ ...request, gateways: defaultGateways });
+      await this.persistHomeAddress(address);
     }
-    const deps = { configRepository: this.configRepository, systemMetadataRepository: this.systemMetadataRepository };
-    const [{ id, linked }, config, admin] = await Promise.all([
-      serverIdentity(deps),
+
+    const env = this.configRepository.getEnv();
+    const [identity, config, admin] = await Promise.all([
+      serverIdentity(this.cloudContext),
       this.getConfig({ withCache: true }),
       this.userRepository.getAdmin(),
     ]);
+
     return {
       res: 'pong',
-      id,
-      linked,
+      id: identity.id,
+      linked: identity.linked,
       lanDiscovery: config.server.lanDiscovery,
-      name: config.server.name?.trim() || 'Frameleaf server',
-      setup: admin || !this.configRepository.getEnv().setup.allow ? 'complete' : 'needed',
-      cloud: this.configRepository.getEnv().frameleafCloud.url ? 'available' : 'unavailable',
+      name: config.server.name?.trim() || DEFAULT_SERVER_NAME,
+      setup: admin || !env.setup.allow ? 'complete' : 'needed',
+      cloud: env.frameleafCloud.url ? 'available' : 'unavailable',
     };
   }
-
-  /** FL-2187: saved when it changes, else at most every ten minutes (the sidecar reports every 30 s). */
-  private async rememberHomeAddress(url: string | null) {
-    const now = Date.now();
-    if (!url || (this.homeAddressSaved?.url === url && now - this.homeAddressSaved.at < HOME_ADDRESS_SAVE_MS)) {
-      return;
-    }
-    await this.systemMetadataRepository.set(FRAMELEAF_HOME_ADDRESS_KEY, {
-      url,
-      updatedAt: new Date(now).toISOString(),
-    });
-    this.homeAddressSaved = { url, at: now };
-  }
-  private homeAddressSaved: { url: string; at: number } | null = null;
 
   async getFeatures(): Promise<ServerFeaturesDto> {
-    const {
-      reverseGeocoding,
-      metadata,
-      map,
-      machineLearning,
-      trash,
-      oauth,
-      passwordLogin,
-      notifications,
-      ffmpeg,
-      localFeatures,
-    } = await this.getConfig({ withCache: true });
+    const config = await this.getConfig({ withCache: true });
     const { configFile, environment } = this.configRepository.getEnv();
-    const cloud = await this.frameleafCloudFlags();
+    const [cloudFlags, imageCapabilities] = await Promise.all([
+      this.resolveCloudFlags(),
+      this.probeImageCapabilities(),
+    ]);
     const capacity = this.jobRepository.getExecutionCapacity();
+    const smartSearch = isSmartSearchEnabled(config.machineLearning);
 
     return {
-      ...cloud,
-      imageCapabilities: await this.imageCapabilities(),
-      smartSearch: isSmartSearchEnabled(machineLearning),
-      // FL-31: Ask Search answers through smart search, so it needs both the setting and smart search
-      askSearch: localFeatures.askSearch.enabled && isSmartSearchEnabled(machineLearning),
-      // FL-885: the assistant's rule planner answers without smart search, so only its own setting counts
-      assistant: assistantSettings({ localFeatures }).enabled,
-      facialRecognition: isFacialRecognitionEnabled(machineLearning),
-      duplicateDetection: isDuplicateDetectionEnabled(machineLearning),
-      map: map.enabled,
-      reverseGeocoding: reverseGeocoding.enabled,
-      importFaces: metadata.faces.import,
+      ...cloudFlags,
+      imageCapabilities,
+      smartSearch,
+      askSearch: config.localFeatures.askSearch.enabled && smartSearch,
+      assistant: assistantSettings({ localFeatures: config.localFeatures }).enabled,
+      facialRecognition: isFacialRecognitionEnabled(config.machineLearning),
+      duplicateDetection: isDuplicateDetectionEnabled(config.machineLearning),
+      map: config.map.enabled,
+      reverseGeocoding: config.reverseGeocoding.enabled,
+      importFaces: config.metadata.faces.import,
       sidecar: true,
       search: true,
-      trash: trash.enabled,
-      oauth: oauth.enabled,
-      oauthAutoLaunch: oauth.autoLaunch,
-      ocr: isOcrEnabled(machineLearning),
-      passwordLogin: passwordLogin.enabled,
-      configFile: !!configFile,
-      email: notifications.smtp.enabled,
-      imageDescription: isImageDescriptionEnabled(machineLearning),
-      nsfwDetection: isNsfwDetectionEnabled(machineLearning),
-      videoUnderstanding: isVideoUnderstandingEnabled(machineLearning),
-      nsfwHiding: isNsfwHidingEnabled(machineLearning),
-      // universal storage: one file per content is always on
+      trash: config.trash.enabled,
+      oauth: config.oauth.enabled,
+      oauthAutoLaunch: config.oauth.autoLaunch,
+      ocr: isOcrEnabled(config.machineLearning),
+      passwordLogin: config.passwordLogin.enabled,
+      configFile: Boolean(configFile),
+      email: config.notifications.smtp.enabled,
+      imageDescription: isImageDescriptionEnabled(config.machineLearning),
+      nsfwDetection: isNsfwDetectionEnabled(config.machineLearning),
+      videoUnderstanding: isVideoUnderstandingEnabled(config.machineLearning),
+      nsfwHiding: isNsfwHidingEnabled(config.machineLearning),
       physicalDeduplication: true,
-      realtimeTranscoding: ffmpeg.realtime.enabled,
+      realtimeTranscoding: config.ffmpeg.realtime.enabled,
       prints: arePrintsAvailable(environment),
       jobCapacity: { value: capacity.value, fromEnvironment: capacity.source === 'environment' },
-    };
-  }
-
-  private async imageCapabilities(): Promise<ImageCapabilitiesDto> {
-    const result: ImageCapabilitiesDto = {
-      // Deprecated twin of `qualified`, for app builds that still require the field.
-      experimentalEnabled: false,
-      // True once the HDR codec is installed: real iPhone samples and a physical HDR display passed (owner, 2026-12-12).
-      qualified: false,
-      renderer: null,
-      codecs: {},
-      decode: [],
-      render: [],
-      export: [],
-      unavailable: ['apple-gain-map-heic', 'iso-adaptive-heif', 'hdr-heic'],
-    };
-    try {
-      const codec = await this.mediaRepository.getHdrCodecCapabilities();
-      if (!codec) return result;
-      result.qualified = true;
-      result.experimentalEnabled = true;
-      result.renderer = codec.renderer ?? 'frameleaf-develop-hdr/1';
-      result.codecs = { libheif: codec.libheif, libultrahdr: codec.libultrahdr };
-      result.decode = [
-        'gain-map-jpeg',
-        ...(codec.heicDecoder ? ['sdr-heic', 'pq-heic', 'hlg-heic'] : []),
-        ...(codec.avifDecoder ? ['sdr-avif', 'pq-avif', 'hlg-avif'] : []),
-      ];
-      if (codec.heicDecoder && codec.appleGainMapDecoder) {
-        result.decode.push('apple-gain-map-heic');
-        result.unavailable = result.unavailable.filter((format) => format !== 'apple-gain-map-heic');
-      }
-      if (codec.isoGainMapDecoder && (codec.heicDecoder || codec.avifDecoder)) {
-        result.decode.push('iso-adaptive-heif');
-        result.unavailable = result.unavailable.filter((format) => format !== 'iso-adaptive-heif');
-      }
-      result.render = ['linear-hdr-develop'];
-      result.export = ['sdr-jpeg', 'hdr-jpeg'];
-      if (codec.heicPqEncoder) {
-        result.export.push('hdr-heic');
-        result.unavailable = result.unavailable.filter((format) => format !== 'hdr-heic');
-      }
-    } catch {
-      this.logger.warn('HDR codec capability probe unavailable');
-    }
-    return result;
-  }
-
-  /**
-   * FL-156: what cloud-connected features the server may offer. `frameleafCloud` is true while the
-   * server is linked; the others follow the licence certificates. Self-hosted features never read
-   * these flags.
-   */
-  private async frameleafCloudFlags() {
-    const { linked } = await readCloudLink({
-      configRepository: this.configRepository,
-      systemMetadataRepository: this.systemMetadataRepository,
-    });
-    const licenses = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLicense);
-    const flags = entitlementFlags([licenses?.key, licenses?.plan]);
-    return {
-      frameleafCloud: linked,
-      remoteAccess: linked && flags.remoteAccess,
-      cloudMl: linked && flags.cloudMl,
-      cloudBackup: linked && flags.cloudBackup,
-      supporter: flags.supporter,
     };
   }
 
   async getSystemConfig(via: FrameleafVia | null = null): Promise<ServerConfigDto> {
     const config = await this.getConfig({ withCache: true });
     const isInitialized = !(await this.isSetupAvailable());
-    // FL-176: the server counts as onboarded once Frameleaf first-run setup is complete.
-    const setup = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafSetup);
-    // FL-402: the worker flags this while it re-imports the place data (MapRepository.init)
-    const geocoding = await this.systemMetadataRepository.get(SystemMetadataKey.ReverseGeocodingState);
-    // FL-161: how this request arrived and what that asks of it, for the web app and the apps
-    const deps = { configRepository: this.configRepository, systemMetadataRepository: this.systemMetadataRepository };
-    const { link, linked } = await readCloudLink(deps);
-    // FL-165: the address remote access publishes (the Frameleaf address, or the verified custom hostname)
-    const { publicUrl } = await remoteAccessPublication(config.frameleafCloud.remoteAccess, deps);
+    const setupState = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafSetup);
+    const geocodingState = await this.systemMetadataRepository.get(SystemMetadataKey.ReverseGeocodingState);
+    const { link, linked } = await readCloudLink(this.cloudContext);
+    const { publicUrl } = await remoteAccessPublication(config.frameleafCloud.remoteAccess, this.cloudContext);
+
+    const env = this.configRepository.getEnv();
+    const userVisibility = effectiveUserVisibility(config.server);
 
     return {
       loginPageMessage: config.server.loginPageMessage,
@@ -489,94 +310,64 @@ export class ServerService extends BaseService {
       oauthButtonText: config.oauth.buttonText,
       oauthAccountManagementUrl: config.oauth.accountManagementUrl,
       isInitialized,
-      isOnboarded: setup?.completed === true,
-      // setup saves the new-server flow as soon as the administrator exists; an existing library has none yet
-      isNewServerSetup: setup?.completed !== true && setup?.flow === 'new',
-      // FL-962: the public web address, with the sub-path a reverse proxy serves it under
-      externalDomain: withBasePath(config.server.externalDomain, this.configRepository.getEnv().basePath),
-      basePath: this.configRepository.getEnv().basePath,
-      // FL-865: true only while everyone is listed, for apps that predate userVisibility
-      publicUsers: effectiveUserVisibility(config.server) === UserVisibility.Everyone,
-      userVisibility: effectiveUserVisibility(config.server),
+      isOnboarded: setupState?.completed === true,
+      isNewServerSetup: setupState?.completed !== true && setupState?.flow === 'new',
+      externalDomain: withBasePath(config.server.externalDomain, env.basePath),
+      basePath: env.basePath,
+      publicUsers: userVisibility === UserVisibility.Everyone,
+      userVisibility,
       mapDarkStyleUrl: config.map.darkStyle,
       mapLightStyleUrl: config.map.lightStyle,
       maintenanceMode: false,
-      placesRestoring: geocoding?.restoring === true,
+      placesRestoring: geocodingState?.restoring === true,
       defaultImageDescriptionRawPromptTemplate: DEFAULT_RAW_PROMPT_TEMPLATE,
       minFaces: config.machineLearning.facialRecognition.minFaces,
       frameleaf: {
         via,
-        // FL-168: first-run setup features linking only where the deployment set up Frameleaf Cloud
-        cloudConfigured: !!this.configRepository.getEnv().frameleafCloud.url,
-        signInAvailable: !!signInClient(link, linked),
+        cloudConfigured: Boolean(env.frameleafCloud.url),
+        signInAvailable: Boolean(signInClient(link, linked)),
         signInRequired: isRemoteVia(via) && !config.frameleafCloud.remoteAccess.allowPasswordOverRelay,
         publicUrl,
       },
     };
   }
 
-  /**
-   * FL-165: `GET server/connections`: the ways to reach this server, in the order apps should try them
-   * (local, wan, ipv6, the custom hostname, then the relay; the cloud's `connections[]` shape), and the
-   * address it publishes. Empty unless the server is linked and remote access is on.
-   */
-  /**
-   * FL-229 (NAPI-005): a signed-in caller always gets at least one `local` candidate, even
-   * unlinked or with remote access off - the welcome screen's "Use Home Server on this Wi-Fi"
-   * and the account sheet's Home indicator need a way to reach this server on its own network
-   * regardless of Frameleaf Cloud enrollment. The cloud-reported candidates (a wildcard
-   * certificate over HTTPS) win when they exist; this is only the fallback plain-HTTP address
-   * when nothing better is available yet.
-   */
   async getConnections(): Promise<RemoteConnectionsResponseDto> {
     const config = await this.getConfig({ withCache: false });
-    const publication = await remoteAccessPublication(config.frameleafCloud.remoteAccess, {
-      configRepository: this.configRepository,
-      systemMetadataRepository: this.systemMetadataRepository,
-    });
-    if (publication.connections.some((connection) => connection.kind === 'local')) {
+    const publication = await remoteAccessPublication(config.frameleafCloud.remoteAccess, this.cloudContext);
+
+    if (publication.connections.some((candidate) => candidate.kind === 'local')) {
       return publication;
     }
-    const local = await homeConnectionCandidates({
-      configRepository: this.configRepository,
-      systemMetadataRepository: this.systemMetadataRepository,
-    });
-    return { ...publication, connections: [...publication.connections, ...local] };
+
+    const fallbackLocal = await homeConnectionCandidates(this.cloudContext);
+    return {
+      ...publication,
+      connections: [...publication.connections, ...fallbackLocal],
+    };
   }
 
   async getStatistics(): Promise<ServerStatsResponseDto> {
-    const userStats: UserStatsQueryResponse[] = await this.userRepository.getUserStats();
-    const serverStats = new ServerStatsResponseDto();
-    serverStats.photos ??= 0;
-    serverStats.videos ??= 0;
-    serverStats.usage ??= 0;
-    serverStats.usagePhotos ??= 0;
-    serverStats.usageVideos ??= 0;
-    serverStats.usageByUser ??= [];
+    const rows = await this.userRepository.getUserStats();
+    const totals = new ServerStatsResponseDto();
+    totals.photos = 0;
+    totals.videos = 0;
+    totals.usage = 0;
+    totals.usagePhotos = 0;
+    totals.usageVideos = 0;
+    totals.usageByUser = [];
 
-    for (const user of userStats) {
-      const usage = new UsageByUserDto();
-      usage.userId = user.userId;
-      usage.userName = user.userName;
-      usage.photos = user.photos;
-      usage.videos = user.videos;
-      usage.usage = user.usage;
-      usage.usagePhotos = user.usagePhotos;
-      usage.usageVideos = user.usageVideos;
-      usage.quotaSizeInBytes = user.quotaSizeInBytes;
-      usage.lastActiveAt = user.lastActiveAt ?? null;
-
-      // a partner copy shows in its account's row but counts once in the totals
-      serverStats.photos += usage.photos - user.copyPhotos;
-      serverStats.videos += usage.videos - user.copyVideos;
-      serverStats.usage += usage.usage - user.copyUsage;
-      serverStats.usagePhotos += usage.usagePhotos - user.copyUsagePhotos;
-      serverStats.usageVideos += usage.usageVideos - user.copyUsageVideos;
-
-      serverStats.usageByUser.push(usage);
+    for (const row of rows) {
+      const userUsage = toUsageRow(row);
+      totals.photos += userUsage.photos - row.copyPhotos;
+      totals.videos += userUsage.videos - row.copyVideos;
+      totals.usage += userUsage.usage - row.copyUsage;
+      totals.usagePhotos += userUsage.usagePhotos - row.copyUsagePhotos;
+      totals.usageVideos += userUsage.usageVideos - row.copyUsageVideos;
+      totals.usageByUser.push(userUsage);
     }
 
-    return serverStats;
+    return totals;
   }
 
   getSupportedMediaTypes(): ServerMediaTypesResponseDto {
@@ -586,6 +377,231 @@ export class ServerService extends BaseService {
       sidecar: Object.keys(mimeTypes.sidecar),
       font: Object.keys(mimeTypes.font),
       boardsOriginals: true,
+    };
+  }
+
+  private get cloudContext() {
+    return {
+      configRepository: this.configRepository,
+      systemMetadataRepository: this.systemMetadataRepository,
+    };
+  }
+
+  private get identityContext() {
+    return {
+      ...this.cloudContext,
+      databaseRepository: this.databaseRepository,
+      instanceIdentityRepository: this.instanceIdentityRepository,
+      frameleafCloudRepository: this.frameleafCloudRepository,
+    };
+  }
+
+  private async markConfigFileSetupComplete(): Promise<void> {
+    await this.systemMetadataRepository.set(SystemMetadataKey.AdminOnboarding, {
+      isOnboarded: true,
+    });
+
+    const setupState = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafSetup);
+    if (setupState?.completed) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    await this.systemMetadataRepository.set(SystemMetadataKey.FrameleafSetup, {
+      completed: true,
+      completedAt: nowIso,
+      flow: setupState?.flow ?? null,
+      progress: null,
+      updatedAt: nowIso,
+    });
+  }
+
+  private async emitStartupSummary(): Promise<void> {
+    const { database, storage, port } = this.configRepository.getEnv();
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    const lines = startupSummary({
+      worker: this.configRepository.getWorker(),
+      version: serverVersion.toString(),
+      database: database.config,
+      postgresVersion: await this.databaseRepository.getPostgresVersion(),
+      mediaLocation: StorageCore.getMediaLocation(),
+      importRoots: storage.importRoots,
+      machineLearning,
+      port,
+    });
+
+    for (const line of lines) {
+      this.logger.log(line);
+    }
+  }
+
+  private async resolveIdentitySigners(): Promise<{
+    current: FrameleafKeySigner;
+    retiring: FrameleafKeySigner | null;
+  }> {
+    const storedRecord = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafInstance);
+    let activeSigner: FrameleafKeySigner | null;
+    try {
+      activeSigner = this.instanceIdentityRepository.currentSigner();
+    } catch {
+      activeSigner = null;
+    }
+
+    const identity =
+      storedRecord && activeSigner?.kid === storedRecord.kid
+        ? storedRecord
+        : await loadInstanceIdentity(this.identityContext);
+
+    const current = this.instanceIdentityRepository.currentSigner();
+    const retiringCandidate = await this.instanceIdentityRepository.retiringSigner(identity);
+    const retiring = retiringCandidate && retiringCandidate.kid !== current.kid ? retiringCandidate : null;
+
+    return { current, retiring };
+  }
+
+  private async readStorageBreakdown(): Promise<ServerStorageBreakdownDto | undefined> {
+    if (this.breakdownCache) {
+      const ageMs = Date.now() - this.breakdownCache.capturedAt;
+      if (ageMs >= BREAKDOWN_CACHE_TTL_MS) {
+        void this.computeStorageBreakdown();
+      }
+      return this.breakdownCache.value;
+    }
+
+    const pending = this.computeStorageBreakdown();
+    const timeout = waitWithUnref(BREAKDOWN_COLD_TIMEOUT_MS);
+    try {
+      return await Promise.race([pending, timeout.promise]);
+    } finally {
+      timeout.cancel();
+    }
+  }
+
+  private computeStorageBreakdown(): Promise<ServerStorageBreakdownDto | undefined> {
+    if (this.breakdownInFlight) {
+      return this.breakdownInFlight;
+    }
+
+    const task = (async (): Promise<ServerStorageBreakdownDto | undefined> => {
+      try {
+        const [userStats, encodedVideosBytes, thumbnailsBytes, backupsBytes] = await Promise.all([
+          this.userRepository.getUserStats(),
+          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.EncodedVideo)),
+          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.Thumbnails)),
+          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.Backups)),
+        ]);
+
+        if (
+          !Array.isArray(userStats) ||
+          typeof encodedVideosBytes !== 'number' ||
+          typeof thumbnailsBytes !== 'number' ||
+          typeof backupsBytes !== 'number'
+        ) {
+          return undefined;
+        }
+
+        const originalsBytes = userStats.reduce(
+          (sum, entry) => sum + Math.max(0, (entry.usage ?? 0) - (entry.copyUsage ?? 0)),
+          0,
+        );
+
+        const value: ServerStorageBreakdownDto = {
+          originalsBytes: Math.max(0, Math.round(originalsBytes)),
+          encodedVideosBytes: Math.max(0, Math.round(encodedVideosBytes)),
+          thumbnailsBytes: Math.max(0, Math.round(thumbnailsBytes)),
+          backupsBytes: Math.max(0, Math.round(backupsBytes)),
+        };
+
+        this.breakdownCache = { capturedAt: Date.now(), value };
+        return value;
+      } catch (error) {
+        this.logger.warn(`Could not compute storage breakdown: ${error}`);
+        return undefined;
+      } finally {
+        this.breakdownInFlight = null;
+      }
+    })();
+
+    this.breakdownInFlight = task;
+    return task;
+  }
+
+  private async persistHomeAddress(url: string | null): Promise<void> {
+    if (!url) {
+      return;
+    }
+
+    const now = Date.now();
+    if (this.savedHomeAddress?.url === url && now - this.savedHomeAddress.recordedAt < HOME_ADDRESS_SAVE_MS) {
+      return;
+    }
+
+    await this.systemMetadataRepository.set(FRAMELEAF_HOME_ADDRESS_KEY, {
+      url,
+      updatedAt: new Date(now).toISOString(),
+    });
+    this.savedHomeAddress = { url, recordedAt: now };
+  }
+
+  private async probeImageCapabilities(): Promise<ImageCapabilitiesDto> {
+    const capabilities = createEmptyImageCapabilities();
+
+    try {
+      const codec = await this.mediaRepository.getHdrCodecCapabilities();
+      if (!codec) {
+        return capabilities;
+      }
+
+      const unavailable = new Set(capabilities.unavailable);
+      const decode: string[] = ['gain-map-jpeg'];
+      if (codec.heicDecoder) {
+        decode.push('sdr-heic', 'pq-heic', 'hlg-heic');
+      }
+      if (codec.avifDecoder) {
+        decode.push('sdr-avif', 'pq-avif', 'hlg-avif');
+      }
+      if (codec.heicDecoder && codec.appleGainMapDecoder) {
+        decode.push('apple-gain-map-heic');
+        unavailable.delete('apple-gain-map-heic');
+      }
+      if (codec.isoGainMapDecoder && (codec.heicDecoder || codec.avifDecoder)) {
+        decode.push('iso-adaptive-heif');
+        unavailable.delete('iso-adaptive-heif');
+      }
+
+      const exportFormats: string[] = ['sdr-jpeg', 'hdr-jpeg'];
+      if (codec.heicPqEncoder) {
+        exportFormats.push('hdr-heic');
+        unavailable.delete('hdr-heic');
+      }
+
+      return {
+        experimentalEnabled: true,
+        qualified: true,
+        renderer: codec.renderer ?? DEFAULT_HDR_RENDERER,
+        codecs: { libheif: codec.libheif, libultrahdr: codec.libultrahdr },
+        decode,
+        render: ['linear-hdr-develop'],
+        export: exportFormats,
+        unavailable: [...unavailable],
+      };
+    } catch {
+      this.logger.warn('HDR codec capability probe unavailable');
+      return capabilities;
+    }
+  }
+
+  private async resolveCloudFlags() {
+    const { linked } = await readCloudLink(this.cloudContext);
+    const licenses = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLicense);
+    const entitlements = entitlementFlags([licenses?.key, licenses?.plan]);
+
+    return {
+      frameleafCloud: linked,
+      remoteAccess: linked && entitlements.remoteAccess,
+      cloudMl: linked && entitlements.cloudMl,
+      cloudBackup: linked && entitlements.cloudBackup,
+      supporter: entitlements.supporter,
     };
   }
 }

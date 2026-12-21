@@ -1,4 +1,8 @@
 <script lang="ts">
+  /**
+   * Viewer Lock / Unlock menu action (FL-34).
+   * Locking preserves albums and organization while hiding the item until the session is unlocked.
+   */
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
   import { AssetAction } from '$lib/constants';
   import { ensureLockedPin, undoLock } from '$lib/frameleaf/locked-access';
@@ -11,56 +15,51 @@
   import { t } from 'svelte-i18n';
   import type { OnAction, PreAction } from './action';
 
-  /**
-   * The viewer's Lock and Unlock (FL-34; the prototype's `lock` and `unlock`).
-   * Locking is metadata that keeps the item's albums and organisation and hides it everywhere
-   * until the session is unlocked, where the Locked view lists it. Unlocking returns it
-   * exactly where it was; the viewer only shows a locked item in an unlocked session, which the server
-   * requires for it.
-   */
-  interface Props {
+  type SetVisibilityActionProps = {
     asset: TimelineAsset;
     onAction: OnAction;
     preAction: PreAction;
-  }
+  };
 
-  let { asset, onAction, preAction }: Props = $props();
+  const { asset, onAction, preAction }: SetVisibilityActionProps = $props();
+
   const isLocked = $derived(asset.visibility === AssetVisibility.Locked);
+  const optionLabel = $derived(isLocked ? $t('frameleaf_bulk_unmark_sensitive') : $t('frameleaf_bulk_mark_sensitive'));
+  const optionIcon = $derived(isLocked ? mdiLockOpenVariantOutline : mdiLockOutline);
 
-  /** The message outlives the viewer, so its Undo reports its own failure. */
-  const undo = async (id: string) => {
+  async function revertLock(assetId: string) {
     try {
-      await undoLock([id]);
+      await undoLock([assetId]);
     } catch (error) {
       handleError(error, $t('frameleaf_lock_unlock_failed'));
     }
-  };
+  }
 
-  const toggleLock = async () => {
-    const target = asset;
-    const locked = isLocked;
-    const type = locked ? AssetAction.SET_VISIBILITY_TIMELINE : AssetAction.SET_VISIBILITY_LOCKED;
+  async function runToggleVisibility() {
+    const selectedAsset = asset;
+    const wasLocked = isLocked;
+    const actionType = wasLocked ? AssetAction.SET_VISIBILITY_TIMELINE : AssetAction.SET_VISIBILITY_LOCKED;
+
     try {
-      // FL-2107: without a PIN a locked item could not be opened again, so one is set first
-      if (!locked && !(await ensureLockedPin())) {
+      // FL-2107: ensure a PIN exists before locking so the item remains accessible.
+      if (!wasLocked && !(await ensureLockedPin())) {
         return;
       }
-      await preAction({ type, asset: target });
-      await (locked ? unlockAssets : lockAssets)({ bulkIdsDto: { ids: [target.id] } });
-      if (!locked) {
-        // open timelines drop it and keep it out, as they do for any newly locked item
-        eventManager.emit('AssetsMarkNsfw', [target.id]);
-        toastUndo($t('frameleaf_lock_done', { values: { count: 1 } }), () => undo(target.id));
+
+      await preAction({ type: actionType, asset: selectedAsset });
+      const mutation = wasLocked ? unlockAssets : lockAssets;
+      await mutation({ bulkIdsDto: { ids: [selectedAsset.id] } });
+
+      if (!wasLocked) {
+        eventManager.emit('AssetsMarkNsfw', [selectedAsset.id]);
+        toastUndo($t('frameleaf_lock_done', { values: { count: 1 } }), () => revertLock(selectedAsset.id));
       }
-      onAction({ type, asset: target });
+
+      onAction({ type: actionType, asset: selectedAsset });
     } catch (error) {
-      handleError(error, locked ? $t('frameleaf_lock_unlock_failed') : $t('frameleaf_lock_lock_failed'));
+      handleError(error, wasLocked ? $t('frameleaf_lock_unlock_failed') : $t('frameleaf_lock_lock_failed'));
     }
-  };
+  }
 </script>
 
-<MenuOption
-  onClick={() => toggleLock()}
-  text={isLocked ? $t('frameleaf_bulk_unmark_sensitive') : $t('frameleaf_bulk_mark_sensitive')}
-  icon={isLocked ? mdiLockOpenVariantOutline : mdiLockOutline}
-/>
+<MenuOption icon={optionIcon} text={optionLabel} onClick={runToggleVisibility} />

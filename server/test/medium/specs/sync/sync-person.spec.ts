@@ -6,27 +6,33 @@ import { SyncTestContext } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const REQUEST_TYPES = [SyncRequestType.PeopleV1];
+const completeEvent = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
-};
+let sharedDb: Kysely<DB>;
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-describe(SyncEntityType.PersonV1, () => {
-  it('should detect and sync the first person', async () => {
-    const { auth, ctx } = await setup();
-    const { person } = await ctx.newPerson({ ownerId: auth.user.id });
+const createHarness = async (database: Kysely<DB> = sharedDb) => {
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
+  const people = context.get(PersonRepository);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.PeopleV1]);
-    expect(response).toEqual([
+  return { context, auth, user, session, people };
+};
+
+describe('person entity synchronization (PersonV1)', () => {
+  it('delivers the full person payload on first sync and settles after ack', async () => {
+    const { context, auth } = await createHarness();
+    const { person } = await context.newPerson({ ownerId: auth.user.id });
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.PersonV1,
         data: expect.objectContaining({
           id: person.personGroupId,
           name: person.name,
@@ -37,57 +43,55 @@ describe(SyncEntityType.PersonV1, () => {
           ownerId: auth.user.id,
           color: person.color,
         }),
-        type: 'PersonV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PeopleV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a deleted person', async () => {
-    const { auth, ctx } = await setup();
-    const personRepo = ctx.get(PersonRepository);
-    const { person } = await ctx.newPerson({ ownerId: auth.user.id });
-    await personRepo.delete([person.personGroupId], person.ownerId);
+  it('emits a delete event when a person group is deleted', async () => {
+    const { context, auth, people } = await createHarness();
+    const { person } = await context.newPerson({ ownerId: auth.user.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.PeopleV1]);
-    expect(response).toEqual([
+    await people.delete([person.personGroupId], person.ownerId);
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.PersonDeleteV1,
         data: {
           personId: person.personGroupId,
         },
-        type: 'PersonDeleteV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PeopleV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not sync a person or person delete for an unrelated user', async () => {
-    const { auth, ctx } = await setup();
-    const personRepo = ctx.get(PersonRepository);
-    const { user: user2 } = await ctx.newUser();
-    const { session } = await ctx.newSession({ userId: user2.id });
-    const { person } = await ctx.newPerson({ ownerId: user2.id });
-    const auth2 = factory.auth({ session, user: user2 });
+  it('withholds person creations and deletions belonging to other accounts', async () => {
+    const { context, auth: observerAuth, people } = await createHarness();
+    const { user: otherUser } = await context.newUser();
+    const { session: otherSession } = await context.newSession({ userId: otherUser.id });
+    const { person } = await context.newPerson({ ownerId: otherUser.id });
+    const otherAuth = factory.auth({ session: otherSession, user: otherUser });
 
-    expect(await ctx.syncStream(auth2, [SyncRequestType.PeopleV1])).toEqual([
+    expect(await context.syncStream(otherAuth, REQUEST_TYPES)).toEqual([
       expect.objectContaining({ type: SyncEntityType.PersonV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PeopleV1]);
+    await context.assertSyncIsComplete(observerAuth, REQUEST_TYPES);
 
-    await personRepo.delete([person.personGroupId], person.ownerId);
+    await people.delete([person.personGroupId], person.ownerId);
 
-    expect(await ctx.syncStream(auth2, [SyncRequestType.PeopleV1])).toEqual([
+    expect(await context.syncStream(otherAuth, REQUEST_TYPES)).toEqual([
       expect.objectContaining({ type: SyncEntityType.PersonDeleteV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PeopleV1]);
+    await context.assertSyncIsComplete(observerAuth, REQUEST_TYPES);
   });
 });

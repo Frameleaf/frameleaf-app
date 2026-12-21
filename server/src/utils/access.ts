@@ -11,95 +11,43 @@ export type GrantedRequest = {
   current: Permission[];
 };
 
-export const isGranted = ({ requested, current }: GrantedRequest) => {
-  if (current.includes(Permission.All)) {
-    return true;
-  }
-
-  return new Set(current).isSupersetOf(new Set(requested));
-};
-
 export type AccessRequest = {
   auth: AuthDto;
   permission: Permission;
   ids: Set<string> | string[];
   /**
-   * Skip the hidden-content / NSFW privacy filter when resolving access.
-   * Use only for endpoints whose purpose is to manage the very content the
-   * privacy filter would hide (e.g. NSFW review / image-enrichment actions).
+   * Bypass hidden-content / NSFW privacy filtering when evaluating access.
+   * Intended strictly for endpoints that directly manage filtered content.
    */
   ignorePrivacy?: boolean;
 };
 
-type SharedLinkAccessRequest = {
+type PrivacyFilter = boolean | HiddenContentFilter | undefined;
+
+type SharedLinkQuery = {
   sharedLink: AuthSharedLink;
-  hideNsfwAssets?: boolean | HiddenContentFilter;
+  privacyFilter?: boolean | HiddenContentFilter;
   permission: Permission;
   ids: Set<string>;
 };
-type OtherAccessRequest = { auth: AuthDto; permission: Permission; ids: Set<string> };
 
-const accessPrivacy = (auth: AuthDto) => auth.hiddenContent ?? auth.hideNsfwAssets;
+type UserAccessQuery = {
+  auth: AuthDto;
+  permission: Permission;
+  ids: Set<string>;
+};
 
-const checkAssetOwnerAccess = (
-  access: AccessRepository,
-  auth: AuthDto,
-  ids: Set<string>,
-  hasElevatedPermission: boolean | undefined,
-) =>
-  accessPrivacy(auth)
-    ? access.asset.checkOwnerAccess(auth.user.id, ids, hasElevatedPermission, accessPrivacy(auth))
-    : access.asset.checkOwnerAccess(auth.user.id, ids, hasElevatedPermission);
+export const SHARED_LINK_FULL_MESSAGE = 'This link can’t take any more photos';
 
-// FL-34: derivative files carry their source asset's hidden-content filter, like the asset checks above
-const checkAssetFileOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.assetFile.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission, accessPrivacy(auth))
-    : access.assetFile.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+export const UPLOADS_PAUSED_MESSAGE = 'New uploads are paused for this account';
 
-const checkAssetAlbumAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.asset.checkAlbumAccess(auth.user.id, ids, accessPrivacy(auth))
-    : access.asset.checkAlbumAccess(auth.user.id, ids);
-
-// FL-83 (AL-30b): items shared with this person one by one
-const checkAssetItemShareAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.asset.checkItemShareAccess(auth.user.id, ids, accessPrivacy(auth))
-    : access.asset.checkItemShareAccess(auth.user.id, ids);
-
-const checkPersonOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.person.checkOwnerAccess(auth.user.id, ids, accessPrivacy(auth))
-    : access.person.checkOwnerAccess(auth.user.id, ids);
-
-// a face on the caller's own Locked media needs their elevated session, like the media itself (FL-34)
-const checkPersonFaceOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  access.person.checkFaceOwnerAccess(auth.user.id, ids, accessPrivacy(auth), !!auth.session?.hasElevatedPermission);
-
-const checkActivityOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.activity.checkOwnerAccess(auth.user.id, ids, accessPrivacy(auth))
-    : access.activity.checkOwnerAccess(auth.user.id, ids);
-
-const checkActivityAlbumOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.activity.checkAlbumOwnerAccess(auth.user.id, ids, accessPrivacy(auth))
-    : access.activity.checkAlbumOwnerAccess(auth.user.id, ids);
-
-const checkDuplicateOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.duplicate.checkOwnerAccess(auth.user.id, ids, accessPrivacy(auth))
-    : access.duplicate.checkOwnerAccess(auth.user.id, ids);
-
-// FL-195 follow-up: a memory with an item hidden from the session is out of reach while locked
-const checkMemoryOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  access.memory.checkOwnerAccess(auth.user.id, ids, accessPrivacy(auth), getLockedOwnerId(auth));
-
-const checkStackOwnerAccess = (access: AccessRepository, auth: AuthDto, ids: Set<string>) =>
-  accessPrivacy(auth)
-    ? access.stack.checkOwnerAccess(auth.user.id, ids, accessPrivacy(auth))
-    : access.stack.checkOwnerAccess(auth.user.id, ids);
+export const isGranted = ({ requested, current }: GrantedRequest): boolean => {
+  if (current.includes(Permission.All)) {
+    return true;
+  }
+  const held = new Set(current);
+  return held.isSupersetOf(new Set(requested));
+};
 
 export const requireUploadAccess = (auth: AuthDto | null): AuthDto => {
   if (!auth || (auth.sharedLink && !auth.sharedLink.allowUpload)) {
@@ -108,40 +56,35 @@ export const requireUploadAccess = (auth: AuthDto | null): AuthDto => {
   return auth;
 };
 
-/** FL-887: the refusal an upload through a link gets once the link has taken as many items as its owner set. */
-export const SHARED_LINK_FULL_MESSAGE = 'This link can’t take any more photos';
-
-/** The refusal every upload path gives while an administrator has paused new uploads (FL-538). */
-export const UPLOADS_PAUSED_MESSAGE = 'New uploads are paused for this account';
-
-/**
- * FL-538: refuse a new upload while an administrator has paused uploads for the account. Uploads
- * through a shared link are refused while the link owner's are paused, since they land in that library.
- */
-export const requireUploadsNotPaused = (auth: AuthDto) => {
+export const requireUploadsNotPaused = (auth: AuthDto): void => {
   if (auth.user.uploadsPaused) {
     throw new ForbiddenException(UPLOADS_PAUSED_MESSAGE);
   }
 };
 
-export const requireAccess = async (access: AccessRepository, request: AccessRequest) => {
-  const allowedIds = await checkAccess(access, request);
-  const requestedIds = new Set(request.ids);
-  if (requestedIds.size !== allowedIds.size || !requestedIds.isSupersetOf(allowedIds)) {
+export const requireAccess = async (access: AccessRepository, request: AccessRequest): Promise<void> => {
+  const permitted = await checkAccess(access, request);
+  const requested = new Set(request.ids);
+  if (requested.size !== permitted.size || !requested.isSupersetOf(permitted)) {
     throw new BadRequestException(`Not found or no ${request.permission} access`);
   }
 };
 
-/**
- * `requireAccess` for a route that names one person or tag (FL-37, FL-46, FL-58). An id that does
- * not exist, one that belongs to someone else and one the session suppresses while it is not
- * unlocked all answer the same 404, so nothing tells a suppressed entity apart from a missing one.
- */
-export const requireEntityAccess = async (access: AccessRepository, request: AccessRequest, entity: string) => {
-  const allowedIds = await checkAccess(access, request);
-  const requestedIds = new Set(request.ids);
-  if (requestedIds.size !== allowedIds.size || !requestedIds.isSupersetOf(allowedIds)) {
+export const requireEntityAccess = async (
+  access: AccessRepository,
+  request: AccessRequest,
+  entity: string,
+): Promise<void> => {
+  const permitted = await checkAccess(access, request);
+  const requested = new Set(request.ids);
+  if (requested.size !== permitted.size || !requested.isSupersetOf(permitted)) {
     throw new NotFoundException(`${entity} not found`);
+  }
+};
+
+export const requireElevatedPermission = (auth: AuthDto): void => {
+  if (!auth.session?.hasElevatedPermission) {
+    throw new UnauthorizedException('Elevated permission is required');
   }
 };
 
@@ -149,55 +92,153 @@ export const checkAccess = async (
   access: AccessRepository,
   { ids, auth, permission, ignorePrivacy }: AccessRequest,
 ): Promise<Set<string>> => {
-  const idSet = Array.isArray(ids) ? new Set(ids) : ids;
-  if (idSet.size === 0) {
+  const targetIds = Array.isArray(ids) ? new Set(ids) : ids;
+  if (targetIds.size === 0) {
     return new Set<string>();
   }
 
-  const effectiveAuth = ignorePrivacy ? { ...auth, hiddenContent: undefined, hideNsfwAssets: undefined } : auth;
+  const scopedAuth = ignorePrivacy ? { ...auth, hiddenContent: undefined, hideNsfwAssets: undefined } : auth;
 
-  return effectiveAuth.sharedLink
-    ? checkSharedLinkAccess(access, {
-        sharedLink: effectiveAuth.sharedLink,
-        hideNsfwAssets: accessPrivacy(effectiveAuth),
-        permission,
-        ids: idSet,
-      })
-    : checkOtherAccess(access, { auth: effectiveAuth, permission, ids: idSet });
+  if (scopedAuth.sharedLink) {
+    return evaluateSharedLinkAccess(access, {
+      sharedLink: scopedAuth.sharedLink,
+      privacyFilter: resolvePrivacyFilter(scopedAuth),
+      permission,
+      ids: targetIds,
+    });
+  }
+
+  return evaluateUserAccess(access, { auth: scopedAuth, permission, ids: targetIds });
 };
 
-const checkSharedLinkAccess = async (
-  access: AccessRepository,
-  request: SharedLinkAccessRequest,
-): Promise<Set<string>> => {
-  const { sharedLink, hideNsfwAssets, permission, ids } = request;
-  const sharedLinkId = sharedLink.id;
+const resolvePrivacyFilter = (auth: AuthDto): PrivacyFilter => auth.hiddenContent ?? auth.hideNsfwAssets;
 
-  // FL-887: an upload-only link may add items to its album and nothing else: no read of any kind is granted
+const matchSelfId = (userId: string, ids: Set<string>): Set<string> =>
+  ids.has(userId) ? new Set([userId]) : new Set<string>();
+
+const queryOwnedAssets = (
+  access: AccessRepository,
+  auth: AuthDto,
+  ids: Set<string>,
+  elevated: boolean | undefined,
+): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.asset.checkOwnerAccess(auth.user.id, ids, elevated, privacy)
+    : access.asset.checkOwnerAccess(auth.user.id, ids, elevated);
+};
+
+const queryOwnedAssetFiles = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  const elevated = auth.session?.hasElevatedPermission;
+  return privacy
+    ? access.assetFile.checkOwnerAccess(auth.user.id, ids, elevated, privacy)
+    : access.assetFile.checkOwnerAccess(auth.user.id, ids, elevated);
+};
+
+const queryAlbumAssets = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.asset.checkAlbumAccess(auth.user.id, ids, privacy)
+    : access.asset.checkAlbumAccess(auth.user.id, ids);
+};
+
+const queryItemShareAssets = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.asset.checkItemShareAccess(auth.user.id, ids, privacy)
+    : access.asset.checkItemShareAccess(auth.user.id, ids);
+};
+
+const queryReadableAssets = async (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const owned = await queryOwnedAssets(access, auth, ids, auth.session?.hasElevatedPermission);
+  const viaAlbum = await queryAlbumAssets(access, auth, ids.difference(owned));
+  const viaDirectShare = await queryItemShareAssets(access, auth, ids.difference(owned).difference(viaAlbum));
+  return owned.union(viaAlbum).union(viaDirectShare);
+};
+
+const querySharedAlbumAccess = async (
+  access: AccessRepository,
+  userId: string,
+  ids: Set<string>,
+  role: AlbumUserRole,
+): Promise<Set<string>> => {
+  const owned = await access.album.checkOwnerAccess(userId, ids);
+  const shared = await access.album.checkSharedAlbumAccess(userId, ids.difference(owned), role);
+  return owned.union(shared);
+};
+
+const queryOwnedPeople = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.person.checkOwnerAccess(auth.user.id, ids, privacy)
+    : access.person.checkOwnerAccess(auth.user.id, ids);
+};
+
+const queryOwnedFaces = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> =>
+  access.person.checkFaceOwnerAccess(
+    auth.user.id,
+    ids,
+    resolvePrivacyFilter(auth),
+    Boolean(auth.session?.hasElevatedPermission),
+  );
+
+const queryOwnedActivities = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.activity.checkOwnerAccess(auth.user.id, ids, privacy)
+    : access.activity.checkOwnerAccess(auth.user.id, ids);
+};
+
+const queryAlbumOwnerActivities = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.activity.checkAlbumOwnerAccess(auth.user.id, ids, privacy)
+    : access.activity.checkAlbumOwnerAccess(auth.user.id, ids);
+};
+
+const queryOwnedDuplicates = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.duplicate.checkOwnerAccess(auth.user.id, ids, privacy)
+    : access.duplicate.checkOwnerAccess(auth.user.id, ids);
+};
+
+const queryOwnedMemories = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> =>
+  access.memory.checkOwnerAccess(auth.user.id, ids, resolvePrivacyFilter(auth), getLockedOwnerId(auth));
+
+const queryOwnedStacks = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
+  const privacy = resolvePrivacyFilter(auth);
+  return privacy
+    ? access.stack.checkOwnerAccess(auth.user.id, ids, privacy)
+    : access.stack.checkOwnerAccess(auth.user.id, ids);
+};
+
+const querySharedLinkAssets = (
+  access: AccessRepository,
+  sharedLinkId: string,
+  ids: Set<string>,
+  privacyFilter?: boolean | HiddenContentFilter,
+): Promise<Set<string>> =>
+  privacyFilter
+    ? access.asset.checkSharedLinkAccess(sharedLinkId, ids, privacyFilter)
+    : access.asset.checkSharedLinkAccess(sharedLinkId, ids);
+
+const evaluateSharedLinkAccess = async (access: AccessRepository, query: SharedLinkQuery): Promise<Set<string>> => {
+  const { sharedLink, privacyFilter, permission, ids } = query;
+
   if (sharedLink.uploadOnly && permission !== Permission.AssetUpload && permission !== Permission.AlbumAssetCreate) {
     return new Set();
   }
 
   switch (permission) {
-    case Permission.AssetRead: {
-      return hideNsfwAssets
-        ? await access.asset.checkSharedLinkAccess(sharedLinkId, ids, hideNsfwAssets)
-        : await access.asset.checkSharedLinkAccess(sharedLinkId, ids);
-    }
-
+    case Permission.AssetRead:
     case Permission.AssetView: {
-      return hideNsfwAssets
-        ? await access.asset.checkSharedLinkAccess(sharedLinkId, ids, hideNsfwAssets)
-        : await access.asset.checkSharedLinkAccess(sharedLinkId, ids);
+      return querySharedLinkAssets(access, sharedLink.id, ids, privacyFilter);
     }
 
     case Permission.AssetDownload: {
-      if (!sharedLink.allowDownload) {
-        return new Set();
-      }
-      return hideNsfwAssets
-        ? await access.asset.checkSharedLinkAccess(sharedLinkId, ids, hideNsfwAssets)
-        : await access.asset.checkSharedLinkAccess(sharedLinkId, ids);
+      return sharedLink.allowDownload ? querySharedLinkAssets(access, sharedLink.id, ids, privacyFilter) : new Set();
     }
 
     case Permission.AssetUpload: {
@@ -205,15 +246,15 @@ const checkSharedLinkAccess = async (
     }
 
     case Permission.AlbumRead: {
-      return await access.album.checkSharedLinkAccess(sharedLinkId, ids);
+      return access.album.checkSharedLinkAccess(sharedLink.id, ids);
     }
 
     case Permission.AlbumDownload: {
-      return sharedLink.allowDownload ? await access.album.checkSharedLinkAccess(sharedLinkId, ids) : new Set();
+      return sharedLink.allowDownload ? access.album.checkSharedLinkAccess(sharedLink.id, ids) : new Set();
     }
 
     case Permission.AlbumAssetCreate: {
-      return sharedLink.allowUpload ? await access.album.checkSharedLinkAccess(sharedLinkId, ids) : new Set();
+      return sharedLink.allowUpload ? access.album.checkSharedLinkAccess(sharedLink.id, ids) : new Set();
     }
 
     default: {
@@ -222,285 +263,163 @@ const checkSharedLinkAccess = async (
   }
 };
 
-const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRequest): Promise<Set<string>> => {
-  const { auth, permission, ids } = request;
+const evaluateUserAccess = async (access: AccessRepository, query: UserAccessQuery): Promise<Set<string>> => {
+  const { auth, permission, ids } = query;
+  const userId = auth.user.id;
 
   switch (permission) {
-    // uses album id
     case Permission.ActivityCreate: {
-      return await access.activity.checkCreateAccess(auth.user.id, ids);
+      return access.activity.checkCreateAccess(userId, ids);
     }
 
-    // uses activity id
     case Permission.ActivityDelete: {
-      const isOwner = await checkActivityOwnerAccess(access, auth, ids);
-      const isAlbumOwner = await checkActivityAlbumOwnerAccess(access, auth, ids.difference(isOwner));
-      return isOwner.union(isAlbumOwner);
+      const ownActivities = await queryOwnedActivities(access, auth, ids);
+      const albumOwned = await queryAlbumOwnerActivities(access, auth, ids.difference(ownActivities));
+      return ownActivities.union(albumOwned);
     }
 
-    // FL-326 (spec §4.8): partners receive their own copies, so no partner ever reads the sharer's rows
-    case Permission.AssetRead: {
-      const isOwner = await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-      const isAlbum = await checkAssetAlbumAccess(access, auth, ids.difference(isOwner));
-      const isShared = await checkAssetItemShareAccess(access, auth, ids.difference(isOwner).difference(isAlbum));
-      return isOwner.union(isAlbum).union(isShared);
+    case Permission.AssetRead:
+    case Permission.AssetView:
+    case Permission.AssetDownload: {
+      return queryReadableAssets(access, auth, ids);
     }
 
     case Permission.AssetShare: {
-      // Owner decision, September 22, 2026: an elevated (PIN-unlocked) owner may put Locked media into
-      // albums by any path; the album then hides it from every session that is not the owner's elevated
-      // one. An ordinary session is still refused. Shared links never carry Locked media, so the
-      // shared-link service refuses it on top of this check (see SharedLinkService).
-      const owned = await checkAssetOwnerAccess(access, auth, ids, !!auth.session?.hasElevatedPermission);
-      // FL-967: the back of a print goes nowhere on its own: every add-to-album and shared-link path asks here
-      return owned.difference(await access.asset.checkPrintBacks(owned));
+      const owned = await queryOwnedAssets(access, auth, ids, Boolean(auth.session?.hasElevatedPermission));
+      const printBacks = await access.asset.checkPrintBacks(owned);
+      return owned.difference(printBacks);
     }
 
-    case Permission.AssetFileDownload: {
-      return checkAssetFileOwnerAccess(access, auth, ids);
-    }
-
-    case Permission.AssetView: {
-      const isOwner = await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-      const isAlbum = await checkAssetAlbumAccess(access, auth, ids.difference(isOwner));
-      const isShared = await checkAssetItemShareAccess(access, auth, ids.difference(isOwner).difference(isAlbum));
-      return isOwner.union(isAlbum).union(isShared);
-    }
-
-    case Permission.AssetDownload: {
-      const isOwner = await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-      const isAlbum = await checkAssetAlbumAccess(access, auth, ids.difference(isOwner));
-      const isShared = await checkAssetItemShareAccess(access, auth, ids.difference(isOwner).difference(isAlbum));
-      return isOwner.union(isAlbum).union(isShared);
-    }
-
-    case Permission.AssetUpdate: {
-      return await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetDelete: {
-      return await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetCopy: {
-      return await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetEditGet: {
-      return await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetEditCreate: {
-      return await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
-    }
-
+    case Permission.AssetUpdate:
+    case Permission.AssetDelete:
+    case Permission.AssetCopy:
+    case Permission.AssetEditGet:
+    case Permission.AssetEditCreate:
     case Permission.AssetEditDelete: {
-      return await checkAssetOwnerAccess(access, auth, ids, auth.session?.hasElevatedPermission);
+      return queryOwnedAssets(access, auth, ids, auth.session?.hasElevatedPermission);
     }
 
+    case Permission.AssetFileDownload:
     case Permission.AssetFileRead:
     case Permission.AssetFileDelete: {
-      return await checkAssetFileOwnerAccess(access, auth, ids);
+      return queryOwnedAssetFiles(access, auth, ids);
     }
 
-    case Permission.AlbumRead: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
-      const isShared = await access.album.checkSharedAlbumAccess(
-        auth.user.id,
-        ids.difference(isOwner),
-        AlbumUserRole.Viewer,
-      );
-      return isOwner.union(isShared);
-    }
-
-    case Permission.AlbumAssetCreate: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
-      const isShared = await access.album.checkSharedAlbumAccess(
-        auth.user.id,
-        ids.difference(isOwner),
-        AlbumUserRole.Editor,
-      );
-      return isOwner.union(isShared);
-    }
-
-    case Permission.AlbumUpdate: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
-      const isShared = await access.album.checkSharedAlbumAccess(
-        auth.user.id,
-        ids.difference(isOwner),
-        AlbumUserRole.Editor,
-      );
-      return isOwner.union(isShared);
-    }
-
-    case Permission.AlbumDelete: {
-      return await access.album.checkOwnerAccess(auth.user.id, ids);
-    }
-
-    // FL-1767: who is in an album, their roles, and its public links are its owner's alone, as the apps
-    // offer them (an editor adds and removes items, never people or links)
-    case Permission.AlbumShare: {
-      return await access.album.checkOwnerAccess(auth.user.id, ids);
-    }
-
+    case Permission.AlbumRead:
     case Permission.AlbumDownload: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
-      const isShared = await access.album.checkSharedAlbumAccess(
-        auth.user.id,
-        ids.difference(isOwner),
-        AlbumUserRole.Viewer,
-      );
-      return isOwner.union(isShared);
+      return querySharedAlbumAccess(access, userId, ids, AlbumUserRole.Viewer);
     }
 
+    case Permission.AlbumAssetCreate:
+    case Permission.AlbumUpdate:
     case Permission.AlbumAssetDelete: {
-      const isOwner = await access.album.checkOwnerAccess(auth.user.id, ids);
-      const isShared = await access.album.checkSharedAlbumAccess(
-        auth.user.id,
-        ids.difference(isOwner),
-        AlbumUserRole.Editor,
-      );
-      return isOwner.union(isShared);
+      return querySharedAlbumAccess(access, userId, ids, AlbumUserRole.Editor);
     }
 
-    case Permission.AssetUpload: {
-      return ids.has(auth.user.id) ? new Set([auth.user.id]) : new Set<string>();
+    case Permission.AlbumDelete:
+    case Permission.AlbumShare: {
+      return access.album.checkOwnerAccess(userId, ids);
     }
 
-    case Permission.ArchiveRead: {
-      return ids.has(auth.user.id) ? new Set([auth.user.id]) : new Set();
+    case Permission.AssetUpload:
+    case Permission.ArchiveRead:
+    case Permission.TimelineRead:
+    case Permission.TimelineDownload: {
+      return matchSelfId(userId, ids);
     }
 
     case Permission.DuplicateRead:
     case Permission.DuplicateDelete: {
-      return checkDuplicateOwnerAccess(access, auth, ids);
+      return queryOwnedDuplicates(access, auth, ids);
     }
 
     case Permission.AuthDeviceDelete: {
-      return await access.authDevice.checkOwnerAccess(auth.user.id, ids);
+      return access.authDevice.checkOwnerAccess(userId, ids);
     }
 
-    // FL-38: correcting a face (reassign, unassign, move, hide) is its asset owner's call
     case Permission.FaceUpdate:
-    case Permission.FaceDelete: {
-      return checkPersonFaceOwnerAccess(access, auth, ids);
+    case Permission.FaceDelete:
+    case Permission.PersonCreate:
+    case Permission.PersonReassign: {
+      return queryOwnedFaces(access, auth, ids);
     }
 
     case Permission.NotificationRead:
     case Permission.NotificationUpdate:
     case Permission.NotificationDelete: {
-      return access.notification.checkOwnerAccess(auth.user.id, ids);
+      return access.notification.checkOwnerAccess(userId, ids);
     }
 
-    // Owner decision, September 27, 2026 ("use the existing tag regardless"): applying or removing a
-    // tag reuses the owner's tag even when the session cannot see it (a Locked-rule tag, or one only
-    // on hidden items), so a tag created by that name can be applied. It returns nothing about the
-    // tag's other items; reading, renaming and deleting still follow the Locked rules below.
     case Permission.TagAsset: {
-      return await access.tag.checkOwnerAccess(auth.user.id, ids);
+      return access.tag.checkOwnerAccess(userId, ids);
     }
 
     case Permission.TagRead:
     case Permission.TagUpdate:
     case Permission.TagDelete: {
-      return await access.tag.checkOwnerAccess(auth.user.id, ids, accessPrivacy(auth), !getLockedOwnerId(auth));
+      return access.tag.checkOwnerAccess(userId, ids, resolvePrivacyFilter(auth), !getLockedOwnerId(auth));
     }
 
-    // FL-326 (spec §4.8): a partner's timeline is never read; what they share arrives as the viewer's copies
-    case Permission.TimelineRead: {
-      return ids.has(auth.user.id) ? new Set([auth.user.id]) : new Set<string>();
-    }
-
-    case Permission.TimelineDownload: {
-      return ids.has(auth.user.id) ? new Set([auth.user.id]) : new Set();
-    }
-
-    case Permission.MemoryRead: {
-      return checkMemoryOwnerAccess(access, auth, ids);
-    }
-
-    case Permission.MemoryUpdate: {
-      return checkMemoryOwnerAccess(access, auth, ids);
-    }
-
+    case Permission.MemoryRead:
+    case Permission.MemoryUpdate:
     case Permission.MemoryDelete: {
-      return checkMemoryOwnerAccess(access, auth, ids);
-    }
-
-    case Permission.PersonCreate: {
-      return checkPersonFaceOwnerAccess(access, auth, ids);
+      return queryOwnedMemories(access, auth, ids);
     }
 
     case Permission.PersonRead:
     case Permission.PersonUpdate:
     case Permission.PersonDelete:
     case Permission.PersonMerge: {
-      return await checkPersonOwnerAccess(access, auth, ids);
-    }
-
-    case Permission.PersonReassign: {
-      return checkPersonFaceOwnerAccess(access, auth, ids);
+      return queryOwnedPeople(access, auth, ids);
     }
 
     case Permission.ClusterGroupRead: {
-      const isMember = await access.clusterGroup.checkOwnerAccess(auth.user.id, ids);
-      const isInvited = await access.clusterGroup.checkInviteAccess(auth.user.id, ids.difference(isMember));
-      return isMember.union(isInvited);
+      const memberIds = await access.clusterGroup.checkOwnerAccess(userId, ids);
+      const invitedIds = await access.clusterGroup.checkInviteAccess(userId, ids.difference(memberIds));
+      return memberIds.union(invitedIds);
     }
 
     case Permission.ClusterGroupLeave:
     case Permission.ClusterGroupRequestCreate: {
-      return access.clusterGroup.checkOwnerAccess(auth.user.id, ids);
+      return access.clusterGroup.checkOwnerAccess(userId, ids);
     }
 
     case Permission.ClusterGroupRequestDelete: {
-      const isOwner = await access.clusterGroupRequest.checkOwnerAccess(auth.user.id, ids);
-      const isGroupMember = await access.clusterGroupRequest.checkGroupAccess(auth.user.id, ids);
-      return isOwner.union(isGroupMember);
+      const ownedRequests = await access.clusterGroupRequest.checkOwnerAccess(userId, ids);
+      const groupRequests = await access.clusterGroupRequest.checkGroupAccess(userId, ids);
+      return ownedRequests.union(groupRequests);
     }
 
     case Permission.ClusterGroupRequestRead: {
-      return access.clusterGroupRequest.checkOwnerAccess(auth.user.id, ids);
+      return access.clusterGroupRequest.checkOwnerAccess(userId, ids);
     }
 
     case Permission.PartnerUpdate: {
-      return access.partner.checkUpdateAccess(auth.user.id, ids);
+      return access.partner.checkUpdateAccess(userId, ids);
     }
 
     case Permission.SessionRead:
     case Permission.SessionUpdate:
     case Permission.SessionDelete:
     case Permission.SessionLock: {
-      return access.session.checkOwnerAccess(auth.user.id, ids);
+      return access.session.checkOwnerAccess(userId, ids);
     }
 
-    case Permission.StackRead: {
-      return checkStackOwnerAccess(access, auth, ids);
-    }
-
-    case Permission.StackUpdate: {
-      return checkStackOwnerAccess(access, auth, ids);
-    }
-
+    case Permission.StackRead:
+    case Permission.StackUpdate:
     case Permission.StackDelete: {
-      return checkStackOwnerAccess(access, auth, ids);
+      return queryOwnedStacks(access, auth, ids);
     }
 
     case Permission.WorkflowRead:
     case Permission.WorkflowUpdate:
     case Permission.WorkflowDelete:
     case Permission.WorkflowLogs: {
-      return access.workflow.checkOwnerAccess(auth.user.id, ids);
+      return access.workflow.checkOwnerAccess(userId, ids);
     }
 
     default: {
       return new Set<string>();
     }
-  }
-};
-
-export const requireElevatedPermission = (auth: AuthDto) => {
-  if (!auth.session?.hasElevatedPermission) {
-    throw new UnauthorizedException('Elevated permission is required');
   }
 };

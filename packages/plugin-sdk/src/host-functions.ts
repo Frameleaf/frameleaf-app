@@ -1,57 +1,12 @@
 import type {
-  getAllAlbums,
   AlbumResponseDto,
   BulkIdResponseDto,
   BulkIdsDto,
   CreateAlbumDto,
+  getAllAlbums,
   TagBulkAssetsDto,
   TagBulkAssetsResponseDto,
 } from '@frameleaf/sdk';
-
-declare module 'extism:host' {
-  interface user extends Record<
-    (typeof availableFunctions)[number],
-    (ptr: PTR) => I64
-  > {}
-}
-
-type AlbumsToAssets = {
-  assetIds: string[];
-  albumIds: string[];
-};
-
-type HostFunctionSuccessResult<T> = { success: true; response: T };
-type HostFunctionErrorResult = {
-  success: false;
-  status: number;
-  message: unknown;
-};
-type HostFunctionResult<T> =
-  HostFunctionSuccessResult<T> | HostFunctionErrorResult;
-
-type QueryParams<T extends (...args: any) => any> = Parameters<T>[0];
-type AlbumSearchDto = QueryParams<typeof getAllAlbums>;
-type HttpRequestOptions = {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string;
-  /** FL-819: sign the message with this shared secret (`X-Frameleaf-Signature`). */
-  signingSecret?: string;
-};
-/** FL-1971: which photos "Stack with similar" stacks the photo with. */
-type StackSimilarOptions = {
-  assetId: string;
-  /** `time`: taken within `seconds` of it; `name`: that, and the same file name without the extension. */
-  match?: 'time' | 'name';
-  seconds?: number;
-};
-/** FL-1972: a message an automation sends its owner. At most one an hour per automation and channel. */
-type OwnerMessage = { workflowId: string; title: string; message?: string };
-type HttpResponse = {
-  ok: boolean;
-  status: number;
-  body: string;
-};
 
 export const availableFunctions = [
   'searchAlbums',
@@ -73,105 +28,149 @@ export const availableFunctions = [
   'backUpToCloud',
 ] as const;
 
-export const hostFunctions = (authToken: string) => {
-  const host = Host.getFunctions();
-  type HostFunctionName = keyof typeof host;
+export type AvailableHostFunction = (typeof availableFunctions)[number];
 
-  const call = <T, R>(name: HostFunctionName, args: T) => {
-    const input = Memory.fromString(JSON.stringify({ authToken, args }));
+declare module 'extism:host' {
+  interface user extends Record<AvailableHostFunction, (ptr: PTR) => I64> {}
+}
+
+type AlbumSearchDto = Parameters<typeof getAllAlbums>[0];
+
+type AlbumsToAssets = {
+  assetIds: string[];
+  albumIds: string[];
+};
+
+type HttpRequestOptions = {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  /** Shared HMAC secret used by the host to attach `X-Frameleaf-Signature`. */
+  signingSecret?: string;
+};
+
+type HttpResponse = {
+  ok: boolean;
+  status: number;
+  body: string;
+};
+
+type StackSimilarOptions = {
+  assetId: string;
+  match?: 'time' | 'name';
+  seconds?: number;
+};
+
+type OwnerMessage = {
+  workflowId: string;
+  title: string;
+  message?: string;
+};
+
+type TimeShiftItem = {
+  id: string;
+  from: string;
+};
+
+type HostReply<T> =
+  | { success: true; response: T }
+  | { success: false; status: number; message: unknown };
+
+export function hostFunctions(authToken: string) {
+  const host = Host.getFunctions();
+  type HostFnKey = keyof typeof host;
+
+  function invokeHost<TArgs extends unknown[], TResult>(name: HostFnKey, args: TArgs): TResult {
+    const requestBlock = Memory.fromString(JSON.stringify({ authToken, args }));
     try {
-      const fn = host[name];
-      const output = Memory.find(fn(input.offset));
+      const handler = host[name];
+      const responseOffset = handler(requestBlock.offset);
+      const responseBlock = Memory.find(responseOffset);
       try {
-        const result = JSON.parse(output.readString()) as HostFunctionResult<R>;
-        if (result.success) {
-          return result.response;
+        const parsed = JSON.parse(responseBlock.readString()) as HostReply<TResult>;
+        if (parsed.success) {
+          return parsed.response;
         }
         throw new Error(
-          `Failed to call host function "${String(name)}", received ${result.status} - ${JSON.stringify(result.message)}`,
+          `Failed to call host function "${String(name)}", received ${parsed.status} - ${JSON.stringify(parsed.message)}`,
         );
       } finally {
-        output.free();
+        responseBlock.free();
       }
     } finally {
-      input.free();
+      requestBlock.free();
     }
-  };
+  }
 
   return {
-    // album
     searchAlbums: (dto: AlbumSearchDto) =>
-      call<[AlbumSearchDto], AlbumResponseDto[]>('searchAlbums', [dto]),
+      invokeHost<[AlbumSearchDto], AlbumResponseDto[]>('searchAlbums', [dto]),
+
     createAlbum: (dto: CreateAlbumDto) =>
-      call<[CreateAlbumDto], AlbumResponseDto>('createAlbum', [dto]),
+      invokeHost<[CreateAlbumDto], AlbumResponseDto>('createAlbum', [dto]),
+
     addAssetsToAlbum: (albumId: string, assetIds: string[]) =>
-      call<[string, BulkIdsDto], BulkIdResponseDto[]>('addAssetsToAlbum', [
+      invokeHost<[string, BulkIdsDto], BulkIdResponseDto[]>('addAssetsToAlbum', [
         albumId,
         { ids: assetIds },
       ]),
+
     addAssetsToAlbums: ({ assetIds, albumIds }: AlbumsToAssets) =>
-      call('addAssetsToAlbums', [{ albumIds, assetIds }]),
+      invokeHost<[AlbumsToAssets], unknown>('addAssetsToAlbums', [{ albumIds, assetIds }]),
+
     httpRequest: (url: string, options?: HttpRequestOptions) =>
-      call<[string, HttpRequestOptions | undefined], HttpResponse>(
-        'httpRequest',
-        [url, options],
-      ),
-    bulkTagAssets: (dto: TagBulkAssetsDto) =>
-      call<[TagBulkAssetsDto], TagBulkAssetsResponseDto>('bulkTagAssets', [
-        dto,
+      invokeHost<[string, HttpRequestOptions | undefined], HttpResponse>('httpRequest', [
+        url,
+        options,
       ]),
-    // FL-1971
+
+    bulkTagAssets: (dto: TagBulkAssetsDto) =>
+      invokeHost<[TagBulkAssetsDto], TagBulkAssetsResponseDto>('bulkTagAssets', [dto]),
+
     removeAssetsFromAlbum: (albumId: string, assetIds: string[]) =>
-      call<[string, BulkIdsDto], BulkIdResponseDto[]>('removeAssetsFromAlbum', [
+      invokeHost<[string, BulkIdsDto], BulkIdResponseDto[]>('removeAssetsFromAlbum', [
         albumId,
         { ids: assetIds },
       ]),
+
     removeTagFromAssets: (tagId: string, assetIds: string[]) =>
-      call<[string, BulkIdsDto], BulkIdResponseDto[]>('removeTagFromAssets', [
+      invokeHost<[string, BulkIdsDto], BulkIdResponseDto[]>('removeTagFromAssets', [
         tagId,
         { ids: assetIds },
       ]),
-    /** Moves the photos to the Trash. Never deletes them for good. */
+
     trashAssets: (assetIds: string[]) =>
-      call<[BulkIdsDto], Record<string, never>>('trashAssets', [
-        { ids: assetIds },
-      ]),
+      invokeHost<[BulkIdsDto], Record<string, never>>('trashAssets', [{ ids: assetIds }]),
+
     stackSimilar: (options: StackSimilarOptions) =>
-      call<[StackSimilarOptions], { stacked: number }>('stackSimilar', [
-        options,
-      ]),
-    // FL-1972
-    /** Shares the items with people who have an account here. Locked and hidden items are refused. */
+      invokeHost<[StackSimilarOptions], { stacked: number }>('stackSimilar', [options]),
+
     shareAssets: (assetIds: string[], userIds: string[]) =>
-      call<[{ assetIds: string[]; userIds: string[] }], unknown>(
-        'shareAssets',
-        [{ assetIds, userIds }],
-      ),
-    /** An in-app notification to the automation's owner. */
+      invokeHost<[{ assetIds: string[]; userIds: string[] }], unknown>('shareAssets', [
+        { assetIds, userIds },
+      ]),
+
     notifyOwner: (message: OwnerMessage) =>
-      call<[OwnerMessage], { sent: boolean }>('notifyOwner', [message]),
-    /** An email to the automation's owner. */
+      invokeHost<[OwnerMessage], { sent: boolean }>('notifyOwner', [message]),
+
     emailOwner: (message: OwnerMessage) =>
-      call<[OwnerMessage], { sent: boolean }>('emailOwner', [message]),
-    // FL-1973
-    /** Sets the items to a place the owner named, or takes their location off with `null`. */
+      invokeHost<[OwnerMessage], { sent: boolean }>('emailOwner', [message]),
+
     setAssetLocation: (assetIds: string[], placeId: string | null) =>
-      call<[{ assetIds: string[]; placeId: string | null }], unknown>(
-        'setAssetLocation',
-        [{ assetIds, placeId }],
-      ),
-    /** Moves each item's date and time by `minutes`, from the time it was read at. */
-    shiftAssetTime: (items: { id: string; from: string }[], minutes: number) =>
-      call<
-        [{ items: { id: string; from: string }[]; minutes: number }],
-        unknown
-      >('shiftAssetTime', [{ items, minutes }]),
-    /** Applies one of the owner's editing presets on top of the photo's current edit. */
+      invokeHost<[{ assetIds: string[]; placeId: string | null }], unknown>('setAssetLocation', [
+        { assetIds, placeId },
+      ]),
+
+    shiftAssetTime: (items: TimeShiftItem[], minutes: number) =>
+      invokeHost<[{ items: TimeShiftItem[]; minutes: number }], unknown>('shiftAssetTime', [
+        { items, minutes },
+      ]),
+
     applyPreset: (assetId: string, presetId: string) =>
-      call<[{ assetId: string; presetId: string }], unknown>('applyPreset', [
+      invokeHost<[{ assetId: string; presetId: string }], unknown>('applyPreset', [
         { assetId, presetId },
       ]),
-    /** Starts a Cloud Backup run now; administrators only. */
-    backUpToCloud: () => call<[], unknown>('backUpToCloud', []),
-  } satisfies Record<(typeof availableFunctions)[number], unknown>;
-};
+
+    backUpToCloud: () => invokeHost<[], unknown>('backUpToCloud', []),
+  } satisfies Record<AvailableHostFunction, unknown>;
+}

@@ -28,7 +28,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
         route.fulfill(
           json([
             {
-              key: 'immich-plugin-core#assetShare',
+              key: 'frameleaf-plugin-core#assetShare',
               name: 'assetShare',
               title: 'Share with people',
               description: '',
@@ -48,13 +48,13 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
             unavailableMethods: [],
             templates: [
               {
-                key: 'immich-plugin-core#partner-favs',
+                key: 'frameleaf-plugin-core#partner-favs',
                 title: 'Share my favourites with my partner',
                 description: 'Shares each photo you mark favourite with someone you choose',
                 trigger: 'AssetFavorited',
                 uiHints: [],
                 categories: ['sharing'],
-                steps: [{ method: 'immich-plugin-core#assetShare', config: { userIds: [] } }],
+                steps: [{ method: 'frameleaf-plugin-core#assetShare', config: { userIds: [] } }],
                 blanks: [{ key: 'with', kind: 'user', label: 'Who to share with', path: 'steps.0.config.userIds' }],
               },
             ],

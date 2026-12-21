@@ -301,7 +301,6 @@ describe('canonical system configuration storage', () => {
     'preserves restored file authority with an explicit canonical ML environment URL: %s',
     async (explicit) => {
       vi.stubEnv('FRAMELEAF_MACHINE_LEARNING_URL', explicit ? 'http://frameleaf-machine-learning:3003' : '');
-      vi.stubEnv('IMMICH_MACHINE_LEARNING_URL', '');
       try {
         const legacy = cloneDeep(defaults);
         legacy.machineLearning.urls = [

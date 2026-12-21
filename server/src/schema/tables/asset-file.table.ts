@@ -1,71 +1,80 @@
-import {
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  Index,
-  PrimaryGeneratedColumn,
-  Table,
-  Trigger,
-  Unique,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { AssetFileType } from 'src/enum.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { connect_event_asset_ready } from 'src/schema/tables/connect-event.table.js';
 import { PhysicalFileTable } from 'src/schema/tables/physical-file.table.js';
 
-// Migration 1796124000000 scopes updates to `UPDATE OF "assetId", type, path, "isEdited"`.
-@Trigger({
+/** Scoped in migration to `UPDATE OF "assetId", type, path, "isEdited"` for Connect readiness notifications. */
+const CONNECT_ASSET_FILE_READY_TRIGGER: sql.TriggerOptions = {
   name: 'connect_event_asset_file_ready',
   timing: 'after',
   actions: ['insert', 'update'],
   scope: 'row',
   functionName: connect_event_asset_ready.name,
-})
-@Table('asset_file')
-@Unique({ columns: ['assetId', 'type', 'isEdited'] })
-// FL-179 (migration 2100000000640): storage moves and FileDelete look file rows up by path
-// a Frameleaf name, so an index upstream adds with the default name cannot collide with it
-@Index({ name: 'asset_file_path_frameleaf_idx', columns: ['path'] })
-@UpdatedAtTrigger('asset_file_updatedAt')
-export class AssetFileTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+};
 
-  // Covered by asset_file_assetId_type_isEdited_uq leading column (migration 1796124000000)
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', index: false })
+const ASSET_TYPE_EDITED_UNIQUE: sql.UniqueOptions = {
+  columns: ['assetId', 'type', 'isEdited'],
+};
+
+/** Dedicated Frameleaf index supporting storage-move and file-deletion lookups by path (FL-179). */
+const PATH_LOOKUP_INDEX: sql.IndexOptions = {
+  name: 'asset_file_path_frameleaf_idx',
+  columns: ['path'],
+};
+
+/** Frameleaf 1.4.0 schema definition for generated renditions and derived files per asset. */
+@sql.Trigger(CONNECT_ASSET_FILE_READY_TRIGGER)
+@sql.Table({ name: 'asset_file' })
+@sql.Unique(ASSET_TYPE_EDITED_UNIQUE)
+@sql.Index(PATH_LOOKUP_INDEX)
+@schema.UpdatedAtTrigger('asset_file_updatedAt')
+export class AssetFileTable {
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
+
+  /** Covered by (`assetId`, `type`, `isEdited`) unique constraint; separate FK index suppressed. */
+  @sql.ForeignKeyColumn(() => AssetTable, {
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+    index: false,
+  })
   assetId!: string;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   type!: AssetFileType;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   path!: string;
 
-  /** Hash of source checksum, edit revision, renderer, dimensions, gamut and dynamic range. */
-  @Column({ nullable: true })
-  renditionIdentity!: Generated<string | null>;
+  /** Digest of source checksum, edit revision, renderer, dimensions, gamut, and dynamic range. */
+  @sql.Column({ type: 'character varying', nullable: true })
+  renditionIdentity!: sql.Generated<string | null>;
 
-  @ForeignKeyColumn(() => PhysicalFileTable, { nullable: true, onDelete: 'SET NULL', onUpdate: 'CASCADE', index: true })
+  @sql.ForeignKeyColumn(() => PhysicalFileTable, {
+    nullable: true,
+    onDelete: 'SET NULL',
+    onUpdate: 'CASCADE',
+    index: true,
+  })
   physicalFileId!: string | null;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 
-  @Column({ type: 'boolean', default: false })
-  isEdited!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isEdited!: sql.Generated<boolean>;
 
-  @Column({ type: 'boolean', default: false })
-  isProgressive!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isProgressive!: sql.Generated<boolean>;
 
-  @Column({ type: 'boolean', default: false })
-  isTransparent!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isTransparent!: sql.Generated<boolean>;
 }

@@ -8,7 +8,6 @@ import type { AssetDescriptor, TimelineAsset, ViewportTopMonth } from '$lib/mana
 import { locale } from '$lib/stores/preferences.store';
 import { getAssetRatio } from '$lib/utils/asset-utils';
 
-// Move type definitions to the top
 export type TimelineYearMonth = {
   year: number;
   month: number;
@@ -31,222 +30,166 @@ export type ScrubberListener = (scrubberData: {
   scrubberMonthScrollPercent: number;
 }) => void | Promise<void>;
 
-// used for AssetResponseDto.dateTimeOriginal, amongst others
+const MS_PER_HOUR = 3_600_000;
+
 export const fromISODateTime = (isoDateTime: string, timeZone: string): DateTime<true> =>
   DateTime.fromISO(isoDateTime, { zone: timeZone, locale: get(locale) }) as DateTime<true>;
 
-// used for AssetResponseDto.localDateTime, amongst others
-export const fromISODateTimeUTC = (isoDateTimeUtc: string) => fromISODateTime(isoDateTimeUtc, 'UTC');
+export const fromISODateTimeUTC = (isoDateTimeUtc: string): DateTime<true> => fromISODateTime(isoDateTimeUtc, 'UTC');
 
 export const fromISODateTimeUTCToObject = (isoDateTimeUtc: string): TimelineDateTime =>
-  (fromISODateTimeUTC(isoDateTimeUtc) as DateTime<true>).toObject();
+  fromISODateTimeUTC(isoDateTimeUtc).toObject();
 
 export const getTimes = (isoDateTimeUtc: string, localUtcOffsetHours: number) => {
-  const utcDateTime = fromISODateTimeUTC(isoDateTimeUtc);
-  const fileCreatedAt = (utcDateTime as DateTime<true>).toObject();
+  const utc = fromISODateTimeUTC(isoDateTimeUtc);
+  const fileCreatedAt = utc.toObject();
 
-  // UTC offsets are elapsed hours; avoid calendar-duration arithmetic for finite offsets.
-  const shiftedDateTime = Number.isFinite(localUtcOffsetHours)
-    ? DateTime.fromMillis(utcDateTime.toMillis() + localUtcOffsetHours * 3_600_000, { zone: 'UTC' })
-    : utcDateTime.plus({ hours: localUtcOffsetHours });
+  // Shift finite UTC offsets by elapsed milliseconds; non-finite offsets delegate to Luxon to preserve error handling.
+  const shifted = Number.isFinite(localUtcOffsetHours)
+    ? DateTime.fromMillis(utc.toMillis() + localUtcOffsetHours * MS_PER_HOUR, { zone: 'UTC' })
+    : utc.plus({ hours: localUtcOffsetHours });
 
   return {
     fileCreatedAt,
-    localDateTime: (shiftedDateTime as DateTime<true>).toObject(),
+    localDateTime: (shifted as DateTime<true>).toObject(),
   };
 };
 
 export const fromTimelinePlainDateTime = (timelineDateTime: TimelineDateTime): DateTime<true> =>
   DateTime.fromObject(timelineDateTime, { zone: 'local', locale: get(locale) }) as DateTime<true>;
 
-export const fromTimelinePlainDate = (timelineYearMonth: TimelineDate): DateTime<true> =>
-  DateTime.fromObject(
-    { year: timelineYearMonth.year, month: timelineYearMonth.month, day: timelineYearMonth.day },
-    { zone: 'local', locale: get(locale) },
-  ) as DateTime<true>;
+export const fromTimelinePlainDate = ({ year, month, day }: TimelineDate): DateTime<true> =>
+  DateTime.fromObject({ year, month, day }, { zone: 'local', locale: get(locale) }) as DateTime<true>;
 
-export const fromTimelinePlainYearMonth = (timelineYearMonth: TimelineYearMonth): DateTime<true> =>
-  DateTime.fromObject(
-    { year: timelineYearMonth.year, month: timelineYearMonth.month },
-    { zone: 'local', locale: get(locale) },
-  ) as DateTime<true>;
+export const fromTimelinePlainYearMonth = ({ year, month }: TimelineYearMonth): DateTime<true> =>
+  DateTime.fromObject({ year, month }, { zone: 'local', locale: get(locale) }) as DateTime<true>;
 
-export const toISOYearMonthUTC = ({ year, month }: TimelineYearMonth): string => {
-  const yearFull = String(year).padStart(4, '0');
-  const monthFull = String(month).padStart(2, '0');
-  return `${yearFull}-${monthFull}-01T00:00:00.000Z`;
-};
+export const toISOYearMonthUTC = ({ year, month }: TimelineYearMonth): string =>
+  `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01T00:00:00.000Z`;
 
-export function formatTimelineMonthTitle(_date: DateTime): string {
-  if (!_date.isValid) {
-    return _date.toString();
+export function formatTimelineMonthTitle(date: DateTime): string {
+  if (!date.isValid) {
+    return date.toString();
   }
-  const date = _date as DateTime<true>;
-  return formatLuxon(
-    date,
-    {
-      month: 'short',
-      year: 'numeric',
-    },
-    get(locale),
-  );
+  return formatLuxon(date as DateTime<true>, { month: 'short', year: 'numeric' }, get(locale));
 }
 
-/**
- * A month as the library's headings write it, "October 2026": the loading placeholder's title, so
- * it reads in the same long form as the loaded day headings ("Saturday, October 10, 2026").
- */
-export function formatTimelineMonthHeading(_date: DateTime): string {
-  if (!_date.isValid) {
-    return _date.toString();
+/** Full month heading ("October 2026") for timeline loading placeholders. */
+export function formatTimelineMonthHeading(date: DateTime): string {
+  if (!date.isValid) {
+    return date.toString();
   }
-  const date = _date as DateTime<true>;
-  return formatLuxon(date, { month: 'long', year: 'numeric' }, get(locale));
+  return formatLuxon(date as DateTime<true>, { month: 'long', year: 'numeric' }, get(locale));
 }
 
-export function formatGroupTitle(_date: DateTime): string {
-  if (!_date.isValid) {
-    return _date.toString();
+export const getDateLocaleString = (date: DateTime, activeLocale?: string): string =>
+  formatLuxon(date, DateTime.DATE_MED_WITH_WEEKDAY, activeLocale);
+
+export function formatGroupTitle(rawDate: DateTime): string {
+  if (!rawDate.isValid) {
+    return rawDate.toString();
   }
-  const date = _date as DateTime<true>;
+
+  const date = rawDate as DateTime<true>;
+  const activeLocale = get(locale);
   const today = DateTime.now().startOf('day');
 
-  // Today
   if (today.hasSame(date, 'day')) {
-    return date.toRelativeCalendar({ locale: get(locale) });
+    return date.toRelativeCalendar({ locale: activeLocale });
   }
-
-  // Yesterday
   if (today.minus({ days: 1 }).hasSame(date, 'day')) {
-    return date.toRelativeCalendar({ locale: get(locale), unit: 'days' });
+    return date.toRelativeCalendar({ locale: activeLocale, unit: 'days' });
   }
-
-  // Last week
   if (date >= today.minus({ days: 6 }) && date < today) {
-    return formatLuxon(date, { weekday: 'long' }, get(locale));
+    return formatLuxon(date, { weekday: 'long' }, activeLocale);
   }
-
-  // This year
   if (today.hasSame(date, 'year')) {
-    return formatLuxon(
-      date,
-      {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-      },
-      get(locale),
-    );
+    return formatLuxon(date, { weekday: 'short', month: 'short', day: 'numeric' }, activeLocale);
   }
-
-  return getDateLocaleString(date, get(locale));
+  return getDateLocaleString(date, activeLocale);
 }
 
-export const getDateLocaleString = (date: DateTime, locale?: string): string =>
-  formatLuxon(date, DateTime.DATE_MED_WITH_WEEKDAY, locale);
-
-export const toTimelineAsset = (unknownAsset: AssetResponseDto | TimelineAsset): TimelineAsset => {
-  if (isTimelineAsset(unknownAsset)) {
-    return unknownAsset;
-  }
-  const assetResponse = unknownAsset;
-  const ratio = getAssetRatio(assetResponse) ?? 1;
-  const city = assetResponse.exifInfo?.city;
-  const country = assetResponse.exifInfo?.country;
-  const people = assetResponse.people?.map((person) => person.name) || [];
-
-  const localDateTime = fromISODateTimeUTCToObject(assetResponse.localDateTime);
-  // Keep this consistent with the bucket loader (getTimes), which stores fileCreatedAt as UTC
-  // components. The timeline sorts assets within a day by fileCreatedAt, so a mismatched
-  // representation here would place re-inserted assets (e.g. undo archive) in the wrong spot.
-  const fileCreatedAt = fromISODateTimeUTCToObject(assetResponse.fileCreatedAt);
-  const createdAt = fromISODateTimeUTCToObject(assetResponse.createdAt);
-
-  return {
-    id: assetResponse.id,
-    ownerId: assetResponse.ownerId,
-    tags: assetResponse.tags?.map((tag) => tag.id),
-    ratio,
-    thumbhash: assetResponse.thumbhash,
-    localDateTime,
-    // always written, so an update that makes the date exact again clears it
-    dateAccuracy: dateAccuracyOf(assetResponse.dateAccuracy),
-    createdAt,
-    fileCreatedAt,
-    isFavorite: assetResponse.isFavorite,
-    visibility: assetResponse.visibility,
-    isTrashed: assetResponse.isTrashed,
-    isVideo: assetResponse.type === AssetTypeEnum.Video,
-    isImage: assetResponse.type === AssetTypeEnum.Image,
-    ...(assetResponse.stack !== undefined && { stack: assetResponse.stack }),
-    duration: assetResponse.duration || null,
-    projectionType: assetResponse.exifInfo?.projectionType || null,
-    livePhotoVideoId: assetResponse.livePhotoVideoId || null,
-    city: city || null,
-    country: country || null,
-    people,
-    latitude: assetResponse.exifInfo?.latitude || null,
-    longitude: assetResponse.exifInfo?.longitude || null,
-    rating: getExifRating(assetResponse.exifInfo),
-    isOffline: assetResponse.isOffline,
-    originalFileName: assetResponse.originalFileName ?? null,
-  };
-};
-
 export const isTimelineAsset = (
-  unknownAsset: AssetDescriptor | AssetResponseDto | TimelineAsset,
-): unknownAsset is TimelineAsset => (unknownAsset as TimelineAsset).ratio !== undefined;
+  candidate: AssetDescriptor | AssetResponseDto | TimelineAsset,
+): candidate is TimelineAsset => (candidate as TimelineAsset).ratio !== undefined;
 
 export const isAssetResponseDto = (
-  unknownAsset: AssetDescriptor | AssetResponseDto | TimelineAsset,
-): unknownAsset is AssetResponseDto => (unknownAsset as AssetResponseDto).type !== undefined;
+  candidate: AssetDescriptor | AssetResponseDto | TimelineAsset,
+): candidate is AssetResponseDto => (candidate as AssetResponseDto).type !== undefined;
 
 export const isTimelineAssets = (assets: AssetResponseDto[] | TimelineAsset[]): assets is TimelineAsset[] =>
   assets.length === 0 || 'ratio' in assets[0];
 
-export const plainDateTimeCompare = (ascending: boolean, a: TimelineDateTime, b: TimelineDateTime) => {
-  const aDateTime = ascending ? a : b;
-  const bDateTime = ascending ? b : a;
+export const toTimelineAsset = (input: AssetResponseDto | TimelineAsset): TimelineAsset => {
+  if (isTimelineAsset(input)) {
+    return input;
+  }
 
-  if (aDateTime.year !== bDateTime.year) {
-    return aDateTime.year - bDateTime.year;
-  }
-  if (aDateTime.month !== bDateTime.month) {
-    return aDateTime.month - bDateTime.month;
-  }
-  if (aDateTime.day !== bDateTime.day) {
-    return aDateTime.day - bDateTime.day;
-  }
-  if (aDateTime.hour !== bDateTime.hour) {
-    return aDateTime.hour - bDateTime.hour;
-  }
-  if (aDateTime.minute !== bDateTime.minute) {
-    return aDateTime.minute - bDateTime.minute;
-  }
-  if (aDateTime.second !== bDateTime.second) {
-    return aDateTime.second - bDateTime.second;
-  }
-  return aDateTime.millisecond - bDateTime.millisecond;
+  const exif = input.exifInfo;
+  return {
+    id: input.id,
+    ownerId: input.ownerId,
+    tags: input.tags?.map((tag) => tag.id),
+    ratio: getAssetRatio(input) ?? 1,
+    thumbhash: input.thumbhash,
+    localDateTime: fromISODateTimeUTCToObject(input.localDateTime),
+    dateAccuracy: dateAccuracyOf(input.dateAccuracy),
+    createdAt: fromISODateTimeUTCToObject(input.createdAt),
+    fileCreatedAt: fromISODateTimeUTCToObject(input.fileCreatedAt),
+    isFavorite: input.isFavorite,
+    visibility: input.visibility,
+    isTrashed: input.isTrashed,
+    isVideo: input.type === AssetTypeEnum.Video,
+    isImage: input.type === AssetTypeEnum.Image,
+    ...(input.stack !== undefined && { stack: input.stack }),
+    duration: input.duration || null,
+    projectionType: exif?.projectionType || null,
+    livePhotoVideoId: input.livePhotoVideoId || null,
+    city: exif?.city || null,
+    country: exif?.country || null,
+    people: input.people?.map((person) => person.name) ?? [],
+    latitude: exif?.latitude || null,
+    longitude: exif?.longitude || null,
+    rating: getExifRating(exif),
+    isOffline: input.isOffline,
+    originalFileName: input.originalFileName ?? null,
+  };
+};
+
+export const plainDateTimeCompare = (ascending: boolean, a: TimelineDateTime, b: TimelineDateTime): number => {
+  const left = ascending ? a : b;
+  const right = ascending ? b : a;
+  return (
+    left.year - right.year ||
+    left.month - right.month ||
+    left.day - right.day ||
+    left.hour - right.hour ||
+    left.minute - right.minute ||
+    left.second - right.second ||
+    left.millisecond - right.millisecond
+  );
 };
 
 export function setDifference<T>(setA: Set<T>, setB: Set<T>): Set<T> {
-  const result = new Set<T>();
-  for (const value of setA) {
-    if (!setB.has(value)) {
-      result.add(value);
+  const diff = new Set<T>();
+  for (const item of setA) {
+    if (!setB.has(item)) {
+      diff.add(item);
     }
   }
-  return result;
+  return diff;
 }
 
-export const getOrderingDate = (asset: TimelineAsset, dateType: TimeBucketDateType = TimeBucketDateType.Taken) =>
-  dateType === TimeBucketDateType.Added ? asset.createdAt : asset.localDateTime;
+export const getOrderingDate = (
+  asset: TimelineAsset,
+  dateType: TimeBucketDateType = TimeBucketDateType.Taken,
+): TimelineDateTime => (dateType === TimeBucketDateType.Added ? asset.createdAt : asset.localDateTime);
 
-/**
- * FL-936: the day group an asset sits in. A photo dated to a year or a decade is in a group of its own at the start
- * of the period, never under a made-up 1 January; an Added-date view groups by upload day whatever the capture date.
- */
-export const getTimelineGroupDay = (asset: TimelineAsset, dateType: TimeBucketDateType = TimeBucketDateType.Taken) =>
+/** FL-936: places approximate-dated photos in their period group unless viewing by upload date. */
+export const getTimelineGroupDay = (
+  asset: TimelineAsset,
+  dateType: TimeBucketDateType = TimeBucketDateType.Taken,
+): number =>
   asset.dateAccuracy && dateType !== TimeBucketDateType.Added
     ? approximateGroupDay(asset.dateAccuracy)
     : getOrderingDate(asset, dateType).day;

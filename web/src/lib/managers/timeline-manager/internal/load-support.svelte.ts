@@ -6,18 +6,38 @@ import {
 } from '@frameleaf/sdk';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { toISOYearMonthUTC } from '$lib/utils/timeline-util';
-import { TimelineManager } from '../timeline-manager.svelte';
+import type { TimelineManager } from '../timeline-manager.svelte';
 import type { TimelineMonth } from '../timeline-month.svelte';
 import type { TimelineManagerOptions } from '../types';
 
-/** Tries a load makes while live changes keep landing on it, before it gives way. */
-const STALE_LOAD_ATTEMPTS = 3;
+/** Retry cap when concurrent live updates invalidate an in-flight month read. */
+const MAX_STALE_ATTEMPTS = 3;
+
+/** Page size used by flat ordered timelines and paginated calendar buckets. */
+export const ORDERED_PAGE_SIZE = 500;
 
 /**
- * A load a newer timeline (or a live change) overtook. Thrown, not returned, so the month's loader
- * ends cancelled and loads again later, instead of counting an empty month as loaded.
+ * Synthetic year/month key for flat-ordered pages, positioned above real capture dates
+ * so newest-first sorting keeps pages in ascending index order.
  */
-const superseded = () => new DOMException('Timeline month load superseded', 'AbortError');
+export const orderedPageYearMonth = (page: number) => ({
+  year: 9999 - Math.floor(page / 12),
+  month: 12 - (page % 12),
+});
+
+type PageCursorBounds = { start?: string; end?: string };
+
+// Tied to the active months array reference so refreshes and option changes drop stale cursors automatically.
+const pageCursorCache = new WeakMap<TimelineMonth[], Map<number, PageCursorBounds>>();
+
+export function clearOrderedPageCursors(months: TimelineMonth[]): void {
+  pageCursorCache.delete(months);
+}
+
+const createSupersededError = () => new DOMException('Timeline month load superseded', 'AbortError');
+
+const isConflictError = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { status?: number }).status === 409;
 
 export async function loadFromTimeBuckets(
   timelineManager: TimelineManager,
@@ -26,142 +46,135 @@ export async function loadFromTimeBuckets(
   signal: AbortSignal,
   { reconcile = false } = {},
 ): Promise<{ changed: boolean }> {
-  const page = timelineMonth.calendarPage;
-  const pinnedPage = !!page && (page.firstAssetId !== undefined || page.lastAssetId !== undefined);
-  // FL-1410/FL-1452: a page of the dates to check reads the month its photos claim, and only them
-  const toCheck = timelineMonth.toCheck && page;
-  const timeBucket = toCheck ? toCheck.timeBucket : toISOYearMonthUTC(timelineMonth.yearMonth);
-  const options = toCheck ? { ...bucketOptions, datesToCheck: TimelineDatesToCheck.Only } : bucketOptions;
+  const calendarPage = timelineMonth.calendarPage;
+  const pinnedPage = Boolean(
+    calendarPage && (calendarPage.firstAssetId !== undefined || calendarPage.lastAssetId !== undefined),
+  );
+  const isDatesToCheckPage = timelineMonth.toCheck && Boolean(calendarPage);
+  const timeBucket = isDatesToCheckPage ? calendarPage!.timeBucket : toISOYearMonthUTC(timelineMonth.yearMonth);
+  const queryOptions = isDatesToCheckPage
+    ? { ...bucketOptions, datesToCheck: TimelineDatesToCheck.Only }
+    : bucketOptions;
+
   for (let attempt = 1; ; attempt++) {
-    const projection = timelineManager.projectionGeneration;
-    const summary = timelineManager.summaryGeneration;
-    const mutationSequence = timelineManager.assetMutationSequence;
+    const startProjection = timelineManager.projectionGeneration;
+    const startSummary = timelineManager.summaryGeneration;
+    const startMutationSequence = timelineManager.assetMutationSequence;
     const bucketResponse = await getTimeBucket(
       {
         ...authManager.params,
-        ...options,
+        ...queryOptions,
         timeBucket,
-        ...(page && {
-          take: page.count,
-          after: page.after ?? undefined,
-          firstAssetId: page.firstAssetId,
-          lastAssetId: page.lastAssetId,
-          membershipAlbumId: options.timelineAlbumId,
+        ...(calendarPage && {
+          take: calendarPage.count,
+          after: calendarPage.after ?? undefined,
+          firstAssetId: calendarPage.firstAssetId,
+          lastAssetId: calendarPage.lastAssetId,
+          membershipAlbumId: queryOptions.timelineAlbumId,
         }),
       },
       { signal },
     ).catch(async (error: unknown) => {
-      if (page && (error as { status?: number } | null)?.status === 409) {
-        // A page that a refresh has already replaced is only out of date, not a failed load.
-        if (timelineManager.months.includes(timelineMonth) && timelineMonth.calendarPage === page) {
+      if (calendarPage && isConflictError(error)) {
+        if (timelineManager.months.includes(timelineMonth) && timelineMonth.calendarPage === calendarPage) {
           await timelineManager.refresh();
         }
-        throw superseded();
+        throw createSupersededError();
       }
       throw error;
     });
-    const albumAssets =
-      !page && options.timelineAlbumId && bucketResponse
+
+    const albumMembershipResponse =
+      !calendarPage && queryOptions.timelineAlbumId && bucketResponse
         ? await getTimeBucket(
             {
               ...authManager.params,
-              albumId: options.timelineAlbumId,
+              albumId: queryOptions.timelineAlbumId,
               timeBucket,
             },
             { signal },
           )
         : undefined;
-    if (signal.aborted || !timelineManager.months.includes(timelineMonth) || timelineMonth.calendarPage !== page) {
-      throw superseded();
+
+    if (
+      signal.aborted ||
+      !timelineManager.months.includes(timelineMonth) ||
+      timelineMonth.calendarPage !== calendarPage
+    ) {
+      throw createSupersededError();
     }
-    const mutatedInResponse =
-      !!bucketResponse && bucketResponse.id.some((id) => timelineManager.wasAssetMutatedSince(id, mutationSequence));
+
+    const mutatedInResponse = Boolean(
+      bucketResponse && bucketResponse.id.some((id) => timelineManager.wasAssetMutatedSince(id, startMutationSequence)),
+    );
     const stale =
       reconcile || pinnedPage
-        ? summary !== timelineManager.summaryGeneration || mutatedInResponse
-        : projection !== timelineManager.projectionGeneration;
+        ? startSummary !== timelineManager.summaryGeneration || mutatedInResponse
+        : startProjection !== timelineManager.projectionGeneration;
+
     if (stale) {
-      // A live change landed while this was in flight: ask again rather than keep a stale read.
-      if (attempt < STALE_LOAD_ATTEMPTS) {
+      if (attempt < MAX_STALE_ATTEMPTS) {
         continue;
       }
-      throw superseded();
+      throw createSupersededError();
     }
-    if (!bucketResponse || (!page && options.timelineAlbumId && !albumAssets)) {
+
+    if (!bucketResponse || (!calendarPage && queryOptions.timelineAlbumId && !albumMembershipResponse)) {
       return { changed: false };
     }
-    const nextAlbumAssetIds = new Set<string>(albumAssets?.id);
-    for (const [index, id] of bucketResponse.id.entries()) {
-      if (bucketResponse.inAlbum?.[index] === true) {
-        nextAlbumAssetIds.add(id);
+
+    const nextAlbumAssetIds = new Set<string>(albumMembershipResponse?.id);
+    if (bucketResponse.inAlbum) {
+      for (const [index, id] of bucketResponse.id.entries()) {
+        if (bucketResponse.inAlbum[index]) {
+          nextAlbumAssetIds.add(id);
+        }
       }
     }
     timelineManager.syncMonthAlbumAssets(timelineMonth, nextAlbumAssetIds);
+
     if (reconcile) {
-      if (toCheck) {
+      if (isDatesToCheckPage) {
         return timelineMonth.reconcileOrderedAssets(bucketResponse);
       }
       const result = timelineMonth.reconcileAssets(bucketResponse);
-      warnUnprocessedAssets(timelineMonth, result.unprocessedAssets);
+      warnUnexpectedAssets(timelineMonth, result.unprocessedAssets);
       return { changed: result.changed };
     }
-    // A month that is not loaded may still hold assets a live event put there (even during this
-    // request): read what it holds now and add only what it does not hold yet.
-    if (toCheck) {
-      // Kept in the order the server sent: their dates are the thing in doubt, so nothing is grouped by them.
+
+    if (isDatesToCheckPage) {
       timelineMonth.addOrderedAssets(bucketResponse);
       return { changed: true };
     }
-    const held = new Set(timelineMonth.getAssets().map(({ id }) => id));
-    addBucketAssets(timelineMonth, bucketResponse, held);
+
+    const existingIds = new Set(timelineMonth.getAssets().map((asset) => asset.id));
+    ingestBucketResponse(timelineMonth, bucketResponse, existingIds);
     return { changed: true };
   }
 }
 
-const warnUnprocessedAssets = (
+function warnUnexpectedAssets(
   timelineMonth: TimelineMonth,
-  unprocessedAssets: { id: string; localDateTime: unknown }[],
-) => {
-  if (unprocessedAssets.length > 0) {
+  unexpected: { id: string; localDateTime: unknown }[],
+): void {
+  if (unexpected.length > 0) {
+    const summary = unexpected.map(({ id, localDateTime }) => ({ id, localDateTime }));
     console.error(
-      `Warning: getTimeBucket API returning assets not in requested month: ${timelineMonth.yearMonth.month}, ${JSON.stringify(
-        unprocessedAssets.map((unprocessed) => ({
-          id: unprocessed.id,
-          localDateTime: unprocessed.localDateTime,
-        })),
-      )}`,
+      `Warning: getTimeBucket API returning assets not in requested month: ${timelineMonth.yearMonth.month}, ${JSON.stringify(summary)}`,
     );
   }
-};
-
-const addBucketAssets = (
-  timelineMonth: TimelineMonth,
-  bucketResponse: TimeBucketAssetResponseDto,
-  held: ReadonlySet<string>,
-) => {
-  // Assets already held mean the response is merged in, so it is sorted rather than taken as sorted.
-  const unprocessedAssets = timelineMonth.addAssets(bucketResponse, held.size === 0, held);
-  warnUnprocessedAssets(timelineMonth, unprocessedAssets);
-};
-
-/** FL-30 (S-15): assets per page of a flat order. */
-export const ORDERED_PAGE_SIZE = 500;
-
-/**
- * The key of page `page` of a flat order. Pages are held as synthetic months whose keys sort in page
- * order the way the manager orders months (newest first), far past any real capture date.
- */
-export const orderedPageYearMonth = (page: number) => ({ year: 9999 - Math.floor(page / 12), month: 12 - (page % 12) });
-
-// Synthetic month arrays are replaced on refresh, filter/sort changes and session changes.
-// Keep boundaries after a page unloads, but never share them with a new timeline generation.
-const orderedPageCursors = new WeakMap<TimelineMonth[], Map<number, { start?: string; end?: string }>>();
-
-export function clearOrderedPageCursors(months: TimelineMonth[]) {
-  orderedPageCursors.delete(months);
 }
 
-/** Load one page of a flat order into its synthetic month, in the server's order. */
+function ingestBucketResponse(
+  timelineMonth: TimelineMonth,
+  response: TimeBucketAssetResponseDto,
+  existingIds: ReadonlySet<string>,
+): void {
+  const unexpected = timelineMonth.addAssets(response, existingIds.size === 0, existingIds);
+  warnUnexpectedAssets(timelineMonth, unexpected);
+}
+
+/** Loads a single page of a flat-ordered timeline into its synthetic month in server order. */
 export async function loadOrderedPage(
   timelineMonth: TimelineMonth,
   months: TimelineMonth[],
@@ -172,57 +185,71 @@ export async function loadOrderedPage(
   if ((!reconcile && timelineMonth.getFirstAsset()) || !options.orderedBy) {
     return { changed: false };
   }
+
   const manager = timelineMonth.timelineManager;
-  const page = months.indexOf(timelineMonth);
-  if (page === -1) {
+  const pageIndex = months.indexOf(timelineMonth);
+  if (pageIndex === -1) {
     return { changed: false };
   }
+
   for (let attempt = 1; ; attempt++) {
-    const projection = manager.projectionGeneration;
-    const summary = manager.summaryGeneration;
-    const mutationSequence = manager.assetMutationSequence;
-    // Read per attempt: a live change may have cleared the boundaries the last attempt used.
-    let cursors = orderedPageCursors.get(months);
+    const startProjection = manager.projectionGeneration;
+    const startSummary = manager.summaryGeneration;
+    const startMutationSequence = manager.assetMutationSequence;
+    let cursors = pageCursorCache.get(months);
     if (!cursors) {
       cursors = new Map();
-      orderedPageCursors.set(months, cursors);
+      pageCursorCache.set(months, cursors);
     }
-    const after = cursors.get(page - 1)?.end;
-    const before = after ? undefined : cursors.get(page + 1)?.start;
+
+    const after = cursors.get(pageIndex - 1)?.end;
+    const before = after ? undefined : cursors.get(pageIndex + 1)?.start;
+    const seekParams = after ? { after } : before ? { before } : { skip: pageIndex * ORDERED_PAGE_SIZE };
+
     const response = await getTimelineOrdered(
       {
         ...authManager.params,
         ...options,
         sort: options.orderedBy,
-        ...(after ? { after } : before ? { before } : { skip: page * ORDERED_PAGE_SIZE }),
+        ...seekParams,
         take: ORDERED_PAGE_SIZE,
       },
       { signal },
     );
+
     if (signal.aborted || manager.months !== months) {
-      throw superseded();
+      throw createSupersededError();
     }
-    const mutatedInResponse =
-      !!response && response.id.some((id) => manager.wasAssetMutatedSince?.(id, mutationSequence));
+
+    const mutatedInResponse = Boolean(
+      response && response.id.some((id) => manager.wasAssetMutatedSince?.(id, startMutationSequence)),
+    );
     const stale = reconcile
-      ? summary !== manager.summaryGeneration || mutatedInResponse
-      : projection !== manager.projectionGeneration;
+      ? startSummary !== manager.summaryGeneration || mutatedInResponse
+      : startProjection !== manager.projectionGeneration;
+
     if (stale) {
-      if (attempt < STALE_LOAD_ATTEMPTS) {
+      if (attempt < MAX_STALE_ATTEMPTS) {
         continue;
       }
-      throw superseded();
+      throw createSupersededError();
     }
+
     if (!response) {
       return { changed: false };
     }
-    // An update during this request may have invalidated its boundaries. Do not retain them.
-    if (orderedPageCursors.get(months) === cursors) {
-      cursors.set(page, { start: response.startCursor ?? undefined, end: response.endCursor ?? undefined });
+
+    if (pageCursorCache.get(months) === cursors) {
+      cursors.set(pageIndex, {
+        start: response.startCursor ?? undefined,
+        end: response.endCursor ?? undefined,
+      });
     }
+
     if (reconcile) {
       return timelineMonth.reconcileOrderedAssets(response);
     }
+
     timelineMonth.addOrderedAssets(response);
     return { changed: true };
   }

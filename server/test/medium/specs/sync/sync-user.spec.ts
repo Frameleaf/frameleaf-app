@@ -1,137 +1,126 @@
-import { Kysely } from 'kysely';
 import { SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
-import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const REQUEST_TYPES = [SyncRequestType.UsersV1];
+const completeEvent = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
+// Each case uses an isolated database because UsersV1 enumerates all accounts present in the schema.
+const createIsolatedHarness = async () => {
+  const database = await getKyselyDB();
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
+  const users = context.get(UserRepository);
+
+  return { context, auth, user, session, users };
 };
 
-beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
-});
-
-describe(SyncEntityType.UserV1, () => {
-  it('should detect and sync the first user', async () => {
-    const { auth, ctx } = await setup(await getKyselyDB());
-
-    const userRepo = ctx.get(UserRepository);
-    const user = await userRepo.get(auth.user.id, { withDeleted: false });
-    if (!user) {
-      expect.fail('First user should exist');
+describe('user directory synchronization (UserV1)', () => {
+  it('delivers all public profile fields for the initial user and completes on ack', async () => {
+    const { context, auth, users } = await createIsolatedHarness();
+    const record = await users.get(auth.user.id, { withDeleted: false });
+    if (!record) {
+      expect.fail('Expected authenticated user record to exist');
     }
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.UsersV1]);
-    expect(response).toEqual([
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.UserV1,
         data: {
-          deletedAt: user.deletedAt,
-          email: user.email,
-          hasProfileImage: user.profileImagePath !== '',
-          id: user.id,
-          name: user.name,
-          avatarColor: user.avatarColor,
-          profileChangedAt: user.profileChangedAt.toISOString(),
+          deletedAt: record.deletedAt,
+          email: record.email,
+          hasProfileImage: record.profileImagePath !== '',
+          id: record.id,
+          name: record.name,
+          avatarColor: record.avatarColor,
+          profileChangedAt: record.profileChangedAt.toISOString(),
         },
-        type: 'UserV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.UsersV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a soft deleted user', async () => {
-    const { auth, ctx } = await setup(await getKyselyDB());
+  it('includes soft-deleted accounts alongside active accounts in the stream', async () => {
+    const { context, auth } = await createIsolatedHarness();
+    const { user: softDeleted } = await context.newUser({ deletedAt: new Date().toISOString() });
 
-    const { user: deleted } = await ctx.newUser({ deletedAt: new Date().toISOString() });
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.UsersV1]);
-
-    expect(response).toEqual(
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual(
       expect.arrayContaining([
         {
           ack: expect.any(String),
+          type: SyncEntityType.UserV1,
           data: expect.objectContaining({ id: auth.user.id }),
-          type: 'UserV1',
         },
         {
           ack: expect.any(String),
-          data: expect.objectContaining({ id: deleted.id }),
-          type: 'UserV1',
+          type: SyncEntityType.UserV1,
+          data: expect.objectContaining({ id: softDeleted.id }),
         },
-        expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+        completeEvent(),
       ]),
     );
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.UsersV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a deleted user', async () => {
-    const { auth, user: authUser, ctx } = await setup(await getKyselyDB());
+  it('emits a user delete event for a permanently removed account', async () => {
+    const { context, auth, user: activeUser, users } = await createIsolatedHarness();
+    const { user: removedUser } = await context.newUser();
+    await users.delete({ id: removedUser.id }, true);
 
-    const userRepo = ctx.get(UserRepository);
-
-    const { user } = await ctx.newUser();
-    await userRepo.delete({ id: user.id }, true);
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.UsersV1]);
-    expect(response).toEqual([
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.UserDeleteV1,
         data: {
-          userId: user.id,
+          userId: removedUser.id,
         },
-        type: 'UserDeleteV1',
       },
       {
         ack: expect.any(String),
-        data: expect.objectContaining({ id: authUser.id }),
-        type: 'UserV1',
+        type: SyncEntityType.UserV1,
+        data: expect.objectContaining({ id: activeUser.id }),
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.UsersV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should sync a user and then an update to that same user', async () => {
-    const { auth, user, ctx } = await setup(await getKyselyDB());
+  it('re-emits a user record after its display name is updated', async () => {
+    const { context, auth, user, users } = await createIsolatedHarness();
 
-    const userRepo = ctx.get(UserRepository);
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.UsersV1]);
-    expect(response).toEqual([
+    const initialEvents = await context.syncStream(auth, REQUEST_TYPES);
+    expect(initialEvents).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.UserV1,
         data: expect.objectContaining({ id: user.id }),
-        type: 'UserV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
+    await context.syncAckAll(auth, initialEvents);
 
-    await ctx.syncAckAll(auth, response);
+    const renamed = await users.update(auth.user.id, { name: 'new name' });
 
-    const updated = await userRepo.update(auth.user.id, { name: 'new name' });
-
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.UsersV1]);
-    expect(newResponse).toEqual([
+    const updatedEvents = await context.syncStream(auth, REQUEST_TYPES);
+    expect(updatedEvents).toEqual([
       {
         ack: expect.any(String),
-        data: expect.objectContaining({ id: user.id, name: updated.name }),
-        type: 'UserV1',
+        type: SyncEntityType.UserV1,
+        data: expect.objectContaining({ id: user.id, name: renamed.name }),
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
   });
 });

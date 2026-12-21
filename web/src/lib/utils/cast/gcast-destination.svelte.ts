@@ -1,13 +1,13 @@
 import 'chromecast-caf-sender';
-import { Duration } from 'luxon';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { CastDestinationType, CastState, type ICastDestination } from '$lib/managers/cast-manager.svelte';
 
-const FRAMEWORK_LINK = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+const CAST_SDK_URL = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+const SDK_LOAD_TIMEOUT_MS = 3000;
 
-enum SESSION_DISCOVERY_CAUSE {
-  LOAD_MEDIA,
-  ACTIVE_SESSION,
+enum DiscoverySource {
+  LoadMedia,
+  ActiveSession,
 }
 
 export class GCastDestination implements ICastDestination {
@@ -23,165 +23,146 @@ export class GCastDestination implements ICastDestination {
   private session: chrome.cast.Session | null = null;
   private currentMedia: chrome.cast.media.Media | null = null;
   private currentUrl: string | null = null;
-  private mediaGeneration = 0;
+  private loadSequence = 0;
 
-  async initialize(): Promise<boolean> {
-    // FL-77: never load the Cast framework while an administrator has turned casting off.
-    const { gCastEnabled, adminDisabled } = authManager.authenticated
-      ? authManager.preferences.cast
-      : { gCastEnabled: false, adminDisabled: true };
-    if (!gCastEnabled || adminDisabled) {
-      this.isAvailable = false;
+  private canUseCast(): boolean {
+    if (!authManager.authenticated) {
       return false;
     }
+    const { gCastEnabled, adminDisabled } = authManager.preferences.cast;
+    return gCastEnabled && !adminDisabled;
+  }
 
-    // this is a really messy way since google does a pseudo-callbak
-    // in the form of a global window event. We will give Chrome 3 seconds to respond
-    // or we will mark the destination as unavailable
+  private waitForSdkReady(): Promise<boolean> {
+    if (this.isAvailable) {
+      return Promise.resolve(true);
+    }
 
-    const callbackPromise: Promise<boolean> = new Promise((resolve) => {
-      // check if the cast framework is already loaded
-      if (this.isAvailable) {
-        resolve(true);
-        return;
-      }
-
+    const ready = new Promise<boolean>((resolve) => {
       // eslint-disable-next-line unicorn/no-global-object-property-assignment
-      window['__onGCastApiAvailable'] = (isAvailable: boolean) => {
-        resolve(isAvailable);
-      };
+      window['__onGCastApiAvailable'] = (available: boolean) => resolve(available);
 
-      if (!document.querySelector(`script[src="${CSS.escape(FRAMEWORK_LINK)}"]`)) {
+      if (!document.querySelector(`script[src="${CSS.escape(CAST_SDK_URL)}"]`)) {
         const script = document.createElement('script');
-        script.src = FRAMEWORK_LINK;
+        script.src = CAST_SDK_URL;
         document.body.append(script);
       }
     });
 
-    const timeoutPromise: Promise<boolean> = new Promise((resolve) => {
-      setTimeout(
-        () => {
-          resolve(false);
-        },
-        Duration.fromObject({ seconds: 3 }).toMillis(),
-      );
+    const timeout = new Promise<boolean>((resolve) => {
+      setTimeout(() => resolve(false), SDK_LOAD_TIMEOUT_MS);
     });
 
-    this.isAvailable = await Promise.race([callbackPromise, timeoutPromise]);
+    return Promise.race([ready, timeout]);
+  }
 
+  async initialize(): Promise<boolean> {
+    // FL-77: skip loading the Cast SDK entirely when disabled by user preference or administrator policy.
+    if (!this.canUseCast()) {
+      this.isAvailable = false;
+      return false;
+    }
+
+    this.isAvailable = await this.waitForSdkReady();
     if (!this.isAvailable) {
       return false;
     }
 
-    const castContext = cast.framework.CastContext.getInstance();
+    const context = cast.framework.CastContext.getInstance();
     this.remotePlayer = new cast.framework.RemotePlayer();
 
-    castContext.setOptions({
+    context.setOptions({
       receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
       autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED,
     });
 
-    castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) =>
-      this.onSessionStateChanged(event),
+    context.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) =>
+      this.handleSessionStateChanged(event),
+    );
+    context.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, (event) =>
+      this.handleCastStateChanged(event),
     );
 
-    castContext.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, (event) =>
-      this.onCastStateChanged(event),
-    );
-
-    const remotePlayerController = new cast.framework.RemotePlayerController(this.remotePlayer);
-    remotePlayerController.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, (event) =>
-      this.onRemotePlayerChange(event),
+    const controller = new cast.framework.RemotePlayerController(this.remotePlayer);
+    controller.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, (event) =>
+      this.handleRemotePlayerChange(event),
     );
 
     return true;
   }
 
-  async loadMedia(mediaUrl: string, sessionKey: string, reload: boolean = false): Promise<void> {
-    const generation = ++this.mediaGeneration;
-    const session = this.session;
-    if (!this.isAvailable || !this.isConnected || !session) {
+  async loadMedia(mediaUrl: string, sessionKey: string, reload = false): Promise<void> {
+    const token = ++this.loadSequence;
+    const activeSession = this.session;
+    if (!this.isAvailable || !this.isConnected || !activeSession) {
       return;
     }
 
-    // already playing the same media
     if (this.currentUrl === mediaUrl && !reload) {
       return;
     }
-    const isCurrentSession = authManager.captureSession();
-    const isCurrent = () =>
-      generation === this.mediaGeneration &&
-      this.session === session &&
+
+    const isCurrentAuthSession = authManager.captureSession();
+    const isStillRelevant = (): boolean =>
+      token === this.loadSequence &&
+      this.session === activeSession &&
       this.isAvailable &&
       this.isConnected &&
-      isCurrentSession();
+      isCurrentAuthSession();
 
-    // we need to send content type in the request
-    // in the future we can swap this out for an API call to get image metadata
-    const assetHead = await fetch(mediaUrl, { method: 'HEAD' });
-    if (!isCurrent()) {
+    const headResponse = await fetch(mediaUrl, { method: 'HEAD' });
+    if (!isStillRelevant()) {
       return;
     }
-    const contentType = assetHead.headers.get('content-type');
 
+    const contentType = headResponse.headers.get('content-type');
     if (!contentType) {
       throw new Error('No content type found for media url');
     }
 
-    // build the authenticated media request and send it to the cast device
     const authenticatedUrl = new URL(mediaUrl, location.href);
     authenticatedUrl.searchParams.set('sessionKey', sessionKey);
+
     const mediaInfo = new chrome.cast.media.MediaInfo(authenticatedUrl.href, contentType);
-
-    // Create a queue with a single item and set it to repeat
     const queueItem = new chrome.cast.media.QueueItem(mediaInfo);
-    const queueLoadRequest = new chrome.cast.media.QueueLoadRequest([queueItem]);
-    queueLoadRequest.repeatMode = chrome.cast.media.RepeatMode.SINGLE;
-
-    const successCallback = (media: chrome.cast.media.Media) => {
-      if (isCurrent()) {
-        this.onMediaDiscovered(SESSION_DISCOVERY_CAUSE.LOAD_MEDIA, media);
-      }
-    };
+    const loadRequest = new chrome.cast.media.QueueLoadRequest([queueItem]);
+    loadRequest.repeatMode = chrome.cast.media.RepeatMode.SINGLE;
 
     this.currentUrl = mediaUrl;
-
-    return session.queueLoad(queueLoadRequest, successCallback, this.onError.bind(this));
+    return activeSession.queueLoad(
+      loadRequest,
+      (media: chrome.cast.media.Media) => {
+        if (isStillRelevant()) {
+          this.applyDiscoveredMedia(DiscoverySource.LoadMedia, media);
+        }
+      },
+      this.onError.bind(this),
+    );
   }
-
-  ///
-  /// Remote Player Controls
-  ///
 
   play(): void {
     if (!this.currentMedia) {
       return;
     }
-
-    const playRequest = new chrome.cast.media.PlayRequest();
-
-    this.currentMedia.play(playRequest, () => {}, this.onError.bind(this));
+    this.currentMedia.play(new chrome.cast.media.PlayRequest(), () => {}, this.onError.bind(this));
   }
 
   pause(): void {
     if (!this.currentMedia) {
       return;
     }
-
-    const pauseRequest = new chrome.cast.media.PauseRequest();
-
-    this.currentMedia.pause(pauseRequest, () => {}, this.onError.bind(this));
+    this.currentMedia.pause(new chrome.cast.media.PauseRequest(), () => {}, this.onError.bind(this));
   }
 
   seekTo(time: number): void {
-    const remotePlayer = new cast.framework.RemotePlayer();
-    const remotePlayerController = new cast.framework.RemotePlayerController(remotePlayer);
-    remotePlayer.currentTime = time;
-    remotePlayerController.seek();
+    const player = new cast.framework.RemotePlayer();
+    const controller = new cast.framework.RemotePlayerController(player);
+    player.currentTime = time;
+    controller.seek();
   }
 
   disconnect(): void {
-    this.mediaGeneration++;
+    this.loadSequence += 1;
     this.session?.leave(() => {
       this.session = null;
       this.castState = CastState.IDLE;
@@ -190,10 +171,11 @@ export class GCastDestination implements ICastDestination {
     }, this.onError.bind(this));
   }
 
-  ///
-  /// Google Cast Callbacks
-  ///
-  private onSessionStateChanged(event: cast.framework.SessionStateEventData) {
+  onError(error: chrome.cast.Error): void {
+    console.error('Google Cast Error:', error);
+  }
+
+  private handleSessionStateChanged(event: cast.framework.SessionStateEventData): void {
     switch (event.sessionState) {
       case cast.framework.SessionState.NO_SESSION:
       case cast.framework.SessionState.SESSION_ENDED: {
@@ -209,21 +191,23 @@ export class GCastDestination implements ICastDestination {
         console.error('Google Cast failed to start session:', event.errorCode);
         break;
       }
-      // no default
+      case cast.framework.SessionState.SESSION_STARTING:
+      case cast.framework.SessionState.SESSION_ENDING: {
+        break;
+      }
     }
   }
 
-  private onCastStateChanged(event: cast.framework.CastStateEventData) {
+  private handleCastStateChanged(event: cast.framework.CastStateEventData): void {
     this.isConnected = event.castState === cast.framework.CastState.CONNECTED;
     this.receiverName = this.session?.receiver.friendlyName ?? null;
-
     if (event.castState === cast.framework.CastState.NOT_CONNECTED) {
       this.currentMedia = null;
       this.currentUrl = null;
     }
   }
 
-  private onRemotePlayerChange(event: cast.framework.RemotePlayerChangedEvent) {
+  private handleRemotePlayerChange(event: cast.framework.RemotePlayerChangedEvent): void {
     switch (event.field) {
       case 'isConnected': {
         this.isConnected = event.value;
@@ -248,28 +232,20 @@ export class GCastDestination implements ICastDestination {
     }
   }
 
-  onError(error: chrome.cast.Error) {
-    console.error('Google Cast Error:', error);
-  }
-
-  private onMediaDiscovered(cause: SESSION_DISCOVERY_CAUSE, currentMedia: chrome.cast.media.Media) {
-    this.currentMedia = currentMedia;
-
-    if (cause === SESSION_DISCOVERY_CAUSE.LOAD_MEDIA) {
+  private applyDiscoveredMedia(source: DiscoverySource, media: chrome.cast.media.Media): void {
+    this.currentMedia = media;
+    if (source === DiscoverySource.LoadMedia) {
       this.castState = CastState.PLAYING;
-    } else if (cause === SESSION_DISCOVERY_CAUSE.ACTIVE_SESSION) {
-      // CastState and PlayerState are identical enums
-      this.castState = currentMedia.playerState as unknown as CastState;
+    } else if (source === DiscoverySource.ActiveSession) {
+      this.castState = media.playerState as unknown as CastState;
     }
   }
 
-  static async showCastDialog() {
+  static async showCastDialog(): Promise<void> {
     try {
       await cast.framework.CastContext.getInstance().requestSession();
     } catch {
-      // the cast dialog throws an error if the user closes it
-      // we don't care about this error
-      return;
+      // Closing the Cast picker dialog rejects; treat dismissal as a normal no-op.
     }
   }
 }

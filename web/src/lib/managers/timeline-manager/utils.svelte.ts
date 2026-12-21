@@ -1,6 +1,4 @@
-const isNearViewport = ({ isInOrNearViewport }: { isInOrNearViewport: boolean }) => isInOrNearViewport;
-
-export function filterIsInOrNearViewport<T extends { isInOrNearViewport: boolean }>(items: T[]) {
-  // eslint-disable-next-line unicorn/no-array-callback-reference -- This private unary predicate ignores index/array arguments and is reused.
-  return items.filter(isNearViewport);
+/** Returns a new array containing only entries currently flagged as in or near the viewport. */
+export function filterIsInOrNearViewport<T extends { isInOrNearViewport: boolean }>(items: T[]): T[] {
+  return items.filter((entry) => entry.isInOrNearViewport);
 }

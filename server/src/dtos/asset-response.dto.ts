@@ -36,6 +36,47 @@ import { displayPath } from 'src/utils/library-path.js';
 import { effectiveVisibilityOf } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
+// ============================================================================
+// Reusable Schema Fragments & Constants
+// ============================================================================
+
+const HDR_RENDITION_IDENTITY_REGEX = /^[a-f0-9]{64}$/;
+
+const dateTimeStringField = () => z.string().meta({ format: 'date-time' });
+
+const AssetImageRenditionsSchema = z.object({
+  sdrPreview: z.boolean(),
+  sdrFullsize: z.boolean(),
+  hdrPreview: z.boolean(),
+  hdrFullsize: z.boolean(),
+});
+
+const AssetStackResponseSchema = z
+  .object({
+    id: z.uuidv4().describe('Stack ID'),
+    primaryAssetId: z.uuidv4().describe('Primary asset ID'),
+    assetCount: z.int().min(0).describe('Number of assets in stack'),
+  })
+  .meta({ id: 'AssetStackResponseDto' });
+
+const AssetNamedPlaceSchema = z
+  .object({
+    id: z.uuidv4().describe('Place ID'),
+    name: z.string().describe('The name you gave the place'),
+  })
+  .meta({ id: 'AssetNamedPlaceDto' });
+
+const AssetFileProblemSchema = z
+  .object({
+    findingId: z.string().describe('The file problem to open, as the file problems list names it'),
+    missing: z.boolean().describe('True when the original is gone; false when the file is damaged'),
+  })
+  .meta({ id: 'AssetFileProblemDto' });
+
+// ============================================================================
+// Response Schemas
+// ============================================================================
+
 const SanitizedAssetResponseSchema = z
   .object({
     id: z.uuidv4().describe('Asset ID'),
@@ -50,34 +91,22 @@ const SanitizedAssetResponseSchema = z
     imageEncoding: ImageEncodingSchema.optional().describe(
       'Source image color encoding; unprocessed or unavailable evidence remains unknown',
     ),
-    imageRenditions: z
-      .object({
-        sdrPreview: z.boolean(),
-        sdrFullsize: z.boolean(),
-        hdrPreview: z.boolean(),
-        hdrFullsize: z.boolean(),
-      })
-      .optional()
-      .describe('Available current still renditions; omitted when file evidence was not loaded'),
+    imageRenditions: AssetImageRenditionsSchema.optional().describe(
+      'Available current still renditions; omitted when file evidence was not loaded',
+    ),
     playbackCopy: z
       .boolean()
       .optional()
       .describe('Whether a video has a playback copy; omitted for photos and when file evidence was not loaded'),
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
-    localDateTime: z
-      .string()
-      .meta({ format: 'date-time' })
-      .describe(
-        'The local date and time when the photo/video was taken, derived from EXIF metadata. This represents the photographer\'s local time regardless of timezone, stored as a timezone-agnostic timestamp. Used for timeline grouping by "local" days and months.',
-      ),
-    // a plain string, not an enum: a response enum can never gain a value without breaking the native apps
+    localDateTime: dateTimeStringField().describe(
+      'The local date and time when the photo/video was taken, derived from EXIF metadata. This represents the photographer\'s local time regardless of timezone, stored as a timezone-agnostic timestamp. Used for timeline grouping by "local" days and months.',
+    ),
     dateAccuracy: z
       .string()
       .nullish()
       .describe(
         'Set when only the year (`year`) or the decade (`decade`) of the capture date is known; localDateTime is then the start of that period. Absent or null for an exact date. Other values may be added: treat an unknown one as approximate.',
       ),
-    // FL-1814: a separate field, so clients that read only dateAccuracy keep reading `year` dates as before
     dateDetail: z
       .string()
       .nullish()
@@ -92,23 +121,9 @@ const SanitizedAssetResponseSchema = z
   })
   .meta({ id: 'SanitizedAssetResponseDto' });
 
-export class SanitizedAssetResponseDto extends createZodDto(SanitizedAssetResponseSchema) {}
-
-const AssetStackResponseSchema = z
-  .object({
-    id: z.uuidv4().describe('Stack ID'),
-    primaryAssetId: z.uuidv4().describe('Primary asset ID'),
-    assetCount: z.int().min(0).describe('Number of assets in stack'),
-  })
-  .meta({ id: 'AssetStackResponseDto' });
-
 export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
   z.object({
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
-    createdAt: z
-      .string()
-      .meta({ format: 'date-time' })
-      .describe('The UTC timestamp when the asset was originally uploaded to Frameleaf.'),
+    createdAt: dateTimeStringField().describe('The UTC timestamp when the asset was originally uploaded to Frameleaf.'),
     ownerId: z.uuidv4().describe('Owner user ID'),
     owner: UserResponseSchema.optional(),
     landmarks: z
@@ -117,38 +132,24 @@ export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
       .describe(
         'Recorded and inferred landmarks, with recorded locations first. Included in single and batch asset-info responses.',
       ),
-    // FL-949
-    namedPlace: z
-      .object({ id: z.uuidv4().describe('Place ID'), name: z.string().describe('The name you gave the place') })
-      .meta({ id: 'AssetNamedPlaceDto' })
-      .nullable()
+    namedPlace: AssetNamedPlaceSchema.nullable()
       .optional()
       .describe(
         'Your own named place the item was taken in (the nearest centre where several hold it); null when none does. Only in single asset-info responses, only for the signed-in person, never through a shared link.',
       ),
-    // FL-326
     origin: PartnerOriginSchema.optional().describe(
       'Present on your own asset when partner sharing copied it from another library (GET /assets/{id})',
     ),
-    // FL-721
     lockedEncryption: PartnerLockedEncryptionSchema.optional().describe(
       "Present on your own Locked copy of a partner's item when the partner encrypted its files (GET /assets/{id})",
     ),
-    // FL-1957
     icloudAddedBy: z
       .string()
       .optional()
       .describe(
         "Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names.",
       ),
-    // FL-1337
-    fileProblem: z
-      .object({
-        findingId: z.string().describe('The file problem to open, as the file problems list names it'),
-        missing: z.boolean().describe('True when the original is gone; false when the file is damaged'),
-      })
-      .meta({ id: 'AssetFileProblemDto' })
-      .nullable()
+    fileProblem: AssetFileProblemSchema.nullable()
       .optional()
       .describe(
         "Set on GET /assets/{id} only, for the photo's owner or an administrator: the file problem that needs attention on this photo. Null when there is none.",
@@ -160,25 +161,15 @@ export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
       .meta(new HistoryBuilder().added('v1').deprecated('v1').getExtensions()),
     originalPath: z.string().describe('Original file path'),
     originalFileName: z.string().describe('Original file name'),
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
-    fileCreatedAt: z
-      .string()
-      .meta({ format: 'date-time' })
-      .describe(
-        'The actual UTC timestamp when the file was created/captured, preserving timezone information. This is the authoritative timestamp for chronological sorting within timeline groups. Combined with timezone data, this can be used to determine the exact moment the photo was taken.',
-      ),
-    fileModifiedAt: z
-      .string()
-      .meta({ format: 'date-time' })
-      .describe(
-        'The UTC timestamp when the file was last modified on the filesystem. This reflects the last time the physical file was changed, which may be different from when the photo was originally taken.',
-      ),
-    updatedAt: z
-      .string()
-      .meta({ format: 'date-time' })
-      .describe(
-        'The UTC timestamp when the asset record was last updated in the database. This is automatically maintained by the database and reflects when any field in the asset was last modified.',
-      ),
+    fileCreatedAt: dateTimeStringField().describe(
+      'The actual UTC timestamp when the file was created/captured, preserving timezone information. This is the authoritative timestamp for chronological sorting within timeline groups. Combined with timezone data, this can be used to determine the exact moment the photo was taken.',
+    ),
+    fileModifiedAt: dateTimeStringField().describe(
+      'The UTC timestamp when the file was last modified on the filesystem. This reflects the last time the physical file was changed, which may be different from when the photo was originally taken.',
+    ),
+    updatedAt: dateTimeStringField().describe(
+      'The UTC timestamp when the asset record was last updated in the database. This is automatically maintained by the database and reflects when any field in the asset was last modified.',
+    ),
     isFavorite: z.boolean().describe('Is favorite'),
     isArchived: z.boolean().describe('Is archived'),
     isTrashed: z.boolean().describe('Is trashed'),
@@ -211,6 +202,11 @@ export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
   }).shape,
 ).meta({ id: 'AssetResponseDto' });
 
+// ============================================================================
+// DTO Classes & Mapper Input Types
+// ============================================================================
+
+export class SanitizedAssetResponseDto extends createZodDto(SanitizedAssetResponseSchema) {}
 export class AssetResponseDto extends createZodDto(AssetResponseSchema) {}
 
 export type MapAsset = {
@@ -237,18 +233,14 @@ export type MapAsset = {
   isOffline: boolean;
   visibility: AssetVisibility;
   libraryScope?: LibraryScope;
-  /** FL-34: selected by reads that know the lock (`isLocked()` in `src/utils/locked.ts`) */
   isLocked?: boolean | null;
   libraryId: string | null;
   livePhotoVideoId: string | null;
   localDateTime: Date;
-  /** FL-936: `year` or `decade` when that is all the capture date says */
   dateAccuracy?: string | null;
-  /** FL-1814: `month` or `about` beside a `year` accuracy */
   dateDetail?: string | null;
   originalFileName: string;
   originalPath: string;
-  /** FL-417: the photo's own path while it shares a file kept in another folder */
   libraryPath?: string | null;
   owner?: ShallowDehydrateObject<User> | null;
   ownerId: string;
@@ -267,95 +259,122 @@ export type AssetMapOptions = {
   stripMetadata?: boolean;
   withStack?: boolean;
   auth?: AuthDto;
-  /** FL-786: the viewer's own heart on an item someone else owns (shared album or space). */
+  /** Viewer's personal favorite state for an item owned by another user in a shared album or space. */
   sharedFavorite?: boolean;
 };
 
-const mapImageRenditions = (entity: MaybeDehydrated<MapAsset>) => {
-  if (entity.type !== AssetType.Image || !entity.files || entity.hasCurrentDevelop !== false) return;
-  const available = (type: AssetFileType, hdr = false) =>
-    entity.files!.some(
+// ============================================================================
+// Mapping Helpers & Main Mapper
+// ============================================================================
+
+const resolveImageEncoding = (entity: MaybeDehydrated<MapAsset>) =>
+  entity.type === AssetType.Image ? (entity.exifInfo?.imageEncoding ?? unknownImageEncoding()) : undefined;
+
+const resolveImageRenditions = (entity: MaybeDehydrated<MapAsset>) => {
+  if (entity.type !== AssetType.Image || !entity.files || entity.hasCurrentDevelop !== false) {
+    return;
+  }
+
+  const files = entity.files;
+  const hasRendition = (fileType: AssetFileType, requireHdrIdentity = false) =>
+    files.some(
       (file) =>
-        file.type === type &&
+        file.type === fileType &&
         file.isEdited === entity.isEdited &&
-        !!file.path &&
-        (!hdr || (!!file.renditionIdentity && /^[a-f0-9]{64}$/.test(file.renditionIdentity))),
+        Boolean(file.path) &&
+        (!requireHdrIdentity ||
+          (Boolean(file.renditionIdentity) && HDR_RENDITION_IDENTITY_REGEX.test(file.renditionIdentity!))),
     );
+
+  const webFriendlySdrOriginal =
+    !entity.isEdited &&
+    entity.exifInfo?.imageEncoding?.dynamicRange === 'sdr' &&
+    mimeTypes.isWebSupportedImage(entity.originalPath);
+
   return {
-    sdrPreview: available(AssetFileType.Preview),
-    sdrFullsize:
-      available(AssetFileType.FullSize) ||
-      (!entity.isEdited &&
-        entity.exifInfo?.imageEncoding?.dynamicRange === 'sdr' &&
-        mimeTypes.isWebSupportedImage(entity.originalPath)),
-    hdrPreview: available(AssetFileType.HdrPreview, true),
-    hdrFullsize: available(AssetFileType.HdrFullSize, true),
+    sdrPreview: hasRendition(AssetFileType.Preview),
+    sdrFullsize: hasRendition(AssetFileType.FullSize) || webFriendlySdrOriginal,
+    hdrPreview: hasRendition(AssetFileType.HdrPreview, true),
+    hdrFullsize: hasRendition(AssetFileType.HdrFullSize, true),
   };
 };
 
-/** FL-630: without a playback copy the video plays its original, so the viewer offers only that. */
-const mapPlaybackCopy = (entity: MaybeDehydrated<MapAsset>) =>
+const resolvePlaybackCopy = (entity: MaybeDehydrated<MapAsset>): boolean | undefined =>
   entity.type === AssetType.Video && entity.files
-    ? entity.files.some((file) => file.type === AssetFileType.EncodedVideo && !!file.path)
+    ? entity.files.some((file) => file.type === AssetFileType.EncodedVideo && Boolean(file.path))
     : undefined;
 
-const peopleFromFaces = (faces?: MaybeDehydrated<AssetFace>[]): PersonResponseDto[] => {
-  if (!faces) {
+const collectUniquePeople = (faces?: MaybeDehydrated<AssetFace>[]): PersonResponseDto[] => {
+  if (!faces?.length) {
     return [];
   }
 
-  const peopleMap: Map<string, PersonResponseDto> = new Map();
-
+  const byGroupId = new Map<string, PersonResponseDto>();
   for (const face of faces) {
-    if (face.person && !peopleMap.has(face.person.personGroupId)) {
-      peopleMap.set(face.person.personGroupId, mapPerson(face.person));
+    if (face.person && !byGroupId.has(face.person.personGroupId)) {
+      byGroupId.set(face.person.personGroupId, mapPerson(face.person));
     }
   }
-
-  return peopleMap.values().toArray();
+  return byGroupId.values().toArray();
 };
 
-const mapStack = (entity: { stack?: Stack | null }) => {
-  if (!entity.stack) {
+const mapStackSummary = (stack?: Stack | null) => {
+  if (!stack) {
     return null;
   }
-
   return {
-    id: entity.stack.id,
-    primaryAssetId: entity.stack.primaryAssetId,
-    assetCount: entity.stack.assetCount ?? entity.stack.assets.length + 1,
+    id: stack.id,
+    primaryAssetId: stack.primaryAssetId,
+    assetCount: stack.assetCount ?? stack.assets.length + 1,
   };
 };
 
+const hasGpsCoordinates = (exifInfo?: MaybeDehydrated<MapAsset>['exifInfo']): boolean =>
+  exifInfo?.latitude !== null &&
+  exifInfo?.latitude !== undefined &&
+  exifInfo?.longitude !== null &&
+  exifInfo?.longitude !== undefined;
+
 export function mapAsset(entity: MaybeDehydrated<MapAsset>, options: AssetMapOptions = {}): AssetResponseDto {
   const { stripMetadata = false, withStack = false } = options;
-  // FL-34: `locked` for a locked asset, whatever its stored visibility
   const visibility = effectiveVisibilityOf(entity);
+  const thumbhash = entity.thumbhash ? hexOrBufferToBase64(entity.thumbhash) : null;
+  const originalMimeType = mimeTypes.lookup(entity.originalFileName);
+  const dateAccuracy = entity.dateAccuracy ?? undefined;
+  const dateDetail = entity.dateAccuracy === 'year' ? (entity.dateDetail ?? undefined) : undefined;
+  const imageEncoding = resolveImageEncoding(entity);
+  const imageRenditions = resolveImageRenditions(entity);
+  const playbackCopy = resolvePlaybackCopy(entity);
 
   if (stripMetadata) {
-    const sanitizedAssetResponse: SanitizedAssetResponseDto = {
+    const sanitized: SanitizedAssetResponseDto = {
       id: entity.id,
       type: entity.type,
-      originalMimeType: mimeTypes.lookup(entity.originalFileName),
-      thumbhash: entity.thumbhash ? hexOrBufferToBase64(entity.thumbhash) : null,
+      originalMimeType,
+      thumbhash,
       localDateTime: asDateTimeString(entity.localDateTime),
-      dateAccuracy: entity.dateAccuracy ?? undefined,
-      dateDetail: entity.dateAccuracy === 'year' ? (entity.dateDetail ?? undefined) : undefined,
+      dateAccuracy,
+      dateDetail,
       duration: entity.duration,
       livePhotoVideoId: entity.livePhotoVideoId,
-      imageEncoding:
-        entity.type === AssetType.Image ? (entity.exifInfo?.imageEncoding ?? unknownImageEncoding()) : undefined,
-      imageRenditions: mapImageRenditions(entity),
-      playbackCopy: mapPlaybackCopy(entity),
+      imageEncoding,
+      imageRenditions,
+      playbackCopy,
       hasMetadata: false,
       width: entity.width,
       height: entity.height,
     };
-    return sanitizedAssetResponse as AssetResponseDto;
+    return sanitized as AssetResponseDto;
   }
 
-  const exif = entity.exifInfo ? mapExif(entity.exifInfo) : undefined;
-  if (exif && options.auth?.sharedLink) delete exif.artist;
+  const exifInfo = entity.exifInfo ? mapExif(entity.exifInfo) : undefined;
+  if (exifInfo && options.auth?.sharedLink) {
+    delete exifInfo.artist;
+  }
+
+  const isFavorite =
+    !options.auth?.sharedLink &&
+    (options.auth?.user.id === entity.ownerId ? entity.isFavorite : Boolean(options.sharedFavorite));
 
   return {
     id: entity.id,
@@ -364,46 +383,34 @@ export function mapAsset(entity: MaybeDehydrated<MapAsset>, options: AssetMapOpt
     owner: entity.owner ? mapMember(entity.owner) : undefined,
     libraryId: entity.libraryId,
     type: entity.type,
-    // FL-417: the photo's own path, never the folder a shared file is kept in
     originalPath: displayPath(entity),
     originalFileName: entity.originalFileName,
-    originalMimeType: mimeTypes.lookup(entity.originalFileName),
-    thumbhash: entity.thumbhash ? hexOrBufferToBase64(entity.thumbhash) : null,
+    originalMimeType,
+    thumbhash,
     fileCreatedAt: asDateTimeString(entity.fileCreatedAt),
     fileModifiedAt: asDateTimeString(entity.fileModifiedAt),
     localDateTime: asDateTimeString(entity.localDateTime),
-    dateAccuracy: entity.dateAccuracy ?? undefined,
-    dateDetail: entity.dateAccuracy === 'year' ? (entity.dateDetail ?? undefined) : undefined,
+    dateAccuracy,
+    dateDetail,
     updatedAt: asDateTimeString(entity.updatedAt),
-    // the viewer's own mark: a shared link acts as its owner, but a visitor never sees the owner's favorites
-    // FL-786: anyone else's is the heart they gave it through a shared album or space
-    isFavorite:
-      !options.auth?.sharedLink &&
-      (options.auth?.user.id === entity.ownerId ? entity.isFavorite : !!options.sharedFavorite),
+    isFavorite,
     isArchived: visibility === AssetVisibility.Archive,
-    isTrashed: !!entity.deletedAt,
+    isTrashed: Boolean(entity.deletedAt),
     visibility,
     libraryScope: entity.libraryScope,
     duration: entity.duration,
-    exifInfo: exif,
+    exifInfo,
     ...(entity.contentCredentials && { contentCredentials: entity.contentCredentials }),
-    locationInsight:
-      entity.exifInfo?.latitude !== null &&
-      entity.exifInfo?.latitude !== undefined &&
-      entity.exifInfo?.longitude !== null &&
-      entity.exifInfo?.longitude !== undefined
-        ? (entity.locationInsight ?? undefined)
-        : undefined,
+    locationInsight: hasGpsCoordinates(entity.exifInfo) ? (entity.locationInsight ?? undefined) : undefined,
     livePhotoVideoId: entity.livePhotoVideoId,
     tags: entity.tags?.map((tag) => mapTag(tag)),
-    people: peopleFromFaces(entity.faces),
+    people: collectUniquePeople(entity.faces),
     checksum: hexOrBufferToBase64(entity.checksum)!,
-    stack: withStack ? mapStack(entity) : undefined,
+    stack: withStack ? mapStackSummary(entity.stack) : undefined,
     isOffline: entity.isOffline,
-    imageEncoding:
-      entity.type === AssetType.Image ? (entity.exifInfo?.imageEncoding ?? unknownImageEncoding()) : undefined,
-    imageRenditions: mapImageRenditions(entity),
-    playbackCopy: mapPlaybackCopy(entity),
+    imageEncoding,
+    imageRenditions,
+    playbackCopy,
     hasMetadata: true,
     duplicateId: entity.duplicateId,
     resized: true,

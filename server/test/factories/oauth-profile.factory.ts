@@ -1,28 +1,37 @@
-import { OAuthProfile } from 'src/repositories/oauth.repository.js';
-import { OAuthProfileLike } from 'test/factories/types.js';
+import type { OAuthProfile } from 'src/repositories/oauth.repository.js';
+import type { OAuthProfileLike } from 'test/factories/types.js';
 import { newUuid } from 'test/small.factory.js';
 
+function createOAuthProfileData(overrides: OAuthProfileLike): OAuthProfile {
+  const subjectId = newUuid();
+
+  return {
+    sub: subjectId,
+    name: 'Name',
+    given_name: 'Given',
+    family_name: 'Family',
+    email: `oauth-${subjectId}@example.com`,
+    email_verified: true,
+    ...overrides,
+  };
+}
+
 export class OAuthProfileFactory {
-  private constructor(private value: OAuthProfile) {}
+  readonly #profile: OAuthProfile;
 
-  static create(dto: OAuthProfileLike = {}) {
-    return OAuthProfileFactory.from(dto).build();
+  private constructor(profile: OAuthProfile) {
+    this.#profile = profile;
   }
 
-  static from(dto: OAuthProfileLike = {}) {
-    const sub = newUuid();
-    return new OAuthProfileFactory({
-      sub,
-      name: 'Name',
-      given_name: 'Given',
-      family_name: 'Family',
-      email: `oauth-${sub}@example.com`,
-      email_verified: true,
-      ...dto,
-    });
+  static from(overrides: OAuthProfileLike = {}): OAuthProfileFactory {
+    return new OAuthProfileFactory(createOAuthProfileData(overrides));
   }
 
-  build() {
-    return { ...this.value };
+  static create(overrides: OAuthProfileLike = {}): OAuthProfile {
+    return OAuthProfileFactory.from(overrides).build();
+  }
+
+  build(): OAuthProfile {
+    return { ...this.#profile };
   }
 }

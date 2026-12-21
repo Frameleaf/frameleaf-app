@@ -1,27 +1,28 @@
-# Custom Map Styles
+---
+title: Custom Map Styles
+---
 
-You may decide that you'd like to modify the style document which is used to
-draw the maps in Frameleaf. In addition to visual customization, this also allows
-you to pick your own map tile provider instead of the default one. The default
-`style.json` for [light theme](https://tiles.frameleaf.cloud/v1/style/light.json)
-and [dark theme](https://tiles.frameleaf.cloud/v1/style/dark.json)
-can be used as a basis for creating your own style.
+# Configuring Custom Map Styles
 
-There are several sources for already-made `style.json` map themes, as well as
-online generators you can use.
+Frameleaf lets you override the default map appearance or point the map view at your own tile provider using a MapLibre-compatible `style.json` document. Use Frameleaf's default [light style](https://tiles.frameleaf.cloud/v1/style/light.json) and [dark style](https://tiles.frameleaf.cloud/v1/style/dark.json) as starting templates.
 
-1. In **Frameleaf**, open **Settings → Server & updates → Maps & places** and set **Map look** to **Custom**.
-2. Under **Advanced**, paste the link to your JSON style in **Light map style address** or **Dark map style address**. (You can add different styles which will help make the map style more appropriate depending on whether you set **Frameleaf** to Light or Dark mode.)
-3. Select **Save changes**. Reload the map, and enjoy your custom map style!
+## Applying custom style URLs
 
-## Use MapTiler to build a custom style
+1. Open **Settings → Server & updates → Maps & places** and switch **Map look** to **Custom**.
+2. Expand **Advanced** and paste your JSON style URLs into **Light map style address** and/or **Dark map style address** so Frameleaf uses matching styles in light and dark themes.
+3. Select **Save changes** and refresh the map view.
 
-Customizing the map style can be done easily using MapTiler, if you do not want to write an entire JSON document by hand.
+## Creating a custom style with MapTiler
 
-1. Create a free account at https://cloud.maptiler.com
-2. Once logged in, you can either create a brand new map by clicking on **New Map**, selecting a starter map, and then clicking **Customize**, OR by selecting a **Standard Map** and customizing it from there.
-3. The **editor** interface is self-explanatory. You can change colors, remove visible layers, or add optional layers (e.g., administrative, topo, hydro, etc.) in the composer.
-4. Once you have your map composed, click on **Save** at the top right. Give it a unique name to save it to your account.
-5. Next, **Publish** your style using the **Publish** button at the top right. This will deploy it to production, which means it is able to be exposed over the Internet. MapTiler will present an interactive side-by-side map with the original and your changes prior to publication.<br/>![MapTiler Publication Settings](img/map-styles-publish.webp)
-6. MapTiler will warn you that changing the map will change it across all apps using the map. Since no apps are using the map yet, this is okay.
-7. Clicking on the name of your new map at the top left will bring you to the item's **details** page. From here, copy the link to the JSON style under **Use vector style**. This link will automatically contain your personal API key to MapTiler.
+If you prefer a visual editor over editing JSON by hand, MapTiler can host and publish a custom vector style:
+
+1. Register for a free account at [cloud.maptiler.com](https://cloud.maptiler.com).
+2. Click **New Map**, pick a starter theme, and choose **Customize** (or open any **Standard Map** and customize it directly).
+3. Adjust palette colors and toggle optional layers (such as administrative boundaries, terrain, or waterways) in the style editor.
+4. Click **Save** in the upper-right corner and give your style a distinct name.
+5. Click **Publish** to make the style reachable over HTTPS, reviewing MapTiler's side-by-side preview before confirming.
+
+![MapTiler publication dialog](img/map-styles-publish.webp)
+
+6. Accept MapTiler's confirmation prompt (no other apps depend on the new style yet).
+7. Click your map's title in the top-left corner to open its **details** page, then copy the JSON URL under **Use vector style** (which includes your MapTiler API key) and paste it into Frameleaf's map settings.

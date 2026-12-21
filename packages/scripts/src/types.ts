@@ -14,41 +14,47 @@ export type ReleaseType = (typeof RELEASE_TYPES)[number];
 export type ReleaseOptions = { type: string };
 
 export class TextFile {
-  constructor(private file: string) {}
+  constructor(private readonly filePath: string) {}
 
-  read() {
-    return readFileSync(this.file, 'utf8');
+  read(): string {
+    return readFileSync(this.filePath, 'utf8');
   }
 
-  write(contents: string) {
-    writeFileSync(this.file, contents);
+  write(content: string): void {
+    writeFileSync(this.filePath, content);
   }
 }
 
 export class JsonFile<T extends object> {
-  private text: TextFile;
+  private readonly textFile: TextFile;
 
-  constructor(private file: string) {
-    this.text = new TextFile(file);
+  constructor(filePath: string) {
+    this.textFile = new TextFile(filePath);
   }
 
-  read() {
-    return JSON.parse(this.text.read()) as T;
+  read(): T {
+    return JSON.parse(this.textFile.read()) as T;
   }
 
-  write<T>(contents: T) {
-    return this.text.write(JSON.stringify(contents, null, 2) + '\n');
+  write<V = T>(value: V): void {
+    this.textFile.write(`${JSON.stringify(value, null, 2)}\n`);
   }
 }
 
-export class ReleaseInputError extends Error {}
+export class ReleaseInputError extends Error {
+  constructor(message = 'Invalid release input') {
+    super(message);
+    this.name = 'ReleaseInputError';
+  }
+}
+
 export class ReleaseError extends Error {
-  version: string;
-  newVersion: string;
+  readonly version: string;
+  readonly newVersion: string;
 
   constructor(options: { version: string; newVersion: string }) {
-    super(`Invalid pump`);
-
+    super('Invalid pump');
+    this.name = 'ReleaseError';
     this.version = options.version;
     this.newVersion = options.newVersion;
   }

@@ -65,7 +65,13 @@ export class AssetUploadDirectService {
     const offer = validateDirectOffer(input);
     // Authenticate as WAN even when the signaling HTTPS route was local or relayed.
     const credentials: IncomingHttpHeaders = {};
-    for (const name of ['authorization', 'cookie', 'x-api-key', 'x-immich-user-token', 'x-immich-session-token']) {
+    for (const name of [
+      'authorization',
+      'cookie',
+      'x-api-key',
+      'x-frameleaf-user-token',
+      'x-frameleaf-session-token',
+    ]) {
       if (typeof headers[name] === 'string') credentials[name] = headers[name];
     }
     const query = Object.fromEntries(

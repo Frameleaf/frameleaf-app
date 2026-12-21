@@ -1,34 +1,27 @@
-import {
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  PrimaryColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { SyncEntityType } from 'src/enum.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
 
-@Table('session_sync_checkpoint')
-@UpdatedAtTrigger('session_sync_checkpoint_updatedAt')
+/** Frameleaf 1.4.0 per-session incremental sync acknowledgement watermarks. */
+@sql.Table({ name: 'session_sync_checkpoint' })
+@schema.UpdatedAtTrigger('session_sync_checkpoint_updatedAt')
 export class SessionSyncCheckpointTable {
-  @ForeignKeyColumn(() => SessionTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', primary: true })
+  @sql.ForeignKeyColumn(() => SessionTable, { primary: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   sessionId!: string;
 
-  @PrimaryColumn({ type: 'character varying' })
+  @sql.PrimaryColumn({ type: 'character varying' })
   type!: SyncEntityType;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   ack!: string;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

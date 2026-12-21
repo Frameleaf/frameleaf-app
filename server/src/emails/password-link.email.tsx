@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { Link, Section, Text } from 'react-email';
-import { ImmichButton } from 'src/emails/components/button.component.js';
+import { FrameleafButton } from 'src/emails/components/button.component.js';
 import { EmailMessage, useEmailText } from 'src/emails/components/email-locale.js';
-import ImmichLayout from 'src/emails/components/immich.layout.js';
+import FrameleafLayout from 'src/emails/components/frameleaf.layout.js';
 import { PasswordLinkEmailProps } from 'src/repositories/email.repository.js';
 
 /** FL-538: an administrator added someone (or helps them back in) with a link to choose a password. */
@@ -17,7 +17,7 @@ export const PasswordLinkEmail = ({
 }: PasswordLinkEmailProps) => {
   const t = useEmailText();
   return (
-    <ImmichLayout baseUrl={baseUrl} showBranding={showBranding} preview={t('password_link_preview')}>
+    <FrameleafLayout baseUrl={baseUrl} showBranding={showBranding} preview={t('password_link_preview')}>
       <Text className="m-0">
         <EmailMessage id="greeting" values={{ name: <strong>{displayName}</strong> }} />
       </Text>
@@ -29,7 +29,7 @@ export const PasswordLinkEmail = ({
       </Text>
 
       <Section className="flex justify-center my-6">
-        <ImmichButton href={link}>{t('choose_password')}</ImmichButton>
+        <FrameleafButton href={link}>{t('choose_password')}</FrameleafButton>
       </Section>
 
       <Text className="text-xs">
@@ -37,7 +37,7 @@ export const PasswordLinkEmail = ({
         <br />
         <Link href={link}>{link}</Link>
       </Text>
-    </ImmichLayout>
+    </FrameleafLayout>
   );
 };
 

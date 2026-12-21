@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * Support Frameleaf (FL-157) folded into Your Frameleaf Cloud (FL-544). The address stays, so
-   * older links and the account site's link codes still work: a link code from the Frameleaf
-   * account site (held in session storage by `+page.ts`, never read from this address, CLD-004) is
-   * redeemed here, then an administrator goes on to Settings → Frameleaf Cloud → Your Frameleaf
-   * Cloud and anyone else to their own Supporter settings.
-   */
   import { goto } from '$app/navigation';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -14,30 +7,34 @@
   import { toastManager } from '@frameleaf/ui';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
-  import type { PageData } from './$types';
+  import type { PageData as SupportPageData } from './$types';
 
-  let { data }: { data: PageData } = $props();
+  const { data }: { data: SupportPageData } = $props();
 
-  const destination = () =>
-    authManager.user.isAdmin
+  function resolveSettingsTarget(): string {
+    return authManager.user.isAdmin
       ? commandCenterUrl('cloud', 'cloud-plan')
       : commandCenterUrl('preferences', 'user-purchase-settings');
+  }
 
   onMount(async () => {
-    if (data.linkNotice) {
-      toastManager.danger(
-        data.linkNotice === 'key-in-link' ? $t('frameleaf_buy_key_in_link') : $t('frameleaf_buy_link_code_invalid'),
-      );
+    const notice = data.linkNotice;
+    if (notice) {
+      const messageKey = notice === 'key-in-link' ? 'frameleaf_buy_key_in_link' : 'frameleaf_buy_link_code_invalid';
+      toastManager.danger($t(messageKey));
     }
-    if (data.linkCode) {
+
+    const pendingCode = data.linkCode;
+    if (pendingCode) {
       try {
-        await redeemLicenseLinkCode({ licenseLinkCodeDto: { code: data.linkCode } });
+        await redeemLicenseLinkCode({ licenseLinkCodeDto: { code: pendingCode } });
         toastManager.primary($t('frameleaf_buy_activated'));
-      } catch (error) {
-        toastManager.danger(getServerErrorMessage(error) ?? $t('frameleaf_buy_link_failed'));
+      } catch (caughtError) {
+        toastManager.danger(getServerErrorMessage(caughtError) ?? $t('frameleaf_buy_link_failed'));
       }
     }
-    await goto(destination(), { replaceState: true });
+
+    await goto(resolveSettingsTarget(), { replaceState: true });
   });
 </script>
 

@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { Section, Text } from 'react-email';
-import { ImmichButton } from 'src/emails/components/button.component.js';
+import { FrameleafButton } from 'src/emails/components/button.component.js';
 import { EmailMessage, useEmailText } from 'src/emails/components/email-locale.js';
-import ImmichLayout from 'src/emails/components/immich.layout.js';
+import FrameleafLayout from 'src/emails/components/frameleaf.layout.js';
 import { GalleryInviteEmailProps } from 'src/repositories/email.repository.js';
 
 /** A studio invites its client to a proof gallery (approved design, 2026-11-04: Gallery › Invite client). */
@@ -21,7 +21,7 @@ export const GalleryInviteEmail = ({
   const t = useEmailText();
   return reminder ? (
     // The reminder cannot carry the private link (only its fingerprint is kept), so it points to the invitation.
-    <ImmichLayout
+    <FrameleafLayout
       baseUrl={baseUrl}
       showBranding={showBranding}
       preview={t('gallery_reminder_preview', { galleryTitle })}
@@ -38,9 +38,9 @@ export const GalleryInviteEmail = ({
         )}
       </Text>
       <Text>{t('gallery_reminder_link', { studioName })}</Text>
-    </ImmichLayout>
+    </FrameleafLayout>
   ) : (
-    <ImmichLayout
+    <FrameleafLayout
       baseUrl={baseUrl}
       showBranding={showBranding}
       preview={t('gallery_invite_preview', { studioName, galleryTitle })}
@@ -51,7 +51,7 @@ export const GalleryInviteEmail = ({
       </Text>
       {welcomeMessage ? <Text style={{ whiteSpace: 'pre-wrap' }}>{welcomeMessage}</Text> : null}
       <Section className="flex justify-center my-6">
-        <ImmichButton href={link}>{t('open_gallery')}</ImmichButton>
+        <FrameleafButton href={link}>{t('open_gallery')}</FrameleafButton>
       </Section>
       {password ? (
         <Text>
@@ -60,7 +60,7 @@ export const GalleryInviteEmail = ({
       ) : null}
       {expiresAt ? <Text className="text-xs">{t('gallery_link_expiry', { expiresAt })}</Text> : null}
       <Text className="text-xs">{t('gallery_link_privacy', { studioName })}</Text>
-    </ImmichLayout>
+    </FrameleafLayout>
   );
 };
 

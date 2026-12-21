@@ -1,25 +1,31 @@
 import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { beforeEach, vitest } from 'vitest';
-import { mapAsset } from 'src/dtos/asset-response.dto.js';
+import { beforeEach, vi } from 'vitest';
+import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
 import { SearchFacetField, SearchHistogramGranularity, SearchSuggestionType } from 'src/dtos/search.dto.js';
 import { AssetVisibility, LibraryScope, Permission, UserMetadataKey } from 'src/enum.js';
-import { SearchService } from 'src/services/search.service.js';
+import { SearchService as SearchSvc } from 'src/services/search.service.js';
 import { NONSENSE_SEARCH_TEXTS } from 'src/utils/search-relevance.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { PartnerFactory } from 'test/factories/partner.factory.js';
-import { PersonFactory } from 'test/factories/person.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as partnerFactoryMod from 'test/factories/partner.factory.js';
+import * as personFactoryMod from 'test/factories/person.factory.js';
+import * as authFixtureMod from 'test/fixtures/auth.stub.js';
 import { getForAsset, getForPartner } from 'test/mappers.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-vitest.useFakeTimers();
+const { mapAsset } = assetResponseMod;
+const { AssetFactory } = assetFactoryMod;
+const { AuthFactory } = authFactoryMod;
+const { PartnerFactory } = partnerFactoryMod;
+const { PersonFactory } = personFactoryMod;
+const { authStub } = authFixtureMod;
+vi.useFakeTimers();
 
-describe(SearchService.name, () => {
-  let sut: SearchService;
-  let mocks: ServiceMocks;
-
+describe('SearchService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: SearchSvc, mocks: ServiceMocks;
+  let service: SearchSvc, deps: ServiceMocks;
   it('checks subtree root access before searching and rejects subtree expansion through a shared link', async () => {
     const id = newUuid();
     mocks.search.searchStatisticsV3.mockResolvedValue({ total: 0 });
@@ -49,33 +55,38 @@ describe(SearchService.name, () => {
     );
   });
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(SearchService));
-    mocks.partner.getAll.mockResolvedValue([]);
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('searchPerson', () => {
-    it('should pass options to search', async () => {
-      const auth = AuthFactory.create();
-      const name = 'foo';
-
-      mocks.person.getByName.mockResolvedValue([]);
-
-      await sut.searchPerson(auth, { name, withHidden: false });
-
-      expect(mocks.person.getByName).toHaveBeenCalledWith(auth.user.id, name, { withHidden: false, matchNotes: true });
-
-      await sut.searchPerson(auth, { name, withHidden: true });
-
-      expect(mocks.person.getByName).toHaveBeenCalledWith(auth.user.id, name, { withHidden: true, matchNotes: true });
-    });
+  const initHarness = () => {
+    const harness = newTestService(SearchSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+    deps.partner.getAll.mockResolvedValue([]);
+  };
+  beforeEach(initHarness);
+  it('constructs the service instance', specCase_1);
+  function specCase_1() {
+    expect(service).toBeDefined();
+  }
+  describe('person lookup search', suiteBlock_2);
+  function suiteBlock_2() {
+    it('forwards withHidden and enables matchNotes when searching people by name', specCase_3);
+    async function specCase_3() {
+      const caller = AuthFactory.create();
+      deps.person.getByName.mockResolvedValue([]);
+      await service.searchPerson(caller, { name: 'foo', withHidden: false });
+      expect(deps.person.getByName).toHaveBeenCalledWith(caller.user.id, 'foo', {
+        withHidden: false,
+        matchNotes: true,
+      });
+      await service.searchPerson(caller, { name: 'foo', withHidden: true });
+      expect(deps.person.getByName).toHaveBeenCalledWith(caller.user.id, 'foo', {
+        withHidden: true,
+        matchNotes: true,
+      });
+    }
 
     // FL-941: the owner's notes are searched (the repository keeps the query to the caller's own people) and returned
-    it('returns the notes and date of passing of the people it finds', async () => {
+    it('returns the notes and date of passing of the people it finds', specCase_4);
+    async function specCase_4() {
       const auth = AuthFactory.create();
       const person = PersonFactory.create({ ownerId: auth.user.id });
       mocks.person.getByName.mockResolvedValue([
@@ -91,32 +102,34 @@ describe(SearchService.name, () => {
       await expect(sut.searchPerson(auth, { name: 'gardens' })).resolves.toEqual([
         expect.objectContaining({ id: person.personGroupId, deathDate: '2020-03-04', notes: 'Grandma, loved gardens' }),
       ]);
-    });
-  });
+    }
+  }
 
-  describe('searchPlaces', () => {
-    it('should search places', async () => {
-      mocks.search.searchPlaces.mockResolvedValue([
-        {
-          id: 42,
-          name: 'my place',
-          latitude: 420,
-          longitude: 69,
-          admin1Code: null,
-          admin1Name: null,
-          admin2Code: null,
-          admin2Name: null,
-          alternateNames: null,
-          countryCode: 'US',
-          modificationDate: new Date(),
-        },
-      ]);
-
-      await expect(sut.searchPlaces(AuthFactory.create(), { name: 'place' })).resolves.toEqual([
-        { name: 'my place', latitude: 420, longitude: 69, admin1name: undefined, admin2name: undefined },
-      ]);
-      expect(mocks.search.searchPlaces).toHaveBeenCalledWith('place');
-    });
+  describe('place search', suiteBlock_5);
+  function suiteBlock_5() {
+    it('maps matching places returned by the repository', specCase_6);
+    async function specCase_6() {
+      const placeRow = {
+        admin1Code: null,
+        admin1Name: null,
+        admin2Code: null,
+        admin2Name: null,
+        alternateNames: null,
+        countryCode: 'US',
+        id: 42,
+        latitude: 420,
+        longitude: 69,
+        modificationDate: new Date(),
+        name: 'my place',
+      };
+      deps.search.searchPlaces.mockResolvedValue([placeRow]);
+      const found = await service.searchPlaces(AuthFactory.create(), { name: 'place' });
+      const expectedPlaces = [
+        { admin1name: undefined, admin2name: undefined, latitude: 420, longitude: 69, name: 'my place' },
+      ];
+      expect(found).toEqual(expectedPlaces);
+      expect(deps.search.searchPlaces).toHaveBeenCalledWith('place');
+    }
 
     it('adds the place’s names in the account’s language (FL-987)', async () => {
       const auth = AuthFactory.create();
@@ -163,35 +176,28 @@ describe(SearchService.name, () => {
       mocks.user.getMetadata.mockRejectedValue(new Error('database is away'));
       await expect(sut.searchPlaces(AuthFactory.create(), { name: 'place' })).resolves.toEqual([]);
     });
-  });
+  }
 
-  describe('getExploreData', () => {
-    it('should get recent assets and assets by city and tag', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.from()
-        .exif({ latitude: 42, longitude: 69, city: 'city', state: 'state', country: 'country' })
-        .build();
-      mocks.asset.getAssetIdByCity.mockResolvedValue({
-        fieldName: 'exifInfo.city',
-        items: [{ value: 'city', data: asset.id }],
-      });
-      mocks.asset.getRecentlyCreatedAssetIds.mockResolvedValue({
-        fieldName: 'createdAt',
-        items: [{ value: asset.createdAt, data: asset.id }],
-      });
-      mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
-      const expectedResponse = [
-        { fieldName: 'exifInfo.city', items: [{ value: 'city', data: mapAsset(getForAsset(asset)) }] },
-        {
-          fieldName: 'createdAt',
-          items: [{ value: asset.createdAt.toISOString(), data: mapAsset(getForAsset(asset)) }],
-        },
-      ];
+  describe('explore page groupings', suiteBlock_7);
+  function suiteBlock_7() {
+    it('returns city and recently created asset sections', specCase_8);
+    async function specCase_8() {
+      const caller = AuthFactory.create();
+      const geoExif = { city: 'city', country: 'country', latitude: 42, longitude: 69, state: 'state' };
+      const item = AssetFactory.from().exif(geoExif).build();
+      const cityGroup = { fieldName: 'exifInfo.city', items: [{ value: 'city', data: item.id }] };
+      const recentGroup = { fieldName: 'createdAt', items: [{ value: item.createdAt, data: item.id }] };
+      deps.asset.getAssetIdByCity.mockResolvedValue(cityGroup);
+      deps.asset.getRecentlyCreatedAssetIds.mockResolvedValue(recentGroup);
+      deps.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([item as never]);
 
-      const result = await sut.getExploreData(auth);
-
-      expect(result).toEqual(expectedResponse);
-    });
+      const mapped = mapAsset(getForAsset(item));
+      const explore = await service.getExploreData(caller);
+      expect(explore).toEqual([
+        { fieldName: 'exifInfo.city', items: [{ value: 'city', data: mapped }] },
+        { fieldName: 'createdAt', items: [{ value: item.createdAt.toISOString(), data: mapped }] },
+      ]);
+    }
 
     it('should exclude NSFW assets when privacy hiding is active', async () => {
       const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
@@ -213,19 +219,20 @@ describe(SearchService.name, () => {
         excludeNsfw: true,
       });
     });
-  });
-
-  describe('getSearchSuggestions', () => {
-    it('should return search suggestions for country', async () => {
-      mocks.search.getCountries.mockResolvedValue(['USA']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: false, type: SearchSuggestionType.COUNTRY }),
-      ).resolves.toEqual(['USA']);
-      expect(mocks.search.getCountries).toHaveBeenCalledWith([authStub.user1.user.id], {});
-    });
-
+  }
+  describe('search filter suggestions', suiteBlock_9);
+  function suiteBlock_9() {
+    it('lists country suggestions without null sentinel when includeNull is false', specCase_10);
+    async function specCase_10() {
+      deps.search.getCountries.mockResolvedValue(['USA']);
+      deps.partner.getAll.mockResolvedValue([]);
+      const suggestions = await service.getSearchSuggestions(authStub.user1, {
+        includeNull: false,
+        type: SearchSuggestionType.COUNTRY,
+      });
+      expect(suggestions).toEqual(['USA']);
+      expect(deps.search.getCountries).toHaveBeenCalledWith([authStub.user1.user.id], {});
+    }
     it("suggests only from the viewer's own library, never a partner's (FL-326)", async () => {
       const me = authStub.user1.user.id;
       const sharing = PartnerFactory.create({ sharedWithId: me });
@@ -252,117 +259,56 @@ describe(SearchService.name, () => {
       expect(mocks.search.getCountries).toHaveBeenCalledWith([auth.user.id], { excludeNsfw: true });
     });
 
-    it('should return search suggestions for country (including null)', async () => {
-      mocks.search.getCountries.mockResolvedValue(['USA']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: true, type: SearchSuggestionType.COUNTRY }),
-      ).resolves.toEqual(['USA', null]);
-      expect(mocks.search.getCountries).toHaveBeenCalledWith([authStub.user1.user.id], {});
+    it.each([
+      { type: SearchSuggestionType.COUNTRY, repoMethod: 'getCountries' as const, value: 'USA', includeNull: true },
+      { type: SearchSuggestionType.STATE, repoMethod: 'getStates' as const, value: 'California', includeNull: false },
+      { type: SearchSuggestionType.STATE, repoMethod: 'getStates' as const, value: 'California', includeNull: true },
+      { type: SearchSuggestionType.CITY, repoMethod: 'getCities' as const, value: 'Denver', includeNull: false },
+      { type: SearchSuggestionType.CITY, repoMethod: 'getCities' as const, value: 'Denver', includeNull: true },
+      {
+        type: SearchSuggestionType.CAMERA_MAKE,
+        repoMethod: 'getCameraMakes' as const,
+        value: 'Nikon',
+        includeNull: false,
+      },
+      {
+        type: SearchSuggestionType.CAMERA_MAKE,
+        repoMethod: 'getCameraMakes' as const,
+        value: 'Nikon',
+        includeNull: true,
+      },
+      {
+        type: SearchSuggestionType.CAMERA_MODEL,
+        repoMethod: 'getCameraModels' as const,
+        value: 'Fujifilm X100VI',
+        includeNull: false,
+      },
+      {
+        type: SearchSuggestionType.CAMERA_MODEL,
+        repoMethod: 'getCameraModels' as const,
+        value: 'Fujifilm X100VI',
+        includeNull: true,
+      },
+      {
+        type: SearchSuggestionType.CAMERA_LENS_MODEL,
+        repoMethod: 'getCameraLensModels' as const,
+        value: '10-24mm',
+        includeNull: false,
+      },
+      {
+        type: SearchSuggestionType.CAMERA_LENS_MODEL,
+        repoMethod: 'getCameraLensModels' as const,
+        value: '10-24mm',
+        includeNull: true,
+      },
+    ])('resolves $type suggestions (includeNull=$includeNull)', async ({ type, repoMethod, value, includeNull }) => {
+      deps.search[repoMethod].mockResolvedValue([value]);
+      deps.partner.getAll.mockResolvedValue([]);
+      const suggestions = await service.getSearchSuggestions(authStub.user1, { includeNull, type });
+      expect(suggestions).toEqual(includeNull ? [value, null] : [value]);
+      expect(deps.search[repoMethod]).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
     });
-
-    it('should return search suggestions for state', async () => {
-      mocks.search.getStates.mockResolvedValue(['California']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: false, type: SearchSuggestionType.STATE }),
-      ).resolves.toEqual(['California']);
-      expect(mocks.search.getStates).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for state (including null)', async () => {
-      mocks.search.getStates.mockResolvedValue(['California']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: true, type: SearchSuggestionType.STATE }),
-      ).resolves.toEqual(['California', null]);
-      expect(mocks.search.getStates).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for city', async () => {
-      mocks.search.getCities.mockResolvedValue(['Denver']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: false, type: SearchSuggestionType.CITY }),
-      ).resolves.toEqual(['Denver']);
-      expect(mocks.search.getCities).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for city (including null)', async () => {
-      mocks.search.getCities.mockResolvedValue(['Denver']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: true, type: SearchSuggestionType.CITY }),
-      ).resolves.toEqual(['Denver', null]);
-      expect(mocks.search.getCities).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for camera make', async () => {
-      mocks.search.getCameraMakes.mockResolvedValue(['Nikon']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: false, type: SearchSuggestionType.CAMERA_MAKE }),
-      ).resolves.toEqual(['Nikon']);
-      expect(mocks.search.getCameraMakes).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for camera make (including null)', async () => {
-      mocks.search.getCameraMakes.mockResolvedValue(['Nikon']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: true, type: SearchSuggestionType.CAMERA_MAKE }),
-      ).resolves.toEqual(['Nikon', null]);
-      expect(mocks.search.getCameraMakes).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for camera model', async () => {
-      mocks.search.getCameraModels.mockResolvedValue(['Fujifilm X100VI']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: false, type: SearchSuggestionType.CAMERA_MODEL }),
-      ).resolves.toEqual(['Fujifilm X100VI']);
-      expect(mocks.search.getCameraModels).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for camera model (including null)', async () => {
-      mocks.search.getCameraModels.mockResolvedValue(['Fujifilm X100VI']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: true, type: SearchSuggestionType.CAMERA_MODEL }),
-      ).resolves.toEqual(['Fujifilm X100VI', null]);
-      expect(mocks.search.getCameraModels).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for camera lens model', async () => {
-      mocks.search.getCameraLensModels.mockResolvedValue(['10-24mm']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: false, type: SearchSuggestionType.CAMERA_LENS_MODEL }),
-      ).resolves.toEqual(['10-24mm']);
-      expect(mocks.search.getCameraLensModels).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-
-    it('should return search suggestions for camera lens model (including null)', async () => {
-      mocks.search.getCameraLensModels.mockResolvedValue(['10-24mm']);
-      mocks.partner.getAll.mockResolvedValue([]);
-
-      await expect(
-        sut.getSearchSuggestions(authStub.user1, { includeNull: true, type: SearchSuggestionType.CAMERA_LENS_MODEL }),
-      ).resolves.toEqual(['10-24mm', null]);
-      expect(mocks.search.getCameraLensModels).toHaveBeenCalledWith([authStub.user1.user.id], expect.anything());
-    });
-  });
-
+  }
   describe('archived photos in search (ACCOUNT-P3)', () => {
     it('keeps the default visibility whatever "Show archived photos in search" says: the search screens send it', async () => {
       mocks.user.getMetadata.mockResolvedValue([
@@ -559,7 +505,8 @@ describe(SearchService.name, () => {
     });
   });
 
-  describe('searchSmart', () => {
+  describe('smart semantic search', suiteBlock_11);
+  function suiteBlock_11() {
     it('rejects a comparison if index admission happens during the search query', async () => {
       let changed = false;
       mocks.machineLearning.captureClipRead.mockResolvedValue({
@@ -576,31 +523,23 @@ describe(SearchService.name, () => {
       );
     });
 
-    beforeEach(() => {
-      mocks.search.searchSmart.mockResolvedValue({ hasNextPage: false, items: [] });
-      mocks.machineLearning.encodeText.mockResolvedValue('[1, 2, 3]');
-    });
-
-    it('should raise a BadRequestException if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: { enabled: false },
-      });
-
-      await expect(sut.searchSmart(authStub.user1, { query: 'test' })).rejects.toThrowError(
-        new BadRequestException('Smart search is not enabled'),
-      );
-    });
-
-    it('should raise a BadRequestException if smart search is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: { clip: { enabled: false } },
-      });
-
-      await expect(sut.searchSmart(authStub.user1, { query: 'test' })).rejects.toThrowError(
-        new BadRequestException('Smart search is not enabled'),
-      );
-    });
-
+    const initSmartDefaults = () => {
+      deps.search.searchSmart.mockResolvedValue({ hasNextPage: false, items: [] });
+      deps.machineLearning.encodeText.mockResolvedValue('[1, 2, 3]');
+    };
+    beforeEach(initSmartDefaults);
+    const disabledSmartCases = [
+      { label: 'machine learning is turned off', config: { machineLearning: { enabled: false } } },
+      { label: 'CLIP smart search is turned off', config: { machineLearning: { clip: { enabled: false } } } },
+    ];
+    for (const { label, config } of disabledSmartCases) {
+      it(`rejects smart search with BadRequestException when ${label}`, runDisabledSmartCase);
+      async function runDisabledSmartCase() {
+        deps.systemMetadata.get.mockResolvedValue(config);
+        const attempt = service.searchSmart(authStub.user1, { query: 'test' });
+        await expect(attempt).rejects.toThrow(new BadRequestException('Smart search is not enabled'));
+      }
+    }
     describe('close matches (FL-1393)', () => {
       const ranked = (...distances: number[]) => ({
         hasNextPage: false,
@@ -896,27 +835,25 @@ describe(SearchService.name, () => {
       });
     });
 
-    it('should work', async () => {
-      await sut.searchSmart(authStub.user1, { query: 'test' });
-
-      expect(mocks.machineLearning.encodeText).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        'test',
-        expect.objectContaining({ modelName: expect.any(String) }),
-      );
-      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
-        { page: 1, size: 100 },
-        {
-          query: 'test',
-          embedding: '[1, 2, 3]',
-          userIds: [authStub.user1.user.id],
-          viewingUserId: authStub.user1.user.id,
-          visibility: 'not-locked',
-          hideLockedMotion: true,
-        },
-      );
-    });
-
+    it('encodes the query text and executes vector search with default pagination', specCase_12);
+    async function specCase_12() {
+      const uid = authStub.user1.user.id;
+      const phrase = 'sunset beach';
+      await service.searchSmart(authStub.user1, { query: phrase });
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedClip = expect.objectContaining({ modelName: expect.any(String) });
+      expect(deps.machineLearning.encodeText).toHaveBeenCalledWith(expectedDest, phrase, expectedClip);
+      const expectedPaging = { page: 1, size: 100 };
+      const expectedQuery = {
+        embedding: '[1, 2, 3]',
+        hideLockedMotion: true,
+        query: phrase,
+        userIds: [uid],
+        viewingUserId: uid,
+        visibility: 'not-locked',
+      };
+      expect(deps.search.searchSmart).toHaveBeenCalledWith(expectedPaging, expectedQuery);
+    }
     it('should exclude NSFW assets when privacy hiding is active', async () => {
       const auth = { ...authStub.user1, hideNsfwAssets: true };
 
@@ -936,44 +873,38 @@ describe(SearchService.name, () => {
       );
     });
 
-    it('should consider page and size parameters', async () => {
-      await sut.searchSmart(authStub.user1, { query: 'test', page: 2, size: 50 });
-
-      expect(mocks.machineLearning.encodeText).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        'test',
-        expect.objectContaining({ modelName: expect.any(String) }),
-      );
-      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
-        { page: 2, size: 50 },
-        expect.objectContaining({ query: 'test', embedding: '[1, 2, 3]', userIds: [authStub.user1.user.id] }),
-      );
-    });
-
-    it('should use clip model specified in config', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: { clip: { modelName: 'ViT-B-16-SigLIP__webli' } },
-      });
-
-      await sut.searchSmart(authStub.user1, { query: 'test' });
-
-      expect(mocks.machineLearning.encodeText).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        'test',
-        expect.objectContaining({ modelName: 'ViT-B-16-SigLIP__webli' }),
-      );
-    });
-
-    it('should use language specified in request', async () => {
-      await sut.searchSmart(authStub.user1, { query: 'test', language: 'de' });
-
-      expect(mocks.machineLearning.encodeText).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        'test',
-        expect.objectContaining({ language: 'de' }),
-      );
-    });
-  });
+    it('forwards custom page and size pagination parameters', specCase_13);
+    async function specCase_13() {
+      const uid = authStub.user1.user.id;
+      const phrase = 'mountain hike';
+      const paging = { page: 2, size: 50 };
+      await service.searchSmart(authStub.user1, { query: phrase, ...paging });
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedClip = expect.objectContaining({ modelName: expect.any(String) });
+      expect(deps.machineLearning.encodeText).toHaveBeenCalledWith(expectedDest, phrase, expectedClip);
+      const expectedFilter = expect.objectContaining({ embedding: '[1, 2, 3]', query: phrase, userIds: [uid] });
+      expect(deps.search.searchSmart).toHaveBeenCalledWith(paging, expectedFilter);
+    }
+    it('passes the configured CLIP model name to text encoding', specCase_14);
+    async function specCase_14() {
+      const siglipModel = 'ViT-B-16-SigLIP__webli';
+      const phrase = 'city skyline';
+      deps.systemMetadata.get.mockResolvedValue({ machineLearning: { clip: { modelName: siglipModel } } });
+      await service.searchSmart(authStub.user1, { query: phrase });
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedModel = expect.objectContaining({ modelName: siglipModel });
+      expect(deps.machineLearning.encodeText).toHaveBeenCalledWith(expectedDest, phrase, expectedModel);
+    }
+    it('passes the requested language hint to text encoding', specCase_15);
+    async function specCase_15() {
+      const localeHint = 'de';
+      const phrase = 'wald';
+      await service.searchSmart(authStub.user1, { query: phrase, language: localeHint });
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedLang = expect.objectContaining({ language: localeHint });
+      expect(deps.machineLearning.encodeText).toHaveBeenCalledWith(expectedDest, phrase, expectedLang);
+    }
+  }
 
   describe('Locked media in the flat (legacy) searches', () => {
     const partnerSetup = () => {
@@ -1773,4 +1704,4 @@ describe(SearchService.name, () => {
       expect(() => sut.getLandmarkIcon('Q1')).toThrow(NotFoundException);
     });
   });
-});
+}

@@ -1,38 +1,54 @@
-A command-line interface for the self-hosted Frameleaf photo library.
+# @frameleaf/cli
 
-See the [CLI documentation](https://help.frameleaf.app/features/command-line-interface).
+Command-line interface for uploading, inspecting, migrating, and recovering libraries on a self-hosted Frameleaf server.
 
-# For developers
+Full user documentation is available in the [Frameleaf CLI guide](https://help.frameleaf.app/features/command-line-interface).
 
-Before building the CLI, you must build the server and the open-api client. You can use the following command:
+## Development
 
-    $ mise //:open-api
+Ensure the OpenAPI specification and `@frameleaf/sdk` workspace package are built before compiling the CLI:
 
-## Run from build
+```sh
+mise //:open-api
+```
 
-Go to the cli folder and build it:
+### Build and run locally
 
-    $ pnpm install
-    $ pnpm run build
-    $ node dist/index.js
+From `packages/cli`:
 
-## Run and Debug from source (VSCode)
+```sh
+pnpm install
+pnpm run build
+node dist/index.js --help
+```
 
-With VS Code you can run and debug the CLI. Go to the launch.json file, find the CLI config and change this with the command you need to debug
+### Install locally from source
 
-`"args": ["upload", "--help"],`
+```sh
+pnpm run build
+pnpm install -g .
+```
 
-replace that for the command of your choice.
+### Debugging in VS Code
 
-## Install from build
+Update the `args` array of the CLI launch configuration in `.vscode/launch.json` with the subcommand and flags you want to inspect, for example:
 
-You can also build and install the CLI using
-
-    $ pnpm run build
-    $ pnpm install -g .
+```json
+"args": ["upload", "--help"]
+```
 
 ## Recovering encrypted Locked files
 
-`frameleaf locked decrypt --library /path/to/library --to /path/to/recovered [--user <name or ID>] [--all]` decrypts encrypted Locked files from a copy of the library. It runs offline and needs no login. It asks for your PIN, passphrase or recovery key without showing it. Exit code 0 means every file decrypted, 1 means some files were damaged and skipped, and 2 means a wrong secret, no key file or bad arguments.
+```sh
+frameleaf locked decrypt --library /path/to/library --to /path/to/recovered [--user <name or ID>] [--all]
+```
 
-A PIN set on a server that has the Locked pepper (every server since key file format 2) only opens the key file together with that pepper, so a copy of the library alone is not enough to try PINs offline once the pepper lives elsewhere. The server keeps it in its identity folder (`FRAMELEAF_IDENTITY_DIR`, by default `<media>/frameleaf/identity`) as `locked-pin-pepper.key`; keep that folder off the media volume and in your private backups. A library copy that still carries `frameleaf/identity/locked-pin-pepper.key` is read on its own. Otherwise pass it with `--pepper-file /path/to/locked-pin-pepper.key`, or put the file's contents in the `FRAMELEAF_LOCKED_PEPPER` environment variable. The recovery key and a passphrase never need it.
+This command decrypts Locked files offline from a copy of your library without requiring a server connection or login. It prompts for your PIN, passphrase, or recovery key without echoing input.
+
+Exit codes:
+
+- `0`: every file decrypted successfully
+- `1`: one or more files were damaged and skipped
+- `2`: wrong secret, missing key file, or invalid arguments
+
+A PIN configured on a server with a Locked pepper (key file format 2 and later) requires both the key file and the server pepper stored in `FRAMELEAF_IDENTITY_DIR` (by default `<media>/frameleaf/identity/locked-pin-pepper.key`). If the library copy includes `frameleaf/identity/locked-pin-pepper.key`, the CLI reads it automatically; otherwise supply `--pepper-file /path/to/locked-pin-pepper.key` or set the `FRAMELEAF_LOCKED_PEPPER` environment variable. Passphrases and recovery keys do not require the pepper.

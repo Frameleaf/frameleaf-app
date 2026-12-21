@@ -2,98 +2,94 @@
   import LibraryEmptyState from '$lib/components/frameleaf/LibraryEmptyState.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
   import SharedFavorites from '$lib/components/frameleaf/SharedFavorites.svelte';
-  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import { brandedArchiveName } from '$lib/frameleaf/archive-name';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-  import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
+  import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { navigate } from '$lib/utils/navigation';
   import { getSharedFavorites, type SharedFavoritesResponseDto } from '@frameleaf/sdk';
   import { mdiHeartOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
-  import type { PageData } from './$types';
+  import type { PageData as FavoritesPageData } from './$types';
 
-  /**
-   * Favorites (FL-33 cleanup): the Frameleaf library bound to the favourites scope.
-   *
-   * The legacy timeline and its select bar are gone. The Frameleaf selection bar carries the whole
-   * bulk set, so the actions this page used to list one by one — unfavorite, share link, select
-   * all, add to album, download, change date, description and location, archive, lock,
-   * tag, move to the Locked folder and delete — are the same actions the bar offers everywhere.
-   *
-   * An empty Favorites says how items get here, so "nothing yet" is not mistaken for "nothing
-   * matches" (the prototype's `.tl-empty` had one sentence for every view).
-   *
-   * FL-786: the timeline holds the person's own favourites ("Yours"). Their hearts on items someone
-   * else owns in a shared space or album follow below it, grouped by where they are ("Shared with
-   * you"), and only they see those hearts.
-   */
-  interface Props {
-    data: PageData;
-  }
+  const { data }: { data: FavoritesPageData } = $props();
 
-  let { data }: Props = $props();
+  let timeline = $state<TimelineManager>() as TimelineManager;
+  let hideViewer = $state(false);
+  let sharedResult = $state<SharedFavoritesResponseDto | undefined>(undefined);
+  let sharedLoadError = $state(false);
+  let reloadCounter = $state(0);
 
-  let timelineManager = $state<TimelineManager>() as TimelineManager;
-  let viewerInvisible = $state(false);
-  let shared = $state<SharedFavoritesResponseDto>();
-  let sharedFailed = $state(false);
-  let attempt = $state(0);
-  // unknown while the hearts on shared items load or when they did not load (the section says so)
-  const sharedTotal = $derived(shared?.total);
-  const options = { isFavorite: true, withStacked: true, withSharedFavorites: false };
-  const mine = $derived(timelineManager?.isInitialized ? timelineManager.assetCount : undefined);
+  const queryOptions = { isFavorite: true, withStacked: true, withSharedFavorites: false };
+  const sharedCount = $derived(sharedResult?.total);
+  const personalCount = $derived(timeline?.isInitialized ? timeline.assetCount : undefined);
+  const showSplitSummary = $derived(
+    personalCount !== undefined && sharedCount !== undefined && personalCount + sharedCount > 0,
+  );
 
   $effect(() => {
-    void attempt;
-    let active = true;
-    sharedFailed = false;
-    shared = undefined;
+    void reloadCounter;
+    let mounted = true;
+    sharedLoadError = false;
+    sharedResult = undefined;
+
     void (async () => {
       try {
-        const answer = await getSharedFavorites();
-        if (active) {
-          shared = answer;
+        const response = await getSharedFavorites();
+        if (mounted) {
+          sharedResult = response;
         }
       } catch {
-        if (active) {
-          sharedFailed = true;
+        if (mounted) {
+          sharedLoadError = true;
         }
       }
     })();
+
     return () => {
-      active = false;
+      mounted = false;
     };
   });
+
+  function openAssetInViewer(item: { id: string }): void {
+    void navigate({ targetRoute: 'current', assetId: item.id });
+  }
+
+  function retrySharedFavorites(): void {
+    reloadCounter += 1;
+  }
 </script>
 
-<UserPageLayout scrollbar={false}>
+<PageShell scrollbar={false}>
   <LibraryView
-    bind:timelineManager
+    bind:timelineManager={timeline}
     title={data.meta.title}
-    {options}
+    options={queryOptions}
     destination={{ kind: 'favorites' }}
     downloadFileName={brandedArchiveName($t('frameleaf_archive_name_favorites'))}
     enableRouting
     selectAll="loaded"
-    onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
+    onOpen={openAssetInViewer}
   >
     {#snippet subheader()}
-      {#if mine !== undefined && sharedTotal !== undefined && mine + sharedTotal > 0}
-        <p class="fl-favorites-counts" data-testid="favorites-counts">
+      {#if showSplitSummary && personalCount !== undefined && sharedCount !== undefined}
+        <p class="favorites-summary" data-testid="favorites-counts">
           {$t('frameleaf_favorites_counts', {
-            values: { mine: formatCount(mine, $locale), shared: formatCount(sharedTotal, $locale) },
+            values: {
+              mine: formatCount(personalCount, $locale),
+              shared: formatCount(sharedCount, $locale),
+            },
           })}
         </p>
       {/if}
     {/snippet}
 
     {#snippet empty()}
-      <!-- With hearts on shared items below, an empty "Yours" needs no empty page of its own. While they load, wait. -->
-      {#if sharedTotal === 0}
+      {#if sharedCount === 0}
         <LibraryEmptyState
           icon={mdiHeartOutline}
           title={$t('frameleaf_favorites_empty_title')}
@@ -103,28 +99,29 @@
     {/snippet}
 
     {#snippet footer()}
-      <div class="fl-favorites-shared">
-        <SharedFavorites {shared} failed={sharedFailed} onRetry={() => attempt++} />
+      <div class="favorites-shared-band">
+        <SharedFavorites shared={sharedResult} failed={sharedLoadError} onRetry={retrySharedFavorites} />
       </div>
     {/snippet}
 
     {#snippet viewer()}
       <Portal target="body">
         {#if assetViewerManager.isViewing}
-          <TimelineAssetViewer bind:invisible={viewerInvisible} {timelineManager} withStacked />
+          <TimelineAssetViewer bind:invisible={hideViewer} timelineManager={timeline} withStacked />
         {/if}
       </Portal>
     {/snippet}
   </LibraryView>
-</UserPageLayout>
+</PageShell>
 
 <style>
-  .fl-favorites-counts {
+  .favorites-summary {
     margin: 0;
     color: var(--fl-muted);
     font: var(--fl-type-callout);
   }
-  .fl-favorites-shared {
+
+  .favorites-shared-band {
     padding-inline: var(--fl-library-gutter-start, 0) var(--fl-library-gutter-end, 0);
   }
 </style>

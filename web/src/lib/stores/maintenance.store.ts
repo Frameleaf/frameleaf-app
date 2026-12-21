@@ -1,7 +1,12 @@
-import { type MaintenanceAuthDto, type MaintenanceStatusResponseDto } from '@frameleaf/sdk';
-import { writable } from 'svelte/store';
+import type { MaintenanceAuthDto, MaintenanceStatusResponseDto } from '@frameleaf/sdk';
+import { writable, type Writable } from 'svelte/store';
 
-export const maintenanceStore = {
+export interface MaintenanceStore {
+  auth: Writable<MaintenanceAuthDto>;
+  status: Writable<MaintenanceStatusResponseDto | undefined>;
+}
+
+export const maintenanceStore: MaintenanceStore = {
   auth: writable<MaintenanceAuthDto>(),
-  status: writable<MaintenanceStatusResponseDto | undefined>(),
+  status: writable<MaintenanceStatusResponseDto | undefined>(undefined),
 };

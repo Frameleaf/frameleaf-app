@@ -1,37 +1,14 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
-import { WorkflowType } from 'src/enum.js';
-import { isMethodCompatible } from 'src/utils/workflow.js';
+import { expect, suite, test } from 'vitest';
+import { WorkflowType as WfType } from 'src/enum.js';
+import { isMethodCompatible as checkCompatibility } from 'src/utils/workflow.js';
 
-const tests: Array<{ trigger: WorkflowTrigger; types: WorkflowType[]; expected: boolean }> = [
-  {
-    trigger: WorkflowTrigger.AssetCreate,
-    types: [WorkflowType.AssetV1],
-    expected: true,
-  },
-  // {
-  //   trigger: WorkflowTrigger.AssetCreate,
-  //   types: [WorkflowType.AssetPersonV1],
-  //   expected: true,
-  // },
-  // {
-  //   trigger: WorkflowTrigger.PersonRecognized,
-  //   types: [WorkflowType.AssetPersonV1],
-  //   expected: true,
-  // },
-  // {
-  //   trigger: WorkflowTrigger.PersonRecognized,
-  //   types: [WorkflowType.AssetV1],
-  //   expected: false,
-  // },
-  // {
-  //   trigger: WorkflowTrigger.PersonRecognized,
-  //   types: [WorkflowType.AssetV1, WorkflowType.AssetPersonV1],
-  //   expected: true,
-  // },
-];
-
-describe(isMethodCompatible.name, () => {
-  it.each(tests)('should return $expected for trigger $trigger with types $types', ({ trigger, types, expected }) => {
-    expect(isMethodCompatible({ types }, trigger)).toBe(expected);
-  });
+suite('isMethodCompatible', () => {
+  const compatibilityMatrix: Array<{ trigger: WorkflowTrigger; types: WfType[]; compatible: boolean }> = [
+    { trigger: WorkflowTrigger.AssetCreate, types: [WfType.AssetV1], compatible: true },
+  ];
+  test.each(compatibilityMatrix)(
+    'evaluates trigger $trigger against types $types as $compatible',
+    ({ trigger, types, compatible }) => expect(checkCompatibility({ types }, trigger)).toBe(compatible),
+  );
 });

@@ -72,7 +72,7 @@ async def test_frameleaf_gets_a_signed_workflow(hass: HomeAssistant, aioclient_m
     body = created[2]
     assert body["trigger"] == "CloudBackupFailed"
     [step] = body["steps"]
-    assert step["method"] == "immich-plugin-core#webhook"
+    assert step["method"] == "frameleaf-plugin-core#webhook"
     assert step["config"]["url"] == f"https://home.example.com/api/webhook/{entry.data[CONF_WEBHOOK_ID]}"
     assert step["config"]["secret"] == entry.data[CONF_WEBHOOK_SECRET]
     assert entry.data[CONF_WORKFLOW_IDS] == ["workflow-1"]

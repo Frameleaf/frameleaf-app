@@ -3,46 +3,53 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 import { installMessageListener } from './messaging';
-import { handleFetch as handleAssetFetch } from './request';
+import { handleFetch as fetchAssetMedia } from './request';
 
-// FL-1788: person thumbnails too, so a cached face is reauthorized after a Lock like any other thumbnail
-const ASSET_REQUEST_REGEX = /^\/api\/(assets\/[a-f0-9-]+\/(original|thumbnail)|people\/[a-f0-9-]+\/thumbnail)/;
+// FL-1788: include person thumbnails alongside asset originals/thumbnails for consistent access revalidation.
+const MEDIA_ROUTE_RE = /^\/api\/(assets\/[a-f0-9-]+\/(original|thumbnail)|people\/[a-f0-9-]+\/thumbnail)/;
+const PASSTHROUGH_HEADERS = [
+  'range',
+  'if-range',
+  'if-match',
+  'if-none-match',
+  'if-modified-since',
+  'if-unmodified-since',
+] as const;
 
-const sw = globalThis as unknown as ServiceWorkerGlobalScope;
+const worker = globalThis as unknown as ServiceWorkerGlobalScope;
 
-/**
- * FL-962: the worker is registered at the base path the app is served under (`/photos/service-worker.js`),
- * so its own folder is that base; requests are matched without it.
- */
-const basePath = new URL('.', sw.location.href).pathname.replace(/\/$/, '');
-const scopedPath = (pathname: string) =>
-  basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
+// FL-962: strip the mount prefix derived from the worker script directory before matching API routes.
+const mountPrefix = new URL('.', worker.location.href).pathname.replace(/\/$/, '');
 
-const handleLifecycle = (event: ExtendableEvent) => {
-  event.waitUntil(event.type === 'install' ? sw.skipWaiting() : sw.clients.claim());
+const stripMountPrefix = (pathname: string): string =>
+  mountPrefix && pathname.startsWith(`${mountPrefix}/`) ? pathname.slice(mountPrefix.length) : pathname;
+
+const hasPassthroughHeader = (headers: Headers): boolean => PASSTHROUGH_HEADERS.some((header) => headers.has(header));
+
+const onLifecycleEvent = (event: ExtendableEvent): void => {
+  event.waitUntil(event.type === 'install' ? worker.skipWaiting() : worker.clients.claim());
 };
 
-const handleFetch = (event: FetchEvent): void => {
-  if (event.request.method !== 'GET') {
+const onFetchEvent = (event: FetchEvent): void => {
+  const { request } = event;
+  if (request.method !== 'GET') {
     return;
   }
 
-  const url = new URL(event.request.url);
-  if (url.origin !== sw.location.origin || !ASSET_REQUEST_REGEX.test(scopedPath(url.pathname))) {
+  const parsedUrl = new URL(request.url);
+  if (parsedUrl.origin !== worker.location.origin || !MEDIA_ROUTE_RE.test(stripMountPrefix(parsedUrl.pathname))) {
     return;
   }
-  // The browser owns byte ranges and preconditions; a URL alone cannot identify their responses.
-  if (
-    ['range', 'if-range', 'if-match', 'if-none-match', 'if-modified-since', 'if-unmodified-since'].some((name) =>
-      event.request.headers.has(name),
-    )
-  ) {
+
+  // Range and conditional requests depend on request headers and are left to the browser.
+  if (hasPassthroughHeader(request.headers)) {
     return;
   }
-  event.respondWith(handleAssetFetch(event.request));
+
+  event.respondWith(fetchAssetMedia(request));
 };
 
-sw.addEventListener('install', handleLifecycle, { passive: true });
-sw.addEventListener('activate', handleLifecycle, { passive: true });
-sw.addEventListener('fetch', handleFetch, { passive: true });
+worker.addEventListener('install', onLifecycleEvent, { passive: true });
+worker.addEventListener('activate', onLifecycleEvent, { passive: true });
+worker.addEventListener('fetch', onFetchEvent, { passive: true });
 installMessageListener();

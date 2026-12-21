@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { sql } from 'kysely';
+import { type Insertable, type Kysely, type Updateable, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
-import type { Insertable, Kysely, Updateable } from 'kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
@@ -13,14 +12,14 @@ import { asUuid } from 'src/utils/database.js';
 export class ApiKeyRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
-  create(dto: Insertable<ApiKeyTable>) {
-    return this.db.insertInto('api_key').values(dto).returning(columns.apiKey).executeTakeFirstOrThrow();
+  create(record: Insertable<ApiKeyTable>) {
+    return this.db.insertInto('api_key').values(record).returning(columns.apiKey).executeTakeFirstOrThrow();
   }
 
-  async update(userId: string, id: string, dto: Updateable<ApiKeyTable>) {
+  async update(userId: string, id: string, patch: Updateable<ApiKeyTable>) {
     return this.db
       .updateTable('api_key')
-      .set(dto)
+      .set(patch)
       .where('api_key.userId', '=', userId)
       .where('id', '=', asUuid(id))
       .returning(columns.apiKey)
@@ -44,9 +43,8 @@ export class ApiKeyRepository {
             .whereRef('user.id', '=', 'api_key.userId')
             .where('user.deletedAt', 'is', null)
             .where('user.importClaimPending', '=', false)
-            // FL-814: an account whose access ended is refused everywhere
-            .where((eb) =>
-              eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)]),
+            .where((inner) =>
+              inner.or([inner('user.accessEndsAt', 'is', null), inner('user.accessEndsAt', '>', sql<Date>`now()`)]),
             ),
         ).as('user'),
       ])
@@ -74,14 +72,18 @@ export class ApiKeyRepository {
       .execute();
   }
 
-  /** FL-655: the keys Save to Frameleaf received by signing in, and from which browser. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getSignedInClients(userId: string): Promise<Record<string, string>> {
-    const rows = await this.db
+    const entries = await this.db
       .selectFrom('browser_extension_access')
       .select(['apiKeyId', 'client'])
       .where('userId', '=', userId)
       .execute();
-    return Object.fromEntries(rows.map((row) => [row.apiKeyId, row.client]));
+
+    const clientsByKey: Record<string, string> = {};
+    for (const entry of entries) {
+      clientsByKey[entry.apiKeyId] = entry.client;
+    }
+    return clientsByKey;
   }
 }

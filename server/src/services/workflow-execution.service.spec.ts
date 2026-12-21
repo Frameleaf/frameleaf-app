@@ -239,7 +239,7 @@ describe(WorkflowExecutionService.name, () => {
     mocks.plugin.getForLoad.mockResolvedValue([
       {
         id: pluginId,
-        name: 'immich-plugin-core',
+        name: 'frameleaf-plugin-core',
         version: '2.0.1',
         wasmBytes: officialV3Wasm,
         methods: [
@@ -299,7 +299,7 @@ describe(WorkflowExecutionService.name, () => {
     mocks.plugin.getForLoad.mockResolvedValue([
       {
         id: newUuid(),
-        name: 'immich-plugin-core',
+        name: 'frameleaf-plugin-core',
         version: '2.0.1',
         wasmBytes: Buffer.from('preserved-official-v3.0.3-wasm'),
         methods: [{ name: 'assetAddToAlbums', hostFunctions: true }],
@@ -339,7 +339,7 @@ describe(WorkflowExecutionService.name, () => {
     mocks.plugin.getForLoad.mockResolvedValue([
       {
         id: newUuid(),
-        name: 'immich-plugin-core',
+        name: 'frameleaf-plugin-core',
         version: '2.0.1',
         wasmBytes: Buffer.from('wasm'),
         methods: [{ name: 'backUpToCloud', hostFunctions: true }],
@@ -376,7 +376,7 @@ describe(WorkflowExecutionService.name, () => {
     const method = (name: string, schema: Record<string, unknown> | null = null) => ({
       id: newUuid(),
       name,
-      pluginName: 'immich-plugin-core',
+      pluginName: 'frameleaf-plugin-core',
       types: [WorkflowType.AssetV1],
       schema,
     });
@@ -391,7 +391,7 @@ describe(WorkflowExecutionService.name, () => {
       config,
       order,
       pluginId: newUuid(),
-      pluginName: 'immich-plugin-core',
+      pluginName: 'frameleaf-plugin-core',
       pluginEnabled: true,
       methodName,
       types: [WorkflowType.AssetV1],
@@ -430,7 +430,7 @@ describe(WorkflowExecutionService.name, () => {
             definitionSteps ??
             steps.map((step) => ({
               id: step.id,
-              method: `immich-plugin-core#${step.methodName}`,
+              method: `frameleaf-plugin-core#${step.methodName}`,
               config: step.config,
               enabled: true,
             }))
@@ -522,7 +522,7 @@ describe(WorkflowExecutionService.name, () => {
                 steps: [
                   {
                     id: webhookId,
-                    method: 'immich-plugin-core#webhook',
+                    method: 'frameleaf-plugin-core#webhook',
                     config: { url: 'https://hooks.example.test' },
                     enabled: true,
                     extra: {},
@@ -550,7 +550,7 @@ describe(WorkflowExecutionService.name, () => {
                         steps: [
                           {
                             id: filterId,
-                            method: 'immich-plugin-core#assetTypeFilter',
+                            method: 'frameleaf-plugin-core#assetTypeFilter',
                             config: {},
                             enabled: true,
                             extra: {},
@@ -603,7 +603,7 @@ describe(WorkflowExecutionService.name, () => {
       const hook = { url: 'https://hooks.example.test' };
       const action = (id: string, methodName: string, config: Record<string, unknown> = hook) => ({
         id,
-        method: `immich-plugin-core#${methodName}`,
+        method: `frameleaf-plugin-core#${methodName}`,
         config,
         enabled: true,
         extra: {},
@@ -1563,7 +1563,7 @@ describe(WorkflowExecutionService.name, () => {
           { id: unknownId, method: 'third-party#onlyPortraits', config: { minimum: 3 }, enabled: true },
           {
             id: webhookId,
-            method: 'immich-plugin-core#webhook',
+            method: 'frameleaf-plugin-core#webhook',
             config: { url: 'https://hooks.example.test' },
             enabled: true,
           },
@@ -1588,10 +1588,10 @@ describe(WorkflowExecutionService.name, () => {
       setup({
         steps: [runnableStep(webhookId, 'webhook', 1, { url: 'https://hooks.example.test' })],
         definitionSteps: [
-          { id: filterId, method: 'immich-plugin-core#assetTypeFilter', config: {}, enabled: true },
+          { id: filterId, method: 'frameleaf-plugin-core#assetTypeFilter', config: {}, enabled: true },
           {
             id: webhookId,
-            method: 'immich-plugin-core#webhook',
+            method: 'frameleaf-plugin-core#webhook',
             config: { url: 'https://hooks.example.test' },
             enabled: true,
           },
@@ -1743,7 +1743,7 @@ describe(WorkflowExecutionService.name, () => {
       workflow.steps.unshift(runnableStep(insertedId, 'assetTypeFilter', 0, { allowedTypes: ['VIDEO'] }));
       workflow.definition.steps.unshift({
         id: insertedId,
-        method: 'immich-plugin-core#assetTypeFilter',
+        method: 'frameleaf-plugin-core#assetTypeFilter',
         config: { allowedTypes: ['VIDEO'] },
         enabled: true,
         extra: {},
@@ -1770,7 +1770,7 @@ describe(WorkflowExecutionService.name, () => {
       workflow.steps.unshift(runnableStep(insertedId, 'assetTypeFilter', 0, { allowedTypes: ['IMAGE'] }));
       workflow.definition.steps.unshift({
         id: insertedId,
-        method: 'immich-plugin-core#assetTypeFilter',
+        method: 'frameleaf-plugin-core#assetTypeFilter',
         config: { allowedTypes: ['IMAGE'] },
         enabled: true,
         extra: {},
@@ -2607,7 +2607,7 @@ describe('Frameleaf events (FL-819)', () => {
     config: { url: 'https://hooks.example.test/backup', secret: 'shh-secret' },
     order: 0,
     pluginId: newUuid(),
-    pluginName: 'immich-plugin-core',
+    pluginName: 'frameleaf-plugin-core',
     pluginEnabled: true,
     methodName: 'webhook',
     types: [WorkflowType.AssetV1, WorkflowType.EventV1],
@@ -2626,7 +2626,7 @@ describe('Frameleaf events (FL-819)', () => {
       trigger: WorkflowTrigger.CloudBackupFailed,
       extra: {},
       steps: [
-        { id: stepId, method: 'immich-plugin-core#webhook', config: webhookStep.config, enabled: true, extra: {} },
+        { id: stepId, method: 'frameleaf-plugin-core#webhook', config: webhookStep.config, enabled: true, extra: {} },
       ],
     },
   };
@@ -2647,7 +2647,7 @@ describe('Frameleaf events (FL-819)', () => {
       {
         id: newUuid(),
         name: 'webhook',
-        pluginName: 'immich-plugin-core',
+        pluginName: 'frameleaf-plugin-core',
         types: [WorkflowType.AssetV1, WorkflowType.EventV1],
         schema: null,
       },

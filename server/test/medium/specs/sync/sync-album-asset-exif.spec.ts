@@ -7,43 +7,47 @@ import { SyncTestContext } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB, wait } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const REQUEST_TYPES = [SyncRequestType.AlbumAssetExifsV1];
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
+let sharedDb: Kysely<DB>;
+
+const createExifHarness = async (database: Kysely<DB> = sharedDb) => {
+  const sync = new SyncTestContext(database);
+  const account = await sync.newSyncAuthUser();
+  return { ...account, sync };
 };
 
-const updateSyncAck = {
-  ack: expect.stringContaining(SyncEntityType.AlbumAssetExifUpdateV1),
+const ackFrameFor = (entityType: SyncEntityType) => ({
+  ack: expect.stringContaining(entityType),
   data: {},
   type: SyncEntityType.SyncAckV1,
-};
-
-const backfillSyncAck = {
-  ack: expect.stringContaining(SyncEntityType.AlbumAssetExifBackfillV1),
-  data: {},
-  type: SyncEntityType.SyncAckV1,
-};
-
-beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
 });
 
-describe(SyncRequestType.AlbumAssetExifsV1, () => {
-  it('should detect and sync the first album asset exif', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-    const { album } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-    await ctx.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+const completeFrame = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(response).toEqual([
-      updateSyncAck,
+const exifEventFrame = (type: SyncEntityType, partialData: Record<string, unknown>) => ({
+  ack: expect.any(String),
+  data: expect.objectContaining(partialData),
+  type,
+});
+
+beforeAll(async () => {
+  sharedDb = await getKyselyDB();
+});
+
+describe('AlbumAssetExifsV1 sync stream', () => {
+  it('emits full EXIF payload on initial shared album asset sync', async () => {
+    const { auth, sync } = await createExifHarness();
+    const { user: owner } = await sync.newUser();
+    const { asset } = await sync.newAsset({ ownerId: owner.id });
+    await sync.newExif({ assetId: asset.id, make: 'Canon' });
+    const { album } = await sync.newAlbum({ ownerId: owner.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+    await sync.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+
+    const frames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(frames).toEqual([
+      ackFrameFor(SyncEntityType.AlbumAssetExifUpdateV1),
       {
         ack: expect.any(String),
         data: {
@@ -76,299 +80,216 @@ describe(SyncRequestType.AlbumAssetExifsV1, () => {
         },
         type: SyncEntityType.AlbumAssetExifCreateV1,
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeFrame(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumAssetExifsV1]);
+    await sync.syncAckAll(auth, frames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should sync album asset exif for own user', async () => {
-    const { auth, ctx } = await setup();
-    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-    const { album } = await ctx.newAlbum({ ownerId: auth.user.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+  it('delivers album asset EXIF records for albums owned by the requesting user', async () => {
+    const { auth, sync } = await createExifHarness();
+    const { asset } = await sync.newAsset({ ownerId: auth.user.id });
+    await sync.newExif({ assetId: asset.id, make: 'Canon' });
+    const { album } = await sync.newAlbum({ ownerId: auth.user.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
 
-    await expect(ctx.syncStream(auth, [SyncRequestType.AssetExifsV1])).resolves.toEqual([
+    await expect(sync.syncStream(auth, [SyncRequestType.AssetExifsV1])).resolves.toEqual([
       expect.objectContaining({ type: SyncEntityType.AssetExifV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeFrame(),
     ]);
-    await expect(ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1])).resolves.toEqual([
+    await expect(sync.syncStream(auth, REQUEST_TYPES)).resolves.toEqual([
       expect.objectContaining({ type: SyncEntityType.SyncAckV1 }),
       expect.objectContaining({ type: SyncEntityType.AlbumAssetExifCreateV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeFrame(),
     ]);
   });
 
-  it('should not sync album asset exif for unrelated user', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { user: user3 } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user3.id });
-    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
-    const { album } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-    await ctx.newAlbumUser({ albumId: album.id, userId: user3.id, role: AlbumUserRole.Editor });
-    const { session } = await ctx.newSession({ userId: user3.id });
-    const authUser3 = factory.auth({ session, user: user3 });
+  it('omits album asset EXIF records when the requesting user has no album membership', async () => {
+    const { auth, sync } = await createExifHarness();
+    const { user: albumOwner } = await sync.newUser();
+    const { user: contributor } = await sync.newUser();
+    const { asset } = await sync.newAsset({ ownerId: contributor.id });
+    await sync.newExif({ assetId: asset.id, make: 'Canon' });
+    const { album } = await sync.newAlbum({ ownerId: albumOwner.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+    await sync.newAlbumUser({ albumId: album.id, userId: contributor.id, role: AlbumUserRole.Editor });
+    const { session: contributorSession } = await sync.newSession({ userId: contributor.id });
+    const contributorAuth = factory.auth({ session: contributorSession, user: contributor });
 
-    await expect(ctx.syncStream(authUser3, [SyncRequestType.AssetExifsV1])).resolves.toEqual([
+    await expect(sync.syncStream(contributorAuth, [SyncRequestType.AssetExifsV1])).resolves.toEqual([
       expect.objectContaining({ type: SyncEntityType.AssetExifV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeFrame(),
     ]);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumAssetExifsV1]);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should backfill album assets exif when a user shares an album with you', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { album: album1 } = await ctx.newAlbum({ ownerId: user2.id });
-    const { album: album2 } = await ctx.newAlbum({ ownerId: user2.id });
-    const { asset: asset1User2 } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newExif({ assetId: asset1User2.id, make: 'asset1User2' });
-    await ctx.newAlbumAsset({ albumId: album2.id, assetId: asset1User2.id });
-    await wait(2);
-    const { asset: asset2User2 } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newExif({ assetId: asset2User2.id, make: 'asset2User2' });
-    await ctx.newAlbumAsset({ albumId: album2.id, assetId: asset2User2.id });
-    await wait(2);
-    await ctx.newAlbumAsset({ albumId: album1.id, assetId: asset2User2.id });
-    await wait(2);
-    const { asset: asset3User2 } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album2.id, assetId: asset3User2.id });
-    await ctx.newExif({ assetId: asset3User2.id, make: 'asset3User2' });
-    await wait(2);
-    await ctx.newAlbumUser({ albumId: album1.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+  it('backfills pre-checkpoint EXIF entries and streams post-checkpoint entries after sharing another album', async () => {
+    const { auth, sync } = await createExifHarness();
+    const { user: peer } = await sync.newUser();
+    const { album: initialAlbum } = await sync.newAlbum({ ownerId: peer.id });
+    const { album: laterSharedAlbum } = await sync.newAlbum({ ownerId: peer.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(response).toEqual([
-      updateSyncAck,
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: asset2User2.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifCreateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    const { asset: earliestAsset } = await sync.newAsset({ ownerId: peer.id });
+    await sync.newExif({ assetId: earliestAsset.id, make: 'asset1User2' });
+    await sync.newAlbumAsset({ albumId: laterSharedAlbum.id, assetId: earliestAsset.id });
+    await wait(2);
+
+    const { asset: overlappingAsset } = await sync.newAsset({ ownerId: peer.id });
+    await sync.newExif({ assetId: overlappingAsset.id, make: 'asset2User2' });
+    await sync.newAlbumAsset({ albumId: laterSharedAlbum.id, assetId: overlappingAsset.id });
+    await wait(2);
+    await sync.newAlbumAsset({ albumId: initialAlbum.id, assetId: overlappingAsset.id });
+    await wait(2);
+
+    const { asset: newestAsset } = await sync.newAsset({ ownerId: peer.id });
+    await sync.newAlbumAsset({ albumId: laterSharedAlbum.id, assetId: newestAsset.id });
+    await sync.newExif({ assetId: newestAsset.id, make: 'asset3User2' });
+    await wait(2);
+
+    await sync.newAlbumUser({ albumId: initialAlbum.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+
+    const initialFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(initialFrames).toEqual([
+      ackFrameFor(SyncEntityType.AlbumAssetExifUpdateV1),
+      exifEventFrame(SyncEntityType.AlbumAssetExifCreateV1, { assetId: overlappingAsset.id }),
+      completeFrame(),
+    ]);
+    await sync.syncAckAll(auth, initialFrames);
+
+    await sync.newAlbumUser({ albumId: laterSharedAlbum.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+
+    const backfillFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(backfillFrames).toEqual([
+      exifEventFrame(SyncEntityType.AlbumAssetExifBackfillV1, { assetId: earliestAsset.id }),
+      exifEventFrame(SyncEntityType.AlbumAssetExifBackfillV1, { assetId: overlappingAsset.id }),
+      ackFrameFor(SyncEntityType.AlbumAssetExifBackfillV1),
+      ackFrameFor(SyncEntityType.AlbumAssetExifUpdateV1),
+      exifEventFrame(SyncEntityType.AlbumAssetExifCreateV1, { assetId: newestAsset.id }),
+      completeFrame(),
     ]);
 
-    // ack initial album asset exif sync
-    await ctx.syncAckAll(auth, response);
-
-    // create a second album
-    await ctx.newAlbumUser({ albumId: album2.id, userId: auth.user.id, role: AlbumUserRole.Editor });
-
-    // should backfill the album user
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(newResponse).toEqual([
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: asset1User2.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifBackfillV1,
-      },
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: asset2User2.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifBackfillV1,
-      },
-      backfillSyncAck,
-      updateSyncAck,
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: asset3User2.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifCreateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-
-    await ctx.syncAckAll(auth, newResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumAssetExifsV1]);
+    await sync.syncAckAll(auth, backfillFrames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should sync old asset exif when a user adds them to an album they share you', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset: firstAsset } = await ctx.newAsset({ ownerId: user2.id, originalFileName: 'firstAsset' });
-    await ctx.newExif({ assetId: firstAsset.id, make: 'firstAsset' });
-    const { asset: secondAsset } = await ctx.newAsset({ ownerId: user2.id, originalFileName: 'secondAsset' });
-    await ctx.newExif({ assetId: secondAsset.id, make: 'secondAsset' });
-    const { asset: album1Asset } = await ctx.newAsset({ ownerId: user2.id, originalFileName: 'album1Asset' });
-    await ctx.newExif({ assetId: album1Asset.id, make: 'album1Asset' });
-    const { album: album1 } = await ctx.newAlbum({ ownerId: user2.id });
-    const { album: album2 } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album2.id, assetId: firstAsset.id });
+  it('streams EXIF for a pre-existing asset added later to an already-shared album', async () => {
+    const { auth, sync } = await createExifHarness();
+    const { user: peer } = await sync.newUser();
+
+    const { asset: existingInSecond } = await sync.newAsset({ ownerId: peer.id, originalFileName: 'firstAsset' });
+    await sync.newExif({ assetId: existingInSecond.id, make: 'firstAsset' });
+
+    const { asset: addedLater } = await sync.newAsset({ ownerId: peer.id, originalFileName: 'secondAsset' });
+    await sync.newExif({ assetId: addedLater.id, make: 'secondAsset' });
+
+    const { asset: existingInFirst } = await sync.newAsset({ ownerId: peer.id, originalFileName: 'album1Asset' });
+    await sync.newExif({ assetId: existingInFirst.id, make: 'album1Asset' });
+
+    const { album: firstAlbum } = await sync.newAlbum({ ownerId: peer.id });
+    const { album: secondAlbum } = await sync.newAlbum({ ownerId: peer.id });
+
+    await sync.newAlbumAsset({ albumId: secondAlbum.id, assetId: existingInSecond.id });
     await wait(2);
-    await ctx.newAlbumAsset({ albumId: album1.id, assetId: album1Asset.id });
-    await ctx.newAlbumUser({ albumId: album1.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+    await sync.newAlbumAsset({ albumId: firstAlbum.id, assetId: existingInFirst.id });
+    await sync.newAlbumUser({ albumId: firstAlbum.id, userId: auth.user.id, role: AlbumUserRole.Editor });
 
-    const firstAlbumResponse = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(firstAlbumResponse).toEqual([
-      updateSyncAck,
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: album1Asset.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifCreateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    const firstPass = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(firstPass).toEqual([
+      ackFrameFor(SyncEntityType.AlbumAssetExifUpdateV1),
+      exifEventFrame(SyncEntityType.AlbumAssetExifCreateV1, { assetId: existingInFirst.id }),
+      completeFrame(),
     ]);
+    await sync.syncAckAll(auth, firstPass);
 
-    await ctx.syncAckAll(auth, firstAlbumResponse);
+    await sync.newAlbumUser({ albumId: secondAlbum.id, userId: auth.user.id, role: AlbumUserRole.Editor });
 
-    await ctx.newAlbumUser({ albumId: album2.id, userId: auth.user.id, role: AlbumUserRole.Editor });
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: firstAsset.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifBackfillV1,
-      },
-      backfillSyncAck,
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    const secondPass = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(secondPass).toEqual([
+      exifEventFrame(SyncEntityType.AlbumAssetExifBackfillV1, { assetId: existingInSecond.id }),
+      ackFrameFor(SyncEntityType.AlbumAssetExifBackfillV1),
+      completeFrame(),
     ]);
+    await sync.syncAckAll(auth, secondPass);
 
-    //  ack initial album asset sync
-    await ctx.syncAckAll(auth, response);
-
-    await ctx.newAlbumAsset({ albumId: album2.id, assetId: secondAsset.id });
+    await sync.newAlbumAsset({ albumId: secondAlbum.id, assetId: addedLater.id });
     await wait(2);
 
-    // should backfill the new asset even though it's older than the first asset
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(newResponse).toEqual([
-      updateSyncAck,
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: secondAsset.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifCreateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    const thirdPass = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(thirdPass).toEqual([
+      ackFrameFor(SyncEntityType.AlbumAssetExifUpdateV1),
+      exifEventFrame(SyncEntityType.AlbumAssetExifCreateV1, { assetId: addedLater.id }),
+      completeFrame(),
     ]);
 
-    await ctx.syncAckAll(auth, newResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumAssetExifsV1]);
+    await sync.syncAckAll(auth, thirdPass);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should sync asset exif updates for an album shared with you', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newExif({ assetId: asset.id, make: 'asset' });
-    const { album } = await ctx.newAlbum({ ownerId: user2.id });
+  it('emits an EXIF update event when shared album asset metadata changes', async () => {
+    const { auth, sync } = await createExifHarness();
+    const { user: peer } = await sync.newUser();
+    const { asset } = await sync.newAsset({ ownerId: peer.id });
+    await sync.newExif({ assetId: asset.id, make: 'asset' });
+    const { album } = await sync.newAlbum({ ownerId: peer.id });
     await wait(2);
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-    await ctx.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+    await sync.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(response).toEqual([
-      updateSyncAck,
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: asset.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifCreateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    const initialFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(initialFrames).toEqual([
+      ackFrameFor(SyncEntityType.AlbumAssetExifUpdateV1),
+      exifEventFrame(SyncEntityType.AlbumAssetExifCreateV1, { assetId: asset.id }),
+      completeFrame(),
     ]);
+    await sync.syncAckAll(auth, initialFrames);
 
-    await ctx.syncAckAll(auth, response);
-
-    // update the asset
-    const assetRepository = ctx.get(AssetRepository);
-    await assetRepository.upsertExif({
-      exif: updateLockedColumns({
-        assetId: asset.id,
-        city: 'New City',
-      }),
+    await sync.get(AssetRepository).upsertExif({
+      exif: updateLockedColumns({ assetId: asset.id, city: 'New City' }),
       lockedPropertiesBehavior: 'append',
     });
 
-    await expect(ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1])).resolves.toEqual([
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: asset.id,
-          city: 'New City',
-        }),
-        type: SyncEntityType.AlbumAssetExifUpdateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    await expect(sync.syncStream(auth, REQUEST_TYPES)).resolves.toEqual([
+      exifEventFrame(SyncEntityType.AlbumAssetExifUpdateV1, { assetId: asset.id, city: 'New City' }),
+      completeFrame(),
     ]);
   });
 
-  it('should sync delayed asset exif creates for an album shared with you', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset: assetWithExif } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newExif({ assetId: assetWithExif.id, make: 'assetWithExif' });
-    const { asset: assetDelayedExif } = await ctx.newAsset({ ownerId: user2.id });
-    const { album } = await ctx.newAlbum({ ownerId: user2.id });
-    const { asset: newerAsset } = await ctx.newAsset({ ownerId: user2.id });
-    await ctx.newExif({ assetId: newerAsset.id, make: 'newerAsset' });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: assetWithExif.id });
-    await wait(2);
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: assetDelayedExif.id });
-    await wait(2);
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: newerAsset.id });
-    await ctx.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+  it('emits an EXIF update event when EXIF arrives after initial album asset sync', async () => {
+    const { auth, sync } = await createExifHarness();
+    const { user: peer } = await sync.newUser();
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1]);
-    expect(response).toEqual([
-      updateSyncAck,
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: assetWithExif.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifCreateV1,
-      },
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: newerAsset.id,
-        }),
-        type: SyncEntityType.AlbumAssetExifCreateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    const { asset: earlyAsset } = await sync.newAsset({ ownerId: peer.id });
+    await sync.newExif({ assetId: earlyAsset.id, make: 'assetWithExif' });
+    const { asset: delayedExifAsset } = await sync.newAsset({ ownerId: peer.id });
+    const { album } = await sync.newAlbum({ ownerId: peer.id });
+    const { asset: latestAsset } = await sync.newAsset({ ownerId: peer.id });
+    await sync.newExif({ assetId: latestAsset.id, make: 'newerAsset' });
+
+    await sync.newAlbumAsset({ albumId: album.id, assetId: earlyAsset.id });
+    await wait(2);
+    await sync.newAlbumAsset({ albumId: album.id, assetId: delayedExifAsset.id });
+    await wait(2);
+    await sync.newAlbumAsset({ albumId: album.id, assetId: latestAsset.id });
+    await sync.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+
+    const initialFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(initialFrames).toEqual([
+      ackFrameFor(SyncEntityType.AlbumAssetExifUpdateV1),
+      exifEventFrame(SyncEntityType.AlbumAssetExifCreateV1, { assetId: earlyAsset.id }),
+      exifEventFrame(SyncEntityType.AlbumAssetExifCreateV1, { assetId: latestAsset.id }),
+      completeFrame(),
     ]);
+    await sync.syncAckAll(auth, initialFrames);
 
-    await ctx.syncAckAll(auth, response);
-
-    // update the asset
-    const assetRepository = ctx.get(AssetRepository);
-    await assetRepository.upsertExif({
-      exif: updateLockedColumns({
-        assetId: assetDelayedExif.id,
-        city: 'Delayed Exif',
-      }),
+    await sync.get(AssetRepository).upsertExif({
+      exif: updateLockedColumns({ assetId: delayedExifAsset.id, city: 'Delayed Exif' }),
       lockedPropertiesBehavior: 'append',
     });
 
-    await expect(ctx.syncStream(auth, [SyncRequestType.AlbumAssetExifsV1])).resolves.toEqual([
-      {
-        ack: expect.any(String),
-        data: expect.objectContaining({
-          assetId: assetDelayedExif.id,
-          city: 'Delayed Exif',
-        }),
-        type: SyncEntityType.AlbumAssetExifUpdateV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    await expect(sync.syncStream(auth, REQUEST_TYPES)).resolves.toEqual([
+      exifEventFrame(SyncEntityType.AlbumAssetExifUpdateV1, { assetId: delayedExifAsset.id, city: 'Delayed Exif' }),
+      completeFrame(),
     ]);
   });
 });

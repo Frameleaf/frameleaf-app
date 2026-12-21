@@ -18,7 +18,6 @@ test("Frameleaf package identities and workspace dependencies never require Immi
     .split("\0");
   files.push(
     "packages/ui/package.json",
-    "packages/justified-layout-wasm/package.json",
   );
   const manifests = [...new Set(files)].filter(
     (file) => file.endsWith("package.json") && !file.startsWith("mobile/"),
@@ -56,10 +55,6 @@ test("Frameleaf package identities and workspace dependencies never require Immi
   );
   assert.match(
     read("server/Dockerfile"),
-    /COPY \.\/packages\/justified-layout-wasm \.\/packages\/justified-layout-wasm\//,
-  );
-  assert.match(
-    read("server/Dockerfile"),
     /pnpm --filter 'frameleaf-web\.\.\.' install --frozen-lockfile/,
   );
   assert.match(
@@ -67,33 +62,6 @@ test("Frameleaf package identities and workspace dependencies never require Immi
     /run = "pnpm install --filter 'frameleaf-web\.\.\.' --frozen-lockfile"/,
   );
   assert.match(read(".dockerignore"), /!packages\/ui\/dist\/\*\*/);
-});
-
-test("local layout payload runs without npm resolution", () => {
-  execFileSync(
-    process.execPath,
-    [
-      "--experimental-strip-types",
-      "--input-type=module",
-      "-e",
-      `
-    import assert from 'node:assert/strict';
-    import { JustifiedLayout } from './packages/justified-layout-wasm/js/index.ts';
-    const options = { rowWidth: 600, rowHeight: 200, spacing: 4, heightTolerance: 0.1 };
-    const empty = new JustifiedLayout(new Float32Array(), options);
-    assert.equal(empty.containerHeight, 0);
-    const layout = new JustifiedLayout(new Float32Array([1, 1.5, 0.75]), options);
-    assert.ok(layout.containerWidth > 0 && layout.containerWidth <= 600);
-    assert.ok(layout.containerHeight > 0);
-    for (let i = 0; i < 3; i++) {
-      const box = layout.getPosition(i);
-      assert.ok(Object.values(box).every(Number.isFinite));
-      assert.ok(box.width > 0 && box.height > 0);
-    }
-  `,
-    ],
-    { cwd: root, stdio: "pipe" },
-  );
 });
 
 test("Argon2 native package names match all desktop platform ABIs", () => {

@@ -1,244 +1,237 @@
 <script lang="ts">
-  /**
-   * Frameleaf Explore destination (FL-50). The Frameleaf UI is the only UI here now: see
-   * `$lib/components/frameleaf/ExplorePanel.svelte` for the section layout and
-   * `$lib/frameleaf/explore.ts` for the shortcut/quality-score adapters it is built on. Every
-   * section is real, already-accessible data gathered by `+page.ts` — there is no sample or
-   * fixture data anywhere in this path.
-   */
-  import PlacesRestoringNotice from '$lib/components/frameleaf/PlacesRestoringNotice.svelte';
+  import { invalidateAll } from '$app/navigation';
   import ExplorePanel from '$lib/components/frameleaf/ExplorePanel.svelte';
-  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import PlacesRestoringNotice from '$lib/components/frameleaf/PlacesRestoringNotice.svelte';
+  import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
+  import Portal from '$lib/elements/Portal.svelte';
   import { viewerZoomInPlace } from '$lib/frameleaf/viewer-zoom';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl, memoryHeadline } from '$lib/utils';
+  import { getNextAsset, getPreviousAsset } from '$lib/utils/asset-utils';
+  import { handleError } from '$lib/utils/handle-error';
   import { restoreScroll } from '$lib/utils/restore-scroll';
   import { getAltText } from '$lib/utils/thumbnail-util';
-  import { getNextAsset, getPreviousAsset } from '$lib/utils/asset-utils';
   import { fromISODateTimeUTCToObject, toTimelineAsset } from '$lib/utils/timeline-util';
-  import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
+  import { AssetTypeEnum, getAssetInfo, type AssetResponseDto, type MemorySlimAssetDto } from '@frameleaf/sdk';
+  import type { Snapshot } from '@sveltejs/kit';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
-  import { handleError } from '$lib/utils/handle-error';
-  import { AssetTypeEnum, getAssetInfo, type AssetResponseDto, type MemorySlimAssetDto } from '@frameleaf/sdk';
-  import { invalidateAll } from '$app/navigation';
-  import Portal from '$lib/elements/Portal.svelte';
   import type { ExploreFacetSection, ExploreLandmarkSection } from './+page';
-  import type { PageData } from './$types';
-  import type { Snapshot } from '@sveltejs/kit';
+  import type { PageData as ExplorePageData } from './$types';
 
-  interface Props {
-    data: PageData;
-  }
+  const { data }: { data: ExplorePageData } = $props();
 
-  let { data }: Props = $props();
+  let resolvedLandmarks = $state<ExploreLandmarkSection>({ cards: [], albumSuggestion: null, failed: false });
+  let resolvedFacets = $state<ExploreFacetSection | null>(null);
+  let isRetrying = $state(false);
 
-  // Sections that arrive after the page opens (see `loadLandmarks` and `loadFacetSection`). A retry
-  // keeps showing the last answer until the new one arrives.
-  const settle = <T,>(pending: () => Promise<T>, done: (section: T) => void) => {
+  function bindDeferredSection<T>(source: () => Promise<T>, assign: (value: T) => void): void {
     $effect(() => {
-      let current = true;
-      void pending().then((section) => {
-        if (current) {
-          done(section);
+      let active = true;
+      void source().then((value) => {
+        if (active) {
+          assign(value);
         }
       });
       return () => {
-        current = false;
+        active = false;
       };
     });
-  };
-  let landmarkSection = $state<ExploreLandmarkSection>({ cards: [], albumSuggestion: null, failed: false });
-  settle(
+  }
+
+  bindDeferredSection(
     () => data.landmarkSection,
-    (section) => (landmarkSection = section),
-  );
-  // Null until the facet count answers: People and Places hold their rows meanwhile.
-  let facetSection = $state<ExploreFacetSection | null>(null);
-  settle(
-    () => data.facetSection,
-    (section) => (facetSection = section),
+    (section) => {
+      resolvedLandmarks = section;
+    },
   );
 
-  // Follows the loader (so "Try again" fills in a section that failed) and can be replaced in
-  // place: a thumbnail-ready event bumps a person's `updatedAt` so the avatar picks up the freshly
-  // generated image without a full reload.
-  let peopleCards = $derived(facetSection?.peopleCards ?? []);
-  const onPersonThumbnailReady = ({ id }: { id: string }) => {
-    if (peopleCards.every((card) => card.person.id !== id)) {
+  bindDeferredSection(
+    () => data.facetSection,
+    (section) => {
+      resolvedFacets = section;
+    },
+  );
+
+  let peopleList = $derived(resolvedFacets?.peopleCards ?? []);
+
+  function handlePersonThumbnailReady(payload: { id: string }): void {
+    const hasMatch = peopleList.some((entry) => entry.person.id === payload.id);
+    if (!hasMatch) {
       return;
     }
-    const updatedAt = new Date().toISOString();
-    peopleCards = peopleCards.map((card) =>
-      card.person.id === id ? { ...card, person: { ...card.person, updatedAt } } : card,
+    const timestamp = new Date().toISOString();
+    peopleList = peopleList.map((entry) =>
+      entry.person.id === payload.id ? { ...entry, person: { ...entry.person, updatedAt: timestamp } } : entry,
     );
-  };
+  }
 
-  // The strip's memories come slim (FL-1793); the alt text reads only the date and whether it is a video.
-  const memoryCoverForAlt = (asset: MemorySlimAssetDto) =>
-    ({
-      localDateTime: fromISODateTimeUTCToObject(asset.localDateTime),
-      isVideo: asset.type === AssetTypeEnum.Video,
-    }) as TimelineAsset;
+  function buildMemoryAltAsset(slim: MemorySlimAssetDto): TimelineAsset {
+    return {
+      localDateTime: fromISODateTimeUTCToObject(slim.localDateTime),
+      isVideo: slim.type === AssetTypeEnum.Video,
+    } as TimelineAsset;
+  }
 
-  let memories = $derived(
-    data.memories.map((memory) => ({
-      id: memory.id,
-      // FL-1457 (N3): named as the Memories page names it ("One year ago in Jasper").
-      title: $memoryHeadline(memory).title,
-      href: Route.viewMemory({ id: memory.id, assetId: memory.slimAssets[0].id }),
-      alt: $getAltText(memoryCoverForAlt(memory.slimAssets[0])),
-      src: getAssetMediaUrl({ id: memory.slimAssets[0].id }),
-      count: memory.slimAssets.length,
-    })),
+  const memoryItems = $derived(
+    data.memories.map((memory) => {
+      const leadAsset = memory.slimAssets[0];
+      return {
+        id: memory.id,
+        title: $memoryHeadline(memory).title,
+        href: Route.viewMemory({ id: memory.id, assetId: leadAsset.id }),
+        alt: $getAltText(buildMemoryAltAsset(leadAsset)),
+        src: getAssetMediaUrl({ id: leadAsset.id }),
+        count: memory.slimAssets.length,
+      };
+    }),
   );
 
-  // A section that could not load offers "Try again", which re-runs the loader for the whole page.
-  let retrying = $state(false);
-  const onRetry = async () => {
-    retrying = true;
+  async function retryExplore(): Promise<void> {
+    isRetrying = true;
     try {
       await invalidateAll();
-      // People and Places retry through the facet section, which the loader no longer waits for.
       await data.facetSection;
     } finally {
-      retrying = false;
+      isRetrying = false;
     }
-  };
+  }
 
-  let alive = true;
-  let openRequest = 0;
+  let mounted = true;
+  let assetRequestSequence = 0;
+
   onDestroy(() => {
-    alive = false;
+    mounted = false;
   });
-  const onViewAsset = async (id: string, cached?: AssetResponseDto) => {
-    const request = ++openRequest;
-    const isCurrentSession = authManager.captureSession();
-    const isCurrent = () => alive && request === openRequest && isCurrentSession();
+
+  async function openAsset(assetId: string, cached?: AssetResponseDto): Promise<void> {
+    const token = ++assetRequestSequence;
+    const isSameSession = authManager.captureSession();
+    const isStillCurrent = () => mounted && token === assetRequestSequence && isSameSession();
+
     try {
-      const asset = cached ?? (await getAssetInfo({ ...authManager.params, id }));
-      if (isCurrent()) {
-        if (assetViewerManager.isViewing) {
-          assetViewerManager.setAsset(asset);
-        } else {
-          await viewerZoomInPlace({ kind: 'open', assetId: asset.id }, () => {
-            if (isCurrent()) {
-              assetViewerManager.setAsset(asset);
-            }
-          });
-        }
+      const loaded = cached ?? (await getAssetInfo({ ...authManager.params, id: assetId }));
+      if (!isStillCurrent()) {
+        return;
       }
-    } catch (error) {
-      if (isCurrent()) {
-        handleError(error, $t('errors.something_went_wrong'));
+
+      if (assetViewerManager.isViewing) {
+        assetViewerManager.setAsset(loaded);
+      } else {
+        await viewerZoomInPlace({ kind: 'open', assetId: loaded.id }, () => {
+          if (isStillCurrent()) {
+            assetViewerManager.setAsset(loaded);
+          }
+        });
+      }
+    } catch (caughtError) {
+      if (isStillCurrent()) {
+        handleError(caughtError, $t('errors.something_went_wrong'));
       }
     }
-  };
+  }
 
-  /**
-   * V-17: an item opened from "Recent captures" steps through that row, with its filmstrip; anything
-   * else opens on its own. The address carries no item here, so the viewer moves by opening the
-   * neighbour in place.
-   */
-  const recents = $derived(
-    assetViewerManager.asset && data.recentCaptures.some(({ id }) => id === assetViewerManager.asset!.id)
-      ? data.recentCaptures
-      : [],
-  );
-  const assetCursor = $derived({
-    current: assetViewerManager.asset!,
-    nextAsset: getNextAsset(recents, assetViewerManager.asset),
-    previousAsset: getPreviousAsset(recents, assetViewerManager.asset),
+  const activeRecents = $derived.by(() => {
+    const activeAsset = assetViewerManager.asset;
+    if (!activeAsset) {
+      return [];
+    }
+    return data.recentCaptures.some((entry) => entry.id === activeAsset.id) ? data.recentCaptures : [];
   });
-  const filmstripAssets = $derived(recents.map((asset) => toTimelineAsset(asset)));
-  const openInPlace = ({ id }: { id: string }) =>
-    onViewAsset(
-      id,
-      recents.find((asset) => asset.id === id),
-    );
 
-  /**
-   * FL-50: Explore → a card's results → Back returns to the same place on the page. The page scrolls
-   * inside the layout's content area, not the window, so SvelteKit's own scroll restoration never
-   * sees it; the snapshot keeps that area's offset in the history entry instead.
-   */
-  let scroller: HTMLElement | undefined;
-  const captureScroller = (node: HTMLElement) => {
-    scroller = node;
+  const viewerCursor = $derived({
+    current: assetViewerManager.asset!,
+    nextAsset: getNextAsset(activeRecents, assetViewerManager.asset),
+    previousAsset: getPreviousAsset(activeRecents, assetViewerManager.asset),
+  });
+
+  const filmstripItems = $derived(activeRecents.map((entry) => toTimelineAsset(entry)));
+
+  function navigateToRecent(target: { id: string }): Promise<void> {
+    const cached = activeRecents.find((entry) => entry.id === target.id);
+    return openAsset(target.id, cached);
+  }
+
+  function closeViewer(): void {
+    assetRequestSequence += 1;
+    const activeId = assetViewerManager.asset?.id;
+    if (activeId) {
+      void viewerZoomInPlace({ kind: 'close', assetId: activeId }, () => {
+        assetViewerManager.showAssetViewer(false);
+      });
+    } else {
+      assetViewerManager.showAssetViewer(false);
+    }
+  }
+
+  function syncViewerAsset(updated: AssetResponseDto): void {
+    assetViewerManager.setAsset(updated);
+  }
+
+  let scrollContainer: HTMLElement | undefined;
+
+  function attachScroller(element: HTMLElement) {
+    scrollContainer = element;
     return {
       destroy() {
-        if (scroller === node) {
-          scroller = undefined;
+        if (scrollContainer === element) {
+          scrollContainer = undefined;
         }
       },
     };
-  };
+  }
 
   export const snapshot: Snapshot<number> = {
-    capture: () => scroller?.scrollTop ?? 0,
-    restore: (top) => restoreScroll(() => scroller, top),
+    capture: () => scrollContainer?.scrollTop ?? 0,
+    restore: (offsetTop) => restoreScroll(() => scrollContainer, offsetTop),
   };
 </script>
 
-<OnEvents {onPersonThumbnailReady} />
+<OnEvents onPersonThumbnailReady={handlePersonThumbnailReady} />
 
-<UserPageLayout use={[captureScroller]}>
+<PageShell use={[attachScroller]}>
   <PlacesRestoringNotice />
   <ExplorePanel
-    people={peopleCards}
-    pending={facetSection === null}
-    places={facetSection?.places ?? []}
-    things={facetSection?.things ?? []}
-    mediaKinds={facetSection?.mediaKinds ?? []}
-    landmarks={landmarkSection.cards}
-    albumSuggestion={landmarkSection.albumSuggestion}
+    people={peopleList}
+    pending={resolvedFacets === null}
+    places={resolvedFacets?.places ?? []}
+    things={resolvedFacets?.things ?? []}
+    mediaKinds={resolvedFacets?.mediaKinds ?? []}
+    landmarks={resolvedLandmarks.cards}
+    albumSuggestion={resolvedLandmarks.albumSuggestion}
     recents={data.recentCaptures}
-    libraryTotal={facetSection?.libraryTotal ?? null}
-    {memories}
+    libraryTotal={resolvedFacets?.libraryTotal ?? null}
+    memories={memoryItems}
     albums={data.albums}
     bestPhotos={data.bestPhotosPreview}
     showBestPhotos={authManager.preferences.bestPhotos?.enabled ?? true}
-    shortcutCounts={{ ...data.shortcutCounts, withoutPeople: facetSection?.withoutPeople ?? null }}
+    shortcutCounts={{ ...data.shortcutCounts, withoutPeople: resolvedFacets?.withoutPeople ?? null }}
     failed={{
       ...data.failed,
-      people: facetSection?.failed.people ?? false,
-      places: facetSection?.failed.places ?? false,
-      landmarks: landmarkSection.failed,
+      people: resolvedFacets?.failed.people ?? false,
+      places: resolvedFacets?.failed.places ?? false,
+      landmarks: resolvedLandmarks.failed,
     }}
-    {onRetry}
-    {retrying}
-    {onViewAsset}
+    onRetry={retryExplore}
+    retrying={isRetrying}
+    onViewAsset={openAsset}
   />
-</UserPageLayout>
+</PageShell>
 
 {#if assetViewerManager.isViewing}
-  {#await import('$lib/components/asset-viewer/AssetViewer.svelte') then { default: AssetViewer }}
+  {#await import('$lib/components/asset-viewer/AssetViewer.svelte') then module}
     <Portal target="body">
-      <AssetViewer
-        cursor={assetCursor}
-        showNavigation={recents.length > 1}
-        {filmstripAssets}
-        onNavigateToAsset={openInPlace}
-        onClose={() => {
-          openRequest++;
-          const closingId = assetViewerManager.asset?.id;
-          if (closingId) {
-            void viewerZoomInPlace({ kind: 'close', assetId: closingId }, () =>
-              assetViewerManager.showAssetViewer(false),
-            );
-          } else {
-            assetViewerManager.showAssetViewer(false);
-          }
-        }}
-        onAssetUpdate={(updatedAsset) => {
-          // assetCursor is `$derived` from `assetViewerManager.asset`. Mutating cursor.current
-          // locally would be lost on the next recompute; push the refreshed asset into the
-          // manager so the derived cursor recomputes and the viewer reflects the change.
-          assetViewerManager.setAsset(updatedAsset);
-        }}
+      <module.default
+        cursor={viewerCursor}
+        showNavigation={activeRecents.length > 1}
+        filmstripAssets={filmstripItems}
+        onNavigateToAsset={navigateToRecent}
+        onClose={closeViewer}
+        onAssetUpdate={syncViewerAsset}
       />
     </Portal>
   {/await}

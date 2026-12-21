@@ -5,27 +5,33 @@ import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const REQUEST_TYPES = [SyncRequestType.MemoriesV1];
+const completeEvent = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
-};
+let sharedDb: Kysely<DB>;
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-describe(SyncEntityType.MemoryV1, () => {
-  it('should detect and sync the first memory with the right properties', async () => {
-    const { auth, user: user1, ctx } = await setup();
-    const { memory } = await ctx.newMemory({ ownerId: user1.id });
+const createHarness = async (database: Kysely<DB> = sharedDb) => {
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
+  const memories = context.get(MemoryRepository);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.MemoriesV1]);
-    expect(response).toEqual([
+  return { context, auth, user, session, memories };
+};
+
+describe('memory entity synchronization (MemoryV1)', () => {
+  it('delivers all memory fields on initial sync and settles after acknowledgement', async () => {
+    const { context, auth, user } = await createHarness();
+    const { memory } = await context.newMemory({ ownerId: user.id });
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.MemoryV1,
         data: {
           id: memory.id,
           createdAt: expect.any(String),
@@ -40,77 +46,75 @@ describe(SyncEntityType.MemoryV1, () => {
           isSaved: memory.isSaved,
           ownerId: memory.ownerId,
         },
-        type: 'MemoryV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoriesV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a deleted memory', async () => {
-    const { auth, user, ctx } = await setup();
-    const memoryRepo = ctx.get(MemoryRepository);
-    const { memory } = await ctx.newMemory({ ownerId: user.id });
-    await ctx.syncStream(auth, [SyncRequestType.MemoriesV1]);
-    await memoryRepo.delete(memory.id);
+  it('emits a delete tombstone when an existing memory is removed', async () => {
+    const { context, auth, user, memories } = await createHarness();
+    const { memory } = await context.newMemory({ ownerId: user.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.MemoriesV1]);
-    expect(response).toEqual([
+    await context.syncStream(auth, REQUEST_TYPES);
+    await memories.delete(memory.id);
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.MemoryDeleteV1,
         data: {
           memoryId: memory.id,
         },
-        type: 'MemoryDeleteV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoriesV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should sync a memory and then an update to that same memory', async () => {
-    const { auth, user, ctx } = await setup();
-    const memoryRepo = ctx.get(MemoryRepository);
-    const { memory } = await ctx.newMemory({ ownerId: user.id });
+  it('re-emits a memory after it is modified following an acknowledged sync', async () => {
+    const { context, auth, user, memories } = await createHarness();
+    const { memory } = await context.newMemory({ ownerId: user.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.MemoriesV1]);
-    expect(response).toEqual([
+    const initialEvents = await context.syncStream(auth, REQUEST_TYPES);
+    expect(initialEvents).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.MemoryV1,
         data: expect.objectContaining({ id: memory.id }),
-        type: 'MemoryV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
+    await context.syncAckAll(auth, initialEvents);
 
-    await ctx.syncAckAll(auth, response);
-    await memoryRepo.update(memory.id, { seenAt: new Date() });
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.MemoriesV1]);
-    expect(newResponse).toEqual([
+    await memories.update(memory.id, { seenAt: new Date() });
+
+    const updatedEvents = await context.syncStream(auth, REQUEST_TYPES);
+    expect(updatedEvents).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.MemoryV1,
         data: expect.objectContaining({ id: memory.id }),
-        type: 'MemoryV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, newResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoriesV1]);
+    await context.syncAckAll(auth, updatedEvents);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not sync a memory or a memory delete for an unrelated user', async () => {
-    const { auth, ctx } = await setup();
-    const memoryRepo = ctx.get(MemoryRepository);
-    const { user: user2 } = await ctx.newUser();
-    const { memory } = await ctx.newMemory({ ownerId: user2.id });
+  it('does not expose another account’s memory creations or deletions', async () => {
+    const { context, auth, memories } = await createHarness();
+    const { user: otherUser } = await context.newUser();
+    const { memory } = await context.newMemory({ ownerId: otherUser.id });
 
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoriesV1]);
-    await memoryRepo.delete(memory.id);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoriesV1]);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
+    await memories.delete(memory.id);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 });

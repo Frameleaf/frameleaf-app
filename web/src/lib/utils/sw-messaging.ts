@@ -1,17 +1,21 @@
-const hasServiceWorker = globalThis.isSecureContext && 'serviceWorker' in navigator;
-const serviceWorker = hasServiceWorker ? navigator.serviceWorker : undefined;
+const supportsServiceWorker = globalThis.isSecureContext && 'serviceWorker' in navigator;
+const workerContainer = supportsServiceWorker ? navigator.serviceWorker : undefined;
 
-export function cancelImageUrl(url: string | undefined | null) {
-  if (!url || !hasServiceWorker) {
+const postWorkerMessage = (payload: { type: 'cancel'; url: string } | { type: 'access' }): void => {
+  workerContainer?.controller?.postMessage(payload);
+};
+
+export function cancelImageUrl(url: string | undefined | null): void {
+  if (!url || !workerContainer) {
     return;
   }
-  serviceWorker!.controller?.postMessage({ type: 'cancel', url });
+  postWorkerMessage({ type: 'cancel', url });
 }
 
-/** FL-1595: library access changed; the service worker reauthorizes every image URL again. */
-export function reportAccessChange() {
-  if (!hasServiceWorker) {
+/** FL-1595: notifies the service worker that authorization state changed so cached media URLs revalidate. */
+export function reportAccessChange(): void {
+  if (!workerContainer) {
     return;
   }
-  serviceWorker!.controller?.postMessage({ type: 'access' });
+  postWorkerMessage({ type: 'access' });
 }

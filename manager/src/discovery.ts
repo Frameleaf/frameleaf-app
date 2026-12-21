@@ -305,8 +305,8 @@ export class Discovery {
       environment: Object.fromEntries(
         [
           ['TZ', env.TZ],
-          ['IMMICH_MEDIA_LOCATION', (frameleaf ? env.FRAMELEAF_MEDIA_LOCATION : undefined) ?? env.IMMICH_MEDIA_LOCATION],
-          ['IMMICH_LOG_LEVEL', (frameleaf ? env.FRAMELEAF_LOG_LEVEL : undefined) ?? env.IMMICH_LOG_LEVEL],
+          ['FRAMELEAF_MEDIA_LOCATION', (frameleaf ? env.FRAMELEAF_MEDIA_LOCATION : undefined) ?? env.IMMICH_MEDIA_LOCATION],
+          ['FRAMELEAF_LOG_LEVEL', (frameleaf ? env.FRAMELEAF_LOG_LEVEL : undefined) ?? env.IMMICH_LOG_LEVEL],
         ].filter((pair): pair is [string, string] => !!pair[1]),
       ),
       settings,

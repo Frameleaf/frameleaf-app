@@ -1,17 +1,37 @@
-import { render } from '@testing-library/svelte';
-import NoCover from '$lib/components/sharedlinks-page/covers/NoCover.svelte';
+import { render as mountView } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
+import EmptyCover from '$lib/components/sharedlinks-page/covers/NoCover.svelte';
 
-describe('NoCover component', () => {
-  it('renders correctly', () => {
-    const component = render(NoCover, {
-      alt: '123',
-      preload: true,
-      class: 'asdf',
-    });
-    const img = component.getByTestId('album-image') as HTMLImageElement;
-    expect(img.alt).toBe('123');
-    expect(img.className).toBe('size-full rounded-xl object-cover aspect-square asdf');
-    expect(img.getAttribute('loading')).toBe('eager');
-    expect(img.src).toStrictEqual(expect.any(String));
-  });
-});
+const COVER_BASE_CLASSES = 'size-full rounded-xl object-cover aspect-square';
+
+function buildPlaceholderProps() {
+  return {
+    alt: 'Placeholder album cover',
+    preload: true,
+    class: 'custom-placeholder',
+  };
+}
+
+function renderPlaceholderImage() {
+  const view = mountView(EmptyCover, buildPlaceholderProps());
+
+  return view.getByTestId('album-image') as HTMLImageElement;
+}
+
+function verifyPlaceholderArtwork() {
+  const imageEl = renderPlaceholderImage();
+
+  expect(imageEl.alt).toBe('Placeholder album cover');
+
+  expect(imageEl.className).toBe(`${COVER_BASE_CLASSES} custom-placeholder`);
+
+  expect(imageEl.getAttribute('loading')).toBe('eager');
+
+  expect(imageEl.src).toStrictEqual(expect.any(String));
+}
+
+function noCoverSuite() {
+  it('renders the placeholder artwork with eager loading and merged cover classes', verifyPlaceholderArtwork);
+}
+
+describe('NoCover', noCoverSuite);

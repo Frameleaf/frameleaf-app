@@ -1,69 +1,19 @@
 name: immich-e2e
 
 services:
-  immich-app-base:
-    extends:
-      file: ../docker/docker-compose.dev.yml
-      service: immich-app-base
-
-  immich-init:
-    extends:
-      file: ../docker/docker-compose.dev.yml
-      service: immich-init
-    container_name: immich-e2e-init
-
-  frameleaf-server:
-    extends:
-      file: ../docker/docker-compose.dev.yml
-      service: frameleaf-server
-    container_name: immich-e2e-server
-    ports: !reset []
-    env_file: !reset []
-    environment:
-      DB_HOSTNAME: database
-      DB_USERNAME: postgres
-      DB_PASSWORD: postgres
-      DB_DATABASE_NAME: frameleaf
-      FRAMELEAF_MACHINE_LEARNING_ENABLED: 'false'
-      FRAMELEAF_ENV: testing
-      FRAMELEAF_CLOUD_URL: https://cloud.frameleaf.test
-      FRAMELEAF_PORT: '2285'
-      FRAMELEAF_IGNORE_MOUNT_CHECK_ERRORS: 'true'
-    volumes:
-      - ./test-assets:/test-assets
-    depends_on:
-      immich-init:
-        condition: service_healthy
-      database:
-        condition: service_healthy
-
-  immich-web:
-    extends:
-      file: ../docker/docker-compose.dev.yml
-      service: immich-web
-    container_name: immich-e2e-web
-    ports: !override
-      - 2285:3000
-    environment:
-      FRAMELEAF_SERVER_URL: http://frameleaf-server:2285/
-    depends_on:
-      immich-init:
-        condition: service_healthy
-    restart: unless-stopped
-
   database:
+    container_name: immich-e2e-postgres
     extends:
       file: ../docker/docker-compose.dev.yml
       service: database
-    container_name: immich-e2e-postgres
     command: -c fsync=off -c shared_preload_libraries=
     env_file: !reset []
+    environment:
+      POSTGRES_DB: frameleaf
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
     ports: !override
       - 5435:5432
-    environment:
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_USER: postgres
-      POSTGRES_DB: frameleaf
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d frameleaf']
       interval: 1s
@@ -71,18 +21,68 @@ services:
       retries: 30
       start_period: 10s
 
+  immich-app-base:
+    extends:
+      file: ../docker/docker-compose.dev.yml
+      service: immich-app-base
+
+  immich-init:
+    container_name: immich-e2e-init
+    extends:
+      file: ../docker/docker-compose.dev.yml
+      service: immich-init
+
+  frameleaf-server:
+    container_name: immich-e2e-server
+    extends:
+      file: ../docker/docker-compose.dev.yml
+      service: frameleaf-server
+    env_file: !reset []
+    ports: !reset []
+    environment:
+      DB_DATABASE_NAME: frameleaf
+      DB_HOSTNAME: database
+      DB_PASSWORD: postgres
+      DB_USERNAME: postgres
+      FRAMELEAF_CLOUD_URL: https://cloud.frameleaf.test
+      FRAMELEAF_ENV: testing
+      FRAMELEAF_IGNORE_MOUNT_CHECK_ERRORS: 'true'
+      FRAMELEAF_MACHINE_LEARNING_ENABLED: 'false'
+      FRAMELEAF_PORT: '2285'
+    volumes:
+      - ./test-assets:/test-assets
+    depends_on:
+      database:
+        condition: service_healthy
+      immich-init:
+        condition: service_healthy
+
+  immich-web:
+    container_name: immich-e2e-web
+    extends:
+      file: ../docker/docker-compose.dev.yml
+      service: immich-web
+    restart: unless-stopped
+    ports: !override
+      - 2285:3000
+    environment:
+      FRAMELEAF_SERVER_URL: http://frameleaf-server:2285/
+    depends_on:
+      immich-init:
+        condition: service_healthy
+
 volumes:
-  model_cache:
-  prometheus_data:
-  grafana_data:
+  app_node_modules:
   build_cache:
-  server_node_modules:
-  web_node_modules:
-  github_node_modules:
   cli_node_modules:
+  coverage:
   docs_node_modules:
   e2e_node_modules:
+  github_node_modules:
+  grafana_data:
+  model_cache:
+  prometheus_data:
   sdk_node_modules:
-  app_node_modules:
+  server_node_modules:
   sveltekit:
-  coverage:
+  web_node_modules:

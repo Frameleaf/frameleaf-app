@@ -1,22 +1,26 @@
+from __future__ import annotations
+
 from collections.abc import Sequence
-from enum import Enum
-from typing import Any, Literal, Protocol, TypeVar
+from enum import StrEnum
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 import orjson
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from typing_extensions import NotRequired, TypedDict
+
+T = TypeVar("T")
+
+# Hard upper bound on externally provided VLM prompts as defense-in-depth alongside multipart caps.
+MAX_EXTERNAL_PROMPT_LENGTH = 64 * 1024
 
 
 class ORJSONResponse(JSONResponse):
+    """FastAPI JSON response backed by orjson with native NumPy serialization."""
+
     def render(self, content: Any) -> bytes:
         return orjson.dumps(content, option=orjson.OPT_SERIALIZE_NUMPY)
-
-
-class StrEnum(str, Enum):
-    __str__ = str.__str__
 
 
 class BoundingBox(TypedDict):
@@ -75,9 +79,7 @@ class ModelType(StrEnum):
 
 
 class ModelFormat(StrEnum):
-    ARMNN = "armnn"
     ONNX = "onnx"
-    RKNN = "rknn"
 
 
 class ModelSource(StrEnum):
@@ -98,7 +100,7 @@ class ImageDescriptionAcceleration(StrEnum):
     CUDA = "cuda"
 
 
-ModelIdentity = tuple[ModelType, ModelTask]
+type ModelIdentity = tuple[ModelType, ModelTask]
 
 
 class SessionNode(Protocol):
@@ -113,9 +115,11 @@ class ModelSession(Protocol):
     def run(
         self,
         output_names: list[str] | None,
-        input_feed: dict[str, npt.NDArray[np.float32]]
-        | dict[str, npt.NDArray[np.int32]]
-        | dict[str, npt.NDArray[np.uint8]],
+        input_feed: (
+            dict[str, npt.NDArray[np.float32]]
+            | dict[str, npt.NDArray[np.int32]]
+            | dict[str, npt.NDArray[np.uint8]]
+        ),
         run_options: Any = None,
     ) -> list[npt.NDArray[np.float32]]: ...
 
@@ -136,7 +140,6 @@ class DetectedFace(TypedDict):
     boundingBox: BoundingBox
     embedding: str
     score: float
-    # FL-843: only when the request sets `eyeScores`; None where the eyes can't be seen.
     eyesOpen: NotRequired[float | None]
     eyeSharpness: NotRequired[float | None]
 
@@ -173,135 +176,96 @@ class InferenceEntry(TypedDict):
 
 
 InferenceEntries = tuple[list[InferenceEntry], list[InferenceEntry]]
-
-
-InferenceResponse = dict[ModelTask | Literal["imageHeight"] | Literal["imageWidth"], Any]
-
-
-# Max length for the externally-supplied VLM prompt. Multipart body limits
-# are the primary defense; this cap is belt-and-braces against an attacker
-# who controls the server side and could otherwise send a 100MB prompt.
-# See ml.md High concern "external_prompt and other ML model options".
-MAX_EXTERNAL_PROMPT_LENGTH = 64 * 1024
+InferenceResponse = dict[ModelTask | Literal["imageHeight", "imageWidth"], Any]
 
 
 class _ClosedOptions(BaseModel):
-    """A closed option keyspace without `device`, for models whose predict takes no device (see below)."""
+    """Strict option schema rejecting unknown keys and disallowing a `device` override."""
 
     model_config = ConfigDict(extra="forbid")
 
 
-class _OptionsBase(BaseModel):
-    """Common ground for per-task option models.
+class _OptionsBase(_ClosedOptions):
+    """Strict option schema allowing an optional bounded `device` selector.
 
-    `extra="forbid"` enforces a closed keyspace per task — this catches
-    schema drift between server and ML service, and provides a defensive
-    barrier against an attacker who controls the server side from sending
-    arbitrary kwargs to model constructors.
-
-    NOTE: ``ttl`` is intentionally NOT declared here. ``main.run_inference``
-    passes ``ttl=settings.model_ttl`` to ``model_cache.get`` alongside
-    ``**entry["options"]``; declaring ``ttl`` as a per-task option would
-    let a caller send ``ttl`` in the validated payload, then collide with
-    the explicit keyword and raise ``TypeError: got multiple values for
-    keyword argument 'ttl'``.
+    `ttl` is intentionally excluded because the inference router supplies it explicitly to
+    `ModelCache.get`; admitting it here would collide with that keyword argument.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     device: str | None = Field(default=None, max_length=64)
 
 
 class ClipVisualOptions(_ClosedOptions):
-    """CLIP visual encoders take no options: their predict accepts neither `device` nor `language`,
-    so either would fail inside the model instead of being refused here."""
+    """Visual CLIP encoders take no per-request options."""
 
 
 class ClipOptions(_OptionsBase):
-    """Options for CLIP textual models."""
+    """Per-request options for CLIP textual encoders."""
 
-    # Weblate language code (e.g. "en-US", "de") for multilingual CLIP text
-    # search. The server forwards it via TextEncodingOptions; NLLB tokenizers
-    # map it to a FLORES-200 code (see models/clip/textual.py). Bounded length
-    # preserves the closed-keyspace hardening's defensive posture.
     language: str | None = Field(default=None, max_length=64)
 
 
 class FacialRecognitionDetectionOptions(_OptionsBase):
-    """Options for the facial-recognition detection task."""
+    """Per-request options for face detection."""
 
     minScore: float | None = Field(default=None, ge=0.0, le=1.0)
     maxFaces: int | None = Field(default=None, ge=1, le=256)
 
 
 class FacialRecognitionRecognitionOptions(_OptionsBase):
-    """Options for the facial-recognition recognition task."""
+    """Per-request options for face recognition."""
 
-    # FL-843: add eyesOpen and eyeSharpness to each face (106-point landmarks, buffalo_l-landmarks).
     eyeScores: bool | None = None
 
 
 class OcrDetectionOptions(_ClosedOptions):
-    """Options for the OCR detection task."""
+    """Per-request options for OCR text detection."""
 
     minScore: float | None = Field(default=None, ge=0.0, le=1.0)
-    # The server forwards maxResolution (machine-learning.repository.ts) and the
-    # detector's configure() consumes it (models/ocr/detection.py). Without it
-    # declared here, extra="forbid" rejects every OCR request. Bound mirrors the
-    # server DTO (model-config.dto.ts: z.int().min(1)).
     maxResolution: int | None = Field(default=None, ge=1)
 
 
 class OcrRecognitionOptions(_ClosedOptions):
-    """Options for the OCR recognition task."""
+    """Per-request options for OCR text recognition."""
 
     minScore: float | None = Field(default=None, ge=0.0, le=1.0)
     languageVariant: str | None = Field(default=None, min_length=2, max_length=24)
 
 
 class PetDetectionOptions(_ClosedOptions):
-    """Options for the pet detector (FL-1880)."""
+    """Per-request options for animal detection."""
 
     minScore: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class NsfwDetectionOptions(_OptionsBase):
-    """Options for the NSFW classification model."""
+    """Per-request options for NSFW classification."""
 
     threshold: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class ImageDescriptionOptions(_OptionsBase):
-    """Options for the image-description-tagging task.
-
-    Restricts the option keyspace per ml.md High concern — unknown keys are
-    rejected, the external prompt is length-capped, and acceleration/device
-    are constrained to expected values.
-    """
+    """Per-request options for image description and video moment captioning."""
 
     external_prompt: str | None = None
-    # nsfw can be the dict shape {"isNsfw": bool} or None.
     nsfw: dict[str, Any] | None = None
     acceleration: ImageDescriptionAcceleration | str | None = None
 
     @field_validator("external_prompt")
     @classmethod
     def _cap_prompt_length(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if len(value) > MAX_EXTERNAL_PROMPT_LENGTH:
+        if value is not None and len(value) > MAX_EXTERNAL_PROMPT_LENGTH:
             raise ValueError(f"external_prompt exceeds maximum length of {MAX_EXTERNAL_PROMPT_LENGTH} characters")
         return value
 
 
 class SemanticMaskOptions(_OptionsBase):
     target: Literal["subject", "sky"] = "subject"
-    # None leaves the choice to MACHINE_LEARNING_SEMANTIC_MASK_DEVICE.
     device: Literal["cpu", "cuda", "mps"] | None = None
 
 
 class SubjectMattePoint(_OptionsBase):
-    """One "Add to subject" (1) or "Take away" (0) point: a frame of the clip and fractions of it."""
+    """Interactive foreground (1) or background (0) point in normalized frame coordinates."""
 
     frame: int = Field(ge=0, lt=600)
     x: float = Field(ge=0, le=1)
@@ -310,47 +274,33 @@ class SubjectMattePoint(_OptionsBase):
 
 
 class SubjectMatteOptions(_OptionsBase):
-    """Options for the subject-matte task (Studio cut-out, FL-639).
-
-    `seedKind` "face" seeds the subject from `seedBox`, the chosen person's face as fractions of the
-    first frame; "subject" finds the main subject with Florence-2. `points` refine the subject from
-    their frame on. The matte comes back at `matteWidth` x `matteHeight`.
-    """
+    """Per-request options for video subject matting."""
 
     seedKind: Literal["face", "subject"] = "subject"
     seedBox: list[float] | None = Field(default=None, min_length=4, max_length=4)
     points: list[SubjectMattePoint] = Field(default_factory=list, max_length=64)
     matteWidth: int = Field(default=256, ge=1, le=512)
     matteHeight: int = Field(default=256, ge=1, le=512)
-    # None leaves the choice to MACHINE_LEARNING_SEMANTIC_MASK_DEVICE, as for photo masks.
     device: Literal["cpu", "cuda", "mps"] | None = None
 
 
 class InpaintOptions(_OptionsBase):
-    """Options for the inpaint task (Clean Up Remove fills). The server sends none today."""
+    """Per-request options for Clean Up inpainting."""
 
 
 class ScanSplitOptions(_OptionsBase):
-    """Options for the scan-split task (FL-923, prints on a flatbed scan). The server sends none today."""
+    """Per-request options for flatbed scan splitting."""
 
 
 class TranscribeOptions(_OptionsBase):
-    """Options for the transcribe task (Studio captions, Whisper).
-
-    `language` is a Whisper language code (`en`, `de`, `yue`); absent means detect it from the audio.
-    The server maps the request's BCP 47 tag (or `auto`) to it.
-    """
+    """Per-request options for speech transcription."""
 
     language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")
     wordTimestamps: bool = True
 
 
 class MusicOptions(_OptionsBase):
-    """Options for the music task (Make a movie, MusicGen small).
-
-    `prompt` describes the music, `duration` is its length in seconds and `seed` makes a run
-    repeatable: the same prompt, length and seed give the same music.
-    """
+    """Per-request options for Studio music generation."""
 
     prompt: str = Field(min_length=1, max_length=500)
     duration: float = Field(gt=0, le=180)
@@ -358,12 +308,7 @@ class MusicOptions(_OptionsBase):
 
 
 class VoiceCleanupOptions(_OptionsBase):
-    """Options for the voice clean-up task (Studio "Clean up voice", FL-637, DeepFilterNet3).
-
-    `mode` is `analyze` (what is in the sound) or `clean`. For `clean`, `strength` is Light, Standard or
-    Strong and `noises` the problems to remove. `humHz` is the mains frequency the analysis found; absent,
-    the worker looks for it again.
-    """
+    """Per-request options for Studio voice clean-up."""
 
     mode: Literal["analyze", "clean"] = "clean"
     strength: Literal["light", "standard", "strong"] = "standard"
@@ -372,22 +317,16 @@ class VoiceCleanupOptions(_OptionsBase):
 
 
 class AssistantPlanOptions(_OptionsBase):
-    """The planner (FL-847) takes no per-request options: `/assistant/plan` names its model itself, and
-    `/predict` must never pass anything (such as a cache directory) into the planner's constructor."""
+    """Per-request options for the Library Assistant planner (strictly closed)."""
 
 
 class TranslateOptions(_OptionsBase):
-    """Options for the translate task (Studio captions in other languages, FL-641).
-
-    `source` and `target` are the BCP 47 primary tags of the languages Studio offers (`en`, `fr`, `nb`);
-    the worker refuses any other.
-    """
+    """Per-request options for caption translation."""
 
     source: str = Field(pattern=r"^[a-z]{2,3}$")
     target: str = Field(pattern=r"^[a-z]{2,3}$")
 
 
-# Map of (task, type) -> options pydantic class for per-entry validation.
 OPTIONS_VALIDATORS: dict[tuple[ModelTask, ModelType], type[BaseModel]] = {
     (ModelTask.SEARCH, ModelType.TEXTUAL): ClipOptions,
     (ModelTask.SEARCH, ModelType.VISUAL): ClipVisualOptions,
@@ -425,19 +364,15 @@ OPTIONS_VALIDATORS: dict[tuple[ModelTask, ModelType], type[BaseModel]] = {
 
 
 def validate_options(task: ModelTask, type_: ModelType, options: dict[str, Any]) -> dict[str, Any]:
-    """Validate per-task options. Falls back to passthrough if the (task, type)
-    pair is not registered (e.g. a future task that doesn't need validation)."""
+    """Validate per-task options against the registered Pydantic schema, omitting None defaults."""
     validator = OPTIONS_VALIDATORS.get((task, type_))
     if validator is None:
         return options
     return validator.model_validate(options).model_dump(exclude_none=True)
 
 
-T = TypeVar("T")
-
-
 class AssistantPlanCatalog(BaseModel):
-    """The names the person may see (FL-847). Names only: never ids, photos or file paths."""
+    """Display names visible to the caller for Library Assistant query planning."""
 
     model_config = ConfigDict(extra="ignore")
     people: list[str] = Field(default_factory=list, max_length=500)
@@ -448,7 +383,7 @@ class AssistantPlanCatalog(BaseModel):
 
 
 class AssistantPlanRequest(BaseModel):
-    """`POST /assistant/plan` (FL-847): one Library Assistant question to plan as a `search_library` call."""
+    """Request body for `POST /assistant/plan`."""
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
     question: str = Field(min_length=1, max_length=1000)

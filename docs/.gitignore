@@ -1,23 +1,12 @@
-# Dependencies
-/node_modules
+# Frameleaf docs local ignores
+node_modules/
+build/
+.docusaurus/
+.cache-loader/
+static/openapi.json
 
-# Production
-/build
-
-# Generated files
-.docusaurus
-.cache-loader
-
-# Misc
+# Local environment and OS artifacts
+.env*.local
 .DS_Store
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
+*.log
 yarn.lock
-
-/static/openapi.json

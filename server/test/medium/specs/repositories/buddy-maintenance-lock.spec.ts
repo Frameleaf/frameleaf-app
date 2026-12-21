@@ -16,7 +16,7 @@ it('keeps a second recovery worker excluded through database connection terminat
     // postgres.js can return a closed reserved connection to the pool when Kysely releases it.
     await db.connection().execute(async (restore) => {
       const database = await sql<{ name: string }>`SELECT current_database() AS name`.execute(restore);
-      const url = canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, database.rows[0].name);
+      const url = canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, database.rows[0].name);
       const withExcludedContender = async (afterProbe: (pid: number) => void | Promise<void>) => {
         const client = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url }));
         try {

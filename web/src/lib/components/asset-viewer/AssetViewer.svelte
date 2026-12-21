@@ -1,6 +1,20 @@
 <script lang="ts">
-  import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
-  import { isForwardKey } from '$lib/frameleaf/reading-direction';
+  import {
+    AssetTypeEnum,
+    AssetVisibility,
+    getAssetDevelop,
+    getAssetInfo,
+    getStack,
+    recordAssetView,
+    type AlbumResponseDto,
+    type AssetResponseDto,
+    type PersonResponseDto,
+    type StackResponseDto,
+  } from '@frameleaf/sdk';
+  import { CommandPaletteDefaultProvider, Icon } from '@frameleaf/ui';
+  import { mdiCheck, mdiClose } from '@mdi/js';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
+  import { t } from 'svelte-i18n';
   import { browser } from '$app/env';
   import { replaceState } from '$app/navigation';
   import { page } from '$app/state';
@@ -11,12 +25,30 @@
   import PreviousAssetAction from '$lib/components/asset-viewer/actions/PreviousAssetAction.svelte';
   import AssetViewerNavBar from '$lib/components/asset-viewer/AssetViewerNavBar.svelte';
   import { preloadManager } from '$lib/components/asset-viewer/PreloadManager.svelte';
+  import ActivityPanel from '$lib/components/frameleaf/ActivityPanel.svelte';
+  import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
+  import CreateLinkedStrip from '$lib/components/frameleaf/create/CreateLinkedStrip.svelte';
+  import { pendingRender } from '$lib/components/frameleaf/editor/pending-render.svelte';
+  import PartnerLockedItemState from '$lib/components/frameleaf/settings/security/locked-encryption/PartnerLockedItemState.svelte';
+  import SlideshowSettingsPanel from '$lib/components/frameleaf/SlideshowSettingsPanel.svelte';
+  import Theme from '$lib/components/frameleaf/Theme.svelte';
   import ViewerFilmstrip from '$lib/components/frameleaf/ViewerFilmstrip.svelte';
   import ViewerFooter from '$lib/components/frameleaf/ViewerFooter.svelte';
   import ViewerLiveBadge from '$lib/components/frameleaf/ViewerLiveBadge.svelte';
-  import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
-  import { readEditorContinuity } from '$lib/frameleaf/editor-continuity';
   import ViewerOfflineBanner from '$lib/components/frameleaf/ViewerOfflineBanner.svelte';
+  import ViewerStackStrip from '$lib/components/frameleaf/ViewerStackStrip.svelte';
+  import OnEvents from '$lib/components/OnEvents.svelte';
+  import { AssetAction } from '$lib/constants';
+  import { readEditorContinuity } from '$lib/frameleaf/editor-continuity';
+  import {
+    enterSystemVideoFullscreen,
+    exitFullscreen,
+    fullscreenElement as currentFullscreenElement,
+    fullscreenSupported,
+    onFullscreenChange as subscribeFullscreenChange,
+    requestFullscreen,
+  } from '$lib/frameleaf/fullscreen';
+  import { dock, motionFade, motionFly, prefersReducedMotion } from '$lib/frameleaf/motion';
   import {
     bumpPlaybackRevision,
     currentDevelopPlaybackRevision,
@@ -24,57 +56,46 @@
     playbackCacheKey,
     setDevelopPlaybackRevision,
   } from '$lib/frameleaf/playback-revision.svelte';
-  import ViewerStackStrip from '$lib/components/frameleaf/ViewerStackStrip.svelte';
-  import CreateLinkedStrip from '$lib/components/frameleaf/create/CreateLinkedStrip.svelte';
-  import OnEvents from '$lib/components/OnEvents.svelte';
-  import { AssetAction } from '$lib/constants';
+  import { isForwardKey } from '$lib/frameleaf/reading-direction';
+  import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
+  import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
+  import { slideshowStage, type SlideshowDirection } from '$lib/frameleaf/slideshow-stage.svelte';
+  import { DURATION, EXIT_DURATION, ICON_SIZE } from '$lib/frameleaf/tokens';
+  import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
+  import { isGestureExempt, ViewerGesture, type DismissDrag } from '$lib/frameleaf/viewer-gesture';
   import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
   import { isPanorama, isPanoramaVideoProjection, keepsPhoneFooter } from '$lib/frameleaf/viewer-media';
-  import { castManager } from '$lib/managers/cast-manager.svelte';
+  import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
   import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
-  import { slideshowStage, type SlideshowDirection } from '$lib/frameleaf/slideshow-stage.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { activityManager } from '$lib/managers/activity-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { castManager } from '$lib/managers/cast-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { languageManager } from '$lib/managers/language-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { getAssetActions } from '$lib/services/asset.service';
   import { faceManager } from '$lib/stores/face.svelte';
   import { ocrManager } from '$lib/stores/ocr.svelte';
   import { alwaysLoadOriginalVideo } from '$lib/stores/preferences.store';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
-  import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { getSharedLink, handlePromiseError } from '$lib/utils';
   import type { OnUndoDelete } from '$lib/utils/actions';
   import { navigateToAsset } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
-  import { navigate } from '$lib/utils/navigation';
   import { InvocationTracker } from '$lib/utils/invocationTracker';
+  import { navigate } from '$lib/utils/navigation';
   import { SlideshowHistory } from '$lib/utils/slideshow-history';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import {
-    AssetTypeEnum,
-    AssetVisibility,
-    getAssetInfo,
-    getAssetDevelop,
-    getStack,
-    recordAssetView,
-    type AlbumResponseDto,
-    type AssetResponseDto,
-    type PersonResponseDto,
-    type StackResponseDto,
-  } from '@frameleaf/sdk';
-  import ActivityPanel from '$lib/components/frameleaf/ActivityPanel.svelte';
-  import Theme from '$lib/components/frameleaf/Theme.svelte';
-  import { CommandPaletteDefaultProvider, Icon } from '@frameleaf/ui';
-  import { mdiCheck, mdiClose } from '@mdi/js';
-  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
-  import { dock, motionFade, motionFly, prefersReducedMotion } from '$lib/frameleaf/motion';
-  import { pendingRender } from '$lib/components/frameleaf/editor/pending-render.svelte';
-  import { DURATION, EXIT_DURATION, ICON_SIZE } from '$lib/frameleaf/tokens';
-  import { languageManager } from '$lib/managers/language-manager.svelte';
+  import ActivityStatus from './ActivityStatus.svelte';
+  import DetailPanel from './DetailPanel.svelte';
+  import ImagePanoramaViewer from './ImagePanoramaViewer.svelte';
+  import OcrButton from './OcrButton.svelte';
+  import PhotoViewer from './PhotoViewer.svelte';
+  import SlideshowBar from './SlideshowBar.svelte';
+  import SlideshowMemoriesOverlay from './SlideshowMemoriesOverlay.svelte';
+  import SlideshowMetadataOverlay from './SlideshowMetadataOverlay.svelte';
   import {
     arriveFrom,
     captureHoldover,
@@ -87,56 +108,27 @@
     type HoldoverBox,
     type SwipeOrder,
   } from './viewer-motion';
-  import { isGestureExempt, ViewerGesture, type DismissDrag } from '$lib/frameleaf/viewer-gesture';
-  import {
-    exitFullscreen,
-    fullscreenElement as currentFullscreenElement,
-    enterSystemVideoFullscreen,
-    fullscreenSupported,
-    onFullscreenChange as subscribeFullscreenChange,
-    requestFullscreen,
-  } from '$lib/frameleaf/fullscreen';
-  import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
-  import ActivityStatus from './ActivityStatus.svelte';
-  import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
-  import DetailPanel from './DetailPanel.svelte';
-  import ImagePanoramaViewer from './ImagePanoramaViewer.svelte';
-  import OcrButton from './OcrButton.svelte';
-  import PartnerLockedItemState from '$lib/components/frameleaf/settings/security/locked-encryption/PartnerLockedItemState.svelte';
-  import PhotoViewer from './PhotoViewer.svelte';
-  import SlideshowBar from './SlideshowBar.svelte';
-  import SlideshowSettingsPanel from '$lib/components/frameleaf/SlideshowSettingsPanel.svelte';
-  import SlideshowMemoriesOverlay from './SlideshowMemoriesOverlay.svelte';
-  import SlideshowMetadataOverlay from './SlideshowMetadataOverlay.svelte';
 
-  let videoViewerModule: Promise<typeof import('./VideoWrapperViewer.svelte')> | undefined;
-  const loadVideoViewer = () =>
-    (videoViewerModule ??= import('./VideoWrapperViewer.svelte').catch((error) => {
-      videoViewerModule = undefined;
-      throw error;
-    }));
+  const createLazyLoader = <T,>(importer: () => Promise<T>) => {
+    let cached: Promise<T> | undefined;
+    return () =>
+      (cached ??= importer().catch((error) => {
+        cached = undefined;
+        throw error;
+      }));
+  };
 
-  let quickEditorModule: Promise<typeof import('$lib/components/frameleaf/editor/QuickEditor.svelte')> | undefined;
-  const loadQuickEditor = () =>
-    (quickEditorModule ??= import('$lib/components/frameleaf/editor/QuickEditor.svelte').catch((error) => {
-      quickEditorModule = undefined;
-      throw error;
-    }));
+  const loadVideoViewer = createLazyLoader(() => import('./VideoWrapperViewer.svelte'));
+  const loadQuickEditor = createLazyLoader(() => import('$lib/components/frameleaf/editor/QuickEditor.svelte'));
+  const loadFaceTagger = createLazyLoader(() => import('$lib/components/frameleaf/FaceTagger.svelte'));
 
-  let faceTaggerModule: Promise<typeof import('$lib/components/frameleaf/FaceTagger.svelte')> | undefined;
-  const loadFaceTagger = () =>
-    (faceTaggerModule ??= import('$lib/components/frameleaf/FaceTagger.svelte').catch((error) => {
-      faceTaggerModule = undefined;
-      throw error;
-    }));
-
-  export type AssetCursor = {
+  export interface AssetCursor {
     current: AssetResponseDto;
     nextAsset?: AssetResponseDto;
     previousAsset?: AssetResponseDto;
-  };
+  }
 
-  interface Props {
+  interface AssetViewerProps {
     cursor: AssetCursor;
     showNavigation?: boolean;
     withStacked?: boolean;
@@ -151,40 +143,19 @@
     onUndoDelete?: OnUndoDelete;
     onClose?: (assetId: string) => void;
     onRandom?: () => Promise<{ id: string } | undefined>;
-    /**
-     * FL-1834: the first or last item of the collection on screen. A slideshow uses it to play
-     * Ascending from the end and to repeat from the start of the collection; without it, Repeat goes
-     * back to the item it started on.
-     */
+    /** Returns the collection's first or last item for Ascending runs and Repeat wraparound. */
     getEdgeAsset?: (edge: 'first' | 'last') => Promise<{ id: string } | undefined>;
-    /**
-     * FL-35: the neighbours the caller already holds, for the filmstrip. The viewer never
-     * loads a list of its own, so a caller that cannot supply one simply has no filmstrip.
-     */
+    /** Caller-held neighbours for the optional filmstrip. */
     filmstripAssets?: TimelineAsset[];
-    /**
-     * V-17: how the viewer moves to another item of the caller's list. By default it changes the item in
-     * the address; a page whose address carries no item (Explore, the map) opens it in place instead.
-     */
+    /** Custom asset transition handler for routes without an asset URL parameter. */
     onNavigateToAsset?: (asset: Pick<AssetResponseDto, 'id'>) => Promise<void>;
-    /**
-     * FL-55: what the activity side panel shows for the open item. A shared space mounts its own
-     * per-item conversation here; without it the panel keeps the album activity viewer.
-     */
+    /** Custom per-item conversation snippet rendered inside the activity side panel. */
     activityPanel?: Snippet<[AssetResponseDto]>;
-    /** V-12: where the open item sits in the caller's collection, for the footer's "n of N". */
+    /** Current position within the collection for the header/footer counter. */
     position?: ViewerPosition | null;
-    /**
-     * FL-1936: a step the caller takes itself, by the arrows, a swipe or a slideshow's advance: to or
-     * from a page of its own that is not a photo (an album's text card). True when it took the step;
-     * otherwise the viewer moves to the neighbour as usual.
-     */
+    /** Optional caller-managed step (e.g. album text card); return true when handled. */
     onStep?: (order: 'previous' | 'next') => boolean | Promise<boolean>;
-    /**
-     * FL-1936: a page of the caller's own shown in place of the open photo (a text card). It covers the
-     * photo and everything that acts on it, which is switched off underneath; `step` and `close` are the
-     * viewer's own arrows and Close, so a slideshow and the keys treat the page as one more item.
-     */
+    /** Optional caller-owned full-screen page rendered over the viewer canvas. */
     ownPage?: Snippet<[{ step: (order: 'previous' | 'next') => void; close: () => void; slideshow: boolean }]>;
   }
 
@@ -210,9 +181,9 @@
     position = null,
     onStep,
     ownPage,
-  }: Props = $props();
-  /** FL-1936: the caller's own page is up; the photo under it and its controls are out of reach. */
-  const paged = $derived(!!ownPage);
+  }: AssetViewerProps = $props();
+
+  const paged = $derived(Boolean(ownPage));
 
   const {
     restartProgress: restartSlideshowProgress,
@@ -224,17 +195,12 @@
     slideshowDelay,
     settingsOpen: slideshowSettingsOpen,
   } = slideshowStore;
-  // FL-36: which way the slideshow last moved, so a Slide transition arrives from that side.
+
   let slideshowDirection = $state<SlideshowDirection>('next');
-  /**
-   * VIEWER-P1: a slideshow is running, playing or paused. A derived value, so the stage motion only
-   * restarts when a slideshow starts or ends: Pause and Play must not restart (and freeze) the
-   * incoming item's fade, which used to leave a paused slideshow on a black canvas.
-   */
   const slideshowActive = $derived($slideshowState !== SlideshowState.None);
 
-  let previewStackedAsset: AssetResponseDto | undefined = $state();
-  let stack: StackResponseDto | null = $state(null);
+  let previewStackedAsset = $state<AssetResponseDto>();
+  let stack = $state<StackResponseDto | null>(null);
 
   const asset = $derived(previewStackedAsset ?? cursor.current);
   let developLookupGeneration = 0;
@@ -316,14 +282,8 @@
   });
   const nextAsset = $derived(cursor.nextAsset);
   const previousAsset = $derived(cursor.previousAsset);
-  let sharedLink = getSharedLink();
+  const sharedLink = getSharedLink();
   let fullscreenElement = $state<Element | null>(null);
-  /**
-   * FL-1833: the viewer's own full screen, for a browser with no Fullscreen API (on an iPad, a browser
-   * built on WebKit's embedded view; on an iPhone, every browser). The viewer already covers the
-   * window; this keeps its controls tucked away until a tap brings them back, and leaves the same
-   * ways a real full screen does (the button, Escape, the slideshow ending).
-   */
   let pageFullscreen = $state(false);
 
   /**
@@ -442,11 +402,9 @@
   );
   let slideshowStartAssetId = $state<string>();
 
-  const setPlayOriginalVideo = (value: boolean) => {
-    requestedOriginalVideo = value;
-    // "Play encoded" must win over a spoken-word seek still waiting for the original. Its moment is on the
-    // original's timeline, which a trimmed encoded video doesn't share, so drop the seek rather than land wrong.
-    if (!value && speechOriginal) {
+  const setPlayOriginalVideo = (playOriginal: boolean) => {
+    requestedOriginalVideo = playOriginal;
+    if (!playOriginal && speechOriginal) {
       videoSeek.pending = null;
     }
   };
@@ -455,21 +413,18 @@
     if (authManager.isSharedLink || !withStacked) {
       return;
     }
-    const target = asset;
-    const isCurrent = captureView();
-    // A member opened or previewed from the stack card carries no stack of its own (the stack's
-    // members are mapped without one), so it keeps the stack it belongs to.
-    const loaded = target.stack ? await getStack({ id: target.stack.id }) : stack;
-    if (isCurrent()) {
-      stack = loaded?.assets.some(({ id }) => id === target.id) ? loaded : null;
+    const currentItem = asset;
+    const stillCurrent = captureView();
+    const fetchedStack = currentItem.stack ? await getStack({ id: currentItem.stack.id }) : stack;
+    if (stillCurrent()) {
+      stack = fetchedStack?.assets.some(({ id }) => id === currentItem.id) ? fetchedStack : null;
     }
   };
 
-  const handleFavorite = async () => {
-    if (!album || !album.isActivityEnabled) {
+  const toggleAlbumActivityLike = async () => {
+    if (!album?.isActivityEnabled) {
       return;
     }
-
     try {
       await activityManager.toggleLike();
     } catch (error) {
@@ -477,71 +432,59 @@
     }
   };
 
-  /** FL-721: once the partner's passphrase is typed, the item is read again and opens. */
   const reloadPartnerItem = async () => {
     try {
-      onAssetUpdate(await getAssetInfo({ id: asset.id }));
+      handleAssetUpdate(await getAssetInfo({ id: asset.id }));
     } catch (error) {
       handleError(error, $t('frameleaf_le_unlock_failed'));
     }
   };
 
-  const onAssetUpdate = (updatedAsset: AssetResponseDto) => {
-    if (asset.id !== updatedAsset.id) {
+  const handleAssetUpdate = (updated: AssetResponseDto) => {
+    if (asset.id !== updated.id) {
       return;
     }
-
-    // FL-35 / FL-34: an item Locked elsewhere is never shown to a session that has not unlocked; the
-    // viewer moves on as if it had been removed.
-    if (updatedAsset.visibility === AssetVisibility.Locked && !sessionAccess.isElevated) {
+    if (updated.visibility === AssetVisibility.Locked && !sessionAccess.isElevated) {
       if (onAssetSuppressed) {
-        void onAssetSuppressed(updatedAsset);
+        void onAssetSuppressed(updated);
       } else {
-        void onAssetsDelete([updatedAsset.id]);
+        void onAssetsDelete([updated.id]);
       }
       return;
     }
-
-    cursor = { ...cursor, current: updatedAsset };
-    notifyAssetUpdate?.(updatedAsset);
+    cursor = { ...cursor, current: updated };
+    notifyAssetUpdate?.(updated);
   };
 
-  /** FL-2080: the open photo's HDR copies are ready. When it cannot be read, its ordinary picture stays. */
   const onAssetHdrReady = async (id: string) => {
     if (asset.id !== id) {
       return;
     }
-    const updatedAsset = await getAssetInfo({ ...authManager.params, id }).catch(() => undefined);
-    if (updatedAsset) {
-      onAssetUpdate(updatedAsset);
+    const updated = await getAssetInfo({ ...authManager.params, id }).catch(() => undefined);
+    if (updated) {
+      handleAssetUpdate(updated);
     }
   };
 
-  /**
-   * FL-35: the open item was deleted or moved to the trash elsewhere (another tab, another device, a
-   * bulk action): show its neighbour, as a local delete does, or close when there is none. A delete
-   * made here has already moved on before this arrives, so it is not the open item any more.
-   */
   const onAssetsDelete = async (ids: string[]) => {
-    // The page already moved on from an item it removed here: the viewer still shows it until the
-    // next item loads, and acting now would close the viewer and cancel that load.
     if (!ids.includes(asset.id) || movedPast.has(asset.id)) {
       return;
     }
-    const next = cursor.nextAsset && !ids.includes(cursor.nextAsset.id) ? cursor.nextAsset : undefined;
-    const previous = cursor.previousAsset && !ids.includes(cursor.previousAsset.id) ? cursor.previousAsset : undefined;
-    if (!(await goToAsset(next)) && !(await goToAsset(previous))) {
+    const nextCandidate = cursor.nextAsset && !ids.includes(cursor.nextAsset.id) ? cursor.nextAsset : undefined;
+    const prevCandidate =
+      cursor.previousAsset && !ids.includes(cursor.previousAsset.id) ? cursor.previousAsset : undefined;
+    if (!(await goToAsset(nextCandidate)) && !(await goToAsset(prevCandidate))) {
       closeViewer();
     }
   };
 
-  const onAssetsUndoArchive = async (assets: TimelineAsset[]) => {
-    if (assets.length === 0) {
+  const handleUndoArchiveRestore = async (restored: TimelineAsset[]) => {
+    const first = restored[0];
+    if (!first) {
       return;
     }
-    const restoredAsset = assets[0];
-    await assetViewerManager.setAssetId(restoredAsset.id);
-    await navigate({ targetRoute: 'current', assetId: restoredAsset.id });
+    await assetViewerManager.setAssetId(first.id);
+    await navigate({ targetRoute: 'current', assetId: first.id });
   };
 
   /**
@@ -572,79 +515,66 @@
   });
 
   onMount(() => {
-    syncAssetViewerOpenClass(true);
-    // FL-36: a slideshow starts only from a stopped viewer; resuming from pause is not a new run.
-    let previousSlideshowState = $slideshowState;
-    const slideshowStateUnsubscribe = slideshowState.subscribe((value) => {
+    toggleViewerBodyClass(true);
+    let priorState = $slideshowState;
+
+    const unsubState = slideshowState.subscribe((nextState) => {
       slideshowGeneration++;
-      const previous = previousSlideshowState;
-      previousSlideshowState = value;
-      if (value === SlideshowState.PlaySlideshow && previous !== SlideshowState.PauseSlideshow) {
+      const prev = priorState;
+      priorState = nextState;
+      if (nextState === SlideshowState.PlaySlideshow && prev !== SlideshowState.PauseSlideshow) {
         slideshowHistory.reset();
         slideshowHistory.queue(toTimelineAsset(asset));
         handlePlaySlideshow();
-      } else if (value === SlideshowState.StopSlideshow) {
-        handlePromiseError(handleStopSlideshow());
+      } else if (nextState === SlideshowState.StopSlideshow) {
+        handlePromiseError(stopSlideshowRun());
       }
     });
 
-    const slideshowNavigationUnsubscribe = slideshowNavigation.subscribe((value) => {
+    const unsubNav = slideshowNavigation.subscribe((mode) => {
       slideshowNavigationGeneration++;
-      if (value !== SlideshowNavigation.Shuffle) {
-        return;
+      if (mode === SlideshowNavigation.Shuffle) {
+        slideshowHistory.reset();
+        slideshowHistory.queue(toTimelineAsset(asset));
       }
-
-      slideshowHistory.reset();
-      slideshowHistory.queue(toTimelineAsset(asset));
     });
 
     return () => {
-      slideshowStateUnsubscribe();
-      slideshowNavigationUnsubscribe();
+      unsubState();
+      unsubNav();
+      viewerAlive = false;
+      if ($slideshowState !== SlideshowState.None) {
+        $slideshowState = SlideshowState.None;
+      }
+      resetSwipe();
+      stopHoldoverFade?.();
+      activityManager.reset();
+      assetViewerManager.resetPanelState();
+      toggleViewerBodyClass(false);
+      preloadManager.destroy();
     };
-  });
-
-  onDestroy(() => {
-    viewerAlive = false;
-    // FL-1833: a slideshow belongs to the viewer. Closing it any way (Back, the iPad edge swipe, a
-    // link, deleting the last item) ends the slideshow, or the next viewer opened would start playing.
-    if ($slideshowState !== SlideshowState.None) {
-      $slideshowState = SlideshowState.None;
-    }
-    resetSwipe();
-    stopHoldoverFade?.();
-    activityManager.reset();
-    assetViewerManager.resetPanelState();
-    syncAssetViewerOpenClass(false);
-    preloadManager.destroy();
   });
 
   const closeViewer = () => {
     onClose?.(asset.id);
   };
 
-  // FL-115: choosing a restored version (or the original again) for playback changes the file the
-  // video playback, photo preview and photo full-size URLs serve without changing the asset's thumbhash,
-  // so all of them get a fresh cache key (see playback-revision.svelte.ts; getAssetUrl reads it too).
   const videoCacheKey = $derived(playbackCacheKey(asset));
 
-  // FL-113: the quick editor says whether a saved version changed what the viewer should show.
-  const closeEditor = async (refreshAsset = false) => {
-    const isCurrent = captureView();
-    if (refreshAsset) {
-      // What the photo shows is about to change: the current picture stays until the new one has loaded.
+  const closeEditor = async (shouldRefresh = false) => {
+    const stillCurrent = captureView();
+    if (shouldRefresh) {
       holdCurrentPhoto('ready');
       bumpPlaybackRevision(asset.id);
       try {
-        const refreshedAsset = await getAssetInfo({ id: asset.id });
-        if (!isCurrent()) {
+        const refreshed = await getAssetInfo({ id: asset.id });
+        if (!stillCurrent()) {
           return;
         }
-        onAssetChange?.(refreshedAsset);
-        assetViewerManager.setAsset(refreshedAsset);
+        onAssetChange?.(refreshed);
+        assetViewerManager.setAsset(refreshed);
       } catch (error) {
-        // The version is saved; the editor still closes and the viewer keeps the asset it has.
-        if (!isCurrent()) {
+        if (!stillCurrent()) {
           return;
         }
         handleError(error, $t('errors.failed_to_load_asset'));
@@ -653,7 +583,7 @@
     assetViewerManager.closeEditor();
     await tick();
     if (viewerAlive && !assetViewerManager.isShowEditor) {
-      assetViewerHtmlElement
+      viewerRootEl
         ?.querySelector<HTMLButtonElement>(`button[aria-label=${CSS.escape($t('frameleaf_viewer_edit'))}]`)
         ?.focus();
     }
@@ -747,35 +677,32 @@
     return true;
   };
 
-  const tracker = new InvocationTracker();
-  const navigateAsset = (order?: 'previous' | 'next') => {
+  const navigationLock = new InvocationTracker();
+
+  const navigateAsset = (requestedOrder?: 'previous' | 'next') => {
+    let order = requestedOrder;
     if (!order) {
-      if ($slideshowState === SlideshowState.PlaySlideshow) {
-        order = $slideshowNavigation === SlideshowNavigation.AscendingOrder ? 'previous' : 'next';
-      } else {
+      if ($slideshowState !== SlideshowState.PlaySlideshow) {
         return;
       }
+      order = $slideshowNavigation === SlideshowNavigation.AscendingOrder ? 'previous' : 'next';
     }
 
     slideshowDirection = order;
     arriving = { order, at: Date.now() };
     preloadManager.cancelBeforeNavigation(order);
 
-    if ($slideshowState !== SlideshowState.PlaySlideshow) {
-      const target = order === 'previous' ? previousAsset : nextAsset;
-      if (target === undefined) {
-        // FL-148: the neighbour lookup for this asset has not resolved yet - queue the latest intent
-        // rather than silently dropping it; the replay effect below fires once it does (or does
-        // nothing further if there truly is no such neighbour).
+    const isSlideshowPlay = $slideshowState === SlideshowState.PlaySlideshow;
+    if (!isSlideshowPlay) {
+      const candidate = order === 'previous' ? previousAsset : nextAsset;
+      if (candidate === undefined) {
         pendingNavigation = { order, forAssetId: asset.id, queuedAt: Date.now() };
         return;
       }
     }
     pendingNavigation = undefined;
 
-    if (tracker.isActive()) {
-      // FL-148: queue the latest request instead of dropping it; it replays (below) once the
-      // in-flight navigation ends.
+    if (navigationLock.isActive()) {
       queuedWhileBusy = order;
       return;
     }
@@ -783,55 +710,49 @@
     const isCurrentView = captureView();
     const isCurrentSession = authManager.captureSession();
     const isCurrentSlideshow = captureSlideshow();
-    const wasSlideshow = $slideshowState === SlideshowState.PlaySlideshow;
-    void tracker
+
+    void navigationLock
       .invoke(async () => {
         try {
-          // FL-1833: a page with no random source (map, explore, Shared with you, trash) plays a
-          // shuffle in order rather than stopping after the first item.
-          const isShuffle = wasSlideshow && $slideshowNavigation === SlideshowNavigation.Shuffle && !!onRandom;
-          let hasNext: boolean;
-          if (isShuffle) {
-            hasNext = order === 'previous' ? slideshowHistory.previous() : slideshowHistory.next();
-            if (!hasNext && order === 'previous') {
-              // Back at the first item shown: stay on it. A random item here would be added at the end
-              // of the history while shown at its start, and Next and Previous would then go astray.
+          const shuffleActive =
+            isSlideshowPlay && $slideshowNavigation === SlideshowNavigation.Shuffle && Boolean(onRandom);
+          let moved: boolean;
+
+          if (shuffleActive) {
+            moved = order === 'previous' ? slideshowHistory.previous() : slideshowHistory.next();
+            if (!moved && order === 'previous') {
               $restartSlideshowProgress = true;
               return;
             }
-            if (!hasNext) {
-              const randomAsset = await onRandom?.();
-              if (!isCurrentSlideshow() || (!isCurrentView() && asset.id !== randomAsset?.id)) {
+            if (!moved) {
+              const picked = await onRandom?.();
+              if (!isCurrentSlideshow() || (!isCurrentView() && asset.id !== picked?.id)) {
                 return;
               }
-              if (randomAsset) {
-                slideshowHistory.queue(randomAsset);
-                hasNext = true;
+              if (picked) {
+                slideshowHistory.queue(picked);
+                moved = true;
               }
             }
           } else {
             const target = order === 'previous' ? cursor.previousAsset : cursor.nextAsset;
-            hasNext = await goToAsset(target, order);
+            moved = await goToAsset(target, order);
             if (!isCurrentSlideshow() || (!isCurrentView() && asset.id !== target?.id)) {
               return;
             }
           }
+
           if (!isCurrentSlideshow()) {
             return;
           }
-          // FL-1834: Repeat starts the run again from the collection's own start in the run's
-          // direction (its first item going forward, its last going back), not from the item the
-          // slideshow began on, so items before that one are shown too. An Ascending run still on
-          // the first item it started from (its start jump to the end lost the race with this
-          // advance) makes that move now instead of stopping. The move goes through the route like
-          // any step: moving the viewer alone left the address on the old item, and the next step
-          // to that item then did nothing (a two-item collection froze).
-          const ascendingFromStart =
-            wasSlideshow &&
+
+          const ascendingWrap =
+            isSlideshowPlay &&
             order === 'previous' &&
             $slideshowNavigation === SlideshowNavigation.AscendingOrder &&
             asset.id === slideshowStartAssetId;
-          if (!hasNext && getEdgeAsset && !isShuffle && ($slideshowRepeat || ascendingFromStart)) {
+
+          if (!moved && getEdgeAsset && !shuffleActive && ($slideshowRepeat || ascendingWrap)) {
             const edge = await getEdgeAsset(order === 'previous' ? 'last' : 'first');
             if (!isCurrentSlideshow() || !isCurrentView()) {
               return;
@@ -843,25 +764,28 @@
               return;
             }
           }
-          if (!hasNext && $slideshowRepeat && slideshowStartAssetId) {
-            // already on the start item (its address is right): reload it in place; otherwise route there
+
+          if (!moved && $slideshowRepeat && slideshowStartAssetId) {
             if (slideshowStartAssetId === asset.id) {
               await assetViewerManager.setAssetId(slideshowStartAssetId, {
                 isCurrent: () => isCurrentView() && isCurrentSlideshow(),
-                onSet: () => ($restartSlideshowProgress = true),
+                onSet: () => {
+                  $restartSlideshowProgress = true;
+                },
               });
             } else if ((await goToAsset({ id: slideshowStartAssetId })) && isCurrentSlideshow()) {
               $restartSlideshowProgress = true;
             }
             return;
           }
-          if (hasNext) {
+
+          if (moved) {
             $restartSlideshowProgress = true;
           } else {
-            await handleStopSlideshow();
+            await stopSlideshowRun();
           }
         } catch (error) {
-          if (isCurrentView() && (!wasSlideshow || isCurrentSlideshow())) {
+          if (isCurrentView() && (!isSlideshowPlay || isCurrentSlideshow())) {
             throw error;
           }
         }
@@ -870,15 +794,11 @@
         if (!viewerAlive || !isCurrentSession() || !queuedWhileBusy) {
           return;
         }
-        const queuedOrder = queuedWhileBusy;
+        const nextOrder = queuedWhileBusy;
         queuedWhileBusy = undefined;
-        // FL-148 P1: re-check the same guard navigateAssetByKey checks before the initial press - the
-        // editor, face-edit mode or a slideshow may have opened while the first navigation was still
-        // in flight, and this queued press must not fire into that state.
-        if (!canNavigateByKey()) {
-          return;
+        if (canNavigateByKey()) {
+          navigateAsset(nextOrder);
         }
-        navigateAsset(queuedOrder);
       });
   };
 
@@ -908,27 +828,22 @@
     navigateAsset(order);
   });
 
-  const navigateStack = (direction: 'previous' | 'next') => {
+  const stepWithinStack = (direction: 'previous' | 'next') => {
     if (!stack || !withStacked || assetViewerManager.isShowEditor) {
       return;
     }
-    const assets = stack.assets;
-    const currentIndex = assets.findIndex(({ id }) => id === asset.id);
-    if (currentIndex === -1) {
+    const members = stack.assets;
+    const currentIdx = members.findIndex(({ id }) => id === asset.id);
+    if (currentIdx === -1) {
       return;
     }
-    const nextIndex = direction === 'previous' ? currentIndex - 1 : currentIndex + 1;
-    if (nextIndex < 0 || nextIndex >= assets.length) {
-      return;
+    const targetIdx = direction === 'previous' ? currentIdx - 1 : currentIdx + 1;
+    const nextMember = members[targetIdx];
+    if (nextMember) {
+      openStackMember(nextMember);
     }
-    openStackMember(assets[nextIndex]);
   };
 
-  /**
-   * Opens a stack member from the strip or the arrow keys. FL-1957: the stack's copy lacks single-read fields
-   * (Added by), so the photo is read in full; the answer lands only while that photo is still the one open
-   * (cursor, not a previewed tile), and a failed read keeps the stack's copy.
-   */
   const openStackMember = (member: AssetResponseDto) => {
     cursor = { ...cursor, current: member };
     previewStackedAsset = undefined;
@@ -938,13 +853,13 @@
 
   const readStackMember = async (id: string) => {
     try {
-      const full = await getAssetInfo({ id });
-      if (viewerAlive && full && cursor.current.id === full.id) {
-        cursor = { ...cursor, current: full };
-        notifyAssetUpdate?.(full);
+      const detailed = await getAssetInfo({ id });
+      if (viewerAlive && detailed && cursor.current.id === detailed.id) {
+        cursor = { ...cursor, current: detailed };
+        notifyAssetUpdate?.(detailed);
       }
     } catch {
-      // the stack's copy stays on screen
+      // Keep the stack summary copy when the full read fails.
     }
   };
 
@@ -981,52 +896,45 @@
     navigateAsset(order);
   };
 
-  /**
-   * Slide show mode
-   */
+  let viewerRootEl = $state<HTMLElement>();
 
-  let assetViewerHtmlElement = $state<HTMLElement>();
-
-  const slideshowHistory = new SlideshowHistory((asset) => {
+  const slideshowHistory = new SlideshowHistory((entry) => {
     const isCurrentView = captureView();
     const isCurrentSlideshow = captureSlideshow();
     handlePromiseError(
-      assetViewerManager.setAssetId(asset.id, {
+      assetViewerManager.setAssetId(entry.id, {
         isCurrent: () => isCurrentView() && isCurrentSlideshow(),
-        onSet: () => ($restartSlideshowProgress = true),
+        onSet: () => {
+          $restartSlideshowProgress = true;
+        },
       }),
     );
   });
 
-  const handleVideoStarted = () => {
+  const pauseSlideshowProgressForVideo = () => {
     if ($slideshowState === SlideshowState.PlaySlideshow) {
       $stopSlideshowProgress = true;
     }
   };
 
-  // FL-36 / V-18 (MediaViewer.jsx:254-263): the slideshow plays in the viewer. Full screen is an
-  // explicit choice from the footer, never forced. VIEWER-P1: Play always plays and Pause always
-  // pauses (MediaViewer.jsx:1706-1717); the old Autoplay preference no longer holds a new run paused.
   const handlePlaySlideshow = () => {
-    slideshowStartAssetId = asset.id;
-    // FL-1834: Ascending runs backwards through the collection. Started on its first item (where the
-    // pages' Slideshow buttons start), it would stop after one slide; it begins at the last one.
+    const startId = asset.id;
+    slideshowStartAssetId = startId;
     if ($slideshowNavigation !== SlideshowNavigation.AscendingOrder || !getEdgeAsset) {
       return;
     }
-    const startId = asset.id;
-    const lookup = getEdgeAsset;
+    const lookupEdge = getEdgeAsset;
     const isCurrentSlideshow = captureSlideshow();
     const isCurrentView = captureView();
-    const isCurrent = () => isCurrentSlideshow() && isCurrentView() && asset.id === startId;
+    const stillAtStart = () => isCurrentSlideshow() && isCurrentView() && asset.id === startId;
     handlePromiseError(
       (async () => {
-        const first = await lookup('first');
-        if (!isCurrent() || first?.id !== startId) {
+        const first = await lookupEdge('first');
+        if (!stillAtStart() || first?.id !== startId) {
           return;
         }
-        const last = await lookup('last');
-        if (!isCurrent() || !last || last.id === startId) {
+        const last = await lookupEdge('last');
+        if (!stillAtStart() || !last || last.id === startId) {
           return;
         }
         if ((await goToAsset(last)) && isCurrentSlideshow()) {
@@ -1037,40 +945,34 @@
     );
   };
 
-  /** VIEWER-P1: the header's back arrow (and Escape) close the viewer, ending a slideshow on the way. */
   const closeFromHeader = () => {
     if ($slideshowState !== SlideshowState.None) {
-      handlePromiseError(handleStopSlideshow());
+      handlePromiseError(stopSlideshowRun());
     }
     onClose?.(stack?.primaryAssetId ?? asset.id);
   };
 
-  const handleStopSlideshow = async () => {
-    const generation = slideshowGeneration;
-    const isCurrentSession = authManager.captureSession();
-    const isCurrent = () => viewerAlive && generation === slideshowGeneration && isCurrentSession();
+  const stopSlideshowRun = async () => {
+    const gen = slideshowGeneration;
+    const sameSession = authManager.captureSession();
+    const stillOwned = () => viewerAlive && gen === slideshowGeneration && sameSession();
     try {
       setPageFullscreen(false);
       if (currentFullscreenElement()) {
         await exitFullscreenOurselves();
       }
     } catch (error) {
-      if (isCurrent()) {
+      if (stillOwned()) {
         handleError(error, $t('errors.unable_to_exit_fullscreen'));
       }
     } finally {
-      if (isCurrent()) {
+      if (stillOwned()) {
         $stopSlideshowProgress = true;
         $slideshowState = SlideshowState.None;
       }
     }
   };
 
-  /**
-   * Items this viewer moved to the trash or deleted while a page's `preAction` took it to a neighbour
-   * (every page that passes `preAction` moves on from the open item it removes). Showing an item
-   * again, after an undo, takes it off the list.
-   */
   const movedPast = new Set<string>();
   $effect(() => {
     movedPast.delete(asset.id);
@@ -1082,10 +984,10 @@
     }
     const removedId =
       action.type === AssetAction.DELETE || action.type === AssetAction.TRASH ? action.asset.id : undefined;
-    const shown = asset.id;
+    const shownId = asset.id;
     await preAction(action);
-    if (removedId === shown) {
-      movedPast.add(shown);
+    if (removedId === shownId) {
+      movedPast.add(shownId);
     }
   };
 
@@ -1097,51 +999,48 @@
         break;
       }
       case AssetAction.REMOVE_ASSET_FROM_STACK: {
-        if (!viewerAlive || action.asset.id !== asset.id) {
-          break;
-        }
-        stack = action.stack;
-        if (stack) {
-          cursor = { ...cursor, current: stack.assets[0] };
-          notifyAssetUpdate?.(cursor.current);
+        if (viewerAlive && action.asset.id === asset.id) {
+          stack = action.stack;
+          if (stack) {
+            cursor = { ...cursor, current: stack.assets[0] };
+            notifyAssetUpdate?.(cursor.current);
+          }
         }
         break;
       }
       case AssetAction.STACK:
       case AssetAction.SET_STACK_PRIMARY_ASSET: {
-        // The viewer may have moved on while this was saving: another item's stack is not shown on this one.
         if (viewerAlive && action.stack.assets.some(({ id }) => id === asset.id)) {
           stack = action.stack;
         }
         break;
       }
       case AssetAction.SET_PERSON_FEATURED_PHOTO: {
-        if (!viewerAlive || action.asset.id !== asset.id) {
-          break;
+        if (viewerAlive && action.asset.id === asset.id) {
+          const stillCurrent = captureView();
+          const refreshed = await getAssetInfo({ id: action.asset.id });
+          if (stillCurrent()) {
+            cursor = { ...cursor, current: { ...asset, people: refreshed.people } };
+            eventManager.emit('AssetUpdate', cursor.current);
+          }
         }
-        const isCurrent = captureView();
-        const assetInfo = await getAssetInfo({ id: action.asset.id });
-        if (!isCurrent()) {
-          break;
-        }
-        cursor.current = { ...asset, people: assetInfo.people };
-        eventManager.emit('AssetUpdate', cursor.current);
         break;
       }
       case AssetAction.RATING: {
-        // A rating answered after moving on belongs to the item it was set on, not the one now open.
-        if (!viewerAlive || action.asset.id !== asset.id) {
-          break;
+        if (viewerAlive && action.asset.id === asset.id) {
+          cursor = {
+            ...cursor,
+            current: {
+              ...asset,
+              exifInfo: {
+                ...asset.exifInfo,
+                rating: action.rating,
+                isRejected: action.rating === -1,
+              },
+            },
+          };
+          notifyAssetUpdate?.(cursor.current);
         }
-        cursor.current = {
-          ...asset,
-          exifInfo: {
-            ...asset.exifInfo,
-            rating: action.rating,
-            isRejected: action.rating === -1,
-          },
-        };
-        notifyAssetUpdate?.(cursor.current);
         break;
       }
       case AssetAction.UNSTACK: {
@@ -1150,85 +1049,86 @@
         }
         break;
       }
-      // no default
+      default: {
+        break;
+      }
     }
 
     onAction?.(action);
   };
 
-  let isFullScreen = $derived(!!fullscreenElement || pageFullscreen);
+  const isFullScreen = $derived(Boolean(fullscreenElement) || pageFullscreen);
 
   $effect(() => {
     if (album && !album.isActivityEnabled && activityManager.commentCount === 0) {
       assetViewerManager.closeActivityPanel();
     }
   });
+
   $effect(() => {
     if (album && isShared && asset.id) {
       handlePromiseError(activityManager.init(album.id, asset.id));
     }
   });
 
-  const syncAssetViewerOpenClass = (isOpen: boolean) => {
+  const toggleViewerBodyClass = (active: boolean) => {
     if (browser) {
-      document.body.classList.toggle('asset-viewer-open', isOpen);
+      document.body.classList.toggle('asset-viewer-open', active);
     }
   };
 
   let facesShownFor: string | undefined;
-  const refresh = async () => {
-    const target = asset;
-    const isCurrent = captureView();
-    // FL-35: a panorama always opens looking around again after a navigation.
+  const refreshAssetMetadata = async () => {
+    const current = asset;
+    const stillCurrent = captureView();
     assetViewerManager.resetPanoramaView();
     try {
       await refreshStack();
     } catch (error) {
-      // A stack that cannot be read must not leave the previous item's stack, faces and text on this one.
       console.error('Failed to load the stack', error);
-      if (isCurrent()) {
+      if (stillCurrent()) {
         stack = null;
       }
     }
-    if (!isCurrent()) {
+    if (!stillCurrent()) {
       return;
     }
     ocrManager.clear();
-    // LIB-02: an update to the open item (a saved date, the server's re-read after it) keeps its people
-    // on screen while they are read again, instead of flashing "No people tagged yet."
-    faceManager.clear(target.id === facesShownFor);
-    facesShownFor = target.id;
+    faceManager.clear(current.id === facesShownFor);
+    facesShownFor = current.id;
     if (!sharedLink) {
-      await ocrManager.getAssetOcr(target.id);
-      if (!isCurrent()) {
+      await ocrManager.getAssetOcr(current.id);
+      if (!stillCurrent()) {
         return;
       }
-      await faceManager.getAssetFaces(target.id);
+      await faceManager.getAssetFaces(current.id);
     }
   };
 
   $effect(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    asset;
-    untrack(() => handlePromiseError(refresh()));
+    void asset;
+    untrack(() => handlePromiseError(refreshAssetMetadata()));
   });
 
-  let lastCursor = $state<AssetCursor>();
+  let previousCursor = $state<AssetCursor>();
 
   $effect(() => {
-    if (cursor.current.id === lastCursor?.current.id) {
+    const currentCursor = cursor;
+    if (currentCursor.current.id === previousCursor?.current.id) {
       return;
     }
-    if (lastCursor) {
-      preloadManager.updateAfterNavigation(lastCursor, cursor, sharedLink);
+    if (previousCursor) {
+      preloadManager.updateAfterNavigation(previousCursor, currentCursor, sharedLink);
+    } else {
+      preloadManager.initializePreloads(currentCursor, sharedLink);
     }
-    if (!lastCursor) {
-      preloadManager.initializePreloads(cursor, sharedLink);
-    }
-    lastCursor = cursor;
+    previousCursor = currentCursor;
   });
 
-  const viewerKind = $derived.by(() => {
+  type ActiveViewerKind =
+    'PhotoViewer' | 'StackVideoViewer' | 'VideoViewer' | 'LiveVideoViewer' | 'ImagePanoramaViewer';
+
+  const viewerKind = $derived.by((): ActiveViewerKind => {
     if (previewStackedAsset) {
       return previewStackedAsset.type === AssetTypeEnum.Image ? 'PhotoViewer' : 'StackVideoViewer';
     }
@@ -1238,29 +1138,28 @@
     if (assetViewerManager.isPlayingMotionPhoto && asset.livePhotoVideoId) {
       return 'LiveVideoViewer';
     }
-    // FL-35: a panorama looks around by default; "Fit panorama" shows the flat frame.
     if (isPanorama(asset) && !assetViewerManager.isPanoramaFlattened) {
-      return 'ImagePanaramaViewer';
+      return 'ImagePanoramaViewer';
     }
     return 'PhotoViewer';
   });
 
   const showActivityStatus = $derived(
-    $slideshowState === SlideshowState.None &&
+    !slideshowActive &&
       isShared &&
-      ((album && album.isActivityEnabled) || activityManager.commentCount > 0) &&
+      (Boolean(album?.isActivityEnabled) || activityManager.commentCount > 0) &&
       !activityManager.isLoading,
   );
 
   const showOcrButton = $derived(
-    $slideshowState === SlideshowState.None &&
-      asset.type === AssetTypeEnum.Image &&
-      !assetViewerManager.isShowEditor &&
-      ocrManager.hasOcrData,
+    !slideshowActive && asset.type === AssetTypeEnum.Image && !assetViewerManager.isShowEditor && ocrManager.hasOcrData,
   );
 
-  const { Tag, TagPeople } = $derived(getAssetActions($t, asset));
-  // VIEWER-P1: the card stays with a slideshow, as in the template (MediaViewer.jsx:1667-1703).
+  const viewerPaletteActions = $derived.by(() => {
+    const actions = getAssetActions($t, asset);
+    return [actions.Tag, actions.TagPeople];
+  });
+
   const showDetailPanel = $derived(
     asset.hasMetadata && assetViewerManager.isShowDetailPanel && !assetViewerManager.isShowEditor,
   );
@@ -1284,7 +1183,7 @@
       (assetViewerManager.isShowEditor || assetViewerManager.isFaceEditMode) &&
       untrack(() => $slideshowState) !== SlideshowState.None
     ) {
-      untrack(() => handlePromiseError(handleStopSlideshow()));
+      untrack(() => handlePromiseError(stopSlideshowRun()));
     }
   });
 
@@ -1354,7 +1253,7 @@
     if ($slideshowState !== SlideshowState.None) {
       return;
     }
-    showHoldover(captureHoldover(assetViewerManager.imgRef, assetViewerHtmlElement), until);
+    showHoldover(captureHoldover(assetViewerManager.imgRef, viewerRootEl), until);
   };
 
   const releaseHoldover = (duration?: number) => {
@@ -1465,7 +1364,7 @@
     const order = swipeCommit?.order;
     const peek = order ? canvasElement?.querySelector<HTMLImageElement>(PEEK_SELECTOR[order]) : null;
     resetSwipe();
-    showHoldover(captureHoldover(peek, assetViewerHtmlElement), 'now');
+    showHoldover(captureHoldover(peek, viewerRootEl), 'now');
     swipePhase = 'snapping';
     // Once the page shows the new item at rest, with easing still off, easing comes back.
     void tick().then(() => {
@@ -1527,7 +1426,7 @@
       !assetViewerManager.isFaceEditMode &&
       !ocrManager.showOverlay &&
       // Dragging a panorama looks around it, so it never closes the viewer.
-      viewerKind !== 'ImagePanaramaViewer',
+      viewerKind !== 'ImagePanoramaViewer',
   );
 
   /**
@@ -1630,7 +1529,7 @@
       }
       return;
     }
-    if (!assetViewerHtmlElement) {
+    if (!viewerRootEl) {
       return;
     }
     if (!fullscreenSupported()) {
@@ -1640,14 +1539,14 @@
         $slideshowState === SlideshowState.None &&
         asset.type === AssetTypeEnum.Video &&
         asset.visibility !== AssetVisibility.Locked &&
-        enterSystemVideoFullscreen(assetViewerHtmlElement);
+        enterSystemVideoFullscreen(viewerRootEl);
       if (!systemPlayer) {
         setPageFullscreen(true);
       }
       return;
     }
     try {
-      await requestFullscreen(assetViewerHtmlElement);
+      await requestFullscreen(viewerRootEl);
     } catch (error) {
       // A browser that lists the API but refuses this element (or this gesture) still gets full screen.
       console.warn('The browser refused full screen', error);
@@ -1726,7 +1625,7 @@
     if (event.key !== 'Escape' || event.defaultPrevented) {
       return;
     }
-    if (pageFullscreen && !isDialogOpen() && !assetViewerHtmlElement?.querySelector('[aria-expanded="true"]')) {
+    if (pageFullscreen && !isDialogOpen() && !viewerRootEl?.querySelector('[aria-expanded="true"]')) {
       // The viewer's own full screen leaves as a real one does on Escape, ending a slideshow with it
       // (an open dialog or menu takes the key first).
       event.preventDefault();
@@ -1932,16 +1831,27 @@
       return;
     }
     infoHadFocus = false;
-    assetViewerHtmlElement?.querySelector<HTMLElement>(':scope [data-viewer-chrome] [data-viewer-info]')?.focus();
+    viewerRootEl?.querySelector<HTMLElement>(':scope [data-viewer-chrome] [data-viewer-info]')?.focus();
   });
+
+  const viewerShortcuts = $derived([
+    arrowShortcut('ArrowUp', () => stepWithinStack('previous')),
+    arrowShortcut('ArrowDown', () => stepWithinStack('next')),
+    ...(!slideshowActive
+      ? [
+          arrowShortcut('ArrowLeft', () => navigateAssetByKey(isForwardKey('ArrowLeft') ? 'next' : 'previous')),
+          arrowShortcut('ArrowRight', () => navigateAssetByKey(isForwardKey('ArrowRight') ? 'next' : 'previous')),
+        ]
+      : []),
+  ]);
 </script>
 
-<CommandPaletteDefaultProvider name={$t('assets')} actions={[Tag, TagPeople]} />
+<CommandPaletteDefaultProvider name={$t('assets')} actions={viewerPaletteActions} />
 <OnEvents
-  {onAssetUpdate}
-  onAssetRemoteUpdate={onAssetUpdate}
+  onAssetUpdate={handleAssetUpdate}
+  onAssetRemoteUpdate={handleAssetUpdate}
   {onAssetHdrReady}
-  {onAssetsUndoArchive}
+  onAssetsUndoArchive={handleUndoArchiveRestore}
   {onAssetsDelete}
 />
 
@@ -1972,29 +1882,17 @@
   }}
 />
 
-<svelte:document
-  use:shortcuts={[
-    arrowShortcut('ArrowUp', () => navigateStack('previous')),
-    arrowShortcut('ArrowDown', () => navigateStack('next')),
-    // While a slideshow runs the arrows step it through SlideshowBar's own bindings (VIEWER-P1 has no
-    // capsule buttons any more), so the viewer leaves them alone: a match here would mark the key
-    // handled and the slideshow would never see it.
-    ...($slideshowState === SlideshowState.None
-      ? [
-          arrowShortcut('ArrowLeft', () => navigateAssetByKey(isForwardKey('ArrowLeft') ? 'next' : 'previous')),
-          arrowShortcut('ArrowRight', () => navigateAssetByKey(isForwardKey('ArrowRight') ? 'next' : 'previous')),
-        ]
-      : []),
-  ]}
-/>
+<svelte:document use:shortcuts={viewerShortcuts} />
 
 <section
-  id="immich-asset-viewer"
+  id="frameleaf-asset-viewer"
+  bind:this={viewerRootEl}
   tabindex="-1"
   data-asset-id={cursor.current.id}
+  data-theme="dark"
   class="fl-media-viewer fixed inset-s-0 top-0 grid size-full grid-cols-4 grid-rows-[auto_1fr] overflow-hidden"
   class:chrome-hidden={chromeHidden}
-  class:dragging={!!dismissDrag}
+  class:dragging={Boolean(dismissDrag)}
   class:with-footer={showFilmstripStrip || showStackStrip}
   class:info-open={showDetailPanel}
   class:phone-one-bar={phoneOneBar}
@@ -2002,19 +1900,9 @@
   style:--fl-viewer-strips-height="{showFilmstripStrip ? stripsHeight : 0}px"
   style:--fl-viewer-strips-area-height="{stripsAreaHeight}px"
   style:background-color={dismissDrag ? `rgb(0 0 0 / ${1 - dismissDrag.progress})` : undefined}
-  data-theme="dark"
   use:focusTrap
-  bind:this={assetViewerHtmlElement}
   onfocusin={revealChromeOnFocus}
 >
-  <!--
-    Top navigation bar. The header and the footer stack at the same level, z-2, as in the template
-    (apple-style.css:383-385), so where they overlap the later footer paints on top. The More menu is kept
-    clear of the footer by its height cap (`.mv-menu` max-height: calc(100dvh - 150px), media-viewer.css:145;
-    see AssetViewerNavBar), not by raising the header above the footer. Only while one of its menus is
-    open does the header rise, above the Information card (see the style block).
-  -->
-  <!-- VIEWER-P1: the header stays while a slideshow plays, as in the template (MediaViewer.jsx:1008-1298). -->
   {#if !assetViewerManager.isShowEditor}
     <div
       class="relative z-2 col-span-4 col-start-1 row-span-1 row-start-1"
@@ -2026,22 +1914,22 @@
         {asset}
         {album}
         {stack}
-        preAction={handlePreAction}
-        onAction={handleAction}
         {onUndoDelete}
-        onClose={onClose ? closeFromHeader : undefined}
         {isPlayingOriginalVideo}
         {setPlayOriginalVideo}
-        canNavigateCollection={!!(nextAsset || previousAsset)}
-        canShowFilmstrip={filmstripAssets.length > 1}
         {position}
+        preAction={handlePreAction}
+        onAction={handleAction}
+        onClose={onClose ? closeFromHeader : undefined}
+        canNavigateCollection={Boolean(nextAsset || previousAsset)}
+        canShowFilmstrip={filmstripAssets.length > 1}
         fullscreen={isFullScreen}
         onToggleFullscreen={phoneOneBar ? () => handlePromiseError(toggleFullscreen()) : undefined}
       />
     </div>
   {/if}
 
-  {#if $slideshowState !== SlideshowState.None}
+  {#if slideshowActive}
     <SlideshowBar
       {asset}
       bind:chromeHidden
@@ -2052,12 +1940,10 @@
     />
   {/if}
 
-  <!-- FL-36: the slideshow settings panel (MediaViewer.jsx:2086); any control may open it through slideshowStore.toggleSettings. -->
   {#if $slideshowSettingsOpen}
     <SlideshowSettingsPanel onClose={() => void slideshowStore.closeSettings()} />
   {/if}
 
-  <!-- VIEWER-P1: the side arrows stay while a slideshow plays (MediaViewer.jsx:1564-1579). -->
   {#if showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && previousAsset}
     <div
       class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start"
@@ -2069,8 +1955,7 @@
     </div>
   {/if}
 
-  <!-- Asset Viewer -->
-  <!-- FL-36: while a slideshow runs, each item arrives with the chosen transition. -->
+  <!-- Viewer canvas stage -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     data-viewer-content
@@ -2097,7 +1982,6 @@
   >
     <div class="fl-viewer-stage" bind:this={stageElement}>
       {#if asset.lockedEncryption && !asset.lockedEncryption.openable && !previewStackedAsset}
-        <!-- FL-721: a partner's encrypted Locked item that doesn't open for you yet -->
         <PartnerLockedItemState
           lockedEncryption={asset.lockedEncryption}
           ownerId={asset.origin?.rootOwnerId}
@@ -2114,7 +1998,7 @@
             onNextAsset={() => navigateAsset('next')}
             onClose={closeViewer}
             onVideoEnded={() => navigateAsset()}
-            onVideoStarted={handleVideoStarted}
+            onVideoStarted={pauseSlideshowProgressForVideo}
             playOriginalVideo={isPlayingOriginalVideo}
             onPlayEncoded={() => setPlayOriginalVideo(false)}
           />
@@ -2133,10 +2017,9 @@
             playOriginalVideo={isPlayingOriginalVideo}
           />
         {/await}
-      {:else if viewerKind === 'ImagePanaramaViewer'}
+      {:else if viewerKind === 'ImagePanoramaViewer'}
         <ImagePanoramaViewer {asset} />
       {:else if viewerKind === 'PhotoViewer'}
-        <!-- On screen from the first frame: the opening zoom lands on its fitted box, and moving between items never blanks. -->
         <PhotoViewer cursor={{ ...cursor, current: asset }} {sharedLink} holdFullSize={holdPreview} />
       {:else if viewerKind === 'VideoViewer'}
         {#await loadVideoViewer() then { default: VideoViewer }}
@@ -2151,14 +2034,13 @@
             onNextAsset={() => navigateAsset('next')}
             onClose={closeViewer}
             onVideoEnded={() => navigateAsset()}
-            onVideoStarted={handleVideoStarted}
+            onVideoStarted={pauseSlideshowProgressForVideo}
             playOriginalVideo={isPlayingOriginalVideo}
             onPlayEncoded={() => setPlayOriginalVideo(false)}
           />
         {/await}
       {/if}
 
-      <!-- The neighbours, beside the photo while a swipe drags it. -->
       {#if (swipeX !== null || swipePhase === 'settling') && showNavigation}
         {#each SWIPE_ORDERS as order (order)}
           {@const url = neighbourThumbnail(neighbour(order))}
@@ -2176,15 +2058,13 @@
       {/if}
     </div>
 
-    <!-- V-16: a Live Photo plays its clip from the on-photo badge (MediaViewer.jsx:1522-1543). -->
     {#if asset.livePhotoVideoId && (viewerKind === 'PhotoViewer' || viewerKind === 'LiveVideoViewer') && !isPanorama(asset) && !assetViewerManager.isShowEditor}
       <div class="fl-live-badge-slot pointer-events-none absolute z-10">
         <ViewerLiveBadge />
       </div>
     {/if}
 
-    <!-- FL-35: the original file is missing from its library; offer the relink route. -->
-    {#if asset.isOffline && $slideshowState === SlideshowState.None && !assetViewerManager.isShowEditor}
+    {#if asset.isOffline && !slideshowActive && !assetViewerManager.isShowEditor}
       <div class="pointer-events-none absolute inset-x-0 top-16 z-10 px-4 pt-2">
         <ViewerOfflineBanner {asset} />
       </div>
@@ -2197,12 +2077,12 @@
           isLiked={activityManager.isLiked}
           numberOfComments={activityManager.commentCount}
           numberOfLikes={activityManager.likeCount}
-          onFavorite={handleFavorite}
+          onFavorite={toggleAlbumActivityLike}
         />
       </div>
     {/if}
 
-    {#if authManager.authenticated && !authManager.isSharedLink && $slideshowState === SlideshowState.None && !assetViewerManager.isShowEditor}
+    {#if authManager.authenticated && !authManager.isSharedLink && !slideshowActive && !assetViewerManager.isShowEditor}
       <div class="fl-viewer-float absolute inset-s-6 bottom-6 z-10" data-viewer-chrome>
         <AssetReactionsBar assetId={asset.id} albumId={album?.id} compact />
       </div>
@@ -2217,13 +2097,12 @@
       </div>
     {/if}
 
-    {#if $slideshowState !== SlideshowState.None}
+    {#if slideshowActive}
       <SlideshowMetadataOverlay {asset} />
       <SlideshowMemoriesOverlay {asset} {album} {person} />
     {/if}
   </div>
 
-  <!-- The photo that was on screen, as a still over the one arriving (see `holdover`). -->
   {#if holdover}
     {#key holdover.key}
       <img
@@ -2255,11 +2134,6 @@
   {/if}
 
   {#if showDetailPanel}
-    <!--
-      FL-36: information floats over the photo as a glass card from 761px (apple-style.css:515-560),
-      entering on the spring; phones keep the bottom sheet (media-viewer.css:1942-1987). Either way it
-      stays dark, like the rest of the viewer.
-    -->
     <div
       id="detail-panel"
       class="fl-viewer-info fl-continuous-corners dark"
@@ -2273,7 +2147,6 @@
       onfocusin={() => (infoHadFocus = true)}
       onfocusout={infoFocusOut}
     >
-      <!-- The header stays put above the scrolling details, so Close is always in reach; on phones it is also the grab area. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <header
         class="fl-viewer-info-head"
@@ -2293,26 +2166,13 @@
           <Icon icon={mdiClose} size={ICON_SIZE.xl} aria-hidden />
         </button>
       </header>
-      <!--
-          FL-35 stops at the viewer's media sources, navigation and actions. FL-36 rebuilt
-          the panel itself — the inline description, date and timezone, location, tag and
-          rating edits, the enrichment card and the file, path and checksum details — in
-          place, so there is no second panel and no opt-in switch between them. The people
-          and face edits are FL-38 and continue to live inside DetailPanel.
-        -->
       <div class="fl-viewer-info-body" bind:this={infoBody}>
-        <DetailPanel {asset} currentAlbum={album} {onAssetUpdate} {onAssetSuppressed} />
+        <DetailPanel {asset} currentAlbum={album} onAssetUpdate={handleAssetUpdate} {onAssetSuppressed} />
       </div>
     </div>
   {/if}
 
-  <!--
-    FL-113: the quick editor is a full-screen, media-aware surface layered over the viewer,
-    not a side panel. Photos edit through the server develop recipe pipeline; videos keep the
-    production video editor's commands inside the same frame.
-  -->
   {#if assetViewerManager.isShowEditor && authManager.authenticated && !authManager.isSharedLink && asset.ownerId === authManager.user.id}
-    <!-- The editor and the viewer crossfade into each other; leaving is the shorter of the two. -->
     <div in:motionFade={{ duration: DURATION.fade }} out:motionFade={{ duration: EXIT_DURATION.sheet }}>
       {#await loadQuickEditor() then { default: QuickEditor }}
         <QuickEditor {asset} onClose={closeEditor} onRendered={refreshRenderedPhoto} onReopen={reopenEditor} />
@@ -2320,11 +2180,7 @@
     </div>
   {/if}
 
-  <!--
-    A saved edit that is still being finished: said on the photo, so the unchanged picture is not
-    read as a save that did not work. It ends with a tick as the new picture fades in.
-  -->
-  {#if editInProgress && !assetViewerManager.isShowEditor && $slideshowState === SlideshowState.None}
+  {#if editInProgress && !assetViewerManager.isShowEditor && !slideshowActive}
     <div
       class="fl-viewer-edit-status"
       class:ready={editInProgress.ready}
@@ -2352,7 +2208,6 @@
     </div>
   {/if}
 
-  <!-- FL-38: the face tagger is a modal dialog over the viewer (FaceTagger.jsx), for photos and videos alike. -->
   {#if assetViewerManager.isFaceEditMode}
     {#key asset.id}
       {#await loadFaceTagger() then { default: FaceTagger }}
@@ -2366,12 +2221,6 @@
     {/key}
   {/if}
 
-  <!--
-    FL-35: what sits above the footer. The filmstrip (shown only when the caller supplied the
-    neighbours) is the collection, a frosted strip across the window. VIEWER-P3: a stacked photo adds
-    its stack as a small card centred above it (MediaViewer.jsx:1619-1633); the stack's decisions are
-    in the More menu.
-  -->
   {#if (showStackStrip && stack) || showFilmstripStrip || showCreateStrip}
     <div
       class="fl-viewer-strips pointer-events-none absolute inset-x-0 col-span-4 col-start-1"
@@ -2382,8 +2231,6 @@
     >
       {#if showStackStrip && stack}
         <div id="stack-slideshow" class="pointer-events-auto mb-3.5" in:dock={{ y: 8 }} out:dock={{ y: 8 }}>
-          <!-- The ring marks the open member, not the one pointed at: a hovered tile is previewed, and
-               must stay choosable. -->
           <ViewerStackStrip
             {stack}
             asset={cursor.current}
@@ -2409,7 +2256,6 @@
     </div>
   {/if}
 
-  <!-- V-13: the footer (MediaViewer.jsx:1693-1797), frosted over the bottom of the photo. -->
   {#if showFooter}
     <div
       class="absolute inset-x-0 bottom-0 z-2 col-span-4 col-start-1"
@@ -2421,9 +2267,9 @@
     >
       <ViewerFooter
         {asset}
-        canNavigateCollection={!!(nextAsset || previousAsset)}
+        canNavigateCollection={Boolean(nextAsset || previousAsset)}
         canShowFilmstrip={filmstripAssets.length > 1}
-        hasStack={!!stack && withStacked}
+        hasStack={Boolean(stack && withStacked)}
         zoomable={(viewerKind === 'PhotoViewer' && !previewStackedAsset) || videoZoomable}
         {isPlayingOriginalVideo}
         {setPlayOriginalVideo}
@@ -2435,16 +2281,15 @@
 
   {#if isShared && album && assetViewerManager.isShowActivityPanel && authManager.authenticated}
     <div
-      transition:motionFly={{ duration: 150 }}
       id="activity-panel"
-      class="row-span-5 row-start-1 w-90 overflow-y-auto transition-all md:w-115 dark:border-s dark:border-s-immich-dark-gray"
+      transition:motionFly={{ duration: 150 }}
+      class="row-span-5 row-start-1 w-90 overflow-y-auto transition-all md:w-115 dark:border-s dark:border-s-gray-800"
       inert={paged}
       translate="yes"
     >
       {#if activityPanel}
         {@render activityPanel(asset)}
       {:else}
-        <!-- AL-18: the item's likes and comments in the Frameleaf activity panel (ActivityPanel.jsx). -->
         <Theme theme="dark">
           <ActivityPanel {album} assetId={asset.id} onClose={() => assetViewerManager.closeActivityPanel()} />
         </Theme>
@@ -2452,10 +2297,6 @@
     </div>
   {/if}
 
-  <!--
-    FL-1936: the caller's own page (an album's text card), over the photo and all of its chrome. A
-    slideshow keeps running under it: its progress and keys are SlideshowBar's, which this leaves alone.
-  -->
   {#if ownPage}
     <div class="fl-viewer-page" data-viewer-page>
       {@render ownPage({ step: (order) => navigateAsset(order), close: closeFromHeader, slideshow: slideshowActive })}
@@ -2464,37 +2305,30 @@
 </section>
 
 <style>
-  /* .mv-live-badge sits 14px into the photo's top-left corner, under the 64px header (media-viewer.css:478-481). */
+  /* Live Photo badge sits 14px inside the top-left corner below the 64px header. */
   .fl-live-badge-slot {
     top: calc(64px + env(safe-area-inset-top, 0px) + 14px);
     inset-inline-start: max(14px, env(safe-area-inset-left));
   }
 
-  /* Above the header, the footer and the Information card (z-index 2 to 6 below). */
   .fl-viewer-page {
     position: absolute;
     inset: 0;
     z-index: 7;
   }
 
-  /* A slideshow's progress line (SlideshowBar, z-index 3) keeps running along the top of the page. */
   .fl-media-viewer:has(.fl-viewer-page) :global(.slideshow-progress) {
     z-index: 8;
   }
 
-  /* FL-1936: focusable only so focus can return here when a text card closes; the container draws no ring. */
-  #immich-asset-viewer:focus {
+  #frameleaf-asset-viewer:focus {
     outline: none;
   }
-  #immich-asset-viewer {
-    contain: layout;
-    /* apple-style.css:366-370: a pure black canvas in both themes. */
+
+  #frameleaf-asset-viewer {
     background: var(--fl-viewer-canvas);
     color: var(--fl-viewer-text);
-    /*
-     * What sits along the bottom edge: the 60px footer (V-13) and, on phones, the bottom toolbar above
-     * it (AssetViewerNavBar, apple-style.css:756-763). Strips, badges and video controls clear both.
-     */
+    contain: layout;
     --fl-viewer-footer-height: calc(60px + env(safe-area-inset-bottom));
     --fl-viewer-toolbar-offset: var(--fl-viewer-footer-height);
     --fl-viewer-info-width: 340px;
@@ -2852,7 +2686,7 @@
   }
 
   @media (max-width: 700px) {
-    #immich-asset-viewer {
+    #frameleaf-asset-viewer {
       --fl-viewer-toolbar-offset: calc(var(--fl-viewer-footer-height) + 48px);
     }
 
@@ -2862,7 +2696,7 @@
      * actions toolbar sits on the bottom edge with the safe area under
      * it (AssetViewerNavBar: 8px, the 40px tools, then 8px or the safe area).
      */
-    #immich-asset-viewer.phone-one-bar {
+    #frameleaf-asset-viewer.phone-one-bar {
       --fl-viewer-footer-height: 0px;
       --fl-viewer-toolbar-offset: calc(48px + max(8px, env(safe-area-inset-bottom)));
     }

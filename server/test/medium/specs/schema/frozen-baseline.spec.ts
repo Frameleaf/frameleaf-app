@@ -14,7 +14,7 @@ import { getKyselyDB } from 'test/utils.js';
 // Hosted PostgreSQL: replay the pinned SQL independently from all model/helper bootstrap code.
 it('replays the frozen baseline without drift and repairs real missing and extra objects', async () => {
   await verifyFrameleafSchemaSources();
-  const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   endpoint.pathname = '/postgres';
   const admin = postgres(endpoint.href, { max: 1, onnotice: () => {} });
   const name = `frozen_baseline_${randomUUID().replaceAll('-', '')}`;
@@ -53,7 +53,7 @@ it('matches the desired catalog after the complete immutable baseline and migrat
     const {
       rows: [database],
     } = await sql<{ name: string }>`SELECT current_database() name`.execute(db);
-    const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     endpoint.pathname = '/' + database.name;
     const actual = await schemaFromDatabase({
       connection: { connectionType: 'url', url: endpoint.href },

@@ -5,15 +5,27 @@ import { PartnerDirection } from 'src/repositories/partner.repository.js';
 import { PARTNER_SCOPE_MAX_ITEMS } from 'src/utils/partner-scope.js';
 import { stringToBool } from 'src/validation.js';
 
+// ============================================================================
+// Reusable Schema Builders & Enums
+// ============================================================================
+
+const nonNegativeInt = (description: string) => z.int().min(0).describe(description);
+const scopeIdListField = (description: string) =>
+  z.array(z.uuidv4()).max(PARTNER_SCOPE_MAX_ITEMS).optional().describe(description);
+
+const lockedCountField = () =>
+  z.int().min(0).optional().describe('How many of those items are Locked; only for a session unlocked with the PIN');
+
 const PartnerDirectionSchema = z.enum(PartnerDirection).describe('Partner direction').meta({ id: 'PartnerDirection' });
 
-// FL-774: "Everything" (the default) or "Only what I choose"
 const PartnerScopeModeSchema = z
   .enum(['everything', 'chosen'])
   .describe('What the partner receives: everything, or only what the owner chose')
   .meta({ id: 'PartnerScopeMode' });
 
-const ids = (what: string) => z.array(z.uuidv4()).max(PARTNER_SCOPE_MAX_ITEMS).optional().describe(what);
+// ============================================================================
+// Partner Scope Schemas
+// ============================================================================
 
 const PartnerScopeUpdateSchema = z
   .object({
@@ -23,8 +35,8 @@ const PartnerScopeUpdateSchema = z
       .nullable()
       .optional()
       .describe('Only items taken on or after this day (YYYY-MM-DD); with mode chosen'),
-    albumIds: ids('Albums the owner owns whose items are shared; with mode chosen'),
-    personIds: ids("The owner's people whose photos are shared; with mode chosen"),
+    albumIds: scopeIdListField('Albums the owner owns whose items are shared; with mode chosen'),
+    personIds: scopeIdListField("The owner's people whose photos are shared; with mode chosen"),
     folders: z
       .array(z.string().min(1).max(4096))
       .max(PARTNER_SCOPE_MAX_ITEMS)
@@ -34,7 +46,12 @@ const PartnerScopeUpdateSchema = z
   .describe('What a partner receives')
   .meta({ id: 'PartnerScopeUpdateDto' });
 
-const PartnerScopeLabelSchema = z.object({ id: z.uuidv4(), name: z.string() }).meta({ id: 'PartnerScopeLabelDto' });
+const PartnerScopeLabelSchema = z
+  .object({
+    id: z.uuidv4(),
+    name: z.string(),
+  })
+  .meta({ id: 'PartnerScopeLabelDto' });
 
 const PartnerScopeSchema = z
   .object({
@@ -48,69 +65,55 @@ const PartnerScopeSchema = z
   .meta({ id: 'PartnerScopeDto' });
 
 const PartnerScopeResponseSchema = PartnerScopeSchema.extend({
-  count: z.int().min(0).describe('How many items this sends now'),
-  // FL-784
-  lockedCount: z
-    .int()
-    .min(0)
-    .optional()
-    .describe('How many of those items are Locked; only for a session unlocked with the PIN'),
+  count: nonNegativeInt('How many items this sends now'),
+  lockedCount: lockedCountField(),
 })
   .describe('What a partner receives, and how many items that is')
   .meta({ id: 'PartnerScopeResponseDto' });
 
 const PartnerScopeEstimateSchema = z
   .object({
-    count: z.int().min(0).describe('How many items this would send now'),
-    // FL-784
-    lockedCount: z
-      .int()
-      .min(0)
-      .optional()
-      .describe('How many of those items are Locked; only for a session unlocked with the PIN'),
+    count: nonNegativeInt('How many items this would send now'),
+    lockedCount: lockedCountField(),
   })
   .meta({ id: 'PartnerScopeEstimateResponseDto' });
+
+// ============================================================================
+// Partner Request & Response Schemas
+// ============================================================================
 
 const PartnerCreateSchema = z
   .object({
     sharedWithId: z.uuidv4().describe('User ID to share with'),
-    // FL-774
     scope: PartnerScopeUpdateSchema.optional().describe('What the partner receives; everything when left out'),
   })
   .meta({ id: 'PartnerCreateDto' });
 
-// FL-326: partners receive their own copies and locations are always shared, so a partnership has no
-// settings left (`inTimeline` and `shareLocation` are gone). The update body is kept, empty, for older
-// clients.
+// Kept as an empty object contract for clients that still issue partner update requests.
 const PartnerUpdateSchema = z.object({}).meta({ id: 'PartnerUpdateDto' });
 
 const PartnerSearchSchema = z
   .object({
     direction: PartnerDirectionSchema,
-    // FL-784: asked for only by the screen that shows it; it counts every copy the caller holds
     withReceivedCount: stringToBool
       .optional()
       .describe('With direction shared-with: include how many items in your own library are copies from each partner'),
   })
   .meta({ id: 'PartnerSearchDto' });
 
-// FL-326 (spec §5.2): the first copy of the library shared this way, for the partner card's progress
 const PartnerBackfillSchema = z
   .object({
     state: z.enum(['pending', 'running', 'done', 'stopped']).describe('Where the first copy stands'),
-    total: z.int().min(0).describe('Items to copy'),
-    done: z.int().min(0).describe('Items copied so far'),
+    total: nonNegativeInt('Items to copy'),
+    done: nonNegativeInt('Items copied so far'),
   })
   .meta({ id: 'PartnerBackfillDto' });
 
 const PartnerResponseSchema = UserResponseSchema.extend({
-  // FL-326
   backfill: PartnerBackfillSchema.nullable()
     .optional()
     .describe('Copy progress of the library shared this way; null when it was never copied'),
-  // FL-774
   scope: PartnerScopeSchema.optional().describe('What the library shared this way sends'),
-  // FL-784
   receivedCount: z
     .int()
     .min(0)
@@ -119,6 +122,10 @@ const PartnerResponseSchema = UserResponseSchema.extend({
 })
   .describe('Partner response')
   .meta({ id: 'PartnerResponseDto' });
+
+// ============================================================================
+// DTO Classes
+// ============================================================================
 
 export class PartnerCreateDto extends createZodDto(PartnerCreateSchema) {}
 export class PartnerUpdateDto extends createZodDto(PartnerUpdateSchema) {}

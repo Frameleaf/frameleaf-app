@@ -1,26 +1,32 @@
-import { jwtVerify } from 'jose';
+import * as jose from 'jose';
 import { generateKeyPairSync, sign, verify } from 'node:crypto';
-import { describe, it } from 'vitest';
-import { MaintenanceAction, SystemMetadataKey } from 'src/enum.js';
-import { CliService } from 'src/services/cli.service.js';
+import * as enumMod from 'src/enum.js';
+import * as cliServiceMod from 'src/services/cli.service.js';
 import * as frameleafCloudGateway from 'src/utils/frameleaf-cloud-gateway.js';
-import { UserFactory } from 'test/factories/user.factory.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import * as userFactoryMod from 'test/factories/user.factory.js';
+import { type ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(CliService.name, () => {
-  let sut: CliService;
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(CliService));
-    const metadata = new Map<SystemMetadataKey, unknown>();
+const { jwtVerify } = jose;
+const { MaintenanceAction, SystemMetadataKey } = enumMod;
+const { CliService } = cliServiceMod;
+const { UserFactory } = userFactoryMod;
+const MAINTENANCE_URL_PATTERN = /(?:^|\s)\/maintenance\?token=([A-Za-z0-9-_]*\.[A-Za-z0-9-_]*\.[A-Za-z0-9-_]*)/;
+describe('CliService', runCliServiceSpecs);
+function runCliServiceSpecs() {
+  let sut!: InstanceType<typeof CliService>;
+  let mocks!: ServiceMocks;
+  beforeEach(resetCliMocks);
+  function resetCliMocks() {
+    const harness = newTestService(CliService);
+    sut = harness.sut;
+    mocks = harness.mocks;
+    const metadata = new Map<enumMod.SystemMetadataKey, unknown>();
     mocks.systemMetadata.get.mockImplementation((key) => Promise.resolve(metadata.get(key) as never));
     mocks.systemMetadata.set.mockImplementation((key, value) => {
       metadata.set(key, value);
       return Promise.resolve();
     });
-  });
-
+  }
   describe('vouchForBackupMachine (FL-1673)', () => {
     const CLOUD = 'https://api.frameleaf.cloud';
     const machine = '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e53';
@@ -77,15 +83,154 @@ describe(CliService.name, () => {
     });
   });
 
-  describe('listUsers', () => {
-    it('should list users', async () => {
-      mocks.user.getList.mockResolvedValue([UserFactory.create({ isAdmin: true })]);
-      await expect(sut.listUsers()).resolves.toEqual([expect.objectContaining({ isAdmin: true })]);
-      expect(mocks.user.getList).toHaveBeenCalledWith({ withDeleted: true });
-    });
+  describe('user, login, and maintenance CLI actions', () => {
+    registerCliAdminSpecs(() => ({ service: sut, deps: mocks }));
   });
+  function registerCliAdminSpecs(getCtx: () => { service: InstanceType<typeof CliService>; deps: ServiceMocks }) {
+    const activeMaintenance = {
+      isMaintenanceMode: true,
+      secret: 'maint-secret',
+      action: { action: MaintenanceAction.Start },
+    };
+    const expectConfigToggle = async (
+      initial: Record<string, unknown> | null,
+      run: (svc: InstanceType<typeof CliService>) => Promise<void>,
+      expectedSet: Record<string, unknown>,
+      check: (cfg: Awaited<ReturnType<InstanceType<typeof CliService>['getConfig']>>) => boolean,
+      expectedValue: boolean,
+    ) => {
+      const { service, deps } = getCtx();
+      if (initial) {
+        deps.systemMetadata.get.mockResolvedValueOnce(initial);
+      }
+      await run(service);
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.SystemConfig, expectedSet);
+      expect(check(await service.getConfig({ withCache: false }))).toBe(expectedValue);
+    };
+    it('returns all accounts including soft-deleted users', async () => {
+      const { service, deps } = getCtx();
+      deps.user.getList.mockResolvedValue([UserFactory.create({ isAdmin: true })]);
+      await expect(service.listUsers()).resolves.toEqual([expect.objectContaining({ isAdmin: true })]);
+      expect(deps.user.getList).toHaveBeenCalledWith({ withDeleted: true });
+    });
+    it('throws before prompting when no admin user exists', async () => {
+      const { service, deps } = getCtx();
+      deps.user.getAdmin.mockResolvedValue(undefined);
+      const prompt = vi.fn().mockResolvedValue('supplied-secret');
+      await expect(service.resetAdminPassword(prompt)).rejects.toThrow('Admin account does not exist');
+      expect(prompt).not.toHaveBeenCalled();
+    });
+    it.each([
+      { label: 'generates a random password when prompt omits one', newPassword: undefined, expectedProvided: false },
+      { label: 'applies an explicitly entered password', newPassword: 'custom-password', expectedProvided: true },
+    ])('$label', async ({ newPassword, expectedProvided }) => {
+      const { service, deps } = getCtx();
+      const adminUser = UserFactory.create({ isAdmin: true });
+      deps.user.getAdmin.mockResolvedValue(adminUser);
+      deps.user.update.mockResolvedValue(adminUser);
+      const prompt = vi.fn().mockResolvedValue({ newPassword, invalidateSessions: false });
+      const outcome = await service.resetAdminPassword(prompt);
+      const [updatedId, payload] = deps.user.update.mock.calls[0];
+      expect(outcome.provided).toBe(expectedProvided);
+      expect(prompt).toHaveBeenCalled();
+      expect(updatedId).toBe(adminUser.id);
+      expect(payload.password).toBeDefined();
+      expect(deps.session.invalidateAll).not.toHaveBeenCalled();
+    });
+    it('revokes all admin sessions when invalidation is requested', async () => {
+      const { service, deps } = getCtx();
+      const adminUser = UserFactory.create({ isAdmin: true });
+      deps.user.getAdmin.mockResolvedValue(adminUser);
+      deps.user.update.mockResolvedValue(adminUser);
+      deps.session.invalidateAll.mockResolvedValue(['session-id']);
+      const prompt = vi.fn().mockResolvedValue({ newPassword: 'custom-password', invalidateSessions: true });
+      await service.resetAdminPassword(prompt);
+      expect(deps.session.invalidateAll).toHaveBeenCalledWith({ userId: adminUser.id });
+    });
+    it('disables password login in system config', () =>
+      expectConfigToggle(
+        null,
+        (s) => s.disablePasswordLogin(),
+        { passwordLogin: { enabled: false } },
+        (c) => c.passwordLogin.enabled,
+        false,
+      ));
+    it('re-enables password login in system config', () =>
+      expectConfigToggle(
+        { passwordLogin: { enabled: false } },
+        (s) => s.enablePasswordLogin(),
+        {},
+        (c) => c.passwordLogin.enabled,
+        true,
+      ));
+    it('disables OAuth login in system config', () =>
+      expectConfigToggle(
+        { oauth: { enabled: true } },
+        (s) => s.disableOAuthLogin(),
+        {},
+        (c) => c.oauth.enabled,
+        false,
+      ));
+    it('enables OAuth login in system config', () =>
+      expectConfigToggle(
+        null,
+        (s) => s.enableOAuthLogin(),
+        { oauth: { enabled: true } },
+        (c) => c.oauth.enabled,
+        true,
+      ));
+    it('does nothing when disabling maintenance mode while already off', async () => {
+      const { service, deps } = getCtx();
+      deps.systemMetadata.get.mockResolvedValue({ isMaintenanceMode: false });
+      await expect(service.disableMaintenanceMode()).resolves.toEqual({ alreadyDisabled: true });
+      expect(deps.app.sendOneShotAppRestart).not.toHaveBeenCalled();
+      expect(deps.systemMetadata.set).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    });
+    it('clears maintenance mode and triggers a one-shot restart', async () => {
+      const { service, deps } = getCtx();
+      deps.systemMetadata.get.mockResolvedValue(activeMaintenance);
+      await expect(service.disableMaintenanceMode()).resolves.toEqual({ alreadyDisabled: false });
+      expect(deps.app.sendOneShotAppRestart).toHaveBeenCalled();
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.MaintenanceMode, {
+        isMaintenanceMode: false,
+      });
+    });
+    it('does nothing when enabling maintenance mode while already active', async () => {
+      const { service, deps } = getCtx();
+      deps.systemMetadata.get.mockResolvedValue(activeMaintenance);
+      await expect(service.enableMaintenanceMode()).resolves.toEqual(expect.objectContaining({ alreadyEnabled: true }));
+      expect(deps.app.sendOneShotAppRestart).not.toHaveBeenCalled();
+      expect(deps.systemMetadata.set).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalled();
+    });
+    it('persists a fresh 128-character secret and restarts when enabling maintenance mode', async () => {
+      const { service, deps } = getCtx();
+      deps.systemMetadata.get.mockResolvedValue({ isMaintenanceMode: false });
+      await expect(service.enableMaintenanceMode()).resolves.toEqual(
+        expect.objectContaining({ alreadyEnabled: false }),
+      );
+      expect(deps.app.sendOneShotAppRestart).toHaveBeenCalled();
+      const expectedState = {
+        isMaintenanceMode: true,
+        secret: expect.stringMatching(/^\w{128}$/),
+        action: { action: 'start' },
+      };
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.MaintenanceMode, expectedState);
+    });
+    it('returns a signed maintenance login URL for cli-admin', async () => {
+      const { service, deps } = getCtx();
+      deps.systemMetadata.get.mockResolvedValue(activeMaintenance);
+      const response = await service.enableMaintenanceMode();
+      expect(response).toMatchObject({ authUrl: expect.stringMatching(MAINTENANCE_URL_PATTERN), alreadyEnabled: true });
+      const token = MAINTENANCE_URL_PATTERN.exec(response.authUrl)![1];
+      const verified = await jwtVerify(token, new TextEncoder().encode(activeMaintenance.secret));
+      expect(verified.payload).toMatchObject({ username: 'cli-admin' });
+    });
+  }
 
-  describe('schemaReport', () => {
+  describe('schemaReport', runSchemaReportSpecs);
+  function runSchemaReportSpecs() {
     it.each([
       {
         files: ['002.js', '001.js', '002.js', 'README.md'],
@@ -119,208 +264,5 @@ describe(CliService.name, () => {
         expect(report.drift).toBe(drift);
       },
     );
-  });
-
-  describe('resetAdminPassword', () => {
-    it('should only work when there is an admin account', async () => {
-      mocks.user.getAdmin.mockResolvedValue(void 0);
-      const ask = vitest.fn().mockResolvedValue('new-password');
-
-      await expect(sut.resetAdminPassword(ask)).rejects.toThrowError('Admin account does not exist');
-
-      expect(ask).not.toHaveBeenCalled();
-    });
-
-    it('should default to a random password', async () => {
-      const admin = UserFactory.create({ isAdmin: true });
-
-      mocks.user.getAdmin.mockResolvedValue(admin);
-      mocks.user.update.mockResolvedValue(UserFactory.create({ isAdmin: true }));
-
-      const ask = vitest.fn().mockResolvedValue({ newPassword: undefined, invalidateSessions: false });
-
-      const response = await sut.resetAdminPassword(ask);
-
-      const [id, update] = mocks.user.update.mock.calls[0];
-
-      expect(response.provided).toBe(false);
-      expect(ask).toHaveBeenCalled();
-      expect(id).toEqual(admin.id);
-      expect(update.password).toBeDefined();
-      expect(mocks.session.invalidateAll).not.toHaveBeenCalled();
-    });
-
-    it('should use the supplied password', async () => {
-      const admin = UserFactory.create({ isAdmin: true });
-
-      mocks.user.getAdmin.mockResolvedValue(admin);
-      mocks.user.update.mockResolvedValue(admin);
-
-      const ask = vitest.fn().mockResolvedValue({ newPassword: 'new-password', invalidateSessions: false });
-
-      const response = await sut.resetAdminPassword(ask);
-
-      const [id, update] = mocks.user.update.mock.calls[0];
-
-      expect(response.provided).toBe(true);
-      expect(ask).toHaveBeenCalled();
-      expect(id).toEqual(admin.id);
-      expect(update.password).toBeDefined();
-    });
-
-    it('should invalidate existing sessions when requested', async () => {
-      const admin = UserFactory.create({ isAdmin: true });
-
-      mocks.user.getAdmin.mockResolvedValue(admin);
-      mocks.user.update.mockResolvedValue(admin);
-      mocks.session.invalidateAll.mockResolvedValue(['admin-session']);
-
-      const ask = vitest.fn().mockResolvedValue({ newPassword: 'new-password', invalidateSessions: true });
-
-      await sut.resetAdminPassword(ask);
-
-      expect(mocks.session.invalidateAll).toHaveBeenCalledWith({ userId: admin.id });
-    });
-  });
-
-  describe('disablePasswordLogin', () => {
-    it('should disable password login', async () => {
-      await sut.disablePasswordLogin();
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.SystemConfig, {
-        passwordLogin: { enabled: false },
-      });
-      expect((await sut.getConfig({ withCache: false })).passwordLogin.enabled).toBe(false);
-    });
-  });
-
-  describe('enablePasswordLogin', () => {
-    it('should enable password login', async () => {
-      mocks.systemMetadata.get.mockResolvedValueOnce({ passwordLogin: { enabled: false } });
-      await sut.enablePasswordLogin();
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.SystemConfig, {});
-      expect((await sut.getConfig({ withCache: false })).passwordLogin.enabled).toBe(true);
-    });
-  });
-
-  describe('disableMaintenanceMode', () => {
-    it('should not do anything if not in maintenance mode', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ isMaintenanceMode: false });
-      await expect(sut.disableMaintenanceMode()).resolves.toEqual({
-        alreadyDisabled: true,
-      });
-
-      expect(mocks.app.sendOneShotAppRestart).toHaveBeenCalledTimes(0);
-      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(0);
-      expect(mocks.event.emit).toHaveBeenCalledTimes(0);
-    });
-
-    it('should disable maintenance mode', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: MaintenanceAction.Start,
-        },
-      });
-
-      await expect(sut.disableMaintenanceMode()).resolves.toEqual({
-        alreadyDisabled: false,
-      });
-
-      expect(mocks.app.sendOneShotAppRestart).toHaveBeenCalled();
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.MaintenanceMode, {
-        isMaintenanceMode: false,
-      });
-    });
-  });
-
-  describe('enableMaintenanceMode', () => {
-    it('should not do anything if in maintenance mode', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: MaintenanceAction.Start,
-        },
-      });
-
-      await expect(sut.enableMaintenanceMode()).resolves.toEqual(
-        expect.objectContaining({
-          alreadyEnabled: true,
-        }),
-      );
-
-      expect(mocks.app.sendOneShotAppRestart).toHaveBeenCalledTimes(0);
-      expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(0);
-      expect(mocks.event.emit).toHaveBeenCalledTimes(0);
-    });
-
-    it('should enable maintenance mode', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ isMaintenanceMode: false });
-      await expect(sut.enableMaintenanceMode()).resolves.toEqual(
-        expect.objectContaining({
-          alreadyEnabled: false,
-        }),
-      );
-
-      expect(mocks.app.sendOneShotAppRestart).toHaveBeenCalled();
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.MaintenanceMode, {
-        isMaintenanceMode: true,
-        secret: expect.stringMatching(/^\w{128}$/),
-        action: {
-          action: 'start',
-        },
-      });
-    });
-
-    const RE_LOGIN_URL = /(?:^|\s)\/maintenance\?token=([A-Za-z0-9-_]*\.[A-Za-z0-9-_]*\.[A-Za-z0-9-_]*)/;
-
-    it('should return a valid login URL', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        isMaintenanceMode: true,
-        secret: 'secret',
-        action: {
-          action: MaintenanceAction.Start,
-        },
-      });
-
-      const result = await sut.enableMaintenanceMode();
-
-      expect(result).toEqual(
-        expect.objectContaining({
-          authUrl: expect.stringMatching(RE_LOGIN_URL),
-          alreadyEnabled: true,
-        }),
-      );
-
-      const token = RE_LOGIN_URL.exec(result.authUrl)![1];
-
-      await expect(jwtVerify(token, new TextEncoder().encode('secret'))).resolves.toEqual(
-        expect.objectContaining({
-          payload: expect.objectContaining({
-            username: 'cli-admin',
-          }),
-        }),
-      );
-    });
-  });
-
-  describe('disableOAuthLogin', () => {
-    it('should disable oauth login', async () => {
-      mocks.systemMetadata.get.mockResolvedValueOnce({ oauth: { enabled: true } });
-      await sut.disableOAuthLogin();
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.SystemConfig, {});
-      expect((await sut.getConfig({ withCache: false })).oauth.enabled).toBe(false);
-    });
-  });
-
-  describe('enableOAuthLogin', () => {
-    it('should enable oauth login', async () => {
-      await sut.enableOAuthLogin();
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.SystemConfig, {
-        oauth: { enabled: true },
-      });
-      expect((await sut.getConfig({ withCache: false })).oauth.enabled).toBe(true);
-    });
-  });
-});
+  }
+}

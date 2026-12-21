@@ -1,22 +1,4 @@
 <script lang="ts">
-  import type { OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
-  import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
-  import RatingAction from '$lib/components/asset-viewer/actions/RatingAction.svelte';
-  import ViewerMoreMenu from '$lib/components/frameleaf/ViewerMoreMenu.svelte';
-  import AiContentBadge from '$lib/components/frameleaf/AiContentBadge.svelte';
-  import CreateViewerMenu from '$lib/components/frameleaf/create/CreateViewerMenu.svelte';
-  import ViewerTitle from '$lib/components/frameleaf/ViewerTitle.svelte';
-  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
-  import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
-  import LoadingDots from '$lib/components/LoadingDots.svelte';
-  import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
-  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { getGlobalActions } from '$lib/services/app.service';
-  import { getAssetActions } from '$lib/services/asset.service';
-  import { getSharedLink, isEnabled, withoutIcons } from '$lib/utils';
-  import type { OnUndoDelete } from '$lib/utils/actions';
   import {
     AssetTypeEnum,
     AssetVisibility,
@@ -44,8 +26,26 @@
     mdiVideoOutline,
   } from '@mdi/js';
   import { t } from 'svelte-i18n';
+  import type { OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
+  import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
+  import RatingAction from '$lib/components/asset-viewer/actions/RatingAction.svelte';
+  import AiContentBadge from '$lib/components/frameleaf/AiContentBadge.svelte';
+  import CreateViewerMenu from '$lib/components/frameleaf/create/CreateViewerMenu.svelte';
+  import ViewerMoreMenu from '$lib/components/frameleaf/ViewerMoreMenu.svelte';
+  import ViewerTitle from '$lib/components/frameleaf/ViewerTitle.svelte';
+  import LoadingDots from '$lib/components/LoadingDots.svelte';
+  import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
+  import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { getGlobalActions } from '$lib/services/app.service';
+  import { getAssetActions } from '$lib/services/asset.service';
+  import { getSharedLink, isEnabled, withoutIcons } from '$lib/utils';
+  import type { OnUndoDelete } from '$lib/utils/actions';
 
-  interface Props {
+  interface NavBarProps {
     asset: AssetResponseDto;
     album?: AlbumResponseDto;
     stack?: StackResponseDto | null;
@@ -54,25 +54,25 @@
     onUndoDelete?: OnUndoDelete;
     onClose?: () => void;
     isPlayingOriginalVideo: boolean;
-    setPlayOriginalVideo: (value: boolean) => void;
-    /** FL-35: the viewer has a neighbour, so the slideshow and filmstrip are meaningful. */
+    setPlayOriginalVideo: (playOriginal: boolean) => void;
+    /** Viewer has adjacent items, enabling slideshow and filmstrip controls. */
     canNavigateCollection?: boolean;
-    /** FL-35: the caller supplied a real list of neighbours for the filmstrip. */
+    /** Caller supplied neighbours for the filmstrip strip. */
     canShowFilmstrip?: boolean;
-    /** VIEWER-P8: where the item sits in the collection, shown beside the name ("3 of 19"). */
+    /** Current position within the collection ("3 of 19"). */
     position?: ViewerPosition | null;
-    /** FL-1457 (N1): set only while a phone shows no footer, so "…" offers Full screen in its place. */
+    /** Provided when compact phone viewports hide the footer so More exposes Full screen. */
     onToggleFullscreen?: () => void;
     fullscreen?: boolean;
   }
 
-  let {
+  const {
     asset,
     album,
     stack = null,
     preAction,
     onAction,
-    onUndoDelete = undefined,
+    onUndoDelete,
     onClose,
     isPlayingOriginalVideo = false,
     setPlayOriginalVideo,
@@ -81,116 +81,111 @@
     position = null,
     onToggleFullscreen,
     fullscreen = false,
-  }: Props = $props();
+  }: NavBarProps = $props();
 
-  const isOwner = $derived(authManager.authenticated && asset.ownerId === authManager.user.id);
+  const activeSharedLink = getSharedLink();
+  const ownsAsset = $derived(authManager.authenticated && asset.ownerId === authManager.user.id);
+  const canCreateDerivative = $derived(
+    ownsAsset &&
+      !asset.isTrashed &&
+      !activeSharedLink &&
+      asset.type === AssetTypeEnum.Image &&
+      asset.visibility !== AssetVisibility.Locked,
+  );
 
-  const { Cast } = $derived(getGlobalActions($t));
+  const globalActions = $derived(getGlobalActions($t));
+  const assetActions = $derived(getAssetActions($t, { ...asset, stackPrimaryAssetId: stack?.primaryAssetId }, album));
 
-  const Close: ActionItem = $derived({
+  const closeAction: ActionItem = $derived({
     title: $t('frameleaf_viewer_close'),
     icon: mdiArrowLeft,
-    $if: () => !!onClose && !assetViewerManager.isFaceEditMode,
-    onAction: () => onClose?.(),
+    $if: () => Boolean(onClose) && !assetViewerManager.isFaceEditMode,
+    onAction: () => {
+      onClose?.();
+    },
     shortcuts: [{ key: 'Escape' }],
   });
 
-  const PlayOriginalVideo: ActionItem = $derived({
-    title: isPlayingOriginalVideo ? $t('play_transcoded_video') : $t('play_original_video'),
+  const toggleOriginalVideoAction: ActionItem = $derived({
+    title: $t(isPlayingOriginalVideo ? 'play_transcoded_video' : 'play_original_video'),
     icon: mdiVideoOutline,
-    $if: () => asset.type === AssetTypeEnum.Video && (!sharedLink || sendCopyPermitted(sharedLink)),
-    onAction: () => setPlayOriginalVideo(!isPlayingOriginalVideo),
+    $if: () => asset.type === AssetTypeEnum.Video && (!activeSharedLink || sendCopyPermitted(activeSharedLink)),
+    onAction: () => {
+      setPlayOriginalVideo(!isPlayingOriginalVideo);
+    },
   });
 
-  const Actions = $derived(getAssetActions($t, { ...asset, stackPrimaryAssetId: stack?.primaryAssetId }, album));
-  // V-5: the top row's own labels (MediaViewer.jsx:1045-1137); the command palette keeps the shared titles.
-  const Favorite: ActionItem = $derived({ ...Actions.Favorite, title: $t('frameleaf_viewer_add_to_favorites') });
-  const Unfavorite: ActionItem = $derived({
-    ...Actions.Unfavorite,
+  const favoriteAction: ActionItem = $derived({
+    ...assetActions.Favorite,
+    title: $t('frameleaf_viewer_add_to_favorites'),
+  });
+  const unfavoriteAction: ActionItem = $derived({
+    ...assetActions.Unfavorite,
     title: $t('frameleaf_viewer_remove_from_favorites'),
   });
-  // The top row's Edit is the template's pencil (MediaViewer.jsx:1137-1147).
-  const Edit: ActionItem = $derived({ ...Actions.Edit, title: $t('frameleaf_viewer_edit'), icon: mdiPencilOutline });
-  const CopyImage: ActionItem = $derived({ ...Actions.Copy, title: $t('frameleaf_viewer_menu_copy_image') });
-  const sharedLink = getSharedLink();
-
-  /**
-   * A shared link's viewer has no More menu, so its one slideshow entry point sits in the bar itself
-   * (FL-83; `action:viewer:slideshow-play-pause-previous-next-repeat-shuffle`), whenever there is
-   * something to move to. FL-56 (AL-37): a slideshow shows the same previews the link already shows,
-   * so it no longer depends on the link allowing downloads; the viewer footer's Play offers it too.
-   */
-  const SharedLinkSlideshow: ActionItem = $derived({
-    ...Actions.PlaySlideshow,
-    $if: () => !!sharedLink && canNavigateCollection && (Actions.PlaySlideshow.$if?.() ?? true),
+  const editAction: ActionItem = $derived({
+    ...assetActions.Edit,
+    title: $t('frameleaf_viewer_edit'),
+    icon: mdiPencilOutline,
+  });
+  const copyImageAction: ActionItem = $derived({
+    ...assetActions.Copy,
+    title: $t('frameleaf_viewer_menu_copy_image'),
   });
 
-  /**
-   * The footer (V-13) is 60px plus the bottom safe area and stacks at the header's level, later in the
-   * DOM, so it paints over anything of the header's that reaches it. The More menu therefore ends above
-   * it wherever it opens: from the top row on wide screens, or from the phone toolbar just above the
-   * footer (apple-style.css:756-790), where a height cap alone would still let it run down to the
-   * window's bottom. The footer's height is measured from `--fl-viewer-footer-height` so it includes
-   * env(safe-area-inset-bottom).
-   */
-  const VIEWER_FOOTER_HEIGHT = 60;
-  let footerProbe: HTMLElement | undefined = $state();
-  let footerInset = $state(VIEWER_FOOTER_HEIGHT);
-  const measureFooterInset = () => {
-    footerInset = Math.max(VIEWER_FOOTER_HEIGHT, footerProbe?.offsetHeight ?? 0);
+  /** Shared-link viewers omit the More menu, so slideshow entry sits directly in the top bar. */
+  const sharedLinkSlideshowAction: ActionItem = $derived({
+    ...assetActions.PlaySlideshow,
+    $if: () => Boolean(activeSharedLink) && canNavigateCollection && (assetActions.PlaySlideshow.$if?.() ?? true),
+  });
+
+  const paletteActions = $derived(
+    withoutIcons([closeAction, globalActions.Cast, toggleOriginalVideoAction, ...Object.values(assetActions)]),
+  );
+
+  const MIN_FOOTER_INSET_PX = 60;
+  let footerProbeEl = $state<HTMLElement>();
+  let footerInset = $state(MIN_FOOTER_INSET_PX);
+
+  const syncFooterInset = () => {
+    footerInset = Math.max(MIN_FOOTER_INSET_PX, footerProbeEl?.offsetHeight ?? 0);
   };
+
   $effect(() => {
-    if (footerProbe) {
-      measureFooterInset();
+    if (footerProbeEl) {
+      syncFooterInset();
     }
   });
 </script>
 
-<svelte:window onresize={measureFooterInset} />
+<svelte:window onresize={syncFooterInset} />
 
-<CommandPaletteDefaultProvider
-  name={$t('assets')}
-  actions={withoutIcons([Close, Cast, PlayOriginalVideo, ...Object.values(Actions)])}
-/>
+<CommandPaletteDefaultProvider name={$t('assets')} actions={paletteActions} />
 
-<!--
-  FL-35: the frosted viewer header (apple-style.css:383-403, 504-507). The actions follow the template's
-  top row (MediaViewer.jsx:1023-1200): Share, Cast, Copy image (wide screens only), Information,
-  Favorite, Rating, Edit, Trash and More; in the trash, Restore and Delete permanently replace Favorite,
-  Rating, Edit and Move to trash (MediaViewer.jsx:1138-1166, audit V-4). A Live Photo plays from the
-  on-photo Live badge (audit V-16), not from here. The legacy Offline button is gone (audit V-6): the offline
-  banner explains a missing original. Zoom lives in the footer, as in the template (ViewerFooter,
-  MediaViewer.jsx:1765-1790). On phones the actions leave the header for a frosted bottom toolbar
-  above the footer, like iPhone Photos (apple-style.css:756-790).
--->
 <div class="fl-viewer-header">
-  <div class="fl-viewer-footer-probe" aria-hidden="true" bind:this={footerProbe}></div>
+  <div class="fl-viewer-footer-probe" aria-hidden="true" bind:this={footerProbeEl}></div>
   <div class="flex min-w-0 flex-1 items-center gap-2">
     <div class="dark shrink-0">
-      <!-- V-5: "Close viewer", titled with its key (MediaViewer.jsx:998-1007). -->
-      {#if isEnabled(Close)}
+      {#if isEnabled(closeAction)}
         <IconButton
           color="secondary"
           shape="round"
           variant="ghost"
-          icon={Close.icon ?? mdiArrowLeft}
+          icon={closeAction.icon ?? mdiArrowLeft}
           aria-label={$t('frameleaf_viewer_close_label')}
           title={$t('frameleaf_viewer_close')}
-          onclick={() => Close.onAction(Close)}
+          onclick={() => closeAction.onAction(closeAction)}
         />
       {/if}
     </div>
 
-    <!-- FL-35: file name with the short EXIF line underneath; VIEWER-P8: "n of N" beside the name. -->
     <ViewerTitle {asset} {position} />
   </div>
 
-  <!-- FL-804 (FL-791): AI-made or AI-edited pill from the file's C2PA Content Credentials. -->
   {#if !authManager.isSharedLink || asset.hasMetadata}
     <AiContentBadge credentials={asset.contentCredentials} wide />
   {/if}
 
-  <!-- FL-1338: an open problem with the photo's file (MediaViewer.jsx FILE_PROBLEM); opens its history in Library care. -->
   {#if asset.fileProblem}
     {@const missing = asset.fileProblem.missing}
     <a
@@ -226,21 +221,19 @@
           {/snippet}
         </Tooltip>
       {/if}
-      <ActionButton action={Actions.Share} />
+      <ActionButton action={assetActions.Share} />
       {#if !asset.isTrashed}
-        <ActionButton action={Cast} />
+        <ActionButton action={globalActions.Cast} />
       {/if}
       <span class="fl-wide-only">
-        <ActionButton action={CopyImage} />
+        <ActionButton action={copyImageAction} />
       </span>
-      {#if sharedLink}
-        <!-- A shared link has no More menu, so its download and its copy through the share sheet sit here. -->
-        <ActionButton action={Actions.SharedLinkDownload} />
-        <ActionButton action={Actions.SendCopy} />
-        <ActionButton action={SharedLinkSlideshow} />
+      {#if activeSharedLink}
+        <ActionButton action={assetActions.SharedLinkDownload} />
+        <ActionButton action={assetActions.SendCopy} />
+        <ActionButton action={sharedLinkSlideshowAction} />
       {/if}
-      <!-- V-5: "Information", titled with its key, pressed while the card is open (MediaViewer.jsx:1055-1065). -->
-      {#if isEnabled(Actions.Info)}
+      {#if isEnabled(assetActions.Info)}
         <IconButton
           color="secondary"
           shape="round"
@@ -250,41 +243,38 @@
           title={$t('frameleaf_viewer_information')}
           aria-pressed={assetViewerManager.isShowDetailPanel}
           data-viewer-info
-          onclick={() => Actions.Info.onAction(Actions.Info)}
+          onclick={() => assetActions.Info.onAction(assetActions.Info)}
         />
       {/if}
       {#if !asset.isTrashed}
-        <ActionButton action={Favorite} />
-        <!-- A favourite shows as pressed, in the accent, like the template's tool (MediaViewer.jsx:1077-1085). -->
-        {#if isEnabled(Unfavorite)}
+        <ActionButton action={favoriteAction} />
+        {#if isEnabled(unfavoriteAction)}
           <IconButton
             color="secondary"
             shape="round"
             variant="ghost"
-            icon={Unfavorite.icon ?? mdiHeart}
-            aria-label={Unfavorite.title}
+            icon={unfavoriteAction.icon ?? mdiHeart}
+            aria-label={unfavoriteAction.title}
             aria-pressed="true"
-            onclick={() => Unfavorite.onAction(Unfavorite)}
+            onclick={() => unfavoriteAction.onAction(unfavoriteAction)}
           />
         {/if}
       {/if}
 
-      {#if isOwner && !asset.isTrashed}
-        <!-- FL-707 item 14: no star beside the heart; rating stays in the panel and on the 1–5 keys. -->
+      {#if ownsAsset && !asset.isTrashed}
         <RatingAction {asset} {onAction} keysOnly />
       {/if}
 
-      <!-- FL-1082: Create (Animate, Restyle) before Edit; the owner's photos only, never in the trash, Locked or a shared link. -->
-      {#if isOwner && !asset.isTrashed && !sharedLink && asset.type === AssetTypeEnum.Image && asset.visibility !== AssetVisibility.Locked}
+      {#if canCreateDerivative}
         <CreateViewerMenu {asset} />
       {/if}
-      <ActionButton action={Edit} />
+      <ActionButton action={editAction} />
 
-      {#if isOwner}
+      {#if ownsAsset}
         <DeleteAction {asset} {onAction} {preAction} {onUndoDelete} />
       {/if}
 
-      {#if !sharedLink}
+      {#if !activeSharedLink}
         <ButtonContextMenu
           direction="left"
           align="bottom-right"
@@ -295,18 +285,6 @@
           menuMaxHeightInset={150}
           menuBottomInset={footerInset}
         >
-          <!--
-            The menu hangs under its button, like the Rating popover beside it (.mv-menu,
-            media-viewer.css:130-148). It is capped at the window height less 150px and scrolls inside,
-            and its bottom edge always ends above the footer, so its lower entries (Play slideshow,
-            Show filmstrip) are never under the frosted footer, on phones too.
-          -->
-          <!--
-            FL-35, FL-1811: the complete menu, as a short list of everyday actions and sections
-            that open in place (Share and export, Stack, Set as, Go to, Fix, Viewer). Every entry
-            maps to an existing asset action and a section that has no supported entry in this
-            context is not rendered at all.
-          -->
           <ViewerMoreMenu
             {asset}
             {album}

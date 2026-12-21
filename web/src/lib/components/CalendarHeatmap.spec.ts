@@ -24,14 +24,14 @@ it('retains heatmap thresholds and shares each accessible label with its tooltip
   const cells = [...view.container.querySelectorAll<HTMLElement>('[aria-label]')];
   const colors = [
     'bg-gray-200',
-    'bg-immich-primary/30',
-    'bg-immich-primary/30',
-    'bg-immich-primary/50',
-    'bg-immich-primary/50',
-    'bg-immich-primary/70',
-    'bg-immich-primary/70',
-    'bg-immich-primary',
-    'bg-immich-primary',
+    'bg-primary/30',
+    'bg-primary/30',
+    'bg-primary/50',
+    'bg-primary/50',
+    'bg-primary/70',
+    'bg-primary/70',
+    'bg-primary',
+    'bg-primary',
   ];
   expect(cells).toHaveLength(9);
   for (const [index, cell] of cells.entries()) {
@@ -86,9 +86,9 @@ it('lays a year out in week columns of square cells with the month names underne
 it('updates colors when the data maximum changes and keeps zero activity neutral', async () => {
   const itemLabel = ({ count }: { count: number }) => `count=${count}`;
   const view = render(CalendarHeatmap, { data: dataFor([2, 4]), itemLabel, totalLabel: String });
-  expect(view.container.querySelector('[aria-label="count=2"]')).toHaveClass('bg-immich-primary/50');
+  expect(view.container.querySelector('[aria-label="count=2"]')).toHaveClass('bg-primary/50');
   await view.rerender({ data: dataFor([2, 8]) });
-  expect(view.container.querySelector('[aria-label="count=2"]')).toHaveClass('bg-immich-primary/30');
+  expect(view.container.querySelector('[aria-label="count=2"]')).toHaveClass('bg-primary/30');
   await view.rerender({ data: dataFor([0, 0]) });
   expect(view.container.querySelector('[aria-label="count=0"]')).toHaveClass('bg-gray-200');
 });

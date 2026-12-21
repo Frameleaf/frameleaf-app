@@ -923,7 +923,8 @@ def main() -> int:
             artifact_bytes=ap_sizes,
         )
 
-    # Shared Florence-2 + SAM 2.1 manifest for subject-matte & semantic-mask (mirrored on frameleaf/frameleaf-florence2-sam2.1)
+    # Shared Florence-2 + SAM 2.1 manifest for subject-matte & semantic-mask
+    # (mirrored on frameleaf/frameleaf-florence2-sam2.1).
     sm_rev, sm_artifacts, sm_sizes = repo_with_ref(
         hf,
         "frameleaf/frameleaf-florence2-sam2.1",

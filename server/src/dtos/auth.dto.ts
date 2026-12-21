@@ -7,34 +7,25 @@ import { AuthCookie, UserMetadataKey } from 'src/enum.js';
 import { UserMetadataItem } from 'src/types.js';
 import { toEmail, toEmailOrUsername } from 'src/validation.js';
 
+// ============================================================================
+// Constants & Request Context Types
+// ============================================================================
+
+export const pinCodeRegex = /^\d{6}$/;
+export const MIN_PASSWORD_LENGTH = 8;
+
 export type CookieResponse = {
   isSecure: boolean;
   rememberMe?: boolean;
   values: Array<{ key: AuthCookie; value: string | null }>;
 };
 
-export const pinCodeRegex = /^\d{6}$/;
-
-/**
- * FL-708: the one password rule, length (owner 2026-10-31: 8, the same as Frameleaf Cloud). A changed
- * password, one chosen from an emailed link and the administrator made in setup from the apps need at
- * least this many characters and nothing else; the web's meter (`web/src/lib/frameleaf/auth-password.ts`)
- * agrees and also holds the web's first administrator to it.
- */
-export const MIN_PASSWORD_LENGTH = 8;
-const chosenPassword = (description: string) =>
-  z
-    .string()
-    .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
-    .describe(`${description} (min ${MIN_PASSWORD_LENGTH} characters)`);
-
-/** FL-803: the connected app behind a request, from its grant. */
 export type AuthOAuthApp = {
   grantId: string;
   clientId: string;
   clientName: string;
   scopes: string[];
-  /** The resource (RFC 8707) the app's access was issued for, if it named one. */
+  /** Optional RFC 8707 resource target bound to the grant. */
   resource: string | null;
   accessPolicy?: ConnectAccessPolicy | null;
   policyRevision?: number;
@@ -42,14 +33,9 @@ export type AuthOAuthApp = {
 
 export type AuthDto = {
   user: AuthUser;
-  /** Internal durable worker authority; never populated from a request. */
+  /** Durable internal worker authority; never populated from external requests. */
   system?: true;
-  /**
-   * FL-803: for a connected app's access token this carries the grant's id and the permissions its
-   * scopes map to, so every rule for API keys applies to apps too; `oauthApp` then says it is an app.
-   */
   apiKey?: AuthApiKey;
-  /** FL-803: set when a connected app's access token made the request (never with a session). */
   oauthApp?: AuthOAuthApp;
   sharedLink?: AuthSharedLink;
   session?: AuthSession;
@@ -58,7 +44,29 @@ export type AuthDto = {
   suppressedContent?: HiddenContentFilter;
 };
 
-/** Unified sign-in "confirmed recently": the proof typed for a sensitive action, when the sign-in is not recent. */
+// ============================================================================
+// Reusable Credential & Verification Fields
+// ============================================================================
+
+const chosenPasswordField = (label: string) =>
+  z
+    .string()
+    .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
+    .describe(`${label} (min ${MIN_PASSWORD_LENGTH} characters)`);
+
+const totpCodeField = z.string().regex(pinCodeRegex).describe('The 6-digit code from the authenticator app');
+const recoveryCodeField = z.string().min(1).max(32).describe('One of the recovery codes, as written down');
+const recentSignInPasswordField = () =>
+  z
+    .string()
+    .optional()
+    .describe('The account password; may be left out within 10 minutes of a Frameleaf or passkey sign-in');
+
+const stepsField = z
+  .boolean()
+  .optional()
+  .describe('Answer in sign-in steps: status "done" with the session, or "next" with a transaction and methods');
+
 export const confirmationField = z
   .object({
     password: z.string().max(1000).optional().describe('The account password'),
@@ -70,7 +78,6 @@ export const confirmationField = z
     'Confirm it’s you. Not needed within 10 minutes of a Frameleaf or passkey sign-in; otherwise the password, and the authenticator code when the account has one',
   );
 
-/** Unified sign-in: what this client can do. `verification`: it can answer `verification_required`. */
 export const capabilitiesField = z
   .array(z.string().max(64))
   .max(16)
@@ -79,11 +86,9 @@ export const capabilitiesField = z
     'What this client can do; "verification" means it can answer verification_required; "password_change" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.',
   );
 
-/** Unified sign-in, Contract B: this client reads `status` ("done" or "next") in the login answers. */
-const stepsField = z
-  .boolean()
-  .optional()
-  .describe('Answer in sign-in steps: status "done" with the session, or "next" with a transaction and methods');
+// ============================================================================
+// Login, Sign-Up, Session & Password Schemas
+// ============================================================================
 
 const LoginCredentialSchema = z
   .object({
@@ -144,89 +149,6 @@ const LoginResponseSchema = z
   })
   .meta({ id: 'LoginResponseDto' });
 
-export function mapLoginResponse(entity: UserAdmin, accessToken: string): LoginResponseDto {
-  const onboardingMetadata = entity.metadata.find(
-    (item): item is UserMetadataItem<UserMetadataKey.Onboarding> => item.key === UserMetadataKey.Onboarding,
-  )?.value;
-
-  return {
-    accessToken,
-    userId: entity.id,
-    userEmail: entity.email,
-    name: entity.name,
-    isAdmin: entity.isAdmin,
-    profileImagePath: entity.profileImagePath,
-    shouldChangePassword: entity.shouldChangePassword,
-    isOnboarded: onboardingMetadata?.isOnboarded ?? false,
-  };
-}
-
-const twoFactorCode = z.string().regex(pinCodeRegex).describe('The 6-digit code from the authenticator app');
-const recoveryCode = z.string().min(1).max(32).describe('One of the recovery codes, as written down');
-
-/** FL-793: the second step of a password sign-in for an account with two-step sign-in. */
-const LoginTwoFactorSchema = z
-  .object({
-    twoFactorToken: z.string().min(1).max(1000).describe('twoFactorToken from POST /auth/login'),
-    code: twoFactorCode.optional(),
-    recoveryCode: recoveryCode.optional(),
-    trustDevice: z.boolean().optional().describe('Skip the code step in this browser for 30 days'),
-    capabilities: capabilitiesField,
-    steps: stepsField,
-  })
-  .meta({ id: 'LoginTwoFactorDto' });
-
-/** Unified sign-in: the local authenticator's answer to a `verification_required`. */
-const StepUpSchema = z
-  .object({
-    transaction: z.string().min(1).max(4000).describe('transaction from the verification_required answer'),
-    code: twoFactorCode.optional(),
-    recoveryCode: recoveryCode.optional(),
-  })
-  .meta({ id: 'StepUpDto' });
-
-const TwoFactorPasswordSchema = z
-  .object({
-    password: z
-      .string()
-      .optional()
-      .describe('The account password; may be left out within 10 minutes of a Frameleaf or passkey sign-in'),
-  })
-  .meta({ id: 'TwoFactorPasswordDto' });
-
-const TwoFactorSetupResponseSchema = z
-  .object({
-    secret: z.string().describe('The key to type into an authenticator app (base32)'),
-    otpauthUri: z.string().describe('otpauth:// address to show as a QR code'),
-  })
-  .meta({ id: 'TwoFactorSetupResponseDto' });
-
-const TwoFactorCodeSchema = z.object({ code: twoFactorCode }).meta({ id: 'TwoFactorCodeDto' });
-
-const TwoFactorRecoveryCodesResponseSchema = z
-  .object({ recoveryCodes: z.array(z.string()).describe('Ten one-time recovery codes, shown only now') })
-  .meta({ id: 'TwoFactorRecoveryCodesResponseDto' });
-
-/** FL-793: the password and a code (or recovery code): turning off, or starting a move to a new phone. */
-const TwoFactorProofSchema = z
-  .object({
-    password: z
-      .string()
-      .optional()
-      .describe('The account password; may be left out within 10 minutes of a Frameleaf or passkey sign-in'),
-    code: twoFactorCode.optional(),
-    recoveryCode: recoveryCode.optional(),
-  })
-  .meta({ id: 'TwoFactorProofDto' });
-
-export class StepUpDto extends createZodDto(StepUpSchema) {}
-export class LoginTwoFactorDto extends createZodDto(LoginTwoFactorSchema) {}
-export class TwoFactorPasswordDto extends createZodDto(TwoFactorPasswordSchema) {}
-export class TwoFactorSetupResponseDto extends createZodDto(TwoFactorSetupResponseSchema) {}
-export class TwoFactorCodeDto extends createZodDto(TwoFactorCodeSchema) {}
-export class TwoFactorRecoveryCodesResponseDto extends createZodDto(TwoFactorRecoveryCodesResponseSchema) {}
-export class TwoFactorProofDto extends createZodDto(TwoFactorProofSchema) {}
-
 const LogoutResponseSchema = z
   .object({
     successful: z.boolean().describe('Logout successful'),
@@ -236,7 +158,6 @@ const LogoutResponseSchema = z
 
 const SignUpSchema = LoginCredentialSchema.omit({ rememberMe: true, twoFactor: true, capabilities: true, steps: true })
   .extend({
-    // FL-790: the first administrator still signs up with an email address
     email: toEmail.describe('User email').meta({ example: 'testuser@email.com' }),
     name: z.string().describe('User name').meta({ example: 'Admin' }),
   })
@@ -248,12 +169,11 @@ const ChangePasswordSchema = z
       .string()
       .describe('Current password, or empty when setting the linked owner’s first local password')
       .meta({ example: 'password' }),
-    newPassword: chosenPassword('New password').meta({ example: 'password' }),
+    newPassword: chosenPasswordField('New password').meta({ example: 'password' }),
     invalidateSessions: z.boolean().default(false).optional().describe('Invalidate all other sessions'),
   })
   .meta({ id: 'ChangePasswordDto' });
 
-/** FL-538: the single-use link an administrator emailed to choose a password. */
 const PasswordLinkCheckSchema = z
   .object({
     token: z.string().min(1).max(200).describe('The token from the emailed link'),
@@ -268,12 +188,90 @@ const PasswordLinkCheckResponseSchema = z
   .meta({ id: 'PasswordLinkCheckResponseDto' });
 
 const PasswordLinkRedeemSchema = PasswordLinkCheckSchema.extend({
-  newPassword: chosenPassword('The password they chose').meta({ example: 'password' }),
+  newPassword: chosenPasswordField('The password they chose').meta({ example: 'password' }),
 }).meta({ id: 'PasswordLinkRedeemDto' });
 
-export class PasswordLinkCheckDto extends createZodDto(PasswordLinkCheckSchema) {}
-export class PasswordLinkCheckResponseDto extends createZodDto(PasswordLinkCheckResponseSchema) {}
-export class PasswordLinkRedeemDto extends createZodDto(PasswordLinkRedeemSchema) {}
+const ValidateAccessTokenResponseSchema = z
+  .object({
+    authStatus: z.boolean().describe('Authentication status'),
+  })
+  .meta({ id: 'ValidateAccessTokenResponseDto' });
+
+const AuthStatusResponseSchema = z
+  .object({
+    pinCode: z.boolean().describe('Has PIN code set'),
+    password: z.boolean().describe('Has password set'),
+    localPasswordRequired: z
+      .boolean()
+      .optional()
+      .describe('This freshly signed-in owner needs to set their first local password'),
+    isElevated: z.boolean().describe('Is elevated session'),
+    expiresAt: z.string().optional().describe('Session expiration date'),
+    pinExpiresAt: z.string().optional().describe('PIN expiration date'),
+    twoFactorEnabled: z.boolean().describe('FL-793: two-step sign-in is on'),
+    recoveryCodesRemaining: z.int().min(0).describe('FL-793: unused recovery codes (0 when two-step sign-in is off)'),
+    passkeysAvailable: z
+      .boolean()
+      .describe('FL-836: passkeys can be added and used at the address this request was sent to'),
+    hasPasskeys: z.boolean().describe('FL-836: the account has at least one passkey'),
+  })
+  .meta({ id: 'AuthStatusResponseDto' });
+
+// ============================================================================
+// Two-Factor, Step-Up & PIN Code Schemas
+// ============================================================================
+
+const LoginTwoFactorSchema = z
+  .object({
+    twoFactorToken: z.string().min(1).max(1000).describe('twoFactorToken from POST /auth/login'),
+    code: totpCodeField.optional(),
+    recoveryCode: recoveryCodeField.optional(),
+    trustDevice: z.boolean().optional().describe('Skip the code step in this browser for 30 days'),
+    capabilities: capabilitiesField,
+    steps: stepsField,
+  })
+  .meta({ id: 'LoginTwoFactorDto' });
+
+const StepUpSchema = z
+  .object({
+    transaction: z.string().min(1).max(4000).describe('transaction from the verification_required answer'),
+    code: totpCodeField.optional(),
+    recoveryCode: recoveryCodeField.optional(),
+  })
+  .meta({ id: 'StepUpDto' });
+
+const TwoFactorPasswordSchema = z
+  .object({
+    password: recentSignInPasswordField(),
+  })
+  .meta({ id: 'TwoFactorPasswordDto' });
+
+const TwoFactorSetupResponseSchema = z
+  .object({
+    secret: z.string().describe('The key to type into an authenticator app (base32)'),
+    otpauthUri: z.string().describe('otpauth:// address to show as a QR code'),
+  })
+  .meta({ id: 'TwoFactorSetupResponseDto' });
+
+const TwoFactorCodeSchema = z
+  .object({
+    code: totpCodeField,
+  })
+  .meta({ id: 'TwoFactorCodeDto' });
+
+const TwoFactorRecoveryCodesResponseSchema = z
+  .object({
+    recoveryCodes: z.array(z.string()).describe('Ten one-time recovery codes, shown only now'),
+  })
+  .meta({ id: 'TwoFactorRecoveryCodesResponseDto' });
+
+const TwoFactorProofSchema = z
+  .object({
+    password: recentSignInPasswordField(),
+    code: totpCodeField.optional(),
+    recoveryCode: recoveryCodeField.optional(),
+  })
+  .meta({ id: 'TwoFactorProofDto' });
 
 const PinCodeSetupSchema = z
   .object({
@@ -301,11 +299,9 @@ const PinCodeChangeSchema = PinCodeResetSchema.extend({
   newPinCode: z.string().regex(pinCodeRegex).describe('New PIN code (6 digits)'),
 }).meta({ id: 'PinCodeChangeDto' });
 
-const ValidateAccessTokenResponseSchema = z
-  .object({
-    authStatus: z.boolean().describe('Authentication status'),
-  })
-  .meta({ id: 'ValidateAccessTokenResponseDto' });
+// ============================================================================
+// OAuth Schemas
+// ============================================================================
 
 export const OAuthCallbackSchema = z
   .object({
@@ -347,41 +343,11 @@ const OAuthAuthorizeResponseSchema = z
   .meta({ id: 'OAuthAuthorizeResponseDto' });
 
 const OAuthBackchannelLogoutSchema = z
-  .object({ logout_token: z.string().describe('OAuth logout token') })
+  .object({
+    logout_token: z.string().describe('OAuth logout token'),
+  })
   .meta({ id: 'OAuthBackchannelLogoutDto' });
 
-const AuthStatusResponseSchema = z
-  .object({
-    pinCode: z.boolean().describe('Has PIN code set'),
-    password: z.boolean().describe('Has password set'),
-    localPasswordRequired: z
-      .boolean()
-      .optional()
-      .describe('This freshly signed-in owner needs to set their first local password'),
-    isElevated: z.boolean().describe('Is elevated session'),
-    expiresAt: z.string().optional().describe('Session expiration date'),
-    pinExpiresAt: z.string().optional().describe('PIN expiration date'),
-    twoFactorEnabled: z.boolean().describe('FL-793: two-step sign-in is on'),
-    recoveryCodesRemaining: z.int().min(0).describe('FL-793: unused recovery codes (0 when two-step sign-in is off)'),
-    passkeysAvailable: z
-      .boolean()
-      .describe('FL-836: passkeys can be added and used at the address this request was sent to'),
-    hasPasskeys: z.boolean().describe('FL-836: the account has at least one passkey'),
-  })
-  .meta({ id: 'AuthStatusResponseDto' });
-
-export class LoginCredentialDto extends createZodDto(LoginCredentialSchema) {}
-export class LoginResponseDto extends createZodDto(LoginResponseSchema) {}
-export class LogoutResponseDto extends createZodDto(LogoutResponseSchema) {}
-export class SignUpDto extends createZodDto(SignUpSchema) {}
-export class ChangePasswordDto extends createZodDto(ChangePasswordSchema) {}
-export class PinCodeSetupDto extends createZodDto(PinCodeSetupSchema) {}
-export class PinCodeResetDto extends createZodDto(PinCodeResetSchema) {}
-export class SessionUnlockDto extends createZodDto(SessionUnlockSchema) {}
-export class PinCodeChangeDto extends createZodDto(PinCodeChangeSchema) {}
-export class ValidateAccessTokenResponseDto extends createZodDto(ValidateAccessTokenResponseSchema) {}
-export class OAuthCallbackDto extends createZodDto(OAuthCallbackSchema) {}
-/** FL-367: the details a provider check reads; nothing is saved. */
 const OAuthCheckSchema = z
   .object({
     issuerUrl: z.url().describe('The provider address (issuer URL)'),
@@ -399,9 +365,51 @@ const OAuthCheckResponseSchema = z
   })
   .meta({ id: 'OAuthCheckResponseDto' });
 
+// ============================================================================
+// DTO Classes & Mappers
+// ============================================================================
+
+export class LoginCredentialDto extends createZodDto(LoginCredentialSchema) {}
+export class LoginResponseDto extends createZodDto(LoginResponseSchema) {}
+export class LogoutResponseDto extends createZodDto(LogoutResponseSchema) {}
+export class SignUpDto extends createZodDto(SignUpSchema) {}
+export class ChangePasswordDto extends createZodDto(ChangePasswordSchema) {}
+export class PasswordLinkCheckDto extends createZodDto(PasswordLinkCheckSchema) {}
+export class PasswordLinkCheckResponseDto extends createZodDto(PasswordLinkCheckResponseSchema) {}
+export class PasswordLinkRedeemDto extends createZodDto(PasswordLinkRedeemSchema) {}
+export class StepUpDto extends createZodDto(StepUpSchema) {}
+export class LoginTwoFactorDto extends createZodDto(LoginTwoFactorSchema) {}
+export class TwoFactorPasswordDto extends createZodDto(TwoFactorPasswordSchema) {}
+export class TwoFactorSetupResponseDto extends createZodDto(TwoFactorSetupResponseSchema) {}
+export class TwoFactorCodeDto extends createZodDto(TwoFactorCodeSchema) {}
+export class TwoFactorRecoveryCodesResponseDto extends createZodDto(TwoFactorRecoveryCodesResponseSchema) {}
+export class TwoFactorProofDto extends createZodDto(TwoFactorProofSchema) {}
+export class PinCodeSetupDto extends createZodDto(PinCodeSetupSchema) {}
+export class PinCodeResetDto extends createZodDto(PinCodeResetSchema) {}
+export class SessionUnlockDto extends createZodDto(SessionUnlockSchema) {}
+export class PinCodeChangeDto extends createZodDto(PinCodeChangeSchema) {}
+export class ValidateAccessTokenResponseDto extends createZodDto(ValidateAccessTokenResponseSchema) {}
+export class OAuthCallbackDto extends createZodDto(OAuthCallbackSchema) {}
 export class OAuthCheckDto extends createZodDto(OAuthCheckSchema) {}
 export class OAuthCheckResponseDto extends createZodDto(OAuthCheckResponseSchema) {}
 export class OAuthConfigDto extends createZodDto(OAuthConfigSchema) {}
 export class OAuthAuthorizeResponseDto extends createZodDto(OAuthAuthorizeResponseSchema) {}
 export class OAuthBackchannelLogoutDto extends createZodDto(OAuthBackchannelLogoutSchema) {}
 export class AuthStatusResponseDto extends createZodDto(AuthStatusResponseSchema) {}
+
+export function mapLoginResponse(entity: UserAdmin, accessToken: string): LoginResponseDto {
+  const onboarding = entity.metadata.find(
+    (entry): entry is UserMetadataItem<UserMetadataKey.Onboarding> => entry.key === UserMetadataKey.Onboarding,
+  )?.value;
+
+  return {
+    accessToken,
+    userId: entity.id,
+    userEmail: entity.email,
+    name: entity.name,
+    isAdmin: entity.isAdmin,
+    profileImagePath: entity.profileImagePath,
+    shouldChangePassword: entity.shouldChangePassword,
+    isOnboarded: onboarding?.isOnboarded ?? false,
+  };
+}

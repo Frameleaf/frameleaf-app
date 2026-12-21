@@ -4,53 +4,48 @@ import { mkdirSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AssetStats, RemovedAsset } from 'src/repositories/asset.repository.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetFile } from 'src/database.js';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
 import { AssetBulkUpdateDto, AssetJobName, AssetStatsResponseDto, UpdateAssetDto } from 'src/dtos/asset.dto.js';
 import { defaults } from 'src/dtos/config.dto.js';
 import { AssetEditAction, type AssetEditActionItem, VideoTrimMode } from 'src/dtos/editing.dto.js';
-import {
-  AlbumKind,
-  AssetFileType,
-  AssetLockReason,
-  AssetMetadataKey,
-  AssetPathType,
-  AssetType,
-  AssetVisibility,
-  JobName,
-  JobStatus,
-  LibraryScope,
-  MediaHealthCategory,
-  Permission,
-  StorageFolder,
-} from 'src/enum.js';
-import { AssetStats, RemovedAsset } from 'src/repositories/asset.repository.js';
+import * as _mod1 from 'src/enum.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
-import { AssetService } from 'src/services/asset.service.js';
+import * as _mod2 from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { tryPromise } from 'src/utils/promise.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
+import * as _mod3 from 'test/factories/asset.factory.js';
+import * as _mod4 from 'test/factories/auth.factory.js';
 import { UserFactory } from 'test/factories/user.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
+import * as _mod5 from 'test/fixtures/auth.stub.js';
 import { getForAsset, getForAssetDeletion } from 'test/mappers.js';
-import { factory, newUuid } from 'test/small.factory.js';
-import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
+import * as _mod6 from 'test/small.factory.js';
+import { type ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
-const stats: AssetStats = {
-  [AssetType.Image]: 10,
-  [AssetType.Video]: 23,
-  [AssetType.Audio]: 0,
-  [AssetType.Other]: 0,
-};
-
-const statResponse: AssetStatsResponseDto = {
-  images: 10,
-  videos: 23,
-  total: 33,
-};
-
+const AlbumKind = _mod1.AlbumKind;
+const AssetFileType = _mod1.AssetFileType;
+const AssetLockReason = _mod1.AssetLockReason;
+const AssetMetadataKey = _mod1.AssetMetadataKey;
+const AssetPathType = _mod1.AssetPathType;
+const AssetType = _mod1.AssetType;
+const AssetVisibility = _mod1.AssetVisibility;
+const JobName = _mod1.JobName;
+const JobStatus = _mod1.JobStatus;
+const LibraryScope = _mod1.LibraryScope;
+const MediaHealthCategory = _mod1.MediaHealthCategory;
+const Permission = _mod1.Permission;
+const StorageFolder = _mod1.StorageFolder;
+type AlbumKind = _mod1.AlbumKind;
+const { AssetService } = _mod2;
+type AssetService = _mod2.AssetService;
+const { AssetFactory } = _mod3;
+const { AuthFactory } = _mod4;
+const { authStub } = _mod5;
+const { factory, newUuid } = _mod6;
+const stats: AssetStats = buildFixture_stats_1();
+const statResponse: AssetStatsResponseDto = { images: 10, videos: 23, total: 33 };
 describe('approximate capture dates in requests (FL-936)', () => {
   const single = (dto: object) => UpdateAssetDto.schema.safeParse(dto).success;
   const bulk = (dto: object) => AssetBulkUpdateDto.schema.safeParse({ ids: [], ...dto }).success;
@@ -84,7 +79,6 @@ describe('approximate capture dates in requests (FL-936)', () => {
     expect(bulk({ dateTimeRelative: 30, dateTimeOriginal: '1975-06-15T10:00:00', dateAccuracy: 'year' })).toBe(false);
   });
 });
-
 describe('capture-date request offsets', () => {
   it.each([
     '2020-12-10T12:30:00+01:60[Europe/Paris]',
@@ -130,47 +124,275 @@ describe('capture-date request offsets', () => {
     expect(AssetBulkUpdateDto.schema.safeParse({ ids: [], dateTimeOriginal }).success).toBe(true);
   });
 });
-
-describe(AssetService.name, () => {
-  let sut: AssetService;
-  let mocks: ServiceMocks;
-  /** What the mocked removal reports beyond the asset's own original and generated files. */
+describe('AssetService', runOuterServiceSuite);
+function runOuterServiceSuite() {
+  let sut!: AssetService;
+  let mocks!: ServiceMocks;
   let removedExtras: Partial<RemovedAsset>;
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(AssetService));
-    mocks.mediaOperation.create.mockResolvedValue({ id: 'op-1' } as never);
-    mocks.partner.getAll.mockResolvedValue([]);
-    mocks.partnerOrigin.getOriginLabels.mockResolvedValue(new Map());
-    mocks.partnerOrigin.withOriginEdit.mockImplementation(async (_kind, _ids, _fields, write) => write());
-    mocks.search.getAssetLandmarks.mockResolvedValue([]);
-    mocks.map.getLandmarkIcons.mockReturnValue(new Map());
-    removedExtras = {};
-    // the file cleanup is queued inside the removal's transaction, from the files the repository reads
-    // there, as the repository does
-    mocks.asset.remove.mockImplementation(async (asset, release) => {
-      const deletion = asset as unknown as { originalPath: string; files?: AssetFile[] };
-      const removed: RemovedAsset = {
-        originalPath: deletion.originalPath,
-        reservationTemporaryPath: null,
-        files: deletion.files ?? [],
-        derivedPaths: [],
-        additionalOriginals: [],
-        pendingMoves: [],
-        ...removedExtras,
-      };
-      if (release) {
-        await release.queue(release.files(removed));
-      }
-      return removed;
+  beforeEach(resetOuterSuite_1);
+  describe('non-destructive edits (editAsset)', runAnchorWall_1);
+  function runAnchorWall_1() {
+    beforeEach(() => {
+      mocks.media.probe.mockResolvedValue({
+        format: { duration: 10 },
+        videoStreams: [{ width: 1920, height: 1080, rotation: 0, pixelFormat: 'yuv420p' }],
+        audioStreams: [],
+      } as any);
     });
-  });
-
-  describe('durable metadata lock effects', () => {
+    registerCases([
+      [
+        'should allow video edits and queue video edit generation',
+        async () => {
+          const edit: AssetEditActionItem = {
+            action: AssetEditAction.Trim,
+            parameters: { startMs: 1000, endMs: 5000 },
+          };
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          mocks.asset.getForEdit.mockResolvedValue({
+            type: AssetType.Video,
+            duration: 10_000,
+            livePhotoVideoId: null,
+            originalPath: '/upload/video.mp4',
+            originalFileName: 'video.mp4',
+            exifImageWidth: 1920,
+            exifImageHeight: 1080,
+            orientation: null,
+            projectionType: null,
+          });
+          mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
+          await expect(sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] })).resolves.toEqual({
+            assetId: 'asset-1',
+            edits: [{ id: 'edit-1', ...edit }],
+          });
+          expect(mocks.assetEdit.replaceAll).toHaveBeenCalledWith('asset-1', [edit], 'save');
+          expect(mocks.job.queue).toHaveBeenCalledWith({
+            name: JobName.AssetVideoEditGeneration,
+            data: { id: 'asset-1', operationId: 'op-1' },
+          });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'records a video edit as a job in Activity, naming the version it will render (FL-43)',
+        async () => {
+          const edit: AssetEditActionItem = {
+            action: AssetEditAction.Trim,
+            parameters: { startMs: 1000, endMs: 5000 },
+          };
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          mocks.asset.getForEdit.mockResolvedValue({
+            type: AssetType.Video,
+            duration: 10_000,
+            livePhotoVideoId: null,
+            originalPath: '/upload/video.mp4',
+            originalFileName: 'video.mp4',
+            exifImageWidth: 1920,
+            exifImageHeight: 1080,
+            orientation: null,
+            projectionType: null,
+          });
+          mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
+          mocks.assetEdit.getRequestedVideoVersion.mockResolvedValue({ id: 'version-1' } as never);
+          mocks.mediaOperation.create.mockResolvedValue({ id: 'op-1' } as never);
+          await sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] });
+          expect(mocks.mediaOperation.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+              ownerId: authStub.admin.user.id,
+              kind: 'quick_edit',
+              label: 'video.mp4',
+              assetId: 'asset-1',
+              revisionId: 'version-1',
+              settings: { edit: 'video_edit' },
+            }),
+          );
+          expect(mocks.job.queue).toHaveBeenCalledWith({
+            name: JobName.AssetVideoEditGeneration,
+            data: { id: 'asset-1', operationId: 'op-1' },
+          });
+        },
+      ],
+    ]);
+    it('records a photo edit as a job in Activity (FL-43)', async () => {
+      const edit: AssetEditActionItem = { action: AssetEditAction.Rotate, parameters: { angle: 90 } };
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.asset.getForEdit.mockResolvedValue({
+        type: AssetType.Image,
+        duration: null,
+        livePhotoVideoId: null,
+        originalPath: '/upload/photo.jpg',
+        originalFileName: 'photo.jpg',
+        exifImageWidth: 1920,
+        exifImageHeight: 1080,
+        orientation: null,
+        projectionType: null,
+      });
+      mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
+      mocks.mediaOperation.create.mockResolvedValue({ id: 'op-2' } as never);
+      await sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] });
+      expect(mocks.mediaOperation.create).toHaveBeenCalledWith(
+        expect.objectContaining({ label: 'photo.jpg', revisionId: null, settings: { edit: 'photo_edit' } }),
+      );
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetEditThumbnailGeneration,
+        data: { id: 'asset-1', operationId: 'op-2' },
+      });
+    });
+    it('records a video export as its own job, pointing at the exported version (FL-43)', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.assetEdit.createVideoExport.mockResolvedValue({
+        id: 'version-2',
+        purpose: 'export',
+        status: 'pending',
+        createdAt: new Date('2026-09-25T10:00:00.000Z'),
+        recipe: [],
+      } as never);
+      mocks.asset.getById.mockResolvedValue({ id: 'asset-1', originalFileName: 'video.mp4' } as never);
+      mocks.mediaOperation.create.mockResolvedValue({ id: 'op-3' } as never);
+      await sut.exportVideoEditVersion(authStub.admin, 'asset-1');
+      expect(mocks.mediaOperation.create).toHaveBeenCalledWith(
+        expect.objectContaining({ label: 'video.mp4', revisionId: 'version-2', settings: { edit: 'video_export' } }),
+      );
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetVideoEditGeneration,
+        data: { id: 'asset-1', versionId: 'version-2', operationId: 'op-3' },
+      });
+    });
+    it('should reject video trim parameters outside the duration', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.asset.getForEdit.mockResolvedValue({
+        type: AssetType.Video,
+        duration: 10_000,
+        livePhotoVideoId: null,
+        originalPath: '/upload/video.mp4',
+        originalFileName: 'video.mp4',
+        exifImageWidth: 1920,
+        exifImageHeight: 1080,
+        orientation: null,
+        projectionType: null,
+      });
+      await expect(
+        sut.editAsset(authStub.admin, 'asset-1', {
+          edits: [{ action: AssetEditAction.Trim, parameters: { startMs: 1000, endMs: 11_000 } }],
+        }),
+      ).rejects.toThrow('Trim parameters are out of bounds');
+      expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
+    });
+    it.each<[string, AssetEditActionItem, string]>([
+      [
+        'speed',
+        { action: AssetEditAction.Speed, parameters: { rate: 0.5, startMs: 500, endMs: 900 } },
+        'speed parameters must be within the trimmed video range',
+      ],
+      [
+        'text overlay',
+        {
+          action: AssetEditAction.TextOverlay,
+          parameters: { text: 'Hello', x: 0.5, y: 0.5, startMs: 9000, endMs: 9500, size: 0.06, color: '#ffffff' },
+        },
+        'textOverlay parameters must be within the trimmed video range',
+      ],
+    ])('should reject video %s parameters outside the trimmed range', async (_name, timedEdit, message) => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.asset.getForEdit.mockResolvedValue({
+        type: AssetType.Video,
+        duration: 10_000,
+        livePhotoVideoId: null,
+        originalPath: '/upload/video.mp4',
+        originalFileName: 'video.mp4',
+        exifImageWidth: 1920,
+        exifImageHeight: 1080,
+        orientation: null,
+        projectionType: null,
+      });
+      await expect(
+        sut.editAsset(authStub.admin, 'asset-1', {
+          edits: [{ action: AssetEditAction.Trim, parameters: { startMs: 1000, endMs: 8000 } }, timedEdit],
+        }),
+      ).rejects.toThrow(message);
+      expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
+    });
+    it('should allow non-overlapping video speed segments', async () => {
+      const edit: AssetEditActionItem = {
+        action: AssetEditAction.Speed,
+        parameters: { rate: 0.5, startMs: 1000, endMs: 3000 },
+      };
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.asset.getForEdit.mockResolvedValue({
+        type: AssetType.Video,
+        duration: 10_000,
+        livePhotoVideoId: null,
+        originalPath: '/upload/video.mp4',
+        originalFileName: 'video.mp4',
+        exifImageWidth: 1920,
+        exifImageHeight: 1080,
+        orientation: null,
+        projectionType: null,
+      });
+      mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
+      await expect(sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] })).resolves.toEqual({
+        assetId: 'asset-1',
+        edits: [{ id: 'edit-1', ...edit }],
+      });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetVideoEditGeneration,
+        data: { id: 'asset-1', operationId: 'op-1' },
+      });
+    });
+    it('accepts a whole-clip speed with speed ranges, and refuses two whole-clip speeds (FL-113)', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.asset.getForEdit.mockResolvedValue({
+        type: AssetType.Video,
+        duration: 10_000,
+        livePhotoVideoId: null,
+        originalPath: '/upload/video.mp4',
+        originalFileName: 'video.mp4',
+        exifImageWidth: 1920,
+        exifImageHeight: 1080,
+        orientation: null,
+        projectionType: null,
+      });
+      const edits: AssetEditActionItem[] = [
+        { action: AssetEditAction.Speed, parameters: { rate: 2 } },
+        { action: AssetEditAction.Speed, parameters: { rate: 0.5, startMs: 1000, endMs: 3000 } },
+      ];
+      mocks.assetEdit.replaceAll.mockResolvedValue(edits.map((edit, index) => ({ id: `edit-${index}`, ...edit })));
+      await expect(sut.editAsset(authStub.admin, 'asset-1', { edits })).resolves.toMatchObject({ assetId: 'asset-1' });
+      await expect(
+        sut.editAsset(authStub.admin, 'asset-1', {
+          edits: [
+            { action: AssetEditAction.Speed, parameters: { rate: 2 } },
+            { action: AssetEditAction.Speed, parameters: { rate: 4 } },
+          ],
+        }),
+      ).rejects.toThrow('Only one whole-clip speed edit is allowed');
+    });
+    it('should reject overlapping video speed segments', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.asset.getForEdit.mockResolvedValue({
+        type: AssetType.Video,
+        duration: 10_000,
+        livePhotoVideoId: null,
+        originalPath: '/upload/video.mp4',
+        originalFileName: 'video.mp4',
+        exifImageWidth: 1920,
+        exifImageHeight: 1080,
+        orientation: null,
+        projectionType: null,
+      });
+      await expect(
+        sut.editAsset(authStub.admin, 'asset-1', {
+          edits: [
+            { action: AssetEditAction.Speed, parameters: { rate: 0.5, startMs: 1000, endMs: 4000 } },
+            { action: AssetEditAction.Speed, parameters: { rate: 2, startMs: 3000, endMs: 5000 } },
+          ],
+        }),
+      ).rejects.toThrow('Speed segments cannot overlap');
+      expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
+    });
+  }
+  describe('durable metadata lock effects', runMovedSuite_2);
+  function runMovedSuite_2() {
     it('retries profile/thumbnail followup and owner updates without a stale blanket lock event', async () => {
       mocks.person.getMissingThumbnailsForAssets.mockResolvedValue([]);
       mocks.user.getLockedProfileImageSources.mockResolvedValue([]);
@@ -214,53 +436,52 @@ describe(AssetService.name, () => {
       expect(mocks.person.getMissingThumbnailsForAssets).toHaveBeenCalledWith(['asset']);
       expect(mocks.user.getLockedProfileImageSources).toHaveBeenCalled();
     });
-  });
+  }
+  describe('asset statistics (getStatistics)', runMovedSuite_3);
+  function runMovedSuite_3() {
+    registerCases([
+      [
+        'constructs the service',
+        () => {
+          expect(sut).toBeDefined();
+        },
+      ],
+    ]);
 
-  describe('getStatistics', () => {
-    it('should get the statistics for a user, excluding archived assets', async () => {
-      const auth = AuthFactory.create();
-      mocks.asset.getStatistics.mockResolvedValue(stats);
-      await expect(sut.getStatistics(auth, { visibility: AssetVisibility.Timeline })).resolves.toEqual(statResponse);
-      expect(mocks.asset.getStatistics).toHaveBeenCalledWith(auth.user.id, { visibility: AssetVisibility.Timeline });
-    });
-
-    it('should get the statistics for a user for archived assets', async () => {
-      const auth = AuthFactory.create();
-      mocks.asset.getStatistics.mockResolvedValue(stats);
-      await expect(sut.getStatistics(auth, { visibility: AssetVisibility.Archive })).resolves.toEqual(statResponse);
-      expect(mocks.asset.getStatistics).toHaveBeenCalledWith(auth.user.id, {
-        visibility: AssetVisibility.Archive,
-      });
-    });
-
-    it('should get the statistics for a user for favorite assets', async () => {
-      const auth = AuthFactory.create();
-      mocks.asset.getStatistics.mockResolvedValue(stats);
-      await expect(sut.getStatistics(auth, { isFavorite: true })).resolves.toEqual(statResponse);
-      expect(mocks.asset.getStatistics).toHaveBeenCalledWith(auth.user.id, { isFavorite: true });
-    });
-
-    it('should get the statistics for a user for all assets', async () => {
-      const auth = AuthFactory.create();
-      mocks.asset.getStatistics.mockResolvedValue(stats);
-      await expect(sut.getStatistics(auth, {})).resolves.toEqual(statResponse);
-      expect(mocks.asset.getStatistics).toHaveBeenCalledWith(auth.user.id, {});
-    });
-
-    it('should exclude NSFW assets when privacy hiding is active', async () => {
-      const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
-      mocks.asset.getStatistics.mockResolvedValue(stats);
-
-      await expect(sut.getStatistics(auth, { visibility: AssetVisibility.Timeline })).resolves.toEqual(statResponse);
-
-      expect(mocks.asset.getStatistics).toHaveBeenCalledWith(auth.user.id, {
-        visibility: AssetVisibility.Timeline,
-        excludeNsfw: true,
-      });
-    });
-  });
-
-  describe('getMany (FL-647)', () => {
+    {
+      {
+        it.each([
+          { label: 'timeline visibility', filter: { visibility: AssetVisibility.Timeline } },
+          { label: 'archive visibility', filter: { visibility: AssetVisibility.Archive } },
+          { label: 'favorite flag', filter: { isFavorite: true } },
+          { label: 'all assets', filter: {} },
+        ])('aggregates statistics for $label', async ({ filter }) => {
+          const principal = AuthFactory.create();
+          mocks.asset.getStatistics.mockResolvedValue(stats);
+          await expect(sut.getStatistics(principal, filter)).resolves.toEqual(statResponse);
+          expect(mocks.asset.getStatistics).toHaveBeenCalledWith(principal.user.id, filter);
+        });
+      }
+    }
+    registerCases([
+      [
+        'should exclude NSFW assets when privacy hiding is active',
+        async () => {
+          const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
+          mocks.asset.getStatistics.mockResolvedValue(stats);
+          await expect(sut.getStatistics(auth, { visibility: AssetVisibility.Timeline })).resolves.toEqual(
+            statResponse,
+          );
+          expect(mocks.asset.getStatistics).toHaveBeenCalledWith(auth.user.id, {
+            visibility: AssetVisibility.Timeline,
+            excludeNsfw: true,
+          });
+        },
+      ],
+    ]);
+  }
+  describe('getMany (FL-647)', runMovedSuite_4);
+  function runMovedSuite_4() {
     it('checks access once for the whole list with the single read permission', async () => {
       const first = AssetFactory.create();
       const second = AssetFactory.create();
@@ -268,7 +489,6 @@ describe(AssetService.name, () => {
       mocks.asset.getById.mockImplementation((id) =>
         Promise.resolve(getForAsset(id === first.id ? first : second) as never),
       );
-
       const result = await sut.getMany(authStub.admin, { ids: [first.id, second.id, first.id] });
 
       expect(result.assets.map((asset) => asset.id)).toEqual([first.id, second.id]);
@@ -327,9 +547,9 @@ describe(AssetService.name, () => {
 
       expect(assets).toEqual([single]);
     });
-  });
-
-  describe('get', () => {
+  }
+  describe('single asset lookup (get)', runMovedSuite_5);
+  function runMovedSuite_5() {
     it("names the partner library the viewer's own copy came from (FL-326)", async () => {
       const asset = AssetFactory.create();
       const auth = AuthFactory.create({ id: asset.ownerId });
@@ -540,20 +760,22 @@ describe(AssetService.name, () => {
       expect(mocks.partnerOrigin.getOriginLabels).not.toHaveBeenCalled();
     });
 
-    it('should allow owner access', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-
-      await sut.get(authStub.admin, asset.id);
-
-      expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(
-        authStub.admin.user.id,
-        new Set([asset.id]),
-        undefined,
-      );
-    });
-
+    registerCases([
+      [
+        'permits reading an asset when the caller is its owner',
+        async () => {
+          const record = AssetFactory.create();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+          mocks.asset.getById.mockResolvedValue(getForAsset(record));
+          await sut.get(authStub.admin, record.id);
+          expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(
+            authStub.admin.user.id,
+            new Set([record.id]),
+            undefined,
+          );
+        },
+      ],
+    ]);
     it('should name the viewer as the Locked owner of the stack read only when elevated (FL-34)', async () => {
       const asset = AssetFactory.create();
       const ordinary = AuthFactory.create({ id: asset.ownerId });
@@ -659,19 +881,21 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should allow shared link access', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-
-      await sut.get(authStub.adminSharedLink, asset.id);
-
-      expect(mocks.access.asset.checkSharedLinkAccess).toHaveBeenCalledWith(
-        authStub.adminSharedLink.sharedLink?.id,
-        new Set([asset.id]),
-      );
-    });
-
+    registerCases([
+      [
+        'permits reading an asset granted through a shared link',
+        async () => {
+          const record = AssetFactory.create();
+          mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([record.id]));
+          mocks.asset.getById.mockResolvedValue(getForAsset(record));
+          await sut.get(authStub.adminSharedLink, record.id);
+          expect(mocks.access.asset.checkSharedLinkAccess).toHaveBeenCalledWith(
+            authStub.adminSharedLink.sharedLink?.id,
+            new Set([record.id]),
+          );
+        },
+      ],
+    ]);
     it("never shows a shared link's visitor the owner's favorites", async () => {
       const asset = AssetFactory.create({ ownerId: authStub.adminSharedLink.user.id, isFavorite: true });
       mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([asset.id]));
@@ -684,71 +908,76 @@ describe(AssetService.name, () => {
       await expect(sut.get(authStub.admin, asset.id)).resolves.toEqual(expect.objectContaining({ isFavorite: true }));
     });
 
-    it('should strip metadata for shared link if exif is disabled', async () => {
-      const asset = AssetFactory.from().exif({ description: 'foo' }).build();
-      mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-      mocks.search.getAssetLandmarks.mockResolvedValue([
-        { id: 'Q243', name: 'Eiffel Tower', kind: 'tower', inference: 'visual' },
-      ]);
+    registerCases([
+      [
+        'omits EXIF metadata and landmarks when the shared link disables showExif',
+        async () => {
+          const record = AssetFactory.from().exif({ description: 'foo' }).build();
+          mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([record.id]));
+          mocks.asset.getById.mockResolvedValue(getForAsset(record));
+          mocks.search.getAssetLandmarks.mockResolvedValue([
+            { id: 'Q243', name: 'Eiffel Tower', kind: 'tower', inference: 'visual' },
+          ]);
+          const viewer = {
+            ...authStub.adminSharedLink,
+            sharedLink: { ...authStub.adminSharedLink.sharedLink!, showExif: false },
+          };
+          const dto = await sut.get(viewer, record.id);
+          expect(dto).toEqual(expect.objectContaining({ hasMetadata: false }));
+          expect(dto).not.toHaveProperty('exifInfo');
+          expect(dto).not.toHaveProperty('landmarks');
+          expect(mocks.search.getAssetLandmarks).not.toHaveBeenCalled();
+          expect(mocks.access.asset.checkSharedLinkAccess).toHaveBeenCalledWith(
+            authStub.adminSharedLink.sharedLink?.id,
+            new Set([record.id]),
+          );
+        },
+      ],
+    ]);
 
-      const result = await sut.get(
-        { ...authStub.adminSharedLink, sharedLink: { ...authStub.adminSharedLink.sharedLink!, showExif: false } },
-        asset.id,
-      );
-
-      expect(result).toEqual(expect.objectContaining({ hasMetadata: false }));
-      expect(result).not.toHaveProperty('exifInfo');
-      expect(result).not.toHaveProperty('landmarks');
-      expect(mocks.search.getAssetLandmarks).not.toHaveBeenCalled();
-      expect(mocks.access.asset.checkSharedLinkAccess).toHaveBeenCalledWith(
-        authStub.adminSharedLink.sharedLink?.id,
-        new Set([asset.id]),
-      );
-    });
-
-    it('should allow partner sharing access', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkAlbumAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-
-      await sut.get(authStub.admin, asset.id);
-    });
-
-    it('should allow shared album access', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkAlbumAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-
-      await sut.get(authStub.admin, asset.id);
-
-      expect(mocks.access.asset.checkAlbumAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set([asset.id]));
-    });
-
-    it('should throw an error for no access', async () => {
-      await expect(sut.get(authStub.admin, AssetFactory.create().id)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.asset.getById).not.toHaveBeenCalled();
-    });
-
-    it('should throw an error for an invalid shared link', async () => {
-      await expect(sut.get(authStub.adminSharedLink, AssetFactory.create().id)).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-
-      expect(mocks.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
-      expect(mocks.asset.getById).not.toHaveBeenCalled();
-    });
-
-    it('should throw an error if the asset could not be found', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-
-      await expect(sut.get(authStub.admin, asset.id)).rejects.toBeInstanceOf(BadRequestException);
-    });
-  });
-
-  describe('fillMissingMetadata', () => {
+    {
+      it.each(['partner-shared album access', 'shared album membership'])('permits reading via %s', async () => {
+        const record = AssetFactory.create();
+        mocks.access.asset.checkAlbumAccess.mockResolvedValue(new Set([record.id]));
+        mocks.asset.getById.mockResolvedValue(getForAsset(record));
+        await sut.get(authStub.admin, record.id);
+        expect(mocks.access.asset.checkAlbumAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set([record.id]));
+      });
+    }
+    registerCases([
+      [
+        'rejects reading when the caller holds no access to the asset',
+        async () => {
+          await expect(sut.get(authStub.admin, AssetFactory.create().id)).rejects.toBeInstanceOf(BadRequestException);
+          expect(mocks.asset.getById).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'rejects reading when the shared link does not cover the asset',
+        async () => {
+          await expect(sut.get(authStub.adminSharedLink, AssetFactory.create().id)).rejects.toBeInstanceOf(
+            BadRequestException,
+          );
+          expect(mocks.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
+          expect(mocks.asset.getById).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'throws BadRequestException when an accessible asset row is missing',
+        async () => {
+          const record = AssetFactory.create();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+          await expect(sut.get(authStub.admin, record.id)).rejects.toBeInstanceOf(BadRequestException);
+        },
+      ],
+    ]);
+  }
+  describe('fillMissingMetadata', runMovedSuite_6);
+  function runMovedSuite_6() {
     it('takes origin admission before entering metadata write locks', async () => {
       mocks.partnerOrigin.withOriginEdit.mockRejectedValue(new Error('origin busy'));
 
@@ -928,9 +1157,9 @@ describe(AssetService.name, () => {
           expect(mocks.asset.upsertExif).not.toHaveBeenCalled();
       },
     );
-  });
-
-  describe('update', () => {
+  }
+  describe('single asset update (update)', runMovedSuite_7);
+  function runMovedSuite_7() {
     it.each(['ordinary', 'unlink', 'replace'] as const)(
       'pins the whole %s lock group before commit without spreading description overrides',
       async (action) => {
@@ -1078,14 +1307,17 @@ describe(AssetService.name, () => {
       mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
       mocks.asset.getLivePhotoCount.mockResolvedValue(0);
     });
-    it('should require asset write access for the id', async () => {
-      await expect(
-        sut.update(authStub.admin, 'asset-1', { visibility: AssetVisibility.Timeline }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.asset.update).not.toHaveBeenCalled();
-    });
-
+    registerCases([
+      [
+        'rejects updates when the caller lacks write access on the asset',
+        async () => {
+          await expect(
+            sut.update(authStub.admin, 'asset-1', { visibility: AssetVisibility.Timeline }),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          expect(mocks.asset.update).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
     it.each([false, true])(
       'honors an explicit UTC absolute edit on an unknown-zone capture (live photo: %s)',
       async (livePhoto) => {
@@ -1166,17 +1398,19 @@ describe(AssetService.name, () => {
       },
     );
 
-    it('should update the asset', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-      mocks.asset.update.mockResolvedValue(getForAsset(asset));
-
-      await sut.update(authStub.admin, asset.id, { isFavorite: true });
-
-      expect(mocks.asset.update).toHaveBeenCalledWith({ id: asset.id, isFavorite: true });
-    });
-
+    registerCases([
+      [
+        'persists simple asset flags like isFavorite',
+        async () => {
+          const record = AssetFactory.create();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+          mocks.asset.getById.mockResolvedValue(getForAsset(record));
+          mocks.asset.update.mockResolvedValue(getForAsset(record));
+          await sut.update(authStub.admin, record.id, { isFavorite: true });
+          expect(mocks.asset.update).toHaveBeenCalledWith({ id: record.id, isFavorite: true });
+        },
+      ],
+    ]);
     it.each([
       [false, 1],
       [true, 0],
@@ -1280,22 +1514,24 @@ describe(AssetService.name, () => {
       });
     });
 
-    it('should update the exif description', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-      mocks.asset.update.mockResolvedValue(getForAsset(asset));
-
-      await sut.update(authStub.admin, asset.id, { description: 'Test description' });
-
-      expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
-        expect.objectContaining({
-          exif: { assetId: asset.id, description: 'Test description', lockedProperties: ['description'] },
-          lockedPropertiesBehavior: 'append',
-        }),
-      );
-    });
-
+    registerCases([
+      [
+        'appends description to lockedProperties when updating EXIF description',
+        async () => {
+          const record = AssetFactory.create();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+          mocks.asset.getById.mockResolvedValue(getForAsset(record));
+          mocks.asset.update.mockResolvedValue(getForAsset(record));
+          await sut.update(authStub.admin, record.id, { description: 'Test description' });
+          expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
+            expect.objectContaining({
+              exif: { assetId: record.id, description: 'Test description', lockedProperties: ['description'] },
+              lockedPropertiesBehavior: 'append',
+            }),
+          );
+        },
+      ],
+    ]);
     it("removes a Live Photo's location from its paired video too (FL-51)", async () => {
       const asset = AssetFactory.create();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
@@ -1325,26 +1561,24 @@ describe(AssetService.name, () => {
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SidecarWrite, data: { id: asset.id } });
     });
 
-    it('should update the exif rating', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValueOnce(getForAsset(asset));
-      mocks.asset.update.mockResolvedValueOnce(getForAsset(asset));
-
-      await sut.update(authStub.admin, asset.id, { rating: 3 });
-
-      expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
-        expect.objectContaining({
-          exif: {
-            assetId: asset.id,
-            rating: 3,
-            lockedProperties: ['rating'],
-          },
-          lockedPropertiesBehavior: 'append',
-        }),
-      );
-    });
-
+    registerCases([
+      [
+        'appends rating to lockedProperties when updating EXIF rating',
+        async () => {
+          const record = AssetFactory.create();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+          mocks.asset.getById.mockResolvedValueOnce(getForAsset(record));
+          mocks.asset.update.mockResolvedValueOnce(getForAsset(record));
+          await sut.update(authStub.admin, record.id, { rating: 3 });
+          expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
+            expect.objectContaining({
+              exif: { assetId: record.id, rating: 3, lockedProperties: ['rating'] },
+              lockedPropertiesBehavior: 'append',
+            }),
+          );
+        },
+      ],
+    ]);
     it('stores and locks a typed place name, clearing an empty one (FL-36, V-24)', async () => {
       const asset = AssetFactory.create();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
@@ -1418,153 +1652,120 @@ describe(AssetService.name, () => {
       expect(mocks.asset.unlockProperties).not.toHaveBeenCalled();
     });
 
-    it('should fail linking a live video if the motion part could not be found', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-
-      await expect(
-        sut.update(auth, asset.id, {
-          livePhotoVideoId: 'unknown',
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.asset.update).not.toHaveBeenCalledWith({
-        id: asset.id,
-        livePhotoVideoId: 'unknown',
-      });
-      expect(mocks.asset.update).not.toHaveBeenCalledWith({
-        id: 'unknown',
-        visibility: AssetVisibility.Timeline,
-      });
-      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetShow', {
-        assetId: 'unknown',
-        userId: auth.user.id,
-      });
-    });
-
-    it('should fail linking a live video if the motion part is not a video', async () => {
-      const auth = AuthFactory.create();
-      const motionAsset = AssetFactory.from().owner(auth.user).build();
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
-
-      await expect(
-        sut.update(authStub.admin, asset.id, {
-          livePhotoVideoId: motionAsset.id,
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.asset.update).not.toHaveBeenCalledWith({
-        id: asset.id,
-        livePhotoVideoId: motionAsset.id,
-      });
-      expect(mocks.asset.update).not.toHaveBeenCalledWith({
-        id: motionAsset.id,
-        visibility: AssetVisibility.Timeline,
-      });
-      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetShow', {
-        assetId: motionAsset.id,
-        userId: auth.user.id,
-      });
-    });
-
-    it('should fail linking a live video if the motion part has a different owner', async () => {
-      const auth = AuthFactory.create();
-      const motionAsset = AssetFactory.create({ type: AssetType.Video });
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValue(getForAsset(motionAsset));
-
-      await expect(
-        sut.update(auth, asset.id, {
-          livePhotoVideoId: motionAsset.id,
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.asset.update).not.toHaveBeenCalledWith({
-        id: asset.id,
-        livePhotoVideoId: motionAsset.id,
-      });
-      expect(mocks.asset.update).not.toHaveBeenCalledWith({
-        id: motionAsset.id,
-        visibility: AssetVisibility.Timeline,
-      });
-      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetShow', {
-        assetId: motionAsset.id,
-        userId: auth.user.id,
-      });
-    });
-
-    it('should link a live video', async () => {
-      const motionAsset = AssetFactory.create({ type: AssetType.Video, visibility: AssetVisibility.Timeline });
-      const stillAsset = AssetFactory.from().owner(motionAsset.owner).build();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([stillAsset.id]));
-      mocks.asset.getById.mockImplementation((id) =>
-        tryPromise(() => getForAsset(id === motionAsset.id ? motionAsset : stillAsset)),
-      );
-      mocks.asset.update.mockResolvedValue(getForAsset(stillAsset));
-      const auth = AuthFactory.from(motionAsset.owner).build();
-
-      await sut.update(auth, stillAsset.id, { livePhotoVideoId: motionAsset.id });
-
-      expect(mocks.asset.update).toHaveBeenCalledWith({ id: motionAsset.id, visibility: AssetVisibility.Hidden });
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetHide', { assetId: motionAsset.id, userId: auth.user.id });
-      expect(mocks.asset.update).toHaveBeenCalledWith({ id: stillAsset.id, livePhotoVideoId: motionAsset.id });
-    });
-
-    it('should throw an error if asset could not be found after update', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      await expect(sut.update(AuthFactory.create(), 'asset-1', { isFavorite: true })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-    });
-
-    it('should unlink a live video', async () => {
-      const auth = AuthFactory.create();
-      const motionAsset = AssetFactory.from({ type: AssetType.Video, visibility: AssetVisibility.Hidden })
-        .owner(auth.user)
-        .build();
-      const asset = AssetFactory.from({ livePhotoVideoId: motionAsset.id }).owner(auth.user).build();
-      const unlinkedAsset = { ...asset, livePhotoVideoId: null };
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockImplementation((id) =>
-        tryPromise(() => getForAsset(id === motionAsset.id ? motionAsset : asset)),
-      );
-      mocks.asset.update.mockResolvedValueOnce(getForAsset(unlinkedAsset));
-
-      await sut.update(auth, asset.id, { livePhotoVideoId: null });
-
-      expect(mocks.asset.update).toHaveBeenCalledWith({
-        id: asset.id,
-        livePhotoVideoId: null,
-      });
-      expect(mocks.asset.update).toHaveBeenCalledWith({
-        id: motionAsset.id,
-        visibility: asset.visibility,
-      });
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetShow', {
-        assetId: motionAsset.id,
-        userId: auth.user.id,
-      });
-    });
-
-    it('should fail unlinking a live video if the asset could not be found', async () => {
-      const asset = AssetFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.asset.getById.mockResolvedValueOnce(void 0);
-
-      await expect(sut.update(authStub.admin, asset.id, { livePhotoVideoId: null })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-
-      expect(mocks.asset.update).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Live Photo edit commit', () => {
+    {
+      {
+        it.each([
+          {
+            label: 'motion asset cannot be found',
+            setup: () => {
+              const caller = AuthFactory.create();
+              const still = AssetFactory.create();
+              mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([still.id]));
+              return { caller, stillId: still.id, motionId: 'unknown' };
+            },
+          },
+          {
+            label: 'motion candidate is not a video',
+            setup: () => {
+              const caller = AuthFactory.create();
+              const nonVideo = AssetFactory.from().owner(caller.user).build();
+              const still = AssetFactory.create();
+              mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([still.id]));
+              mocks.asset.getById.mockResolvedValue(getForAsset(still));
+              return { caller: authStub.admin, stillId: still.id, motionId: nonVideo.id };
+            },
+          },
+          {
+            label: 'motion video belongs to a different owner',
+            setup: () => {
+              const caller = AuthFactory.create();
+              const foreignVideo = AssetFactory.create({ type: AssetType.Video });
+              const still = AssetFactory.create();
+              mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([still.id]));
+              mocks.asset.getById.mockResolvedValue(getForAsset(foreignVideo));
+              return { caller, stillId: still.id, motionId: foreignVideo.id };
+            },
+          },
+        ])('rejects linking a Live Photo video when $label', async ({ setup }) => {
+          const { caller, stillId, motionId } = setup();
+          await expect(sut.update(caller, stillId, { livePhotoVideoId: motionId })).rejects.toBeInstanceOf(
+            BadRequestException,
+          );
+          expect(mocks.asset.update).not.toHaveBeenCalledWith({ id: stillId, livePhotoVideoId: motionId });
+          expect(mocks.asset.update).not.toHaveBeenCalledWith({ id: motionId, visibility: AssetVisibility.Timeline });
+          expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetShow', { assetId: motionId, userId: caller.user.id });
+        });
+      }
+    }
+    registerCases([
+      [
+        'hides the video and emits AssetHide when linking a Live Photo pair',
+        async () => {
+          const video = AssetFactory.create({ type: AssetType.Video, visibility: AssetVisibility.Timeline });
+          const still = AssetFactory.from().owner(video.owner).build();
+          const ownerAuth = AuthFactory.from(video.owner).build();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([still.id]));
+          mocks.asset.getById.mockImplementation((id) =>
+            tryPromise(() => getForAsset(id === video.id ? video : still)),
+          );
+          mocks.asset.update.mockResolvedValue(getForAsset(still));
+          await sut.update(ownerAuth, still.id, { livePhotoVideoId: video.id });
+          expect(mocks.asset.update).toHaveBeenCalledWith({ id: video.id, visibility: AssetVisibility.Hidden });
+          expect(mocks.event.emit).toHaveBeenCalledWith('AssetHide', { assetId: video.id, userId: ownerAuth.user.id });
+          expect(mocks.asset.update).toHaveBeenCalledWith({ id: still.id, livePhotoVideoId: video.id });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'throws BadRequestException when the asset vanishes after update',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          await expect(sut.update(AuthFactory.create(), 'asset-1', { isFavorite: true })).rejects.toBeInstanceOf(
+            BadRequestException,
+          );
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'restores video visibility and emits AssetShow when unlinking a Live Photo pair',
+        async () => {
+          const ownerAuth = AuthFactory.create();
+          const video = AssetFactory.from({ type: AssetType.Video, visibility: AssetVisibility.Hidden })
+            .owner(ownerAuth.user)
+            .build();
+          const still = AssetFactory.from({ livePhotoVideoId: video.id }).owner(ownerAuth.user).build();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([still.id]));
+          mocks.asset.getById.mockImplementation((id) =>
+            tryPromise(() => getForAsset(id === video.id ? video : still)),
+          );
+          mocks.asset.update.mockResolvedValueOnce(getForAsset({ ...still, livePhotoVideoId: null }));
+          await sut.update(ownerAuth, still.id, { livePhotoVideoId: null });
+          expect(mocks.asset.update).toHaveBeenCalledWith({ id: still.id, livePhotoVideoId: null });
+          expect(mocks.asset.update).toHaveBeenCalledWith({ id: video.id, visibility: still.visibility });
+          expect(mocks.event.emit).toHaveBeenCalledWith('AssetShow', { assetId: video.id, userId: ownerAuth.user.id });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'throws BadRequestException when unlinking a Live Photo whose still cannot be loaded',
+        async () => {
+          const missingStill = AssetFactory.create();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([missingStill.id]));
+          mocks.asset.getById.mockResolvedValueOnce(undefined);
+          await expect(sut.update(authStub.admin, missingStill.id, { livePhotoVideoId: null })).rejects.toBeInstanceOf(
+            BadRequestException,
+          );
+          expect(mocks.asset.update).not.toHaveBeenCalled();
+          expect(mocks.event.emit).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+  }
+  describe('Live Photo edit commit', runMovedSuite_8);
+  function runMovedSuite_8() {
     const auth = AuthFactory.create();
     type Row = ReturnType<typeof getForAsset> & { isLocked?: boolean };
     let rows: Map<string, Row>;
@@ -1573,7 +1774,6 @@ describe(AssetService.name, () => {
     let revoked: boolean;
     let exif: string | undefined;
     let effects: boolean[];
-
     beforeEach(() => {
       rows = new Map(
         [
@@ -1816,9 +2016,9 @@ describe(AssetService.name, () => {
       expect(mocks.asset.update).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'old' }));
       expect(mocks.asset.clearLocation).toHaveBeenCalledWith(['photo', 'video']);
     });
-  });
-
-  describe('lock cascade origins', () => {
+  }
+  describe('lock cascade origins', runMovedSuite_9);
+  function runMovedSuite_9() {
     it.each(['direct', 'bulk'] as const)(
       'protects %s lock siblings before commit, including already-locked members',
       async (action) => {
@@ -1881,9 +2081,9 @@ describe(AssetService.name, () => {
         expect(mocks.job.queueAll).not.toHaveBeenCalled();
       },
     );
-  });
-
-  describe('personal favourites on shared items (FL-786)', () => {
+  }
+  describe('personal favourites on shared items (FL-786)', runMovedSuite_10);
+  function runMovedSuite_10() {
     it("writes the caller's own heart on a shared item and the owner's mark on their own, in one bulk update", async () => {
       const owned = AssetFactory.create({ ownerId: authStub.user1.user.id });
       const shared = AssetFactory.create();
@@ -1981,9 +2181,9 @@ describe(AssetService.name, () => {
 
       await expect(sut.getSharedFavorites(authStub.user1)).resolves.toEqual({ total: 0, groups: [] });
     });
-  });
-
-  describe('copyToLibrary (FL-837)', () => {
+  }
+  describe('copyToLibrary (FL-837)', runMovedSuite_11);
+  function runMovedSuite_11() {
     it('refuses a shared link visitor', async () => {
       await expect(
         sut.copyToLibrary(authStub.adminSharedLink, { assetIds: [AssetFactory.create().id] }),
@@ -2023,9 +2223,9 @@ describe(AssetService.name, () => {
       expect(mocks.asset.getOriginalBytes).toHaveBeenCalledWith([asset.id], authStub.user1.user.id);
       expect(mocks.asset.getById).not.toHaveBeenCalled();
     });
-  });
-
-  describe('updateAll', () => {
+  }
+  describe('bulk asset update (updateAll)', runMovedSuite_12);
+  function runMovedSuite_12() {
     it.each([LibraryScope.Design, LibraryScope.Personal, LibraryScope.Both])(
       'moves media to %s without copying it and refreshes personal clients',
       async (libraryScope) => {
@@ -2121,22 +2321,29 @@ describe(AssetService.name, () => {
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
     });
 
-    it('should require asset write access for all ids', async () => {
-      const auth = AuthFactory.create();
-      await expect(sut.updateAll(auth, { ids: ['asset-1'] })).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('should update all assets', async () => {
-      const auth = AuthFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1', 'asset-2']));
-
-      await sut.updateAll(auth, { ids: ['asset-1', 'asset-2'], visibility: AssetVisibility.Archive });
-
-      expect(mocks.asset.updateAll).toHaveBeenCalledWith(['asset-1', 'asset-2'], {
-        visibility: AssetVisibility.Archive,
-      });
-    });
-
+    registerCases([
+      [
+        'rejects bulk update when caller lacks write access for any target id',
+        async () => {
+          await expect(sut.updateAll(AuthFactory.create(), { ids: ['asset-1'] })).rejects.toBeInstanceOf(
+            BadRequestException,
+          );
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'updates visibility across every authorized asset id',
+        async () => {
+          const principal = AuthFactory.create();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1', 'asset-2']));
+          await sut.updateAll(principal, { ids: ['asset-1', 'asset-2'], visibility: AssetVisibility.Archive });
+          expect(mocks.asset.updateAll).toHaveBeenCalledWith(['asset-1', 'asset-2'], {
+            visibility: AssetVisibility.Archive,
+          });
+        },
+      ],
+    ]);
     it('removes the location for null coordinates and rewrites the sidecars (FL-51)', async () => {
       const auth = AuthFactory.create();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1', 'asset-2']));
@@ -2211,21 +2418,23 @@ describe(AssetService.name, () => {
       ]);
     });
 
-    it('should not update Assets table if no relevant fields are provided', async () => {
-      const auth = AuthFactory.create();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.updateAll(auth, {
-        ids: ['asset-1'],
-        latitude: 0,
-        longitude: 0,
-        isFavorite: undefined,
-        duplicateId: undefined,
-        rating: undefined,
-      });
-      expect(mocks.asset.updateAll).not.toHaveBeenCalled();
-    });
-
+    registerCases([
+      [
+        'skips updating the asset table when only EXIF coordinates are passed',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          await sut.updateAll(AuthFactory.create(), {
+            ids: ['asset-1'],
+            latitude: 0,
+            longitude: 0,
+            isFavorite: undefined,
+            duplicateId: undefined,
+            rating: undefined,
+          });
+          expect(mocks.asset.updateAll).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
     it('queues no sidecar rewrite for a change the sidecar does not hold', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1', 'asset-2']));
 
@@ -2238,55 +2447,61 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should update Assets table if visibility field is provided', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.updateAll(authStub.admin, {
-        ids: ['asset-1'],
-        latitude: 0,
-        longitude: 0,
-        visibility: AssetVisibility.Archive,
-        isFavorite: false,
-        duplicateId: undefined,
-        rating: undefined,
-      });
-      expect(mocks.asset.updateAll).toHaveBeenCalled();
-      expect(mocks.asset.updateAllExif).toHaveBeenCalledWith(['asset-1'], { latitude: 0, longitude: 0 }, [
-        'city',
-        'state',
-        'country',
-      ]);
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
-    });
-
-    it('should update exif table if latitude field is provided', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      const dateTimeOriginal = new Date().toISOString();
-      await sut.updateAll(authStub.admin, {
-        ids: ['asset-1'],
-        latitude: 30,
-        longitude: 50,
-        dateTimeOriginal,
-        isFavorite: false,
-        duplicateId: undefined,
-        rating: undefined,
-      });
-      expect(mocks.asset.updateAll).toHaveBeenCalled();
-      expect(mocks.asset.updateAllExif).toHaveBeenCalledWith(
-        ['asset-1'],
-        { dateTimeOriginal, latitude: 30, longitude: 50 },
-        ['city', 'state', 'country'],
-      );
-      expect(mocks.asset.updateAll).toHaveBeenCalledWith(
-        ['asset-1'],
-        expect.objectContaining({
-          fileCreatedAt: new Date(dateTimeOriginal),
-          localDateTime: new Date(dateTimeOriginal),
-        }),
-      );
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
-    });
-
+    registerCases([
+      [
+        'updates asset, EXIF coordinates, and queues sidecar write when visibility and GPS are provided',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          await sut.updateAll(authStub.admin, {
+            ids: ['asset-1'],
+            latitude: 0,
+            longitude: 0,
+            visibility: AssetVisibility.Archive,
+            isFavorite: false,
+            duplicateId: undefined,
+            rating: undefined,
+          });
+          expect(mocks.asset.updateAll).toHaveBeenCalled();
+          expect(mocks.asset.updateAllExif).toHaveBeenCalledWith(['asset-1'], { latitude: 0, longitude: 0 }, [
+            'city',
+            'state',
+            'country',
+          ]);
+          expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'updates timestamps, EXIF coordinates, and sidecar when dateTimeOriginal and GPS are provided',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          const capturedAt = new Date().toISOString();
+          await sut.updateAll(authStub.admin, {
+            ids: ['asset-1'],
+            latitude: 30,
+            longitude: 50,
+            dateTimeOriginal: capturedAt,
+            isFavorite: false,
+            duplicateId: undefined,
+            rating: undefined,
+          });
+          expect(mocks.asset.updateAllExif).toHaveBeenCalledWith(
+            ['asset-1'],
+            { dateTimeOriginal: capturedAt, latitude: 30, longitude: 50 },
+            ['city', 'state', 'country'],
+          );
+          expect(mocks.asset.updateAll).toHaveBeenCalledWith(
+            ['asset-1'],
+            expect.objectContaining({
+              fileCreatedAt: new Date(capturedAt),
+              localDateTime: new Date(capturedAt),
+            }),
+          );
+          expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
+        },
+      ],
+    ]);
     it('releases typed place names when a bulk change moves the items (FL-36, V-24)', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1', 'asset-2']));
 
@@ -2317,20 +2532,23 @@ describe(AssetService.name, () => {
       expect(mocks.asset.updateAllExif).toHaveBeenCalledWith(['asset-1'], { rating: 4 }, []);
     });
 
-    it('should update Assets table if duplicateId is provided as null', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.updateAll(authStub.admin, {
-        ids: ['asset-1'],
-        latitude: 0,
-        longitude: 0,
-        isFavorite: undefined,
-        duplicateId: null,
-        rating: undefined,
-      });
-      expect(mocks.asset.updateAll).toHaveBeenCalled();
-    });
-
+    registerCases([
+      [
+        'writes to the asset table when duplicateId is explicitly cleared to null',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          await sut.updateAll(authStub.admin, {
+            ids: ['asset-1'],
+            latitude: 0,
+            longitude: 0,
+            isFavorite: undefined,
+            duplicateId: null,
+            rating: undefined,
+          });
+          expect(mocks.asset.updateAll).toHaveBeenCalled();
+        },
+      ],
+    ]);
     it('honors the explicit offset in an absolute bulk edit instead of retaining an old unknown-zone difference', async () => {
       const asset = AssetFactory.create({
         id: 'asset-1',
@@ -2442,31 +2660,36 @@ describe(AssetService.name, () => {
       expect(asset.localDateTime.toISOString()).toBe('2020-06-10T19:05:00.000Z');
     });
 
-    it('should update exif table if dateTimeRelative and timeZone field is provided', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      const dateTimeRelative = 35;
-      const timeZone = 'UTC+2';
-      mocks.asset.updateDateTimeOriginal.mockResolvedValue([
-        { assetId: 'asset-1', dateTimeOriginal: new Date('2020-02-25T04:41:00'), timeZone },
-      ]);
-      await sut.updateAll(authStub.admin, {
-        ids: ['asset-1'],
-        dateTimeRelative,
-        timeZone,
-      });
-      expect(mocks.asset.updateDateTimeOriginal).toHaveBeenCalledWith(['asset-1'], dateTimeRelative, timeZone, true);
-      expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
-        {
-          id: 'asset-1',
-          fileCreatedAt: new Date('2020-02-25T04:41:00.000Z'),
-          localDateTime: new Date('2020-02-25T06:41:00.000Z'),
+    registerCases([
+      [
+        'shifts capture timestamps and rewrites sidecar when dateTimeRelative and timeZone are passed',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          const offsetMinutes = 35;
+          const zone = 'UTC+2';
+          mocks.asset.updateDateTimeOriginal.mockResolvedValue([
+            { assetId: 'asset-1', dateTimeOriginal: new Date('2020-02-25T04:41:00'), timeZone: zone },
+          ]);
+          await sut.updateAll(authStub.admin, {
+            ids: ['asset-1'],
+            dateTimeRelative: offsetMinutes,
+            timeZone: zone,
+          });
+          expect(mocks.asset.updateDateTimeOriginal).toHaveBeenCalledWith(['asset-1'], offsetMinutes, zone, true);
+          expect(mocks.asset.updateDateTimes).toHaveBeenCalledWith([
+            {
+              id: 'asset-1',
+              fileCreatedAt: new Date('2020-02-25T04:41:00.000Z'),
+              localDateTime: new Date('2020-02-25T06:41:00.000Z'),
+            },
+          ]);
+          expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
         },
-      ]);
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SidecarWrite, data: { id: 'asset-1' } }]);
-    });
-  });
-
-  describe('approximate dates (FL-936)', () => {
+      ],
+    ]);
+  }
+  describe('approximate dates (FL-936)', runMovedSuite_13);
+  function runMovedSuite_13() {
     it('stores a decade as the day it starts, in UTC, whatever zone came with it', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
       const start = new Date('1970-01-01T00:00:00.000Z');
@@ -2511,9 +2734,9 @@ describe(AssetService.name, () => {
       expect(mocks.asset.updateDateTimeOriginal).toHaveBeenLastCalledWith(['asset-1'], 30, undefined, true);
       expect(mocks.asset.updateAll).not.toHaveBeenCalled();
     });
-  });
-
-  describe('lock (FL-34)', () => {
+  }
+  describe('lock (FL-34)', runMovedSuite_14);
+  function runMovedSuite_14() {
     beforeEach(() => {
       mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
     });
@@ -2553,9 +2776,9 @@ describe(AssetService.name, () => {
 
       expect(mocks.person.getMissingThumbnailsForAssets).not.toHaveBeenCalled();
     });
-  });
-
-  describe('shiftDateTimeOriginalFrom (FL-32)', () => {
+  }
+  describe('shiftDateTimeOriginalFrom (FL-32)', runMovedSuite_15);
+  function runMovedSuite_15() {
     it('requires update access for every item', async () => {
       await expect(
         sut.shiftDateTimeOriginalFrom(authStub.admin, [{ id: 'asset-1', from: new Date() }], 30),
@@ -2699,9 +2922,9 @@ describe(AssetService.name, () => {
       expect(mocks.asset.setDateTimeOriginal).not.toHaveBeenCalled();
       expect(mocks.asset.update).not.toHaveBeenCalled();
     });
-  });
-
-  describe('recordVisibilityEdit (FL-326)', () => {
+  }
+  describe('recordVisibilityEdit (FL-326)', runMovedSuite_16);
+  function runMovedSuite_16() {
     it("makes the visibility the owner's on partner copies, passes it on and notifies open sessions", async () => {
       mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue(['asset-1']);
       mocks.asset.getStackSiblingIds.mockResolvedValue([]);
@@ -2721,9 +2944,9 @@ describe(AssetService.name, () => {
         },
       ]);
     });
-  });
-
-  describe('deleteAll', () => {
+  }
+  describe('batch deletion (deleteAll)', runMovedSuite_17);
+  function runMovedSuite_17() {
     it('refuses to trash the back of a print on its own (FL-967)', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['back']));
       mocks.asset.getPrintBackIds.mockResolvedValue(['back']);
@@ -2790,49 +3013,51 @@ describe(AssetService.name, () => {
       expect(reads).toBeLessThanOrEqual(512);
     });
 
-    it('should require asset delete access for all ids', async () => {
-      await expect(
-        sut.deleteAll(authStub.user1, {
-          ids: ['asset-1'],
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('should force delete a batch of assets', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1', 'asset2']));
-
-      await sut.deleteAll(authStub.user1, { ids: ['asset1', 'asset2'], force: true });
-
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetDeleteAll', {
-        assetIds: ['asset1', 'asset2'],
-        userId: 'user-id',
-      });
-    });
-
-    it('should soft delete a batch of assets', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1', 'asset2']));
-
-      mocks.trash.applyReviewed.mockResolvedValue(['asset1', 'asset2']);
-      await sut.deleteAll(authStub.user1, { ids: ['asset1', 'asset2'], force: false });
-
-      expect(mocks.trash.applyReviewed).toHaveBeenCalledWith(
-        authStub.user1.user.id,
-        'trash',
-        ['asset1', 'asset2'],
-        expect.any(Object),
-        expect.any(Function),
-        authStub.user1,
-        expect.any(Function),
-      );
-      expect(mocks.job.queue.mock.calls).toEqual([]);
-    });
-  });
-
-  describe('handleAssetDeletionCheck', () => {
-    beforeAll(() => {
-      vi.useFakeTimers();
-    });
-
+    registerCases([
+      [
+        'rejects batch deletion when caller lacks delete access on any requested id',
+        async () => {
+          await expect(sut.deleteAll(authStub.user1, { ids: ['asset-1'] })).rejects.toBeInstanceOf(BadRequestException);
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'emits AssetDeleteAll immediately when force=true',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1', 'asset2']));
+          await sut.deleteAll(authStub.user1, { ids: ['asset1', 'asset2'], force: true });
+          expect(mocks.event.emit).toHaveBeenCalledWith('AssetDeleteAll', {
+            assetIds: ['asset1', 'asset2'],
+            userId: 'user-id',
+          });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'moves assets to trash via trash.applyReviewed without queuing immediate delete when force=false',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1', 'asset2']));
+          mocks.trash.applyReviewed.mockResolvedValue(['asset1', 'asset2']);
+          await sut.deleteAll(authStub.user1, { ids: ['asset1', 'asset2'], force: false });
+          expect(mocks.trash.applyReviewed).toHaveBeenCalledWith(
+            authStub.user1.user.id,
+            'trash',
+            ['asset1', 'asset2'],
+            expect.any(Object),
+            expect.any(Function),
+            authStub.user1,
+            expect.any(Function),
+          );
+          expect(mocks.job.queue).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+  }
+  describe('scheduled trash purge (handleAssetDeletionCheck)', runMovedSuite_18);
+  function runMovedSuite_18() {
+    beforeAll(() => void vi.useFakeTimers());
     beforeEach(() => {
       mocks.assetEdit.releaseOrphanedVideoVersions.mockResolvedValue([]);
       mocks.trash.deleteExpiredBookmarks.mockResolvedValue(0);
@@ -2879,37 +3104,30 @@ describe(AssetService.name, () => {
       expect(mocks.assetJob.streamForDeletedJob).toHaveBeenCalledWith(cutoff);
     });
 
-    afterAll(() => {
-      vi.useRealTimers();
-    });
-
-    it('should immediately queue assets for deletion if trash is disabled', async () => {
-      const asset = AssetFactory.create();
-
-      mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([asset]));
-      mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: false } });
-
-      await expect(sut.handleAssetDeletionCheck()).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.assetJob.streamForDeletedJob).toHaveBeenCalledWith(new Date());
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetDelete, data: { id: asset.id, deleteOnDisk: true } },
-      ]);
-    });
-
-    it('should queue assets for deletion after trash duration', async () => {
-      const asset = AssetFactory.create();
-
-      mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([asset]));
-      mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: true, days: 7 } });
-
-      await expect(sut.handleAssetDeletionCheck()).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.assetJob.streamForDeletedJob).toHaveBeenCalledWith(DateTime.now().minus({ days: 7 }).toJSDate());
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetDelete, data: { id: asset.id, deleteOnDisk: true } },
-      ]);
-    });
+    afterAll(() => void vi.useRealTimers());
+    {
+      it.each([
+        {
+          label: 'immediately when trash retention is disabled',
+          trashConfig: { enabled: false },
+          expectedCutoff: () => new Date(),
+        },
+        {
+          label: 'after configured trash retention days',
+          trashConfig: { enabled: true, days: 7 },
+          expectedCutoff: () => DateTime.now().minus({ days: 7 }).toJSDate(),
+        },
+      ])('queues expired trashed assets $label', async ({ trashConfig, expectedCutoff }) => {
+        const expired = AssetFactory.create();
+        mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([expired]));
+        mocks.systemMetadata.get.mockResolvedValue({ trash: trashConfig });
+        await expect(sut.handleAssetDeletionCheck()).resolves.toBe(JobStatus.Success);
+        expect(mocks.assetJob.streamForDeletedJob).toHaveBeenCalledWith(expectedCutoff());
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([
+          { name: JobName.AssetDelete, data: { id: expired.id, deleteOnDisk: true } },
+        ]);
+      });
+    }
 
     it('queues the files of orphaned Studio HDR intermediates for deletion (FL-97)', async () => {
       mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([]));
@@ -2936,9 +3154,9 @@ describe(AssetService.name, () => {
         data: { files: ['/v.master.mp4', '/v.master.mp4.lineage.json'] },
       });
     });
-  });
-
-  describe('handleAssetDeletion', () => {
+  }
+  describe('permanent asset deletion handler (handleAssetDeletion)', runMovedSuite_19);
+  function runMovedSuite_19() {
     it("removes a video's frames from the retired video duplicate check (FL-651)", async () => {
       const asset = AssetFactory.from({ type: AssetType.Video }).build();
       mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
@@ -2951,55 +3169,58 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should clean up files', async () => {
-      const asset = AssetFactory.from()
-        .file({ type: AssetFileType.Thumbnail })
-        .file({ type: AssetFileType.Preview })
-        .file({ type: AssetFileType.FullSize })
-        .file({ type: AssetFileType.Preview, isEdited: true })
-        .file({ type: AssetFileType.Thumbnail, isEdited: true })
-        .build();
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
-
-      expect(mocks.job.queue.mock.calls).toEqual([
-        [
-          {
-            name: JobName.FileDelete,
-            data: {
-              files: [...asset.files.map(({ path }) => path), asset.originalPath],
-              removedAssetId: asset.id,
-              // universal storage: the original goes to the file trash with who held it
-              original: {
-                path: asset.originalPath,
-                ownerId: asset.ownerId,
-                assetId: asset.id,
-                originalFileName: asset.originalFileName,
-                checksum: asset.checksum.toString('hex'),
-                sizeInBytes: asset.exifInfo?.fileSizeInByte ?? 0,
+    registerCases([
+      [
+        'removes the record and queues FileDelete for all generated derivatives plus the original',
+        async () => {
+          const target = AssetFactory.from()
+            .file({ type: AssetFileType.Thumbnail })
+            .file({ type: AssetFileType.Preview })
+            .file({ type: AssetFileType.FullSize })
+            .file({ type: AssetFileType.Preview, isEdited: true })
+            .file({ type: AssetFileType.Thumbnail, isEdited: true })
+            .build();
+          const deletionRow = getForAssetDeletion(target);
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(deletionRow);
+          await sut.handleAssetDeletion({ id: target.id, deleteOnDisk: true });
+          expect(mocks.job.queue.mock.calls).toEqual([
+            [
+              {
+                name: JobName.FileDelete,
+                data: {
+                  files: [...target.files.map(({ path }) => path), target.originalPath],
+                  removedAssetId: target.id,
+                  original: {
+                    path: target.originalPath,
+                    ownerId: target.ownerId,
+                    assetId: target.id,
+                    originalFileName: target.originalFileName,
+                    checksum: target.checksum.toString('hex'),
+                    sizeInBytes: target.exifInfo?.fileSizeInByte ?? 0,
+                  },
+                },
               },
-            },
-          },
-        ],
-      ]);
-      expect(mocks.asset.remove).toHaveBeenCalledWith(getForAssetDeletion(asset), {
-        files: expect.any(Function),
-        queue: expect.any(Function),
-        // removed only while it is still the trashed row judged here (a restore since keeps it)
-        deletedAt: getForAssetDeletion(asset).deletedAt,
-      });
-    });
-
-    it('finishes removing a removed library when its last item goes (FL-2057)', async () => {
-      const asset = AssetFactory.from({ libraryId: 'library-id' }).build();
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: false });
-
-      expect(mocks.library.deleteIfRemovedAndEmpty).toHaveBeenCalledWith('library-id');
-    });
-
+            ],
+          ]);
+          expect(mocks.asset.remove).toHaveBeenCalledWith(deletionRow, {
+            files: expect.any(Function),
+            queue: expect.any(Function),
+            deletedAt: deletionRow.deletedAt,
+          });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'finishes removing a removed library when its last item goes (FL-2057)',
+        async () => {
+          const target = AssetFactory.from({ libraryId: 'library-id' }).build();
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(target));
+          await sut.handleAssetDeletion({ id: target.id, deleteOnDisk: false });
+          expect(mocks.library.deleteIfRemovedAndEmpty).toHaveBeenCalledWith('library-id');
+        },
+      ],
+    ]);
     it('hands a shared file over to the next primary and queues its storage move', async () => {
       const asset = AssetFactory.from({ physicalOriginalFileId: 'physical-file-id' }).build();
       mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
@@ -3087,195 +3308,201 @@ describe(AssetService.name, () => {
       }
     });
 
-    it('leaves the stack change to the removal, so a removal that rolls back leaves the stack (FL-179)', async () => {
-      const asset = AssetFactory.from()
-        .stack({}, (builder) => builder.asset())
-        .build();
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-      mocks.asset.remove.mockRejectedValueOnce(new Error('removal rolled back'));
-
-      await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).rejects.toThrow(
-        'removal rolled back',
-      );
-
-      expect(mocks.stack.delete).not.toHaveBeenCalled();
-      expect(mocks.stack.update).not.toHaveBeenCalled();
-    });
-
-    it('releases both paths of a storage move that never committed (FL-179)', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).build();
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-      removedExtras = {
-        pendingMoves: [
-          {
-            pathType: AssetPathType.Original,
-            oldPath: asset.originalPath,
-            newPath: '/data/library/2024/moved.jpg',
-            stagedPath: '/data/library/2024/moved.jpg.m1.moving',
-          },
-          {
-            pathType: AssetFileType.Thumbnail,
-            oldPath: asset.files[0].path,
-            newPath: '/data/thumbs/moved.webp',
-            stagedPath: '/data/thumbs/moved.webp.m2.moving',
-          },
-        ],
-      };
-
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.FileDelete,
-        data: {
-          files: [
-            asset.files[0].path,
-            asset.originalPath,
-            '/data/library/2024/moved.jpg',
-            '/data/library/2024/moved.jpg.m1.moving',
-            '/data/thumbs/moved.webp',
-            '/data/thumbs/moved.webp.m2.moving',
-          ],
-          removedAssetId: asset.id,
-          original: expect.objectContaining({ assetId: asset.id }),
+    registerCases([
+      [
+        'leaves stack cleanup inside the removal transaction so rollbacks preserve the stack (FL-179)',
+        async () => {
+          const stacked = AssetFactory.from()
+            .stack({}, (builder) => builder.asset())
+            .build();
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(stacked));
+          mocks.asset.remove.mockRejectedValueOnce(new Error('removal rolled back'));
+          await expect(sut.handleAssetDeletion({ id: stacked.id, deleteOnDisk: true })).rejects.toThrow(
+            'removal rolled back',
+          );
+          expect(mocks.stack.delete).not.toHaveBeenCalled();
+          expect(mocks.stack.update).not.toHaveBeenCalled();
         },
-      });
-    });
-
-    it("keeps both paths of a shared original's unfinished move: either can hold the only copy (FL-412)", async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).build();
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-      mocks.physicalFile.isOriginalShared.mockResolvedValue(true);
-      removedExtras = {
-        pendingMoves: [
-          {
-            pathType: AssetPathType.Original,
-            oldPath: asset.originalPath,
-            newPath: '/data/library/2024/moved.jpg',
-            stagedPath: '/data/library/2024/moved.jpg.m1.moving',
-          },
-          {
-            pathType: AssetFileType.Thumbnail,
-            oldPath: asset.files[0].path,
-            newPath: '/data/thumbs/moved.webp',
-            stagedPath: '/data/thumbs/moved.webp.m2.moving',
-          },
-        ],
-      };
-
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
-
-      expect(mocks.physicalFile.isOriginalShared).toHaveBeenCalledWith(asset.id);
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.FileDelete,
-        data: {
-          // the original itself stays reference-counted by FileDelete; the move's new path is never named
-          files: [
-            asset.files[0].path,
-            asset.originalPath,
-            '/data/library/2024/moved.jpg.m1.moving',
-            '/data/thumbs/moved.webp',
-            '/data/thumbs/moved.webp.m2.moving',
-          ],
-          removedAssetId: asset.id,
-          original: expect.objectContaining({ assetId: asset.id }),
-        },
-      });
-    });
-
-    it('never releases the moved original of an external library item (FL-179)', async () => {
-      const asset = AssetFactory.from({ libraryId: newUuid(), isExternal: true })
-        .file({ type: AssetFileType.Thumbnail })
-        .build();
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-      removedExtras = {
-        pendingMoves: [
-          {
-            pathType: AssetPathType.Original,
-            oldPath: asset.originalPath,
-            newPath: '/library/moved.jpg',
-            stagedPath: '/library/moved.jpg.m1.moving',
-          },
-          {
-            pathType: AssetFileType.Sidecar,
-            oldPath: `${asset.originalPath}.xmp`,
-            newPath: '/library/moved.jpg.xmp',
-            stagedPath: '/library/moved.jpg.xmp.m2.moving',
-          },
-          {
-            pathType: AssetFileType.Thumbnail,
-            oldPath: asset.files[0].path,
-            newPath: '/data/thumbs/moved.webp',
-            stagedPath: '/data/thumbs/moved.webp.m3.moving',
-          },
-        ],
-      };
-
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.FileDelete,
-        // a staged copy is always Frameleaf's own; the library's own files are never released
-        data: {
-          files: [
-            asset.files[0].path,
-            '/library/moved.jpg.m1.moving',
-            '/library/moved.jpg.xmp.m2.moving',
-            '/data/thumbs/moved.webp',
-            '/data/thumbs/moved.webp.m3.moving',
-          ],
-          removedAssetId: asset.id,
-        },
-      });
-    });
-
-    it('should delete a live photo', async () => {
-      const motionAsset = AssetFactory.from({ type: AssetType.Video, visibility: AssetVisibility.Hidden }).build();
-      const asset = AssetFactory.create({ livePhotoVideoId: motionAsset.id });
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-      mocks.asset.getLivePhotoCount.mockResolvedValue(0);
-
-      await sut.handleAssetDeletion({
-        id: asset.id,
-        deleteOnDisk: true,
-      });
-
-      // the file cleanup is queued with the removal (FL-169), the motion part after it
-      expect(mocks.job.queue.mock.calls).toEqual([
-        [
-          {
+      ],
+    ]);
+    registerCases([
+      [
+        'releases both paths of a storage move that never committed (FL-179)',
+        async () => {
+          const asset = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).build();
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
+          removedExtras = {
+            pendingMoves: [
+              {
+                pathType: AssetPathType.Original,
+                oldPath: asset.originalPath,
+                newPath: '/data/library/2024/moved.jpg',
+                stagedPath: '/data/library/2024/moved.jpg.m1.moving',
+              },
+              {
+                pathType: AssetFileType.Thumbnail,
+                oldPath: asset.files[0].path,
+                newPath: '/data/thumbs/moved.webp',
+                stagedPath: '/data/thumbs/moved.webp.m2.moving',
+              },
+            ],
+          };
+          await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
+          expect(mocks.job.queue).toHaveBeenCalledWith({
             name: JobName.FileDelete,
             data: {
-              files: [asset.originalPath],
+              files: [
+                asset.files[0].path,
+                asset.originalPath,
+                '/data/library/2024/moved.jpg',
+                '/data/library/2024/moved.jpg.m1.moving',
+                '/data/thumbs/moved.webp',
+                '/data/thumbs/moved.webp.m2.moving',
+              ],
               removedAssetId: asset.id,
               original: expect.objectContaining({ assetId: asset.id }),
             },
-          },
-        ],
-        [{ name: JobName.AssetDelete, data: { id: motionAsset.id, deleteOnDisk: true } }],
-      ]);
-    });
-
-    it('should not delete a live motion part if it is being used by another asset', async () => {
-      const asset = AssetFactory.create({ livePhotoVideoId: newUuid() });
-      mocks.asset.getLivePhotoCount.mockResolvedValue(2);
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
-
-      expect(mocks.job.queue.mock.calls).toEqual([
-        [
-          {
+          });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        "keeps both paths of a shared original's unfinished move: either can hold the only copy (FL-412)",
+        async () => {
+          const asset = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).build();
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
+          mocks.physicalFile.isOriginalShared.mockResolvedValue(true);
+          removedExtras = {
+            pendingMoves: [
+              {
+                pathType: AssetPathType.Original,
+                oldPath: asset.originalPath,
+                newPath: '/data/library/2024/moved.jpg',
+                stagedPath: '/data/library/2024/moved.jpg.m1.moving',
+              },
+              {
+                pathType: AssetFileType.Thumbnail,
+                oldPath: asset.files[0].path,
+                newPath: '/data/thumbs/moved.webp',
+                stagedPath: '/data/thumbs/moved.webp.m2.moving',
+              },
+            ],
+          };
+          await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
+          expect(mocks.physicalFile.isOriginalShared).toHaveBeenCalledWith(asset.id);
+          expect(mocks.job.queue).toHaveBeenCalledWith({
             name: JobName.FileDelete,
             data: {
-              files: [`/data/library/IMG_${asset.id}.jpg`],
+              files: [
+                asset.files[0].path,
+                asset.originalPath,
+                '/data/library/2024/moved.jpg.m1.moving',
+                '/data/thumbs/moved.webp',
+                '/data/thumbs/moved.webp.m2.moving',
+              ],
               removedAssetId: asset.id,
               original: expect.objectContaining({ assetId: asset.id }),
             },
-          },
-        ],
-      ]);
-    });
-
+          });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'never releases the moved original of an external library item (FL-179)',
+        async () => {
+          const asset = AssetFactory.from({ libraryId: newUuid(), isExternal: true })
+            .file({ type: AssetFileType.Thumbnail })
+            .build();
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
+          removedExtras = {
+            pendingMoves: [
+              {
+                pathType: AssetPathType.Original,
+                oldPath: asset.originalPath,
+                newPath: '/library/moved.jpg',
+                stagedPath: '/library/moved.jpg.m1.moving',
+              },
+              {
+                pathType: AssetFileType.Sidecar,
+                oldPath: `${asset.originalPath}.xmp`,
+                newPath: '/library/moved.jpg.xmp',
+                stagedPath: '/library/moved.jpg.xmp.m2.moving',
+              },
+              {
+                pathType: AssetFileType.Thumbnail,
+                oldPath: asset.files[0].path,
+                newPath: '/data/thumbs/moved.webp',
+                stagedPath: '/data/thumbs/moved.webp.m3.moving',
+              },
+            ],
+          };
+          await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
+          expect(mocks.job.queue).toHaveBeenCalledWith({
+            name: JobName.FileDelete,
+            data: {
+              files: [
+                asset.files[0].path,
+                '/library/moved.jpg.m1.moving',
+                '/library/moved.jpg.xmp.m2.moving',
+                '/data/thumbs/moved.webp',
+                '/data/thumbs/moved.webp.m3.moving',
+              ],
+              removedAssetId: asset.id,
+            },
+          });
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'queues deletion for an unreferenced Live Photo motion clip after deleting the still',
+        async () => {
+          const video = AssetFactory.from({ type: AssetType.Video, visibility: AssetVisibility.Hidden }).build();
+          const still = AssetFactory.create({ livePhotoVideoId: video.id });
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(still));
+          mocks.asset.getLivePhotoCount.mockResolvedValue(0);
+          await sut.handleAssetDeletion({ id: still.id, deleteOnDisk: true });
+          expect(mocks.job.queue.mock.calls).toEqual([
+            [
+              {
+                name: JobName.FileDelete,
+                data: {
+                  files: [still.originalPath],
+                  removedAssetId: still.id,
+                  original: expect.objectContaining({ assetId: still.id }),
+                },
+              },
+            ],
+            [{ name: JobName.AssetDelete, data: { id: video.id, deleteOnDisk: true } }],
+          ]);
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'retains a Live Photo motion clip when other stills still reference it',
+        async () => {
+          const still = AssetFactory.create({ livePhotoVideoId: newUuid() });
+          mocks.asset.getLivePhotoCount.mockResolvedValue(2);
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(still));
+          await sut.handleAssetDeletion({ id: still.id, deleteOnDisk: true });
+          expect(mocks.job.queue.mock.calls).toEqual([
+            [
+              {
+                name: JobName.FileDelete,
+                data: {
+                  files: [`/data/library/IMG_${still.id}.jpg`],
+                  removedAssetId: still.id,
+                  original: expect.objectContaining({ assetId: still.id }),
+                },
+              },
+            ],
+          ]);
+        },
+      ],
+    ]);
     it.each(['managed', 'external', 'offline', 'keep-files'])(
       'preserves additional-original cleanup ownership for %s assets',
       async (policy) => {
@@ -3310,13 +3537,17 @@ describe(AssetService.name, () => {
       },
     );
 
-    it('should update usage', async () => {
-      const asset = AssetFactory.from().exif({ fileSizeInByte: 5000 }).build();
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
-      expect(mocks.user.updateUsage).toHaveBeenCalledWith(asset.ownerId, -5000);
-    });
-
+    registerCases([
+      [
+        'decrements owner quota usage by the removed file size',
+        async () => {
+          const target = AssetFactory.from().exif({ fileSizeInByte: 5000 }).build();
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(target));
+          await sut.handleAssetDeletion({ id: target.id, deleteOnDisk: true });
+          expect(mocks.user.updateUsage).toHaveBeenCalledWith(target.ownerId, -5000);
+        },
+      ],
+    ]);
     it('keeps an asset restored from the trash since the deletion was queued (FL-71)', async () => {
       const asset = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).build();
       mocks.assetJob.getForAssetDeletion.mockResolvedValue({ ...getForAssetDeletion(asset), deletedAt: null });
@@ -3468,26 +3699,34 @@ describe(AssetService.name, () => {
       });
     });
 
-    it('should skip an asset that is already gone', async () => {
-      // e.g. a library deletion's job racing the owner's purge, which removed the asset first
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(void 0);
-      await expect(sut.handleAssetDeletion({ id: AssetFactory.create().id, deleteOnDisk: false })).resolves.toBe(
-        JobStatus.Skipped,
-      );
-      expect(mocks.asset.remove).not.toHaveBeenCalled();
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-    });
-
-    it('should skip an asset removed between its read and its removal', async () => {
-      const asset = AssetFactory.create({ deletedAt: new Date() });
-      mocks.assetJob.getForAssetDeletion.mockResolvedValue(asset as any);
-      mocks.asset.remove.mockResolvedValue(void 0);
-      await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: false })).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.user.updateUsage).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('copy sidecar (universal storage)', () => {
+    registerCases([
+      [
+        'returns Skipped when the asset was already removed before the job ran',
+        async () => {
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(undefined);
+          await expect(sut.handleAssetDeletion({ id: AssetFactory.create().id, deleteOnDisk: false })).resolves.toBe(
+            JobStatus.Skipped,
+          );
+          expect(mocks.asset.remove).not.toHaveBeenCalled();
+          expect(mocks.job.queue).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'should skip an asset removed between its read and its removal',
+        async () => {
+          const asset = AssetFactory.create({ deletedAt: new Date() });
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(asset as any);
+          mocks.asset.remove.mockResolvedValue(void 0);
+          await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: false })).resolves.toBe(JobStatus.Skipped);
+          expect(mocks.user.updateUsage).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+  }
+  describe('copy sidecar (universal storage)', runMovedSuite_20);
+  function runMovedSuite_20() {
     const sidecar = (assetId: string, path: string) =>
       ({ id: `${assetId}-sidecar`, assetId, path, type: AssetFileType.Sidecar, isEdited: false }) as AssetFile;
     const forCopy = (id: string, dto: object) => ({
@@ -3640,9 +3879,9 @@ describe(AssetService.name, () => {
         '/data/library/target-owner/own.jpg.xmp',
       );
     });
-  });
-
-  describe('recordView', () => {
+  }
+  describe('recordView', runMovedSuite_21);
+  function runMovedSuite_21() {
     it('should require asset read permission', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
 
@@ -3658,9 +3897,9 @@ describe(AssetService.name, () => {
 
       expect(mocks.asset.recordView).toHaveBeenCalledWith(authStub.admin.user.id, 'asset-1');
     });
-  });
-
-  describe('getFont (FL-1359)', () => {
+  }
+  describe('getFont (FL-1359)', runMovedSuite_22);
+  function runMovedSuite_22() {
     const row = (font: object | null, originalFileName = 'Inter.ttf') => ({
       originalFileName,
       type: AssetType.Other,
@@ -3714,101 +3953,84 @@ describe(AssetService.name, () => {
       mocks.asset.getFont.mockResolvedValue({ originalFileName: 'a.jpg', type: AssetType.Image, font: null } as never);
       await expect(sut.getFont(authStub.admin, 'asset-1')).rejects.toBeInstanceOf(NotFoundException);
     });
-  });
-
-  describe('getOcr', () => {
-    it('should require asset read permission', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
-
-      await expect(sut.getOcr(authStub.admin, 'asset-1')).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.ocr.getByAssetId).not.toHaveBeenCalled();
-    });
-
-    it('should return OCR data for an asset', async () => {
-      const ocr1 = factory.assetOcr({ text: 'Hello World' });
-      const ocr2 = factory.assetOcr({ text: 'Test Image' });
-      const asset = AssetFactory.from().exif().build();
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.ocr.getByAssetId.mockResolvedValue([ocr1, ocr2]);
-      mocks.asset.getForOcr.mockResolvedValue({ edits: [], ...asset.exifInfo });
-
-      await expect(sut.getOcr(authStub.admin, asset.id)).resolves.toEqual([ocr1, ocr2]);
-
-      expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(
-        authStub.admin.user.id,
-        new Set([asset.id]),
-        undefined,
-      );
-      expect(mocks.ocr.getByAssetId).toHaveBeenCalledWith(asset.id);
-    });
-
-    it('should return empty array when no OCR data exists', async () => {
-      const asset = AssetFactory.from().exif().build();
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-      mocks.ocr.getByAssetId.mockResolvedValue([]);
-      mocks.asset.getForOcr.mockResolvedValue({ edits: [], ...asset.exifInfo });
-      await expect(sut.getOcr(authStub.admin, asset.id)).resolves.toEqual([]);
-
-      expect(mocks.ocr.getByAssetId).toHaveBeenCalledWith(asset.id);
-    });
-  });
-
-  describe('run', () => {
-    it('should run the refresh faces job', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_FACES });
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetDetectFaces, data: { id: 'asset-1', includeSetAside: true } },
-      ]);
-    });
-
-    it('should run the refresh metadata job', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_METADATA });
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetExtractMetadata, data: { id: 'asset-1', includeSetAside: true } },
-      ]);
-    });
-
-    it('should run the text recognition job to read a photo again', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_OCR });
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.Ocr, data: { id: 'asset-1', includeSetAside: true } },
-      ]);
-    });
-
-    // FL-1744: a file set aside after repeated failures still runs when a person asks for it
-    it('should run the refresh thumbnails job, set-aside files included', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REGENERATE_THUMBNAIL });
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', includeSetAside: true } },
-      ]);
-    });
-
-    it('should run the transcode video', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-
-      await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.TRANSCODE_VIDEO });
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetEncodeVideo, data: { id: 'asset-1', includeSetAside: true } },
-      ]);
-    });
-  });
-
-  describe('sensitive metadata origin admission', () => {
+  }
+  describe('OCR retrieval (getOcr)', runMovedSuite_23);
+  function runMovedSuite_23() {
+    registerCases([
+      [
+        'rejects reading OCR results without asset read access',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+          await expect(sut.getOcr(authStub.admin, 'asset-1')).rejects.toBeInstanceOf(BadRequestException);
+          expect(mocks.ocr.getByAssetId).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'returns stored OCR segments for an accessible asset',
+        async () => {
+          const seg1 = factory.assetOcr({ text: 'Hello World' });
+          const seg2 = factory.assetOcr({ text: 'Test Image' });
+          const record = AssetFactory.from().exif().build();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+          mocks.ocr.getByAssetId.mockResolvedValue([seg1, seg2]);
+          mocks.asset.getForOcr.mockResolvedValue({ edits: [], ...record.exifInfo });
+          await expect(sut.getOcr(authStub.admin, record.id)).resolves.toEqual([seg1, seg2]);
+          expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(
+            authStub.admin.user.id,
+            new Set([record.id]),
+            undefined,
+          );
+          expect(mocks.ocr.getByAssetId).toHaveBeenCalledWith(record.id);
+        },
+      ],
+    ]);
+    registerCases([
+      [
+        'returns an empty list when no OCR records exist for the asset',
+        async () => {
+          const record = AssetFactory.from().exif().build();
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([record.id]));
+          mocks.ocr.getByAssetId.mockResolvedValue([]);
+          mocks.asset.getForOcr.mockResolvedValue({ edits: [], ...record.exifInfo });
+          await expect(sut.getOcr(authStub.admin, record.id)).resolves.toEqual([]);
+          expect(mocks.ocr.getByAssetId).toHaveBeenCalledWith(record.id);
+        },
+      ],
+    ]);
+  }
+  describe('manual per-asset jobs (run)', runMovedSuite_24);
+  function runMovedSuite_24() {
+    {
+      it.each([
+        { action: AssetJobName.REFRESH_FACES, expectedJob: JobName.AssetDetectFaces },
+        { action: AssetJobName.REFRESH_METADATA, expectedJob: JobName.AssetExtractMetadata },
+        { action: AssetJobName.REGENERATE_THUMBNAIL, expectedJob: JobName.AssetGenerateThumbnails },
+        { action: AssetJobName.TRANSCODE_VIDEO, expectedJob: JobName.AssetEncodeVideo },
+      ])('queues $expectedJob with includeSetAside=true for $action', async ({ action, expectedJob }) => {
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+        await sut.run(authStub.admin, { assetIds: ['asset-1'], name: action });
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([
+          { name: expectedJob, data: { id: 'asset-1', includeSetAside: true } },
+        ]);
+      });
+    }
+    registerCases([
+      [
+        'queues OCR re-reading when REFRESH_OCR is requested',
+        async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+          await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_OCR });
+          expect(mocks.job.queueAll).toHaveBeenCalledWith([
+            { name: JobName.Ocr, data: { id: 'asset-1', includeSetAside: true } },
+          ]);
+        },
+      ],
+    ]);
+  }
+  describe('sensitive metadata origin admission', runMovedSuite_25);
+  function runMovedSuite_25() {
     it.each(['single', 'bulk'] as const)(
       'admits %s metadata before persisting an owner-sensitive review',
       async (action) => {
@@ -3891,28 +4113,29 @@ describe(AssetService.name, () => {
       expect(mocks.asset.lock).toHaveBeenCalledWith(['asset-1'], AssetLockReason.Detected, null);
       expect(mocks.partnerOrigin.markOverridden).not.toHaveBeenCalled();
     });
-  });
-
-  describe('upsertMetadata', () => {
+  }
+  describe('single metadata upsert (upsertMetadata)', runMovedSuite_26);
+  function runMovedSuite_26() {
     beforeEach(() => {
       mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
     });
-    it('should throw a bad request exception if duplicate keys are sent', async () => {
-      const asset = AssetFactory.create();
-      const items = [
-        { key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
-        { key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
-      ];
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-
-      await expect(sut.upsertMetadata(authStub.admin, asset.id, { items })).rejects.toThrowError(
-        'Duplicate items are not allowed:',
-      );
-
-      expect(mocks.asset.upsertBulkMetadata).not.toHaveBeenCalled();
-    });
-
+    registerCases([
+      [
+        'rejects duplicate metadata keys within a single request',
+        async () => {
+          const target = AssetFactory.create();
+          const duplicateItems = [
+            { key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
+            { key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
+          ];
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([target.id]));
+          await expect(sut.upsertMetadata(authStub.admin, target.id, { items: duplicateItems })).rejects.toThrow(
+            'Duplicate items are not allowed:',
+          );
+          expect(mocks.asset.upsertBulkMetadata).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
     it('should lock an asset whose owner review marks it sensitive (FL-34)', async () => {
       const asset = AssetFactory.create();
       const value = { nsfwDetection: { review: { action: 'marked-nsfw', isNsfw: true } } };
@@ -3934,26 +4157,27 @@ describe(AssetService.name, () => {
 
       expect(mocks.asset.lock).not.toHaveBeenCalled();
     });
-  });
-
-  describe('upsertBulkMetadata', () => {
-    it('should throw a bad request exception if duplicate keys are sent', async () => {
-      const asset = AssetFactory.create();
-      const items = [
-        { assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
-        { assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
-      ];
-
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-
-      await expect(sut.upsertBulkMetadata(authStub.admin, { items })).rejects.toThrowError(
-        'Duplicate items are not allowed:',
-      );
-
-      expect(mocks.asset.upsertBulkMetadata).not.toHaveBeenCalled();
-    });
-  });
-
+  }
+  describe('bulk metadata upsert (upsertBulkMetadata)', runMovedSuite_27);
+  function runMovedSuite_27() {
+    registerCases([
+      [
+        'rejects duplicate asset/key pairs in bulk metadata payloads',
+        async () => {
+          const target = AssetFactory.create();
+          const duplicateItems = [
+            { assetId: target.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
+            { assetId: target.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
+          ];
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([target.id]));
+          await expect(sut.upsertBulkMetadata(authStub.admin, { items: duplicateItems })).rejects.toThrow(
+            'Duplicate items are not allowed:',
+          );
+          expect(mocks.asset.upsertBulkMetadata).not.toHaveBeenCalled();
+        },
+      ],
+    ]);
+  }
   describe.each(['upsertMetadata', 'upsertBulkMetadata'] as const)('%s metadata review validation', (method) => {
     beforeEach(() => {
       mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
@@ -3998,8 +4222,8 @@ describe(AssetService.name, () => {
       }
     });
   });
-
-  describe('video version operations', () => {
+  describe('video version operations', runMovedSuite_28);
+  function runMovedSuite_28() {
     it('does not expose history without edit access', async () => {
       await expect(sut.getVideoEditVersions(authStub.admin, 'asset-1')).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.assetEdit.listVideoVersions).not.toHaveBeenCalled();
@@ -4092,9 +4316,9 @@ describe(AssetService.name, () => {
         data: { id: 'asset-1', operationId: 'op-1' },
       });
     });
-  });
-
-  describe('original video edit metadata', () => {
+  }
+  describe('original video edit metadata', runMovedSuite_29);
+  function runMovedSuite_29() {
     beforeEach(() => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
       mocks.asset.getById.mockResolvedValue({
@@ -4399,9 +4623,9 @@ describe(AssetService.name, () => {
         originalVideo: { width: 1080, height: 1920 },
       });
     });
-  });
-
-  describe('editAsset', () => {
+  }
+  describe('non-destructive edits (editAsset)', runMovedSuite_1);
+  function runMovedSuite_1() {
     beforeEach(() => {
       mocks.media.probe.mockResolvedValue({
         format: { duration: 10 },
@@ -4409,287 +4633,62 @@ describe(AssetService.name, () => {
         audioStreams: [],
       } as any);
     });
-    it('should enforce crop first', async () => {
-      await expect(
-        sut.editAsset(authStub.admin, 'asset-1', {
-          edits: [
-            {
-              action: AssetEditAction.Rotate,
-              parameters: { angle: 90 },
-            },
-            {
-              action: AssetEditAction.Crop,
-              parameters: { x: 0, y: 0, width: 100, height: 100 },
-            },
-          ],
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
-    });
-
-    it('should allow video edits and queue video edit generation', async () => {
-      const edit: AssetEditActionItem = {
-        action: AssetEditAction.Trim,
-        parameters: { startMs: 1000, endMs: 5000 },
-      };
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Video,
-        duration: 10_000,
-        livePhotoVideoId: null,
-        originalPath: '/upload/video.mp4',
-        originalFileName: 'video.mp4',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-      mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
-
-      await expect(sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] })).resolves.toEqual({
-        assetId: 'asset-1',
-        edits: [{ id: 'edit-1', ...edit }],
-      });
-
-      expect(mocks.assetEdit.replaceAll).toHaveBeenCalledWith('asset-1', [edit], 'save');
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetVideoEditGeneration,
-        data: { id: 'asset-1', operationId: 'op-1' },
-      });
-    });
-
-    it('records a video edit as a job in Activity, naming the version it will render (FL-43)', async () => {
-      const edit: AssetEditActionItem = { action: AssetEditAction.Trim, parameters: { startMs: 1000, endMs: 5000 } };
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Video,
-        duration: 10_000,
-        livePhotoVideoId: null,
-        originalPath: '/upload/video.mp4',
-        originalFileName: 'video.mp4',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-      mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
-      mocks.assetEdit.getRequestedVideoVersion.mockResolvedValue({ id: 'version-1' } as never);
-      mocks.mediaOperation.create.mockResolvedValue({ id: 'op-1' } as never);
-
-      await sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] });
-
-      expect(mocks.mediaOperation.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ownerId: authStub.admin.user.id,
-          kind: 'quick_edit',
-          label: 'video.mp4',
-          assetId: 'asset-1',
-          revisionId: 'version-1',
-          settings: { edit: 'video_edit' },
-        }),
-      );
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetVideoEditGeneration,
-        data: { id: 'asset-1', operationId: 'op-1' },
-      });
-    });
-
-    it('records a photo edit as a job in Activity (FL-43)', async () => {
-      const edit: AssetEditActionItem = { action: AssetEditAction.Rotate, parameters: { angle: 90 } };
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Image,
-        duration: null,
-        livePhotoVideoId: null,
-        originalPath: '/upload/photo.jpg',
-        originalFileName: 'photo.jpg',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-      mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
-      mocks.mediaOperation.create.mockResolvedValue({ id: 'op-2' } as never);
-
-      await sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] });
-
-      expect(mocks.mediaOperation.create).toHaveBeenCalledWith(
-        expect.objectContaining({ label: 'photo.jpg', revisionId: null, settings: { edit: 'photo_edit' } }),
-      );
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetEditThumbnailGeneration,
-        data: { id: 'asset-1', operationId: 'op-2' },
-      });
-    });
-
-    it('records a video export as its own job, pointing at the exported version (FL-43)', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.assetEdit.createVideoExport.mockResolvedValue({
-        id: 'version-2',
-        purpose: 'export',
-        status: 'pending',
-        createdAt: new Date('2026-09-25T10:00:00.000Z'),
-        recipe: [],
-      } as never);
-      mocks.asset.getById.mockResolvedValue({ id: 'asset-1', originalFileName: 'video.mp4' } as never);
-      mocks.mediaOperation.create.mockResolvedValue({ id: 'op-3' } as never);
-
-      await sut.exportVideoEditVersion(authStub.admin, 'asset-1');
-
-      expect(mocks.mediaOperation.create).toHaveBeenCalledWith(
-        expect.objectContaining({ label: 'video.mp4', revisionId: 'version-2', settings: { edit: 'video_export' } }),
-      );
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetVideoEditGeneration,
-        data: { id: 'asset-1', versionId: 'version-2', operationId: 'op-3' },
-      });
-    });
-
-    it('should reject video trim parameters outside the duration', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Video,
-        duration: 10_000,
-        livePhotoVideoId: null,
-        originalPath: '/upload/video.mp4',
-        originalFileName: 'video.mp4',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-
-      await expect(
-        sut.editAsset(authStub.admin, 'asset-1', {
-          edits: [{ action: AssetEditAction.Trim, parameters: { startMs: 1000, endMs: 11_000 } }],
-        }),
-      ).rejects.toThrow('Trim parameters are out of bounds');
-
-      expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
-    });
-
-    it.each<[string, AssetEditActionItem, string]>([
+    registerCases([
       [
-        'speed',
-        { action: AssetEditAction.Speed, parameters: { rate: 0.5, startMs: 500, endMs: 900 } },
-        'speed parameters must be within the trimmed video range',
-      ],
-      [
-        'text overlay',
-        {
-          action: AssetEditAction.TextOverlay,
-          parameters: { text: 'Hello', x: 0.5, y: 0.5, startMs: 9000, endMs: 9500, size: 0.06, color: '#ffffff' },
+        'rejects edit lists where crop does not precede rotate',
+        async () => {
+          await expect(
+            sut.editAsset(authStub.admin, 'asset-1', {
+              edits: [
+                { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
+                { action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 100, height: 100 } },
+              ],
+            }),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
         },
-        'textOverlay parameters must be within the trimmed video range',
       ],
-    ])('should reject video %s parameters outside the trimmed range', async (_name, timedEdit, message) => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Video,
-        duration: 10_000,
-        livePhotoVideoId: null,
-        originalPath: '/upload/video.mp4',
-        originalFileName: 'video.mp4',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-
-      await expect(
-        sut.editAsset(authStub.admin, 'asset-1', {
-          edits: [{ action: AssetEditAction.Trim, parameters: { startMs: 1000, endMs: 8000 } }, timedEdit],
-        }),
-      ).rejects.toThrow(message);
-
-      expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
-    });
-
-    it('should allow non-overlapping video speed segments', async () => {
-      const edit: AssetEditActionItem = {
-        action: AssetEditAction.Speed,
-        parameters: { rate: 0.5, startMs: 1000, endMs: 3000 },
+    ]);
+  }
+  function resetOuterSuite_1() {
+    const context = newTestService(AssetService);
+    sut = context.sut;
+    mocks = context.mocks;
+    mocks.mediaOperation.create.mockResolvedValue({ id: 'op-1' } as never);
+    mocks.partner.getAll.mockResolvedValue([]);
+    mocks.partnerOrigin.getOriginLabels.mockResolvedValue(new Map());
+    mocks.partnerOrigin.withOriginEdit.mockImplementation(async (_kind, _ids, _fields, write) => write());
+    mocks.search.getAssetLandmarks.mockResolvedValue([]);
+    mocks.map.getLandmarkIcons.mockReturnValue(new Map());
+    removedExtras = {};
+    mocks.asset.remove.mockImplementation(async (asset, release) => {
+      const deletion = asset as unknown as { originalPath: string; files?: AssetFile[] };
+      const removed: RemovedAsset = {
+        originalPath: deletion.originalPath,
+        reservationTemporaryPath: null,
+        files: deletion.files ?? [],
+        derivedPaths: [],
+        additionalOriginals: [],
+        pendingMoves: [],
+        ...removedExtras,
       };
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Video,
-        duration: 10_000,
-        livePhotoVideoId: null,
-        originalPath: '/upload/video.mp4',
-        originalFileName: 'video.mp4',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-      mocks.assetEdit.replaceAll.mockResolvedValue([{ id: 'edit-1', ...edit }]);
-
-      await expect(sut.editAsset(authStub.admin, 'asset-1', { edits: [edit] })).resolves.toEqual({
-        assetId: 'asset-1',
-        edits: [{ id: 'edit-1', ...edit }],
-      });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetVideoEditGeneration,
-        data: { id: 'asset-1', operationId: 'op-1' },
-      });
+      if (release) {
+        await release.queue(release.files(removed));
+      }
+      return removed;
     });
-
-    it('accepts a whole-clip speed with speed ranges, and refuses two whole-clip speeds (FL-113)', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Video,
-        duration: 10_000,
-        livePhotoVideoId: null,
-        originalPath: '/upload/video.mp4',
-        originalFileName: 'video.mp4',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-      const edits: AssetEditActionItem[] = [
-        { action: AssetEditAction.Speed, parameters: { rate: 2 } },
-        { action: AssetEditAction.Speed, parameters: { rate: 0.5, startMs: 1000, endMs: 3000 } },
-      ];
-      mocks.assetEdit.replaceAll.mockResolvedValue(edits.map((edit, index) => ({ id: `edit-${index}`, ...edit })));
-      await expect(sut.editAsset(authStub.admin, 'asset-1', { edits })).resolves.toMatchObject({ assetId: 'asset-1' });
-
-      await expect(
-        sut.editAsset(authStub.admin, 'asset-1', {
-          edits: [
-            { action: AssetEditAction.Speed, parameters: { rate: 2 } },
-            { action: AssetEditAction.Speed, parameters: { rate: 4 } },
-          ],
-        }),
-      ).rejects.toThrow('Only one whole-clip speed edit is allowed');
-    });
-
-    it('should reject overlapping video speed segments', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
-      mocks.asset.getForEdit.mockResolvedValue({
-        type: AssetType.Video,
-        duration: 10_000,
-        livePhotoVideoId: null,
-        originalPath: '/upload/video.mp4',
-        originalFileName: 'video.mp4',
-        exifImageWidth: 1920,
-        exifImageHeight: 1080,
-        orientation: null,
-        projectionType: null,
-      });
-
-      await expect(
-        sut.editAsset(authStub.admin, 'asset-1', {
-          edits: [
-            { action: AssetEditAction.Speed, parameters: { rate: 0.5, startMs: 1000, endMs: 4000 } },
-            { action: AssetEditAction.Speed, parameters: { rate: 2, startMs: 3000, endMs: 5000 } },
-          ],
-        }),
-      ).rejects.toThrow('Speed segments cannot overlap');
-
-      expect(mocks.assetEdit.replaceAll).not.toHaveBeenCalled();
-    });
-  });
-});
+  }
+}
+function buildFixture_stats_1() {
+  return {
+    [AssetType.Video]: 23,
+    [AssetType.Image]: 10,
+    [AssetType.Audio]: 0,
+    [AssetType.Other]: 0,
+  };
+}
+function registerCases(entries: ReadonlyArray<readonly [string, () => Promise<void> | void, number?]>) {
+  for (const [label, run, timeout] of entries) {
+    it(label, run, timeout);
+  }
+}

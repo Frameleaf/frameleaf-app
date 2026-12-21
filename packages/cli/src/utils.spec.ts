@@ -2,28 +2,24 @@ import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { platform, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { Batcher, CrawlOptions, crawl, discoverEndpoint, globBase } from 'src/utils.js';
-import { Mock } from 'vitest';
+import { Batcher, type CrawlOptions, crawl, discoverEndpoint, globBase } from 'src/utils.js';
+import type { Mock } from 'vitest';
 
 vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:os')>();
   return { ...actual, platform: vi.fn(actual.platform) };
 });
 
-interface Test {
-  test: string;
+interface CrawlFixture {
+  label: string;
   options: Omit<CrawlOptions, 'extensions'>;
   files: Record<string, boolean>;
-  skipOnWin32?: boolean;
+  skipOnWindows?: boolean;
 }
 
-const cwd = process.cwd();
+const WORKSPACE_CWD = process.cwd();
 
-const readContent = (path: string) => {
-  return readFileSync(path).toString();
-};
-
-const extensions = [
+const MEDIA_EXTENSIONS = [
   '.jpg',
   '.jpeg',
   '.png',
@@ -40,83 +36,61 @@ const extensions = [
   '.webm',
 ];
 
-const tests: Test[] = [
+const readText = (filePath: string) => readFileSync(filePath, 'utf8');
+
+const CRAWL_FIXTURES: CrawlFixture[] = [
   {
-    test: 'should return empty when crawling an empty path list',
-    options: {
-      pathsToCrawl: [],
-    },
+    label: 'returns an empty list when given no paths',
+    options: { pathsToCrawl: [] },
     files: {},
   },
   {
-    test: 'should crawl a single folder',
-    options: {
-      pathsToCrawl: ['/photos/'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-    },
+    label: 'crawls a single directory',
+    options: { pathsToCrawl: ['/photos/'] },
+    files: { '/photos/image.jpg': true },
   },
   {
-    test: 'should crawl folders with quotes',
-    options: {
-      pathsToCrawl: ["/photo's/", '/photo"s/', '/photo`s/'],
-    },
+    label: 'crawls directories whose names contain quotes',
+    options: { pathsToCrawl: ["/photo's/", '/photo"s/', '/photo`s/'] },
     files: {
       "/photo's/image1.jpg": true,
       '/photo"s/image2.jpg': true,
       '/photo`s/image3.jpg': true,
     },
-    skipOnWin32: true, // double quotes are invalid in Windows filenames
+    skipOnWindows: true,
   },
   {
-    test: 'should crawl a single file',
-    options: {
-      pathsToCrawl: ['/photos/image.jpg'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-    },
+    label: 'crawls a single file path',
+    options: { pathsToCrawl: ['/photos/image.jpg'] },
+    files: { '/photos/image.jpg': true },
   },
   {
-    test: 'should crawl a single file and a folder',
-    options: {
-      pathsToCrawl: ['/photos/image.jpg', '/images/'],
-    },
+    label: 'crawls a mix of individual files and directories',
+    options: { pathsToCrawl: ['/photos/image.jpg', '/images/'] },
     files: {
       '/photos/image.jpg': true,
       '/images/image2.jpg': true,
     },
   },
   {
-    test: 'should exclude by file extension',
-    options: {
-      pathsToCrawl: ['/photos/'],
-      exclusionPattern: '**/*.tif',
-    },
+    label: 'excludes matching file extensions',
+    options: { pathsToCrawl: ['/photos/'], exclusionPattern: '**/*.tif' },
     files: {
       '/photos/image.jpg': true,
       '/photos/image.tif': false,
     },
   },
   {
-    test: 'should exclude by file extension without case sensitivity',
-    options: {
-      pathsToCrawl: ['/photos/'],
-      exclusionPattern: '**/*.TIF',
-    },
+    label: 'excludes file extensions case-insensitively',
+    options: { pathsToCrawl: ['/photos/'], exclusionPattern: '**/*.TIF' },
     files: {
       '/photos/image.jpg': true,
       '/photos/image.tif': false,
     },
   },
   {
-    test: 'should exclude by folder',
-    options: {
-      pathsToCrawl: ['/photos/'],
-      exclusionPattern: '**/raw/**',
-      recursive: true,
-    },
+    label: 'excludes nested directories matching a glob',
+    options: { pathsToCrawl: ['/photos/'], exclusionPattern: '**/raw/**', recursive: true },
     files: {
       '/photos/image.jpg': true,
       '/photos/raw/image.jpg': false,
@@ -126,32 +100,22 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should crawl multiple paths',
-    options: {
-      pathsToCrawl: ['/photos/', '/images/', '/albums/'],
-    },
+    label: 'crawls multiple directories together',
+    options: { pathsToCrawl: ['/photos/', '/images/', '/albums/'] },
     files: {
       '/photos/image1.jpg': true,
       '/images/image2.jpg': true,
       '/albums/image3.jpg': true,
     },
   },
-
   {
-    test: 'should crawl a single path without trailing slash',
-    options: {
-      pathsToCrawl: ['/photos'],
-    },
-    files: {
-      '/photos/image.jpg': true,
-    },
+    label: 'crawls a directory path without a trailing slash',
+    options: { pathsToCrawl: ['/photos'] },
+    files: { '/photos/image.jpg': true },
   },
   {
-    test: 'should crawl a single path',
-    options: {
-      pathsToCrawl: ['/photos/'],
-      recursive: true,
-    },
+    label: 'recurses into subdirectories when recursive is enabled',
+    options: { pathsToCrawl: ['/photos/'], recursive: true },
     files: {
       '/photos/image.jpg': true,
       '/photos/subfolder/image1.jpg': true,
@@ -160,10 +124,8 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should filter file extensions',
-    options: {
-      pathsToCrawl: ['/photos/'],
-    },
+    label: 'filters out unsupported extensions and extensionless files',
+    options: { pathsToCrawl: ['/photos/'] },
     files: {
       '/photos/image.jpg': true,
       '/photos/image.txt': false,
@@ -171,10 +133,8 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should include photo and video extensions',
-    options: {
-      pathsToCrawl: ['/photos/', '/videos/'],
-    },
+    label: 'accepts all supported photo and video extensions',
+    options: { pathsToCrawl: ['/photos/', '/videos/'] },
     files: {
       '/photos/image.jpg': true,
       '/photos/image.jpeg': true,
@@ -193,10 +153,8 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should check file extensions without case sensitivity',
-    options: {
-      pathsToCrawl: ['/photos/'],
-    },
+    label: 'matches media extensions regardless of case',
+    options: { pathsToCrawl: ['/photos/'] },
     files: {
       '/photos/image1.jpg': true,
       '/photos/image2.Jpg': true,
@@ -210,32 +168,25 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should normalize the path',
-    options: {
-      pathsToCrawl: ['/photos/1/../2'],
-    },
+    label: 'normalizes parent directory segments in input paths',
+    options: { pathsToCrawl: ['/photos/1/../2'] },
     files: {
       '/photos/1/image.jpg': false,
       '/photos/2/image.jpg': true,
     },
   },
   {
-    test: 'should return absolute paths',
-    options: {
-      pathsToCrawl: ['photos'],
-    },
+    label: 'resolves relative paths to absolute paths',
+    options: { pathsToCrawl: ['photos'] },
     files: {
-      [`${cwd}/photos/1.jpg`]: true,
-      [`${cwd}/photos/2.jpg`]: true,
-      [`/photos/3.jpg`]: false,
+      [`${WORKSPACE_CWD}/photos/1.jpg`]: true,
+      [`${WORKSPACE_CWD}/photos/2.jpg`]: true,
+      '/photos/3.jpg': false,
     },
   },
   {
-    test: 'should support ignoring full filename',
-    options: {
-      pathsToCrawl: ['/photos'],
-      exclusionPattern: '**/image2.jpg',
-    },
+    label: 'ignores specific filenames matched by exclusion glob',
+    options: { pathsToCrawl: ['/photos'], exclusionPattern: '**/image2.jpg' },
     files: {
       '/photos/image1.jpg': true,
       '/photos/image2.jpg': false,
@@ -243,11 +194,8 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should support ignoring file extensions',
-    options: {
-      pathsToCrawl: ['/photos'],
-      exclusionPattern: '**/*.png',
-    },
+    label: 'ignores PNG files when excluded by pattern',
+    options: { pathsToCrawl: ['/photos'], exclusionPattern: '**/*.png' },
     files: {
       '/photos/image1.jpg': true,
       '/photos/image2.png': false,
@@ -255,12 +203,8 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should support ignoring folder names',
-    options: {
-      pathsToCrawl: ['/photos'],
-      recursive: true,
-      exclusionPattern: '**/raw/**',
-    },
+    label: 'ignores exact folder segments without excluding prefix matches',
+    options: { pathsToCrawl: ['/photos'], recursive: true, exclusionPattern: '**/raw/**' },
     files: {
       '/photos/image1.jpg': true,
       '/photos/image/image1.jpg': true,
@@ -270,13 +214,8 @@ const tests: Test[] = [
     },
   },
   {
-    test: 'should support ignoring absolute paths',
-    options: {
-      // Currently, fast-glob has some caveat when dealing with `/`.
-      pathsToCrawl: ['/*s'],
-      recursive: true,
-      exclusionPattern: '/images/**',
-    },
+    label: 'ignores absolute exclusion paths across wildcard roots',
+    options: { pathsToCrawl: ['/*s'], recursive: true, exclusionPattern: '/images/**' },
     files: {
       '/photos/image1.jpg': true,
       '/images/image2.jpg': false,
@@ -286,179 +225,193 @@ const tests: Test[] = [
 ];
 
 describe('crawl', () => {
-  let directory: string;
+  let tempRoot: string;
+
   beforeEach(async () => {
-    directory = await mkdtemp(join(tmpdir(), 'frameleaf-cli-crawl-'));
+    tempRoot = await mkdtemp(join(tmpdir(), 'frameleaf-cli-crawl-'));
   });
+
   afterEach(async () => {
     vi.mocked(platform).mockReset();
-    await rm(directory, { recursive: true, force: true });
+    await rm(tempRoot, { recursive: true, force: true });
   });
 
   it.each(['images/**', 'images/*.{jpg,png}', 'images/image[12].jpg'])(
-    'should support Windows separators in absolute ignore glob %s',
+    'supports Windows separators in absolute exclusion pattern %s',
     async (pattern) => {
-      await mkdir(join(directory, 'images'));
-      await writeFile(join(directory, 'images', 'image1.jpg'), 'ignored');
-      await writeFile(join(directory, 'image3.jpg'), 'included');
+      await mkdir(join(tempRoot, 'images'));
+      await writeFile(join(tempRoot, 'images', 'image1.jpg'), 'ignored');
+      await writeFile(join(tempRoot, 'image3.jpg'), 'included');
       vi.mocked(platform).mockReturnValue('win32');
 
-      const actual = await crawl({
-        pathsToCrawl: [directory],
-        exclusionPattern: `${directory.replaceAll('/', '\\')}\\${pattern}`,
+      const matched = await crawl({
+        pathsToCrawl: [tempRoot],
+        exclusionPattern: `${tempRoot.replaceAll('/', '\\')}\\${pattern}`,
         recursive: true,
-        extensions,
+        extensions: MEDIA_EXTENSIONS,
       });
 
-      expect(actual.map((path) => readContent(path))).toEqual(['included']);
+      expect(matched.map((entry) => readText(entry))).toEqual(['included']);
     },
   );
 
   it.skipIf(process.platform === 'win32')(
-    'never follows a linked folder inside an upload root, but crawls a linked folder named on the command line',
+    'skips symlinked directories inside a root while allowing explicitly named symlink roots',
     async () => {
-      const elsewhere = await mkdtemp(join(tmpdir(), 'frameleaf-cli-elsewhere-'));
+      const externalDir = await mkdtemp(join(tmpdir(), 'frameleaf-cli-elsewhere-'));
       try {
-        await writeFile(join(elsewhere, 'original.jpg'), 'on the nas');
-        await mkdir(join(directory, 'nested', 'deeper'), { recursive: true });
-        await writeFile(join(directory, 'nested', 'deeper', 'mine.jpg'), 'mine');
-        await symlink(elsewhere, join(directory, 'nested', 'shared'));
-        await symlink(join(elsewhere, 'original.jpg'), join(directory, 'nested', 'link.jpg'));
+        await writeFile(join(externalDir, 'original.jpg'), 'on the nas');
+        await mkdir(join(tempRoot, 'nested', 'deeper'), { recursive: true });
+        await writeFile(join(tempRoot, 'nested', 'deeper', 'mine.jpg'), 'mine');
+        await symlink(externalDir, join(tempRoot, 'nested', 'shared'));
+        await symlink(join(externalDir, 'original.jpg'), join(tempRoot, 'nested', 'link.jpg'));
 
-        // a crawl of the root (as `upload --delete -r` does) stays inside it: the linked file is
-        // uploaded through its link (removing the link is harmless), the linked folder is not entered
-        const inside = await crawl({ pathsToCrawl: [directory], recursive: true, extensions });
-        expect(inside).toEqual([
-          join(directory, 'nested', 'deeper', 'mine.jpg'),
-          join(directory, 'nested', 'link.jpg'),
+        const rootResults = await crawl({ pathsToCrawl: [tempRoot], recursive: true, extensions: MEDIA_EXTENSIONS });
+        expect(rootResults).toEqual([
+          join(tempRoot, 'nested', 'deeper', 'mine.jpg'),
+          join(tempRoot, 'nested', 'link.jpg'),
         ]);
-        expect(inside.map((path) => readContent(path))).toEqual(['mine', 'on the nas']);
-        expect(inside.some((path) => path.startsWith(elsewhere))).toBe(false);
+        expect(rootResults.map((entry) => readText(entry))).toEqual(['mine', 'on the nas']);
+        expect(rootResults.some((entry) => entry.startsWith(externalDir))).toBe(false);
 
-        // the link itself, named on purpose, is crawled (fast-glob resolves the named folder)
-        const named = await crawl({ pathsToCrawl: [join(directory, 'nested', 'shared')], recursive: true, extensions });
-        expect(named.map((path) => readContent(path))).toEqual(['on the nas']);
-        // ... also when its parent is named as well: the deepest named root decides
-        const both = await crawl({
-          pathsToCrawl: [directory, join(directory, 'nested', 'shared')],
+        const explicitDir = await crawl({
+          pathsToCrawl: [join(tempRoot, 'nested', 'shared')],
           recursive: true,
-          extensions,
+          extensions: MEDIA_EXTENSIONS,
         });
-        expect(both.map((path) => readContent(path))).toEqual(['mine', 'on the nas', 'on the nas']);
-        // a wildcard pattern starts from its literal folder and does not leave it through a link either
-        // (`nested/*` names the folders under nested, so the file link directly in nested is not matched)
-        const wildcard = await crawl({ pathsToCrawl: [join(directory, 'nested', '*')], recursive: true, extensions });
-        expect(wildcard.map((path) => readContent(path))).toEqual(['mine']);
-        expect(wildcard.some((path) => path.startsWith(elsewhere) || path.includes(`${sep}shared${sep}`))).toBe(false);
-        // a linked file named on purpose is uploaded through the link
-        const file = await crawl({ pathsToCrawl: [join(directory, 'nested', 'link.jpg')], extensions });
-        expect(file).toEqual([join(directory, 'nested', 'link.jpg')]);
+        expect(explicitDir.map((entry) => readText(entry))).toEqual(['on the nas']);
+
+        const combinedRoots = await crawl({
+          pathsToCrawl: [tempRoot, join(tempRoot, 'nested', 'shared')],
+          recursive: true,
+          extensions: MEDIA_EXTENSIONS,
+        });
+        expect(combinedRoots.map((entry) => readText(entry))).toEqual(['mine', 'on the nas', 'on the nas']);
+
+        const wildcardResults = await crawl({
+          pathsToCrawl: [join(tempRoot, 'nested', '*')],
+          recursive: true,
+          extensions: MEDIA_EXTENSIONS,
+        });
+        expect(wildcardResults.map((entry) => readText(entry))).toEqual(['mine']);
+        expect(
+          wildcardResults.some((entry) => entry.startsWith(externalDir) || entry.includes(`${sep}shared${sep}`)),
+        ).toBe(false);
+
+        const explicitFile = await crawl({
+          pathsToCrawl: [join(tempRoot, 'nested', 'link.jpg')],
+          extensions: MEDIA_EXTENSIONS,
+        });
+        expect(explicitFile).toEqual([join(tempRoot, 'nested', 'link.jpg')]);
       } finally {
-        await rm(elsewhere, { recursive: true, force: true });
+        await rm(externalDir, { recursive: true, force: true });
       }
     },
   );
 
-  it('globBase keeps a filesystem root with its separator and cuts other patterns at a separator', () => {
+  it('extracts static directory prefixes with globBase across POSIX and Windows roots', () => {
     expect(globBase('/*')).toBe('/');
     expect(globBase('/photos/*')).toBe('/photos');
     expect(globBase('/photos/2024-*/**')).toBe('/photos');
-    const backslash = String.fromCodePoint(92);
-    expect(globBase(`D:${backslash}*`)).toBe(`D:${backslash}`);
-    expect(globBase(`D:${backslash}photos${backslash}*.jpg`)).toBe(`D:${backslash}photos`);
+    const winSep = String.fromCodePoint(92);
+    expect(globBase(`D:${winSep}*`)).toBe(`D:${winSep}`);
+    expect(globBase(`D:${winSep}photos${winSep}*.jpg`)).toBe(`D:${winSep}photos`);
     expect(globBase('/photos')).toBeUndefined();
   });
 
-  it('should preserve escaped glob characters in Windows ignore patterns', async () => {
-    await writeFile(join(directory, 'image[1].jpg'), 'ignored');
-    await writeFile(join(directory, 'image1.jpg'), 'included');
+  it('preserves escaped glob metacharacters in Windows exclusion patterns', async () => {
+    await writeFile(join(tempRoot, 'image[1].jpg'), 'ignored');
+    await writeFile(join(tempRoot, 'image1.jpg'), 'included');
     vi.mocked(platform).mockReturnValue('win32');
 
-    const actual = await crawl({
-      pathsToCrawl: [directory],
+    const matched = await crawl({
+      pathsToCrawl: [tempRoot],
       exclusionPattern: String.raw`**/image\[1\].jpg`,
-      extensions,
+      extensions: MEDIA_EXTENSIONS,
     });
 
-    expect(actual.map((path) => readContent(path))).toEqual(['included']);
+    expect(matched.map((entry) => readText(entry))).toEqual(['included']);
   });
 
-  describe('crawl', () => {
-    for (const { test: name, options, files, skipOnWin32 } of tests) {
-      if (process.platform === 'win32' && skipOnWin32) {
-        test.skip(name);
+  describe('fixture matrix', () => {
+    for (const fixture of CRAWL_FIXTURES) {
+      if (process.platform === 'win32' && fixture.skipOnWindows) {
+        test.skip(fixture.label);
         continue;
       }
-      it(name, async () => {
-        // The file contents is the same as the path.
-        for (const file of Object.keys(files)) {
-          const path = file.startsWith(`${cwd}/`)
-            ? join(directory, 'cwd', file.slice(cwd.length))
-            : join(directory, file);
-          await mkdir(dirname(path), { recursive: true });
-          await writeFile(path, file);
+
+      it(fixture.label, async () => {
+        for (const virtualPath of Object.keys(fixture.files)) {
+          const targetPath = virtualPath.startsWith(`${WORKSPACE_CWD}/`)
+            ? join(tempRoot, 'cwd', virtualPath.slice(WORKSPACE_CWD.length))
+            : join(tempRoot, virtualPath);
+          await mkdir(dirname(targetPath), { recursive: true });
+          await writeFile(targetPath, virtualPath);
         }
 
-        const actual = await crawl({
-          ...options,
-          pathsToCrawl: options.pathsToCrawl.map((path) =>
-            isAbsolute(path) ? `${directory}${path}` : relative(cwd, join(directory, 'cwd', path)),
+        const matched = await crawl({
+          ...fixture.options,
+          pathsToCrawl: fixture.options.pathsToCrawl.map((entry) =>
+            isAbsolute(entry) ? `${tempRoot}${entry}` : relative(WORKSPACE_CWD, join(tempRoot, 'cwd', entry)),
           ),
-          exclusionPattern: options.exclusionPattern?.startsWith('/')
-            ? `${directory}${options.exclusionPattern}`
-            : options.exclusionPattern,
-          extensions,
+          exclusionPattern: fixture.options.exclusionPattern?.startsWith('/')
+            ? `${tempRoot}${fixture.options.exclusionPattern}`
+            : fixture.options.exclusionPattern,
+          extensions: MEDIA_EXTENSIONS,
         });
-        const expected = Object.entries(files)
-          .filter((entry) => entry[1])
-          .map(([file]) => file);
 
-        // Compare file's content instead of path since a file can be represent in multiple ways.
-        expect(actual.map((path) => readContent(path)).toSorted()).toEqual(expected.toSorted());
+        const expected = Object.entries(fixture.files)
+          .filter(([, included]) => included)
+          .map(([virtualPath]) => virtualPath);
+
+        expect(matched.map((entry) => readText(entry)).toSorted()).toEqual(expected.toSorted());
       });
     }
   });
 });
 
-/** A `.well-known/immich` answer naming `endpoint`. */
-const answer = (endpoint: string) =>
+const stubWellKnownEndpoint = (endpoint: string) =>
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: () => Promise.resolve({ api: { endpoint } }) }));
 
 describe('discoverEndpoint', () => {
-  const url = 'https://photos.example.com/';
+  const baseUrl = 'https://photos.example.com/';
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('takes a relative endpoint and an absolute one on the same origin', async () => {
-    answer('/api');
-    await expect(discoverEndpoint(url)).resolves.toBe('https://photos.example.com/api');
+  it('resolves relative and same-origin absolute endpoints', async () => {
+    stubWellKnownEndpoint('/api');
+    await expect(discoverEndpoint(baseUrl)).resolves.toBe('https://photos.example.com/api');
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(new URL('https://photos.example.com/.well-known/immich'));
-    answer('https://photos.example.com/frameleaf/api');
-    await expect(discoverEndpoint(url)).resolves.toBe('https://photos.example.com/frameleaf/api');
+
+    stubWellKnownEndpoint('https://photos.example.com/frameleaf/api');
+    await expect(discoverEndpoint(baseUrl)).resolves.toBe('https://photos.example.com/frameleaf/api');
   });
 
-  it('ignores an endpoint on another origin, with a warning, so the API key is never sent elsewhere', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    for (const elsewhere of [
+  it('rejects cross-origin endpoints with a warning to prevent credential leakage', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const disallowedEndpoints = [
       'https://evil.example.net/api',
       // eslint-disable-next-line unicorn/prefer-https
       'http://photos.example.com/api',
       'https://photos.example.com:8443/api',
       '//evil.example.net/api',
-    ]) {
-      answer(elsewhere);
-      await expect(discoverEndpoint(url)).resolves.toBeUndefined();
+    ];
+
+    for (const candidate of disallowedEndpoints) {
+      stubWellKnownEndpoint(candidate);
+      await expect(discoverEndpoint(baseUrl)).resolves.toBeUndefined();
     }
-    expect(warn).toHaveBeenCalledTimes(4);
-    expect(warn.mock.calls[0][0]).toContain('https://evil.example.net');
+
+    expect(warnSpy).toHaveBeenCalledTimes(4);
+    expect(warnSpy.mock.calls[0][0]).toContain('https://evil.example.net');
   });
 
-  it('adopts an https redirect on the same host, but no other redirect', async () => {
+  it('follows same-host HTTPS upgrades while ignoring cross-host redirects', async () => {
     // eslint-disable-next-line unicorn/consistent-function-scoping
-    const redirected = (finalUrl: string) =>
+    const stubRedirect = (finalUrl: string) =>
       vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({
@@ -467,63 +420,71 @@ describe('discoverEndpoint', () => {
           json: () => Promise.resolve({ api: { endpoint: '/api' } }),
         }),
       );
+
     // eslint-disable-next-line unicorn/prefer-https
-    const plain = 'http://photos.example.com:2283/';
-    redirected('https://photos.example.com/.well-known/immich');
-    await expect(discoverEndpoint(plain)).resolves.toBe('https://photos.example.com/api');
-    redirected('https://evil.example.net/.well-known/immich');
-    await expect(discoverEndpoint(plain)).resolves.toBe(`${plain}api`);
+    const httpBase = 'http://photos.example.com:2283/';
+    stubRedirect('https://photos.example.com/.well-known/immich');
+    await expect(discoverEndpoint(httpBase)).resolves.toBe('https://photos.example.com/api');
+
+    stubRedirect('https://evil.example.net/.well-known/immich');
+    await expect(discoverEndpoint(httpBase)).resolves.toBe(`${httpBase}api`);
   });
 
-  it('is null when there is no well-known document or it is not usable', async () => {
+  it('returns undefined on network failures or malformed discovery payloads', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
-    await expect(discoverEndpoint(url)).resolves.toBeUndefined();
+    await expect(discoverEndpoint(baseUrl)).resolves.toBeUndefined();
+
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: () => Promise.resolve({ unrelated: true }) }));
-    await expect(discoverEndpoint(url)).resolves.toBeUndefined();
+    await expect(discoverEndpoint(baseUrl)).resolves.toBeUndefined();
   });
 });
 
 describe('Batcher', () => {
   let batcher: Batcher;
   let onBatch: Mock;
+
   beforeEach(() => {
     onBatch = vi.fn();
     batcher = new Batcher({ batchSize: 2, onBatch });
   });
 
-  it('preserves an item added synchronously by its batch callback', async () => {
-    const seen: unknown[][] = [];
+  it('retains items enqueued synchronously inside onBatch', async () => {
+    const batches: unknown[][] = [];
     batcher = new Batcher({
       batchSize: 2,
       onBatch: async (items) => {
-        seen.push(items);
-        if (seen.length === 1) {
+        batches.push(items);
+        if (batches.length === 1) {
           batcher.add('later');
         }
       },
     });
+
     batcher.add('first');
     await batcher.flush();
     await batcher.flush();
-    expect(seen).toEqual([['first'], ['later']]);
+    expect(batches).toEqual([['first'], ['later']]);
   });
 
-  it('allows callers to await completion and observe a callback failure', async () => {
-    const gate = Promise.withResolvers<void>();
-    batcher = new Batcher({ batchSize: 2, onBatch: () => gate.promise });
+  it('propagates rejection from flush when the batch callback fails', async () => {
+    const deferred = Promise.withResolvers<void>();
+    batcher = new Batcher({ batchSize: 2, onBatch: () => deferred.promise });
     batcher.add('first');
+
     const pending = batcher.flush();
     expect(pending).toBeInstanceOf(Promise);
+
     const failure = new Error('upload failed');
-    const observed = expect(pending).rejects.toBe(failure);
-    gate.reject(failure);
-    await observed;
+    const assertion = expect(pending).rejects.toBe(failure);
+    deferred.reject(failure);
+    await assertion;
   });
 
-  it.each([undefined, 100])('reports an automatic batch failure with debounce %s', async (debounceTimeMs) => {
+  it.each([undefined, 100])('logs errors for automatic flushes with debounce=%s', async (debounceTimeMs) => {
     vi.useFakeTimers();
-    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const failure = new Error('upload failed');
+
     try {
       batcher = new Batcher({
         batchSize: debounceTimeMs ? 2 : 1,
@@ -534,14 +495,14 @@ describe('Batcher', () => {
       });
       batcher.add('first');
       await vi.runAllTimersAsync();
-      expect(report).toHaveBeenCalledExactlyOnceWith('Batch failed:', failure);
+      expect(errorSpy).toHaveBeenCalledExactlyOnceWith('Batch failed:', failure);
     } finally {
-      report.mockRestore();
+      errorSpy.mockRestore();
       vi.useRealTimers();
     }
   });
 
-  it('should trigger onBatch() when a batch limit is reached', async () => {
+  it('flushes immediately once the configured batch size is reached', () => {
     batcher.add('a');
     batcher.add('b');
     batcher.add('c');
@@ -549,14 +510,14 @@ describe('Batcher', () => {
     expect(onBatch).toHaveBeenCalledWith(['a', 'b']);
   });
 
-  it('should trigger onBatch() when flush() is called', async () => {
+  it('flushes pending items on explicit flush()', async () => {
     batcher.add('a');
     await batcher.flush();
     expect(onBatch).toHaveBeenCalledOnce();
     expect(onBatch).toHaveBeenCalledWith(['a']);
   });
 
-  it('should trigger onBatch() when debounce time reached', async () => {
+  it('flushes pending items after the debounce interval elapses', () => {
     vi.useFakeTimers();
     batcher = new Batcher({ batchSize: 2, debounceTimeMs: 100, onBatch });
     batcher.add('a');
