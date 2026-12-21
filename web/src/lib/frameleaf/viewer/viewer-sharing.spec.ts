@@ -1,4 +1,4 @@
-import type { AssetSharingResponseDto } from '@frameleaf/sdk';
+import { AssetSharingPlaceKind, type AssetSharingResponseDto } from '@frameleaf/sdk';
 import {
   hasNewSharing,
   isNewActivity,
@@ -10,7 +10,7 @@ import {
 
 const place = {
   albumId: 'album-1',
-  kind: 'album' as const,
+  kind: AssetSharingPlaceKind.Album,
   name: 'Lake weekend',
   memberCount: 4,
   reactionCount: 2,

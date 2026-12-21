@@ -2704,7 +2704,7 @@
 
   /* The zoom pill has the corner; text recognition sits above it. */
   .fl-viewer-float.above-zoom {
-    margin-bottom: calc(var(--fl-space-6) + 52px);
+    margin-bottom: calc(var(--fl-space-6) + var(--fl-space-12) + var(--fl-space-1));
   }
 
   /*
@@ -2718,7 +2718,7 @@
     z-index: 3;
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: calc(var(--fl-space-1) / 2);
     padding: var(--fl-space-1);
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-pill);

@@ -1,5 +1,6 @@
 import {
   AlbumUserRole,
+  AssetSharingPlaceKind,
   AssetVisibility,
   ReactionType,
   type ActivityResponseDto,
@@ -50,7 +51,7 @@ const asset = assetFactory.build({ id: 'asset-1', visibility: AssetVisibility.Ti
 
 const place = {
   albumId: 'album-1',
-  kind: 'album' as const,
+  kind: AssetSharingPlaceKind.Album,
   name: 'Lake weekend',
   memberCount: 3,
   reactionCount: 1,
@@ -169,7 +170,7 @@ describe('ViewerSharingPanel', () => {
     render(ViewerSharingPanel, {
       asset,
       album,
-      sharing: sharing({ places: [{ ...place, kind: 'space' }] }),
+      sharing: sharing({ places: [{ ...place, kind: AssetSharingPlaceKind.Space }] }),
       activityPanel,
     });
     expect(screen.getByText('Space conversation')).toBeInTheDocument();

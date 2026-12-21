@@ -570,7 +570,7 @@
     top: 2px;
     inset-inline-end: 0;
     min-width: 18px;
-    padding: 1px 5px;
+    padding: 1px 5px; /* fl-tokens-allow: count badge, a pill around one or two digits */
     border-radius: var(--fl-radius-pill);
     background: var(--fl-accent);
     color: var(--fl-accent-text);
