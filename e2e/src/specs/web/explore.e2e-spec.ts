@@ -92,14 +92,16 @@ test.describe('Explore', () => {
     await expect(page.locator('[data-asset-id]')).toHaveCount(2);
   });
 
-  test('lists recent captures newest first with their name and capture day', async ({ context, page }) => {
+  test('lists recent days newest first with their capture day and count', async ({ context, page }) => {
     await utils.setAuthCookies(context, admin.accessToken);
     await page.goto('/explore');
 
-    const recent = page.getByRole('region', { name: 'Recent captures' }).getByRole('button');
-    await expect(recent.first()).toHaveAccessibleName('Open sunset.png');
-    await expect(recent.first()).toContainText('Aug 2, 2026');
-    await expect(recent.nth(1)).toHaveAccessibleName('Open harbour.png');
+    const recent = page.getByRole('region', { name: 'Recent days' }).getByRole('button');
+    await expect(recent.first()).toHaveAccessibleName('Open Aug 2, 2026');
+    await expect(recent.first()).toContainText('1 item');
+    await expect(recent.first()).toHaveAttribute('data-asset-id', first.id);
+    await expect(recent.nth(1)).toHaveAccessibleName('Open Aug 1, 2026');
+    await expect(recent.nth(1)).toHaveAttribute('data-asset-id', second.id);
   });
 
   test('Explore to a filtered result, the viewer and back keeps the place on the page (FL-50)', async ({

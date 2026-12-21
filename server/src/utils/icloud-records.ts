@@ -11,7 +11,7 @@ export type ICloudRecord = {
   fields: Record<string, unknown>;
 };
 
-type ResourceRole = 'original' | 'motion' | 'raw' | 'edited-image' | 'edited-video';
+type ResourceRole = 'original' | 'motion' | 'raw' | 'edited-image' | 'edited-video' | 'edited-motion';
 export type ICloudResource = {
   sourceAssetId: string;
   recordId: string;
@@ -235,12 +235,13 @@ function resourceName(name: string | undefined, role: ResourceRole, uti: unknown
   if (name === undefined || role === 'original') {
     return name;
   }
-  const ext = role === 'motion' ? '.MOV' : typeof uti === 'string' ? utiExtensions[uti] : undefined;
+  const ext =
+    role === 'motion' || role === 'edited-motion' ? '.MOV' : typeof uti === 'string' ? utiExtensions[uti] : undefined;
   if (!ext) {
     return;
   }
   const stem = name.slice(0, name.length - path.extname(name).length);
-  if (role === 'edited-image' || role === 'edited-video') {
+  if (['edited-image', 'edited-video', 'edited-motion'].includes(role)) {
     return `${stem}-edited${ext}`;
   }
   return role === 'raw' && `${stem}${ext}`.toLowerCase() === name.toLowerCase() ? `${stem}-alt${ext}` : `${stem}${ext}`;
@@ -301,7 +302,8 @@ export function resourcesForICloudAsset(asset: ICloudRecord, master?: ICloudReco
       return;
     }
     const normalizedType =
-      mediaType(type) ?? (role === 'edited-image' ? 'IMAGE' : role === 'edited-video' ? 'VIDEO' : undefined);
+      mediaType(type) ??
+      (role === 'edited-image' ? 'IMAGE' : role === 'edited-video' || role === 'edited-motion' ? 'VIDEO' : undefined);
     const originalFileName = resourceName(name, role, type);
     resources.push({
       sourceAssetId: asset.recordName,
@@ -333,8 +335,13 @@ export function resourcesForICloudAsset(asset: ICloudRecord, master?: ICloudReco
   }
   const adjustment = valueOf(asset.fields, 'adjustmentType');
   if (typeof adjustment === 'string' && adjustment !== '' && adjustment !== 'com.apple.video.slomo') {
+    const beforeEdits = resources.length;
     add(asset, 'resJPEGFullRes', 'edited-image', valueOf(asset.fields, 'resJPEGFullFileType'));
+    const hasEditedImage = resources.length > beforeEdits;
     add(asset, 'resVidFullRes', 'edited-video', valueOf(asset.fields, 'resVidFullFileType'));
+    if (hasEditedImage) {
+      add(asset, 'resVidComplRes', 'edited-motion', valueOf(asset.fields, 'resVidComplFileType') ?? 'public.movie');
+    }
   }
   return resources;
 }

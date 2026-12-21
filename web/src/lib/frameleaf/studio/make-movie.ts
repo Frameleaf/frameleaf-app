@@ -3,12 +3,32 @@
  * `StudioUpgrades.jsx` / `studio-upgrades.mjs` in the prototype; the server does the real work
  * (`POST /studio/movies`), so nothing here picks moments or cuts.
  */
-import type { StudioMovieCreateDto, StudioMovieMood, StudioMovieMusicKind } from '@frameleaf/sdk';
+import type {
+  StudioMovieCreateDto,
+  StudioMovieMood,
+  StudioMovieMusicKind,
+  StudioMovieStyleTemplate,
+} from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import type { StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
 
 export type MakeMovieSource =
-  | { kind: 'album'; albumId: string; name: string; itemCount: number; previewIds?: readonly string[] }
-  | { kind: 'memory'; memoryId: string; name: string; itemCount: number; previewIds?: readonly string[] }
+  | {
+      kind: 'album';
+      albumId: string;
+      name: string;
+      itemCount: number;
+      previewIds?: readonly string[];
+      styleTemplate?: StudioTemplateId;
+    }
+  | {
+      kind: 'memory';
+      memoryId: string;
+      name: string;
+      itemCount: number;
+      previewIds?: readonly string[];
+      styleTemplate?: StudioTemplateId;
+    }
   | {
       kind: 'selection';
       assetIds: readonly string[];
@@ -16,7 +36,22 @@ export type MakeMovieSource =
       photoCount: number;
       videoCount: number;
       previewIds?: readonly string[];
+      styleTemplate?: StudioTemplateId;
     };
+
+export const makeMovieSourceKey = (source: MakeMovieSource): string => {
+  switch (source.kind) {
+    case 'album': {
+      return `album:${source.albumId}`;
+    }
+    case 'memory': {
+      return `memory:${source.memoryId}`;
+    }
+    case 'selection': {
+      return `selection:${source.assetIds.join(',')}`;
+    }
+  }
+};
 
 export const movieLengths = [
   { seconds: 30, label: 'frameleaf_movie_length_30' },
@@ -87,6 +122,7 @@ export const movieRequest = (
     lengthSeconds: MovieLength;
     music: 'generated' | 'song';
     mood: MovieMood;
+    styleTemplate?: StudioTemplateId | null;
     songAssetId: string | null;
     title: string;
     previousId?: string;
@@ -101,6 +137,7 @@ export const movieRequest = (
   ...(choice.music === 'generated'
     ? { mood: choice.mood as StudioMovieMood }
     : { songAssetId: choice.songAssetId ?? undefined }),
+  ...(choice.styleTemplate && { styleTemplate: choice.styleTemplate as StudioMovieStyleTemplate }),
   ...(choice.title.trim() && { title: choice.title.trim() }),
   sourceName: source.name,
   ...(choice.previousId && { previousId: choice.previousId }),

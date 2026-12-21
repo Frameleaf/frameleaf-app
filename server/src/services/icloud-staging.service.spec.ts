@@ -631,4 +631,48 @@ describe(ICloudStagingService.name, () => {
     expect(peak).toBe(1);
     expect(sut.consumeStagedDigests(path)).toBeDefined();
   });
+
+  it('tracks live byte progress in activeTransfersFor during a download and clears it on completion', async () => {
+    const content = Buffer.from('0123456789abcdef');
+    const item: ICloudResource = {
+      ...resource,
+      id: randomUUID(),
+      expectedSize: content.length,
+      source: { originalFileName: '/nested/path/IMG_50GB.MOV' },
+    };
+    const gate = Promise.withResolvers<void>();
+    const chunk1Sent = Promise.withResolvers<void>();
+    transport.download.mockImplementationOnce(() => {
+      const stream = new Readable({
+        read() {},
+      });
+      stream.push(content.subarray(0, 8));
+      setTimeout(() => chunk1Sent.resolve(), 15);
+      void gate.promise.then(() => {
+        stream.push(content.subarray(8));
+        stream.push(null);
+      });
+      return Promise.resolve({
+        stream,
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+      });
+    });
+
+    const downloading = sut.download(connection, item);
+    await chunk1Sent.promise;
+    expect(sut.activeTransfersFor(connection.id)).toEqual([
+      {
+        fileName: 'IMG_50GB.MOV',
+        bytesReceived: 8,
+        expectedSize: content.length,
+        bytesPerSec: expect.any(Number),
+      },
+    ]);
+    gate.resolve();
+    const path = await downloading;
+    expect(await readFile(path)).toEqual(content);
+    expect(sut.activeTransfersFor(connection.id)).toEqual([]);
+  });
 });

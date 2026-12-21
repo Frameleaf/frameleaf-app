@@ -1,4 +1,4 @@
-import { MediaOperationStatus, type ICloudConnectionResponseDto } from '@frameleaf/sdk';
+import { ICloudTwoFactorMode, MediaOperationStatus, type ICloudConnectionResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -189,6 +189,86 @@ describe('ICloudSyncPanel', () => {
       iCloudAuthDto: { action: 'two-factor', code: '123456' },
     });
     expect(code).toHaveValue('');
+  });
+
+  it('supports SMS two-factor fallback with masked trusted phone numbers', async () => {
+    mocks.authenticateICloudConnection
+      .mockResolvedValueOnce(
+        connection({
+          state: 'awaiting-2fa',
+          twoFactorPhones: [{ id: 7, maskedNumber: '••• 42', mode: ICloudTwoFactorMode.Sms }],
+        }),
+      )
+      .mockResolvedValueOnce(connection({ state: 'awaiting-2fa' }))
+      .mockResolvedValueOnce(connection({ state: 'connected' }));
+    render(ICloudSyncPanel, { initial: { enabled: true, connections: [connection({ state: 'awaiting-2fa' })] } });
+    await openConnectionDialog(en.frameleaf_icloud_connect_account);
+
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_icloud_sms_fallback }));
+    await waitFor(() =>
+      expect(mocks.authenticateICloudConnection).toHaveBeenCalledWith({
+        id,
+        iCloudAuthDto: { action: 'sms-options' },
+      }),
+    );
+    expect(await screen.findByText(/••• 42/)).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_icloud_sms_send }));
+    await waitFor(() =>
+      expect(mocks.authenticateICloudConnection).toHaveBeenCalledWith({
+        id,
+        iCloudAuthDto: { action: 'sms-request', phoneId: 7, mode: 'sms' },
+      }),
+    );
+
+    const code = screen.getByLabelText(en.frameleaf_icloud_code);
+    await fireEvent.input(code, { target: { value: '654321' } });
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_icloud_verify }));
+    await waitFor(() =>
+      expect(mocks.authenticateICloudConnection).toHaveBeenCalledWith({
+        id,
+        iCloudAuthDto: { action: 'sms-verify', code: '654321', phoneId: 7, mode: 'sms' },
+      }),
+    );
+  });
+
+  it('renders live byte-level progress and throughput for active transfers and saves per-connection bandwidth limit', async () => {
+    mocks.updateICloudConnection.mockResolvedValue(
+      connection({ config: { ...connection().config, maxBandwidthMbps: 150 } }),
+    );
+    const running = connection({
+      run: {
+        id: '0195e2a0-0000-7000-8000-000000000001',
+        status: MediaOperationStatus.Rendering,
+        progress: 40,
+        processedUnits: 4,
+        totalUnits: 10,
+        retrying: false,
+        waiting: false,
+        pauseRequested: false,
+        errorCode: null,
+        startedAt: null,
+        finishedAt: null,
+        createdAt: '2026-09-23T10:00:00.000Z',
+        activeTransfers: [
+          {
+            fileName: 'VACATION_50GB.MOV',
+            bytesReceived: 12_500_000_000,
+            expectedSize: 50_000_000_000,
+            bytesPerSec: 85_000_000,
+          },
+        ],
+      },
+    });
+    render(ICloudSyncPanel, { initial: { enabled: true, connections: [running] } });
+    expect(screen.getByText('VACATION_50GB.MOV')).toBeInTheDocument();
+    expect(screen.getByText(/12\.5 GB.*50\.0 GB.*85\.0 MB\/s/)).toBeInTheDocument();
+
+    const bandwidthInput = screen.getByLabelText(en.frameleaf_icloud_bandwidth_limit);
+    await fireEvent.input(bandwidthInput, { target: { value: '150' } });
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_icloud_save }));
+    await waitFor(() => expect(mocks.updateICloudConnection).toHaveBeenCalled());
+    expect(mocks.updateICloudConnection.mock.calls[0][0].iCloudConnectionUpdateDto.config.maxBandwidthMbps).toBe(150);
   });
 
   it('always brings hidden photos in as Locked, with no switch or unlock to save', async () => {

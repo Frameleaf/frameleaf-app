@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, link, lstat, mkdir, open, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -30,6 +30,14 @@ import { serverStrainedSince } from 'src/utils/server-strain.js';
 export const ICLOUD_DOWNLOAD_SEGMENT_BYTES = 256 * 1024 * 1024;
 /** Default parallel Range segment workers for large files when upstream supports byte ranges. */
 export const ICLOUD_DEFAULT_PARALLEL_SEGMENTS = 3;
+export type ICloudActiveTransfer = {
+  fileName: string | null;
+  bytesReceived: number;
+  expectedSize: number;
+  bytesPerSec: number;
+};
+
+const ICLOUD_MAX_REPORTED_ACTIVE_TRANSFERS = 5;
 const ICLOUD_MAX_PARALLEL_SEGMENTS = 4;
 const ICLOUD_STRAIN_PARALLEL_COOLDOWN_MS = 5 * 60_000;
 /** Consecutive in-transfer retries without forward byte progress before handing back to resource retry. */
@@ -159,7 +167,45 @@ export class ICloudStagingService {
   private verifiedRoot?: { key: string; root: string; at: number };
   /** Streaming SHA-1/SHA-256 digests computed during sequential staging downloads, keyed by target path. */
   private readonly stagedDigests = new Map<string, PrecomputedMediaDigests>();
+  /** In-flight downloads for live byte-level progress and throughput reporting, keyed by resource ID. */
+  private readonly activeTransfers = new Map<
+    string,
+    {
+      connectionId: string;
+      fileName: string | null;
+      bytesReceived: number;
+      expectedSize: number;
+      lastSampleAt: number;
+      lastSampleBytes: number;
+      bytesPerSec: number;
+    }
+  >();
   private readonly bandwidth = new ICloudBandwidthLimiter();
+
+  /** Live byte-level progress for currently downloading files on `connectionId` (largest first, capped). */
+  activeTransfersFor(connectionId: string): ICloudActiveTransfer[] {
+    const now = Date.now();
+    const list: ICloudActiveTransfer[] = [];
+    for (const entry of this.activeTransfers.values()) {
+      if (entry.connectionId !== connectionId) {
+        continue;
+      }
+      let bytesPerSec = entry.bytesPerSec;
+      const elapsedMs = now - entry.lastSampleAt;
+      if (bytesPerSec === 0 && elapsedMs >= 100 && entry.bytesReceived > entry.lastSampleBytes) {
+        bytesPerSec = ((entry.bytesReceived - entry.lastSampleBytes) * 1000) / elapsedMs;
+      }
+      list.push({
+        fileName: entry.fileName,
+        bytesReceived: entry.bytesReceived,
+        expectedSize: entry.expectedSize,
+        bytesPerSec: Math.max(0, Math.round(bytesPerSec)),
+      });
+    }
+    return list
+      .sort((left, right) => right.expectedSize - left.expectedSize)
+      .slice(0, ICLOUD_MAX_REPORTED_ACTIVE_TRANSFERS);
+  }
   /** Segment size for ranged large-file downloads; overridable in tests. */
   segmentBytes = ICLOUD_DOWNLOAD_SEGMENT_BYTES;
   /** Parallel segment workers for large files when upstream honors Range headers; overridable in tests. */
@@ -404,6 +450,32 @@ export class ICloudStagingService {
       maxBytesPerSec !== undefined && maxBytesPerSec > 0
         ? { key: connection.id, bytesPerSec: maxBytesPerSec }
         : undefined;
+    const rawFileName = resource.source?.originalFileName;
+    const activeEntry = {
+      connectionId: connection.id,
+      fileName: typeof rawFileName === 'string' && rawFileName.trim() ? basename(rawFileName.trim()) : null,
+      bytesReceived: resumedBytes,
+      expectedSize: resource.expectedSize,
+      lastSampleAt: Date.now(),
+      lastSampleBytes: resumedBytes,
+      bytesPerSec: 0,
+    };
+    this.activeTransfers.set(resource.id, activeEntry);
+    const noteActiveBytes = (delta: number) => {
+      if (delta <= 0) {
+        return;
+      }
+      activeEntry.bytesReceived = Math.min(activeEntry.expectedSize, activeEntry.bytesReceived + delta);
+      const now = Date.now();
+      const elapsedMs = now - activeEntry.lastSampleAt;
+      if (elapsedMs >= 1000) {
+        const instant = ((activeEntry.bytesReceived - activeEntry.lastSampleBytes) * 1000) / elapsedMs;
+        activeEntry.bytesPerSec =
+          activeEntry.bytesPerSec === 0 ? instant : activeEntry.bytesPerSec * 0.7 + instant * 0.3;
+        activeEntry.lastSampleAt = now;
+        activeEntry.lastSampleBytes = activeEntry.bytesReceived;
+      }
+    };
 
     const downloadSegment = async (options: {
       start: number;
@@ -485,6 +557,7 @@ export class ICloudStagingService {
                   }
                   pos += bytesWritten;
                   offset += bytesWritten;
+                  noteActiveBytes(bytesWritten);
                   options.onAdvance(pos);
                 }
               })();
@@ -705,6 +778,7 @@ export class ICloudStagingService {
       }
       throw error;
     } finally {
+      this.activeTransfers.delete(resource.id);
       clearInterval(heartbeat);
       controller.abort();
       await checking;

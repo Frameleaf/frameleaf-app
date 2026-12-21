@@ -1,13 +1,27 @@
 import {
   AssetTypeEnum,
   AssetVisibility,
+  ColorTolerance,
   SearchFacetField,
   type SearchFacetsDto,
   type AssetResponseDto,
   type PersonResponseDto,
   type SearchFacetResponseDto,
 } from '@frameleaf/sdk';
-import { mdiCameraOutline, mdiHeartOutline, mdiImageSearchOutline, mdiMovieOpenOutline } from '@mdi/js';
+import {
+  mdiAccountBoxOutline,
+  mdiCameraOutline,
+  mdiCityVariantOutline,
+  mdiFoodForkDrink,
+  mdiHeartOutline,
+  mdiImageSearchOutline,
+  mdiMovieOpenOutline,
+  mdiPartyPopper,
+  mdiPawOutline,
+  mdiPineTree,
+  mdiWaves,
+  mdiWeatherSunset,
+} from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
 import { formatDate } from '$lib/frameleaf/date-format';
 import { MEDIA_KINDS, mediaKindSearchHref } from '$lib/frameleaf/media-kinds';
@@ -118,6 +132,8 @@ export const EXPLORE_FACETS = [
   SearchFacetField.Tags,
   // FL-1284: slow motion, panoramas, bursts … with a cover each
   SearchFacetField.MediaKinds,
+  SearchFacetField.Model,
+  SearchFacetField.Pets,
 ];
 
 /**
@@ -397,3 +413,219 @@ export const captureDayLabel = (asset: Pick<AssetResponseDto, 'localDateTime'>):
 };
 
 export const isVideoAsset = (asset: Pick<AssetResponseDto, 'type'>) => asset.type === AssetTypeEnum.Video;
+
+export interface ExploreTogetherCard {
+  id: string;
+  people: [ExplorePersonCard, ExplorePersonCard];
+  label: string;
+  href: string;
+}
+
+/** Builds clean "Together" duo chips from the top named people (skipping unnamed people). */
+export const buildExploreTogether = (people: readonly ExplorePersonCard[], limit = 4): ExploreTogetherCard[] => {
+  const named = people.filter((person) => person.label.trim().length > 0).slice(0, 4);
+  const pairs: ExploreTogetherCard[] = [];
+  for (let i = 0; i < named.length && pairs.length < limit; i++) {
+    for (let j = i + 1; j < named.length && pairs.length < limit; j++) {
+      const first = named[i];
+      const second = named[j];
+      pairs.push({
+        id: `${first.id}:${second.id}`,
+        people: [first, second],
+        label: `${first.label.trim()} & ${second.label.trim()}`,
+        href: Route.search({ filter: { personIds: { all: [first.id, second.id] } } }),
+      });
+    }
+  }
+  return pairs;
+};
+
+/** "Shot with" camera model cards from the `model` facet. */
+export const buildExploreCameras = (counts: ExploreFacetCount[], limit = 8): ExploreCoverCard[] =>
+  counts
+    .filter(({ value }) => value.trim().length > 0)
+    .slice(0, limit)
+    .map(({ value, label, count, coverAssetId }) => ({
+      id: value,
+      label: (label || value).trim(),
+      count,
+      href: Route.search({ model: value }),
+      coverAssetId: coverAssetId ?? null,
+    }));
+
+/** Pet cards from the `pets` facet, linking to the pet filter search. Unnamed pets keep an empty label so the UI renders its localized fallback instead of a UUID. */
+export const buildExplorePets = (counts: ExploreFacetCount[], limit = 8): ExploreCoverCard[] =>
+  counts
+    .filter(({ value }) => value.trim().length > 0)
+    .slice(0, limit)
+    .map(({ value, label, count, coverAssetId }) => ({
+      id: value,
+      label: (label ?? '').trim(),
+      count,
+      href: Route.search({ filter: { petIds: { any: [value] } } }),
+      coverAssetId: coverAssetId ?? null,
+    }));
+
+export interface ExploreVisualTheme {
+  id: string;
+  labelKey: Translations;
+  query: string;
+  icon: string;
+  accent: string;
+  href: string;
+}
+
+export const EXPLORE_VISUAL_THEMES: readonly ExploreVisualTheme[] = [
+  {
+    id: 'golden-hour',
+    labelKey: 'frameleaf_explore_theme_golden_hour',
+    query: 'sunset golden hour warm sunlight',
+    icon: mdiWeatherSunset,
+    accent: '#ea580c',
+    href: Route.search({ query: 'sunset golden hour warm sunlight' }),
+  },
+  {
+    id: 'nature-trails',
+    labelKey: 'frameleaf_explore_theme_nature',
+    query: 'mountains forest hiking nature landscape',
+    icon: mdiPineTree,
+    accent: '#15803d',
+    href: Route.search({ query: 'mountains forest hiking nature landscape' }),
+  },
+  {
+    id: 'water-coast',
+    labelKey: 'frameleaf_explore_theme_water',
+    query: 'beach ocean lake coast water',
+    icon: mdiWaves,
+    accent: '#0284c7',
+    href: Route.search({ query: 'beach ocean lake coast water' }),
+  },
+  {
+    id: 'food-dining',
+    labelKey: 'frameleaf_explore_theme_food',
+    query: 'food meal coffee dinner restaurant',
+    icon: mdiFoodForkDrink,
+    accent: '#b45309',
+    href: Route.search({ query: 'food meal coffee dinner restaurant' }),
+  },
+  {
+    id: 'city-lights',
+    labelKey: 'frameleaf_explore_theme_city',
+    query: 'city street architecture night lights',
+    icon: mdiCityVariantOutline,
+    accent: '#4f46e5',
+    href: Route.search({ query: 'city street architecture night lights' }),
+  },
+  {
+    id: 'celebrations',
+    labelKey: 'frameleaf_explore_theme_celebrations',
+    query: 'celebration party birthday holiday fireworks',
+    icon: mdiPartyPopper,
+    accent: '#db2777',
+    href: Route.search({ query: 'celebration party birthday holiday fireworks' }),
+  },
+  {
+    id: 'portraits',
+    labelKey: 'frameleaf_explore_theme_portraits',
+    query: 'smiling portrait closeup person',
+    icon: mdiAccountBoxOutline,
+    accent: '#7c3aed',
+    href: Route.search({ query: 'smiling portrait closeup person' }),
+  },
+  {
+    id: 'pets-wildlife',
+    labelKey: 'frameleaf_explore_theme_pets_wildlife',
+    query: 'dog cat pet bird wildlife animal',
+    icon: mdiPawOutline,
+    accent: '#0d9488',
+    href: Route.search({ query: 'dog cat pet bird wildlife animal' }),
+  },
+];
+
+export interface ExploreColorMood {
+  id: string;
+  labelKey: Translations;
+  hex: string;
+  href: string;
+}
+
+export const EXPLORE_COLORS: readonly ExploreColorMood[] = [
+  {
+    id: 'warm-sunset',
+    labelKey: 'frameleaf_explore_color_sunset',
+    hex: '#ea580c',
+    href: Route.search({ filter: { color: { hex: '#ea580c', tolerance: ColorTolerance.Broad } } }),
+  },
+  {
+    id: 'ocean-blue',
+    labelKey: 'frameleaf_explore_color_ocean',
+    hex: '#0284c7',
+    href: Route.search({ filter: { color: { hex: '#0284c7', tolerance: ColorTolerance.Broad } } }),
+  },
+  {
+    id: 'forest-green',
+    labelKey: 'frameleaf_explore_color_forest',
+    hex: '#16a34a',
+    href: Route.search({ filter: { color: { hex: '#16a34a', tolerance: ColorTolerance.Broad } } }),
+  },
+  {
+    id: 'golden-glow',
+    labelKey: 'frameleaf_explore_color_gold',
+    hex: '#eab308',
+    href: Route.search({ filter: { color: { hex: '#eab308', tolerance: ColorTolerance.Broad } } }),
+  },
+  {
+    id: 'rose-blush',
+    labelKey: 'frameleaf_explore_color_rose',
+    hex: '#ec4899',
+    href: Route.search({ filter: { color: { hex: '#ec4899', tolerance: ColorTolerance.Broad } } }),
+  },
+  {
+    id: 'cool-slate',
+    labelKey: 'frameleaf_explore_color_slate',
+    hex: '#475569',
+    href: Route.search({ filter: { color: { hex: '#475569', tolerance: ColorTolerance.Broad } } }),
+  },
+];
+
+export interface ExploreRecentDayCard {
+  day: string;
+  label: string;
+  city: string | null;
+  leadAsset: AssetResponseDto;
+  previewIds: string[];
+  count: number;
+  hasVideo: boolean;
+}
+
+/** Groups recent captures into clean day cards without exposing raw camera filenames as titles. */
+export const buildExploreRecentDays = (assets: readonly AssetResponseDto[], limit = 6): ExploreRecentDayCard[] => {
+  const byDay = new Map<string, AssetResponseDto[]>();
+  for (const asset of assets) {
+    const key = captureDay(asset) ?? `unknown:${asset.id}`;
+    const list = byDay.get(key);
+    if (list) {
+      list.push(asset);
+    } else {
+      byDay.set(key, [asset]);
+    }
+  }
+  const days: ExploreRecentDayCard[] = [];
+  for (const [key, items] of byDay) {
+    const leadAsset = items[0];
+    const city = items.find((item) => item.exifInfo?.city)?.exifInfo?.city ?? null;
+    days.push({
+      day: key,
+      label: captureDayLabel(leadAsset) ?? '',
+      city,
+      leadAsset,
+      previewIds: items.slice(0, 3).map((item) => item.id),
+      count: items.length,
+      hasVideo: items.some((item) => isVideoAsset(item)),
+    });
+    if (days.length >= limit) {
+      break;
+    }
+  }
+  return days;
+};

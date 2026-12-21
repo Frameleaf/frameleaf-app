@@ -20,6 +20,7 @@ export class LibraryViewStore {
   #local = $state<Partial<LibraryViewOptions>>({});
   #pending: Partial<LibraryViewOptions> = {};
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #inFlight: Promise<void> | undefined;
 
   #account() {
     return authManager.authenticated && !authManager.isSharedLink;
@@ -43,27 +44,44 @@ export class LibraryViewStore {
   }
 
   /**
-   * "Reset view": every option of the menu back to its default. The quick filters row is not in the
-   * menu (Your preferences and the row itself change it), so it stays as it was chosen.
+   * "Reset view": every option of the menu back to its default, including Quick filters bar and
+   * Highlights & Memories. Custom quick filter button choices stay as configured.
    */
   reset() {
-    const { quickFilters, quickFilterButtons } = this.value;
-    this.set({ ...DEFAULT_LIBRARY_VIEW, quickFilters, quickFilterButtons });
+    const { quickFilterButtons } = this.value;
+    this.set({ ...DEFAULT_LIBRARY_VIEW, quickFilterButtons });
   }
 
-  /** Save what is waiting now. */
+  /** Save what is waiting now, serializing overlapping saves so later changes always land last. */
   async save() {
     clearTimeout(this.#timer);
-    const libraryView = this.#pending;
-    this.#pending = {};
-    if (Object.keys(libraryView).length === 0) {
+    if (this.#inFlight) {
+      return this.#inFlight;
+    }
+    if (Object.keys(this.#pending).length === 0) {
       return;
     }
-    try {
-      authManager.setPreferences(await updateMyPreferences({ userPreferencesUpdateDto: { libraryView } }));
-    } catch (error) {
-      handleError(error, get(t)('frameleaf_library_view_save_failed'));
-    }
+    const run = async () => {
+      while (Object.keys(this.#pending).length > 0) {
+        const libraryView = this.#pending;
+        this.#pending = {};
+        try {
+          authManager.setPreferences(await updateMyPreferences({ userPreferencesUpdateDto: { libraryView } }));
+        } catch (error) {
+          handleError(error, get(t)('frameleaf_library_view_save_failed'));
+        }
+      }
+    };
+    const promise = run().finally(() => {
+      if (this.#inFlight === promise) {
+        this.#inFlight = undefined;
+      }
+      if (Object.keys(this.#pending).length > 0) {
+        void this.save();
+      }
+    });
+    this.#inFlight = promise;
+    return promise;
   }
 }
 

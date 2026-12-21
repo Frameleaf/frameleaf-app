@@ -93,7 +93,14 @@ describe('the Explore loader', () => {
     expect(searchFacets).toHaveBeenCalledOnce();
     expect(vi.mocked(searchFacets).mock.calls[0][0].searchFacetsDto).toMatchObject({
       visibility: AssetVisibility.Timeline,
-      facets: [SearchFacetField.People, SearchFacetField.City, SearchFacetField.Tags, SearchFacetField.MediaKinds],
+      facets: [
+        SearchFacetField.People,
+        SearchFacetField.City,
+        SearchFacetField.Tags,
+        SearchFacetField.MediaKinds,
+        SearchFacetField.Model,
+        SearchFacetField.Pets,
+      ],
       facetCovers: true,
     });
     expect(section.places).toEqual([expect.objectContaining({ label: 'Paris', count: 2, coverAssetId: 'newest' })]);

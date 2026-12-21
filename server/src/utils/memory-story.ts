@@ -364,6 +364,153 @@ export const placeLabel = (place: StoryPlace | null): string | undefined => {
   return parts.length > 0 ? parts.join(', ') : undefined;
 };
 
+/** Distinct city/region names present across a story's candidates, most frequent first (up to 4). */
+export const distinctStoryPlaces = (candidates: readonly StoryCandidate[], limit = 4): string[] => {
+  const counts = new Map<string, number>();
+  for (const candidate of candidates) {
+    const label = candidate.city?.trim() || candidate.state?.trim() || candidate.country?.trim();
+    if (!label) {
+      continue;
+    }
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...counts]
+    .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'))
+    .slice(0, limit)
+    .map(([name]) => name);
+};
+
+/* -------------------------------------------------------------------------------------------- */
+/* Holiday & seasonal story detection                                                           */
+/* -------------------------------------------------------------------------------------------- */
+
+export const MIN_HOLIDAY_ASSETS = 6;
+
+export type HolidayKind = 'christmas' | 'new_years' | 'thanksgiving' | 'halloween' | 'valentines';
+
+export type HolidayStoryGroup = EventStoryGroup & {
+  holidayKind: HolidayKind;
+  title: string;
+};
+
+/** 4th Thursday of November for US Thanksgiving in `year`. */
+const usThanksgivingDay = (year: number): DateTime => {
+  const nov1 = DateTime.utc(year, 11, 1);
+  // Luxon weekday: 1=Mon .. 4=Thu .. 7=Sun
+  const offsetToFirstThu = (4 - nov1.weekday + 7) % 7;
+  return nov1.plus({ days: offsetToFirstThu + 21 });
+};
+
+type HolidayWindow = {
+  kind: HolidayKind;
+  year: number;
+  title: string;
+  start: string;
+  end: string;
+};
+
+const holidayWindowsForYear = (year: number): HolidayWindow[] => {
+  const thanksgiving = usThanksgivingDay(year);
+  return [
+    {
+      kind: 'valentines',
+      year,
+      title: `Valentine's Day ${year}`,
+      start: `${year}-02-14`,
+      end: `${year}-02-14`,
+    },
+    {
+      kind: 'halloween',
+      year,
+      title: `Halloween ${year}`,
+      start: `${year}-10-30`,
+      end: `${year}-11-01`,
+    },
+    {
+      kind: 'thanksgiving',
+      year,
+      title: `Thanksgiving ${year}`,
+      start: thanksgiving.toFormat('yyyy-MM-dd'),
+      end: thanksgiving.plus({ days: 3 }).toFormat('yyyy-MM-dd'),
+    },
+    {
+      kind: 'christmas',
+      year,
+      title: `Christmas ${year}`,
+      start: `${year}-12-23`,
+      end: `${year}-12-26`,
+    },
+    {
+      kind: 'new_years',
+      year: year + 1,
+      title: `New Year's ${year + 1}`,
+      start: `${year}-12-31`,
+      end: `${year + 1}-01-02`,
+    },
+  ];
+};
+
+/**
+ * Finds iconic holiday moments (Christmas, New Year's, Thanksgiving, Halloween, Valentine's Day)
+ * across an owner's chronologically ordered candidates. Uses the same burst suppression and
+ * day-diversification rules as `groupEventStories`.
+ */
+export const detectHolidayStories = (candidates: StoryCandidate[]): HolidayStoryGroup[] => {
+  if (candidates.length < MIN_HOLIDAY_ASSETS) {
+    return [];
+  }
+
+  const years = new Set<number>();
+  const indexed = candidates.map((candidate) => {
+    const day = localDay(candidate.localDateTime);
+    years.add(Number(day.slice(0, 4)));
+    return { candidate, day };
+  });
+
+  // Include year - 1 so Jan 1–2 New Year's captures pair with Dec 31 of the prior year.
+  const expandedYears = new Set<number>(years);
+  for (const year of years) {
+    expandedYears.add(year - 1);
+  }
+
+  const stories: HolidayStoryGroup[] = [];
+  for (const year of [...expandedYears].sort((a, b) => a - b)) {
+    for (const window of holidayWindowsForYear(year)) {
+      const matching = indexed
+        .filter(({ day }) => day >= window.start && day <= window.end)
+        .map(({ candidate }) => candidate);
+      if (matching.length < MIN_HOLIDAY_ASSETS) {
+        continue;
+      }
+
+      const deduplicated = suppressBursts(matching);
+      if (deduplicated.length < MIN_HOLIDAY_ASSETS) {
+        continue;
+      }
+
+      const kept = diversifyByDay(deduplicated);
+      const first = deduplicated[0];
+      const last = deduplicated.at(-1)!;
+      const days = new Set(deduplicated.map(({ localDateTime }) => localDay(localDateTime)));
+
+      stories.push({
+        holidayKind: window.kind,
+        title: window.title,
+        startDate: localDay(first.localDateTime),
+        endDate: localDay(last.localDateTime),
+        startAt: first.localDateTime,
+        endAt: last.localDateTime,
+        dayCount: days.size,
+        place: dominantPlace(deduplicated),
+        assetIds: kept.map(({ id }) => id),
+        totalAssets: deduplicated.length,
+      });
+    }
+  }
+
+  return stories;
+};
+
 /* -------------------------------------------------------------------------------------------- */
 /* Pet stories (FL-58)                                                                          */
 /* -------------------------------------------------------------------------------------------- */

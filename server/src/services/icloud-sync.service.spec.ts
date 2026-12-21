@@ -1490,6 +1490,52 @@ describe(ICloudSyncService.name, () => {
       expect(repository.defer).toHaveBeenCalledWith('connection', 'owner', 'rate_limited', 45);
     });
 
+    it('skips edited-motion downloads cleanly when the bridge lacks editedLivePhotoPairing capability', async () => {
+      transport.capabilities.mockResolvedValueOnce({ editedLivePhotoPairing: false });
+      const editedMotion = {
+        ...resource,
+        id: 'edited-motion-id',
+        role: 'edited-motion',
+        resourceKey: 'resVidComplRes',
+      };
+      repository.claim.mockReset().mockResolvedValueOnce(editedMotion).mockResolvedValue(undefined);
+
+      await sut.run(operation(), 'token');
+
+      expect(staging.download).not.toHaveBeenCalled();
+      expect(repository.finish).toHaveBeenCalledWith(
+        editedMotion,
+        'unsupported',
+        'edited_live_photo_unsupported',
+        expect.any(Function),
+      );
+      expect(operations.complete).toHaveBeenCalled();
+    });
+
+    it('passes per-connection maxBandwidthMbps to staging download and surfaces activeTransfers on active runs', async () => {
+      repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, maxBandwidthMbps: 80 } });
+      repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);
+      const activeTransfers = [
+        { fileName: 'CLIP_50GB.MOV', bytesReceived: 5_000_000, expectedSize: 50_000_000_000, bytesPerSec: 10_000_000 },
+      ];
+      (staging as Record<string, unknown>).activeTransfersFor = vi.fn().mockReturnValue(activeTransfers);
+      try {
+        await sut.run(operation(), 'token');
+        expect(staging.download).toHaveBeenCalledWith(
+          expect.objectContaining({ config: expect.objectContaining({ maxBandwidthMbps: 80 }) }),
+          resource,
+          undefined,
+          10_000_000,
+        );
+        repository.list.mockResolvedValueOnce([connection]);
+        repository.latestOperation.mockResolvedValueOnce(operation());
+        const listed = await sut.list({ user: { id: 'owner' }, session: {} } as never);
+        expect(listed.connections[0].run?.activeTransfers).toEqual(activeTransfers);
+      } finally {
+        delete (staging as Record<string, unknown>).activeTransfersFor;
+      }
+    });
+
     it('steps down high concurrency on rate_limited instead of parking the whole run', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       try {

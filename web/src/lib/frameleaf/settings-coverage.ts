@@ -1949,6 +1949,12 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'folders.sidebarWeb',
   },
   {
+    pattern: 'memories.autoMovies',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/MemoriesPanel.svelte',
+    evidence: 'autoMovies: next',
+  },
+  {
     pattern: 'memories.duration',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
@@ -2214,6 +2220,12 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     kind: 'control',
     file: 'src/lib/components/frameleaf/LibraryViewMenu.svelte',
     evidence: 'groupBy',
+  },
+  {
+    pattern: 'libraryView.highlights',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/LibraryViewMenu.svelte',
+    evidence: 'highlights',
   },
   {
     pattern: 'libraryView.partnerPhotos',

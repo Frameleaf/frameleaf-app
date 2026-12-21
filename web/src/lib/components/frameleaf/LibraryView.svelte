@@ -46,8 +46,11 @@
   import LibraryWorkInspector from '$lib/components/frameleaf/LibraryWorkInspector.svelte';
   import ResultsToolbar from '$lib/components/frameleaf/ResultsToolbar.svelte';
   import QuickFilters from '$lib/components/frameleaf/QuickFilters.svelte';
+  import LibraryHighlightsRail from '$lib/components/frameleaf/LibraryHighlightsRail.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
-  import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import type { StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
+  import { makeMovieSourceKey, type MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import type { LoadedMemory } from '$lib/managers/memory-manager.svelte';
   import SelectionBar from '$lib/components/frameleaf/SelectionBar.svelte';
   import ShortcutsHelp from '$lib/components/frameleaf/ShortcutsHelp.svelte';
   import ShowMore from '$lib/components/frameleaf/ShowMore.svelte';
@@ -1450,6 +1453,18 @@
     movieOpen = true;
   };
 
+  const makeHighlightMovie = (memory: LoadedMemory, title: string, templateId: StudioTemplateId) => {
+    movieSource = {
+      kind: 'memory',
+      memoryId: memory.id,
+      name: title,
+      itemCount: memory.slimAssets.length,
+      previewIds: memory.slimAssets.slice(0, 3).map(({ id }) => id),
+      styleTemplate: templateId,
+    };
+    movieOpen = true;
+  };
+
   const leadingActions = $derived<SelectionBarLeadingAction[]>([
     {
       id: 'compare',
@@ -1580,6 +1595,54 @@
       resultCount === 0 &&
       (!libraryRoot || view.partnerPhotos),
   );
+
+  const showHighlightsRail = $derived(
+    libraryRoot &&
+      !publicView &&
+      !bare &&
+      !comparing &&
+      !selectionMode &&
+      authManager.authenticated &&
+      !authManager.isSharedLink &&
+      authManager.preferences.memories.enabled &&
+      view.highlights &&
+      gridLayout !== 'work' &&
+      appliedFilterCount === 0 &&
+      !session.query.text.trim(),
+  );
+
+  let loadedMemoryManager = $state<typeof import('$lib/managers/memory-manager.svelte').memoryManager | null>(null);
+  let highlightsLoadAttemptedFor = $state<string | null>(null);
+  $effect(() => {
+    if (!authManager.authenticated || authManager.isSharedLink || publicView) {
+      highlightsLoadAttemptedFor = null;
+      return;
+    }
+    if (!showHighlightsRail) {
+      return;
+    }
+    const accountKey = authManager.user?.id ?? 'authenticated';
+    let stale = false;
+    void import('$lib/managers/memory-manager.svelte')
+      .then(({ memoryManager }) => {
+        if (stale) {
+          return;
+        }
+        loadedMemoryManager = memoryManager;
+        if (
+          highlightsLoadAttemptedFor !== accountKey &&
+          memoryManager.memories.length === 0 &&
+          !memoryManager.loading
+        ) {
+          highlightsLoadAttemptedFor = accountKey;
+          void memoryManager.refresh().catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
   /** Selected items this view does not show (chosen elsewhere with the same session), App.jsx's "outside". */
   const selectedOutside = $derived(snapshot ? 0 : session.selection.filter((id) => !findAsset(id)).length);
 
@@ -2271,6 +2334,9 @@
                   {@render toolbar?.()}
                 </ResultsToolbar>
               </div>
+              {#if showHighlightsRail && loadedMemoryManager}
+                <LibraryHighlightsRail memories={loadedMemoryManager.memories} onMakeMovie={makeHighlightMovie} />
+              {/if}
             {/if}
           {/snippet}
         </LibraryTimeline>
@@ -2356,7 +2422,9 @@
         leading={selectionMode || publicView ? [] : leadingActions}
       />
       {#if !selectionMode && !publicView}
-        <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+        {#key makeMovieSourceKey(movieSource)}
+          <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+        {/key}
       {/if}
     {/if}
   {/if}

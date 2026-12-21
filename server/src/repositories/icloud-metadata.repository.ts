@@ -107,17 +107,17 @@ export class ICloudMetadataRepository {
       JOIN asset_job_status jobs ON jobs."assetId"=a.id AND jobs."metadataExtractedAt" IS NOT NULL
       CROSS JOIN LATERAL (SELECT md5(coalesce(string_agg(jsonb_build_object('id',s.id,'favorite',s.source->'isFavorite','hidden',s.source->'isHidden','date',s.source->'fileCreatedAt','kinds',s.source->'mediaKinds','fields',s.source->'assetFields')::text,',' ORDER BY s.id),'') || jobs."metadataExtractedAt"::text) signature
         FROM public.icloud_resource s WHERE s."auditRequestId" IS NULL AND s."ownerId"=${ownerId}::uuid AND s."assetId"=r."assetId"
-        AND coalesce((s.source->>'current')::boolean,true) AND s.role<>'motion' AND s.status IN ('committed','finalized','reused')) version
+        AND coalesce((s.source->>'current')::boolean,true) AND s.role NOT IN ('motion','edited-motion') AND s.status IN ('committed','finalized','reused')) version
       LEFT JOIN LATERAL (SELECT s.source#>'{_sync,metadata}' previous FROM public.icloud_resource s
         WHERE s."auditRequestId" IS NULL AND s."ownerId"=${ownerId}::uuid AND s."assetId"=r."assetId" AND s.source#>'{_sync,metadata}' IS NOT NULL
         ORDER BY s.source#>>'{_sync,metadata,updatedAt}' DESC,s.id LIMIT 1) baseline ON true
       WHERE r."auditRequestId" IS NULL AND r."connectionId"=${connectionId}::uuid AND r."ownerId"=${ownerId}::uuid AND a."ownerId"=${ownerId}::uuid
-        AND a."deletedAt" IS NULL AND r.role<>'motion' AND coalesce((r.source->>'current')::boolean,true)
+        AND a."deletedAt" IS NULL AND r.role NOT IN ('motion','edited-motion') AND coalesce((r.source->>'current')::boolean,true)
         AND r.status IN ('committed','finalized','reused')
         AND (baseline.previous->>'signature' IS DISTINCT FROM version.signature
           OR coalesce(baseline.previous->>'assetId',r."assetId"::text)<>a.id::text)
         AND (a.id=r."assetId" OR NOT EXISTS (SELECT 1 FROM public.icloud_resource o WHERE o."assetId"=a.id
-          AND o."ownerId"=${ownerId}::uuid AND o."auditRequestId" IS NULL AND o.role<>'motion'))
+          AND o."ownerId"=${ownerId}::uuid AND o."auditRequestId" IS NULL AND o.role NOT IN ('motion','edited-motion')))
         ${assetId ? sql`AND a.id=${assetId}::uuid` : sql``}
       ORDER BY r."assetId",r.id LIMIT 1`
       .execute(db)
@@ -166,13 +166,31 @@ export class ICloudMetadataRepository {
       const { rows: resources } = await sql<{
         source: Values & { assetFields?: unknown };
       }>`SELECT source FROM public.icloud_resource WHERE "ownerId"=${ownerId}::uuid AND "assetId"=${candidate.mappedAssetId}::uuid
-        AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true) AND role<>'motion' AND status IN ('committed','finalized','reused') ORDER BY id LIMIT 101`.execute(
+        AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true) AND role NOT IN ('motion','edited-motion') AND status IN ('committed','finalized','reused') ORDER BY id LIMIT 101`.execute(
         db,
       );
+      let lockTargets = [candidate.assetId];
       if (resources.some(({ source }) => source.isHidden === true)) {
+        // Unpaired Live Photo motions (including pairs refused by relations) must be locked alongside their
+        // hidden still so hidden iCloud motion videos never stay visible in Timeline.
+        const { rows: companionRows } = await sql<{ assetId: string }>`
+          SELECT DISTINCT a.id AS "assetId" FROM public.icloud_resource m
+          JOIN asset a ON a.id=${iCloudTargetAssetId('m')} AND a."ownerId"=${ownerId}::uuid AND a."deletedAt" IS NULL
+          WHERE m."connectionId"=${connectionId}::uuid AND m."ownerId"=${ownerId}::uuid AND m."auditRequestId" IS NULL
+            AND m.role IN ('motion','edited-motion') AND m."assetId" IS NOT NULL
+            AND coalesce((m.source->>'current')::boolean,true)
+            AND m.status IN ('committed','finalized','reused')
+            AND EXISTS (
+              SELECT 1 FROM public.icloud_resource s
+              WHERE s."connectionId"=m."connectionId" AND s."ownerId"=${ownerId}::uuid AND s."auditRequestId" IS NULL
+                AND s."assetId"=${candidate.mappedAssetId}::uuid AND s."libraryKey"=m."libraryKey"
+                AND s."sourceAssetId"=m."sourceAssetId" AND coalesce((s.source->>'current')::boolean,true)
+            )
+          ORDER BY a.id LIMIT 100`.execute(db);
+        lockTargets = [...new Set([candidate.assetId, ...companionRows.map((row) => row.assetId)])];
         // locking it locks its whole stack and live photo: their rows in id order before its own, as two hidden
         // photos of one stack can be read at once
-        await new AssetRepository(db).lockGroupRows([candidate.assetId], db);
+        await new AssetRepository(db).lockGroupRows(lockTargets, db);
       }
       const target =
         await sql<Target>`SELECT a."isFavorite",a.visibility,a."fileCreatedAt",e."timeZone",e."lockedProperties",e."mediaKinds",
@@ -278,7 +296,7 @@ export class ICloudMetadataRepository {
         ) {
           if (previous?.applied.visibility === undefined) {
             // the lock also releases every cover, featured photo and face thumbnail it was (FL-53)
-            const newlyLocked = await new AssetRepository(db).lock([candidate.assetId], AssetLockReason.Marked, null);
+            const newlyLocked = await new AssetRepository(db).lock(lockTargets, AssetLockReason.Marked, null);
             const effects = new AssetLocalEffectRepository(db);
             for (let offset = 0; offset < newlyLocked.length; offset += 100) {
               const lockedCascade = await AssetLocalEffectRepository.selectLockedAdmissions(
@@ -488,7 +506,9 @@ export class ICloudMetadataRepository {
       connectionId: string;
     }>`SELECT DISTINCT r."connectionId" FROM public.icloud_resource r
       JOIN public.icloud_connection c ON c.id=r."connectionId" WHERE r."auditRequestId" IS NULL AND r."assetId"=${assetId}::uuid AND r."ownerId"=${ownerId}::uuid
-      AND c."ownerId"=${ownerId}::uuid AND c.state='connected' AND r.role<>'motion' LIMIT 100`.execute(this.db);
+      AND c."ownerId"=${ownerId}::uuid AND c.state='connected' AND r.role NOT IN ('motion','edited-motion') LIMIT 100`.execute(
+      this.db,
+    );
     for (const { connectionId } of rows) {
       await this.reconcile(connectionId, ownerId, assetId, locked, relocated);
     }

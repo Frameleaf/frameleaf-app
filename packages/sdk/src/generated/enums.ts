@@ -3475,9 +3475,17 @@ export enum ICloudClaimState {
   Invalid = "invalid",
 }
 
+export enum ICloudTwoFactorMode {
+  Sms = "sms",
+  Voice = "voice",
+}
+
 export enum ICloudAuthAction {
   Login = "login",
   TwoFactor = "two-factor",
+  SmsOptions = "sms-options",
+  SmsRequest = "sms-request",
+  SmsVerify = "sms-verify",
   DeviceApproval = "device-approval",
   Validate = "validate",
 }
@@ -4213,6 +4221,24 @@ export enum Subject {
 
 export enum Kind8 {
   PersonRecap = "person_recap",
+}
+
+export enum ImportanceTier {
+  Hero = "hero",
+  Feature = "feature",
+  Standard = "standard",
+  Compact = "compact",
+}
+
+export enum TemplateId {
+  Postcard = "postcard",
+  CozyHoliday = "cozy-holiday",
+  SunlitSummer = "sunlit-summer",
+  Milestones = "milestones",
+  Alpine = "alpine",
+  Everyday = "everyday",
+  Documentary = "documentary",
+  InMemoriam = "in-memoriam",
 }
 
 /** What a memories show-less rule names */
@@ -6050,6 +6076,18 @@ export enum StudioMovieMusicKind {
   Song = "song",
 }
 
+/** Editorial movie style template controlling pacing, title typography, transition, and soundtrack recipe */
+export enum StudioMovieStyleTemplate {
+  Postcard = "postcard",
+  CozyHoliday = "cozy-holiday",
+  SunlitSummer = "sunlit-summer",
+  Milestones = "milestones",
+  Alpine = "alpine",
+  Everyday = "everyday",
+  Documentary = "documentary",
+  InMemoriam = "in-memoriam",
+}
+
 /** `through-the-years`: one photo of a person for each year of their life, faces lined up */
 export enum StudioMovieTemplate {
   ThroughTheYears = "through-the-years",
@@ -6059,6 +6097,13 @@ export enum StudioMovieTemplate {
 export enum StudioMovieSongKind {
   Audio = "audio",
   Video = "video",
+}
+
+/** Where the soundtrack came from: MusicGen worker, built-in fallback soundtrack, or a library song */
+export enum StudioMovieMusicSource {
+  Musicgen = "musicgen",
+  Builtin = "builtin",
+  Song = "song",
 }
 
 /** What the job is doing: choosing moments, making or reading the music, cutting, adding the title */

@@ -268,6 +268,8 @@ export const OPEN_RESOURCE_STATUSES = ['pending', 'retry', 'staging', 'validated
 
 @Injectable()
 export class ICloudSyncRepository {
+  private readonly editedLivePhotoPairingByConnection = new Map<string, boolean>();
+
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
@@ -1932,6 +1934,9 @@ export class ICloudSyncRepository {
       );
     }, transaction);
   }
+  setBridgeEditedLivePhotoPairing(connectionId: string, supported: boolean): void {
+    this.editedLivePhotoPairingByConnection.set(connectionId, supported);
+  }
   /** Keyset join: masters and logical assets may have arrived on different pages. */
   async materialize(
     connection: ICloudConnection,
@@ -2064,6 +2069,9 @@ export class ICloudSyncRepository {
       for (const resource of normalized) {
         // A hidden iCloud photo always comes in, and arrives Locked (owner 2026-11-22).
         if (!connection.config.includeEdits && resource.role.startsWith('edited-')) {
+          continue;
+        }
+        if (this.editedLivePhotoPairingByConnection.get(connection.id) === false && resource.role === 'edited-motion') {
           continue;
         }
         // the same item twice in one batch: the later copy wins, as it did when each was written in turn

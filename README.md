@@ -200,16 +200,16 @@ A real video editor inside your photo library. [Make a movie](https://frameleaf.
 
 <table>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/studio/edit-timeline-clip-selected.webp" alt="Studio timeline editing"><br><sub><b>Timeline editing</b> — titles, video, camera audio and music on their own tracks</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/studio/color-wheels-adjust.webp" alt="Studio colour wheels"><br><sub><b>Colour grading</b> — wheels, curves, LUTs and scopes</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/studio/edit-timeline-clip-selected.webp?v=2026-12-21-4" alt="Studio timeline editing"><br><sub><b>Timeline editing</b> — titles, video, camera audio and music on their own tracks</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/studio/color-wheels-adjust.webp?v=2026-12-21-4" alt="Studio colour wheels"><br><sub><b>Colour grading</b> — wheels, curves, LUTs and scopes</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/studio/edit-by-transcript.webp" alt="Editing by transcript in Studio"><br><sub><b>Edit by transcript</b> — delete the words, Studio cuts the film</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/studio/cut-out.webp" alt="Cutting out the subject in Studio"><br><sub><b>Cut out the subject</b> — blur, remove or replace the background</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/studio/edit-by-transcript.webp?v=2026-12-21-4" alt="Editing by transcript in Studio"><br><sub><b>Edit by transcript</b> — delete the words, Studio cuts the film</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/studio/cut-out.webp?v=2026-12-21-4" alt="Cutting out the subject in Studio"><br><sub><b>Cut out the subject</b> — blur, remove or replace the background</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/studio/caption-styles.webp" alt="Studio caption styles"><br><sub><b>Captions</b> — every word lights up as it's said</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/studio/restore-faithful-compare.webp" alt="Studio restoration"><br><sub><b>Restoration</b> — give old footage another look</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/studio/caption-styles.webp?v=2026-12-21-4" alt="Studio caption styles"><br><sub><b>Captions</b> — every word lights up as it's said</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/studio/restore-faithful-compare.webp?v=2026-12-21-4" alt="Studio restoration"><br><sub><b>Restoration</b> — give old footage another look</sub></td>
   </tr>
 </table>
 
@@ -234,8 +234,8 @@ For photography studios: take bookings from your website, send contracts that cl
 
 <table>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/pro/projects.webp" alt="Client projects overview"><br><sub><b>Projects</b> — every shoot and its next step</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/pro/client.webp" alt="A password-protected client gallery"><br><sub><b>Proofing</b> — favourites and notes from your client</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/pro/projects.webp?v=2026-12-21-4" alt="Client projects overview"><br><sub><b>Projects</b> — every shoot and its next step</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/pro/client.webp?v=2026-12-21-4" alt="A password-protected client gallery"><br><sub><b>Proofing</b> — favourites and notes from your client</sub></td>
   </tr>
 </table>
 
@@ -348,8 +348,8 @@ Frameleaf reads the fold and lays your library out around it: open it like a boo
 
 <table>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/duo/library-apple.webp" alt="Library beside a photo on the open iPhone Duo"><br><sub><b>Library</b> — grid and photo side by side</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/duo/editor-apple.webp" alt="Editor on iPhone Duo"><br><sub><b>Editor</b> — photo above the fold, controls below</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/duo/library-apple.webp?v=2026-12-21-4" alt="Library beside a photo on the open iPhone Duo"><br><sub><b>Library</b> — grid and photo side by side</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/duo/editor-apple.webp?v=2026-12-21-4" alt="Editor on iPhone Duo"><br><sub><b>Editor</b> — photo above the fold, controls below</sub></td>
   </tr>
 </table>
 
