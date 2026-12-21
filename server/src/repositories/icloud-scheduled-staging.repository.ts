@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, realpath, rmdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { MediaIntegrityIdentity } from 'src/services/media-integrity.service.js';
+import { ICLOUD_DEFAULT_MAX_STAGING_BYTES } from 'src/dtos/icloud-sync.dto.js';
 import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js';
 import {
   GuardedScheduledAudit,
@@ -533,7 +534,7 @@ export class ICloudScheduledStagingRepository {
         coalesce(bool_or("reservedBytes"<0),false) AS invalid
         FROM public.icloud_resource WHERE status NOT IN ('finalized','removed')`.execute(db)
       ).rows[0];
-      const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+      const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || ICLOUD_DEFAULT_MAX_STAGING_BYTES);
       if (
         !budget ||
         budget.invalid ||
@@ -928,7 +929,7 @@ export class ICloudScheduledStagingRepository {
       coalesce(sum("reservedBytes") FILTER (WHERE "connectionId"=${resource.connectionId}::uuid),0)::float8 AS connection
       FROM public.icloud_resource WHERE status NOT IN ('finalized','removed')`.execute(db)
     ).rows[0];
-    const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+    const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || ICLOUD_DEFAULT_MAX_STAGING_BYTES);
     if (
       !budget ||
       [limit, budget.global, budget.connection, guarded.connection.config.stagingBytes, resource.reservedBytes].some(

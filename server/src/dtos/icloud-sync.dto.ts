@@ -4,6 +4,8 @@ import { MediaOperationStatusSchema } from 'src/enum.js';
 
 /** FL-1724: downloads at once, per connection and (by default) across the server; most servers keep up. */
 export const ICLOUD_MAX_CONCURRENCY = 100;
+/** Default server-wide staging budget cap (`FRAMELEAF_ICLOUD_MAX_STAGING_BYTES`), sized for 50 GB+ video originals. */
+export const ICLOUD_DEFAULT_MAX_STAGING_BYTES = 200 * 1024 ** 3;
 
 export const ICloudConfigSchema = z
   .object({

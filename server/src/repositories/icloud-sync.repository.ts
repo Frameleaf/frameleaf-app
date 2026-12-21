@@ -3,7 +3,11 @@ import { Kysely, RawBuilder, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import type { MediaOperation } from 'src/repositories/media-operation.repository.js';
-import { ICLOUD_MAX_CONCURRENCY, type ICloudConfig } from 'src/dtos/icloud-sync.dto.js';
+import {
+  ICLOUD_DEFAULT_MAX_STAGING_BYTES,
+  ICLOUD_MAX_CONCURRENCY,
+  type ICloudConfig,
+} from 'src/dtos/icloud-sync.dto.js';
 import {
   AssetStatus,
   MediaOperationDestination,
@@ -32,6 +36,11 @@ import {
 import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { icloudMediaKinds } from 'src/utils/media-kinds.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
+
+/** Resources at or above this size are treated as large transfers and capped to avoid bandwidth contention. */
+export const ICLOUD_LARGE_FILE_BYTES = 1024 ** 3;
+/** Maximum simultaneous large (1 GiB+) downloads per connection; smaller items still fill remaining slots. */
+export const ICLOUD_LARGE_FILE_CONCURRENCY = 2;
 
 export type ICloudLibrary = {
   area: 'private' | 'shared';
@@ -1069,7 +1078,9 @@ export class ICloudSyncRepository {
       }
 
       const maxConcurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
-      const maxStagingBytes = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+      const maxStagingBytes = Number(
+        process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || ICLOUD_DEFAULT_MAX_STAGING_BYTES,
+      );
       // Match service configuration validation: malformed administrator limits deny
       // new admission. Already committed cleanup above must remain recoverable.
       if (
@@ -1085,6 +1096,7 @@ export class ICloudSyncRepository {
       const usage = await sql<{
         bytes: number;
         active: number;
+        activeLarge: number;
         retained: number;
         globalBytes: number;
         globalActive: number;
@@ -1092,6 +1104,7 @@ export class ICloudSyncRepository {
       }>`SELECT
         coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid),0)::float8 AS bytes,
         count(*) FILTER(WHERE "connectionId"=${connectionId}::uuid AND "leaseExpiresAt">now())::int AS active,
+        count(*) FILTER(WHERE "connectionId"=${connectionId}::uuid AND "leaseExpiresAt">now() AND "expectedSize">=${ICLOUD_LARGE_FILE_BYTES})::int AS "activeLarge",
         coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid AND NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained,
         coalesce(sum("reservedBytes"),0)::float8 AS "globalBytes",
         count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS "globalActive",
@@ -1100,7 +1113,12 @@ export class ICloudSyncRepository {
         AND ("reservedBytes">0 OR "leaseExpiresAt" IS NOT NULL)`
         .execute(db)
         .then(({ rows }) => rows[0]);
-      const used = { bytes: usage.bytes, active: usage.active, retained: usage.retained };
+      const used = {
+        bytes: usage.bytes,
+        active: usage.active,
+        activeLarge: usage.activeLarge,
+        retained: usage.retained,
+      };
       const global = { bytes: usage.globalBytes, active: usage.globalActive, retained: usage.globalRetained };
       const slots = Math.min(remaining, connection.config.concurrency - used.active, maxConcurrency - global.active);
       if (slots <= 0) {
@@ -1169,6 +1187,12 @@ export class ICloudSyncRepository {
           tooLargeIds.push(candidate.id);
           continue;
         }
+        const isLarge = candidate.expectedSize >= ICLOUD_LARGE_FILE_BYTES;
+        if (isLarge && used.activeLarge >= ICLOUD_LARGE_FILE_CONCURRENCY) {
+          // Keep at most two 1 GiB+ transfers running at once per connection so huge videos get full link speed
+          // while smaller items behind them continue using the remaining concurrency slots.
+          continue;
+        }
         const additional = Math.max(0, candidate.expectedSize - Number(candidate.reservedBytes));
         const localBlocked = additional > 0 && used.bytes + additional > maximumBytes;
         const globalBlocked = additional > 0 && global.bytes + additional > maxStagingBytes;
@@ -1181,12 +1205,28 @@ export class ICloudSyncRepository {
             }
             break;
           }
-          if (additional > maximumBytes) {
+          if (additional > maxStagingBytes) {
             tooLargeIds.push(candidate.id);
             continue;
           }
-          // Skip head-of-line oversized items that don't fit right now so smaller items can use free slots.
-          continue;
+          // A single large video (e.g. 30–50 GB) exceeding the connection's staging budget but within the
+          // server-wide cap runs solo once this connection's staging queue is idle instead of failing outright.
+          const soloOversized =
+            localBlocked && !globalBlocked && additional > maximumBytes && used.bytes === 0 && toLease.length === 0;
+          if (!soloOversized) {
+            // Skip head-of-line oversized items that don't fit right now so smaller items can use free slots.
+            continue;
+          }
+          knownFingerprints?.add(candidate.fingerprint);
+          toLease.push({ id: candidate.id, leaseToken: randomUUID() });
+          used.bytes += additional;
+          global.bytes += additional;
+          used.active += 1;
+          global.active += 1;
+          if (isLarge) {
+            used.activeLarge += 1;
+          }
+          break;
         }
         knownFingerprints?.add(candidate.fingerprint);
         toLease.push({ id: candidate.id, leaseToken: randomUUID() });
@@ -1194,6 +1234,9 @@ export class ICloudSyncRepository {
         global.bytes += additional;
         used.active += 1;
         global.active += 1;
+        if (isLarge) {
+          used.activeLarge += 1;
+        }
       }
 
       if (editLimitIds.length > 0) {

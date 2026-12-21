@@ -5,6 +5,7 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { IEntityJob } from 'src/types.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import {
+  ICLOUD_DEFAULT_MAX_STAGING_BYTES,
   ICLOUD_MAX_CONCURRENCY,
   ICloudAuthDto,
   ICloudConnectionCreateDto,
@@ -451,7 +452,7 @@ export class ICloudSyncService {
   }
 
   private checkLimits(config: ICloudConnection['config']) {
-    const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+    const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || ICLOUD_DEFAULT_MAX_STAGING_BYTES);
     const concurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
     if (
       !Number.isSafeInteger(limit) ||

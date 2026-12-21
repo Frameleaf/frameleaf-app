@@ -42,8 +42,10 @@ const (
 	// Authentication actions of every kind, across every account, per window: the process-wide ceiling.
 	authGlobalLimit = 300
 	authWindow      = time.Minute
-	// Upstream reconnections one download may make before it is abandoned.
+	// Consecutive upstream reconnections without forward progress before a download is abandoned.
 	downloadReopenLimit = 4
+	// Total upstream reconnections one download request may make, even while making progress.
+	downloadTotalReopenLimit = 64
 )
 
 // A download is abandoned when no byte has moved in either direction for this long; there is no
@@ -1174,6 +1176,83 @@ func resourceFingerprint(value map[string]json.RawMessage) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// lookupResource fetches the current signed download URL, canonical fingerprint and size for a single
+// resource record. Called at download start and again on mid-stream reopen if a signed URL expires.
+func (b *bridge) lookupResource(ctx context.Context, e *envelope, q *request, touch func()) (target, fp string, size int64, err error) {
+	var out struct {
+		Records []struct {
+			RecordName      string                     `json:"recordName"`
+			Fields          map[string]json.RawMessage `json:"fields"`
+			ServerErrorCode string                     `json:"serverErrorCode"`
+		} `json:"records"`
+	}
+	lookup := map[string]any{"zoneID": q.Library.ZoneID, "records": []any{map[string]string{"recordName": q.RecordID}}}
+	if err = b.cloud(ctx, e, q.Library.Area, "records/lookup", lookup, &out); err != nil {
+		var f fault
+		if errors.As(err, &f) && f.code == "upstream_error" && f.why == "" {
+			f.why = "lookup"
+			return "", "", 0, f
+		}
+		return "", "", 0, err
+	}
+	// The lookup answered, so the idle allowance starts again for the transfer itself.
+	touch()
+	if len(out.Records) != 1 || out.Records[0].RecordName != q.RecordID {
+		return "", "", 0, because("lookup_shape")
+	}
+	// A record's own error is exact protocol data, like a zone's: throttling backs the account off, a
+	// record that is gone is this item's answer, anything else stays an upstream failure.
+	switch code := out.Records[0].ServerErrorCode; code {
+	case "":
+	case "NOT_FOUND":
+		return "", "", 0, unavailable("record_not_found")
+	default:
+		if err := (cloudFailure{ServerErrorCode: code}).err(); err != nil {
+			var f fault
+			if errors.As(err, &f) && f.code == "upstream_error" {
+				return "", "", 0, because("record_error")
+			}
+			return "", "", 0, err
+		}
+	}
+	var field struct {
+		Value map[string]json.RawMessage `json:"value"`
+	}
+	if json.Unmarshal(out.Records[0].Fields[q.ResourceKey], &field) != nil || len(field.Value) == 0 {
+		return "", "", 0, unavailable("resource_field_missing")
+	}
+	value := field.Value
+	if json.Unmarshal(value["downloadURL"], &target) != nil || target == "" {
+		return "", "", 0, unavailable("download_url_missing")
+	}
+	if validateURL(target) != nil {
+		return "", "", 0, because("download_url_refused")
+	}
+	fp = resourceFingerprint(value)
+	if q.ExpectedFingerprint != "" && q.ExpectedFingerprint != fp {
+		return "", "", 0, fault{status: 409, code: "resource_changed"}
+	}
+	if json.Unmarshal(value["size"], &size) != nil || size < 0 {
+		return "", "", 0, because("size_invalid")
+	}
+	return target, fp, size, nil
+}
+
+// shouldRefreshDownloadURL reports upstream reopen statuses that indicate Apple's signed CDN URL
+// has expired or been revoked, so a fresh records/lookup can replace it mid-stream.
+func shouldRefreshDownloadURL(err error) bool {
+	var f fault
+	if !errors.As(err, &f) {
+		return false
+	}
+	switch f.why {
+	case "open_status_401", "open_status_403", "open_status_404", "open_status_410":
+		return true
+	default:
+		return false
+	}
+}
+
 func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) error {
 	if !validLibrary(q.Library) || q.RecordID == "" || len(q.RecordID) > 512 {
 		return bad()
@@ -1190,13 +1269,6 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 	if e.State != "connected" {
 		return fault{status: 409, code: "reauthentication_required"}
 	}
-	var out struct {
-		Records []struct {
-			RecordName      string                     `json:"recordName"`
-			Fields          map[string]json.RawMessage `json:"fields"`
-			ServerErrorCode string                     `json:"serverErrorCode"`
-		} `json:"records"`
-	}
 	// Bounded by progress rather than a wall clock: the timer is reset by every byte read from Apple
 	// or written to the caller, and cancels the transfer when nothing moves for downloadIdleTimeout.
 	ctx, cancel := context.WithCancel(r.Context())
@@ -1204,56 +1276,9 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 	idle := time.AfterFunc(downloadIdleTimeout, cancel)
 	defer idle.Stop()
 	touch := func() { idle.Reset(downloadIdleTimeout) }
-	lookup := map[string]any{"zoneID": q.Library.ZoneID, "records": []any{map[string]string{"recordName": q.RecordID}}}
-	if err = b.cloud(ctx, e, q.Library.Area, "records/lookup", lookup, &out); err != nil {
-		var f fault
-		if errors.As(err, &f) && f.code == "upstream_error" && f.why == "" {
-			f.why = "lookup"
-			return f
-		}
+	target, fp, size, err := b.lookupResource(ctx, e, q, touch)
+	if err != nil {
 		return err
-	}
-	// The lookup answered, so the idle allowance starts again for the transfer itself.
-	touch()
-	if len(out.Records) != 1 || out.Records[0].RecordName != q.RecordID {
-		return because("lookup_shape")
-	}
-	// A record's own error is exact protocol data, like a zone's: throttling backs the account off, a
-	// record that is gone is this item's answer, anything else stays an upstream failure.
-	switch code := out.Records[0].ServerErrorCode; code {
-	case "":
-	case "NOT_FOUND":
-		return unavailable("record_not_found")
-	default:
-		if err := (cloudFailure{ServerErrorCode: code}).err(); err != nil {
-			var f fault
-			if errors.As(err, &f) && f.code == "upstream_error" {
-				return because("record_error")
-			}
-			return err
-		}
-	}
-	var field struct {
-		Value map[string]json.RawMessage `json:"value"`
-	}
-	if json.Unmarshal(out.Records[0].Fields[q.ResourceKey], &field) != nil || len(field.Value) == 0 {
-		return unavailable("resource_field_missing")
-	}
-	value := field.Value
-	var target string
-	if json.Unmarshal(value["downloadURL"], &target) != nil || target == "" {
-		return unavailable("download_url_missing")
-	}
-	if validateURL(target) != nil {
-		return because("download_url_refused")
-	}
-	fp := resourceFingerprint(value)
-	if q.ExpectedFingerprint != "" && q.ExpectedFingerprint != fp {
-		return fault{status: 409, code: "resource_changed"}
-	}
-	var size int64
-	if json.Unmarshal(value["size"], &size) != nil || size < 0 {
-		return because("size_invalid")
 	}
 	start, end, partial, err := parseRange(r.Header.Get("Range"), size)
 	if err != nil {
@@ -1270,20 +1295,25 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}
-	body, typ, err := b.openResource(ctx, target, start, end, size, touch)
+	body, typ, honoredRange, err := b.openResource(ctx, target, start, end, size, touch)
 	// Nothing has been sent yet, so a first open that failed for a passing reason is simply tried once more.
 	var opened fault
 	if errors.As(err, &opened) && opened.code == "upstream_error" && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 		case <-time.After(openRetryDelay):
-			body, typ, err = b.openResource(ctx, target, start, end, size, touch)
+			body, typ, honoredRange, err = b.openResource(ctx, target, start, end, size, touch)
 		}
 	}
 	if err != nil {
 		return err
 	}
 	defer func() { body.Close() }()
+	if honoredRange {
+		w.Header().Set("X-ICloud-Upstream-Ranges", "bytes")
+	} else if partial {
+		w.Header().Set("X-ICloud-Upstream-Ranges", "none")
+	}
 	w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 	w.Header().Set("Content-Type", typ)
 	status := http.StatusOK
@@ -1294,17 +1324,22 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 	sink := &progressWriter{w: w, control: http.NewResponseController(w), touch: touch}
 	w.WriteHeader(status)
 	offset := start
-	for reopens := 0; ; {
+	for stalledReopens, totalReopens := 0, 0; ; {
 		n, copyErr := io.CopyN(sink, touchReader{body, touch}, end-offset+1)
 		offset += n
 		if copyErr == nil {
 			return nil
 		}
 		body.Close()
+		if n > 0 {
+			stalledReopens = 0
+		} else {
+			stalledReopens++
+		}
 		// The bytes written so far are correct; the caller sees an aborted stream and resumes with a
 		// Range, or restarts. A client that stopped reading, a stalled transfer or a used-up reopen
 		// budget ends it here.
-		if sink.err != nil || ctx.Err() != nil || reopens >= downloadReopenLimit {
+		if sink.err != nil || ctx.Err() != nil || stalledReopens >= downloadReopenLimit || totalReopens >= downloadTotalReopenLimit {
 			why := "reopen_limit"
 			if sink.err != nil {
 				why = "caller_stopped_reading"
@@ -1316,10 +1351,23 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 			diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: why})
 			panic(http.ErrAbortHandler)
 		}
-		reopens++
+		totalReopens++
 		// `body` keeps the closed previous body until the reopen succeeds: the deferred Close must
 		// never run on a nil interface, which would turn the abort into a logged runtime panic.
-		reopened, _, openErr := b.openResource(ctx, target, offset, end, size, touch)
+		reopened, _, _, openErr := b.openResource(ctx, target, offset, end, size, touch)
+		if openErr != nil && shouldRefreshDownloadURL(openErr) && ctx.Err() == nil {
+			freshTarget, freshFP, freshSize, lookupErr := b.lookupResource(ctx, e, q, touch)
+			if lookupErr != nil {
+				diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_lookup_failed"})
+				panic(http.ErrAbortHandler)
+			}
+			if freshFP != fp || freshSize != size {
+				diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_resource_changed"})
+				panic(http.ErrAbortHandler)
+			}
+			target = freshTarget
+			reopened, _, _, openErr = b.openResource(ctx, target, offset, end, size, touch)
+		}
 		if openErr != nil {
 			diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_failed"})
 			panic(http.ErrAbortHandler)
@@ -1364,10 +1412,10 @@ func parseRange(header string, size int64) (start, end int64, partial bool, err 
 // ranges; a server that ignores the Range header is read from its start and the bytes before
 // `offset` are discarded, so a resume still continues where the previous transfer stopped. `touch`
 // reports every discarded byte as progress, so the idle timer does not expire while skipping.
-func (b *bridge) openResource(ctx context.Context, target string, offset, end, size int64, touch func()) (io.ReadCloser, string, error) {
+func (b *bridge) openResource(ctx context.Context, target string, offset, end, size int64, touch func()) (io.ReadCloser, string, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, "", upstream()
+		return nil, "", false, upstream()
 	}
 	ranged := offset > 0 || end < size-1
 	if ranged {
@@ -1376,7 +1424,7 @@ func (b *bridge) openResource(ctx context.Context, target string, offset, end, s
 	// Signed resource URLs are self-authorizing. Never forward Apple session cookies.
 	resp, err := b.http.Do(req)
 	if err != nil {
-		return nil, "", because("open_transport")
+		return nil, "", false, because("open_transport")
 	}
 	typ := resp.Header.Get("Content-Type")
 	if typ == "" {
@@ -1388,27 +1436,28 @@ func (b *bridge) openResource(ctx context.Context, target string, offset, end, s
 		var from, to, total int64
 		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &from, &to, &total); err != nil || from != offset || to != end || total != size || (resp.ContentLength >= 0 && resp.ContentLength != want) {
 			resp.Body.Close()
-			return nil, "", because("open_range_mismatch")
+			return nil, "", false, because("open_range_mismatch")
 		}
-		return resp.Body, typ, nil
+		return resp.Body, typ, true, nil
 	case resp.StatusCode == http.StatusOK:
 		if resp.ContentLength >= 0 && resp.ContentLength != size {
 			resp.Body.Close()
-			return nil, "", because("open_length_mismatch")
+			return nil, "", false, because("open_length_mismatch")
 		}
 		if offset > 0 {
 			if _, err := io.CopyN(io.Discard, touchReader{resp.Body, touch}, offset); err != nil {
 				resp.Body.Close()
-				return nil, "", upstream()
+				return nil, "", false, upstream()
 			}
 		}
-		return limitedBody{io.LimitReader(resp.Body, want), resp.Body}, typ, nil
+		honoredRange := !ranged && strings.EqualFold(strings.TrimSpace(resp.Header.Get("Accept-Ranges")), "bytes")
+		return limitedBody{io.LimitReader(resp.Body, want), resp.Body}, typ, honoredRange, nil
 	case resp.StatusCode == http.StatusTooManyRequests:
 		resp.Body.Close()
-		return nil, "", fault{status: 429, code: "rate_limited", why: "open_status_429"}
+		return nil, "", false, fault{status: 429, code: "rate_limited", why: "open_status_429"}
 	default:
 		resp.Body.Close()
-		return nil, "", because("open_status_" + strconv.Itoa(resp.StatusCode))
+		return nil, "", false, because("open_status_" + strconv.Itoa(resp.StatusCode))
 	}
 }
 

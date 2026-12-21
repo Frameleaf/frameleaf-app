@@ -1,15 +1,87 @@
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, link, lstat, mkdir, open, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { Transform } from 'node:stream';
+import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { ICloudConnection, ICloudResource, ICloudSyncRepository } from 'src/repositories/icloud-sync.repository.js';
-import { ICloudTransportRepository, bundledICloudDirectory } from 'src/repositories/icloud-transport.repository.js';
+import {
+  type ICloudDownloadRange,
+  ICloudTransportError,
+  ICloudTransportRepository,
+  bundledICloudDirectory,
+} from 'src/repositories/icloud-transport.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { getDiskUsageBigInt } from 'src/utils/disk-usage.js';
 import { isWithinDirectory } from 'src/utils/icloud-sync.js';
+
+/**
+ * Large files (e.g. 10–50 GB videos) are fetched in bounded Range segments so every bridge request
+ * completes well inside CDN/proxy/URL-expiry windows with a fresh signed Apple URL. Files at or below
+ * this threshold stay a single request unless resuming an interrupted transfer.
+ */
+export const ICLOUD_DOWNLOAD_SEGMENT_BYTES = 256 * 1024 * 1024;
+/** Consecutive in-transfer retries without forward byte progress before handing back to resource retry. */
+const ICLOUD_RESUME_STALLED_RETRIES = 3;
+const ICLOUD_RESUME_BACKOFF_MS = 1000;
+
+const RESUMABLE_NODE_CODES = new Set([
+  'ECONNRESET',
+  'ECONNABORTED',
+  'EPIPE',
+  'ETIMEDOUT',
+  'ERR_STREAM_PREMATURE_CLOSE',
+  'ERR_SOCKET_CLOSED',
+  'HPE_INVALID_EOF_STATE',
+]);
+
+const NON_PRESERVABLE_OWN_ERRORS = new Set([
+  'source_identity_changed',
+  'source_size_mismatch',
+  'staging_disk_full',
+  'staging_symlink',
+  'staging_permissions_invalid',
+  'staging_path_invalid',
+  'audit_authority_changed',
+]);
+
+const NON_PRESERVABLE_TRANSPORT_CODES = new Set([
+  'resource_changed',
+  'resource_unavailable',
+  'range_not_satisfiable',
+  'invalid_request',
+]);
+
+const isResumableStreamError = (error: unknown): boolean => {
+  if (error instanceof ICloudTransportError) {
+    return error.code === 'icloud_transport_timeout' || error.code === 'icloud_transport_failed';
+  }
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  if (code && RESUMABLE_NODE_CODES.has(code)) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message.toLowerCase() : '';
+  return message === 'aborted' || message.includes('premature close') || message.includes('socket hang up');
+};
+
+const isPreservablePartialError = (error: unknown): boolean => {
+  if (error instanceof ICloudTransportError) {
+    return !NON_PRESERVABLE_TRANSPORT_CODES.has(error.code);
+  }
+  return !(error instanceof Error && NON_PRESERVABLE_OWN_ERRORS.has(error.message));
+};
+
+const isPartialFileName = (name: string) =>
+  /^[\da-f-]{36}\.partial$/.test(name) || /^resume-[\da-f]{32}\.partial$/.test(name);
+
+const resumablePartialName = (resource: Pick<ICloudResource, 'fingerprint' | 'expectedSize'>) =>
+  `resume-${createHash('sha256').update(`${resource.fingerprint}\0${resource.expectedSize}`).digest('hex').slice(0, 32)}.partial`;
 
 /**
  * The server only needs to be able to write in a staging folder (owner decision, FL-1888). Its mode and owner are
@@ -32,6 +104,10 @@ export class ICloudStagingService {
   private space?: { at: number; available: Promise<bigint>; taken: bigint };
   /** Short-lived cache of the validated staging root so high-concurrency downloads/cleanups don't re-query libraries per file. */
   private verifiedRoot?: { key: string; root: string; at: number };
+  /** Segment size for ranged large-file downloads; overridable in tests. */
+  segmentBytes = ICLOUD_DOWNLOAD_SEGMENT_BYTES;
+  /** Base backoff delay between zero-progress in-transfer resume attempts; overridable in tests. */
+  resumeBackoffMs = ICLOUD_RESUME_BACKOFF_MS;
 
   /**
    * Whether `bytes` more fit on the staging disk above the watermark. Reading the disk starts a process, so it
@@ -142,10 +218,35 @@ export class ICloudStagingService {
     ) {
       return target;
     }
-    if (!(await this.fits(directory, resource.expectedSize))) {
+    const partialName = resource.auditRequestId ? `${resource.leaseToken}.partial` : resumablePartialName(resource);
+    const temporary = join(directory, partialName);
+    let resumedBytes = 0;
+    if (!resource.auditRequestId) {
+      const existing = await lstat(temporary).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') {
+          return;
+        }
+        throw error;
+      });
+      if (existing) {
+        if (existing.isSymbolicLink() || !existing.isFile()) {
+          throw new Error('staging_symlink');
+        }
+        if (existing.size > 0 && existing.size < resource.expectedSize) {
+          resumedBytes = existing.size;
+        } else {
+          await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') {
+              throw error;
+            }
+          });
+        }
+      }
+    }
+    const remainingToFit = Math.max(0, resource.expectedSize - resumedBytes);
+    if (!(await this.fits(directory, remainingToFit))) {
       throw new Error('staging_disk_full');
     }
-    const temporary = join(directory, `${resource.leaseToken}.partial`);
     if (!(await this.repository.progress(resource, { status: 'staging', stagingPath: target }))) {
       throw new Error('lease_changed');
     }
@@ -155,7 +256,7 @@ export class ICloudStagingService {
       throw new Error('staging_requires_cleanup');
     }
     for (const name of abandoned) {
-      if (/^[\da-f-]{36}\.partial$/.test(name) && name !== `${resource.leaseToken}.partial`) {
+      if (isPartialFileName(name) && name !== partialName) {
         await unlink(join(directory, name)).catch((error) => {
           if (error.code !== 'ENOENT') {
             throw error;
@@ -163,11 +264,21 @@ export class ICloudStagingService {
         });
       }
     }
-    const file = await open(
-      temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    );
+    const file =
+      resumedBytes > 0
+        ? await open(temporary, constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+        : await open(
+            temporary,
+            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+            0o600,
+          );
+    if (resumedBytes > 0) {
+      const verified = await file.stat();
+      if (!verified.isFile() || verified.size !== resumedBytes) {
+        await file.close();
+        throw new Error('staging_symlink');
+      }
+    }
     const controller = new AbortController();
     let checking: Promise<void> | undefined;
     const heartbeat = setInterval(() => {
@@ -195,47 +306,114 @@ export class ICloudStagingService {
           checking = undefined;
         });
     }, 60_000);
-    let received = 0;
+    let received = resumedBytes;
     let staged = false;
+    let keepPartial = false;
+    let segmented = resource.expectedSize > this.segmentBytes;
+    let stalledRetries = 0;
     try {
-      const response = await this.repository.useSession(connection.id, connection.ownerId, async (current) => {
-        if (current.state !== 'connected') {
-          throw new Error('connection_paused');
+      while (received < resource.expectedSize) {
+        if (controller.signal.aborted) {
+          throw new ICloudTransportError('icloud_cancelled');
         }
-        const session = await this.transport.decodeSession(current.id, current.encryptedSession);
-        const response = await this.transport.download(
-          {
-            session,
-            library: resource.library,
-            recordId: resource.recordId,
-            resourceKey: resource.resourceKey,
-            expectedFingerprint: resource.fingerprint,
-          },
-          controller.signal,
-        );
-        // Most downloads hand the session back as it was; only a changed one is worth a write to the connection.
-        const unchanged = JSON.stringify(response.session) === JSON.stringify(session);
-        return {
-          value: response,
-          ...(!unchanged && { encryptedSession: await this.transport.encodeSession(current.id, response.session) }),
-        };
-      });
-      if (response.fingerprint !== resource.fingerprint || response.size !== resource.expectedSize) {
-        response.stream.destroy();
-        throw new Error('source_identity_changed');
+        const segmentStart = received;
+        let range: ICloudDownloadRange | undefined;
+        let segmentEnd = resource.expectedSize - 1;
+        if (segmented) {
+          segmentEnd = Math.min(resource.expectedSize - 1, segmentStart + this.segmentBytes - 1);
+          range = { start: segmentStart, end: segmentEnd };
+        } else if (segmentStart > 0) {
+          range = { start: segmentStart, end: resource.expectedSize - 1 };
+        }
+        let pendingWrite: Promise<void> = Promise.resolve();
+        try {
+          const response = await this.repository.useSession(connection.id, connection.ownerId, async (current) => {
+            if (current.state !== 'connected') {
+              throw new Error('connection_paused');
+            }
+            const session = await this.transport.decodeSession(current.id, current.encryptedSession);
+            const response = await this.transport.download(
+              {
+                session,
+                library: resource.library,
+                recordId: resource.recordId,
+                resourceKey: resource.resourceKey,
+                expectedFingerprint: resource.fingerprint,
+                ...(range && { range }),
+              },
+              controller.signal,
+            );
+            // Most downloads hand the session back as it was; only a changed one is worth a write to the connection.
+            const unchanged = JSON.stringify(response.session) === JSON.stringify(session);
+            return {
+              value: response,
+              ...(!unchanged && { encryptedSession: await this.transport.encodeSession(current.id, response.session) }),
+            };
+          });
+          if (response.fingerprint !== resource.fingerprint || response.size !== resource.expectedSize) {
+            response.stream.destroy();
+            throw new Error('source_identity_changed');
+          }
+          if (range && response.upstreamRanges === 'none') {
+            // Upstream ignored Range headers; avoid slicing further requests so the bridge does not skip from byte 0.
+            segmented = false;
+          }
+          const segmentLimit = segmentEnd + 1;
+          const writer = new Writable({
+            write(chunk: Buffer, _encoding, callback) {
+              if (received + chunk.length > segmentLimit || received + chunk.length > resource.expectedSize) {
+                callback(new Error('source_size_mismatch'));
+                return;
+              }
+              const work = (async () => {
+                let offset = 0;
+                while (offset < chunk.length) {
+                  const { bytesWritten } = await file.write(chunk, offset, chunk.length - offset, received);
+                  if (bytesWritten <= 0) {
+                    throw new Error('staging_write_failed');
+                  }
+                  received += bytesWritten;
+                  offset += bytesWritten;
+                }
+              })();
+              pendingWrite = work;
+              void work
+                .then(() => callback())
+                .catch((writeError: unknown) =>
+                  callback(writeError instanceof Error ? writeError : new Error(String(writeError))),
+                );
+            },
+          });
+          await pipeline(response.stream, writer, { signal: controller.signal });
+          await pendingWrite;
+          if (received !== segmentLimit) {
+            throw new Error('source_size_mismatch');
+          }
+          stalledRetries = 0;
+        } catch (error) {
+          // Wait for any in-flight file.write() to settle before reading `received`, resuming, or closing `file`.
+          await pendingWrite.catch(() => {});
+          if (controller.signal.aborted || !isResumableStreamError(error)) {
+            throw error;
+          }
+          if (received > segmentStart) {
+            stalledRetries = 0;
+            continue;
+          }
+          if (++stalledRetries > ICLOUD_RESUME_STALLED_RETRIES) {
+            throw error;
+          }
+          if (this.resumeBackoffMs > 0) {
+            await delay(this.resumeBackoffMs * stalledRetries, undefined, { signal: controller.signal }).catch(() => {
+              throw new ICloudTransportError('icloud_cancelled');
+            });
+          }
+        }
       }
-      const bound = new Transform({
-        transform(chunk: Buffer, _encoding, callback) {
-          received += chunk.length;
-          callback(received > resource.expectedSize ? new Error('source_size_mismatch') : null, chunk);
-        },
-      });
-      await pipeline(response.stream, bound, file.createWriteStream({ autoClose: true, flush: true }), {
-        signal: controller.signal,
-      });
       if (received !== resource.expectedSize) {
         throw new Error('source_size_mismatch');
       }
+      await file.sync();
       if ((auditCheck && !(await auditCheck())) || !(await this.repository.progress(resource, { status: 'staging' }))) {
         throw new Error('lease_changed');
       }
@@ -249,7 +427,15 @@ export class ICloudStagingService {
       }
       return target;
     } catch (error) {
-      if (!staged) {
+      keepPartial =
+        !staged &&
+        !resource.auditRequestId &&
+        received > 0 &&
+        received < resource.expectedSize &&
+        isPreservablePartialError(error);
+      if (keepPartial) {
+        await file.sync().catch(() => {});
+      } else if (!staged) {
         // Nothing is staged, so the item gives its share of the staging budget back while it waits to be retried.
         await this.repository.progress(resource, { stagingPath: null }).catch(() => {});
       }
@@ -259,7 +445,9 @@ export class ICloudStagingService {
       controller.abort();
       await checking;
       await file.close();
-      await unlink(temporary).catch(() => {});
+      if (staged || !keepPartial) {
+        await unlink(temporary).catch(() => {});
+      }
     }
   }
 
@@ -289,6 +477,21 @@ export class ICloudStagingService {
         throw error;
       }
     });
+    const leftover = await readdir(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        return [] as string[];
+      }
+      throw error;
+    });
+    for (const name of leftover) {
+      if (isPartialFileName(name)) {
+        await unlink(join(folder, name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') {
+            throw error;
+          }
+        });
+      }
+    }
     // The item's folder goes with its file: a large library would otherwise leave one empty folder per photo.
     await rmdir(join(root, resource.id)).catch(() => {});
   }

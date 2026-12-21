@@ -1175,7 +1175,7 @@ func TestDownloadHonoursClientRange(t *testing.T) {
 	})
 	w := httptest.NewRecorder()
 	b.ServeHTTP(w, downloadRequest(t, "bytes=4-"))
-	if w.Code != 206 || w.Body.String() != "456789" || w.Header().Get("Content-Range") != "bytes 4-9/10" || w.Header().Get("Content-Length") != "6" || w.Header().Get("X-ICloud-Resource-Size") != "10" || w.Header().Get("Accept-Ranges") != "bytes" {
+	if w.Code != 206 || w.Body.String() != "456789" || w.Header().Get("Content-Range") != "bytes 4-9/10" || w.Header().Get("Content-Length") != "6" || w.Header().Get("X-ICloud-Resource-Size") != "10" || w.Header().Get("Accept-Ranges") != "bytes" || w.Header().Get("X-ICloud-Upstream-Ranges") != "bytes" {
 		t.Fatalf("open range wrong: %d %q %v", w.Code, w.Body, w.Header())
 	}
 	w = httptest.NewRecorder()
@@ -1197,8 +1197,99 @@ func TestDownloadHonoursClientRange(t *testing.T) {
 	b.http = downloadTransport(t, content, func(_ int, r *http.Request) *http.Response { return response(content) })
 	w = httptest.NewRecorder()
 	b.ServeHTTP(w, downloadRequest(t, "bytes=7-"))
-	if w.Code != 206 || w.Body.String() != "789" {
-		t.Fatalf("fallback skip wrong: %d %q", w.Code, w.Body)
+	if w.Code != 206 || w.Body.String() != "789" || w.Header().Get("X-ICloud-Upstream-Ranges") != "none" {
+		t.Fatalf("fallback skip wrong: %d %q %q", w.Code, w.Body, w.Header().Get("X-ICloud-Upstream-Ranges"))
+	}
+}
+
+func TestDownloadResumesAcrossManyProgressingBreaks(t *testing.T) {
+	const content = "0123456789abcdef"
+	b := newBridge([]byte(testToken))
+	opens := 0
+	b.http = downloadTransport(t, content, func(_ int, r *http.Request) *http.Response {
+		opens++
+		resp := rangedResponse(content, r)
+		body, _ := io.ReadAll(resp.Body)
+		if len(body) > 2 {
+			resp.Body = &failingBody{Reader: bytes.NewReader(body), after: 2}
+		} else {
+			resp.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		return resp
+	})
+	w := httptest.NewRecorder()
+	b.ServeHTTP(w, downloadRequest(t, ""))
+	if w.Code != 200 || w.Body.String() != content {
+		t.Fatalf("multi-break download wrong: %d %q", w.Code, w.Body)
+	}
+	if opens != 8 {
+		t.Fatalf("expected 8 opens across 2-byte segments, got %d", opens)
+	}
+}
+
+func TestDownloadRefreshesExpiredSignedURLOnReopen(t *testing.T) {
+	const content = "abcdefghij"
+	b := newBridge([]byte(testToken))
+	lookups := 0
+	var paths []string
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/records/lookup") {
+			lookups++
+			url := "https://asset.icloud-content.com/signed-" + strconv.Itoa(lookups)
+			return response(`{"records":[{"recordName":"master-1","fields":{"resOriginalRes":{"value":{"downloadURL":"` + url + `","size":10,"fileChecksum":"abc"}}}}]}`), nil
+		}
+		paths = append(paths, r.URL.Path+"|"+r.Header.Get("Range"))
+		if r.URL.Path == "/signed-1" && r.Header.Get("Range") == "" {
+			resp := response(content)
+			resp.Body = &failingBody{Reader: strings.NewReader(content), after: 4}
+			return resp, nil
+		}
+		if r.URL.Path == "/signed-1" {
+			resp := response("")
+			resp.StatusCode = http.StatusGone
+			return resp, nil
+		}
+		return rangedResponse(content, r), nil
+	})}
+	w := httptest.NewRecorder()
+	b.ServeHTTP(w, downloadRequest(t, ""))
+	if w.Code != 200 || w.Body.String() != content {
+		t.Fatalf("URL refresh reopen failed: %d %q", w.Code, w.Body)
+	}
+	if lookups != 2 {
+		t.Fatalf("expected 2 lookups (initial + expired refresh), got %d", lookups)
+	}
+	if strings.Join(paths, ",") != "/signed-1|,/signed-1|bytes=4-9,/signed-2|bytes=4-9" {
+		t.Fatalf("unexpected upstream request sequence: %v", paths)
+	}
+}
+
+func TestDownloadAbortsRefreshWhenResourceChangedMidStream(t *testing.T) {
+	const content = "abcdefghij"
+	b := newBridge([]byte(testToken))
+	lookups := 0
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/records/lookup") {
+			lookups++
+			checksum := "abc"
+			if lookups > 1 {
+				checksum = "different"
+			}
+			url := "https://asset.icloud-content.com/signed-" + strconv.Itoa(lookups)
+			return response(`{"records":[{"recordName":"master-1","fields":{"resOriginalRes":{"value":{"downloadURL":"` + url + `","size":10,"fileChecksum":"` + checksum + `"}}}}]}`), nil
+		}
+		if r.URL.Path == "/signed-1" && r.Header.Get("Range") == "" {
+			resp := response(content)
+			resp.Body = &failingBody{Reader: strings.NewReader(content), after: 4}
+			return resp, nil
+		}
+		resp := response("")
+		resp.StatusCode = http.StatusForbidden
+		return resp, nil
+	})}
+	w := abortsHandler(t, b, downloadRequest(t, ""))
+	if w.Body.String() != "abcd" || lookups != 2 {
+		t.Fatalf("expected abort after changed fingerprint: %q lookups=%d", w.Body, lookups)
 	}
 }
 

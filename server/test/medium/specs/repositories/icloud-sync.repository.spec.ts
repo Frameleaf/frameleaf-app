@@ -1439,6 +1439,113 @@ describe(ICloudSyncRepository.name, () => {
     expect(next.map((item) => item.sourceAssetId)).toEqual(['asset-2']);
   });
 
+  it('caps simultaneous 1 GiB+ downloads to 2 per connection while letting smaller items fill remaining slots', async () => {
+    const GiB = 1024 ** 3;
+    await repository.update(connection.id, connection.ownerId, {
+      config: ICloudConfigSchema.parse({ concurrency: 5, stagingBytes: 100 * GiB }),
+    });
+    const makePair = (id: string, size: number) => [
+      {
+        recordName: `master-${id}`,
+        recordType: 'CPLMaster',
+        fields: {
+          filenameEnc: { value: `${id}.MOV`, type: 'STRING' },
+          itemType: field('com.apple.quicktime-movie'),
+          resOriginalRes: field({
+            size,
+            fileChecksum: `checksum-${id}`,
+            downloadURL: 'https://secret.invalid/?token=secret',
+          }),
+        },
+      },
+      {
+        recordName: `asset-${id}`,
+        recordType: 'CPLAsset',
+        fields: { masterRef: field({ recordName: `master-${id}` }) },
+      },
+    ];
+    await repository.savePage(
+      connection.id,
+      'assets:library',
+      'library',
+      [
+        ...makePair('big-1', 10 * GiB),
+        ...makePair('big-2', 20 * GiB),
+        ...makePair('big-3', 30 * GiB),
+        ...makePair('small-1', 1000),
+      ],
+      null,
+      true,
+    );
+    await repository.materialize(connection, 'library', library);
+    for (const [index, sourceAssetId] of ['asset-big-1', 'asset-big-2', 'asset-big-3', 'asset-small-1'].entries()) {
+      await sql`UPDATE public.icloud_resource
+        SET "createdAt" = timestamp with time zone '2026-01-01T00:00:00Z' + make_interval(secs => ${index})
+        WHERE "connectionId" = ${connection.id}::uuid AND "sourceAssetId" = ${sourceAssetId}`.execute(db);
+    }
+    const batch = await repository.claimBatch(connection.id, 100 * GiB, 5);
+    expect(batch.map((item) => item.sourceAssetId)).toEqual(['asset-big-1', 'asset-big-2', 'asset-small-1']);
+    // Third large video waits until one of the two active large videos finishes.
+    expect(await repository.claimBatch(connection.id, 100 * GiB, 5)).toEqual([]);
+    await repository.finish(batch[0], 'finalized');
+    const next = await repository.claimBatch(connection.id, 100 * GiB, 5);
+    expect(next.map((item) => item.sourceAssetId)).toEqual(['asset-big-3']);
+  });
+
+  it('admits a single oversized video solo within the global cap once staging is idle, and rejects files above the global cap', async () => {
+    const GiB = 1024 ** 3;
+    vi.stubEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES', String(100 * GiB));
+    await repository.update(connection.id, connection.ownerId, {
+      config: ICloudConfigSchema.parse({ concurrency: 4, stagingBytes: 20 * GiB }),
+    });
+    const makePair = (id: string, size: number) => [
+      {
+        recordName: `master-${id}`,
+        recordType: 'CPLMaster',
+        fields: {
+          filenameEnc: { value: `${id}.MOV`, type: 'STRING' },
+          itemType: field('com.apple.quicktime-movie'),
+          resOriginalRes: field({
+            size,
+            fileChecksum: `checksum-${id}`,
+            downloadURL: 'https://secret.invalid/?token=secret',
+          }),
+        },
+      },
+      {
+        recordName: `asset-${id}`,
+        recordType: 'CPLAsset',
+        fields: { masterRef: field({ recordName: `master-${id}` }) },
+      },
+    ];
+    await repository.savePage(
+      connection.id,
+      'assets:library',
+      'library',
+      [...makePair('small', 1000), ...makePair('fifty-gb', 50 * GiB), ...makePair('too-big', 150 * GiB)],
+      null,
+      true,
+    );
+    await repository.materialize(connection, 'library', library);
+    for (const [index, sourceAssetId] of ['asset-small', 'asset-fifty-gb', 'asset-too-big'].entries()) {
+      await sql`UPDATE public.icloud_resource
+        SET "createdAt" = timestamp with time zone '2026-01-01T00:00:00Z' + make_interval(secs => ${index})
+        WHERE "connectionId" = ${connection.id}::uuid AND "sourceAssetId" = ${sourceAssetId}`.execute(db);
+    }
+    // Small item claims first; 50 GiB waits until staging is idle; 150 GiB exceeds the 100 GiB server cap.
+    const first = await repository.claimBatch(connection.id, 20 * GiB, 4);
+    expect(first.map((item) => item.sourceAssetId)).toEqual(['asset-small']);
+    const tooBig = await sql<{ status: string; lastError: string | null }>`
+      SELECT status, "lastError" FROM public.icloud_resource
+      WHERE "connectionId" = ${connection.id}::uuid AND "sourceAssetId" = 'asset-too-big'`.execute(db);
+    expect(tooBig.rows[0]).toEqual({ status: 'failed', lastError: 'staging_resource_too_large' });
+
+    // Once the small item finishes and staging is idle, the 50 GiB video runs solo.
+    await repository.finish(first[0], 'finalized');
+    const solo = await repository.claimBatch(connection.id, 20 * GiB, 4);
+    expect(solo.map((item) => item.sourceAssetId)).toEqual(['asset-fifty-gb']);
+  });
+
   it('ignores non-photo CloudKit record types on the change feed and updates existing tombstones without inserting new rows', async () => {
     await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
     await repository.materialize(connection, 'library', library);
