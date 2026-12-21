@@ -1274,8 +1274,9 @@
   const shareAction = $derived(getAssetActions($t, asset).Share);
   const shareThenRefresh = () => {
     const id = asset.id;
+    const isCurrentSession = authManager.captureSession();
     void Promise.resolve(shareAction.onAction(shareAction)).finally(() => {
-      if (viewerAlive && asset.id === id) {
+      if (viewerAlive && asset.id === id && isCurrentSession()) {
         loadSharing(id);
       }
     });
