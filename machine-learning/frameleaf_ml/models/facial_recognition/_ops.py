@@ -112,9 +112,7 @@ def umeyama(src: NDArray[np.float32], dst: NDArray[np.float32]) -> NDArray[np.fl
 
     rotation = (u * reflection) @ vt
     variance = float(np.square(src_centered).sum()) / n
-    # numpy division: identical landmarks give a non-finite matrix that align_face handles, not a ZeroDivisionError
-    with np.errstate(divide="ignore", invalid="ignore"):
-        scale = np.dot(singular_values, reflection) / np.float64(variance)
+    scale = float(np.dot(singular_values, reflection)) / variance
     scaled_rot = scale * rotation
     translation = dst_mean - scaled_rot @ src_mean
     return np.hstack((scaled_rot, translation[:, None]), dtype=np.float32)
