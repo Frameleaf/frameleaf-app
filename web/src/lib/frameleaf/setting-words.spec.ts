@@ -385,6 +385,7 @@ describe('the page each Change history entry opens (FL-2124)', () => {
     expect(none).toMatchInlineSnapshot(`
       [
         "preference: cast.adminDisabled",
+        "preference: memories.autoMovies",
         "preference: albums.cleanupBannerDismissed",
         "preference: albums.pinned",
         "preference: albums.pinnedCustomOrder",
@@ -397,6 +398,7 @@ describe('the page each Change history entry opens (FL-2124)', () => {
         "preference: libraryView.crop",
         "preference: libraryView.favorites",
         "preference: libraryView.groupBy",
+        "preference: libraryView.highlights",
         "preference: libraryView.partnerPhotos",
         "preference: libraryView.quickFilterButtons",
         "preference: libraryView.ratings",

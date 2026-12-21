@@ -147,19 +147,41 @@ describe('ExplorePanel', () => {
     expect(screen.getByRole('link', { name: /Paris/ }).getAttribute('href')).toContain('city');
   });
 
-  it('shows each recent capture with its name, a Video label and its capture day', async () => {
+  it('groups recent captures into clean day cards with a Video badge instead of raw filenames', async () => {
     const onViewAsset = vi.fn();
     render(ExplorePanel, props({ onViewAsset }));
 
-    const recent = within(screen.getByRole('region', { name: 'Recent captures' }));
-    const video = recent.getByRole('button', { name: 'Open IMG_0042.MOV' });
-    expect(video).toHaveTextContent('IMG_0042.MOV');
-    expect(video).toHaveTextContent('Video');
-    expect(video).toHaveTextContent('Aug 2, 2026');
-    expect(recent.getByRole('button', { name: 'Open IMG_0041.HEIC' })).not.toHaveTextContent('Video');
+    const recent = within(screen.getByRole('region', { name: 'Recent days' }));
+    const dayCard = recent.getByRole('button', { name: 'Open Aug 2, 2026' });
+    expect(dayCard).toHaveTextContent('Aug 2, 2026');
+    expect(dayCard).toHaveTextContent('Video');
+    expect(dayCard).not.toHaveTextContent('IMG_0042.MOV');
 
-    await fireEvent.click(video);
+    await fireEvent.click(dayCard);
     expect(onViewAsset).toHaveBeenCalledWith('clip');
+  });
+
+  it('renders Surprise me, Visual themes, Colors & moods, Together duos, and Shot with cameras', () => {
+    const alex = personFactory.build({ id: 'alex', name: 'Alex', isHidden: false });
+    render(
+      ExplorePanel,
+      props({
+        people: buildExplorePeople(
+          [
+            { value: 'jamie', count: 12 },
+            { value: 'alex', count: 8 },
+          ],
+          [jamie, alex],
+        ),
+        cameras: [{ id: 'iPhone 16 Pro', label: 'iPhone 16 Pro', count: 18, href: '/search', coverAssetId: 'cam-1' }],
+      }),
+    );
+
+    expect(screen.getByRole('button', { name: 'Surprise me' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Jamie & Alex/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Visual themes' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Colors & moods' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Shot with' })).getByText('iPhone 16 Pro')).toBeInTheDocument();
   });
 
   it('leaves out a section with nothing in it', () => {

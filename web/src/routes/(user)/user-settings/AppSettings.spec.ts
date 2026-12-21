@@ -196,10 +196,9 @@ describe('AppSettings: Look & playback (FL-368)', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await fireEvent.click(toggle);
     expect(libraryView.value.quickFilters).toBe(false);
-    // The View menu does not offer the bar, so its "Reset view" leaves it hidden.
+    // The View menu offers the quick filters bar, so "Reset view" restores it to visible.
     libraryView.reset();
-    expect(libraryView.value.quickFilters).toBe(false);
-    libraryView.set({ quickFilters: true });
+    expect(libraryView.value.quickFilters).toBe(true);
   });
 
   it('FL-1986: keeps "Show Boards albums in Photos" as an account preference', async () => {

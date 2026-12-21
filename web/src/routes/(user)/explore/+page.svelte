@@ -6,6 +6,7 @@
   import OnEvents from '$lib/components/OnEvents.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import { viewerZoomInPlace } from '$lib/frameleaf/viewer-zoom';
+  import { enrichMemory } from '$lib/frameleaf/memory-intelligence';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
@@ -78,17 +79,26 @@
   }
 
   const memoryItems = $derived(
-    data.memories.map((memory) => {
-      const leadAsset = memory.slimAssets[0];
-      return {
-        id: memory.id,
-        title: $memoryHeadline(memory).title,
-        href: Route.viewMemory({ id: memory.id, assetId: leadAsset.id }),
-        alt: $getAltText(buildMemoryAltAsset(leadAsset)),
-        src: getAssetMediaUrl({ id: leadAsset.id }),
-        count: memory.slimAssets.length,
-      };
-    }),
+    data.memories
+      .filter((memory) => memory.slimAssets.length > 0)
+      .map((memory) => {
+        const leadAsset = memory.slimAssets[0];
+        const enriched = enrichMemory(memory);
+        return {
+          id: memory.id,
+          title: $memoryHeadline(memory).title,
+          subtitle: $memoryHeadline(memory).subtitle,
+          href: Route.viewMemory({ id: memory.id, assetId: leadAsset.id }),
+          alt: $getAltText(buildMemoryAltAsset(leadAsset)),
+          src: getAssetMediaUrl({ id: leadAsset.id }),
+          count: memory.slimAssets.length,
+          coverIds: enriched.coverIds,
+          isTrip: enriched.isTrip || enriched.isHoliday,
+          isMadeForYou: enriched.isMadeForYou,
+          templateId: enriched.templateId,
+          places: enriched.places,
+        };
+      }),
   );
 
   async function retryExplore(): Promise<void> {
@@ -197,10 +207,12 @@
   <PlacesRestoringNotice />
   <ExplorePanel
     people={peopleList}
+    pets={resolvedFacets?.pets ?? []}
     pending={resolvedFacets === null}
     places={resolvedFacets?.places ?? []}
     things={resolvedFacets?.things ?? []}
     mediaKinds={resolvedFacets?.mediaKinds ?? []}
+    cameras={resolvedFacets?.cameras ?? []}
     landmarks={resolvedLandmarks.cards}
     albumSuggestion={resolvedLandmarks.albumSuggestion}
     recents={data.recentCaptures}

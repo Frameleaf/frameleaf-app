@@ -460,7 +460,14 @@ export class ICloudTransportRepository implements OnModuleDestroy {
     }
   }
 
-  async authenticate(dto: ICloudAuthDto, session?: unknown): Promise<{ state: string; session: unknown }> {
+  async authenticate(
+    dto: ICloudAuthDto,
+    session?: unknown,
+  ): Promise<{
+    state: string;
+    session: unknown;
+    phoneNumbers?: Array<{ id: number; maskedNumber: string; mode: 'sms' | 'voice' }>;
+  }> {
     const value = await this.readJson(await this.send('auth', { ...dto, session }));
     if (
       !value ||
@@ -478,7 +485,27 @@ export class ICloudTransportRepository implements OnModuleDestroy {
     ) {
       throw new ICloudTransportError('icloud_response_invalid');
     }
-    return { state: value.state, session: value.session };
+    let phoneNumbers: Array<{ id: number; maskedNumber: string; mode: 'sms' | 'voice' }> | undefined;
+    if ('phoneNumbers' in value && Array.isArray(value.phoneNumbers)) {
+      phoneNumbers = [];
+      for (const entry of value.phoneNumbers.slice(0, 16)) {
+        if (
+          entry &&
+          typeof entry === 'object' &&
+          'id' in entry &&
+          typeof entry.id === 'number' &&
+          Number.isSafeInteger(entry.id) &&
+          entry.id > 0 &&
+          'maskedNumber' in entry &&
+          typeof entry.maskedNumber === 'string' &&
+          entry.maskedNumber.trim().length > 0
+        ) {
+          const mode = 'mode' in entry && entry.mode === 'voice' ? 'voice' : 'sms';
+          phoneNumbers.push({ id: entry.id, maskedNumber: entry.maskedNumber.trim().slice(0, 64), mode });
+        }
+      }
+    }
+    return { state: value.state, session: value.session, ...(phoneNumbers !== undefined && { phoneNumbers }) };
   }
 
   /** FL-1289: what the bridge supports (`GET /v1/capabilities`), e.g. `lookup`. */

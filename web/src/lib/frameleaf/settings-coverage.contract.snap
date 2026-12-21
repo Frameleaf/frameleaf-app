@@ -1417,6 +1417,9 @@
   "preferences.libraryView.groupBy": {
     "type": "string"
   },
+  "preferences.libraryView.highlights": {
+    "type": "boolean"
+  },
   "preferences.libraryView.partnerPhotos": {
     "type": "boolean"
   },
@@ -1451,6 +1454,9 @@
     "type": "integer",
     "minimum": 5,
     "maximum": 60
+  },
+  "preferences.memories.autoMovies": {
+    "type": "boolean"
   },
   "preferences.memories.duration": {
     "type": "integer",

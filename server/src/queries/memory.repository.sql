@@ -3582,6 +3582,8 @@ select
       (
         select
           "asset"."id",
+          "asset"."ownerId",
+          "asset"."isFavorite",
           "asset"."type",
           "asset"."thumbhash",
           "asset"."fileCreatedAt",

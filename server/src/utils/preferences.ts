@@ -69,6 +69,7 @@ const buildDefaultPreferences = (): FrameleafUserPreferences => ({
     onThisDayPush: true,
     pushTime: '09:00',
     pushTimeZone: '',
+    autoMovies: true,
   },
   people: {
     enabled: true,
@@ -161,6 +162,7 @@ const buildDefaultPreferences = (): FrameleafUserPreferences => ({
     workNames: false,
     quickFilters: true,
     quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
+    highlights: true,
   },
   pets: {
     sidebarWeb: true,

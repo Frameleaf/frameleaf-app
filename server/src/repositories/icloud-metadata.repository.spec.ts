@@ -105,6 +105,49 @@ describe('iCloud metadata lock effect transaction', () => {
       await f.db.destroy();
     }
   });
+
+  it('locks unpaired hidden companion motion assets alongside their hidden still', async () => {
+    let pending = true;
+    const stillId = randomUUID();
+    const editedMotionId = randomUUID();
+    const { db } = scriptedKysely((query) => {
+      if (query.sql.includes('from "user"')) return { rows: [{ id: 'owner' }] };
+      if (query.sql.includes('FROM public.icloud_connection')) return { rows: [{ id: 'connection' }] };
+      if (query.sql.startsWith('SELECT DISTINCT ON'))
+        return {
+          rows: pending ? [{ id: 'resource', assetId: stillId, mappedAssetId: stillId, signature: 'new' }] : [],
+        };
+      if (query.sql.startsWith('SELECT source FROM')) return { rows: [{ source: { isHidden: true } }] };
+      if (query.sql.includes("m.role IN ('motion','edited-motion')")) return { rows: [{ assetId: editedMotionId }] };
+      if (query.sql.startsWith('SELECT a."isFavorite"'))
+        return {
+          rows: [
+            {
+              isFavorite: false,
+              visibility: AssetVisibility.Timeline,
+              fileCreatedAt: new Date(0),
+              timeZone: null,
+              lockedProperties: [],
+            },
+          ],
+        };
+      if (query.sql.startsWith('UPDATE public.icloud_resource SET source=')) pending = false;
+      return { rows: [] };
+    });
+    const lockGroupRows = vi.spyOn(AssetRepository.prototype, 'lockGroupRows').mockResolvedValue(undefined);
+    const lock = vi.spyOn(AssetRepository.prototype, 'lock').mockResolvedValue([stillId, editedMotionId]);
+    vi.spyOn(AssetLocalEffectRepository, 'selectLockedAdmissions').mockImplementation((_tx, assetIds) =>
+      tryPromise(() => ({ assetIds, interactiveAdmissions: [] })),
+    );
+    vi.spyOn(AssetLocalEffectRepository.prototype, 'append').mockResolvedValue({} as never);
+    try {
+      await expect(new ICloudMetadataRepository(db).reconcile('connection', 'owner')).resolves.toBe(true);
+      expect(lockGroupRows).toHaveBeenCalledWith([stillId, editedMotionId], expect.anything());
+      expect(lock).toHaveBeenCalledWith([stillId, editedMotionId], expect.anything(), null);
+    } finally {
+      await db.destroy();
+    }
+  });
 });
 
 describe('iCloud smart album kinds (FL-1289)', () => {

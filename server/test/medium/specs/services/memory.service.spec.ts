@@ -713,6 +713,11 @@ describe(MemoryService.name, () => {
         memoryAt: payload.memoryAt,
         ownerId: user.id,
         assets: [],
+        favoriteCount: 0,
+        importanceScore: 20,
+        importanceTier: 'compact',
+        templateId: 'documentary',
+        studioMovieReady: false,
       });
     });
 

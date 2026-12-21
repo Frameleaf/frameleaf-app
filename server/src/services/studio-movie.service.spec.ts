@@ -13,6 +13,7 @@ import { MediaOperation, MediaOperationRepository } from 'src/repositories/media
 import { StudioMovieService, studioMovieStep } from 'src/services/studio-movie.service.js';
 import { requireAccess } from 'src/utils/access.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
+import { writeStudioFallbackWav } from 'src/utils/studio-fallback-music.js';
 import {
   StudioYearsCandidate,
   alignedFaceTransform,
@@ -30,6 +31,17 @@ vi.mock('src/utils/ml-destination.js', async (importOriginal) => ({
 vi.mock('src/utils/access.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/utils/access.js')>()),
   requireAccess: vi.fn(),
+}));
+vi.mock('src/utils/studio-fallback-music.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/utils/studio-fallback-music.js')>()),
+  writeStudioFallbackWav: vi.fn().mockImplementation((_path, options) =>
+    Promise.resolve({
+      seconds: options.durationSeconds,
+      bpm: 92,
+      trackId: 'trail-acoustic',
+      label: 'Trail Acoustic',
+    }),
+  ),
 }));
 
 const operationId = '0195e2a0-0000-7000-8000-000000000012';
@@ -431,26 +443,34 @@ describe(StudioMovieService.name, () => {
       expect(context.operations.fail).not.toHaveBeenCalled();
     });
 
-    it('passes over a computer that cannot make music and never sends the prompt to Frameleaf Cloud', async () => {
-      const context = setup();
+    it('passes over a computer that cannot make music, never sends to Frameleaf Cloud, and falls back to the built-in soundtrack', async () => {
+      const context = setup(snapshotOf({ styleTemplate: 'postcard' }));
       context.machineLearning.generateMusic
         .mockRejectedValueOnce(new MusicUnavailableError('The worker cannot make music (404)'))
         .mockRejectedValueOnce(new MusicUnavailableError('The worker cannot make music (503)'));
       await run(context);
       expect(vi.mocked(selectMlDestination).mock.calls.map((call) => call[1].destinationId)).toEqual([local, lan]);
-      expect(context.operations.fail).toHaveBeenCalledWith(
-        operationId,
-        claimToken,
-        expect.objectContaining({ error: expect.stringMatching(/Choose a song from your library/) }),
-        { retry: false },
+      expect(vi.mocked(writeStudioFallbackWav)).toHaveBeenCalledWith(
+        expect.stringMatching(/music\.wav$/),
+        expect.objectContaining({ durationSeconds: 30, styleTemplate: 'postcard', mood: 'calm' }),
       );
-      // nothing was saved, so the project made for it does not stay behind
-      expect(context.studio.remove).toHaveBeenCalledWith(expect.anything(), projectId);
+      expect(context.operations.fail).not.toHaveBeenCalled();
+      expect(context.query.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: expect.objectContaining({
+            music: 'generated',
+            styleTemplate: 'postcard',
+            musicSource: 'builtin',
+          }),
+        }),
+      );
     });
 
-    it('leaves the project alone when the person opened it while the music was being made', async () => {
-      const context = setup();
-      context.mlDestinations.resolveRoute.mockResolvedValue([]);
+    it('leaves the project alone when the person opened it while a song could not be read', async () => {
+      const context = setup(
+        snapshotOf({ music: { kind: 'song', assetId: songId, name: 'Beach', seconds: 40, video: true } }),
+      );
+      context.movies.probeAudioSeconds.mockResolvedValue(null);
       context.studio.get.mockResolvedValue({ id: projectId, revision: 0, lease: { heldByAnother: true } });
       await run(context);
       expect(context.operations.fail).toHaveBeenCalled();
@@ -786,19 +806,20 @@ describe(StudioMovieService.name, () => {
       });
     });
 
-    it('says to turn the music off when nothing can make it, as the dialog offers no song', async () => {
+    it('falls back to the built-in soundtrack for Through the years when no music worker is available', async () => {
       const context = setup(yearsSnapshot({ music: { kind: 'generated', mood: 'warm' } }));
       context.mlDestinations.resolveRoute.mockResolvedValue([]);
       await run(context);
-      expect(context.operations.fail).toHaveBeenCalledWith(
-        operationId,
-        claimToken,
-        expect.objectContaining({
-          error: 'No computer that can make music is available now. Turn off the music and try again.',
-        }),
-        { retry: false },
+      expect(context.operations.fail).not.toHaveBeenCalled();
+      expect(vi.mocked(writeStudioFallbackWav)).toHaveBeenCalledWith(
+        expect.stringMatching(/music\.wav$/),
+        expect.objectContaining({ mood: 'warm' }),
       );
-      expect(context.studio.remove).toHaveBeenCalledWith(expect.anything(), projectId);
+      expect(context.query.set.mock.calls[0][0].result).toMatchObject({
+        music: 'generated',
+        mood: 'warm',
+        musicSource: 'builtin',
+      });
     });
 
     it('lines every face up on the same frame and saves an ordinary project without music', async () => {

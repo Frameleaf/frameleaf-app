@@ -1782,3 +1782,148 @@ func TestSignInSendsARefusedFirstInitOnceMore(t *testing.T) {
 		})
 	}
 }
+
+func TestSMSTwoFactorFallbackFlow(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	var requestedPhoneID int
+	var verifiedCode string
+	b.authTransport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/appleauth/auth"):
+			return response(`{"trustedPhoneNumbers":[{"id":1,"numberWithDialCode":"+1 (555) 010-2342","pushMode":"sms"},{"id":2,"obfuscatedNumber":"••• ••• ••88","pushMode":"voice"}]}`), nil
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/verify/phone"):
+			var body struct {
+				PhoneNumber struct {
+					ID int `json:"id"`
+				} `json:"phoneNumber"`
+				Mode string `json:"mode"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			requestedPhoneID = body.PhoneNumber.ID
+			return response(`{}`), nil
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/verify/phone/securitycode"):
+			var body struct {
+				SecurityCode struct {
+					Code string `json:"code"`
+				} `json:"securityCode"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			verifiedCode = body.SecurityCode.Code
+			return response(`{}`), nil
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/2sv/trust"):
+			return response(`{}`), nil
+		case strings.Contains(r.URL.Path, "/validate") || strings.Contains(r.URL.Path, "/accountLogin"):
+			return response(`{"webservices":{"photos":{"url":"https://p01-ckdatabasews.icloud.com","status":"active"},"ckdatabasews":{"url":"https://p01-ckdatabasews.icloud.com","status":"active"}}}`), nil
+		default:
+			t.Errorf("unexpected auth request: %s %s", r.Method, r.URL.String())
+			return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		}
+	})
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		return response(`{"zones":[{"zoneID":{"zoneName":"PrimarySync"}}]}`), nil
+	})}
+
+	awaiting := &envelope{Version: 1, State: "awaiting-2fa", AppleID: "test@example.com", Upstream: api.NewSession()}
+	rawSession, err := json.Marshal(awaiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. sms-options returns only masked phone numbers (never the full dial number).
+	w := call(t, b, "/v1/auth", map[string]any{"action": "sms-options", "session": json.RawMessage(rawSession)})
+	if w.Code != http.StatusOK {
+		t.Fatalf("sms-options status=%d body=%s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "555") || strings.Contains(w.Body.String(), "010") {
+		t.Fatalf("unmasked phone number leaked in sms-options response: %s", w.Body.String())
+	}
+	var optionsResp struct {
+		State        string           `json:"state"`
+		Session      json.RawMessage  `json:"session"`
+		PhoneNumbers []smsPhoneOption `json:"phoneNumbers"`
+		Capabilities map[string]any   `json:"capabilities"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &optionsResp); err != nil {
+		t.Fatal(err)
+	}
+	if optionsResp.State != "awaiting-2fa" || optionsResp.Capabilities["smsTwoFactor"] != true {
+		t.Fatalf("unexpected sms-options response: %+v", optionsResp)
+	}
+	if len(optionsResp.PhoneNumbers) != 2 || optionsResp.PhoneNumbers[0].MaskedNumber != "••• 42" || optionsResp.PhoneNumbers[1].MaskedNumber != "••• ••• ••88" || optionsResp.PhoneNumbers[1].Mode != "voice" {
+		t.Fatalf("unexpected masked phones: %+v", optionsResp.PhoneNumbers)
+	}
+
+	// 2. sms-request triggers SMS delivery while keeping awaiting-2fa.
+	w = call(t, b, "/v1/auth", map[string]any{"action": "sms-request", "phoneId": 1, "mode": "sms", "session": optionsResp.Session})
+	if w.Code != http.StatusOK || requestedPhoneID != 1 {
+		t.Fatalf("sms-request status=%d phoneID=%d body=%s", w.Code, requestedPhoneID, w.Body.String())
+	}
+
+	// 3. sms-verify validates the 6-digit code and transitions to connected.
+	w = call(t, b, "/v1/auth", map[string]any{"action": "sms-verify", "phoneId": 1, "mode": "sms", "code": "654321", "session": optionsResp.Session})
+	if w.Code != http.StatusOK || verifiedCode != "654321" {
+		t.Fatalf("sms-verify status=%d code=%s body=%s", w.Code, verifiedCode, w.Body.String())
+	}
+	var verifiedResp struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &verifiedResp); err != nil {
+		t.Fatal(err)
+	}
+	if verifiedResp.State != "connected" {
+		t.Fatalf("state=%q, want connected", verifiedResp.State)
+	}
+}
+
+func TestEditedLivePhotoMotionDownload(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	payload := []byte("edited-live-photo-motion-bytes")
+	fp := resourceFingerprint(map[string]json.RawMessage{
+		"size":         json.RawMessage(strconv.Itoa(len(payload))),
+		"fileChecksum": json.RawMessage(`"edited-motion-checksum"`),
+		"downloadURL":  json.RawMessage(`"https://cvws.icloud-content.com/edited.mov"`),
+	})
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/records/lookup"):
+			return response(`{"records":[{"recordName":"asset-1","recordType":"CPLAsset","fields":{"resVidComplRes":{"value":{"size":` + strconv.Itoa(len(payload)) + `,"fileChecksum":"edited-motion-checksum","downloadURL":"https://cvws.icloud-content.com/edited.mov"}}}}]}`), nil
+		case r.URL.Host == "cvws.icloud-content.com":
+			return response(string(payload)), nil
+		default:
+			t.Errorf("unexpected request: %s", r.URL.String())
+			return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	capW := httptest.NewRecorder()
+	b.ServeHTTP(capW, req)
+	var capResp struct {
+		Capabilities map[string]any `json:"capabilities"`
+	}
+	if err := json.Unmarshal(capW.Body.Bytes(), &capResp); err != nil {
+		t.Fatal(err)
+	}
+	if capResp.Capabilities["editedLivePhotoPairing"] != true {
+		t.Fatalf("editedLivePhotoPairing=%v, want true", capResp.Capabilities["editedLivePhotoPairing"])
+	}
+
+	w := call(t, b, "/v1/download", map[string]any{
+		"session":             testSession(t),
+		"library":             map[string]any{"area": "private", "zoneID": map[string]string{"zoneName": "PrimarySync"}},
+		"recordId":            "asset-1",
+		"resourceKey":         "resVidComplRes",
+		"expectedFingerprint": fp,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("download resVidComplRes status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !bytes.Equal(w.Body.Bytes(), payload) {
+		t.Fatalf("payload=%q, want %q", w.Body.String(), string(payload))
+	}
+}

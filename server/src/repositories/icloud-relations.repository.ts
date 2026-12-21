@@ -38,6 +38,8 @@ type RelationState = {
   stackId?: string;
   appliedPrimaryAssetId?: string;
   motionAssetId?: string;
+  editedMotionAssetId?: string;
+  editedMotionStillAssetId?: string;
   memberAssetIds?: string[];
   events?: ICloudRelationEvent[];
   localPublication?: { effectId: string; streamEpoch: string; sequence: string };
@@ -160,7 +162,7 @@ export class ICloudRelationsRepository {
       FROM public.icloud_resource o JOIN asset a ON a.id=o."assetId"
       CROSS JOIN LATERAL (SELECT md5(coalesce(string_agg(r.id::text || ':' || r.fingerprint || ':' || coalesce(r."assetId"::text,'') || ':' || r.status || ':' || coalesce(authority.generation::text,'') || ':' || coalesce(authority."currentVersionId"::text,''),',' ORDER BY r.id),'empty')) AS signature
         FROM public.icloud_resource r LEFT JOIN public.icloud_edit_authority authority ON authority."ownerId"=r."ownerId" AND authority.item=upper(r."sourceAssetId") WHERE r."auditRequestId" IS NULL AND r."connectionId"=o."connectionId" AND r."ownerId"=${ownerId}::uuid
-          AND coalesce((r.source->>'current')::boolean,true) AND r.role IN ('original','motion','edited-image','edited-video')
+          AND coalesce((r.source->>'current')::boolean,true) AND r.role IN ('original','motion','edited-image','edited-video','edited-motion')
           AND EXISTS(SELECT 1 FROM public.icloud_resource family WHERE family."connectionId"=o."connectionId"
             AND family."auditRequestId" IS NULL AND family."ownerId"=${ownerId}::uuid AND family."assetId"=o."assetId" AND family.role='original'
             AND coalesce((family.source->>'current')::boolean,true) AND family."libraryKey"=r."libraryKey" AND family."sourceAssetId"=r."sourceAssetId")) version
@@ -230,7 +232,7 @@ export class ICloudRelationsRepository {
     const { rows } =
       await sql<Resource>`SELECT r.id,r."sourceAssetId",r."libraryKey",r.role,r."assetId",r.status,r.sha256,r.source
         FROM public.icloud_resource r WHERE r."auditRequestId" IS NULL AND r."connectionId"=${connectionId}::uuid AND r."ownerId"=${ownerId}::uuid
-          AND coalesce((r.source->>'current')::boolean,true) AND r.role IN ('original','motion','edited-image','edited-video')
+          AND coalesce((r.source->>'current')::boolean,true) AND r.role IN ('original','motion','edited-image','edited-video','edited-motion')
           AND EXISTS(SELECT 1 FROM public.icloud_resource family WHERE family."connectionId"=r."connectionId" AND family."ownerId"=${ownerId}::uuid
             AND family."auditRequestId" IS NULL AND family.role='original' AND family."assetId"=${originalId}::uuid AND coalesce((family.source->>'current')::boolean,true)
             AND family."libraryKey"=r."libraryKey" AND family."sourceAssetId"=r."sourceAssetId")
@@ -294,6 +296,8 @@ export class ICloudRelationsRepository {
                 state.appliedPrimaryAssetId,
                 [...(state.memberAssetIds ?? [])].sort(),
                 state.motionAssetId,
+                state.editedMotionAssetId,
+                state.editedMotionStillAssetId,
               ]),
             ),
           ),
@@ -306,14 +310,19 @@ export class ICloudRelationsRepository {
           reason: undefined,
           events: [],
         };
+        const coreResources = resources.filter((r) => r.role !== 'edited-motion');
+        const readyEditedMotions = resources.filter(
+          (r) =>
+            r.role === 'edited-motion' && r.assetId !== null && ['committed', 'finalized', 'reused'].includes(r.status),
+        );
         if (snapshots.length > 1) {
           state.status = 'needs-review';
           state.reason = 'source_stack_provenance_conflict';
         } else if (resources.length > 100) {
           state.status = 'needs-review';
           state.reason = 'resource_family_too_large';
-        } else if (resources.some((r) => !r.assetId || !['committed', 'finalized', 'reused'].includes(r.status))) {
-          const terminal = resources.some(
+        } else if (coreResources.some((r) => !r.assetId || !['committed', 'finalized', 'reused'].includes(r.status))) {
+          const terminal = coreResources.some(
             (r) =>
               !['pending', 'retry', 'staging', 'validated', 'promoted', 'committed', 'finalized', 'reused'].includes(
                 r.status,
@@ -335,8 +344,10 @@ export class ICloudRelationsRepository {
             .execute();
           const ids = [
             ...new Set([
-              ...resources.map((r) => r.assetId!),
+              ...coreResources.map((r) => r.assetId!),
+              ...readyEditedMotions.map((r) => r.assetId!),
               ...(state.memberAssetIds ?? []),
+              ...(state.editedMotionStillAssetId ? [state.editedMotionStillAssetId] : []),
               ...ledger.map((v) => v.assetId),
             ]),
           ].sort();
@@ -350,7 +361,16 @@ export class ICloudRelationsRepository {
           WHERE id=ANY(${ids}::uuid[]) AND "ownerId"=${ownerId}::uuid AND "deletedAt" IS NULL AND status='active' ORDER BY id FOR UPDATE`.execute(
               db,
             );
-          if (ledger.length <= 100 && targets.length === ids.length) {
+          const requiredIds = [
+            ...new Set([
+              ...coreResources.map((r) => r.assetId!),
+              ...readyEditedMotions.map((r) => r.assetId!),
+              ...(state.memberAssetIds ?? []),
+              ...ledger.map((v) => v.assetId),
+            ]),
+          ];
+          const targetIdSet = new Set(targets.map((t) => t.id));
+          if (ledger.length <= 100 && requiredIds.every((id) => targetIdSet.has(id))) {
             // Read lock records after acquiring asset rows, so a lock committed while waiting is visible.
             const locked = new Set(
               (await db.selectFrom('asset_lock').select('assetId').where('assetId', 'in', ids).execute()).map(
@@ -360,8 +380,8 @@ export class ICloudRelationsRepository {
             for (const target of targets) target.isLocked = locked.has(target.id);
             const still = targets.find((a) => a.id === origin.assetId)!;
             await this.fenceDrain(db);
-            await this.linkMotion(db, ownerId, still, resources, targets, state);
-            await this.stack(db, ownerId, still, resources, targets, state);
+            await this.linkMotion(db, ownerId, still, resources, readyEditedMotions, targets, state);
+            await this.stack(db, ownerId, still, coreResources, targets, state);
           } else {
             state.status = 'needs-review';
             state.reason = 'resource_owner_or_trash_changed';
@@ -447,11 +467,15 @@ export class ICloudRelationsRepository {
       .execute();
     if (authority.length !== items.length || authority.some((a) => a.assetId !== stack.primaryAssetId))
       return refuse('edit_administrative_policy_transition_required');
-    const ids = [...new Set([...stack.memberAssetIds, ...resources.map((r) => r.assetId!)])].sort();
+    const readyResources = resources.filter(
+      (r) =>
+        r.role !== 'edited-motion' || (r.assetId !== null && ['committed', 'finalized', 'reused'].includes(r.status)),
+    );
+    const ids = [...new Set([...stack.memberAssetIds, ...readyResources.map((r) => r.assetId!)])].sort();
     if (ids.length > 100) return refuse('resource_family_too_large');
     const assets = await db
       .selectFrom('asset')
-      .select(['id', 'ownerId', 'status', 'stackId', 'livePhotoVideoId', 'visibility'])
+      .select(['id', 'ownerId', 'type', 'status', 'stackId', 'livePhotoVideoId', 'visibility'])
       .where('id', 'in', ids)
       .orderBy('id')
       .forUpdate()
@@ -535,7 +559,7 @@ export class ICloudRelationsRepository {
     if (!auth) return refuse('edit_owner_session_required');
     const byteProofs = [
       ...proofs.map((p) => ({ assetId: p.assetId, sha256: p.sha256 })),
-      ...resources
+      ...readyResources
         .filter((r) => !stack.memberAssetIds.includes(r.assetId!))
         .map((r) => ({ assetId: r.assetId!, sha256: r.sha256?.toString('hex') })),
     ];
@@ -568,39 +592,85 @@ export class ICloudRelationsRepository {
           assets.find((a) => a.id === motions[0])?.visibility !== AssetVisibility.Hidden))
     )
       return refuse('local_live_photo_override');
+    const readyEditedMotions = readyResources.filter((r) => r.role === 'edited-motion');
+    if (readyEditedMotions.length > 0) {
+      const editedMotionIds = [...new Set(readyEditedMotions.map((r) => r.assetId!))];
+      const itemKey = `${readyEditedMotions[0].libraryKey}\0${readyEditedMotions[0].sourceAssetId}`;
+      const sameItemStills = [
+        ...new Set(
+          resources
+            .filter((r) => r.role === 'edited-image' && `${r.libraryKey}\0${r.sourceAssetId}` === itemKey)
+            .map((r) => r.assetId!),
+        ),
+      ];
+      const editedStill = sameItemStills.length === 1 ? assets.find((a) => a.id === sameItemStills[0]) : undefined;
+      const editedMotion = editedMotionIds.length === 1 ? assets.find((a) => a.id === editedMotionIds[0]) : undefined;
+      if (editedMotionIds.length !== 1 || !editedStill || !editedMotion) {
+        return refuse('live_photo_identity_conflict');
+      }
+      const alreadyLinked =
+        editedStill.livePhotoVideoId === editedMotion.id && editedMotion.visibility === AssetVisibility.Hidden;
+      const previouslyOwnedForStill =
+        state.editedMotionStillAssetId === editedStill.id && state.editedMotionAssetId !== undefined;
+      if (alreadyLinked) {
+        state.editedMotionAssetId = editedMotion.id;
+        state.editedMotionStillAssetId = editedStill.id;
+      } else if (
+        editedStill.livePhotoVideoId === null &&
+        (!previouslyOwnedForStill || state.editedMotionAssetId !== editedMotion.id)
+      ) {
+        // Adopt a newly arrived edited Live Photo companion for an already-published stack without mutating stack authority.
+        const locked = new Set(
+          (
+            await db
+              .selectFrom('asset_lock')
+              .select('assetId')
+              .where('assetId', 'in', [editedStill.id, editedMotion.id])
+              .execute()
+          ).map((row) => row.assetId),
+        );
+        const stillTarget: Target = { ...editedStill, isLocked: locked.has(editedStill.id) };
+        const motionTarget: Target = { ...editedMotion, isLocked: locked.has(editedMotion.id) };
+        await this.linkLivePair(db, ownerId, stillTarget, motionTarget, state, 'editedMotionAssetId');
+      } else {
+        return refuse('local_live_photo_override');
+      }
+    } else if (
+      resources.every((r) => r.role !== 'edited-motion') &&
+      state.editedMotionStillAssetId &&
+      state.editedMotionAssetId
+    ) {
+      await this.retireEditedMotion(db, ownerId, assets, state);
+    }
     state.localPublication = expected;
     state.stackId = stack.stackId;
     state.appliedPrimaryAssetId = stack.primaryAssetId;
     state.memberAssetIds = [...stack.memberAssetIds];
     return true;
   }
-  private async linkMotion(
+  private async linkLivePair(
     db: Kysely<DB>,
     ownerId: string,
     still: Target,
-    resources: Resource[],
-    targets: Target[],
+    motion: Target,
     state: RelationState,
+    stateKey: 'motionAssetId' | 'editedMotionAssetId',
   ) {
-    const motions = [...new Set(resources.filter((r) => r.role === 'motion').map((r) => r.assetId!))];
-    if (motions.length === 0) {
-      return;
-    }
-    const motion = targets.find((a) => a.id === motions[0])!;
-    if (
-      motions.length !== 1 ||
-      still.type !== AssetType.Image ||
-      motion.type !== AssetType.Video ||
-      still.id === motion.id
-    ) {
+    if (still.type !== AssetType.Image || motion.type !== AssetType.Video || still.id === motion.id) {
       state.status = 'needs-review';
       state.reason = 'live_photo_identity_conflict';
       return;
     }
+    const previousMotionId =
+      stateKey === 'motionAssetId'
+        ? state.motionAssetId
+        : state.editedMotionStillAssetId === still.id
+          ? state.editedMotionAssetId
+          : undefined;
     if (
       still.livePhotoVideoId !== motion.id &&
-      ((still.livePhotoVideoId !== null && still.livePhotoVideoId !== state.motionAssetId) ||
-        (state.motionAssetId !== undefined && still.livePhotoVideoId !== state.motionAssetId))
+      ((still.livePhotoVideoId !== null && still.livePhotoVideoId !== previousMotionId) ||
+        (previousMotionId !== undefined && still.livePhotoVideoId !== previousMotionId))
     ) {
       state.status = 'needs-review';
       state.reason = 'local_live_photo_override';
@@ -609,7 +679,7 @@ export class ICloudRelationsRepository {
     if (
       isLockedRow(still) !== isLockedRow(motion) ||
       ![AssetVisibility.Timeline, AssetVisibility.Hidden].includes(motion.visibility) ||
-      (state.motionAssetId === motion.id && motion.visibility !== AssetVisibility.Hidden)
+      (previousMotionId === motion.id && motion.visibility !== AssetVisibility.Hidden)
     ) {
       state.status = 'needs-review';
       state.reason = 'motion_visibility_override';
@@ -641,7 +711,93 @@ export class ICloudRelationsRepository {
       );
       state.events!.push({ name: 'AssetHide', assetId: motion.id, userId: ownerId });
     }
-    state.motionAssetId = motion.id;
+    state[stateKey] = motion.id;
+    if (stateKey === 'editedMotionAssetId') {
+      state.editedMotionStillAssetId = still.id;
+    }
+  }
+
+  private async retireEditedMotion(
+    db: Kysely<DB>,
+    ownerId: string,
+    targets: Array<{ id: string; livePhotoVideoId: string | null }>,
+    state: RelationState,
+  ) {
+    const stillId = state.editedMotionStillAssetId;
+    const motionId = state.editedMotionAssetId;
+    if (!stillId || !motionId) {
+      return;
+    }
+    const existing = targets.find((asset) => asset.id === stillId);
+    if (existing && existing.livePhotoVideoId === motionId) {
+      await db
+        .updateTable('asset')
+        .set({ livePhotoVideoId: null })
+        .where('id', '=', stillId)
+        .where('ownerId', '=', ownerId)
+        .where('livePhotoVideoId', '=', motionId)
+        .execute();
+    }
+    state.editedMotionAssetId = undefined;
+    state.editedMotionStillAssetId = undefined;
+  }
+
+  private async linkMotion(
+    db: Kysely<DB>,
+    ownerId: string,
+    still: Target,
+    resources: Resource[],
+    readyEditedMotions: Resource[],
+    targets: Target[],
+    state: RelationState,
+  ) {
+    const motions = [...new Set(resources.filter((r) => r.role === 'motion').map((r) => r.assetId!))];
+    if (motions.length > 0) {
+      if (motions.length !== 1) {
+        state.status = 'needs-review';
+        state.reason = 'live_photo_identity_conflict';
+        return;
+      }
+      const motion = targets.find((a) => a.id === motions[0])!;
+      await this.linkLivePair(db, ownerId, still, motion, state, 'motionAssetId');
+      if (state.status !== 'applied') {
+        return;
+      }
+    }
+    if (readyEditedMotions.length === 0) {
+      // Only retire our owned link when iCloud retired the edited-motion resource (none current), not while one is pending.
+      if (resources.every((r) => r.role !== 'edited-motion')) {
+        await this.retireEditedMotion(db, ownerId, targets, state);
+      }
+      return;
+    }
+    const editedMotionIds = [...new Set(readyEditedMotions.map((r) => r.assetId!))];
+    const itemKey = `${readyEditedMotions[0].libraryKey}\0${readyEditedMotions[0].sourceAssetId}`;
+    const sameItemEditedStills = [
+      ...new Set(
+        resources
+          .filter(
+            (r) =>
+              r.role === 'edited-image' &&
+              `${r.libraryKey}\0${r.sourceAssetId}` === itemKey &&
+              r.assetId !== null &&
+              ['committed', 'finalized', 'reused'].includes(r.status),
+          )
+          .map((r) => r.assetId!),
+      ),
+    ];
+    if (
+      editedMotionIds.length !== 1 ||
+      readyEditedMotions.some((r) => `${r.libraryKey}\0${r.sourceAssetId}` !== itemKey) ||
+      sameItemEditedStills.length !== 1
+    ) {
+      state.status = 'needs-review';
+      state.reason = 'live_photo_identity_conflict';
+      return;
+    }
+    const editedStill = targets.find((a) => a.id === sameItemEditedStills[0])!;
+    const editedMotion = targets.find((a) => a.id === editedMotionIds[0])!;
+    await this.linkLivePair(db, ownerId, editedStill, editedMotion, state, 'editedMotionAssetId');
   }
   private async stack(
     db: Kysely<DB>,

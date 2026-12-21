@@ -18,8 +18,10 @@ import { withSearchDefaults } from '$lib/components/discovery/query';
 import {
   BEST_PHOTOS_PREVIEW_LIMIT,
   BEST_PHOTOS_QUALITY_MIN_SCORE,
+  buildExploreCameras,
   buildExploreMediaKinds,
   buildExplorePeople,
+  buildExplorePets,
   buildExplorePlaces,
   buildExploreThings,
   EXPLORE_RECENT_LIMIT,
@@ -48,9 +50,11 @@ export type ExploreLandmarkSection = {
 
 export type ExploreFacetSection = {
   peopleCards: ReturnType<typeof buildExplorePeople>;
+  pets: ReturnType<typeof buildExplorePets>;
   places: ReturnType<typeof buildExplorePlaces>;
   things: ReturnType<typeof buildExploreThings>;
   mediaKinds: ReturnType<typeof buildExploreMediaKinds>;
+  cameras: ReturnType<typeof buildExploreCameras>;
   libraryTotal: number | null;
   withoutPeople: number | null;
   failed: { people: boolean; places: boolean };
@@ -119,11 +123,13 @@ async function fetchFacetSection(formatterPromise: ReturnType<typeof getFormatte
       facetCounts(facetsResponse?.facets, SearchFacetField.People),
       peopleResponse?.people ?? [],
     ),
+    pets: buildExplorePets(facetCounts(facetsResponse?.facets, SearchFacetField.Pets)),
     places: buildExplorePlaces(facetCounts(facetsResponse?.facets, SearchFacetField.City)),
     things: thingCards,
     mediaKinds: buildExploreMediaKinds(facetCounts(facetsResponse?.facets, SearchFacetField.MediaKinds), (kind) =>
       translate(kind.labelKey),
     ),
+    cameras: buildExploreCameras(facetCounts(facetsResponse?.facets, SearchFacetField.Model)),
     libraryTotal: facetsResponse ? facetsResponse.total : null,
     withoutPeople: unpeopledStatistics ? unpeopledStatistics.total : null,
     failed: { people: peopleResponse === null, places: facetsResponse === null },
@@ -137,9 +143,11 @@ export const load = (async (event) => {
 
   const facetSection = fetchFacetSection(formatterPromise).catch((): ExploreFacetSection => ({
     peopleCards: [],
+    pets: [],
     places: [],
     things: [],
     mediaKinds: [],
+    cameras: [],
     libraryTotal: null,
     withoutPeople: null,
     failed: { people: true, places: true },

@@ -45,9 +45,11 @@ const data = (recentCaptures: AssetResponseDto[] = [], memories: MemoryResponseD
     asset: undefined,
     facetSection: Promise.resolve({
       peopleCards: [],
+      pets: [],
       places: [],
       things: [],
       mediaKinds: [],
+      cameras: [],
       libraryTotal: 0,
       withoutPeople: 0,
       failed: { people: false, places: false },
