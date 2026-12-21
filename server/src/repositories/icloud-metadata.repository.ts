@@ -169,10 +169,28 @@ export class ICloudMetadataRepository {
         AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true) AND role NOT IN ('motion','edited-motion') AND status IN ('committed','finalized','reused') ORDER BY id LIMIT 101`.execute(
         db,
       );
+      let lockTargets = [candidate.assetId];
       if (resources.some(({ source }) => source.isHidden === true)) {
+        // Unpaired Live Photo motions (including pairs refused by relations) must be locked alongside their
+        // hidden still so hidden iCloud motion videos never stay visible in Timeline.
+        const { rows: companionRows } = await sql<{ assetId: string }>`
+          SELECT DISTINCT a.id AS "assetId" FROM public.icloud_resource m
+          JOIN asset a ON a.id=${iCloudTargetAssetId('m')} AND a."ownerId"=${ownerId}::uuid AND a."deletedAt" IS NULL
+          WHERE m."connectionId"=${connectionId}::uuid AND m."ownerId"=${ownerId}::uuid AND m."auditRequestId" IS NULL
+            AND m.role IN ('motion','edited-motion') AND m."assetId" IS NOT NULL
+            AND coalesce((m.source->>'current')::boolean,true)
+            AND m.status IN ('committed','finalized','reused')
+            AND EXISTS (
+              SELECT 1 FROM public.icloud_resource s
+              WHERE s."connectionId"=m."connectionId" AND s."ownerId"=${ownerId}::uuid AND s."auditRequestId" IS NULL
+                AND s."assetId"=${candidate.mappedAssetId}::uuid AND s."libraryKey"=m."libraryKey"
+                AND s."sourceAssetId"=m."sourceAssetId" AND coalesce((s.source->>'current')::boolean,true)
+            )
+          ORDER BY a.id LIMIT 100`.execute(db);
+        lockTargets = [...new Set([candidate.assetId, ...companionRows.map((row) => row.assetId)])];
         // locking it locks its whole stack and live photo: their rows in id order before its own, as two hidden
         // photos of one stack can be read at once
-        await new AssetRepository(db).lockGroupRows([candidate.assetId], db);
+        await new AssetRepository(db).lockGroupRows(lockTargets, db);
       }
       const target =
         await sql<Target>`SELECT a."isFavorite",a.visibility,a."fileCreatedAt",e."timeZone",e."lockedProperties",e."mediaKinds",
@@ -278,7 +296,7 @@ export class ICloudMetadataRepository {
         ) {
           if (previous?.applied.visibility === undefined) {
             // the lock also releases every cover, featured photo and face thumbnail it was (FL-53)
-            const newlyLocked = await new AssetRepository(db).lock([candidate.assetId], AssetLockReason.Marked, null);
+            const newlyLocked = await new AssetRepository(db).lock(lockTargets, AssetLockReason.Marked, null);
             const effects = new AssetLocalEffectRepository(db);
             for (let offset = 0; offset < newlyLocked.length; offset += 100) {
               const lockedCascade = await AssetLocalEffectRepository.selectLockedAdmissions(

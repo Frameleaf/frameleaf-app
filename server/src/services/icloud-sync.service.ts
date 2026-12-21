@@ -166,6 +166,8 @@ type TransferPool = {
   /** What the run is doing now and since when: fixed words only, for the stall line. */
   stage: string;
   stageAt: number;
+  /** Whether the bridge reported `editedLivePhotoPairing: true` during this run. */
+  editedLivePhotoPairing?: boolean;
 };
 
 const at = (pool: TransferPool | undefined, stage: string) => {
@@ -1489,6 +1491,13 @@ export class ICloudSyncService {
     }
     at(pool, `asking the bridge for a page of ${request.kind}`);
     const fetched = { ...request, ...(await this.fetchListing(connection.id, request)) };
+    if ('response' in fetched.result) {
+      const supported = fetched.result.response.capabilities?.editedLivePhotoPairing === true;
+      if (pool) {
+        pool.editedLivePhotoPairing = supported;
+      }
+      this.repository.setBridgeEditedLivePhotoPairing?.(connection.id, supported);
+    }
     at(pool, `saving a page of ${request.kind}`);
     const outcome = await this.listingPass(connection, fetched);
     // a page that went stale while the bridge answered is asked for again by the next step
@@ -1554,11 +1563,10 @@ export class ICloudSyncService {
           loadedCheckpoints
             ? Promise.resolve(loadedCheckpoints.get(scope))
             : this.repository.checkpoint(current.id, scope, db);
-        const materializeBatch = (libraryKey: string, library: ICloudLibrary): Promise<boolean> => {
-          return typeof this.repository.materializePage === 'function'
+        const materializeBatch = (libraryKey: string, library: ICloudLibrary): Promise<boolean> =>
+          typeof this.repository.materializePage === 'function'
             ? this.repository.materializePage(current, libraryKey, library, db)
             : this.repository.materialize(current, libraryKey, library, db);
-        };
         const page = async (
           kind: ListingRequest['kind'],
           scope: string,
@@ -1756,6 +1764,10 @@ export class ICloudSyncService {
           if ((kind === 'assets' || kind === 'changes') && library) {
             // FL-1685: this page's photos go in line for download now, not after the whole library is listed
             const assets = records.filter((record) => record.recordType === 'CPLAsset' && !record.deleted);
+            this.repository.setBridgeEditedLivePhotoPairing?.(
+              current.id,
+              response.capabilities?.editedLivePhotoPairing === true,
+            );
             await this.repository.materializeEarly(
               current,
               libraryKey,
@@ -1915,6 +1927,15 @@ export class ICloudSyncService {
             return;
           }
           if (adopted === 'miss') {
+            if (resource.role === 'edited-motion') {
+              if (pool.editedLivePhotoPairing === undefined) {
+                pool.editedLivePhotoPairing = (await this.transport.capabilities()).editedLivePhotoPairing === true;
+              }
+              if (!pool.editedLivePhotoPairing) {
+                await this.finishResource(resource, 'unsupported', 'edited_live_photo_unsupported');
+                return;
+              }
+            }
             const maxBytesPerSec =
               typeof connection.config.maxBandwidthMbps === 'number' && connection.config.maxBandwidthMbps > 0
                 ? Math.floor((connection.config.maxBandwidthMbps * 1_000_000) / 8)

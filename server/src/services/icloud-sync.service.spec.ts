@@ -1490,6 +1490,28 @@ describe(ICloudSyncService.name, () => {
       expect(repository.defer).toHaveBeenCalledWith('connection', 'owner', 'rate_limited', 45);
     });
 
+    it('skips edited-motion downloads cleanly when the bridge lacks editedLivePhotoPairing capability', async () => {
+      transport.capabilities.mockResolvedValueOnce({ editedLivePhotoPairing: false });
+      const editedMotion = {
+        ...resource,
+        id: 'edited-motion-id',
+        role: 'edited-motion',
+        resourceKey: 'resVidComplRes',
+      };
+      repository.claim.mockReset().mockResolvedValueOnce(editedMotion).mockResolvedValue(undefined);
+
+      await sut.run(operation(), 'token');
+
+      expect(staging.download).not.toHaveBeenCalled();
+      expect(repository.finish).toHaveBeenCalledWith(
+        editedMotion,
+        'unsupported',
+        'edited_live_photo_unsupported',
+        expect.any(Function),
+      );
+      expect(operations.complete).toHaveBeenCalled();
+    });
+
     it('passes per-connection maxBandwidthMbps to staging download and surfaces activeTransfers on active runs', async () => {
       repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, maxBandwidthMbps: 80 } });
       repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);
