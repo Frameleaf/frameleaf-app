@@ -481,7 +481,6 @@
     position: absolute;
     inset-inline-end: 20px;
     line-height: 1;
-    padding-block: 2px;
     cursor: pointer;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
