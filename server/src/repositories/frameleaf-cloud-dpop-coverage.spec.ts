@@ -69,6 +69,9 @@ const RAW_FETCH = {
   'services/help.service.ts': 'help website articles and Ask',
   // FL-283: fixed api.stripe.com checkout/reconciliation with the studio's Stripe key; never a Cloud/media call.
   'services/photography-workflow.service.ts': 'studio-owned Stripe checkout and payment reconciliation',
+  // FL-1064: presigned regional print-file upload slots checked by cloudAddressProblem (no instance token); every
+  // Frameleaf Cloud API call in this service goes through FrameleafCloudRepository with a DPoP proof.
+  'services/print-cloud.service.ts': 'presigned print-file upload storage',
   // FL-920: import connections read the person's own Dropbox, Google Drive and OneDrive at those services' fixed
   // addresses with that account's token; broker sign-in goes through FrameleafCloudRepository.
   'import-connectors/dropbox.source.ts': 'Dropbox API with the connected account token',

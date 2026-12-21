@@ -180884,8 +180884,8 @@
         "additionalProperties": false,
         "properties": {
           "city": {
-            "default": "",
             "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "country": {
@@ -180903,8 +180903,8 @@
             "type": "string"
           },
           "line1": {
-            "default": "",
             "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "line2": {
@@ -180934,7 +180934,9 @@
           }
         },
         "required": [
+          "city",
           "country",
+          "line1",
           "name"
         ],
         "type": "object"

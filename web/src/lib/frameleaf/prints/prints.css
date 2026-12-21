@@ -2699,7 +2699,7 @@ button.pb-slot[aria-pressed='true'] {
 .pb-provider-badge {
   font-size: var(--fl-font-xs);
   font-weight: var(--fl-weight-semibold);
-  padding: 2px var(--fl-space-2);
+  padding: var(--fl-space-half) var(--fl-space-2);
   border-radius: 999px;
   background: var(--fl-raised);
   color: var(--fl-accent-strong);
@@ -2762,7 +2762,7 @@ button.pb-slot[aria-pressed='true'] {
   cursor: pointer;
 }
 .pb-consent-check input {
-  margin-top: 2px;
+  margin-top: var(--fl-space-half);
 }
 .pb-pickup-code {
   display: inline-block;
@@ -2770,7 +2770,7 @@ button.pb-slot[aria-pressed='true'] {
   border-radius: var(--fl-radius-control);
   background: var(--fl-accent-soft);
   color: var(--fl-accent-strong);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: var(--fl-font-xl);
   font-weight: var(--fl-weight-bold);
   letter-spacing: 0.08em;

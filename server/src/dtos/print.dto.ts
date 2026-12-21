@@ -133,9 +133,9 @@ const PrintQuoteSchema = z
 export const PrintAddressSchema = z
   .strictObject({
     name: z.string().trim().min(1).max(200),
-    line1: z.string().trim().max(200).default(''),
+    line1: z.string().trim().min(1).max(200),
     line2: z.string().trim().max(200).default(''),
-    city: z.string().trim().max(100).default(''),
+    city: z.string().trim().min(1).max(100),
     region: z.string().trim().max(100).default(''),
     postcode: z.string().trim().max(20).default(''),
     country: z.string().trim().min(1).max(100),

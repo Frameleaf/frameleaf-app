@@ -20136,11 +20136,11 @@ export type GalleryPrintOrderCreateDto = {
 };
 
 export type PrintAddressDto = {
-  city?: string;
+  city: string;
   country: string;
   countryCode?: string;
   email?: string;
-  line1?: string;
+  line1: string;
   line2?: string;
   name: string;
   phone?: string;

@@ -10,6 +10,7 @@ import { InstanceIdentityRepository } from 'src/repositories/instance-identity.r
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
+import { cloudAddressProblem } from 'src/utils/frameleaf-cloud.js';
 
 const BASE = '/v1/instance/prints';
 
@@ -225,9 +226,17 @@ export class PrintCloudService {
   }
 
   async uploadFile(slot: CloudPrintUploadSlot, filePath: string): Promise<void> {
+    const link = await this.link();
+    if (!link) throw new ServiceUnavailableException('Link this server to Frameleaf Cloud first');
+    const problem = cloudAddressProblem(link.cloudUrl, 'print upload address', slot.uploadUrl);
+    if (problem) {
+      throw new ServiceUnavailableException(`Refused print upload address: ${problem}`);
+    }
     const bytes = await readFile(filePath);
     const res = await fetch(slot.uploadUrl, {
       method: slot.method,
+      redirect: 'error',
+      signal: AbortSignal.timeout(60_000),
       headers: {
         ...slot.headers,
         'content-length': String(bytes.byteLength),
