@@ -1,0 +1,71 @@
+import type { AssetSharingResponseDto } from '@frameleaf/sdk';
+import {
+  hasNewSharing,
+  isNewActivity,
+  isPrivateItem,
+  markSharingSeen,
+  sharingHere,
+  sharingSeenAt,
+} from '$lib/frameleaf/viewer/viewer-sharing';
+
+const place = {
+  albumId: 'album-1',
+  kind: 'album' as const,
+  name: 'Lake weekend',
+  memberCount: 4,
+  reactionCount: 2,
+  commentCount: 1,
+  unseen: true,
+  latestActivityAt: '2026-12-10T10:00:00.000Z',
+};
+
+const sharing = (overrides: Partial<AssetSharingResponseDto> = {}): AssetSharingResponseDto => ({
+  isOwner: true,
+  places: [],
+  partners: [],
+  directShares: [],
+  sharedLinkCount: 0,
+  own: { reactionCount: 0, unseen: false, latestActivityAt: null },
+  ...overrides,
+});
+
+describe('viewer sharing', () => {
+  afterEach(() => localStorage.clear());
+
+  it('reads an item shared nowhere as private, with nothing to react to', () => {
+    expect(isPrivateItem(sharing())).toBe(true);
+    expect(sharingHere(sharing()).social).toBe(false);
+    expect(isPrivateItem(sharing({ sharedLinkCount: 1 }))).toBe(false);
+    expect(isPrivateItem(sharing({ isOwner: false }))).toBe(false);
+  });
+
+  it('counts the place the viewer was opened from, and the item itself anywhere else', () => {
+    const answer = sharing({ places: [place], own: { reactionCount: 5, unseen: false, latestActivityAt: null } });
+    expect(sharingHere(answer, 'album-1')).toMatchObject({ place, albumId: 'album-1', count: 3, unseen: true });
+    expect(sharingHere(answer, 'elsewhere')).toMatchObject({ place: null, albumId: undefined, count: 5, social: true });
+    expect(sharingHere(answer)).toMatchObject({ place: null, count: 5 });
+  });
+
+  it('is new until this item and place have been seen up to the latest activity', () => {
+    const here = sharingHere(sharing({ places: [place] }), 'album-1');
+    expect(hasNewSharing('asset-1', here)).toBe(true);
+    markSharingSeen('asset-1', 'album-1', '2026-12-09T00:00:00.000Z');
+    expect(hasNewSharing('asset-1', here)).toBe(true);
+    markSharingSeen('asset-1', 'album-1', place.latestActivityAt);
+    expect(sharingSeenAt('asset-1', 'album-1')).toBe(place.latestActivityAt);
+    expect(hasNewSharing('asset-1', here)).toBe(false);
+    // Seen in one place is not seen in another, nor on another item.
+    expect(sharingSeenAt('asset-1')).toBeNull();
+    expect(hasNewSharing('asset-2', here)).toBe(true);
+    expect(hasNewSharing('asset-1', { ...here, unseen: false })).toBe(false);
+  });
+
+  it('marks entries by others after what had been seen', () => {
+    const at = '2026-12-10T10:00:00.000Z';
+    expect(isNewActivity({ createdAt: at, userId: 'them' }, 'me', undefined)).toBe(false);
+    expect(isNewActivity({ createdAt: at, userId: 'them' }, 'me', null)).toBe(true);
+    expect(isNewActivity({ createdAt: at, userId: 'me' }, 'me', null)).toBe(false);
+    expect(isNewActivity({ createdAt: at, userId: 'them' }, 'me', '2026-12-11T00:00:00.000Z')).toBe(false);
+    expect(isNewActivity({ createdAt: at, userId: 'them' }, 'me', '2026-12-09T00:00:00.000Z')).toBe(true);
+  });
+});

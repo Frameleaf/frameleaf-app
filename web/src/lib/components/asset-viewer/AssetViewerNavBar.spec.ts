@@ -556,7 +556,7 @@ function assetViewerNavBarSuite() {
       expect(queryByLabelText(slideshow)).toBeInTheDocument();
     });
 
-    it('leaves the slideshow out when there is nothing to move to', () => {
+    it('disables the slideshow when there is nothing to move to, as the footer did', () => {
       // the factories pick random values: metadata must be shown for a link to send, and a Locked item never is
       setSharedLink(sharedLinkFactory.build({ allowDownload: true, showMetadata: true }));
       const asset = assetFactory.build({
@@ -569,20 +569,67 @@ function assetViewerNavBarSuite() {
         ...additionalProps,
         canNavigateCollection: false,
       });
-      expect(queryByLabelText(slideshow)).not.toBeInTheDocument();
+      expect(queryByLabelText(slideshow)).toBeDisabled();
     });
   });
 
-  it('keeps the slideshow in the More menu, not the bar, for a signed-in library viewer', () => {
+  // Viewer rewrite (design section 1): Slideshow sits beside Favourite; on a phone it is in More only.
+  it('puts the slideshow in the bar for a signed-in library viewer, left to More on a phone', async () => {
     authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
-    const asset = assetFactory.build({ isTrashed: false, type: AssetTypeEnum.Image });
-    const { queryByLabelText } = renderWithTooltips(AssetViewerNavBar, {
+    const asset = assetFactory.build({
+      isTrashed: false,
+      type: AssetTypeEnum.Image,
+      visibility: AssetVisibility.Timeline,
+    });
+    const { getByLabelText } = renderWithTooltips(AssetViewerNavBar, {
       asset,
       ...additionalProps,
       canNavigateCollection: true,
     });
-    expect(queryByLabelText('frameleaf_viewer_more_actions')).toBeInTheDocument();
-    expect(queryByLabelText('frameleaf_viewer_play_slideshow')).not.toBeInTheDocument();
+    expect(getByLabelText('frameleaf_viewer_more_actions')).toBeInTheDocument();
+    const play = getByLabelText('frameleaf_viewer_play_slideshow');
+    expect(play.closest('.fl-roomy-only')).not.toBeNull();
+    await fireEvent.click(play);
+    expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow);
+    expect(getByLabelText('frameleaf_viewer_pause_slideshow')).toHaveAttribute('aria-pressed', 'true');
+    slideshowStore.slideshowState.set(SlideshowState.None);
+  });
+
+  it('shows the Sharing icon with its badge only when given one', async () => {
+    authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+    const asset = assetFactory.build({ isTrashed: false, type: AssetTypeEnum.Image });
+    const onToggle = vi.fn();
+    const view = renderWithTooltips(AssetViewerNavBar, { asset, ...additionalProps });
+    expect(view.queryByLabelText('sharing')).not.toBeInTheDocument();
+    await view.rerender({
+      componentProps: { asset, ...additionalProps, sharing: { open: false, count: 4, isNew: true, onToggle } },
+    });
+    await fireEvent.click(view.getByLabelText('frameleaf_viewer_sharing_with_count'));
+    expect(onToggle).toHaveBeenCalledOnce();
+    expect(view.getByTestId('viewer-sharing-badge')).toHaveTextContent('4');
+    await view.rerender({
+      componentProps: { asset, ...additionalProps, sharing: { open: true, count: 0, isNew: false, onToggle } },
+    });
+    expect(view.getByLabelText('sharing')).toHaveAttribute('aria-pressed', 'true');
+    expect(view.queryByTestId('viewer-sharing-badge')).not.toBeInTheDocument();
+  });
+
+  it('names the full-screen control Hide controls where the page cannot go full screen', async () => {
+    authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+    const asset = assetFactory.build({ isTrashed: false, type: AssetTypeEnum.Image });
+    const onToggleFullscreen = vi.fn();
+    const view = renderWithTooltips(AssetViewerNavBar, {
+      asset,
+      ...additionalProps,
+      onToggleFullscreen,
+      fullscreenControl: 'hide',
+    });
+    await fireEvent.click(view.getByLabelText('frameleaf_viewer_hide_controls'));
+    expect(onToggleFullscreen).toHaveBeenCalledOnce();
+    await view.rerender({
+      componentProps: { asset, ...additionalProps, onToggleFullscreen, fullscreenControl: 'show' },
+    });
+    expect(view.getByLabelText('frameleaf_viewer_show_controls')).toBeInTheDocument();
   });
 
   // FL-35: the template caps the More menu at calc(100dvh - 150px) and scrolls inside (media-viewer.css:145),

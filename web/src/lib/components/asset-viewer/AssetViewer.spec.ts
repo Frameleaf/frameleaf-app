@@ -5,6 +5,7 @@ import {
   getAllAlbums,
   getAssetDevelop,
   getAssetInfo,
+  getAssetSharing,
   getFaces,
   getStack,
   removeAssetFromStack,
@@ -13,7 +14,7 @@ import {
   type AssetResponseDto,
 } from '@frameleaf/sdk';
 import { modalManager, toastManager } from '@frameleaf/ui';
-import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { get } from 'svelte/store';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -134,7 +135,13 @@ async function createSdkMock() {
     updatePerson: vi.fn(),
     // The More menu reads the albums that hold the item, for its "Album cover" entry.
     getAllAlbums: vi.fn().mockResolvedValue([]),
+    // The Sharing icon's badge and the panel's auto-open read where the item is shared.
+    getAssetSharing: vi.fn().mockResolvedValue(privateSharing()),
+    getAssetReactions: vi.fn().mockResolvedValue({ reactions: [] }),
   });
+}
+function privateSharing(overrides: Record<string, unknown> = {}) {
+  return { isOwner: true, places: [], partners: [], directShares: [], sharedLinkCount: 0, own: null, ...overrides };
 }
 // AssetViewer integration suite
 function assetViewerSuite() {
@@ -143,6 +150,8 @@ function assetViewerSuite() {
     vi.mocked(getAssetDevelop).mockResolvedValue({ assetId: 'asset', currentRevisionId: null, revisions: [] });
     vi.mocked(getFaces).mockResolvedValue([]);
     vi.mocked(getAllAlbums).mockResolvedValue([]);
+    vi.mocked(getAssetSharing).mockResolvedValue(privateSharing());
+    localStorage.clear();
   });
   afterEach(resetViewerTestState);
   afterAll(() => vi.restoreAllMocks());
@@ -904,7 +913,6 @@ function assetViewerSuite() {
       const viewer = own.closest('.fl-media-viewer')!;
       expect(viewer.querySelector(':scope [data-viewer-chrome="header"]')).toHaveAttribute('inert');
       expect(viewer.querySelector(':scope [data-viewer-content]')).toHaveAttribute('inert');
-      expect(viewer.querySelector(':scope [data-viewer-footer]')).toHaveAttribute('inert');
       expect(own.closest('[inert]')).toBeNull();
     });
 
@@ -1586,40 +1594,211 @@ function assetViewerSuite() {
       expect(viewer).not.toHaveClass('chrome-hidden');
     });
 
-    // V-13 / V-12: the footer with the position.
-    it('draws the footer and one position counter, beside the file name (FL-707 item 14)', () => {
+    // Viewer rewrite (design section 1): no footer; one position counter, in the title.
+    it('draws no footer, and one position counter beside the file name (FL-707 item 14)', () => {
       const { viewer } = renderImage({ position: { index: 2, total: 40 } });
-      const footer = viewer.querySelector('[data-testid="viewer-footer"]')!;
-      expect(footer).not.toBeNull();
-      expect(footer.querySelector('[data-testid="viewer-position"]')).toBeNull();
+      expect(viewer.querySelector('[data-viewer-footer], [data-testid="viewer-footer"]')).toBeNull();
       expect(viewer.querySelectorAll('[data-testid="viewer-title-position"]')).toHaveLength(1);
       expect(viewer.querySelector('[data-testid="viewer-title-position"]')).toHaveAttribute('aria-live', 'polite');
     });
 
-    // FL-1392 (UI review 2026-11-10, B6): the stylesheet hides a photo's footer on phones by this class.
-    it('marks a photo for one bottom bar on phones, and leaves a video its footer', () => {
-      const photo = renderImage();
-      expect(photo.viewer).toHaveClass('phone-one-bar');
-      photo.viewer.remove();
+    const toolbarLabels = (viewer: HTMLElement) =>
+      [...viewer.querySelectorAll(':scope [data-testid="asset-viewer-navbar-actions"] button')].map(
+        (button) => button.getAttribute('aria-label') ?? '',
+      );
 
-      const video = renderImage({}, { type: AssetTypeEnum.Video });
-      expect(video.viewer).not.toHaveClass('phone-one-bar');
-      expect(video.viewer.querySelector('[data-testid="viewer-footer"]')).not.toBeNull();
+    it('puts Favourite, Slideshow, Sharing, Information, Full screen and More in the top bar, in that order', async () => {
+      const { viewer } = renderImage({ showNavigation: true }, { hasMetadata: true, isFavorite: false });
+      await waitFor(() => expect(toolbarLabels(viewer)).toContain('sharing'));
+      const labels = toolbarLabels(viewer);
+      const order = [
+        'frameleaf_viewer_add_to_favorites',
+        'frameleaf_viewer_play_slideshow',
+        'sharing',
+        'frameleaf_viewer_information_heading',
+        // this test browser has no Fullscreen API, so the control is Hide controls
+        'frameleaf_viewer_hide_controls',
+        'frameleaf_viewer_more_actions',
+      ].map((label) => labels.indexOf(label));
+      expect(order.every((index) => index >= 0)).toBe(true);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      // The top bar's Share moved into the Sharing panel.
+      expect(labels).not.toContain('share');
+      // A phone's toolbar has no room: the stylesheet leaves these two to More there.
+      const slideshow = viewer.querySelector('[aria-label="frameleaf_viewer_play_slideshow"]')!;
+      const fullscreen = viewer.querySelector('[data-viewer-fullscreen]')!;
+      expect(slideshow.closest('.fl-roomy-only')).not.toBeNull();
+      expect(fullscreen.closest('.fl-roomy-only')).not.toBeNull();
     });
 
-    // The rule hides the footer alone: the filmstrip and stack strip share its chrome group.
-    it('marks only the footer for the one-bar rule', () => {
+    it('disables Slideshow where there is nothing to move through, as the footer did', () => {
       const { viewer } = renderImage();
-      const marked = viewer.querySelectorAll('[data-viewer-footer]');
-      expect(marked).toHaveLength(1);
-      expect(marked[0].querySelector('[data-testid="viewer-footer"]')).not.toBeNull();
+      expect(viewer.querySelector('[aria-label="frameleaf_viewer_play_slideshow"]')).toBeDisabled();
     });
 
-    // A shared link has no "…" menu, so its slideshow settings and filmstrip switch stay in the footer.
-    it('keeps the footer on phones for a shared link', () => {
+    // A public link has no More menu and no Sharing panel.
+    it('gives a public-link visitor no Sharing icon, and Slideshow and Full screen at every width', () => {
       setSharedLink(sharedLinkFactory.build());
+      const { viewer } = renderImage({ showNavigation: true });
+      expect(toolbarLabels(viewer)).not.toContain('sharing');
+      expect(getAssetSharing).not.toHaveBeenCalled();
+      const slideshow = viewer.querySelector('[aria-label="frameleaf_viewer_play_slideshow"]')!;
+      expect(slideshow.closest('.fl-roomy-only')).toBeNull();
+    });
+
+    it('badges Sharing with the reactions and comments where it was opened from, and none at zero', async () => {
+      vi.mocked(getAssetSharing).mockResolvedValue(
+        privateSharing({
+          partners: [{ id: 'p', name: 'Sam' }],
+          own: { reactionCount: 3, unseen: false, latestActivityAt: null },
+        }),
+      );
       const { viewer } = renderImage();
-      expect(viewer).not.toHaveClass('phone-one-bar');
+      await waitFor(() => expect(viewer.querySelector('[data-testid="viewer-sharing-badge"]')).toHaveTextContent('3'));
+      expect(viewer.querySelector('[data-viewer-sharing]')).toHaveAttribute(
+        'aria-label',
+        'frameleaf_viewer_sharing_with_count',
+      );
+      viewer.remove();
+
+      vi.mocked(getAssetSharing).mockResolvedValue(privateSharing());
+      const plain = renderImage();
+      await waitFor(() => expect(getAssetSharing).toHaveBeenCalledTimes(2));
+      expect(plain.viewer.querySelector('[data-testid="viewer-sharing-badge"]')).toBeNull();
+    });
+
+    // FL-2243: the floating reactions pill sat over a video's Play button; it and the likes are in the panel now.
+    it('puts nothing from the viewer chrome over a video', async () => {
+      const { viewer, canvas } = renderImage({}, { type: AssetTypeEnum.Video });
+      await waitFor(() => expect(getAssetSharing).toHaveBeenCalled());
+      expect(canvas.querySelectorAll('[data-viewer-chrome]')).toHaveLength(0);
+      expect(viewer.querySelector('[aria-label="frameleaf_reactions_label"]')).toBeNull();
+      expect(viewer.querySelector('[data-testid="viewer-zoom-pill"]')).toBeNull();
+    });
+  });
+
+  // Viewer rewrite: the zoom pill, on a device with a fine pointer only.
+  describe('the zoom pill', () => {
+    const pointer = (fine: boolean) =>
+      vi.spyOn(globalThis, 'matchMedia').mockImplementation(
+        (query: string) =>
+          ({
+            matches: fine && query.includes('pointer: fine'),
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+    const open = (type = AssetTypeEnum.Image) => {
+      const user = userAdminFactory.build();
+      authManager.setUser(user);
+      authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+      const asset = assetFactory.build({ ownerId: user.id, type });
+      return renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false });
+    };
+    afterEach(() => {
+      vi.restoreAllMocks();
+      assetViewerManager.resetZoomState();
+    });
+
+    it('zooms a photo with a mouse or trackpad', async () => {
+      pointer(true);
+      const view = open();
+      const pill = await view.findByTestId('viewer-zoom-pill');
+      expect(pill).toHaveAttribute('role', 'group');
+      expect(view.getByLabelText('frameleaf_viewer_zoom_out')).toBeDisabled();
+      await fireEvent.click(view.getByLabelText('frameleaf_viewer_zoom_in'));
+      await waitFor(() => expect(assetViewerManager.zoom).toBeGreaterThan(1));
+      await waitFor(() => expect(pill).toHaveClass('zoomed'));
+      await fireEvent.click(view.getByTitle('frameleaf_viewer_fit_title'));
+      await waitFor(() => expect(assetViewerManager.zoom).toBe(1));
+    });
+
+    it('is never drawn on a touch-only device, nor over a video', () => {
+      pointer(false);
+      const touch = open();
+      expect(touch.queryByTestId('viewer-zoom-pill')).toBeNull();
+      touch.unmount();
+      vi.restoreAllMocks();
+      pointer(true);
+      expect(open(AssetTypeEnum.Video).queryByTestId('viewer-zoom-pill')).toBeNull();
+    });
+  });
+
+  // Owner, 2026-12-20: the Sharing panel opens only when asked, except for something new where it was opened from.
+  describe('the Sharing panel', () => {
+    const unseen = (at = '2026-12-10T10:00:00.000Z') =>
+      privateSharing({
+        partners: [{ id: 'p', name: 'Sam' }],
+        own: { reactionCount: 1, unseen: true, latestActivityAt: at },
+      });
+    const open = () => {
+      const user = userAdminFactory.build();
+      authManager.setUser(user);
+      authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+      const first = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image, hasMetadata: true });
+      const second = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image, hasMetadata: true });
+      const view = renderWithTooltips(AssetViewer, { cursor: { current: first }, showNavigation: false });
+      const panel = () => document.querySelector('#sharing-panel');
+      return { view, first, second, panel };
+    };
+    afterEach(() => {
+      assetViewerManager.closeActivityPanel();
+      assetViewerManager.closeDetailPanel();
+    });
+
+    it('opens by itself on something new, marks it seen, and closes on the next item with nothing new', async () => {
+      vi.mocked(getAssetSharing).mockResolvedValueOnce(unseen()).mockResolvedValue(privateSharing());
+      const { view, first, second, panel } = open();
+      await waitFor(() => expect(panel()).not.toBeNull());
+      expect(localStorage.getItem('frameleaf-viewer-sharing-seen')).toContain(first.id);
+      expect(view.getByRole('heading', { name: 'sharing' })).toBeInTheDocument();
+
+      await view.rerender({ componentProps: { cursor: { current: second }, showNavigation: false } });
+      await waitFor(() => expect(getAssetSharing).toHaveBeenCalledWith({ id: second.id }));
+      await waitFor(() => expect(panel()).toBeNull());
+    });
+
+    it('does not open again for activity already seen', async () => {
+      vi.mocked(getAssetSharing).mockResolvedValue(unseen());
+      const first = open();
+      await waitFor(() => expect(first.panel()).not.toBeNull());
+      first.view.unmount();
+      assetViewerManager.closeActivityPanel();
+
+      const user = userAdminFactory.build();
+      authManager.setUser(user);
+      renderWithTooltips(AssetViewer, { cursor: { current: first.first }, showNavigation: false });
+      await waitFor(() => expect(getAssetSharing).toHaveBeenCalledTimes(2));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(first.panel()).toBeNull();
+    });
+
+    it('stays open while browsing when the person opened it', async () => {
+      const { view, second, panel } = open();
+      await waitFor(() => expect(getAssetSharing).toHaveBeenCalled());
+      await fireEvent.click(view.getByLabelText('sharing'));
+      expect(panel()).not.toBeNull();
+      // Opening Sharing closes Information, and the other way round.
+      expect(assetViewerManager.isShowDetailPanel).toBe(false);
+
+      await view.rerender({ componentProps: { cursor: { current: second }, showNavigation: false } });
+      await waitFor(() => expect(getAssetSharing).toHaveBeenCalledWith({ id: second.id }));
+      expect(panel()).not.toBeNull();
+
+      await fireEvent.click(view.getByLabelText('frameleaf_viewer_information_heading'));
+      expect(panel()).toBeNull();
+      expect(document.querySelector('#detail-panel')).not.toBeNull();
+    });
+
+    it('never opens by itself during a slideshow', async () => {
+      vi.mocked(getAssetSharing).mockResolvedValue(unseen());
+      slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
+      const { view, panel } = open();
+      await view.findByTestId('slideshow-progress');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(getAssetSharing).not.toHaveBeenCalled();
+      expect(panel()).toBeNull();
     });
   });
 
@@ -1644,14 +1823,16 @@ function assetViewerSuite() {
     // VIEWER-P1: the header stays, with the name and its actions; no floating capsule
     expect(await findByTestId('viewer-title')).toBeInTheDocument();
     expect(await findByTestId('asset-viewer-navbar-actions')).toBeInTheDocument();
-    // the footer stays while the slideshow plays, with Pause, the settings and full screen
-    expect(await findByTestId('viewer-footer')).toBeInTheDocument();
-    expect(getByLabelText('frameleaf_viewer_pause_slideshow')).toBeInTheDocument();
+    // the slideshow bar under the top bar has Pause, the settings and End; full screen stays in the top bar
+    const bar = await findByTestId('slideshow-bar');
+    expect(bar).toHaveAttribute('role', 'toolbar');
+    expect(within(bar).getByLabelText('frameleaf_viewer_pause_slideshow')).toBeInTheDocument();
+    expect(within(bar).getByLabelText('frameleaf_viewer_end_slideshow')).toBeInTheDocument();
     await fireEvent.click(getByLabelText('frameleaf_viewer_enter_fullscreen'));
     expect(requestFullscreen).toHaveBeenCalledOnce();
 
-    // the viewer renders the settings panel for the footer's cog
-    await fireEvent.click(getByLabelText('frameleaf_viewer_slideshow_settings'));
+    // the viewer renders the settings panel for the bar's cog
+    await fireEvent.click(within(bar).getByLabelText('frameleaf_viewer_slideshow_settings'));
     expect(await findByTestId('slideshow-settings')).toBeInTheDocument();
     slideshowStore.slideshowState.set(SlideshowState.StopSlideshow);
     await waitFor(() => expect(get(slideshowStore.settingsOpen)).toBe(false));
@@ -1781,15 +1962,16 @@ function assetViewerSuite() {
       slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
       await view.findByTestId('slideshow-progress');
 
-      await fireEvent.click(view.getByLabelText('frameleaf_viewer_enter_fullscreen'));
+      // Design section 6: where the page cannot go full screen, a photo's control says what it does.
+      await fireEvent.click(view.getByLabelText('frameleaf_viewer_hide_controls'));
       expect(viewer).toHaveClass('chrome-hidden');
-      expect(view.getByLabelText('frameleaf_viewer_exit_fullscreen')).toBeInTheDocument();
+      expect(view.getByLabelText('frameleaf_viewer_show_controls')).toBeInTheDocument();
 
       // Escape leaves it as it would a real full screen: the slideshow ends, the viewer stays.
       await fireEvent.keyDown(document.body, { key: 'Escape' });
       await waitFor(() => expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.None));
       expect(viewer).not.toHaveClass('chrome-hidden');
-      expect(view.getByLabelText('frameleaf_viewer_enter_fullscreen')).toBeInTheDocument();
+      expect(view.getByLabelText('frameleaf_viewer_hide_controls')).toBeInTheDocument();
       expect(onClose).not.toHaveBeenCalled();
     });
 
@@ -1813,6 +1995,7 @@ function assetViewerSuite() {
         setTimeout(() => setFullscreen(null), 0);
         return Promise.resolve();
       });
+      Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
       const { view } = open();
       setFullscreen(view.container);
       slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
@@ -1827,7 +2010,7 @@ function assetViewerSuite() {
       Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen');
       Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
       const { view, viewer } = open();
-      await fireEvent.click(view.getByLabelText('frameleaf_viewer_enter_fullscreen'));
+      await fireEvent.click(view.getByLabelText('frameleaf_viewer_hide_controls'));
       await waitFor(() => expect(viewer).toHaveClass('chrome-hidden'));
 
       // a slideshow switches the viewer's tap off; the controls stay tucked away for it, then return
@@ -1846,8 +2029,10 @@ function assetViewerSuite() {
       await fireEvent.click(view.getByLabelText('frameleaf_viewer_enter_fullscreen'));
       await waitFor(() => expect(viewer).toHaveClass('chrome-hidden'));
 
-      await fireEvent.click(view.getByLabelText('frameleaf_viewer_exit_fullscreen'));
+      // From then on the control is named for what it does here.
+      await fireEvent.click(view.getByLabelText('frameleaf_viewer_show_controls'));
       expect(viewer).not.toHaveClass('chrome-hidden');
+      expect(view.getByLabelText('frameleaf_viewer_hide_controls')).toBeInTheDocument();
     });
   });
 
@@ -1934,7 +2119,7 @@ function assetViewerSuite() {
       expect(onClose).not.toHaveBeenCalled();
     });
 
-    it('keeps the slideshow playing when full screen is left from the footer', async () => {
+    it('keeps the slideshow playing when full screen is left from the top bar', async () => {
       const { view } = open();
       document.exitFullscreen = vi.fn().mockImplementation(() => {
         setFullscreen(null);

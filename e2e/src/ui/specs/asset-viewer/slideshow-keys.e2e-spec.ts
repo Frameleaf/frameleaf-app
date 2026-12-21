@@ -8,7 +8,8 @@ import { setupAssetViewerFixture } from './utils';
  * paused is shown rather than held at the transparent first frame of its transition, and closing
  * the viewer ends the slideshow.
  */
-const footer = (page: Page) => page.getByTestId('viewer-footer');
+/** Viewer rewrite: Play and Pause sit in the top bar, beside Favourite. */
+const topBar = (page: Page) => page.getByTestId('asset-viewer-navbar-actions');
 
 test.describe('slideshow keys and states', () => {
   const fixture = setupAssetViewerFixture(1833);
@@ -21,38 +22,38 @@ test.describe('slideshow keys and states', () => {
   const openPhoto = async (page: Page) => {
     await page.goto(`/photos/${fixture.primaryAsset.id}`);
     await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
-    // S plays only once the neighbours are known, as the footer's Play does
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeEnabled();
+    // S plays only once the neighbours are known, as the top bar's Play does
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeEnabled();
   };
 
   test('S and Space pause and resume a slideshow started with S', async ({ page }) => {
     await openPhoto(page);
     await page.keyboard.press('s');
-    await expect(footer(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
 
     await page.keyboard.press('s');
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
     await page.keyboard.press('s');
-    await expect(footer(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
 
     await page.keyboard.press(' ');
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
     await page.keyboard.press(' ');
-    await expect(footer(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
   });
 
   test('an item reached while paused is shown at once', async ({ page }) => {
     await openPhoto(page);
     await page.keyboard.press('s');
     await page.keyboard.press(' ');
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
     const id = await page.locator('#frameleaf-asset-viewer').getAttribute('data-asset-id');
 
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('#frameleaf-asset-viewer')).not.toHaveAttribute('data-asset-id', id!);
     // the fade-in is finished, not held at its transparent first frame
     await expect(page.locator('.fl-viewer-stage')).toHaveCSS('opacity', '1');
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
   });
 
   test('closing the viewer ends the slideshow', async ({ page }) => {
@@ -60,7 +61,7 @@ test.describe('slideshow keys and states', () => {
     await pageUtils.deepLinkPhotosPage(page, fixture.primaryAsset.id);
     await thumbnailUtils.clickAssetId(page, fixture.primaryAsset.id);
     await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeEnabled();
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeEnabled();
     await page.keyboard.press('s');
     await expect(page.getByTestId('slideshow-progress')).toBeAttached();
 
@@ -70,7 +71,7 @@ test.describe('slideshow keys and states', () => {
 
     await thumbnailUtils.clickAssetId(page, fixture.primaryAsset.id);
     await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
     await expect(page.getByTestId('slideshow-progress')).toHaveCount(0);
   });
 
@@ -80,7 +81,7 @@ test.describe('slideshow keys and states', () => {
     await pageUtils.deepLinkPhotosPage(page, assetId);
     await thumbnailUtils.clickAssetId(page, assetId);
     await assetViewerUtils.waitForViewerLoad(page, asset);
-    await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeEnabled();
+    await expect(topBar(page).getByRole('button', { name: 'Play slideshow' })).toBeEnabled();
   };
 
   test('an Ascending slideshow started on the first item begins at the last', async ({ context, page }) => {
@@ -94,7 +95,7 @@ test.describe('slideshow keys and states', () => {
     });
     // the address follows, so the next step and a reload both start from here
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${last.id}`);
-    await expect(footer(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await expect(topBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
   });
 
   test('Repeat goes back to the first item of the collection, not the item it started on', async ({

@@ -48,6 +48,7 @@
     type ViewerMenuSectionId,
   } from '$lib/frameleaf/viewer-menu';
   import { imageViewingPreference, showFilmstrip } from '$lib/frameleaf/viewer-preferences';
+  import type { FullscreenControl } from '$lib/frameleaf/viewer/viewer-session.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { castManager, CastDestinationType } from '$lib/managers/cast-manager.svelte';
@@ -79,6 +80,8 @@
     mdiDeleteForeverOutline,
     mdiDeleteRestore,
     mdiExportVariant,
+    mdiEyeOffOutline,
+    mdiEyeOutline,
     mdiFullscreen,
     mdiFullscreenExit,
     mdiImageAlbum,
@@ -93,7 +96,7 @@
     mdiWrenchOutline,
   } from '@mdi/js';
   import { MediaQuery } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   type Props = {
     asset: AssetResponseDto;
@@ -105,9 +108,11 @@
     canNavigateCollection?: boolean;
     /** The caller supplied a real list of neighbours for a filmstrip. */
     canShowFilmstrip?: boolean;
-    /** FL-1457 (N1): the viewer has no footer on this phone, so Full screen is the menu's last item. */
+    /** FL-1457 (N1): the phone's toolbar has no room for Full screen, so it is the menu's last item. */
     onToggleFullscreen?: () => void;
     fullscreen?: boolean;
+    /** What the control does: real full screen, or Hide controls where the page cannot go full screen. */
+    fullscreenControl?: FullscreenControl;
   };
 
   let {
@@ -120,10 +125,18 @@
     canShowFilmstrip = false,
     onToggleFullscreen,
     fullscreen = false,
+    fullscreenControl,
   }: Props = $props();
 
-  // The footer that holds Full screen is hidden at the viewer's phone width only (AssetViewer `phoneOneBar`).
+  // The top bar's Full screen is left out at the viewer's phone width only (AssetViewerNavBar `.fl-roomy-only`).
   const phone = new MediaQuery('max-width: 700px');
+  const control = $derived<FullscreenControl>(fullscreenControl ?? (fullscreen ? 'exit' : 'enter'));
+  const FULLSCREEN_ROW: Record<FullscreenControl, { icon: string; label: Translations }> = {
+    enter: { icon: mdiFullscreen, label: 'frameleaf_viewer_enter_fullscreen' },
+    exit: { icon: mdiFullscreenExit, label: 'frameleaf_viewer_exit_fullscreen' },
+    hide: { icon: mdiEyeOffOutline, label: 'frameleaf_viewer_hide_controls' },
+    show: { icon: mdiEyeOutline, label: 'frameleaf_viewer_show_controls' },
+  };
 
   const sharedLink = getSharedLink();
   const { slideshowState } = slideshowStore;
@@ -335,14 +348,10 @@
       $slideshowState === SlideshowState.PlaySlideshow ? SlideshowState.PauseSlideshow : SlideshowState.PlaySlideshow,
     );
 
-  // The settings return focus to the footer's cog, as closing them does in the template (MediaViewer.jsx:740-744).
-  // A photo on a phone has no footer (FL-1392), so there focus goes back to the More button.
+  // Closing the settings returns focus to the More button they were opened from (MediaViewer.jsx:740-744).
   const openSlideshowSettings = () => {
-    const footer = document.querySelector<HTMLElement>('[data-viewer-footer]');
     slideshowStore.openSettings(
-      footer && getComputedStyle(footer).display !== 'none'
-        ? footer.querySelector<HTMLElement>('[data-slideshow-settings]')
-        : document.querySelector<HTMLElement>('[data-testid="asset-viewer-navbar-actions"] [aria-haspopup]'),
+      document.querySelector<HTMLElement>('[data-testid="asset-viewer-navbar-actions"] [aria-haspopup]'),
     );
   };
 </script>
@@ -511,11 +520,11 @@
       {@render entry(id)}
     {/each}
     {#if section.id === 'viewer'}
-      <!-- FL-1457 (N1): a phone has no footer, so Full screen ends the Viewer section there. -->
+      <!-- FL-1457 (N1): the phone's toolbar has no room for it, so Full screen ends the Viewer section there. -->
       {#if fullscreenInMenu}
         <MenuOption
-          icon={fullscreen ? mdiFullscreenExit : mdiFullscreen}
-          text={fullscreen ? $t('frameleaf_viewer_exit_fullscreen') : $t('frameleaf_viewer_enter_fullscreen')}
+          icon={FULLSCREEN_ROW[control].icon}
+          text={$t(FULLSCREEN_ROW[control].label)}
           onClick={() => onToggleFullscreen?.()}
         />
       {/if}

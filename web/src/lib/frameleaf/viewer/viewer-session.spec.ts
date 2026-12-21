@@ -1,4 +1,4 @@
-import { viewerSession } from '$lib/frameleaf/viewer/viewer-session.svelte';
+import { fullscreenControl, viewerSession } from '$lib/frameleaf/viewer/viewer-session.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 
@@ -36,5 +36,43 @@ describe('viewerSession', () => {
     viewerSession.reset();
     expect(viewerSession.chromeHidden).toBe(false);
     expect(viewerSession.pageFullscreen).toBe(false);
+  });
+
+  it('keeps Information and Sharing apart, and remembers who opened Sharing', () => {
+    assetViewerManager.toggleDetailPanel();
+    expect(viewerSession.panel).toBe('info');
+    viewerSession.openSharing(true);
+    expect(viewerSession.panel).toBe('sharing');
+    expect(assetViewerManager.isShowDetailPanel).toBe(false);
+    expect(viewerSession.sharingOpenedByItself).toBe(true);
+    viewerSession.sharingSeenBefore = '2026-12-01T00:00:00.000Z';
+    assetViewerManager.toggleDetailPanel();
+    expect(viewerSession.panel).toBe('info');
+    viewerSession.closeSharing();
+    expect(viewerSession.sharingOpenedByItself).toBe(false);
+    expect(viewerSession.sharingSeenBefore).toBeUndefined();
+    assetViewerManager.closeDetailPanel();
+    expect(viewerSession.panel).toBeNull();
+  });
+});
+
+describe('fullscreenControl', () => {
+  const kind = (overrides: Partial<Parameters<typeof fullscreenControl>[0]>) =>
+    fullscreenControl({ canFullscreen: true, systemPlayer: false, fullscreen: 'off', ...overrides });
+
+  it('enters and exits real full screen where the browser has it', () => {
+    expect(kind({})).toBe('enter');
+    expect(kind({ fullscreen: 'real' })).toBe('exit');
+  });
+
+  it('names Hide and Show controls where the page cannot go full screen', () => {
+    expect(kind({ canFullscreen: false })).toBe('hide');
+    expect(kind({ canFullscreen: false, fullscreen: 'controls-hidden' })).toBe('show');
+    // A real full screen (the webkit API, say) is always left by Exit.
+    expect(kind({ canFullscreen: false, fullscreen: 'real' })).toBe('exit');
+  });
+
+  it('keeps Full screen for a video, which goes to the system player', () => {
+    expect(kind({ canFullscreen: false, systemPlayer: true })).toBe('enter');
   });
 });

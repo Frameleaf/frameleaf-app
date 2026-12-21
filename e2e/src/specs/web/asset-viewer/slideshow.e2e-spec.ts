@@ -2,8 +2,9 @@ import type { AssetMediaResponseDto, LoginResponseDto } from '@frameleaf/sdk';
 import { expect, type Page, test } from '@playwright/test';
 import { utils } from 'src/utils.js';
 
-const pauseControl = (page: Page) => page.getByTestId('viewer-footer').getByRole('button', { name: 'Pause slideshow' });
-const playControl = (page: Page) => page.getByTestId('viewer-footer').getByRole('button', { name: 'Play slideshow' });
+const topBar = (page: Page) => page.getByTestId('asset-viewer-navbar-actions');
+const pauseControl = (page: Page) => topBar(page).getByRole('button', { name: 'Pause slideshow' });
+const playControl = (page: Page) => topBar(page).getByRole('button', { name: 'Play slideshow' });
 const viewerEl = (page: Page) => page.locator('#frameleaf-asset-viewer');
 const settingsPanel = (page: Page) => page.getByRole('region', { name: 'Slideshow' });
 

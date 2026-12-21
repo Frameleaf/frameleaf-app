@@ -13,7 +13,6 @@ import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
 import TestWrapper from '$lib/components/TestWrapper.svelte';
-import ViewerFooter from '$lib/components/frameleaf/ViewerFooter.svelte';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { clearMediaSession } from '$lib/frameleaf/media-session';
 import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
@@ -202,21 +201,8 @@ describe('VideoNativeViewer component', () => {
       expect(viewer.container.querySelector('hls-video')).toHaveAttribute('src', getAssetHlsUrl(props.asset.id)),
     );
     const api = hlsMocks.instances[0];
-    // The source choice is the footer's Original / Optimized segment (V-13, MediaViewer.jsx:1765-1790).
-    const footer = renderWithTooltips(ViewerFooter, {
-      asset: props.asset,
-      canNavigateCollection: false,
-      canShowFilmstrip: false,
-      hasStack: false,
-      zoomable: false,
-      isPlayingOriginalVideo: false,
-      setPlayOriginalVideo: (value: boolean) => {
-        void viewer.rerender({ componentProps: { ...props, playOriginalVideo: value } });
-      },
-      fullscreen: false,
-      onToggleFullscreen: () => {},
-    });
-    await fireEvent.click(footer.getByRole('button', { name: 'frameleaf_viewer_source_original' }));
+    // The viewer passes the Original / Optimized choice down (the footer that offered it is gone).
+    await viewer.rerender({ componentProps: { ...props, playOriginalVideo: true } });
     await waitFor(() =>
       expect(viewer.container.querySelector('video')).toHaveAttribute(
         'src',
@@ -925,32 +911,16 @@ describe('VideoNativeViewer component', () => {
 
     afterEach(() => assetViewerManager.resetZoomState());
 
-    it('scales only the video when the footer zooms in, and returns it to fit', async () => {
+    it('scales only the video when zoomed in, and returns it to fit', async () => {
       const props = zoomProps();
       renderViewer(props);
       await waitFor(() => expect(viewerVideo()).toBeTruthy());
-      const footer = renderWithTooltips(ViewerFooter, {
-        asset: props.asset,
-        canNavigateCollection: false,
-        canShowFilmstrip: false,
-        hasStack: false,
-        zoomable: true,
-        isPlayingOriginalVideo: false,
-        setPlayOriginalVideo: () => {},
-        fullscreen: false,
-        onToggleFullscreen: () => {},
-      });
-      expect(footer.getByRole('button', { name: 'frameleaf_viewer_fit' })).toHaveAttribute(
-        'title',
-        'frameleaf_viewer_fit_video_title',
-      );
 
       assetViewerManager.zoom = 2;
       await waitFor(() => expect(viewerVideo()!.style.transform).toBe('translate(0px, 0px) scale(2)'));
       expect(frame()).toHaveAttribute('data-zoomed');
       expect(document.querySelector('media-control-bar')!.getAttribute('style') ?? '').not.toContain('transform');
       expect(document.querySelector('frameleaf-time-range')!.getAttribute('style') ?? '').not.toContain('transform');
-      await waitFor(() => expect(footer.getByRole('button', { name: 'frameleaf_viewer_percent' })).toBeTruthy());
 
       assetViewerManager.zoom = 1;
       await waitFor(() => expect(viewerVideo()!.style.transform).toBe(''));

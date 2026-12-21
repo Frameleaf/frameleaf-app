@@ -409,15 +409,12 @@ body:not(.asset-viewer-open) {
   animation-timing-function: var(--fl-hero-easing, var(--fl-snappy, ease-out));
 }
 :root[data-fl-transition='viewer']::view-transition-group(fl-viewer-header),
-:root[data-fl-transition='viewer']::view-transition-group(fl-viewer-footer),
 :root[data-fl-transition='viewer']::view-transition-group(fl-viewer-strips) {
   z-index: 2;
   animation: none;
 }
 :root[data-fl-transition='viewer']::view-transition-old(fl-viewer-header),
 :root[data-fl-transition='viewer']::view-transition-new(fl-viewer-header),
-:root[data-fl-transition='viewer']::view-transition-old(fl-viewer-footer),
-:root[data-fl-transition='viewer']::view-transition-new(fl-viewer-footer),
 :root[data-fl-transition='viewer']::view-transition-old(fl-viewer-strips),
 :root[data-fl-transition='viewer']::view-transition-new(fl-viewer-strips) {
   animation-duration: var(--fl-duration-fade);
@@ -458,7 +455,6 @@ body:not(.asset-viewer-open) {
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(fl-hero),
   ::view-transition-group(fl-viewer-header),
-  ::view-transition-group(fl-viewer-footer),
   ::view-transition-group(fl-viewer-strips) {
     animation: none;
   }
@@ -491,7 +487,6 @@ body:not(.asset-viewer-open) {
  */
 :root[data-reduce-motion]::view-transition-group(fl-hero),
 :root[data-reduce-motion]::view-transition-group(fl-viewer-header),
-:root[data-reduce-motion]::view-transition-group(fl-viewer-footer),
 :root[data-reduce-motion]::view-transition-group(fl-viewer-strips) {
   animation: none;
 }

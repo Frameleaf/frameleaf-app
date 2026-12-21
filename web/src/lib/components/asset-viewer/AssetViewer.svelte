@@ -1,43 +1,56 @@
 <script lang="ts">
-  import { viewerSession } from '$lib/frameleaf/viewer/viewer-session.svelte';
+  import { fullscreenControl, viewerSession } from '$lib/frameleaf/viewer/viewer-session.svelte';
+  import {
+    hasNewSharing,
+    markSharingSeen,
+    sharingHere,
+    sharingSeenAt,
+    type SharingHere,
+  } from '$lib/frameleaf/viewer/viewer-sharing';
   import { listenToViewerKeys, useViewerKeys } from '$lib/frameleaf/viewer/viewer-input.svelte';
   import {
     AssetTypeEnum,
     AssetVisibility,
     getAssetDevelop,
     getAssetInfo,
+    getAssetSharing,
     getStack,
     recordAssetView,
     type AlbumResponseDto,
     type AssetResponseDto,
+    type AssetSharingResponseDto,
     type PersonResponseDto,
     type StackResponseDto,
   } from '@frameleaf/sdk';
   import { CommandPaletteDefaultProvider, Icon } from '@frameleaf/ui';
-  import { mdiCheck, mdiClose } from '@mdi/js';
+  import {
+    mdiCheck,
+    mdiClose,
+    mdiMagnifyMinusOutline,
+    mdiMagnifyPlusOutline,
+    mdiPanorama,
+    mdiPanoramaVariantOutline,
+  } from '@mdi/js';
+  import { MediaQuery } from 'svelte/reactivity';
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { browser } from '$app/env';
   import { replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import { focusTrap } from '$lib/actions/focus-trap';
-  import { shortcuts } from '$lib/actions/shortcut';
   import type { Action, OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
   import NextAssetAction from '$lib/components/asset-viewer/actions/NextAssetAction.svelte';
   import PreviousAssetAction from '$lib/components/asset-viewer/actions/PreviousAssetAction.svelte';
   import AssetViewerNavBar from '$lib/components/asset-viewer/AssetViewerNavBar.svelte';
   import { preloadManager } from '$lib/components/asset-viewer/PreloadManager.svelte';
-  import ActivityPanel from '$lib/components/frameleaf/ActivityPanel.svelte';
-  import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
   import CreateLinkedStrip from '$lib/components/frameleaf/create/CreateLinkedStrip.svelte';
   import { pendingRender } from '$lib/components/frameleaf/editor/pending-render.svelte';
   import PartnerLockedItemState from '$lib/components/frameleaf/settings/security/locked-encryption/PartnerLockedItemState.svelte';
   import SlideshowSettingsPanel from '$lib/components/frameleaf/SlideshowSettingsPanel.svelte';
-  import Theme from '$lib/components/frameleaf/Theme.svelte';
   import ViewerFilmstrip from '$lib/components/frameleaf/ViewerFilmstrip.svelte';
-  import ViewerFooter from '$lib/components/frameleaf/ViewerFooter.svelte';
   import ViewerLiveBadge from '$lib/components/frameleaf/ViewerLiveBadge.svelte';
   import ViewerOfflineBanner from '$lib/components/frameleaf/ViewerOfflineBanner.svelte';
+  import ViewerSharingPanel from '$lib/components/frameleaf/ViewerSharingPanel.svelte';
   import ViewerStackStrip from '$lib/components/frameleaf/ViewerStackStrip.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { AssetAction } from '$lib/constants';
@@ -66,7 +79,7 @@
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
   import { isGestureExempt, isVideoSurface, ViewerGesture, type DismissDrag } from '$lib/frameleaf/viewer-gesture';
   import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
-  import { isPanorama, isPanoramaVideoProjection, keepsPhoneFooter } from '$lib/frameleaf/viewer-media';
+  import { isPanorama, isPanoramaVideoProjection } from '$lib/frameleaf/viewer-media';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
   import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
   import { activityManager } from '$lib/managers/activity-manager.svelte';
@@ -78,6 +91,7 @@
   import { languageManager } from '$lib/managers/language-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { getAssetActions } from '$lib/services/asset.service';
+  import { isEnabled } from '$lib/utils';
   import { faceManager } from '$lib/stores/face.svelte';
   import { ocrManager } from '$lib/stores/ocr.svelte';
   import { alwaysLoadOriginalVideo } from '$lib/stores/preferences.store';
@@ -90,7 +104,6 @@
   import { navigate } from '$lib/utils/navigation';
   import { SlideshowHistory } from '$lib/utils/slideshow-history';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import ActivityStatus from './ActivityStatus.svelte';
   import DetailPanel from './DetailPanel.svelte';
   import ImagePanoramaViewer from './ImagePanoramaViewer.svelte';
   import OcrButton from './OcrButton.svelte';
@@ -134,6 +147,7 @@
     cursor: AssetCursor;
     showNavigation?: boolean;
     withStacked?: boolean;
+    /** Kept for callers; the Sharing panel reads where the item is shared from the server instead. */
     isShared?: boolean;
     album?: AlbumResponseDto;
     person?: PersonResponseDto;
@@ -151,7 +165,7 @@
     filmstripAssets?: TimelineAsset[];
     /** Custom asset transition handler for routes without an asset URL parameter. */
     onNavigateToAsset?: (asset: Pick<AssetResponseDto, 'id'>) => Promise<void>;
-    /** Custom per-item conversation snippet rendered inside the activity side panel. */
+    /** Custom per-item conversation snippet, shown in the Sharing panel's comments area. */
     activityPanel?: Snippet<[AssetResponseDto]>;
     /** Current position within the collection for the header/footer counter. */
     position?: ViewerPosition | null;
@@ -165,7 +179,8 @@
     cursor,
     showNavigation = true,
     withStacked = false,
-    isShared = false,
+    // Callers keep passing it; the Sharing panel asks the server where the item is shared.
+    isShared: _,
     album,
     person,
     onAssetChange,
@@ -423,17 +438,6 @@
     }
   };
 
-  const toggleAlbumActivityLike = async () => {
-    if (!album?.isActivityEnabled) {
-      return;
-    }
-    try {
-      await activityManager.toggleLike();
-    } catch (error) {
-      handleError(error, $t('errors.unable_to_change_favorite'));
-    }
-  };
-
   const reloadPartnerItem = async () => {
     try {
       handleAssetUpdate(await getAssetInfo({ id: asset.id }));
@@ -551,6 +555,7 @@
       resetSwipe();
       stopHoldoverFade?.();
       activityManager.reset();
+      viewerSession.closeSharing();
       assetViewerManager.resetPanelState();
       toggleViewerBodyClass(false);
       preloadManager.destroy();
@@ -1059,18 +1064,6 @@
     onAction?.(action);
   };
 
-  $effect(() => {
-    if (album && !album.isActivityEnabled && activityManager.commentCount === 0) {
-      assetViewerManager.closeActivityPanel();
-    }
-  });
-
-  $effect(() => {
-    if (album && isShared && asset.id) {
-      handlePromiseError(activityManager.init(album.id, asset.id));
-    }
-  });
-
   const toggleViewerBodyClass = (active: boolean) => {
     if (browser) {
       document.body.classList.toggle('asset-viewer-open', active);
@@ -1144,13 +1137,6 @@
     return 'PhotoViewer';
   });
 
-  const showActivityStatus = $derived(
-    !slideshowActive &&
-      isShared &&
-      (Boolean(album?.isActivityEnabled) || activityManager.commentCount > 0) &&
-      !activityManager.isLoading,
-  );
-
   const showOcrButton = $derived(
     !slideshowActive && asset.type === AssetTypeEnum.Image && !assetViewerManager.isShowEditor && ocrManager.hasOcrData,
   );
@@ -1165,16 +1151,132 @@
   );
 
   /**
-   * VIEWER-P1 (MediaViewer.jsx:1071-1074): opening Information during a slideshow pauses it. A card
-   * that was already open when the slideshow started stays open and does not stop it.
+   * The Sharing panel (viewer rewrite, design section 2): for a signed-in person, never a public-link
+   * visitor, and not in the trash. It replaces the floating reactions and likes over the picture.
    */
-  let detailPanelWasOpen = untrack(() => assetViewerManager.isShowDetailPanel);
+  const sharingAvailable = $derived(
+    authManager.authenticated && !authManager.isSharedLink && !sharedLink && !asset.isTrashed,
+  );
+  const showSharingPanel = $derived(
+    sharingAvailable && viewerSession.panel === 'sharing' && !assetViewerManager.isShowEditor,
+  );
+  /** The side card that is open: Information or Sharing, never both. */
+  const openPanel = $derived(showDetailPanel ? 'info' : showSharingPanel ? 'sharing' : null);
+
+  /**
+   * Where the item is shared, read once per item (it gives the badge and the auto-open rule too). Not
+   * read while a slideshow runs, nor for a Locked item, whose panel only says it is Locked.
+   */
+  const sharingWanted = $derived(
+    sharingAvailable &&
+      !slideshowActive &&
+      asset.visibility !== AssetVisibility.Locked &&
+      (!asset.lockedEncryption || asset.lockedEncryption.openable),
+  );
+  let sharing = $state<AssetSharingResponseDto | null>(null);
+  let sharingFor = $state<string>();
+  let sharingRequest = 0;
+  const loadSharing = (id: string) => {
+    const request = ++sharingRequest;
+    const isCurrentSession = authManager.captureSession();
+    const settle = (value: AssetSharingResponseDto | null) => {
+      if (viewerAlive && request === sharingRequest && isCurrentSession()) {
+        sharing = value;
+        sharingFor = id;
+      }
+    };
+    getAssetSharing({ id })
+      .then(settle)
+      .catch(() => settle(null));
+  };
   $effect(() => {
-    const open = assetViewerManager.isShowDetailPanel;
-    if (open && !detailPanelWasOpen && untrack(() => $slideshowState) === SlideshowState.PlaySlideshow) {
+    const id = asset.id;
+    if (sharingWanted && untrack(() => sharingFor) !== id) {
+      untrack(() => loadSharing(id));
+    }
+  });
+  /** The answer for the open item: `undefined` while it loads, `null` when it could not be read. */
+  const currentSharing = $derived(sharingFor === asset.id ? sharing : undefined);
+  const currentHere = $derived(currentSharing ? sharingHere(currentSharing, album?.id) : null);
+  /** Bumped when the panel marks something seen, so the badge's "new" ring is read again. */
+  let sharingSeenVersion = $state(0);
+  const sharingIsNew = $derived.by(() => {
+    void sharingSeenVersion;
+    return !!currentHere && hasNewSharing(asset.id, currentHere);
+  });
+
+  /** Whatever is new here counts as seen now: it is marked in the open panel, and the panel won't reopen for it. */
+  const noteSharingSeen = (id: string, here: SharingHere | null) => {
+    if (here && hasNewSharing(id, here)) {
+      viewerSession.sharingSeenBefore = sharingSeenAt(id, here.albumId);
+      markSharingSeen(id, here.albumId, here.latestActivityAt);
+      sharingSeenVersion++;
+    } else {
+      viewerSession.sharingSeenBefore = undefined;
+    }
+  };
+
+  const toggleSharing = () => {
+    if (viewerSession.panel === 'sharing') {
+      viewerSession.closeSharing();
+      return;
+    }
+    viewerSession.openSharing();
+    noteSharingSeen(asset.id, currentHere);
+  };
+
+  /**
+   * Owner, 2026-12-20: the panel opens only when the person opens it, except on arriving at an item with
+   * a reaction or comment they have not seen, where it opens by itself with the new ones marked. Moving
+   * on to an item with nothing new closes a panel that opened by itself; one the person opened stays.
+   * It never opens by itself during a slideshow (nothing is read then), the editor or the face tagger.
+   */
+  let sharingArrivalFor: string | undefined;
+  $effect(() => {
+    const id = asset.id;
+    const wanted = sharingWanted;
+    const answer = currentSharing;
+    const here = currentHere;
+    untrack(() => {
+      if (sharingArrivalFor === id || (wanted && answer === undefined)) {
+        return;
+      }
+      sharingArrivalFor = id;
+      const fresh =
+        wanted &&
+        !!here &&
+        hasNewSharing(id, here) &&
+        !paged &&
+        !assetViewerManager.isShowEditor &&
+        !assetViewerManager.isFaceEditMode;
+      if (fresh) {
+        if (viewerSession.panel !== 'sharing') {
+          viewerSession.openSharing(true);
+        }
+        noteSharingSeen(id, here);
+      } else if (viewerSession.panel === 'sharing') {
+        if (viewerSession.sharingOpenedByItself) {
+          viewerSession.closeSharing();
+        } else {
+          noteSharingSeen(id, wanted ? here : null);
+        }
+      }
+    });
+  });
+
+  const shareAction = $derived(getAssetActions($t, asset).Share);
+
+  /**
+   * VIEWER-P1 (MediaViewer.jsx:1071-1074): opening Information or Sharing during a slideshow pauses it.
+   * A card that was already open when the slideshow started stays open and does not stop it.
+   */
+  let panelWasOpen = untrack(() => assetViewerManager.isShowDetailPanel || viewerSession.panel === 'sharing');
+  $effect(() => {
+    const open = assetViewerManager.isShowDetailPanel || viewerSession.panel === 'sharing';
+    if (open && !panelWasOpen && untrack(() => $slideshowState) === SlideshowState.PlaySlideshow) {
       $slideshowState = SlideshowState.PauseSlideshow;
     }
-    detailPanelWasOpen = open;
+    panelWasOpen = open;
   });
 
   // The editor and the face tagger take over the screen: a slideshow under them ends.
@@ -1196,9 +1298,7 @@
   const showFilmstripStrip = $derived($showFilmstrip && filmstripAssets.length > 1 && !assetViewerManager.isShowEditor);
   /** The filmstrip's height, so the information card and the floating buttons end above it. */
   let stripsHeight = $state(0);
-  /** The footer as drawn: on a phone a video's zoom row wraps it onto a second line (FL-801). */
-  let footerHeight = $state(0);
-  /** Everything above the footer, the stack card included, so a video's controls stay clear of it. */
+  /** Everything along the bottom, the stack card included, so a video's controls stay clear of it. */
   let stripsAreaHeight = $state(0);
 
   /**
@@ -1216,9 +1316,9 @@
       onClose?.(stack?.primaryAssetId ?? asset.id);
     },
     onTap: () => {
-      // On a phone the information sheet covers the button that opened it: a tap on the photo closes it.
-      if (showDetailPanel && isPhoneSheet()) {
-        assetViewerManager.closeDetailPanel();
+      // On a phone the information or sharing sheet covers the button that opened it: a tap on the photo closes it.
+      if (openPanel && isPhoneSheet()) {
+        closeOpenPanel();
         return;
       }
       viewerSession.chromeHidden = !viewerSession.chromeHidden;
@@ -1506,7 +1606,7 @@
         : `translateX(${swipeX}px)`,
   );
 
-  /** V-13: the footer's full-screen toggle (MediaViewer.jsx:1799-1806). */
+  /** V-13: the full-screen toggle (MediaViewer.jsx:1799-1806); the top bar's since the viewer rewrite. */
   const setPageFullscreen = (on: boolean) => {
     if (viewerSession.pageFullscreen === on) {
       return;
@@ -1547,11 +1647,26 @@
     try {
       await requestFullscreen(viewerRootEl);
     } catch (error) {
-      // A browser that lists the API but refuses this element (or this gesture) still gets full screen.
+      // A browser that lists the API but refuses this element (or this gesture) still gets the viewer's
+      // own stand-in, and the control is named Hide controls for the rest of the session.
       console.warn('The browser refused full screen', error);
+      viewerSession.fullscreenRefused = true;
       setPageFullscreen(true);
     }
   };
+
+  /**
+   * Design section 6: where the page cannot go full screen, a photo's control is named Hide controls;
+   * a video's (never a Locked one, never in a slideshow) still goes to the system's own player.
+   */
+  const fullscreenKind = $derived(
+    fullscreenControl({
+      canFullscreen: viewerSession.canFullscreen,
+      systemPlayer:
+        asset.type === AssetTypeEnum.Video && asset.visibility !== AssetVisibility.Locked && !slideshowActive,
+      fullscreen: viewerSession.fullscreen,
+    }),
+  );
 
   /*
    * Escape in full screen (owner, 2026-10-16): it leaves full screen and ends a slideshow, back to the
@@ -1562,7 +1677,7 @@
    */
   const FULLSCREEN_ESCAPE_GRACE_MS = 500;
   let fullscreenLeftAt = -Infinity;
-  /** The viewer itself is leaving full screen (the footer toggle, a slideshow ending), not Escape. */
+  /** The viewer itself is leaving full screen (the top bar's toggle, a slideshow ending), not Escape. */
   let leavingFullscreenOurselves = false;
   let fullscreenExitToken = 0;
 
@@ -1650,7 +1765,7 @@
     }
   };
 
-  // V-13 / FL-36: the footer's cog and the slideshow share `slideshowStore.settingsOpen`; the viewer
+  // V-13 / FL-36: the slideshow bar's cog and the More menu share `slideshowStore.settingsOpen`; the viewer
   // renders `SlideshowSettingsPanel` for it (below), which returns focus to the control that opened it.
 
   /** Hidden chrome comes back as soon as the keyboard is used, so nothing focusable stays invisible. */
@@ -1684,11 +1799,26 @@
     void slideshowStore.closeSettings();
   };
 
+  /** Closes Information or Sharing, whichever is open. */
+  const closeOpenPanel = () => {
+    if (openPanel === 'sharing') {
+      viewerSession.closeSharing();
+    } else {
+      assetViewerManager.closeDetailPanel();
+    }
+  };
+
   /**
-   * Closing the information card from inside it puts focus back on the Information button, not on
-   * the page behind the viewer.
+   * Closing the information or sharing card from inside it puts focus back on the button that opens
+   * it, not on the page behind the viewer.
    */
   let infoHadFocus = false;
+  let lastPanel: 'info' | 'sharing' = 'info';
+  $effect(() => {
+    if (openPanel) {
+      lastPanel = openPanel;
+    }
+  });
   const infoFocusOut = (event: FocusEvent) => {
     const next = event.relatedTarget as Node | null;
     if (next && !(event.currentTarget as HTMLElement).contains(next)) {
@@ -1770,14 +1900,14 @@
         (travel > 24 && pointer.velocity > SHEET_FLICK_VELOCITY));
     if (dismissed) {
       // `infoOut` reads the drag to carry on from it; it is cleared once the sheet has gone.
-      assetViewerManager.closeDetailPanel();
+      closeOpenPanel();
       return;
     }
     sheetDrag = null;
   };
 
   $effect(() => {
-    if (showDetailPanel) {
+    if (openPanel) {
       return;
     }
     sheetDrag = null;
@@ -1808,15 +1938,27 @@
   );
   const VIDEO_VIEWERS = new Set(['VideoViewer', 'StackVideoViewer', 'LiveVideoViewer']);
 
-  // FL-36 / V-18: the footer stays while an inline slideshow plays, so Pause and the settings are
-  // reachable; a tap on the photo hides it with the rest of the chrome.
-  const showFooter = $derived(!assetViewerManager.isShowEditor);
   /**
-   * FL-1392 (B6): on phones a photo has one bottom bar, because "…" already offers what the footer
-   * did. A shared link's viewer has no "…" menu, so it keeps its footer (the slideshow settings and
-   * the filmstrip switch are nowhere else there), as do a video and a panorama (`keepsPhoneFooter`).
+   * Viewer rewrite (design section 1): the zoom pill, bottom-right, on a device with a fine pointer only;
+   * touch has pinch and double-tap. It shows while zoomed or while the pointer is over the viewer (CSS).
    */
-  const phoneOneBar = $derived(showFooter && !sharedLink && !keepsPhoneFooter(asset));
+  const finePointer = new MediaQuery('(hover: hover) and (pointer: fine)');
+  const MAX_ZOOM = 10;
+  const ZOOM_STEP = 1.25;
+  const showZoomPill = $derived(
+    finePointer.current &&
+      viewerKind === 'PhotoViewer' &&
+      !previewStackedAsset &&
+      (!asset.lockedEncryption || asset.lockedEncryption.openable) &&
+      !assetViewerManager.isShowEditor &&
+      !assetViewerManager.isFaceEditMode &&
+      !paged,
+  );
+  const setZoom = (value: number) => assetViewerManager.animatedZoom(Math.min(MAX_ZOOM, Math.max(1, value)));
+  /** Panorama look-around: a button on the picture, as the Live Photo badge is. */
+  const showPanoramaButton = $derived(
+    isPanorama(asset) && asset.type === AssetTypeEnum.Image && !previewStackedAsset && !assetViewerManager.isShowEditor,
+  );
 
   // VIEWER-P1 / P3: the stack card stays with a slideshow, as in the template (MediaViewer.jsx:1619-1633).
   const showStackStrip = $derived(!!stack && withStacked && !assetViewerManager.isShowEditor);
@@ -1826,11 +1968,15 @@
   );
 
   $effect(() => {
-    if (showDetailPanel || !infoHadFocus) {
+    if (openPanel || !infoHadFocus) {
       return;
     }
     infoHadFocus = false;
-    viewerRootEl?.querySelector<HTMLElement>(':scope [data-viewer-chrome] [data-viewer-info]')?.focus();
+    viewerRootEl
+      ?.querySelector<HTMLElement>(
+        `:scope [data-viewer-chrome] ${lastPanel === 'sharing' ? '[data-viewer-sharing]' : '[data-viewer-info]'}`,
+      )
+      ?.focus();
   });
 
   const viewerShortcuts = $derived([
@@ -1893,9 +2039,7 @@
   class:chrome-hidden={viewerSession.chromeHidden}
   class:dragging={Boolean(dismissDrag)}
   class:with-footer={showFilmstripStrip || showStackStrip}
-  class:info-open={showDetailPanel}
-  class:phone-one-bar={phoneOneBar}
-  style:--fl-viewer-footer-height={showFooter && footerHeight > 0 ? `${footerHeight}px` : undefined}
+  class:info-open={Boolean(openPanel)}
   style:--fl-viewer-strips-height="{showFilmstripStrip ? stripsHeight : 0}px"
   style:--fl-viewer-strips-area-height="{stripsAreaHeight}px"
   style:background-color={dismissDrag ? `rgb(0 0 0 / ${1 - dismissDrag.progress})` : undefined}
@@ -1923,7 +2067,16 @@
         canNavigateCollection={Boolean(nextAsset || previousAsset)}
         canShowFilmstrip={filmstripAssets.length > 1}
         fullscreen={viewerSession.isFullscreen}
-        onToggleFullscreen={phoneOneBar ? () => handlePromiseError(toggleFullscreen()) : undefined}
+        fullscreenControl={fullscreenKind}
+        onToggleFullscreen={() => handlePromiseError(toggleFullscreen())}
+        sharing={sharingAvailable
+          ? {
+              open: showSharingPanel,
+              count: asset.visibility === AssetVisibility.Locked ? 0 : currentHere?.social ? currentHere.count : 0,
+              isNew: sharingIsNew,
+              onToggle: toggleSharing,
+            }
+          : null}
       />
     </div>
   {/if}
@@ -2063,33 +2216,35 @@
       </div>
     {/if}
 
+    {#if showPanoramaButton}
+      {@const lookingAround = !assetViewerManager.isPanoramaFlattened}
+      <div class="fl-live-badge-slot absolute z-10" data-viewer-chrome>
+        <button
+          type="button"
+          class="fl-viewer-on-picture"
+          aria-label={lookingAround ? $t('frameleaf_viewer_fit_panorama') : $t('frameleaf_viewer_look_around_panorama')}
+          title={lookingAround ? $t('frameleaf_viewer_fit_panorama') : $t('frameleaf_viewer_look_around_panorama')}
+          aria-pressed={lookingAround}
+          onclick={() => {
+            assetViewerManager.resetZoomState();
+            assetViewerManager.togglePanoramaView();
+          }}
+        >
+          <Icon icon={lookingAround ? mdiPanoramaVariantOutline : mdiPanorama} size="20" aria-hidden />
+        </button>
+      </div>
+    {/if}
+
     {#if asset.isOffline && !slideshowActive && !assetViewerManager.isShowEditor}
       <div class="pointer-events-none absolute inset-x-0 top-16 z-10 px-4 pt-2">
         <ViewerOfflineBanner {asset} />
       </div>
     {/if}
 
-    {#if showActivityStatus}
-      <div class="fl-viewer-float absolute inset-e-0 me-8 mb-20" data-viewer-chrome>
-        <ActivityStatus
-          disabled={!album?.isActivityEnabled}
-          isLiked={activityManager.isLiked}
-          numberOfComments={activityManager.commentCount}
-          numberOfLikes={activityManager.likeCount}
-          onFavorite={toggleAlbumActivityLike}
-        />
-      </div>
-    {/if}
-
-    {#if authManager.authenticated && !authManager.isSharedLink && !slideshowActive && !assetViewerManager.isShowEditor}
-      <div class="fl-viewer-float absolute inset-s-6 bottom-6 z-10" data-viewer-chrome>
-        <AssetReactionsBar assetId={asset.id} albumId={album?.id} compact />
-      </div>
-    {/if}
-
     {#if showOcrButton}
       <div
         class="fl-viewer-float absolute inset-e-0 me-6 mb-6 drop-shadow-[0_0_1px_rgba(0,0,0,0.4)]"
+        class:above-zoom={showZoomPill}
         data-viewer-chrome
       >
         <OcrButton />
@@ -2132,13 +2287,51 @@
     </div>
   {/if}
 
-  {#if showDetailPanel}
+  {#if showZoomPill}
     <div
-      id="detail-panel"
+      class="fl-zoom-pill"
+      class:zoomed={assetViewerManager.zoom > 1}
+      role="group"
+      aria-label={$t('frameleaf_viewer_zoom')}
+      data-viewer-chrome
+      data-testid="viewer-zoom-pill"
+      inert={paged}
+    >
+      <button
+        type="button"
+        aria-label={$t('frameleaf_viewer_zoom_out')}
+        title={$t('frameleaf_viewer_zoom_out')}
+        disabled={assetViewerManager.zoom <= 1}
+        onclick={() => setZoom(assetViewerManager.zoom / ZOOM_STEP)}
+      >
+        <Icon icon={mdiMagnifyMinusOutline} size="20" aria-hidden />
+      </button>
+      <button type="button" class="fl-zoom-fit" title={$t('frameleaf_viewer_fit_title')} onclick={() => setZoom(1)}>
+        {assetViewerManager.zoom <= 1
+          ? $t('frameleaf_viewer_fit')
+          : $t('frameleaf_viewer_percent_of_fit', { values: { percent: Math.round(assetViewerManager.zoom * 100) } })}
+      </button>
+      <button
+        type="button"
+        aria-label={$t('frameleaf_viewer_zoom_in')}
+        title={$t('frameleaf_viewer_zoom_in')}
+        disabled={assetViewerManager.zoom >= MAX_ZOOM}
+        onclick={() => setZoom(assetViewerManager.zoom * ZOOM_STEP)}
+      >
+        <Icon icon={mdiMagnifyPlusOutline} size="20" aria-hidden />
+      </button>
+    </div>
+  {/if}
+
+  {#if openPanel}
+    <div
+      id={openPanel === 'info' ? 'detail-panel' : 'sharing-panel'}
       class="fl-viewer-info fl-continuous-corners dark"
       class:sheet-dragging={sheetFollowing}
       inert={paged}
       translate="yes"
+      role={openPanel === 'sharing' ? 'complementary' : undefined}
+      aria-label={openPanel === 'sharing' ? $t('sharing') : undefined}
       style:translate={sheetDrag === null ? undefined : `0 ${sheetDrag}px`}
       bind:this={infoElement}
       in:infoCardIn
@@ -2155,18 +2348,25 @@
         onpointercancel={onSheetPointerEnd}
       >
         <span class="fl-viewer-sheet-handle" aria-hidden="true"></span>
-        <h2>{$t('frameleaf_viewer_information_heading')}</h2>
-        <button
-          type="button"
-          class="fl-viewer-info-close"
-          aria-label={$t('close')}
-          onclick={() => assetViewerManager.closeDetailPanel()}
-        >
+        <h2>{openPanel === 'info' ? $t('frameleaf_viewer_information_heading') : $t('sharing')}</h2>
+        <button type="button" class="fl-viewer-info-close" aria-label={$t('close')} onclick={closeOpenPanel}>
           <Icon icon={mdiClose} size={ICON_SIZE.xl} aria-hidden />
         </button>
       </header>
       <div class="fl-viewer-info-body" bind:this={infoBody}>
-        <DetailPanel {asset} currentAlbum={album} onAssetUpdate={handleAssetUpdate} {onAssetSuppressed} />
+        {#if openPanel === 'info'}
+          <DetailPanel {asset} currentAlbum={album} onAssetUpdate={handleAssetUpdate} {onAssetSuppressed} />
+        {:else}
+          <ViewerSharingPanel
+            {asset}
+            {album}
+            sharing={currentSharing}
+            seenBefore={viewerSession.sharingSeenBefore}
+            onShare={isEnabled(shareAction) ? () => shareAction.onAction(shareAction) : undefined}
+            {activityPanel}
+            onActivity={() => loadSharing(asset.id)}
+          />
+        {/if}
       </div>
     </div>
   {/if}
@@ -2255,47 +2455,6 @@
     </div>
   {/if}
 
-  {#if showFooter}
-    <div
-      class="absolute inset-x-0 bottom-0 z-2 col-span-4 col-start-1"
-      data-viewer-chrome="footer"
-      data-viewer-chrome-frosted
-      data-viewer-footer
-      inert={paged}
-      bind:clientHeight={footerHeight}
-    >
-      <ViewerFooter
-        {asset}
-        canNavigateCollection={Boolean(nextAsset || previousAsset)}
-        canShowFilmstrip={filmstripAssets.length > 1}
-        hasStack={Boolean(stack && withStacked)}
-        zoomable={(viewerKind === 'PhotoViewer' && !previewStackedAsset) || videoZoomable}
-        {isPlayingOriginalVideo}
-        {setPlayOriginalVideo}
-        fullscreen={viewerSession.isFullscreen}
-        onToggleFullscreen={() => handlePromiseError(toggleFullscreen())}
-      />
-    </div>
-  {/if}
-
-  {#if isShared && album && assetViewerManager.isShowActivityPanel && authManager.authenticated}
-    <div
-      id="activity-panel"
-      transition:motionFly={{ duration: 150 }}
-      class="row-span-5 row-start-1 w-90 overflow-y-auto transition-all md:w-115 dark:border-s dark:border-s-gray-800"
-      inert={paged}
-      translate="yes"
-    >
-      {#if activityPanel}
-        {@render activityPanel(asset)}
-      {:else}
-        <Theme theme="dark">
-          <ActivityPanel {album} assetId={asset.id} onClose={() => assetViewerManager.closeActivityPanel()} />
-        </Theme>
-      {/if}
-    </div>
-  {/if}
-
   {#if ownPage}
     <div class="fl-viewer-page" data-viewer-page>
       {@render ownPage({ step: (order) => navigateAsset(order), close: closeFromHeader, slideshow: slideshowActive })}
@@ -2328,8 +2487,8 @@
     background: var(--fl-viewer-canvas);
     color: var(--fl-viewer-text);
     contain: layout;
-    --fl-viewer-footer-height: calc(60px + env(safe-area-inset-bottom));
-    --fl-viewer-toolbar-offset: var(--fl-viewer-footer-height);
+    /* Viewer rewrite: no footer. What sits along the bottom edge is the phone's toolbar only (below). */
+    --fl-viewer-toolbar-offset: 0px;
     --fl-viewer-info-width: 340px;
   }
 
@@ -2435,7 +2594,7 @@
     user-select: none;
   }
 
-  /* A video keeps its controls clear of the phone toolbar, and of any strip above the footer. */
+  /* A video keeps its controls clear of the phone toolbar, and of any strip along the bottom. */
   .fl-viewer-video {
     padding-bottom: var(--fl-viewer-toolbar-offset);
   }
@@ -2493,7 +2652,7 @@
     z-index: 6;
   }
 
-  /* What sits above the footer: the stack card, centred, then the filmstrip across the window. */
+  /* Along the bottom: the stack card, centred, then the filmstrip across the window. */
   .fl-viewer-strips {
     bottom: var(--fl-viewer-toolbar-offset);
     display: flex;
@@ -2532,7 +2691,7 @@
     opacity: 0;
   }
 
-  /* What floats on the photo's bottom corner (text recognition, likes) sits above the footer and any strips. */
+  /* What floats on the photo's bottom corner (text recognition) sits above the phone toolbar and any strips. */
   .fl-viewer-float {
     bottom: var(--fl-viewer-toolbar-offset);
   }
@@ -2541,20 +2700,112 @@
     bottom: calc(var(--fl-viewer-toolbar-offset) + var(--fl-viewer-strips-height, 0px));
   }
 
+  /* The zoom pill has the corner; text recognition sits above it. */
+  .fl-viewer-float.above-zoom {
+    margin-bottom: calc(var(--fl-space-6) + 52px);
+  }
+
+  /*
+   * Viewer rewrite (prototype .mv-zoom-pill): zoom out, fit and zoom in, bottom-right. It shows while the
+   * photo is zoomed, while the pointer is over the viewer, or while one of its buttons has focus.
+   */
+  .fl-zoom-pill {
+    position: absolute;
+    inset-inline-end: max(var(--fl-space-4), env(safe-area-inset-right));
+    bottom: calc(var(--fl-viewer-toolbar-offset) + max(var(--fl-space-4), env(safe-area-inset-bottom)));
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: var(--fl-space-1);
+    border: 1px solid var(--fl-viewer-border);
+    border-radius: var(--fl-radius-pill);
+    background: color-mix(in srgb, var(--fl-viewer-panel) 72%, transparent);
+    backdrop-filter: var(--fl-material-blur);
+    color: var(--fl-viewer-text);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .with-footer .fl-zoom-pill {
+    bottom: calc(var(--fl-viewer-toolbar-offset) + var(--fl-viewer-strips-height, 0px) + var(--fl-space-3));
+  }
+
+  .fl-zoom-pill.zoomed,
+  .fl-zoom-pill:focus-within,
+  #frameleaf-asset-viewer:hover .fl-zoom-pill {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .chrome-hidden .fl-zoom-pill.fl-zoom-pill {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .fl-zoom-pill button,
+  .fl-viewer-on-picture {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--fl-radius-pill);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--fl-font-micro);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .fl-zoom-pill .fl-zoom-fit {
+    min-width: 46px;
+    padding-inline: var(--fl-space-2);
+  }
+
+  .fl-zoom-pill button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fl-viewer-text) 12%, transparent);
+  }
+
+  .fl-zoom-pill button:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  .fl-zoom-pill button:focus-visible,
+  .fl-viewer-on-picture:focus-visible {
+    outline: 2px solid var(--fl-viewer-focus);
+    outline-offset: var(--fl-focus-offset);
+  }
+
+  /* Panorama look-around, on the picture where the Live Photo badge sits (prototype .mv-live-badge). */
+  .fl-viewer-on-picture {
+    min-width: 40px;
+    height: 34px;
+    border: 1px solid var(--fl-viewer-border);
+    background: color-mix(in srgb, var(--fl-viewer-panel) 82%, transparent);
+  }
+
+  .fl-viewer-on-picture[aria-pressed='true'] {
+    color: var(--fl-accent);
+  }
+
   .fl-viewer-sheet-handle {
     display: none;
   }
 
   /*
    * Information: the floating glass card on tablet and desktop (apple-style.css:515-560). It sits 76px
-   * clear of the header and of the footer, as the template draws it (the card is placed in the canvas
+   * clear of the header and of the bottom edge, as the template draws it (the card is placed in the canvas
    * rows, media-viewer.css:938-940), so the photo shows around it and a video's controls stay in reach.
    */
   .fl-viewer-info {
     position: absolute;
     top: calc(64px + env(safe-area-inset-top, 0px) + 76px);
     inset-inline-end: max(var(--fl-space-4), env(safe-area-inset-right));
-    bottom: calc(var(--fl-viewer-footer-height) + 76px);
+    bottom: 76px;
     z-index: 5;
     display: flex;
     flex-direction: column;
@@ -2622,7 +2873,7 @@
 
   /* Clear of the filmstrip or stack strip (apple-style.css:540-542). */
   .with-footer .fl-viewer-info {
-    bottom: calc(var(--fl-viewer-footer-height) + var(--fl-viewer-strips-height, 0px) + 76px);
+    bottom: calc(var(--fl-viewer-strips-height, 0px) + 76px);
   }
 
   /*
@@ -2685,23 +2936,12 @@
   }
 
   @media (max-width: 700px) {
-    #frameleaf-asset-viewer {
-      --fl-viewer-toolbar-offset: calc(var(--fl-viewer-footer-height) + 48px);
-    }
-
     /*
-     * FL-1392 (review-1110.css B6): a photo has one bottom bar on phones. Its footer is not drawn
-     * (`phoneOneBar`; the filmstrip and the stack strip, which fade with the footer, stay), and the
-     * actions toolbar sits on the bottom edge with the safe area under
-     * it (AssetViewerNavBar: 8px, the 40px tools, then 8px or the safe area).
+     * The phone's one bottom bar: the top bar's actions on the bottom edge, with the safe area under it
+     * (AssetViewerNavBar: 8px, the 40px tools, then 8px or the safe area).
      */
-    #frameleaf-asset-viewer.phone-one-bar {
-      --fl-viewer-footer-height: 0px;
+    #frameleaf-asset-viewer {
       --fl-viewer-toolbar-offset: calc(48px + max(8px, env(safe-area-inset-bottom)));
-    }
-
-    .phone-one-bar [data-viewer-footer] {
-      display: none;
     }
   }
 
@@ -2712,7 +2952,8 @@
     }
 
     .fl-viewer-info,
-    .fl-viewer-edit-status {
+    .fl-viewer-edit-status,
+    .fl-zoom-pill {
       background: var(--fl-viewer-panel);
       backdrop-filter: none;
     }

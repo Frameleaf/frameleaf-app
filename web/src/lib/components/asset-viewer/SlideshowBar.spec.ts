@@ -79,15 +79,15 @@ describe('SlideshowBar (FL-36)', () => {
     return { ...result, asset, onNext, onPrevious };
   };
 
-  /** The viewer footer's cog (V-13), which opens the settings through the shared store. */
-  const footerCog = () => {
+  /** The More menu's Slideshow settings entry, which opens the settings through the shared store. */
+  const menuEntry = () => {
     const cog = document.createElement('button');
-    cog.setAttribute('aria-label', 'footer cog');
+    cog.setAttribute('aria-label', 'More menu entry');
     document.body.append(cog);
     return cog;
   };
-  const openSettingsFromFooter = () => {
-    const cog = footerCog();
+  const openSettingsFromMenu = () => {
+    const cog = menuEntry();
     cog.focus();
     slideshowStore.toggleSettings(cog);
     flushSync();
@@ -127,7 +127,7 @@ describe('SlideshowBar (FL-36)', () => {
           break;
         }
         case 'settings': {
-          openSettingsFromFooter();
+          openSettingsFromMenu();
 
           break;
         }
@@ -180,7 +180,7 @@ describe('SlideshowBar (FL-36)', () => {
     await waitFor(() => expect(mocks.releaseWakeLock).toHaveBeenCalled());
     mocks.acquireWakeLock.mockClear();
 
-    openSettingsFromFooter();
+    openSettingsFromMenu();
     await waitFor(() => expect(mocks.acquireWakeLock).toHaveBeenCalledWith('slideshow'));
   });
 
@@ -220,9 +220,9 @@ describe('SlideshowBar (FL-36)', () => {
     expect(mocks.cleanup).toHaveBeenCalled();
   });
 
-  it('opens the settings without pausing and returns focus to the footer cog on Escape', async () => {
+  it('opens the settings without pausing and returns focus to the More menu entry on Escape', async () => {
     renderBar();
-    const button = openSettingsFromFooter();
+    const button = openSettingsFromMenu();
     button.blur();
 
     expect(get(slideshowStore.settingsOpen)).toBe(true);
@@ -237,17 +237,37 @@ describe('SlideshowBar (FL-36)', () => {
 
   it('closes the settings when the slideshow ends', async () => {
     const { unmount } = renderBar();
-    openSettingsFromFooter();
+    openSettingsFromMenu();
     unmount();
     expect(get(slideshowStore.settingsOpen)).toBe(false);
   });
 
-  // VIEWER-P1: the viewer keeps its header, arrows and footer, so no floating capsule is drawn.
-  it('draws no controls of its own, only the progress line', () => {
-    const { container } = renderBar();
-    expect(screen.queryByTestId('slideshow-controls')).not.toBeInTheDocument();
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+  // VIEWER-P1: the viewer keeps its header and arrows, so no floating capsule is drawn.
+  // Viewer rewrite (prototype .mv-slideshow-bar): Pause, Settings and End under the top bar, with the progress line.
+  it('draws Pause, Settings and End, and the progress line', async () => {
+    renderBar();
+    const bar = screen.getByRole('toolbar', { name: 'slideshow' });
+    expect(bar).toHaveAttribute('data-viewer-chrome');
     expect(screen.getByTestId('slideshow-progress')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByLabelText('frameleaf_viewer_pause_slideshow'));
+    expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PauseSlideshow);
+    await fireEvent.click(screen.getByLabelText('frameleaf_viewer_play_slideshow'));
+    expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow);
+
+    await fireEvent.click(screen.getByLabelText('frameleaf_viewer_slideshow_settings'));
+    expect(get(slideshowStore.settingsOpen)).toBe(true);
+    expect(screen.getByLabelText('frameleaf_viewer_slideshow_settings')).toHaveAttribute('aria-expanded', 'true');
+    void slideshowStore.closeSettings({ restoreFocus: false });
+
+    await fireEvent.click(screen.getByLabelText('frameleaf_viewer_end_slideshow'));
+    expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.StopSlideshow);
+  });
+
+  it('hides the bar with the other controls', () => {
+    renderBar({ chromeHidden: true });
+    expect(screen.getByTestId('slideshow-bar')).toHaveClass('chrome-hidden');
+    expect(screen.getByTestId('slideshow-bar')).toHaveAttribute('inert');
   });
 
   it('moves with the arrow keys', async () => {
@@ -258,7 +278,7 @@ describe('SlideshowBar (FL-36)', () => {
     expect(onPrevious).toHaveBeenCalledOnce();
   });
 
-  it('plays and pauses with S, and follows play and pause set from the footer', async () => {
+  it('plays and pauses with S, and follows play and pause set from the top bar', async () => {
     renderBar();
     await fireEvent.keyDown(document, { key: 's' });
     expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PauseSlideshow);
@@ -273,7 +293,7 @@ describe('SlideshowBar (FL-36)', () => {
   // MediaViewer.jsx:733-747: Escape closes the settings first; after that it is the header's Close viewer.
   it('closes the settings on Escape and leaves the next Escape to the viewer', async () => {
     renderBar();
-    openSettingsFromFooter();
+    openSettingsFromMenu();
     expect(get(slideshowStore.settingsOpen)).toBe(true);
 
     await fireEvent.keyDown(document, { key: 'Escape' });
@@ -295,7 +315,7 @@ describe('SlideshowBar (FL-36)', () => {
     await tick();
     progressBarCalls.length = 0;
 
-    openSettingsFromFooter();
+    openSettingsFromMenu();
     await waitFor(() => expect(progressBarCalls).toEqual(['pause']));
     expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow);
 
@@ -307,7 +327,7 @@ describe('SlideshowBar (FL-36)', () => {
     slideshowStore.slideshowState.set(SlideshowState.PauseSlideshow);
     renderBar();
     progressBarCalls.length = 0;
-    openSettingsFromFooter();
+    openSettingsFromMenu();
     await slideshowStore.closeSettings();
     await Promise.resolve();
     expect(progressBarCalls).not.toContain('play');
@@ -383,7 +403,7 @@ describe('SlideshowBar (FL-36)', () => {
       renderBar();
       await tapCanvas();
       expect(progress()).toHaveClass('chrome-hidden');
-      openSettingsFromFooter();
+      openSettingsFromMenu();
       await vi.advanceTimersByTimeAsync(0);
       expect(progress()).not.toHaveClass('chrome-hidden');
     });

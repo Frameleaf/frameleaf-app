@@ -52,7 +52,7 @@
   <div class="absolute inset-x-0 bottom-0 z-10">
     <div
       class="w-full px-6 pt-4"
-      style:padding-bottom="calc(var(--fl-viewer-footer-height, 60px) + 16px)"
+      style:padding-bottom="calc(var(--fl-viewer-toolbar-offset, 0px) + 16px)"
       style:background={scrimGradient}
     >
       <div class="flex flex-col gap-2 text-white">

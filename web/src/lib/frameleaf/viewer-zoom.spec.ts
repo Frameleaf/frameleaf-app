@@ -4,7 +4,6 @@ import {
   findViewerHero,
   HERO_EASING_PROPERTY,
   HERO_TRANSITION_NAME,
-  VIEWER_FOOTER_TRANSITION_NAME,
   VIEWER_HEADER_TRANSITION_NAME,
   VIEWER_STRIPS_TRANSITION_NAME,
   VIEWER_TRANSITION_ATTRIBUTE,
@@ -46,21 +45,16 @@ const addViewer = (options: { withChrome?: boolean; chromeHidden?: boolean; fixe
   section.innerHTML = options.withChrome
     ? `<div data-viewer-chrome="header"><div class="fl-viewer-toolbar"></div></div>
        <div data-viewer-content><div data-viewer-hero></div></div>
-       <div class="fl-viewer-strips"></div>
-       <div data-viewer-footer></div>`
+       <div class="fl-viewer-strips"></div>`
     : '<div data-viewer-content><div data-viewer-hero></div></div>';
   document.body.append(section);
   const hero = section.querySelector<HTMLElement>('[data-viewer-hero]')!;
   onScreen(hero);
   const header = section.querySelector<HTMLElement>('[data-viewer-chrome="header"]');
-  const footer = section.querySelector<HTMLElement>('[data-viewer-footer]');
   const strips = section.querySelector<HTMLElement>('.fl-viewer-strips');
   const toolbar = section.querySelector<HTMLElement>('.fl-viewer-toolbar');
   if (header) {
     onScreen(header);
-  }
-  if (footer) {
-    onScreen(footer);
   }
   if (strips) {
     onScreen(strips);
@@ -68,7 +62,7 @@ const addViewer = (options: { withChrome?: boolean; chromeHidden?: boolean; fixe
   if (toolbar && options.fixedToolbar) {
     toolbar.style.position = 'fixed';
   }
-  return { section, hero, header, footer, strips };
+  return { section, hero, header, strips };
 };
 
 const navigation = (from: ZoomNavigation['from'], to: ZoomNavigation['to']): ZoomNavigation => ({
@@ -116,10 +110,9 @@ describe('the zoom elements', () => {
   });
 
   it('finds visible viewer chrome bars, skips hidden chrome and fixed phone headers', () => {
-    const { header, footer, strips } = addViewer({ withChrome: true });
+    const { header, strips } = addViewer({ withChrome: true });
     expect(findViewerChrome()).toEqual([
       { element: header, name: VIEWER_HEADER_TRANSITION_NAME },
-      { element: footer, name: VIEWER_FOOTER_TRANSITION_NAME },
       { element: strips, name: VIEWER_STRIPS_TRANSITION_NAME },
     ]);
 
@@ -129,10 +122,7 @@ describe('the zoom elements', () => {
 
     document.body.replaceChildren();
     const phone = addViewer({ withChrome: true, fixedToolbar: true });
-    expect(findViewerChrome()).toEqual([
-      { element: phone.footer, name: VIEWER_FOOTER_TRANSITION_NAME },
-      { element: phone.strips, name: VIEWER_STRIPS_TRANSITION_NAME },
-    ]);
+    expect(findViewerChrome()).toEqual([{ element: phone.strips, name: VIEWER_STRIPS_TRANSITION_NAME }]);
   });
 });
 
@@ -167,37 +157,33 @@ describe('viewerZoomTransition', () => {
     );
     expect(document.documentElement.getAttribute(VIEWER_TRANSITION_ATTRIBUTE)).toBe(VIEWER_TRANSITION_KIND);
 
-    const { hero, header, footer, strips } = addViewer({ withChrome: true });
+    const { hero, header, strips } = addViewer({ withChrome: true });
     await started!();
     await pending;
     expect(tile.style.getPropertyValue('view-transition-name')).toBe('');
     expect(hero.style.getPropertyValue('view-transition-name')).toBe(HERO_TRANSITION_NAME);
     expect(header!.style.getPropertyValue('view-transition-name')).toBe(VIEWER_HEADER_TRANSITION_NAME);
-    expect(footer!.style.getPropertyValue('view-transition-name')).toBe(VIEWER_FOOTER_TRANSITION_NAME);
     expect(strips!.style.getPropertyValue('view-transition-name')).toBe(VIEWER_STRIPS_TRANSITION_NAME);
 
     finish();
     await vi.waitFor(() => expect(hero.style.getPropertyValue('view-transition-name')).toBe(''));
     expect(header!.style.getPropertyValue('view-transition-name')).toBe('');
-    expect(footer!.style.getPropertyValue('view-transition-name')).toBe('');
     expect(strips!.style.getPropertyValue('view-transition-name')).toBe('');
     expect(document.documentElement.style.getPropertyValue(HERO_EASING_PROPERTY)).toBe('');
     expect(document.documentElement.getAttribute(VIEWER_TRANSITION_ATTRIBUTE)).toBeNull();
   });
 
   it('shrinks the viewer photo back into its tile under the viewer chrome when closing', async () => {
-    const { hero, header, footer } = addViewer({ withChrome: true });
+    const { hero, header } = addViewer({ withChrome: true });
     const pending = viewerZoomTransition(navigation(viewer('a'), grid));
     expect(hero.style.getPropertyValue('view-transition-name')).toBe(HERO_TRANSITION_NAME);
     expect(header!.style.getPropertyValue('view-transition-name')).toBe(VIEWER_HEADER_TRANSITION_NAME);
-    expect(footer!.style.getPropertyValue('view-transition-name')).toBe(VIEWER_FOOTER_TRANSITION_NAME);
 
     const tile = addTile('a');
     await started!();
     await pending;
     expect(hero.style.getPropertyValue('view-transition-name')).toBe('');
     expect(header!.style.getPropertyValue('view-transition-name')).toBe('');
-    expect(footer!.style.getPropertyValue('view-transition-name')).toBe('');
     expect(tile.style.getPropertyValue('view-transition-name')).toBe(HERO_TRANSITION_NAME);
   });
 
