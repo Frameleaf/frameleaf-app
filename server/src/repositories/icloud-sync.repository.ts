@@ -3,7 +3,11 @@ import { Kysely, RawBuilder, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import type { MediaOperation } from 'src/repositories/media-operation.repository.js';
-import { ICLOUD_MAX_CONCURRENCY, type ICloudConfig } from 'src/dtos/icloud-sync.dto.js';
+import {
+  ICLOUD_DEFAULT_MAX_STAGING_BYTES,
+  ICLOUD_MAX_CONCURRENCY,
+  type ICloudConfig,
+} from 'src/dtos/icloud-sync.dto.js';
 import {
   AssetStatus,
   MediaOperationDestination,
@@ -32,6 +36,16 @@ import {
 import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { icloudMediaKinds } from 'src/utils/media-kinds.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
+
+/** Resources at or above this size are treated as large transfers and capped to avoid bandwidth contention. */
+export const ICLOUD_LARGE_FILE_BYTES = 1024 ** 3;
+/** Maximum simultaneous large (1 GiB+) downloads per connection; smaller items still fill remaining slots. */
+export const ICLOUD_LARGE_FILE_CONCURRENCY = 2;
+/**
+ * Files at or above 10 GB are not counted against per-connection or server-wide staging byte budgets so
+ * unusually large videos (10–50 GB+) can always process; concurrency and real OS free disk space still apply.
+ */
+export const ICLOUD_STAGING_EXEMPT_BYTES = 10 * 1000 ** 3;
 
 export type ICloudLibrary = {
   area: 'private' | 'shared';
@@ -604,6 +618,13 @@ export class ICloudSyncRepository {
           WHERE r."connectionId"=${connection.id}::uuid AND r.status='needs-review' AND r."auditRequestId" IS NULL
             AND r."stagingPath" IS NULL AND r."lastError" = ANY(${ICLOUD_RELEASED_REVIEW_REASONS}::text[])
             AND NOT coalesce(r.verification ? 'auditValidationInputs',false)`.execute(db);
+        // FL-2260: large files (>= 10 GB) no longer count against the staging byte budget, so any that
+        // previously failed as staging_resource_too_large are retried automatically on the next run.
+        await sql`UPDATE public.icloud_resource r SET status='pending',attempts=0,"lastError"=NULL,"nextAttemptAt"=NULL
+          WHERE r."connectionId"=${connection.id}::uuid AND r.status='failed' AND r."auditRequestId" IS NULL
+            AND r."stagingPath" IS NULL AND r."lastError"='staging_resource_too_large'
+            AND r."expectedSize">=${ICLOUD_STAGING_EXEMPT_BYTES}
+            AND NOT coalesce(r.verification ? 'auditValidationInputs',false)`.execute(db);
       }
     });
   }
@@ -1069,7 +1090,9 @@ export class ICloudSyncRepository {
       }
 
       const maxConcurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
-      const maxStagingBytes = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+      const maxStagingBytes = Number(
+        process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || ICLOUD_DEFAULT_MAX_STAGING_BYTES,
+      );
       // Match service configuration validation: malformed administrator limits deny
       // new admission. Already committed cleanup above must remain recoverable.
       if (
@@ -1082,25 +1105,34 @@ export class ICloudSyncRepository {
       }
       // Zero-byte rows without a lease contribute to none of these aggregates.
       // Keep every charged row (including expired/noncurrent recovery) and every lease in a single scan.
+      // Current 10 GB+ files are exempt from the staging byte budget (still counted in active/activeLarge
+      // concurrency and guarded by OS free-space checks), while retained non-current rows always stay counted.
       const usage = await sql<{
         bytes: number;
         active: number;
+        activeLarge: number;
         retained: number;
         globalBytes: number;
         globalActive: number;
         globalRetained: number;
       }>`SELECT
-        coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid),0)::float8 AS bytes,
+        coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid AND ("expectedSize"<${ICLOUD_STAGING_EXEMPT_BYTES} OR NOT coalesce((source->>'current')::boolean,true))),0)::float8 AS bytes,
         count(*) FILTER(WHERE "connectionId"=${connectionId}::uuid AND "leaseExpiresAt">now())::int AS active,
+        count(*) FILTER(WHERE "connectionId"=${connectionId}::uuid AND "leaseExpiresAt">now() AND "expectedSize">=${ICLOUD_LARGE_FILE_BYTES})::int AS "activeLarge",
         coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid AND NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained,
-        coalesce(sum("reservedBytes"),0)::float8 AS "globalBytes",
+        coalesce(sum("reservedBytes") FILTER(WHERE "expectedSize"<${ICLOUD_STAGING_EXEMPT_BYTES} OR NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS "globalBytes",
         count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS "globalActive",
         coalesce(sum("reservedBytes") FILTER(WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS "globalRetained"
         FROM public.icloud_resource WHERE status NOT IN ('finalized','removed')
         AND ("reservedBytes">0 OR "leaseExpiresAt" IS NOT NULL)`
         .execute(db)
         .then(({ rows }) => rows[0]);
-      const used = { bytes: usage.bytes, active: usage.active, retained: usage.retained };
+      const used = {
+        bytes: usage.bytes,
+        active: usage.active,
+        activeLarge: usage.activeLarge,
+        retained: usage.retained,
+      };
       const global = { bytes: usage.globalBytes, active: usage.globalActive, retained: usage.globalRetained };
       const slots = Math.min(remaining, connection.config.concurrency - used.active, maxConcurrency - global.active);
       if (slots <= 0) {
@@ -1110,25 +1142,32 @@ export class ICloudSyncRepository {
       // Fetch Library care repair requests first, then regular queue items in index order.
       // Scan a bounded window beyond `slots` so an oversized video at the head of the queue or rejected
       // edit-limit rows do not prevent smaller photos behind them from filling the available slots.
+      // When the per-connection large-file concurrency cap is already full, exclude 1 GiB+ rows in SQL
+      // before LIMIT so a prefix of large videos cannot starve smaller photos behind them.
       const windowSize = Math.min(200, Math.max(slots * 2, 50));
-      const asked =
-        await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
-        WHERE ${claimable} AND status IN ('pending','retry') AND "nextAttemptAt"=${ICLOUD_ASKED_AT}
-        AND coalesce((source->>'repairRequested')::boolean,false)
-        ORDER BY "nextAttemptAt",id FOR UPDATE SKIP LOCKED LIMIT ${windowSize}`
-          .execute(db)
-          .then(({ rows }) => rows);
-      const regular =
-        await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
-        WHERE ${claimable} AND status IN ('pending','retry','staging','validated','promoted')
-        AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())
-        ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,"createdAt",id FOR UPDATE SKIP LOCKED LIMIT ${windowSize}`
-          .execute(db)
-          .then(({ rows }) => rows);
+      const fetchCandidates = async (smallOnly: boolean, limitCount: number): Promise<ICloudResource[]> => {
+        const sizeFilter = smallOnly ? sql` AND "expectedSize" < ${ICLOUD_LARGE_FILE_BYTES}` : sql``;
+        const asked =
+          await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+          WHERE ${claimable} AND status IN ('pending','retry') AND "nextAttemptAt"=${ICLOUD_ASKED_AT}
+          AND coalesce((source->>'repairRequested')::boolean,false)${sizeFilter}
+          ORDER BY "nextAttemptAt",id FOR UPDATE SKIP LOCKED LIMIT ${limitCount}`
+            .execute(db)
+            .then(({ rows }) => rows);
+        const regular =
+          await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+          WHERE ${claimable} AND status IN ('pending','retry','staging','validated','promoted')
+          AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())${sizeFilter}
+          ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,"createdAt",id FOR UPDATE SKIP LOCKED LIMIT ${limitCount}`
+            .execute(db)
+            .then(({ rows }) => rows);
+        return [...asked, ...regular];
+      };
 
       const seen = new Set<string>();
       const candidates: ICloudResource[] = [];
-      for (const row of [...asked, ...regular]) {
+      const largeCapReachedAtStart = used.activeLarge >= ICLOUD_LARGE_FILE_CONCURRENCY;
+      for (const row of await fetchCandidates(largeCapReachedAtStart, windowSize)) {
         if (!seen.has(row.id)) {
           seen.add(row.id);
           candidates.push(row);
@@ -1139,61 +1178,109 @@ export class ICloudSyncRepository {
       const editLimitIds: string[] = [];
       const tooLargeIds: string[] = [];
       const retainedEditsCache = new Map<string, Set<string>>();
+      let skippedLarge = false;
 
-      for (const candidate of candidates) {
-        if (toLease.length >= slots) {
-          break;
-        }
-        let knownFingerprints: Set<string> | undefined;
-        if (candidate.role.startsWith('edited-')) {
-          const familyKey = `${candidate.libraryKey}\n${candidate.sourceAssetId}`;
-          knownFingerprints = retainedEditsCache.get(familyKey);
-          if (!knownFingerprints) {
-            const { rows } = await sql<{ fingerprint: string }>`SELECT DISTINCT r.fingerprint
-              FROM public.icloud_resource r WHERE r."connectionId"=${connectionId}::uuid AND r."ownerId"=${connection.ownerId}::uuid AND r."auditRequestId" IS NULL
-                AND r."libraryKey"=${candidate.libraryKey} AND r."sourceAssetId"=${candidate.sourceAssetId} AND r.role IN ('edited-image','edited-video')
-                AND (EXISTS(SELECT 1 FROM asset a WHERE a.id=r."assetId" AND a."ownerId"=r."ownerId")
-                  OR (r.status NOT IN ('finalized','reused','removed')
-                    AND (r."assetId" IS NULL OR r.status IN ('staging','validated','promoted','committed') OR r."reservedBytes">0)
-                    AND (r."reservedBytes">0 OR r."stagingPath" IS NOT NULL OR r."promotedPath" IS NOT NULL OR r.sha256 IS NOT NULL
-                      OR r.status IN ('staging','validated','promoted','committed'))))`.execute(db);
-            knownFingerprints = new Set(rows.map((row) => row.fingerprint));
-            retainedEditsCache.set(familyKey, knownFingerprints);
+      const evaluate = async (rows: ICloudResource[]): Promise<boolean> => {
+        for (const candidate of rows) {
+          if (toLease.length >= slots) {
+            return true;
           }
-          if (!knownFingerprints.has(candidate.fingerprint) && knownFingerprints.size >= 20) {
-            editLimitIds.push(candidate.id);
-            continue;
-          }
-        }
-        if (!Number.isSafeInteger(candidate.expectedSize) || candidate.expectedSize <= 0) {
-          tooLargeIds.push(candidate.id);
-          continue;
-        }
-        const additional = Math.max(0, candidate.expectedSize - Number(candidate.reservedBytes));
-        const localBlocked = additional > 0 && used.bytes + additional > maximumBytes;
-        const globalBlocked = additional > 0 && global.bytes + additional > maxStagingBytes;
-        if (localBlocked || globalBlocked) {
-          if ((localBlocked && used.retained > 0) || (globalBlocked && global.retained > 0)) {
-            if (toLease.length === 0 && claimed.length === 0) {
-              await sql`UPDATE public.icloud_connection SET state='error',"lastError"='staging_retained_capacity',"nextRunAt"=NULL WHERE id=${connectionId}::uuid`.execute(
-                db,
-              );
+          let knownFingerprints: Set<string> | undefined;
+          if (candidate.role.startsWith('edited-')) {
+            const familyKey = `${candidate.libraryKey}\n${candidate.sourceAssetId}`;
+            knownFingerprints = retainedEditsCache.get(familyKey);
+            if (!knownFingerprints) {
+              const { rows: editRows } = await sql<{ fingerprint: string }>`SELECT DISTINCT r.fingerprint
+                FROM public.icloud_resource r WHERE r."connectionId"=${connectionId}::uuid AND r."ownerId"=${connection.ownerId}::uuid AND r."auditRequestId" IS NULL
+                  AND r."libraryKey"=${candidate.libraryKey} AND r."sourceAssetId"=${candidate.sourceAssetId} AND r.role IN ('edited-image','edited-video')
+                  AND (EXISTS(SELECT 1 FROM asset a WHERE a.id=r."assetId" AND a."ownerId"=r."ownerId")
+                    OR (r.status NOT IN ('finalized','reused','removed')
+                      AND (r."assetId" IS NULL OR r.status IN ('staging','validated','promoted','committed') OR r."reservedBytes">0)
+                      AND (r."reservedBytes">0 OR r."stagingPath" IS NOT NULL OR r."promotedPath" IS NOT NULL OR r.sha256 IS NOT NULL
+                        OR r.status IN ('staging','validated','promoted','committed'))))`.execute(db);
+              knownFingerprints = new Set(editRows.map((row) => row.fingerprint));
+              retainedEditsCache.set(familyKey, knownFingerprints);
             }
-            break;
+            if (!knownFingerprints.has(candidate.fingerprint) && knownFingerprints.size >= 20) {
+              editLimitIds.push(candidate.id);
+              continue;
+            }
           }
-          if (additional > maximumBytes) {
+          if (!Number.isSafeInteger(candidate.expectedSize) || candidate.expectedSize <= 0) {
             tooLargeIds.push(candidate.id);
             continue;
           }
-          // Skip head-of-line oversized items that don't fit right now so smaller items can use free slots.
-          continue;
+          const isLarge = candidate.expectedSize >= ICLOUD_LARGE_FILE_BYTES;
+          if (isLarge && used.activeLarge >= ICLOUD_LARGE_FILE_CONCURRENCY) {
+            // Keep at most two 1 GiB+ transfers running at once per connection so huge videos get full link speed
+            // while smaller items behind them continue using the remaining concurrency slots.
+            skippedLarge = true;
+            continue;
+          }
+          const exemptFromStagingBudget = candidate.expectedSize >= ICLOUD_STAGING_EXEMPT_BYTES;
+          const additional = Math.max(0, candidate.expectedSize - Number(candidate.reservedBytes));
+          const localBlocked = !exemptFromStagingBudget && additional > 0 && used.bytes + additional > maximumBytes;
+          const globalBlocked =
+            !exemptFromStagingBudget && additional > 0 && global.bytes + additional > maxStagingBytes;
+          if (localBlocked || globalBlocked) {
+            if ((localBlocked && used.retained > 0) || (globalBlocked && global.retained > 0)) {
+              if (toLease.length === 0 && claimed.length === 0) {
+                await sql`UPDATE public.icloud_connection SET state='error',"lastError"='staging_retained_capacity',"nextRunAt"=NULL WHERE id=${connectionId}::uuid`.execute(
+                  db,
+                );
+              }
+              return true;
+            }
+            if (additional > maxStagingBytes) {
+              tooLargeIds.push(candidate.id);
+              continue;
+            }
+            // A single file (under 10 GB) exceeding a smaller per-connection staging budget still runs solo
+            // once this connection's staging queue is idle, within the server-wide staging cap.
+            const soloOversized =
+              localBlocked && !globalBlocked && additional > maximumBytes && used.bytes === 0 && toLease.length === 0;
+            if (!soloOversized) {
+              // Skip head-of-line oversized items that don't fit right now so smaller items can use free slots.
+              continue;
+            }
+            knownFingerprints?.add(candidate.fingerprint);
+            toLease.push({ id: candidate.id, leaseToken: randomUUID() });
+            used.bytes += additional;
+            global.bytes += additional;
+            used.active += 1;
+            global.active += 1;
+            if (isLarge) {
+              used.activeLarge += 1;
+            }
+            return true;
+          }
+          knownFingerprints?.add(candidate.fingerprint);
+          toLease.push({ id: candidate.id, leaseToken: randomUUID() });
+          if (!exemptFromStagingBudget) {
+            used.bytes += additional;
+            global.bytes += additional;
+          }
+          used.active += 1;
+          global.active += 1;
+          if (isLarge) {
+            used.activeLarge += 1;
+          }
         }
-        knownFingerprints?.add(candidate.fingerprint);
-        toLease.push({ id: candidate.id, leaseToken: randomUUID() });
-        used.bytes += additional;
-        global.bytes += additional;
-        used.active += 1;
-        global.active += 1;
+        return false;
+      };
+
+      const stopped = await evaluate(candidates);
+      if (!stopped && !largeCapReachedAtStart && skippedLarge && toLease.length < slots) {
+        // The first window hit the large-file concurrency cap; fetch eligible smaller items directly so
+        // remaining slots are not left idle behind a long prefix of queued videos.
+        const smallExtra: ICloudResource[] = [];
+        for (const row of await fetchCandidates(true, windowSize)) {
+          if (!seen.has(row.id)) {
+            seen.add(row.id);
+            smallExtra.push(row);
+          }
+        }
+        await evaluate(smallExtra);
       }
 
       if (editLimitIds.length > 0) {
@@ -2265,14 +2352,48 @@ export class ICloudSyncRepository {
     });
   }
   /**
+   * Non-current items left in retry/staging with an unfinished partial (never verified or committed)
+   * can be retired safely so excluding an item from sync selection does not trap shared staging capacity.
+   */
+  async listAbandonedPartials(connectionId: string): Promise<ICloudResource[]> {
+    return sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+      WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL
+        AND NOT coalesce(verification ? 'auditValidationInputs',false)
+        AND NOT coalesce((source->>'current')::boolean,true)
+        AND status IN ('retry','staging') AND "stagingPath" IS NOT NULL
+        AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now())
+      LIMIT 100`
+      .execute(this.db)
+      .then(({ rows }) => rows);
+  }
+  async releaseAbandonedPartial(resource: ICloudResource, cleanup: () => Promise<boolean>): Promise<void> {
+    await this.active(async (db) => {
+      const { rows } = await sql<{ id: string }>`SELECT id FROM public.icloud_resource
+        WHERE id=${resource.id}::uuid AND "connectionId"=${resource.connectionId}::uuid
+          AND "auditRequestId" IS NULL AND NOT coalesce(verification ? 'auditValidationInputs',false)
+          AND NOT coalesce((source->>'current')::boolean,true)
+          AND status IN ('retry','staging') AND "stagingPath" IS NOT NULL
+          AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now())
+        FOR UPDATE SKIP LOCKED`.execute(db);
+      if (rows.length === 0) {
+        return;
+      }
+      if (await cleanup()) {
+        await sql`UPDATE public.icloud_resource SET "stagingPath"=NULL,"reservedBytes"=0,"leaseToken"=NULL,
+          "leaseExpiresAt"=NULL,"updatedAt"=now() WHERE id=${resource.id}::uuid`.execute(db);
+      }
+    });
+  }
+  /**
    * FL-296: a device holds this item's claim, so the sync waits (no attempt counted) and looks again
    * when the claim runs out; by then the device's upload is usually there to reuse.
    */
   async waitForClaim(resource: ICloudResource, until: Date): Promise<void> {
     await this.active(async (db) => {
       await sql`UPDATE public.icloud_resource SET status = 'pending', "lastError" = 'icloud_claimed',
-        "leaseToken" = NULL, "leaseExpiresAt" = NULL, "reservedBytes" = 0, "nextAttemptAt" = ${until},
-        "updatedAt" = now()
+        "leaseToken" = NULL, "leaseExpiresAt" = NULL,
+        "reservedBytes" = CASE WHEN "stagingPath" IS NULL THEN 0 ELSE "reservedBytes" END,
+        "nextAttemptAt" = ${until}, "updatedAt" = now()
         WHERE id = ${resource.id}::uuid AND "leaseToken" = ${resource.leaseToken}::uuid
           AND ("auditRequestId" IS NULL OR EXISTS (SELECT 1 FROM public.icloud_identity_audit q
             WHERE q.id="auditRequestId" AND q."ownerId"=public.icloud_resource."ownerId"

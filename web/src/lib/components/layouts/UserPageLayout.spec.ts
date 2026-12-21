@@ -1,8 +1,10 @@
 import { fireEvent, render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { get } from 'svelte/store';
 import { sidebarCollapsed, sidebarWidth } from '$lib/stores/preferences.store';
 import { sidebarStore } from '$lib/stores/sidebar.svelte';
 import UserPageLayout from './UserPageLayout.svelte';
+import { insidePageMain } from './user-shell.svelte';
 
 vi.mock('$lib/components/shared-components/side-bar/UserSidebar.svelte', async () => ({
   default: (await import('@test-data/components/MockText.svelte')).default,
@@ -39,4 +41,47 @@ it('replaces a prior drag and clears its listeners when the layout closes', asyn
   expect(sidebarStore.isResizing).toBe(false);
   await fireEvent.pointerMove(document, { clientX: 450 });
   expect(get(sidebarWidth)).toBe(300);
+});
+
+describe('one main landmark per page (FL-2258)', () => {
+  const routes = import.meta.glob('/src/routes/**/+page.svelte', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>;
+  const components = import.meta.glob('/src/lib/components/**/*.svelte', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>;
+  const layout = '/src/lib/components/layouts/UserPageLayout.svelte';
+
+  const nestedMains = Object.entries(routes)
+    .filter(([, source]) => source.includes("layouts/UserPageLayout.svelte'"))
+    .flatMap(([route, source]) => {
+      const imported = [...source.matchAll(/from '\$lib\/components\/([^']+\.svelte)'/g)]
+        .map(([, path]) => `/src/lib/components/${path}`)
+        .filter((path) => path !== layout);
+      return [[route, source], ...imported.map((path) => [path, components[path] ?? ''])]
+        .filter(([, text]) => /<main[\s>]/.test(text))
+        .map(([file]) => `${route} -> ${file}`);
+    });
+
+  it('tells the content inside it that the page already has its main', () => {
+    let inside: boolean | undefined;
+    render(UserPageLayout, {
+      hideNavbar: true,
+      children: createRawSnippet(() => {
+        inside = insidePageMain();
+        return { render: () => '<p>content</p>' };
+      }),
+    });
+    expect(inside).toBe(true);
+    expect(document.querySelectorAll('main')).toHaveLength(1);
+  });
+
+  it('draws no second <main> inside the layout', () => {
+    expect(routes).not.toEqual({});
+    expect(nestedMains).toEqual([]);
+  });
 });

@@ -559,6 +559,59 @@ export const resolveDefinitionMethod = (methods: WorkflowMethodDefinition[], met
 // ---------------------------------------------------------------------------------------------------
 // Parameters
 
+/** A required field another field can stand in for: "Add to albums" can name an album to find or create. */
+const REQUIRED_FIELD_ALTERNATIVES: Record<string, string> = { albumIds: 'albumName' };
+
+/**
+ * FL-2242: the titles of the required fields an object config leaves without a value. A required list with
+ * nothing in it, or required text left blank, is as missing as an absent key: "Add tags" with no tags
+ * would otherwise save and run on every photo doing nothing.
+ */
+export function missingRequiredFields(schema: WorkflowParameterSchema, config: Record<string, unknown>): string[] {
+  const blank = (key: string) => {
+    const value = config[key];
+    return (
+      !Object.hasOwn(config, key) ||
+      (Array.isArray(value) && value.length === 0) ||
+      (typeof value === 'string' && value.trim() === '' && !schema.properties?.[key]?.enum?.includes(value))
+    );
+  };
+  return (schema.required ?? [])
+    .filter((key) => {
+      const alternative = REQUIRED_FIELD_ALTERNATIVES[key];
+      const filledInstead = !!alternative && Object.hasOwn(schema.properties ?? {}, alternative) && !blank(alternative);
+      return blank(key) && !filledInstead;
+    })
+    .map((key) => schema.properties?.[key]?.title ?? key);
+}
+
+/**
+ * FL-2242: an installed action whose required fields are not filled in cannot be saved, on or off. A
+ * step whose method is not installed is kept as it is, so it is not checked here.
+ */
+export function incompleteStepIssues(
+  definition: Pick<WorkflowDefinitionDocument, 'steps'>,
+  methods: WorkflowMethodDefinition[],
+): WorkflowIssue[] {
+  const issues: WorkflowIssue[] = [];
+  for (const [index, step] of workflowActions(definition.steps).entries()) {
+    const method = resolveDefinitionMethod(methods, step.method);
+    const config = step.config ?? {};
+    if (!method || !isPlainObject(config)) {
+      continue;
+    }
+    const [field] = missingRequiredFields(method.schema ?? {}, config);
+    if (field) {
+      issues.push({
+        step: index,
+        code: WorkflowIssueCode.ConfigInvalid,
+        message: `Step ${index + 1}: ${field} is required.`,
+      });
+    }
+  }
+  return issues;
+}
+
 export function validateStepConfig(schema: WorkflowParameterSchema, config: unknown, path = 'Parameters'): string[] {
   const errors: string[] = [];
   if (config === undefined) {
@@ -581,10 +634,8 @@ export function validateStepConfig(schema: WorkflowParameterSchema, config: unkn
     if (!isPlainObject(config)) {
       return [`${path} must be an object.`];
     }
-    for (const key of schema.required ?? []) {
-      if (!Object.hasOwn(config, key)) {
-        errors.push(`${path}: ${schema.properties?.[key]?.title ?? key} is required.`);
-      }
+    for (const field of missingRequiredFields(schema, config)) {
+      errors.push(`${path}: ${field} is required.`);
     }
     for (const [key, value] of Object.entries(config)) {
       const property = schema.properties?.[key];

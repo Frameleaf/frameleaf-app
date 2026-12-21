@@ -447,6 +447,16 @@ export const AlbumResponseSchema = z
       .describe(
         "True while this album's count and dates are still being worked out for this viewer; assetCount is 0 until then. Populated by the album lists: GET /albums, GET /albums/tree and GET /albums/hierarchy.",
       ),
+    spaceAlbumCount: nonNegativeIntField()
+      .optional()
+      .describe(
+        'For a shared space: the albums linked into it, as GET /shared-spaces/{id}/albums lists them. Populated by GET /albums/tree and GET /albums/{id}.',
+      ),
+    spaceAlbumAssetCount: nonNegativeIntField()
+      .optional()
+      .describe(
+        "For a shared space: the items its members can see in its linked albums, added up as GET /shared-spaces/{id}/albums counts each album. assetCount is the space's own items only. Populated by GET /albums/tree and GET /albums/{id}.",
+      ),
     origin: PartnerOriginSchema.optional().describe(
       'Present on your own album when partner sharing copied it from another library',
     ),

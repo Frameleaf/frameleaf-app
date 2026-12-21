@@ -435,12 +435,14 @@
   const createdImageUrl = $derived(created ? asDirectImageUrl(created) : '');
 
   /* ---- AL-25: the preview aside (SharedLinkForm.jsx:137-171, 486-505) ---- */
+  /** FL-2249: an upload-only link ends on its own choice (1 day, 1 week, …), not on the ordinary link's expiry. */
+  const previewExpiresAt = $derived(uploadOnly ? uploadExpiryFromNow() : expiresAt);
   const hasPassword = $derived(editing ? (removePassword ? false : password ? true : !!link?.password) : !!password);
   const previewBadges = $derived(
     sharedLinkBadges(
       uploadOnly
         ? {
-            expiresAt: uploadExpiryFromNow(),
+            expiresAt: previewExpiresAt,
             password: null,
             allowDownload: false,
             allowUpload: true,
@@ -490,28 +492,34 @@
     }
     return link ? asUrl(link) : '';
   });
+  const expirySummary = $derived(
+    previewExpiresAt
+      ? $t('frameleaf_sharing.summary_expires', { values: { label: expiresLabel(previewExpiresAt) } })
+      : $t('frameleaf_sharing.summary_never_expires'),
+  );
+  /** FL-2249: an upload-only link shows visitors nothing, so its summary says that, not what an ordinary link shows. */
   const viewerSummary = $derived(
-    [
-      $t(
-        showMetadata
-          ? 'frameleaf_sharing.summary_items_with_metadata'
-          : 'frameleaf_sharing.summary_items_without_metadata',
-        { values: { count: itemCount } },
-      ),
-      $t(
-        allowDownload
-          ? allowUpload
-            ? 'frameleaf_sharing.summary_download_upload'
-            : 'frameleaf_sharing.summary_download_only'
-          : allowUpload
-            ? 'frameleaf_sharing.summary_upload_only'
-            : 'frameleaf_sharing.summary_no_download',
-      ),
-      $t(hasPassword ? 'frameleaf_sharing.summary_password' : 'frameleaf_sharing.summary_no_password'),
-      expiresAt
-        ? $t('frameleaf_sharing.summary_expires', { values: { label: expiresLabel(expiresAt) } })
-        : $t('frameleaf_sharing.summary_never_expires'),
-    ].join(' '),
+    uploadOnly
+      ? [$t('frameleaf_upload_link.upload_only_description'), expirySummary].join(' ')
+      : [
+          $t(
+            showMetadata
+              ? 'frameleaf_sharing.summary_items_with_metadata'
+              : 'frameleaf_sharing.summary_items_without_metadata',
+            { values: { count: itemCount } },
+          ),
+          $t(
+            allowDownload
+              ? allowUpload
+                ? 'frameleaf_sharing.summary_download_upload'
+                : 'frameleaf_sharing.summary_download_only'
+              : allowUpload
+                ? 'frameleaf_sharing.summary_upload_only'
+                : 'frameleaf_sharing.summary_no_download',
+          ),
+          $t(hasPassword ? 'frameleaf_sharing.summary_password' : 'frameleaf_sharing.summary_no_password'),
+          expirySummary,
+        ].join(' '),
   );
 
   /** The Copy button shows a tick for a moment once the address is on the clipboard. */
@@ -1033,8 +1041,8 @@
     </form>
 
     <aside class="slf-preview" aria-label={$t('frameleaf_sharing.link_preview')}>
-      {#if !compact}
-        <!-- The same cover a card on the Shared links page has. -->
+      {#if !compact && !uploadOnly}
+        <!-- The same cover a card on the Shared links page has. An upload-only link shows visitors nothing (FL-2249). -->
         <AssetCollage ids={previewIds} count={itemCount} large />
       {/if}
       <div class="slf-preview-body">

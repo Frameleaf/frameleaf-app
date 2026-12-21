@@ -2,7 +2,7 @@
   import AlbumMark from '$lib/components/frameleaf/AlbumMark.svelte';
   import AlbumAvatarStack from '$lib/components/frameleaf/AlbumAvatarStack.svelte';
   import AlbumIcon from '$lib/components/frameleaf/AlbumIcon.svelte';
-  import { defaultIconFor, monthSpan, othersOf } from '$lib/frameleaf/album-directory';
+  import { defaultIconFor, monthSpan, othersOf, spaceContents } from '$lib/frameleaf/album-directory';
   import { icloudSharedKey } from '$lib/frameleaf/icloud-sync';
   import { originOwnerName } from '$lib/frameleaf/partner-sharing';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
@@ -111,14 +111,18 @@
       .filter(Boolean)
       .join(' · '),
   );
-  const holds = $derived(inside > 0 || album.kind === AlbumKind.Collection);
+  // FL-2257: a shared space holds the albums linked into it, counted as its own page counts them.
+  const space = $derived(spaceContents(album));
+  const albumsInside = $derived(inside || (space?.albums ?? 0));
+  const itemsInside = $derived(total ?? space?.items ?? album.assetCount);
+  const holds = $derived(albumsInside > 0 || album.kind === AlbumKind.Collection);
   const meta = $derived(
     holds
       ? [
-          $t('frameleaf_albums_count', { values: { count: inside } }),
-          album.statsPending || !(total ?? album.assetCount)
+          $t('frameleaf_albums_count', { values: { count: albumsInside } }),
+          album.statsPending || !itemsInside
             ? undefined
-            : $t('frameleaf_albums_items', { values: { count: total ?? album.assetCount } }),
+            : $t('frameleaf_albums_items', { values: { count: itemsInside } }),
         ]
           .filter(Boolean)
           .join(' · ')

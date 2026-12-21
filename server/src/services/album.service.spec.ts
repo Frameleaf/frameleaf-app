@@ -15,6 +15,7 @@ import {
   UserMetadataKey,
 } from 'src/enum.js';
 import { ALBUM_MOVE_OWNER_ONLY, AlbumService } from 'src/services/album.service.js';
+import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
 import * as _mod2 from 'test/factories/album.factory.js';
 import * as _mod3 from 'test/factories/asset.factory.js';
@@ -494,6 +495,8 @@ function runOuterServiceSuite() {
     mocks.albumUser.shareDirectly.mockResolvedValue({ result: 'unchanged', subAlbums: [] });
     mocks.albumUser.getAlbumGroups.mockResolvedValue([]);
     mocks.albumUser.getSubtreeUserIds.mockResolvedValue([]);
+    mocks.albumUser.getLinkedAlbums.mockResolvedValue([]);
+    mocks.albumUser.getLinkedAlbumCounts.mockResolvedValue([]);
     mocks.albumUser.delete.mockResolvedValue([]);
     mocks.album.reparent.mockResolvedValue([]);
     mocks.partner.getAll.mockResolvedValue([]);
@@ -4331,6 +4334,53 @@ function runOuterServiceSuite() {
       expect(hierarchy.roots).toHaveLength(1);
       expect(hierarchy.roots[0]).toMatchObject({ album: { id: shared.id, parentId: null }, children: [] });
       expect(JSON.stringify(hierarchy)).not.toContain(privateCollectionId);
+    }
+    it('counts the albums linked into a shared space as its Albums panel does (FL-2257)', runSpaceContents);
+    async function runSpaceContents() {
+      const deps = mocks;
+      const space = AlbumFactory.from({ kind: AlbumKind.Space }).build();
+      const owner = ownerOf(space);
+      const plain = AlbumFactory.from().owner(owner).build();
+      const linkedAlbumId = newUuid();
+      deps.album.getAll.mockResolvedValue([getForAlbum(space), getForAlbum(plain)]);
+      deps.album.getMetadataForIds.mockResolvedValue([]);
+      deps.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
+      deps.albumUser.getLinkedAlbums.mockResolvedValue([
+        {
+          albumId: space.id,
+          linkedAlbumId,
+          linkedAlbumName: 'QA walk',
+          linkedAlbumIcon: null,
+          linkedById: owner.id,
+          includeSubAlbums: true,
+          createdAt: new Date(),
+        },
+      ]);
+      deps.albumUser.getLinkedAlbumCounts.mockResolvedValue([
+        { albumId: linkedAlbumId, assetCount: 4, thumbnailAssetId: null },
+      ]);
+
+      const tree = await sut.getTree(AuthFactory.create(owner));
+      expect(tree.spaces[0]).toMatchObject({
+        id: space.id,
+        assetCount: 0,
+        spaceAlbumCount: 1,
+        spaceAlbumAssetCount: 4,
+      });
+      expect(tree.albums[0]).not.toHaveProperty('spaceAlbumCount');
+      expect(deps.albumUser.getLinkedAlbums).toHaveBeenCalledExactlyOnceWith(space.id);
+      expect(deps.albumUser.getLinkedAlbumCounts).toHaveBeenCalledWith(
+        space.id,
+        [linkedAlbumId],
+        SPACE_CONTENT_OPTIONS,
+      );
+
+      deps.access.album.checkOwnerAccess.mockResolvedValue(new Set([space.id]));
+      deps.album.getById.mockResolvedValue(getForAlbum(space));
+      await expect(sut.get(AuthFactory.create(owner), space.id)).resolves.toMatchObject({
+        spaceAlbumCount: 1,
+        spaceAlbumAssetCount: 4,
+      });
     }
     it('marks the Recovered Media album the identical-files run made, by id (FL-416)', runCase_107);
     async function runCase_107() {

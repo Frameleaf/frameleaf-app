@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { viewerSession } from '$lib/frameleaf/viewer/viewer-session.svelte';
   import {
     AssetTypeEnum,
     AssetVisibility,
@@ -183,6 +184,8 @@
     ownPage,
   }: AssetViewerProps = $props();
 
+  // FL-2259: each viewer opens with the controls showing and the page not full screen.
+  viewerSession.reset();
   const paged = $derived(Boolean(ownPage));
 
   const {
@@ -283,8 +286,6 @@
   const nextAsset = $derived(cursor.nextAsset);
   const previousAsset = $derived(cursor.previousAsset);
   const sharedLink = getSharedLink();
-  let fullscreenElement = $state<Element | null>(null);
-  let pageFullscreen = $state(false);
 
   /**
    * FL-148: outside a slideshow, `cursor.nextAsset` / `cursor.previousAsset` come from an async
@@ -1057,8 +1058,6 @@
     onAction?.(action);
   };
 
-  const isFullScreen = $derived(Boolean(fullscreenElement) || pageFullscreen);
-
   $effect(() => {
     if (album && !album.isActivityEnabled && activityManager.commentCount === 0) {
       assetViewerManager.closeActivityPanel();
@@ -1206,7 +1205,6 @@
    * photo hides and shows the chrome, and a downward drag at normal zoom closes the viewer. The drag
    * follows the finger by scaling the canvas and fading the black behind it.
    */
-  let chromeHidden = $state(false);
   let dismissDrag = $state<DismissDrag | null>(null);
 
   const gesture = new ViewerGesture({
@@ -1222,7 +1220,7 @@
         assetViewerManager.closeDetailPanel();
         return;
       }
-      chromeHidden = !chromeHidden;
+      viewerSession.chromeHidden = !viewerSession.chromeHidden;
     },
   });
 
@@ -1487,7 +1485,7 @@
     }
     // the viewer's own full screen re-hides the controls only for a slideshow: an editor or the OCR
     // overlay switches the tap off, and its controls must stay reachable
-    chromeHidden = untrack(() => pageFullscreen && $slideshowState !== SlideshowState.None);
+    viewerSession.chromeHidden = untrack(() => viewerSession.pageFullscreen && $slideshowState !== SlideshowState.None);
     gesture.cancel();
     untrack(() => swipe.cancel());
   });
@@ -1495,7 +1493,7 @@
   // FL-36: a tap may hide the chrome during a slideshow; ending it brings the chrome back.
   $effect(() => {
     if ($slideshowState === SlideshowState.None) {
-      untrack(() => (chromeHidden = pageFullscreen));
+      untrack(() => (viewerSession.chromeHidden = viewerSession.pageFullscreen));
     }
   });
 
@@ -1509,15 +1507,15 @@
 
   /** V-13: the footer's full-screen toggle (MediaViewer.jsx:1799-1806). */
   const setPageFullscreen = (on: boolean) => {
-    if (pageFullscreen === on) {
+    if (viewerSession.pageFullscreen === on) {
       return;
     }
-    pageFullscreen = on;
-    chromeHidden = on;
+    viewerSession.pageFullscreen = on;
+    viewerSession.chromeHidden = on;
   };
 
   const toggleFullscreen = async () => {
-    if (pageFullscreen) {
+    if (viewerSession.pageFullscreen) {
       setPageFullscreen(false);
       return;
     }
@@ -1600,9 +1598,9 @@
 
   const onFullscreenChange = () => {
     // Safari sends both the standard and the `webkit` event for one change: act on the change once.
-    const wasFullscreen = !!fullscreenElement;
-    fullscreenElement = currentFullscreenElement();
-    if (fullscreenElement || !wasFullscreen) {
+    const wasFullscreen = !!viewerSession.fullscreenElement;
+    viewerSession.fullscreenElement = currentFullscreenElement();
+    if (viewerSession.fullscreenElement || !wasFullscreen) {
       return;
     }
     const ours = leavingFullscreenOurselves;
@@ -1617,7 +1615,7 @@
 
   // Both the standard and the `webkit` change events (iPadOS before 16.4 sends only the latter).
   $effect(() => {
-    fullscreenElement = currentFullscreenElement();
+    viewerSession.fullscreenElement = currentFullscreenElement();
     return subscribeFullscreenChange(onFullscreenChange);
   });
 
@@ -1625,7 +1623,7 @@
     if (event.key !== 'Escape' || event.defaultPrevented) {
       return;
     }
-    if (pageFullscreen && !isDialogOpen() && !viewerRootEl?.querySelector('[aria-expanded="true"]')) {
+    if (viewerSession.pageFullscreen && !isDialogOpen() && !viewerRootEl?.querySelector('[aria-expanded="true"]')) {
       // The viewer's own full screen leaves as a real one does on Escape, ending a slideshow with it
       // (an open dialog or menu takes the key first).
       event.preventDefault();
@@ -1667,8 +1665,8 @@
     }
   };
   const revealChrome = () => {
-    if (chromeHidden) {
-      chromeHidden = false;
+    if (viewerSession.chromeHidden) {
+      viewerSession.chromeHidden = false;
     }
   };
 
@@ -1891,7 +1889,7 @@
   data-asset-id={cursor.current.id}
   data-theme="dark"
   class="fl-media-viewer fixed inset-s-0 top-0 grid size-full grid-cols-4 grid-rows-[auto_1fr] overflow-hidden"
-  class:chrome-hidden={chromeHidden}
+  class:chrome-hidden={viewerSession.chromeHidden}
   class:dragging={Boolean(dismissDrag)}
   class:with-footer={showFilmstripStrip || showStackStrip}
   class:info-open={showDetailPanel}
@@ -1923,7 +1921,7 @@
         onClose={onClose ? closeFromHeader : undefined}
         canNavigateCollection={Boolean(nextAsset || previousAsset)}
         canShowFilmstrip={filmstripAssets.length > 1}
-        fullscreen={isFullScreen}
+        fullscreen={viewerSession.isFullscreen}
         onToggleFullscreen={phoneOneBar ? () => handlePromiseError(toggleFullscreen()) : undefined}
       />
     </div>
@@ -1932,7 +1930,7 @@
   {#if slideshowActive}
     <SlideshowBar
       {asset}
-      bind:chromeHidden
+      bind:chromeHidden={viewerSession.chromeHidden}
       title={album?.albumName ?? person?.name}
       assetType={previewStackedAsset?.type ?? asset.type}
       onPrevious={() => navigateAsset('previous')}
@@ -2273,7 +2271,7 @@
         zoomable={(viewerKind === 'PhotoViewer' && !previewStackedAsset) || videoZoomable}
         {isPlayingOriginalVideo}
         {setPlayOriginalVideo}
-        fullscreen={isFullScreen}
+        fullscreen={viewerSession.isFullscreen}
         onToggleFullscreen={() => handlePromiseError(toggleFullscreen())}
       />
     </div>

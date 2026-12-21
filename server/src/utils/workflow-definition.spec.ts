@@ -64,6 +64,23 @@ describe('workflow definition validation boundaries', () => {
     expect(issues).toEqual([expect.objectContaining({ step: 0, code: WorkflowIssueCode.ConfigInvalid })]);
   });
 
+  it('counts an empty required list or blank required text as missing (FL-2242)', () => {
+    const schema = {
+      type: 'object',
+      required: ['tags', 'title', 'mode'],
+      properties: {
+        tags: { type: 'string', array: true, title: 'Tags' },
+        title: { type: 'string', title: 'Title' },
+        mode: { type: 'string', enum: ['', 'all'] },
+      },
+    };
+    expect(validateStepConfig(schema, { tags: [], title: 'Hi', mode: '' })).toEqual(['Parameters: Tags is required.']);
+    expect(validateStepConfig(schema, { tags: ['a'], title: ' ', mode: '' })).toEqual([
+      'Parameters: Title is required.',
+    ]);
+    expect(validateStepConfig(schema, { tags: ['a'], title: 'Hi', mode: '' })).toEqual([]);
+  });
+
   it('retains empty schema, nullable choice and valid nested configuration behavior', () => {
     expect(validateStepConfig({}, null)).toEqual([]);
     expect(validateStepConfig({ enum: [null, 'choice'] }, null)).toEqual([]);

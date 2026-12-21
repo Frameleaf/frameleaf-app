@@ -82,6 +82,27 @@ describe('Mobile apps, first screen (FL-539)', () => {
     expect(screen.queryByText(/install without a store/i)).toBeNull();
   });
 
+  it('does not call a phone that went quiet "backing up", as Phones and the Overview do not (FL-2247)', async () => {
+    sdkMock.getAppReleases.mockResolvedValue({ ios: { available: false }, android: { available: false } } as never);
+    sdkMock.listBackupDevices.mockResolvedValue({
+      devices: [
+        {
+          id: 'p1',
+          displayName: 'iPhone (Frameleaf)',
+          model: 'iPhone 16',
+          platform: 'iOS',
+          quietForDays: 9,
+          lastSuccessfulBackupAt: new Date(Date.now() - 9 * 86_400_000).toISOString(),
+        },
+      ],
+      nextOffset: null,
+    } as never);
+    render(MobileApps);
+
+    expect(await screen.findByRole('heading', { name: '1 phone stopped sending photos' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your phones are backing up' })).toBeNull();
+  });
+
   it('gives each phone its receipt line (FL-792)', async () => {
     sdkMock.getAppReleases.mockResolvedValue({ ios: { available: false }, android: { available: false } });
     sdkMock.getAuthStatus.mockResolvedValue({ isElevated: true } as never);

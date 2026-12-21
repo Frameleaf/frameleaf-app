@@ -127,6 +127,15 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     expect(screen.queryByText(/arrives in your library as your own copies/)).toBeNull();
   });
 
+  it('FL-2246: names the All shared page and says only what it lists, not the albums you share', async () => {
+    render(SharingSettings);
+
+    const row = (await screen.findByText(en.frameleaf_sharing_also_all_shared_body)).closest('a');
+    expect(row).toHaveAttribute('href', '/sharing');
+    expect(row).toHaveTextContent(en.frameleaf_rail_all_shared);
+    expect(screen.queryByText(/What you share one album at a time/)).toBeNull();
+  });
+
   it('ACCOUNT-P2: says where a partner’s photos go once one shares, and saves the Spaces suggestion', async () => {
     sdkMock.getPartners.mockImplementation(({ direction }) =>
       Promise.resolve(direction === 'shared-with' ? [user('sam', 'Sam')] : []),

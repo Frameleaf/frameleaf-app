@@ -724,9 +724,15 @@
   };
 
   /** The scrubber over the cards: a month goes to its month card, or its year's (template `jumpTo`). */
-  const onCardScrub: ScrubberListener = ({ scrubberMonth }) => {
+  const onCardScrub: ScrubberListener = ({ scrubberMonth, overallScrollPercent }) => {
     if (scrubberMonth && typeof scrubberMonth === 'object') {
       cards?.jumpTo(scrubberMonth);
+      return;
+    }
+    // FL-2227: the newest year's label asks for the very top, which over the cards is the first one.
+    const first = timelineManager.months.find((month) => !month.toCheck)?.yearMonth;
+    if (!scrubberMonth && overallScrollPercent <= 0 && first) {
+      cards?.jumpTo(first);
     }
   };
   const onCardJump = (month: { year: number; month: number }) => {

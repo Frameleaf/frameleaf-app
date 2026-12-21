@@ -29,7 +29,12 @@
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
-  import { fileProblemCounts } from '$lib/frameleaf/library-care';
+  import {
+    fileProblemCounts,
+    livePairsWaiting,
+    lookingForLivePairs,
+    thingsToFixCounts,
+  } from '$lib/frameleaf/library-care';
   import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { queueFacts, queueLeft, workStatus } from '$lib/frameleaf/work-status';
@@ -57,6 +62,7 @@
     getIdenticalFilesStatus,
     getIntegrityCheckRuns,
     getIntegrityOverview,
+    getLivePhotoCandidates,
     getLocationScanStatus,
     getLedgerSummary,
     getTidyUp,
@@ -74,6 +80,7 @@
     type IdenticalFilesStatusDto,
     type IntegrityCheckRunsResponseDto,
     type IntegrityOverviewResponseDto,
+    type LivePhotoCandidatesResponseDto,
     type LocationScanStatusResponseDto,
     type AssetLedgerSummaryResponseDto,
     type TidyUpStatusDto,
@@ -110,6 +117,8 @@
 
   let summary = $state<MediaHealthSummaryResponseDto>();
   let reviewGroups = $state<number>();
+  /** FL-2235: whether the look-alike groups were read, or failed to be: Things to fix waits for it. */
+  let reviewGroupsRead = $state(false);
   let integrity = $state<IntegrityOverviewResponseDto>();
   let runs = $state<IntegrityCheckRunsResponseDto>();
   let total = $state<number>();
@@ -198,6 +207,8 @@
         reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
       } catch {
         // the row says nothing about look-alikes
+      } finally {
+        reviewGroupsRead = true;
       }
     })();
   });
@@ -248,13 +259,38 @@
     };
   });
 
+  /**
+   * FL-2235: the Live Photo pairs Things to fix lists, so the row counts what the page shows: while an administrator
+   * edits the settings, whether pairs are looked for is the unsaved switch, as on that page.
+   */
+  let live = $state<LivePhotoCandidatesResponseDto>();
+  let liveRead = $state(false);
+  const savedSettings = getSystemConfigDraft();
+  const careDraft = $derived(isAdmin ? savedSettings?.draft.libraryCare : undefined);
+  $effect(() => {
+    let current = true;
+    void getLivePhotoCandidates()
+      .catch(() => undefined)
+      .then((pairs) => {
+        if (current) {
+          live = pairs;
+          liveRead = true;
+        }
+      });
+    return () => {
+      current = false;
+    };
+  });
+
   /** FL-2053: the reader's photos the Date & Time Doctor found, which Things to fix also lists. */
   let wrongDates = $state(0);
+  let wrongDatesRead = $state(false);
   $effect(() => {
     let current = true;
     void wrongDatesCount().then((count) => {
       if (current) {
         wrongDates = count ?? 0;
+        wrongDatesRead = true;
       }
     });
     return () => {
@@ -319,7 +355,20 @@
   // FL-520: one count per kind, from one source, for an administrator; a member's own queues otherwise.
   const problemCounts = $derived(fileProblemCounts(integrity, queues));
   const { missing, damaged, unreadable } = $derived(problemCounts);
-  const toFix = $derived(problemCounts.total + wrongDates);
+  // FL-2235: one count with the Things to fix page: file problems, Live Photo pairs, look-alike groups and wrong dates.
+  /**
+   * FL-2235: the row's answer waits for every count it adds up (each settles, read or not), so it never says "Nothing to
+   * fix" first and then changes its mind.
+   */
+  const toFixRead = $derived(loaded && reviewGroupsRead && liveRead && wrongDatesRead);
+  const toFix = $derived(
+    thingsToFixCounts({
+      problems: problemCounts,
+      pairs: livePairsWaiting(live, lookingForLivePairs(careDraft, live)),
+      lookAlikes: reviewGroups,
+      wrongDates,
+    }).total,
+  );
   const stray = $derived(integrity?.stray ?? 0);
   const attention = $derived(problemCounts.total + stray);
   // FL-2069: the sidebar's count on Settings follows what this page just read.
@@ -443,7 +492,6 @@
    * was not true. The saved switch is on the settings page's draft (administrators); it is said as
    * "Turned off", the way Overview and Search & intelligence say it.
    */
-  const savedSettings = getSystemConfigDraft();
   const readingOff = $derived(savedSettings?.baseline?.machineLearning?.enabled === false);
   /** FL-2108: the recognition tasks' own queues, as Search & intelligence counts them; `waiting` is only photo details. */
   let queueList = $state<QueueResponseDto[]>();
@@ -831,7 +879,7 @@
         icon={mdiWrenchOutline}
         name={$t('frameleaf_carehome_row_fix')}
         detail={$t('frameleaf_carehome_row_fix_detail')}
-        status={loaded
+        status={toFixRead
           ? toFix > 0
             ? $t('frameleaf_carehome_row_fix_waiting', { values: { count: toFix } })
             : $t('frameleaf_carehome_row_fix_none')

@@ -26,6 +26,35 @@ export type ICloudPage = {
   /** FL-1955: with kind `counts`, the library's totals as the bridge read them. */
   counts?: Record<string, unknown>;
 };
+export type ICloudDownloadRange = {
+  start: number;
+  end?: number;
+};
+
+const parseContentRange = (header: unknown): { start: number; end: number; total: number } | null => {
+  if (typeof header !== 'string') {
+    return null;
+  }
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(header.trim());
+  if (!match) {
+    return null;
+  }
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  const total = Number(match[3]);
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    !Number.isSafeInteger(total) ||
+    start < 0 ||
+    end < start ||
+    end >= total
+  ) {
+    return null;
+  }
+  return { start, end, total };
+};
+
 export class ICloudTransportError extends Error {
   constructor(public code: string) {
     super(code);
@@ -272,6 +301,7 @@ export class ICloudTransportRepository {
     endpoint: 'auth' | 'inventory' | 'download' | 'capabilities',
     body?: unknown,
     signal?: AbortSignal,
+    extraHeaders?: Record<string, string>,
   ): Promise<IncomingMessage> {
     const configuration = await this.configuration();
     const { url, token } = configuration;
@@ -283,6 +313,7 @@ export class ICloudTransportRepository {
     if (data.length > 2 * 1024 ** 2) {
       throw new ICloudTransportError('icloud_request_too_large');
     }
+    const ranged = endpoint === 'download' && Boolean(extraHeaders?.range);
     return new Promise((resolve, reject) => {
       const req = request(
         new URL(`/v1/${endpoint}`, url),
@@ -296,11 +327,12 @@ export class ICloudTransportRepository {
             authorization: `Bearer ${token}`,
             'content-type': 'application/json',
             'content-length': data.length,
+            ...extraHeaders,
           },
         },
         (res) => {
           res.setTimeout(BRIDGE_SILENCE_MS, () => res.destroy(new ICloudTransportError('icloud_transport_timeout')));
-          if (res.statusCode === 200) {
+          if (res.statusCode === 200 || (ranged && res.statusCode === 206)) {
             resolve(res);
             return;
           }
@@ -313,6 +345,7 @@ export class ICloudTransportRepository {
                 'account_locked',
                 'resource_changed',
                 'invalid_change_token',
+                'range_not_satisfiable',
                 'rate_limited',
                 'unsupported',
                 'invalid_request',
@@ -435,16 +468,47 @@ export class ICloudTransportRepository {
       recordId: string;
       resourceKey: string;
       expectedFingerprint?: string;
+      range?: ICloudDownloadRange;
     },
     signal?: AbortSignal,
   ) {
-    const stream = await this.send('download', { ...input, library: bridgeLibrary(input.library) }, signal);
+    const { range, ...payload } = input;
+    let headers: Record<string, string> | undefined;
+    if (range) {
+      if (
+        !Number.isSafeInteger(range.start) ||
+        range.start < 0 ||
+        (range.end !== undefined && (!Number.isSafeInteger(range.end) || range.end < range.start))
+      ) {
+        throw new ICloudTransportError('invalid_request');
+      }
+      headers = { range: `bytes=${range.start}-${range.end ?? ''}` };
+    }
+    const stream = headers
+      ? await this.send('download', { ...payload, library: bridgeLibrary(payload.library) }, signal, headers)
+      : await this.send('download', { ...payload, library: bridgeLibrary(payload.library) }, signal);
     const header = stream.headers['x-icloud-session'];
     const fingerprint = stream.headers['x-icloud-resource-fingerprint'];
     const size = Number(stream.headers['x-icloud-resource-size']);
     if (typeof header !== 'string' || typeof fingerprint !== 'string' || !Number.isSafeInteger(size) || size <= 0) {
       stream.destroy();
       throw new ICloudTransportError('icloud_download_invalid');
+    }
+    let contentRange: { start: number; end: number; total: number } | undefined;
+    if (range) {
+      const parsed = parseContentRange(stream.headers['content-range']);
+      const expectedEnd = range.end === undefined ? size - 1 : Math.min(range.end, size - 1);
+      if (
+        stream.statusCode !== 206 ||
+        !parsed ||
+        parsed.total !== size ||
+        parsed.start !== range.start ||
+        parsed.end !== expectedEnd
+      ) {
+        stream.destroy();
+        throw new ICloudTransportError('icloud_download_invalid');
+      }
+      contentRange = parsed;
     }
     let session: unknown;
     try {
@@ -457,6 +521,10 @@ export class ICloudTransportRepository {
       stream.destroy();
       throw new ICloudTransportError('icloud_session_invalid');
     }
-    return { stream, session, fingerprint, size };
+    const upstreamRangesHeader = stream.headers['x-icloud-upstream-ranges'];
+    const upstreamRanges: 'bytes' | 'none' | undefined =
+      upstreamRangesHeader === 'bytes' || upstreamRangesHeader === 'none' ? upstreamRangesHeader : undefined;
+    const acceptRanges = stream.headers['accept-ranges'] === 'bytes';
+    return { stream, session, fingerprint, size, contentRange, upstreamRanges, acceptRanges };
   }
 }

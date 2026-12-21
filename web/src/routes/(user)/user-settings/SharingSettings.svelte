@@ -983,8 +983,10 @@
       rows={[
         {
           icon: mdiImageMultipleOutline,
-          title: $t('frameleaf_sharing_also_spaces'),
-          body: $t('frameleaf_sharing_also_spaces_body'),
+          // FL-2246: the All shared page lists spaces, partners and what is shared with you; albums you share
+          // are on the Albums page. The row says what the page holds, under the page's own name.
+          title: $t('frameleaf_rail_all_shared'),
+          body: $t('frameleaf_sharing_also_all_shared_body'),
           href: Route.sharing(),
         },
         {

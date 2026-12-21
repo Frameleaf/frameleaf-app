@@ -234,6 +234,14 @@ describe('describeFilterChips', () => {
     expect(reads({ rating: { gte: 4 } })).toEqual(['Star rating: 4 or more']);
   });
 
+  it('names media types and every visibility in words, never as the API enum (FL-2254)', () => {
+    expect(reads({ type: { eq: 'IMAGE' } })).toEqual(['Media type: Image']);
+    expect(reads({ type: { eq: 'VIDEO' } })).toEqual(['Media type: Video']);
+    expect(reads({ visibility: { eq: 'hidden' } })).toEqual(['Visibility: Hidden']);
+    expect(reads({ visibility: { eq: 'locked' } })).toEqual(['Visibility: Locked']);
+    expect(reads({ visibility: { eq: 'constructor' } })).toEqual(['Visibility: constructor']);
+  });
+
   it('writes out empty conditions in words, never as null (FL-2119)', () => {
     expect(reads({ trashedAt: { eq: null } })).toEqual(['Not in the trash']);
     expect(reads({ trashedAt: { ne: null } })).toEqual(['In trash']);

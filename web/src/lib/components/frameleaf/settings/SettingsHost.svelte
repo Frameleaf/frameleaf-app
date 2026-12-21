@@ -61,6 +61,7 @@
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Lazy from '$lib/components/frameleaf/settings/Lazy.svelte';
+  import { insidePageMain } from '$lib/components/layouts/user-shell.svelte';
   import SettingsChangeHistory from '$lib/components/frameleaf/settings/SettingsChangeHistory.svelte';
   import SettingsDirectory, { type DirectoryRow } from '$lib/components/frameleaf/settings/SettingsDirectory.svelte';
   import SettingsDraftNotices from '$lib/components/frameleaf/settings/SettingsDraftNotices.svelte';
@@ -94,7 +95,7 @@
     type SettingsGroupId,
     type SettingsHostSection,
   } from '$lib/frameleaf/settings-areas';
-  import { searchSettings } from '$lib/frameleaf/settings-search';
+  import { searchHintWords, searchSettings } from '$lib/frameleaf/settings-search';
   import { motionFade, motionScrollBehavior, motionSlide, reveal } from '$lib/frameleaf/motion';
   import { DURATION } from '$lib/frameleaf/tokens';
   import { sectionForConfigPath } from '$lib/frameleaf/system-config-draft';
@@ -103,7 +104,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
-  import { sidebarCollapsed } from '$lib/stores/preferences.store';
+  import { locale, sidebarCollapsed } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import {
     AnalyticsScopeKind,
@@ -646,6 +647,21 @@
     });
   });
 
+  // FL-2244: "No settings found" suggests only words that find a page for this account.
+  const searchHint = $derived.by(() => {
+    if (!query.trim() || results.length > 0) {
+      return '';
+    }
+    const words = searchHintWords($t, searchable, isAdmin).map((word) =>
+      $t('frameleaf_cc_search_quoted', { values: { word } }),
+    );
+    return words.length > 0
+      ? $t('frameleaf_cc_search_try', {
+          values: { words: new Intl.ListFormat($locale, { style: 'long', type: 'disjunction' }).format(words) },
+        })
+      : '';
+  });
+
   /** Settings pages (by section) holding unsaved changes of the settings draft. */
   const pendingSections = $derived(
     new Set((settingsDraft?.changes ?? []).flatMap((change) => sectionForConfigPath(change.path) ?? [])),
@@ -791,6 +807,8 @@
   ]);
 
   let main = $state<HTMLElement>();
+  /** Inside the library shell the layout's main landmark holds the settings; standalone, this is the main (FL-2258). */
+  const mainTag = insidePageMain() ? 'div' : 'main';
 
   /** Moves focus to the page's heading, so a keyboard or screen reader hears that the page changed. */
   const focusHeading = async () => {
@@ -1096,7 +1114,7 @@
       </label>
     </div>
 
-    <main class="cc-main" bind:this={main}>
+    <svelte:element this={mainTag} class="cc-main" bind:this={main}>
       {#if searching}
         <header class="cc-page-heading">
           <SettingsOverline>{$t('frameleaf_cc_search_overline')}</SettingsOverline>
@@ -1127,7 +1145,7 @@
           <EmptyState
             icon={mdiMagnify}
             title={$t('frameleaf_cc_no_results')}
-            message={$t('frameleaf_cc_search_help')}
+            message={searchHint}
             action={{ label: $t('frameleaf_cc_clear'), onClick: () => (query = '') }}
           />
         {/if}
@@ -1265,7 +1283,7 @@
       {#if settingsDraft}
         <SettingsSaveBar store={settingsDraft} sections={savedSections} {areaTitles} {disabled} />
       {/if}
-    </main>
+    </svelte:element>
   </div>
 </div>
 

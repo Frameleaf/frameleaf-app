@@ -55,7 +55,10 @@ describe('UploadLinkVisitor (FL-887)', () => {
     expect(screen.getByText(fill(copy.visitor_by, { owner: 'Taylor' }))).toBeVisible();
     expect(screen.getByLabelText(copy.visitor_name)).toBeVisible();
     expect(screen.getByRole('button', { name: copy.visitor_choose })).toBeVisible();
-    expect(screen.getByText(fill(copy.visitor_privacy, { owner: 'Taylor' }))).toBeVisible();
+    // FL-2251: the people the album is shared with see the upload too, so the page never says only the owner does.
+    expect(screen.getByText(fill(copy.visitor_audience, { owner: 'Taylor', album: 'Grandpa’s 80th' }))).toBeVisible();
+    expect(screen.getByText(/Taylor and the people Taylor shares Grandpa’s 80th with/)).toBeVisible();
+    expect(screen.queryByText(/^Only Taylor/)).toBeNull();
     // nothing from the album: the brand in the header is the only picture on the page
     expect(document.querySelectorAll('.ul-card img')).toHaveLength(0);
   });

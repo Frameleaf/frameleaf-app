@@ -8,6 +8,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { addMessages } from 'svelte-i18n';
 import { requestServerInfo } from '$lib/utils/auth';
+import { getByteUnitString } from '$lib/utils/byte-units';
 import en from '../../../../../../i18n/en.json';
 import UsersSection from './UsersSection.svelte';
 
@@ -146,6 +147,28 @@ describe('Users manager (FL-71, AccountsLibraries.jsx)', () => {
     expect(await screen.findByText('Username alex · Child, guardian Taylor')).toBeInTheDocument();
     // the date follows the reader's locale ("Jan 31, 2999" in English)
     expect(screen.getByText(/^sam@example\.test · Guest until .*31.*2999$/)).toBeInTheDocument();
+  });
+
+  it('counts everyone’s space the way each row does, Trash included (FL-2232)', async () => {
+    state.url = new URL('http://localhost/user-settings?area=users&section=accounts');
+    vi.mocked(searchUsersAdmin).mockResolvedValue([
+      person({ id: 'a1', name: 'Alex', quotaUsageInBytes: 352_053_765 }),
+      person({ id: 'a2', name: 'Jamie', quotaUsageInBytes: 63_000_000 }),
+      person({ id: 'a3', name: 'Taylor', quotaUsageInBytes: 63_000_000 }),
+    ]);
+    // the statistics leave Trash out, so they are smaller than Alex alone
+    vi.mocked(getServerStatistics).mockResolvedValue({
+      photos: 0,
+      videos: 0,
+      usage: 326_282_269,
+      usageByUser: [],
+    } as never);
+    render(UsersSection);
+
+    expect(await screen.findByText('By everyone’s photos and videos, Trash included')).toBeInTheDocument();
+    const total = getByteUnitString(352_053_765 + 63_000_000 + 63_000_000, 'en');
+    expect(await screen.findByText(total)).toBeInTheDocument();
+    expect(screen.queryByText(getByteUnitString(326_282_269, 'en'))).not.toBeInTheDocument();
   });
 
   it('says when each person was last active, from the server statistics', async () => {

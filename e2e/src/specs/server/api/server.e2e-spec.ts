@@ -165,6 +165,8 @@ describe('Server metadata and diagnostics (/server)', () => {
         'sidecar',
         'trash',
         'prints',
+        // FL-2231: AI assistants may connect at /api/mcp unless an administrator turned it off
+        'mcp',
       ] as const;
 
       const expectedFlags = Object.fromEntries([

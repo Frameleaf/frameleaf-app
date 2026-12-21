@@ -32,8 +32,8 @@ const grant = (overrides: Partial<OAuthAppGrantDto> = {}): OAuthAppGrantDto => (
   ...overrides,
 });
 
-const plan = (remoteAccess: boolean, publicUrl: string | null = 'https://taylor-home.frameleaf.cloud') => {
-  vi.spyOn(featureFlagsManager, 'value', 'get').mockReturnValue({ remoteAccess } as never);
+const plan = (remoteAccess: boolean, publicUrl: string | null = 'https://taylor-home.frameleaf.cloud', mcp = true) => {
+  vi.spyOn(featureFlagsManager, 'value', 'get').mockReturnValue({ remoteAccess, mcp } as never);
   vi.spyOn(serverConfigManager, 'value', 'get').mockReturnValue({
     externalDomain: '',
     frameleaf: { publicUrl },
@@ -45,7 +45,7 @@ beforeEach(() => {
   sdkMock.isHttpError.mockImplementation((error) => typeof error === 'object' && !!error && 'status' in error);
   addMessages('dev', en);
   plan(true);
-  // the assistant address answers (an MCP server asks for sign-in)
+  // FL-2231: the page never probes the assistant address, so nothing answers 401 in the console
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 401 }));
 });
 
@@ -234,15 +234,23 @@ describe('ConnectedAppsSection (FL-860)', () => {
     expect(handleError).not.toHaveBeenCalled();
   });
 
-  it('offers no assistant setup while the server has no assistant address yet', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 404 }));
+  it('offers no assistant setup while the server has no assistant address', async () => {
+    plan(true, 'https://taylor-home.frameleaf.cloud', false);
     sdkMock.getOAuthAppGrants.mockResolvedValue([]);
     render(ConnectedAppsSection);
 
     expect(await screen.findByText(en.frameleaf_apps_hero_none)).toBeInTheDocument();
     expect(screen.queryByText(en.frameleaf_apps_setup_title)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: en.frameleaf_apps_connect_assistant })).not.toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledWith('/api/mcp', expect.anything());
+  });
+
+  it('learns about the assistant address from the server features, without a failing request (FL-2231)', async () => {
+    sdkMock.getOAuthAppGrants.mockResolvedValue([]);
+    render(ConnectedAppsSection);
+
+    expect(await screen.findByText(en.frameleaf_apps_setup_title)).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalledWith('/api/mcp', expect.anything());
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('with remote access, shows the remote assistant address and the Claude steps', async () => {

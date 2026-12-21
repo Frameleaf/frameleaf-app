@@ -66,4 +66,26 @@ describe('album tree cache (FL-1596)', () => {
     sdkMock.getAlbumTree.mockResolvedValue(tree('locked'));
     await expect(loadAlbumTree()).resolves.toEqual(tree('locked'));
   });
+
+  it.each([
+    ['a leave', () => eventManager.emit('AlbumUserDelete', { albumId: 'left', userId: 'me' })],
+    ['a delete', () => eventManager.emit('AlbumDelete', tree('left').albums[0] as never)],
+  ])('reads the tree again after %s, and a check already running changes nothing (FL-2252)', async (_name, act) => {
+    sdkMock.getAlbumTree.mockResolvedValue(tree('left'));
+    await loadAlbumTree();
+
+    // a revisit answers the cached tree and starts a background check, still holding the album
+    let finish!: (value: AlbumTreeResponseDto) => void;
+    sdkMock.getAlbumTree.mockReturnValueOnce(new Promise((done) => (finish = done)));
+    await loadAlbumTree();
+    act();
+
+    // the next page waits for a tree without the album instead of showing the stale one
+    sdkMock.getAlbumTree.mockResolvedValue(tree('after'));
+    await expect(loadAlbumTree()).resolves.toEqual(tree('after'));
+    finish(tree('stale'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(invalidate).not.toHaveBeenCalled();
+  });
 });

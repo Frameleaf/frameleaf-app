@@ -816,7 +816,7 @@ describe('Frameleaf Activity page', () => {
   it('declares its own theme scope so the Frameleaf colours resolve', async () => {
     const { container } = await mount([]);
 
-    expect(container.querySelector<HTMLElement>('main.frameleaf')?.dataset.theme).toMatch(/^(dark|light)$/);
+    expect(container.querySelector<HTMLElement>('.frameleaf.fla')?.dataset.theme).toMatch(/^(dark|light)$/);
   });
 
   it('names a row whose id holds spaces, and never draws an upload picture', async () => {
@@ -1008,7 +1008,7 @@ describe('Frameleaf Activity page', () => {
     // FL-1457 (prototype `ScanInterrupted`): a card of its own, the page's width above the status line, not one of
     // the cards under "Needs a look".
     const card = await screen.findByRole('article', { name: 'The scan of “Family archive” was interrupted' });
-    expect(card.closest('section')).toBeNull();
+    expect(card.closest('section:not(.fla)')).toBeNull();
     expect(screen.queryByRole('region', { name: /Needs a look/ })).not.toBeInTheDocument();
     const status = screen.getByRole('region', { name: 'How the work is going' });
     expect(card.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

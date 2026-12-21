@@ -200,7 +200,8 @@
 
       <p class="ul-privacy">
         <Icon icon={mdiEyeOffOutline} size="16" aria-hidden={true} />
-        {$t('frameleaf_upload_link.visitor_privacy', { values: { owner } })}
+        <!-- FL-2251: everyone the album is shared with sees what is added, not only its owner. -->
+        {$t('frameleaf_upload_link.visitor_audience', { values: { owner, album } })}
       </p>
     {/if}
   </section>

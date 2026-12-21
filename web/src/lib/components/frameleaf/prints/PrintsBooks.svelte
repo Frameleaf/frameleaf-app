@@ -175,7 +175,7 @@
   });
 </script>
 
-<main class="pb-page" data-view={route.view} bind:this={scroller}>
+<div class="pb-page" data-view={route.view} bind:this={scroller}>
   <div class="pb-wrap" class:is-wide={route.view === 'book' || route.view === 'calendar'}>
     {#if !flow}
       <header class="pb-head">
@@ -267,7 +267,7 @@
       />
     {/if}
   </div>
-</main>
+</div>
 
 {#if picking}
   <PrintsSourcePicker

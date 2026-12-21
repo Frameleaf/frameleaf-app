@@ -78,10 +78,14 @@
   const activitySubjectId = $derived(whoParam && UUID_REGEX.test(whoParam) ? whoParam : undefined);
 
   let accountList = $state<UserAdminResponseDto[]>([]);
-  let totalStorageUsed = $state<number | undefined>();
   let lastSeenByUser = $state<Map<string, string>>(new Map());
   let mostRecentEvent = $state<ActivityEvent | null | undefined>();
   let initialLoaded = $state(false);
+  // FL-2232: everyone's space is the sum of the rows below (each person's quota use, Trash
+  // included), not the server statistics, which leave Trash out and so came out smaller than one row.
+  const totalStorageUsed = $derived(
+    initialLoaded ? accountList.reduce((sum, user) => sum + (user.quotaUsageInBytes ?? 0), 0) : undefined,
+  );
   let loadError = $state(false);
   let subpageContainer = $state<HTMLElement | undefined>();
 
@@ -113,7 +117,6 @@
 
     void getServerStatistics()
       .then((stats) => {
-        totalStorageUsed = stats.usage;
         const perUser = stats.usageByUser as Array<UsageByUserDto & { lastActiveAt?: string | null }>;
         lastSeenByUser = new Map(
           perUser.flatMap((row) => (row.lastActiveAt ? [[row.userId, row.lastActiveAt] as const] : [])),

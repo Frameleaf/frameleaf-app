@@ -156,7 +156,10 @@
     const at = summary?.bookmarks?.nextGoesAt;
     return !trashEnabled && at && Date.parse(at) > Date.now() + 86_400_000 ? at : null;
   });
-  /** "8 photos and videos and 2 saved links", leaving out whichever there are none of. */
+  /**
+   * "8 files and 2 saved links", leaving out whichever there are none of. FL-2236: the Trash holds fonts, design files
+   * and audio beside photos and videos, so they are counted as items and files, never as "photos and videos".
+   */
   const inWords = (count: number, links: number) => {
     const media = $t('frameleaf_trash_count_media', { values: { count: count - links } });
     const saved = $t('frameleaf_trash_count_links', { values: { count: links } });
@@ -831,6 +834,8 @@
               <option value="soon">{$t('frameleaf_trash_media_soon', { values: { count: TRASH_SOON_DAYS } })}</option>
               <option value="image">{$t('frameleaf_trash_media_photos')}</option>
               <option value="video">{$t('frameleaf_trash_media_videos')}</option>
+              <option value="audio">{$t('frameleaf_trash_media_audio')}</option>
+              <option value="other">{$t('frameleaf_trash_media_other')}</option>
               <option value="links">{$t('frameleaf_trash_media_links')}</option>
             </select>
             <select aria-label={$t('frameleaf_trash_sort')} bind:value={sort} onchange={resetView}>

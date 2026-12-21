@@ -18,12 +18,12 @@ Two further options, `FRAMELEAF_ICLOUD_IDENTITY_ADOPTION` and `FRAMELEAF_ICLOUD_
 
 ## Capacity and long-video validation
 
-Per-connection controls allow 1–100 concurrent downloads (10 by default). The worker also applies server-wide limits:
+Per-connection controls allow 1–100 concurrent downloads (10 by default). Large files (1 GiB and above) are capped at 2 concurrent downloads per connection and downloaded in resumable 256 MiB segments so multi-gigabyte videos do not time out or lose progress on transient interruptions. Files 10 GB and larger are not counted against per-connection or server-wide staging byte budgets so unusually large videos can always process while real free disk space (`FRAMELEAF_ICLOUD_FREE_SPACE_BYTES`) and concurrency limits still apply. The worker also applies server-wide limits:
 
 | Environment variable                 | Default                  | Purpose                                                    |
 | ------------------------------------ | ------------------------ | ---------------------------------------------------------- |
 | `FRAMELEAF_ICLOUD_MAX_CONCURRENCY`   | `100`                    | Maximum active resource leases across connections          |
-| `FRAMELEAF_ICLOUD_MAX_STAGING_BYTES` | `107374182400` (100 GiB) | Total reserved staging budget                              |
+| `FRAMELEAF_ICLOUD_MAX_STAGING_BYTES` | `214748364800` (200 GiB) | Total reserved staging budget                              |
 | `FRAMELEAF_ICLOUD_FREE_SPACE_BYTES`  | `1073741824` (1 GiB)     | Free disk space to retain in addition to the next download |
 
 Set these on the workers that run sync. Increasing a reservation limit does not create disk space. Retained copies outside a user's current selection still consume their reservation; `staging_retained_capacity` requires reselection/recovery or additional capacity. Do not clear database reservations or empty staging to bypass it. Committed cleanup remains eligible when the budget is full.

@@ -42,6 +42,7 @@
     othersOf,
     ownerOf,
     roleOf,
+    spaceContents,
     type AlbumDetailsDraft,
   } from '$lib/frameleaf/album-directory';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
@@ -356,6 +357,9 @@
   let addAlbumsOpen = $state(false);
   let toSpaceOpen = $state(false);
   const isSpace = $derived(album.kind === AlbumKind.Space);
+  /** FL-2257: the albums linked into a space count towards it, as its Albums strip counts them. */
+  const linkedAlbums = $derived(spaceContents(album)?.albums ?? 0);
+  const linkedItems = $derived(album.spaceAlbumAssetCount ?? 0);
   const addLabel = $derived(isSpace ? $t('add') : $t('add_photos'));
   const canAddToSpace = $derived(owner && !boards && album.kind !== AlbumKind.Space && !album.isLocked);
   let spaceAlbumsRead = 0;
@@ -883,7 +887,11 @@
         {/if}
 
         <div class="summary">
-          <span>{$t('frameleaf_albums_items', { values: { count: filteredCount ?? itemCount ?? assetCount } })}</span>
+          <span
+            >{$t('frameleaf_albums_items', {
+              values: { count: filteredCount ?? (itemCount ?? assetCount) + (isSpace ? linkedItems : 0) },
+            })}</span
+          >
           {#if boards && childAlbums.length > 0}
             <span>{$t('frameleaf_boards_collections_inside', { values: { count: childAlbums.length } })}</span>
           {:else if span && !boards}
@@ -1491,14 +1499,22 @@
   bind:open={deleteOpen}
 >
   <ul class="consequences" data-testid="delete-consequences">
-    <li>
-      <Icon icon={mdiCheck} size="16" aria-hidden={true} />
-      <span>
-        {album.isSmart
-          ? $t('frameleaf_album_delete_smart_keep')
-          : $t('frameleaf_boards_delete_items_stay', { values: { count: itemCount ?? assetCount } })}
-      </span>
-    </li>
+    {#if !(linkedAlbums > 0 && (itemCount ?? assetCount) === 0)}
+      <li>
+        <Icon icon={mdiCheck} size="16" aria-hidden={true} />
+        <span>
+          {album.isSmart
+            ? $t('frameleaf_album_delete_smart_keep')
+            : $t('frameleaf_boards_delete_items_stay', { values: { count: itemCount ?? assetCount } })}
+        </span>
+      </li>
+    {/if}
+    {#if linkedAlbums > 0}
+      <li>
+        <Icon icon={mdiCheck} size="16" aria-hidden={true} />
+        <span>{$t('frameleaf_space_delete_albums_stay', { values: { count: linkedAlbums } })}</span>
+      </li>
+    {/if}
     {#if childAlbums.length > 0}
       <li>
         <Icon icon={mdiCheck} size="16" aria-hidden={true} />

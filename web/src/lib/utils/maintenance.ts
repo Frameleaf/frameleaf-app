@@ -1,4 +1,9 @@
-import { getMaintenanceStatus, MaintenanceAction, maintenanceLogin } from '@frameleaf/sdk';
+import {
+  getMaintenanceStatus,
+  MaintenanceAction,
+  maintenanceLogin,
+  type MaintenanceStatusResponseDto,
+} from '@frameleaf/sdk';
 import { isLicenseRelay } from '$lib/frameleaf/license-relay';
 import { Route } from '$lib/route';
 import { maintenanceStore } from '$lib/stores/maintenance.store';
@@ -57,7 +62,7 @@ const isServerUnavailableError = (error: unknown): boolean => {
   return typeof code === 'number' && code >= 500 && code < 600;
 };
 
-export const loadMaintenanceStatus = async (): Promise<void> => {
+export const loadMaintenanceStatus = async (): Promise<MaintenanceStatusResponseDto> => {
   while (true) {
     try {
       const status = await getMaintenanceStatus();
@@ -66,7 +71,7 @@ export const loadMaintenanceStatus = async (): Promise<void> => {
       if (status.action === MaintenanceAction.End && !status.active) {
         websocketStore.serverRestarting.set({ isMaintenanceMode: false });
       }
-      return;
+      return status;
     } catch (error) {
       if (!isServerUnavailableError(error)) {
         throw error;
@@ -74,4 +79,23 @@ export const loadMaintenanceStatus = async (): Promise<void> => {
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
   }
+};
+
+/**
+ * What the maintenance page needs before it shows: the status, and a sign-in when there is one to make.
+ * FL-2238: without a token, the sign-in uses the maintenance cookie, which is only there while maintenance runs, so it
+ * waits for the status and is not tried while maintenance is off. Asked anyway, the server refused it (400) and the
+ * browser logged an error on the way back to the library. A token from a link is always tried, so a refused link
+ * still says so.
+ */
+export const loadMaintenancePage = async (): Promise<MaintenanceAuthResult> => {
+  const status = loadMaintenanceStatus();
+  const auth = maintenanceTokenOf(location)
+    ? loadMaintenanceAuth()
+    : status
+        .then(({ active }) => (active ? loadMaintenanceAuth() : ('anonymous' as const)))
+        // a status that can't be read leaves the cookie to decide, as before
+        .catch(() => loadMaintenanceAuth());
+  const [outcome] = await Promise.allSettled([auth, status]);
+  return outcome.status === 'fulfilled' ? outcome.value : 'anonymous';
 };

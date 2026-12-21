@@ -372,12 +372,16 @@
     }
   };
 
-  /** The deleted automation leaves the list in place; the list is not loaded again. */
+  /**
+   * The deleted automation leaves the list in place; the list is not loaded again. It leaves before `close`
+   * reads the waiting counts again, so nothing is asked about an automation that is gone (FL-2245).
+   */
   const onDeleted = () => {
     // the open automation's id; one made in this visit has it from its first save
     const id = shown;
-    close();
     workflows = workflows.filter((item) => item.id !== id);
+    approvals = approvals.filter((item) => item.workflowId !== id);
+    close();
     notice = $t('automation_deleted');
   };
 

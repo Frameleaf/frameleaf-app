@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { addMessages } from 'svelte-i18n';
 import { SvelteURL } from 'svelte/reactivity';
+import { PAGE_MAIN_KEY } from '$lib/components/layouts/user-shell.svelte';
 import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
 import { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
 import en from '../../../../../../i18n/en.json';
@@ -195,6 +196,17 @@ describe('the Command Center (FL-71)', () => {
     }
     expect(names.indexOf('Import')).toBe(names.indexOf('Storage & originals') + 1);
     expect(screen.getByRole('button', { name: 'Storage & originals' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('is the main landmark standalone, and inside the library layout leaves that to the layout (FL-2258)', () => {
+    open('/user-settings?area=storage');
+    const standalone = render(SettingsHost, { sections });
+    expect(standalone.container.querySelectorAll('main.cc-main')).toHaveLength(1);
+    standalone.unmount();
+
+    const inLayout = render(SettingsHost, { props: { sections }, context: new Map([[PAGE_MAIN_KEY, true]]) });
+    expect(inLayout.container.querySelector('main')).toBeNull();
+    expect(inLayout.container.querySelector('.cc-main')).not.toBeNull();
   });
 
   it('gives every area a plain icon, as in the main rail (UI review 2026-10-30 P3)', () => {
@@ -495,6 +507,25 @@ describe('the Command Center (FL-71)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(search).toHaveValue('');
   });
+
+  it.each([true, false])(
+    'suggests only words that find a page for this account when nothing matches (FL-2244, admin: %s)',
+    async (isAdmin) => {
+      open('/user-settings?area=preferences', isAdmin);
+      render(SettingsHost, { sections });
+      const search = screen.getByRole('searchbox', { name: 'Search all settings' });
+      await userEvent.type(search, 'xyzzyq');
+      expect(await screen.findByText('No settings found')).toBeInTheDocument();
+      const hint = screen.getByText(/^Try /).textContent ?? '';
+      const words = [...hint.matchAll(/“([^”]+)”/g)].map((match) => match[1]);
+      expect(words.length).toBeGreaterThan(0);
+      for (const word of words) {
+        await userEvent.clear(search);
+        await userEvent.type(search, word);
+        await waitFor(() => expect(screen.queryByText('No settings found'), word).toBeNull());
+      }
+    },
+  );
 
   it('keeps the search results up until the result page has opened, not the page it started from', async () => {
     open('/user-settings?area=overview');

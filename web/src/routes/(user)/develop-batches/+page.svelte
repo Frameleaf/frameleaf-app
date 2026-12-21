@@ -7,16 +7,16 @@
 </script>
 
 <UserPageLayout
-  ><main>
+  ><div class="develop-batches">
     <!-- FL-1809: named as every way in names it; "Edit in another app" stays the selection's action. -->
     <h1>{$t('frameleaf_activity_edits_title')}</h1>
     <DevelopBatchPanel initialBatchId={data.batchId} />
-  </main></UserPageLayout
+  </div></UserPageLayout
 >
 
 <style>
   /* The standard page gutter beside the rail, as RAW support and Activity; the column stays readable. */
-  main {
+  .develop-batches {
     max-inline-size: 60rem;
     padding: var(--fl-space-5) var(--fl-space-6) var(--fl-space-6);
   }
@@ -28,7 +28,7 @@
   }
   @media (max-width: 700px) {
     /* With the page's own 8px, the 16px phone gutter. */
-    main {
+    .develop-batches {
       padding: var(--fl-space-4) var(--fl-space-2);
     }
   }

@@ -4,6 +4,7 @@ import {
   MediaHealthStatus,
   MediaOperationStatus,
   type IntegrityOverviewResponseDto,
+  type LivePhotoCandidatesResponseDto,
   type MediaHealthCandidateDto,
   type MediaHealthItemDto,
   type MediaHealthListResponseDto,
@@ -38,6 +39,44 @@ export const fileProblemCounts = (
   const allDamaged = integrity?.damaged ?? (queues ? queues.damagedConfirmed + queues.damagedSuspected : 0);
   const unreadable = (integrity ? integrity.unreadable : queues?.damagedUnreadable) ?? 0;
   return { missing, damaged: allDamaged - unreadable, unreadable, total: missing + allDamaged };
+};
+
+/**
+ * FL-2235: whether Frameleaf looks for Live Photo pairs: the setting being edited on the settings page (an
+ * administrator's draft, kept while they move between pages), else what the server says.
+ */
+export const lookingForLivePairs = (
+  care?: { livePhotoRepair: boolean } | null,
+  live?: Pick<LivePhotoCandidatesResponseDto, 'suggestionsEnabled'> | null,
+) => (care ? care.livePhotoRepair : (live?.suggestionsEnabled ?? true));
+
+/**
+ * FL-2235: the Live Photo pairs waiting for a decision. None while Frameleaf doesn't look for them: `looking` is the
+ * setting being edited when there is one, else what the server says.
+ */
+export const livePairsWaiting = (
+  live?: Pick<LivePhotoCandidatesResponseDto, 'total' | 'suggestionsEnabled'> | null,
+  looking: boolean = live?.suggestionsEnabled ?? true,
+) => (looking ? (live?.total ?? 0) : 0);
+
+/**
+ * FL-2235: what Things to fix counts, from one place, so Library care's row and the page it opens always agree: the
+ * missing and damaged files (`attention`), and the suggestions waiting for a decision (Live Photo pairs, look-alike
+ * groups and photos with the wrong date).
+ */
+export const thingsToFixCounts = ({
+  problems,
+  pairs = 0,
+  lookAlikes = 0,
+  wrongDates = 0,
+}: {
+  problems: Pick<ReturnType<typeof fileProblemCounts>, 'total'>;
+  pairs?: number;
+  lookAlikes?: number;
+  wrongDates?: number;
+}) => {
+  const suggestions = pairs + lookAlikes + wrongDates;
+  return { attention: problems.total, suggestions, total: problems.total + suggestions };
 };
 
 /** One finding as a table row. */

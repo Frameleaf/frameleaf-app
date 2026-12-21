@@ -3,7 +3,7 @@
  * the other words people use for them, best match first. `settings-search-words.ts` holds the words;
  * every setting in `setting-words.ts` is found by its label on the page it lives on.
  */
-import type { MessageFormatter } from 'svelte-i18n';
+import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { PREFERENCE_WORDS, SERVER_WORDS, settingPage } from '$lib/frameleaf/setting-words';
 import { backupPageFor, isPlaceArea, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
 import { SETTINGS_SEARCH_WORDS, type SearchWords } from '$lib/frameleaf/settings-search-words';
@@ -109,3 +109,29 @@ export const searchSettings = <T extends SearchablePage>(
     .sort((a, b) => a.rank - b.rank)
     .map(({ page }) => page);
 };
+
+/** The words "No settings found" may suggest, in the order it tries them (FL-2244). */
+export const SEARCH_HINT_WORDS = [
+  'face',
+  'backup',
+  'oauth',
+  'transcoding',
+  'originals',
+  'password',
+  'language',
+  'api_key',
+] as const;
+
+/**
+ * FL-2244: the words "No settings found" suggests are only those that find a page for this account,
+ * so a member is never sent to "OAuth" or "transcoding", which only an administrator can find.
+ */
+export const searchHintWords = <T extends SearchablePage>(
+  $t: MessageFormatter,
+  pages: readonly T[],
+  isAdmin: boolean,
+  limit = 5,
+): string[] =>
+  SEARCH_HINT_WORDS.map((word) => $t(`frameleaf_cc_search_word_${word}` as Translations))
+    .filter((word) => searchSettings($t, pages, word, isAdmin).length > 0)
+    .slice(0, limit);

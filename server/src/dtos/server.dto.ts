@@ -393,6 +393,7 @@ const ServerFeaturesSchema = z
       'Whether Ask Search (natural-language questions about the library) is enabled and can answer',
     ),
     assistant: featureFlag('Whether the Library Assistant answers search questions (POST /assistant/ask)'),
+    mcp: featureFlag('Whether this server answers AI assistants at its assistant address, /api/mcp (FL-2231)'),
     duplicateDetection: featureFlag('Whether duplicate detection is enabled'),
     configFile: featureFlag('Whether config file is available'),
     facialRecognition: featureFlag('Whether facial recognition is enabled'),

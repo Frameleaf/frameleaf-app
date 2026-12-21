@@ -15,6 +15,7 @@ import {
   exportDraft,
   findMethod,
   importWorkflowFile,
+  missingRequiredFields,
   parseWorkflowDefinition,
   schemaDefaults,
   updateWorkflowParameter,
@@ -353,4 +354,28 @@ it('translates first-party workflow issue codes while retaining local field vali
     'Step 3: review the configured values before turning this automation on.',
   );
   expect(workflowIssueMessage({ code: 'future-plugin-code' as never, message: 'plugin detail' })).toBe('plugin detail');
+});
+
+describe('missingRequiredFields (FL-2242)', () => {
+  const albums = {
+    type: 'object',
+    required: ['albumIds'],
+    properties: { albumIds: { type: 'string', title: 'Albums', array: true }, albumName: { type: 'string' } },
+  };
+
+  it('counts an empty list and blank text as missing', () => {
+    const schema = {
+      type: 'object',
+      required: ['tags', 'title'],
+      properties: { tags: { type: 'string', title: 'Tags', array: true }, title: { type: 'string', title: 'Title' } },
+    };
+    expect(missingRequiredFields(schema, { tags: [], title: '  ' })).toEqual(['Tags', 'Title']);
+    expect(missingRequiredFields(schema, { tags: ['tag'], title: 'Done' })).toEqual([]);
+  });
+
+  it('lets an album name stand in for picked albums', () => {
+    expect(missingRequiredFields(albums, { albumIds: [] })).toEqual(['Albums']);
+    expect(missingRequiredFields(albums, { albumIds: [], albumName: ' ' })).toEqual(['Albums']);
+    expect(missingRequiredFields(albums, { albumIds: [], albumName: 'Screenshots' })).toEqual([]);
+  });
 });

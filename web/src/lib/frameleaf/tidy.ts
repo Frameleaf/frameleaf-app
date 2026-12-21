@@ -14,6 +14,7 @@ import {
   mdiVideoOutline,
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
+import { formatBytes } from '$lib/frameleaf/format-bytes';
 
 /** The clutter lanes (FL-992) and the queues that open as lanes (FL-975), as the server names them. */
 export const TIDY_LANES = ['screenshots', 'documents', 'memes', 'blurry', 'videos', 'bursts'] as const;
@@ -67,15 +68,12 @@ export const batches = <T>(items: T[], size = TIDY_BATCH): T[][] =>
 export const localDate = (now = new Date()) =>
   [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
 
-/** Size in plain words: MB under a gigabyte, GB with one decimal above (the mock's `sizeLabel`). */
-export const sizeLabel = (bytes: number, locale?: string) => {
-  const megabytes = bytes / 1_000_000;
-  if (megabytes < 1000) {
-    const whole = bytes <= 0 ? 0 : Math.max(1, Math.round(megabytes));
-    return `${whole.toLocaleString(locale)} MB`;
-  }
-  return `${(megabytes / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
-};
+/**
+ * Size in plain words, as the rest of the app writes it (Trash, Large files): "6.1 KB", "399 KB", "3.4 GB".
+ * FL-2237: it used to round anything under a gigabyte to whole megabytes, at least 1, so a 6 KB screenshot "could free
+ * 1 MB".
+ */
+export const sizeLabel = (bytes: number, locale?: string) => formatBytes(bytes, locale);
 
 /** Burst frames numbered by run, in the order the runs first appear ("Run 1", "Run 2"). */
 export const burstRuns = (items: { id: string; stackId: string | null }[]) => {

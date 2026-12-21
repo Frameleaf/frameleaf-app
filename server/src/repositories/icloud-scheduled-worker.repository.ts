@@ -4,7 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import type { VerifiedMedia } from 'src/repositories/media-recovery.repository.js';
 import type { ValidationInputEnvelope } from 'src/utils/icloud-private-copy.js';
-import { ICLOUD_MAX_CONCURRENCY } from 'src/dtos/icloud-sync.dto.js';
+import { ICLOUD_DEFAULT_MAX_STAGING_BYTES, ICLOUD_MAX_CONCURRENCY } from 'src/dtos/icloud-sync.dto.js';
 import { ICloudAuditRow } from 'src/repositories/icloud-audit.repository.js';
 import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js';
 import {
@@ -193,7 +193,7 @@ export class ICloudScheduledWorkerRepository {
         FROM public.icloud_resource WHERE "connectionId"=${connection.id}::uuid AND status NOT IN ('finalized','removed')`.execute(
         db,
       );
-      const globalLimit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+      const globalLimit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || ICLOUD_DEFAULT_MAX_STAGING_BYTES);
       const concurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
       const {
         rows: [global],

@@ -787,6 +787,28 @@ describe('AlbumHeader in Boards', () => {
     expect(lines).toHaveTextContent('Jamie loses access to this collection.');
   });
 
+  it('counts the albums in a shared space, and says Delete keeps them (FL-2257)', async () => {
+    sdkMock.getSharedSpaceAlbums.mockResolvedValue({ albums: [] });
+    const space = albumAs(AlbumUserRole.Owner, {
+      kind: AlbumKind.Space,
+      albumName: 'QA walk space',
+      assetCount: 0,
+      spaceAlbumCount: 1,
+      spaceAlbumAssetCount: 4,
+      hasSharedLink: false,
+      albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
+    });
+    renderHeader(space);
+    expect(screen.getByText('4 items')).toBeInTheDocument();
+    expect(screen.queryByText('Empty')).toBeNull();
+
+    const menu = await openMore();
+    await fireEvent.click(menu.getByRole('menuitem', { name: /^Delete/ }));
+    const lines = within(await screen.findByRole('dialog')).getByTestId('delete-consequences');
+    expect(lines).toHaveTextContent('The 1 album in it isn’t deleted.');
+    expect(lines).not.toHaveTextContent('It has no items');
+  });
+
   it('moves the albums inside to the top level when there is no parent', async () => {
     const album = albumAs(AlbumUserRole.Owner, {
       albumUsers: [{ user: me, role: AlbumUserRole.Owner }],

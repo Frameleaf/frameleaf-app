@@ -443,6 +443,7 @@ function suiteBlock_1() {
             'facialRecognition',
             'imageDescription',
             'map',
+            'mcp',
             'ocr',
             'passwordLogin',
             'physicalDeduplication',
@@ -588,6 +589,15 @@ function suiteBlock_1() {
         cloudBackup: true,
         supporter: true,
       });
+    });
+
+    it('says whether AI assistants can connect at /api/mcp, so pages need not probe it (FL-2231)', async () => {
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(
+          (key === SystemMetadataKey.SystemConfig ? { connectedApps: { allowMcp: false } } : null) as never,
+        ),
+      );
+      await expect(sut.getFeatures()).resolves.toMatchObject({ mcp: false });
     });
   }
   describe('public server configuration', suiteBlock_8);

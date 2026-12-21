@@ -1,4 +1,4 @@
-import { getContext, setContext, type Snippet } from 'svelte';
+import { getContext, hasContext, setContext, type Snippet } from 'svelte';
 
 /** What a page asks of the shell around it; read live, so a page can change its mind. */
 export interface ShellPage {
@@ -44,3 +44,9 @@ const KEY = Symbol('user-shell');
 
 export const provideUserShell = () => setContext(KEY, new UserShellPages());
 export const useUserShell = () => getContext<UserShellPages | undefined>(KEY);
+
+export const PAGE_MAIN_KEY = Symbol('user-page-main');
+/** UserPageLayout draws the page's one `<main>`; content inside it must not draw another (FL-2258). */
+export const providePageMain = () => setContext(PAGE_MAIN_KEY, true);
+/** True inside UserPageLayout, whose `<main>` already holds this content. */
+export const insidePageMain = () => hasContext(PAGE_MAIN_KEY);

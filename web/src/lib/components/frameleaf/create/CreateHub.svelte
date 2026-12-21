@@ -252,7 +252,7 @@
   </article>
 {/snippet}
 
-<main class="crt-page fl-scope" data-testid="create-hub">
+<div class="crt-page fl-scope" data-testid="create-hub">
   <div class="crt-hub">
     <header class="crt-head">
       <div>
@@ -421,7 +421,7 @@
       {/if}
     {/if}
   </div>
-</main>
+</div>
 
 {#if picker}
   <CreatePhotoPicker

@@ -2,7 +2,8 @@
   /**
    * "Your groups" in an album's share sheet and a space's invite panel (FL-805, prototype `ShareSheet` in
    * Household.jsx; API FL-777). Only groups the person sharing is in are offered (`GET /user-groups`),
-   * as chips with how many people each has; a group already sharing the album is left out. A chosen
+   * except to an administrator, who may share with any group (FL-2253: `requireGroupShare` on the server),
+   * so they get every group (`GET /admin/user-groups`). Groups are offered as chips with how many people each has; a group already sharing the album is left out. A chosen
    * chip carries its own role (Viewer, or Contributor: the album role `editor`) and a remove button,
    * and "Share with Family" shares with every chosen group. Every member gets access, people who join
    * the group later too; a space sends each of them an invitation.
@@ -21,7 +22,13 @@
   } from '$lib/components/frameleaf/user-groups/user-groups';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
-  import { UserGroupRole, getMyUserGroups, shareAlbumWithUserGroup, type UserGroupResponseDto } from '@frameleaf/sdk';
+  import {
+    UserGroupRole,
+    getAllUserGroupsAdmin,
+    getMyUserGroups,
+    shareAlbumWithUserGroup,
+    type UserGroupResponseDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountMultiplePlusOutline, mdiCheckCircleOutline, mdiClose } from '@mdi/js';
   import { onMount } from 'svelte';
@@ -49,10 +56,13 @@
   let said = $state('');
   const headingId = $props.id();
 
+  /** The server's rule: an administrator can share with any group, anyone else only with their own. */
+  const isAdmin = $derived(!!authManager.user?.isAdmin);
+
   const load = async () => {
     phase = 'loading';
     try {
-      groups = (await getMyUserGroups()) ?? [];
+      groups = (await (isAdmin ? getAllUserGroupsAdmin() : getMyUserGroups())) ?? [];
       phase = 'ready';
     } catch {
       phase = 'error';
@@ -176,9 +186,9 @@
   {:else if phase === 'error'}
     <InlineError message={$t('user_group_share_error')} onRetry={() => void load()} compact />
   {:else if groups.length === 0}
-    <p class="lead">{$t('user_group_share_no_groups')}</p>
+    <p class="lead">{isAdmin ? $t('user_group_share_no_groups_admin') : $t('user_group_share_no_groups')}</p>
   {:else}
-    <p class="lead">{$t('user_group_share_groups_lead')}</p>
+    <p class="lead">{isAdmin ? $t('user_group_share_groups_lead_admin') : $t('user_group_share_groups_lead')}</p>
     {#if offered.length > 0}
       <div class="chips">
         {#each offered as group (group.id)}

@@ -7028,6 +7028,10 @@ export type AlbumResponseDto = {
   smartRuleId?: string | null;
   /** Sibling display position. Lower values appear first. */
   sortOrder: number | null;
+  /** For a shared space: the items its members can see in its linked albums, added up as GET /shared-spaces/{id}/albums counts each album. assetCount is the space's own items only. Populated by GET /albums/tree and GET /albums/{id}. */
+  spaceAlbumAssetCount?: number;
+  /** For a shared space: the albums linked into it, as GET /shared-spaces/{id}/albums lists them. Populated by GET /albums/tree and GET /albums/{id}. */
+  spaceAlbumCount?: number;
   /** Start date (earliest asset) */
   startDate?: string;
   /** True while this album's count and dates are still being worked out for this viewer; assetCount is 0 until then. Populated by the album lists: GET /albums, GET /albums/tree and GET /albums/hierarchy. */
@@ -25051,6 +25055,8 @@ export type ServerFeaturesDto = {
   jobCapacity?: ServerJobCapacityDto;
   /** Whether map feature is enabled */
   map: boolean;
+  /** Whether this server answers AI assistants at its assistant address, /api/mcp (FL-2231) */
+  mcp: boolean;
   /** Whether NSFW detection is enabled */
   nsfwDetection: boolean;
   /** Whether NSFW-tagged assets are hidden from non-elevated library views */

@@ -229,7 +229,7 @@
   </div>
 {/snippet}
 
-<main class="discovery dv-places" aria-label={$t('places')}>
+<section class="discovery dv-places" aria-label={$t('places')}>
   <header class="dv-header">
     <div>
       <h1>{$t('places')}</h1>
@@ -394,7 +394,7 @@
       </section>
     {/if}
   {/if}
-</main>
+</section>
 
 <style>
   /* discovery.css (Places) */

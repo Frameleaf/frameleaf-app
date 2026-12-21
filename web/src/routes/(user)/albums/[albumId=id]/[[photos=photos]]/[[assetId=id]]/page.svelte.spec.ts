@@ -219,6 +219,40 @@ it('keeps a newer role change when an earlier album refresh finishes late (FL-40
   await waitFor(() => expect(currentAlbum().assetCount).toBe(3));
 });
 
+it('shows the people a group share added, though their news arrives while the share sheet re-reads (FL-2255)', async () => {
+  const before = albumFactory.build({
+    id: 'shared',
+    kind: AlbumKind.Album,
+    albumUsers: [{ user: userAdminFactory.build({ id: 'owner' }), role: AlbumUserRole.Owner }],
+    groups: [],
+  });
+  const after = {
+    ...before,
+    albumUsers: [
+      ...before.albumUsers,
+      { user: userAdminFactory.build({ id: 'taylor' }), role: AlbumUserRole.Viewer },
+      { user: userAdminFactory.build({ id: 'jamie' }), role: AlbumUserRole.Viewer },
+    ],
+    groups: [{ id: 'qa', name: 'QA walk', color: 'purple', role: AlbumUserRole.Viewer, userIds: ['taylor', 'jamie'] }],
+  };
+  const sheetRead = deferredPromise<AlbumResponseDto>();
+  vi.mocked(getAlbumInfo).mockReset().mockReturnValueOnce(sheetRead.promise).mockResolvedValue(after);
+  render(AlbumPage, { data: data(before) as never });
+  await waitFor(() => expect(owners.header).toBeDefined());
+
+  // "Share with QA walk" asks the page to re-read; the server's news of each person added arrives meanwhile
+  const done = owners.header!.onRefresh();
+  eventManager.emit('AlbumUserUpdate', { albumId: 'shared', userId: 'taylor', role: AlbumUserRole.Viewer });
+  eventManager.emit('AlbumUserUpdate', { albumId: 'shared', userId: 'jamie', role: AlbumUserRole.Viewer });
+  sheetRead.resolve(after);
+  await done;
+
+  await waitFor(() =>
+    expect(owners.header!.album.albumUsers.map(({ user }) => user.id)).toEqual(['owner', 'taylor', 'jamie']),
+  );
+  expect(owners.header!.album.groups).toEqual(after.groups);
+});
+
 it.each(['replacement', 'session', 'close'] as const)(
   'does not invalidate or refresh after %s during album readback',
   async (change) => {
@@ -324,6 +358,20 @@ it.each(['none', 'close', 'session'] as const)(
     );
   },
 );
+
+it('does not read an album again once it is deleted, when a late update for it arrives (FL-2245)', async () => {
+  const smart = albumFactory.build({ id: 'deleted-smart', kind: AlbumKind.Album });
+  render(AlbumPage, { data: data(smart) as never });
+  await waitFor(() => expect(librarySession.state.scope.id).toBe('deleted-smart'));
+  vi.mocked(getAlbumInfo).mockClear();
+
+  eventManager.emit('AlbumDelete', smart);
+  eventManager.emit('AlbumRemoteUpdate', { id: 'deleted-smart' });
+  await tick();
+
+  expect(goto).toHaveBeenCalledWith('/albums');
+  expect(getAlbumInfo).not.toHaveBeenCalled();
+});
 
 it('ignores a retired header callback after switching albums', async () => {
   vi.mocked(getAlbumInfo).mockClear();
@@ -437,6 +485,25 @@ describe('an empty album', () => {
     const empty = emptyState();
     expect(empty).toHaveTextContent('frameleaf_albums_empty_smart_text');
     expect(within(empty).queryByRole('button')).toBeNull();
+  });
+
+  it('calls an empty shared space a space, and a space holding albums not empty at all (FL-2257)', () => {
+    const viewer = [
+      { user: userAdminFactory.build({ id: 'jamie' }), role: AlbumUserRole.Owner },
+      { user: userAdminFactory.build({ id: 'owner' }), role: AlbumUserRole.Viewer },
+    ];
+    const { unmount } = render(AlbumPage, {
+      data: data(album({ kind: AlbumKind.Space, albumUsers: viewer })) as never,
+    });
+    const empty = emptyState();
+    expect(within(empty).getByRole('heading', { name: 'frameleaf_space_empty_title' })).toBeInTheDocument();
+    expect(empty).toHaveTextContent('frameleaf_space_empty_viewer');
+    unmount();
+
+    render(AlbumPage, {
+      data: data(album({ kind: AlbumKind.Space, spaceAlbumCount: 1, spaceAlbumAssetCount: 4 })) as never,
+    });
+    expect(within(screen.getByTestId('library-empty-slot')).queryByTestId('frameleaf-empty-state')).toBeNull();
   });
 });
 

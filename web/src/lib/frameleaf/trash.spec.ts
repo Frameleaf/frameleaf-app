@@ -108,6 +108,9 @@ describe('trash (FL-47)', () => {
       expect(trashTypeFilter('all')).toBeUndefined();
       expect(trashTypeFilter('image')).toBe(AssetTypeEnum.Image);
       expect(trashTypeFilter('video')).toBe(AssetTypeEnum.Video);
+      // FL-2236: fonts (OTHER) and audio have a filter of their own
+      expect(trashTypeFilter('audio')).toBe(AssetTypeEnum.Audio);
+      expect(trashTypeFilter('other')).toBe(AssetTypeEnum.Other);
     });
   });
 

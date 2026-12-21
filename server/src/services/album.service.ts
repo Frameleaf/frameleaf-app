@@ -73,6 +73,7 @@ import {
   recordAlbumEdit,
   recordAssetEdit,
 } from 'src/services/partner-copy.service.js';
+import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
 import {
   type VersionViewer,
   albumFolderView,
@@ -595,7 +596,7 @@ export class AlbumService extends BaseService {
     hiddenPartnerAlbums: string[],
   ): Promise<AlbumResponseDto[]> {
     const ids = albums.map((album) => album.id);
-    const [stored, smartBackedIds, ruleAlbumIds, rules, recovered, bookmarkCounts, origins, folderSources] =
+    const [stored, smartBackedIds, ruleAlbumIds, rules, recovered, bookmarkCounts, origins, folderSources, spaces] =
       await Promise.all([
         this.readStoredMetadata(ids, privacyOptions),
         this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
@@ -605,6 +606,7 @@ export class AlbumService extends BaseService {
         this.albumRepository.getBookmarkCounts(auth, ids),
         this.partnerOriginRepository.getOriginLabels('album', ids, auth.user.id),
         this.folderSources(auth, ids),
+        this.spaceContents(albums),
       ]);
     const ruleByAlbum = new Map(rules.map((rule) => [rule.albumId, rule.id]));
     const { metadata: albumMetadata, pending } = stored;
@@ -625,7 +627,36 @@ export class AlbumService extends BaseService {
       ...(recovered.has(album.id) && { recovered: true }),
       ...(origins.has(album.id) && { origin: origins.get(album.id) }),
       ...folderSources.get(album.id),
+      ...spaces.get(album.id),
     }));
+  }
+
+  /**
+   * FL-2257: a shared space's albums are linked into it, not added, so its own count leaves them out and
+   * a space holding a full album looked empty. Each space's albums are counted as its Albums panel counts
+   * them (GET /shared-spaces/{id}/albums), for every member alike.
+   */
+  private async spaceContents(
+    albums: { id: string; kind: AlbumKind | string }[],
+  ): Promise<Map<string, { spaceAlbumCount: number; spaceAlbumAssetCount: number }>> {
+    const result = new Map<string, { spaceAlbumCount: number; spaceAlbumAssetCount: number }>();
+    for (const album of albums) {
+      if (!isSharedSpace(album)) {
+        continue;
+      }
+      const { id } = album;
+      const links = await this.albumUserRepository.getLinkedAlbums(id);
+      const counts = await this.albumUserRepository.getLinkedAlbumCounts(
+        id,
+        links.map(({ linkedAlbumId }) => linkedAlbumId),
+        SPACE_CONTENT_OPTIONS,
+      );
+      result.set(id, {
+        spaceAlbumCount: links.length,
+        spaceAlbumAssetCount: counts.reduce((sum, { assetCount }) => sum + assetCount, 0),
+      });
+    }
+    return result;
   }
 
   private async loadDirectory(
@@ -864,6 +895,7 @@ export class AlbumService extends BaseService {
     const isRecovered = (await this.recoveredAlbumIds()).has(record.id);
     const folderSourceField = await this.folderSourceOf(auth, record.id);
     const hasFolderLink = !auth.sharedLink && Boolean(await this.albumRepository.getFolderAlbumLink(record.id));
+    const spaceField = auth.sharedLink ? undefined : (await this.spaceContents([record])).get(record.id);
 
     return {
       ...this.withReadableParent(memberPayload, readableParentIds),
@@ -880,6 +912,7 @@ export class AlbumService extends BaseService {
       ...(isRecovered ? { recovered: true } : {}),
       ...folderSourceField,
       ...(hasFolderLink ? { fromFolder: true } : {}),
+      ...spaceField,
     };
   }
 

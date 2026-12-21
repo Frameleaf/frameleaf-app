@@ -262,6 +262,7 @@ export class ServerService extends BaseService {
       smartSearch,
       askSearch: config.localFeatures.askSearch.enabled && smartSearch,
       assistant: assistantSettings({ localFeatures: config.localFeatures }).enabled,
+      mcp: config.connectedApps.allowMcp !== false,
       facialRecognition: isFacialRecognitionEnabled(config.machineLearning),
       duplicateDetection: isDuplicateDetectionEnabled(config.machineLearning),
       map: config.map.enabled,

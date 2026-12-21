@@ -1,3 +1,4 @@
+import { AlbumKind } from '@frameleaf/sdk';
 import { render, screen } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import '$lib/__mocks__/sdk.mock';
@@ -45,6 +46,21 @@ describe('AlbumTile', () => {
     const album = albumFactory.build({ albumThumbnailAssetId: null, assetCount: 0, startDate: undefined });
     render(AlbumTile, { album, currentUserId: 'me' });
     expect(screen.getByText(/Empty/)).toBeInTheDocument();
+  });
+
+  it('counts the albums in a shared space and what they hold, not "Empty" (FL-2257)', () => {
+    const space = albumFactory.build({
+      albumName: 'QA walk space',
+      kind: AlbumKind.Space,
+      albumThumbnailAssetId: null,
+      assetCount: 0,
+      spaceAlbumCount: 1,
+      spaceAlbumAssetCount: 4,
+      startDate: undefined,
+    });
+    render(AlbumTile, { album: space, currentUserId: 'me' });
+    expect(screen.getByText('1 album · 4 items')).toBeInTheDocument();
+    expect(screen.queryByText(/Empty/)).toBeNull();
   });
 
   it('shows no mark on your own albums', () => {
