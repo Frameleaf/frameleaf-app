@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { flushSync, tick } from 'svelte';
 import { get } from 'svelte/store';
 import TestWrapper from '$lib/components/TestWrapper.svelte';
+import { listenToViewerKeys } from '$lib/frameleaf/viewer/viewer-input.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { renderWithTooltips } from '$tests/helpers';
@@ -41,6 +42,13 @@ type Binding = {
 const lastBinding = () => mocks.bindMediaSession.mock.calls.at(-1)?.[0] as Binding | undefined;
 
 describe('SlideshowBar (FL-36)', () => {
+  // FL-2262: the viewer frame listens for the key table; these tests render the part alone.
+  let stopKeys: () => void;
+  beforeEach(() => {
+    stopKeys = listenToViewerKeys(document);
+  });
+  afterEach(() => stopKeys());
+
   beforeEach(() => {
     progressBarFixture.reset = undefined;
     slideshowStore.slideshowNavigation.set(SlideshowNavigation.DescendingOrder);

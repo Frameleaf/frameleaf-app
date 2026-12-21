@@ -42,7 +42,7 @@ export type ViewerGestureHandlers = {
   onTap: () => void;
 };
 
-type Start = { pointerId: number; x: number; y: number; time: number; dragging: boolean };
+type Start = { pointerId: number; x: number; y: number; time: number; dragging: boolean; tap: boolean };
 
 export class ViewerGesture {
   #start: Start | null = null;
@@ -67,13 +67,16 @@ export class ViewerGesture {
     return !!this.#start?.dragging;
   }
 
-  /** A pointer went down. A second pointer while one is followed is a pinch: the gesture ends. */
-  start(pointerId: number, x: number, y: number) {
+  /**
+   * A pointer went down. A second pointer while one is followed is a pinch: the gesture ends. With
+   * `tap: false` a tap is left to the target (a video plays or pauses itself, FL-2262).
+   */
+  start(pointerId: number, x: number, y: number, { tap = true }: { tap?: boolean } = {}) {
     if (this.#start) {
       this.cancel();
       return;
     }
-    this.#start = { pointerId, x, y, time: this.#now(), dragging: false };
+    this.#start = { pointerId, x, y, time: this.#now(), dragging: false, tap };
   }
 
   /** Returns true while the gesture owns the pointer. */
@@ -109,7 +112,7 @@ export class ViewerGesture {
       }
       return;
     }
-    if (Math.hypot(x - start.x, dy) < TAP_SLOP && this.#now() - start.time < TAP_DURATION_MS) {
+    if (start.tap && Math.hypot(x - start.x, dy) < TAP_SLOP && this.#now() - start.time < TAP_DURATION_MS) {
       this.#handlers.onTap();
     }
   }
@@ -124,11 +127,16 @@ export class ViewerGesture {
 }
 
 /**
- * Targets that keep their own pointer behaviour: controls, fields, video players and the 360°
- * look-around, where a drag pans the view and must never also swipe to the next item (FL-2060).
+ * Targets that keep their own pointer behaviour: controls, fields, the video player's controls and the
+ * 360° look-around, where a drag pans the view and must never also swipe to the next item (FL-2060).
+ * The video picture itself swipes and drags like a photo (FL-2262); only its tap is its own.
  */
 export const GESTURE_EXEMPT_SELECTOR =
-  'button, a, input, select, textarea, video, media-controller, [role="button"], [contenteditable="true"], [data-viewer-look-around]';
+  'button, a, input, select, textarea, media-controller > :not([slot="media"]), [role="button"], [contenteditable="true"], [data-viewer-look-around]';
+
+/** The video picture: a tap there plays or pauses it instead of hiding the viewer's controls. */
+export const isVideoSurface = (target: EventTarget | null): boolean =>
+  target instanceof Element && !!target.closest('media-controller, video, hls-video');
 
 export const isGestureExempt = (target: EventTarget | null): boolean =>
   target instanceof Element && !!target.closest(GESTURE_EXEMPT_SELECTOR);

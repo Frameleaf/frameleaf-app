@@ -1,6 +1,7 @@
 import {
   DISMISS_DISTANCE,
   isGestureExempt,
+  isVideoSurface,
   TAP_DURATION_MS,
   ViewerGesture,
   type ViewerGestureHandlers,
@@ -26,6 +27,18 @@ describe('ViewerGesture (MediaViewer.jsx:524-578)', () => {
     gesture.end(1, 102, 101);
     expect(handlers.onTap).toHaveBeenCalledOnce();
     expect(handlers.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('leaves a tap on a video to the video, but still closes on a drag down (FL-2262)', () => {
+    const { gesture, handlers, advance } = setup();
+    gesture.start(1, 100, 100, { tap: false });
+    advance(120);
+    gesture.end(1, 102, 101);
+    expect(handlers.onTap).not.toHaveBeenCalled();
+    gesture.start(2, 100, 100, { tap: false });
+    gesture.move(2, 100, 100 + DISMISS_DISTANCE + 40);
+    gesture.end(2, 100, 100 + DISMISS_DISTANCE + 40);
+    expect(handlers.onDismiss).toHaveBeenCalledOnce();
   });
 
   it('is not a tap when the press is held too long or moves too far', () => {
@@ -103,12 +116,23 @@ describe('ViewerGesture (MediaViewer.jsx:524-578)', () => {
     expect(handlers.onDismiss).not.toHaveBeenCalled();
   });
 
-  it('leaves controls, fields and video players to themselves', () => {
+  it("leaves controls, fields and the video player's controls to themselves", () => {
     const button = document.createElement('button');
     const icon = document.createElement('span');
     button.append(icon);
     expect(isGestureExempt(icon)).toBe(true);
-    expect(isGestureExempt(document.createElement('video'))).toBe(true);
+    // FL-2262: the video picture swipes like a photo; its control bar keeps its own pointer behaviour
+    const controller = document.createElement('media-controller');
+    const video = document.createElement('video');
+    video.slot = 'media';
+    const bar = document.createElement('media-control-bar');
+    const scrub = document.createElement('media-time-range');
+    bar.append(scrub);
+    controller.append(video, bar);
+    expect(isGestureExempt(video)).toBe(false);
+    expect(isVideoSurface(video)).toBe(true);
+    expect(isGestureExempt(scrub)).toBe(true);
+    expect(isVideoSurface(document.createElement('img'))).toBe(false);
     expect(isGestureExempt(document.createElement('img'))).toBe(false);
     const lookAround = document.createElement('div');
     lookAround.dataset.viewerLookAround = '';

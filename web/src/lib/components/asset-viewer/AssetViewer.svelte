@@ -1,5 +1,6 @@
 <script lang="ts">
   import { viewerSession } from '$lib/frameleaf/viewer/viewer-session.svelte';
+  import { listenToViewerKeys, useViewerKeys } from '$lib/frameleaf/viewer/viewer-input.svelte';
   import {
     AssetTypeEnum,
     AssetVisibility,
@@ -63,7 +64,7 @@
   import { slideshowStage, type SlideshowDirection } from '$lib/frameleaf/slideshow-stage.svelte';
   import { DURATION, EXIT_DURATION, ICON_SIZE } from '$lib/frameleaf/tokens';
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
-  import { isGestureExempt, ViewerGesture, type DismissDrag } from '$lib/frameleaf/viewer-gesture';
+  import { isGestureExempt, isVideoSurface, ViewerGesture, type DismissDrag } from '$lib/frameleaf/viewer-gesture';
   import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
   import { isPanorama, isPanoramaVideoProjection, keepsPhoneFooter } from '$lib/frameleaf/viewer-media';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
@@ -1445,7 +1446,7 @@
     ) {
       return;
     }
-    gesture.start(event.pointerId, event.clientX, event.clientY);
+    gesture.start(event.pointerId, event.clientX, event.clientY, { tap: !isVideoSurface(event.target) });
     if (!swipeCommit) {
       swipe.start(event.pointerId, event.clientX, event.clientY, stageElement?.clientWidth || innerWidth);
     }
@@ -1842,6 +1843,8 @@
         ]
       : []),
   ]);
+  useViewerKeys('viewer', () => viewerShortcuts);
+  $effect(() => listenToViewerKeys(document));
 </script>
 
 <CommandPaletteDefaultProvider name={$t('assets')} actions={viewerPaletteActions} />
@@ -1879,8 +1882,6 @@
     swipe.cancel();
   }}
 />
-
-<svelte:document use:shortcuts={viewerShortcuts} />
 
 <section
   id="frameleaf-asset-viewer"
