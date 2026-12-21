@@ -1244,13 +1244,14 @@
   />
 {/if}
 
-{#snippet spaceCommentsPanel(asset: AssetResponseDto)}
+{#snippet spaceCommentsPanel(asset: AssetResponseDto, onActivity: () => void)}
   <div class="h-full *:h-full">
     <SurfaceTheme theme={surfaceTheme}>
       <SpaceMediaComments
         spaceId={currentAlbum.id}
         assetId={asset.id}
         canComment={currentAlbum.isActivityEnabled}
+        {onActivity}
         onClose={() => assetViewerManager.closeActivityPanel()}
       />
     </SurfaceTheme>

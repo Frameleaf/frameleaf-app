@@ -61,7 +61,7 @@ test.describe('Viewer navbar and gestures', () => {
       });
     });
 
-    test('exposes only Copy image to anonymous visitors', async ({ page }) => {
+    test('exposes Copy image, Slideshow and Full screen to anonymous visitors', async ({ page }) => {
       const share = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
         assetIds: [currentAsset.id],
@@ -69,10 +69,10 @@ test.describe('Viewer navbar and gestures', () => {
       });
       await page.goto(`/share/${share.key}/photos/${currentAsset.id}`);
       await waitForPreviewDecoded(page);
-      await assertNavbarButtonNames(page, ['Copy image']);
+      await assertNavbarButtonNames(page, ['Copy image', 'Play slideshow', 'Enter full screen']);
     });
 
-    test('exposes only Copy image even when the link owner is signed in', async ({ context, page }) => {
+    test('exposes the same top bar when the link owner is signed in', async ({ context, page }) => {
       const share = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
         assetIds: [currentAsset.id],
@@ -81,7 +81,7 @@ test.describe('Viewer navbar and gestures', () => {
       await utils.setAuthCookies(context, owner.accessToken);
       await page.goto(`/share/${share.key}/photos/${currentAsset.id}`);
       await waitForPreviewDecoded(page);
-      await assertNavbarButtonNames(page, ['Copy image']);
+      await assertNavbarButtonNames(page, ['Copy image', 'Play slideshow', 'Enter full screen']);
     });
   });
 

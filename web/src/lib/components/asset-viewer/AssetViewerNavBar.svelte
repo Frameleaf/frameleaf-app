@@ -386,6 +386,7 @@
           color="secondary"
           title={$t('frameleaf_viewer_more_actions')}
           icon={mdiDotsHorizontal}
+          data-viewer-more
           menuMaxHeightInset={150}
           menuBottomInset={menuInset}
         >

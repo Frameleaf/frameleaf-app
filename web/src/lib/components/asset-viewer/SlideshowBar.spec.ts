@@ -278,6 +278,18 @@ describe('SlideshowBar (FL-36)', () => {
     expect(onPrevious).toHaveBeenCalledOnce();
   });
 
+  it('leaves Space to a focused button, and plays and pauses with it otherwise', async () => {
+    renderBar();
+    const end = screen.getByLabelText('frameleaf_viewer_end_slideshow');
+    end.focus();
+    await fireEvent.keyDown(end, { key: ' ' });
+    expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow);
+
+    end.blur();
+    await fireEvent.keyDown(document.body, { key: ' ' });
+    expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PauseSlideshow);
+  });
+
   it('plays and pauses with S, and follows play and pause set from the top bar', async () => {
     renderBar();
     await fireEvent.keyDown(document, { key: 's' });

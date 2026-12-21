@@ -57,7 +57,7 @@
     /** The existing share flow; left out where sharing is not allowed. */
     onShare?: () => void;
     /** A caller's own conversation for the item (a shared space), shown in the comments area. */
-    activityPanel?: Snippet<[AssetResponseDto]>;
+    activityPanel?: Snippet<[AssetResponseDto, () => void]>;
     /** A reaction or comment was added or removed here, so the viewer can refresh its badge. */
     onActivity?: () => void;
   }
@@ -386,7 +386,7 @@
       <section aria-labelledby="fl-sharing-comments" class="comments-area">
         <h3 id="fl-sharing-comments">{$t('frameleaf_viewer_sharing_comments_in', { values: { place: placeName } })}</h3>
         {#if activityPanel}
-          <div class="caller-panel">{@render activityPanel(asset)}</div>
+          <div class="caller-panel">{@render activityPanel(asset, () => onActivity?.())}</div>
         {:else}
           {#if !activityOn}
             <p class="note">{$t('frameleaf_album_activity_disabled')}</p>
