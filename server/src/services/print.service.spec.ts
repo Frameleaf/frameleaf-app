@@ -501,4 +501,188 @@ describe(PrintService.name, () => {
     expect(view.timeline.map((step) => step.state)).toEqual(['done', 'current', 'waiting', 'waiting']);
     expect(view.number).toHaveLength(8);
   });
+
+  describe('multi-country, Walgreens pickup, consent, and Cloud Store relay', () => {
+    it('returns regional currency, units, and providers per country', async () => {
+      const us = await sut.getCatalogue(auth, 'US');
+      expect(us.countryCode).toBe('US');
+      expect(us.currency).toBe('USD');
+      expect(us.unitSystem).toBe('imperial');
+      expect(us.providers?.map((p) => p.id)).toEqual(['walgreens', 'delivery']);
+      expect(us.countryList?.length).toBeGreaterThanOrEqual(20);
+
+      const de = await sut.getCatalogue(auth, 'DE');
+      expect(de.countryCode).toBe('DE');
+      expect(de.currency).toBe('EUR');
+      expect(de.unitSystem).toBe('metric');
+      expect(de.providers?.map((p) => p.id)).toEqual(['delivery']);
+    });
+
+    it('finds nearby Walgreens stores in the US and rejects non-US store lookups', async () => {
+      const res = await sut.searchStores(auth, { countryCode: 'US', postcode: '60601' });
+      expect(res.providerId).toBe('walgreens');
+      expect(res.stores.length).toBeGreaterThan(0);
+
+      await expect(sut.searchStores(auth, { countryCode: 'DE', postcode: '10115' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('refuses to place an order when photo-sharing consent is not accepted', async () => {
+      await expect(
+        sut.createOrder(auth, {
+          items: [line],
+          speedId: 'standard',
+          address,
+          paymentToken: 'sandbox-paid',
+          expectedTotal: 1005,
+          idempotencyKey: KEY,
+          consentAccepted: false,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('places a US Walgreens 1-hour pickup order with pay_in_store and pickup code', async () => {
+      const pickupQuote = await sut.quote(auth, {
+        items: [line],
+        country: 'US',
+        providerId: 'walgreens',
+        fulfillmentMode: 'pickup',
+      });
+      expect(pickupQuote.currency).toBe('USD');
+      expect(pickupQuote.checkoutMode).toBe('pay_in_store');
+      expect(pickupQuote.totals.shipping).toBe(0);
+
+      const store = {
+        storeNumber: '1012',
+        providerId: 'walgreens' as const,
+        name: 'Walgreens #1012',
+        address: '151 N State St',
+        city: 'Chicago',
+        state: 'IL',
+        postcode: '60601',
+        phone: '(312) 555-0142',
+        distanceMiles: 0.6,
+        hours: '7:00 AM – 10:00 PM',
+        readyEstimate: 'Ready in about 1 hour',
+      };
+      const order = await sut.createOrder(auth, {
+        items: [line],
+        speedId: 'pickup_1hr',
+        providerId: 'walgreens',
+        fulfillmentMode: 'pickup',
+        pickupStore: store,
+        consentAccepted: true,
+        address: {
+          name: 'Me',
+          line1: store.address,
+          line2: '',
+          city: store.city,
+          region: store.state,
+          postcode: store.postcode,
+          country: 'United States',
+          countryCode: 'US',
+          phone: '3125550199',
+        },
+        paymentToken: null,
+        expectedTotal: pickupQuote.totals.total,
+        idempotencyKey: KEY,
+      });
+
+      expect(order.providerId).toBe('walgreens');
+      expect(order.fulfillmentMode).toBe('pickup');
+      expect(order.checkoutMode).toBe('pay_in_store');
+      expect(order.pickupCode).toMatch(/^WG[A-F0-9]{6}$/);
+      expect(order.pickupStore?.storeNumber).toBe('1012');
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+    });
+
+    it('hands off delivery checkout to Frameleaf Cloud unified Store when linked without sandbox token', async () => {
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        createOrder: vi.fn().mockResolvedValue({
+          cloudOrderId: '11111111-1111-4111-8111-111111111111',
+          checkoutId: '22222222-2222-4222-8222-222222222222',
+          checkoutUrl: 'https://account.frameleaf.app/store?printCheckout=22222222-2222-4222-8222-222222222222',
+          checkoutExpiresAt: '2026-12-22T00:00:00.000Z',
+          providerId: 'delivery',
+          fulfillmentMode: 'delivery',
+          checkoutMode: 'cloud_store',
+          status: 'awaiting_payment',
+          paymentStatus: 'pending',
+          currency: 'USD',
+          totals: { subtotal: 192, shipping: 521, tax: 57, total: 770 },
+          uploadSlots: [],
+        }),
+        getOrder: vi.fn().mockResolvedValue({
+          cloudOrderId: '11111111-1111-4111-8111-111111111111',
+          serverOrderId: ORDER,
+          checkoutId: '22222222-2222-4222-8222-222222222222',
+          providerId: 'delivery',
+          fulfillmentMode: 'delivery',
+          checkoutMode: 'cloud_store',
+          status: 'paid',
+          paymentStatus: 'paid',
+          filesReady: false,
+          labOrderId: null,
+          pickupCode: null,
+          pickupStore: null,
+          currency: 'USD',
+          totals: { subtotal: 192, shipping: 521, tax: 57, total: 770 },
+          events: { ordered: '2026-12-21T15:00:00.000Z' },
+          tracking: null,
+          problem: null,
+          reprint: null,
+          failureReason: null,
+          submittedAt: null,
+          arrivesFrom: null,
+          arrivesTo: null,
+        }),
+      };
+      Object.assign(sut, { printCloud });
+
+      const usQuote = await sut.quote(auth, { items: [line], country: 'US', speedId: 'standard' });
+      const created = await sut.createOrder(auth, {
+        items: [line],
+        speedId: 'standard',
+        providerId: 'delivery',
+        fulfillmentMode: 'delivery',
+        consentAccepted: true,
+        returnUrl: 'https://photos.example.com/prints?view=orders',
+        address: {
+          ...address,
+          country: 'United States',
+          countryCode: 'US',
+        },
+        paymentToken: null,
+        expectedTotal: usQuote.totals.total,
+        idempotencyKey: KEY,
+      });
+
+      expect(created.checkoutMode).toBe('cloud_store');
+      expect(created.checkoutUrl).toBe(
+        'https://account.frameleaf.app/store?printCheckout=22222222-2222-4222-8222-222222222222',
+      );
+      expect(printCloud.createOrder).toHaveBeenCalledWith(
+        ME,
+        expect.objectContaining({
+          countryCode: 'US',
+          providerId: 'delivery',
+          consentAccepted: true,
+        }),
+      );
+
+      // When user returns from unified Store and syncOrder runs, paid status marks order paid & queues render.
+      await sut.syncOrder(
+        orderRow({
+          payment: 'pending',
+          paymentId: null,
+          cloudOrderId: '11111111-1111-4111-8111-111111111111',
+        }),
+      );
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'paid', '11111111-1111-4111-8111-111111111111');
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+    });
+  });
 });

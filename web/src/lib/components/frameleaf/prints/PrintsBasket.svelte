@@ -35,7 +35,7 @@
   let editing = $state<string | null>(null);
 
   $effect(() => {
-    quote.ask({ items: basket.lines.map((line) => toPrintLine(line)) });
+    quote.ask({ country: catalogue.countryCode, items: basket.lines.map((line) => toPrintLine(line)) });
   });
   $effect(() => {
     for (const line of basket.lines) {
@@ -55,9 +55,11 @@
   const indexOf = (line: BasketLine) => basket.lines.indexOf(line);
   const edited = $derived(basket.lines.find((line) => line.id === editing));
   const editedProduct = $derived(catalogue.products.find((product) => product.id === edited?.productId));
-  const cheapestSpeed = $derived(
-    catalogue.shippingSpeeds.length > 0 ? Math.min(...catalogue.shippingSpeeds.map((speed) => speed.price)) : 0,
-  );
+  const cheapestSpeed = $derived.by(() => {
+    const deliverySpeeds = catalogue.shippingSpeeds.filter((speed) => speed.id !== 'pickup_1hr');
+    const pool = deliverySpeeds.length > 0 ? deliverySpeeds : catalogue.shippingSpeeds;
+    return pool.length > 0 ? Math.min(...pool.map((speed) => speed.price)) : 0;
+  });
   const paperFor = (line: BasketLine) =>
     catalogue.products.find((product) => product.id === line.productId)?.sizes.find((size) => size.id === line.sizeId);
   const coverOf = (project: PrintProject | undefined) =>

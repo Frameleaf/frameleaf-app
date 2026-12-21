@@ -116,7 +116,7 @@ export const blankAddress = (country = ''): PrintAddress => ({
   phone: '',
 });
 export const addressComplete = (address: PrintAddress) =>
-  [address.name, address.line1, address.city, address.country].every((value) => value.trim().length > 0);
+  [address.name, address.line1, address.city, address.country].every((value) => (value ?? '').trim().length > 0);
 /** An address as the lines on an envelope. */
 export function addressLines(address: PrintAddress): string[] {
   return [

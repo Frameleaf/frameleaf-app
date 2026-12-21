@@ -21,7 +21,13 @@ export class QuoteRequest {
     this.#delay = delay;
   }
 
-  ask(body: { items: PrintLine[]; speedId?: string; country?: string }) {
+  ask(body: {
+    items: PrintLine[];
+    speedId?: string;
+    country?: string;
+    providerId?: 'delivery' | 'walgreens';
+    fulfillmentMode?: 'delivery' | 'pickup';
+  }) {
     const key = JSON.stringify(body);
     if (key === this.#last) {
       return;
@@ -58,7 +64,13 @@ export class QuoteRequest {
     }
   }
 
-  async #run(body: { items: PrintLine[]; speedId?: string; country?: string }) {
+  async #run(body: {
+    items: PrintLine[];
+    speedId?: string;
+    country?: string;
+    providerId?: 'delivery' | 'walgreens';
+    fulfillmentMode?: 'delivery' | 'pickup';
+  }) {
     this.#controller?.abort();
     const controller = new AbortController();
     this.#controller = controller;

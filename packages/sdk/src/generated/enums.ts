@@ -4731,10 +4731,11 @@ export enum PrintFit {
   Fit = "fit",
 }
 
-/** Delivery speed */
+/** Delivery or store pickup speed */
 export enum PrintSpeed {
   Standard = "standard",
   Express = "express",
+  Pickup1Hr = "pickup_1hr",
 }
 
 export enum Status6 {
@@ -5480,6 +5481,22 @@ export enum PreservationRestoreItemState {
   Restored = "restored",
   Matched = "matched",
   Skipped = "skipped",
+}
+
+export enum ProviderId {
+  Walgreens = "walgreens",
+}
+
+/** Delivery to an address or in-store pickup */
+export enum PrintFulfillmentMode {
+  Delivery = "delivery",
+  Pickup = "pickup",
+}
+
+/** Fulfillment provider */
+export enum PrintProviderId {
+  Delivery = "delivery",
+  Walgreens = "walgreens",
 }
 
 /** Book cover */
