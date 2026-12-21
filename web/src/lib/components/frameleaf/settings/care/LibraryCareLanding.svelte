@@ -29,7 +29,7 @@
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
-  import { fileProblemCounts } from '$lib/frameleaf/library-care';
+  import { fileProblemCounts, livePairsWaiting, thingsToFixCounts } from '$lib/frameleaf/library-care';
   import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { queueFacts, queueLeft, workStatus } from '$lib/frameleaf/work-status';
@@ -57,6 +57,7 @@
     getIdenticalFilesStatus,
     getIntegrityCheckRuns,
     getIntegrityOverview,
+    getLivePhotoCandidates,
     getLocationScanStatus,
     getLedgerSummary,
     getTidyUp,
@@ -74,6 +75,7 @@
     type IdenticalFilesStatusDto,
     type IntegrityCheckRunsResponseDto,
     type IntegrityOverviewResponseDto,
+    type LivePhotoCandidatesResponseDto,
     type LocationScanStatusResponseDto,
     type AssetLedgerSummaryResponseDto,
     type TidyUpStatusDto,
@@ -248,6 +250,22 @@
     };
   });
 
+  /** FL-2235: the Live Photo pairs Things to fix lists, so the row counts what the page shows. */
+  let live = $state<LivePhotoCandidatesResponseDto>();
+  $effect(() => {
+    let current = true;
+    void getLivePhotoCandidates()
+      .catch(() => undefined)
+      .then((pairs) => {
+        if (current) {
+          live = pairs;
+        }
+      });
+    return () => {
+      current = false;
+    };
+  });
+
   /** FL-2053: the reader's photos the Date & Time Doctor found, which Things to fix also lists. */
   let wrongDates = $state(0);
   $effect(() => {
@@ -319,7 +337,11 @@
   // FL-520: one count per kind, from one source, for an administrator; a member's own queues otherwise.
   const problemCounts = $derived(fileProblemCounts(integrity, queues));
   const { missing, damaged, unreadable } = $derived(problemCounts);
-  const toFix = $derived(problemCounts.total + wrongDates);
+  // FL-2235: one count with the Things to fix page: file problems, Live Photo pairs, look-alike groups and wrong dates.
+  const toFix = $derived(
+    thingsToFixCounts({ problems: problemCounts, pairs: livePairsWaiting(live), lookAlikes: reviewGroups, wrongDates })
+      .total,
+  );
   const stray = $derived(integrity?.stray ?? 0);
   const attention = $derived(problemCounts.total + stray);
   // FL-2069: the sidebar's count on Settings follows what this page just read.

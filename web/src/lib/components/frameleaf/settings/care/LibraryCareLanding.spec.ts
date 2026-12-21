@@ -13,6 +13,7 @@ import {
   getProcessingFailures,
   getLatestAlbumChangeRun,
   getLedgerSummary,
+  getLivePhotoCandidates,
   getLocationScanStatus,
   getServerStatistics,
   getSummary,
@@ -57,6 +58,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getAlbumCleanupStatus: vi.fn(),
   getLatestAlbumChangeRun: vi.fn(),
   getLedgerSummary: vi.fn(),
+  getLivePhotoCandidates: vi.fn(),
   undoLatestAlbumChangeRun: vi.fn(),
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -166,6 +168,7 @@ describe('Library care landing (FL-366)', () => {
     vi.mocked(getLedgerSummary).mockResolvedValue(ledger());
     unusedFilesAccess.reset();
     vi.mocked(getProcessingFailures).mockResolvedValue([]);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: true, total: 0 });
   });
 
   it.each([
@@ -381,6 +384,29 @@ describe('Library care landing (FL-366)', () => {
     render(LibraryCareLanding);
 
     const row = (await screen.findByText('9 waiting')).closest('li')!;
+    expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
+  });
+
+  // FL-2235: the row said "Nothing to fix" while the page it opens said "2 suggestions are waiting for you"
+  it('counts the look-alike groups and Live Photo pairs Things to fix lists', async () => {
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 2 } } as never);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: true, total: 1 });
+
+    render(LibraryCareLanding);
+
+    const row = (await screen.findByText('3 waiting')).closest('li')!;
+    expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
+  });
+
+  it('leaves out Live Photo pairs while Frameleaf does not look for them (FL-2235)', async () => {
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: false, total: 4 });
+
+    render(LibraryCareLanding);
+
+    const row = (await screen.findByText(en.frameleaf_carehome_row_fix_none)).closest('li')!;
     expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
   });
 

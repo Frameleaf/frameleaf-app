@@ -1928,11 +1928,16 @@ export class AssetRepository {
       .execute();
   }
 
+  /**
+   * FL-2236: the Trash is one place for both workspaces (Boards has none of its own, and sends people to "your Trash"),
+   * so trashed items are counted in every scope unless one is asked for, as `GET /trash/summary` counts them.
+   */
   getStatistics(ownerId: string, options: AssetStatsOptions): Promise<AssetStats> {
     const { visibility, isFavorite, isTrashed } = options;
+    const libraryScope = options.libraryScope ?? (isTrashed ? undefined : LibraryScope.Personal);
     return this.db
       .selectFrom('asset')
-      .where(libraryScopePredicate(options.libraryScope ?? LibraryScope.Personal))
+      .$if(libraryScope !== undefined, (qb) => qb.where(libraryScopePredicate(libraryScope!)))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Audio).as(AssetType.Audio))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Image).as(AssetType.Image))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Video).as(AssetType.Video))

@@ -81,8 +81,8 @@ describe('Tidy hub (FL-975)', () => {
       'Memes and downloads',
     ]);
     expect(within(room).getByText('Needs Visual search')).toBeInTheDocument();
-    expect(within(room).getByText(/Together: about 25\.3 GB\./)).toBeInTheDocument();
-    expect(screen.getByText('14.2 GB')).toBeInTheDocument();
+    expect(within(room).getByText(/Together: about 25 GB\./)).toBeInTheDocument();
+    expect(screen.getByText('14 GB')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Start' })).toHaveAttribute('href', '/tidy/rewind');
     expect(screen.getByRole('link', { name: /Large videos/ })).toHaveAttribute('href', '/tidy/lanes/videos');
     expect(sdkMock.getTidySummary).toHaveBeenCalledWith({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
@@ -94,6 +94,17 @@ describe('Tidy hub (FL-975)', () => {
 
     const card = await screen.findByRole('link', { name: /Duplicates/ });
     expect(card).toHaveTextContent(/2 groups to review\s*· could free 1 MB/);
+  });
+
+  // FL-2237: a 6 KB screenshot "could free 1 MB"; small piles say their real size
+  it('says how much a small pile could free, below a megabyte', async () => {
+    sdkMock.getTidySummary.mockResolvedValue(summary({ queues: [queue('screenshots', 1, 6104)] }));
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue(review(0, 2, 399_003));
+    render(TidyHub);
+
+    expect(await screen.findByRole('link', { name: /Screenshots/ })).toHaveTextContent(/could free 6\.1 KB/);
+    expect(screen.getByRole('link', { name: /Duplicates/ })).toHaveTextContent(/could free 399 KB/);
+    expect(screen.getByText(/Together: about 405 KB\./)).toBeInTheDocument();
   });
 
   it("says when today's Rewind is done", async () => {

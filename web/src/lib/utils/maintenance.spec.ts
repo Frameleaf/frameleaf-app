@@ -1,9 +1,10 @@
-import { getMaintenanceStatus, MaintenanceAction } from '@frameleaf/sdk';
+import { getMaintenanceStatus, MaintenanceAction, maintenanceLogin } from '@frameleaf/sdk';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { maintenanceStore } from '$lib/stores/maintenance.store';
 import { websocketStore } from '$lib/stores/websocket';
 import {
+  loadMaintenancePage,
   loadMaintenanceStatus,
   maintenanceCreateUrl,
   maintenanceReturnUrl,
@@ -13,8 +14,44 @@ import {
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   getMaintenanceStatus: vi.fn(),
+  maintenanceLogin: vi.fn(),
 }));
 function maintenanceSuite() {
+  // FL-2238: opening /maintenance with maintenance off sent a sign-in with no token, which the server refused (400)
+  describe(loadMaintenancePage.name, () => {
+    const open = (url: string, active: boolean) => {
+      vi.stubGlobal('location', new URL(url));
+      vi.mocked(getMaintenanceStatus).mockResolvedValue({ active, action: MaintenanceAction.Start });
+    };
+    beforeEach(() => {
+      vi.mocked(maintenanceLogin).mockReset();
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it('asks for no sign-in without a token while maintenance is off', async () => {
+      open('https://photos.example.com/maintenance', false);
+      await expect(loadMaintenancePage()).resolves.toBe('anonymous');
+      expect(maintenanceLogin).not.toHaveBeenCalled();
+    });
+
+    it('signs in with the cookie while maintenance runs', async () => {
+      open('https://photos.example.com/maintenance', true);
+      vi.mocked(maintenanceLogin).mockResolvedValue({ username: 'admin' } as never);
+      await expect(loadMaintenancePage()).resolves.toBe('signed-in');
+      expect(maintenanceLogin).toHaveBeenCalledWith({ maintenanceLoginDto: { token: undefined } });
+    });
+
+    it('always tries a token from a link, and says when it is refused', async () => {
+      open('https://photos.example.com/maintenance#token=abc', false);
+      vi.mocked(maintenanceLogin).mockRejectedValue(new Error('refused'));
+      await expect(loadMaintenancePage()).resolves.toBe('rejected');
+      expect(maintenanceLogin).toHaveBeenCalledWith({ maintenanceLoginDto: { token: 'abc' } });
+    });
+  });
+
   describe(loadMaintenanceStatus.name, () => {
     afterEach(() => vi.restoreAllMocks());
 

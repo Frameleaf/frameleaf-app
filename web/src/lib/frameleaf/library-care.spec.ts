@@ -34,6 +34,8 @@ import {
   trashable,
   trashUndoable,
   type LibraryCareRow,
+  livePairsWaiting,
+  thingsToFixCounts,
 } from '$lib/frameleaf/library-care';
 
 const candidate = (overrides: Partial<MediaHealthCandidateDto> = {}): MediaHealthCandidateDto => ({
@@ -355,5 +357,33 @@ describe('helpers', () => {
   it('formats bytes like the prototype', () => {
     expect(formatBytes(42_100_000)).toBe('42.1 MB');
     expect(formatBytes(null)).toBe('');
+  });
+});
+
+// FL-2235: Library care's "Things to fix" row and the page it opens count the same things.
+describe('thingsToFixCounts', () => {
+  it('counts file problems and every kind of suggestion', () => {
+    expect(thingsToFixCounts({ problems: { total: 1 }, pairs: 2, lookAlikes: 2, wrongDates: 3 })).toEqual({
+      attention: 1,
+      suggestions: 7,
+      total: 8,
+    });
+  });
+
+  it('counts look-alike groups alone as something to fix', () => {
+    expect(thingsToFixCounts({ problems: { total: 0 }, lookAlikes: 2 }).total).toBe(2);
+  });
+
+  it('treats counts not read yet as none', () => {
+    expect(thingsToFixCounts({ problems: { total: 0 }, lookAlikes: undefined, wrongDates: undefined }).total).toBe(0);
+  });
+});
+
+describe('livePairsWaiting', () => {
+  it('counts pairs only while Frameleaf looks for them', () => {
+    expect(livePairsWaiting({ total: 3, suggestionsEnabled: true })).toBe(3);
+    expect(livePairsWaiting({ total: 3, suggestionsEnabled: false })).toBe(0);
+    expect(livePairsWaiting({ total: 3, suggestionsEnabled: false }, true)).toBe(3);
+    expect(livePairsWaiting(undefined)).toBe(0);
   });
 });
