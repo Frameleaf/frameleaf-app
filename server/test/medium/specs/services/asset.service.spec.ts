@@ -1396,10 +1396,6 @@ describe(AssetService.name, () => {
           templateService.onConfigInit({ newConfig: templateConfig });
           vi.spyOn(templateService, 'getConfig').mockResolvedValue(templateConfig);
           ctx.getMock(DatabaseRepository).withLock.mockImplementation((_lock, callback) => callback());
-          // FL-2223: a move holds the asset's sidecar lock; these tests contend on path locks, not on it.
-          ctx
-            .getMock(DatabaseRepository)
-            .withAssetSidecarSessionLock.mockImplementation((_assetId, callback) => callback(forkDb));
           return { templateService, ctx };
         };
 
