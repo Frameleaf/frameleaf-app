@@ -110,26 +110,244 @@ export const PRINT_PRODUCTS: readonly PrintProduct[] = [
   },
 ];
 
-export type ShippingSpeedId = 'standard' | 'express';
-export type ShippingSpeed = { id: ShippingSpeedId; name: string; price: number; days: [number, number]; note: string };
-/** SAMPLE delivery speeds: a separate line, no free-delivery threshold (owner decision 5). */
+export type ShippingSpeedId = 'standard' | 'express' | 'pickup_1hr';
+export type ShippingSpeed = {
+  id: ShippingSpeedId;
+  name: string;
+  price: number;
+  days: [number, number];
+  note: string;
+  fulfillmentMode?: 'delivery' | 'pickup';
+};
+/** Delivery and US 1-hour store pickup speeds (FL-841 / FL-1064). */
 export const SHIPPING_SPEEDS: readonly ShippingSpeed[] = [
-  { id: 'standard', name: 'Standard', price: 699, days: [5, 8], note: 'Tracked' },
-  { id: 'express', name: 'Express', price: 1499, days: [2, 3], note: 'Tracked, signature on delivery' },
+  { id: 'standard', name: 'Standard', price: 699, days: [5, 8], note: 'Tracked', fulfillmentMode: 'delivery' },
+  {
+    id: 'express',
+    name: 'Express',
+    price: 1499,
+    days: [2, 3],
+    note: 'Tracked, signature on delivery',
+    fulfillmentMode: 'delivery',
+  },
+  {
+    id: 'pickup_1hr',
+    name: '1-hour store pickup',
+    price: 0,
+    days: [0, 0],
+    note: 'Pay in store at Walgreens',
+    fulfillmentMode: 'pickup',
+  },
 ];
 
-/** SAMPLE delivery countries, until the partner's list is known. */
-export const PRINT_COUNTRIES: readonly string[] = [
-  'Canada',
-  'United States',
-  'United Kingdom',
-  'Ireland',
-  'Australia',
-  'New Zealand',
-  'Germany',
-  'France',
-  'Netherlands',
+export type PrintUnitSystem = 'imperial' | 'metric' | 'dual';
+export type PrintCountryProfile = {
+  code: string;
+  name: string;
+  currency: string;
+  unitSystem: PrintUnitSystem;
+  fxFromCad: number;
+  taxRate: number;
+  pickupAvailable: boolean;
+};
+
+/** Supported North American, European (all 11 Frameleaf languages) and Oceania print markets (FL-841). */
+export const PRINT_COUNTRY_PROFILES: readonly PrintCountryProfile[] = [
+  {
+    code: 'US',
+    name: 'United States',
+    currency: 'USD',
+    unitSystem: 'imperial',
+    fxFromCad: 0.72,
+    taxRate: 0.07,
+    pickupAvailable: true,
+  },
+  {
+    code: 'CA',
+    name: 'Canada',
+    currency: 'CAD',
+    unitSystem: 'dual',
+    fxFromCad: 1,
+    taxRate: 0.05,
+    pickupAvailable: false,
+  },
+  {
+    code: 'GB',
+    name: 'United Kingdom',
+    currency: 'GBP',
+    unitSystem: 'metric',
+    fxFromCad: 0.57,
+    taxRate: 0.2,
+    pickupAvailable: false,
+  },
+  {
+    code: 'IE',
+    name: 'Ireland',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.23,
+    pickupAvailable: false,
+  },
+  {
+    code: 'DE',
+    name: 'Germany',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.19,
+    pickupAvailable: false,
+  },
+  {
+    code: 'FR',
+    name: 'France',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.2,
+    pickupAvailable: false,
+  },
+  {
+    code: 'ES',
+    name: 'Spain',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.21,
+    pickupAvailable: false,
+  },
+  {
+    code: 'IT',
+    name: 'Italy',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.22,
+    pickupAvailable: false,
+  },
+  {
+    code: 'PT',
+    name: 'Portugal',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.23,
+    pickupAvailable: false,
+  },
+  {
+    code: 'NL',
+    name: 'Netherlands',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.21,
+    pickupAvailable: false,
+  },
+  {
+    code: 'BE',
+    name: 'Belgium',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.21,
+    pickupAvailable: false,
+  },
+  {
+    code: 'AT',
+    name: 'Austria',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.2,
+    pickupAvailable: false,
+  },
+  {
+    code: 'CH',
+    name: 'Switzerland',
+    currency: 'CHF',
+    unitSystem: 'metric',
+    fxFromCad: 0.64,
+    taxRate: 0.081,
+    pickupAvailable: false,
+  },
+  {
+    code: 'PL',
+    name: 'Poland',
+    currency: 'PLN',
+    unitSystem: 'metric',
+    fxFromCad: 2.86,
+    taxRate: 0.23,
+    pickupAvailable: false,
+  },
+  {
+    code: 'SE',
+    name: 'Sweden',
+    currency: 'SEK',
+    unitSystem: 'metric',
+    fxFromCad: 7.68,
+    taxRate: 0.25,
+    pickupAvailable: false,
+  },
+  {
+    code: 'DK',
+    name: 'Denmark',
+    currency: 'DKK',
+    unitSystem: 'metric',
+    fxFromCad: 4.96,
+    taxRate: 0.25,
+    pickupAvailable: false,
+  },
+  {
+    code: 'NO',
+    name: 'Norway',
+    currency: 'NOK',
+    unitSystem: 'metric',
+    fxFromCad: 7.9,
+    taxRate: 0.25,
+    pickupAvailable: false,
+  },
+  {
+    code: 'FI',
+    name: 'Finland',
+    currency: 'EUR',
+    unitSystem: 'metric',
+    fxFromCad: 0.67,
+    taxRate: 0.255,
+    pickupAvailable: false,
+  },
+  {
+    code: 'AU',
+    name: 'Australia',
+    currency: 'AUD',
+    unitSystem: 'metric',
+    fxFromCad: 1.12,
+    taxRate: 0.1,
+    pickupAvailable: false,
+  },
+  {
+    code: 'NZ',
+    name: 'New Zealand',
+    currency: 'NZD',
+    unitSystem: 'metric',
+    fxFromCad: 1.22,
+    taxRate: 0.15,
+    pickupAvailable: false,
+  },
 ];
+
+export const findPrintCountryProfile = (countryOrCode?: string | null): PrintCountryProfile | undefined => {
+  const raw = (countryOrCode ?? '').trim();
+  if (!raw) return undefined;
+  const upper = raw.toUpperCase();
+  const lower = raw.toLowerCase();
+  return PRINT_COUNTRY_PROFILES.find((c) => c.code === upper || c.name.toLowerCase() === lower);
+};
+
+export const resolvePrintCountryProfile = (countryOrCode?: string | null): PrintCountryProfile =>
+  findPrintCountryProfile(countryOrCode) ?? PRINT_COUNTRY_PROFILES[1]; // CA default when unspecified (preserves legacy CAD tests)
+
+/** Supported delivery countries. */
+export const PRINT_COUNTRIES: readonly string[] = PRINT_COUNTRY_PROFILES.map((c) => c.name);
 
 export type BookSize = {
   id: string;

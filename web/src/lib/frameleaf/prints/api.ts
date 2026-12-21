@@ -18,6 +18,7 @@ import {
   renderPrintProject,
   reportPrintProblem,
   restorePrintProject,
+  searchPrintStores,
   trashPrintProject,
   updatePrintPriceList,
   updatePrintProject,
@@ -32,6 +33,7 @@ import {
   type PrintOrderItemDto,
   type PrintOrderNoteDto,
   type PrintOrderResponseDto,
+  type PrintPickupStoreDto,
   type PrintPriceListResponseDto,
   type PrintPriceListSaveDto,
   type PrintPriceRowDto,
@@ -47,6 +49,7 @@ import {
   type PrintStoreOrderDto,
   type PrintStoreOrdersResponseDto,
   type PrintStoreResponseDto,
+  type PrintStoreSearchResponseDto,
   type PrintTimelineStepDto,
   type PrintTotalsDto,
 } from '@frameleaf/sdk';
@@ -120,16 +123,37 @@ export type GalleryPrintOrderCreate = Omit<GalleryPrintOrderCreateDto, 'items' |
   items: (Omit<GalleryPrintOrderCreateDto['items'][number], 'crop'> & { crop?: PrintCrop })[];
   speedId: 'standard' | 'express';
 };
+export type PrintPickupStore = PrintPickupStoreDto;
+export type PrintStoreSearchResponse = PrintStoreSearchResponseDto;
+type StoreSearchQuery = {
+  countryCode?: string;
+  postcode?: string;
+  city?: string;
+  lat?: number;
+  lng?: number;
+};
 type OrderCreate = {
   items: PrintLine[];
   speedId: string;
   address: PrintAddress;
-  paymentToken: string;
+  providerId?: 'delivery' | 'walgreens';
+  fulfillmentMode?: 'delivery' | 'pickup';
+  pickupStore?: PrintPickupStore | null;
+  consentAccepted?: boolean;
+  consentVersion?: string;
+  returnUrl?: string;
+  paymentToken?: string | null;
   /** The total the buyer was shown; the server charges nothing when it is another one now (`price_changed`). */
   expectedTotal: number;
   idempotencyKey: string;
 };
-type QuoteRequest = { items: PrintLine[]; speedId?: string; country?: string };
+type QuoteRequest = {
+  items: PrintLine[];
+  speedId?: string;
+  country?: string;
+  providerId?: 'delivery' | 'walgreens';
+  fulfillmentMode?: 'delivery' | 'pickup';
+};
 
 /* ---------- What the pages read (the SDK's responses) ---------- */
 
@@ -221,7 +245,8 @@ async function call<T>(request: Promise<T>): Promise<T> {
 const sdkBody = <T>(body: unknown) => body as T;
 
 export const printsApi = {
-  catalogue: (): Promise<PrintCatalogue> => call(getPrintCatalogue()),
+  catalogue: (country?: string): Promise<PrintCatalogue> => call(getPrintCatalogue({ country })),
+  searchStores: (query: StoreSearchQuery): Promise<PrintStoreSearchResponse> => call(searchPrintStores(query)),
   quote: (body: QuoteRequest, signal?: AbortSignal): Promise<PrintQuote> =>
     call(quotePrints({ printQuoteDto: sdkBody<PrintQuoteDto>(body) }, { signal })),
   createOrder: (body: OrderCreate): Promise<PrintOrder> =>

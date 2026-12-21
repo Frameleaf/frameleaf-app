@@ -2640,3 +2640,138 @@ button.pb-slot[aria-pressed='true'] {
     flex-basis: 100%;
   }
 }
+
+/* Multi-country switcher, fulfillment providers, Walgreens store picker & photo-sharing consent (FL-1064) */
+.pb-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-3);
+}
+.pb-country-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  font-size: var(--fl-font-md);
+  color: var(--fl-muted);
+}
+.pb-country-picker select {
+  min-height: 36px;
+  padding: 0 var(--fl-space-3);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-panel);
+  color: var(--fl-text);
+  font: inherit;
+  cursor: pointer;
+}
+.pb-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--fl-space-3);
+}
+.pb-provider {
+  display: grid;
+  gap: var(--fl-space-1);
+  padding: var(--fl-space-4);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-panel);
+  color: var(--fl-text);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.pb-provider:hover {
+  border-color: var(--fl-border-strong);
+}
+.pb-provider[aria-checked='true'] {
+  border-color: var(--fl-accent);
+  background: var(--fl-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--fl-accent);
+}
+.pb-provider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-2);
+}
+.pb-provider-badge {
+  font-size: var(--fl-font-xs);
+  font-weight: var(--fl-weight-semibold);
+  padding: 2px var(--fl-space-2);
+  border-radius: 999px;
+  background: var(--fl-raised);
+  color: var(--fl-accent-strong);
+}
+.pb-provider small {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-sm);
+  line-height: 1.45;
+}
+.pb-store-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-2);
+  align-items: center;
+}
+.pb-store-search input {
+  flex: 1 1 200px;
+  min-height: 40px;
+  padding: 0 var(--fl-space-3);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-panel);
+  color: var(--fl-text);
+  font: inherit;
+}
+.pb-consent {
+  display: grid;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-4);
+  border: 1px solid var(--fl-border-strong);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-raised);
+}
+.pb-consent-head {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  color: var(--fl-accent-strong);
+}
+.pb-consent-head h3 {
+  margin: 0;
+  color: var(--fl-text);
+  font-size: var(--fl-font-base);
+  font-weight: var(--fl-weight-semibold);
+}
+.pb-consent-list {
+  margin: 0;
+  padding-inline-start: var(--fl-space-5);
+  display: grid;
+  gap: var(--fl-space-1);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-md);
+  line-height: 1.5;
+}
+.pb-consent-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fl-space-2);
+  font-weight: var(--fl-weight-medium);
+  cursor: pointer;
+}
+.pb-consent-check input {
+  margin-top: 2px;
+}
+.pb-pickup-code {
+  display: inline-block;
+  padding: var(--fl-space-1) var(--fl-space-3);
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fl-font-xl);
+  font-weight: var(--fl-weight-bold);
+  letter-spacing: 0.08em;
+}

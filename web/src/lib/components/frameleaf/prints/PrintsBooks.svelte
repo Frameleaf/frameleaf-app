@@ -18,6 +18,7 @@
   import PrintsUnlinked from '$lib/components/frameleaf/prints/PrintsUnlinked.svelte';
   import { printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
   import { printBasket } from '$lib/frameleaf/prints/basket.svelte';
+  import { resolveInitialPrintCountry, savePrintCountry } from '$lib/frameleaf/prints/country';
   import { readPrintsRoute, type PrintsRoute } from '$lib/frameleaf/prints/route';
   import '$lib/frameleaf/prints/prints.css';
   import '$lib/frameleaf/tokens.css';
@@ -37,6 +38,7 @@
   const CALENDAR_PHOTOS = 2000;
   const route = $derived(readPrintsRoute(page.url.searchParams));
   const basket = printBasket();
+  let countryCode = $state<string>(resolveInitialPrintCountry());
   let catalogue = $state<PrintCatalogue>();
   let catalogueFailed = $state(false);
   let picking = $state<'book' | 'source' | null>(null);
@@ -63,16 +65,25 @@
   }
   const say = (text: string) => toastManager.primary(text);
 
-  async function loadCatalogue() {
+  async function loadCatalogue(nextCountry = countryCode) {
     catalogueFailed = false;
     try {
-      catalogue = await printsApi.catalogue();
+      const loaded = await printsApi.catalogue(nextCountry);
+      catalogue = loaded;
+      if (loaded.countryCode) {
+        countryCode = loaded.countryCode;
+      }
     } catch {
       catalogueFailed = true;
     }
   }
+  function changeCountry(nextCode: string) {
+    countryCode = nextCode;
+    savePrintCountry(nextCode);
+    void loadCatalogue(nextCode);
+  }
   onMount(() => {
-    void loadCatalogue();
+    void loadCatalogue(countryCode);
     return () => {
       starting = null;
     };
@@ -183,11 +194,27 @@
           <h1>{$t('frameleaf_prints_title')}</h1>
           <p>{$t('frameleaf_prints_lead')}</p>
         </div>
-        <Button onclick={() => go({ view: 'basket' })}
-          ><Icon icon={mdiCartOutline} size="18" aria-hidden={true} />{count
-            ? $t('frameleaf_prints_basket_count', { values: { count } })
-            : $t('frameleaf_prints_basket')}</Button
-        >
+        <div class="pb-head-actions">
+          {#if catalogue?.countryList && catalogue.countryList.length > 0}
+            <label class="pb-country-picker">
+              <span>{$t('frameleaf_prints_country_label')}</span>
+              <select
+                value={countryCode}
+                aria-label={$t('frameleaf_prints_country_label')}
+                onchange={(event) => changeCountry((event.currentTarget as HTMLSelectElement).value)}
+              >
+                {#each catalogue.countryList as entry (entry.code)}
+                  <option value={entry.code}>{entry.name} ({entry.currency})</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+          <Button onclick={() => go({ view: 'basket' })}
+            ><Icon icon={mdiCartOutline} size="18" aria-hidden={true} />{count
+              ? $t('frameleaf_prints_basket_count', { values: { count } })
+              : $t('frameleaf_prints_basket')}</Button
+          >
+        </div>
       </header>
       <nav class="pb-tabs" aria-label={$t('frameleaf_prints_title')}>
         {#each [['home', $t('frameleaf_prints_tab_create')], ['projects', $t('frameleaf_prints_your_projects')], ['basket', count ? $t( 'frameleaf_prints_basket_count', { values: { count } } ) : $t('frameleaf_prints_basket')], ['orders', $t('frameleaf_prints_orders')]] as const as [id, label] (id)}
@@ -205,7 +232,7 @@
     {/if}
 
     {#if catalogueFailed}
-      <InlineError message={$t('frameleaf_prints_catalogue_failed')} onRetry={loadCatalogue} />
+      <InlineError message={$t('frameleaf_prints_catalogue_failed')} onRetry={() => void loadCatalogue(countryCode)} />
     {:else if !catalogue}
       <GridSkeleton tiles={3} columns={3} aspect="4 / 3" />
     {:else if starting}

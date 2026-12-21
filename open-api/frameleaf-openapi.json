@@ -63667,9 +63667,20 @@
     },
     "/prints/catalogue": {
       "get": {
-        "description": "Products, sizes, finishes, delivery speeds, book and calendar sizes, and spread layouts.",
+        "description": "Products, sizes, finishes, delivery speeds, providers, book and calendar sizes, and spread layouts.",
         "operationId": "getPrintCatalogue",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "country",
+            "required": false,
+            "in": "query",
+            "description": "Country code or name (e.g. US, CA, DE) for regional providers, currency and units",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -64351,6 +64362,98 @@
           }
         ],
         "summary": "Price a basket",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/stores": {
+      "get": {
+        "description": "Finds Walgreens & Duane Reade photo locations offering 1-hour store pickup in the United States.",
+        "operationId": "searchPrintStores",
+        "parameters": [
+          {
+            "name": "city",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "countryCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minLength": 2,
+              "maxLength": 2,
+              "default": "US",
+              "type": "string"
+            }
+          },
+          {
+            "name": "lat",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": -90,
+              "maximum": 90,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "name": "lng",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": -180,
+              "maximum": 180,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "name": "postcode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 20,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintStoreSearchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Search nearby US Walgreens pickup stores",
         "tags": [
           "Prints"
         ],
@@ -180781,8 +180884,8 @@
         "additionalProperties": false,
         "properties": {
           "city": {
+            "default": "",
             "maxLength": 100,
-            "minLength": 1,
             "type": "string"
           },
           "country": {
@@ -180790,9 +180893,18 @@
             "minLength": 1,
             "type": "string"
           },
+          "countryCode": {
+            "maxLength": 2,
+            "minLength": 2,
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "type": "string"
+          },
           "line1": {
+            "default": "",
             "maxLength": 200,
-            "minLength": 1,
             "type": "string"
           },
           "line2": {
@@ -180822,9 +180934,7 @@
           }
         },
         "required": [
-          "city",
           "country",
-          "line1",
           "name"
         ],
         "type": "object"
@@ -181044,6 +181154,17 @@
         ],
         "type": "object"
       },
+      "PrintCatalogueQueryDto": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "description": "Country code or name (e.g. US, CA, DE) for regional providers, currency and units",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PrintCatalogueResponseDto": {
         "properties": {
           "bookPages": {
@@ -181174,6 +181295,18 @@
             },
             "type": "array"
           },
+          "countryCode": {
+            "type": "string"
+          },
+          "countryList": {
+            "items": {
+              "$ref": "#/components/schemas/PrintCountryOptionDto"
+            },
+            "type": "array"
+          },
+          "countryName": {
+            "type": "string"
+          },
           "currency": {
             "type": "string"
           },
@@ -181239,8 +181372,14 @@
             },
             "type": "array"
           },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/PrintProviderDto"
+            },
+            "type": "array"
+          },
           "sample": {
-            "description": "True while products, prices, delivery, tax and fees are sample figures (FL-841)",
+            "description": "True while using sandbox fulfillment instead of live lab credentials",
             "type": "boolean"
           },
           "shippingSpeeds": {
@@ -181253,6 +181392,9 @@
             "description": "Estimated tax rate, shown as an estimate until the address is confirmed",
             "format": "double",
             "type": "number"
+          },
+          "unitSystem": {
+            "type": "string"
           }
         },
         "required": [
@@ -181270,6 +181412,33 @@
           "sample",
           "shippingSpeeds",
           "taxRate"
+        ],
+        "type": "object"
+      },
+      "PrintCountryOptionDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pickupAvailable": {
+            "type": "boolean"
+          },
+          "unitSystem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "currency",
+          "name",
+          "pickupAvailable",
+          "unitSystem"
         ],
         "type": "object"
       },
@@ -181324,6 +181493,14 @@
         "enum": [
           "fill",
           "fit"
+        ],
+        "type": "string"
+      },
+      "PrintFulfillmentMode": {
+        "description": "Delivery to an address or in-store pickup",
+        "enum": [
+          "delivery",
+          "pickup"
         ],
         "type": "string"
       },
@@ -181432,11 +181609,23 @@
           "address": {
             "$ref": "#/components/schemas/PrintAddressDto"
           },
+          "consentAccepted": {
+            "description": "Explicit user consent to share cropped print files with the chosen print partner",
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "maxLength": 40,
+            "type": "string"
+          },
           "expectedTotal": {
             "description": "The total the buyer was shown; 409 `price_changed` (nothing charged) when the order costs something else now",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "fulfillmentMode": {
+            "$ref": "#/components/schemas/PrintFulfillmentMode",
+            "description": "`delivery` or `pickup`"
           },
           "idempotencyKey": {
             "description": "A key the app makes for one checkout attempt; sending it again returns the same order, never a second one",
@@ -181454,9 +181643,27 @@
           },
           "paymentToken": {
             "default": null,
-            "description": "The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined",
+            "description": "Optional sandbox payment token for local testing; live delivery orders check out through the unified Frameleaf Store and pickup orders pay in store",
             "maxLength": 500,
             "nullable": true,
+            "type": "string"
+          },
+          "pickupStore": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintPickupStoreDto"
+              }
+            ],
+            "description": "Selected store for in-store pickup orders",
+            "nullable": true
+          },
+          "providerId": {
+            "$ref": "#/components/schemas/PrintProviderId",
+            "description": "Fulfillment provider (`delivery` or `walgreens`)"
+          },
+          "returnUrl": {
+            "description": "URL to return to after unified Frameleaf Store checkout",
+            "maxLength": 2000,
             "type": "string"
           },
           "speedId": {
@@ -181581,6 +181788,13 @@
             "nullable": true,
             "type": "string"
           },
+          "checkoutMode": {
+            "type": "string"
+          },
+          "checkoutUrl": {
+            "nullable": true,
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -181590,6 +181804,9 @@
           },
           "failure": {
             "nullable": true,
+            "type": "string"
+          },
+          "fulfillmentMode": {
             "type": "string"
           },
           "fulfilment": {
@@ -181611,6 +181828,18 @@
             "description": "The order number people see",
             "type": "string"
           },
+          "pickupCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "pickupStore": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintPickupStoreDto"
+              }
+            ],
+            "nullable": true
+          },
           "problem": {
             "allOf": [
               {
@@ -181618,6 +181847,9 @@
               }
             ],
             "nullable": true
+          },
+          "providerId": {
+            "type": "string"
           },
           "reprint": {
             "allOf": [
@@ -181678,6 +181910,76 @@
           "timeline",
           "totals",
           "tracking"
+        ],
+        "type": "object"
+      },
+      "PrintPickupStoreDto": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "city": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "distanceMiles": {
+            "default": null,
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "hours": {
+            "default": "",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "postcode": {
+            "default": "",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "providerId": {
+            "default": "walgreens",
+            "enum": [
+              "walgreens"
+            ],
+            "type": "string"
+          },
+          "readyEstimate": {
+            "default": "Ready in about 1 hour",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "state": {
+            "default": "",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "storeNumber": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "city",
+          "name",
+          "storeNumber"
         ],
         "type": "object"
       },
@@ -182266,13 +182568,56 @@
         ],
         "type": "object"
       },
+      "PrintProviderDto": {
+        "properties": {
+          "badge": {
+            "type": "string"
+          },
+          "checkoutMode": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fulfillmentMode": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "badge",
+          "checkoutMode",
+          "description",
+          "fulfillmentMode",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PrintProviderId": {
+        "description": "Fulfillment provider",
+        "enum": [
+          "delivery",
+          "walgreens"
+        ],
+        "type": "string"
+      },
       "PrintQuoteDto": {
         "additionalProperties": false,
         "properties": {
           "country": {
-            "description": "Delivery country, when known, for what the lab can make",
+            "description": "Delivery or pickup country, when known",
             "maxLength": 100,
             "type": "string"
+          },
+          "fulfillmentMode": {
+            "$ref": "#/components/schemas/PrintFulfillmentMode",
+            "description": "`delivery` or `pickup`"
           },
           "items": {
             "items": {
@@ -182282,9 +182627,13 @@
             "minItems": 1,
             "type": "array"
           },
+          "providerId": {
+            "$ref": "#/components/schemas/PrintProviderId",
+            "description": "Provider (`delivery` or `walgreens`)"
+          },
           "speedId": {
             "$ref": "#/components/schemas/PrintSpeed",
-            "description": "Delivery speed; standard when left out"
+            "description": "Delivery or pickup speed; standard when left out"
           }
         },
         "required": [
@@ -182401,7 +182750,13 @@
             "description": "YYYY-MM-DD",
             "type": "string"
           },
+          "checkoutMode": {
+            "type": "string"
+          },
           "currency": {
+            "type": "string"
+          },
+          "fulfillmentMode": {
             "type": "string"
           },
           "lines": {
@@ -182409,6 +182764,9 @@
               "$ref": "#/components/schemas/PrintQuoteLineDto"
             },
             "type": "array"
+          },
+          "providerId": {
+            "type": "string"
           },
           "taxEstimated": {
             "type": "boolean"
@@ -182464,10 +182822,11 @@
         "type": "object"
       },
       "PrintSpeed": {
-        "description": "Delivery speed",
+        "description": "Delivery or store pickup speed",
         "enum": [
           "standard",
-          "express"
+          "express",
+          "pickup_1hr"
         ],
         "type": "string"
       },
@@ -182711,6 +183070,60 @@
           "priceLists",
           "sample",
           "shoots"
+        ],
+        "type": "object"
+      },
+      "PrintStoreSearchQueryDto": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "countryCode": {
+            "default": "US",
+            "maxLength": 2,
+            "minLength": 2,
+            "type": "string"
+          },
+          "lat": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lng": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "postcode": {
+            "maxLength": 20,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PrintStoreSearchResponseDto": {
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "sandbox": {
+            "type": "boolean"
+          },
+          "stores": {
+            "items": {
+              "$ref": "#/components/schemas/PrintPickupStoreDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "providerId",
+          "sandbox",
+          "stores"
         ],
         "type": "object"
       },

@@ -10,7 +10,8 @@
   import PrintsChoice from '$lib/components/frameleaf/prints/PrintsChoice.svelte';
   import { type PrintCatalogue, type PrintCrop, type PrintQuote } from '$lib/frameleaf/prints/api';
   import { printBasket } from '$lib/frameleaf/prints/basket.svelte';
-  import { lowResolutionText, sizeInches, unprintableText } from '$lib/frameleaf/prints/order';
+  import { formatSizeForRegion } from '$lib/frameleaf/prints/country';
+  import { lowResolutionText, unprintableText } from '$lib/frameleaf/prints/order';
   import { loadPhotosById } from '$lib/frameleaf/prints/pool';
   import { type PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { DEFAULT_CROP, tooSmallToPrint } from '$lib/frameleaf/prints/prints';
@@ -105,6 +106,7 @@
       return;
     }
     selectionQuote.ask({
+      country: catalogue.countryCode,
       items: photos.map((photo) => ({
         assetId: photo.id,
         productId: product.id,
@@ -172,7 +174,7 @@
     if (step !== 'crop' || lines.length === 0) {
       return;
     }
-    linesQuote.ask({ items: lines.map((line) => ({ ...line })) });
+    linesQuote.ask({ country: catalogue.countryCode, items: lines.map((line) => ({ ...line })) });
   });
 
   const at = $derived(Math.min(current, Math.max(0, lines.length - 1)));
@@ -297,11 +299,14 @@
             wrap
             value={sizeId}
             onChange={(value) => (sizeId = value)}
-            options={product.sizes.map((entry) => ({
-              value: entry.id,
-              label: entry.label,
-              detail: `${sizeInches(entry, $t)} · ${money(entry.price)}`,
-            }))}
+            options={product.sizes.map((entry) => {
+              const formatted = formatSizeForRegion(entry, catalogue.unitSystem, $t);
+              return {
+                value: entry.id,
+                label: formatted.primary,
+                detail: `${formatted.secondary} · ${money(entry.price)}`,
+              };
+            })}
           />
           <h3>{product.optionLabel}</h3>
           <PrintsChoice

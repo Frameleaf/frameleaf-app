@@ -17,7 +17,7 @@
   import { getAssetMediaUrl } from '$lib/utils';
   import { AssetMediaSize } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiArrowLeft, mdiContentCopy, mdiRefresh, mdiTruckDeliveryOutline } from '@mdi/js';
+  import { mdiArrowLeft, mdiContentCopy, mdiRefresh, mdiStoreOutline, mdiTruckDeliveryOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   /** One order (mock `OrderDetail`): timeline, tracking, items, totals, Order again, receipt, Report a problem. */
@@ -175,7 +175,24 @@
           <PrintsStatusChip status={order.status} />
         </div>
         <PrintsTimeline {order} />
-        {#if order.tracking}
+        {#if order.pickupStore}
+          <div class="pb-tracking">
+            <Icon icon={mdiStoreOutline} size="20" aria-hidden={true} />
+            <div>
+              <strong>{order.pickupStore.name}</strong>
+              <small>
+                {order.pickupStore.address}, {order.pickupStore.city}, {order.pickupStore.state}
+                {order.pickupStore.postcode}
+              </small>
+              {#if order.pickupCode}
+                <p style="margin: 6px 0 0;">
+                  <span class="pb-pickup-code">{order.pickupCode}</span>
+                </p>
+              {/if}
+              <small>{$t('frameleaf_prints_pickup_ready_note')}</small>
+            </div>
+          </div>
+        {:else if order.tracking}
           <div class="pb-tracking">
             <Icon icon={mdiTruckDeliveryOutline} size="20" aria-hidden={true} />
             <div>
@@ -232,12 +249,30 @@
       <div class="pb-card">
         <h2>{$t('frameleaf_prints_details')}</h2>
         <dl class="pb-facts is-stack">
-          <div>
-            <dt>{$t('frameleaf_prints_deliver_to')}</dt>
-            <dd>
-              {#each addressLines(order.address) as line, index (index)}<span>{line}</span>{/each}
-            </dd>
-          </div>
+          {#if order.pickupStore}
+            <div>
+              <dt>{$t('frameleaf_prints_pickup_store_label')}</dt>
+              <dd>
+                <span>{order.pickupStore.name}</span>
+                <span>{order.pickupStore.address}</span>
+                <span>{order.pickupStore.city}, {order.pickupStore.state} {order.pickupStore.postcode}</span>
+                {#if order.pickupStore.hours}<span>{order.pickupStore.hours}</span>{/if}
+              </dd>
+            </div>
+            {#if order.pickupCode}
+              <div>
+                <dt>{$t('frameleaf_prints_pickup_code_label')}</dt>
+                <dd><span class="pb-pickup-code">{order.pickupCode}</span></dd>
+              </div>
+            {/if}
+          {:else}
+            <div>
+              <dt>{$t('frameleaf_prints_deliver_to')}</dt>
+              <dd>
+                {#each addressLines(order.address) as line, index (index)}<span>{line}</span>{/each}
+              </dd>
+            </div>
+          {/if}
         </dl>
         <dl class="pb-sums">
           <div>
@@ -246,14 +281,22 @@
           </div>
           <div>
             <dt>{$t('frameleaf_prints_delivery_named', { values: { speed: speedName } })}</dt>
-            <dd>{money(order.totals.shipping)}</dd>
+            <dd>
+              {order.totals.shipping === 0 && order.fulfillmentMode === 'pickup'
+                ? $t('frameleaf_prints_free_pickup')
+                : money(order.totals.shipping)}
+            </dd>
           </div>
           <div>
             <dt>{$t('frameleaf_prints_tax')}</dt>
             <dd>{money(order.totals.tax)}</dd>
           </div>
           <div class="is-total">
-            <dt>{$t('frameleaf_prints_paid')}</dt>
+            <dt>
+              {order.checkoutMode === 'pay_in_store'
+                ? $t('frameleaf_prints_due_at_pickup')
+                : $t('frameleaf_prints_paid')}
+            </dt>
             <dd>{money(order.totals.total)}</dd>
           </div>
         </dl>
