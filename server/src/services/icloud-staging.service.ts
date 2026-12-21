@@ -16,6 +16,7 @@ import {
 } from 'src/repositories/icloud-transport.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { getDiskUsageBigInt } from 'src/utils/disk-usage.js';
+import { appleFingerprintHash, isAppleFingerprint } from 'src/utils/icloud-identity.js';
 import { isWithinDirectory } from 'src/utils/icloud-sync.js';
 
 /**
@@ -82,6 +83,39 @@ const isPartialFileName = (name: string) =>
 
 const resumablePartialName = (resource: Pick<ICloudResource, 'fingerprint' | 'expectedSize'>) =>
   `resume-${createHash('sha256').update(`${resource.fingerprint}\0${resource.expectedSize}`).digest('hex').slice(0, 32)}.partial`;
+
+const expectedAppleChecksumOf = (resource: ICloudResource): string | undefined => {
+  const checksum = (resource.source?.resource as Record<string, unknown> | undefined)?.fileChecksum;
+  return typeof checksum === 'string' && isAppleFingerprint(checksum) ? checksum : undefined;
+};
+
+/**
+ * Authenticates every byte of a resumed staging file against CloudKit's `fileChecksum` before publication,
+ * ensuring a retained local prefix cannot be altered between retry attempts.
+ */
+const verifyAppleChecksum = async (path: string, expectedChecksum: string, expectedSize: number): Promise<boolean> => {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size !== expectedSize) {
+      return false;
+    }
+    const hash = appleFingerprintHash();
+    let total = 0;
+    const stream = handle.createReadStream({ autoClose: false });
+    for await (const chunk of stream) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buffer.length;
+      if (total > expectedSize) {
+        return false;
+      }
+      hash.update(buffer);
+    }
+    return total === expectedSize && hash.digest() === expectedChecksum;
+  } finally {
+    await handle.close();
+  }
+};
 
 /**
  * The server only needs to be able to write in a staging folder (owner decision, FL-1888). Its mode and owner are
@@ -218,10 +252,11 @@ export class ICloudStagingService {
     ) {
       return target;
     }
-    const partialName = resource.auditRequestId ? `${resource.leaseToken}.partial` : resumablePartialName(resource);
+    const expectedAppleChecksum = resource.auditRequestId ? undefined : expectedAppleChecksumOf(resource);
+    const partialName = expectedAppleChecksum ? resumablePartialName(resource) : `${resource.leaseToken}.partial`;
     const temporary = join(directory, partialName);
     let resumedBytes = 0;
-    if (!resource.auditRequestId) {
+    if (expectedAppleChecksum) {
       const existing = await lstat(temporary).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
           return;
@@ -309,6 +344,8 @@ export class ICloudStagingService {
     let received = resumedBytes;
     let staged = false;
     let keepPartial = false;
+    let leaseOwned = true;
+    let unlinkAllowed = !expectedAppleChecksum;
     let segmented = resource.expectedSize > this.segmentBytes;
     let stalledRetries = 0;
     try {
@@ -414,11 +451,22 @@ export class ICloudStagingService {
         throw new Error('source_size_mismatch');
       }
       await file.sync();
-      if ((auditCheck && !(await auditCheck())) || !(await this.repository.progress(resource, { status: 'staging' }))) {
+      if (resumedBytes > 0 && expectedAppleChecksum) {
+        const authentic = await verifyAppleChecksum(temporary, expectedAppleChecksum, resource.expectedSize);
+        if (!authentic) {
+          throw new Error('source_identity_changed');
+        }
+      }
+      if (auditCheck && !(await auditCheck())) {
+        throw new Error('lease_changed');
+      }
+      if (!(await this.repository.progress(resource, { status: 'staging' }))) {
+        leaseOwned = false;
         throw new Error('lease_changed');
       }
       await link(temporary, target);
       staged = true;
+      unlinkAllowed = true;
       const dir = await open(directory, 'r');
       try {
         await dir.sync();
@@ -427,9 +475,13 @@ export class ICloudStagingService {
       }
       return target;
     } catch (error) {
+      if (controller.signal.aborted) {
+        leaseOwned = false;
+      }
       keepPartial =
         !staged &&
-        !resource.auditRequestId &&
+        leaseOwned &&
+        Boolean(expectedAppleChecksum) &&
         received > 0 &&
         received < resource.expectedSize &&
         isPreservablePartialError(error);
@@ -437,7 +489,12 @@ export class ICloudStagingService {
         await file.sync().catch(() => {});
       } else if (!staged) {
         // Nothing is staged, so the item gives its share of the staging budget back while it waits to be retried.
-        await this.repository.progress(resource, { stagingPath: null }).catch(() => {});
+        // Only unlink a shared resumable partial when our database lease still owns this resource.
+        const released =
+          leaseOwned && (await this.repository.progress(resource, { stagingPath: null }).catch(() => false)) === true;
+        if (released) {
+          unlinkAllowed = true;
+        }
       }
       throw error;
     } finally {
@@ -445,10 +502,61 @@ export class ICloudStagingService {
       controller.abort();
       await checking;
       await file.close();
-      if (staged || !keepPartial) {
+      if (staged || (!keepPartial && unlinkAllowed)) {
         await unlink(temporary).catch(() => {});
       }
     }
+  }
+
+  /**
+   * Removes unfinished partial files for an excluded/abandoned resource only when no `complete` file exists,
+   * leaving verified recovery copies untouched. Returns true when no staged file remains on disk.
+   */
+  async cleanupPartial(resource: ICloudResource): Promise<boolean> {
+    const root = await this.root();
+    const expected = join(root, resource.id, 'complete');
+    if (resource.stagingPath !== expected || resource.auditRequestId) {
+      return false;
+    }
+    const folder = await realpath(join(root, resource.id)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+    });
+    if (folder === undefined) {
+      return true;
+    }
+    if (folder !== join(root, resource.id)) {
+      throw new Error('staging_symlink');
+    }
+    const hasComplete = await lstat(expected)
+      .then(() => true)
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') {
+          return false;
+        }
+        throw error;
+      });
+    if (hasComplete) {
+      return false;
+    }
+    const leftover = await readdir(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        return [] as string[];
+      }
+      throw error;
+    });
+    for (const name of leftover) {
+      if (isPartialFileName(name)) {
+        await unlink(join(folder, name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') {
+            throw error;
+          }
+        });
+      }
+    }
+    await rmdir(folder).catch(() => {});
+    return true;
   }
 
   async cleanup(resource: ICloudResource): Promise<void> {

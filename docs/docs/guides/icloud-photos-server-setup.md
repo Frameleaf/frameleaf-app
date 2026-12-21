@@ -18,7 +18,7 @@ Two further options, `FRAMELEAF_ICLOUD_IDENTITY_ADOPTION` and `FRAMELEAF_ICLOUD_
 
 ## Capacity and long-video validation
 
-Per-connection controls allow 1–100 concurrent downloads (10 by default). Large files (1 GiB and above) are capped at 2 concurrent downloads per connection and downloaded in resumable 256 MiB segments so multi-gigabyte videos do not time out or lose progress on transient interruptions. A single file larger than a connection's staging budget (up to the server-wide staging cap) runs solo once the connection's staging queue is idle. The worker also applies server-wide limits:
+Per-connection controls allow 1–100 concurrent downloads (10 by default). Large files (1 GiB and above) are capped at 2 concurrent downloads per connection and downloaded in resumable 256 MiB segments so multi-gigabyte videos do not time out or lose progress on transient interruptions. Files 10 GB and larger are not counted against per-connection or server-wide staging byte budgets so unusually large videos can always process while real free disk space (`FRAMELEAF_ICLOUD_FREE_SPACE_BYTES`) and concurrency limits still apply. The worker also applies server-wide limits:
 
 | Environment variable                 | Default                  | Purpose                                                    |
 | ------------------------------------ | ------------------------ | ---------------------------------------------------------- |

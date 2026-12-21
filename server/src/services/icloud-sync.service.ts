@@ -948,6 +948,16 @@ export class ICloudSyncService {
     }
 
     await this.repository.startRun(connection);
+    if (
+      typeof this.repository.listAbandonedPartials === 'function' &&
+      typeof this.repository.releaseAbandonedPartial === 'function' &&
+      typeof this.staging.cleanupPartial === 'function'
+    ) {
+      const abandoned = await this.repository.listAbandonedPartials(connection.id);
+      for (const item of abandoned) {
+        await this.repository.releaseAbandonedPartial(item, () => this.staging.cleanupPartial(item));
+      }
+    }
     // FL-1724: transfers overlap steps, so every way out of the run waits for them first.
     const pool: TransferPool = {
       running: new Map(),

@@ -1227,6 +1227,27 @@ func TestDownloadResumesAcrossManyProgressingBreaks(t *testing.T) {
 	}
 }
 
+func TestDownloadInitialZeroByteBodyGetsFullReopenAllowance(t *testing.T) {
+	const content = "abcdef"
+	b := newBridge([]byte(testToken))
+	opens := 0
+	b.http = downloadTransport(t, content, func(_ int, r *http.Request) *http.Response {
+		opens++
+		if opens == 1+downloadReopenLimit {
+			return rangedResponse(content, r)
+		}
+		resp := response(content)
+		resp.ContentLength = -1
+		resp.Body = &failingBody{Reader: strings.NewReader(content), after: 0}
+		return resp
+	})
+	w := httptest.NewRecorder()
+	b.ServeHTTP(w, downloadRequest(t, ""))
+	if w.Code != 200 || w.Body.String() != content || opens != 1+downloadReopenLimit {
+		t.Fatalf("expected fourth reopen to succeed after initial 0-byte break: %d %q opens=%d", w.Code, w.Body, opens)
+	}
+}
+
 func TestDownloadRefreshesExpiredSignedURLOnReopen(t *testing.T) {
 	const content = "abcdefghij"
 	b := newBridge([]byte(testToken))

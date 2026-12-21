@@ -94,7 +94,7 @@ type request struct {
 	RecordIDs           []string        `json:"recordIds,omitempty"`
 	// FL-1956: with kind libraries, also list the SharedCollection zones (iOS 27 Shared Albums). Opt-in, so a
 	// server from before them never mistakes one for a library.
-	Collections         bool            `json:"collections,omitempty"`
+	Collections bool `json:"collections,omitempty"`
 }
 type cursor struct {
 	Scope  string `json:"s"`
@@ -1333,7 +1333,7 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		body.Close()
 		if n > 0 {
 			stalledReopens = 0
-		} else {
+		} else if totalReopens > 0 {
 			stalledReopens++
 		}
 		// The bytes written so far are correct; the caller sees an aborted stream and resumes with a
