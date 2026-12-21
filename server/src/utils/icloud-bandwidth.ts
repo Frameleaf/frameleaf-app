@@ -30,6 +30,26 @@ export const parseBandwidthLimitBytesPerSec = (raw: string | number | undefined)
   return Math.max(1, Math.floor(value));
 };
 
+/**
+ * Resolves the process-wide iCloud download bandwidth cap from `FRAMELEAF_ICLOUD_MAX_BYTES_PER_SEC`
+ * and/or `FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS` (megabits/sec). When both are set, the stricter cap wins.
+ */
+export const resolveGlobalBandwidthLimitBytesPerSec = (env: NodeJS.ProcessEnv = process.env): number | undefined => {
+  const rawBytes = parseBandwidthLimitBytesPerSec(env.FRAMELEAF_ICLOUD_MAX_BYTES_PER_SEC);
+  const rawMbps =
+    env.FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS !== undefined && env.FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS !== ''
+      ? Number(env.FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS)
+      : undefined;
+  const mbpsBytes =
+    rawMbps !== undefined && Number.isFinite(rawMbps) && rawMbps > 0
+      ? Math.max(1, Math.floor((rawMbps * 1_000_000) / 8))
+      : undefined;
+  if (rawBytes !== undefined && mbpsBytes !== undefined) {
+    return Math.min(rawBytes, mbpsBytes);
+  }
+  return rawBytes ?? mbpsBytes;
+};
+
 const bucketCapacity = (rateBytesPerSec: number): number =>
   Math.max(64 * 1024, Math.min(rateBytesPerSec, 4 * 1024 * 1024));
 
@@ -112,7 +132,7 @@ export class ICloudBandwidthLimiter {
     if (bytes <= 0) {
       return;
     }
-    const envRate = parseBandwidthLimitBytesPerSec(process.env.FRAMELEAF_ICLOUD_MAX_BYTES_PER_SEC);
+    const envRate = resolveGlobalBandwidthLimitBytesPerSec();
     if (envRate !== undefined) {
       if (this.globalBucket) {
         this.globalBucket.setRate(envRate);

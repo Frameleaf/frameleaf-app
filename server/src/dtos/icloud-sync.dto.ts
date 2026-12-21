@@ -35,6 +35,11 @@ export const ICloudConfigSchema = z
       .describe(
         'Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited',
       ),
+    syncOrder: z
+      .enum(['oldest-first', 'newest-first'])
+      .meta({ id: 'ICloudSyncOrder' })
+      .optional()
+      .describe('Order in which queued iCloud items are downloaded; omitted defaults to oldest-first'),
   })
   .strict();
 export type ICloudConfig = z.infer<typeof ICloudConfigSchema>;
@@ -51,6 +56,7 @@ const ConfigFieldsSchema = z
     concurrency: ICloudConfigSchema.shape.concurrency.unwrap(),
     stagingBytes: ICloudConfigSchema.shape.stagingBytes.unwrap(),
     maxBandwidthMbps: ICloudConfigSchema.shape.maxBandwidthMbps,
+    syncOrder: ICloudConfigSchema.shape.syncOrder,
   })
   .strict();
 

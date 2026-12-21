@@ -342,6 +342,7 @@ import type {
   ICloudReviewEffect,
   ICloudReviewGroup,
   ICloudReviewKind,
+  ICloudSyncOrder,
   ICloudTwoFactorMode,
   Id,
   IdenticalFilesChangeKind,
@@ -14993,6 +14994,8 @@ export type ICloudConnectionResponseDto = {
     maxBandwidthMbps?: number | null;
     recoverExternalAsManaged: boolean;
     stagingBytes: number;
+    /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
+    syncOrder?: ICloudSyncOrder;
   };
   counts: {
     [key: string]: number;
@@ -15067,6 +15070,8 @@ export type ICloudConnectionCreateDto = {
     maxBandwidthMbps?: number | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
+    /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
+    syncOrder?: ICloudSyncOrder;
   };
   label: string;
 };
@@ -15089,6 +15094,8 @@ export type ICloudConnectionUpdateDto = {
     maxBandwidthMbps?: number | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
+    /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
+    syncOrder?: ICloudSyncOrder;
   };
   label?: string;
 };

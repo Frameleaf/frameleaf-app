@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -43,6 +44,9 @@ const appleClientID = "d39ba9916b7251055b22c7f910e2ea796ee65e98b2ddecea8f5dde8d9
 const (
 	// Credential actions (login, two-factor, device approval) an account may attempt per window.
 	authAccountLimit = 10
+	// Bounded in-memory cache of signed Apple CDN download URLs so multi-segment transfers of large
+	// videos do not issue hundreds of redundant CloudKit records/lookup calls.
+	urlCacheMaxEntries = 2048
 	// Authentication actions of every kind, across every account, per window: the process-wide ceiling.
 	authGlobalLimit = 300
 	authWindow      = time.Minute
@@ -54,6 +58,8 @@ const (
 	minRetryAfterSeconds = 1
 	maxRetryAfterSeconds = 3600
 )
+
+var urlCacheTTL = 10 * time.Minute
 
 // A download is abandoned when no byte has moved in either direction for this long; there is no
 // wall-clock ceiling, so a large original on a slow link completes as long as it keeps moving.
@@ -173,8 +179,95 @@ type bridgeStats struct {
 	abortedDownloads   atomic.Int64
 	bytesStreamed      atomic.Int64
 	urlRefreshes       atomic.Int64
+	urlCacheHits       atomic.Int64
+	urlCacheMisses     atomic.Int64
 	upstreamReopens    atomic.Int64
 	rateLimits         atomic.Int64
+}
+
+type cachedDownloadURL struct {
+	key       string
+	target    string
+	fp        string
+	size      int64
+	expiresAt time.Time
+}
+
+type downloadURLCache struct {
+	mu      sync.Mutex
+	entries map[string]*list.Element
+	order   *list.List
+	maxSize int
+}
+
+func newDownloadURLCache(maxSize int) *downloadURLCache {
+	return &downloadURLCache{
+		entries: make(map[string]*list.Element, min(maxSize, 256)),
+		order:   list.New(),
+		maxSize: maxSize,
+	}
+}
+
+func (c *downloadURLCache) get(key string, now time.Time) (cachedDownloadURL, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	elem, ok := c.entries[key]
+	if !ok {
+		return cachedDownloadURL{}, false
+	}
+	entry := elem.Value.(cachedDownloadURL)
+	if now.After(entry.expiresAt) {
+		c.order.Remove(elem)
+		delete(c.entries, key)
+		return cachedDownloadURL{}, false
+	}
+	c.order.MoveToFront(elem)
+	return entry, true
+}
+
+func (c *downloadURLCache) put(entry cachedDownloadURL) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.entries[entry.key]; ok {
+		elem.Value = entry
+		c.order.MoveToFront(elem)
+		return
+	}
+	elem := c.order.PushFront(entry)
+	c.entries[entry.key] = elem
+	for len(c.entries) > c.maxSize {
+		oldest := c.order.Back()
+		if oldest == nil {
+			break
+		}
+		evicted := oldest.Value.(cachedDownloadURL)
+		c.order.Remove(oldest)
+		delete(c.entries, evicted.key)
+	}
+}
+
+func (c *downloadURLCache) delete(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.entries[key]; ok {
+		c.order.Remove(elem)
+		delete(c.entries, key)
+	}
+}
+
+func downloadURLCacheKey(appleID string, lib *library, recordID, resourceKey string) string {
+	zoneRaw, _ := json.Marshal(lib.ZoneID)
+	h := sha256.New()
+	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(appleID))))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(lib.Area))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(zoneRaw)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(recordID))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(resourceKey))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 type smsPhoneOption struct {
@@ -212,14 +305,23 @@ type bridge struct {
 	authTransport http.RoundTripper
 	mu            sync.Mutex
 	// Credential attempts per account key (a hash of the Apple ID), and every auth action process-wide.
-	attempts map[string][]time.Time
-	global   []time.Time
-	now      func() time.Time
-	stats    bridgeStats
+	attempts  map[string][]time.Time
+	global    []time.Time
+	now       func() time.Time
+	startedAt time.Time
+	stats     bridgeStats
+	urlCache  *downloadURLCache
 }
 
 func newBridge(token []byte) *bridge {
-	return &bridge{token: sha256.Sum256(token), http: safeClient(), attempts: map[string][]time.Time{}, now: time.Now}
+	return &bridge{
+		token:     sha256.Sum256(token),
+		http:      safeClient(),
+		attempts:  map[string][]time.Time{},
+		now:       time.Now,
+		startedAt: time.Now(),
+		urlCache:  newDownloadURLCache(urlCacheMaxEntries),
+	}
 }
 func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -243,6 +345,12 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/v1/stats" && r.Method == http.MethodGet {
+		uptime := int64(0)
+		if !b.startedAt.IsZero() {
+			if elapsed := b.now().Sub(b.startedAt); elapsed > 0 {
+				uptime = int64(elapsed / time.Second)
+			}
+		}
 		writeJSON(w, map[string]any{
 			"version": 1,
 			"stats": map[string]int64{
@@ -251,8 +359,11 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"abortedDownloads":   b.stats.abortedDownloads.Load(),
 				"bytesStreamed":      b.stats.bytesStreamed.Load(),
 				"urlRefreshes":       b.stats.urlRefreshes.Load(),
+				"urlCacheHits":       b.stats.urlCacheHits.Load(),
+				"urlCacheMisses":     b.stats.urlCacheMisses.Load(),
 				"upstreamReopens":    b.stats.upstreamReopens.Load(),
 				"rateLimits":         b.stats.rateLimits.Load(),
+				"uptimeSeconds":      uptime,
 			},
 		})
 		return
@@ -1413,6 +1524,39 @@ func shouldRefreshDownloadURL(err error) bool {
 	}
 }
 
+// lookupResourceCached serves a short-TTL cached signed CDN download URL when available and matching
+// the expected fingerprint, avoiding hundreds of redundant CloudKit records/lookup calls across parallel
+// or ranged segments of large videos.
+func (b *bridge) lookupResourceCached(ctx context.Context, e *envelope, q *request, touch func()) (target, fp string, size int64, cacheKey string, fromCache bool, err error) {
+	if b.urlCache != nil && urlCacheTTL > 0 {
+		cacheKey = downloadURLCacheKey(e.AppleID, q.Library, q.RecordID, q.ResourceKey)
+		if entry, ok := b.urlCache.get(cacheKey, b.now()); ok {
+			if q.ExpectedFingerprint != "" && q.ExpectedFingerprint != entry.fp {
+				// Evict stale entry and fall through to a live CloudKit lookup rather than failing from cache.
+				b.urlCache.delete(cacheKey)
+			} else {
+				b.stats.urlCacheHits.Add(1)
+				return entry.target, entry.fp, entry.size, cacheKey, true, nil
+			}
+		}
+		b.stats.urlCacheMisses.Add(1)
+	}
+	target, fp, size, err = b.lookupResource(ctx, e, q, touch)
+	if err != nil {
+		return "", "", 0, cacheKey, false, err
+	}
+	if b.urlCache != nil && urlCacheTTL > 0 && cacheKey != "" {
+		b.urlCache.put(cachedDownloadURL{
+			key:       cacheKey,
+			target:    target,
+			fp:        fp,
+			size:      size,
+			expiresAt: b.now().Add(urlCacheTTL),
+		})
+	}
+	return target, fp, size, cacheKey, false, nil
+}
+
 func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) error {
 	if !validLibrary(q.Library) || q.RecordID == "" || len(q.RecordID) > 512 {
 		return bad()
@@ -1436,7 +1580,7 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 	idle := time.AfterFunc(downloadIdleTimeout, cancel)
 	defer idle.Stop()
 	touch := func() { idle.Reset(downloadIdleTimeout) }
-	target, fp, size, err := b.lookupResource(ctx, e, q, touch)
+	target, fp, size, cacheKey, fromCache, err := b.lookupResourceCached(ctx, e, q, touch)
 	if err != nil {
 		return err
 	}
@@ -1444,18 +1588,54 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 	if err != nil {
 		return err
 	}
-	session, _ := json.Marshal(e)
-	w.Header().Set("X-ICloud-Session", base64.RawURLEncoding.EncodeToString(session))
-	w.Header().Set("X-ICloud-Resource-Fingerprint", fp)
-	w.Header().Set("X-ICloud-Resource-Size", strconv.FormatInt(size, 10))
-	w.Header().Set("Accept-Ranges", "bytes")
 	if size == 0 {
+		session, _ := json.Marshal(e)
+		w.Header().Set("X-ICloud-Session", base64.RawURLEncoding.EncodeToString(session))
+		w.Header().Set("X-ICloud-Resource-Fingerprint", fp)
+		w.Header().Set("X-ICloud-Resource-Size", "0")
+		w.Header().Set("Accept-Ranges", "bytes")
 		w.Header().Set("Content-Length", "0")
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}
 	body, typ, honoredRange, err := b.openResource(ctx, target, start, end, size, touch)
+	if err != nil && fromCache && shouldRefreshDownloadURL(err) && ctx.Err() == nil {
+		if b.urlCache != nil && cacheKey != "" {
+			b.urlCache.delete(cacheKey)
+		}
+		b.stats.urlRefreshes.Add(1)
+		freshTarget, freshFP, freshSize, lookupErr := b.lookupResource(ctx, e, q, touch)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if b.urlCache != nil && urlCacheTTL > 0 && cacheKey != "" {
+			b.urlCache.put(cachedDownloadURL{
+				key:       cacheKey,
+				target:    freshTarget,
+				fp:        freshFP,
+				size:      freshSize,
+				expiresAt: b.now().Add(urlCacheTTL),
+			})
+		}
+		target, fp, size = freshTarget, freshFP, freshSize
+		start, end, partial, err = parseRange(r.Header.Get("Range"), size)
+		if err != nil {
+			return err
+		}
+		if size == 0 {
+			session, _ := json.Marshal(e)
+			w.Header().Set("X-ICloud-Session", base64.RawURLEncoding.EncodeToString(session))
+			w.Header().Set("X-ICloud-Resource-Fingerprint", fp)
+			w.Header().Set("X-ICloud-Resource-Size", "0")
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Length", "0")
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			return nil
+		}
+		body, typ, honoredRange, err = b.openResource(ctx, target, start, end, size, touch)
+	}
 	// Nothing has been sent yet, so a first open that failed for a passing reason is simply tried once more.
 	var opened fault
 	if errors.As(err, &opened) && opened.code == "upstream_error" && ctx.Err() == nil {
@@ -1469,6 +1649,11 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		return err
 	}
 	defer func() { body.Close() }()
+	session, _ := json.Marshal(e)
+	w.Header().Set("X-ICloud-Session", base64.RawURLEncoding.EncodeToString(session))
+	w.Header().Set("X-ICloud-Resource-Fingerprint", fp)
+	w.Header().Set("X-ICloud-Resource-Size", strconv.FormatInt(size, 10))
+	w.Header().Set("Accept-Ranges", "bytes")
 	if honoredRange {
 		w.Header().Set("X-ICloud-Upstream-Ranges", "bytes")
 	} else if partial {
@@ -1524,6 +1709,9 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		// never run on a nil interface, which would turn the abort into a logged runtime panic.
 		reopened, _, _, openErr := b.openResource(ctx, target, offset, end, size, touch)
 		if openErr != nil && shouldRefreshDownloadURL(openErr) && ctx.Err() == nil {
+			if b.urlCache != nil && cacheKey != "" {
+				b.urlCache.delete(cacheKey)
+			}
 			b.stats.urlRefreshes.Add(1)
 			freshTarget, freshFP, freshSize, lookupErr := b.lookupResource(ctx, e, q, touch)
 			if lookupErr != nil {
@@ -1535,6 +1723,15 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 				b.stats.abortedDownloads.Add(1)
 				diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_resource_changed"})
 				panic(http.ErrAbortHandler)
+			}
+			if b.urlCache != nil && urlCacheTTL > 0 && cacheKey != "" {
+				b.urlCache.put(cachedDownloadURL{
+					key:       cacheKey,
+					target:    freshTarget,
+					fp:        freshFP,
+					size:      freshSize,
+					expiresAt: b.now().Add(urlCacheTTL),
+				})
 			}
 			target = freshTarget
 			reopened, _, _, openErr = b.openResource(ctx, target, offset, end, size, touch)

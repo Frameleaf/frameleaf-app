@@ -7,7 +7,13 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { ICloudConfigSchema } from 'src/dtos/icloud-sync.dto.js';
 import { ICloudConnection, ICloudResource } from 'src/repositories/icloud-sync.repository.js';
 import { ICloudTransportError } from 'src/repositories/icloud-transport.repository.js';
-import { ICloudStagingService } from 'src/services/icloud-staging.service.js';
+import {
+  ICloudStagingService,
+  contiguousBytePrefix,
+  coveredByteCount,
+  mergeByteRanges,
+  missingByteSegments,
+} from 'src/services/icloud-staging.service.js';
 import * as diskUsage from 'src/utils/disk-usage.js';
 import { appleFingerprintHash } from 'src/utils/icloud-identity.js';
 import { noteServerStrain } from 'src/utils/server-strain.js';
@@ -595,10 +601,53 @@ describe(ICloudStagingService.name, () => {
     });
 
     await expect(sut.download(connection, failing)).rejects.toMatchObject({ code: 'rate_limited' });
-    const [partialFile] = await readdir(join(root, failing.id));
-    expect(partialFile).toMatch(/^resume-[\da-f]{32}\.partial$/);
-    // Truncated strictly to contiguous verified prefix [0..4), discarding out-of-order bytes at [8..12).
-    expect(await readFile(join(root, failing.id, partialFile))).toEqual(content.subarray(0, 4));
+    const filesAfterFailure = (await readdir(join(root, failing.id))).sort();
+    expect(filesAfterFailure).toEqual([
+      expect.stringMatching(/^resume-[\da-f]{32}\.partial$/),
+      expect.stringMatching(/^resume-[\da-f]{32}\.partial\.ranges\.json$/),
+    ]);
+
+    // Retrying with the sparse sidecar downloads ONLY the missing gap [4..7] and verifies the full Apple checksum.
+    const retryRanges: Array<{ start: number; end?: number }> = [];
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      if (input.range) {
+        retryRanges.push(input.range);
+      }
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: failing.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      });
+    });
+
+    const completedPath = await sut.download(connection, failing);
+    expect(retryRanges).toEqual([{ start: 4, end: 7 }]);
+    expect(await readFile(completedPath)).toEqual(content);
+    expect(await readdir(join(root, failing.id))).toEqual(['complete']);
+  });
+
+  it('merges byte ranges and computes missing segments accurately', () => {
+    const merged = mergeByteRanges([
+      [8, 12],
+      [0, 4],
+      [4, 6],
+      [10, 14],
+    ]);
+    expect(merged).toEqual([
+      [0, 6],
+      [8, 14],
+    ]);
+    expect(coveredByteCount(merged)).toBe(12);
+    expect(contiguousBytePrefix(merged)).toBe(6);
+    expect(missingByteSegments(merged, 20, 4)).toEqual([
+      { start: 6, end: 7 },
+      { start: 14, end: 17 },
+      { start: 18, end: 19 },
+    ]);
   });
 
   it('stays sequential instead of opening parallel segments while the server is strained', async () => {

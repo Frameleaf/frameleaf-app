@@ -1156,11 +1156,15 @@ export class ICloudSyncRepository {
           ORDER BY "nextAttemptAt",id FOR UPDATE SKIP LOCKED LIMIT ${limitCount}`
             .execute(db)
             .then(({ rows }) => rows);
+        const regularOrder =
+          connection.config.syncOrder === 'newest-first'
+            ? sql`ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,source->>'fileCreatedAt' DESC NULLS LAST,"createdAt" DESC,id`
+            : sql`ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,"createdAt",id`;
         const regular =
           await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
           WHERE ${claimable} AND status IN ('pending','retry','staging','validated','promoted')
           AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=now())${sizeFilter}
-          ORDER BY "connectionId",CASE WHEN status='committed' THEN 0 ELSE 1 END,"createdAt",id FOR UPDATE SKIP LOCKED LIMIT ${limitCount}`
+          ${regularOrder} FOR UPDATE SKIP LOCKED LIMIT ${limitCount}`
             .execute(db)
             .then(({ rows }) => rows);
         return [...asked, ...regular];

@@ -3475,6 +3475,11 @@ export enum ICloudClaimState {
   Invalid = "invalid",
 }
 
+export enum ICloudSyncOrder {
+  OldestFirst = "oldest-first",
+  NewestFirst = "newest-first",
+}
+
 export enum ICloudTwoFactorMode {
   Sms = "sms",
   Voice = "voice",
