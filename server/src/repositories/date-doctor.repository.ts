@@ -91,6 +91,25 @@ const asJson = (rows: unknown[]) => JSON.stringify(rows);
 const TAKEN_MONTH = sql<Date>`(date_trunc('MONTH', asset."localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`;
 
 /** FL-912: the Date & Time Doctor's reads and its findings. */
+/**
+ * The photo's `lock` (`asset_exif` and `asset` in scope) is set by hand. Not a lock an undone Doctor fix holds only until
+ * its sidecar is rewritten (`releaseDateLock`): from the moment the undo commits, the photo is as it was before the fix,
+ * and a scan run before the sidecar job would otherwise pass over it as dated by hand. Such a lock is one the photo
+ * did not have before the fix, on a photo still holding exactly the values the undo put back.
+ */
+const lockedByHand = (lock: DateLock) => sql<boolean>`(
+  coalesce(${sql.lit(lock)} = any(asset_exif."lockedProperties"), false)
+  and not exists (
+    select 1 from date_fix_item undone_item
+    join date_fix_batch undone_batch on undone_batch.id = undone_item."batchId"
+    where undone_item."assetId" = asset.id and undone_batch."undoneAt" is not null
+      and not (${sql.lit(lock)} = any(undone_item."previousLocks"))
+      and undone_item."previousTakenAt" = asset."fileCreatedAt"
+      and undone_item."previousLocalDateTime" = asset."localDateTime"
+      and undone_item."previousZone" is not distinct from asset_exif."timeZone"
+  )
+)`;
+
 @Injectable()
 export class DateDoctorRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {
@@ -146,8 +165,8 @@ export class DateDoctorRepository {
           'asset_exif.model',
           'asset_exif.offsetTimeOriginal',
           'asset_exif.offsetTime',
-          sql<boolean>`coalesce('dateTimeOriginal' = any(asset_exif."lockedProperties"), false)`.as('dateLocked'),
-          sql<boolean>`coalesce('timeZone' = any(asset_exif."lockedProperties"), false)`.as('zoneLocked'),
+          lockedByHand('dateTimeOriginal').as('dateLocked'),
+          lockedByHand('timeZone').as('zoneLocked'),
           hasDateToCheck('asset').as('toCheck'),
         ])
         .where('asset.ownerId', '=', ownerId)

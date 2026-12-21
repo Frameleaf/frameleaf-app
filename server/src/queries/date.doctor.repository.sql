@@ -34,13 +34,47 @@ select
   "asset_exif"."model",
   "asset_exif"."offsetTimeOriginal",
   "asset_exif"."offsetTime",
-  coalesce(
-    'dateTimeOriginal' = any (asset_exif."lockedProperties"),
-    false
+  (
+    coalesce(
+      'dateTimeOriginal' = any (asset_exif."lockedProperties"),
+      false
+    )
+    and not exists (
+      select
+        1
+      from
+        date_fix_item undone_item
+        join date_fix_batch undone_batch on undone_batch.id = undone_item."batchId"
+      where
+        undone_item."assetId" = asset.id
+        and undone_batch."undoneAt" is not null
+        and not (
+          'dateTimeOriginal' = any (undone_item."previousLocks")
+        )
+        and undone_item."previousTakenAt" = asset."fileCreatedAt"
+        and undone_item."previousLocalDateTime" = asset."localDateTime"
+        and undone_item."previousZone" is not distinct from asset_exif."timeZone"
+    )
   ) as "dateLocked",
-  coalesce(
-    'timeZone' = any (asset_exif."lockedProperties"),
-    false
+  (
+    coalesce(
+      'timeZone' = any (asset_exif."lockedProperties"),
+      false
+    )
+    and not exists (
+      select
+        1
+      from
+        date_fix_item undone_item
+        join date_fix_batch undone_batch on undone_batch.id = undone_item."batchId"
+      where
+        undone_item."assetId" = asset.id
+        and undone_batch."undoneAt" is not null
+        and not ('timeZone' = any (undone_item."previousLocks"))
+        and undone_item."previousTakenAt" = asset."fileCreatedAt"
+        and undone_item."previousLocalDateTime" = asset."localDateTime"
+        and undone_item."previousZone" is not distinct from asset_exif."timeZone"
+    )
   ) as "zoneLocked",
   (
     (

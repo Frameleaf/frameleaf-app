@@ -46,7 +46,7 @@ import {
 import { WebsocketSupport } from '$lib/managers/timeline-manager/internal/websocket-support.svelte';
 import { userPreferencesManager } from '$lib/managers/user-preferences-manager.svelte';
 import { CancellableTask } from '$lib/utils/cancellable-task';
-import { readDatesToCheckIds } from '$lib/utils/dates-to-check';
+import { futureDatesToCheck, readDatesToCheckIds } from '$lib/utils/dates-to-check';
 import { handleError } from '$lib/utils/handle-error';
 import {
   getOrderingDate,
@@ -991,7 +991,10 @@ export class TimelineManager extends VirtualScrollManager {
       }
     }
 
-    this.datesToCheck = toCheck && toCheckPages.length > 0 ? { count: toCheck.count, years: toCheck.years } : undefined;
+    this.datesToCheck =
+      toCheck && toCheckPages.length > 0
+        ? { count: toCheck.count, years: toCheck.years, future: futureDatesToCheck(toCheckPages) }
+        : undefined;
     this.#commitRefreshedMonths(builtMonths, previousMonths, previousStartsGroup, refreshing, restoreViewportAnchor);
   }
 

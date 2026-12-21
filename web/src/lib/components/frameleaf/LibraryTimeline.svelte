@@ -58,6 +58,7 @@
   import { mdiArrowUp, mdiCalendarAlert } from '@mdi/js';
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import { datesToCheckReason } from '$lib/utils/dates-to-check';
   import { locale, t, type Translations } from 'svelte-i18n';
 
   type Props = {
@@ -1787,7 +1788,7 @@
               <LibraryGroupHeader
                 id={groupHeadingId(group)}
                 title={group.title}
-                flag={group.toCheck ? $t('frameleaf_library_dates_to_check_reason') : ''}
+                flag={group.toCheck ? datesToCheckReason(timelineManager.datesToCheck, $t, $locale ?? undefined) : ''}
                 count={group.months.reduce((total, groupMonth) => total + groupMonth.assetsCount, 0)}
                 state={displayGroupState(group)}
                 {selecting}

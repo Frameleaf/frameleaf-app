@@ -20,6 +20,7 @@
   import type { ViewerAsset } from '$lib/managers/timeline-manager/viewer-asset.svelte';
   import { fromTimelinePlainDate } from '$lib/utils/timeline-util';
   import type { Snippet } from 'svelte';
+  import { datesToCheckReason } from '$lib/utils/dates-to-check';
   import { locale, t } from 'svelte-i18n';
 
   type Props = {
@@ -170,7 +171,9 @@
       id={headingId}
       title={dayTitle}
       {places}
-      flag={toCheck ? $t('frameleaf_library_dates_to_check_reason') : ''}
+      flag={toCheck
+        ? datesToCheckReason(timelineDay.timelineMonth.timelineManager.datesToCheck, $t, $locale ?? undefined)
+        : ''}
       stacked={timelineDay.timelineMonth.timelineManager.placeLineHeight > 0}
       count={groupCount ?? dayIds.length}
       {state}
