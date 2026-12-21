@@ -81,11 +81,10 @@ export const filterEntityIds = (filter: SearchFilter | undefined): FilterEntityI
  * name) and is shown as it is. The words match the filter panel's, so a chip never shows an API enum.
  */
 export const legacyTermValueKey = (key: string, value: unknown): Translations | undefined => {
-  if (key === 'type' && typeof value === 'string') {
-    return MEDIA_TYPE_LABEL_KEYS[value];
-  }
-  if (key === 'visibility' && typeof value === 'string') {
-    return VISIBILITY_LABEL_KEYS[value];
+  const labels = key === 'type' ? MEDIA_TYPE_LABEL_KEYS : key === 'visibility' ? VISIBILITY_LABEL_KEYS : undefined;
+  if (labels) {
+    // own keys only: a URL value such as "constructor" must not reach Object.prototype
+    return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined;
   }
   return value === false ? 'no' : undefined;
 };

@@ -170,7 +170,10 @@ const valueLabel = ($t: MessageFormatter, field: string, value: unknown, options
       if (value === AssetVisibility.Timeline) {
         return $t('frameleaf_search_in_timeline');
       }
-      const visibilityKey = typeof value === 'string' ? VISIBILITY_LABEL_KEYS[value] : undefined;
+      const visibilityKey =
+        typeof value === 'string' && Object.hasOwn(VISIBILITY_LABEL_KEYS, value)
+          ? VISIBILITY_LABEL_KEYS[value]
+          : undefined;
       if (visibilityKey) {
         return $t(visibilityKey);
       }

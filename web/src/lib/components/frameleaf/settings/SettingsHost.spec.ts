@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { addMessages } from 'svelte-i18n';
 import { SvelteURL } from 'svelte/reactivity';
+import { PAGE_MAIN_KEY } from '$lib/components/layouts/user-shell.svelte';
 import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
 import { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
 import en from '../../../../../../i18n/en.json';
@@ -195,6 +196,17 @@ describe('the Command Center (FL-71)', () => {
     }
     expect(names.indexOf('Import')).toBe(names.indexOf('Storage & originals') + 1);
     expect(screen.getByRole('button', { name: 'Storage & originals' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('is the main landmark standalone, and inside the library layout leaves that to the layout (FL-2258)', () => {
+    open('/user-settings?area=storage');
+    const standalone = render(SettingsHost, { sections });
+    expect(standalone.container.querySelectorAll('main.cc-main')).toHaveLength(1);
+    standalone.unmount();
+
+    const inLayout = render(SettingsHost, { props: { sections }, context: new Map([[PAGE_MAIN_KEY, true]]) });
+    expect(inLayout.container.querySelector('main')).toBeNull();
+    expect(inLayout.container.querySelector('.cc-main')).not.toBeNull();
   });
 
   it('gives every area a plain icon, as in the main rail (UI review 2026-10-30 P3)', () => {

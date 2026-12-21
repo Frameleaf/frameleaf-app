@@ -1,8 +1,10 @@
 import { fireEvent, render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { get } from 'svelte/store';
 import { sidebarCollapsed, sidebarWidth } from '$lib/stores/preferences.store';
 import { sidebarStore } from '$lib/stores/sidebar.svelte';
 import UserPageLayout from './UserPageLayout.svelte';
+import { insidePageMain } from './user-shell.svelte';
 
 vi.mock('$lib/components/shared-components/side-bar/UserSidebar.svelte', async () => ({
   default: (await import('@test-data/components/MockText.svelte')).default,
@@ -52,8 +54,6 @@ describe('one main landmark per page (FL-2258)', () => {
     import: 'default',
     eager: true,
   }) as Record<string, string>;
-  // The settings host is the page's main only when it is drawn outside the library shell.
-  const ownsMainOutsideShell = new Set(['/src/lib/components/frameleaf/settings/SettingsHost.svelte']);
   const layout = '/src/lib/components/layouts/UserPageLayout.svelte';
 
   const nestedMains = Object.entries(routes)
@@ -61,11 +61,24 @@ describe('one main landmark per page (FL-2258)', () => {
     .flatMap(([route, source]) => {
       const imported = [...source.matchAll(/from '\$lib\/components\/([^']+\.svelte)'/g)]
         .map(([, path]) => `/src/lib/components/${path}`)
-        .filter((path) => path !== layout && !ownsMainOutsideShell.has(path));
+        .filter((path) => path !== layout);
       return [[route, source], ...imported.map((path) => [path, components[path] ?? ''])]
         .filter(([, text]) => /<main[\s>]/.test(text))
         .map(([file]) => `${route} -> ${file}`);
     });
+
+  it('tells the content inside it that the page already has its main', () => {
+    let inside: boolean | undefined;
+    render(UserPageLayout, {
+      hideNavbar: true,
+      children: createRawSnippet(() => {
+        inside = insidePageMain();
+        return { render: () => '<p>content</p>' };
+      }),
+    });
+    expect(inside).toBe(true);
+    expect(document.querySelectorAll('main')).toHaveLength(1);
+  });
 
   it('draws no second <main> inside the layout', () => {
     expect(routes).not.toEqual({});

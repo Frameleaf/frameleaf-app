@@ -223,7 +223,7 @@ export const describeFilterField = (query: DiscoveryQuery, field: string): Filte
 const describeValue = (field: string, condition: Record<string, unknown>): FilterText | undefined => {
   const value = condition.eq ?? condition.ne;
   const labels = field === 'type' ? MEDIA_TYPE_LABEL_KEYS : field === 'visibility' ? VISIBILITY_LABEL_KEYS : undefined;
-  const key = labels && typeof value === 'string' ? labels[value] : undefined;
+  const key = labels && typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined;
   if (key) {
     return { key };
   }

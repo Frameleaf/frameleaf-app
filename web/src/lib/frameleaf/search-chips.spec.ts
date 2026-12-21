@@ -76,5 +76,7 @@ describe('legacyTermValueKey (FL-2254)', () => {
     expect(legacyTermValueKey('city', 'Banff')).toBeUndefined();
     expect(legacyTermValueKey('originalFileName', 'IMG_0001')).toBeUndefined();
     expect(legacyTermValueKey('type', 'OTHER')).toBeUndefined();
+    expect(legacyTermValueKey('type', 'constructor')).toBeUndefined();
+    expect(legacyTermValueKey('visibility', '__proto__')).toBeUndefined();
   });
 });

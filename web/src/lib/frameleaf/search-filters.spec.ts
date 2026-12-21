@@ -239,6 +239,7 @@ describe('describeFilterChips', () => {
     expect(reads({ type: { eq: 'VIDEO' } })).toEqual(['Media type: Video']);
     expect(reads({ visibility: { eq: 'hidden' } })).toEqual(['Visibility: Hidden']);
     expect(reads({ visibility: { eq: 'locked' } })).toEqual(['Visibility: Locked']);
+    expect(reads({ visibility: { eq: 'constructor' } })).toEqual(['Visibility: constructor']);
   });
 
   it('writes out empty conditions in words, never as null (FL-2119)', () => {

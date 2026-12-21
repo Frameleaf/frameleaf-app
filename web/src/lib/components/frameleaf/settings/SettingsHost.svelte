@@ -61,6 +61,7 @@
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Lazy from '$lib/components/frameleaf/settings/Lazy.svelte';
+  import { insidePageMain } from '$lib/components/layouts/user-shell.svelte';
   import SettingsChangeHistory from '$lib/components/frameleaf/settings/SettingsChangeHistory.svelte';
   import SettingsDirectory, { type DirectoryRow } from '$lib/components/frameleaf/settings/SettingsDirectory.svelte';
   import SettingsDraftNotices from '$lib/components/frameleaf/settings/SettingsDraftNotices.svelte';
@@ -791,6 +792,8 @@
   ]);
 
   let main = $state<HTMLElement>();
+  /** Inside the library shell the layout's main landmark holds the settings; standalone, this is the main (FL-2258). */
+  const mainTag = insidePageMain() ? 'div' : 'main';
 
   /** Moves focus to the page's heading, so a keyboard or screen reader hears that the page changed. */
   const focusHeading = async () => {
@@ -1096,7 +1099,7 @@
       </label>
     </div>
 
-    <main class="cc-main" bind:this={main}>
+    <svelte:element this={mainTag} class="cc-main" bind:this={main}>
       {#if searching}
         <header class="cc-page-heading">
           <SettingsOverline>{$t('frameleaf_cc_search_overline')}</SettingsOverline>
@@ -1265,7 +1268,7 @@
       {#if settingsDraft}
         <SettingsSaveBar store={settingsDraft} sections={savedSections} {areaTitles} {disabled} />
       {/if}
-    </main>
+    </svelte:element>
   </div>
 </div>
 
