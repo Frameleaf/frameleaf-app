@@ -233,6 +233,31 @@ describe('AutomationEditor', () => {
     expect(sdkMock.createWorkflow).not.toHaveBeenCalled();
   });
 
+  it('will not save an action whose required field is empty, and says so under it (FL-2242)', async () => {
+    plugins.pluginManager.methods = [
+      ...plugins.pluginManager.methods,
+      {
+        ...method('assetAddTags', 'Add tags'),
+        schema: {
+          type: 'object',
+          required: ['tags'],
+          properties: { tags: { type: 'string', title: 'Tags', array: true, uiHint: { type: 'TagId' } } },
+        },
+      },
+    ];
+    sdkMock.createWorkflow.mockResolvedValue(workflow());
+    setup({ ...emptyDraft(), name: 'Tag uploads' });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
+    await fireEvent.click(screen.getByRole('button', { name: /Add tags/ }));
+    const doThis = screen.getByRole('region', { name: 'Do this' });
+    expect(within(doThis).getByText('Step 1: Tags is required.')).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    await fireEvent.click(save);
+    expect(sdkMock.createWorkflow).not.toHaveBeenCalled();
+  });
+
   it('offers Activity only for a stored automation', () => {
     setup(emptyDraft());
     expect(screen.queryByRole('button', { name: 'Activity' })).toBeNull();

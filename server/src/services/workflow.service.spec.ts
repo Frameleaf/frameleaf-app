@@ -280,6 +280,34 @@ describe(WorkflowService.name, () => {
       ).rejects.toThrow(/URL is required/);
     });
 
+    it.each([
+      ['an empty list', 'assetAddTags', { tags: [] }, /Step 1: Tags is required/],
+      ['blank text', 'notifyMe', { title: '  ' }, /Step 1: Title is required/],
+      ['a missing field', 'assetAddToAlbums', {}, /Step 1: Albums is required/],
+    ])('refuses an action whose required field is %s, even when paused (FL-2242)', async (_, name, config, message) => {
+      const core = PluginManifestDto.schema.parse(
+        JSON.parse(readFileSync(new URL('../../../packages/plugin-core/manifest.json', import.meta.url), 'utf8')),
+      );
+      mocks.plugin.getForValidation.mockResolvedValue(
+        core.methods.map((method) => ({
+          id: newUuid(),
+          pluginName: core.name,
+          name: method.name,
+          types: method.types,
+          schema: method.schema ?? null,
+        })) as never,
+      );
+      const steps = [{ method: `frameleaf-plugin-core#${name}`, config }];
+      await expect(sut.create(auth, { trigger: WorkflowTrigger.AssetCreate, enabled: false, steps })).rejects.toThrow(
+        message,
+      );
+      expect(mocks.workflow.create).not.toHaveBeenCalled();
+
+      mocks.workflow.get.mockResolvedValue(stored() as never);
+      await expect(sut.update(auth, workflowId, { steps })).rejects.toThrow(message);
+      expect(mocks.workflow.update).not.toHaveBeenCalled();
+    });
+
     it('refuses to enable a stored workflow that can no longer run, without changing it', async () => {
       mocks.workflow.get.mockResolvedValue(
         stored({

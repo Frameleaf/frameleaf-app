@@ -235,8 +235,19 @@
     ...(currentAlbum.fromFolder && failedFoldersAlbumId !== currentAlbumId && { albumSections: true }),
   });
 
+  /**
+   * FL-2245: albums deleted while this page shows them. A late `on_album_update` (a smart album's rule
+   * still applying, say) must not read the album again: the server answers 400 for an id that is gone.
+   */
+  const deletedAlbumIds = new Set<string>();
+
   function isViewStillActive(identity: typeof activeViewIdentity): boolean {
-    return mounted && identity === activeViewIdentity && identity.isCurrentSession();
+    return (
+      mounted &&
+      identity === activeViewIdentity &&
+      !deletedAlbumIds.has(identity.albumId) &&
+      identity.isCurrentSession()
+    );
   }
 
   function applyCoverHeroMarks(): HTMLElement | null {
@@ -782,6 +793,7 @@
   }
 
   async function handleAlbumDeleted(deleted: AlbumResponseDto): Promise<void> {
+    deletedAlbumIds.add(deleted.id);
     if (deleted.id === currentAlbumId) {
       await goto(Route.albums());
       return;

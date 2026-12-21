@@ -300,6 +300,12 @@ describe('AutomationsHome', () => {
     expect(screen.getByRole('button', { name: /^Old screenshots/ })).toBeInTheDocument();
     expect(sdkMock.searchWorkflows).toHaveBeenCalledTimes(1);
     expect(goto).toHaveBeenLastCalledWith('/automations', expect.objectContaining({ reset: false }));
+    // FL-2245: the counts read again afterwards never ask about the automation that is gone
+    const deletedAt = sdkMock.deleteWorkflow.mock.invocationCallOrder[0];
+    const askedAfter = sdkMock.getWorkflowWaiting.mock.calls.filter(
+      (_, i) => sdkMock.getWorkflowWaiting.mock.invocationCallOrder[i] > deletedAt,
+    );
+    expect(askedAfter).toEqual([[{ id: paused.id }]]);
   });
 
   it('takes an automation made and deleted in the same visit off the list', async () => {

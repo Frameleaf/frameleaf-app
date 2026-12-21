@@ -325,6 +325,20 @@ it.each(['none', 'close', 'session'] as const)(
   },
 );
 
+it('does not read an album again once it is deleted, when a late update for it arrives (FL-2245)', async () => {
+  const smart = albumFactory.build({ id: 'deleted-smart', kind: AlbumKind.Album });
+  render(AlbumPage, { data: data(smart) as never });
+  await waitFor(() => expect(librarySession.state.scope.id).toBe('deleted-smart'));
+  vi.mocked(getAlbumInfo).mockClear();
+
+  eventManager.emit('AlbumDelete', smart);
+  eventManager.emit('AlbumRemoteUpdate', { id: 'deleted-smart' });
+  await tick();
+
+  expect(goto).toHaveBeenCalledWith('/albums');
+  expect(getAlbumInfo).not.toHaveBeenCalled();
+});
+
 it('ignores a retired header callback after switching albums', async () => {
   vi.mocked(getAlbumInfo).mockClear();
   vi.mocked(assetViewerManager.setAssetId).mockClear();

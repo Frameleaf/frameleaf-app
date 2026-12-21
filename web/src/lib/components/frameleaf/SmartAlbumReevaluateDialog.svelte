@@ -3,6 +3,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import RuleChips from '$lib/components/frameleaf/RuleChips.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
+  import FormatMessage from '$lib/elements/FormatMessage.svelte';
   import { fromResponse } from '$lib/frameleaf/classification-rules';
   import type { RuleSources } from '$lib/frameleaf/classification-sources';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -110,8 +111,9 @@
       <Status message={$t('frameleaf_rules_plan_loading')} busy />
     {:else}
       <p class="lead">
-        <strong>{$t('frameleaf_rules_item_count', { values: { count: plan.matched } })}</strong>
-        {$t('frameleaf_rules_match_right_now')}
+        <FormatMessage key="frameleaf_rules_reevaluate_matched" values={{ count: plan.matched }}>
+          {#snippet children({ message })}<strong>{message}</strong>{/snippet}
+        </FormatMessage>
       </p>
       <ul class="diff">
         <li>

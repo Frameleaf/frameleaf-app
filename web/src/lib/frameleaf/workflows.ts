@@ -801,6 +801,32 @@ export const orderedProperties = (schema: WorkflowParameterSchema) =>
     ([, a], [, b]) => (a.uiHint?.order ?? 99) - (b.uiHint?.order ?? 99),
   );
 
+/** A required field another field can stand in for: "Add to albums" can name an album to find or create. */
+const REQUIRED_FIELD_ALTERNATIVES: Record<string, string> = { albumIds: 'albumName' };
+
+/**
+ * FL-2242: the titles of the required fields an object config leaves without a value, as the server
+ * counts them. A required list with nothing in it, or required text left blank, is as missing as an
+ * absent key: "Add tags" with no tags would otherwise save and run on every photo doing nothing.
+ */
+export function missingRequiredFields(schema: WorkflowParameterSchema, config: Record<string, unknown>): string[] {
+  const blank = (key: string) => {
+    const value = config[key];
+    return (
+      !Object.hasOwn(config, key) ||
+      (Array.isArray(value) && value.length === 0) ||
+      (typeof value === 'string' && value.trim() === '' && !schema.properties?.[key]?.enum?.includes(value))
+    );
+  };
+  return (schema.required ?? [])
+    .filter((key) => {
+      const alternative = REQUIRED_FIELD_ALTERNATIVES[key];
+      const filledInstead = !!alternative && Object.hasOwn(schema.properties ?? {}, alternative) && !blank(alternative);
+      return blank(key) && !filledInstead;
+    })
+    .map((key) => schema.properties?.[key]?.title ?? key);
+}
+
 export function validateStepConfig(
   schema: WorkflowParameterSchema,
   config: unknown,
@@ -825,13 +851,9 @@ export function validateStepConfig(
     if (!isPlainObject(config)) {
       return [get(t)('frameleaf_workflows.validation_object', { values: { path } })];
     }
-    const errors = (schema.required ?? [])
-      .filter((key) => !Object.hasOwn(config, key))
-      .map((key) =>
-        get(t)('frameleaf_workflows.validation_required', {
-          values: { path, field: schema.properties?.[key]?.title ?? key },
-        }),
-      );
+    const errors = missingRequiredFields(schema, config).map((field) =>
+      get(t)('frameleaf_workflows.validation_required', { values: { path, field } }),
+    );
     for (const [key, value] of Object.entries(config)) {
       const property = schema.properties?.[key];
       if (property) {
