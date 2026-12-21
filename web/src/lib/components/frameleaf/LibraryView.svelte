@@ -50,7 +50,7 @@
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import type { StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
-  import { memoryManager, type LoadedMemory } from '$lib/managers/memory-manager.svelte';
+  import type { LoadedMemory } from '$lib/managers/memory-manager.svelte';
   import SelectionBar from '$lib/components/frameleaf/SelectionBar.svelte';
   import ShortcutsHelp from '$lib/components/frameleaf/ShortcutsHelp.svelte';
   import ShowMore from '$lib/components/frameleaf/ShowMore.svelte';
@@ -1611,22 +1611,37 @@
       !session.query.text.trim(),
   );
 
+  let loadedMemoryManager = $state<typeof import('$lib/managers/memory-manager.svelte').memoryManager | null>(null);
   let highlightsLoadAttemptedFor = $state<string | null>(null);
   $effect(() => {
-    if (!authManager.authenticated || authManager.isSharedLink) {
+    if (!authManager.authenticated || authManager.isSharedLink || publicView) {
       highlightsLoadAttemptedFor = null;
       return;
     }
-    const accountKey = authManager.user?.id ?? 'authenticated';
-    if (
-      showHighlightsRail &&
-      highlightsLoadAttemptedFor !== accountKey &&
-      memoryManager.memories.length === 0 &&
-      !memoryManager.loading
-    ) {
-      highlightsLoadAttemptedFor = accountKey;
-      void memoryManager.refresh().catch(() => {});
+    if (!showHighlightsRail) {
+      return;
     }
+    const accountKey = authManager.user?.id ?? 'authenticated';
+    let stale = false;
+    void import('$lib/managers/memory-manager.svelte')
+      .then(({ memoryManager }) => {
+        if (stale) {
+          return;
+        }
+        loadedMemoryManager = memoryManager;
+        if (
+          highlightsLoadAttemptedFor !== accountKey &&
+          memoryManager.memories.length === 0 &&
+          !memoryManager.loading
+        ) {
+          highlightsLoadAttemptedFor = accountKey;
+          void memoryManager.refresh().catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
   });
   /** Selected items this view does not show (chosen elsewhere with the same session), App.jsx's "outside". */
   const selectedOutside = $derived(snapshot ? 0 : session.selection.filter((id) => !findAsset(id)).length);
@@ -2319,8 +2334,8 @@
                   {@render toolbar?.()}
                 </ResultsToolbar>
               </div>
-              {#if showHighlightsRail}
-                <LibraryHighlightsRail memories={memoryManager.memories} onMakeMovie={makeHighlightMovie} />
+              {#if showHighlightsRail && loadedMemoryManager}
+                <LibraryHighlightsRail memories={loadedMemoryManager.memories} onMakeMovie={makeHighlightMovie} />
               {/if}
             {/if}
           {/snippet}
