@@ -97,3 +97,11 @@ test('a labelled recovery folder that is also a shared folder is listed once and
   assert.deepEqual(plain.environment, []);
   assert.deepEqual(effectiveEnvironment(plain), [[name, '/old']]);
 });
+
+test('an old-prefix name Manager does not know is described as the stack will get it', () => {
+  const passed = nameStatus('IMMICH_SOMETHING_ELSE', 'frameleaf-server');
+  assert.equal(passed.status, 'unknown');
+  assert.match(passed.message!, /passes it as FRAMELEAF_SOMETHING_ELSE/);
+  assert.match(nameStatus('IMMICH_MANAGER_URL', 'frameleaf-server').message!, /sets FRAMELEAF_MANAGER_URL itself, so this line is left out/);
+  assert.match(nameStatus('SOMETHING_ELSE_ENTIRELY', 'frameleaf-server').message!, /passed to the container as it is/);
+});
