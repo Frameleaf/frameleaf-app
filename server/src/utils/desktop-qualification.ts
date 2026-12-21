@@ -44,11 +44,16 @@ const factsSchema = z.strictObject({
     .array(z.string().regex(/^[ -~]{1,64}$/))
     .max(16)
     .optional(),
+  appleSilicon: z.literal(true).optional(),
+  rocmDevices: z
+    .array(z.string().regex(/^[0-9]{1,8}$/))
+    .max(16)
+    .optional(),
   deviceEvidence: desktopDeviceFactsSchema.optional(),
 });
 const state = z.enum(['ready-cpu', 'ready-accelerator', 'ready-mixed']);
 const reportSchema = z.strictObject({
-  protocolVersion: z.literal(1),
+  protocolVersion: z.union([z.literal(1), z.literal(3)]),
   modelKey: z.string().max(256),
   provider: z.string().max(64),
   preprocessingSha256: digest,
@@ -133,9 +138,12 @@ function assertRuntimeFacts(
         ),
     ) ||
     // each provider's runtime ships onnxruntime under its own package name
-    ![facts.packages.onnxruntime, facts.packages['onnxruntime-gpu'], facts.packages['onnxruntime-openvino']].includes(
-      facts.ort,
-    )
+    ![
+      facts.packages.onnxruntime,
+      facts.packages['onnxruntime-gpu'],
+      facts.packages['onnxruntime-openvino'],
+      facts.packages['onnxruntime-migraphx'],
+    ].includes(facts.ort)
   )
     throw invalid();
 }
@@ -172,6 +180,7 @@ export class DesktopQualificationReceipt {
       runtime.provider !== profile.spec.provider ||
       !/^[a-f0-9]{64}$/.test(runtime.manifestSha256) ||
       report.bindingSha256 !== challenge.bindingSha256 ||
+      report.protocolVersion !== profile.spec.protocolVersion ||
       report.modelKey !== profile.modelKey ||
       report.provider !== profile.spec.provider ||
       report.preprocessingSha256 !== profile.spec.preprocessingSha256 ||
@@ -191,6 +200,9 @@ export class DesktopQualificationReceipt {
         'CUDAExecutionProvider',
         'CoreMLExecutionProvider',
         'OpenVINOExecutionProvider',
+        'MIGraphXExecutionProvider',
+        'ProGpuCuda',
+        'ProGpuMps',
       ].includes(provider)
     )
       throw invalid();
@@ -259,6 +271,7 @@ export class DesktopQualificationReceipt {
       runtime.provider !== profile.spec.provider ||
       !/^[a-f0-9]{64}$/.test(runtime.manifestSha256) ||
       report.bindingSha256 !== challenge.bindingSha256 ||
+      report.protocolVersion !== profile.spec.protocolVersion ||
       report.modelKey !== profile.modelKey ||
       report.provider !== profile.spec.provider ||
       report.preprocessingSha256 !== profile.spec.preprocessingSha256 ||
