@@ -1505,6 +1505,34 @@ where
   and "asset"."id" = $2
   and "asset"."visibility" != $3
 
+-- AssetJobRepository.getStorageTemplatePaths
+select
+  "asset"."originalPath",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "asset_file"."id",
+          "asset_file"."path",
+          "asset_file"."type",
+          "asset_file"."physicalFileId",
+          "asset_file"."renditionIdentity",
+          "asset_file"."isEdited"
+        from
+          "asset_file"
+        where
+          "asset_file"."assetId" = "asset"."id"
+          and "asset_file"."type" = $1
+      ) as agg
+  ) as "files"
+from
+  "asset"
+where
+  "asset"."id" = $2
+  and "asset"."deletedAt" is null
+
 -- AssetJobRepository.streamForStorageTemplateJob
 select
   "asset"."id",

@@ -1851,6 +1851,7 @@ export class PreservationWorkerService {
     });
 
     const patch: UpdateAssetDto = {};
+    let timeZone: string | undefined;
     if (
       sidecar.libraryScope !== undefined &&
       sidecar.libraryScope !== (library.libraryScope ?? LibraryScope.Personal)
@@ -1860,9 +1861,11 @@ export class PreservationWorkerService {
     }
     if (fields.has('date') && sidecar.dates.dateTimeOriginal) {
       // FL-2092: the date is written in UTC beside its zone; without the zone it would be restored as a UTC one
-      const { dateTimeOriginal, timeZone } = sidecar.dates;
-      const zoned = timeZone ? mergeTimeZone(dateTimeOriginal, timeZone) : undefined;
+      const { dateTimeOriginal } = sidecar.dates;
+      const zoned = sidecar.dates.timeZone ? mergeTimeZone(dateTimeOriginal, sidecar.dates.timeZone) : undefined;
       patch.dateTimeOriginal = (zoned?.isValid && zoned.toISO()) || dateTimeOriginal;
+      // the offset in the date would otherwise become the zone ("UTC-7"), not the original's named one
+      timeZone = (zoned?.isValid && sidecar.dates.timeZone) || undefined;
     }
     const description = manualDescription(sidecar);
     if (fields.has('description') && description) {
@@ -1892,7 +1895,9 @@ export class PreservationWorkerService {
       patch.visibility = sidecar.visibility === 'archive' ? AssetVisibility.Archive : AssetVisibility.Timeline;
     }
     if (Object.keys(patch).length > 0) {
-      await this.assets.update(context.auth, assetId, patch);
+      await (timeZone
+        ? this.assets.update(context.auth, assetId, patch, { timeZone })
+        : this.assets.update(context.auth, assetId, patch));
     }
 
     // Locked in the package is Locked in the library, whatever else was chosen; nothing is unlocked.

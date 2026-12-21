@@ -403,60 +403,74 @@ export class StorageTemplateService extends BaseService {
       return;
     }
 
-    return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
-      const { id, originalPath: oldPath, checksum, fileSizeInByte, physicalOriginalFileId } = asset;
-      const newPath = await this.resolveTemplatePath(asset, metadata, stillPhoto);
+    // FL-2223: a sidecar write for the asset holds its sidecar lock from reading the paths until the file is written;
+    // the move waits for it, and the write that follows reads the moved paths (a first import's new photo).
+    return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, () =>
+      this.databaseRepository.withAssetSidecarSessionLock(asset.id, async () => {
+        // an asset gone since is left to the move's own transaction, as before
+        const current = await this.assetJobRepository.getStorageTemplatePaths(asset.id);
+        await this.moveAssetFiles(current ? { ...asset, ...current } : asset, metadata, stillPhoto);
+      }),
+    );
+  }
 
-      if (!fileSizeInByte) {
-        this.logger.error(`Asset ${id} missing exif info, skipping storage template migration`);
-        return;
+  private async moveAssetFiles(
+    asset: StorageAsset,
+    metadata: MoveAssetMetadata,
+    stillPhoto?: StorageAsset,
+  ): Promise<void> {
+    const { id, originalPath: oldPath, checksum, fileSizeInByte, physicalOriginalFileId } = asset;
+    const newPath = await this.resolveTemplatePath(asset, metadata, stillPhoto);
+
+    if (!fileSizeInByte) {
+      this.logger.error(`Asset ${id} missing exif info, skipping storage template migration`);
+      return;
+    }
+
+    try {
+      const isSharedNonCanonical =
+        Boolean(physicalOriginalFileId) &&
+        !(await this.physicalFileRepository.isOriginalCanonical(id, physicalOriginalFileId!));
+
+      let moved = true;
+      if (isSharedNonCanonical) {
+        if (asset.libraryPath !== newPath) {
+          await this.assetRepository.update({ id, libraryPath: newPath });
+        }
+      } else {
+        moved = await this.storageCore.moveFile({
+          entityId: id,
+          pathType: AssetPathType.Original,
+          oldPath,
+          newPath,
+          assetInfo: { sizeInBytes: fileSizeInByte, checksum },
+        });
+        if (moved) {
+          await this.physicalFileRepository.updateOriginalPhysicalPathForAsset(id, newPath);
+        }
       }
 
-      try {
-        const isSharedNonCanonical =
-          Boolean(physicalOriginalFileId) &&
-          !(await this.physicalFileRepository.isOriginalCanonical(id, physicalOriginalFileId!));
-
-        let moved = true;
-        if (isSharedNonCanonical) {
-          if (asset.libraryPath !== newPath) {
-            await this.assetRepository.update({ id, libraryPath: newPath });
-          }
-        } else {
-          moved = await this.storageCore.moveFile({
-            entityId: id,
-            pathType: AssetPathType.Original,
-            oldPath,
-            newPath,
-            assetInfo: { sizeInBytes: fileSizeInByte, checksum },
-          });
-          if (moved) {
-            await this.physicalFileRepository.updateOriginalPhysicalPathForAsset(id, newPath);
-          }
+      const sidecarPath = getAssetFile(asset.files, AssetFileType.Sidecar, { isEdited: false })?.path;
+      if (sidecarPath && moved && !isSharedNonCanonical) {
+        const sidecarTarget = `${newPath}.xmp`;
+        const sidecarMoved = await this.storageCore.moveFile({
+          entityId: id,
+          pathType: AssetFileType.Sidecar,
+          oldPath: sidecarPath,
+          newPath: sidecarTarget,
+          displaces: await this.buildFormerSidecarDisplacement(asset, sidecarPath, sidecarTarget),
+        });
+        if (sidecarMoved && sidecarPath !== sidecarTarget) {
+          await this.pruneEmptyUploadFolders(asset.ownerId, sidecarPath);
         }
-
-        const sidecarPath = getAssetFile(asset.files, AssetFileType.Sidecar, { isEdited: false })?.path;
-        if (sidecarPath && moved && !isSharedNonCanonical) {
-          const sidecarTarget = `${newPath}.xmp`;
-          const sidecarMoved = await this.storageCore.moveFile({
-            entityId: id,
-            pathType: AssetFileType.Sidecar,
-            oldPath: sidecarPath,
-            newPath: sidecarTarget,
-            displaces: await this.buildFormerSidecarDisplacement(asset, sidecarPath, sidecarTarget),
-          });
-          if (sidecarMoved && sidecarPath !== sidecarTarget) {
-            await this.pruneEmptyUploadFolders(asset.ownerId, sidecarPath);
-          }
-        }
-
-        if (moved && !isSharedNonCanonical && oldPath !== newPath) {
-          await this.pruneEmptyUploadFolders(asset.ownerId, oldPath);
-        }
-      } catch (error: any) {
-        this.logger.error(`Problem applying storage template`, error?.stack, { id, oldPath, newPath });
       }
-    });
+
+      if (moved && !isSharedNonCanonical && oldPath !== newPath) {
+        await this.pruneEmptyUploadFolders(asset.ownerId, oldPath);
+      }
+    } catch (error: any) {
+      this.logger.error(`Problem applying storage template`, error?.stack, { id, oldPath, newPath });
+    }
   }
 
   private async isMoveFinished(

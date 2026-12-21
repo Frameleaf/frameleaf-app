@@ -1300,6 +1300,24 @@ function runOuterServiceSuite() {
       });
     });
 
+    it('keeps a named zone given for the date instead of the zone of its offset (FL-2223)', async () => {
+      const asset = AssetFactory.create();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+      mocks.asset.update.mockResolvedValue(getForAsset(asset));
+      await sut.update(
+        authStub.admin,
+        asset.id,
+        { dateTimeOriginal: '2025-07-01T16:20:00.000-07:00' },
+        { timeZone: 'America/Vancouver' },
+      );
+      expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
+        expect.objectContaining({
+          exif: expect.objectContaining({ assetId: asset.id, timeZone: 'America/Vancouver' }),
+        }),
+      );
+    });
+
     beforeEach(() => {
       mocks.asset.withLivePhotoUpdate.mockImplementation((_id, _motion, write) =>
         write(mocks.asset as never, mocks.access as never),
