@@ -2,6 +2,7 @@ import type { SearchFilter } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
 import { discoveryTextField, type DiscoveryQuery, type DiscoveryTextField } from '$lib/components/discovery/query';
 import type { FilterEntityKind } from '$lib/frameleaf/filter-entity-names';
+import { MEDIA_TYPE_LABEL_KEYS, VISIBILITY_LABEL_KEYS } from '$lib/frameleaf/library-filters';
 
 /**
  * The /search results page's chip row for a structured `filter` (FL-49).
@@ -72,6 +73,20 @@ export const filterEntityIds = (filter: SearchFilter | undefined): FilterEntityI
     }
   }
   return result;
+};
+
+/**
+ * The translated word for a flat (legacy) search term's value, such as `type: "VIDEO"` from Explore's
+ * Photos and Videos cards (FL-2254). Undefined when the value is the user's own words (a city, a file
+ * name) and is shown as it is. The words match the filter panel's, so a chip never shows an API enum.
+ */
+export const legacyTermValueKey = (key: string, value: unknown): Translations | undefined => {
+  const labels = key === 'type' ? MEDIA_TYPE_LABEL_KEYS : key === 'visibility' ? VISIBILITY_LABEL_KEYS : undefined;
+  if (labels) {
+    // own keys only: a URL value such as "constructor" must not reach Object.prototype
+    return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined;
+  }
+  return value === false ? 'no' : undefined;
 };
 
 /** The key under which the page stores a resolved name. */

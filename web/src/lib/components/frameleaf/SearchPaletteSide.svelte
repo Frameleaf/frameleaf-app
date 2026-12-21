@@ -9,6 +9,7 @@
     histogramBars,
     operatorToken,
     PALETTE_ENRICHMENT_FILTERS,
+    ratingAtLeastFacets,
     type HistogramBar,
     type HistogramUnit,
     type PaletteFacets,
@@ -111,7 +112,7 @@
       {
         key: 'rating',
         labelKey: 'rating' as const,
-        values: (facets[SearchFacetField.Rating] ?? []).filter((item) => Number(item.value) >= 3),
+        values: ratingAtLeastFacets(facets[SearchFacetField.Rating]),
         token: (value: string) => operatorToken('rating', value),
         label: (value: string) => $t('frameleaf_search_rating_facet', { values: { count: Number(value) } }),
       },

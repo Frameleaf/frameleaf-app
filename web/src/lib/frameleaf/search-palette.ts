@@ -902,6 +902,25 @@ export const facetsByField = (response: SearchFacetsResponseDto | null | undefin
   return result;
 };
 
+/**
+ * The star-rating facet as "N★ or more" rows, 5★+ first. The server counts each exact rating; the
+ * palette offers `rating:N`, which means `rating >= N`, so each row sums every bucket at or above N.
+ */
+export const ratingAtLeastFacets = (facets: FacetValue[] | undefined, lowest = 3): FacetValue[] => {
+  const buckets = (facets ?? []).map((item) => ({ rating: Number(item.value), count: item.count }));
+  const rows: FacetValue[] = [];
+  for (let stars = 5; stars >= lowest; stars--) {
+    let count = 0;
+    for (const item of buckets) {
+      if (item.rating >= stars) {
+        count += item.count;
+      }
+    }
+    rows.push({ value: String(stars), count });
+  }
+  return rows;
+};
+
 const countsOf = (facets: FacetValue[] | undefined) => new Map((facets ?? []).map((item) => [item.value, item.count]));
 
 /** Vocabulary values with their counts; values only the facets know are added so nothing counted is hidden. */

@@ -1,5 +1,5 @@
 import type { SearchFilter } from '@frameleaf/sdk';
-import { entityNameKey, filterEntityIds, withoutFilterField } from '$lib/frameleaf/search-chips';
+import { entityNameKey, filterEntityIds, legacyTermValueKey, withoutFilterField } from '$lib/frameleaf/search-chips';
 
 describe('filterEntityIds', () => {
   it('collects the ids of each id-list condition with the lookup that names it', () => {
@@ -57,5 +57,26 @@ describe('withoutFilterField', () => {
     const terms = { query: 'beach', filter: { petIds: { any: ['pet-1'] } } as SearchFilter };
 
     expect(withoutFilterField(terms, 'petIds')).toEqual({ query: 'beach' });
+  });
+});
+
+describe('legacyTermValueKey (FL-2254)', () => {
+  it("translates Explore's Photos and Videos cards instead of showing IMAGE or VIDEO", () => {
+    expect(legacyTermValueKey('type', 'IMAGE')).toBe('photos');
+    expect(legacyTermValueKey('type', 'VIDEO')).toBe('videos');
+  });
+
+  it('translates visibility values and a false flag', () => {
+    expect(legacyTermValueKey('visibility', 'archive')).toBe('archived');
+    expect(legacyTermValueKey('visibility', 'locked')).toBe('frameleaf_locked');
+    expect(legacyTermValueKey('isFavorite', false)).toBe('no');
+  });
+
+  it("leaves the user's own words alone", () => {
+    expect(legacyTermValueKey('city', 'Banff')).toBeUndefined();
+    expect(legacyTermValueKey('originalFileName', 'IMG_0001')).toBeUndefined();
+    expect(legacyTermValueKey('type', 'OTHER')).toBeUndefined();
+    expect(legacyTermValueKey('type', 'constructor')).toBeUndefined();
+    expect(legacyTermValueKey('visibility', '__proto__')).toBeUndefined();
   });
 });

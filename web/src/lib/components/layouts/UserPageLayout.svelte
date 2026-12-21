@@ -5,7 +5,7 @@
 <script lang="ts">
   import { useActions, type ActionArray } from '$lib/actions/use-actions';
   import UserShell from '$lib/components/layouts/UserShell.svelte';
-  import { useUserShell, type ShellPage } from '$lib/components/layouts/user-shell.svelte';
+  import { providePageMain, useUserShell, type ShellPage } from '$lib/components/layouts/user-shell.svelte';
   import type { HeaderButtonActionItem } from '$lib/types';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { Button, ContextMenuButton, HStack, isMenuItemType, type MenuItemType } from '@frameleaf/ui';
@@ -60,6 +60,7 @@
     },
   };
 
+  providePageMain();
   const activeShell = useUserShell();
   if (activeShell) {
     onDestroy(activeShell.add(shellConfig));

@@ -639,7 +639,7 @@
   });
 </script>
 
-<main class="frameleaf fl-studio-library" aria-labelledby="fl-studio-library-title">
+<section class="frameleaf fl-studio-library" aria-labelledby="fl-studio-library-title">
   <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
 
   <header class="head">
@@ -848,7 +848,7 @@
       </div>
     {/if}
   {/if}
-</main>
+</section>
 
 {#if confirmDelete}
   <ConfirmDialog

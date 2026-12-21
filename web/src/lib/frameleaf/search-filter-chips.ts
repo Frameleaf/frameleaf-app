@@ -2,6 +2,7 @@ import { AssetTypeEnum, AssetVisibility } from '@frameleaf/sdk';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { activeFilterFields, ENRICHMENT_FIELD, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { formatDate } from '$lib/frameleaf/date-format';
+import { VISIBILITY_LABEL_KEYS } from '$lib/frameleaf/library-filters';
 import { mediaKindInfo } from '$lib/frameleaf/media-kinds';
 import { albumCountAtLeast, albumCountText, ENRICHMENT_OPTIONS, isOnly } from '$lib/frameleaf/search-filters';
 import { getByteUnitString } from '$lib/utils/byte-units';
@@ -168,6 +169,13 @@ const valueLabel = ($t: MessageFormatter, field: string, value: unknown, options
       }
       if (value === AssetVisibility.Timeline) {
         return $t('frameleaf_search_in_timeline');
+      }
+      const visibilityKey =
+        typeof value === 'string' && Object.hasOwn(VISIBILITY_LABEL_KEYS, value)
+          ? VISIBILITY_LABEL_KEYS[value]
+          : undefined;
+      if (visibilityKey) {
+        return $t(visibilityKey);
       }
       break;
     }
