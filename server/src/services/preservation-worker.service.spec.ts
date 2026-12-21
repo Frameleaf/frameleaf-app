@@ -1309,7 +1309,7 @@ describe(PreservationWorkerService.name, () => {
       const item = restoreItemOf();
       const sidecar = { ...sidecarOf(item.sourceAssetId), schemaVersion: 2, libraryScope: 'design', sources: [] };
       repository.getLibraryState.mockResolvedValue(library({ libraryScope: 'personal' }));
-      const patches = () => assets.update.mock.calls.map(([, , patch]) => patch);
+      const patches = () => assets.update.mock.calls.map((call) => call[2]);
       await worker().applyMetadata(contextOf(), item, newUuid(), false, sidecar);
       expect(patches()).not.toContainEqual(expect.objectContaining({ libraryScope: 'design' }));
       await worker().applyMetadata(contextOf({ conflictDefault: 'replace' }), item, newUuid(), false, sidecar);
