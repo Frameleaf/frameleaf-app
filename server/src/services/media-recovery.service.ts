@@ -17,6 +17,7 @@ import {
   MediaIntegrityInput,
   MediaIntegrityResult,
   MediaIntegrityService,
+  type PrecomputedMediaDigests,
   unchangedSince,
 } from 'src/services/media-integrity.service.js';
 import { executionDelay, executionSignal } from 'src/utils/execution-signal.js';
@@ -27,6 +28,7 @@ export type MediaRecoveryInput = RecoveryAuthority & {
   type: AssetType;
   sourceCreatedAt?: Date;
   sourceHidden?: boolean;
+  stagedDigests?: PrecomputedMediaDigests;
   scheduledValidate?: (path: string) => Promise<MediaIntegrityResult>;
   scheduledVerified?: Extract<MediaIntegrityResult, { status: 'healthy' }>;
 };
@@ -189,6 +191,7 @@ export class MediaRecoveryService {
           originalFileName: input.originalFileName,
           type: input.type,
           expected: { sizeInBytes: resource.expectedSize ?? undefined },
+          ...(input.stagedDigests && { precomputedDigests: input.stagedDigests }),
           deep: true,
         }));
       if (staged.status !== 'healthy') {

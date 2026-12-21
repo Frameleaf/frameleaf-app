@@ -1,11 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { type IncomingMessage, request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { Agent as HttpAgent, type IncomingMessage, request as httpRequest } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -55,8 +55,28 @@ const parseContentRange = (header: unknown): { start: number; end: number; total
   return { start, end, total };
 };
 
+const parseRetryAfterSeconds = (bodyValue: unknown, headerValue: unknown): number | undefined => {
+  const fromBody =
+    bodyValue && typeof bodyValue === 'object'
+      ? (bodyValue as { error?: { retryAfterSeconds?: unknown } }).error?.retryAfterSeconds
+      : undefined;
+  const candidate =
+    typeof fromBody === 'number'
+      ? fromBody
+      : typeof headerValue === 'string' && /^\d+$/.test(headerValue.trim())
+        ? Number(headerValue.trim())
+        : undefined;
+  if (candidate === undefined || !Number.isFinite(candidate) || candidate <= 0) {
+    return undefined;
+  }
+  return Math.min(3600, Math.max(1, Math.trunc(candidate)));
+};
+
 export class ICloudTransportError extends Error {
-  constructor(public code: string) {
+  constructor(
+    public code: string,
+    public retryAfterSeconds?: number,
+  ) {
     super(code);
   }
 }
@@ -114,15 +134,51 @@ const freeLoopbackPort = () =>
 const bridgeLibrary = ({ area, zoneID }: ICloudLibrary): ICloudLibrary => ({ area, zoneID });
 
 @Injectable()
-export class ICloudTransportRepository {
+export class ICloudTransportRepository implements OnModuleDestroy {
   // Static: weeklyIdentityAdoptionActive builds its own instance and must see the same answer.
   private static switchedOn = true;
   private bundledBridge?: Promise<URL>;
   private bundledChild?: ChildProcess;
+  private httpAgent?: HttpAgent;
+  private httpsAgent?: HttpsAgent;
   /** Bumped when switched off, so a startup already under way cannot leave a bridge running. */
   private bridgeGeneration = 0;
   private readonly sessionCrypto = new AsyncLocalStorage<{ key: Buffer } | { error: unknown }>();
   private readonly logger = new Logger('ICloudBridge');
+
+  private getAgent(protocol: string): HttpAgent | HttpsAgent {
+    if (protocol === 'https:') {
+      this.httpsAgent ??= new HttpsAgent({
+        keepAlive: true,
+        keepAliveMsecs: 30_000,
+        maxSockets: 128,
+        maxFreeSockets: 32,
+      });
+      return this.httpsAgent;
+    }
+    this.httpAgent ??= new HttpAgent({
+      keepAlive: true,
+      keepAliveMsecs: 30_000,
+      maxSockets: 128,
+      maxFreeSockets: 32,
+    });
+    return this.httpAgent;
+  }
+
+  private destroyAgents(): void {
+    this.httpAgent?.destroy();
+    this.httpAgent = undefined;
+    this.httpsAgent?.destroy();
+    this.httpsAgent = undefined;
+  }
+
+  onModuleDestroy(): void {
+    this.bridgeGeneration++;
+    this.bundledChild?.kill();
+    this.bundledChild = undefined;
+    this.bundledBridge = undefined;
+    this.destroyAgents();
+  }
 
   /** Capture configuration before locks; retain failure only if this operation actually needs crypto. */
   async withSessionCrypto<T>(action: () => Promise<T>): Promise<T> {
@@ -157,6 +213,7 @@ export class ICloudTransportRepository {
       this.bundledChild?.kill();
       this.bundledChild = undefined;
       this.bundledBridge = undefined;
+      this.destroyAgents();
     }
   }
 
@@ -232,6 +289,12 @@ export class ICloudTransportRepository {
         ICLOUD_BRIDGE_LISTEN: `127.0.0.1:${port}`,
         ICLOUD_BRIDGE_TOKEN_FILE: tokenPath,
         ICLOUD_BRIDGE_ALLOW_LOOPBACK_HTTP: 'true',
+        ...(process.env.ICLOUD_BRIDGE_IDLE_TIMEOUT && {
+          ICLOUD_BRIDGE_IDLE_TIMEOUT: process.env.ICLOUD_BRIDGE_IDLE_TIMEOUT,
+        }),
+        ...(process.env.ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT && {
+          ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT: process.env.ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT,
+        }),
         // rclone looks for a config folder under HOME and logs three errors at each start without one (FL-1888)
         HOME: dirname(tokenPath),
       },
@@ -298,7 +361,7 @@ export class ICloudTransportRepository {
   }
 
   private async send(
-    endpoint: 'auth' | 'inventory' | 'download' | 'capabilities',
+    endpoint: 'auth' | 'inventory' | 'download' | 'capabilities' | 'stats',
     body?: unknown,
     signal?: AbortSignal,
     extraHeaders?: Record<string, string>,
@@ -307,8 +370,9 @@ export class ICloudTransportRepository {
     const { url, token } = configuration;
     const ca = 'ca' in configuration ? configuration.ca : undefined;
     const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
-    // capabilities is the one read without a body
-    const method = endpoint === 'capabilities' ? 'GET' : 'POST';
+    const agent = this.getAgent(url.protocol);
+    // capabilities and stats are reads without a request body
+    const method = endpoint === 'capabilities' || endpoint === 'stats' ? 'GET' : 'POST';
     const data = Buffer.from(method === 'GET' ? '' : JSON.stringify(body));
     if (data.length > 2 * 1024 ** 2) {
       throw new ICloudTransportError('icloud_request_too_large');
@@ -319,6 +383,7 @@ export class ICloudTransportRepository {
         new URL(`/v1/${endpoint}`, url),
         {
           method,
+          agent,
           ca,
           signal,
           maxHeaderSize: 1024 ** 2,
@@ -355,7 +420,11 @@ export class ICloudTransportRepository {
                 const shown = typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : 'no usable code';
                 this.logger.warn(`iCloud bridge ${endpoint} answered ${res.statusCode}: ${shown}`);
               }
-              reject(new ICloudTransportError(code && safe.has(code) ? code : 'icloud_transport_failed'));
+              const retryAfterSeconds =
+                code === 'rate_limited' ? parseRetryAfterSeconds(value, res.headers['retry-after']) : undefined;
+              reject(
+                new ICloudTransportError(code && safe.has(code) ? code : 'icloud_transport_failed', retryAfterSeconds),
+              );
             })
             .catch(() => reject(new ICloudTransportError('icloud_transport_failed')));
         },
@@ -420,6 +489,22 @@ export class ICloudTransportRepository {
       throw new ICloudTransportError('icloud_response_invalid');
     }
     return capabilities as Record<string, unknown>;
+  }
+
+  /** PII-free bridge transfer counters (`GET /v1/stats`). */
+  async stats(): Promise<Record<string, number>> {
+    const value = await this.readJson(await this.send('stats'));
+    const rawStats = value && typeof value === 'object' ? (value as { stats?: unknown }).stats : null;
+    if (!rawStats || typeof rawStats !== 'object' || Array.isArray(rawStats)) {
+      throw new ICloudTransportError('icloud_response_invalid');
+    }
+    const result: Record<string, number> = {};
+    for (const [key, entry] of Object.entries(rawStats as Record<string, unknown>)) {
+      if (typeof entry === 'number' && Number.isFinite(entry) && entry >= 0) {
+        result[key] = entry;
+      }
+    }
+    return result;
   }
 
   async inventory(input: {

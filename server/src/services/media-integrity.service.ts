@@ -56,6 +56,12 @@ const validationConcurrency = () => {
   return Math.min(16, Math.max(4, sharpConfiguration().workers * 2));
 };
 export type MediaIntegrityIdentity = Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs' | 'ctimeMs'>;
+export type PrecomputedMediaDigests = {
+  sha1: Buffer;
+  sha256: Buffer;
+  sizeInBytes: number;
+  identity: Pick<MediaIntegrityIdentity, 'dev' | 'ino' | 'size' | 'mtimeMs'>;
+};
 export type MediaIntegrityResult =
   | {
       status: 'healthy';
@@ -100,6 +106,7 @@ export type MediaIntegrityInput = {
   originalFileName: string;
   type: AssetType;
   expected?: { sha1?: Buffer; sha256?: Buffer; sizeInBytes?: number };
+  precomputedDigests?: PrecomputedMediaDigests;
   deep?: boolean;
 };
 export type MediaIntegrityValidation = {
@@ -246,7 +253,17 @@ export class MediaIntegrityService {
       if (signal.aborted) {
         return { status: 'timeout', reason: 'validation_timeout' };
       }
-      const digests = await this.cryptoRepository.hashFileDigests(input.path, { signal, onProgress: touch });
+      const precomputed = input.precomputedDigests;
+      const canReuseDigests =
+        precomputed !== undefined &&
+        precomputed.sizeInBytes === before.size &&
+        precomputed.identity.dev === before.dev &&
+        precomputed.identity.ino === before.ino &&
+        precomputed.identity.size === before.size &&
+        precomputed.identity.mtimeMs === before.mtimeMs;
+      const digests = canReuseDigests
+        ? { sha1: precomputed.sha1, sha256: precomputed.sha256, sizeInBytes: precomputed.sizeInBytes }
+        : await this.cryptoRepository.hashFileDigests(input.path, { signal, onProgress: touch });
       if (signal.aborted) {
         return { status: 'timeout', reason: 'validation_timeout' };
       }

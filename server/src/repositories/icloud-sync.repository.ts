@@ -2401,12 +2401,12 @@ export class ICloudSyncRepository {
           AND NOT coalesce(verification ? 'auditValidationInputs',false)`.execute(db);
     });
   }
-  async defer(connectionId: string, ownerId: string, reason: string): Promise<void> {
+  async defer(connectionId: string, ownerId: string, reason: string, retryAfterSeconds?: number): Promise<void> {
     await this.active(async (db) => {
       if (reason === 'rate_limited') {
-        // Apple asking for a pause is not a fault: the wait doubles while the throttling goes on (to about an
-        // hour), starts again after three hours without any (longer than the longest wait), and never stops
-        // the connection.
+        // Apple asking for a pause is not a fault: when Apple supplies a Retry-After duration, honor it
+        // (with small jitter to avoid thundering herds); otherwise double the wait while throttling persists
+        // (to about an hour), reset after three hours without any, and never stop the connection.
         const { rows } = await sql<{
           attempts: number;
         }>`UPDATE public.icloud_run SET counts=counts||jsonb_build_object('rateLimitedAt',extract(epoch from now()),'rateLimits',
@@ -2414,6 +2414,18 @@ export class ICloudSyncRepository {
               THEN least(coalesce((counts->>'rateLimits')::int,0),5)+1 ELSE 1 END)
           WHERE "connectionId"=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND status='running'
           RETURNING (counts->>'rateLimits')::int AS attempts`.execute(db);
+        const retryAfter =
+          typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+            ? Math.min(3600, Math.max(1, Math.trunc(retryAfterSeconds)))
+            : undefined;
+        if (retryAfter !== undefined) {
+          await sql`UPDATE public.icloud_connection SET "lastError"=${reason},
+            "nextRunAt"=now()+interval '1 second'*${retryAfter}::int*(1+random()*0.15)
+            WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state NOT IN ('paused','disconnected')`.execute(
+            db,
+          );
+          return;
+        }
         await sql`UPDATE public.icloud_connection SET "lastError"=${reason},
           "nextRunAt"=now()+interval '1 minute'*power(2,${rows[0]?.attempts ?? 1}::int)*(0.75+random()*0.5)
           WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state NOT IN ('paused','disconnected')`.execute(

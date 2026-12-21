@@ -250,4 +250,56 @@ describe(ICloudTransportRepository.name, () => {
     ).rejects.toMatchObject({ code: 'icloud_download_invalid' });
     expect(mismatchedRange.destroyed).toBe(true);
   });
+
+  it('propagates sanitized retryAfterSeconds on rate_limited errors and reads GET /v1/stats', async () => {
+    const http = await import('node:http');
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = await mkdtemp(join(tmpdir(), 'icloud-transport-stats-'));
+    try {
+      const server = http.createServer((req, res) => {
+        if (req.url === '/v1/stats' && req.method === 'GET') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              version: 1,
+              stats: { downloadsActive: 1, downloadsCompleted: 7, bytesStreamed: 4096, rateLimited: 2 },
+            }),
+          );
+          return;
+        }
+        res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '45' });
+        res.end(JSON.stringify({ version: 1, error: { code: 'rate_limited', retryAfterSeconds: 45 } }));
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      const { port } = server.address() as { port: number };
+      const key = Buffer.alloc(32, 7);
+      const token = 'a'.repeat(64);
+      vi.spyOn(sut as unknown as { configuration: () => Promise<unknown> }, 'configuration').mockResolvedValue({
+        url: new URL(`http://127.0.0.1:${port}/`),
+        key,
+        token,
+      });
+      try {
+        expect(await sut.stats()).toEqual({
+          downloadsActive: 1,
+          downloadsCompleted: 7,
+          bytesStreamed: 4096,
+          rateLimited: 2,
+        });
+        await expect(sut.capabilities()).rejects.toMatchObject({
+          code: 'rate_limited',
+          retryAfterSeconds: 45,
+        });
+      } finally {
+        sut.onModuleDestroy();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+      // keep unused imports check clean
+      await writeFile(join(dir, 'ok'), 'ok');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
