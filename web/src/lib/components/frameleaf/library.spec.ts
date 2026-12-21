@@ -633,6 +633,19 @@ describe('LibraryDayGroup', () => {
     expect(screen.getByRole('region', { name: 'frameleaf_library_dates_to_check' })).toBeTruthy();
   });
 
+  it("gives photos dated in the future the Doctor's future-date reason, not a wrong clock", () => {
+    const group = {
+      ...(day(['a', 'b']) as object),
+      timelineMonth: {
+        yearMonth: { year: 1, month: 1 },
+        toCheck: true,
+        timelineManager: { placeLineHeight: 0, datesToCheck: { count: 2, years: [2031], future: 2 } },
+      },
+    } as never;
+    render(LibraryDayGroup, { timelineDay: group, selection: [], selecting: false });
+    expect(screen.getByTestId('frameleaf-group-flag').textContent).toBe('frameleaf_date_doctor_cause_future');
+  });
+
   it('draws no such mark on an ordinary day', () => {
     render(LibraryDayGroup, { timelineDay: day(['a']), selection: [], selecting: false });
     expect(screen.queryByTestId('frameleaf-group-flag')).toBeNull();

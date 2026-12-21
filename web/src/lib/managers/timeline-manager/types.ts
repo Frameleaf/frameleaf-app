@@ -140,6 +140,8 @@ export type DatesToCheck = {
   count: number;
   /** Claimed years sorted oldest first. */
   years: number[];
+  /** How many of them are dated in the future; the rest have a date a camera clock resets to. */
+  future: number;
 };
 
 /** Single tile entry inside a cross-month flow along with its owning day group. */

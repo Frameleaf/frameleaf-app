@@ -469,6 +469,44 @@ describe('Date & Time Doctor fixes (FL-930)', () => {
     ]);
   });
 
+  it('a scan straight after undo finds the photos it put back, before their sidecars let go of the lock', async () => {
+    const { ctx, doctor, jobs } = fixSetup();
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    // the file was copied on July 1; its name holds the day it was taken
+    const { asset } = await ctx.newAsset({
+      ownerId: user.id,
+      originalFileName: 'IMG_20200105_080000.jpg',
+      fileCreatedAt: takenAt,
+      localDateTime: takenAt,
+    });
+    await ctx.newExif({ assetId: asset.id, dateTimeOriginal: takenAt, timeZone: 'UTC' });
+    const handLocked = await photo(ctx, user.id, 'UTC', ['dateTimeOriginal']);
+    await db
+      .updateTable('asset')
+      .set({ originalFileName: 'IMG_20200105_080000.jpg' })
+      .where('id', '=', handLocked)
+      .execute();
+
+    await doctor.handleScan({ userId: user.id });
+    expect((await findingsOf(doctor, auth)).map(({ assetId }) => assetId)).toEqual([asset.id]);
+
+    const { batch } = await doctor.apply(auth, { assetIds: [asset.id], shiftMinutes: 30 });
+    await doctor.handleScan({ userId: user.id });
+    expect(await findingsOf(doctor, auth)).toEqual([]);
+
+    await doctor.undo(auth, batch.id);
+    // the sidecar job that releases the fix's lock has not run yet
+    expect(jobs.queueAllInTransaction).toHaveBeenLastCalledWith(expect.anything(), [
+      { name: JobName.SidecarWrite, data: { id: asset.id, releaseDateLock: true } },
+    ]);
+    expect((await dateOf(asset.id)).lockedProperties).toEqual(expect.arrayContaining(['dateTimeOriginal']));
+
+    await doctor.handleScan({ userId: user.id });
+    // the restored photo is found again; a date set by hand still is not
+    expect((await findingsOf(doctor, auth)).map(({ assetId }) => assetId)).toEqual([asset.id]);
+  });
+
   it('changes nothing when the sidecar or partner-copy work fails in the transaction', async () => {
     const { ctx, doctor, jobs } = fixSetup();
     const { user } = await ctx.newUser();
