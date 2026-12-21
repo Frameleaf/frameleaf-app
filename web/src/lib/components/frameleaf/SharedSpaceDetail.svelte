@@ -40,7 +40,13 @@
     type SpacePanel,
   } from '$lib/frameleaf/shared-space';
   import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
-  import { defaultIconFor, othersOf, removalOutcome, type AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
+  import {
+    defaultIconFor,
+    othersOf,
+    removalOutcome,
+    spaceContents,
+    type AlbumDetailsDraft,
+  } from '$lib/frameleaf/album-directory';
   import { Route } from '$lib/route';
   import {
     handleDeleteAlbum,
@@ -165,6 +171,20 @@
   const owner = $derived(isSpaceOwner(space, currentUserId));
   const contributor = $derived(canContribute(space, currentUserId));
   const ownerUser = $derived(spaceOwner(space));
+  /** FL-2261: the albums linked into the space and what they hold count towards it, as on its tile and header (FL-2257). */
+  const contents = $derived(spaceContents(space) ?? { albums: 0, items: space.assetCount });
+  const deleteKeepNote = $derived(
+    [
+      contents.albums > 0 && space.assetCount === 0
+        ? undefined
+        : $t('frameleaf_album_delete_keep', { values: { count: space.assetCount } }),
+      contents.albums > 0
+        ? $t('frameleaf_space_delete_albums_stay', { values: { count: contents.albums } })
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  );
   const others = $derived(othersOf(space, currentUserId));
   /** Invitations nobody has answered yet: the space is not private while one is waiting. */
   const pendingCount = $derived(members.filter((member) => member.pending).length);
@@ -555,8 +575,14 @@
         />
 
         <div class="summary">
-          <span>{$t('frameleaf_albums_items', { values: { count: space.assetCount } })}</span>
-          <span class="dot" aria-hidden="true"></span>
+          {#if contents.albums > 0}
+            <span>{$t('frameleaf_albums_count', { values: { count: contents.albums } })}</span>
+            <span class="dot" aria-hidden="true"></span>
+          {/if}
+          {#if contents.albums === 0 || contents.items > 0}
+            <span>{$t('frameleaf_albums_items', { values: { count: contents.items } })}</span>
+            <span class="dot" aria-hidden="true"></span>
+          {/if}
           {#if others.length > 0}
             <button
               type="button"
@@ -851,7 +877,7 @@
 <ConfirmDialog
   title={$t('frameleaf_album_delete_title', { values: { name: space.albumName || $t('unnamed_album') } })}
   prompt={$t('frameleaf_album_delete_space_body')}
-  keepNote={$t('frameleaf_album_delete_keep', { values: { count: space.assetCount } })}
+  keepNote={deleteKeepNote}
   confirmText={$t('frameleaf_album_delete', { values: { kind: $t('frameleaf_album_kind_space') } })}
   danger
   bind:open={deleteOpen}
