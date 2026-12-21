@@ -1248,6 +1248,84 @@ func TestDownloadInitialZeroByteBodyGetsFullReopenAllowance(t *testing.T) {
 	}
 }
 
+func TestRateLimitSanitizedRetryAfterAndStatsEndpoint(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	baseNow := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return baseNow }
+	// HTTP 429 with Retry-After seconds header is parsed and clamped.
+	b.http = downloadTransport(t, "abc", func(_ int, r *http.Request) *http.Response {
+		resp := response("")
+		resp.StatusCode = http.StatusTooManyRequests
+		resp.Header.Set("Retry-After", "45")
+		return resp
+	})
+	w := httptest.NewRecorder()
+	b.ServeHTTP(w, downloadRequest(t, ""))
+	if w.Code != 429 || w.Header().Get("Retry-After") != "45" {
+		t.Fatalf("expected 429 with Retry-After 45, got %d header=%q body=%s", w.Code, w.Header().Get("Retry-After"), w.Body)
+	}
+	var errOut struct {
+		Error struct {
+			Code              string `json:"code"`
+			RetryAfterSeconds int    `json:"retryAfterSeconds"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &errOut); err != nil || errOut.Error.Code != "rate_limited" || errOut.Error.RetryAfterSeconds != 45 {
+		t.Fatalf("unexpected rate_limited JSON: %v %+v", err, errOut)
+	}
+	// Oversized Retry-After is clamped to maxRetryAfterSeconds (3600).
+	if got := parseRetryAfter("99999", baseNow); got != maxRetryAfterSeconds {
+		t.Fatalf("expected clamp to %d, got %d", maxRetryAfterSeconds, got)
+	}
+	// HTTP-date Retry-After parses cleanly.
+	if got := parseRetryAfter(baseNow.Add(90*time.Second).Format(http.TimeFormat), baseNow); got != 90 {
+		t.Fatalf("expected 90s from HTTP date, got %d", got)
+	}
+	// Garbage Retry-After yields 0 (omitted).
+	if got := parseRetryAfter("not-a-date-or-number", baseNow); got != 0 {
+		t.Fatalf("expected 0 for garbage header, got %d", got)
+	}
+	// CloudKit JSON retryAfter field on THROTTLED is forwarded.
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		return response(`{"records":[{"recordName":"master-1","serverErrorCode":"THROTTLED","retryAfter":120}]}`), nil
+	})}
+	w = httptest.NewRecorder()
+	b.ServeHTTP(w, downloadRequest(t, ""))
+	errOut.Error.RetryAfterSeconds = 0
+	if err := json.Unmarshal(w.Body.Bytes(), &errOut); err != nil || w.Code != 429 || errOut.Error.RetryAfterSeconds != 120 {
+		t.Fatalf("expected CloudKit retryAfter 120, got %d %+v", w.Code, errOut)
+	}
+	// GET /v1/stats requires bearer auth and reports PII-free atomic counters.
+	unauth := httptest.NewRecorder()
+	b.ServeHTTP(unauth, httptest.NewRequest(http.MethodGet, "/v1/stats", nil))
+	if unauth.Code != 401 {
+		t.Fatalf("expected 401 for unauthenticated /v1/stats, got %d", unauth.Code)
+	}
+	statsReq := httptest.NewRequest(http.MethodGet, "/v1/stats", nil)
+	statsReq.Header.Set("Authorization", "Bearer "+testToken)
+	statsW := httptest.NewRecorder()
+	b.ServeHTTP(statsW, statsReq)
+	var statsOut struct {
+		Version int              `json:"version"`
+		Stats   map[string]int64 `json:"stats"`
+	}
+	if err := json.Unmarshal(statsW.Body.Bytes(), &statsOut); err != nil || statsW.Code != 200 || statsOut.Version != 1 {
+		t.Fatalf("unexpected /v1/stats response: %d %s", statsW.Code, statsW.Body)
+	}
+	if statsOut.Stats["rateLimits"] < 2 {
+		t.Fatalf("expected rateLimits >= 2, got %+v", statsOut.Stats)
+	}
+	// envDuration clamps cleanly and ignores malformed input.
+	t.Setenv("ICLOUD_BRIDGE_TEST_DUR", "5m")
+	if got := envDuration("ICLOUD_BRIDGE_TEST_DUR", time.Minute, 10*time.Second, 3*time.Minute); got != 3*time.Minute {
+		t.Fatalf("expected clamped 3m, got %s", got)
+	}
+	t.Setenv("ICLOUD_BRIDGE_TEST_DUR", "bogus")
+	if got := envDuration("ICLOUD_BRIDGE_TEST_DUR", time.Minute, 10*time.Second, 3*time.Minute); got != time.Minute {
+		t.Fatalf("expected fallback 1m, got %s", got)
+	}
+}
+
 func TestDownloadRefreshesExpiredSignedURLOnReopen(t *testing.T) {
 	const content = "abcdefghij"
 	b := newBridge([]byte(testToken))

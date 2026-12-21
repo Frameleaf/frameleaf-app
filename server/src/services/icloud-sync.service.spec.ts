@@ -1481,6 +1481,15 @@ describe(ICloudSyncService.name, () => {
       expect(slowDoneAtRequeue).toBe(true);
     });
 
+    it('forwards Retry-After duration to defer and uses it to pace adaptive concurrency step-down', async () => {
+      repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);
+      staging.download.mockRejectedValueOnce(new ICloudTransportError('rate_limited', 45));
+
+      await sut.run(operation(), 'token');
+
+      expect(repository.defer).toHaveBeenCalledWith('connection', 'owner', 'rate_limited', 45);
+    });
+
     it('steps down high concurrency on rate_limited instead of parking the whole run', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       try {

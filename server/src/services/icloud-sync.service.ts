@@ -1184,13 +1184,12 @@ export class ICloudSyncService {
               return;
             }
             if (this.downloadCap(connection, pool) > ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR) {
-              this.slowDown(
-                connection,
-                pool,
-                ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR,
-                ICLOUD_RECORD_INTERVAL_MS,
-                'Apple asked to slow down',
-              );
+              const retryAfterSeconds = error instanceof ICloudTransportError ? error.retryAfterSeconds : undefined;
+              const pauseMs =
+                retryAfterSeconds !== undefined
+                  ? Math.max(ICLOUD_RECORD_INTERVAL_MS, Math.min(retryAfterSeconds * 1000, 60_000))
+                  : ICLOUD_RECORD_INTERVAL_MS;
+              this.slowDown(connection, pool, ICLOUD_ADAPTIVE_CONCURRENCY_FLOOR, pauseMs, 'Apple asked to slow down');
               return;
             }
           }
@@ -1865,6 +1864,7 @@ export class ICloudSyncService {
           }
           if (adopted === 'miss') {
             const path = await this.staging.download(connection, resource);
+            const stagedDigests = this.staging.consumeStagedDigests?.(path);
             pool.failedInARow = 0;
             pool.downloaded = true;
             if (pool.throttledConcurrency !== undefined) {
@@ -1892,6 +1892,7 @@ export class ICloudSyncService {
               sourceHidden: resource.source.isHidden === true,
               sourceCreatedAt:
                 typeof resource.source.fileCreatedAt === 'string' ? new Date(resource.source.fileCreatedAt) : undefined,
+              ...(stagedDigests && { stagedDigests }),
             });
             if (!['imported', 'reused', 'repaired-missing', 'repaired-corrupt'].includes(result.outcome)) {
               if (result.reason && STRAIN_REASONS.has(result.reason)) noteServerStrain();
@@ -1976,7 +1977,13 @@ export class ICloudSyncService {
       return;
     }
     if (['rate_limited', 'icloud_transport_failed', 'icloud_transport_timeout'].includes(code)) {
-      await this.repository.defer(id, ownerId, code);
+      const retryAfterSeconds =
+        code === 'rate_limited' && error instanceof ICloudTransportError ? error.retryAfterSeconds : undefined;
+      if (retryAfterSeconds !== undefined) {
+        await this.repository.defer(id, ownerId, code, retryAfterSeconds);
+      } else {
+        await this.repository.defer(id, ownerId, code);
+      }
       return;
     }
     const state =

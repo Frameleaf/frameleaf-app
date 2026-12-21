@@ -690,4 +690,41 @@ describe(MediaIntegrityService.name, () => {
     expect(await sut.validate(input)).toEqual({ status: 'transient', reason: 'validation_busy' });
     expect(storage.stat).toHaveBeenCalledTimes(2);
   });
+
+  it('reuses precomputed digests when inode identity matches and rehashes when the file changed', async () => {
+    const { stat } = await import('node:fs/promises');
+    const before = await stat(input.path);
+    const precomputedDigests = {
+      sha1: createHash('sha1').update(bytes).digest(),
+      sha256: createHash('sha256').update(bytes).digest(),
+      sizeInBytes: bytes.length,
+      identity: { dev: before.dev, ino: before.ino, size: before.size, mtimeMs: before.mtimeMs },
+    };
+    const hashSpy = vi.spyOn(CryptoRepository.prototype, 'hashFileDigests');
+    try {
+      const result = await sut.validate({ ...input, deep: true, precomputedDigests });
+      expect(result).toMatchObject({
+        status: 'healthy',
+        sha1: precomputedDigests.sha1,
+        sha256: precomputedDigests.sha256,
+        sizeInBytes: bytes.length,
+      });
+      expect(hashSpy).not.toHaveBeenCalled();
+      expect(mocks.media.decodeImage).toHaveBeenCalledTimes(1);
+
+      // If inode identity no longer matches (e.g. different mtimeMs), it falls back to hashing from disk.
+      const fallback = await sut.validate({
+        ...input,
+        deep: true,
+        precomputedDigests: {
+          ...precomputedDigests,
+          identity: { ...precomputedDigests.identity, mtimeMs: before.mtimeMs - 1000 },
+        },
+      });
+      expect(fallback).toMatchObject({ status: 'healthy', sha256: precomputedDigests.sha256 });
+      expect(hashSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      hashSpy.mockRestore();
+    }
+  });
 });

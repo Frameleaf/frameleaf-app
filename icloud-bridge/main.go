@@ -12,16 +12,20 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
+	"os/signal"
 	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/rclone/rclone/backend/iclouddrive/api"
@@ -46,11 +50,17 @@ const (
 	downloadReopenLimit = 4
 	// Total upstream reconnections one download request may make, even while making progress.
 	downloadTotalReopenLimit = 64
+	// Sanitized bounds for forwarded Retry-After delays (seconds).
+	minRetryAfterSeconds = 1
+	maxRetryAfterSeconds = 3600
 )
 
 // A download is abandoned when no byte has moved in either direction for this long; there is no
 // wall-clock ceiling, so a large original on a slow link completes as long as it keeps moving.
 var downloadIdleTimeout = 2 * time.Minute
+
+// How long safeClient waits for upstream response headers before timing out.
+var responseHeaderTimeout = 60 * time.Second
 
 // The pause before the one second try at opening a resource.
 var openRetryDelay = time.Second
@@ -108,6 +118,30 @@ type fault struct {
 	code   string
 	// A fixed tag naming where the request failed, for the diagnostic line only; never sent to the caller.
 	why string
+	// Optional sanitized retry delay (in seconds, clamped to 1..3600) for rate_limited responses.
+	retryAfter int
+}
+
+func clampRetryAfter(seconds int) int {
+	if seconds <= 0 {
+		return 0
+	}
+	return min(max(seconds, minRetryAfterSeconds), maxRetryAfterSeconds)
+}
+
+func parseRetryAfter(header string, now time.Time) int {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(header); err == nil {
+		return clampRetryAfter(secs)
+	}
+	if at, err := http.ParseTime(header); err == nil {
+		diff := int(math.Ceil(at.Sub(now).Seconds()))
+		return clampRetryAfter(diff)
+	}
+	return 0
 }
 
 func (e fault) Error() string { return e.code }
@@ -131,6 +165,16 @@ func diagnose(route string, f fault) {
 	fmt.Fprintf(diagnostics, "icloud-bridge %s status=%d code=%s why=%s\n", route, f.status, f.code, f.why)
 }
 
+type bridgeStats struct {
+	activeDownloads    atomic.Int64
+	completedDownloads atomic.Int64
+	abortedDownloads   atomic.Int64
+	bytesStreamed      atomic.Int64
+	urlRefreshes       atomic.Int64
+	upstreamReopens    atomic.Int64
+	rateLimits         atomic.Int64
+}
+
 type bridge struct {
 	token [32]byte
 	http  *http.Client
@@ -139,6 +183,7 @@ type bridge struct {
 	attempts map[string][]time.Time
 	global   []time.Time
 	now      func() time.Time
+	stats    bridgeStats
 }
 
 func newBridge(token []byte) *bridge {
@@ -163,6 +208,21 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/v1/capabilities" && r.Method == http.MethodGet {
 		writeJSON(w, map[string]any{"version": 1, "capabilities": capabilities})
+		return
+	}
+	if r.URL.Path == "/v1/stats" && r.Method == http.MethodGet {
+		writeJSON(w, map[string]any{
+			"version": 1,
+			"stats": map[string]int64{
+				"activeDownloads":    b.stats.activeDownloads.Load(),
+				"completedDownloads": b.stats.completedDownloads.Load(),
+				"abortedDownloads":   b.stats.abortedDownloads.Load(),
+				"bytesStreamed":      b.stats.bytesStreamed.Load(),
+				"urlRefreshes":       b.stats.urlRefreshes.Load(),
+				"upstreamReopens":    b.stats.upstreamReopens.Load(),
+				"rateLimits":         b.stats.rateLimits.Load(),
+			},
+		})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -201,6 +261,9 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !errors.As(err, &f) {
 			f = fault{status: 502, code: "upstream_error", why: "unclassified"}
 		}
+		if f.code == "rate_limited" {
+			b.stats.rateLimits.Add(1)
+		}
 		// A refused request is the caller's bug, not an event worth a line per attempt.
 		if f.status >= 404 {
 			diagnose(r.URL.Path, f)
@@ -219,9 +282,14 @@ func writeError(w http.ResponseWriter, err error) {
 		f = typed
 	}
 	messages := map[string]string{"invalid_request": "Invalid bridge request.", "unauthorized": "Authentication required.", "reauthentication_required": "Apple authentication must be renewed.", "device_approval_required": "Approve access on a trusted Apple device.", "resource_changed": "The source resource changed; refresh inventory.", "rate_limited": "The request was throttled; retry later.", "account_locked": "Apple has locked this account.", "resource_unavailable": "The source no longer has this resource.", "invalid_change_token": "The change cursor expired; refresh inventory.", "range_not_satisfiable": "The requested byte range is outside the resource.", "upstream_error": "The Apple request could not be completed.", "unsupported": "This operation is unsupported."}
+	payload := map[string]any{"code": f.code, "message": messages[f.code]}
+	if f.code == "rate_limited" && f.retryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(f.retryAfter))
+		payload["retryAfterSeconds"] = f.retryAfter
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(f.status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"version": 1, "error": map[string]string{"code": f.code, "message": messages[f.code]}})
+	_ = json.NewEncoder(w).Encode(map[string]any{"version": 1, "error": payload})
 }
 func restore(raw json.RawMessage) (*envelope, error) {
 	e := &envelope{Upstream: api.NewSession()}
@@ -560,7 +628,8 @@ func (b *bridge) post(ctx context.Context, e *envelope, target string, body, res
 		return fault{status: 409, code: "device_approval_required"}
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return fault{status: 429, code: "rate_limited"}
+		retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), b.now())
+		return fault{status: 429, code: "rate_limited", retryAfter: retryAfter}
 	}
 	raw, err = io.ReadAll(io.LimitReader(resp.Body, maxMetadata+1))
 	if err != nil || len(raw) > maxMetadata {
@@ -573,8 +642,14 @@ func (b *bridge) post(ctx context.Context, e *envelope, target string, body, res
 	if json.Unmarshal(raw, &status) != nil {
 		return upstream()
 	}
+	headerRetryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), b.now())
 	for _, failure := range append([]cloudFailure{status.cloudFailure}, status.Zones...) {
 		if err := failure.err(); err != nil {
+			var f fault
+			if errors.As(err, &f) && f.code == "rate_limited" && f.retryAfter == 0 && headerRetryAfter > 0 {
+				f.retryAfter = headerRetryAfter
+				return f
+			}
 			return err
 		}
 	}
@@ -591,6 +666,7 @@ func (b *bridge) post(ctx context.Context, e *envelope, target string, body, res
 type cloudFailure struct {
 	ServerErrorCode string `json:"serverErrorCode"`
 	ErrorCode       string `json:"errorCode"`
+	RetryAfter      int    `json:"retryAfter"`
 }
 
 func (f cloudFailure) err() error {
@@ -599,7 +675,7 @@ func (f cloudFailure) err() error {
 		case "":
 			continue
 		case "THROTTLED", "TRY_AGAIN_LATER":
-			return fault{status: 429, code: "rate_limited"}
+			return fault{status: 429, code: "rate_limited", retryAfter: clampRetryAfter(f.RetryAfter)}
 		case "CHANGE_TOKEN_EXPIRED":
 			return fault{status: 409, code: "invalid_change_token"}
 		default:
@@ -1006,6 +1082,7 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 		var out struct {
 			Batch []*struct {
 				ServerErrorCode string `json:"serverErrorCode"`
+				RetryAfter      int    `json:"retryAfter"`
 				Records         *[]struct {
 					Fields struct {
 						ItemCount *struct {
@@ -1026,7 +1103,7 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 			if answer != nil {
 				switch answer.ServerErrorCode {
 				case "THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY", "SERVICE_UNAVAILABLE":
-					return fault{status: 429, code: "rate_limited"}
+					return fault{status: 429, code: "rate_limited", retryAfter: clampRetryAfter(answer.RetryAfter)}
 				}
 			}
 		}
@@ -1077,6 +1154,7 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 			var record struct {
 				RecordName      string `json:"recordName"`
 				ServerErrorCode string `json:"serverErrorCode"`
+				RetryAfter      int    `json:"retryAfter"`
 			}
 			if json.Unmarshal(raw, &record) != nil || !seen[record.RecordName] {
 				continue
@@ -1084,7 +1162,7 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 			// Apple's retryable codes back the account off; any other answer about one record is the caller's to read.
 			switch record.ServerErrorCode {
 			case "THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY", "SERVICE_UNAVAILABLE":
-				return fault{status: 429, code: "rate_limited"}
+				return fault{status: 429, code: "rate_limited", retryAfter: clampRetryAfter(record.RetryAfter)}
 			}
 			seen[record.RecordName] = false
 			records = append(records, raw)
@@ -1184,6 +1262,7 @@ func (b *bridge) lookupResource(ctx context.Context, e *envelope, q *request, to
 			RecordName      string                     `json:"recordName"`
 			Fields          map[string]json.RawMessage `json:"fields"`
 			ServerErrorCode string                     `json:"serverErrorCode"`
+			RetryAfter      int                        `json:"retryAfter"`
 		} `json:"records"`
 	}
 	lookup := map[string]any{"zoneID": q.Library.ZoneID, "records": []any{map[string]string{"recordName": q.RecordID}}}
@@ -1207,7 +1286,7 @@ func (b *bridge) lookupResource(ctx context.Context, e *envelope, q *request, to
 	case "NOT_FOUND":
 		return "", "", 0, unavailable("record_not_found")
 	default:
-		if err := (cloudFailure{ServerErrorCode: code}).err(); err != nil {
+		if err := (cloudFailure{ServerErrorCode: code, RetryAfter: out.Records[0].RetryAfter}).err(); err != nil {
 			var f fault
 			if errors.As(err, &f) && f.code == "upstream_error" {
 				return "", "", 0, because("record_error")
@@ -1322,12 +1401,18 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		status = http.StatusPartialContent
 	}
 	sink := &progressWriter{w: w, control: http.NewResponseController(w), touch: touch}
+	b.stats.activeDownloads.Add(1)
+	defer b.stats.activeDownloads.Add(-1)
 	w.WriteHeader(status)
 	offset := start
 	for stalledReopens, totalReopens := 0, 0; ; {
 		n, copyErr := io.CopyN(sink, touchReader{body, touch}, end-offset+1)
 		offset += n
+		if n > 0 {
+			b.stats.bytesStreamed.Add(n)
+		}
 		if copyErr == nil {
+			b.stats.completedDownloads.Add(1)
 			return nil
 		}
 		body.Close()
@@ -1348,20 +1433,25 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 			} else if ctx.Err() != nil {
 				why = "idle_timeout"
 			}
+			b.stats.abortedDownloads.Add(1)
 			diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: why})
 			panic(http.ErrAbortHandler)
 		}
 		totalReopens++
+		b.stats.upstreamReopens.Add(1)
 		// `body` keeps the closed previous body until the reopen succeeds: the deferred Close must
 		// never run on a nil interface, which would turn the abort into a logged runtime panic.
 		reopened, _, _, openErr := b.openResource(ctx, target, offset, end, size, touch)
 		if openErr != nil && shouldRefreshDownloadURL(openErr) && ctx.Err() == nil {
+			b.stats.urlRefreshes.Add(1)
 			freshTarget, freshFP, freshSize, lookupErr := b.lookupResource(ctx, e, q, touch)
 			if lookupErr != nil {
+				b.stats.abortedDownloads.Add(1)
 				diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_lookup_failed"})
 				panic(http.ErrAbortHandler)
 			}
 			if freshFP != fp || freshSize != size {
+				b.stats.abortedDownloads.Add(1)
 				diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_resource_changed"})
 				panic(http.ErrAbortHandler)
 			}
@@ -1369,6 +1459,7 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 			reopened, _, _, openErr = b.openResource(ctx, target, offset, end, size, touch)
 		}
 		if openErr != nil {
+			b.stats.abortedDownloads.Add(1)
 			diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "reopen_failed"})
 			panic(http.ErrAbortHandler)
 		}
@@ -1453,8 +1544,9 @@ func (b *bridge) openResource(ctx context.Context, target string, offset, end, s
 		honoredRange := !ranged && strings.EqualFold(strings.TrimSpace(resp.Header.Get("Accept-Ranges")), "bytes")
 		return limitedBody{io.LimitReader(resp.Body, want), resp.Body}, typ, honoredRange, nil
 	case resp.StatusCode == http.StatusTooManyRequests:
+		retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), b.now())
 		resp.Body.Close()
-		return nil, "", false, fault{status: 429, code: "rate_limited", why: "open_status_429"}
+		return nil, "", false, fault{status: 429, code: "rate_limited", why: "open_status_429", retryAfter: retryAfter}
 	default:
 		resp.Body.Close()
 		return nil, "", false, because("open_status_" + strconv.Itoa(resp.StatusCode))
@@ -1531,7 +1623,7 @@ func publicIP(ip netip.Addr) bool {
 	return true
 }
 func safeClient() *http.Client {
-	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: 60 * time.Second, IdleConnTimeout: 60 * time.Second, MaxIdleConns: 200, MaxIdleConnsPerHost: 100}
+	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: responseHeaderTimeout, IdleConnTimeout: 60 * time.Second, MaxIdleConns: 200, MaxIdleConnsPerHost: 100}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil || port != "443" || !allowedHost(host) {
@@ -1568,11 +1660,28 @@ func envDefault(key, fallback string) string {
 	}
 	return fallback
 }
+func envDuration(key string, fallback, minVal, maxVal time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	var d time.Duration
+	if parsed, err := time.ParseDuration(raw); err == nil {
+		d = parsed
+	} else if secs, err := strconv.Atoi(raw); err == nil {
+		d = time.Duration(secs) * time.Second
+	} else {
+		return fallback
+	}
+	return min(max(d, minVal), maxVal)
+}
 func main() {
 	// Suppress upstream auth debug/error text: it is not safe application telemetry.
 	fs.GetConfig(context.Background()).LogLevel = fs.LogLevelEmergency
 	fs.GetConfig(context.Background()).Dump = 0
 	log.SetOutput(io.Discard)
+	downloadIdleTimeout = envDuration("ICLOUD_BRIDGE_IDLE_TIMEOUT", downloadIdleTimeout, 15*time.Second, 30*time.Minute)
+	responseHeaderTimeout = envDuration("ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT", responseHeaderTimeout, 10*time.Second, 10*time.Minute)
 	token, err := os.ReadFile(envDefault("ICLOUD_BRIDGE_TOKEN_FILE", "/run/secrets/icloud_bridge_token"))
 	token = bytes.TrimSpace(token)
 	if err != nil || len(token) < 32 {
@@ -1581,6 +1690,14 @@ func main() {
 	}
 	addr := envDefault("ICLOUD_BRIDGE_LISTEN", ":9443")
 	server := &http.Server{Addr: addr, Handler: newBridge(token), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+	sigCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	go func() {
+		<-sigCtx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdownCtx)
+	}()
 	cert, key := os.Getenv("ICLOUD_BRIDGE_TLS_CERT_FILE"), os.Getenv("ICLOUD_BRIDGE_TLS_KEY_FILE")
 	if cert != "" && key != "" {
 		err = server.ListenAndServeTLS(cert, key)

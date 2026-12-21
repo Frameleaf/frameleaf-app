@@ -15,9 +15,12 @@ import {
   bundledICloudDirectory,
 } from 'src/repositories/icloud-transport.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
+import { type PrecomputedMediaDigests } from 'src/services/media-integrity.service.js';
 import { getDiskUsageBigInt } from 'src/utils/disk-usage.js';
+import { ICloudBandwidthLimiter } from 'src/utils/icloud-bandwidth.js';
 import { appleFingerprintHash, isAppleFingerprint } from 'src/utils/icloud-identity.js';
 import { isWithinDirectory } from 'src/utils/icloud-sync.js';
+import { serverStrainedSince } from 'src/utils/server-strain.js';
 
 /**
  * Large files (e.g. 10–50 GB videos) are fetched in bounded Range segments so every bridge request
@@ -25,9 +28,25 @@ import { isWithinDirectory } from 'src/utils/icloud-sync.js';
  * this threshold stay a single request unless resuming an interrupted transfer.
  */
 export const ICLOUD_DOWNLOAD_SEGMENT_BYTES = 256 * 1024 * 1024;
+/** Default parallel Range segment workers for large files when upstream supports byte ranges. */
+export const ICLOUD_DEFAULT_PARALLEL_SEGMENTS = 3;
+const ICLOUD_MAX_PARALLEL_SEGMENTS = 4;
+const ICLOUD_STRAIN_PARALLEL_COOLDOWN_MS = 5 * 60_000;
 /** Consecutive in-transfer retries without forward byte progress before handing back to resource retry. */
 const ICLOUD_RESUME_STALLED_RETRIES = 3;
 const ICLOUD_RESUME_BACKOFF_MS = 1000;
+
+const parseParallelSegments = (override?: number): number => {
+  const raw =
+    override ??
+    (process.env.FRAMELEAF_ICLOUD_PARALLEL_SEGMENTS
+      ? Number(process.env.FRAMELEAF_ICLOUD_PARALLEL_SEGMENTS)
+      : ICLOUD_DEFAULT_PARALLEL_SEGMENTS);
+  if (!Number.isFinite(raw)) {
+    return ICLOUD_DEFAULT_PARALLEL_SEGMENTS;
+  }
+  return Math.min(ICLOUD_MAX_PARALLEL_SEGMENTS, Math.max(1, Math.trunc(raw)));
+};
 
 const RESUMABLE_NODE_CODES = new Set([
   'ECONNRESET',
@@ -138,10 +157,37 @@ export class ICloudStagingService {
   private space?: { at: number; available: Promise<bigint>; taken: bigint };
   /** Short-lived cache of the validated staging root so high-concurrency downloads/cleanups don't re-query libraries per file. */
   private verifiedRoot?: { key: string; root: string; at: number };
+  /** Streaming SHA-1/SHA-256 digests computed during sequential staging downloads, keyed by target path. */
+  private readonly stagedDigests = new Map<string, PrecomputedMediaDigests>();
+  private readonly bandwidth = new ICloudBandwidthLimiter();
   /** Segment size for ranged large-file downloads; overridable in tests. */
   segmentBytes = ICLOUD_DOWNLOAD_SEGMENT_BYTES;
+  /** Parallel segment workers for large files when upstream honors Range headers; overridable in tests. */
+  parallelSegments?: number;
   /** Base backoff delay between zero-progress in-transfer resume attempts; overridable in tests. */
   resumeBackoffMs = ICLOUD_RESUME_BACKOFF_MS;
+
+  /**
+   * Consumes single-pass streaming digests captured while staging `path`, if available.
+   * MediaIntegrityService only reuses them when the staged file's inode identity still matches.
+   */
+  consumeStagedDigests(path: string): PrecomputedMediaDigests | undefined {
+    const digests = this.stagedDigests.get(path);
+    if (digests) {
+      this.stagedDigests.delete(path);
+    }
+    return digests;
+  }
+
+  private rememberStagedDigests(path: string, digests: PrecomputedMediaDigests): void {
+    if (this.stagedDigests.size >= 256) {
+      const oldest = this.stagedDigests.keys().next().value;
+      if (oldest !== undefined) {
+        this.stagedDigests.delete(oldest);
+      }
+    }
+    this.stagedDigests.set(path, digests);
+  }
 
   /**
    * Whether `bytes` more fit on the staging disk above the watermark. Reading the disk starts a process, so it
@@ -217,6 +263,7 @@ export class ICloudStagingService {
     connection: ICloudConnection,
     resource: ICloudResource,
     auditCheck?: () => Promise<boolean>,
+    maxBytesPerSec?: number,
   ): Promise<string> {
     const root = await this.root();
     const directory = join(root, resource.id);
@@ -225,7 +272,7 @@ export class ICloudStagingService {
         throw error;
       }
     });
-    return this.downloadInto(connection, resource, directory, auditCheck);
+    return this.downloadInto(connection, resource, directory, auditCheck, maxBytesPerSec);
   }
 
   private async downloadInto(
@@ -233,6 +280,7 @@ export class ICloudStagingService {
     resource: ICloudResource,
     directory: string,
     auditCheck?: () => Promise<boolean>,
+    maxBytesPerSec?: number,
   ): Promise<string> {
     if (resource.auditRequestId && (!auditCheck || !(await auditCheck()))) {
       throw new Error('audit_authority_changed');
@@ -344,24 +392,38 @@ export class ICloudStagingService {
     let received = resumedBytes;
     let staged = false;
     let keepPartial = false;
+    let contiguousSafe = true;
     let leaseOwned = true;
     let unlinkAllowed = !expectedAppleChecksum;
     let segmented = resource.expectedSize > this.segmentBytes;
-    let stalledRetries = 0;
-    try {
-      while (received < resource.expectedSize) {
-        if (controller.signal.aborted) {
+    let canStreamHash = resumedBytes === 0;
+    const sha1Hash = canStreamHash ? createHash('sha1') : undefined;
+    const sha256Hash = canStreamHash ? createHash('sha256') : undefined;
+    let hashedBytes = 0;
+    const bandwidthScope =
+      maxBytesPerSec !== undefined && maxBytesPerSec > 0
+        ? { key: connection.id, bytesPerSec: maxBytesPerSec }
+        : undefined;
+
+    const downloadSegment = async (options: {
+      start: number;
+      end: number;
+      useRange: boolean;
+      signal: AbortSignal;
+      onAdvance: (pos: number) => void;
+      allowStreamHash?: boolean;
+    }): Promise<{ upstreamRanges: 'bytes' | 'none' | undefined }> => {
+      let pos = options.start;
+      const limit = options.end + 1;
+      let stalledRetries = 0;
+      let lastUpstreamRanges: 'bytes' | 'none' | undefined;
+      while (pos < limit) {
+        if (options.signal.aborted) {
           throw new ICloudTransportError('icloud_cancelled');
         }
-        const segmentStart = received;
-        let range: ICloudDownloadRange | undefined;
-        let segmentEnd = resource.expectedSize - 1;
-        if (segmented) {
-          segmentEnd = Math.min(resource.expectedSize - 1, segmentStart + this.segmentBytes - 1);
-          range = { start: segmentStart, end: segmentEnd };
-        } else if (segmentStart > 0) {
-          range = { start: segmentStart, end: resource.expectedSize - 1 };
-        }
+        const attemptStart = pos;
+        const range: ICloudDownloadRange | undefined =
+          options.useRange || pos > 0 ? { start: pos, end: options.end } : undefined;
         let pendingWrite: Promise<void> = Promise.resolve();
         try {
           const response = await this.repository.useSession(connection.id, connection.ownerId, async (current) => {
@@ -378,7 +440,7 @@ export class ICloudStagingService {
                 expectedFingerprint: resource.fingerprint,
                 ...(range && { range }),
               },
-              controller.signal,
+              options.signal,
             );
             // Most downloads hand the session back as it was; only a changed one is worth a write to the connection.
             const unchanged = JSON.stringify(response.session) === JSON.stringify(session);
@@ -391,26 +453,39 @@ export class ICloudStagingService {
             response.stream.destroy();
             throw new Error('source_identity_changed');
           }
-          if (range && response.upstreamRanges === 'none') {
-            // Upstream ignored Range headers; avoid slicing further requests so the bridge does not skip from byte 0.
-            segmented = false;
-          }
-          const segmentLimit = segmentEnd + 1;
+          lastUpstreamRanges = response.upstreamRanges;
+          const bandwidth = this.bandwidth;
           const writer = new Writable({
             write(chunk: Buffer, _encoding, callback) {
-              if (received + chunk.length > segmentLimit || received + chunk.length > resource.expectedSize) {
+              if (pos + chunk.length > limit || pos + chunk.length > resource.expectedSize) {
                 callback(new Error('source_size_mismatch'));
                 return;
               }
               const work = (async () => {
+                await bandwidth.acquire(chunk.length, options.signal, bandwidthScope);
                 let offset = 0;
                 while (offset < chunk.length) {
-                  const { bytesWritten } = await file.write(chunk, offset, chunk.length - offset, received);
+                  const writePos = pos;
+                  const { bytesWritten } = await file.write(chunk, offset, chunk.length - offset, writePos);
                   if (bytesWritten <= 0) {
                     throw new Error('staging_write_failed');
                   }
-                  received += bytesWritten;
+                  if (options.allowStreamHash && canStreamHash && sha1Hash && sha256Hash) {
+                    if (writePos === hashedBytes) {
+                      const slice =
+                        offset === 0 && bytesWritten === chunk.length
+                          ? chunk
+                          : chunk.subarray(offset, offset + bytesWritten);
+                      sha1Hash.update(slice);
+                      sha256Hash.update(slice);
+                      hashedBytes += bytesWritten;
+                    } else {
+                      canStreamHash = false;
+                    }
+                  }
+                  pos += bytesWritten;
                   offset += bytesWritten;
+                  options.onAdvance(pos);
                 }
               })();
               pendingWrite = work;
@@ -421,19 +496,19 @@ export class ICloudStagingService {
                 );
             },
           });
-          await pipeline(response.stream, writer, { signal: controller.signal });
+          await pipeline(response.stream, writer, { signal: options.signal });
           await pendingWrite;
-          if (received !== segmentLimit) {
+          if (pos !== limit) {
             throw new Error('source_size_mismatch');
           }
           stalledRetries = 0;
         } catch (error) {
-          // Wait for any in-flight file.write() to settle before reading `received`, resuming, or closing `file`.
+          // Wait for any in-flight file.write() to settle before reading `pos`, resuming, truncating, or closing `file`.
           await pendingWrite.catch(() => {});
-          if (controller.signal.aborted || !isResumableStreamError(error)) {
+          if (options.signal.aborted || !isResumableStreamError(error)) {
             throw error;
           }
-          if (received > segmentStart) {
+          if (pos > attemptStart) {
             stalledRetries = 0;
             continue;
           }
@@ -441,10 +516,121 @@ export class ICloudStagingService {
             throw error;
           }
           if (this.resumeBackoffMs > 0) {
-            await delay(this.resumeBackoffMs * stalledRetries, undefined, { signal: controller.signal }).catch(() => {
+            await delay(this.resumeBackoffMs * stalledRetries, undefined, { signal: options.signal }).catch(() => {
               throw new ICloudTransportError('icloud_cancelled');
             });
           }
+        }
+      }
+      return { upstreamRanges: lastUpstreamRanges };
+    };
+
+    try {
+      let lastUpstreamRanges: 'bytes' | 'none' | undefined;
+      while (received < resource.expectedSize) {
+        if (controller.signal.aborted) {
+          throw new ICloudTransportError('icloud_cancelled');
+        }
+        const workers = parseParallelSegments(this.parallelSegments);
+        const canParallel =
+          segmented &&
+          workers > 1 &&
+          lastUpstreamRanges === 'bytes' &&
+          resource.expectedSize - received > this.segmentBytes &&
+          !serverStrainedSince(Date.now() - ICLOUD_STRAIN_PARALLEL_COOLDOWN_MS);
+        if (canParallel) {
+          canStreamHash = false;
+          const segments: Array<{ start: number; end: number }> = [];
+          for (let start = received; start < resource.expectedSize; start += this.segmentBytes) {
+            segments.push({
+              start,
+              end: Math.min(resource.expectedSize - 1, start + this.segmentBytes - 1),
+            });
+          }
+          let contiguousEnd = received;
+          const completed = new Map<number, number>();
+          const partial = new Map<number, number>();
+          const advanceContiguous = () => {
+            while (completed.has(contiguousEnd)) {
+              const next = completed.get(contiguousEnd)!;
+              completed.delete(contiguousEnd);
+              contiguousEnd = next;
+            }
+          };
+          const parallelAbort = new AbortController();
+          const workerSignal = AbortSignal.any([controller.signal, parallelAbort.signal]);
+          let nextIndex = 0;
+          let firstError: unknown;
+          const runWorker = async () => {
+            while (!workerSignal.aborted) {
+              const index = nextIndex++;
+              if (index >= segments.length) {
+                return;
+              }
+              const segment = segments[index];
+              let segPos = segment.start;
+              try {
+                await downloadSegment({
+                  start: segment.start,
+                  end: segment.end,
+                  useRange: true,
+                  signal: workerSignal,
+                  onAdvance: (pos) => {
+                    segPos = pos;
+                    partial.set(segment.start, pos);
+                  },
+                });
+                partial.delete(segment.start);
+                completed.set(segment.start, segment.end + 1);
+                advanceContiguous();
+              } catch (error) {
+                if (segPos > segment.start) {
+                  partial.set(segment.start, segPos);
+                }
+                if (firstError === undefined) {
+                  firstError = error;
+                  parallelAbort.abort();
+                }
+                return;
+              }
+            }
+          };
+          await Promise.all(Array.from({ length: Math.min(workers, segments.length) }, () => runWorker()));
+          advanceContiguous();
+          const leadingPartial = partial.get(contiguousEnd);
+          if (leadingPartial !== undefined && leadingPartial > contiguousEnd) {
+            contiguousEnd = leadingPartial;
+          }
+          if (firstError !== undefined) {
+            try {
+              await file.truncate(contiguousEnd);
+            } catch {
+              contiguousSafe = false;
+            }
+            received = contiguousEnd;
+            throw firstError;
+          }
+          received = contiguousEnd;
+          break;
+        }
+        const segmentStart = received;
+        const segmentEnd = segmented
+          ? Math.min(resource.expectedSize - 1, segmentStart + this.segmentBytes - 1)
+          : resource.expectedSize - 1;
+        const { upstreamRanges } = await downloadSegment({
+          start: segmentStart,
+          end: segmentEnd,
+          useRange: segmented || segmentStart > 0,
+          signal: controller.signal,
+          allowStreamHash: true,
+          onAdvance: (pos) => {
+            received = pos;
+          },
+        });
+        lastUpstreamRanges = upstreamRanges;
+        if ((segmented || segmentStart > 0) && upstreamRanges === 'none') {
+          // Upstream ignored Range headers; avoid slicing further requests so the bridge does not skip from byte 0.
+          segmented = false;
         }
       }
       if (received !== resource.expectedSize) {
@@ -457,6 +643,23 @@ export class ICloudStagingService {
           throw new Error('source_identity_changed');
         }
       }
+      let precomputedDigests: PrecomputedMediaDigests | undefined;
+      if (canStreamHash && sha1Hash && sha256Hash && hashedBytes === resource.expectedSize) {
+        const finalStat = await file.stat();
+        if (finalStat.isFile() && finalStat.size === resource.expectedSize) {
+          precomputedDigests = {
+            sha1: sha1Hash.digest(),
+            sha256: sha256Hash.digest(),
+            sizeInBytes: resource.expectedSize,
+            identity: {
+              dev: finalStat.dev,
+              ino: finalStat.ino,
+              size: finalStat.size,
+              mtimeMs: finalStat.mtimeMs,
+            },
+          };
+        }
+      }
       if (auditCheck && !(await auditCheck())) {
         throw new Error('lease_changed');
       }
@@ -467,6 +670,9 @@ export class ICloudStagingService {
       await link(temporary, target);
       staged = true;
       unlinkAllowed = true;
+      if (precomputedDigests) {
+        this.rememberStagedDigests(target, precomputedDigests);
+      }
       const dir = await open(directory, 'r');
       try {
         await dir.sync();
@@ -480,6 +686,7 @@ export class ICloudStagingService {
       }
       keepPartial =
         !staged &&
+        contiguousSafe &&
         leaseOwned &&
         Boolean(expectedAppleChecksum) &&
         received > 0 &&
@@ -562,6 +769,7 @@ export class ICloudStagingService {
   async cleanup(resource: ICloudResource): Promise<void> {
     const root = await this.root();
     const expected = join(root, resource.id, 'complete');
+    this.stagedDigests.delete(expected);
     if (resource.stagingPath !== expected) {
       if (resource.auditRequestId) {
         throw new Error('audit_staging_path_invalid');
