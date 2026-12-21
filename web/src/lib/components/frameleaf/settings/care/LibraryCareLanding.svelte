@@ -117,6 +117,8 @@
 
   let summary = $state<MediaHealthSummaryResponseDto>();
   let reviewGroups = $state<number>();
+  /** FL-2235: whether the look-alike groups were read, or failed to be: Things to fix waits for it. */
+  let reviewGroupsRead = $state(false);
   let integrity = $state<IntegrityOverviewResponseDto>();
   let runs = $state<IntegrityCheckRunsResponseDto>();
   let total = $state<number>();
@@ -205,6 +207,8 @@
         reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
       } catch {
         // the row says nothing about look-alikes
+      } finally {
+        reviewGroupsRead = true;
       }
     })();
   });
@@ -260,6 +264,7 @@
    * edits the settings, whether pairs are looked for is the unsaved switch, as on that page.
    */
   let live = $state<LivePhotoCandidatesResponseDto>();
+  let liveRead = $state(false);
   const savedSettings = getSystemConfigDraft();
   const careDraft = $derived(isAdmin ? savedSettings?.draft.libraryCare : undefined);
   $effect(() => {
@@ -269,6 +274,7 @@
       .then((pairs) => {
         if (current) {
           live = pairs;
+          liveRead = true;
         }
       });
     return () => {
@@ -278,11 +284,13 @@
 
   /** FL-2053: the reader's photos the Date & Time Doctor found, which Things to fix also lists. */
   let wrongDates = $state(0);
+  let wrongDatesRead = $state(false);
   $effect(() => {
     let current = true;
     void wrongDatesCount().then((count) => {
       if (current) {
         wrongDates = count ?? 0;
+        wrongDatesRead = true;
       }
     });
     return () => {
@@ -348,6 +356,11 @@
   const problemCounts = $derived(fileProblemCounts(integrity, queues));
   const { missing, damaged, unreadable } = $derived(problemCounts);
   // FL-2235: one count with the Things to fix page: file problems, Live Photo pairs, look-alike groups and wrong dates.
+  /**
+   * FL-2235: the row's answer waits for every count it adds up (each settles, read or not), so it never says "Nothing to
+   * fix" first and then changes its mind.
+   */
+  const toFixRead = $derived(loaded && reviewGroupsRead && liveRead && wrongDatesRead);
   const toFix = $derived(
     thingsToFixCounts({
       problems: problemCounts,
@@ -866,7 +879,7 @@
         icon={mdiWrenchOutline}
         name={$t('frameleaf_carehome_row_fix')}
         detail={$t('frameleaf_carehome_row_fix_detail')}
-        status={loaded
+        status={toFixRead
           ? toFix > 0
             ? $t('frameleaf_carehome_row_fix_waiting', { values: { count: toFix } })
             : $t('frameleaf_carehome_row_fix_none')

@@ -418,6 +418,24 @@ describe('Library care landing (FL-366)', () => {
     expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
   });
 
+  it('says nothing on Things to fix until every count it adds up has settled (FL-2235)', async () => {
+    user.isAdmin = false;
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    let answerPairs: (value: never) => void = () => {};
+    vi.mocked(getLivePhotoCandidates).mockReturnValue(new Promise((resolve) => (answerPairs = resolve)));
+    vi.mocked(getDuplicateReviewSummary).mockRejectedValue(new Error('unavailable'));
+
+    render(LibraryCareLanding);
+
+    expect(await hero().findByText(/All 42 of your photos and videos/)).toBeInTheDocument();
+    const row = screen.getByText(en.frameleaf_carehome_row_fix).closest('li')!;
+    expect(within(row).queryByText(en.frameleaf_carehome_row_fix_none)).not.toBeInTheDocument();
+
+    // a failed look-alike read still settles; the row answers once the pairs arrive
+    answerPairs({ candidates: [], suggestionsEnabled: true, total: 2 } as never);
+    expect(await within(row).findByText('2 waiting')).toBeInTheDocument();
+  });
+
   it('follows the unsaved Live Photo switch an administrator is editing, as Things to fix does (FL-2235)', async () => {
     const config = { libraryCare: { livePhotoRepair: true } } as unknown as AdminConfigDto;
     const store = new SystemConfigDraftStore(
