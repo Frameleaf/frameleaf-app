@@ -42,6 +42,15 @@ export const fileProblemCounts = (
 };
 
 /**
+ * FL-2235: whether Frameleaf looks for Live Photo pairs: the setting being edited on the settings page (an
+ * administrator's draft, kept while they move between pages), else what the server says.
+ */
+export const lookingForLivePairs = (
+  care?: { livePhotoRepair: boolean } | null,
+  live?: Pick<LivePhotoCandidatesResponseDto, 'suggestionsEnabled'> | null,
+) => (care ? care.livePhotoRepair : (live?.suggestionsEnabled ?? true));
+
+/**
  * FL-2235: the Live Photo pairs waiting for a decision. None while Frameleaf doesn't look for them: `looking` is the
  * setting being edited when there is one, else what the server says.
  */

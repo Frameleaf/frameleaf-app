@@ -22,12 +22,14 @@ import {
   ManualJobName,
   QueueName,
   updateQueue,
+  type AdminConfigDto,
   type MediaHealthSummaryResponseDto,
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import LibraryCareLanding from '$lib/components/frameleaf/settings/care/LibraryCareLanding.svelte';
+import { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
 import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
 import en from '../../../../../../../i18n/en.json';
 
@@ -36,6 +38,7 @@ import en from '../../../../../../../i18n/en.json';
  * yet. A problem both scanners report is counted once, and a member sees only their own library.
  */
 const user = vi.hoisted(() => ({ id: 'owner', isAdmin: true }));
+const settings = vi.hoisted(() => ({ store: undefined as unknown }));
 
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<object>()),
@@ -62,6 +65,10 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   undoLatestAlbumChangeRun: vi.fn(),
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$lib/frameleaf/system-config-draft.svelte', async (original) => ({
+  ...(await original<object>()),
+  getSystemConfigDraft: () => settings.store,
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { user, authenticated: true, captureSession: () => () => true },
 }));
@@ -144,6 +151,7 @@ describe('Library care landing (FL-366)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     user.isAdmin = true;
+    settings.store = undefined;
     vi.mocked(getServerStatistics).mockResolvedValue({ photos: 900, videos: 100 } as never);
     vi.mocked(getAssetStatistics).mockResolvedValue({ images: 40, videos: 2, total: 42 });
     vi.mocked(getIdenticalFilesStatus).mockResolvedValue(
@@ -403,6 +411,24 @@ describe('Library care landing (FL-366)', () => {
     vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
     vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
     vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: false, total: 4 });
+
+    render(LibraryCareLanding);
+
+    const row = (await screen.findByText(en.frameleaf_carehome_row_fix_none)).closest('li')!;
+    expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
+  });
+
+  it('follows the unsaved Live Photo switch an administrator is editing, as Things to fix does (FL-2235)', async () => {
+    const config = { libraryCare: { livePhotoRepair: true } } as unknown as AdminConfigDto;
+    const store = new SystemConfigDraftStore(
+      { config, revision: 'r1' },
+      { defaults: config, load: vi.fn(), save: vi.fn() },
+    ) as SystemConfigDraftStore & { draft: AdminConfigDto };
+    store.draft.libraryCare.livePhotoRepair = false;
+    settings.store = store;
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: true, total: 4 });
 
     render(LibraryCareLanding);
 

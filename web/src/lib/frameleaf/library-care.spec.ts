@@ -35,6 +35,7 @@ import {
   trashUndoable,
   type LibraryCareRow,
   livePairsWaiting,
+  lookingForLivePairs,
   thingsToFixCounts,
 } from '$lib/frameleaf/library-care';
 
@@ -376,6 +377,15 @@ describe('thingsToFixCounts', () => {
 
   it('treats counts not read yet as none', () => {
     expect(thingsToFixCounts({ problems: { total: 0 }, lookAlikes: undefined, wrongDates: undefined }).total).toBe(0);
+  });
+});
+
+describe('lookingForLivePairs', () => {
+  it('follows the setting being edited, else the server', () => {
+    expect(lookingForLivePairs({ livePhotoRepair: false }, { suggestionsEnabled: true })).toBe(false);
+    expect(lookingForLivePairs({ livePhotoRepair: true }, { suggestionsEnabled: false })).toBe(true);
+    expect(lookingForLivePairs(undefined, { suggestionsEnabled: false })).toBe(false);
+    expect(lookingForLivePairs(undefined, undefined)).toBe(true);
   });
 });
 

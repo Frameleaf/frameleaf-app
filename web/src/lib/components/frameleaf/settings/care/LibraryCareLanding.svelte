@@ -29,7 +29,12 @@
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
-  import { fileProblemCounts, livePairsWaiting, thingsToFixCounts } from '$lib/frameleaf/library-care';
+  import {
+    fileProblemCounts,
+    livePairsWaiting,
+    lookingForLivePairs,
+    thingsToFixCounts,
+  } from '$lib/frameleaf/library-care';
   import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { queueFacts, queueLeft, workStatus } from '$lib/frameleaf/work-status';
@@ -250,8 +255,13 @@
     };
   });
 
-  /** FL-2235: the Live Photo pairs Things to fix lists, so the row counts what the page shows. */
+  /**
+   * FL-2235: the Live Photo pairs Things to fix lists, so the row counts what the page shows: while an administrator
+   * edits the settings, whether pairs are looked for is the unsaved switch, as on that page.
+   */
   let live = $state<LivePhotoCandidatesResponseDto>();
+  const savedSettings = getSystemConfigDraft();
+  const careDraft = $derived(isAdmin ? savedSettings?.draft.libraryCare : undefined);
   $effect(() => {
     let current = true;
     void getLivePhotoCandidates()
@@ -339,8 +349,12 @@
   const { missing, damaged, unreadable } = $derived(problemCounts);
   // FL-2235: one count with the Things to fix page: file problems, Live Photo pairs, look-alike groups and wrong dates.
   const toFix = $derived(
-    thingsToFixCounts({ problems: problemCounts, pairs: livePairsWaiting(live), lookAlikes: reviewGroups, wrongDates })
-      .total,
+    thingsToFixCounts({
+      problems: problemCounts,
+      pairs: livePairsWaiting(live, lookingForLivePairs(careDraft, live)),
+      lookAlikes: reviewGroups,
+      wrongDates,
+    }).total,
   );
   const stray = $derived(integrity?.stray ?? 0);
   const attention = $derived(problemCounts.total + stray);
@@ -465,7 +479,6 @@
    * was not true. The saved switch is on the settings page's draft (administrators); it is said as
    * "Turned off", the way Overview and Search & intelligence say it.
    */
-  const savedSettings = getSystemConfigDraft();
   const readingOff = $derived(savedSettings?.baseline?.machineLearning?.enabled === false);
   /** FL-2108: the recognition tasks' own queues, as Search & intelligence counts them; `waiting` is only photo details. */
   let queueList = $state<QueueResponseDto[]>();
