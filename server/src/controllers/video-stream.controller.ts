@@ -68,7 +68,7 @@ export class VideoStreamController {
     @Param() params: HlsVariantParamDto,
     @Headers() headers: HlsPlaylistHeaderDto,
   ) {
-    const parsedHeaders = validateHeaders(HlsPlaylistHeaderDto.create, headers);
+    const parsedHeaders = validateHeaders((input) => HlsPlaylistHeaderDto.create(input), headers);
     return this.hlsService.getMediaPlaylist(
       auth,
       params.id,
@@ -97,7 +97,7 @@ export class VideoStreamController {
     @Res() res: Response,
     @Next() next: NextFunction,
   ): Promise<void> {
-    const parsedHeaders = validateHeaders(HlsSegmentHeaderDto.create, headers);
+    const parsedHeaders = validateHeaders((input) => HlsSegmentHeaderDto.create(input), headers);
     await sendFile(
       res,
       next,
