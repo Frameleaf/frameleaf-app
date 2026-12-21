@@ -26451,7 +26451,7 @@
   "tidy_failed_hub": "No se ha podido cargar Despejar ahora mismo.",
   "tidy_failed_more": "No se han podido cargar más ahora mismo.",
   "tidy_failed_rewind": "No se ha podido cargar el Rebobinar de hoy ahora mismo.",
-  "tidy_freed_in_trash": "{size} más cuando se vacíe la papelera",
+  "tidy_freed_in_trash": "{size} de ello aún en la papelera",
   "tidy_freed_since": "desde {date}",
   "tidy_freed_so_far": "Liberado hasta ahora",
   "tidy_good_to_know": "Conviene saber",

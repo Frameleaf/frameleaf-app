@@ -18,7 +18,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { LaneCriteria, RewindRecord, RewindRow, TidyRepository } from 'src/repositories/tidy.repository.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { ClassificationService } from 'src/services/classification.service.js';
-import { TIDY_UP_PRESETS, TIDY_UP_THRESHOLDS } from 'src/services/tidy-up.service.js';
+import { TIDY_UP_PRESETS } from 'src/services/tidy-up.service.js';
 import { TrashService } from 'src/services/trash.service.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 
@@ -302,11 +302,12 @@ export class TidyService {
       visual: [],
       filters: [],
     };
-    const threshold = TIDY_UP_THRESHOLDS.balanced;
     const visual = async (reason: string, kind: 'documents' | 'memes') => {
       const preset = TIDY_UP_PRESETS[kind];
       const vectors = await this.classification.encodePhrases(preset.phrases);
       if (vectors) {
+        // the score Balanced needs with the configured model: SigLIP scores sit far below CLIP's
+        const threshold = await this.classification.tidyUpThreshold('balanced');
         criteria.visual.push({ reason, vectors, threshold, filter: preset.filter('balanced') });
       }
       return !!vectors;

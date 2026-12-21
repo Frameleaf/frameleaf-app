@@ -3,7 +3,6 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SearchFilter, SearchFilterBranch } from 'src/dtos/search.dto.js';
 import {
   TIDY_UP_KINDS,
-  TIDY_UP_STRICTNESS,
   TidyUpDecisionDto,
   TidyUpDecisionResponseDto,
   TidyUpKind,
@@ -26,12 +25,12 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { ClassificationService } from 'src/services/classification.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
+import { TIDY_UP_THRESHOLDS, strictnessOf } from 'src/utils/tidy-up-thresholds.js';
 
 export const TIDIED_AWAY = 'Tidied away';
 
-// ponytail: starting values, not yet calibrated. Measure on the messy review library (FL-1469) and adjust;
-// they hold the cosine similarity a phrase must reach with the server's visual search model.
-export const TIDY_UP_THRESHOLDS: Record<TidyUpStrictness, number> = { surer: 0.28, balanced: 0.25, more: 0.22 };
+// What a rule saves for its strictness, and the score each model needs for it: `src/utils/tidy-up-thresholds.ts`.
+export { TIDY_UP_THRESHOLDS } from 'src/utils/tidy-up-thresholds.js';
 // Accidental shots have no phrases: strictness is how low the photo-quality check's technical score must be.
 const TECHNICAL_CUTOFFS: Record<TidyUpStrictness, number> = { surer: 0.1, balanced: 0.15, more: 0.22 };
 
@@ -117,12 +116,6 @@ export const guarded = (filter: SearchFilter): SearchFilter => {
     isFavorite: { eq: false },
     or: branches.flatMap((branch) => unrated.map((rating) => ({ ...branch, ...rating }))),
   };
-};
-
-/** The strictness a rule was saved with; every kind stores it in `threshold`, phrases or not. */
-const strictnessOf = (threshold: number): TidyUpStrictness => {
-  const distance = (strictness: TidyUpStrictness) => Math.abs(TIDY_UP_THRESHOLDS[strictness] - threshold);
-  return TIDY_UP_STRICTNESS.toSorted((a, b) => distance(a) - distance(b))[0];
 };
 
 /**

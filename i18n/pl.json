@@ -26451,7 +26451,7 @@
   "tidy_failed_hub": "Nie udało się teraz wczytać Sprzątania.",
   "tidy_failed_more": "Nie udało się teraz wczytać więcej.",
   "tidy_failed_rewind": "Nie udało się teraz wczytać dzisiejszego Powrotu w czasie.",
-  "tidy_freed_in_trash": "{size} więcej po opróżnieniu kosza",
+  "tidy_freed_in_trash": "w tym {size} wciąż w koszu",
   "tidy_freed_since": "od {date}",
   "tidy_freed_so_far": "Zwolniono dotąd",
   "tidy_good_to_know": "Warto wiedzieć",
