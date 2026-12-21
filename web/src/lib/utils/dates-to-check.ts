@@ -45,8 +45,15 @@ export const readDatesToCheckIds = async (query: DatesToCheckQuery): Promise<str
 const RESET_MONTHS = new Set(['1970-01', '1980-01', '2000-01']);
 
 /** How many of the "Dates to check" photos are dated in the future, from the summary's pages. */
-export const futureDatesToCheck = (pages: ReadonlyArray<{ timeBucket: string; count: number }>): number =>
-  pages.reduce((total, page) => (RESET_MONTHS.has(page.timeBucket.slice(0, 7)) ? total : total + page.count), 0);
+export const futureDatesToCheck = (pages: ReadonlyArray<{ timeBucket: string; count: number }>): number => {
+  let total = 0;
+  for (const page of pages) {
+    if (!RESET_MONTHS.has(page.timeBucket.slice(0, 7))) {
+      total += page.count;
+    }
+  }
+  return total;
+};
 
 /**
  * Why the "Dates to check" group waits apart, for its header: the reason the Date & Time Doctor's card gives
