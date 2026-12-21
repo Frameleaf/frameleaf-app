@@ -1395,7 +1395,10 @@ describe(AssetService.name, () => {
           templateConfig.storageTemplate.template = template;
           templateService.onConfigInit({ newConfig: templateConfig });
           vi.spyOn(templateService, 'getConfig').mockResolvedValue(templateConfig);
-          ctx.getMock(DatabaseRepository).withLock.mockImplementation((_lock, callback) => callback());
+          const database = ctx.getMock(DatabaseRepository);
+          database.withLock.mockImplementation((_lock, callback) => callback());
+          // FL-2223: the move takes the asset's sidecar lock inside the migration lock
+          database.withAssetSidecarSessionLock.mockImplementation((_assetId, callback) => callback(undefined as never));
           return { templateService, ctx };
         };
 
