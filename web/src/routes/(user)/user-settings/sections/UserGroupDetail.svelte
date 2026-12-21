@@ -13,7 +13,6 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import PersonPhoto from '$lib/components/frameleaf/PersonPhoto.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
   import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
@@ -23,6 +22,8 @@
   import UserGroupForm from '$lib/components/frameleaf/user-groups/UserGroupForm.svelte';
   import UserGroupMark from '$lib/components/frameleaf/user-groups/UserGroupMark.svelte';
   import UserGroupMemberPicker from '$lib/components/frameleaf/user-groups/UserGroupMemberPicker.svelte';
+  import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
+  import { describeAccountRole } from '$lib/frameleaf/account-role';
   import { groupNames, groupRoleLabel } from '$lib/components/frameleaf/user-groups/user-groups';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
@@ -157,9 +158,10 @@
     await goto(Route.users(), { replaceState: true });
   };
 
+  /** The same account type the Users list shows: Child, Guest, Administrator or Member. */
   const memberDetail = (member: UserGroupMemberResponseDto) => {
     const user = byId.get(member.id);
-    return user?.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member');
+    return user ? describeAccountRole($t, user, users, $locale) : $t('frameleaf_userpage_role_member');
   };
 </script>
 
@@ -206,7 +208,7 @@
             >
               {#snippet media()}
                 {#if user}
-                  <span class="photo"><PersonPhoto {user} size="full" /></span>
+                  <span class="avatar"><UserAvatar {user} noTitle /></span>
                 {:else}
                   <UserGroupMark name={member.name} color="grey" />
                 {/if}
@@ -349,10 +351,13 @@
     flex-wrap: wrap;
     gap: var(--fl-space-3);
   }
-  .photo {
+  /* The Users list's avatar: the shared round user avatar in the row's 44 px media slot. */
+  .avatar {
     display: block;
     width: 44px;
     height: 44px;
+    overflow: hidden;
+    border-radius: 18%;
   }
   .quiet {
     margin: 0;

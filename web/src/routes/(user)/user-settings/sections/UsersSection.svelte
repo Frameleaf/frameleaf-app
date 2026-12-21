@@ -43,6 +43,7 @@
     daysAgo,
     type ActivityEvent,
   } from '$lib/frameleaf/account-activity';
+  import { describeAccountRole } from '$lib/frameleaf/account-role';
   import { accountLifecycle, accountQuotaUsage } from '$lib/frameleaf/accounts';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { motionScrollBehavior } from '$lib/frameleaf/motion';
@@ -240,30 +241,7 @@
       : { tone: 'good', text: $t('frameleaf_users_status_active') };
   }
 
-  function describeAccountRole(user: UserAdminResponseDto): string {
-    if (user.accountKind === 'child') {
-      const guardianNames = (user.guardianIds ?? [])
-        .map((gid) => accountList.find((entry) => entry.id === gid)?.name)
-        .filter(Boolean);
-      return guardianNames.length > 0
-        ? $t('frameleaf_users_detail_child', { values: { guardian: guardianNames.join(', ') } })
-        : $t('frameleaf_userpage_kind_child');
-    }
-    if (user.accountKind === 'guest') {
-      return user.accessEndsAt
-        ? $t('frameleaf_users_detail_guest_until', {
-            values: {
-              date: formatDate(
-                new Date(user.accessEndsAt),
-                { day: 'numeric', month: 'short', year: 'numeric' },
-                $locale,
-              ),
-            },
-          })
-        : $t('frameleaf_userpage_kind_guest');
-    }
-    return user.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member');
-  }
+  const describeRole = (user: UserAdminResponseDto) => describeAccountRole($t, user, accountList, $locale);
 
   function describeJoinAndActivity(user: UserAdminResponseDto): string {
     const joinDate = formatDate(new Date(user.createdAt), { day: 'numeric', month: 'short', year: 'numeric' }, $locale);
@@ -393,7 +371,7 @@
   {@const usedBytes = user.quotaUsageInBytes ?? 0}
   {@const contactLine =
     user.email || (user.username ? $t('frameleaf_users_detail_username', { values: { username: user.username } }) : '')}
-  {@const roleSummary = describeAccountRole(user)}
+  {@const roleSummary = describeRole(user)}
   <Item
     name={user.id === signedInUserId ? $t('frameleaf_users_you', { values: { name: user.name } }) : user.name}
     tag={hasSupporterBadge(user) ? supporterChip : undefined}
