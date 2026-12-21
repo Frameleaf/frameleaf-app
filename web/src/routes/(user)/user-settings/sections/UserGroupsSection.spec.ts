@@ -165,6 +165,25 @@ describe("A group's page (FL-805)", () => {
     expect(document.body.textContent).not.toContain('@example.test');
   });
 
+  it("labels each member with their account type and shows the Users list's avatar", async () => {
+    const child = { ...emma, accountKind: 'child', guardianIds: ['morgan'] } as unknown as UserAdminResponseDto;
+    const guest = { ...alex, accountKind: 'guest' } as unknown as UserAdminResponseDto;
+    render(UserGroupDetail, { id: FAMILY, users: [taylor, morgan, child, guest, ruth] });
+
+    expect(await screen.findByText('Taylor (you)')).toBeInTheDocument();
+    expect(screen.getByText('Administrator')).toBeInTheDocument();
+    expect(screen.getByText('Member')).toBeInTheDocument();
+    expect(screen.getByText('Child, guardian Morgan')).toBeInTheDocument();
+    expect(screen.getByText('Guest')).toBeInTheDocument();
+
+    const avatars = document.querySelectorAll('.avatar');
+    expect(avatars).toHaveLength(4);
+    for (const avatar of avatars) {
+      expect(avatar.querySelector('.person-photo')).toBeNull();
+      expect(avatar.querySelector('figure.fl-squircle.w-full.h-full')).not.toBeNull();
+    }
+  });
+
   it('adds people who are not in the group yet, with the search field focused', async () => {
     sdkMock.addUserGroupMembers.mockResolvedValue(
       group({ ...family, members: [...family.members, { id: 'ruth', name: 'Grandma Ruth' }] }),
