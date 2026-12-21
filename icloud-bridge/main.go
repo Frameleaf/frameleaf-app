@@ -72,7 +72,7 @@ var titleBudget, titleTimeout = 30 * time.Second, 10 * time.Second
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "nestedAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
-	"lookup": true, "counts": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": true, "cloudWrites": false,
+	"lookup": true, "counts": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": true, "smsTwoFactor": true, "cloudWrites": false,
 	"fingerprintAlgorithm": "sha256-descriptor-v1",
 }
 
@@ -1418,7 +1418,7 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		return bad()
 	}
 	switch q.ResourceKey {
-	case "resOriginalRes", "resOriginalVidComplRes", "resOriginalAltRes", "resJPEGFullRes", "resVidFullRes":
+	case "resOriginalRes", "resOriginalVidComplRes", "resOriginalAltRes", "resJPEGFullRes", "resVidFullRes", "resVidComplRes":
 	default:
 		return bad()
 	}

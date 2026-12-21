@@ -1878,3 +1878,52 @@ func TestSMSTwoFactorFallbackFlow(t *testing.T) {
 		t.Fatalf("state=%q, want connected", verifiedResp.State)
 	}
 }
+
+func TestEditedLivePhotoMotionDownload(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	payload := []byte("edited-live-photo-motion-bytes")
+	fp := resourceFingerprint(map[string]json.RawMessage{
+		"size":         json.RawMessage(strconv.Itoa(len(payload))),
+		"fileChecksum": json.RawMessage(`"edited-motion-checksum"`),
+		"downloadURL":  json.RawMessage(`"https://cvws.icloud-content.com/edited.mov"`),
+	})
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/records/lookup"):
+			return response(`{"records":[{"recordName":"asset-1","recordType":"CPLAsset","fields":{"resVidComplRes":{"value":{"size":` + strconv.Itoa(len(payload)) + `,"fileChecksum":"edited-motion-checksum","downloadURL":"https://cvws.icloud-content.com/edited.mov"}}}}]}`), nil
+		case r.URL.Host == "cvws.icloud-content.com":
+			return response(string(payload)), nil
+		default:
+			t.Errorf("unexpected request: %s", r.URL.String())
+			return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	capW := httptest.NewRecorder()
+	b.ServeHTTP(capW, req)
+	var capResp struct {
+		Capabilities map[string]any `json:"capabilities"`
+	}
+	if err := json.Unmarshal(capW.Body.Bytes(), &capResp); err != nil {
+		t.Fatal(err)
+	}
+	if capResp.Capabilities["editedLivePhotoPairing"] != true {
+		t.Fatalf("editedLivePhotoPairing=%v, want true", capResp.Capabilities["editedLivePhotoPairing"])
+	}
+
+	w := call(t, b, "/v1/download", map[string]any{
+		"session":             testSession(t),
+		"library":             map[string]any{"area": "private", "zoneID": map[string]string{"zoneName": "PrimarySync"}},
+		"recordId":            "asset-1",
+		"resourceKey":         "resVidComplRes",
+		"expectedFingerprint": fp,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("download resVidComplRes status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !bytes.Equal(w.Body.Bytes(), payload) {
+		t.Fatalf("payload=%q, want %q", w.Body.String(), string(payload))
+	}
+}

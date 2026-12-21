@@ -126,6 +126,40 @@ describe('iCloud raw record normalization', () => {
     ).toEqual([]);
   });
 
+  it('extracts edited Live Photo motion (resVidComplRes) only when paired with an edited still (resJPEGFullRes)', () => {
+    const editedLive: ICloudRecord = {
+      ...asset,
+      fields: {
+        ...asset.fields,
+        resVidComplRes: resource(1024, 'edited-motion-sha'),
+        resVidComplFileType: field('com.apple.quicktime-movie'),
+      },
+    };
+    const resources = resourcesForICloudAsset(editedLive, master);
+    const editedMotion = resources.find(({ role }) => role === 'edited-motion');
+    expect(editedMotion).toMatchObject({
+      recordId: 'asset-123',
+      resourceKey: 'resVidComplRes',
+      role: 'edited-motion',
+      expectedSize: 1024,
+      source: {
+        type: 'VIDEO',
+        originalFileName: 'IMG_0001-edited.MOV',
+      },
+    });
+
+    // Without resJPEGFullRes, an orphaned resVidComplRes is not emitted.
+    const withoutStill: ICloudRecord = {
+      recordName: 'asset-orphan-motion',
+      recordType: 'CPLAsset',
+      fields: {
+        adjustmentType: field('com.apple.photo'),
+        resVidComplRes: resource(1024, 'edited-motion-sha'),
+      },
+    };
+    expect(resourcesForICloudAsset(withoutStill)).toEqual([]);
+  });
+
   it('strips nested credentials and URL values without losing source references or revisions', () => {
     expect(
       sanitizeICloudFields({
