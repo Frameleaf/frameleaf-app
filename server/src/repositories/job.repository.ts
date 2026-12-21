@@ -413,9 +413,14 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
     case JobName.AssetPaletteQueueAll: {
       return { deduplication: { id: `${item.name}:${item.data.afterId ?? 'root'}:${!!item.data.force}` } };
     }
-    case JobName.AssetEditThumbnailGeneration:
-    case JobName.AssetVideoEditGeneration: {
+    case JobName.AssetEditThumbnailGeneration: {
       return buildEditOperationOptions(item.data.operationId);
+    }
+    case JobName.AssetVideoEditGeneration: {
+      // FL-2234: a video edit or export the owner saved runs on the video conversion queue, which quiet hours close
+      // until the night. Like Start now, it is not background work: it runs at once. A rebuild with no edit row is.
+      const options = buildEditOperationOptions(item.data.operationId);
+      return options ? { ...options, startedByHand: true } : options;
     }
     case JobName.AssetDevelopRender: {
       const options = buildEditOperationOptions(item.data.operationId);

@@ -89,14 +89,19 @@ export const STUDIO_DRAFT_PROJECT_ID = 'draft';
 
 /**
  * FL-677: a Freecut graph with nothing placed: no timeline item and no nested sequence holding one.
- * A missing graph counts as empty; any other shape is never called empty here.
+ * A missing graph counts as empty, and so does a Freecut project (it names its `schemaVersion`)
+ * with no `timeline` yet: that is the draft a fresh `/studio` visit stages (FL-2233). Any other
+ * shape is never called empty here.
  */
 export const isEmptyStudioGraph = (graph: unknown): boolean => {
   if (graph === null || graph === undefined) {
     return true;
   }
-  const timeline = (graph as { timeline?: unknown }).timeline as
-    { items?: unknown; compositions?: unknown } | null | undefined;
+  const project = graph as { timeline?: unknown; schemaVersion?: unknown };
+  if (project.timeline === undefined && typeof project.schemaVersion === 'number') {
+    return true;
+  }
+  const timeline = project.timeline as { items?: unknown; compositions?: unknown } | null | undefined;
   if (!timeline || typeof timeline !== 'object' || !Array.isArray(timeline.items) || timeline.items.length > 0) {
     return false;
   }

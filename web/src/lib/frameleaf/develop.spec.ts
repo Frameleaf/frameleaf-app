@@ -1,5 +1,7 @@
 import { AssetDevelopPreset } from '@frameleaf/sdk';
 import {
+  developSourceSize,
+  restoredAspect,
   ASPECT_IDS,
   AUTO_TONE,
   DEVELOP_KEYS,
@@ -167,5 +169,23 @@ describe('isCompareKey', () => {
     expect(isCompareKey({ key: 'y', ctrlKey: true })).toBe(false);
     expect(isCompareKey({ key: '\\', altKey: true })).toBe(false);
     expect(isCompareKey({ key: '\\', metaKey: true }, { release: true })).toBe(true);
+  });
+
+  it('draws a recipe on the upright original, not on a saved version (FL-2228)', () => {
+    const exifInfo = { exifImageWidth: 1200, exifImageHeight: 800, orientation: '1' };
+    expect(developSourceSize({ width: 800, height: 800, exifInfo })).toEqual({ w: 1200, h: 800 });
+    expect(developSourceSize({ width: 800, height: 800, exifInfo: { ...exifInfo, orientation: '6' } })).toEqual({
+      w: 800,
+      h: 1200,
+    });
+    expect(developSourceSize({ width: 300, height: 200, exifInfo: null })).toEqual({ w: 300, h: 200 });
+  });
+
+  it('names the aspect a saved crop has in the turned frame (FL-2228)', () => {
+    const source = { w: 1200, h: 800 };
+    const square = { crop: { x: 0, y: 0.1667, w: 1, h: 0.6667 }, rotation: 90, aspect: 'Free' as const };
+    expect(restoredAspect(square, source)).toBe('1:1');
+    expect(restoredAspect({ ...square, crop: { x: 0, y: 0, w: 0.5, h: 0.9 } }, source)).toBe('Free');
+    expect(restoredAspect({ ...square, aspect: '4:5' }, source)).toBe('4:5');
   });
 });

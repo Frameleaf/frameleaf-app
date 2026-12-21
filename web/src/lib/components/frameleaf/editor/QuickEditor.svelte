@@ -74,6 +74,8 @@
     fitCropRect,
     isCompareKey,
     presetFor,
+    developSourceSize,
+    restoredAspect,
     rotateAspect,
     rotateRect,
     straightenScale,
@@ -364,7 +366,8 @@
       develop = loaded;
       baseCurrentRevisionId = loaded.currentRevisionId ?? null;
       sourceRevisionId = loaded.currentRevisionId ?? undefined;
-      const start = openingRecipe(loaded, hdrSource);
+      const opening = openingRecipe(loaded, hdrSource);
+      const start = { ...opening, aspect: restoredAspect(opening, developSourceSize(asset)) };
       draft = rebaseDraft(draft, start, false);
       opened = start;
       // FL-113: back from Studio (or a reload) with the draft the person left, when it was built on
@@ -612,10 +615,12 @@
   const serverShown = $derived((!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing));
   // ponytail: an External base is shown as made; adjusting on top of it still renders from the original
   const baseShown = $derived(!!externalBase && !serverShown && !showingOriginal);
+  // FL-2228: the recipe's crop and rotation apply to the original, never to a saved version's size.
+  const originalSize = $derived(developSourceSize(asset));
   const source = $derived(
     baseShown && externalBase?.width && externalBase.height
       ? { w: externalBase.width, h: externalBase.height }
-      : { w: asset.width || 16, h: asset.height || 9 },
+      : originalSize,
   );
 
   /* Generate (FL-945) ------------------------------------------------------ */
@@ -1176,10 +1181,11 @@
   const loadRevision = (revision: AssetDevelopRevisionResponseDto | null) => {
     sourceRevisionId = revision?.id;
     // A recipe with no opaque part (Original, or a plain version) must not keep the one loaded before it.
-    change({
-      opaqueRecipe: undefined,
-      ...openingRecipe(revision ? { currentRevisionId: revision.id, revisions: [revision] } : null, hdrSource),
-    });
+    const opening = openingRecipe(
+      revision ? { currentRevisionId: revision.id, revisions: [revision] } : null,
+      hdrSource,
+    );
+    change({ opaqueRecipe: undefined, ...opening, aspect: restoredAspect(opening, originalSize) });
     if (tool === 'versions') {
       tool = 'adjust';
     }

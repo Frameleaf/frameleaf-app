@@ -629,6 +629,46 @@ export const rotateRect = (rect: CropRect, clockwise: boolean): CropRect =>
     ? { x: 1 - rect.y - rect.h, y: rect.x, w: rect.h, h: rect.w }
     : { x: rect.y, y: 1 - rect.x - rect.w, w: rect.h, h: rect.w };
 
+/**
+ * FL-2228: the size a develop recipe is drawn on: the original as stored, upright after its EXIF
+ * orientation. A saved version changes the asset's own width and height to the version's (FL-2102),
+ * so those describe the rendition, not the picture the crop and rotation apply to.
+ */
+export const developSourceSize = (asset: {
+  width?: number | null;
+  height?: number | null;
+  exifInfo?: { exifImageWidth?: number | null; exifImageHeight?: number | null; orientation?: string | null } | null;
+}): { w: number; h: number } => {
+  const width = asset.exifInfo?.exifImageWidth ?? 0;
+  const height = asset.exifInfo?.exifImageHeight ?? 0;
+  if (width > 0 && height > 0) {
+    return [5, 6, 7, 8, -90, 90].includes(Number(asset.exifInfo?.orientation))
+      ? { w: height, h: width }
+      : { w: width, h: height };
+  }
+  return { w: asset.width || 16, h: asset.height || 9 };
+};
+
+/**
+ * FL-2228: the aspect chip a saved crop was framed with. The chip is not stored, so a version opened
+ * again shows the named ratio its crop has in the turned frame, and Free when it has none.
+ */
+export const restoredAspect = (
+  recipe: { crop: CropRect; rotation: number; aspect: AspectId },
+  source: { w: number; h: number },
+): AspectId => {
+  if (recipe.aspect !== 'Free' || isFullRect(recipe.crop) || source.w <= 0 || source.h <= 0) {
+    return recipe.aspect;
+  }
+  const turned = recipe.rotation % 180 !== 0;
+  const ratio = (recipe.crop.w * (turned ? source.h : source.w)) / (recipe.crop.h * (turned ? source.w : source.h));
+  const named = ASPECTS.find((item) => {
+    const value = aspectRatioValue(item.id, 0, 0);
+    return value !== null && Math.abs(ratio / value - 1) < 0.005;
+  });
+  return named?.id ?? 'Free';
+};
+
 export const rotateAspect = (aspect: AspectId): AspectId =>
   (
     ({ '16:9': '9:16', '9:16': '16:9', Original: 'Original', '1:1': '1:1', Free: 'Free' }) as Partial<

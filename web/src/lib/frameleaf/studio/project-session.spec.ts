@@ -1518,6 +1518,31 @@ describe('studio project session', () => {
       expect(isEmptyStudioGraph({ tracks: [] })).toBe(false);
     });
 
+    it('creates nothing for the timeline-less draft a fresh /studio visit stages (FL-2233)', async () => {
+      api.create.mockResolvedValue(detail({ id: 'p-new', name: 'Untitled project', revision: 1 }));
+      const session = create(null);
+      await session.open();
+
+      const fresh = {
+        id: 'frameleaf-draft',
+        name: 'Untitled project',
+        duration: 0,
+        schemaVersion: 15,
+        metadata: { width: 1920, height: 1080, fps: 30 },
+      };
+      expect(isEmptyStudioGraph(fresh)).toBe(true);
+      session.stageEditor(fresh, ['editor.save'], 0, 0);
+      await session.flush();
+      expect(api.create).not.toHaveBeenCalled();
+      expect(last()).toMatchObject({ status: 'saved', hasDraft: false, project: { id: STUDIO_DRAFT_PROJECT_ID } });
+
+      const placed = { ...fresh, timeline: { tracks: [{ id: 't1' }], items: [{ id: 'clip', mediaId: 'a' }] } };
+      expect(isEmptyStudioGraph(placed)).toBe(false);
+      session.stageEditor(placed, ['editor.save'], 0, 0);
+      await session.flush();
+      expect(api.create).toHaveBeenCalledOnce();
+    });
+
     it('serializes creation and retries a lost response with the same request before saving to the returned project', async () => {
       let rejectCreate!: (error: Error) => void;
       api.create
