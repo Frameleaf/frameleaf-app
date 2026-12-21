@@ -25,6 +25,16 @@ export const ICloudConfigSchema = z
       .min(1024 ** 2)
       .max(Number.MAX_SAFE_INTEGER)
       .default(20 * 1024 ** 3),
+    maxBandwidthMbps: z
+      .number()
+      .int()
+      .min(1)
+      .max(10_000)
+      .nullable()
+      .optional()
+      .describe(
+        'Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited',
+      ),
   })
   .strict();
 export type ICloudConfig = z.infer<typeof ICloudConfigSchema>;
@@ -40,6 +50,7 @@ const ConfigFieldsSchema = z
     automatic: ICloudConfigSchema.shape.automatic.unwrap(),
     concurrency: ICloudConfigSchema.shape.concurrency.unwrap(),
     stagingBytes: ICloudConfigSchema.shape.stagingBytes.unwrap(),
+    maxBandwidthMbps: ICloudConfigSchema.shape.maxBandwidthMbps,
   })
   .strict();
 
@@ -82,16 +93,22 @@ const IdentityReuseAuthorityStatusSchema = z.object({
 });
 export class ICloudIdentityReuseAuthorityStatusDto extends createZodDto(IdentityReuseAuthorityStatusSchema) {}
 
+const ICloudTwoFactorModeSchema = z.enum(['sms', 'voice']).meta({ id: 'ICloudTwoFactorMode' });
+
 export class ICloudAuthDto extends createZodDto(
   z
     .object({
-      action: z.enum(['login', 'two-factor', 'device-approval', 'validate']).meta({ id: 'ICloudAuthAction' }),
+      action: z
+        .enum(['login', 'two-factor', 'sms-options', 'sms-request', 'sms-verify', 'device-approval', 'validate'])
+        .meta({ id: 'ICloudAuthAction' }),
       appleId: z.email().max(320).optional(),
       password: z.string().min(1).max(1024).optional(),
       code: z
         .string()
         .regex(/^\d{6}$/)
         .optional(),
+      phoneId: z.number().int().min(1).max(1_000_000).optional(),
+      mode: ICloudTwoFactorModeSchema.optional(),
       accountUnlocked: z
         .boolean()
         .optional()
@@ -101,7 +118,12 @@ export class ICloudAuthDto extends createZodDto(
     .refine((value) => value.action !== 'login' || !!(value.appleId && value.password), {
       message: 'Apple ID and password required for login',
     })
-    .refine((value) => value.action !== 'two-factor' || !!value.code, { message: 'Verification code required' })
+    .refine((value) => !['two-factor', 'sms-verify'].includes(value.action) || !!value.code, {
+      message: 'Verification code required',
+    })
+    .refine((value) => !['sms-request', 'sms-verify'].includes(value.action) || value.phoneId !== undefined, {
+      message: 'Trusted phone number selection required',
+    })
     .meta({ id: 'ICloudAuthDto' }),
 ) {}
 
@@ -219,6 +241,23 @@ export class ICloudReviewAcceptResponseDto extends createZodDto(
     .meta({ id: 'ICloudReviewAcceptResponseDto' }),
 ) {}
 
+const ActiveTransferSchema = z
+  .object({
+    fileName: z.string().nullable(),
+    bytesReceived: z.number().int().min(0),
+    expectedSize: z.number().int().min(0),
+    bytesPerSec: z.number().int().min(0),
+  })
+  .meta({ id: 'ICloudActiveTransferDto' });
+
+const TwoFactorPhoneSchema = z
+  .object({
+    id: z.number().int().min(1),
+    maskedNumber: z.string(),
+    mode: ICloudTwoFactorModeSchema,
+  })
+  .meta({ id: 'ICloudTwoFactorPhoneDto' });
+
 /**
  * The connection's current or most recent run (FL-68): a durable media operation, the same row
  * Activity and the notifications panel show. Only its state; never a path, a file or a credential.
@@ -240,6 +279,10 @@ const RunSchema = z
     startedAt: z.string().nullable(),
     finishedAt: z.string().nullable(),
     createdAt: z.string(),
+    activeTransfers: z
+      .array(ActiveTransferSchema)
+      .optional()
+      .describe('Currently downloading files with byte progress and throughput'),
   })
   .meta({ id: 'ICloudSyncRunDto' });
 
@@ -255,6 +298,10 @@ const ConnectionSchema = z
     counts: z.record(z.string(), z.number().int()),
     run: RunSchema.nullable().describe('The current or most recent sync run'),
     identityReuseAuthority: IdentityReuseAuthorityStatusSchema.optional(),
+    twoFactorPhones: z
+      .array(TwoFactorPhoneSchema)
+      .optional()
+      .describe('Masked trusted phone numbers returned transiently for SMS two-factor delivery; never persisted'),
   })
   .meta({ id: 'ICloudConnectionResponseDto' });
 export class ICloudConnectionResponseDto extends createZodDto(ConnectionSchema) {}

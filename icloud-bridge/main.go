@@ -72,7 +72,7 @@ var titleBudget, titleTimeout = 30 * time.Second, 10 * time.Second
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "nestedAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
-	"lookup": true, "counts": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": false, "cloudWrites": false,
+	"lookup": true, "counts": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": false, "smsTwoFactor": true, "cloudWrites": false,
 	"fingerprintAlgorithm": "sha256-descriptor-v1",
 }
 
@@ -91,6 +91,8 @@ type request struct {
 	AppleID             string          `json:"appleId,omitempty"`
 	Password            string          `json:"password,omitempty"`
 	Code                string          `json:"code,omitempty"`
+	PhoneID             int             `json:"phoneId,omitempty"`
+	Mode                string          `json:"mode,omitempty"`
 	Session             json.RawMessage `json:"session,omitempty"`
 	Kind                string          `json:"kind,omitempty"`
 	Library             *library        `json:"library,omitempty"`
@@ -175,10 +177,40 @@ type bridgeStats struct {
 	rateLimits         atomic.Int64
 }
 
+type smsPhoneOption struct {
+	ID           int    `json:"id"`
+	MaskedNumber string `json:"maskedNumber"`
+	Mode         string `json:"mode"`
+}
+
+func maskPhoneNumber(p api.TrustedPhoneNumber) string {
+	if s := strings.TrimSpace(p.ObfuscatedNumber); s != "" {
+		return s
+	}
+	digits := make([]rune, 0, len(p.NumberWithDialCode))
+	for _, r := range p.NumberWithDialCode {
+		if r >= '0' && r <= '9' {
+			digits = append(digits, r)
+		}
+	}
+	if len(digits) >= 2 {
+		return "••• " + string(digits[len(digits)-2:])
+	}
+	return "•••"
+}
+
+func normalizeSMSMode(mode string) string {
+	if mode == "voice" {
+		return "voice"
+	}
+	return "sms"
+}
+
 type bridge struct {
-	token [32]byte
-	http  *http.Client
-	mu    sync.Mutex
+	token         [32]byte
+	http          *http.Client
+	authTransport http.RoundTripper
+	mu            sync.Mutex
 	// Credential attempts per account key (a hash of the Apple ID), and every auth action process-wide.
 	attempts map[string][]time.Time
 	global   []time.Time
@@ -450,7 +482,7 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 	var err error
 	login := q.Action == "login"
 	if login {
-		if q.AppleID == "" || len(q.AppleID) > 320 || q.Password == "" || len(q.Password) > 4096 || len(q.Session) > 0 || q.Code != "" {
+		if q.AppleID == "" || len(q.AppleID) > 320 || q.Password == "" || len(q.Password) > 4096 || len(q.Session) > 0 || q.Code != "" || q.PhoneID != 0 || q.Mode != "" {
 			return bad()
 		}
 		e = &envelope{Version: 1, AppleID: strings.ToLower(strings.TrimSpace(q.AppleID)), Upstream: api.NewSession()}
@@ -459,13 +491,16 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 			return bad()
 		}
 		switch q.Action {
-		case "two-factor", "validate", "device-approval":
+		case "two-factor", "sms-options", "sms-request", "sms-verify", "validate", "device-approval":
 		default:
 			return bad()
 		}
 		if e, err = restore(q.Session); err != nil {
 			return err
 		}
+	}
+	if b.authTransport != nil {
+		sessionClient(e.Upstream).Transport = b.authTransport
 	}
 	// Session validation is routine (every connected account, every sync); only credential actions
 	// are throttled per account.
@@ -474,6 +509,7 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
+	var phoneNumbers []smsPhoneOption
 	if login {
 		e.Upstream.ClientID = appleClientID
 		err = signIn(ctx, e.Upstream, e.AppleID, q.Password)
@@ -496,7 +532,7 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 	} else {
 		switch q.Action {
 		case "two-factor":
-			if e.State != "awaiting-2fa" || len(q.Code) != 6 || strings.Trim(q.Code, "0123456789") != "" {
+			if e.State != "awaiting-2fa" || len(q.Code) != 6 || strings.Trim(q.Code, "0123456789") != "" || q.PhoneID != 0 || q.Mode != "" {
 				return bad()
 			}
 			err = e.Upstream.Validate2FACode(ctx, q.Code)
@@ -507,8 +543,49 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 			if err == nil {
 				err = b.connectedState(ctx, e)
 			}
+		case "sms-options":
+			if e.State != "awaiting-2fa" || q.Code != "" || q.PhoneID != 0 || q.Mode != "" {
+				return bad()
+			}
+			state, stateErr := e.Upstream.GetAuthState(ctx)
+			if stateErr != nil {
+				return upstream()
+			}
+			phoneNumbers = make([]smsPhoneOption, 0, min(len(state.TrustedPhoneNumbers), 16))
+			for _, phone := range state.TrustedPhoneNumbers {
+				if phone.ID <= 0 {
+					continue
+				}
+				phoneNumbers = append(phoneNumbers, smsPhoneOption{
+					ID:           phone.ID,
+					MaskedNumber: maskPhoneNumber(phone),
+					Mode:         normalizeSMSMode(phone.PushMode),
+				})
+				if len(phoneNumbers) >= 16 {
+					break
+				}
+			}
+		case "sms-request":
+			if e.State != "awaiting-2fa" || q.Code != "" || q.PhoneID <= 0 || (q.Mode != "" && q.Mode != "sms" && q.Mode != "voice") {
+				return bad()
+			}
+			if e.Upstream.RequestSMSCode(ctx, q.PhoneID, normalizeSMSMode(q.Mode)) != nil {
+				return upstream()
+			}
+		case "sms-verify":
+			if e.State != "awaiting-2fa" || q.PhoneID <= 0 || len(q.Code) != 6 || strings.Trim(q.Code, "0123456789") != "" || (q.Mode != "" && q.Mode != "sms" && q.Mode != "voice") {
+				return bad()
+			}
+			err = e.Upstream.ValidateSMSCode(ctx, q.Code, q.PhoneID, normalizeSMSMode(q.Mode))
+			q.Code = ""
+			if err == nil {
+				err = e.Upstream.ValidateSession(ctx)
+			}
+			if err == nil {
+				err = b.connectedState(ctx, e)
+			}
 		case "validate":
-			if q.Code != "" {
+			if q.Code != "" || q.PhoneID != 0 || q.Mode != "" {
 				return bad()
 			}
 			err = e.Upstream.ValidateSession(ctx)
@@ -516,7 +593,7 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 				err = b.connectedState(ctx, e)
 			}
 		case "device-approval":
-			if q.Code != "" || (e.State != "awaiting-device-approval" && e.State != "connected") {
+			if q.Code != "" || q.PhoneID != 0 || q.Mode != "" || (e.State != "awaiting-device-approval" && e.State != "connected") {
 				return bad()
 			}
 			err = b.approval(ctx, e)
@@ -541,7 +618,11 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 			}
 		}
 	}
-	writeJSON(w, map[string]any{"version": 1, "state": e.State, "session": e, "capabilities": capabilities})
+	resp := map[string]any{"version": 1, "state": e.State, "session": e, "capabilities": capabilities}
+	if q.Action == "sms-options" {
+		resp["phoneNumbers"] = phoneNumbers
+	}
+	writeJSON(w, resp)
 	return nil
 }
 func (b *bridge) connectedState(ctx context.Context, e *envelope) error {

@@ -3475,9 +3475,17 @@ export enum ICloudClaimState {
   Invalid = "invalid",
 }
 
+export enum ICloudTwoFactorMode {
+  Sms = "sms",
+  Voice = "voice",
+}
+
 export enum ICloudAuthAction {
   Login = "login",
   TwoFactor = "two-factor",
+  SmsOptions = "sms-options",
+  SmsRequest = "sms-request",
+  SmsVerify = "sms-verify",
   DeviceApproval = "device-approval",
   Validate = "validate",
 }

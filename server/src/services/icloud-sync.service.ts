@@ -68,7 +68,7 @@ import { ICloudAuditService } from 'src/services/icloud-audit.service.js';
 import { ICloudIdentityAdoptionService } from 'src/services/icloud-identity-adoption.service.js';
 import { ICloudMetadataService } from 'src/services/icloud-metadata.service.js';
 import { ICloudRelationsService } from 'src/services/icloud-relations.service.js';
-import { ICloudStagingService } from 'src/services/icloud-staging.service.js';
+import { type ICloudActiveTransfer, ICloudStagingService } from 'src/services/icloud-staging.service.js';
 import { ICloudWeeklyService } from 'src/services/icloud-weekly.service.js';
 import { LocalEffectsPendingError, MediaRecoveryService } from 'src/services/media-recovery.service.js';
 import { checkAccess } from 'src/utils/access.js';
@@ -279,14 +279,53 @@ export const connectionStateCode = (connection: Pick<ICloudConnection, 'state' |
   }
 };
 
+const parseActiveTransfers = (value: unknown): ICloudActiveTransfer[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const result: ICloudActiveTransfer[] = [];
+  for (const entry of value.slice(0, 5)) {
+    if (!entry || typeof entry !== 'object') {
+      continue;
+    }
+    const raw = entry as Record<string, unknown>;
+    if (
+      (raw.fileName === null || typeof raw.fileName === 'string') &&
+      typeof raw.bytesReceived === 'number' &&
+      Number.isSafeInteger(raw.bytesReceived) &&
+      raw.bytesReceived >= 0 &&
+      typeof raw.expectedSize === 'number' &&
+      Number.isSafeInteger(raw.expectedSize) &&
+      raw.expectedSize >= 0 &&
+      typeof raw.bytesPerSec === 'number' &&
+      Number.isSafeInteger(raw.bytesPerSec) &&
+      raw.bytesPerSec >= 0
+    ) {
+      result.push({
+        fileName: raw.fileName,
+        bytesReceived: raw.bytesReceived,
+        expectedSize: raw.expectedSize,
+        bytesPerSec: raw.bytesPerSec,
+      });
+    }
+  }
+  return result;
+};
+
 /** A run as the connection page shows it. The same row is what Activity shows. */
-export const mapICloudRun = (operation: MediaOperation) => {
+export const mapICloudRun = (operation: MediaOperation, liveTransfers?: ICloudActiveTransfer[]) => {
   const privateWeekly = isPrivateICloudOperation(operation);
   const status = operation.status as MediaOperationStatus;
   // One rule with Activity: a delayed queued run that has spent its automatic retry is retrying;
   // one that has not failed is waiting out the provider or its items' back-off.
   const queuedWithDelay = status === MediaOperationStatus.Queued && !!operation.retryAt;
   const retried = (operation.autoRetries ?? 0) > 0;
+  const active = !privateWeekly && isActiveMediaOperation(status);
+  const transfers = active
+    ? liveTransfers && liveTransfers.length > 0
+      ? liveTransfers
+      : parseActiveTransfers(asObject(operation.result).activeTransfers)
+    : [];
   return {
     id: operation.id,
     status,
@@ -303,6 +342,7 @@ export const mapICloudRun = (operation: MediaOperation) => {
     startedAt: asIso(operation.startedAt),
     finishedAt: asIso(operation.finishedAt),
     createdAt: asIso(operation.createdAt) ?? new Date(0).toISOString(),
+    ...(transfers.length > 0 && { activeTransfers: transfers }),
   };
 };
 
@@ -367,7 +407,11 @@ export class ICloudSyncService {
    */
   private readonly polledCounts = new Map<string, { at: number; took: number; value: Record<string, number> }>();
 
-  private async response(connection: ICloudConnection, polled = false): Promise<ICloudConnectionResponseDto> {
+  private async response(
+    connection: ICloudConnection,
+    polled = false,
+    twoFactorPhones?: Array<{ id: number; maskedNumber: string; mode: 'sms' | 'voice' }>,
+  ): Promise<ICloudConnectionResponseDto> {
     const run = await this.repository.latestOperation(connection.id, connection.ownerId);
     const kept = this.polledCounts.get(connection.id);
     let counts = polled && kept && Date.now() - kept.at < Math.min(kept.took * 20, 60_000) ? kept.value : undefined;
@@ -376,6 +420,10 @@ export class ICloudSyncService {
       counts = await this.repository.counts(connection.id);
       this.polledCounts.set(connection.id, { at: Date.now(), took: Date.now() - started, value: counts });
     }
+    const liveTransfers =
+      run && isActiveMediaOperation(run.status as MediaOperationStatus)
+        ? this.staging.activeTransfersFor?.(connection.id)
+        : undefined;
     return {
       id: connection.id,
       label: connection.label,
@@ -389,8 +437,9 @@ export class ICloudSyncService {
         ...counts,
         awaiting_auth: AWAITING_AUTH_STATES.has(connection.state) ? 1 : 0,
       },
-      run: run ? mapICloudRun(run) : null,
+      run: run ? mapICloudRun(run, liveTransfers) : null,
       identityReuseAuthority: await this.weekly.status(connection.id, connection.ownerId),
+      ...(twoFactorPhones !== undefined && { twoFactorPhones }),
     };
   }
 
@@ -502,6 +551,7 @@ export class ICloudSyncService {
     }
     // where a step that changes nothing leaves the sign-in
     const standing = before.state === 'authenticating' ? 'reauthentication-required' : before.state;
+    let twoFactorPhones: Array<{ id: number; maskedNumber: string; mode: 'sms' | 'voice' }> | undefined;
     try {
       // FL-2211: Apple is asked before the connection is locked; its answer is saved only if it still applies
       const asked = await this.repository.get(id, auth.user.id);
@@ -511,6 +561,7 @@ export class ICloudSyncService {
       const isLogin = dto.action === 'login';
       const session = isLogin ? undefined : await this.transport.decodeSession(id, asked.encryptedSession);
       const result = await this.transport.authenticate(dto, session);
+      twoFactorPhones = result.phoneNumbers;
       const encryptedSession = await this.transport.encodeSession(id, result.session);
       const superseded = await this.repository.withSession(id, auth.user.id, async (current, db) => {
         if (
@@ -563,7 +614,7 @@ export class ICloudSyncService {
         await this.failure(id, auth.user.id, error, attempt);
       }
     }
-    return this.response((await this.repository.get(id, auth.user.id))!);
+    return this.response((await this.repository.get(id, auth.user.id))!, false, twoFactorPhones);
   }
 
   /**
@@ -1322,8 +1373,9 @@ export class ICloudSyncService {
     const total = counts.resources ?? 0;
     const open = OPEN_RESOURCE_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
     const processed = Math.max(0, total - open);
+    const activeTransfers = phase === 'running' ? (this.staging.activeTransfersFor?.(connectionId) ?? []) : [];
     return this.operations.setBulkResult(claim.operation.id, claim.claimToken, {
-      result: { phase, counts, idleWaits },
+      result: { phase, counts, idleWaits, ...(activeTransfers.length > 0 && { activeTransfers }) },
       processedUnits: processed,
       totalUnits: total,
       progress: total > 0 ? (processed / total) * 100 : 0,
@@ -1863,7 +1915,14 @@ export class ICloudSyncService {
             return;
           }
           if (adopted === 'miss') {
-            const path = await this.staging.download(connection, resource);
+            const maxBytesPerSec =
+              typeof connection.config.maxBandwidthMbps === 'number' && connection.config.maxBandwidthMbps > 0
+                ? Math.floor((connection.config.maxBandwidthMbps * 1_000_000) / 8)
+                : undefined;
+            const path =
+              maxBytesPerSec !== undefined
+                ? await this.staging.download(connection, resource, undefined, maxBytesPerSec)
+                : await this.staging.download(connection, resource);
             const stagedDigests = this.staging.consumeStagedDigests?.(path);
             pool.failedInARow = 0;
             pool.downloaded = true;

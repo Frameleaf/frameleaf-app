@@ -135597,6 +135597,36 @@
         ],
         "type": "object"
       },
+      "ICloudActiveTransferDto": {
+        "properties": {
+          "bytesPerSec": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bytesReceived": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expectedSize": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fileName": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytesPerSec",
+          "bytesReceived",
+          "expectedSize",
+          "fileName"
+        ],
+        "type": "object"
+      },
       "ICloudAttachAnswerDto": {
         "properties": {
           "id": {
@@ -135726,6 +135756,9 @@
         "enum": [
           "login",
           "two-factor",
+          "sms-options",
+          "sms-request",
+          "sms-verify",
           "device-approval",
           "validate"
         ],
@@ -135751,10 +135784,18 @@
             "pattern": "^\\d{6}$",
             "type": "string"
           },
+          "mode": {
+            "$ref": "#/components/schemas/ICloudTwoFactorMode"
+          },
           "password": {
             "maxLength": 1024,
             "minLength": 1,
             "type": "string"
+          },
+          "phoneId": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -136095,6 +136136,13 @@
                 "maxItems": 100,
                 "type": "array"
               },
+              "maxBandwidthMbps": {
+                "description": "Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited",
+                "maximum": 10000,
+                "minimum": 1,
+                "nullable": true,
+                "type": "integer"
+              },
               "recoverExternalAsManaged": {
                 "default": false,
                 "type": "boolean"
@@ -136175,6 +136223,13 @@
                 },
                 "maxItems": 100,
                 "type": "array"
+              },
+              "maxBandwidthMbps": {
+                "description": "Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited",
+                "maximum": 10000,
+                "minimum": 1,
+                "nullable": true,
+                "type": "integer"
               },
               "recoverExternalAsManaged": {
                 "type": "boolean"
@@ -136264,6 +136319,13 @@
           },
           "state": {
             "type": "string"
+          },
+          "twoFactorPhones": {
+            "description": "Masked trusted phone numbers returned transiently for SMS two-factor delivery; never persisted",
+            "items": {
+              "$ref": "#/components/schemas/ICloudTwoFactorPhoneDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -136321,6 +136383,13 @@
                 },
                 "maxItems": 100,
                 "type": "array"
+              },
+              "maxBandwidthMbps": {
+                "description": "Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited",
+                "maximum": 10000,
+                "minimum": 1,
+                "nullable": true,
+                "type": "integer"
               },
               "recoverExternalAsManaged": {
                 "type": "boolean"
@@ -137878,6 +137947,13 @@
       },
       "ICloudSyncRunDto": {
         "properties": {
+          "activeTransfers": {
+            "description": "Currently downloading files with byte progress and throughput",
+            "items": {
+              "$ref": "#/components/schemas/ICloudActiveTransferDto"
+            },
+            "type": "array"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -137947,6 +138023,34 @@
           "status",
           "totalUnits",
           "waiting"
+        ],
+        "type": "object"
+      },
+      "ICloudTwoFactorMode": {
+        "enum": [
+          "sms",
+          "voice"
+        ],
+        "type": "string"
+      },
+      "ICloudTwoFactorPhoneDto": {
+        "properties": {
+          "id": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maskedNumber": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ICloudTwoFactorMode"
+          }
+        },
+        "required": [
+          "id",
+          "maskedNumber",
+          "mode"
         ],
         "type": "object"
       },

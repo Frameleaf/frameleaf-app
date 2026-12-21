@@ -342,6 +342,7 @@ import type {
   ICloudReviewEffect,
   ICloudReviewGroup,
   ICloudReviewKind,
+  ICloudTwoFactorMode,
   Id,
   IdenticalFilesChangeKind,
   IdenticalFilesProblemKind,
@@ -14976,6 +14977,8 @@ export type ICloudConnectionResponseDto = {
     includeHidden: boolean;
     intervalHours: number;
     libraries: string[];
+    /** Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited */
+    maxBandwidthMbps?: number | null;
     recoverExternalAsManaged: boolean;
     stagingBytes: number;
   };
@@ -14997,9 +15000,13 @@ export type ICloudConnectionResponseDto = {
   /** The current or most recent sync run */
   run: ICloudSyncRunDto | null;
   state: string;
+  /** Masked trusted phone numbers returned transiently for SMS two-factor delivery; never persisted */
+  twoFactorPhones?: ICloudTwoFactorPhoneDto[];
 };
 
 export type ICloudSyncRunDto = {
+  /** Currently downloading files with byte progress and throughput */
+  activeTransfers?: ICloudActiveTransferDto[];
   createdAt: string;
   /** Stable failure code, translated by the client */
   errorCode: string | null;
@@ -15022,6 +15029,19 @@ export type ICloudSyncRunDto = {
   waiting: boolean;
 };
 
+export type ICloudActiveTransferDto = {
+  bytesPerSec: number;
+  bytesReceived: number;
+  expectedSize: number;
+  fileName: string | null;
+};
+
+export type ICloudTwoFactorPhoneDto = {
+  id: number;
+  maskedNumber: string;
+  mode: ICloudTwoFactorMode;
+};
+
 export type ICloudConnectionCreateDto = {
   config?: {
     albums?: string[];
@@ -15031,6 +15051,8 @@ export type ICloudConnectionCreateDto = {
     includeHidden?: boolean;
     intervalHours?: number;
     libraries?: string[];
+    /** Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited */
+    maxBandwidthMbps?: number | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
   };
@@ -15051,6 +15073,8 @@ export type ICloudConnectionUpdateDto = {
     includeHidden?: boolean;
     intervalHours?: number;
     libraries?: string[];
+    /** Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited */
+    maxBandwidthMbps?: number | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
   };
@@ -15063,7 +15087,9 @@ export type ICloudAuthDto = {
   action: ICloudAuthAction;
   appleId?: string;
   code?: string;
+  mode?: ICloudTwoFactorMode;
   password?: string;
+  phoneId?: number;
 };
 
 export type ICloudControlDto = {
