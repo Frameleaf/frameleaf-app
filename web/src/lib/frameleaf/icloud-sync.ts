@@ -1,6 +1,7 @@
 import {
   ICloudReviewKind,
   MediaOperationStatus,
+  type ICloudActiveTransferDto,
   type ICloudConnectionResponseDto,
   type ICloudConnectionUpdateDto,
   type ICloudInventoryResponseDto,
@@ -244,6 +245,33 @@ export const icloudRunProgress = (
   return Math.min(100, Math.max(0, Math.round(run.progress)));
 };
 
+/** Human-readable decimal byte size for live transfer progress (matching GB = 1000^3). */
+export const formatTransferBytes = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '0 B';
+  }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1000 && unitIndex < units.length - 1) {
+    value /= 1000;
+    unitIndex++;
+  }
+  const decimals = unitIndex === 0 || value >= 100 ? 0 : 1;
+  return `${value.toFixed(decimals)} ${units[unitIndex]}`;
+};
+
+export const formatTransferRate = (bytesPerSec: number): string => `${formatTransferBytes(bytesPerSec)}/s`;
+
+export const icloudTransferPercent = (
+  transfer: Pick<ICloudActiveTransferDto, 'bytesReceived' | 'expectedSize'>,
+): number | null => {
+  if (!Number.isFinite(transfer.expectedSize) || transfer.expectedSize <= 0) {
+    return null;
+  }
+  return Math.min(100, Math.max(0, Math.round((transfer.bytesReceived / transfer.expectedSize) * 100)));
+};
+
 /**
  * FL-1955: the iCloud library's totals, as iCloud gave them when the sync started, and how far the run has got
  * against them: while it is still finding photos (`found`), the ones it found; after that, the ones that are here.
@@ -284,6 +312,7 @@ export type ICloudDraft = {
   automatic: boolean;
   concurrency: string;
   stagingGb: string;
+  maxBandwidthMbps: string;
 };
 
 /** Bytes as GB text. An unchanged field is compared as this text, so the stored bytes are kept exactly. */
@@ -299,6 +328,7 @@ export const icloudDraft = (connection: Pick<ICloudConnectionResponseDto, 'label
   automatic: connection.config.automatic ?? true,
   concurrency: String(connection.config.concurrency),
   stagingGb: formatGb(connection.config.stagingBytes),
+  maxBandwidthMbps: connection.config.maxBandwidthMbps ? String(connection.config.maxBandwidthMbps) : '',
 });
 
 /** A draft for no connection, so the page never has to carry an optional one. */
@@ -312,6 +342,7 @@ export const icloudBlankDraft = (): ICloudDraft => ({
   automatic: true,
   concurrency: '10',
   stagingGb: '20',
+  maxBandwidthMbps: '',
 });
 
 export const isLibrarySelected = (draft: ICloudDraft, id: string) => draft.librariesAll || draft.libraries.includes(id);
@@ -335,13 +366,15 @@ export const toggleAlbum = (draft: ICloudDraft, id: string): ICloudDraft => ({
 
 /** FL-1724: matches the server's per-connection limit. */
 export const ICLOUD_MAX_CONCURRENCY = 100;
+/** Per-connection download bandwidth limit ceiling in Mbps (10 Gbps). */
+export const ICLOUD_MAX_BANDWIDTH_MBPS = 10_000;
 
 const integerIn = (value: string, min: number, max: number) => {
   const number = Number(value);
   return value.trim() !== '' && Number.isSafeInteger(number) && number >= min && number <= max;
 };
 
-export type ICloudDraftProblem = 'label' | 'libraries' | 'interval' | 'concurrency' | 'staging';
+export type ICloudDraftProblem = 'label' | 'libraries' | 'interval' | 'concurrency' | 'staging' | 'bandwidth';
 
 /** Every problem with the draft, in the order the form shows its fields. Empty means it can be saved. */
 export const icloudDraftProblems = (draft: ICloudDraft): ICloudDraftProblem[] => {
@@ -368,6 +401,9 @@ export const icloudDraftProblems = (draft: ICloudDraft): ICloudDraftProblem[] =>
   ) {
     problems.push('staging');
   }
+  if (draft.maxBandwidthMbps.trim() !== '' && !integerIn(draft.maxBandwidthMbps, 1, ICLOUD_MAX_BANDWIDTH_MBPS)) {
+    problems.push('bandwidth');
+  }
   return problems;
 };
 
@@ -393,6 +429,7 @@ export const icloudDraftUpdate = (
     draft.stagingGb === formatGb(connection.config.stagingBytes)
       ? connection.config.stagingBytes
       : Math.min(MAX_STAGING_BYTES, Math.max(MIN_STAGING_BYTES, Math.round(Number(draft.stagingGb) * GB)));
+  const maxBandwidthMbps = draft.maxBandwidthMbps.trim() === '' ? null : Number(draft.maxBandwidthMbps);
   return {
     label: draft.label.trim(),
     config: {
@@ -403,6 +440,7 @@ export const icloudDraftUpdate = (
       automatic: draft.automatic,
       concurrency: Number(draft.concurrency),
       stagingBytes,
+      maxBandwidthMbps,
     },
   };
 };

@@ -28,8 +28,11 @@
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import {
     GB,
+    ICLOUD_MAX_BANDWIDTH_MBPS,
     ICLOUD_MAX_CONCURRENCY,
     ICLOUD_MAX_CONNECTIONS,
+    formatTransferBytes,
+    formatTransferRate,
     icloudAccountLocked,
     icloudAuthStep,
     icloudBlankDraft,
@@ -47,6 +50,7 @@
     icloudStatusKey,
     icloudStatusTone,
     icloudSummary,
+    icloudTransferPercent,
     isActiveRun,
     isLibrarySelected,
     toggleAlbum,
@@ -75,6 +79,7 @@
     type ICloudConnectionResponseDto,
     type ICloudConnectionsResponseDto,
     type ICloudInventoryResponseDto,
+    type ICloudTwoFactorPhoneDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiCloudOutline } from '@mdi/js';
@@ -107,6 +112,12 @@
   let signInAgain = $state(false);
   /** The owner says they unlocked an account Apple had locked; only then is another sign-in sent. */
   let unlocked = $state(false);
+  /** Transient masked trusted phone numbers returned for SMS 2FA fallback; never persisted. */
+  let smsPhones = $state<ICloudTwoFactorPhoneDto[]>([]);
+  let smsPhoneId = $state<number | null>(null);
+  let smsSent = $state(false);
+  let smsUnavailable = $state(false);
+  const selectedSmsPhone = $derived(smsPhones.find((phone) => phone.id === smsPhoneId) ?? smsPhones[0]);
 
   const selected = $derived(connections.find(({ id }) => id === selectedId));
   const status = $derived(selected ? icloudStatus(selected) : undefined);
@@ -172,6 +183,13 @@
     code = '';
   };
 
+  const resetSmsState = () => {
+    smsPhones = [];
+    smsPhoneId = null;
+    smsSent = false;
+    smsUnavailable = false;
+  };
+
   const act = async (action: () => Promise<void>) => {
     busy = true;
     error = '';
@@ -217,6 +235,7 @@
     signInAgain = false;
     unlocked = false;
     authError = '';
+    resetSmsState();
     clearSecrets();
     void loadInventory();
   };
@@ -287,18 +306,42 @@
     authError = '';
     signInAgain = false;
     unlocked = false;
+    resetSmsState();
     clearSecrets();
     authOpen = true;
   };
 
   const authenticate = async (action: ICloudAuthDto['action']) => {
     const id = selectedId;
-    const request: ICloudAuthDto =
-      action === ICloudAuthAction.Login
-        ? { action, appleId: appleId.trim(), password, ...(locked && unlocked && { accountUnlocked: true }) }
-        : action === ICloudAuthAction.TwoFactor
-          ? { action, code }
-          : { action };
+    const chosenPhone = selectedSmsPhone;
+    let request: ICloudAuthDto;
+    switch (action) {
+      case ICloudAuthAction.Login: {
+        request = { action, appleId: appleId.trim(), password, ...(locked && unlocked && { accountUnlocked: true }) };
+        break;
+      }
+      case ICloudAuthAction.TwoFactor: {
+        request = { action, code };
+        break;
+      }
+      case ICloudAuthAction.SmsRequest: {
+        if (!chosenPhone) {
+          return;
+        }
+        request = { action, phoneId: chosenPhone.id, mode: chosenPhone.mode };
+        break;
+      }
+      case ICloudAuthAction.SmsVerify: {
+        if (!chosenPhone) {
+          return;
+        }
+        request = { action, code, phoneId: chosenPhone.id, mode: chosenPhone.mode };
+        break;
+      }
+      default: {
+        request = { action };
+      }
+    }
     // Sent once; nothing of it stays behind, whatever the answer.
     password = '';
     code = '';
@@ -309,9 +352,19 @@
       accept(connection);
       signInAgain = false;
       unlocked = false;
+      if (action === ICloudAuthAction.SmsOptions) {
+        const phones = connection.twoFactorPhones ?? [];
+        smsPhones = phones;
+        smsPhoneId = phones[0]?.id ?? null;
+        smsSent = false;
+        smsUnavailable = phones.length === 0;
+      } else if (action === ICloudAuthAction.SmsRequest && !connection.lastError) {
+        smsSent = true;
+      }
       const next = icloudAuthStep(connection);
       if (next === 'connected' && connection.state === 'connected') {
         appleId = '';
+        resetSmsState();
         authOpen = false;
         notice = $t('frameleaf_icloud_notice_connected');
       } else if (connection.lastError && !icloudAccountLocked(connection)) {
@@ -398,6 +451,7 @@
     }
 
     clearSecrets();
+    resetSmsState();
     signInAgain = false;
     unlocked = false;
     authError = '';
@@ -521,6 +575,48 @@
               values: { photos: totals.photos, videos: totals.videos, hidden: totals.hidden },
             })}
           </p>
+        {/if}
+        {#if isActiveRun(run) && (run.activeTransfers?.length ?? 0) > 0}
+          <div class="ic-transfers" aria-label={$t('frameleaf_icloud_active_transfers')}>
+            {#each run.activeTransfers ?? [] as transfer, index (`${transfer.fileName ?? 'file'}-${index}`)}
+              {@const percent = icloudTransferPercent(transfer)}
+              <div class="ic-transfer">
+                <div class="ic-transfer-head">
+                  <span class="ic-transfer-name">{transfer.fileName ?? $t('frameleaf_icloud_untitled')}</span>
+                  <span class="ic-transfer-meta">
+                    {#if transfer.bytesPerSec > 0}
+                      {$t('frameleaf_icloud_transfer_progress_rate', {
+                        values: {
+                          received: formatTransferBytes(transfer.bytesReceived),
+                          total: formatTransferBytes(transfer.expectedSize),
+                          rate: formatTransferRate(transfer.bytesPerSec),
+                        },
+                      })}
+                    {:else}
+                      {$t('frameleaf_icloud_transfer_progress', {
+                        values: {
+                          received: formatTransferBytes(transfer.bytesReceived),
+                          total: formatTransferBytes(transfer.expectedSize),
+                        },
+                      })}
+                    {/if}
+                  </span>
+                </div>
+                {#if percent !== null}
+                  <div
+                    class="ic-bar ic-bar-transfer"
+                    role="progressbar"
+                    aria-label={transfer.fileName ?? $t('frameleaf_icloud_active_transfers')}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={percent}
+                  >
+                    <span style:width="{percent}%"></span>
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
         {/if}
         {#if run.errorCode && (run.retrying || run.status === MediaOperationStatus.Failed)}
           <p class="ic-run-note">{$t(icloudErrorKey(run.errorCode))}</p>
@@ -688,6 +784,21 @@
               aria-invalid={problems.includes('staging')}
             />
           </Row>
+          <Row label={$t('frameleaf_icloud_bandwidth_limit')} help={$t('frameleaf_icloud_bandwidth_limit_help')}>
+            <input
+              class="ic-amount"
+              type="number"
+              aria-label={$t('frameleaf_icloud_bandwidth_limit')}
+              placeholder={$t('frameleaf_icloud_bandwidth_limit_placeholder')}
+              min={1}
+              max={ICLOUD_MAX_BANDWIDTH_MBPS}
+              step={1}
+              value={draft.maxBandwidthMbps}
+              oninput={(event) => (draft.maxBandwidthMbps = event.currentTarget.value)}
+              disabled={busy}
+              aria-invalid={problems.includes('bandwidth')}
+            />
+          </Row>
           <p class="ic-hint">{$t('frameleaf_icloud_limits_hint')}</p>
         </Advanced>
       </section>
@@ -795,7 +906,7 @@
           onsubmit={(event) => {
             event.preventDefault();
             if (/^\d{6}$/.test(code)) {
-              void authenticate(ICloudAuthAction.TwoFactor);
+              void authenticate(smsSent && selectedSmsPhone ? ICloudAuthAction.SmsVerify : ICloudAuthAction.TwoFactor);
             }
           }}
         >
@@ -812,8 +923,58 @@
             />
           </label>
           <p class="ic-hint">{$t('frameleaf_icloud_code_hint')}</p>
+          {#if smsPhones.length > 0}
+            <div class="ic-sms-box">
+              {#if smsPhones.length > 1}
+                <label>
+                  {$t('frameleaf_icloud_sms_phone')}
+                  <select
+                    value={String(selectedSmsPhone?.id ?? '')}
+                    disabled={busy}
+                    onchange={(event) => {
+                      smsPhoneId = Number(event.currentTarget.value);
+                      smsSent = false;
+                    }}
+                  >
+                    {#each smsPhones as phone (phone.id)}
+                      <option value={String(phone.id)}>{phone.maskedNumber}</option>
+                    {/each}
+                  </select>
+                </label>
+              {:else if selectedSmsPhone}
+                <p class="ic-hint">{$t('frameleaf_icloud_sms_phone')}: {selectedSmsPhone.maskedNumber}</p>
+              {/if}
+              {#if smsSent && selectedSmsPhone}
+                <p class="ic-hint">
+                  {$t('frameleaf_icloud_sms_sent', { values: { phone: selectedSmsPhone.maskedNumber } })}
+                </p>
+              {/if}
+              <Button
+                disabled={busy || !selectedSmsPhone}
+                onclick={() => void authenticate(ICloudAuthAction.SmsRequest)}
+              >
+                {$t('frameleaf_icloud_sms_send')}
+              </Button>
+            </div>
+          {:else if smsUnavailable}
+            <p class="ic-hint">{$t('frameleaf_icloud_sms_unavailable')}</p>
+          {:else}
+            <div>
+              <Button variant="quiet" disabled={busy} onclick={() => void authenticate(ICloudAuthAction.SmsOptions)}>
+                {$t('frameleaf_icloud_sms_fallback')}
+              </Button>
+            </div>
+          {/if}
           <div class="ic-dialog-actions">
-            <Button variant="quiet" onclick={() => (signInAgain = true)}>{$t('frameleaf_icloud_start_over')}</Button>
+            <Button
+              variant="quiet"
+              onclick={() => {
+                resetSmsState();
+                signInAgain = true;
+              }}
+            >
+              {$t('frameleaf_icloud_start_over')}
+            </Button>
             <Button onclick={() => (authOpen = false)}>{$t('cancel')}</Button>
             <Button type="submit" variant="primary" disabled={busy || !/^\d{6}$/.test(code)}>
               {$t('frameleaf_icloud_verify')}
@@ -1058,6 +1219,45 @@
     margin-top: var(--fl-space-2);
     font-size: var(--fl-font-micro);
     color: var(--fl-muted);
+  }
+  .ic-transfers {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-3);
+    margin-top: var(--fl-space-4);
+  }
+  .ic-transfer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-1);
+  }
+  .ic-transfer-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--fl-space-2);
+    font-size: var(--fl-font-micro);
+  }
+  .ic-transfer-name {
+    overflow-wrap: anywhere;
+    color: var(--fl-text);
+  }
+  .ic-transfer-meta {
+    color: var(--fl-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .ic-bar-transfer {
+    height: 3px;
+  }
+  .ic-sms-box {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-3);
+    background: var(--fl-canvas);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
   }
   .ic-work-grid {
     display: grid;

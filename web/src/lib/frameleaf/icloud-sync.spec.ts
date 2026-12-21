@@ -7,6 +7,8 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   GB,
+  formatTransferBytes,
+  formatTransferRate,
   icloudAccountLocked,
   icloudAuthStep,
   icloudDraft,
@@ -20,6 +22,7 @@ import {
   icloudSharedKey,
   icloudStatus,
   icloudSummary,
+  icloudTransferPercent,
   icloudWeeklyConsentIsCurrent,
   toggleLibrary,
 } from '$lib/frameleaf/icloud-sync';
@@ -270,6 +273,20 @@ describe('sync preferences', () => {
     expect(update.config?.libraries).toEqual(['personal']);
     expect(update.config?.albums).toEqual(['personal:a', 'SharedCollection-C:collection']);
     expect(icloudDraftUpdate({ ...draft, stagingGb: '2' }, current).config?.stagingBytes).toBe(2 * GB);
+    expect(icloudDraftUpdate({ ...draft, maxBandwidthMbps: '250' }, current).config?.maxBandwidthMbps).toBe(250);
+    expect(icloudDraftUpdate({ ...draft, maxBandwidthMbps: '' }, current).config?.maxBandwidthMbps).toBeNull();
+    expect(icloudDraftProblems({ ...draft, maxBandwidthMbps: '0' })).toContain('bandwidth');
+    expect(icloudDraftProblems({ ...draft, maxBandwidthMbps: '10001' })).toContain('bandwidth');
+    expect(icloudDraftProblems({ ...draft, maxBandwidthMbps: '250' })).toEqual([]);
+  });
+
+  it('formats live byte-level transfer progress and throughput cleanly', () => {
+    expect(formatTransferBytes(0)).toBe('0 B');
+    expect(formatTransferBytes(500)).toBe('500 B');
+    expect(formatTransferBytes(12_400_000_000)).toBe('12.4 GB');
+    expect(formatTransferRate(85_200_000)).toBe('85.2 MB/s');
+    expect(icloudTransferPercent({ bytesReceived: 25_000, expectedSize: 100_000 })).toBe(25);
+    expect(icloudTransferPercent({ bytesReceived: 0, expectedSize: 0 })).toBeNull();
   });
 });
 
