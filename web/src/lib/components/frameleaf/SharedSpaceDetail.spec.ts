@@ -307,6 +307,29 @@ describe('SharedSpaceDetail header (FL-83 AL-42)', () => {
     await waitFor(() => expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow));
   });
 
+  it('counts the albums linked into the space and what they hold, not "Empty" (FL-2261)', async () => {
+    renderSpace({ ...spaceAs(AlbumUserRole.Owner), assetCount: 0, spaceAlbumCount: 1, spaceAlbumAssetCount: 4 });
+
+    const summary = document.querySelector<HTMLElement>('.summary')!;
+    expect(within(summary).getByText('1 album')).toBeInTheDocument();
+    expect(within(summary).getByText('4 items')).toBeInTheDocument();
+    expect(within(summary).queryByText('Empty')).toBeNull();
+
+    await fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'More actions' }));
+    await fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /^Delete/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('The 1 album in it isn’t deleted.')).toBeInTheDocument();
+    expect(dialog.queryByText(/It has no items/)).toBeNull();
+  });
+
+  it('counts its own items with the linked ones', () => {
+    renderSpace({ ...spaceAs(AlbumUserRole.Owner), assetCount: 12, spaceAlbumCount: 2, spaceAlbumAssetCount: 3 });
+
+    const summary = within(document.querySelector<HTMLElement>('.summary')!);
+    expect(summary.getByText('2 albums')).toBeInTheDocument();
+    expect(summary.getByText('15 items')).toBeInTheDocument();
+  });
+
   it('goes back to the shared spaces when the open space is deleted elsewhere, as from the sidebar (FL-1244)', async () => {
     const space = spaceAs(AlbumUserRole.Owner);
     renderSpace(space);
