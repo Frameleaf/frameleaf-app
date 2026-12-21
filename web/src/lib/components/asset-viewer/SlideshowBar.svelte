@@ -282,6 +282,8 @@
     },
   });
 
+  let barElement = $state<HTMLElement>();
+
   const keyboardShortcuts = $derived.by((): ShortcutOptions[] => {
     if ($settingsOpen) {
       return [{ shortcut: { key: 'Escape' }, onShortcut: () => void closeSettings() }];
@@ -294,12 +296,13 @@
     ];
 
     if (!isVideoSlide) {
-      // Space on a focused button presses that button (End, Settings), not the slideshow.
+      // Space on one of this bar's buttons (End, Settings) presses it. Elsewhere it plays and pauses,
+      // even on a focused top-bar button: the viewer opens with focus on Close.
       list.push({
         shortcut: { key: ' ' },
         preventDefault: false,
         onShortcut: (event: KeyboardEvent) => {
-          if (isControlTarget(event.target)) {
+          if (isControlTarget(event.target) && barElement?.contains(event.target as Node)) {
             return;
           }
           event.preventDefault();
@@ -333,6 +336,7 @@
   data-viewer-chrome
   data-testid="slideshow-bar"
   inert={chromeHidden}
+  bind:this={barElement}
 >
   <button
     type="button"
