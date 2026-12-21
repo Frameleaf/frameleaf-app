@@ -314,31 +314,76 @@ it('accepts an OpenVINO accelerator report like CUDA, with no device collector, 
     },
   ])
     expect(() => DesktopQualificationReceipt.validate(changed, selected, issued, identity)).toThrow();
-  // a provider outside the approved list stays refused
-  const other = { ...profile, spec: { ...profile.spec, provider: 'MIGraphXExecutionProvider' as const } };
-  const otherIssued = createDesktopModelChallenge(other, id);
+  // providers outside the approved ONNX qualification list stay refused (including ProGpu until a runtime path exists)
+  for (const unapprovedProvider of ['DmlExecutionProvider', 'ProGpuCuda', 'ProGpuMps']) {
+    const other = {
+      ...profile,
+      spec: { ...profile.spec, provider: unapprovedProvider },
+    } as unknown as typeof profile;
+    const otherIssued = createDesktopModelChallenge(other, id);
+    expect(() =>
+      DesktopQualificationReceipt.validate(
+        {
+          ...value,
+          provider: other.spec.provider,
+          bindingSha256: otherIssued.bindingSha256,
+          runtime: { ...hardware, providers: ['CPUExecutionProvider', unapprovedProvider].sort() },
+          runtimeFingerprint: fingerprintOf({
+            ...hardware,
+            providers: ['CPUExecutionProvider', unapprovedProvider].sort(),
+          }),
+          execution: [
+            {
+              ...value.execution[0],
+              nodes: { [unapprovedProvider]: 1 },
+              microseconds: { [unapprovedProvider]: 1 },
+            },
+          ],
+        },
+        other,
+        otherIssued,
+        { ...identity, provider: other.spec.provider },
+      ),
+    ).toThrow();
+  }
+
+  // ROCm (MIGraphX) qualifies with onnxruntime-migraphx and at least one KFD device
+  const rocmProfile = {
+    ...profile,
+    spec: { ...profile.spec, provider: 'MIGraphXExecutionProvider' },
+  } as unknown as typeof profile;
+  const rocmIssued = createDesktopModelChallenge(rocmProfile, id);
+  const rocmHardware = {
+    ...withoutDevices,
+    packages: { 'onnxruntime-migraphx': withoutDevices.ort },
+    providers: ['CPUExecutionProvider', 'MIGraphXExecutionProvider'],
+    rocmDevices: ['0'],
+  };
+  const rocmValue = {
+    ...value,
+    provider: rocmProfile.spec.provider,
+    bindingSha256: rocmIssued.bindingSha256,
+    runtime: rocmHardware,
+    runtimeFingerprint: fingerprintOf(rocmHardware),
+    execution: [
+      {
+        ...value.execution[0],
+        nodes: { MIGraphXExecutionProvider: 12 },
+        microseconds: { MIGraphXExecutionProvider: 10 },
+      },
+    ],
+  };
+  const rocmIdentity = { ...identity, provider: rocmProfile.spec.provider };
+  expect(DesktopQualificationReceipt.validate(rocmValue, rocmProfile, rocmIssued, rocmIdentity).modelKey).toBe(
+    rocmProfile.modelKey,
+  );
+  const rocmNoDevices = { ...rocmHardware, rocmDevices: [] };
   expect(() =>
     DesktopQualificationReceipt.validate(
-      {
-        ...value,
-        provider: other.spec.provider,
-        bindingSha256: otherIssued.bindingSha256,
-        runtime: { ...hardware, providers: ['CPUExecutionProvider', 'MIGraphXExecutionProvider'] },
-        runtimeFingerprint: fingerprintOf({
-          ...hardware,
-          providers: ['CPUExecutionProvider', 'MIGraphXExecutionProvider'],
-        }),
-        execution: [
-          {
-            ...value.execution[0],
-            nodes: { MIGraphXExecutionProvider: 1 },
-            microseconds: { MIGraphXExecutionProvider: 1 },
-          },
-        ],
-      },
-      other,
-      otherIssued,
-      { ...identity, provider: other.spec.provider },
+      { ...rocmValue, runtime: rocmNoDevices, runtimeFingerprint: fingerprintOf(rocmNoDevices) },
+      rocmProfile,
+      rocmIssued,
+      rocmIdentity,
     ),
   ).toThrow();
 });
@@ -370,6 +415,16 @@ describe('FD-31 Qwen description qualification', () => {
     const receipt = DesktopQualificationReceipt.validate(qwenReport(), qwen, qwenChallenge, qwenRuntime);
     expect(receipt.modelKey).toBe(qwen.modelKey);
     expect(receipt.bindingSha256).toBe(qwenChallenge.bindingSha256);
+
+    const qwenV3 = { ...qwen, spec: { ...qwen.spec, protocolVersion: 3 as const } };
+    const qwenV3Challenge = createDesktopModelChallenge(qwenV3, id);
+    const v3Report = { ...qwenReport(), protocolVersion: 3 as const, bindingSha256: qwenV3Challenge.bindingSha256 };
+    expect(DesktopQualificationReceipt.validate(v3Report, qwenV3, qwenV3Challenge, qwenRuntime).modelKey).toBe(
+      qwenV3.modelKey,
+    );
+    expect(() =>
+      DesktopQualificationReceipt.validate({ ...v3Report, protocolVersion: 1 }, qwenV3, qwenV3Challenge, qwenRuntime),
+    ).toThrow();
   });
 
   it('refuses an ONNX report, another build, one run, a slow run or a stale binding', () => {

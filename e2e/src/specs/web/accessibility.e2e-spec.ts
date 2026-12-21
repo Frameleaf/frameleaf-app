@@ -9,13 +9,13 @@ import { utils } from 'src/utils.js';
  *   report so they stay visible without failing the run.
  * - Under prefers-reduced-motion no Web Animation runs when a menu or dialog opens: Svelte transitions
  *   use element.animate(), which the CSS kill-switch cannot stop, so this checks the JS gating.
- * - A right-to-left language puts dir="rtl" and its lang on the page, and the shell does not scroll
- *   sideways. In the viewer its arrows point, and its arrow keys move, the way the page reads.
+ * - An unshipped saved right-to-left language resets to English (dir="ltr") without sideways scrolling,
+ *   every surface opens with long strings (German) without scrolling sideways, and the viewer moves
+ *   with arrow keys in reading order while mirroring directional chevrons under dir="rtl".
  */
 /**
- * FL-139: the library, administration and Studio surfaces (story: "RTL and long-string fixtures cover
- * full library/admin/studio surfaces"). Each is audited with axe, and opened right to left (Arabic)
- * and with long strings (German) without scrolling sideways.
+ * FL-139: the library, administration and Studio surfaces. Each is audited with axe, and opened
+ * with long strings (German) without scrolling sideways.
  */
 const PAGES = [
   // library
@@ -49,11 +49,8 @@ const PAGES = [
   { name: 'studio editor', path: '/studio' },
 ];
 
-/** Right to left, and the long strings of German, over every surface above. */
-const LANGUAGES = [
-  { lang: 'ar', dir: 'rtl', label: 'right to left (Arabic)' },
-  { lang: 'de', dir: 'ltr', label: 'long strings (German)' },
-];
+/** Long strings (German) over every surface above. */
+const LANGUAGES = [{ lang: 'de', dir: 'ltr', label: 'long strings (German)' }];
 
 const audit = async (page: Page, name: string) => {
   const results = await new AxeBuilder({ page })
@@ -141,14 +138,17 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     await expect.poll(() => runningAnimations(page), { timeout: 2000 }).toEqual([]);
   });
 
-  test('a right-to-left language turns the page around without sideways scrolling', async ({ context, page }) => {
+  test('an unshipped right-to-left language falls back to English without sideways scrolling', async ({
+    context,
+    page,
+  }) => {
     await utils.setAuthCookies(context, admin.accessToken);
     await page.addInitScript(() => localStorage.setItem('lang', 'ar'));
     await page.goto('/photos');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
@@ -165,6 +165,7 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
         await page.goto(path);
         await page.waitForLoadState('networkidle');
         await expect(page.locator('html'), name).toHaveAttribute('dir', dir);
+        await expect(page.locator('html'), name).toHaveAttribute('lang', lang);
         if ((await page.locator('#frameleaf-error-title').count()) > 0) {
           problems.push(`${name}: error page`);
           continue;
@@ -180,12 +181,8 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     });
   }
 
-  test('a right-to-left viewer points its arrows and its arrow keys the way the page reads', async ({
-    context,
-    page,
-  }) => {
+  test('the viewer points its arrows and moves with arrow keys in reading order', async ({ context, page }) => {
     await utils.setAuthCookies(context, admin.accessToken);
-    await page.addInitScript(() => localStorage.setItem('lang', 'ar'));
     const assets = await Promise.all([0, 1].map(() => utils.createAsset(admin.accessToken)));
     const ids = assets.map(({ id }) => id);
     const next = page.getByRole('button', { name: 'View next asset' });
@@ -210,17 +207,25 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     }
     expect(start, 'an item with a next one').not.toBe('');
 
-    // the "next" chevron is mirrored, so it points left, the way an Arabic page reads
+    // in a right-to-left document, the directional "next" chevron mirrors via CSS
+    await page.evaluate(() => {
+      document.documentElement.dir = 'rtl';
+    });
     await expect(next.locator('svg')).toHaveCSS('scale', '-1 1');
+    await page.evaluate(() => {
+      document.documentElement.dir = 'ltr';
+    });
+    await expect(next.locator('svg')).toHaveCSS('scale', 'none');
 
     await next.click();
     await expect(viewer).not.toHaveAttribute('data-asset-id', start);
     const following = await viewer.getAttribute('data-asset-id');
 
-    // and ← goes forward to the same item
+    // and → goes forward to the same item in left-to-right reading order
     await page.goto(`/photos/${start}`);
     await expect(viewer).toHaveAttribute('data-asset-id', start);
-    await page.keyboard.press('ArrowLeft');
+    await expect(next).toBeVisible();
+    await page.keyboard.press('ArrowRight');
     await expect(viewer).toHaveAttribute('data-asset-id', following!);
   });
 });

@@ -59,6 +59,14 @@ import { canonicalJson } from 'src/utils/object.js';
 
 type Challenge = NonNullable<Awaited<ReturnType<DesktopWorkerChallengeRepository['read']>>>;
 type AcceptedQualification = NonNullable<Awaited<ReturnType<DesktopWorkerChallengeRepository['readAccepted']>>>;
+const QUALIFIABLE_FIXTURE_KINDS = new Set<string>(['image', 'text']);
+const QUALIFIABLE_PROVIDERS = new Set<string>([
+  'CPUExecutionProvider',
+  'CUDAExecutionProvider',
+  'CoreMLExecutionProvider',
+  'OpenVINOExecutionProvider',
+  'MIGraphXExecutionProvider',
+]);
 const parse = <T>(schema: z.ZodType<T>, payload: string): T => {
   try {
     if (Buffer.byteLength(payload) > 4 * 1024 * 1024) throw new Error('payload_too_large');
@@ -602,6 +610,9 @@ export class DesktopQualificationService {
     if (
       !profile ||
       !this.configures(config, profile) ||
+      !QUALIFIABLE_FIXTURE_KINDS.has(profile.spec.fixtureKind) ||
+      !QUALIFIABLE_PROVIDERS.has(profile.spec.provider) ||
+      profile.spec.engine === 'pro-gpu' ||
       Buffer.from(profile.fixtureBase64, 'base64').length > 2 * 1024 * 1024
     )
       throw new ConflictException('desktop_model_profile_unavailable');
