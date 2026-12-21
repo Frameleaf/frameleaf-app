@@ -351,7 +351,9 @@
   // Closing the settings returns focus to the More button they were opened from (MediaViewer.jsx:740-744).
   const openSlideshowSettings = () => {
     slideshowStore.openSettings(
-      document.querySelector<HTMLElement>('[data-testid="asset-viewer-navbar-actions"] [aria-haspopup]'),
+      document.querySelector<HTMLElement>(
+        '[data-testid="asset-viewer-navbar-actions"] [data-viewer-more] [aria-haspopup]',
+      ),
     );
   };
 </script>

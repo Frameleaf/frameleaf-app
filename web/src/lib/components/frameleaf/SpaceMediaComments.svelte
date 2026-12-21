@@ -67,9 +67,11 @@
     likes?: { count: number; liked: boolean; onToggle: () => void | Promise<void> };
     /** Closes the panel; Escape inside the panel does the same. */
     onClose?: () => void;
+    /** A comment or reaction was added or removed (the viewer reads its Sharing badge again). */
+    onActivity?: () => void;
   }
 
-  let { spaceId, assetId, canComment = true, likes, onClose }: Props = $props();
+  let { spaceId, assetId, canComment = true, likes, onClose, onActivity }: Props = $props();
 
   let comments = $state<SharedSpaceCommentResponseDto[]>([]);
   let members = $state<SharedSpaceMemberResponseDto[]>([]);
@@ -166,6 +168,7 @@
         return;
       }
       comments = [...comments, created];
+      onActivity?.();
       draft = '';
       status = $t('frameleaf_spaces_comments_posted');
     } catch (error) {
@@ -204,6 +207,7 @@
         return;
       }
       comments = withReply(comments, created);
+      onActivity?.();
       setExpanded(threadRootId(created), true);
       cancelReply();
       status = $t('frameleaf_spaces_comments_reply_posted');
@@ -259,6 +263,7 @@
     try {
       await deleteSharedSpaceComment({ id: spaceId, commentId: comment.id });
       comments = withoutComment(comments, comment);
+      onActivity?.();
       const gone = (id: string | undefined | null) => id === comment.id;
       if (replyingTo && (gone(replyingTo.id) || (!comment.parentId && gone(replyingTo.parentId)))) {
         cancelReply();
@@ -413,7 +418,7 @@
   {/if}
 
   {#if assetId}
-    <AssetReactionsBar {assetId} albumId={spaceId} disabled={!canComment} />
+    <AssetReactionsBar {assetId} albumId={spaceId} disabled={!canComment} onChange={onActivity} />
   {/if}
 
   {#if failed}

@@ -59,7 +59,6 @@
     enterSystemVideoFullscreen,
     exitFullscreen,
     fullscreenElement as currentFullscreenElement,
-    fullscreenSupported,
     onFullscreenChange as subscribeFullscreenChange,
     requestFullscreen,
   } from '$lib/frameleaf/fullscreen';
@@ -165,8 +164,9 @@
     filmstripAssets?: TimelineAsset[];
     /** Custom asset transition handler for routes without an asset URL parameter. */
     onNavigateToAsset?: (asset: Pick<AssetResponseDto, 'id'>) => Promise<void>;
-    /** Custom per-item conversation snippet, shown in the Sharing panel's comments area. */
-    activityPanel?: Snippet<[AssetResponseDto]>;
+    /** Custom per-item conversation snippet, shown in the Sharing panel's comments area. Its second
+     * argument is called after a reaction or comment there, so the Sharing badge is read again. */
+    activityPanel?: Snippet<[AssetResponseDto, () => void]>;
     /** Current position within the collection for the header/footer counter. */
     position?: ViewerPosition | null;
     /** Optional caller-managed step (e.g. album text card); return true when handled. */
@@ -1191,9 +1191,15 @@
   };
   $effect(() => {
     const id = asset.id;
-    if (sharingWanted && untrack(() => sharingFor) !== id) {
-      untrack(() => loadSharing(id));
+    if (!sharingWanted) {
+      return;
     }
+    if (untrack(() => sharingFor) === id) {
+      // Back on an item already read: drop any answer still on its way for the one just left.
+      sharingRequest++;
+      return;
+    }
+    untrack(() => loadSharing(id));
   });
   /** The answer for the open item: `undefined` while it loads, `null` when it could not be read. */
   const currentSharing = $derived(sharingFor === asset.id ? sharing : undefined);
@@ -1631,7 +1637,7 @@
     if (!viewerRootEl) {
       return;
     }
-    if (!fullscreenSupported()) {
+    if (!viewerSession.canFullscreen) {
       // FL-2218: a video goes to the system's player instead; a Locked one never does. Not in a
       // slideshow: it moves on to the next item, and leaving the system player would not end it.
       const systemPlayer =

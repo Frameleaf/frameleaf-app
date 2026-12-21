@@ -18,10 +18,13 @@
     assetId,
     albumId,
     disabled = false,
+    onChange,
   }: {
     assetId: string;
     albumId?: string;
     disabled?: boolean;
+    /** A reaction was saved or removed. */
+    onChange?: () => void;
   } = $props();
 
   let reactions = $state<AssetReactionResponseDto[]>([]);
@@ -97,6 +100,7 @@
           assetReactionUpsertDto: { emoji, ...(targetAlbum && { albumId: targetAlbum }) },
         });
       }
+      onChange?.();
     } catch {
       if (opId === requestId) {
         reactions = previous;

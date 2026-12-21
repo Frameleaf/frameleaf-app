@@ -9,7 +9,7 @@
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
   import { isForwardKey } from '$lib/frameleaf/reading-direction';
-  import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
+  import { isControlTarget, isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
@@ -294,7 +294,18 @@
     ];
 
     if (!isVideoSlide) {
-      list.push({ shortcut: { key: ' ' }, onShortcut: togglePlayPause, preventDefault: true });
+      // Space on a focused button presses that button (End, Settings), not the slideshow.
+      list.push({
+        shortcut: { key: ' ' },
+        preventDefault: false,
+        onShortcut: (event: KeyboardEvent) => {
+          if (isControlTarget(event.target)) {
+            return;
+          }
+          event.preventDefault();
+          togglePlayPause();
+        },
+      });
     }
 
     return list;
