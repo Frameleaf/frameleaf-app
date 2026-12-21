@@ -1117,7 +1117,7 @@
           </media-settings-menu>
         {/if}
 
-        <div class="flex min-h-32 w-full flex-col justify-end bg-linear-to-b to-black/80 px-4 pt-6">
+        <div class="flex min-h-32 w-full flex-col justify-end bg-linear-to-b to-black/80 px-4 pt-6" data-video-controls>
           <VideoSpokenOverlay
             slot="strip"
             assetId={asset.id}

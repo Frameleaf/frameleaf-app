@@ -57,6 +57,28 @@ describe('matchLibraryShortcut', () => {
     expect(matchLibraryShortcut(press('f', { target } as unknown as Partial<KeyboardEvent>))?.id).toBe('favorite');
   });
 
+  it('leaves a slider its arrow, Page and Home/End keys (FL-2229)', () => {
+    const range = { tagName: 'INPUT', type: 'range' } as unknown as EventTarget;
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
+      expect(matchLibraryShortcut(press(key, { target: range }), { surface: 'timeline' })).toBeNull();
+    }
+    const slider = { tagName: 'DIV', getAttribute: (name: string) => (name === 'role' ? 'slider' : null) };
+    expect(matchLibraryShortcut(press('ArrowDown', { target: slider as unknown as EventTarget }))).toBeNull();
+    // Letters have no use in a slider, so they still reach the library.
+    expect(matchLibraryShortcut(press('f', { target: range }))?.id).toBe('favorite');
+  });
+
+  it('leaves Space to the checkbox or button that has focus', () => {
+    const checkbox = { tagName: 'INPUT', type: 'checkbox' } as unknown as EventTarget;
+    const button = { tagName: 'BUTTON' } as unknown as EventTarget;
+    expect(matchLibraryShortcut(press(' ', { target: checkbox }), { surface: 'viewer' })).toBeNull();
+    expect(matchLibraryShortcut(press(' ', { target: button }), { surface: 'viewer' })).toBeNull();
+    // A focused photo tile is a button; the arrow keys still move focus between tiles.
+    expect(matchLibraryShortcut(press('ArrowRight', { target: button }), { surface: 'timeline' })?.id).toBe(
+      'navigate-next',
+    );
+  });
+
   it('ignores composition and auto-repeat unless repeat is allowed', () => {
     expect(matchLibraryShortcut(press('f', { isComposing: true }))).toBeNull();
     expect(matchLibraryShortcut(press('f', { repeat: true }))).toBeNull();

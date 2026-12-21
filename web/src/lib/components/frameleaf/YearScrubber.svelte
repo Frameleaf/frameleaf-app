@@ -187,9 +187,34 @@
     return months.find((month) => value >= month.start && value < month.end) ?? (months.at(-1) as Marked);
   };
 
+  /**
+   * FL-2227: the track's box while a press or drag lasts. The page header collapses as the timeline
+   * scrolls away from the top, which moves the track up under a pointer that has not moved; measured
+   * afresh, the next pointer event read that same spot as a later month and carried the scroll on.
+   */
+  let pressRect: DOMRect | null = null;
+
   const fractionAt = (clientY: number) => {
-    const rect = track?.getBoundingClientRect();
+    const rect = pressRect ?? track?.getBoundingClientRect();
     return rect && rect.height ? clamp01((clientY - rect.top) / rect.height) : 0;
+  };
+
+  /** The newest month of a year, which its label stands for. */
+  const firstMonthOf = (year: number) => months.find((month) => !month.toCheck && month.year === year) ?? null;
+
+  /** The year whose label is under the pointer, if any (FL-2227: a label is its own hit target). */
+  const labelYear = (target: EventTarget | null) => {
+    const label = target instanceof Element ? target.closest<HTMLElement>('[data-scrub-year]') : null;
+    return label ? Number(label.dataset.scrubYear) : null;
+  };
+
+  /** Go to the start of a month: the host's month jump, or its place on the track. */
+  const jumpTo = (month: Marked) => {
+    if (onJump) {
+      onJump({ year: month.year, month: month.month });
+      return;
+    }
+    scrubTo(month, month.start);
   };
 
   /** Report a track position to the host, which owns the one scroll implementation. */
@@ -211,7 +236,21 @@
       return;
     }
     event.preventDefault();
+    const year = labelYear(event.target);
+    const yearStart = year === null ? null : firstMonthOf(year);
+    if (yearStart) {
+      // A year label goes to its year's first month, wherever on the label the press landed.
+      hover = { fraction: yearStart.start, month: yearStart };
+      if (yearStart === months[0]) {
+        // The newest year is the top of the timeline, page header included.
+        scrubTo(null, 0);
+      } else {
+        jumpTo(yearStart);
+      }
+      return;
+    }
     track?.setPointerCapture?.(event.pointerId);
+    pressRect = track?.getBoundingClientRect() ?? null;
     dragging = true;
     const fraction = fractionAt(event.clientY);
     const month = monthAt(fraction);
@@ -220,6 +259,12 @@
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    const year = dragging ? null : labelYear(event.target);
+    const yearStart = year === null ? null : firstMonthOf(year);
+    if (yearStart) {
+      hover = { fraction: yearStart.start, month: yearStart };
+      return;
+    }
     const fraction = fractionAt(event.clientY);
     const month = monthAt(fraction);
     hover = month ? { fraction, month } : null;
@@ -233,6 +278,7 @@
       return;
     }
     dragging = false;
+    pressRect = null;
     track?.releasePointerCapture?.(event.pointerId);
     if (event.pointerType === 'touch') {
       hover = null;
@@ -260,11 +306,7 @@
       return;
     }
     event.preventDefault();
-    if (onJump) {
-      onJump({ year: month.year, month: month.month });
-      return;
-    }
-    scrubTo(month, month.start);
+    jumpTo(month);
   };
 
   /**
@@ -328,7 +370,9 @@
     {#each years as year (year.year)}
       <i class="fl-scrub-yeartick" style:top="{year.start * 100}%" aria-hidden="true"></i>
       {#if labelledYears.has(year.year)}
-        <span class="fl-scrub-year" style:top="{year.start * 100}%" aria-hidden="true">{year.year}</span>
+        <span class="fl-scrub-year" data-scrub-year={year.year} style:top="{year.start * 100}%" aria-hidden="true"
+          >{year.year}</span
+        >
       {/if}
     {/each}
     {#each months as month (month.key)}
@@ -428,10 +472,17 @@
     height: 1px;
     background: var(--fl-border);
   }
+  /*
+   * FL-2227: the label hangs just below its tick, inside its own year (a labelled year has at least
+   * MIN_YEAR_LABEL_GAP of track), rather than centred on the boundary with its top half over the
+   * previous year's last month.
+   */
   .fl-scrub-year {
     position: absolute;
     inset-inline-end: 20px;
-    transform: translateY(-50%);
+    line-height: 1;
+    padding-block: 2px;
+    cursor: pointer;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;

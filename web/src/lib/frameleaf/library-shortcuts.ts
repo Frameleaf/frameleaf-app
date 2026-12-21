@@ -392,6 +392,69 @@ export const isTypingTarget = (target: unknown): boolean => {
   return Boolean(element.isContentEditable);
 };
 
+const NAVIGATION_KEYS = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
+const PRESS_KEYS = new Set([' ', 'Enter']);
+/** Input types whose own value moves with the arrow, Page and Home/End keys. */
+const STEPPED_INPUT_TYPES = new Set(['range', 'radio', 'number']);
+/** Input types a Space or Enter presses. */
+const PRESSED_INPUT_TYPES = new Set(['checkbox', 'radio', 'button', 'submit', 'reset']);
+/** ARIA widgets that keep the arrow, Page and Home/End keys for themselves. */
+const STEPPED_ROLES = new Set([
+  'slider',
+  'spinbutton',
+  'radio',
+  'radiogroup',
+  'combobox',
+  'listbox',
+  'option',
+  'tab',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'treeitem',
+]);
+/** ARIA widgets a Space or Enter presses. */
+const PRESSED_ROLES = new Set([
+  'button',
+  'checkbox',
+  'switch',
+  'radio',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+]);
+
+/**
+ * FL-2229: true when a focused, non-text form control uses this key itself, so the library must
+ * leave it alone. A slider's arrow keys step its value and a checkbox's Space toggles it; letter
+ * shortcuts still fire over them, as they have no use for letters.
+ */
+export const isControlKey = (target: unknown, key: string): boolean => {
+  if (!target || typeof target !== 'object' || (!NAVIGATION_KEYS.has(key) && !PRESS_KEYS.has(key))) {
+    return false;
+  }
+  const element = target as { tagName?: unknown; type?: unknown; getAttribute?: unknown };
+  const tag = String(element.tagName ?? '').toUpperCase();
+  const type = tag === 'INPUT' ? String(element.type ?? '').toLowerCase() : '';
+  const role =
+    typeof element.getAttribute === 'function'
+      ? ((element.getAttribute as (name: string) => string | null).call(element, 'role') ?? '').toLowerCase()
+      : '';
+  if (NAVIGATION_KEYS.has(key)) {
+    return STEPPED_INPUT_TYPES.has(type) || STEPPED_ROLES.has(role);
+  }
+  return PRESSED_INPUT_TYPES.has(type) || tag === 'BUTTON' || PRESSED_ROLES.has(role);
+};
+
 const keyMatches = (entryKey: LibraryShortcut['key'], eventKey: string) => {
   const wanted = typeof entryKey === 'string' ? [entryKey] : (entryKey ?? []);
   return wanted.some((key) => (key.length === 1 ? key.toLowerCase() === eventKey.toLowerCase() : key === eventKey));
@@ -419,7 +482,7 @@ export const matchLibraryShortcut = (
     return null;
   }
   const typing = typeof options.typing === 'boolean' ? options.typing : isTypingTarget(event.target);
-  if (typing) {
+  if (typing || isControlKey(event.target, event.key)) {
     return null;
   }
   const mod = event.metaKey || event.ctrlKey;

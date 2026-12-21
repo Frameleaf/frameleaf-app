@@ -154,6 +154,43 @@ describe('ResultsToolbar View menu', () => {
     expect(view).toHaveAttribute('aria-expanded', 'false');
     expect(view).toHaveFocus();
   });
+
+  // FL-2250: the timeline's scroll area (tabindex -1) holds the toolbar, and a press on a row's words
+  // handed it the focus; the menu took that for leaving and closed before the row's click arrived.
+  it('stays open when a press inside hands focus to the scroll area that holds it, and closes on leaving', async () => {
+    sdkMock.getPartners.mockResolvedValue([]);
+    const scrollArea = document.createElement('section');
+    scrollArea.tabIndex = -1;
+    const elsewhere = document.createElement('button');
+    document.body.append(scrollArea, elsewhere);
+    render(ResultsToolbar, {
+      target: scrollArea,
+      props: {
+        session: new LibrarySessionStore({ storage: null }),
+        viewMenu: { layout: 'browse', grid: true, scrubber: false, stacks: true, libraryRoot: true, marks: true },
+      },
+    });
+
+    const view = screen.getByRole('button', { name: /View/ });
+    await fireEvent.click(view);
+    const menu = screen.getByRole('group', { name: 'View options' });
+    const crop = within(menu).getByRole('switch', { name: 'Crop photos to fit' });
+    expect(crop).toBeChecked();
+
+    await fireEvent.focusOut(within(menu).getByRole('button', { name: 'Small' }), { relatedTarget: scrollArea });
+    expect(view).toHaveAttribute('aria-expanded', 'true');
+    // the row's click then reaches its switch through the label
+    await fireEvent.click(within(menu).getByText('Crop photos to fit'));
+    expect(crop).not.toBeChecked();
+    expect(view).toHaveAttribute('aria-expanded', 'true');
+    await fireEvent.click(within(menu).getByText('Crop photos to fit'));
+    expect(crop).toBeChecked();
+
+    await fireEvent.focusOut(crop, { relatedTarget: elsewhere });
+    expect(view).toHaveAttribute('aria-expanded', 'false');
+    scrollArea.remove();
+    elsewhere.remove();
+  });
 });
 
 /** FL-1391 B1: a wide photo area has the layout tabs at the start of the row, and the count is read, not shown. */
