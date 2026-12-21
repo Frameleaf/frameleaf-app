@@ -1,4 +1,5 @@
-import { AssetTypeEnum, SharedLinkType } from '@frameleaf/sdk';
+import { AssetTypeEnum, SharedLinkType, type SharedLinkResponseDto } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sharedLinkFactory } from '$lib/../test-data/factories/shared-link-factory';
@@ -92,5 +93,18 @@ describe('UploadLinkActivity (FL-887)', () => {
       sharedLinkEditDto: { expiresAt: expect.any(String) },
     });
     expect(await screen.findByText(copy.status_ended)).toBeVisible();
+  });
+
+  it('says the link is stopped inside the open dialog, where a toast would be hidden behind it', async () => {
+    const toast = vi.spyOn(toastManager, 'primary');
+    sdkMock.getSharedLinkUploads.mockResolvedValue([]);
+    const current = { ...link(), album: { albumName: 'Grandpa’s 80th' } as SharedLinkResponseDto['album'] };
+    sdkMock.updateSharedLink.mockResolvedValue({ ...current, expiresAt: new Date().toISOString() });
+    render(UploadLinkActivity, { props: { open: true, link: current } });
+
+    await fireEvent.click(screen.getByRole('button', { name: copy.stop }));
+    const stopped = copy.stopped.replace('{album}', 'Grandpa’s 80th');
+    expect(await screen.findByRole('status')).toHaveTextContent(stopped);
+    expect(toast).not.toHaveBeenCalled();
   });
 });

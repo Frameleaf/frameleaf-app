@@ -1365,7 +1365,15 @@ select
         "shared_link_option"."sharedLinkId" = "shared_link"."id"
     ),
     false
-  ) as "includeSubAlbums"
+  ) as "includeSubAlbums",
+  (
+    select
+      count(*)::int
+    from
+      shared_link_upload
+    where
+      shared_link_upload."linkId" = "shared_link"."id"
+  ) as "uploadCount"
 from
   "shared_link"
   left join "shared_link_asset" on "shared_link_asset"."sharedLinkId" = "shared_link"."id"

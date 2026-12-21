@@ -184,6 +184,34 @@ describe(SharedLinkService.name, () => {
     });
   });
 
+  describe('upload-only link activity (FL-887)', () => {
+    it('keeps the upload count when the owner stops the link', async () => {
+      const { service, env, links } = createSharedLinkHarness();
+      const { user } = await env.newUser();
+      const caller = factory.auth({ user });
+      const { album } = await env.newAlbum({ ownerId: user.id });
+      const record = await links.create({
+        id: factory.uuid(),
+        key: randomBytes(16),
+        userId: user.id,
+        albumId: album.id,
+        type: SharedLinkType.Album,
+        allowUpload: true,
+        uploadOnly: true,
+        uploadLimit: 200,
+      });
+      for (let index = 0; index < 3; index++) {
+        const { asset } = await env.newAsset({ ownerId: user.id });
+        await env.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+        await links.recordUpload(record.id, asset.id, 'Visitor');
+      }
+
+      await expect(service.get(caller, record.id)).resolves.toMatchObject({ uploadCount: 3, uploadLimit: 200 });
+      const stopped = await service.update(caller, record.id, { expiresAt: new Date() });
+      expect(stopped).toMatchObject({ uploadCount: 3, uploadLimit: 200 });
+    });
+  });
+
   describe('individual asset links', () => {
     it('exposes attached assets through getMine for an individual share', async () => {
       const { service, env, links } = createSharedLinkHarness();
