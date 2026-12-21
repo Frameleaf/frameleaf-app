@@ -47,6 +47,7 @@
     TRASH_SOON_DAYS,
     trashAgeLabel,
     trashBookmarkFilter,
+    trashContentsTitle,
     trashGoingWithin,
     trashTargets,
     trashKind,
@@ -168,15 +169,7 @@
     }
     return count === links ? saved : $t('frameleaf_trash_count_both', { values: { media, links: saved } });
   };
-  const heroTitle = $derived(
-    available === 0
-      ? $t('frameleaf_trash_hero_empty_title')
-      : linkCount === 0
-        ? $t('frameleaf_trash_hero_title', { values: { count: available } })
-        : linkCount === available
-          ? $t('frameleaf_trash_hero_title_links', { values: { count: linkCount } })
-          : $t('frameleaf_trash_hero_title_both', { values: { items: inWords(available, linkCount) } }),
-  );
+  const heroTitle = $derived((summary && trashContentsTitle($t, summary)) ?? $t('frameleaf_trash_hero_empty_title'));
   /** Missing external-library originals are listed but managed by the library scan, not from here. */
   const actionable = $derived(Math.max(0, available - (summary?.offline ?? 0)));
   const selectable = $derived(items.filter((row) => !row.isOffline));

@@ -35,6 +35,7 @@
   import { formatCount } from '$lib/frameleaf/number-format';
   import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { trashContentsTitle } from '$lib/frameleaf/trash';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
@@ -43,12 +44,14 @@
     getLedger,
     getLedgerAdminSummary,
     getLedgerSummary,
+    getTrashSummary,
     searchUsers,
     AssetLedgerState,
     searchUsersAdmin,
     type AssetLedgerAdminSummaryResponseDto,
     type AssetLedgerItemDto,
     type AssetLedgerSummaryResponseDto,
+    type TrashSummaryResponseDto,
     type UserResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -97,14 +100,25 @@
   let summary = $state<Summary>();
   let failed = $state(false);
   let run = 0;
+  /**
+   * FL-2236: the reader's own Trash as the Trash page counts it (both workspaces, saved links too, Locked only while
+   * open), so "in your Trash" here says what the Trash says. Null when it couldn't be read; the ledger's count stands in.
+   */
+  let trash = $state<TrashSummaryResponseDto | null>(null);
+  const readTrash = () => getTrashSummary().catch(() => null);
   const loadSummary = async () => {
     const current = ++run;
     summary = undefined;
+    trash = null;
     failed = false;
     try {
-      const result = own ? await getLedgerSummary() : await getLedgerAdminSummary(everyone ? {} : { userId: whose });
+      const [result, inTrash] = await Promise.all([
+        own ? getLedgerSummary() : getLedgerAdminSummary(everyone ? {} : { userId: whose }),
+        own ? readTrash() : null,
+      ]);
       if (current === run) {
         summary = result;
+        trash = inTrash;
       }
     } catch {
       if (current === run) {
@@ -183,6 +197,22 @@
       untrack(() => void loadList());
     }
   });
+  // Locked items are in the Trash's count only while Locked is open.
+  $effect(() => {
+    void sessionAccess.isElevated;
+    if (own) {
+      untrack(() => {
+        if (summary) {
+          const current = run;
+          void readTrash().then((inTrash) => {
+            if (current === run && own) {
+              trash = inTrash;
+            }
+          });
+        }
+      });
+    }
+  });
   $effect(() => {
     void sessionAccess.isElevated;
     if (own && (summary?.states.missing ?? 0) > 0) {
@@ -244,7 +274,10 @@
     const parts = [
       $t(`frameleaf_ledger_part_library_${scope}`, { values: { ...values, count: number(inLibrary(states)) } }),
     ];
-    if (states.trashed) {
+    // FL-2236: the reader's own Trash is said in the Trash's words and count, as a sentence of its own: it holds fonts,
+    // design files and saved links too, so it is never folded into "photos and videos".
+    const inTrash = own && trash ? trashContentsTitle($t, trash) : null;
+    if (states.trashed && !(own && trash)) {
       parts.push($t('frameleaf_ledger_part_trash', { values: { count: number(states.trashed) } }));
     }
     if (states.removed) {
@@ -255,7 +288,7 @@
       tone: 'good',
       icon: mdiShieldCheckOutline,
       title: $t(`frameleaf_ledger_hero_ok_${scope}`, { values: { ...values, count: total } }),
-      body: `${said}. ${$t(`frameleaf_ledger_hero_tail_${scope}`, { values })}`,
+      body: `${said}. ${inTrash ? `${inTrash}. ` : ''}${$t(`frameleaf_ledger_hero_tail_${scope}`, { values })}`,
     };
   });
 
