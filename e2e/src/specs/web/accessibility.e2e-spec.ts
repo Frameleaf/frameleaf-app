@@ -185,11 +185,7 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     page,
   }) => {
     await utils.setAuthCookies(context, admin.accessToken);
-    await page.addInitScript(() => {
-      document.addEventListener('DOMContentLoaded', () => {
-        document.documentElement.dir = 'rtl';
-      });
-    });
+    await page.addInitScript(() => localStorage.setItem('lang', 'ar'));
     const assets = await Promise.all([0, 1].map(() => utils.createAsset(admin.accessToken)));
     const ids = assets.map(({ id }) => id);
     const next = page.getByRole('button', { name: 'View next asset' });
