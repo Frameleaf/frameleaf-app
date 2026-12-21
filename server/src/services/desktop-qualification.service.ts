@@ -602,6 +602,10 @@ export class DesktopQualificationService {
     if (
       !profile ||
       !this.configures(config, profile) ||
+      (profile.spec.fixtureKind !== 'image' && profile.spec.fixtureKind !== 'text') ||
+      profile.spec.engine === 'pro-gpu' ||
+      profile.spec.provider === 'ProGpuCuda' ||
+      profile.spec.provider === 'ProGpuMps' ||
       Buffer.from(profile.fixtureBase64, 'base64').length > 2 * 1024 * 1024
     )
       throw new ConflictException('desktop_model_profile_unavailable');

@@ -81,7 +81,7 @@ const reportSchema = z.strictObject({
 // FD-31: a description runs in the runtime's llama.cpp process (native_qualification.py), which reports
 // its build, the digest of the binary it ran and two cold runs (each prediction owns its own process).
 const qwenReportSchema = z.strictObject({
-  protocolVersion: z.literal(1),
+  protocolVersion: z.union([z.literal(1), z.literal(3)]),
   engine: z.literal('qwen-gguf'),
   modelKey: z.string().max(256),
   provider: z.literal('CPUExecutionProvider'),
@@ -201,8 +201,6 @@ export class DesktopQualificationReceipt {
         'CoreMLExecutionProvider',
         'OpenVINOExecutionProvider',
         'MIGraphXExecutionProvider',
-        'ProGpuCuda',
-        'ProGpuMps',
       ].includes(provider)
     )
       throw invalid();
@@ -240,7 +238,8 @@ export class DesktopQualificationReceipt {
       (provider === 'CUDAExecutionProvider' && facts.gpus.length === 0) ||
       // OpenVINO also runs on the processor, which is no accelerator: it needs one of its graphics devices
       (provider === 'OpenVINOExecutionProvider' &&
-        !facts.openvinoDevices?.some((device) => device.toUpperCase().startsWith('GPU')))
+        !facts.openvinoDevices?.some((device) => device.toUpperCase().startsWith('GPU'))) ||
+      (provider === 'MIGraphXExecutionProvider' && !facts.rocmDevices?.length)
     )
       throw invalid();
     return new DesktopQualificationReceipt(

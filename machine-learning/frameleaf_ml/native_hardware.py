@@ -31,7 +31,15 @@ def _package_versions() -> dict[str, str]:
     if _CACHED_PACKAGES is not None:
         return dict(_CACHED_PACKAGES)
     versions: dict[str, str] = {}
-    packages = ("onnxruntime", "onnxruntime-gpu", "onnxruntime-openvino", "onnxruntime-directml", "numpy", "Pillow")
+    packages = (
+        "onnxruntime",
+        "onnxruntime-gpu",
+        "onnxruntime-openvino",
+        "onnxruntime-migraphx",
+        "onnxruntime-directml",
+        "numpy",
+        "Pillow",
+    )
     for package in (*packages, "tokenizers"):
         try:
             versions[package] = importlib.metadata.version(package)
