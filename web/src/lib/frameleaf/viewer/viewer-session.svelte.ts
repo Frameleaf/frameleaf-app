@@ -36,6 +36,9 @@ export const fullscreenControl = ({
   if (fullscreen === 'real') {
     return 'exit';
   }
+  if (fullscreen === 'controls-hidden') {
+    return 'show';
+  }
   if (canFullscreen || systemPlayer) {
     return fullscreen === 'off' ? 'enter' : 'exit';
   }

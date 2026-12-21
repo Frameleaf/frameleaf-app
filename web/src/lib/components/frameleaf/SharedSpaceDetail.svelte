@@ -911,13 +911,14 @@
   activityPanel={spaceComments}
 />
 
-{#snippet spaceComments(asset: AssetResponseDto, onActivity: () => void)}
+{#snippet spaceComments(asset: AssetResponseDto, onActivity: () => void, seenBefore: string | null | undefined)}
   <div class="space-comments" data-space-comments-mount data-space-id={space.id} data-comments-asset-id={asset.id}>
     <SpaceMediaComments
       spaceId={space.id}
       assetId={asset.id}
       canComment={space.isActivityEnabled}
       {onActivity}
+      {seenBefore}
       onClose={() => assetViewerManager.closeActivityPanel()}
     />
   </div>

@@ -5,6 +5,7 @@
   import Status from '$lib/components/frameleaf/Status.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
+  import { isNewActivity } from '$lib/frameleaf/viewer/viewer-sharing';
   import {
     groupCommentThreads,
     replyPrefill,
@@ -69,9 +70,11 @@
     onClose?: () => void;
     /** A comment or reaction was added or removed (the viewer reads its Sharing badge again). */
     onActivity?: () => void;
+    /** In the viewer: the latest activity seen before Sharing opened; later comments by others are marked new. */
+    seenBefore?: string | null;
   }
 
-  let { spaceId, assetId, canComment = true, likes, onClose, onActivity }: Props = $props();
+  let { spaceId, assetId, canComment = true, likes, onClose, onActivity, seenBefore }: Props = $props();
 
   let comments = $state<SharedSpaceCommentResponseDto[]>([]);
   let members = $state<SharedSpaceMemberResponseDto[]>([]);
@@ -317,6 +320,9 @@
         </time>
         {#if wasEdited(comment)}
           <span class="edited">{$t('frameleaf_spaces_comments_edited')}</span>
+        {/if}
+        {#if isNewActivity({ createdAt: comment.createdAt, userId: comment.user.id }, currentUserId, seenBefore)}
+          <span class="new" data-testid="viewer-sharing-new">{$t('frameleaf_viewer_sharing_new')}</span>
         {/if}
       </p>
       {#if editingId === comment.id}
@@ -633,6 +639,14 @@
     gap: 0.375rem;
     align-items: baseline;
     font-size: 0.8125rem;
+  }
+  .new {
+    padding: 1px 7px; /* fl-tokens-allow: the small "New" pill hugs its label */
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-accent);
+    color: var(--fl-accent-text);
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
   }
   .meta time,
   .edited {

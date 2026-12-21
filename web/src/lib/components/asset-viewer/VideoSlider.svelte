@@ -69,6 +69,9 @@
     if (event.button > 0) {
       return;
     }
+    clearTimeout(keyTimer);
+    keyTimer = undefined;
+    keyValue = undefined;
     pointerPressed = true;
     dragPointer = event.pointerId;
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);

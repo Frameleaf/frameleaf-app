@@ -987,6 +987,14 @@
     taps.destroy();
     clearTimeout(skipFlashTimer);
   });
+  $effect(() => {
+    void resolvedMediaUrl;
+    untrack(() => {
+      taps.destroy();
+      clearTimeout(skipFlashTimer);
+      skipFlash = undefined;
+    });
+  });
   const isPicture = (event: Event) => event.target === frameElement || event.target === videoPlayer;
   const pressOf = (event: PointerEvent) => ({
     pointerId: event.pointerId,

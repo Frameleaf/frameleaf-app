@@ -155,7 +155,10 @@ export class VideoTaps {
       return;
     }
 
-    this.#clearPending();
+    if (this.#pending !== undefined) {
+      this.#clearPending();
+      this.actions.toggle(); // the earlier single tap still counts
+    }
     this.#last = doubleMeans ? { time: timeStamp, zone, skipped: false } : null;
     if (mouse || !doubleMeans) {
       this.actions.toggle();

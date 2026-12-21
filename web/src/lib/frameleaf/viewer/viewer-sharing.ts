@@ -73,8 +73,10 @@ const readSeen = (): Record<string, string> => {
 };
 
 /** The latest activity seen for this item and place, or `null`. */
-export const sharingSeenAt = (assetId: string, albumId?: string): string | null =>
-  readSeen()[seenKey(assetId, albumId)] ?? null;
+export const sharingSeenAt = (assetId: string, albumId?: string): string | null => {
+  const entry: unknown = readSeen()[seenKey(assetId, albumId)];
+  return typeof entry === 'string' ? entry : null;
+};
 
 export const markSharingSeen = (assetId: string, albumId: string | undefined, latestActivityAt: string | null) => {
   if (!latestActivityAt) {

@@ -14,7 +14,7 @@ describe('formatClock', () => {
     expect(formatClock(65.9)).toBe('1:05');
     expect(formatClock(3725)).toBe('1:02:05');
     expect(formatClock(-3)).toBe('0:00');
-    expect(formatClock(Number.NaN)).toBe('0:00');
+    expect(formatClock(NaN)).toBe('0:00');
   });
 });
 
@@ -98,6 +98,16 @@ describe('VideoTaps', () => {
     vi.advanceTimersByTime(DOUBLE_TAP_MS * 2);
     expect(actions.skip.mock.calls).toEqual([[-10], [-10]]);
     expect(actions.toggle).not.toHaveBeenCalled();
+  });
+
+  it('keeps a waiting single tap when the next tap lands on another side', () => {
+    const actions = { toggle: vi.fn(), skip: vi.fn() };
+    const taps = new VideoTaps(actions);
+    tap(taps, context('back'));
+    tap(taps, context('forward'));
+    vi.advanceTimersByTime(DOUBLE_TAP_MS);
+    expect(actions.toggle).toHaveBeenCalledTimes(2);
+    expect(actions.skip).not.toHaveBeenCalled();
   });
 
   it('plays or pauses at once in the middle when a double tap there means nothing', () => {
