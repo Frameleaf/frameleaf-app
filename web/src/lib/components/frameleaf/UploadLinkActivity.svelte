@@ -4,6 +4,7 @@
   import InlineError from './InlineError.svelte';
   import SharedLinkCopyButton from './SharedLinkCopyButton.svelte';
   import Skeleton from './Skeleton.svelte';
+  import StatusLine from './StatusLine.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { groupUploadVisits, type UploadVisit } from '$lib/frameleaf/upload-link';
@@ -35,6 +36,20 @@
   let loading = $state(true);
   let failed = $state(false);
   let stopping = $state(false);
+  /** What Stop link or Remove these… just did. */
+  let notice = $state<string | undefined>();
+
+  /**
+   * Said in the dialog while it is open; a toast once it has been closed, so it isn't lost. A toast
+   * can't show over the open dialog: `showModal()` puts the dialog in the browser's top layer.
+   */
+  const report = (message: string) => {
+    if (open) {
+      notice = message;
+    } else {
+      toastManager.primary(message);
+    }
+  };
 
   const ended = $derived(!!shown.expiresAt && Date.parse(shown.expiresAt) <= Date.now());
   const count = $derived(shown.uploadCount ?? 0);
@@ -70,6 +85,7 @@
       if (loadedForId !== targetId) {
         loadedForId = targetId;
         current = undefined;
+        notice = undefined;
         visits = [];
         void load(targetId);
       }
@@ -94,7 +110,7 @@
     try {
       current = await updateSharedLink({ id: link.id, sharedLinkEditDto: { expiresAt: new Date().toISOString() } });
       eventManager.emit('SharedLinkUpdate', { album: link.album, ...current });
-      toastManager.primary($t('frameleaf_upload_link.stopped', { values: { album } }));
+      report($t('frameleaf_upload_link.stopped', { values: { album } }));
     } catch (error) {
       handleError(error, $t('frameleaf_upload_link.error'));
     } finally {
@@ -115,7 +131,7 @@
       // To the Trash, where the owner can restore them: the least that takes them out of the album.
       await deleteAssets({ assetBulkDeleteDto: { ids: visit.assetIds } });
       visits = visits.filter((other) => other !== visit);
-      toastManager.primary($t('frameleaf_upload_link.removed'));
+      report($t('frameleaf_upload_link.removed'));
     } catch (error) {
       handleError(error, $t('frameleaf_upload_link.error'));
     }
@@ -125,6 +141,7 @@
 <Dialog title={$t('frameleaf_upload_link.page_title')} closeLabel={$t('close')} size="medium" bind:open>
   <div class="ula">
     <p class="ula-lead">{$t('frameleaf_upload_link.log_lead', { values: { album } })}</p>
+    <StatusLine state={notice ? 'saved' : undefined} message={notice} />
 
     <section class="ula-card" aria-labelledby="ula-link">
       <div class="ula-card-head">

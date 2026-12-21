@@ -631,6 +631,7 @@ export class SharedLinkRepository {
     return this.db as unknown as Kysely<SharedLinkActivitySchema>;
   }
 
+  /** What create and update answer with, so it carries the upload count like get and getAll (FL-2224). */
   @GenerateSql({ params: [DummyValue.UUID] })
   private getSharedLinks(id: string) {
     return this.db
@@ -661,6 +662,7 @@ export class SharedLinkRepository {
       )
       .select(selectWebSizeOnly)
       .select(selectIncludeSubAlbums)
+      .select(selectUploadCount)
       .groupBy('shared_link.id')
       .executeTakeFirstOrThrow();
   }
