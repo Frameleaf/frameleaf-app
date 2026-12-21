@@ -53,6 +53,7 @@ describe(TidyService.name, () => {
   let repository: Record<string, Mock<(...args: any[]) => any>>;
   let assets: Record<string, Mock<(...args: any[]) => any>>;
   let trash: Record<string, Mock<(...args: any[]) => any>>;
+  let classification: Record<string, Mock<(...args: any[]) => any>>;
   let sut: TidyService;
 
   beforeEach(() => {
@@ -74,10 +75,14 @@ describe(TidyService.name, () => {
       getConfig: vi.fn().mockResolvedValue({ trash: { enabled: true, days: 30 } }),
     };
     trash = { restoreAssets: vi.fn().mockResolvedValue({ count: 1 }) };
+    classification = {
+      encodePhrases: vi.fn().mockResolvedValue(['[0.1,0.2]']),
+      tidyUpThreshold: vi.fn().mockResolvedValue(0.09),
+    };
     sut = new TidyService(
       { setContext: vi.fn() } as never,
       repository as never,
-      {} as never,
+      classification as never,
       assets as never,
       trash as never,
     );
@@ -158,6 +163,17 @@ describe(TidyService.name, () => {
     );
     await sut.decideRewind(auth, { date: DATE, assetIds: ['a'], decision: 'undo' });
     expect(trash.restoreAssets).not.toHaveBeenCalled();
+  });
+
+  it('looks for receipts at the score Balanced needs with the configured model, not a fixed CLIP score', async () => {
+    repository.countLane = vi.fn().mockResolvedValue({ count: 0, bytes: 0 });
+    repository.getLane = vi.fn().mockResolvedValue([]);
+    await sut.getLane(auth, 'documents', { page: 1, size: 10 });
+    expect(classification.tidyUpThreshold).toHaveBeenCalledWith('balanced');
+    expect(repository.getLane).toHaveBeenCalledWith(
+      expect.objectContaining({ visual: [expect.objectContaining({ reason: 'document', threshold: 0.09 })] }),
+      expect.anything(),
+    );
   });
 
   it('settles freed space once the trash has emptied', async () => {

@@ -26451,7 +26451,7 @@
   "tidy_failed_hub": "Impossible de charger Tri pour le moment.",
   "tidy_failed_more": "Impossible d’en charger plus pour le moment.",
   "tidy_failed_rewind": "Impossible de charger le Rembobiner du jour pour le moment.",
-  "tidy_freed_in_trash": "{size} de plus quand la corbeille se videra",
+  "tidy_freed_in_trash": "dont {size} encore dans la corbeille",
   "tidy_freed_since": "depuis {date}",
   "tidy_freed_so_far": "Libéré jusqu’ici",
   "tidy_good_to_know": "Bon à savoir",

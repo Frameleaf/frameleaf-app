@@ -26451,7 +26451,7 @@
   "tidy_failed_hub": "Kunne ikke laste inn Opprydding akkurat nå.",
   "tidy_failed_more": "Kunne ikke laste inn flere akkurat nå.",
   "tidy_failed_rewind": "Kunne ikke laste inn dagens tilbakeblikk akkurat nå.",
-  "tidy_freed_in_trash": "{size} til når papirkurven tømmes",
+  "tidy_freed_in_trash": "herav {size} fortsatt i papirkurven",
   "tidy_freed_since": "siden {date}",
   "tidy_freed_so_far": "Frigjort så langt",
   "tidy_good_to_know": "Greit å vite",

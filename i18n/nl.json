@@ -26451,7 +26451,7 @@
   "tidy_failed_hub": "Opschonen kon nu niet worden geladen.",
   "tidy_failed_more": "Er konden nu niet meer worden geladen.",
   "tidy_failed_rewind": "De terugblik van vandaag kon nu niet worden geladen.",
-  "tidy_freed_in_trash": "{size} meer als de prullenbak leeg is",
+  "tidy_freed_in_trash": "waarvan {size} nog in de prullenbak",
   "tidy_freed_since": "sinds {date}",
   "tidy_freed_so_far": "Tot nu toe vrijgemaakt",
   "tidy_good_to_know": "Goed om te weten",

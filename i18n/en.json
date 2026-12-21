@@ -26451,7 +26451,7 @@
   "tidy_failed_hub": "Couldn’t load Tidy just now.",
   "tidy_failed_more": "Couldn’t load more just now.",
   "tidy_failed_rewind": "Couldn’t load today’s Rewind just now.",
-  "tidy_freed_in_trash": "{size} more when the trash empties",
+  "tidy_freed_in_trash": "{size} of it still in the trash",
   "tidy_freed_since": "since {date}",
   "tidy_freed_so_far": "Freed so far",
   "tidy_good_to_know": "Good to know",
