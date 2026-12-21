@@ -315,7 +315,7 @@ it('accepts an OpenVINO accelerator report like CUDA, with no device collector, 
   ])
     expect(() => DesktopQualificationReceipt.validate(changed, selected, issued, identity)).toThrow();
   // a provider outside the approved list stays refused
-  const other = { ...profile, spec: { ...profile.spec, provider: 'MIGraphXExecutionProvider' as const } };
+  const other = { ...profile, spec: { ...profile.spec, provider: 'DmlExecutionProvider' as const } };
   const otherIssued = createDesktopModelChallenge(other, id);
   expect(() =>
     DesktopQualificationReceipt.validate(
@@ -323,16 +323,16 @@ it('accepts an OpenVINO accelerator report like CUDA, with no device collector, 
         ...value,
         provider: other.spec.provider,
         bindingSha256: otherIssued.bindingSha256,
-        runtime: { ...hardware, providers: ['CPUExecutionProvider', 'MIGraphXExecutionProvider'] },
+        runtime: { ...hardware, providers: ['CPUExecutionProvider', 'DmlExecutionProvider'] },
         runtimeFingerprint: fingerprintOf({
           ...hardware,
-          providers: ['CPUExecutionProvider', 'MIGraphXExecutionProvider'],
+          providers: ['CPUExecutionProvider', 'DmlExecutionProvider'],
         }),
         execution: [
           {
             ...value.execution[0],
-            nodes: { MIGraphXExecutionProvider: 1 },
-            microseconds: { MIGraphXExecutionProvider: 1 },
+            nodes: { DmlExecutionProvider: 1 },
+            microseconds: { DmlExecutionProvider: 1 },
           },
         ],
       },
