@@ -643,7 +643,26 @@ describe('Library View menu choices (FL-1398)', () => {
       workNames: false,
       quickFilters: true,
       quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
+      highlights: true,
     });
+  });
+
+  it('defaults memories.autoMovies to true and persists toggling it off', () => {
+    expect(getPreferences([]).memories.autoMovies).toBe(true);
+    const updated = mergePreferences(getPreferences([]), { memories: { autoMovies: false } }, 'user');
+    expect(updated.memories.autoMovies).toBe(false);
+    expect(getPreferencesPartial(updated)).toEqual({ memories: { autoMovies: false } });
+  });
+
+  it('persists hiding quickFilters and highlights independently', () => {
+    const updated = mergePreferences(
+      getPreferences([]),
+      { libraryView: { quickFilters: false, highlights: false } },
+      'user',
+    );
+    expect(updated.libraryView.quickFilters).toBe(false);
+    expect(updated.libraryView.highlights).toBe(false);
+    expect(getPreferencesPartial(updated)).toEqual({ libraryView: { quickFilters: false, highlights: false } });
   });
 
   it('stores only what the account changed, and a reset stores nothing', () => {

@@ -58,6 +58,12 @@
     memorySlideClass,
     memoryTitleCard,
   } from '$lib/frameleaf/memory-engine';
+  import {
+    STUDIO_TEMPLATES,
+    enrichMemory,
+    studioTemplateById,
+    type StudioTemplateId,
+  } from '$lib/frameleaf/memory-intelligence';
   import { createLandmarkAlbum } from '$lib/frameleaf/landmark-albums';
   import {
     eventStoryLandmark,
@@ -128,6 +134,7 @@
     mdiPlay,
     mdiRepeat,
     mdiPlaylistRemove,
+    mdiShuffleVariant,
     mdiSkipNext,
     mdiSkipPrevious,
     mdiShareVariantOutline,
@@ -195,7 +202,27 @@
   const assetIndex = $derived(current ? current.memory.assets.findIndex(({ id }) => id === currentAssetId) : -1);
   // The Memories engine: the same move, crossfade and Reduce Motion rule as the viewer's Memories slideshow.
   const reducedMotion = $derived(prefersReducedMotion());
-  const photoMs = $derived(memoryPhotoMs(authManager.preferences.memories.duration));
+  let selectedTemplateId = $state<StudioTemplateId | null>(null);
+  let lastTemplateMemoryId: string | undefined;
+  $effect(() => {
+    if (currentMemoryId !== lastTemplateMemoryId) {
+      lastTemplateMemoryId = currentMemoryId;
+      selectedTemplateId = null;
+    }
+  });
+  const recommendedTemplateId = $derived<StudioTemplateId>(
+    current ? enrichMemory(current.memory).templateId : 'postcard',
+  );
+  const activeTemplate = $derived(studioTemplateById(selectedTemplateId ?? recommendedTemplateId));
+  const photoMs = $derived(
+    selectedTemplateId ? activeTemplate.slideMs : memoryPhotoMs(authManager.preferences.memories.duration),
+  );
+  const remixTemplate = () => {
+    const index = STUDIO_TEMPLATES.findIndex((tpl) => tpl.id === activeTemplate.id);
+    const next = STUDIO_TEMPLATES[(index + 1) % STUDIO_TEMPLATES.length];
+    selectedTemplateId = next.id;
+    status = $t('frameleaf_memories_template_switched', { values: { template: $t(next.labelKey) } });
+  };
   const slideClass = $derived(`fmp-photo ${memorySlideClass({ reducedMotion, paused })}`);
   const slideStyle = $derived(
     memoryMotionStyle(memoryMotion(currentAssetId, { reducedMotion, durationMs: photoMs + 1000 })) ?? '',
@@ -317,12 +344,36 @@
 
   const setProgressDuration = (asset: TimelineAsset) => {
     progressBarController = new Tween<number>(0, {
-      duration: (from: number, to: number) =>
-        to
-          ? (asset.isVideo ? asset.duration! : memoryPhotoMs(authManager.preferences.memories.duration)) * (to - from)
-          : 0,
+      duration: (from: number, to: number) => (to ? (asset.isVideo ? asset.duration! : photoMs) * (to - from) : 0),
     });
   };
+
+  let photoSettledAssetId = $state<string | undefined>(undefined);
+  let lastAppliedPhotoMs: number | undefined;
+  $effect(() => {
+    const nextPhotoMs = photoMs;
+    if (lastAppliedPhotoMs === undefined) {
+      lastAppliedPhotoMs = nextPhotoMs;
+      return;
+    }
+    if (nextPhotoMs === lastAppliedPhotoMs) {
+      return;
+    }
+    lastAppliedPhotoMs = nextPhotoMs;
+    untrack(() => {
+      if (
+        current &&
+        !current.asset.isVideo &&
+        photoSettledAssetId === current.asset.id &&
+        !paused &&
+        !titleCardFor &&
+        !endCardFor &&
+        progressBarController
+      ) {
+        handlePromiseError(progressBarController.set(1));
+      }
+    });
+  });
 
   const handleEscape = async () => {
     if (librarySession.selection.length > 0) {
@@ -433,6 +484,7 @@
   const handleHideAssets = (ids: string[]) => handlePromiseError(memoryManager.hideAssets(ids));
 
   const initCurrent = () => {
+    photoSettledAssetId = undefined;
     if (current) {
       setProgressDuration(current.asset);
     }
@@ -450,6 +502,7 @@
 
   /** A photo's preview settled (loaded or broken): start its slide, but leave a paused player paused. */
   const onPhotoSettled = () => {
+    photoSettledAssetId = currentAssetId;
     if (paused) {
       handlePromiseError(progressBarController?.set(0) ?? Promise.resolve());
       return;
@@ -829,6 +882,7 @@
       name: titleCard?.title ?? headline?.title ?? '',
       itemCount: current.memory.assets.length,
       previewIds: current.memory.assets.slice(0, 3).map(({ id }) => id),
+      styleTemplate: activeTemplate.id,
     };
     movieOpen = true;
     handlePromiseError(handleAction('makeMovie', 'pause'));
@@ -1195,7 +1249,7 @@
             style:background-image={`url("${getAssetMediaUrl({ id: current.asset.id, size: AssetMediaSize.Preview })}")`}
             aria-hidden="true"
           ></div>
-          <div class="fmp-media">
+          <div class="fmp-media" style:filter={selectedTemplateId ? activeTemplate.cssFilter : undefined}>
             <MemoryPhotoViewer
               asset={current.asset}
               onImageLoad={onPhotoSettled}
@@ -1208,7 +1262,7 @@
 
       {#if titleCard && titleCardFor === current.memory.id}
         <!-- MemoryPlayer.jsx:338-363, memories.css:44-75 -->
-        <section class="fmp-title-card" aria-label={titleCard.title}>
+        <section class="fmp-title-card" data-title-theme={activeTemplate.titleTheme} aria-label={titleCard.title}>
           {#if titleCover}
             <img
               class="fmp-title-bg"
@@ -1428,6 +1482,37 @@
           {/if}
         </section>
       {/if}
+    </div>
+
+    <!-- Studio style template switcher: live visual look, pacing & 1-click Remix / Make movie -->
+    <div class="fmp-template-bar" role="toolbar" aria-label={$t('frameleaf_movie_style_template')}>
+      <div class="fmp-template-chips">
+        {#each STUDIO_TEMPLATES as tpl (tpl.id)}
+          <button
+            type="button"
+            class="fmp-tpl-pill"
+            class:is-active={activeTemplate.id === tpl.id}
+            aria-pressed={activeTemplate.id === tpl.id}
+            onclick={() => {
+              selectedTemplateId = tpl.id;
+              status = $t('frameleaf_memories_template_switched', { values: { template: $t(tpl.labelKey) } });
+            }}
+          >
+            <span class="fmp-tpl-dot" style:background={tpl.accent} aria-hidden="true"></span>
+            {$t(tpl.labelKey)}
+          </button>
+        {/each}
+      </div>
+      <div class="fmp-template-actions">
+        <button type="button" class="fmp-tpl-action" onclick={remixTemplate}>
+          <Icon icon={mdiShuffleVariant} size="15" aria-hidden="true" />
+          {$t('frameleaf_memories_remix_cut')}
+        </button>
+        <button type="button" class="fmp-tpl-action is-primary" onclick={makeMovie}>
+          <Icon icon={mdiMovieEditOutline} size="15" aria-hidden="true" />
+          {$t('frameleaf_movie_edit')}
+        </button>
+      </div>
     </div>
 
     <!-- MemoryPlayer.jsx:507-610 (.mp-controls): the transport in the middle, the item's actions at
@@ -2207,6 +2292,105 @@
     }
     to {
       opacity: 1;
+    }
+  }
+
+  .fmp-template-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 1.25rem;
+    border-block-start: 1px solid rgb(255 255 255 / 8%);
+    background: rgb(0 0 0 / 42%);
+    backdrop-filter: blur(10px);
+  }
+  .fmp-template-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+  }
+  .fmp-template-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .fmp-tpl-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.875rem;
+    padding: 0 0.625rem;
+    border-radius: var(--fl-radius-pill);
+    border: 1px solid rgb(255 255 255 / 14%);
+    background: rgb(255 255 255 / 6%);
+    color: rgb(255 255 255 / 82%);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease;
+  }
+  .fmp-tpl-pill:hover {
+    color: var(--fl-viewer-text);
+    background: rgb(255 255 255 / 14%);
+  }
+  .fmp-tpl-pill.is-active {
+    color: var(--fl-viewer-text);
+    background: rgb(99 102 241 / 34%);
+    border-color: rgb(129 140 248 / 80%);
+  }
+  .fmp-tpl-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .fmp-template-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex-shrink: 0;
+  }
+  .fmp-tpl-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 1.875rem;
+    padding: 0 0.625rem;
+    border-radius: var(--fl-radius-pill);
+    border: 1px solid rgb(255 255 255 / 16%);
+    background: rgb(255 255 255 / 8%);
+    color: var(--fl-viewer-text);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .fmp-tpl-action.is-primary {
+    color: var(--fl-ai-text);
+    background: var(--fl-ai);
+    border-color: var(--fl-ai-ink);
+  }
+  .fmp-title-card[data-title-theme='warm'] .fmp-title-copy h2,
+  .fmp-title-card[data-title-theme='tribute'] .fmp-title-copy h2 {
+    font-style: italic;
+  }
+  .fmp-title-card[data-title-theme='alpine'] .fmp-title-copy h2,
+  .fmp-title-card[data-title-theme='minimal'] .fmp-title-copy h2 {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  @media (max-width: 700px) {
+    .fmp-template-bar {
+      padding: 0.375rem 0.75rem;
+    }
+    .fmp-template-actions {
+      display: none;
     }
   }
 </style>

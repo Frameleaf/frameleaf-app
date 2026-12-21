@@ -222,7 +222,11 @@ class MemoryStore {
         this.hidden = [];
         this.showLess = [];
       },
-      AuthUserLoaded: () => this.#ensureInitialized(),
+      AuthUserLoaded: () => {
+        if (!authManager.isSharedLink) {
+          void this.#ensureInitialized();
+        }
+      },
     });
 
     // FL-195: reload memories whenever session lock access expands or restricts.
@@ -232,7 +236,7 @@ class MemoryStore {
       }
     });
 
-    if (authManager.authenticated) {
+    if (authManager.authenticated && !authManager.isSharedLink) {
       void this.#ensureInitialized();
     }
 
@@ -849,7 +853,7 @@ class MemoryStore {
 
     const initialDelayMs = nextTick.diff(now).as('milliseconds');
     const triggerRefresh = () => {
-      if (!authManager.authenticated || this.#nextPage > 2) {
+      if (!authManager.authenticated || authManager.isSharedLink || this.#nextPage > 2) {
         return;
       }
       this.#clearListCache();

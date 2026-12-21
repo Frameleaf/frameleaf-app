@@ -283,6 +283,12 @@
       {#if options.libraryRoot}
         <section class="fl-view-section" aria-label={$t('library')}>
           <h3>{$t('library')}</h3>
+          {@render switchRow($t('frameleaf_library_view_quick_filters'), choices.quickFilters, (quickFilters) =>
+            view.set({ quickFilters }),
+          )}
+          {@render switchRow($t('frameleaf_library_view_highlights'), choices.highlights, (highlights) =>
+            view.set({ highlights }),
+          )}
           {@render chevronRow('also', alsoShown || $t('frameleaf_library_view_also_nothing'))}
         </section>
       {/if}

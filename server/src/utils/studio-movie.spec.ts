@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STUDIO_MOVIE_STYLE_TEMPLATES } from 'src/utils/memory-importance.js';
 import {
   STUDIO_MOVIE_BEAT_SAMPLE_RATE,
   STUDIO_MOVIE_CAMERA_DB,
+  STUDIO_MOVIE_TEMPLATE_PRESETS,
   StudioMovieAsset,
   StudioMovieMoment,
   buildStudioMovieGraph,
@@ -378,6 +380,111 @@ describe('make a movie', () => {
 
     it('gives the same graph for the same seed', () => {
       expect(build()).toEqual(build());
+    });
+
+    it('produces a valid Studio protocol v1 graph for all 8 editorial movie templates', async () => {
+      const { validate } = await loadProtocol();
+      for (const templateId of STUDIO_MOVIE_STYLE_TEMPLATES) {
+        const preset = STUDIO_MOVIE_TEMPLATE_PRESETS[templateId];
+        const graph = buildStudioMovieGraph({
+          name: 'Autumn in Kyoto',
+          title: 'Autumn in Kyoto',
+          shots: [
+            {
+              moment: moment('0198a1c2-0000-7000-8000-000000000001', '2026-10-10T10:00:00.000Z', 'photo'),
+              start: 0,
+              end: 4,
+              media: {
+                fileName: 'a.jpg',
+                width: 4000,
+                height: 3000,
+                fps: 0,
+                durationSeconds: 0,
+                frameCount: null,
+                hasAudio: false,
+              },
+            },
+            {
+              moment: moment('0198a1c2-0000-7000-8000-000000000002', '2026-10-11T10:00:00.000Z', 'photo'),
+              start: 4,
+              end: 8,
+              media: {
+                fileName: 'b.jpg',
+                width: 4000,
+                height: 3000,
+                fps: 0,
+                durationSeconds: 0,
+                frameCount: null,
+                hasAudio: false,
+              },
+            },
+          ],
+          music: { importId: '0198a1c2-0000-7000-8000-0000000000aa', fileName: 'music.m4a', durationSeconds: 30 },
+          length: 8,
+          fadeOutSeconds: 2,
+          transition: preset.transition,
+          styleTemplate: templateId,
+          bars: [0, 2, 4, 6],
+          seed: `template:${templateId}`,
+          now: 1_700_000_000_000,
+        });
+        expect(validate(schema, graph)).toEqual([]);
+        const title = graph.timeline.items.find((item) => item.type === 'text')!;
+        expect(title.textStylePresetId).toBe(preset.titleStyle.textStylePresetId);
+      }
+    });
+
+    it('applies template pacing even when mood is null (library song)', () => {
+      const makeMoments = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+          asset: {
+            id: `asset-${index}`,
+            type: 'IMAGE' as const,
+            fileName: `img-${index}.jpg`,
+            takenAt: `2025-07-0${index + 1}T12:00:00.000Z`,
+            durationSeconds: null,
+            isFavorite: false,
+            rating: 0,
+            aesthetic: 0.7,
+            technical: 0.7,
+            blur: 0,
+            faceCount: 0,
+            bestFrameSeconds: null,
+            bestScore: null,
+            embedding: null,
+          },
+          kind: 'photo' as const,
+          anchorSeconds: 0,
+          score: 0.8,
+          bucket: `2025-07-0${index + 1}`,
+        }));
+      const bars = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22];
+      // With 7 moments available, sunlit-summer shortens every 3rd shot without stretching the last shot.
+      const sevenMoments = makeMoments(7);
+      const plainSong = planStudioMovieCuts({ moments: sevenMoments, bars, length: 24, mood: null, bpm: 120 });
+      const sunlitSong = planStudioMovieCuts({
+        moments: sevenMoments,
+        bars,
+        length: 24,
+        mood: null,
+        styleTemplate: 'sunlit-summer',
+        bpm: 120,
+      });
+      expect(plainSong[2].end - plainSong[2].start).toBe(4);
+      expect(sunlitSong[2].end - sunlitSong[2].start).toBe(2);
+      expect(Math.max(...sunlitSong.map((shot) => shot.end - shot.start))).toBeLessThanOrEqual(4);
+
+      // With only 6 moments for 12 bars, keep unshortened 4s holds rather than stretching the final shot to 6s.
+      const sixMoments = makeMoments(6);
+      const tightSunlit = planStudioMovieCuts({
+        moments: sixMoments,
+        bars,
+        length: 24,
+        mood: null,
+        styleTemplate: 'sunlit-summer',
+        bpm: 120,
+      });
+      expect(tightSunlit.map((shot) => shot.end - shot.start)).toEqual([4, 4, 4, 4, 4, 4]);
     });
   });
 

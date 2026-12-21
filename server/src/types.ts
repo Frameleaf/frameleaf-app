@@ -1796,6 +1796,7 @@ export type UserPreferences = {
     onThisDayPush: boolean;
     pushTime: string;
     pushTimeZone: string;
+    autoMovies: boolean;
   };
   people: {
     enabled: boolean;
@@ -1887,6 +1888,7 @@ export type UserPreferences = {
     workNames: boolean;
     quickFilters: boolean;
     quickFilterButtons: string[];
+    highlights: boolean;
   };
   pets: {
     sidebarWeb: boolean;

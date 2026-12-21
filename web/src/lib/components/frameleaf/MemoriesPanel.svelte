@@ -31,13 +31,26 @@
   import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
-  import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import { makeMovieSourceKey, type MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { createLandmarkAlbum } from '$lib/frameleaf/landmark-albums';
   import { memoryMotionStyle, memoryOverlineKey, memoryPreviewMotion } from '$lib/frameleaf/memory-engine';
+  import {
+    assignBentoVariants,
+    enrichMemory,
+    extractMemoryYears,
+    filterEnrichedMemories,
+    MEMORY_FILTER_CATEGORIES,
+    pickMadeForYou,
+    studioTemplateById,
+    type BentoVariant,
+    type EnrichedMemory,
+    type MemoryFilterCategory,
+    type StudioTemplateId,
+  } from '$lib/frameleaf/memory-intelligence';
   import {
     eventStoryLandmark,
     groupMemories,
@@ -53,6 +66,7 @@
   } from '$lib/frameleaf/memory-stories';
   import { FLIP_DURATION_MS, prefersReducedMotion } from '$lib/frameleaf/motion';
   import { toastUndo } from '$lib/frameleaf/toast';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { type LoadedMemory, memoryManager } from '$lib/managers/memory-manager.svelte';
   import { userPreferencesManager, type MemoriesPreferences } from '$lib/managers/user-preferences-manager.svelte';
@@ -63,6 +77,7 @@
   import {
     AssetMediaSize,
     AssetVisibility,
+    updateMyPreferences,
     type MemoryShowLessDto,
     type MemoryShowLessResponseDto,
   } from '@frameleaf/sdk';
@@ -73,7 +88,9 @@
     mdiCalendarTodayOutline,
     mdiChevronDown,
     mdiChevronUp,
+    mdiClose,
     mdiCogOutline,
+    mdiCreation,
     mdiDotsVertical,
     mdiEyeOffOutline,
     mdiFlowerTulipOutline,
@@ -147,6 +164,90 @@
   const preparing = $derived(memoryManager.preparing && nothing);
   const longToday = $derived(formatLuxon(DateTime.fromISO(today).setLocale($locale ?? 'en'), DateTime.DATE_FULL));
 
+  let activeCategory = $state<MemoryFilterCategory>('all');
+  let activeYear = $state<number | null>(null);
+  let autoMoviesLocal = $state<boolean | undefined>(undefined);
+  let autoMoviesSaving = $state(false);
+  const autoMoviesEnabled = $derived(
+    autoMoviesLocal ??
+      (authManager.authenticated
+        ? ((authManager.preferences?.memories as { autoMovies?: boolean } | undefined)?.autoMovies ?? true)
+        : true),
+  );
+
+  const toggleAutoMovies = async () => {
+    if (autoMoviesSaving) {
+      return;
+    }
+    const previous = autoMoviesEnabled;
+    const next = !previous;
+    autoMoviesSaving = true;
+    autoMoviesLocal = next;
+    try {
+      const updated = await updateMyPreferences({
+        userPreferencesUpdateDto: { memories: { autoMovies: next } },
+      });
+      authManager.setPreferences(updated);
+      autoMoviesLocal = undefined;
+    } catch (error) {
+      autoMoviesLocal = previous;
+      handleError(error, $t('errors.something_went_wrong'));
+    } finally {
+      autoMoviesSaving = false;
+    }
+  };
+
+  const allEnriched = $derived(memoryManager.memories.map((memory) => enrichMemory(memory)));
+  const enrichedById = $derived(
+    new Map<string, EnrichedMemory<LoadedMemory>>(allEnriched.map((item) => [item.memory.id, item])),
+  );
+  const availableYears = $derived(extractMemoryYears(allEnriched));
+  const madeForYouItems = $derived(autoMoviesEnabled ? pickMadeForYou(memoryManager.memories, 6) : []);
+  const isFiltered = $derived(activeCategory !== 'all' || activeYear !== null);
+
+  const earlierBentoEntries = $derived.by(() => {
+    const enrichedEarlier = sections.earlier.map((entry) => ({
+      entry,
+      enriched: enrichedById.get(entry.memory.id) ?? enrichMemory(entry.memory),
+    }));
+    const laidOut = assignBentoVariants(enrichedEarlier.map(({ enriched }) => enriched));
+    return enrichedEarlier.map(({ entry }, index) => ({
+      entry,
+      enriched: laidOut[index],
+      variant: laidOut[index].layoutVariant,
+    }));
+  });
+
+  const filteredBentoEntries = $derived.by(() => {
+    if (!isFiltered) {
+      return [];
+    }
+    const allEntries = [...sections.today, ...sections.upcoming, ...sections.earlier];
+    const entryById = new Map(allEntries.map((entry) => [entry.memory.id, entry]));
+    const matching = filterEnrichedMemories(allEnriched, activeCategory, activeYear);
+    const laidOut = assignBentoVariants(matching);
+    return laidOut.map((item) => ({
+      entry: entryById.get(item.memory.id) ?? { memory: item.memory, bucket: 'earlier' as const },
+      enriched: item,
+      variant: item.layoutVariant,
+    }));
+  });
+
+  const yearChapters = $derived.by(() => {
+    if (availableYears.length < 2) {
+      return [];
+    }
+    return availableYears.slice(0, 8).map((year) => {
+      const matches = allEnriched.filter((item) => item.year === year && item.coverIds.length > 0);
+      const lead = [...matches].sort((a, b) => b.importanceScore - a.importanceScore)[0];
+      return {
+        year,
+        count: matches.length,
+        coverId: lead?.coverIds[0] ?? null,
+      };
+    });
+  });
+
   const coverOf = (memory: LoadedMemory | undefined) =>
     memory?.slimAssets.find((asset) => asset.visibility !== AssetVisibility.Locked);
 
@@ -172,13 +273,14 @@
   /** Make a movie (FL-561) from a memory, from its card's "…" menu. */
   let movieOpen = $state(false);
   let movieSource = $state<MakeMovieSource | null>(null);
-  const makeMovie = (memory: LoadedMemory, title: string) => {
+  const makeMovie = (memory: LoadedMemory, title: string, styleTemplate?: StudioTemplateId) => {
     movieSource = {
       kind: 'memory',
       memoryId: memory.id,
       name: title,
       itemCount: memory.slimAssets.length,
       previewIds: memory.slimAssets.slice(0, 3).map(({ id }) => id),
+      styleTemplate: styleTemplate ?? enrichedById.get(memory.id)?.templateId,
     };
     movieOpen = true;
   };
@@ -321,14 +423,22 @@
   {/if}
 {/snippet}
 
-{#snippet card(entry: MemoryEntry<LoadedMemory>, size: 'hero' | 'regular')}
+{#snippet card(entry: MemoryEntry<LoadedMemory>, size: 'hero' | 'regular', bentoVariant?: BentoVariant)}
   {@const memory = entry.memory}
   {@const headline = $memoryHeadline(memory)}
   {@const count = $t('frameleaf_memories_item_count', { values: { count: memory.slimAssets.length } })}
   {@const kind = memoryStoryKind(memory)}
   {@const landmark = eventStoryLandmark(memory)}
   {@const occasion = memoryOccasion(memory)}
-  <article class="fm-card {size}" class:favorite={memory.isSaved}>
+  {@const enriched = enrichedById.get(memory.id)}
+  {@const coverIds = enriched?.coverIds ?? []}
+  {@const isTriptych = bentoVariant === 'triptych' && coverIds.length >= 3}
+  <article
+    class="fm-card {size}"
+    class:is-triptych={isTriptych}
+    class:is-portrait={bentoVariant === 'portrait'}
+    class:favorite={memory.isSaved}
+  >
     <a
       class="fm-card-main"
       href={cardHref(memory)}
@@ -336,8 +446,44 @@
         values: { title: headline.title, subtitle: headline.subtitle, count },
       })}
     >
-      {@render coverImage(memory, true)}
+      {#if isTriptych}
+        <span class="fm-triptych" aria-hidden="true">
+          <img
+            class="fm-cover"
+            data-fl-shared={`memory:${memory.id}`}
+            src={getAssetMediaUrl({ id: coverIds[0], size: AssetMediaSize.Preview })}
+            alt=""
+            loading="lazy"
+            draggable="false"
+            style={memoryMotionStyle(memoryPreviewMotion(coverIds[0], prefersReducedMotion()))}
+          />
+          <span class="fm-triptych-side">
+            <img
+              class="fm-cover"
+              src={getAssetMediaUrl({ id: coverIds[1], size: AssetMediaSize.Thumbnail })}
+              alt=""
+              loading="lazy"
+              draggable="false"
+            />
+            <img
+              class="fm-cover"
+              src={getAssetMediaUrl({ id: coverIds[2], size: AssetMediaSize.Thumbnail })}
+              alt=""
+              loading="lazy"
+              draggable="false"
+            />
+          </span>
+        </span>
+      {:else}
+        {@render coverImage(memory, true)}
+      {/if}
       <span class="fm-shade" aria-hidden="true"></span>
+      {#if enriched?.isMadeForYou && size === 'hero'}
+        <span class="fm-movie-chip">
+          <Icon icon={mdiCreation} size="12" aria-hidden="true" />
+          {$t(studioTemplateById(enriched.templateId).labelKey)}
+        </span>
+      {/if}
       <span class="fm-card-copy">
         <span class="fm-overline">
           {#if memory.sourceSpace}
@@ -361,6 +507,9 @@
         {/if}
         <small class="fm-card-count">
           {count}
+          {#if enriched && enriched.places.length > 1 && !headline.subtitle?.includes(enriched.places[0])}
+            <span aria-hidden="true">&nbsp;·&nbsp;</span>{enriched.places.slice(0, 2).join(' → ')}
+          {/if}
           {#if memory.isSaved}
             <span aria-hidden="true">&nbsp;·&nbsp;</span><Icon icon={mdiHeart} size="12" aria-hidden="true" />
             {$t('favorite')}
@@ -482,6 +631,21 @@
               <small>{$t('frameleaf_memories_only_favorites_description')}</small>
             </span>
           </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoMoviesEnabled}
+            disabled={autoMoviesSaving}
+            class="fm-switch"
+            class:on={autoMoviesEnabled}
+            onclick={() => void toggleAutoMovies()}
+          >
+            <span class="fm-switch-track" aria-hidden="true"></span>
+            <span>
+              {$t('frameleaf_memories_auto_movies')}
+              <small>{$t('frameleaf_memories_auto_movies_description')}</small>
+            </span>
+          </button>
           {#if memoryManager.showLess.length > 0}
             <div class="fm-show-less">
               <small>{$t('frameleaf_memories_show_less_heading')}</small>
@@ -521,94 +685,235 @@
           : $t('frameleaf_memories_quiet_description')}
     />
   {:else}
-    <section class="fm-section fm-today" aria-label={$t('frameleaf_memories_today')}>
-      <div class="fm-section-heading">
-        <h2>{$t('frameleaf_memories_today')}</h2>
-        {#if sections.today.length > 0}
-          <small>{$t('frameleaf_memories_subtitle', { values: { count: sections.today.length } })}</small>
+    {#if !nothing && memoryManager.memories.length > 0}
+      <nav class="fm-filters" aria-label={$t('frameleaf_memories_filters_label')}>
+        <div class="fm-filter-pills" role="tablist" aria-label={$t('frameleaf_memories_filters_label')}>
+          {#each MEMORY_FILTER_CATEGORIES as category (category.id)}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeCategory === category.id}
+              class="fm-filter-pill"
+              class:is-active={activeCategory === category.id}
+              onclick={() => (activeCategory = category.id)}
+            >
+              {#if category.id === 'made_for_you'}
+                <Icon icon={mdiCreation} size="14" aria-hidden="true" />
+              {/if}
+              {$t(category.labelKey)}
+            </button>
+          {/each}
+        </div>
+        {#if activeYear !== null}
+          <button type="button" class="fm-year-active" onclick={() => (activeYear = null)}>
+            {activeYear}
+            <Icon icon={mdiClose} size="14" aria-hidden="true" />
+          </button>
         {/if}
-      </div>
-      {#if sections.today.length > 0}
-        <div class="fm-hero">
-          {#each sections.today as entry, position (entry.memory.id)}
-            {@render card(entry, position === 0 ? 'hero' : 'regular')}
-          {/each}
-        </div>
-      {:else if failed && nothing}
-        <InlineError
-          title={$t('frameleaf_memories_failed_title')}
-          message={$t('frameleaf_memories_failed_body')}
-          onRetry={retry}
-          {retrying}
-        />
-      {:else if memoryManager.loading && nothing}
-        <!-- The shape of what is coming: the day's lead memory and two beside it. -->
-        <div class="fm-hero frameleaf" style:background="transparent" aria-busy="true">
-          <span class="sr-only">{$t('loading')}</span>
-          <Skeleton variant="block" height="20rem" />
-          <Skeleton variant="block" height="20rem" />
-          <Skeleton variant="block" height="20rem" />
-        </div>
-      {:else}
-        <!-- FL-1394 (B8): a day with nothing to show is one quiet row, not a banner over another day's photo. -->
-        <p class="fm-quiet">
-          <strong>{$t('frameleaf_memories_nothing_today')}</strong>
-          <small>
-            {#if nextUp}
-              {$t('frameleaf_memories_next_arrives', {
-                values: { count: nextUp.inDays ?? 1, title: $memoryHeadline(nextUp.memory).title },
-              })}
-            {:else if preferences.onlyFavorites}
-              {$t('frameleaf_memories_quiet_favorites')}
-            {:else}
-              {$t('frameleaf_memories_quiet_description')}
-            {/if}
-          </small>
-        </p>
-      {/if}
-    </section>
-
-    {#if preferences.showUpcoming && sections.upcoming.length > 0}
-      <section class="fm-section fm-upcoming" aria-label={$t('memories_upcoming')}>
-        <div class="fm-section-heading">
-          <h2>{$t('memories_upcoming')}</h2>
-          <small>{$t('frameleaf_memories_next_14_days')}</small>
-        </div>
-        <div class="fm-row">
-          {#each sections.upcoming as entry (entry.memory.id)}
-            {@render card(entry, 'regular')}
-          {/each}
-        </div>
-      </section>
+      </nav>
     {/if}
 
-    <!-- When nothing loaded, the retry above speaks for the page: no empty "Earlier" under it. Nor under
-       the quiet Today row (FL-1412): a page never carries two empty messages. -->
-    {#if !(failed && nothing) && (sections.earlier.length > 0 || sections.today.length > 0 || memoryManager.loading)}
-      <section class="fm-section" aria-label={$t('frameleaf_memories_earlier')}>
+    {#if isFiltered}
+      <section class="fm-section" aria-label={$t('frameleaf_memories_filtered_heading')}>
         <div class="fm-section-heading">
-          <h2>{$t('frameleaf_memories_earlier')}</h2>
-          {#if sections.earlier.length > 0}
-            <small>{$t('frameleaf_memories_earlier_caption')}</small>
-          {/if}
+          <h2>
+            {activeYear !== null
+              ? String(activeYear)
+              : $t(MEMORY_FILTER_CATEGORIES.find((c) => c.id === activeCategory)?.labelKey ?? 'memories')}
+          </h2>
+          <small>{$t('frameleaf_memories_subtitle', { values: { count: filteredBentoEntries.length } })}</small>
+          <button
+            type="button"
+            class="fm-link"
+            onclick={() => {
+              activeCategory = 'all';
+              activeYear = null;
+            }}
+          >
+            {$t('reset')}
+          </button>
         </div>
-        {#if sections.earlier.length > 0}
-          <div class="fm-grid">
-            {#each sections.earlier as entry (entry.memory.id)}
-              {@render card(entry, 'regular')}
+        {#if filteredBentoEntries.length > 0}
+          <div class="fm-bento-grid">
+            {#each filteredBentoEntries as item (item.entry.memory.id)}
+              {@render card(item.entry, 'regular', item.variant)}
             {/each}
           </div>
-        {:else if !memoryManager.loading && !failed}
+        {:else}
           <EmptyState
             compact
             icon={mdiHistory}
-            title={$t('frameleaf_memories_nothing_earlier')}
-            message={preferences.onlyFavorites
-              ? $t('frameleaf_memories_empty_favorites')
-              : $t('frameleaf_memories_empty_description')}
+            title={$t('frameleaf_memories_filtered_empty_title')}
+            message={$t('frameleaf_memories_filtered_empty_body')}
           />
         {/if}
       </section>
+    {:else}
+      <section class="fm-section fm-today" aria-label={$t('frameleaf_memories_today')}>
+        <div class="fm-section-heading">
+          <h2>{$t('frameleaf_memories_today')}</h2>
+          {#if sections.today.length > 0}
+            <small>{$t('frameleaf_memories_subtitle', { values: { count: sections.today.length } })}</small>
+          {/if}
+        </div>
+        {#if sections.today.length > 0}
+          <div class="fm-hero">
+            {#each sections.today as entry, position (entry.memory.id)}
+              {@render card(entry, position === 0 ? 'hero' : 'regular')}
+            {/each}
+          </div>
+        {:else if failed && nothing}
+          <InlineError
+            title={$t('frameleaf_memories_failed_title')}
+            message={$t('frameleaf_memories_failed_body')}
+            onRetry={retry}
+            {retrying}
+          />
+        {:else if memoryManager.loading && nothing}
+          <!-- The shape of what is coming: the day's lead memory and two beside it. -->
+          <div class="fm-hero frameleaf" style:background="transparent" aria-busy="true">
+            <span class="sr-only">{$t('loading')}</span>
+            <Skeleton variant="block" height="20rem" />
+            <Skeleton variant="block" height="20rem" />
+            <Skeleton variant="block" height="20rem" />
+          </div>
+        {:else}
+          <!-- FL-1394 (B8): a day with nothing to show is one quiet row, not a banner over another day's photo. -->
+          <p class="fm-quiet">
+            <strong>{$t('frameleaf_memories_nothing_today')}</strong>
+            <small>
+              {#if nextUp}
+                {$t('frameleaf_memories_next_arrives', {
+                  values: { count: nextUp.inDays ?? 1, title: $memoryHeadline(nextUp.memory).title },
+                })}
+              {:else if preferences.onlyFavorites}
+                {$t('frameleaf_memories_quiet_favorites')}
+              {:else}
+                {$t('frameleaf_memories_quiet_description')}
+              {/if}
+            </small>
+          </p>
+        {/if}
+      </section>
+
+      {#if autoMoviesEnabled && madeForYouItems.length > 0}
+        <section class="fm-section fm-made-for-you" aria-label={$t('frameleaf_memories_made_for_you_heading')}>
+          <div class="fm-section-heading">
+            <h2>
+              <span class="fm-section-spark" aria-hidden="true"><Icon icon={mdiCreation} size="16" /></span>
+              {$t('frameleaf_memories_made_for_you_heading')}
+            </h2>
+            <small>{$t('frameleaf_memories_made_for_you_caption')}</small>
+          </div>
+          <div class="fm-mfy-row">
+            {#each madeForYouItems as item (item.memory.id)}
+              {@const headline = $memoryHeadline(item.memory)}
+              {@const template = studioTemplateById(item.templateId)}
+              <article class="fm-mfy-card">
+                <a class="fm-mfy-link" href={cardHref(item.memory)}>
+                  <img
+                    class="fm-cover"
+                    src={getAssetMediaUrl({ id: item.coverIds[0], size: AssetMediaSize.Preview })}
+                    alt=""
+                    loading="lazy"
+                    draggable="false"
+                  />
+                  <span class="fm-shade" aria-hidden="true"></span>
+                  <span class="fm-movie-chip" style:--chip-accent={template.accent}>
+                    <Icon icon={mdiCreation} size="12" aria-hidden="true" />
+                    {$t(template.labelKey)}
+                  </span>
+                  <span class="fm-mfy-copy">
+                    <strong>{headline.title}</strong>
+                    <small>
+                      {$t('frameleaf_memories_item_count', { values: { count: item.memory.slimAssets.length } })}
+                    </small>
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  class="fm-mfy-studio"
+                  onclick={() => makeMovie(item.memory, headline.title, item.templateId)}
+                >
+                  <Icon icon={mdiMovieOpenPlayOutline} size="15" aria-hidden="true" />
+                  {$t('frameleaf_movie_make')}
+                </button>
+              </article>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if preferences.showUpcoming && sections.upcoming.length > 0}
+        <section class="fm-section fm-upcoming" aria-label={$t('memories_upcoming')}>
+          <div class="fm-section-heading">
+            <h2>{$t('memories_upcoming')}</h2>
+            <small>{$t('frameleaf_memories_next_14_days')}</small>
+          </div>
+          <div class="fm-row">
+            {#each sections.upcoming as entry (entry.memory.id)}
+              {@render card(entry, 'regular')}
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      <!-- When nothing loaded, the retry above speaks for the page: no empty "Earlier" under it. Nor under
+         the quiet Today row (FL-1412): a page never carries two empty messages. -->
+      {#if !(failed && nothing) && (sections.earlier.length > 0 || sections.today.length > 0 || memoryManager.loading)}
+        <section class="fm-section" aria-label={$t('frameleaf_memories_earlier')}>
+          <div class="fm-section-heading">
+            <h2>{$t('frameleaf_memories_earlier')}</h2>
+            {#if sections.earlier.length > 0}
+              <small>{$t('frameleaf_memories_earlier_caption')}</small>
+            {/if}
+          </div>
+          {#if earlierBentoEntries.length > 0}
+            <div class="fm-bento-grid">
+              {#each earlierBentoEntries as item (item.entry.memory.id)}
+                {@render card(item.entry, 'regular', item.variant)}
+              {/each}
+            </div>
+          {:else if !memoryManager.loading && !failed}
+            <EmptyState
+              compact
+              icon={mdiHistory}
+              title={$t('frameleaf_memories_nothing_earlier')}
+              message={preferences.onlyFavorites
+                ? $t('frameleaf_memories_empty_favorites')
+                : $t('frameleaf_memories_empty_description')}
+            />
+          {/if}
+        </section>
+      {/if}
+
+      {#if yearChapters.length > 0}
+        <section class="fm-section fm-years" aria-label={$t('frameleaf_memories_through_years_heading')}>
+          <div class="fm-section-heading">
+            <h2>{$t('frameleaf_memories_through_years_heading')}</h2>
+            <small>{$t('frameleaf_memories_through_years_caption')}</small>
+          </div>
+          <div class="fm-years-row">
+            {#each yearChapters as chapter (chapter.year)}
+              <button type="button" class="fm-year-card" onclick={() => (activeYear = chapter.year)}>
+                {#if chapter.coverId}
+                  <img
+                    src={getAssetMediaUrl({ id: chapter.coverId, size: AssetMediaSize.Thumbnail })}
+                    alt=""
+                    loading="lazy"
+                    draggable="false"
+                  />
+                {/if}
+                <span class="fm-shade" aria-hidden="true"></span>
+                <span class="fm-year-copy">
+                  <strong>{chapter.year}</strong>
+                  <small>{$t('frameleaf_memories_subtitle', { values: { count: chapter.count } })}</small>
+                </span>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
     {/if}
   {/if}
 
@@ -646,7 +951,9 @@
 </div>
 
 {#if movieSource}
-  <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+  {#key makeMovieSourceKey(movieSource)}
+    <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+  {/key}
 {/if}
 
 <style>
@@ -892,10 +1199,251 @@
       --fm-tile: calc((100% - 3.75rem) / 6);
     }
   }
-  .fm-grid {
+  .fm-bento-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(14.375rem, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: 15.5rem;
+    grid-auto-flow: dense;
     gap: 0.875rem;
+  }
+  .fm-bento-grid > .fm-card {
+    min-height: 0;
+  }
+  .fm-bento-grid > .fm-card.is-triptych {
+    grid-column: span 2;
+  }
+  .fm-bento-grid > .fm-card.is-portrait {
+    grid-row: span 2;
+  }
+  @media (max-width: 1120px) {
+    .fm-bento-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 780px) {
+    .fm-bento-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-rows: 13.75rem;
+    }
+  }
+  @media (max-width: 520px) {
+    .fm-bento-grid {
+      grid-template-columns: 1fr;
+      grid-auto-rows: 15rem;
+    }
+    .fm-bento-grid > .fm-card.is-triptych,
+    .fm-bento-grid > .fm-card.is-portrait {
+      grid-column: auto;
+      grid-row: auto;
+    }
+  }
+  .fm-triptych {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
+    background: var(--fl-viewer-canvas);
+  }
+  .fm-triptych-side {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
+    min-height: 0;
+  }
+  .fm-triptych img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .fm-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.625rem;
+    margin-block-end: 1.25rem;
+  }
+  .fm-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .fm-filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    min-height: 2rem;
+    padding: 0 0.75rem;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-weight: 500;
+    background: var(--fl-raised);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-pill);
+    cursor: pointer;
+    transition:
+      background var(--fl-motion) var(--fl-ease),
+      color var(--fl-motion) var(--fl-ease),
+      border-color var(--fl-motion) var(--fl-ease);
+  }
+  .fm-filter-pill:hover {
+    color: var(--fl-text);
+  }
+  .fm-filter-pill.is-active {
+    color: var(--fl-accent-text);
+    background: var(--fl-accent);
+    border-color: var(--fl-accent);
+  }
+  .fm-year-active {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+    color: var(--fl-accent-text);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+    background: var(--fl-accent);
+    border: 0;
+    border-radius: var(--fl-radius-pill);
+    cursor: pointer;
+  }
+  .fm-section-spark {
+    display: inline-flex;
+    align-items: center;
+    color: var(--fl-ai-ink);
+    margin-inline-end: 0.25rem;
+    vertical-align: -2px;
+  }
+  .fm-movie-chip {
+    position: absolute;
+    inset-block-start: 0.75rem;
+    inset-inline-start: 0.75rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: var(--fl-radius-pill);
+    background: color-mix(in srgb, var(--chip-accent, var(--fl-ai)) 86%, var(--fl-viewer-canvas));
+    color: var(--fl-viewer-text);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .fm-mfy-row {
+    display: grid;
+    grid-auto-columns: minmax(16rem, 19rem);
+    grid-auto-flow: column;
+    gap: 0.875rem;
+    overflow-x: auto;
+    padding-block-end: 0.375rem;
+  }
+  .fm-mfy-card {
+    position: relative;
+    height: 12.25rem;
+    border-radius: var(--fl-radius-card);
+    overflow: hidden;
+    background: var(--fl-raised);
+  }
+  .fm-mfy-link {
+    position: absolute;
+    inset: 0;
+    display: block;
+    color: var(--fl-viewer-text);
+    text-decoration: none;
+  }
+  .fm-mfy-link .fm-cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .fm-mfy-copy {
+    position: absolute;
+    inset-inline: 0.875rem;
+    inset-block-end: 0.875rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding-inline-end: 6.25rem;
+  }
+  .fm-mfy-copy strong {
+    font-size: 0.9375rem;
+    line-height: 1.25;
+  }
+  .fm-mfy-copy small {
+    font-size: var(--fl-font-small);
+    color: rgb(255 255 255 / 82%);
+  }
+  .fm-mfy-studio {
+    position: absolute;
+    inset-inline-end: 0.75rem;
+    inset-block-end: 0.75rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+    color: var(--fl-viewer-text);
+    font-size: 0.75rem;
+    font-weight: 600;
+    background: rgb(0 0 0 / 58%);
+    border: 1px solid rgb(255 255 255 / 22%);
+    border-radius: var(--fl-radius-pill);
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+  }
+  .fm-mfy-studio:hover {
+    background: rgb(79 70 229 / 90%);
+  }
+  .fm-years-row {
+    display: grid;
+    grid-auto-columns: minmax(9.5rem, 11.5rem);
+    grid-auto-flow: column;
+    gap: 0.75rem;
+    overflow-x: auto;
+    padding-block-end: 0.375rem;
+  }
+  .fm-year-card {
+    position: relative;
+    height: 7.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--fl-radius-card);
+    overflow: hidden;
+    background: var(--fl-raised);
+    color: var(--fl-viewer-text);
+    text-align: start;
+    cursor: pointer;
+  }
+  .fm-year-card img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .fm-year-copy {
+    position: absolute;
+    inset-inline: 0.75rem;
+    inset-block-end: 0.625rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+  .fm-year-copy strong {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .fm-year-copy small {
+    font-size: var(--fl-font-micro);
+    color: rgb(255 255 255 / 82%);
   }
   /* One column once the section (not the window: the library rail takes width) can't hold the
      lead column's 20rem plus one 12.5rem card and the gap. */
@@ -934,11 +1482,13 @@
     object-fit: cover;
   }
   /* memories.css:107-109: the engine sets --kb-* only when motion is allowed. */
-  .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover[style*='--kb-from']) {
+  .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover[style*='--kb-from']),
+  .fm-card-main:is(:hover, :focus-visible) :global(.fm-triptych > .fm-cover[style*='--kb-from']) {
     animation: fl-ken-burns var(--kb-duration, 9s) ease-in-out infinite alternate;
   }
   @media (prefers-reduced-motion: reduce) {
-    .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover) {
+    .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover),
+    .fm-card-main:is(:hover, :focus-visible) :global(.fm-triptych > .fm-cover) {
       animation: none;
       transform: none;
     }

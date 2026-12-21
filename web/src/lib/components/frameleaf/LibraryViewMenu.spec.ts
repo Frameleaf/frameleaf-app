@@ -147,9 +147,27 @@ describe(LibraryViewMenu.name, () => {
   it('puts every option and the size back with Reset view', async () => {
     const { view, preferences } = setup();
     preferences.thumbnailSize = 140;
-    view.set({ ratings: false, groupBy: 'year', browseTime: true });
+    view.set({ ratings: false, groupBy: 'year', browseTime: true, quickFilters: false, highlights: false });
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view_reset' }));
-    expect(view.value).toMatchObject({ ratings: true, groupBy: 'none', browseTime: false });
+    expect(view.value).toMatchObject({
+      ratings: true,
+      groupBy: 'none',
+      browseTime: false,
+      quickFilters: true,
+      highlights: true,
+    });
     expect(preferences.thumbnailSize).toBe(200);
+  });
+
+  it('lets the Library root toggle Quick filters bar and Highlights & Memories independently', async () => {
+    const { view } = setup();
+    const quickFiltersSwitch = row('frameleaf_library_view_quick_filters');
+    const highlightsSwitch = row('frameleaf_library_view_highlights');
+    expect(quickFiltersSwitch).toBeChecked();
+    expect(highlightsSwitch).toBeChecked();
+
+    await fireEvent.click(quickFiltersSwitch);
+    await fireEvent.click(highlightsSwitch);
+    expect(view.value).toMatchObject({ quickFilters: false, highlights: false });
   });
 });

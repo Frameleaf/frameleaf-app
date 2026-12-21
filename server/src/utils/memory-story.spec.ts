@@ -3,12 +3,15 @@ import {
   EVENT_GAP_HOURS,
   MAX_PET_STORY_ASSETS,
   MIN_EVENT_ASSETS,
+  MIN_HOLIDAY_ASSETS,
   MIN_LANDMARK_ASSETS,
   MIN_PET_STORY_ASSETS,
   type StoryCandidate,
   birthdayAge,
   birthdayOn,
   calendarDayWindow,
+  detectHolidayStories,
+  distinctStoryPlaces,
   diversifyByDay,
   diversifyByMonth,
   dominantLandmark,
@@ -351,5 +354,29 @@ describe('birthdays and recaps (FL-62)', () => {
     );
     expect(kept).toHaveLength(8);
     expect(kept.map(({ id }) => id)).toEqual(expect.arrayContaining(quiet.map(({ id }) => id)));
+  });
+
+  it('detects Christmas and Thanksgiving holiday stories and extracts distinct places', () => {
+    const christmas = Array.from({ length: MIN_HOLIDAY_ASSETS }, (_, index) => ({
+      id: `xmas-${index}`,
+      localDateTime: new Date(Date.UTC(2025, 11, 24 + (index % 2), 10 + index)),
+      city: index < 4 ? 'Aspen' : 'Denver',
+      state: 'Colorado',
+      country: 'United States',
+    }));
+    const thanksgiving = Array.from({ length: MIN_HOLIDAY_ASSETS }, (_, index) => ({
+      id: `tg-${index}`,
+      localDateTime: new Date(Date.UTC(2025, 10, 27, 12 + index)),
+      city: 'Portland',
+      state: 'Oregon',
+      country: 'United States',
+    }));
+
+    const stories = detectHolidayStories([...thanksgiving, ...christmas]);
+    expect(stories.map((story) => [story.holidayKind, story.title])).toEqual([
+      ['thanksgiving', 'Thanksgiving 2025'],
+      ['christmas', 'Christmas 2025'],
+    ]);
+    expect(distinctStoryPlaces(christmas)).toEqual(['Aspen', 'Denver']);
   });
 });

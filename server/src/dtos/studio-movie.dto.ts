@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { MediaOperationStatusSchema } from 'src/enum.js';
+import { STUDIO_MOVIE_STYLE_TEMPLATES } from 'src/utils/memory-importance.js';
 import { STUDIO_YEARS_TEMPLATE } from 'src/utils/studio-movie-years.js';
 import { STUDIO_MOVIE_LENGTHS, STUDIO_MOVIE_MOODS } from 'src/utils/studio-movie.js';
 
@@ -29,6 +30,16 @@ export const StudioMovieTemplateSchema = z
   .describe('`through-the-years`: one photo of a person for each year of their life, faces lined up')
   .meta({ id: 'StudioMovieTemplate' });
 
+export const StudioMovieStyleTemplateSchema = z
+  .enum(STUDIO_MOVIE_STYLE_TEMPLATES)
+  .describe('Editorial movie style template controlling pacing, title typography, transition, and soundtrack recipe')
+  .meta({ id: 'StudioMovieStyleTemplate' });
+
+export const StudioMovieMusicSourceSchema = z
+  .enum(['musicgen', 'builtin', 'song'])
+  .describe('Where the soundtrack came from: MusicGen worker, built-in fallback soundtrack, or a library song')
+  .meta({ id: 'StudioMovieMusicSource' });
+
 export class StudioMovieCreateDto extends createZodDto(
   z
     .object({
@@ -52,6 +63,9 @@ export class StudioMovieCreateDto extends createZodDto(
         .describe('30, 60 or 180 seconds; a song shorter than this sets the length. Needed unless `template` is set'),
       music: StudioMovieMusicKindSchema.optional().describe('Needed unless `template` is set'),
       mood: StudioMovieMoodSchema.optional().describe('For `generated` music'),
+      styleTemplate: StudioMovieStyleTemplateSchema.optional().describe(
+        'Optional visual and musical template controlling title typography, pacing, transitions, and soundtrack style',
+      ),
       songAssetId: z.uuid().optional().describe('For `song`: an audio file, or a video whose soundtrack is used'),
       title: z.string().max(80).optional().describe('The title at the start; defaults to the source name'),
       sourceName: z
@@ -116,6 +130,10 @@ export const StudioMovieResultSchema = z
     shots: z.array(ShotSchema),
     music: StudioMovieMusicKindSchema.nullable().describe('Null for a movie without music'),
     mood: StudioMovieMoodSchema.nullable(),
+    styleTemplate: StudioMovieStyleTemplateSchema.optional().describe(
+      'Editorial movie template used when creating the movie',
+    ),
+    musicSource: StudioMovieMusicSourceSchema.optional().describe('How the movie soundtrack was produced'),
     musicName: z.string().describe('The song name, or empty for music made for the movie'),
     musicImportId: z.uuid().nullable().describe('The music, kept with the project; null for a movie without music'),
     musicSeconds: z.number().min(0).meta({ format: 'double' }),
