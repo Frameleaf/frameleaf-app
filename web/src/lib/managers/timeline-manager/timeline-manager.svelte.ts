@@ -781,7 +781,11 @@ export class TimelineManager extends VirtualScrollManager {
     refreshing: boolean,
     restoreScroll: () => void,
   ): void {
-    const reused = new Set(months.filter((month) => previousMonths.includes(month)));
+    // FL-2263: one lookup set, not a scan of the previous pages per page. `previousMonths` is the reactive
+    // array, so a per-page `includes` read every element through its proxy: millions of reads that froze a
+    // 2,000,000-photo library for seconds on each live refresh.
+    const previousSet = new Set(previousMonths);
+    const reused = new Set(months.filter((month) => previousSet.has(month)));
     if (this.#options.orderedBy) {
       clearOrderedPageCursors(previousMonths);
     }

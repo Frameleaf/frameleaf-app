@@ -1192,3 +1192,35 @@ it('follows a replacement sync when a noncancelable starter is force-cancelled b
     manager.destroy();
   }
 });
+
+it('matches the pages a refresh keeps with one lookup, not a scan of every earlier page per page', async () => {
+  // FL-2263: a 2,000,000-photo library has 4,000 pages; scanning the reactive page list once per page
+  // froze each live refresh for seconds, so the new photo's page loaded too late.
+  const summary = (total: number) =>
+    Array.from({ length: Math.ceil(total / 500) }, (_, page) => ({
+      timeBucket: '2024-01-01',
+      count: Math.min(500, total - page * 500),
+      page,
+      after: page ? `after-${page}` : null,
+      firstAssetId: `first-${page}`,
+      lastAssetId: `last-${page}`,
+    }));
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(summary(2_000_000)).mockResolvedValueOnce(summary(2_000_001));
+  const manager = new TimelineManager();
+  try {
+    await manager.updateOptions({});
+    expect(manager.months).toHaveLength(4000);
+    const includes = vi.spyOn(Array.prototype, 'includes');
+    let pageListScans: number;
+    try {
+      await manager.refresh();
+      pageListScans = includes.mock.contexts.filter((list) => (list as unknown[]).length >= 4000).length;
+    } finally {
+      includes.mockRestore();
+    }
+    expect(manager.months).toHaveLength(4001);
+    expect(pageListScans).toBeLessThan(100);
+  } finally {
+    manager.destroy();
+  }
+});
