@@ -48,6 +48,7 @@ import { collectFilterIds } from 'src/utils/search-filter.js';
 import { NONSENSE_SEARCH_TEXTS, frameMatchLimit } from 'src/utils/search-relevance.js';
 import {
   definitionFromSteps,
+  incompleteStepIssues,
   isAnswerSplit,
   isDefinitionBlock,
   isKnownTrigger,
@@ -227,6 +228,14 @@ const restoreExtraCredentials = (extra: WorkflowDefinitionInput['extra'], stored
 const assertEventTriggerAllowed = (auth: AuthDto, definition: WorkflowDefinitionDocument): void => {
   if (isFrameleafEventTrigger(definition.trigger) && !auth.user.isAdmin) {
     throw new BadRequestException('Only an administrator can start a workflow when something happens in Frameleaf');
+  }
+};
+
+/** FL-2242: an action with a required field left empty is refused, whether the workflow is on or off. */
+const assertStepsComplete = (definition: WorkflowDefinitionDocument, methods: WorkflowMethodDefinition[]): void => {
+  const [firstIssue] = incompleteStepIssues(definition, methods);
+  if (firstIssue) {
+    throw new BadRequestException(firstIssue.message);
   }
 };
 
@@ -641,6 +650,7 @@ export class WorkflowService extends BaseService {
     const enabled = metadata.enabled ?? true;
 
     assertEventTriggerAllowed(auth, definition);
+    assertStepsComplete(definition, methods);
     assertWorkflowEnableable(enabled, definition, methods);
     if (enabled) {
       await this.assertValidRunTargets(auth, definition);
@@ -692,6 +702,7 @@ export class WorkflowService extends BaseService {
 
     if (modifiesDefinition) {
       assertEventTriggerAllowed(auth, nextDefinition);
+      assertStepsComplete(nextDefinition, methods);
     }
 
     const targetEnabled = metadata.enabled ?? existing.enabled;
