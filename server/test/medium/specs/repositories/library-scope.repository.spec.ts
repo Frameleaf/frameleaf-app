@@ -138,6 +138,22 @@ describe('library scope persistence and personal defaults', () => {
     expect(design.reduce((total, bucket) => total + bucket.count, 0)).toBe(2);
   });
 
+  // FL-2236: the one Trash lists Boards items too, so its statistics count them as the Trash does
+  it('counts trashed items in every workspace unless a scope is asked for', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    for (const libraryScope of Object.values(LibraryScope)) {
+      await ctx.newAsset({ ownerId: user.id, libraryScope, deletedAt: new Date() });
+    }
+    await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Design });
+    const assets = ctx.get(AssetRepository);
+    expect((await assets.getStatistics(user.id, { isTrashed: true })).IMAGE).toBe(3);
+    expect((await assets.getStatistics(user.id, { isTrashed: true, libraryScope: LibraryScope.Personal })).IMAGE).toBe(
+      2,
+    );
+    expect((await assets.getStatistics(user.id, {})).IMAGE).toBe(0);
+  });
+
   it('withholds an existing memory after its last personal item moves to design', async () => {
     const ctx = setup();
     const { user } = await ctx.newUser();

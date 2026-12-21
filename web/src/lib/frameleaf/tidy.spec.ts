@@ -112,11 +112,14 @@ describe('Tidy Rewind decisions (FL-971)', () => {
 });
 
 describe('Tidy helpers', () => {
-  it('says sizes as the mock does: MB under a gigabyte, GB with one decimal', () => {
-    expect(sizeLabel(0)).toBe('0 MB');
-    expect(sizeLabel(200_000)).toBe('1 MB');
+  it('says sizes as the rest of the app does (FL-2237)', () => {
+    expect(sizeLabel(0)).toBe('0 B');
+    // FL-2237: real sizes below a megabyte, never rounded up to "1 MB"
+    expect(sizeLabel(6104)).toBe('6.1 KB');
+    expect(sizeLabel(200_000)).toBe('200 KB');
+    expect(sizeLabel(399_003)).toBe('399 KB');
     expect(sizeLabel(120_400_000)).toBe('120 MB');
-    expect(sizeLabel(21_640_000_000)).toBe('21.6 GB');
+    expect(sizeLabel(21_640_000_000)).toBe('22 GB');
     expect(sizeLabel(3_400_000_000)).toBe('3.4 GB');
   });
 

@@ -28,7 +28,12 @@
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
-  import { fileProblemCounts } from '$lib/frameleaf/library-care';
+  import {
+    fileProblemCounts,
+    livePairsWaiting,
+    lookingForLivePairs,
+    thingsToFixCounts,
+  } from '$lib/frameleaf/library-care';
   import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -162,9 +167,9 @@
   const rawToMatch = $derived(integrity?.rawToMatch);
 
   /** Whether Frameleaf looks for each switchable kind: the setting being edited, else what the server says. */
-  const lookingForLive = $derived(care ? care.livePhotoRepair : (live?.suggestionsEnabled ?? true));
+  const lookingForLive = $derived(lookingForLivePairs(care, live));
   const lookingForRaw = $derived(care ? care.rawRecovery : (summary?.care.rawRecovery ?? true));
-  const pairs = $derived(lookingForLive ? (live?.total ?? 0) : 0);
+  const pairs = $derived(livePairsWaiting(live, lookingForLive));
 
   const setLive = (value: boolean) => {
     const draft = settingsDraft?.draft;
@@ -179,8 +184,10 @@
     }
   };
 
-  const attention = $derived(problemCounts.total);
-  const suggestions = $derived(pairs + (lookAlikes ?? 0) + (wrongDates ?? 0));
+  // FL-2235: the same counts Library care's "Things to fix" row shows.
+  const { attention, suggestions } = $derived(
+    thingsToFixCounts({ problems: problemCounts, pairs, lookAlikes, wrongDates }),
+  );
   const unprocessed = $derived(processing?.count ?? 0);
 
   const hero = $derived.by(() => {

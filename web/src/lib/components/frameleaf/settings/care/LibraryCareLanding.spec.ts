@@ -13,6 +13,7 @@ import {
   getProcessingFailures,
   getLatestAlbumChangeRun,
   getLedgerSummary,
+  getLivePhotoCandidates,
   getLocationScanStatus,
   getServerStatistics,
   getSummary,
@@ -21,12 +22,14 @@ import {
   ManualJobName,
   QueueName,
   updateQueue,
+  type AdminConfigDto,
   type MediaHealthSummaryResponseDto,
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import LibraryCareLanding from '$lib/components/frameleaf/settings/care/LibraryCareLanding.svelte';
+import { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
 import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
 import en from '../../../../../../../i18n/en.json';
 
@@ -35,6 +38,7 @@ import en from '../../../../../../../i18n/en.json';
  * yet. A problem both scanners report is counted once, and a member sees only their own library.
  */
 const user = vi.hoisted(() => ({ id: 'owner', isAdmin: true }));
+const settings = vi.hoisted(() => ({ store: undefined as unknown }));
 
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<object>()),
@@ -57,9 +61,14 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getAlbumCleanupStatus: vi.fn(),
   getLatestAlbumChangeRun: vi.fn(),
   getLedgerSummary: vi.fn(),
+  getLivePhotoCandidates: vi.fn(),
   undoLatestAlbumChangeRun: vi.fn(),
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$lib/frameleaf/system-config-draft.svelte', async (original) => ({
+  ...(await original<object>()),
+  getSystemConfigDraft: () => settings.store,
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { user, authenticated: true, captureSession: () => () => true },
 }));
@@ -142,6 +151,7 @@ describe('Library care landing (FL-366)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     user.isAdmin = true;
+    settings.store = undefined;
     vi.mocked(getServerStatistics).mockResolvedValue({ photos: 900, videos: 100 } as never);
     vi.mocked(getAssetStatistics).mockResolvedValue({ images: 40, videos: 2, total: 42 });
     vi.mocked(getIdenticalFilesStatus).mockResolvedValue(
@@ -166,6 +176,7 @@ describe('Library care landing (FL-366)', () => {
     vi.mocked(getLedgerSummary).mockResolvedValue(ledger());
     unusedFilesAccess.reset();
     vi.mocked(getProcessingFailures).mockResolvedValue([]);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: true, total: 0 });
   });
 
   it.each([
@@ -381,6 +392,65 @@ describe('Library care landing (FL-366)', () => {
     render(LibraryCareLanding);
 
     const row = (await screen.findByText('9 waiting')).closest('li')!;
+    expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
+  });
+
+  // FL-2235: the row said "Nothing to fix" while the page it opens said "2 suggestions are waiting for you"
+  it('counts the look-alike groups and Live Photo pairs Things to fix lists', async () => {
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 2 } } as never);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: true, total: 1 });
+
+    render(LibraryCareLanding);
+
+    const row = (await screen.findByText('3 waiting')).closest('li')!;
+    expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
+  });
+
+  it('leaves out Live Photo pairs while Frameleaf does not look for them (FL-2235)', async () => {
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: false, total: 4 });
+
+    render(LibraryCareLanding);
+
+    const row = (await screen.findByText(en.frameleaf_carehome_row_fix_none)).closest('li')!;
+    expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
+  });
+
+  it('says nothing on Things to fix until every count it adds up has settled (FL-2235)', async () => {
+    user.isAdmin = false;
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    let answerPairs: (value: never) => void = () => {};
+    vi.mocked(getLivePhotoCandidates).mockReturnValue(new Promise((resolve) => (answerPairs = resolve)));
+    vi.mocked(getDuplicateReviewSummary).mockRejectedValue(new Error('unavailable'));
+
+    render(LibraryCareLanding);
+
+    expect(await hero().findByText(/All 42 of your photos and videos/)).toBeInTheDocument();
+    const row = screen.getByText(en.frameleaf_carehome_row_fix).closest('li')!;
+    expect(within(row).queryByText(en.frameleaf_carehome_row_fix_none)).not.toBeInTheDocument();
+
+    // a failed look-alike read still settles; the row answers once the pairs arrive
+    answerPairs({ candidates: [], suggestionsEnabled: true, total: 2 } as never);
+    expect(await within(row).findByText('2 waiting')).toBeInTheDocument();
+  });
+
+  it('follows the unsaved Live Photo switch an administrator is editing, as Things to fix does (FL-2235)', async () => {
+    const config = { libraryCare: { livePhotoRepair: true } } as unknown as AdminConfigDto;
+    const store = new SystemConfigDraftStore(
+      { config, revision: 'r1' },
+      { defaults: config, load: vi.fn(), save: vi.fn() },
+    ) as SystemConfigDraftStore & { draft: AdminConfigDto };
+    store.draft.libraryCare!.livePhotoRepair = false;
+    settings.store = store;
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
+    vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: true, total: 4 });
+
+    render(LibraryCareLanding);
+
+    const row = (await screen.findByText(en.frameleaf_carehome_row_fix_none)).closest('li')!;
     expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
   });
 

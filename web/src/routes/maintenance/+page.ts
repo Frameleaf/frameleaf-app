@@ -1,10 +1,9 @@
 import { getServerVersion } from '@frameleaf/sdk';
-import { loadMaintenanceAuth, loadMaintenanceStatus } from '$lib/utils/maintenance';
+import { loadMaintenancePage } from '$lib/utils/maintenance';
 import type { PageLoad } from './$types';
 
 export const load = (async () => {
-  const [authOutcome] = await Promise.allSettled([loadMaintenanceAuth(), loadMaintenanceStatus()]);
-  const signInLinkRejected = authOutcome.status === 'fulfilled' && authOutcome.value === 'rejected';
+  const signInLinkRejected = (await loadMaintenancePage()) === 'rejected';
 
   try {
     const version = await getServerVersion();

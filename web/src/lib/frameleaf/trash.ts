@@ -27,8 +27,11 @@ export const TRASH_MAX_PAGE_SIZE = 1000;
 /** Upper bound on one selection, matching the server's limit for one reviewed change. */
 export const TRASH_SELECTION_LIMIT = 50_000;
 
-/** `soon`: only what is removed for good in the next week (FL-519). `links`: only saved links (FL-2026). */
-export type TrashMediaFilter = 'all' | 'soon' | 'image' | 'video' | 'links';
+/**
+ * `soon`: only what is removed for good in the next week (FL-519). `links`: only saved links (FL-2026). FL-2236: every
+ * kind of item the Trash holds has a filter, so fonts and other files are never in "Everything" alone.
+ */
+export type TrashMediaFilter = 'all' | 'soon' | 'image' | 'video' | 'audio' | 'other' | 'links';
 
 /** "Going in the next 7 days": the window the Show filter narrows to, and the days marked on an item. */
 export const TRASH_SOON_DAYS = 7;
@@ -85,6 +88,12 @@ export const trashTypeFilter = (media: TrashMediaFilter): AssetTypeEnum | undefi
   }
   if (media === 'video') {
     return AssetTypeEnum.Video;
+  }
+  if (media === 'audio') {
+    return AssetTypeEnum.Audio;
+  }
+  if (media === 'other') {
+    return AssetTypeEnum.Other;
   }
   return undefined;
 };

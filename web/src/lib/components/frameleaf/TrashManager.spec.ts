@@ -123,7 +123,7 @@ describe('TrashManager (FL-47)', () => {
     expect(screen.getByRole('heading', { name: 'In your Trash' })).toBeInTheDocument();
     expect(screen.getByText('2 of 2 items')).toBeInTheDocument();
     // FL-539: the prototype's Hero, and what emptying frees before the review
-    expect(screen.getByRole('heading', { name: '2 photos and videos are in your Trash' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '2 items are in your Trash' })).toBeInTheDocument();
     expect(screen.getByText(/Each one is removed for good 30 days after you deleted it/)).toBeInTheDocument();
     expect(screen.getByText(/Emptying the Trash frees about/)).toBeInTheDocument();
   });
@@ -488,7 +488,7 @@ describe('TrashManager (FL-47)', () => {
       render(TrashManager);
 
       expect(
-        await screen.findByRole('heading', { name: '1 photo or video and 2 saved links are in your Trash' }),
+        await screen.findByRole('heading', { name: '1 file and 2 saved links are in your Trash' }),
       ).toBeInTheDocument();
       expect(screen.getByText('3 of 3 items')).toBeInTheDocument();
       expect(screen.getAllByText('are.na · Boards')).toHaveLength(2);
@@ -521,6 +521,28 @@ describe('TrashManager (FL-47)', () => {
       expect(vi.mocked(getTrashItems).mock.lastCall?.[0]).not.toHaveProperty('bookmarks');
     });
 
+    // FL-2236: fonts and design files are in the Trash too; the hero never calls them photos, and a filter shows them
+    it('names fonts and design files as items, and has a filter for every kind', async () => {
+      serve([
+        item('trip', { type: AssetTypeEnum.Video, originalFileName: 'trip.mp4' }),
+        item('poster', { originalFileName: 'poster.psd' }),
+        item('inter', { type: AssetTypeEnum.Other, originalFileName: 'InterVariable.ttf' }),
+      ]);
+      render(TrashManager);
+
+      expect(await screen.findByRole('heading', { name: '3 items are in your Trash' })).toBeInTheDocument();
+      const show = screen.getByLabelText('Show');
+      for (const [value, type] of [
+        ['image', AssetTypeEnum.Image],
+        ['video', AssetTypeEnum.Video],
+        ['audio', AssetTypeEnum.Audio],
+        ['other', AssetTypeEnum.Other],
+      ] as const) {
+        await fireEvent.change(show, { target: { value } });
+        await waitFor(() => expect(getTrashItems).toHaveBeenLastCalledWith(expect.objectContaining({ $type: type })));
+      }
+    });
+
     it('says where a restored link went, and Undo moves it back', async () => {
       serveWith([], [link('cabins')]);
       vi.mocked(applyTrashReview).mockResolvedValue({ count: 1 });
@@ -549,7 +571,7 @@ describe('TrashManager (FL-47)', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Delete permanently (2)' }));
 
       expect(
-        await screen.findByRole('heading', { name: 'Remove 1 photo or video and 1 saved link for good?' }),
+        await screen.findByRole('heading', { name: 'Remove 1 file and 1 saved link for good?' }),
       ).toBeInTheDocument();
       expect(screen.getByText('This cannot be undone')).toBeInTheDocument();
       expect(screen.getByText(/Notes and tags on saved links go too/)).toBeInTheDocument();
