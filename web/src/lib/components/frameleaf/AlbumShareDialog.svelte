@@ -534,7 +534,7 @@
                   disabled={busy}
                 />
               </label>
-              <!-- FL-805: "Your groups", only the groups the owner is in. -->
+              <!-- FL-805: "Your groups", only the groups the owner is in (every group for an administrator, FL-2253). -->
               <UserGroupSharePicker
                 albumId={album.id}
                 isSpace={album.kind === AlbumKind.Space}

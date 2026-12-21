@@ -1,6 +1,7 @@
 import { getAlbumTree, type AlbumTreeResponseDto, type LibraryViewScope } from '@frameleaf/sdk';
 import { invalidate } from '$app/navigation';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 
 type Entry = {
   tree: AlbumTreeResponseDto;
@@ -13,16 +14,26 @@ type Entry = {
 const entries = new Map<string, Entry>();
 const access = { generation: 0, watching: false };
 
+/**
+ * FL-2252: forget every cached tree, and any read already in flight, without re-running loaders.
+ * After a leave or a delete the next page (usually /albums) must read the tree again: answering
+ * with the stale tree showed the gone album, and its background revalidation re-ran the album
+ * page's loader for an album the viewer can no longer read (400).
+ */
+const forgetAlbumTrees = () => {
+  access.generation++;
+  entries.clear();
+};
+
 /** Installed on first use, before anything is cached. */
 const watchAccess = () => {
   if (access.watching) {
     return;
   }
   access.watching = true;
-  onLibraryAccessChange(() => {
-    access.generation++;
-    entries.clear();
-  });
+  onLibraryAccessChange(forgetAlbumTrees);
+  // FL-2252: every delete and leave announces itself here, whichever menu or page it came from.
+  eventManager.on({ AlbumDelete: forgetAlbumTrees, AlbumUserDelete: forgetAlbumTrees });
 };
 
 const read = async (key: string, libraryScope?: LibraryViewScope) => {
