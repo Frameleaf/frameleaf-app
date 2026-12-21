@@ -377,6 +377,44 @@ describe('AlbumShareDialog', () => {
       ).toBeInTheDocument();
     });
 
+    it('offers an administrator every group, one they are not in too, as the server allows (FL-2253)', async () => {
+      const { authManager } = await import('$lib/managers/auth-manager.svelte');
+      authManager.user.isAdmin = true;
+      try {
+        const qaWalk = { ...myGroups[0], id: grandparentsId, name: 'QA walk', members: [jamie, sam] };
+        sdkMock.getAllUserGroupsAdmin.mockResolvedValue([qaWalk]);
+        sdkMock.shareAlbumWithUserGroup.mockResolvedValue(undefined as never);
+        sdkMock.getAllSharedLinks.mockResolvedValue([]);
+        const album = albumFactory.build({ id: 'album-1', albumUsers: [{ user: me, role: AlbumUserRole.Owner }] });
+        const { unmount } = render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+        expect(
+          await screen.findByText('As an administrator, you can share with any group, even one you aren’t in.'),
+        ).toBeInTheDocument();
+        expect(sdkMock.getMyUserGroups).not.toHaveBeenCalled();
+        await fireEvent.input(screen.getByPlaceholderText('Search people and groups'), { target: { value: 'QA' } });
+        await fireEvent.click(screen.getByRole('button', { name: /^QA walk/ }));
+        await fireEvent.click(screen.getByRole('button', { name: 'Share with QA walk' }));
+        await waitFor(() =>
+          expect(sdkMock.shareAlbumWithUserGroup).toHaveBeenCalledWith({
+            id: grandparentsId,
+            albumId: 'album-1',
+            userGroupAlbumDto: { role: AlbumUserRole.Viewer },
+          }),
+        );
+        expect(await screen.findByText('QA walk can now see this album. 2 people were added.')).toBeInTheDocument();
+        unmount();
+
+        sdkMock.getAllUserGroupsAdmin.mockResolvedValue([]);
+        render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+        expect(
+          await screen.findByText('There are no groups yet. You can make one in Settings, Users.'),
+        ).toBeInTheDocument();
+      } finally {
+        authManager.user.isAdmin = false;
+      }
+    });
+
     it('lists a group under Who has access with the people who came through it “via Family”', async () => {
       sdkMock.getMyUserGroups.mockResolvedValue(myGroups);
       sdkMock.unshareAlbumWithUserGroup.mockResolvedValue(undefined as never);

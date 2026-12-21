@@ -450,6 +450,10 @@ export const browseAlbumDirectory = (tree: AlbumTreeResponseDto, options: Browse
 
   const factsMemo = new Map<string, AlbumFacts>();
   const factsOf = (album: AlbumResponseDto): AlbumFacts => {
+    const space = spaceContents(album);
+    if (space) {
+      return { startDate: album.startDate, endDate: album.endDate, assetCount: space.items };
+    }
     if (album.kind !== AlbumKind.Collection && !children.has(album.id)) {
       return album;
     }
@@ -855,6 +859,17 @@ export interface AlbumDetailsDraft {
   color?: string | null;
   parentId?: string | null;
 }
+
+/**
+ * FL-2257: what a shared space holds, counted as its Albums panel counts it: the albums linked into it,
+ * and its own items plus the items its members see in those albums. Null for anything but a space.
+ */
+export const spaceContents = (
+  album: Pick<AlbumResponseDto, 'kind' | 'assetCount' | 'spaceAlbumCount' | 'spaceAlbumAssetCount'>,
+): { albums: number; items: number } | null =>
+  album.kind === AlbumKind.Space
+    ? { albums: album.spaceAlbumCount ?? 0, items: album.assetCount + (album.spaceAlbumAssetCount ?? 0) }
+    : null;
 
 /**
  * What an open album or shared-space page does when somebody leaves or is taken out of it (FL-53):

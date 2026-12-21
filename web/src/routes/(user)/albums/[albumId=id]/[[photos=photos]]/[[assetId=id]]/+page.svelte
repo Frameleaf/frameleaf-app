@@ -802,6 +802,13 @@
     if (payload.albumId !== currentAlbumId) {
       return;
     }
+    // FL-2255: someone new (a group share adds its members) can't be patched in. Patching would only
+    // replace the album object and drop the re-read the share sheet asked for, so read it again: the
+    // server sends this after saving, so the read includes them and the album's groups.
+    if (currentAlbum.albumUsers.every((member) => member.user.id !== payload.userId)) {
+      handlePromiseError(refreshCurrentAlbum());
+      return;
+    }
     currentAlbum = {
       ...currentAlbum,
       albumUsers: currentAlbum.albumUsers.map((member) =>
@@ -1101,16 +1108,19 @@
 
       {#snippet empty()}
         {@const canAddItems = canModifyAlbum && !currentAlbum.isSmart}
-        {#if !(hasFolderStrip && !selectedFolderPath && folderMetadata?.sections.length)}
+        <!-- FL-2257: a space whose albums show in the strip above isn't empty, and a space is never "this album". -->
+        {#if !(hasFolderStrip && !selectedFolderPath && folderMetadata?.sections.length) && !currentAlbum.spaceAlbumCount}
           <LibraryEmptyState
             icon={mdiImagePlusOutline}
-            title={$t('frameleaf_album_empty_title')}
+            title={$t(isSharedSpace ? 'frameleaf_space_empty_title' : 'frameleaf_album_empty_title')}
             message={$t(
               currentAlbum.isSmart
                 ? 'frameleaf_albums_empty_smart_text'
                 : canAddItems
                   ? 'frameleaf_album_empty_body'
-                  : 'frameleaf_album_empty_viewer',
+                  : isSharedSpace
+                    ? 'frameleaf_space_empty_viewer'
+                    : 'frameleaf_album_empty_viewer',
             )}
             action={canAddItems
               ? { label: $t('add_photos'), onClick: () => handlePromiseError(openLibraryPicker()) }
