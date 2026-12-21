@@ -5,7 +5,7 @@ import { convertBCP47, langs, languageCodeFor } from '$lib/utils/i18n';
 const RTL_LANGUAGE_CODES = new Set(['ar', 'fa', 'he', 'ur']);
 
 const isRtlLocale = (code: string): boolean => {
-  const base = convertBCP47(code).split('-')[0].toLowerCase();
+  const base = convertBCP47(code).split('-', 1)[0].toLowerCase();
   return RTL_LANGUAGE_CODES.has(base);
 };
 
