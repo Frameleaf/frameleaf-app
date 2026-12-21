@@ -67,6 +67,20 @@ const setupLedgerMocks = async (context: BrowserContext, userId: string, missing
     return route.fulfill(json({ items: lists[state] ?? [], nextCursor: null }));
   });
   await context.route('**/api/users/me/ledger/summary', (route) => route.fulfill(json(summary(missing))));
+  // FL-2265: the reader's own Trash, as the Trash page counts it (files from both workspaces and saved links)
+  await context.route('**/api/trash/summary', (route) =>
+    route.fulfill(
+      json({
+        count: 94,
+        offline: 0,
+        bytes: 0,
+        pendingDeletion: 0,
+        freesBytes: 0,
+        nextGoesAt: null,
+        bookmarks: { count: 2, nextGoesAt: null },
+      }),
+    ),
+  );
   return { asked };
 };
 
@@ -78,9 +92,8 @@ test.describe('Nothing lost (FL-940)', () => {
     await page.goto('/user-settings?area=care&section=nothing-lost');
 
     const hero = page.getByRole('region', { name: 'Nothing lost' });
-    await expect(
-      hero.getByRole('heading', { name: 'All 24,968 photos and videos you added are accounted for' }),
-    ).toBeVisible();
+    await expect(hero.getByRole('heading', { name: 'All 24,968 items you added are accounted for' })).toBeVisible();
+    await expect(hero.getByText(/94 files and 2 saved links are in your Trash\./)).toBeVisible();
     await expect(hero.getByText('Can’t be accounted for')).toBeVisible();
 
     await expect(page.getByText('IMG_4410.HEIC')).toBeVisible();
