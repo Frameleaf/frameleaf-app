@@ -12,7 +12,7 @@ const rule = {
   mediaType: ClassificationMediaType.Video,
   visualQueries: [],
   threshold: 0.25,
-  action: ClassificationRuleAction.Add,
+  action: ClassificationRuleAction.Tag,
   archive: false,
   enabled: true,
 } as unknown as ClassificationRuleResponseDto;
