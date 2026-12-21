@@ -455,6 +455,23 @@ describe('SharedLinkForm', () => {
       expect(expiresAt).toBeLessThan(before + 8 * DAY);
     });
 
+    it('previews what a visitor gets: nothing from the album, and the end the form shows (FL-2249)', async () => {
+      render(SharedLinkForm, {
+        props: { open: true, target: { ...albumTarget, previewAssetIds: ['a1', 'a2', 'a3', 'a4'] } },
+      });
+      await fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^${copy.upload_only}`) }));
+
+      const preview = screen.getByRole('complementary', { name: en.frameleaf_sharing.link_preview });
+      expect(preview.querySelectorAll('img')).toHaveLength(0);
+      expect(within(preview).queryByText(/People with the link see/)).toBeNull();
+      expect(within(preview).queryByText(/The link never expires\./)).toBeNull();
+      expect(within(preview).getByText(new RegExp(copy.upload_only_description))).toBeInTheDocument();
+      expect(within(preview).getByText(/Expires in 7 days\.$/)).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('radio', { name: copy.ends_1_day }));
+      expect(within(preview).getByText(/Expires in (1 day|24 hours|tomorrow)\.$/)).toBeInTheDocument();
+    });
+
     it('ends after a day, takes any number of items and does not ask for a name when told so', async () => {
       render(SharedLinkForm, { props: { open: true, target: albumTarget } });
       await fireEvent.click(screen.getByRole('switch', { name: new RegExp(`^${copy.upload_only}`) }));

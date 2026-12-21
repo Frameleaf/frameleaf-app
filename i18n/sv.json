@@ -21741,10 +21741,9 @@
     "web_size_only": "Tillåt bara nedladdning i webbstorlek",
     "web_size_only_description": "Personer får mindre kopior, inte dina original."
   },
+  "frameleaf_sharing_also_all_shared_body": "Delade utrymmen, dina partner och de album och objekt som andra delar med dig",
   "frameleaf_sharing_also_links": "Länkar du har delat",
   "frameleaf_sharing_also_links_body": "Länkar som vem som helst kan öppna, och vad var och en tillåter",
-  "frameleaf_sharing_also_spaces": "Delade album och utrymmen",
-  "frameleaf_sharing_also_spaces_body": "Det du delar ett album i taget, och det som delas med dig",
   "frameleaf_sharing_also_title": "Delas också från ditt bibliotek",
   "frameleaf_sharing_choose": "Välj någon på den här servern",
   "frameleaf_sharing_erase_confirm": "Radera namn och börja om",
@@ -24497,6 +24496,7 @@
     "the_link": "Länken",
     "upload_only": "Endast uppladdning",
     "upload_only_description": "Besökare kan lägga till foton och videor i albumet men ser inget av det som finns där.",
+    "visitor_audience": "{owner} och de som {owner} delar {album} med ser det du lägger till. Du ser inte någon annans foton.",
     "visitor_by": "{owner} har bett om dina foton och videor.",
     "visitor_choose": "Välj foton",
     "visitor_done": "Tack, {name}!",
@@ -24514,7 +24514,6 @@
     "visitor_name_help": "Så att {owner} vet vem som skickade dem.",
     "visitor_name_needed": "Skriv ditt namn först.",
     "visitor_name_placeholder": "Ditt förnamn",
-    "visitor_privacy": "Bara {owner} ser det du lägger till. Du ser inte någon annans foton.",
     "visitor_sending": "Skickar {done} av {total}…",
     "visitor_title": "Lägg till dina foton i {album}"
   },

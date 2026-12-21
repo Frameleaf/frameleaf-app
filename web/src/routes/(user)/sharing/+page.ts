@@ -11,7 +11,8 @@ export const load: SharingRouteLoad = async (event) => {
 
   const [albumTree, incomingPartners, outgoingPartners, pendingInvites, translate] = await Promise.all([
     getAlbumTree({}),
-    getPartners({ direction: PartnerDirection.SharedWith }),
+    // FL-2256: the copies in your library now, the number People & sharing gives too
+    getPartners({ direction: PartnerDirection.SharedWith, withReceivedCount: true }),
     getPartners({ direction: PartnerDirection.SharedBy }),
     getSharedSpaceInvitations(),
     getFormatter(),

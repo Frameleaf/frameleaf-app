@@ -21741,10 +21741,9 @@
     "web_size_only": "Allow web size downloads only",
     "web_size_only_description": "People get smaller copies, not your originals."
   },
+  "frameleaf_sharing_also_all_shared_body": "Shared spaces, your partners, and the albums and items others share with you",
   "frameleaf_sharing_also_links": "Links you have shared",
   "frameleaf_sharing_also_links_body": "Links anyone can open, and what each one allows",
-  "frameleaf_sharing_also_spaces": "Shared albums and Spaces",
-  "frameleaf_sharing_also_spaces_body": "What you share one album at a time, and what is shared with you",
   "frameleaf_sharing_also_title": "Also shared from your library",
   "frameleaf_sharing_choose": "Choose someone on this server",
   "frameleaf_sharing_erase_confirm": "Erase names and start again",
@@ -24497,6 +24496,7 @@
     "the_link": "The link",
     "upload_only": "Upload only",
     "upload_only_description": "Visitors can add photos and videos to the album but can’t see anything in it.",
+    "visitor_audience": "{owner} and the people {owner} shares {album} with will see what you add. You won’t see anyone else’s photos.",
     "visitor_by": "{owner} asked for your photos and videos.",
     "visitor_choose": "Choose photos",
     "visitor_done": "Thank you, {name}!",
@@ -24514,7 +24514,6 @@
     "visitor_name_help": "So {owner} knows who sent them.",
     "visitor_name_needed": "Add your name first.",
     "visitor_name_placeholder": "Your first name",
-    "visitor_privacy": "Only {owner} sees what you add. You won’t see anyone else’s photos.",
     "visitor_sending": "Sending {done} of {total}…",
     "visitor_title": "Add your photos to {album}"
   },

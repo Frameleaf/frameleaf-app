@@ -21741,10 +21741,9 @@
     "web_size_only": "Tillad kun download i webstørrelse",
     "web_size_only_description": "Personer får mindre kopier, ikke dine originaler."
   },
+  "frameleaf_sharing_also_all_shared_body": "Delte Spaces, dine partnere og de albummer og elementer, andre deler med dig",
   "frameleaf_sharing_also_links": "Links, du har delt",
   "frameleaf_sharing_also_links_body": "Links, som alle kan åbne, og hvad hvert af dem tillader",
-  "frameleaf_sharing_also_spaces": "Delte albummer og Spaces",
-  "frameleaf_sharing_also_spaces_body": "Det, du deler ét album ad gangen, og det, der er delt med dig",
   "frameleaf_sharing_also_title": "Også delt fra dit bibliotek",
   "frameleaf_sharing_choose": "Vælg en person på denne server",
   "frameleaf_sharing_erase_confirm": "Slet navne, og start forfra",
@@ -24497,6 +24496,7 @@
     "the_link": "Linket",
     "upload_only": "Kun upload",
     "upload_only_description": "Besøgende kan tilføje billeder og videoer til albummet, men kan ikke se noget i det.",
+    "visitor_audience": "{owner} og de personer, {owner} deler {album} med, ser det, du tilføjer. Du ser ikke andres billeder.",
     "visitor_by": "{owner} har bedt om dine billeder og videoer.",
     "visitor_choose": "Vælg billeder",
     "visitor_done": "Tak, {name}!",
@@ -24514,7 +24514,6 @@
     "visitor_name_help": "Så {owner} ved, hvem der sendte dem.",
     "visitor_name_needed": "Skriv dit navn først.",
     "visitor_name_placeholder": "Dit fornavn",
-    "visitor_privacy": "Kun {owner} ser det, du tilføjer. Du ser ikke andres billeder.",
     "visitor_sending": "Sender {done} af {total}…",
     "visitor_title": "Tilføj dine billeder til {album}"
   },

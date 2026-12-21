@@ -21741,10 +21741,9 @@
     "web_size_only": "Nur Downloads in Web-Größe erlauben",
     "web_size_only_description": "Personen erhalten kleinere Kopien, nicht deine Originale."
   },
+  "frameleaf_sharing_also_all_shared_body": "Geteilte Spaces, deine Partner und die Alben und Objekte, die andere mit dir teilen",
   "frameleaf_sharing_also_links": "Von dir geteilte Links",
   "frameleaf_sharing_also_links_body": "Links, die jeder öffnen kann, und was jeder erlaubt",
-  "frameleaf_sharing_also_spaces": "Geteilte Alben und Spaces",
-  "frameleaf_sharing_also_spaces_body": "Was du Album für Album teilst und was mit dir geteilt wird",
   "frameleaf_sharing_also_title": "Auch aus deiner Bibliothek geteilt",
   "frameleaf_sharing_choose": "Jemanden auf diesem Server auswählen",
   "frameleaf_sharing_erase_confirm": "Namen löschen und neu beginnen",
@@ -24497,6 +24496,7 @@
     "the_link": "Der Link",
     "upload_only": "Nur hochladen",
     "upload_only_description": "Besucher können Fotos und Videos zum Album hinzufügen, sehen darin aber nichts.",
+    "visitor_audience": "{owner} und die Personen, mit denen {owner} {album} teilt, sehen, was du hinzufügst. Du siehst keine Fotos von anderen.",
     "visitor_by": "{owner} bittet um deine Fotos und Videos.",
     "visitor_choose": "Fotos auswählen",
     "visitor_done": "Danke, {name}!",
@@ -24514,7 +24514,6 @@
     "visitor_name_help": "Damit {owner} weiß, wer sie geschickt hat.",
     "visitor_name_needed": "Gib zuerst deinen Namen ein.",
     "visitor_name_placeholder": "Dein Vorname",
-    "visitor_privacy": "Nur {owner} sieht, was du hinzufügst. Du siehst keine Fotos von anderen.",
     "visitor_sending": "Sende {done} von {total}…",
     "visitor_title": "Füge deine Fotos zu {album} hinzu"
   },
