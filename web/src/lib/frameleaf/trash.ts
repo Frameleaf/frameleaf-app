@@ -3,8 +3,9 @@ import {
   TrashBookmarkFilter,
   type TrashItemResponseDto,
   type TrashReviewResponseDto,
+  type TrashSummaryResponseDto,
 } from '@frameleaf/sdk';
-import type { Translations } from 'svelte-i18n';
+import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { isFontName } from '$lib/frameleaf/boards-fonts';
 import { isDesignFileName, isRawFileName } from '$lib/frameleaf/raw-file-names';
 import { filmstripPlaceholder } from '$lib/frameleaf/viewer-filmstrip';
@@ -132,6 +133,34 @@ export const trashAgeDays = (trashedAt: string | null | undefined, now = Date.no
     return null;
   }
   return Math.floor((now - at) / 86_400_000);
+};
+
+/**
+ * What the Trash holds, as its header says it: "6 items are in your Trash", "2 saved links are in your Trash" or "8 files
+ * and 2 saved links are in your Trash"; null when it is empty. FL-2236: the Trash holds fonts, design files and audio
+ * beside photos and videos, in both workspaces, so they are counted as items and files, never as "photos and videos".
+ * Library care's Nothing lost says it the same way, from the same summary, so the two always agree.
+ */
+export const trashContentsTitle = (
+  $t: MessageFormatter,
+  summary: Pick<TrashSummaryResponseDto, 'count' | 'bookmarks'>,
+): string | null => {
+  const links = summary.bookmarks?.count ?? 0;
+  const files = summary.count;
+  if (files + links === 0) {
+    return null;
+  }
+  if (links === 0) {
+    return $t('frameleaf_trash_hero_title', { values: { count: files } });
+  }
+  if (files === 0) {
+    return $t('frameleaf_trash_hero_title_links', { values: { count: links } });
+  }
+  const media = $t('frameleaf_trash_count_media', { values: { count: files } });
+  const saved = $t('frameleaf_trash_count_links', { values: { count: links } });
+  return $t('frameleaf_trash_hero_title_both', {
+    values: { items: $t('frameleaf_trash_count_both', { values: { media, links: saved } }) },
+  });
 };
 
 /** The age label's i18n key and values. */

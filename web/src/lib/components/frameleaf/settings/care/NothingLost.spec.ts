@@ -1,4 +1,11 @@
-import { getLedger, getLedgerAdminSummary, getLedgerSummary, searchUsers, searchUsersAdmin } from '@frameleaf/sdk';
+import {
+  getLedger,
+  getLedgerAdminSummary,
+  getLedgerSummary,
+  getTrashSummary,
+  searchUsers,
+  searchUsersAdmin,
+} from '@frameleaf/sdk';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
@@ -17,6 +24,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getLedger: vi.fn(),
   getLedgerSummary: vi.fn(),
   getLedgerAdminSummary: vi.fn(),
+  getTrashSummary: vi.fn(),
   searchUsers: vi.fn(),
   searchUsersAdmin: vi.fn(),
   getUtilitiesSummary: vi.fn().mockResolvedValue({ unusedFiles: 0, unusedBytes: 0 }),
@@ -64,6 +72,15 @@ const people = [
   { id: 'taylor', name: 'Taylor', email: 't@example.test' },
   { id: 'morgan', name: 'Morgan', email: 'm@example.test' },
 ];
+const trash = (count: number, links = 0) => ({
+  count,
+  offline: 0,
+  bytes: 0,
+  pendingDeletion: 0,
+  freesBytes: 0,
+  nextGoesAt: null,
+  bookmarks: { count: links, nextGoesAt: null },
+});
 const hero = () => within(screen.getByRole('region', { name: en.frameleaf_ledger_title }));
 
 describe('Nothing lost (FL-940)', () => {
@@ -75,6 +92,7 @@ describe('Nothing lost (FL-940)', () => {
     vi.mocked(searchUsersAdmin).mockResolvedValue(people as never);
     vi.mocked(searchUsers).mockResolvedValue(people as never);
     vi.mocked(getLedgerSummary).mockResolvedValue(summary() as never);
+    vi.mocked(getTrashSummary).mockResolvedValue(trash(96) as never);
     vi.mocked(getLedger).mockImplementation(({ state, cursor }) =>
       Promise.resolve({
         items: cursor
@@ -96,10 +114,12 @@ describe('Nothing lost (FL-940)', () => {
     render(NothingLost);
 
     expect(
-      await hero().findByRole('heading', { name: 'All 24,968 photos and videos you added are accounted for' }),
+      await hero().findByRole('heading', { name: 'All 24,968 items you added are accounted for' }),
     ).toBeInTheDocument();
     expect(
-      hero().getByText(/24,680 are in your library, 96 in the Trash,? and 192 were removed\./),
+      hero().getByText(
+        '24,680 are in your library and 192 were removed. 96 items are in your Trash. Each removal says who did it and when.',
+      ),
     ).toBeInTheDocument();
     for (const label of ['In your library', 'Stored once', 'In the Trash', 'Removed', 'Can’t be accounted for']) {
       expect(hero().getByText(label)).toBeInTheDocument();
@@ -185,7 +205,7 @@ describe('Nothing lost (FL-940)', () => {
     expect(await hero().findByRole('heading', { name: en.frameleaf_ledger_hero_error })).toBeInTheDocument();
     await fireEvent.click(hero().getByRole('button', { name: en.frameleaf_ledger_try_again }));
     expect(
-      await hero().findByRole('heading', { name: 'All 24,968 photos and videos you added are accounted for' }),
+      await hero().findByRole('heading', { name: 'All 24,968 items you added are accounted for' }),
     ).toBeInTheDocument();
   });
 
@@ -233,10 +253,51 @@ describe('Nothing lost (FL-940)', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Show Morgan’s totals' }));
     expect(
-      await hero().findByRole('heading', { name: 'All 15,293 photos and videos Morgan added are accounted for' }),
+      await hero().findByRole('heading', { name: 'All 15,293 items Morgan added are accounted for' }),
     ).toBeInTheDocument();
     expect(getLedgerAdminSummary).toHaveBeenLastCalledWith({ userId: 'morgan' });
+    // Not the reader's own Trash: the ledger's count, in the list
+    expect(
+      hero().getByText(/15,210 are in Morgan’s library, 22 in the Trash,? and 61 were removed\./),
+    ).toBeInTheDocument();
     expect(screen.getByText('Only Morgan can see which photos these are')).toBeInTheDocument();
     expect(screen.queryByText(en.frameleaf_ledger_happened_title)).not.toBeInTheDocument();
+  });
+
+  it('says what is in the Trash as the Trash does, never as photos and videos (FL-2236)', async () => {
+    // Alex: 254 added, 6 of them in the Trash, fonts and Boards files among them, beside 2 saved links
+    vi.mocked(getLedgerSummary).mockResolvedValue(
+      summary({ kept: 248, merged: 0, trashed: 6, removed: 0, missing: 0 }) as never,
+    );
+    vi.mocked(getTrashSummary).mockResolvedValue(trash(6, 2) as never);
+    render(NothingLost);
+
+    expect(
+      await hero().findByRole('heading', { name: 'All 254 items you added are accounted for' }),
+    ).toBeInTheDocument();
+    expect(
+      hero().getByText(
+        '248 are in your library. 6 files and 2 saved links are in your Trash. Each removal says who did it and when.',
+      ),
+    ).toBeInTheDocument();
+    expect(hero().queryByText(/photos and videos/)).not.toBeInTheDocument();
+    expect(hero().queryByText(/in the Trash/)).not.toBeInTheDocument();
+  });
+
+  it('counts the Trash as the Trash page does, and the ledger stands in when it cannot be read', async () => {
+    vi.mocked(getLedgerSummary).mockResolvedValue(
+      summary({ kept: 248, merged: 0, trashed: 6, removed: 0, missing: 0 }) as never,
+    );
+    // the Trash counts both workspaces: here one more than the ledger has for this account
+    vi.mocked(getTrashSummary).mockResolvedValueOnce(trash(7) as never);
+    const first = render(NothingLost);
+    expect(await hero().findByText(/7 items are in your Trash\./)).toBeInTheDocument();
+    first.unmount();
+
+    vi.mocked(getTrashSummary).mockRejectedValueOnce(new Error('offline'));
+    render(NothingLost);
+    expect(
+      await hero().findByText('248 are in your library and 6 in the Trash. Each removal says who did it and when.'),
+    ).toBeInTheDocument();
   });
 });
