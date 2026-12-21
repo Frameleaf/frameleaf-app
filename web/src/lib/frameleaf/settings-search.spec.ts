@@ -6,7 +6,7 @@ import en from '../../../../i18n/en.json';
 import { personalSections } from '../../routes/(user)/user-settings/personal-sections';
 import { ADMIN_SETTINGS_AREAS } from './command-index';
 import { SETTINGS_AREAS } from './settings-areas';
-import { searchSettings, type SearchablePage } from './settings-search';
+import { searchHintWords, searchSettings, type SearchablePage } from './settings-search';
 import { SETTINGS_SEARCH_WORDS } from './settings-search-words';
 
 describe('Settings search (FL-2110)', () => {
@@ -16,7 +16,7 @@ describe('Settings search (FL-2110)', () => {
   });
 
   /** Every page with its own title and description, as Settings lists them. */
-  const pages = (isAdmin: boolean): SearchablePage[] => {
+  const pages = (isAdmin: boolean, oauth = true): SearchablePage[] => {
     const $t = get(t);
     const server = [
       ...ADMIN_SETTINGS_AREAS,
@@ -31,7 +31,7 @@ describe('Settings search (FL-2110)', () => {
       SETTINGS_AREAS.find((area) => area[list]?.includes(key))!.id;
     return [
       ...(isAdmin ? server.map(({ key, ...page }) => ({ ...page, area: place(key, 'sections'), section: key })) : []),
-      ...personalSections($t, { oauth: true }).map(({ key, title, subtitle }) => ({
+      ...personalSections($t, { oauth }).map(({ key, title, subtitle }) => ({
         area: place(key, 'personal'),
         section: key,
         title,
@@ -61,6 +61,23 @@ describe('Settings search (FL-2110)', () => {
     expect(first?.section).toBe(section);
     if (setting) {
       expect(first.setting).toBe(setting);
+    }
+  });
+
+  // FL-2244: "No settings found" never suggests a word that finds nothing for this account
+  it.each([true, false])('suggests only words that find a page (administrator: %s)', (isAdmin) => {
+    const listed = pages(isAdmin, false);
+    const words = searchHintWords(get(t), listed, isAdmin);
+    expect(words.length).toBeGreaterThanOrEqual(3);
+    for (const word of words) {
+      expect(searchSettings(get(t), listed, word, isAdmin).length, word).toBeGreaterThan(0);
+    }
+    if (isAdmin) {
+      expect(words).toEqual(['face', 'backup', 'OAuth', 'transcoding', 'originals']);
+    } else {
+      // a member on a server without OAuth sign-in (the QA walk's Taylor) finds neither
+      expect(words).not.toContain('OAuth');
+      expect(words).not.toContain('transcoding');
     }
   });
 

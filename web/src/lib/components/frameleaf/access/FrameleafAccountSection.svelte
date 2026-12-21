@@ -36,6 +36,7 @@
   import { toastManager } from '@frameleaf/ui';
   import { onDestroy, onMount } from 'svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { cloudManager } from '$lib/managers/cloud-manager.svelte';
   import { t } from 'svelte-i18n';
   import symbolUrl from '$lib/assets/frameleaf/frameleaf-symbol.svg?url';
   import './access.css';
@@ -74,6 +75,13 @@
   };
 
   onMount(load);
+  // FL-2230: an administrator's page tells a link Frameleaf Cloud ended from one never made
+  onMount(() =>
+    view === 'page' && authManager.user.isAdmin
+      ? cloudManager.listen({ includeProducts: false, includeBackupCoverage: false })
+      : undefined,
+  );
+  const serverRevoked = $derived(cloudManager.status?.state === 'revoked');
 
   const since = (value: string | null) => (value ? formatDate(new Date(value), { dateStyle: 'medium' }, $locale) : '');
 
@@ -180,15 +188,21 @@
       </Hero>
     {:else if authManager.user.isAdmin}
       <Hero
-        tone="quiet"
+        tone={serverRevoked ? 'bad' : 'quiet'}
         icon={mdiCloudOffOutline}
-        title={$t('frameleaf_personal_hero_server_admin')}
-        body={$t('frameleaf_personal_hero_server_admin_body')}
+        title={serverRevoked ? $t('frameleaf_cloud_revoked_title') : $t('frameleaf_personal_hero_server_admin')}
+        body={serverRevoked
+          ? $t('frameleaf_personal_hero_server_revoked_body')
+          : $t('frameleaf_personal_hero_server_admin_body')}
         label={$t('frameleaf_personal_title')}
       >
         {#snippet actions()}
           <Button variant="primary" onclick={() => goto(commandCenterUrl('cloud', 'cloud-account'))}
-            >{$t('frameleaf_signin_link_server')}<Icon icon={mdiChevronRight} size="1em" aria-hidden /></Button
+            >{serverRevoked ? $t('frameleaf_cloud_link_again') : $t('frameleaf_signin_link_server')}<Icon
+              icon={mdiChevronRight}
+              size="1em"
+              aria-hidden
+            /></Button
           >
         {/snippet}
       </Hero>

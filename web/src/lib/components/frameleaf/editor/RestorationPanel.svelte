@@ -77,6 +77,7 @@
     type RestorationUpscale,
   } from '$lib/frameleaf/restoration';
   import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
+  import { readHardwareCheck } from '$lib/frameleaf/hardware-check';
   import { mlRefusalLabelKey } from '$lib/frameleaf/ml-destinations';
   import { isVideoAsset } from '$lib/frameleaf/viewer-media';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -97,7 +98,6 @@
     discardAssetRestoration,
     estimateCloudMlJob,
     getCloudMlStatus,
-    getHardwareCheck,
     getAssetRestorationOptions,
     getAssetRestorations,
     getUserConfig,
@@ -544,9 +544,8 @@
           untrack(() => upscale),
         ),
         loadSmoothOptions(),
-        Promise.resolve(getHardwareCheck())
-          .then((answer) => answer ?? null)
-          .catch(() => null),
+        // FL-2239: the hardware check is an administrator's; a member's editor asks nothing
+        readHardwareCheck(),
       ]);
       hardware = results[3];
     } catch (error) {

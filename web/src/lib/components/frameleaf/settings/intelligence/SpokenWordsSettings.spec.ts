@@ -225,3 +225,16 @@ it('keeps the unsaved draft when the connection comes back', async () => {
   expect(sdkMock.getSpeechCapabilities).toHaveBeenCalledOnce();
   expect(screen.getByRole('switch', { name: 'Search what is said in videos' })).toHaveAttribute('aria-checked', 'true');
 });
+
+it('never asks a member for the administrator hardware check (FL-2239)', async () => {
+  render(SpokenWordsSettings);
+  await waitFor(() => expect(sdkMock.getMlCapabilities).toHaveBeenCalled());
+  expect(sdkMock.getHardwareCheck).not.toHaveBeenCalled();
+});
+
+it('still reads the hardware check for an administrator (FL-2239)', async () => {
+  authManager.setUser({ id: 'owner', isAdmin: true } as never);
+  sdkMock.getHardwareCheck.mockResolvedValue({ desktopFleet: [] } as never);
+  render(SpokenWordsSettings);
+  await waitFor(() => expect(sdkMock.getHardwareCheck).toHaveBeenCalled());
+});

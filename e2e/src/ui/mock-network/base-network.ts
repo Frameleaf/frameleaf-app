@@ -70,6 +70,7 @@ const DEFAULT_FEATURE_FLAGS: Record<string, boolean> = {
   smartSearch: false,
   askSearch: false,
   assistant: false,
+  mcp: false,
   facialRecognition: false,
   duplicateDetection: false,
   map: true,

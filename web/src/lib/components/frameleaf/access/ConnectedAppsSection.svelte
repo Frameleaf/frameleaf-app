@@ -85,22 +85,14 @@
     }
   };
   /**
-   * Whether this server answers at the assistant address yet (the MCP endpoint, FL-844). Until it
-   * does (404), the setup steps are not offered: they would lead an assistant nowhere.
+   * Whether this server answers at the assistant address (the MCP endpoint, FL-844). When it does
+   * not, the setup steps are not offered: they would lead an assistant nowhere. FL-2231: read from
+   * the server's features, not by probing `/api/mcp`, whose expected 401 logged a console error.
    */
-  let assistantReady = $state(false);
-  const checkAssistant = async () => {
-    try {
-      const response = await fetch(assistantAddress(''), { headers: { Accept: 'application/json' } });
-      assistantReady = response.status !== 404;
-    } catch {
-      assistantReady = false;
-    }
-  };
+  const assistantReady = $derived(featureFlagsManager.value.mcp);
 
   onMount(() => {
     void refresh();
-    void checkAssistant();
   });
 
   // A customer-configured HTTPS origin does not require the Frameleaf relay.
