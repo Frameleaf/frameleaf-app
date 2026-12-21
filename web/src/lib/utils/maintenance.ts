@@ -92,10 +92,10 @@ export const loadMaintenancePage = async (): Promise<MaintenanceAuthResult> => {
   const status = loadMaintenanceStatus();
   const auth = maintenanceTokenOf(location)
     ? loadMaintenanceAuth()
-    : status.then(
-        ({ active }) => (active ? loadMaintenanceAuth() : ('anonymous' as const)),
-        () => loadMaintenanceAuth(),
-      );
+    : status
+        .then(({ active }) => (active ? loadMaintenanceAuth() : ('anonymous' as const)))
+        // a status that can't be read leaves the cookie to decide, as before
+        .catch(() => loadMaintenanceAuth());
   const [outcome] = await Promise.allSettled([auth, status]);
   return outcome.status === 'fulfilled' ? outcome.value : 'anonymous';
 };
