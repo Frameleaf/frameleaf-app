@@ -128998,6 +128998,10 @@
             "description": "Last local day of the event, 'yyyy-MM-dd'",
             "type": "string"
           },
+          "holidayKind": {
+            "description": "Holiday identifier when the story captures a seasonal holiday",
+            "type": "string"
+          },
           "kind": {
             "description": "Discriminator for an event story",
             "enum": [
@@ -129012,8 +129016,19 @@
           "place": {
             "$ref": "#/components/schemas/MemoryStoryPlaceDto"
           },
+          "places": {
+            "description": "Distinct cities or regions visited during the event",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "startDate": {
             "description": "First local day of the event, 'yyyy-MM-dd'",
+            "type": "string"
+          },
+          "storyCategory": {
+            "description": "Story grouping category such as trip, holiday, or backfill",
             "type": "string"
           },
           "title": {
@@ -143725,6 +143740,10 @@
             "description": "How Browse and Work group photos into sections: none, day, month or year",
             "type": "string"
           },
+          "highlights": {
+            "description": "Whether the library shows the Highlights & Memories strip above photos",
+            "type": "boolean"
+          },
           "partnerPhotos": {
             "description": "Whether the Library also shows photos a partner shares",
             "type": "boolean"
@@ -143827,6 +143846,10 @@
           "groupBy": {
             "description": "How Browse and Work group photos into sections: none, day, month or year",
             "type": "string"
+          },
+          "highlights": {
+            "description": "Whether the library shows the Highlights & Memories strip above photos",
+            "type": "boolean"
           },
           "partnerPhotos": {
             "description": "Whether the Library also shows photos a partner shares",
@@ -151218,6 +151241,10 @@
       },
       "MemoriesResponse": {
         "properties": {
+          "autoMovies": {
+            "description": "Whether Frameleaf highlights auto-drafted Made for you movies from major trips, holidays, and milestones",
+            "type": "boolean"
+          },
           "duration": {
             "description": "Memory duration in seconds",
             "maximum": 9007199254740991,
@@ -151272,6 +151299,10 @@
       },
       "MemoriesUpdate": {
         "properties": {
+          "autoMovies": {
+            "description": "Whether Frameleaf highlights auto-drafted Made for you movies from major trips, holidays, and milestones",
+            "type": "boolean"
+          },
           "duration": {
             "description": "Memory duration in seconds",
             "maximum": 9007199254740991,
@@ -151765,6 +151796,18 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
+          "favoriteCount": {
+            "description": "Number of favorite items in this memory",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "hideAt": {
             "description": "Date when memory should be hidden",
             "example": "2024-01-01T00:00:00.000Z",
@@ -151777,6 +151820,34 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "importanceScore": {
+            "description": "Computed 0-100 importance score used to prioritize highlights and bento sizing",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "importanceTier": {
+            "description": "Display tier derived from importanceScore: hero, feature, standard, or compact",
+            "enum": [
+              "hero",
+              "feature",
+              "standard",
+              "compact"
+            ],
+            "type": "string",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "isHidden": {
             "description": "Hidden by the owner; shown only in the hidden memories list",
@@ -151814,6 +151885,19 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "places": {
+            "description": "Distinct cities represented in this memory, most frequent first",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "recap": {
             "$ref": "#/components/schemas/MemoryRecapDto",
@@ -151855,6 +151939,36 @@
           "sourceSpace": {
             "$ref": "#/components/schemas/MemorySourceSpaceDto",
             "description": "The shared space this memory's items come from; absent for the owner's own memories",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "studioMovieReady": {
+            "description": "Whether this memory is highlighted as a Made for you Studio movie candidate",
+            "type": "boolean",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "templateId": {
+            "description": "Recommended Studio movie style template for this memory",
+            "enum": [
+              "postcard",
+              "cozy-holiday",
+              "sunlit-summer",
+              "milestones",
+              "alpine",
+              "everyday",
+              "documentary",
+              "in-memoriam"
+            ],
+            "type": "string",
             "x-frameleaf-history": [
               {
                 "version": "v3",
@@ -200146,6 +200260,10 @@
             "maxLength": 120,
             "type": "string"
           },
+          "styleTemplate": {
+            "$ref": "#/components/schemas/StudioMovieStyleTemplate",
+            "description": "Optional visual and musical template controlling title typography, pacing, transitions, and soundtrack style"
+          },
           "template": {
             "$ref": "#/components/schemas/StudioMovieTemplate",
             "description": "With `personId`. The number of photos sets the length, so `lengthSeconds` is not used, and `music` may be left out for a movie without music"
@@ -200219,6 +200337,15 @@
         "description": "`generated`: new music made for the movie; `song`: a song from the library",
         "enum": [
           "generated",
+          "song"
+        ],
+        "type": "string"
+      },
+      "StudioMovieMusicSource": {
+        "description": "Where the soundtrack came from: MusicGen worker, built-in fallback soundtrack, or a library song",
+        "enum": [
+          "musicgen",
+          "builtin",
           "song"
         ],
         "type": "string"
@@ -200308,6 +200435,10 @@
             "minimum": 0,
             "type": "number"
           },
+          "musicSource": {
+            "$ref": "#/components/schemas/StudioMovieMusicSource",
+            "description": "How the movie soundtrack was produced"
+          },
           "projectId": {
             "description": "The Studio project the movie is saved in",
             "format": "uuid",
@@ -200328,6 +200459,10 @@
           },
           "sourceName": {
             "type": "string"
+          },
+          "styleTemplate": {
+            "$ref": "#/components/schemas/StudioMovieStyleTemplate",
+            "description": "Editorial movie template used when creating the movie"
           },
           "title": {
             "type": "string"
@@ -200427,6 +200562,20 @@
           "cuts",
           "title",
           "done"
+        ],
+        "type": "string"
+      },
+      "StudioMovieStyleTemplate": {
+        "description": "Editorial movie style template controlling pacing, title typography, transition, and soundtrack recipe",
+        "enum": [
+          "postcard",
+          "cozy-holiday",
+          "sunlit-summer",
+          "milestones",
+          "alpine",
+          "everyday",
+          "documentary",
+          "in-memoriam"
         ],
         "type": "string"
       },

@@ -92,6 +92,8 @@ describe('explore', () => {
         SearchFacetField.City,
         SearchFacetField.Tags,
         SearchFacetField.MediaKinds,
+        SearchFacetField.Model,
+        SearchFacetField.Pets,
       ]);
       expect(exploreFacetsBody).toMatchObject({
         visibility: AssetVisibility.Timeline,

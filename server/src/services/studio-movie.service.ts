@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { StudioMovieStyleTemplate } from 'src/utils/memory-importance.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
 import {
@@ -44,6 +45,7 @@ import { getHiddenContentQueryOptions, isSuppressedWhileLocked } from 'src/utils
 import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { localeOf } from 'src/utils/preferences.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+import { writeStudioFallbackWav } from 'src/utils/studio-fallback-music.js';
 import {
   STUDIO_YEARS_MIN_PERIODS,
   STUDIO_YEARS_TEMPLATE,
@@ -60,6 +62,7 @@ import {
   STUDIO_MOVIE_BEAT_SAMPLE_RATE,
   STUDIO_MOVIE_FADE_SECONDS,
   STUDIO_MOVIE_MOOD_STYLES,
+  STUDIO_MOVIE_TEMPLATE_PRESETS,
   StudioMovieAsset,
   StudioMovieBeats,
   StudioMovieGraphShot,
@@ -69,6 +72,7 @@ import {
   findStudioMovieBeats,
   planStudioMovieCuts,
   rankStudioMovieMoments,
+  resolveStudioMovieStyle,
   studioMovieBars,
   studioMovieLength,
   studioMovieSeed,
@@ -88,7 +92,14 @@ type MusicChoice =
   | { kind: 'song'; assetId: string; name: string; seconds: number; video: boolean };
 
 /** Music an earlier version made, reused when the next version asks for the same music. */
-type KeptMusic = { key: string; importId: string; seconds: number; beats: StudioMovieBeats; name: string };
+type KeptMusic = {
+  key: string;
+  importId: string;
+  seconds: number;
+  beats: StudioMovieBeats;
+  name: string;
+  source?: 'musicgen' | 'builtin' | 'song';
+};
 
 /** Through the years (FL-1026): the photo picked for each period, oldest first, and where its face is. */
 type YearsSnapshot = {
@@ -104,6 +115,7 @@ type MovieSnapshot = {
   lengthSeconds: number;
   /** Null only for a Through the years movie made without music. */
   music: MusicChoice | null;
+  styleTemplate?: StudioMovieStyleTemplate | null;
   years?: YearsSnapshot;
   version: number;
   /** The project the earlier version is saved in; null for a first version. */
@@ -132,11 +144,20 @@ export const studioMovieClientId = (operationId: string) => `studio-movie:${oper
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
-const musicKey = (music: MusicChoice | null, lengthSeconds: number) => {
+const musicKey = (
+  music: MusicChoice | null,
+  lengthSeconds: number,
+  styleTemplate?: StudioMovieStyleTemplate | null,
+) => {
   if (!music) {
     return 'none';
   }
-  return music.kind === 'generated' ? `generated:${music.mood}:${lengthSeconds}` : `song:${music.assetId}`;
+  if (music.kind === 'generated') {
+    return styleTemplate
+      ? `generated:${music.mood}:${styleTemplate}:${lengthSeconds}`
+      : `generated:${music.mood}:${lengthSeconds}`;
+  }
+  return `song:${music.assetId}`;
 };
 
 /**
@@ -227,14 +248,16 @@ export class StudioMovieService {
       projectId = result.data.projectId;
       if (
         result.data.musicImportId &&
-        musicKey(snapshot.music, snapshot.lengthSeconds) === musicKey(music, lengthSeconds)
+        musicKey(snapshot.music, snapshot.lengthSeconds, snapshot.styleTemplate) ===
+          musicKey(music, lengthSeconds, dto.styleTemplate)
       ) {
         kept = {
-          key: musicKey(music, lengthSeconds),
+          key: musicKey(music, lengthSeconds, dto.styleTemplate),
           importId: result.data.musicImportId,
           seconds: result.data.musicSeconds,
           beats: { bpm: result.data.bpm, beats: result.data.beats, downbeat: result.data.downbeat },
           name: result.data.musicName,
+          source: result.data.musicSource,
         };
       }
     }
@@ -247,6 +270,7 @@ export class StudioMovieService {
       title: (dto.title ?? '').trim(),
       lengthSeconds,
       music,
+      ...(dto.styleTemplate && { styleTemplate: dto.styleTemplate }),
       version,
       projectId,
       kept,
@@ -264,7 +288,12 @@ export class StudioMovieService {
       projectId,
       revisionId: null,
       snapshot,
-      settings: { lengthSeconds, music: dto.music, mood: dto.mood ?? null },
+      settings: {
+        lengthSeconds,
+        music: dto.music,
+        mood: dto.mood ?? null,
+        ...(dto.styleTemplate && { styleTemplate: dto.styleTemplate }),
+      },
       estimate: null,
       totalUnits: 100,
       maxAttempts: 2,
@@ -553,9 +582,16 @@ export class StudioMovieService {
         progress = value;
       };
       const mood = snapshot.music?.kind === 'generated' ? snapshot.music.mood : null;
+      const styleTemplate = snapshot.styleTemplate ?? null;
       let graph: ReturnType<typeof buildStudioMovieGraph> | ReturnType<typeof buildStudioYearsGraph>;
       let cut: Pick<StudioMovieResult, 'lengthSeconds' | 'bpm' | 'bars' | 'beats' | 'downbeat' | 'shots'>;
-      let music: { importId: string; fileName: string; seconds: number; beats: StudioMovieBeats } | null;
+      let music: {
+        importId: string;
+        fileName: string;
+        seconds: number;
+        beats: StudioMovieBeats;
+        source: 'musicgen' | 'builtin' | 'song';
+      } | null;
       if (years) {
         // Through the years: the photos first, so a movie that cannot be made fails before any music is.
         const shots = await this.placeYears(auth, years, assets, owner.locale);
@@ -627,6 +663,12 @@ export class StudioMovieService {
 
         // 4. The title, and the project. Still rendering: validation begins only once the project is saved.
         await step(MediaOperationStatus.Rendering, PROGRESS.title);
+        const resolvedStyle =
+          styleTemplate && styleTemplate in STUDIO_MOVIE_TEMPLATE_PRESETS
+            ? STUDIO_MOVIE_TEMPLATE_PRESETS[styleTemplate]
+            : mood
+              ? STUDIO_MOVIE_MOOD_STYLES[mood]
+              : null;
         graph = buildStudioMovieGraph({
           name,
           title: snapshot.title || snapshot.sourceName,
@@ -634,7 +676,8 @@ export class StudioMovieService {
           music: { importId: made.importId, fileName: made.fileName, durationSeconds: made.seconds },
           length,
           fadeOutSeconds,
-          transition: mood ? STUDIO_MOVIE_MOOD_STYLES[mood].transition : 'Cross dissolve',
+          transition: resolvedStyle ? resolvedStyle.transition : 'Cross dissolve',
+          styleTemplate,
           bars,
           seed: `${operation.id}:${snapshot.version}`,
           now: Date.now(),
@@ -675,6 +718,8 @@ export class StudioMovieService {
         ...cut,
         music: snapshot.music?.kind ?? null,
         mood,
+        ...(styleTemplate && { styleTemplate }),
+        ...(music && { musicSource: music.source }),
         musicName: snapshot.music?.kind === 'song' ? snapshot.music.name : '',
         musicImportId: music?.importId ?? null,
         musicSeconds: music?.seconds ?? 0,
@@ -758,31 +803,50 @@ export class StudioMovieService {
     folder: string,
     signal: AbortSignal,
     onProgress: (progress: number) => void,
-  ): Promise<{ importId: string; fileName: string; seconds: number; beats: StudioMovieBeats }> {
+  ): Promise<{
+    importId: string;
+    fileName: string;
+    seconds: number;
+    beats: StudioMovieBeats;
+    source: 'musicgen' | 'builtin' | 'song';
+  }> {
     const fileName =
       snapshot.music.kind === 'song'
         ? `${snapshot.music.name}.m4a`
         : `${snapshot.title || snapshot.sourceName} music.m4a`;
-    if (snapshot.kept && snapshot.kept.key === musicKey(snapshot.music, snapshot.lengthSeconds)) {
-      return { importId: snapshot.kept.importId, fileName, seconds: snapshot.kept.seconds, beats: snapshot.kept.beats };
+    const key = musicKey(snapshot.music, snapshot.lengthSeconds, snapshot.styleTemplate);
+    if (snapshot.kept && snapshot.kept.key === key) {
+      return {
+        importId: snapshot.kept.importId,
+        fileName,
+        seconds: snapshot.kept.seconds,
+        beats: snapshot.kept.beats,
+        source: snapshot.kept.source ?? (snapshot.music.kind === 'song' ? 'song' : 'musicgen'),
+      };
     }
 
     let source: string;
     let seconds: number;
+    let musicSource: 'musicgen' | 'builtin' | 'song';
     if (snapshot.music.kind === 'generated') {
-      const style = STUDIO_MOVIE_MOOD_STYLES[snapshot.music.mood];
+      const style = resolveStudioMovieStyle(snapshot.music.mood, snapshot.styleTemplate);
       source = join(folder, 'music.wav');
       const made = await this.generate(
         operation.id,
         operation.ownerId,
-        { prompt: style.prompt, durationSeconds: snapshot.lengthSeconds, seed: snapshot.seed },
-        // Through the years offers no song of your own, only a movie without music.
-        snapshot.years ? 'Turn off the music and try again.' : 'Choose a song from your library instead.',
+        {
+          prompt: style.prompt,
+          durationSeconds: snapshot.lengthSeconds,
+          seed: snapshot.seed,
+          mood: snapshot.music.mood,
+          styleTemplate: snapshot.styleTemplate ?? null,
+        },
         source,
         signal,
         (done, total) => onProgress(PROGRESS.music + ((PROGRESS.cuts - PROGRESS.music - 5) * done) / total),
       );
       seconds = made.seconds;
+      musicSource = made.source;
     } else {
       const song = await this.movies.getSong(operation.ownerId, snapshot.music.assetId);
       if (!song) {
@@ -796,6 +860,7 @@ export class StudioMovieService {
         );
       }
       seconds = Math.min(found, MAX_SONG_SECONDS);
+      musicSource = 'song';
     }
 
     // Kept with the project as an audio import, like music someone adds in Studio.
@@ -814,34 +879,40 @@ export class StudioMovieService {
 
     // The beat, found on the decoded audio of the part the movie can use.
     const decoded = await this.movies.decodeForBeats(source, Math.min(seconds, snapshot.lengthSeconds + 10), signal);
-    const fallback = snapshot.music.kind === 'generated' ? STUDIO_MOVIE_MOOD_STYLES[snapshot.music.mood].bpm : 90;
+    const fallback =
+      snapshot.music.kind === 'generated'
+        ? resolveStudioMovieStyle(snapshot.music.mood, snapshot.styleTemplate).bpm
+        : 90;
     const beats = findStudioMovieBeats(decoded, STUDIO_MOVIE_BEAT_SAMPLE_RATE, fallback);
-    return { importId, fileName, seconds: Math.round(seconds * 1000) / 1000, beats };
+    return { importId, fileName, seconds: Math.round(seconds * 1000) / 1000, beats, source: musicSource };
   }
 
   /**
    * New music on the first place in the processing order that can make it ("Where work runs": this
-   * server, then the person's computers, then Frameleaf Cloud). A place that cannot make music (an
-   * older worker, no model) is passed over for the next. Frameleaf Cloud has no music workload yet
-   * (FL-181), so it is never sent the prompt.
+   * server, then the person's computers). Frameleaf Cloud has no music workload (FL-181), so it is
+   * never sent the prompt. When no local or home MusicGen worker is available, falls back seamlessly
+   * to the built-in royalty-free instrumental soundtrack matched to the movie's template/mood.
    */
   private async generate(
     jobId: string,
     ownerId: string,
-    options: { prompt: string; durationSeconds: number; seed: number },
-    instead: string,
+    options: {
+      prompt: string;
+      durationSeconds: number;
+      seed: number;
+      mood: StudioMovieMood;
+      styleTemplate?: StudioMovieStyleTemplate | null;
+    },
     wavPath: string,
     signal: AbortSignal,
     onProgress: (done: number, total: number) => void,
-  ): Promise<{ seconds: number }> {
+  ): Promise<{ seconds: number; source: 'musicgen' | 'builtin' }> {
     const candidates = await this.mlDestinations.resolveRoute(MlWorkload.StudioAi);
-    let cloudOnly = false;
     for (const candidate of candidates) {
       if (!candidate.available) {
         continue;
       }
       if (candidate.source === MlProcessingSource.Cloud) {
-        cloudOnly = true;
         continue;
       }
       let selection;
@@ -874,7 +945,14 @@ export class StudioMovieService {
         continue;
       }
       try {
-        return await this.machineLearning.generateMusic(selection, options, wavPath, signal, onProgress);
+        const generated = await this.machineLearning.generateMusic(
+          selection,
+          { prompt: options.prompt, durationSeconds: options.durationSeconds, seed: options.seed },
+          wavPath,
+          signal,
+          onProgress,
+        );
+        return { seconds: generated.seconds, source: 'musicgen' };
       } catch (error) {
         if (error instanceof MusicUnavailableError) {
           this.logger.warn(`Make a movie ${jobId}: ${candidate.destinationId} cannot make music: ${error.message}`);
@@ -883,11 +961,18 @@ export class StudioMovieService {
         throw error;
       }
     }
-    throw new BadRequestException(
-      cloudOnly
-        ? `Music for movies is made on this server or a computer at home, and none is available now. ${instead}`
-        : `No computer that can make music is available now. ${instead}`,
+    signal.throwIfAborted();
+    this.logger.log(
+      `Make a movie ${jobId}: no MusicGen worker available, using built-in soundtrack (${options.styleTemplate ?? options.mood})`,
     );
+    const built = await writeStudioFallbackWav(wavPath, {
+      durationSeconds: options.durationSeconds,
+      styleTemplate: options.styleTemplate ?? null,
+      mood: options.mood,
+      seed: options.seed,
+    });
+    onProgress(100, 100);
+    return { seconds: built.seconds, source: 'builtin' };
   }
 
   /**

@@ -157,6 +157,12 @@ const MemoriesUpdateSchema = z
       .describe(
         'The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too',
       ),
+    autoMovies: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether Frameleaf highlights auto-drafted Made for you movies from major trips, holidays, and milestones',
+      ),
   })
   .optional()
   .meta({ id: 'MemoriesUpdate' });
@@ -530,6 +536,10 @@ const LibraryViewUpdateSchema = z
       .max(50)
       .optional()
       .describe('The buttons in the quick filters row, by id'),
+    highlights: z
+      .boolean()
+      .optional()
+      .describe('Whether the library shows the Highlights & Memories strip above photos'),
   })
   .optional()
   .describe('Library View menu choices')
@@ -647,6 +657,12 @@ const MemoriesResponseSchema = z
     pushTimeZone: z
       .string()
       .describe('The time zone for pushTime on a device that has not registered its own; empty follows the server'),
+    autoMovies: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether Frameleaf highlights auto-drafted Made for you movies from major trips, holidays, and milestones',
+      ),
   })
   .meta({ id: 'MemoriesResponse' });
 
@@ -914,6 +930,10 @@ const LibraryViewResponseSchema = z
     workNames: z.boolean().describe('Work: whether photos show the file name'),
     quickFilters: z.boolean().describe('Whether the library shows the quick filters row'),
     quickFilterButtons: z.array(z.string()).describe('The buttons in the quick filters row, by id'),
+    highlights: z
+      .boolean()
+      .optional()
+      .describe('Whether the library shows the Highlights & Memories strip above photos'),
   })
   .describe('Library View menu choices')
   .meta({ id: 'LibraryViewResponse' });

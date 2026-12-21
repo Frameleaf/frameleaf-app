@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STUDIO_MOVIE_STYLE_TEMPLATES } from 'src/utils/memory-importance.js';
 import {
   STUDIO_MOVIE_BEAT_SAMPLE_RATE,
   STUDIO_MOVIE_CAMERA_DB,
+  STUDIO_MOVIE_TEMPLATE_PRESETS,
   StudioMovieAsset,
   StudioMovieMoment,
   buildStudioMovieGraph,
@@ -378,6 +380,58 @@ describe('make a movie', () => {
 
     it('gives the same graph for the same seed', () => {
       expect(build()).toEqual(build());
+    });
+
+    it('produces a valid Studio protocol v1 graph for all 8 editorial movie templates', async () => {
+      const { validate } = await loadProtocol();
+      for (const templateId of STUDIO_MOVIE_STYLE_TEMPLATES) {
+        const preset = STUDIO_MOVIE_TEMPLATE_PRESETS[templateId];
+        const graph = buildStudioMovieGraph({
+          name: 'Autumn in Kyoto',
+          title: 'Autumn in Kyoto',
+          shots: [
+            {
+              moment: moment('0198a1c2-0000-7000-8000-000000000001', '2026-10-10T10:00:00.000Z', 'photo'),
+              start: 0,
+              end: 4,
+              media: {
+                fileName: 'a.jpg',
+                width: 4000,
+                height: 3000,
+                fps: 0,
+                durationSeconds: 0,
+                frameCount: null,
+                hasAudio: false,
+              },
+            },
+            {
+              moment: moment('0198a1c2-0000-7000-8000-000000000002', '2026-10-11T10:00:00.000Z', 'photo'),
+              start: 4,
+              end: 8,
+              media: {
+                fileName: 'b.jpg',
+                width: 4000,
+                height: 3000,
+                fps: 0,
+                durationSeconds: 0,
+                frameCount: null,
+                hasAudio: false,
+              },
+            },
+          ],
+          music: { importId: '0198a1c2-0000-7000-8000-0000000000aa', fileName: 'music.m4a', durationSeconds: 30 },
+          length: 8,
+          fadeOutSeconds: 2,
+          transition: preset.transition,
+          styleTemplate: templateId,
+          bars: [0, 2, 4, 6],
+          seed: `template:${templateId}`,
+          now: 1_700_000_000_000,
+        });
+        expect(validate(schema, graph)).toEqual([]);
+        const title = graph.timeline.items.find((item) => item.type === 'text')!;
+        expect(title.textStylePresetId).toBe(preset.titleStyle.textStylePresetId);
+      }
     });
   });
 

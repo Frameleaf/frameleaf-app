@@ -44,6 +44,7 @@
   import { t } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import { STUDIO_TEMPLATES, studioTemplateById, type StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import {
     isBarBeat,
     moodLabel,
@@ -86,6 +87,7 @@
   let lengthSeconds = $state<MovieLength>(60);
   let music = $state<'generated' | 'song'>('generated');
   let mood = $state<MovieMood>('calm');
+  let styleTemplate = $state<StudioTemplateId | null>(null);
   let songId = $state<string | null>(null);
   let songs = $state<StudioMovieSongDto[] | null>(null);
   let songQuery = $state('');
@@ -114,15 +116,16 @@
         step = 'choose';
         result = null;
         job = null;
+        styleTemplate = source.styleTemplate ?? null;
+        if (source.styleTemplate) {
+          mood = studioTemplateById(source.styleTemplate).mood;
+        }
       } else if (job) {
         void follow(job.id);
       }
       void getMlCapabilities()
         .then(({ studio }) => {
           canMakeMusic = studio.generationWorker === true;
-          if (!canMakeMusic && music === 'generated') {
-            music = 'song';
-          }
         })
         .catch(() => (canMakeMusic = false));
     });
@@ -163,7 +166,7 @@
   });
   const itemCount = $derived(source.kind === 'selection' ? source.photoCount + source.videoCount : source.itemCount);
   const previews = $derived((source.previewIds ?? []).slice(0, 3));
-  const canStart = $derived(!starting && itemCount > 0 && (music === 'generated' ? canMakeMusic : songId !== null));
+  const canStart = $derived(!starting && itemCount > 0 && (music === 'generated' || songId !== null));
   const labels = $derived(movieStepLabels(job ? (music === 'song' ? 'song' : 'generated') : music));
   const done = $derived(movieStepsDone(job?.step ?? 'moments', job?.status === MediaOperationStatus.Completed));
 
@@ -200,6 +203,7 @@
           lengthSeconds,
           music,
           mood,
+          styleTemplate,
           songAssetId: songId,
           title,
           previousId,
@@ -343,6 +347,34 @@
       </fieldset>
 
       <fieldset class="group">
+        <legend>{$t('frameleaf_movie_style_template')}</legend>
+        <div class="templates" role="group" aria-label={$t('frameleaf_movie_style_template')}>
+          {#each STUDIO_TEMPLATES as tpl (tpl.id)}
+            <button
+              type="button"
+              class="tpl-chip"
+              class:is-on={styleTemplate === tpl.id}
+              aria-pressed={styleTemplate === tpl.id}
+              onclick={() => {
+                if (styleTemplate === tpl.id) {
+                  styleTemplate = null;
+                } else {
+                  styleTemplate = tpl.id;
+                  mood = tpl.mood;
+                }
+              }}
+            >
+              <span class="tpl-dot" style:background={tpl.accent} aria-hidden="true"></span>
+              <span>
+                <b>{$t(tpl.labelKey)}</b>
+                <small>{$t(tpl.noteKey)}</small>
+              </span>
+            </button>
+          {/each}
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
         <legend>{$t('frameleaf_movie_music')}</legend>
         <div class="choices" role="radiogroup" aria-label={$t('frameleaf_movie_music')}>
           <button
@@ -351,13 +383,16 @@
             class="choice"
             class:is-on={music === 'generated'}
             aria-checked={music === 'generated'}
-            disabled={!canMakeMusic}
             onclick={() => (music = 'generated')}
           >
             <Icon icon={mdiCreation} size="20" aria-hidden={true} />
             <span>
               <b>{$t('frameleaf_movie_music_generated')}</b>
-              <small>{$t('frameleaf_movie_music_generated_note')}</small>
+              <small
+                >{$t(
+                  canMakeMusic ? 'frameleaf_movie_music_generated_note' : 'frameleaf_movie_music_builtin_short',
+                )}</small
+              >
             </span>
           </button>
           <button
@@ -375,8 +410,8 @@
             </span>
           </button>
         </div>
-        {#if !canMakeMusic}
-          <p class="note">{$t('frameleaf_movie_music_unavailable')}</p>
+        {#if !canMakeMusic && music === 'generated'}
+          <p class="note">{$t('frameleaf_movie_music_builtin_note')}</p>
         {/if}
         {#if music === 'generated'}
           <div class="moods" role="radiogroup" aria-label={$t('frameleaf_movie_mood')}>
@@ -985,9 +1020,56 @@
     margin: 0;
     font-size: 14px;
   }
+  .templates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--fl-space-2);
+  }
+  .tpl-chip {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    text-align: start;
+    cursor: pointer;
+    transition:
+      border-color 140ms ease,
+      background 140ms ease;
+  }
+  .tpl-chip.is-on {
+    border-color: var(--fl-accent);
+    background: color-mix(in srgb, var(--fl-accent) 12%, var(--fl-raised));
+  }
+  .tpl-dot {
+    width: 10px;
+    height: 10px;
+    margin-top: 4px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .tpl-chip > span:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .tpl-chip b {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tpl-chip small {
+    font-size: 11px;
+    color: var(--fl-muted);
+    line-height: 1.3;
+  }
   @media (max-width: 640px) {
     .choices,
     .moods,
+    .templates,
     .result {
       grid-template-columns: minmax(0, 1fr);
     }

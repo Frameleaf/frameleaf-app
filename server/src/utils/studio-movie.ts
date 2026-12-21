@@ -11,6 +11,7 @@
  * Pure: no database, no Nest, no randomness beyond the seed the caller passes.
  */
 import { createHash } from 'node:crypto';
+import type { StudioMovieStyleTemplate } from 'src/utils/memory-importance.js';
 import {
   StudioGraphItem,
   fittedTransform,
@@ -66,6 +67,170 @@ export const STUDIO_MOVIE_MOOD_STYLES: Readonly<Record<StudioMovieMood, MoodStyl
     transition: 'Dip to black',
     quickerEveryThird: false,
   },
+};
+
+export type StudioMovieTemplatePreset = MoodStyle & {
+  id: StudioMovieStyleTemplate;
+  mood: StudioMovieMood;
+  titleStyle: {
+    fontFamily: string;
+    fontWeight: 'normal' | 'medium' | 'semibold' | 'bold';
+    fontStyle: 'normal' | 'italic';
+    color: string;
+    backgroundColor: string;
+    textStylePresetId: string;
+    letterSpacing: number;
+  };
+};
+
+export const STUDIO_MOVIE_TEMPLATE_PRESETS: Readonly<Record<StudioMovieStyleTemplate, StudioMovieTemplatePreset>> = {
+  postcard: {
+    id: 'postcard',
+    mood: 'warm',
+    prompt: 'warm acoustic travel guitar, indie folk road trip, light brush drums, sunlit nostalgia, 92 bpm',
+    bpm: 92,
+    transition: 'Cross dissolve',
+    quickerEveryThird: false,
+    titleStyle: {
+      fontFamily: 'Playfair Display',
+      fontWeight: 'semibold',
+      fontStyle: 'italic',
+      color: '#f8fafc',
+      backgroundColor: '#1f2937',
+      textStylePresetId: 'date-and-place',
+      letterSpacing: 0,
+    },
+  },
+  'cozy-holiday': {
+    id: 'cozy-holiday',
+    mood: 'warm',
+    prompt:
+      'cozy winter hearth acoustic guitar, warm celesta bells, gentle strings, intimate holiday soundtrack, 82 bpm',
+    bpm: 82,
+    transition: 'Cross dissolve',
+    quickerEveryThird: false,
+    titleStyle: {
+      fontFamily: 'Playfair Display',
+      fontWeight: 'semibold',
+      fontStyle: 'italic',
+      color: '#fef3c7',
+      backgroundColor: '#291d18',
+      textStylePresetId: 'quote',
+      letterSpacing: 0.5,
+    },
+  },
+  'sunlit-summer': {
+    id: 'sunlit-summer',
+    mood: 'upbeat',
+    prompt: 'bright sunlit indie pop, cheerful acoustic strums, claps and warm bassline, summer trip energy, 116 bpm',
+    bpm: 116,
+    transition: null,
+    quickerEveryThird: true,
+    titleStyle: {
+      fontFamily: 'Space Grotesk',
+      fontWeight: 'bold',
+      fontStyle: 'normal',
+      color: '#ffffff',
+      backgroundColor: '#1e293b',
+      textStylePresetId: 'big-title',
+      letterSpacing: 1,
+    },
+  },
+  milestones: {
+    id: 'milestones',
+    mood: 'big',
+    prompt: 'heartfelt cinematic piano and swelling strings, uplifting celebration building gently, 84 bpm',
+    bpm: 84,
+    transition: 'Dip to black',
+    quickerEveryThird: false,
+    titleStyle: {
+      fontFamily: 'Playfair Display',
+      fontWeight: 'bold',
+      fontStyle: 'normal',
+      color: '#f8fafc',
+      backgroundColor: '#171717',
+      textStylePresetId: 'cinematic',
+      letterSpacing: 1.5,
+    },
+  },
+  alpine: {
+    id: 'alpine',
+    mood: 'big',
+    prompt: 'expansive atmospheric mountain acoustic guitar and wide ambient strings, crisp outdoors, 78 bpm',
+    bpm: 78,
+    transition: 'Dip to black',
+    quickerEveryThird: false,
+    titleStyle: {
+      fontFamily: 'Bebas Neue',
+      fontWeight: 'bold',
+      fontStyle: 'normal',
+      color: '#f1f5f9',
+      backgroundColor: '#0f172a',
+      textStylePresetId: 'chapter-card',
+      letterSpacing: 3,
+    },
+  },
+  everyday: {
+    id: 'everyday',
+    mood: 'warm',
+    prompt: 'light cheerful folk guitar and gentle marimba, candid everyday joy, warm home video, 96 bpm',
+    bpm: 96,
+    transition: 'Cross dissolve',
+    quickerEveryThird: false,
+    titleStyle: {
+      fontFamily: 'Inter',
+      fontWeight: 'semibold',
+      fontStyle: 'normal',
+      color: '#f8fafc',
+      backgroundColor: '#1f2937',
+      textStylePresetId: 'clean-title',
+      letterSpacing: 0,
+    },
+  },
+  documentary: {
+    id: 'documentary',
+    mood: 'calm',
+    prompt: 'minimalist felt piano and warm analog synth pad, thoughtful documentary underscore, 88 bpm',
+    bpm: 88,
+    transition: 'Cross dissolve',
+    quickerEveryThird: false,
+    titleStyle: {
+      fontFamily: 'Space Grotesk',
+      fontWeight: 'medium',
+      fontStyle: 'normal',
+      color: '#e2e8f0',
+      backgroundColor: '#09090b',
+      textStylePresetId: 'minimal-title',
+      letterSpacing: 2,
+    },
+  },
+  'in-memoriam': {
+    id: 'in-memoriam',
+    mood: 'calm',
+    prompt: 'gentle solo piano and soft sustained cello, tender reflective tribute, unhurried, 68 bpm',
+    bpm: 68,
+    transition: 'Cross dissolve',
+    quickerEveryThird: false,
+    titleStyle: {
+      fontFamily: 'Playfair Display',
+      fontWeight: 'normal',
+      fontStyle: 'italic',
+      color: '#f8fafc',
+      backgroundColor: '#18181b',
+      textStylePresetId: 'quote',
+      letterSpacing: 0.5,
+    },
+  },
+};
+
+export const resolveStudioMovieStyle = (
+  mood: StudioMovieMood | null,
+  styleTemplate?: StudioMovieStyleTemplate | null,
+): MoodStyle => {
+  if (styleTemplate && styleTemplate in STUDIO_MOVIE_TEMPLATE_PRESETS) {
+    return STUDIO_MOVIE_TEMPLATE_PRESETS[styleTemplate];
+  }
+  return STUDIO_MOVIE_MOOD_STYLES[mood ?? 'warm'];
 };
 
 /** The project canvas: 1080p at 30 frames a second. Export chooses the output size. */
@@ -503,6 +668,8 @@ export type StudioMovieGraphOptions = {
   /** Fade the music out over the last seconds, or 0. */
   fadeOutSeconds: number;
   transition: 'Cross dissolve' | 'Dip to black' | null;
+  /** Optional editorial style template controlling title typography and motion. */
+  styleTemplate?: StudioMovieStyleTemplate | null;
   bars: readonly number[];
   /** Seeds the ids, so the same version gives the same graph. */
   seed: string;
@@ -723,6 +890,10 @@ export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
   // Up to two bars, at most four and a half seconds and at least one and a half (approved mock).
   const twoBars = options.bars[2] ?? options.length;
   const titleFrames = clamp(toFrames(clamp(twoBars - 0.4, 1.5, 4.5)), 1, lengthFrames - titleFrom);
+  const templateTitleStyle =
+    options.styleTemplate && options.styleTemplate in STUDIO_MOVIE_TEMPLATE_PRESETS
+      ? STUDIO_MOVIE_TEMPLATE_PRESETS[options.styleTemplate].titleStyle
+      : undefined;
   items.unshift({
     id: nextId(),
     type: 'text',
@@ -732,6 +903,7 @@ export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
     label: titleText.slice(0, 64),
     text: titleText,
     ...TITLE_STYLE,
+    ...templateTitleStyle,
   });
 
   const transitions: unknown[] = [];

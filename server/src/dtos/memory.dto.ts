@@ -24,6 +24,11 @@ import {
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { effectiveVisibilityOf } from 'src/utils/locked.js';
+import {
+  MEMORY_IMPORTANCE_TIERS,
+  STUDIO_MOVIE_STYLE_TEMPLATES,
+  scoreMemoryImportance,
+} from 'src/utils/memory-importance.js';
 import { isoDateToDate, isoDatetimeToDate, nonEmptyPartial, stringToBool } from 'src/validation.js';
 
 // ============================================================================
@@ -77,6 +82,9 @@ const EventStorySchema = z
       'The landmark the event was a visit to, when most of it was taken at one',
     ),
     title: z.string().optional().describe('Landmark name or place label for the event, when it has one'),
+    holidayKind: z.string().optional().describe('Holiday identifier when the story captures a seasonal holiday'),
+    storyCategory: z.string().optional().describe('Story grouping category such as trip, holiday, or backfill'),
+    places: z.array(z.string()).optional().describe('Distinct cities or regions visited during the event'),
   })
   .meta({ id: 'EventStoryDto' });
 
@@ -298,6 +306,37 @@ const MemoryResponseSchema = z
     sourceSpace: MemorySourceSpaceSchema.optional()
       .describe("The shared space this memory's items come from; absent for the owner's own memories")
       .meta(addedInV3Meta()),
+    importanceScore: z
+      .int()
+      .min(0)
+      .max(100)
+      .optional()
+      .describe('Computed 0-100 importance score used to prioritize highlights and bento sizing')
+      .meta(addedInV3Meta()),
+    importanceTier: z
+      .enum(MEMORY_IMPORTANCE_TIERS)
+      .optional()
+      .describe('Display tier derived from importanceScore: hero, feature, standard, or compact')
+      .meta(addedInV3Meta()),
+    templateId: z
+      .enum(STUDIO_MOVIE_STYLE_TEMPLATES)
+      .optional()
+      .describe('Recommended Studio movie style template for this memory')
+      .meta(addedInV3Meta()),
+    favoriteCount: nonNegativeIntField()
+      .optional()
+      .describe('Number of favorite items in this memory')
+      .meta(addedInV3Meta()),
+    places: z
+      .array(z.string())
+      .optional()
+      .describe('Distinct cities represented in this memory, most frequent first')
+      .meta(addedInV3Meta()),
+    studioMovieReady: z
+      .boolean()
+      .optional()
+      .describe('Whether this memory is highlighted as a Made for you Studio movie candidate')
+      .meta(addedInV3Meta()),
   })
   .meta({ id: 'MemoryResponseDto' });
 
@@ -498,6 +537,56 @@ export const mapMemory = (
     ? { ...payload, places: memoryPlaces(orderedAssets) }
     : payload) as unknown as MemoryData;
 
+  const favoriteCount = orderedAssets.reduce(
+    (count, asset) => count + ('isFavorite' in asset && asset.isFavorite ? 1 : 0),
+    0,
+  );
+  const derivedPlaces = memoryPlaces(orderedAssets);
+  const storedPlaces = Array.isArray(payload.places)
+    ? payload.places.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    : [];
+  const places = derivedPlaces.length > 0 ? derivedPlaces : storedPlaces;
+
+  const computedImportance = scoreMemoryImportance({
+    type: entity.type as MemoryType,
+    assetCount:
+      typeof payload.assetCount === 'number' && payload.assetCount > orderedAssets.length
+        ? payload.assetCount
+        : orderedAssets.length,
+    favoriteCount,
+    dayCount: typeof payload.dayCount === 'number' ? payload.dayCount : undefined,
+    monthCount: typeof payload.monthCount === 'number' ? payload.monthCount : undefined,
+    places,
+    hasLandmark: Boolean(payload.landmark),
+    hasNamedPlace: Boolean(payload.title),
+    isSaved: entity.isSaved,
+    hasCustomTitle: Boolean(curation?.title),
+    occasion: entity.occasion ?? null,
+    holidayKind: typeof payload.holidayKind === 'string' ? payload.holidayKind : null,
+    storyCategory: typeof payload.storyCategory === 'string' ? payload.storyCategory : null,
+    isWeeklyRecap: typeof recap?.week === 'string',
+    inMemoriam: payload.inMemoriam === true,
+    subject: payload.subject === 'person' || payload.subject === 'pet' ? payload.subject : null,
+    startDate: typeof payload.startDate === 'string' ? payload.startDate : null,
+    title: curation?.title ?? (typeof payload.title === 'string' ? payload.title : null),
+  });
+
+  const storedScore =
+    typeof payload.importanceScore === 'number' && Number.isFinite(payload.importanceScore)
+      ? Math.max(0, Math.min(100, Math.round(payload.importanceScore)))
+      : undefined;
+  const importanceScore =
+    storedScore !== undefined ? Math.max(storedScore, computedImportance.score) : computedImportance.score;
+  const importanceTier =
+    importanceScore >= 78 ? 'hero' : importanceScore >= 58 ? 'feature' : importanceScore >= 36 ? 'standard' : 'compact';
+  const storedTemplate =
+    typeof payload.templateId === 'string' &&
+    (STUDIO_MOVIE_STYLE_TEMPLATES as readonly string[]).includes(payload.templateId)
+      ? (payload.templateId as (typeof STUDIO_MOVIE_STYLE_TEMPLATES)[number])
+      : undefined;
+  const templateId = storedTemplate ?? computedImportance.templateId;
+  const studioMovieReady = orderedAssets.length >= 4 && importanceScore >= 54;
+
   const assetFields = slim
     ? {
         assets: [],
@@ -531,6 +620,12 @@ export const mapMemory = (
     isSaved: entity.isSaved,
     isHidden: Boolean(curation?.hiddenAt),
     title: curation?.title ?? null,
+    importanceScore,
+    importanceTier,
+    templateId,
+    favoriteCount,
+    ...(places.length > 0 && { places }),
+    studioMovieReady,
     ...(entity.occasion &&
       typeof subjectId === 'string' && { occasion: { kind: entity.occasion, personId: subjectId } }),
     ...(typeof recap?.week === 'string' && {

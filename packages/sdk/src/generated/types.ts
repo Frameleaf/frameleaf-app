@@ -349,6 +349,7 @@ import type {
   IdenticalFilesTrigger,
   ImageEnrichmentFilter,
   ImageFormat,
+  ImportanceTier,
   ImportedFrom,
   Inference,
   InspectionStatus,
@@ -714,8 +715,10 @@ import type {
   StudioMediaFactsSource,
   StudioMovieMood,
   StudioMovieMusicKind,
+  StudioMovieMusicSource,
   StudioMovieSongKind,
   StudioMovieStep,
+  StudioMovieStyleTemplate,
   StudioMovieTemplate,
   StudioPreviewQuality,
   StudioPreviewStatus,
@@ -762,6 +765,7 @@ import type {
   TakeoutWarning,
   Target,
   Template,
+  TemplateId,
   TextOverlayPosition,
   TidyLane,
   TidyRewindDecision,
@@ -6092,6 +6096,8 @@ export type LibraryViewResponse = {
   favorites: boolean;
   /** How Browse and Work group photos into sections: none, day, month or year */
   groupBy: string;
+  /** Whether the library shows the Highlights & Memories strip above photos */
+  highlights?: boolean;
   /** Whether the Library also shows photos a partner shares */
   partnerPhotos: boolean;
   /** The buttons in the quick filters row, by id */
@@ -6120,6 +6126,8 @@ export type LockedPinResponse = {
 };
 
 export type MemoriesResponse = {
+  /** Whether Frameleaf highlights auto-drafted Made for you movies from major trips, holidays, and milestones */
+  autoMovies?: boolean;
   /** Memory duration in seconds */
   duration: number;
   /** Whether memories are enabled */
@@ -6456,6 +6464,8 @@ export type LibraryViewUpdate = {
   favorites?: boolean;
   /** How Browse and Work group photos into sections: none, day, month or year */
   groupBy?: string;
+  /** Whether the library shows the Highlights & Memories strip above photos */
+  highlights?: boolean;
   /** Whether the Library also shows photos a partner shares */
   partnerPhotos?: boolean;
   /** The buttons in the quick filters row, by id */
@@ -6485,6 +6495,8 @@ export type LockedPinUpdate = {
 };
 
 export type MemoriesUpdate = {
+  /** Whether Frameleaf highlights auto-drafted Made for you movies from major trips, holidays, and milestones */
+  autoMovies?: boolean;
   /** Memory duration in seconds */
   duration?: number;
   /** Whether memories are enabled */
@@ -17716,10 +17728,16 @@ export type MemoryResponseDto = {
   data: MemoryData;
   /** Deletion date */
   deletedAt?: string;
+  /** Number of favorite items in this memory */
+  favoriteCount?: number;
   /** Date when memory should be hidden */
   hideAt?: string;
   /** Memory ID */
   id: string;
+  /** Computed 0-100 importance score used to prioritize highlights and bento sizing */
+  importanceScore?: number;
+  /** Display tier derived from importanceScore: hero, feature, standard, or compact */
+  importanceTier?: ImportanceTier;
   /** Hidden by the owner; shown only in the hidden memories list */
   isHidden: boolean;
   /** Is memory saved */
@@ -17730,6 +17748,8 @@ export type MemoryResponseDto = {
   occasion?: MemoryOccasionDto;
   /** Owner user ID */
   ownerId: string;
+  /** Distinct cities represented in this memory, most frequent first */
+  places?: string[];
   /** Set when this memory is a weekly recap */
   recap?: MemoryRecapDto;
   /** Date when memory was seen */
@@ -17740,6 +17760,10 @@ export type MemoryResponseDto = {
   slimAssets?: MemorySlimAssetDto[];
   /** The shared space this memory's items come from; absent for the owner's own memories */
   sourceSpace?: MemorySourceSpaceDto;
+  /** Whether this memory is highlighted as a Made for you Studio movie candidate */
+  studioMovieReady?: boolean;
+  /** Recommended Studio movie style template for this memory */
+  templateId?: TemplateId;
   /** The owner's own title, when they set one */
   title: string | null;
   type: MemoryType;
@@ -17757,13 +17781,19 @@ export type EventStoryDto = {
   dayCount: number;
   /** Last local day of the event, 'yyyy-MM-dd' */
   endDate: string;
+  /** Holiday identifier when the story captures a seasonal holiday */
+  holidayKind?: string;
   /** Discriminator for an event story */
   kind: Kind4;
   /** The landmark the event was a visit to, when most of it was taken at one */
   landmark?: LandmarkSummaryDto;
   place?: MemoryStoryPlaceDto;
+  /** Distinct cities or regions visited during the event */
+  places?: string[];
   /** First local day of the event, 'yyyy-MM-dd' */
   startDate: string;
+  /** Story grouping category such as trip, holiday, or backfill */
+  storyCategory?: string;
   /** Landmark name or place label for the event, when it has one */
   title?: string;
   /** Year the event started */
@@ -26603,6 +26633,8 @@ export type StudioMovieCreateDto = {
   songAssetId?: string;
   /** What the movie is made from, as the person sees it (the album or memory name) */
   sourceName?: string;
+  /** Optional visual and musical template controlling title typography, pacing, transitions, and soundtrack style */
+  styleTemplate?: StudioMovieStyleTemplate;
   /** With `personId`. The number of photos sets the length, so `lengthSeconds` is not used, and `music` may be left out for a movie without music */
   template?: StudioMovieTemplate;
   /** The title at the start; defaults to the source name */
@@ -26678,12 +26710,16 @@ export type StudioMovieResultDto = {
   /** The song name, or empty for music made for the movie */
   musicName: string;
   musicSeconds: number;
+  /** How the movie soundtrack was produced */
+  musicSource?: StudioMovieMusicSource;
   /** The Studio project the movie is saved in */
   projectId: string;
   /** The project revision this version is */
   revision: number;
   shots: StudioMovieShot[];
   sourceName: string;
+  /** Editorial movie template used when creating the movie */
+  styleTemplate?: StudioMovieStyleTemplate;
   title: string;
   version: number;
 };

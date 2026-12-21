@@ -46,8 +46,11 @@
   import LibraryWorkInspector from '$lib/components/frameleaf/LibraryWorkInspector.svelte';
   import ResultsToolbar from '$lib/components/frameleaf/ResultsToolbar.svelte';
   import QuickFilters from '$lib/components/frameleaf/QuickFilters.svelte';
+  import LibraryHighlightsRail from '$lib/components/frameleaf/LibraryHighlightsRail.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
+  import type { StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import { memoryManager, type LoadedMemory } from '$lib/managers/memory-manager.svelte';
   import SelectionBar from '$lib/components/frameleaf/SelectionBar.svelte';
   import ShortcutsHelp from '$lib/components/frameleaf/ShortcutsHelp.svelte';
   import ShowMore from '$lib/components/frameleaf/ShowMore.svelte';
@@ -1450,6 +1453,18 @@
     movieOpen = true;
   };
 
+  const makeHighlightMovie = (memory: LoadedMemory, title: string, templateId: StudioTemplateId) => {
+    movieSource = {
+      kind: 'memory',
+      memoryId: memory.id,
+      name: title,
+      itemCount: memory.slimAssets.length,
+      previewIds: memory.slimAssets.slice(0, 3).map(({ id }) => id),
+      styleTemplate: templateId,
+    };
+    movieOpen = true;
+  };
+
   const leadingActions = $derived<SelectionBarLeadingAction[]>([
     {
       id: 'compare',
@@ -1580,6 +1595,30 @@
       resultCount === 0 &&
       (!libraryRoot || view.partnerPhotos),
   );
+
+  const showHighlightsRail = $derived(
+    libraryRoot &&
+      !publicView &&
+      !bare &&
+      !comparing &&
+      !selectionMode &&
+      view.highlights &&
+      gridLayout !== 'work' &&
+      appliedFilterCount === 0 &&
+      !session.query.text.trim(),
+  );
+
+  $effect(() => {
+    if (
+      showHighlightsRail &&
+      authManager.authenticated &&
+      !authManager.isSharedLink &&
+      memoryManager.memories.length === 0 &&
+      !memoryManager.loading
+    ) {
+      void memoryManager.refresh().catch(() => {});
+    }
+  });
   /** Selected items this view does not show (chosen elsewhere with the same session), App.jsx's "outside". */
   const selectedOutside = $derived(snapshot ? 0 : session.selection.filter((id) => !findAsset(id)).length);
 
@@ -2271,6 +2310,9 @@
                   {@render toolbar?.()}
                 </ResultsToolbar>
               </div>
+              {#if showHighlightsRail}
+                <LibraryHighlightsRail memories={memoryManager.memories} onMakeMovie={makeHighlightMovie} />
+              {/if}
             {/if}
           {/snippet}
         </LibraryTimeline>

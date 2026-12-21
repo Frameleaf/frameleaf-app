@@ -43,12 +43,12 @@ export class LibraryViewStore {
   }
 
   /**
-   * "Reset view": every option of the menu back to its default. The quick filters row is not in the
-   * menu (Your preferences and the row itself change it), so it stays as it was chosen.
+   * "Reset view": every option of the menu back to its default, including Quick filters bar and
+   * Highlights & Memories. Custom quick filter button choices stay as configured.
    */
   reset() {
-    const { quickFilters, quickFilterButtons } = this.value;
-    this.set({ ...DEFAULT_LIBRARY_VIEW, quickFilters, quickFilterButtons });
+    const { quickFilterButtons } = this.value;
+    this.set({ ...DEFAULT_LIBRARY_VIEW, quickFilterButtons });
   }
 
   /** Save what is waiting now. */

@@ -42,6 +42,7 @@ import {
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isNotLocked, isOnTimelineWhateverLock, isTimelineVisible, revealedLockScope } from 'src/utils/locked.js';
+import { HIGH_IMPORTANCE_RETENTION_THRESHOLD } from 'src/utils/memory-importance.js';
 
 /** Owner-level curation and "show less" exclusions applied to memory queries. */
 export type MemoryCurationFilter = {
@@ -252,6 +253,16 @@ export class MemoryRepository implements IBulkAsset {
       .deleteFrom('memory')
       .where('createdAt', '<', DateTime.now().minus({ days: 30 }).toJSDate())
       .where('isSaved', '=', false)
+      .where((eb) =>
+        eb.or([
+          eb('type', '!=', MemoryType.EventStory),
+          eb(
+            sql<number>`COALESCE(("memory"."data"->>'importanceScore')::int, 0)`,
+            '<',
+            HIGH_IMPORTANCE_RETENTION_THRESHOLD,
+          ),
+        ]),
+      )
       .execute();
   }
 
@@ -868,6 +879,16 @@ export class MemoryRepository implements IBulkAsset {
       .where('memory_export.format', '=', MemoryExportFormat.Highlight)
       .where('memory.createdAt', '<', DateTime.now().minus({ days: 30 }).toJSDate())
       .where('memory.isSaved', '=', false)
+      .where((eb) =>
+        eb.or([
+          eb('memory.type', '!=', MemoryType.EventStory),
+          eb(
+            sql<number>`COALESCE(("memory"."data"->>'importanceScore')::int, 0)`,
+            '<',
+            HIGH_IMPORTANCE_RETENTION_THRESHOLD,
+          ),
+        ]),
+      )
       .execute();
   }
 

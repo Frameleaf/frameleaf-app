@@ -12,11 +12,13 @@
    * metadata search "Recent captures". There is no local sample array and no rating-based fallback
    * for Best Photos.
    */
+  import { goto } from '$app/navigation';
   import AlbumCover from '$lib/components/album-page/AlbumCover.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
+  import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import WildlifeChips from '$lib/components/frameleaf/wildlife/WildlifeChips.svelte';
   import type {
@@ -25,26 +27,40 @@
     ExplorePersonCard,
     ExploreShortcutCounts,
   } from '$lib/frameleaf/explore';
-  import { buildExploreShortcuts, captureDayLabel, EXPLORE_PLACE_LIMIT, isVideoAsset } from '$lib/frameleaf/explore';
+  import {
+    buildExploreRecentDays,
+    buildExploreShortcuts,
+    buildExploreTogether,
+    EXPLORE_COLORS,
+    EXPLORE_PLACE_LIMIT,
+    EXPLORE_VISUAL_THEMES,
+  } from '$lib/frameleaf/explore';
   import {
     createLandmarkAlbum,
     dismissLandmarkAlbum,
     type LandmarkAlbumSuggestion,
   } from '$lib/frameleaf/landmark-albums';
   import { landmarkKind, type LandmarkCard } from '$lib/frameleaf/landmarks';
+  import { studioTemplateById, type StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import { formatLocalDateRange } from '$lib/frameleaf/memory-stories';
+  import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { AssetMediaSize, type AlbumResponseDto, type AssetResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiCameraOutline,
     mdiChevronRight,
     mdiClockOutline,
+    mdiCreation,
+    mdiDiamondStone,
     mdiHistory,
     mdiImageMultipleOutline,
     mdiImageSearchOutline,
     mdiMovieOpenOutline,
+    mdiMovieOpenPlayOutline,
+    mdiShuffleVariant,
     mdiStarOutline,
   } from '@mdi/js';
   import { locale, t } from 'svelte-i18n';
@@ -55,14 +71,21 @@
   export interface ExploreMemoryCard {
     id: string;
     title: string;
+    subtitle?: string;
     href: string;
     alt: string;
     src: string;
     count: number;
+    coverIds?: string[];
+    isTrip?: boolean;
+    isMadeForYou?: boolean;
+    templateId?: StudioTemplateId;
+    places?: string[];
   }
 
   interface Props {
     people: ExplorePersonCard[];
+    pets?: ExploreCoverCard[];
     /** FL-1335: People and Places arrive after the page opens; their rows are held meanwhile. */
     pending?: boolean;
     places: ExploreCoverCard[];
@@ -73,6 +96,7 @@
     things: ExploreCoverCard[];
     /** FL-1284: the capture kinds the library has (slow motion, panoramas, bursts …). */
     mediaKinds?: ExploreCoverCard[];
+    cameras?: ExploreCoverCard[];
     /** Newest captures first (not uploads). */
     recents: AssetResponseDto[];
     memories: ExploreMemoryCard[];
@@ -92,12 +116,14 @@
 
   let {
     people,
+    pets = [],
     pending = false,
     places,
     landmarks = [],
     albumSuggestion = null,
     things,
     mediaKinds = [],
+    cameras = [],
     recents,
     memories,
     albums,
@@ -112,6 +138,41 @@
   }: Props = $props();
 
   const shortcuts = $derived(buildExploreShortcuts(shortcutCounts));
+  const togetherPairs = $derived(buildExploreTogether(people, 4));
+  const tripMemories = $derived(memories.filter((memory) => memory.isTrip).slice(0, 4));
+  const madeForYouCount = $derived(memories.filter((memory) => memory.isMadeForYou).length);
+  const recentDays = $derived(buildExploreRecentDays(recents, 6));
+
+  let movieOpen = $state(false);
+  let movieSource = $state<MakeMovieSource | null>(null);
+  const openTripMovie = (trip: ExploreMemoryCard) => {
+    movieSource = {
+      kind: 'memory',
+      memoryId: trip.id,
+      name: trip.title,
+      itemCount: trip.count,
+      previewIds: trip.coverIds?.slice(0, 3),
+      styleTemplate: trip.templateId,
+    };
+    movieOpen = true;
+  };
+
+  const surpriseMe = () => {
+    if (memories.length > 0) {
+      const pick = memories[Math.floor(Math.random() * memories.length)];
+      void goto(pick.href);
+      return;
+    }
+    if (recents.length > 0) {
+      const pick = recents[Math.floor(Math.random() * recents.length)];
+      onViewAsset(pick.id);
+      return;
+    }
+    if (places.length > 0) {
+      const pick = places[Math.floor(Math.random() * places.length)];
+      void goto(pick.href);
+    }
+  };
 
   // FL-357: the suggestion is answered once. "Not now" puts it away; "Create album" gathers the visit.
   let suggestionState = $state<'open' | 'creating' | 'created' | 'dismissed'>('open');
@@ -156,7 +217,6 @@
 
   const countLabel = (count: number) => $t('frameleaf_explore_item_count', { values: { count } });
   const thumbnail = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
-  const nameOf = (asset: AssetResponseDto) => asset.originalFileName;
 </script>
 
 {#snippet heading(id: string, title: string, href?: string)}
@@ -188,8 +248,16 @@
 
 <div class="explore-library">
   <header class="el-header">
-    <h1>{$t('explore')}</h1>
-    <p>{$t('frameleaf_explore_intro')}</p>
+    <div>
+      <h1>{$t('explore')}</h1>
+      <p>{$t('frameleaf_explore_intro')}</p>
+    </div>
+    {#if hasAnything && (memories.length > 0 || recents.length > 0 || places.length > 0)}
+      <button type="button" class="el-surprise" onclick={surpriseMe}>
+        <Icon icon={mdiShuffleVariant} size="16" aria-hidden="true" />
+        {$t('frameleaf_explore_surprise_me')}
+      </button>
+    {/if}
   </header>
 
   {#if !hasAnything}
@@ -225,6 +293,39 @@
             {/each}
           {/if}
         </div>
+        {#if !pending && togetherPairs.length > 0}
+          <div class="el-together" aria-label={$t('frameleaf_explore_together')}>
+            <span class="el-together-label">{$t('frameleaf_explore_together')}</span>
+            <div class="el-together-pills">
+              {#each togetherPairs as pair (pair.id)}
+                <a class="el-together-pill" href={pair.href}>
+                  <span class="el-together-avatars" aria-hidden="true">
+                    <PersonAvatar person={pair.people[0].person} size={22} />
+                    <PersonAvatar person={pair.people[1].person} size={22} />
+                  </span>
+                  <span>{pair.label}</span>
+                </a>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </section>
+    {/if}
+
+    {#if !pending && pets.length > 0}
+      <section class="el-section el-rise" style="--i: 0" aria-labelledby="explore-pets-heading">
+        {@render heading('explore-pets-heading', $t('frameleaf_pets_title'), Route.pets())}
+        <div class="el-people">
+          {#each pets as pet (pet.id)}
+            <a href={pet.href} class="el-person">
+              <span class="el-pet-avatar fl-squircle">
+                {@render cover(pet.coverAssetId)}
+              </span>
+              <strong>{pet.label}</strong>
+              <small>{countLabel(pet.count)}</small>
+            </a>
+          {/each}
+        </div>
       </section>
     {/if}
 
@@ -255,22 +356,97 @@
             <span class="el-cover-arrow"><Icon icon={mdiChevronRight} aria-hidden="true" /></span>
           </a>
         {/if}
-        <div class="el-shortcuts">
-          {#each shortcuts as shortcut (shortcut.id)}
-            <a class="el-shortcut" href={shortcut.href}>
-              <span class="el-shortcut-icon"><Icon icon={shortcut.icon} size="20" aria-hidden="true" /></span>
+        <div class="el-hub-side">
+          <div class="el-hub-cards">
+            <a class="el-hub-card" href={Route.search({ rating: 4 })}>
+              <span class="el-hub-icon is-gems"><Icon icon={mdiDiamondStone} size="18" aria-hidden="true" /></span>
               <span>
-                <strong>{$t(shortcut.labelKey)}</strong>
-                {#if shortcut.count !== null}
-                  <small>{countLabel(shortcut.count)}</small>
-                {/if}
+                <strong>{$t('frameleaf_explore_hidden_gems')}</strong>
+                <small>{$t('frameleaf_explore_hidden_gems_note')}</small>
               </span>
               <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
             </a>
-          {/each}
+            <a class="el-hub-card" href={Route.memories()}>
+              <span class="el-hub-icon is-studio"><Icon icon={mdiCreation} size="18" aria-hidden="true" /></span>
+              <span>
+                <strong>{$t('frameleaf_explore_studio_creations')}</strong>
+                <small>
+                  {madeForYouCount > 0
+                    ? $t('frameleaf_library_highlights_story_count', { values: { count: madeForYouCount } })
+                    : $t('frameleaf_explore_studio_creations_note')}
+                </small>
+              </span>
+              <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
+            </a>
+          </div>
+          <div class="el-shortcuts">
+            {#each shortcuts as shortcut (shortcut.id)}
+              <a class="el-shortcut" href={shortcut.href}>
+                <span class="el-shortcut-icon"><Icon icon={shortcut.icon} size="20" aria-hidden="true" /></span>
+                <span>
+                  <strong>{$t(shortcut.labelKey)}</strong>
+                  {#if shortcut.count !== null}
+                    <small>{countLabel(shortcut.count)}</small>
+                  {/if}
+                </span>
+                <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
+              </a>
+            {/each}
+          </div>
         </div>
       </div>
     </section>
+
+    {#if tripMemories.length > 0}
+      <section class="el-section el-rise" style="--i: 1" aria-labelledby="explore-trips-heading">
+        {@render heading('explore-trips-heading', $t('frameleaf_explore_trips_heading'), Route.memories())}
+        <div class="el-trips">
+          {#each tripMemories as trip (trip.id)}
+            {@const covers = trip.coverIds && trip.coverIds.length >= 3 ? trip.coverIds : null}
+            <article class="el-trip">
+              <a href={trip.href} class="el-trip-link">
+                {#if covers}
+                  <span class="el-trip-triptych" aria-hidden="true">
+                    <img
+                      src={getAssetMediaUrl({ id: covers[0], size: AssetMediaSize.Preview })}
+                      alt=""
+                      loading="lazy"
+                    />
+                    <span class="el-trip-triptych-side">
+                      <img src={thumbnail(covers[1])} alt="" loading="lazy" />
+                      <img src={thumbnail(covers[2])} alt="" loading="lazy" />
+                    </span>
+                  </span>
+                {:else}
+                  <img class="el-trip-single" src={trip.src} alt={trip.alt} loading="lazy" />
+                {/if}
+                <span class="el-cover-shade"></span>
+                <span class="el-trip-copy">
+                  <strong>{trip.title}</strong>
+                  <small>
+                    {countLabel(trip.count)}
+                    {#if trip.places && trip.places.length > 1}
+                      · {trip.places.slice(0, 2).join(' → ')}
+                    {/if}
+                  </small>
+                </span>
+              </a>
+              <button
+                type="button"
+                class="el-trip-movie"
+                aria-label={$t('frameleaf_library_highlights_make_movie_for', {
+                  values: { title: trip.title, template: $t(studioTemplateById(trip.templateId).labelKey) },
+                })}
+                onclick={() => openTripMovie(trip)}
+              >
+                <Icon icon={mdiMovieOpenPlayOutline} size="15" aria-hidden="true" />
+                {$t('frameleaf_movie_make')}
+              </button>
+            </article>
+          {/each}
+        </div>
+      </section>
+    {/if}
 
     {#if failed.places}
       {@render failure('places', $t('places'), 2)}
@@ -462,28 +638,83 @@
       </section>
     {/if}
 
+    <!-- Zero-tag semantic Visual Themes & Palette Colors -->
+    <section class="el-section el-rise" style="--i: 4" aria-labelledby="explore-themes-heading">
+      {@render heading('explore-themes-heading', $t('frameleaf_explore_visual_themes'))}
+      <div class="el-themes">
+        {#each EXPLORE_VISUAL_THEMES as theme (theme.id)}
+          <a href={theme.href} class="el-theme-card" style:--theme-accent={theme.accent}>
+            <span class="el-theme-icon"><Icon icon={theme.icon} size="20" aria-hidden="true" /></span>
+            <strong>{$t(theme.labelKey)}</strong>
+          </a>
+        {/each}
+      </div>
+    </section>
+
+    <section class="el-section el-rise" style="--i: 4" aria-labelledby="explore-colors-heading">
+      {@render heading('explore-colors-heading', $t('frameleaf_explore_colors_moods'))}
+      <div class="el-colors">
+        {#each EXPLORE_COLORS as mood (mood.id)}
+          <a href={mood.href} class="el-color-card">
+            <span class="el-color-swatch" style:background={mood.hex} aria-hidden="true"></span>
+            <strong>{$t(mood.labelKey)}</strong>
+          </a>
+        {/each}
+      </div>
+    </section>
+
+    {#if !failed.places && cameras.length > 0}
+      <section class="el-section el-rise" style="--i: 5" aria-labelledby="explore-cameras-heading">
+        {@render heading('explore-cameras-heading', $t('frameleaf_explore_shot_with'))}
+        <div class="el-things">
+          {#each cameras as camera (camera.id)}
+            <a href={camera.href}>
+              {#if camera.coverAssetId}
+                {@render cover(camera.coverAssetId)}
+              {:else}
+                <span class="el-cover-empty"><Icon icon={mdiCameraOutline} size="22" aria-hidden="true" /></span>
+              {/if}
+              <span>
+                <strong>{camera.label}</strong>
+                <small>{countLabel(camera.count)}</small>
+              </span>
+              <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
+            </a>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     {#if failed.recents}
-      {@render failure('recents', $t('frameleaf_explore_recent_captures'), 6)}
-    {:else if recents.length > 0}
+      {@render failure('recents', $t('frameleaf_explore_recent_days'), 6)}
+    {:else if recentDays.length > 0}
       <section class="el-section el-rise" style="--i: 6" aria-labelledby="explore-recent-heading">
-        {@render heading('explore-recent-heading', $t('frameleaf_explore_recent_captures'))}
-        <div class="el-recent">
-          {#each recents as asset (asset.id)}
+        {@render heading('explore-recent-heading', $t('frameleaf_explore_recent_days'))}
+        <div class="el-recent-days">
+          {#each recentDays as day (day.day)}
+            {@const dayTitle = day.label || $t('frameleaf_explore_date_unknown')}
             <button
               type="button"
-              data-asset-id={asset.id}
-              onclick={() => onViewAsset(asset.id)}
-              aria-label={$t('frameleaf_explore_open_item', { values: { name: nameOf(asset) } })}
+              class="el-day-card"
+              data-asset-id={day.leadAsset.id}
+              onclick={() => onViewAsset(day.leadAsset.id)}
+              aria-label={$t('frameleaf_explore_open_item', { values: { name: dayTitle } })}
             >
-              <img src={thumbnail(asset.id)} alt="" loading="lazy" />
-              <span>{nameOf(asset)}</span>
-              {#if isVideoAsset(asset)}
-                <span class="el-media-label">
-                  <Icon icon={mdiMovieOpenOutline} size="14" aria-hidden="true" />
-                  {$t('video')}
-                </span>
-              {/if}
-              <small>{captureDayLabel(asset) ?? $t('frameleaf_explore_date_unknown')}</small>
+              <span class="el-day-thumb">
+                <img src={thumbnail(day.leadAsset.id)} alt="" loading="lazy" />
+                {#if day.hasVideo}
+                  <span class="el-day-video">
+                    <Icon icon={mdiMovieOpenOutline} size="13" aria-hidden="true" />
+                    {$t('video')}
+                  </span>
+                {/if}
+              </span>
+              <span class="el-day-copy">
+                <strong>{dayTitle}</strong>
+                <small>
+                  {day.city ? `${day.city} · ` : ''}{countLabel(day.count)}
+                </small>
+              </span>
             </button>
           {/each}
         </div>
@@ -504,6 +735,10 @@
     </div>
   {/if}
 </div>
+
+{#if movieSource}
+  <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+{/if}
 
 <style>
   /* explore-library.css, with apple-style.css's card radius, continuous corners and "#5 snapping carousels". */
@@ -940,51 +1175,6 @@
     display: block;
     margin-top: var(--fl-space-1);
   }
-  .el-recent {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--fl-space-4);
-  }
-  .el-recent button {
-    position: relative;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    text-align: start;
-  }
-  .el-recent img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 1.45;
-    object-fit: cover;
-    border-radius: var(--fl-radius);
-  }
-  .el-recent button > span:not(.el-media-label) {
-    display: block;
-    margin-top: var(--fl-space-2);
-    overflow: hidden;
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .el-recent small {
-    display: block;
-    margin-top: var(--fl-space-1);
-  }
-  .el-media-label {
-    position: absolute;
-    top: 7px;
-    right: 7px;
-    display: flex;
-    align-items: center;
-    gap: var(--fl-space-1);
-    padding: var(--fl-space-1) var(--fl-space-2);
-    border-radius: 3px;
-    background: rgb(0 0 0 / 65%);
-    color: white;
-    font-size: 10px;
-  }
   .el-more {
     display: flex;
     gap: var(--fl-space-3);
@@ -1125,9 +1315,6 @@
     .el-place {
       min-height: 160px;
     }
-    .el-recent {
-      grid-template-columns: 1fr 1fr;
-    }
     .el-things {
       grid-template-columns: 1fr 1fr;
       gap: var(--fl-space-2);
@@ -1160,5 +1347,328 @@
      the page area already adds 8px. */
   .explore-library {
     padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
+  }
+  .el-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .el-surprise {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border-radius: var(--fl-radius-pill);
+    border: 1px solid var(--fl-border);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+  }
+  .el-surprise:hover {
+    border-color: var(--fl-accent);
+  }
+  .el-together {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem;
+    margin-block-start: 0.875rem;
+  }
+  .el-together-label {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-weight: 500;
+  }
+  .el-together-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .el-together-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    min-height: 2.125rem;
+    padding: 0.25rem 0.75rem 0.25rem 0.375rem;
+    border-radius: var(--fl-radius-pill);
+    border: 1px solid var(--fl-border);
+    background: var(--fl-panel);
+    font-size: var(--fl-font-small);
+    font-weight: 500;
+  }
+  .el-together-pill:hover {
+    border-color: var(--fl-accent);
+  }
+  .el-together-avatars {
+    display: inline-flex;
+    align-items: center;
+  }
+  .el-together-avatars > :global(* + *) {
+    margin-inline-start: -6px;
+  }
+  .el-pet-avatar {
+    display: block;
+    width: 88px;
+    height: 88px;
+    overflow: hidden;
+    background: var(--fl-raised);
+  }
+  .el-pet-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .el-hub-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-3);
+    min-width: 0;
+  }
+  .el-hub-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--fl-space-3);
+  }
+  .el-hub-card {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0.875rem;
+    border-radius: var(--fl-radius-card);
+    border: 1px solid var(--fl-border);
+    background: var(--fl-panel);
+  }
+  .el-hub-card:hover {
+    border-color: var(--fl-accent);
+  }
+  .el-hub-card > span:nth-child(2) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    flex: 1;
+    min-width: 0;
+  }
+  .el-hub-card strong {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .el-hub-card small {
+    font-size: var(--fl-font-small);
+    color: var(--fl-muted);
+  }
+  .el-hub-icon {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.625rem;
+    flex-shrink: 0;
+    color: #fff;
+  }
+  .el-hub-icon.is-gems {
+    background: linear-gradient(135deg, #f59e0b, #ea580c);
+  }
+  .el-hub-icon.is-studio {
+    background: linear-gradient(135deg, #6366f1, #4f46e5);
+  }
+  .el-trips {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: var(--fl-space-4);
+  }
+  .el-trip {
+    position: relative;
+    height: 13rem;
+    border-radius: var(--fl-radius-card);
+    overflow: hidden;
+    background: var(--fl-raised);
+  }
+  .el-trip-link {
+    position: absolute;
+    inset: 0;
+    display: block;
+    color: var(--fl-viewer-text, #fff);
+  }
+  .el-trip-triptych {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: 2px;
+    background: var(--fl-bg, #0b0d12);
+  }
+  .el-trip-triptych-side {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    gap: 2px;
+    min-height: 0;
+  }
+  .el-trip-triptych img,
+  .el-trip-single {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .el-trip-copy {
+    position: absolute;
+    inset-inline: 1rem;
+    inset-block-end: 0.875rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding-inline-end: 6.5rem;
+  }
+  .el-trip-copy strong {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .el-trip-copy small {
+    font-size: var(--fl-font-small);
+    color: rgb(255 255 255 / 84%);
+  }
+  .el-trip-movie {
+    position: absolute;
+    inset-inline-end: 0.75rem;
+    inset-block-end: 0.75rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+    border-radius: var(--fl-radius-pill);
+    border: 1px solid rgb(255 255 255 / 22%);
+    background: rgb(0 0 0 / 56%);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    backdrop-filter: blur(6px);
+  }
+  .el-trip-movie:hover {
+    background: rgb(79 70 229 / 90%);
+  }
+  .el-themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: var(--fl-space-3);
+  }
+  .el-theme-card {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.75rem 0.875rem;
+    border-radius: var(--fl-radius-card);
+    border: 1px solid var(--fl-border);
+    background: color-mix(in srgb, var(--theme-accent) 9%, var(--fl-panel));
+  }
+  .el-theme-card:hover {
+    border-color: var(--theme-accent);
+  }
+  .el-theme-icon {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
+    color: var(--theme-accent);
+    flex-shrink: 0;
+  }
+  .el-theme-card strong {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .el-colors {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: var(--fl-space-3);
+  }
+  .el-color-card {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: var(--fl-radius-card);
+    border: 1px solid var(--fl-border);
+    background: var(--fl-panel);
+  }
+  .el-color-card:hover {
+    border-color: var(--fl-accent);
+  }
+  .el-color-swatch {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+  }
+  .el-color-card strong {
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .el-recent-days {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+    gap: var(--fl-space-3);
+  }
+  .el-day-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-panel);
+    text-align: start;
+  }
+  .el-day-thumb {
+    position: relative;
+    display: block;
+    aspect-ratio: 4 / 3;
+    background: var(--fl-raised);
+  }
+  .el-day-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .el-day-video {
+    position: absolute;
+    inset-block-end: 0.5rem;
+    inset-inline-start: 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.4375rem;
+    border-radius: var(--fl-radius-pill);
+    background: rgb(0 0 0 / 68%);
+    color: #fff;
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .el-day-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.625rem 0.75rem;
+  }
+  .el-day-copy strong {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .el-day-copy small {
+    font-size: var(--fl-font-small);
+    color: var(--fl-muted);
+  }
+  @media (max-width: 700px) {
+    .el-hub-cards {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

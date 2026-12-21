@@ -117,11 +117,23 @@ describe('MakeMovieSheet', () => {
     });
   });
 
-  it('offers only a song when no computer can make music', async () => {
+  it('keeps generated music available using the built-in soundtrack when no AI music worker is connected', async () => {
     sdkMock.getMlCapabilities.mockResolvedValue({ workloads: [], studio: { generationWorker: false } } as never);
     render(MakeMovieSheet, { open: true, source: album });
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Made for this movie/ })).toBeDisabled());
-    expect(screen.getByRole('radio', { name: /A song from my library/ })).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(screen.getByText(/built-in instrumental soundtrack/i)).toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: /Made for this movie/ })).not.toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Made for this movie/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('lets the user choose one of the 8 Studio style templates and sends styleTemplate', async () => {
+    render(MakeMovieSheet, { open: true, source: album });
+    const cozy = await screen.findByRole('button', { name: /Cozy Holiday/i });
+    await fireEvent.click(cozy);
+    await fireEvent.click(screen.getByRole('button', { name: 'Make movie' }));
+    expect(sdkMock.createStudioMovie.mock.calls[0][0].studioMovieCreateDto).toMatchObject({
+      styleTemplate: 'cozy-holiday',
+      mood: 'warm',
+    });
   });
 
   it('shows the movie, makes another version of it and opens it in Studio', async () => {

@@ -11,7 +11,10 @@ import type { TimelineGrouping, TimelineManagerOptions } from '$lib/managers/tim
 
 export const LIBRARY_GROUPS = ['none', 'day', 'month', 'year'] as const;
 export type LibraryGroupBy = (typeof LIBRARY_GROUPS)[number];
-export type LibraryViewOptions = Omit<LibraryViewResponse, 'groupBy'> & { groupBy: LibraryGroupBy };
+export type LibraryViewOptions = Omit<LibraryViewResponse, 'groupBy' | 'highlights'> & {
+  groupBy: LibraryGroupBy;
+  highlights: boolean;
+};
 /** The layouts that keep their own captions; the List view follows the layout it belongs to. */
 export type LibraryCaptionLayout = 'timeline' | 'browse' | 'work';
 
@@ -52,12 +55,14 @@ export const DEFAULT_LIBRARY_VIEW: LibraryViewOptions = Object.freeze({
   workNames: false,
   quickFilters: true,
   quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
+  highlights: true,
 });
 
 /** The stored choices over the defaults; an unknown grouping (a newer client's) reads as none. */
 export const libraryViewFrom = (stored?: Partial<LibraryViewResponse>): LibraryViewOptions => ({
   ...DEFAULT_LIBRARY_VIEW,
   ...stored,
+  highlights: stored?.highlights ?? DEFAULT_LIBRARY_VIEW.highlights,
   groupBy: (LIBRARY_GROUPS as readonly string[]).includes(stored?.groupBy ?? '')
     ? (stored!.groupBy as LibraryGroupBy)
     : DEFAULT_LIBRARY_VIEW.groupBy,
