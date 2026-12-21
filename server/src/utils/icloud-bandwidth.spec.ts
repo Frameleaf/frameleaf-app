@@ -1,4 +1,9 @@
-import { ICloudBandwidthLimiter, TokenBucket, parseBandwidthLimitBytesPerSec } from 'src/utils/icloud-bandwidth.js';
+import {
+  ICloudBandwidthLimiter,
+  TokenBucket,
+  parseBandwidthLimitBytesPerSec,
+  resolveGlobalBandwidthLimitBytesPerSec,
+} from 'src/utils/icloud-bandwidth.js';
 
 describe('icloud-bandwidth', () => {
   afterEach(() => {
@@ -55,5 +60,23 @@ describe('icloud-bandwidth', () => {
     await vi.advanceTimersByTimeAsync(1);
     await wait;
     expect(done).toBe(true);
+  });
+
+  it('resolves FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS and picks the stricter cap when both env vars are set', () => {
+    expect(resolveGlobalBandwidthLimitBytesPerSec({})).toBeUndefined();
+    expect(resolveGlobalBandwidthLimitBytesPerSec({ FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS: '80' })).toBe(10_000_000);
+    expect(resolveGlobalBandwidthLimitBytesPerSec({ FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS: '0' })).toBeUndefined();
+    expect(
+      resolveGlobalBandwidthLimitBytesPerSec({
+        FRAMELEAF_ICLOUD_MAX_BYTES_PER_SEC: '5000000',
+        FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS: '80',
+      }),
+    ).toBe(5_000_000);
+    expect(
+      resolveGlobalBandwidthLimitBytesPerSec({
+        FRAMELEAF_ICLOUD_MAX_BYTES_PER_SEC: '20000000',
+        FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS: '80',
+      }),
+    ).toBe(10_000_000);
   });
 });

@@ -136270,6 +136270,10 @@
                 "maximum": 9007199254740991,
                 "minimum": 1048576,
                 "type": "integer"
+              },
+              "syncOrder": {
+                "$ref": "#/components/schemas/ICloudSyncOrder",
+                "description": "Order in which queued iCloud items are downloaded; omitted defaults to oldest-first"
               }
             },
             "type": "object"
@@ -136356,6 +136360,10 @@
                 "maximum": 9007199254740991,
                 "minimum": 1048576,
                 "type": "integer"
+              },
+              "syncOrder": {
+                "$ref": "#/components/schemas/ICloudSyncOrder",
+                "description": "Order in which queued iCloud items are downloaded; omitted defaults to oldest-first"
               }
             },
             "required": [
@@ -136516,6 +136524,10 @@
                 "maximum": 9007199254740991,
                 "minimum": 1048576,
                 "type": "integer"
+              },
+              "syncOrder": {
+                "$ref": "#/components/schemas/ICloudSyncOrder",
+                "description": "Order in which queued iCloud items are downloaded; omitted defaults to oldest-first"
               }
             },
             "type": "object"
@@ -138062,6 +138074,13 @@
           "running"
         ],
         "type": "object"
+      },
+      "ICloudSyncOrder": {
+        "enum": [
+          "oldest-first",
+          "newest-first"
+        ],
+        "type": "string"
       },
       "ICloudSyncRunDto": {
         "properties": {

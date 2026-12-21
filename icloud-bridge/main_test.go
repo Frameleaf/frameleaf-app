@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1286,6 +1288,7 @@ func TestRateLimitSanitizedRetryAfterAndStatsEndpoint(t *testing.T) {
 		t.Fatalf("expected 0 for garbage header, got %d", got)
 	}
 	// CloudKit JSON retryAfter field on THROTTLED is forwarded.
+	b.urlCache = newDownloadURLCache(urlCacheMaxEntries)
 	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
 		return response(`{"records":[{"recordName":"master-1","serverErrorCode":"THROTTLED","retryAfter":120}]}`), nil
 	})}
@@ -1925,5 +1928,102 @@ func TestEditedLivePhotoMotionDownload(t *testing.T) {
 	}
 	if !bytes.Equal(w.Body.Bytes(), payload) {
 		t.Fatalf("payload=%q, want %q", w.Body.String(), string(payload))
+	}
+}
+
+func TestDownloadURLCacheHitsAndRefreshOn403(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	now := time.Date(2026, 12, 21, 16, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	payload := "0123456789ABCDEF"
+	var lookups atomic.Int64
+	var urlVersion atomic.Int64
+	urlVersion.Store(1)
+	var expiredV1 atomic.Bool
+
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/records/lookup"):
+			lookups.Add(1)
+			v := urlVersion.Load()
+			u := fmt.Sprintf("https://cvws.icloud-content.com/video-v%d.mov", v)
+			return response(`{"records":[{"recordName":"asset-big","recordType":"CPLAsset","fields":{"resOriginalRes":{"value":{"size":` + strconv.Itoa(len(payload)) + `,"fileChecksum":"big-video-checksum","downloadURL":"` + u + `"}}}}]}`), nil
+		case r.URL.Host == "cvws.icloud-content.com":
+			if strings.Contains(r.URL.Path, "video-v1") && expiredV1.Load() {
+				resp := response("expired")
+				resp.StatusCode = http.StatusForbidden
+				return resp, nil
+			}
+			return rangedResponse(payload, r), nil
+		default:
+			t.Errorf("unexpected request: %s", r.URL.String())
+			return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})}
+
+	downloadSeg := func(rng string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{
+			"session":     testSession(t),
+			"library":     map[string]any{"area": "private", "zoneID": map[string]string{"zoneName": "PrimarySync"}},
+			"recordId":    "asset-big",
+			"resourceKey": "resOriginalRes",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/v1/download", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		req.Header.Set("Range", rng)
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, req)
+		return w
+	}
+
+	// Segment 1: cache miss -> 1 CloudKit lookup.
+	w1 := downloadSeg("bytes=0-3")
+	if w1.Code != http.StatusPartialContent || w1.Body.String() != "0123" {
+		t.Fatalf("seg1 status=%d body=%q", w1.Code, w1.Body.String())
+	}
+	// Segments 2 and 3: cache hits -> still only 1 CloudKit lookup total.
+	w2 := downloadSeg("bytes=4-7")
+	w3 := downloadSeg("bytes=8-11")
+	if w2.Code != http.StatusPartialContent || w2.Body.String() != "4567" || w3.Code != http.StatusPartialContent || w3.Body.String() != "89AB" {
+		t.Fatalf("seg2=%d(%q) seg3=%d(%q)", w2.Code, w2.Body.String(), w3.Code, w3.Body.String())
+	}
+	if lookups.Load() != 1 {
+		t.Fatalf("expected 1 CloudKit lookup across 3 segments, got %d", lookups.Load())
+	}
+
+	// Expire v1 CDN URL and rotate to v2; segment 4 should hit cache, see 403, evict, re-lookup, and succeed.
+	expiredV1.Store(true)
+	urlVersion.Store(2)
+	w4 := downloadSeg("bytes=12-15")
+	if w4.Code != http.StatusPartialContent || w4.Body.String() != "CDEF" {
+		t.Fatalf("seg4 after refresh status=%d body=%q", w4.Code, w4.Body.String())
+	}
+	if lookups.Load() != 2 {
+		t.Fatalf("expected 2 lookups after 403 refresh, got %d", lookups.Load())
+	}
+
+	// Advance clock past TTL -> next request misses cache and triggers a fresh lookup.
+	now = now.Add(urlCacheTTL + time.Second)
+	w5 := downloadSeg("bytes=0-3")
+	if w5.Code != http.StatusPartialContent || w5.Body.String() != "0123" {
+		t.Fatalf("seg5 after TTL status=%d body=%q", w5.Code, w5.Body.String())
+	}
+	if lookups.Load() != 3 {
+		t.Fatalf("expected 3 lookups after TTL expiry, got %d", lookups.Load())
+	}
+
+	// Verify /v1/stats reports cache hits, misses, refreshes, and uptimeSeconds.
+	statsReq := httptest.NewRequest(http.MethodGet, "/v1/stats", nil)
+	statsReq.Header.Set("Authorization", "Bearer "+testToken)
+	statsW := httptest.NewRecorder()
+	b.ServeHTTP(statsW, statsReq)
+	var statsResp struct {
+		Stats map[string]int64 `json:"stats"`
+	}
+	if err := json.Unmarshal(statsW.Body.Bytes(), &statsResp); err != nil {
+		t.Fatal(err)
+	}
+	if statsResp.Stats["urlCacheHits"] != 3 || statsResp.Stats["urlCacheMisses"] != 2 || statsResp.Stats["urlRefreshes"] != 1 {
+		t.Fatalf("unexpected stats: %+v", statsResp.Stats)
 	}
 }
