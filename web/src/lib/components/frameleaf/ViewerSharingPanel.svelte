@@ -479,7 +479,7 @@
 
   .note :global(svg) {
     flex: none;
-    margin-top: 2px;
+    margin-top: calc(var(--fl-space-1) / 2);
   }
 
   .places {
@@ -587,7 +587,7 @@
 
   .new {
     margin-inline-start: var(--fl-space-2);
-    padding: 1px 7px;
+    padding: 1px 7px; /* fl-tokens-allow: the small "New" pill hugs its label */
     border-radius: var(--fl-radius-pill);
     background: var(--fl-accent);
     color: var(--fl-accent-text);

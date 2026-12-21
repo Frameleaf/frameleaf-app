@@ -379,7 +379,7 @@
     z-index: 4;
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: calc(var(--fl-space-1) / 2);
     padding: var(--fl-space-1);
     border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-pill);
