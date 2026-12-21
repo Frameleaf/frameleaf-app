@@ -288,6 +288,14 @@ describe('SlideshowBar (FL-36)', () => {
     end.blur();
     await fireEvent.keyDown(document.body, { key: ' ' });
     expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PauseSlideshow);
+
+    // A focused button outside the bar (the viewer opens with focus on Close) still plays and pauses.
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    await fireEvent.keyDown(outside, { key: ' ' });
+    expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow);
+    outside.remove();
   });
 
   it('plays and pauses with S, and follows play and pause set from the top bar', async () => {
