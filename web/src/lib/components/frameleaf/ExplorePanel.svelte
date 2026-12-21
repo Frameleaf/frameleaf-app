@@ -43,7 +43,7 @@
   import { landmarkKind, type LandmarkCard } from '$lib/frameleaf/landmarks';
   import { studioTemplateById, type StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import { formatLocalDateRange } from '$lib/frameleaf/memory-stories';
-  import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import { makeMovieSourceKey, type MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
@@ -737,7 +737,7 @@
 </div>
 
 {#if movieSource}
-  {#key movieSource.id}
+  {#key makeMovieSourceKey(movieSource)}
     <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
   {/key}
 {/if}

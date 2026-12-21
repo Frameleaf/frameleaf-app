@@ -47,6 +47,7 @@
   import { STUDIO_TEMPLATES, studioTemplateById, type StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import {
     isBarBeat,
+    makeMovieSourceKey,
     moodLabel,
     movieLengths,
     movieMoods,
@@ -105,9 +106,7 @@
   };
   onDestroy(stopPolling);
 
-  const sourceKey = $derived(
-    source.kind === 'selection' ? `selection:${source.assetIds.join(',')}` : `${source.kind}:${source.id}`,
-  );
+  const sourceKey = $derived(makeMovieSourceKey(source));
   let lastSourceKey: string | undefined;
 
   // Every opening starts from the choices, unless a movie for this same source is still being made.

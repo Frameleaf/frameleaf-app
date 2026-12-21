@@ -39,6 +39,20 @@ export type MakeMovieSource =
       styleTemplate?: StudioTemplateId;
     };
 
+export const makeMovieSourceKey = (source: MakeMovieSource): string => {
+  switch (source.kind) {
+    case 'album': {
+      return `album:${source.albumId}`;
+    }
+    case 'memory': {
+      return `memory:${source.memoryId}`;
+    }
+    case 'selection': {
+      return `selection:${source.assetIds.join(',')}`;
+    }
+  }
+};
+
 export const movieLengths = [
   { seconds: 30, label: 'frameleaf_movie_length_30' },
   { seconds: 60, label: 'frameleaf_movie_length_60' },

@@ -442,6 +442,7 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     label: 'frameleaf_access_relock_label',
     values: count('frameleaf_access_relock_minutes'),
   },
+  'memories.autoMovies': { label: 'frameleaf_memories_auto_movies' },
   'memories.duration': {
     label: 'frameleaf_prefs_tools_memories_duration',
     values: count('frameleaf_prefs_tools_seconds'),
@@ -549,6 +550,7 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     label: 'frameleaf_library_view_group_by',
     values: { none: 'none', day: 'day', month: 'month', year: 'year' },
   },
+  'libraryView.highlights': { label: 'frameleaf_library_view_highlights' },
   'libraryView.stacksTogether': { label: 'frameleaf_library_view_stacks_together' },
   'libraryView.partnerPhotos': { label: 'frameleaf_library_partner_photos' },
   'libraryView.archived': { label: 'frameleaf_library_view_also_archived' },
@@ -625,6 +627,7 @@ const PREFERENCE_PAGES: Pages = {
   // an administrator's lock, on the account's own page in Users
   'cast.adminDisabled': null,
   clients: FEATURES,
+  'memories.autoMovies': null,
   'memories.weeklyRecapPush': null,
   sidebar: FEATURES,
   topNav: FEATURES,

@@ -31,7 +31,7 @@
   import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
-  import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import { makeMovieSourceKey, type MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
@@ -951,7 +951,7 @@
 </div>
 
 {#if movieSource}
-  {#key movieSource.id}
+  {#key makeMovieSourceKey(movieSource)}
     <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
   {/key}
 {/if}
