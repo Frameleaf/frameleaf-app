@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { useViewerKeys } from '$lib/frameleaf/viewer/viewer-input.svelte';
   import {
     AssetMediaSize,
     AssetVisibility,
@@ -21,7 +22,7 @@
     VideoUnderstandingState,
     type AssetResponseDto,
   } from '@frameleaf/sdk';
-  import { Icon, LoadingSpinner, shortcuts } from '@frameleaf/ui';
+  import { Icon, LoadingSpinner } from '@frameleaf/ui';
   import {
     mdiCheck,
     mdiChevronLeft,
@@ -60,7 +61,6 @@
   import 'media-chrome/menu/media-settings-menu-button';
   import 'media-chrome/menu/media-settings-menu-item';
   import { onMount, untrack } from 'svelte';
-  import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
   import { t } from 'svelte-i18n';
   import { page } from '$app/state';
   import VideoRemoteViewer from '$lib/components/asset-viewer/VideoRemoteViewer.svelte';
@@ -833,18 +833,6 @@
     assetViewerManager.animatedZoom(Math.min(VIDEO_MAX_ZOOM, Math.max(1, assetViewerManager.zoom * factor)));
   const toggleZoom = () => assetViewerManager.animatedZoom(assetViewerManager.zoom > 1 ? 1 : VIDEO_POINT_ZOOM);
 
-  const handleSwipeNavigation = (event: SwipeCustomEvent) => {
-    if (assetViewerManager.zoom > 1) {
-      return;
-    }
-    const { direction } = event.detail;
-    if (direction === 'left') {
-      onNextAsset();
-    } else if (direction === 'right') {
-      onPreviousAsset();
-    }
-  };
-
   const openVideoEditor = () => {
     videoPlayer?.pause();
     assetActions.Edit.onAction(assetActions.Edit);
@@ -1011,9 +999,8 @@
         ]
       : []),
   ]);
+  useViewerKeys('video', () => videoShortcuts);
 </script>
-
-<svelte:body use:shortcuts={videoShortcuts} />
 
 {#snippet mediaTracks()}
   {#if scrubTrackUrl}
@@ -1058,7 +1045,6 @@
             autoplay={$autoPlayVideo}
             disablePictureInPicture
             playsinline
-            {...useSwipe(handleSwipeNavigation)}
             class="h-full object-contain"
             poster={posterImageUrl}
             oncanplay={(event: Event) => handleMediaCanPlay(event.currentTarget as HTMLVideoElement)}
@@ -1071,6 +1057,8 @@
             {@render mediaTracks()}
           </hls-video>
         {:else}
+          <!-- Library videos come without caption files; the player shows any it is given. -->
+          <!-- svelte-ignore a11y_media_has_caption -->
           <video
             bind:this={videoPlayer}
             slot="media"
@@ -1079,7 +1067,6 @@
             autoplay={$autoPlayVideo}
             disablePictureInPicture
             playsinline
-            {...useSwipe(handleSwipeNavigation)}
             class="h-full object-contain"
             poster={posterImageUrl}
             oncanplay={(event) => handleMediaCanPlay(event.currentTarget)}
@@ -1429,7 +1416,8 @@
     color: white;
   }
 
-  *[mediavolumeunavailable] {
+  /* media-chrome sets this attribute at runtime, so the compiler cannot see it. */
+  :global([mediavolumeunavailable]) {
     --media-volume-range-display: none;
   }
 

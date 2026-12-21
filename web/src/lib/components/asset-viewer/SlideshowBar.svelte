@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { useViewerKeys } from '$lib/frameleaf/viewer/viewer-input.svelte';
   import { AssetMediaSize, AssetTypeEnum, AssetVisibility, type AssetResponseDto } from '@frameleaf/sdk';
   import { DateTime } from 'luxon';
-  import { shortcuts, type ShortcutOptions } from '$lib/actions/shortcut';
+  import type { ShortcutOptions } from '$lib/actions/shortcut';
   import ProgressBar from '$lib/components/shared-components/progress-bar/ProgressBar.svelte';
   import { ProgressBarStatus } from '$lib/constants';
   import { formatApproximateDate } from '$lib/frameleaf/approximate-date';
@@ -291,10 +292,10 @@
 
     return list;
   });
+  useViewerKeys('slideshow', () => keyboardShortcuts);
 </script>
 
 <svelte:document
-  use:shortcuts={keyboardShortcuts}
   onpointerdown={handlePointerDown}
   onpointermove={handlePointerMove}
   onpointerup={handlePointerUp}

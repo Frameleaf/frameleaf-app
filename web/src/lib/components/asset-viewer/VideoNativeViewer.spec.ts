@@ -18,6 +18,7 @@ import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { clearMediaSession } from '$lib/frameleaf/media-session';
 import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
 import { videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
+import { listenToViewerKeys } from '$lib/frameleaf/viewer/viewer-input.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -116,6 +117,13 @@ vi.mock('media-chrome/menu/media-settings-menu-button', () => ({}));
 vi.mock('media-chrome/menu/media-settings-menu-item', () => ({}));
 
 describe('VideoNativeViewer component', () => {
+  // FL-2262: the viewer frame listens for the key table; these tests render the part alone.
+  let stopKeys: () => void;
+  beforeEach(() => {
+    stopKeys = listenToViewerKeys(document);
+  });
+  afterEach(() => stopKeys());
+
   beforeAll(() => {
     vi.stubGlobal('ResizeObserver', getResizeObserverMock());
     vi.spyOn(Element.prototype, 'animate').mockReturnValue({ cancel: () => {} } as Animation);
