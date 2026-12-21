@@ -588,7 +588,7 @@ export type ContainerOverride = {
   memory?: string;
   cpus?: number;
 };
-const RESERVED_ENVIRONMENT = /^(DB_|POSTGRES_|FRAMELEAF_MANAGER_|IMMICH_CONFIG_FILE$|IMMICH_MEDIA_LOCATION$)/;
+const RESERVED_ENVIRONMENT = /^(DB_|POSTGRES_|FRAMELEAF_MANAGER_|IMMICH_CONFIG_FILE$|IMMICH_MEDIA_LOCATION$|FRAMELEAF_CONFIG_FILE$|FRAMELEAF_MEDIA_LOCATION$)/;
 export const emptyContainers = (): Record<ContainerId, ContainerText> =>
   Object.fromEntries(CONTAINERS.map((c) => [c.id, { environment: '', mounts: '', memory: '', cpus: '' }])) as Record<ContainerId, ContainerText>;
 const lines = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean);

@@ -42,6 +42,34 @@
         "windows-x86_64",
         "linux-x86_64"
       ]
+    },
+    "rocm-ort": {
+      "python": "3.12.13",
+      "uv": "0.11.2",
+      "extra": "rocm",
+      "provider": "MIGraphXExecutionProvider",
+      "targets": [
+        "linux-x86_64"
+      ]
+    },
+    "pro-gpu-cuda": {
+      "python": "3.12.13",
+      "uv": "0.11.2",
+      "extra": "cuda",
+      "provider": "ProGpuCuda",
+      "targets": [
+        "windows-x86_64",
+        "linux-x86_64"
+      ]
+    },
+    "pro-gpu-mps": {
+      "python": "3.12.13",
+      "uv": "0.11.2",
+      "extra": "pro-gpu-mps",
+      "provider": "ProGpuMps",
+      "targets": [
+        "macos-aarch64"
+      ]
     }
   }
 }
