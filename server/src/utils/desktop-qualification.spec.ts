@@ -315,7 +315,10 @@ it('accepts an OpenVINO accelerator report like CUDA, with no device collector, 
   ])
     expect(() => DesktopQualificationReceipt.validate(changed, selected, issued, identity)).toThrow();
   // a provider outside the approved list stays refused
-  const other = { ...profile, spec: { ...profile.spec, provider: 'DmlExecutionProvider' } } as typeof profile;
+  const other = {
+    ...profile,
+    spec: { ...profile.spec, provider: 'DmlExecutionProvider' },
+  } as unknown as typeof profile;
   const otherIssued = createDesktopModelChallenge(other, id);
   expect(() =>
     DesktopQualificationReceipt.validate(
