@@ -1470,7 +1470,7 @@
       <section class="card-body container" aria-labelledby={`container-${container.id}`}>
         <h3 id={`container-${container.id}`}>{container.label} <code>{container.id}</code></h3><p class="meta">{container.about}</p>
         <div class="form-grid mt16">
-          <label class="field"><span>Environment variables</span><textarea class="settings-editor short" rows="3" spellcheck="false" placeholder={'TZ=America/Toronto\nIMMICH_LOG_LEVEL=verbose'} bind:value={containers[container.id].environment}></textarea></label>
+          <label class="field"><span>Environment variables</span><textarea class="settings-editor short" rows="3" spellcheck="false" placeholder={'TZ=America/Toronto\nFRAMELEAF_LOG_LEVEL=verbose'} bind:value={containers[container.id].environment}></textarea></label>
           <label class="field"><span>Extra folders</span><textarea class="settings-editor short" rows="3" spellcheck="false" placeholder="/mnt/user/archive:/archive:ro" bind:value={containers[container.id].mounts}></textarea></label>
           <label class="field"><span>Memory limit</span><input placeholder="No limit · e.g. 4g" bind:value={containers[container.id].memory}/></label>
           <label class="field"><span>CPU limit</span><input inputmode="decimal" placeholder="No limit · e.g. 2" bind:value={containers[container.id].cpus}/></label>

@@ -125,6 +125,16 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 37: the server's own AI after the face alignment and OCR scaling fixes (FL-2221)
+
+Epoch 37 appends 19 processor profiles for runtime source `4c79a91b` (`4c79a91b6302cc5c918d9a3da63c02186cea716c`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 24 gives each of the eight models' twins a space. Nothing before them changes.
+
+Why: FL-2221 changed `models/facial_recognition/_ops.py` (identical face landmarks no longer raise) and `models/ocr/postprocess.py` (box scaling at full precision), so the preprocessing identity became `bfff9320…`. Neither changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`. The nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0); the ten protocol 3 profiles carry placeholder reference outputs and are cloned, as the script does for them.
+
+What this is not: no desktop runtime has been built or factory-signed from `4c79a91b`. Like the server-only recuts before it (`5485717d` at epoch 33, `ef88a7d7` at 34, `4bf4c477` at 35, `98f672e6` at 36), these profiles are there for the server's own AI; Desktop compiles them and never stages them.
+
 ## Epoch 31: concurrent CoreML inference and fast ANE/FP16 desktop accelerated runtime
 
 Epoch 31 appends a twin of every `da044eba` profile (60: CPU, CoreML, CUDA and OpenVINO) for runtime source `172bdf68` (`172bdf687cba1f0a041a9c6d92497af355d4896c`, branch `aj/desktop-runtime-accelerated-concurrent`). The source is `da044eba` plus PR #1862: replaces `OrtSession._coreml_lock` with reader-writer `_CoreMLSessionGate` so production CoreML inference runs concurrently on the same model while shape changes and observed qualification remain exclusive, enables `MLComputeUnits="ALL"`, `SpecializationStrategy="FastPrediction"`, and `AllowLowPrecisionAccumulationOnGPU="1"` in production native CoreML (preserving float32 `CPUAndGPU` / `Default` during qualification), and raises `uvicorn` `limit_concurrency` to 32. None of the 60 ONNX profiles change preprocessing identity (`8d9fc77d…`), so their model keys, fixtures and reference outputs are identical to epoch 29. Nothing before epoch 31 changes.

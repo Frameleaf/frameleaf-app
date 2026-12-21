@@ -61,7 +61,6 @@ test("Frameleaf package identities and workspace dependencies never require Immi
     read("web/mise.toml"),
     /run = "pnpm install --filter 'frameleaf-web\.\.\.' --frozen-lockfile"/,
   );
-  assert.match(read(".dockerignore"), /!packages\/ui\/dist\/\*\*/);
 });
 
 test("Argon2 native package names match all desktop platform ABIs", () => {

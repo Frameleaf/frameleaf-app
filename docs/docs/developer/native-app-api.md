@@ -5,7 +5,7 @@ title: Native app API changes
 # Native app API changes
 
 The native Frameleaf apps (iOS and Android, in their own repositories) generate their clients from
-`open-api/immich-openapi-specs.json`. When a live end-to-end test finds an API that is missing or insufficient, the server
+`open-api/frameleaf-openapi.json`. When a live end-to-end test finds an API that is missing or insufficient, the server
 is extended rather than worked around in the app (owner instruction, 2026-10-03). This page records each gap, the decision
 and the operationIds involved.
 

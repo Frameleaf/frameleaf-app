@@ -29,11 +29,12 @@ test('overrides add folders, variables and limits without touching what Manager 
     database: { volumes: [{ target: '/var/lib/postgresql' }], deploy: { resources: { reservations: { devices: [] } } } },
   };
   applyServiceOverrides(services, {
-    'frameleaf-server': { environment: { TZ: 'America/Toronto', IMMICH_LOG_LEVEL: 'verbose' }, mounts: [{ source: '/mnt/user/archive', target: '/archive', readOnly: true }], memory: '4g' },
+    'frameleaf-server': { environment: { TZ: 'America/Toronto', IMMICH_LOG_LEVEL: 'verbose', IMMICH_LOG_FORMAT: 'json', FRAMELEAF_LOG_FORMAT: 'console', IMMICH_MANAGER_URL: 'x' }, mounts: [{ source: '/mnt/user/archive', target: '/archive', readOnly: true }], memory: '4g' },
     database: { environment: {}, mounts: [], cpus: 2 },
     'frameleaf-machine-learning': { environment: { X: '1' }, mounts: [] },
   });
-  assert.deepEqual(services['frameleaf-server'].environment, { TZ: 'America/Toronto', DB_HOSTNAME: 'database', IMMICH_LOG_LEVEL: 'verbose' });
+  // Frameleaf 1.4 will not start with an IMMICH_ name: an old one goes in under its new name, which wins when both are set
+  assert.deepEqual(services['frameleaf-server'].environment, { TZ: 'America/Toronto', DB_HOSTNAME: 'database', FRAMELEAF_LOG_LEVEL: 'verbose', FRAMELEAF_LOG_FORMAT: 'console' });
   assert.deepEqual(services['frameleaf-server'].volumes.at(-1), {
     type: 'bind', source: '/mnt/user/archive', target: '/archive', read_only: true, bind: { create_host_path: false },
   });

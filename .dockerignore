@@ -21,8 +21,6 @@
 !packages/locked-crypto/dist/**
 !packages/backup-core/dist/
 !packages/backup-core/dist/**
-!packages/ui/dist/
-!packages/ui/dist/**
 # Non-runtime workspace trees (retain manifests and helper scripts needed during builds)
 design
 misc

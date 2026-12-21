@@ -21,7 +21,6 @@ import {
 import * as eventBus from '$lib/managers/event-manager.svelte';
 import * as searchSupport from '$lib/managers/timeline-manager/internal/search-support.svelte';
 import * as libUtils from '$lib/utils';
-import { justifiedLayout } from '$lib/utils/layout-utils';
 import * as timelineUtil from '$lib/utils/timeline-util';
 import * as assetFactoryModule from '@test-data/factories/asset-factory';
 import { FLOW_SETTLE_MS } from './internal/flow-support.svelte';
@@ -550,11 +549,10 @@ describe('TimelineManager suite', () => {
       expect(timelineManager).toMatchObject({ viewportWidth: 1200, viewportHeight: 900, suspendTransitions: true });
     });
 
+    // Pinned, not recomputed with the layout the manager itself calls: a change in row breaking must fail here.
+    const februaryHeight = 15_853.863;
+
     it('computes per-month heights from justified layout and estimates', () => {
-      const expectedFebruaryHeight =
-        timelineManager.headerHeight +
-        justifiedLayout(bucketAssets['2024-02-01T00:00:00.000Z'], timelineManager.justifiedLayoutOptions)
-          .containerHeight;
       const monthHeights = timelineManager.months.map(({ yearMonth, height }) => ({
         year: yearMonth.year,
         month: yearMonth.month,
@@ -562,17 +560,13 @@ describe('TimelineManager suite', () => {
       }));
       expect(monthHeights).toEqual([
         { year: 2024, month: 3, height: 283 },
-        { year: 2024, month: 2, height: expectedFebruaryHeight },
+        { year: 2024, month: 2, height: expect.closeTo(februaryHeight, 2) },
         { year: 2024, month: 1, height: 283 },
       ]);
     });
 
     it('sums month heights and bottom padding for totalViewerHeight', () => {
-      const expectedFebruaryHeight =
-        timelineManager.headerHeight +
-        justifiedLayout(bucketAssets['2024-02-01T00:00:00.000Z'], timelineManager.justifiedLayoutOptions)
-          .containerHeight;
-      expect(timelineManager.totalViewerHeight).toBeCloseTo(283 * 2 + expectedFebruaryHeight + 60);
+      expect(timelineManager.totalViewerHeight).toBeCloseTo(283 * 2 + februaryHeight + 60, 2);
     });
   });
 

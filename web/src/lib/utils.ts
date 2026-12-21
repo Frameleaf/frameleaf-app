@@ -30,7 +30,7 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { alwaysLoadOriginalFile, lang, locale } from '$lib/stores/preferences.store';
 import { isWebCompatibleImage } from '$lib/utils/asset-utils';
 import { handleError } from '$lib/utils/handle-error';
-import { convertBCP47, handleMissingMessage, loadMessages } from '$lib/utils/i18n';
+import { convertBCP47, handleMissingMessage, languageCodeFor, loadMessages } from '$lib/utils/i18n';
 
 interface DateFormatter {
   formatDate: (date: Date) => string;
@@ -57,6 +57,10 @@ type AssetUrlOptions = {
 
 /** FL-1797: load only the active locale's core message bundle during startup. */
 export const initLanguage = async (): Promise<void> => {
+  // A saved language that no longer ships goes back to English, so plurals and dates follow the words on screen.
+  if (get(lang) !== 'dev' && !languageCodeFor(get(lang))) {
+    lang.set(defaultLang.code);
+  }
   const activeLocale = convertBCP47(get(lang));
   await loadMessages('core', activeLocale);
   await init({

@@ -12,7 +12,7 @@ FL-775 chooses the model behind Generative Develop (FL-748): edit by instruction
 | Lighter fallback         | FLUX 3 Image Klein, only if Qwen-Image-2.1 fails the quality set on 16 GB cards.                                                                  |
 | Runtime                  | PyTorch with `diffusers` on NVIDIA, in the existing ML service. No ONNX export.                                                                   |
 | Local floor              | NVIDIA with 16 GB VRAM and 32 GB system memory. 24 GB VRAM keeps the whole model on the card.                                                     |
-| Falls to Cloud           | Everything else: NVIDIA under 16 GB, CPU, OpenVINO, ARM NN, RKNN, and Apple Silicon.                                                              |
+| Falls to Cloud           | Everything else: NVIDIA under 16 GB, CPU, OpenVINO, and Apple Silicon.                                                                            |
 | Desktop worker           | Not in the first release. The Desktop app runs ONNX Runtime only and has no diffusion runtime.                                                    |
 | Maximum generated size   | 4 megapixels (2048 × 2048). Larger photos are edited at a working size and the result is put back at full size.                                   |
 | Does Extend need tiling? | No, up to a 4 megapixel canvas. Above that, Extend runs on a scaled-down canvas; the original pixels are put back untouched at full size.         |
@@ -87,7 +87,7 @@ Estimates from the published file sizes and VRAM figures above; none measured.
 | NVIDIA, 24 GB or more          | 8-bit model and 8-bit encoder both resident (17 GB of weights).                             | 8 to 12 s                   |
 | NVIDIA, 16 GB                  | 8-bit model. The encoder runs first, then leaves the card. Decode in tiles at 4 megapixels. | 20 to 40 s                  |
 | NVIDIA under 16 GB             | Not offered locally. Cloud.                                                                 |                             |
-| CPU, OpenVINO, ARM NN, RKNN    | Not offered locally. Cloud.                                                                 |                             |
+| CPU, OpenVINO                  | Not offered locally. Cloud.                                                                 |                             |
 | Apple Silicon (Desktop worker) | Not offered in the first release. Cloud.                                                    |                             |
 | Cloud                          | 16-bit, fully resident on a 48 GB card.                                                     | About 13 s                  |
 

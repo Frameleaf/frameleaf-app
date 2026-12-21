@@ -88,7 +88,10 @@ export class PersistedLocalStorage<T> extends PersistedBase<T> {
           return undefined;
         }
         if (upgrade === 'merge') {
-          return typeof parsed === 'object' && parsed !== null
+          if (parsed === null) {
+            return defaultValue;
+          }
+          return typeof parsed === 'object'
             ? ({ ...(defaultValue as Record<string, unknown>), ...(parsed as Record<string, unknown>) } as T)
             : parsed;
         }

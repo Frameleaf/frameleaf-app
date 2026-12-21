@@ -656,7 +656,6 @@ export class TimelineManager extends VirtualScrollManager {
     try {
       const months = this.months;
       const expandedTop = winTop - EXPAND_TOP;
-      const expandedBottom = winBottom + EXPAND_BOTTOM;
 
       let left = 0;
       let right = months.length;
@@ -675,7 +674,8 @@ export class TimelineManager extends VirtualScrollManager {
 
       for (let i = left; i < months.length; i++) {
         const month = months[i];
-        if (month.top >= expandedBottom) {
+        // read each time: a month above that grows while this runs moves the window's bottom
+        if (month.top >= this.visibleWindow.bottom + EXPAND_BOTTOM) {
           break;
         }
         updateTimelineMonthViewportProximity(this, month);

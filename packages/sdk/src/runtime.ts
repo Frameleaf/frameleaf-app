@@ -409,11 +409,13 @@ export interface FrameleafTransport {
 }
 
 export function createFrameleafTransport(overrides?: Partial<ClientDefaults>): FrameleafTransport {
+  // every other option (redirect, cache, signal, credentials…) is kept, so a client asked not to follow redirects does not
+  const { baseUrl, headers, fetch: customFetch, ...rest } = overrides ?? {};
   const clientDefaults: ClientDefaults = {
-    baseUrl: overrides?.baseUrl ?? '/api',
-    headers: overrides?.headers ? { ...overrides.headers } : {},
-    ...(overrides?.fetch && { fetch: overrides.fetch }),
-    ...(overrides?.credentials && { credentials: overrides.credentials }),
+    ...rest,
+    baseUrl: baseUrl ?? '/api',
+    headers: headers ? { ...headers } : {},
+    ...(customFetch && { fetch: customFetch }),
   };
 
   return {

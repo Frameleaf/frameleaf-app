@@ -1009,6 +1009,8 @@ export class AssetMediaService extends BaseService {
     });
 
     if (!preparedOriginal || published.id !== assetId) {
+      // the caller learns of the row only from the return value, so one that was published is removed here
+      await this.assetRepository.remove({ id: published.id });
       throw new InternalServerErrorException('Upload was not published');
     }
 

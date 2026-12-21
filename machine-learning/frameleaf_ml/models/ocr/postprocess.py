@@ -100,7 +100,8 @@ class DBPostProcess:
             return np.empty((0, 4, 2), dtype=np.float32), np.empty(0, dtype=np.float32)
 
         stacked = np.stack(kept_boxes)
-        stacked *= np.array((dest_width / map_w, dest_height / map_h), dtype=np.float32)
+        # in place with full-precision factors, as before 1.4.0; a float32 factor moves a few corners by a pixel
+        stacked *= [dest_width / map_w, dest_height / map_h]
         np.round(stacked, out=stacked)
         np.clip(stacked, 0, (dest_width, dest_height), out=stacked)
         return stacked, np.asarray(kept_scores, dtype=np.float32)
