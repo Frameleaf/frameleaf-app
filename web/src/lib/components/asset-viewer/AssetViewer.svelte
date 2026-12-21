@@ -61,7 +61,6 @@
   import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
   import { slideshowStage, type SlideshowDirection } from '$lib/frameleaf/slideshow-stage.svelte';
   import { DURATION, EXIT_DURATION, ICON_SIZE } from '$lib/frameleaf/tokens';
-  import { trackVideoControlsClear } from '$lib/frameleaf/video-controls-clear';
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
   import { isGestureExempt, ViewerGesture, type DismissDrag } from '$lib/frameleaf/viewer-gesture';
   import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
@@ -1810,21 +1809,6 @@
   );
   const VIDEO_VIEWERS = new Set(['VideoViewer', 'StackVideoViewer', 'LiveVideoViewer']);
 
-  /**
-   * FL-2243: how far a video's controls reach up the canvas, so the reactions float above them. Drawn
-   * at the photo's corner, the pill sat on the Play button and the time, and a click meant for Play
-   * added a heart instead.
-   */
-  let videoControlsClear = $state(0);
-  $effect(() => {
-    const canvas = canvasElement;
-    if (!canvas || !VIDEO_VIEWERS.has(viewerKind)) {
-      videoControlsClear = 0;
-      return;
-    }
-    return trackVideoControlsClear(canvas, (pixels) => (videoControlsClear = pixels));
-  });
-
   // FL-36 / V-18: the footer stays while an inline slideshow plays, so Pause and the settings are
   // reachable; a tap on the photo hides it with the rest of the chrome.
   const showFooter = $derived(!assetViewerManager.isShowEditor);
@@ -1977,7 +1961,6 @@
     data-viewer-content
     class="fl-viewer-canvas relative z-[-1] col-span-4 col-start-1 row-span-full row-start-1"
     class:fl-viewer-video={VIDEO_VIEWERS.has(viewerKind)}
-    style:--fl-video-controls-clear={videoControlsClear > 0 ? `${videoControlsClear}px` : undefined}
     class:slideshow={slideshowActive}
     class:following={swipePhase === 'following' || swipePhase === 'snapping'}
     class:leaving={swipePhase === 'leaving'}
@@ -2100,7 +2083,7 @@
     {/if}
 
     {#if authManager.authenticated && !authManager.isSharedLink && !slideshowActive && !assetViewerManager.isShowEditor}
-      <div class="fl-viewer-float fl-viewer-reactions absolute inset-s-6 z-10" data-viewer-chrome>
+      <div class="fl-viewer-float absolute inset-s-6 bottom-6 z-10" data-viewer-chrome>
         <AssetReactionsBar assetId={asset.id} albumId={album?.id} compact />
       </div>
     {/if}
@@ -2557,18 +2540,6 @@
 
   .with-footer .fl-viewer-float {
     bottom: calc(var(--fl-viewer-toolbar-offset) + var(--fl-viewer-strips-height, 0px));
-  }
-
-  /* FL-2243: the reactions stay above a video's controls, which reach higher than the footer. */
-  .fl-viewer-float.fl-viewer-reactions {
-    bottom: max(var(--fl-viewer-toolbar-offset), calc(var(--fl-video-controls-clear, 0px) + var(--fl-space-2)));
-  }
-
-  .with-footer .fl-viewer-float.fl-viewer-reactions {
-    bottom: max(
-      calc(var(--fl-viewer-toolbar-offset) + var(--fl-viewer-strips-height, 0px)),
-      calc(var(--fl-video-controls-clear, 0px) + var(--fl-space-2))
-    );
   }
 
   .fl-viewer-sheet-handle {
