@@ -21741,10 +21741,9 @@
     "web_size_only": "Alleen downloads in webformaat toestaan",
     "web_size_only_description": "Mensen krijgen kleinere kopieën, niet je originelen."
   },
+  "frameleaf_sharing_also_all_shared_body": "Gedeelde Spaces, je partners, en de albums en items die anderen met jou delen",
   "frameleaf_sharing_also_links": "Links die je hebt gedeeld",
   "frameleaf_sharing_also_links_body": "Links die iedereen kan openen, en wat elke link toestaat",
-  "frameleaf_sharing_also_spaces": "Gedeelde albums en Spaces",
-  "frameleaf_sharing_also_spaces_body": "Wat je per album deelt, en wat met jou is gedeeld",
   "frameleaf_sharing_also_title": "Ook gedeeld vanuit je bibliotheek",
   "frameleaf_sharing_choose": "Kies iemand op deze server",
   "frameleaf_sharing_erase_confirm": "Namen wissen en opnieuw beginnen",
@@ -24497,6 +24496,7 @@
     "the_link": "De link",
     "upload_only": "Alleen uploaden",
     "upload_only_description": "Bezoekers kunnen foto’s en video’s aan het album toevoegen, maar zien er niets in.",
+    "visitor_audience": "{owner} en de mensen met wie {owner} {album} deelt, zien wat je toevoegt. Je ziet geen foto’s van anderen.",
     "visitor_by": "{owner} vraagt om je foto’s en video’s.",
     "visitor_choose": "Foto’s kiezen",
     "visitor_done": "Bedankt, {name}!",
@@ -24514,7 +24514,6 @@
     "visitor_name_help": "Zodat {owner} weet wie ze heeft gestuurd.",
     "visitor_name_needed": "Vul eerst je naam in.",
     "visitor_name_placeholder": "Je voornaam",
-    "visitor_privacy": "Alleen {owner} ziet wat je toevoegt. Je ziet geen foto’s van anderen.",
     "visitor_sending": "{done} van {total} verzenden…",
     "visitor_title": "Voeg je foto’s toe aan {album}"
   },

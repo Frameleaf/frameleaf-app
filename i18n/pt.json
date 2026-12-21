@@ -21741,10 +21741,9 @@
     "web_size_only": "Permitir apenas transferências em tamanho web",
     "web_size_only_description": "As pessoas recebem cópias mais pequenas, não os seus originais."
   },
+  "frameleaf_sharing_also_all_shared_body": "Os espaços partilhados, os seus parceiros e os álbuns e itens que outras pessoas partilham consigo",
   "frameleaf_sharing_also_links": "Ligações que partilhou",
   "frameleaf_sharing_also_links_body": "Ligações que qualquer pessoa pode abrir e o que cada uma permite",
-  "frameleaf_sharing_also_spaces": "Álbuns partilhados e Espaços",
-  "frameleaf_sharing_also_spaces_body": "O que partilha um álbum de cada vez e o que é partilhado consigo",
   "frameleaf_sharing_also_title": "Também partilhado a partir da sua biblioteca",
   "frameleaf_sharing_choose": "Escolha alguém neste servidor",
   "frameleaf_sharing_erase_confirm": "Apagar nomes e recomeçar",
@@ -24497,6 +24496,7 @@
     "the_link": "A ligação",
     "upload_only": "Só carregar",
     "upload_only_description": "Os visitantes podem adicionar fotografias e vídeos ao álbum, mas não veem nada do que lá está.",
+    "visitor_audience": "{owner} e as pessoas com quem {owner} partilha {album} vão ver o que adiciona. Não vai ver as fotografias de mais ninguém.",
     "visitor_by": "{owner} pediu as suas fotografias e vídeos.",
     "visitor_choose": "Escolher fotografias",
     "visitor_done": "Obrigado, {name}!",
@@ -24514,7 +24514,6 @@
     "visitor_name_help": "Para que {owner} saiba quem as enviou.",
     "visitor_name_needed": "Escreva primeiro o seu nome.",
     "visitor_name_placeholder": "O seu primeiro nome",
-    "visitor_privacy": "Só {owner} vê o que adiciona. Não vai ver as fotografias de mais ninguém.",
     "visitor_sending": "A enviar {done} de {total}…",
     "visitor_title": "Adicione as suas fotografias a {album}"
   },

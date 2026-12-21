@@ -21741,10 +21741,9 @@
     "web_size_only": "Tillat bare nedlasting i nettstørrelse",
     "web_size_only_description": "Personer får mindre kopier, ikke originalene dine."
   },
+  "frameleaf_sharing_also_all_shared_body": "Delte områder, partnerne dine og albumene og elementene andre deler med deg",
   "frameleaf_sharing_also_links": "Lenker du har delt",
   "frameleaf_sharing_also_links_body": "Lenker som alle kan åpne, og hva hver enkelt tillater",
-  "frameleaf_sharing_also_spaces": "Delte album og delte områder",
-  "frameleaf_sharing_also_spaces_body": "Det du deler ett album om gangen, og det som er delt med deg",
   "frameleaf_sharing_also_title": "Også delt fra biblioteket ditt",
   "frameleaf_sharing_choose": "Velg noen på denne serveren",
   "frameleaf_sharing_erase_confirm": "Slett navn og start på nytt",
@@ -24497,6 +24496,7 @@
     "the_link": "Lenken",
     "upload_only": "Bare opplasting",
     "upload_only_description": "Besøkende kan legge til bilder og videoer i albumet, men ser ingenting i det.",
+    "visitor_audience": "{owner} og de som {owner} deler {album} med, ser det du legger til. Du ser ikke bildene til noen andre.",
     "visitor_by": "{owner} har bedt om bildene og videoene dine.",
     "visitor_choose": "Velg bilder",
     "visitor_done": "Takk, {name}!",
@@ -24514,7 +24514,6 @@
     "visitor_name_help": "Så {owner} vet hvem som sendte dem.",
     "visitor_name_needed": "Skriv navnet ditt først.",
     "visitor_name_placeholder": "Fornavnet ditt",
-    "visitor_privacy": "Bare {owner} ser det du legger til. Du ser ikke bildene til noen andre.",
     "visitor_sending": "Sender {done} av {total}…",
     "visitor_title": "Legg til bildene dine i {album}"
   },

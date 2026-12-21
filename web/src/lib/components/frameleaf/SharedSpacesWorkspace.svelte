@@ -105,8 +105,11 @@
     if (progress?.state === 'queued') {
       return $t('frameleaf_partner_sharing.progress_queued');
     }
-    if (progress?.state === 'done' && progress.total > 0) {
-      return $t('frameleaf_spaces_partner_copied', { values: { count: progress.total } });
+    // FL-2256: the copies in your library now (`receivedCount`), as People & sharing counts them. The backfill's
+    // total is what it walked when it started: it misses later items and counts ones that are never copied.
+    const copied = partner.receivedCount ?? 0;
+    if ((!progress || progress.state === 'done') && copied > 0) {
+      return $t('frameleaf_spaces_partner_copied', { values: { count: copied } });
     }
     return $t('frameleaf_spaces_partner_shares');
   };

@@ -89,6 +89,17 @@ describe('SharedSpacesWorkspace', () => {
     expect(screen.getByText('Copying 12 of 40 items')).toBeInTheDocument();
   });
 
+  it('counts the copies in your library, as People & sharing does, not the backfill’s total (FL-2256)', () => {
+    renderWithTooltips(SharedSpacesWorkspace, {
+      spaces: [],
+      partners: [{ ...partner, backfill: { state: 'done', total: 80, done: 80 } as never, receivedCount: 81 }],
+      onRefresh: vi.fn(),
+    });
+
+    expect(screen.getByText('81 items copied into your library')).toBeInTheDocument();
+    expect(screen.queryByText('80 items copied into your library')).toBeNull();
+  });
+
   it('shows the empty state with a create action when there are no shared spaces', () => {
     renderWithTooltips(SharedSpacesWorkspace, { spaces: [], partners: [], onRefresh: vi.fn() });
 
