@@ -424,7 +424,7 @@ describe('Library care landing (FL-366)', () => {
       { config, revision: 'r1' },
       { defaults: config, load: vi.fn(), save: vi.fn() },
     ) as SystemConfigDraftStore & { draft: AdminConfigDto };
-    store.draft.libraryCare.livePhotoRepair = false;
+    store.draft.libraryCare!.livePhotoRepair = false;
     settings.store = store;
     vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
     vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
