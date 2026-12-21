@@ -537,10 +537,14 @@ export const mapMemory = (
     ? { ...payload, places: memoryPlaces(orderedAssets) }
     : payload) as unknown as MemoryData;
 
-  const favoriteCount = orderedAssets.reduce(
-    (count, asset) => count + ('isFavorite' in asset && asset.isFavorite ? 1 : 0),
-    0,
-  );
+  let favoriteCount = 0;
+  if (!auth.sharedLink) {
+    for (const asset of orderedAssets) {
+      if ('isFavorite' in asset && asset.isFavorite && 'ownerId' in asset && asset.ownerId === auth.user.id) {
+        favoriteCount += 1;
+      }
+    }
+  }
   const derivedPlaces = memoryPlaces(orderedAssets);
   const storedPlaces = Array.isArray(payload.places)
     ? payload.places.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)

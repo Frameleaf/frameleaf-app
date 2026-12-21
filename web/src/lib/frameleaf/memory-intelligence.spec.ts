@@ -148,4 +148,37 @@ describe('memory-intelligence', () => {
     expect(pickLibraryHighlights([simple, holiday, trip], 2).map((item) => item.memory.id)).toEqual(['xmas', 'trip']);
     expect(pickMadeForYou([simple, holiday, trip]).map((item) => item.memory.id)).toEqual(['xmas', 'trip']);
   });
+
+  it('derives favorite counts from hydrated assets when loaded, and falls back to server count for slim reads', () => {
+    const hydrated = makeMemory({
+      id: 'hydrated',
+      isSaved: false,
+      favoriteCount: 0,
+      assets: [
+        { id: 'a1', isFavorite: true },
+        { id: 'a2', isFavorite: false },
+      ],
+    });
+    expect(enrichMemory(hydrated).favoriteCount).toBe(1);
+    expect(filterEnrichedMemories([enrichMemory(hydrated)], 'favorites')).toHaveLength(1);
+
+    const unfavorited = makeMemory({
+      id: 'unfav',
+      isSaved: false,
+      favoriteCount: 2,
+      assets: [{ id: 'a1', isFavorite: false }],
+    });
+    expect(enrichMemory(unfavorited).favoriteCount).toBe(0);
+    expect(filterEnrichedMemories([enrichMemory(unfavorited)], 'favorites')).toHaveLength(0);
+
+    const slim = makeMemory({
+      id: 'slim',
+      isSaved: false,
+      favoriteCount: 2,
+      assets: [],
+      slimAssets: [makeSlim('s1'), makeSlim('s2')],
+    });
+    expect(enrichMemory(slim).favoriteCount).toBe(2);
+    expect(filterEnrichedMemories([enrichMemory(slim)], 'favorites')).toHaveLength(1);
+  });
 });

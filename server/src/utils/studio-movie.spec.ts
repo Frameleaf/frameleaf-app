@@ -433,6 +433,44 @@ describe('make a movie', () => {
         expect(title.textStylePresetId).toBe(preset.titleStyle.textStylePresetId);
       }
     });
+
+    it('applies template pacing even when mood is null (library song)', () => {
+      const moments = Array.from({ length: 6 }, (_, index) => ({
+        asset: {
+          id: `asset-${index}`,
+          type: 'IMAGE' as const,
+          fileName: `img-${index}.jpg`,
+          takenAt: `2025-07-0${index + 1}T12:00:00.000Z`,
+          durationSeconds: null,
+          isFavorite: false,
+          rating: 0,
+          aesthetic: 0.7,
+          technical: 0.7,
+          blur: 0,
+          faceCount: 0,
+          bestFrameSeconds: null,
+          bestScore: null,
+          embedding: null,
+        },
+        kind: 'photo' as const,
+        anchorSeconds: 0,
+        score: 0.8,
+        bucket: `2025-07-0${index + 1}`,
+      }));
+      const bars = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20];
+      const plainSong = planStudioMovieCuts({ moments, bars, length: 22, mood: null, bpm: 120 });
+      const sunlitSong = planStudioMovieCuts({
+        moments,
+        bars,
+        length: 22,
+        mood: null,
+        styleTemplate: 'sunlit-summer',
+        bpm: 120,
+      });
+      // Every third shot (index 2) is held 1 bar instead of 2 bars under sunlit-summer pacing.
+      expect(plainSong[2].end - plainSong[2].start).toBe(4);
+      expect(sunlitSong[2].end - sunlitSong[2].start).toBe(2);
+    });
   });
 
   it('mints ids in the UUID version 4 layout', () => {

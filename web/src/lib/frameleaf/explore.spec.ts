@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BEST_PHOTOS_QUALITY_MIN_SCORE,
   buildExplorePeople,
+  buildExplorePets,
   buildExplorePlaces,
   buildExploreShortcuts,
   buildExploreThings,
@@ -247,6 +248,19 @@ describe('explore', () => {
         { value: 't5', label: 'dog', count: 2, coverAssetId: null },
       ];
       expect(buildExploreThings(counts, 1, people).map(({ label }) => label)).toEqual(['beach']);
+    });
+  });
+
+  describe('buildExplorePets', () => {
+    it('never exposes a raw UUID as the display label for an unnamed pet', () => {
+      const pets = buildExplorePets([
+        { value: '00000000-0000-4000-8000-000000000001', label: 'Biscuit', count: 14, coverAssetId: 'a1' },
+        { value: '00000000-0000-4000-8000-000000000002', label: null, count: 6, coverAssetId: 'a2' },
+      ]);
+      expect(pets.map(({ id, label }) => ({ id, label }))).toEqual([
+        { id: '00000000-0000-4000-8000-000000000001', label: 'Biscuit' },
+        { id: '00000000-0000-4000-8000-000000000002', label: '' },
+      ]);
     });
   });
 });

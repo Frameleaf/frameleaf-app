@@ -1602,20 +1602,29 @@
       !bare &&
       !comparing &&
       !selectionMode &&
+      authManager.authenticated &&
+      !authManager.isSharedLink &&
+      authManager.preferences.memories.enabled &&
       view.highlights &&
       gridLayout !== 'work' &&
       appliedFilterCount === 0 &&
       !session.query.text.trim(),
   );
 
+  let highlightsLoadAttemptedFor = $state<string | null>(null);
   $effect(() => {
+    if (!authManager.authenticated || authManager.isSharedLink) {
+      highlightsLoadAttemptedFor = null;
+      return;
+    }
+    const accountKey = authManager.user?.id ?? 'authenticated';
     if (
       showHighlightsRail &&
-      authManager.authenticated &&
-      !authManager.isSharedLink &&
+      highlightsLoadAttemptedFor !== accountKey &&
       memoryManager.memories.length === 0 &&
       !memoryManager.loading
     ) {
+      highlightsLoadAttemptedFor = accountKey;
       void memoryManager.refresh().catch(() => {});
     }
   });

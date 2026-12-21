@@ -453,14 +453,14 @@ export const buildExploreCameras = (counts: ExploreFacetCount[], limit = 8): Exp
       coverAssetId: coverAssetId ?? null,
     }));
 
-/** Pet cards from the `pets` facet, linking to the pet filter search. */
+/** Pet cards from the `pets` facet, linking to the pet filter search. Unnamed pets keep an empty label so the UI renders its localized fallback instead of a UUID. */
 export const buildExplorePets = (counts: ExploreFacetCount[], limit = 8): ExploreCoverCard[] =>
   counts
-    .filter(({ value, label }) => (label || value).trim().length > 0)
+    .filter(({ value }) => value.trim().length > 0)
     .slice(0, limit)
     .map(({ value, label, count, coverAssetId }) => ({
       id: value,
-      label: (label || value).trim(),
+      label: (label ?? '').trim(),
       count,
       href: Route.search({ filter: { petIds: { any: [value] } } }),
       coverAssetId: coverAssetId ?? null,

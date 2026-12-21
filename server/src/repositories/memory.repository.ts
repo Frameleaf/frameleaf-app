@@ -95,6 +95,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 const SLIM_MEMORY_ASSET_COLUMNS = [
   'asset.id',
+  'asset.ownerId',
+  'asset.isFavorite',
   'asset.type',
   'asset.thumbhash',
   'asset.fileCreatedAt',
@@ -249,6 +251,9 @@ export class MemoryRepository implements IBulkAsset {
       .where('asset.visibility', '!=', AssetVisibility.Timeline)
       .execute();
 
+    // Retention uses the generation-time `importanceScore` stored in `memory.data` (high-importance
+    // event stories >= threshold stay past 30 days even when unsaved; runtime boosts such as later
+    // favorites do not retroactively alter retention unless the owner saves the memory).
     return this.db
       .deleteFrom('memory')
       .where('createdAt', '<', DateTime.now().minus({ days: 30 }).toJSDate())
@@ -870,7 +875,10 @@ export class MemoryRepository implements IBulkAsset {
     return new Set(rows.map(({ id }) => id));
   }
 
-  /** Lists highlight export rows belonging to unsaved memories due for expiration cleanup. */
+  /**
+   * Lists highlight export rows belonging to unsaved memories due for expiration cleanup.
+   * Mirrors `cleanup()` by checking the generation-time stored `importanceScore` snapshot.
+   */
   getHighlightsOfExpiredMemories() {
     return this.db
       .selectFrom('memory_export')

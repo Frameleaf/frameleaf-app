@@ -298,8 +298,8 @@
     place-items: center;
     width: 1.5rem;
     height: 1.5rem;
-    color: #fff;
-    background: linear-gradient(135deg, #6366f1, #4f46e5);
+    color: var(--fl-ai-text);
+    background: var(--fl-ai);
     border-radius: 0.4375rem;
     flex-shrink: 0;
   }
@@ -395,7 +395,7 @@
     display: block;
     overflow: hidden;
     border-radius: var(--fl-radius-card);
-    color: var(--fl-viewer-text, #fff);
+    color: var(--fl-viewer-text);
     text-decoration: none;
   }
 
@@ -404,14 +404,14 @@
     inset: 0;
     display: grid;
     grid-template-columns: 1.45fr 1fr;
-    gap: 2px;
-    background: var(--fl-bg, #0b0d12);
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
+    background: var(--fl-viewer-canvas);
   }
 
   .fl-hl-triptych-side {
     display: grid;
     grid-template-rows: 1fr 1fr;
-    gap: 2px;
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
     min-height: 0;
   }
 
@@ -454,8 +454,8 @@
     gap: 0.25rem;
     padding: 0.1875rem 0.5rem;
     border-radius: var(--fl-radius-pill);
-    background: rgb(79 70 229 / 88%);
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-ai) 88%, transparent);
+    color: var(--fl-ai-text);
     font-size: 0.6875rem;
     font-weight: 600;
     white-space: nowrap;
@@ -538,7 +538,7 @@
     place-items: center;
     width: 1.875rem;
     height: 1.875rem;
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(0 0 0 / 54%);
     border: 1px solid rgb(255 255 255 / 18%);
     border-radius: 50%;

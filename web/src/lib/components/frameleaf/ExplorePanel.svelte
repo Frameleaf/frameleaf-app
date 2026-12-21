@@ -321,7 +321,7 @@
               <span class="el-pet-avatar fl-squircle">
                 {@render cover(pet.coverAssetId)}
               </span>
-              <strong>{pet.label}</strong>
+              <strong>{pet.label || $t('frameleaf_pets_unnamed')}</strong>
               <small>{countLabel(pet.count)}</small>
             </a>
           {/each}
@@ -737,7 +737,9 @@
 </div>
 
 {#if movieSource}
-  <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+  {#key movieSource.id}
+    <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+  {/key}
 {/if}
 
 <style>
@@ -1408,7 +1410,7 @@
     align-items: center;
   }
   .el-together-avatars > :global(* + *) {
-    margin-inline-start: -6px;
+    margin-inline-start: calc(var(--fl-space-1) * -1.5);
   }
   .el-pet-avatar {
     display: block;
@@ -1467,13 +1469,15 @@
     height: 2.25rem;
     border-radius: 0.625rem;
     flex-shrink: 0;
-    color: #fff;
+    color: var(--fl-ai-text);
   }
   .el-hub-icon.is-gems {
-    background: linear-gradient(135deg, #f59e0b, #ea580c);
+    color: var(--fl-warning-text);
+    background: var(--fl-warning);
   }
   .el-hub-icon.is-studio {
-    background: linear-gradient(135deg, #6366f1, #4f46e5);
+    color: var(--fl-ai-text);
+    background: var(--fl-ai);
   }
   .el-trips {
     display: grid;
@@ -1487,24 +1491,24 @@
     overflow: hidden;
     background: var(--fl-raised);
   }
-  .el-trip-link {
+  .explore-library .el-trip-link {
     position: absolute;
     inset: 0;
     display: block;
-    color: var(--fl-viewer-text, #fff);
+    color: var(--fl-viewer-text);
   }
   .el-trip-triptych {
     position: absolute;
     inset: 0;
     display: grid;
     grid-template-columns: 1.5fr 1fr;
-    gap: 2px;
-    background: var(--fl-bg, #0b0d12);
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
+    background: var(--fl-viewer-canvas);
   }
   .el-trip-triptych-side {
     display: grid;
     grid-template-rows: 1fr 1fr;
-    gap: 2px;
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
     min-height: 0;
   }
   .el-trip-triptych img,
@@ -1531,7 +1535,7 @@
     font-size: var(--fl-font-small);
     color: rgb(255 255 255 / 84%);
   }
-  .el-trip-movie {
+  .explore-library .el-trip-movie {
     position: absolute;
     inset-inline-end: 0.75rem;
     inset-block-end: 0.75rem;
@@ -1544,12 +1548,12 @@
     border-radius: var(--fl-radius-pill);
     border: 1px solid rgb(255 255 255 / 22%);
     background: rgb(0 0 0 / 56%);
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: 0.75rem;
     font-weight: 600;
     backdrop-filter: blur(6px);
   }
-  .el-trip-movie:hover {
+  .explore-library .el-trip-movie:hover {
     background: rgb(79 70 229 / 90%);
   }
   .el-themes {
@@ -1648,7 +1652,7 @@
     padding: 0.125rem 0.4375rem;
     border-radius: var(--fl-radius-pill);
     background: rgb(0 0 0 / 68%);
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: 0.6875rem;
     font-weight: 600;
   }

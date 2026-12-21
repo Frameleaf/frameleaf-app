@@ -105,17 +105,29 @@
   };
   onDestroy(stopPolling);
 
-  // Every opening starts from the choices, unless a movie is still being made.
+  const sourceKey = $derived(
+    source.kind === 'selection' ? `selection:${source.assetIds.join(',')}` : `${source.kind}:${source.id}`,
+  );
+  let lastSourceKey: string | undefined;
+
+  // Every opening starts from the choices, unless a movie for this same source is still being made.
   $effect(() => {
     if (!open) {
       stopPolling();
       return;
     }
+    const currentKey = sourceKey;
     untrack(() => {
-      if (step !== 'progress') {
+      const sourceChanged = lastSourceKey !== undefined && lastSourceKey !== currentKey;
+      lastSourceKey = currentKey;
+      if (sourceChanged || step !== 'progress') {
+        stopPolling();
         step = 'choose';
         result = null;
         job = null;
+        if (sourceChanged) {
+          title = '';
+        }
         styleTemplate = source.styleTemplate ?? null;
         if (source.styleTemplate) {
           mood = studioTemplateById(source.styleTemplate).mood;
@@ -422,7 +434,12 @@
                 class="mood"
                 class:is-on={mood === item.id}
                 aria-checked={mood === item.id}
-                onclick={() => (mood = item.id)}
+                onclick={() => {
+                  mood = item.id;
+                  if (styleTemplate && studioTemplateById(styleTemplate).mood !== item.id) {
+                    styleTemplate = null;
+                  }
+                }}
               >
                 <Icon icon={moodIcons[item.id]} size="18" aria-hidden={true} />
                 <b>{$t(item.label)}</b>
@@ -1047,14 +1064,14 @@
   .tpl-dot {
     width: 10px;
     height: 10px;
-    margin-top: 4px;
+    margin-top: var(--fl-space-1);
     border-radius: 50%;
     flex-shrink: 0;
   }
   .tpl-chip > span:last-child {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: calc(var(--fl-space-1) / 2);
     min-width: 0;
   }
   .tpl-chip b {

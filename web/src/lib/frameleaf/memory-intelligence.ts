@@ -291,10 +291,13 @@ export const enrichMemory = <T extends MemoryLike>(memory: T): EnrichedMemory<T>
   const data = (memory.data ?? {}) as Record<string, unknown>;
   const places = extractPlaces(memory);
   const coverIds = pickSpreadCoverIds(memory, 3);
-  const favoriteCount =
-    typeof (memory as { favoriteCount?: number }).favoriteCount === 'number'
+  const assets = memory.assets ?? [];
+  const hasHydratedFavoriteFlag = assets.some((asset) => typeof asset.isFavorite === 'boolean');
+  const favoriteCount = hasHydratedFavoriteFlag
+    ? assets.filter((asset) => asset.isFavorite).length
+    : typeof (memory as { favoriteCount?: number }).favoriteCount === 'number'
       ? (memory as { favoriteCount: number }).favoriteCount
-      : (memory.assets ?? []).filter((asset) => asset.isFavorite).length;
+      : 0;
   const importanceScore = inferScore(memory, places, favoriteCount);
   const serverTier = (memory as { importanceTier?: MemoryImportanceTier }).importanceTier;
   const tier: MemoryImportanceTier =

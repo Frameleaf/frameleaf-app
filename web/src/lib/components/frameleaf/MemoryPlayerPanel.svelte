@@ -344,12 +344,27 @@
 
   const setProgressDuration = (asset: TimelineAsset) => {
     progressBarController = new Tween<number>(0, {
-      duration: (from: number, to: number) =>
-        to
-          ? (asset.isVideo ? asset.duration! : memoryPhotoMs(authManager.preferences.memories.duration)) * (to - from)
-          : 0,
+      duration: (from: number, to: number) => (to ? (asset.isVideo ? asset.duration! : photoMs) * (to - from) : 0),
     });
   };
+
+  let lastAppliedPhotoMs: number | undefined;
+  $effect(() => {
+    const nextPhotoMs = photoMs;
+    if (lastAppliedPhotoMs === undefined) {
+      lastAppliedPhotoMs = nextPhotoMs;
+      return;
+    }
+    if (nextPhotoMs === lastAppliedPhotoMs) {
+      return;
+    }
+    lastAppliedPhotoMs = nextPhotoMs;
+    untrack(() => {
+      if (current && !current.asset.isVideo && !paused && !titleCardFor && !endCardFor && progressBarController) {
+        handlePromiseError(progressBarController.set(1));
+      }
+    });
+  });
 
   const handleEscape = async () => {
     if (librarySession.selection.length > 0) {
@@ -2310,11 +2325,11 @@
       color 150ms ease;
   }
   .fmp-tpl-pill:hover {
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(255 255 255 / 14%);
   }
   .fmp-tpl-pill.is-active {
-    color: #fff;
+    color: var(--fl-viewer-text);
     background: rgb(99 102 241 / 34%);
     border-color: rgb(129 140 248 / 80%);
   }
@@ -2339,15 +2354,16 @@
     border-radius: var(--fl-radius-pill);
     border: 1px solid rgb(255 255 255 / 16%);
     background: rgb(255 255 255 / 8%);
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: 0.75rem;
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
   }
   .fmp-tpl-action.is-primary {
-    background: #4f46e5;
-    border-color: #6366f1;
+    color: var(--fl-ai-text);
+    background: var(--fl-ai);
+    border-color: var(--fl-ai-ink);
   }
   .fmp-title-card[data-title-theme='warm'] .fmp-title-copy h2,
   .fmp-title-card[data-title-theme='tribute'] .fmp-title-copy h2 {

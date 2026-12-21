@@ -167,6 +167,7 @@
   let activeCategory = $state<MemoryFilterCategory>('all');
   let activeYear = $state<number | null>(null);
   let autoMoviesLocal = $state<boolean | undefined>(undefined);
+  let autoMoviesSaving = $state(false);
   const autoMoviesEnabled = $derived(
     autoMoviesLocal ??
       (authManager.authenticated
@@ -175,16 +176,24 @@
   );
 
   const toggleAutoMovies = async () => {
-    const next = !autoMoviesEnabled;
+    if (autoMoviesSaving) {
+      return;
+    }
+    const previous = autoMoviesEnabled;
+    const next = !previous;
+    autoMoviesSaving = true;
     autoMoviesLocal = next;
     try {
       const updated = await updateMyPreferences({
         userPreferencesUpdateDto: { memories: { autoMovies: next } },
       });
       authManager.setPreferences(updated);
+      autoMoviesLocal = undefined;
     } catch (error) {
-      autoMoviesLocal = !next;
+      autoMoviesLocal = previous;
       handleError(error, $t('errors.something_went_wrong'));
+    } finally {
+      autoMoviesSaving = false;
     }
   };
 
@@ -626,6 +635,7 @@
             type="button"
             role="switch"
             aria-checked={autoMoviesEnabled}
+            disabled={autoMoviesSaving}
             class="fm-switch"
             class:on={autoMoviesEnabled}
             onclick={() => void toggleAutoMovies()}
@@ -941,7 +951,9 @@
 </div>
 
 {#if movieSource}
-  <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+  {#key movieSource.id}
+    <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+  {/key}
 {/if}
 
 <style>
@@ -1230,13 +1242,13 @@
     inset: 0;
     display: grid;
     grid-template-columns: 1.5fr 1fr;
-    gap: 2px;
-    background: var(--fl-bg, #0b0d12);
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
+    background: var(--fl-viewer-canvas);
   }
   .fm-triptych-side {
     display: grid;
     grid-template-rows: 1fr 1fr;
-    gap: 2px;
+    gap: 2px; /* fl-tokens-allow: 2px triptych photo seam */
     min-height: 0;
   }
   .fm-triptych img {
@@ -1301,7 +1313,7 @@
   .fm-section-spark {
     display: inline-flex;
     align-items: center;
-    color: #6366f1;
+    color: var(--fl-ai-ink);
     margin-inline-end: 0.25rem;
     vertical-align: -2px;
   }
@@ -1315,8 +1327,8 @@
     gap: 0.25rem;
     padding: 0.25rem 0.625rem;
     border-radius: var(--fl-radius-pill);
-    background: color-mix(in srgb, var(--chip-accent, #4f46e5) 86%, #000);
-    color: #fff;
+    background: color-mix(in srgb, var(--chip-accent, var(--fl-ai)) 86%, var(--fl-viewer-canvas));
+    color: var(--fl-viewer-text);
     font-size: 0.6875rem;
     font-weight: 600;
     white-space: nowrap;
@@ -1377,7 +1389,7 @@
     gap: 0.25rem;
     min-height: 2rem;
     padding: 0 0.625rem;
-    color: #fff;
+    color: var(--fl-viewer-text);
     font-size: 0.75rem;
     font-weight: 600;
     background: rgb(0 0 0 / 58%);
@@ -1470,11 +1482,13 @@
     object-fit: cover;
   }
   /* memories.css:107-109: the engine sets --kb-* only when motion is allowed. */
-  .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover[style*='--kb-from']) {
+  .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover[style*='--kb-from']),
+  .fm-card-main:is(:hover, :focus-visible) :global(.fm-triptych > .fm-cover[style*='--kb-from']) {
     animation: fl-ken-burns var(--kb-duration, 9s) ease-in-out infinite alternate;
   }
   @media (prefers-reduced-motion: reduce) {
-    .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover) {
+    .fm-card-main:is(:hover, :focus-visible) > :global(.fm-cover),
+    .fm-card-main:is(:hover, :focus-visible) :global(.fm-triptych > .fm-cover) {
       animation: none;
       transform: none;
     }

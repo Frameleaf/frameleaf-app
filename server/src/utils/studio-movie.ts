@@ -590,6 +590,8 @@ export type StudioMovieCutOptions = {
   length: number;
   /** A mood when the music was made for the movie; null for a song. */
   mood: StudioMovieMood | null;
+  /** Optional editorial template whose pacing applies even when a library song is chosen (`mood === null`). */
+  styleTemplate?: StudioMovieStyleTemplate | null;
   bpm: number;
 };
 
@@ -601,10 +603,21 @@ export const baseBarsPerShot = (mood: StudioMovieMood | null, bpm: number) => (m
  * taken so the movie tells the story in sequence. Every shot starts on a bar; the last runs to the
  * end. A short source makes the shots longer rather than repeat a moment.
  */
-export const planStudioMovieCuts = ({ moments, bars, length, mood, bpm }: StudioMovieCutOptions): StudioMovieShot[] => {
+export const planStudioMovieCuts = ({
+  moments,
+  bars,
+  length,
+  mood,
+  styleTemplate = null,
+  bpm,
+}: StudioMovieCutOptions): StudioMovieShot[] => {
   if (moments.length === 0 || bars.length === 0) {
     return [];
   }
+  const templatePreset =
+    styleTemplate && styleTemplate in STUDIO_MOVIE_TEMPLATE_PRESETS
+      ? STUDIO_MOVIE_TEMPLATE_PRESETS[styleTemplate]
+      : null;
   const barCount = bars.length;
   let barsPerShot = baseBarsPerShot(mood, bpm);
   while (Math.ceil(barCount / barsPerShot) > moments.length) {
@@ -619,7 +632,9 @@ export const planStudioMovieCuts = ({ moments, bars, length, mood, bpm }: Studio
         a.asset.id.localeCompare(b.asset.id) ||
         a.anchorSeconds - b.anchorSeconds,
     );
-  const quicker = mood !== null && STUDIO_MOVIE_MOOD_STYLES[mood].quickerEveryThird;
+  const quicker = templatePreset
+    ? templatePreset.quickerEveryThird
+    : mood !== null && STUDIO_MOVIE_MOOD_STYLES[mood].quickerEveryThird;
   const shots: StudioMovieShot[] = [];
   let barIndex = 0;
   for (const [index, moment] of chosen.entries()) {

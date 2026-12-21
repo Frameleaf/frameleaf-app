@@ -581,7 +581,10 @@ export class MemoryService extends BaseService {
     const stories = groupEventStories(candidates, frequentLandmarkIds).filter(
       ({ startAt, endAt }) => startAt.getTime() > earliest && endAt.getTime() < latest,
     );
-    if (stories.length === 0) {
+    const holidays = detectHolidayStories(candidates).filter(
+      ({ startAt, endAt }) => startAt.getTime() > earliest && endAt.getTime() < latest,
+    );
+    if (stories.length === 0 && holidays.length === 0) {
       return;
     }
 
@@ -654,9 +657,6 @@ export class MemoryService extends BaseService {
     }
 
     // Detect holiday stories within the active lookback window when not already covered by an event story.
-    const holidays = detectHolidayStories(candidates).filter(
-      ({ startAt, endAt }) => startAt.getTime() > earliest && endAt.getTime() < latest,
-    );
     for (const holiday of holidays) {
       if (taken.has(holiday.startAt.getTime())) {
         continue;
@@ -722,7 +722,10 @@ export class MemoryService extends BaseService {
         continue;
       }
       try {
-        await this.backfillHistoricalStoriesForOwner(ownerId, from, until);
+        const scanned = await this.backfillHistoricalStoriesForOwner(ownerId, from, until);
+        if (!scanned) {
+          continue;
+        }
         completedUsers[ownerId] = nowIso;
         if (typeof this.systemMetadataRepository.setEntry === 'function') {
           await this.systemMetadataRepository.setEntry(MEMORY_BACKFILL_STATE, 'completedUsers', ownerId, nowIso);
@@ -735,17 +738,17 @@ export class MemoryService extends BaseService {
     }
   }
 
-  private async backfillHistoricalStoriesForOwner(ownerId: string, from: DateTime, until: DateTime) {
+  private async backfillHistoricalStoriesForOwner(ownerId: string, from: DateTime, until: DateTime): Promise<boolean> {
     const rules = await this.memoryRepository.getShowLess(ownerId);
     if (rules.some(({ kind, value }) => kind === MemoryShowLessKind.Type && value === MemoryType.EventStory)) {
-      return;
+      return false;
     }
 
     const candidates = (
       await this.assetRepository.getEventStoryCandidates(ownerId, from.toJSDate(), until.toJSDate())
     ).filter(({ localDateTime }) => localDateTime.getTime() < until.toMillis());
     if (candidates.length === 0) {
-      return;
+      return false;
     }
 
     const located = new Map(candidates.map((candidate) => [candidate.id, candidate]));
@@ -862,9 +865,14 @@ export class MemoryService extends BaseService {
       });
     }
 
+    const remainingBudget = Math.max(0, MAX_BACKFILL_STORIES_PER_OWNER - existing.length);
+    if (remainingBudget === 0) {
+      return true;
+    }
+
     const selected = proposed
       .toSorted((a, b) => b.importanceScore - a.importanceScore || b.startAt.getTime() - a.startAt.getTime())
-      .slice(0, MAX_BACKFILL_STORIES_PER_OWNER);
+      .slice(0, remainingBudget);
 
     for (const story of selected) {
       await this.memoryRepository.create(
@@ -892,6 +900,8 @@ export class MemoryService extends BaseService {
         new Set(story.assetIds),
       );
     }
+
+    return true;
   }
 
   /**

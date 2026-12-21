@@ -651,24 +651,30 @@ export class StudioMovieService {
 
         // 3. The cuts.
         await step(MediaOperationStatus.Rendering, PROGRESS.cuts);
-        const { length, fadeOutSeconds } =
-          snapshot.music.kind === 'generated'
-            ? { length: snapshot.lengthSeconds, fadeOutSeconds: STUDIO_MOVIE_FADE_SECONDS }
-            : studioMovieLength(snapshot.lengthSeconds, made.seconds);
-        const bars = studioMovieBars(made.beats, length);
-        const shots = await this.placeShots(auth, ranked, assets, { bars, length, mood, bpm: made.beats.bpm });
-        if (shots.length === 0) {
-          throw new BadRequestException('None of these photos or videos can be placed in a movie');
-        }
-
-        // 4. The title, and the project. Still rendering: validation begins only once the project is saved.
-        await step(MediaOperationStatus.Rendering, PROGRESS.title);
         const resolvedStyle =
           styleTemplate && styleTemplate in STUDIO_MOVIE_TEMPLATE_PRESETS
             ? STUDIO_MOVIE_TEMPLATE_PRESETS[styleTemplate]
             : mood
               ? STUDIO_MOVIE_MOOD_STYLES[mood]
               : null;
+        const { length, fadeOutSeconds } =
+          snapshot.music.kind === 'generated'
+            ? { length: snapshot.lengthSeconds, fadeOutSeconds: STUDIO_MOVIE_FADE_SECONDS }
+            : studioMovieLength(snapshot.lengthSeconds, made.seconds);
+        const bars = studioMovieBars(made.beats, length);
+        const shots = await this.placeShots(auth, ranked, assets, {
+          bars,
+          length,
+          mood,
+          styleTemplate,
+          bpm: made.beats.bpm,
+        });
+        if (shots.length === 0) {
+          throw new BadRequestException('None of these photos or videos can be placed in a movie');
+        }
+
+        // 4. The title, and the project. Still rendering: validation begins only once the project is saved.
+        await step(MediaOperationStatus.Rendering, PROGRESS.title);
         graph = buildStudioMovieGraph({
           name,
           title: snapshot.title || snapshot.sourceName,
@@ -983,7 +989,13 @@ export class StudioMovieService {
     auth: AuthDto,
     ranked: ReturnType<typeof rankStudioMovieMoments>,
     assets: StudioMovieAsset[],
-    plan: { bars: number[]; length: number; mood: StudioMovieMood | null; bpm: number },
+    plan: {
+      bars: number[];
+      length: number;
+      mood: StudioMovieMood | null;
+      styleTemplate?: StudioMovieStyleTemplate | null;
+      bpm: number;
+    },
   ): Promise<StudioMovieGraphShot[]> {
     const byId = new Map(assets.map((asset) => [asset.id, asset]));
     const unusable = new Set<string>();
