@@ -161,7 +161,7 @@
   /** The same account type the Users list shows: Child, Guest, Administrator or Member. */
   const memberDetail = (member: UserGroupMemberResponseDto) => {
     const user = byId.get(member.id);
-    return user ? describeAccountRole($t, user, users, $locale) : $t('frameleaf_userpage_role_member');
+    return user ? describeAccountRole($t, user, users, $locale ?? undefined) : $t('frameleaf_userpage_role_member');
   };
 </script>
 
