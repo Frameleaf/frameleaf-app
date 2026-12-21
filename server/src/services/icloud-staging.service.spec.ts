@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { ICloudConfigSchema } from 'src/dtos/icloud-sync.dto.js';
 import { ICloudConnection, ICloudResource } from 'src/repositories/icloud-sync.repository.js';
+import { ICloudTransportError } from 'src/repositories/icloud-transport.repository.js';
 import { ICloudStagingService } from 'src/services/icloud-staging.service.js';
 import * as diskUsage from 'src/utils/disk-usage.js';
+import { appleFingerprintHash } from 'src/utils/icloud-identity.js';
 
 describe(ICloudStagingService.name, () => {
   let directory: string;
@@ -244,5 +246,251 @@ describe(ICloudStagingService.name, () => {
     await mkdir(join(directory, 'managed'));
 
     await expect(sut.root()).resolves.toBe(join(directory, 'managed', '.frameleaf-icloud', 'staging'));
+  });
+
+  it('downloads large files in bounded Range segments and assembles exact bytes', async () => {
+    sut.segmentBytes = 4;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('0123456789');
+    const large = { ...resource, id: randomUUID(), expectedSize: content.length };
+    const ranges: Array<{ start: number; end?: number } | undefined> = [];
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      ranges.push(input.range);
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: large.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      });
+    });
+
+    const path = await sut.download(connection, large);
+    expect(await readFile(path)).toEqual(content);
+    expect(ranges).toEqual([
+      { start: 0, end: 3 },
+      { start: 4, end: 7 },
+      { start: 8, end: 9 },
+    ]);
+    // Partial file is unlinked once `complete` is published.
+    expect(await readdir(join(root, large.id))).toEqual(['complete']);
+  });
+
+  it('resumes from the exact written offset when a stream disconnects mid-transfer', async () => {
+    sut.segmentBytes = 100;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('abcdefghij');
+    const item = { ...resource, id: randomUUID(), expectedSize: content.length };
+    const ranges: Array<{ start: number; end?: number } | undefined> = [];
+    let attempt = 0;
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      attempt++;
+      ranges.push(input.range);
+      if (attempt === 1) {
+        let sent = false;
+        const broken = new Readable({
+          read() {
+            if (!sent) {
+              sent = true;
+              broken.push(content.subarray(0, 4));
+              return;
+            }
+            const err = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+            broken.destroy(err);
+          },
+        });
+        return Promise.resolve({
+          stream: broken,
+          session: { version: 1 },
+          fingerprint: item.fingerprint,
+          size: content.length,
+        });
+      }
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+      });
+    });
+
+    const path = await sut.download(connection, item);
+    expect(await readFile(path)).toEqual(content);
+    expect(ranges).toEqual([undefined, { start: 4, end: 9 }]);
+  });
+
+  it('preserves partial bytes across retries when CloudKit fileChecksum authenticates them, rejects tampered prefixes, fences stale-lease unlinks, and cleans up leftover partials', async () => {
+    sut.segmentBytes = 4;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('0123456789');
+    const checksum = (() => {
+      const hash = appleFingerprintHash();
+      hash.update(content);
+      return hash.digest();
+    })();
+    const withChecksum = (id = randomUUID()): ICloudResource => ({
+      ...resource,
+      id,
+      expectedSize: content.length,
+      source: { resource: { fileChecksum: checksum } },
+    });
+    const item = withChecksum();
+    const ranges: Array<{ start: number; end?: number } | undefined> = [];
+    let calls = 0;
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      calls++;
+      ranges.push(input.range);
+      if (calls === 2) {
+        return Promise.reject(new ICloudTransportError('rate_limited'));
+      }
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      });
+    });
+
+    await expect(sut.download(connection, item)).rejects.toMatchObject({ code: 'rate_limited' });
+    // Partial is kept on disk and stagingPath was not cleared because 4 bytes are staged.
+    const entriesAfterFail = await readdir(join(root, item.id));
+    expect(entriesAfterFail).toHaveLength(1);
+    expect(entriesAfterFail[0]).toMatch(/^resume-[\da-f]{32}\.partial$/);
+    expect(repository.progress).not.toHaveBeenCalledWith(item, { stagingPath: null });
+
+    // Retry with a new lease picks up directly at byte 4 and passes full-file Apple checksum verification.
+    const retried = { ...item, leaseToken: randomUUID(), stagingPath: join(root, item.id, 'complete') };
+    const path = await sut.download(connection, retried);
+    expect(await readFile(path)).toEqual(content);
+    expect(ranges).toEqual([
+      { start: 0, end: 3 },
+      { start: 4, end: 7 },
+      { start: 4, end: 7 },
+      { start: 8, end: 9 },
+    ]);
+
+    // A tampered local prefix is rejected by Apple checksum verification before complete is published.
+    const tampered = withChecksum();
+    transport.download.mockResolvedValueOnce({
+      stream: Readable.from([content.subarray(0, 4)]),
+      session: { version: 1 },
+      fingerprint: tampered.fingerprint,
+      size: content.length,
+      upstreamRanges: 'bytes' as const,
+    });
+    transport.download.mockRejectedValueOnce(new ICloudTransportError('rate_limited'));
+    await expect(sut.download(connection, tampered)).rejects.toMatchObject({ code: 'rate_limited' });
+    const [tamperedPartial] = await readdir(join(root, tampered.id));
+    await writeFile(join(root, tampered.id, tamperedPartial), Buffer.from('XXXX'));
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: tampered.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      });
+    });
+    await expect(
+      sut.download(connection, {
+        ...tampered,
+        leaseToken: randomUUID(),
+        stagingPath: join(root, tampered.id, 'complete'),
+      }),
+    ).rejects.toThrow('source_identity_changed');
+    expect(await readdir(join(root, tampered.id))).toEqual([]);
+
+    // A stale holder that lost its database lease must NOT unlink the shared resumable partial pathname.
+    const fenced = withChecksum();
+    repository.progress.mockResolvedValueOnce(true); // initial staging claim
+    repository.progress.mockResolvedValueOnce(false); // final lease check fails (another worker took over)
+    await expect(sut.download(connection, fenced)).rejects.toThrow('lease_changed');
+    expect(await readdir(join(root, fenced.id))).toHaveLength(1);
+    repository.progress.mockResolvedValue(true);
+
+    // A partial whose resource terminally fails or leaves selection is swept cleanly by cleanup / cleanupPartial.
+    const abandoned = withChecksum();
+    transport.download.mockImplementationOnce(() =>
+      Promise.resolve({
+        stream: Readable.from([content.subarray(0, 4)]),
+        session: { version: 1 },
+        fingerprint: abandoned.fingerprint,
+        size: 10,
+        upstreamRanges: 'bytes' as const,
+      }),
+    );
+    transport.download.mockRejectedValueOnce(new ICloudTransportError('rate_limited'));
+    await expect(sut.download(connection, abandoned)).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(await sut.cleanupPartial({ ...abandoned, stagingPath: join(root, abandoned.id, 'complete') })).toBe(true);
+    await expect(readdir(join(root, abandoned.id))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('drops segmented chunking when upstream reports X-ICloud-Upstream-Ranges: none', async () => {
+    sut.segmentBytes = 4;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('0123456789');
+    const item = { ...resource, id: randomUUID(), expectedSize: content.length };
+    const ranges: Array<{ start: number; end?: number } | undefined> = [];
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      ranges.push(input.range);
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+        upstreamRanges: 'none' as const,
+      });
+    });
+
+    const path = await sut.download(connection, item);
+    expect(await readFile(path)).toEqual(content);
+    expect(ranges).toEqual([
+      { start: 0, end: 3 },
+      { start: 4, end: 9 },
+    ]);
+  });
+
+  it('discards partial bytes on resource_changed and never preserves audit partials', async () => {
+    sut.segmentBytes = 4;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('0123456789');
+    const changed = { ...resource, id: randomUUID(), expectedSize: content.length };
+    transport.download.mockResolvedValueOnce({
+      stream: Readable.from([content.subarray(0, 4)]),
+      session: { version: 1 },
+      fingerprint: changed.fingerprint,
+      size: content.length,
+      upstreamRanges: 'bytes' as const,
+    });
+    transport.download.mockRejectedValueOnce(new ICloudTransportError('resource_changed'));
+
+    await expect(sut.download(connection, changed)).rejects.toMatchObject({ code: 'resource_changed' });
+    expect(await readdir(join(root, changed.id))).toEqual([]);
+    expect(repository.progress).toHaveBeenCalledWith(changed, { stagingPath: null });
+
+    const audit = { ...resource, id: randomUUID(), expectedSize: content.length, auditRequestId: randomUUID() };
+    transport.download.mockResolvedValueOnce({
+      stream: Readable.from([content.subarray(0, 4)]),
+      session: { version: 1 },
+      fingerprint: audit.fingerprint,
+      size: content.length,
+      upstreamRanges: 'bytes' as const,
+    });
+    transport.download.mockRejectedValueOnce(new ICloudTransportError('rate_limited'));
+    await expect(sut.download(connection, audit, () => Promise.resolve(true))).rejects.toMatchObject({
+      code: 'rate_limited',
+    });
+    expect(await readdir(join(root, audit.id))).toEqual([]);
   });
 });

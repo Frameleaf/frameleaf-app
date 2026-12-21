@@ -161,4 +161,93 @@ describe(ICloudTransportRepository.name, () => {
     expect(stream.destroyed).toBe(false);
     stream.destroy();
   });
+
+  it('sends Range as a header (never in JSON body), validates 206 Content-Range, and surfaces upstream range support', async () => {
+    const stream = Object.assign(Readable.from([Buffer.from('4567')]), {
+      statusCode: 206,
+      headers: {
+        'x-icloud-session': Buffer.from(JSON.stringify(session)).toString('base64url'),
+        'x-icloud-resource-fingerprint': 'fingerprint',
+        'x-icloud-resource-size': '10',
+        'content-range': 'bytes 4-7/10',
+        'accept-ranges': 'bytes',
+        'x-icloud-upstream-ranges': 'bytes',
+      },
+    });
+    const send = vi
+      .spyOn(sut as unknown as { send: () => Promise<IncomingMessage> }, 'send')
+      .mockResolvedValue(stream as unknown as IncomingMessage);
+    const zoneID = { zoneName: 'PrimarySync' };
+    const result = await sut.download({
+      session,
+      library: { area: 'private', zoneID },
+      recordId: 'asset',
+      resourceKey: 'resOriginalRes',
+      range: { start: 4, end: 7 },
+    });
+    expect(send).toHaveBeenCalledWith(
+      'download',
+      { session, library: { area: 'private', zoneID }, recordId: 'asset', resourceKey: 'resOriginalRes' },
+      undefined,
+      { range: 'bytes=4-7' },
+    );
+    expect(result).toMatchObject({
+      session,
+      stream,
+      fingerprint: 'fingerprint',
+      size: 10,
+      contentRange: { start: 4, end: 7, total: 10 },
+      upstreamRanges: 'bytes',
+      acceptRanges: true,
+    });
+    stream.destroy();
+  });
+
+  it('destroys ranged download streams whose status or Content-Range does not match the request', async () => {
+    const badStream = Object.assign(Readable.from([Buffer.from('4567')]), {
+      statusCode: 200,
+      headers: {
+        'x-icloud-session': Buffer.from(JSON.stringify(session)).toString('base64url'),
+        'x-icloud-resource-fingerprint': 'fingerprint',
+        'x-icloud-resource-size': '10',
+        'content-range': 'bytes 4-7/10',
+      },
+    });
+    vi.spyOn(sut as unknown as { send: () => Promise<IncomingMessage> }, 'send').mockResolvedValueOnce(
+      badStream as unknown as IncomingMessage,
+    );
+    await expect(
+      sut.download({
+        session,
+        library: { area: 'private', zoneID: { zoneName: 'PrimarySync' } },
+        recordId: 'asset',
+        resourceKey: 'resOriginalRes',
+        range: { start: 4, end: 7 },
+      }),
+    ).rejects.toMatchObject({ code: 'icloud_download_invalid' });
+    expect(badStream.destroyed).toBe(true);
+
+    const mismatchedRange = Object.assign(Readable.from([Buffer.from('0123')]), {
+      statusCode: 206,
+      headers: {
+        'x-icloud-session': Buffer.from(JSON.stringify(session)).toString('base64url'),
+        'x-icloud-resource-fingerprint': 'fingerprint',
+        'x-icloud-resource-size': '10',
+        'content-range': 'bytes 0-3/10',
+      },
+    });
+    vi.spyOn(sut as unknown as { send: () => Promise<IncomingMessage> }, 'send').mockResolvedValueOnce(
+      mismatchedRange as unknown as IncomingMessage,
+    );
+    await expect(
+      sut.download({
+        session,
+        library: { area: 'private', zoneID: { zoneName: 'PrimarySync' } },
+        recordId: 'asset',
+        resourceKey: 'resOriginalRes',
+        range: { start: 4, end: 7 },
+      }),
+    ).rejects.toMatchObject({ code: 'icloud_download_invalid' });
+    expect(mismatchedRange.destroyed).toBe(true);
+  });
 });
