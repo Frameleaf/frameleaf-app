@@ -910,7 +910,12 @@ export const ratingAtLeastFacets = (facets: FacetValue[] | undefined, lowest = 3
   const buckets = (facets ?? []).map((item) => ({ rating: Number(item.value), count: item.count }));
   const rows: FacetValue[] = [];
   for (let stars = 5; stars >= lowest; stars--) {
-    const count = buckets.reduce((sum, item) => (item.rating >= stars ? sum + item.count : sum), 0);
+    let count = 0;
+    for (const item of buckets) {
+      if (item.rating >= stars) {
+        count += item.count;
+      }
+    }
     rows.push({ value: String(stars), count });
   }
   return rows;
