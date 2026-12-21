@@ -2,8 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import { AssetReactionUpsertDto, FeedSearchDto } from 'src/dtos/feed.dto.js';
 import { AlbumKind } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
-import { FeedRepository, FeedRow } from 'src/repositories/feed.repository.js';
-import { FeedService, decodeFeedCursor, encodeFeedCursor } from 'src/services/feed.service.js';
+import { AssetSharingPlaceRow, FeedRepository, FeedRow } from 'src/repositories/feed.repository.js';
+import { FeedService, decodeFeedCursor, encodeFeedCursor, feedViewerOptions } from 'src/services/feed.service.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { automock, getMocks } from 'test/utils.js';
 
@@ -275,6 +275,117 @@ describe(FeedService.name, () => {
       await expect(sut.getReactions(auth, 'asset-id', { albumId: 'album-id' })).resolves.toEqual({
         reactions: [{ user: { id: 'u', name: 'Ana' }, emoji: '😂', createdAt: '2026-12-01T00:00:00.000Z' }],
       });
+    });
+  });
+
+  describe('sharing', () => {
+    const place = (overrides: Partial<AssetSharingPlaceRow> = {}): AssetSharingPlaceRow => ({
+      albumId: 'album-id',
+      name: 'Trip',
+      kind: AlbumKind.Album,
+      memberCount: 3,
+      reactionCount: 2,
+      commentCount: 1,
+      latestActivityAt: null,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      feed.getAssetOwnerId.mockResolvedValue(auth.user.id);
+      feed.getSharingPlaces.mockResolvedValue([]);
+      feed.getOwnReactionSummary.mockResolvedValue({ reactionCount: 0, latestActivityAt: null });
+      feed.getSharingPartners.mockResolvedValue([]);
+      feed.getSharingDirectShares.mockResolvedValue([]);
+      feed.countSharingLinks.mockResolvedValue(0);
+    });
+
+    it('needs read access to the item', async () => {
+      await expect(sut.getSharing(auth, 'asset-id')).rejects.toThrow(BadRequestException);
+      expect(feed.getSharingPlaces).not.toHaveBeenCalled();
+    });
+
+    it('tells the owner every place, partner, direct share and link, with unseen activity from the feed mark', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-id']));
+      feed.getSeenAt.mockResolvedValue(new Date('2026-12-01T00:00:00.000Z'));
+      feed.getSharingPlaces.mockResolvedValue([
+        place({ latestActivityAt: new Date('2026-12-02T00:00:00.000Z') }),
+        place({ albumId: 'space-id', name: 'Family', kind: AlbumKind.Space, memberCount: 1, reactionCount: 0 }),
+        place({
+          albumId: 'old-id',
+          kind: AlbumKind.Collection,
+          latestActivityAt: new Date('2026-11-30T00:00:00.000Z'),
+        }),
+      ]);
+      feed.getOwnReactionSummary.mockResolvedValue({
+        reactionCount: 1,
+        latestActivityAt: new Date('2026-12-03T00:00:00.000Z'),
+      });
+      feed.getSharingPartners.mockResolvedValue([{ id: 'sam', name: 'Sam' }]);
+      feed.getSharingDirectShares.mockResolvedValue([{ id: 'lee', name: 'Lee' }]);
+      feed.countSharingLinks.mockResolvedValue(2);
+
+      await expect(sut.getSharing(auth, 'asset-id')).resolves.toEqual({
+        isOwner: true,
+        places: [
+          {
+            albumId: 'album-id',
+            name: 'Trip',
+            kind: 'album',
+            memberCount: 3,
+            reactionCount: 2,
+            commentCount: 1,
+            unseen: true,
+            latestActivityAt: '2026-12-02T00:00:00.000Z',
+          },
+          expect.objectContaining({ albumId: 'space-id', kind: 'space', unseen: false, latestActivityAt: null }),
+          expect.objectContaining({ albumId: 'old-id', kind: 'album', unseen: false }),
+        ],
+        partners: [{ id: 'sam', name: 'Sam' }],
+        directShares: [{ id: 'lee', name: 'Lee' }],
+        sharedLinkCount: 2,
+        own: { reactionCount: 1, unseen: true, latestActivityAt: '2026-12-03T00:00:00.000Z' },
+      });
+      // the owner's places are not narrowed by their own filters
+      expect(feed.getSharingPlaces).toHaveBeenCalledWith(auth.user.id, 'asset-id', {});
+    });
+
+    it('counts everything by others as unseen before the feed was ever marked', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-id']));
+      feed.getSharingPlaces.mockResolvedValue([place({ latestActivityAt: new Date('2020-01-01T00:00:00.000Z') })]);
+      const { places } = await sut.getSharing(auth, 'asset-id');
+      expect(places[0].unseen).toBe(true);
+    });
+
+    it('tells someone else only the places they see it in, through their own filters', async () => {
+      mocks.access.asset.checkAlbumAccess.mockResolvedValue(new Set(['asset-id']));
+      feed.getAssetOwnerId.mockResolvedValue('someone-else');
+      feed.isOwnOrSharedDirectly.mockResolvedValue(false);
+      feed.getSharingPlaces.mockResolvedValue([place()]);
+
+      await expect(sut.getSharing(auth, 'asset-id')).resolves.toEqual({
+        isOwner: false,
+        places: [expect.objectContaining({ albumId: 'album-id' })],
+        partners: [],
+        directShares: [],
+        sharedLinkCount: 0,
+        own: null,
+      });
+      expect(feed.getSharingPlaces).toHaveBeenCalledWith(auth.user.id, 'asset-id', feedViewerOptions(auth));
+      expect(feed.getSharingPartners).not.toHaveBeenCalled();
+      expect(feed.getSharingDirectShares).not.toHaveBeenCalled();
+      expect(feed.countSharingLinks).not.toHaveBeenCalled();
+      expect(feed.getOwnReactionSummary).not.toHaveBeenCalled();
+    });
+
+    it('gives a direct share recipient the reactions on the item itself', async () => {
+      mocks.access.asset.checkItemShareAccess.mockResolvedValue(new Set(['asset-id']));
+      feed.getAssetOwnerId.mockResolvedValue('someone-else');
+      feed.isOwnOrSharedDirectly.mockResolvedValue(true);
+      feed.getOwnReactionSummary.mockResolvedValue({ reactionCount: 3, latestActivityAt: null });
+
+      const { own, partners } = await sut.getSharing(auth, 'asset-id');
+      expect(own).toEqual({ reactionCount: 3, unseen: false, latestActivityAt: null });
+      expect(partners).toEqual([]);
     });
   });
 });

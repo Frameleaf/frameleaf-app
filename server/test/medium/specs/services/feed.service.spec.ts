@@ -513,6 +513,205 @@ describe('FeedService (medium)', () => {
     expect(fresh.items[0]).toMatchObject({ kind: 'assets_added', count: 2 });
   });
 
+  describe('sharing', () => {
+    const react = (userId: string, assetId: string, albumId: string | null, createdAt = new Date()) =>
+      sql`insert into asset_reaction ("userId", "assetId", "albumId", emoji, "createdAt")
+        values (${userId}::uuid, ${assetId}::uuid, ${albumId}::uuid, '❤️', ${createdAt}::timestamptz)`.execute(
+        database,
+      );
+    const comment = (userId: string, assetId: string, albumId: string, createdAt = new Date()) =>
+      database.insertInto('activity').values({ userId, assetId, albumId, comment: 'lovely', createdAt }).execute();
+    const shareDirectly = (ownerId: string, assetId: string, sharedWithId: string) =>
+      sql`insert into asset_user_share ("ownerId", "assetId", "sharedWithId")
+        values (${ownerId}::uuid, ${assetId}::uuid, ${sharedWithId}::uuid)`.execute(database);
+    const copyFor = (copyId: string, sourceId: string, ownerId: string, sharedById: string) =>
+      sql`insert into asset_origin ("assetId", "sourceAssetId", "ownerId", "rootOwnerId", "partnerSharedById")
+        values (${copyId}::uuid, ${sourceId}::uuid, ${ownerId}::uuid, ${sharedById}::uuid, ${sharedById}::uuid)`.execute(
+        database,
+      );
+    const newLink = async (
+      userId: string,
+      values: { albumId?: string; assetId?: string; expiresAt?: Date; uploadOnly?: boolean },
+    ) => {
+      const { rows } = await sql<{ id: string }>`
+        insert into shared_link ("userId", key, type, "albumId", "expiresAt", "uploadOnly")
+        values (${userId}::uuid, decode(md5(random()::text), 'hex'), ${values.albumId ? 'ALBUM' : 'INDIVIDUAL'},
+          ${values.albumId ?? null}::uuid, ${values.expiresAt ?? null}::timestamptz, ${values.uploadOnly ?? false})
+        returning id`.execute(database);
+      if (values.assetId) {
+        await sql`insert into shared_link_asset ("sharedLinkId", "assetId")
+          values (${rows[0].id}::uuid, ${values.assetId}::uuid)`.execute(database);
+      }
+    };
+
+    const sharedItem = async () => {
+      const { ctx, sut, repository, me, sam } = await setup();
+      const { user: lee } = await ctx.newUser({ name: 'Lee' });
+      const { user: ana } = await ctx.newUser({ name: 'Ana' });
+      const { asset } = await ctx.newAsset({ ownerId: me.id });
+      const { album: trip } = await ctx.newAlbum({ ownerId: me.id, albumName: 'Trip' }, [asset.id]);
+      await ctx.newAlbumUser({ albumId: trip.id, userId: sam.id, role: AlbumUserRole.Viewer });
+      // an album only I am in shares nothing; a space always counts as shared
+      await ctx.newAlbum({ ownerId: me.id, albumName: 'Solo' }, [asset.id]);
+      const { album: space } = await ctx.newAlbum({ ownerId: me.id, albumName: 'Family', kind: AlbumKind.Space }, [
+        asset.id,
+      ]);
+      // Ana's album holds the item too, but I am not in it
+      const { album: hers } = await ctx.newAlbum({ ownerId: ana.id, albumName: 'Hers' }, [asset.id]);
+      await ctx.newAlbumUser({ albumId: hers.id, userId: sam.id, role: AlbumUserRole.Viewer });
+
+      // Lee is my partner and holds a copy; Sam has the item shared directly
+      await ctx.newPartner({ sharedById: me.id, sharedWithId: lee.id });
+      const { asset: copy } = await ctx.newAsset({ ownerId: lee.id });
+      await copyFor(copy.id, asset.id, lee.id, me.id);
+      await shareDirectly(me.id, asset.id, sam.id);
+      return { ctx, sut, repository, me, sam, lee, ana, asset, trip, space, hers };
+    };
+
+    it('tells the owner every place, partner, direct share and link, and what is unseen', async () => {
+      const { ctx, sut, repository, me, sam, lee, asset, trip, space } = await sharedItem();
+      const earlier = new Date('2026-12-01T10:00:00.000Z');
+      const later = new Date('2026-12-01T12:00:00.000Z');
+      await react(me.id, asset.id, trip.id, later);
+      await react(sam.id, asset.id, trip.id, earlier);
+      await comment(sam.id, asset.id, trip.id, earlier);
+      await react(sam.id, asset.id, null, earlier);
+      await repository.setSeenAt(me.id, new Date('2026-12-01T09:00:00.000Z'));
+
+      // a link to the item, a link to its album, and two that show nothing
+      await newLink(me.id, { assetId: asset.id });
+      await newLink(me.id, { albumId: trip.id });
+      await newLink(me.id, { assetId: asset.id, expiresAt: new Date('2020-01-01T00:00:00.000Z') });
+      await newLink(me.id, { albumId: trip.id, uploadOnly: true });
+      const { album: other } = await ctx.newAlbum({ ownerId: me.id, albumName: 'Other' });
+      await newLink(me.id, { albumId: other.id });
+
+      const sharing = await sut.getSharing(authOf(me.id), asset.id);
+      expect(sharing).toEqual({
+        isOwner: true,
+        places: [
+          {
+            albumId: trip.id,
+            name: 'Trip',
+            kind: 'album',
+            memberCount: 2,
+            reactionCount: 2,
+            commentCount: 1,
+            unseen: true,
+            latestActivityAt: earlier.toISOString(),
+          },
+          {
+            albumId: space.id,
+            name: 'Family',
+            kind: 'space',
+            memberCount: 1,
+            reactionCount: 0,
+            commentCount: 0,
+            unseen: false,
+            latestActivityAt: null,
+          },
+        ],
+        partners: [{ id: lee.id, name: 'Lee' }],
+        directShares: [{ id: sam.id, name: 'Sam' }],
+        sharedLinkCount: 2,
+        own: { reactionCount: 1, unseen: true, latestActivityAt: earlier.toISOString() },
+      });
+
+      // marking the feed seen past Sam's activity leaves nothing unseen
+      await repository.setSeenAt(me.id, new Date('2026-12-01T11:00:00.000Z'));
+      const seen = await sut.getSharing(authOf(me.id), asset.id);
+      expect(seen.places.map(({ unseen }) => unseen)).toEqual([false, false]);
+      expect(seen.own?.unseen).toBe(false);
+    });
+
+    it('tells someone else only the places they are in, and nothing about the owner’s audience', async () => {
+      const { sut, me, sam, asset, trip, hers } = await sharedItem();
+      await newLink(me.id, { assetId: asset.id });
+      await react(me.id, asset.id, trip.id);
+      await comment(me.id, asset.id, trip.id);
+
+      const sharing = await sut.getSharing(authOf(sam.id), asset.id);
+      expect(sharing).toEqual({
+        isOwner: false,
+        places: [
+          expect.objectContaining({
+            albumId: trip.id,
+            memberCount: 2,
+            reactionCount: 1,
+            commentCount: 1,
+            unseen: true,
+          }),
+          expect.objectContaining({ albumId: hers.id, name: 'Hers', memberCount: 2, reactionCount: 0 }),
+        ],
+        partners: [],
+        directShares: [],
+        sharedLinkCount: 0,
+        own: { reactionCount: 0, unseen: false, latestActivityAt: null },
+      });
+    });
+
+    it('counts no comments where comments are turned off, and no reactions from people who left', async () => {
+      const { ctx, sut, me, sam, asset, trip } = await sharedItem();
+      await comment(sam.id, asset.id, trip.id);
+      await react(sam.id, asset.id, trip.id);
+      await database.updateTable('album').set({ isActivityEnabled: false }).where('id', '=', trip.id).execute();
+      await ctx.get(AlbumUserRepository).delete({ albumId: trip.id, userId: sam.id });
+      const { user: kim } = await ctx.newUser({ name: 'Kim' });
+      await ctx.newAlbumUser({ albumId: trip.id, userId: kim.id, role: AlbumUserRole.Viewer });
+
+      const { places } = await sut.getSharing(authOf(me.id), asset.id);
+      expect(places[0]).toMatchObject({ albumId: trip.id, reactionCount: 0, commentCount: 0, unseen: false });
+    });
+
+    it('lists only partners for an item its owner’s Locked rules hide, and nothing for others', async () => {
+      const { ctx, sut, me, sam, lee, asset } = await sharedItem();
+      await newLink(me.id, { assetId: asset.id });
+      const { person } = await ctx.newPerson({ ownerId: me.id, name: 'Secret' });
+      await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+      await ctx.get(UserRepository).upsertMetadata(me.id, {
+        key: UserMetadataKey.Preferences,
+        value: { privacy: { suppression: { personIds: [person.personGroupId], tagIds: [], petIds: [] } } },
+      });
+
+      await expect(sut.getSharing(authOf(me.id), asset.id)).resolves.toEqual({
+        isOwner: true,
+        places: [],
+        partners: [{ id: lee.id, name: 'Lee' }],
+        directShares: [],
+        sharedLinkCount: 0,
+        own: expect.any(Object),
+      });
+      await expect(sut.getSharing(authOf(sam.id), asset.id)).rejects.toThrow(BadRequestException);
+    });
+
+    it('lists only partners for a Locked item, and refuses anyone who cannot read it', async () => {
+      const { ctx, sut, me, sam, lee, asset } = await sharedItem();
+      await ctx.get(AssetRepository).lock([asset.id], AssetLockReason.Marked, me.id);
+
+      await expect(sut.getSharing(authOf(sam.id), asset.id)).rejects.toThrow(BadRequestException);
+      const elevated = factory.auth({ user: { id: me.id }, session: { hasElevatedPermission: true } });
+      await expect(sut.getSharing(elevated, asset.id)).resolves.toMatchObject({
+        isOwner: true,
+        places: [],
+        partners: [{ id: lee.id, name: 'Lee' }],
+        directShares: [],
+        sharedLinkCount: 0,
+      });
+    });
+
+    it('leaves out a partner whose partnership ended or whose copy is trashed', async () => {
+      const { ctx, sut, me, lee, asset } = await sharedItem();
+      const { user: kim } = await ctx.newUser({ name: 'Kim' });
+      await ctx.newPartner({ sharedById: me.id, sharedWithId: kim.id });
+      const { asset: trashed } = await ctx.newAsset({ ownerId: kim.id, deletedAt: new Date() });
+      await copyFor(trashed.id, asset.id, kim.id, me.id);
+      await ctx.get(PartnerRepository).remove({ sharedById: me.id, sharedWithId: lee.id });
+
+      const { partners } = await sut.getSharing(authOf(me.id), asset.id);
+      expect(partners).toEqual([]);
+    });
+  });
+
   it('refuses a cursor whose snapshot the database would not accept', async () => {
     const { sut, me } = await setup();
     const cursor = Buffer.from('2026-11-01T12:00:00.000Z|9:3:|activity:x').toString('base64url');

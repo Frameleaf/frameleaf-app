@@ -4,6 +4,7 @@ import {
   AssetReactionContextDto,
   AssetReactionUpsertDto,
   AssetReactionsResponseDto,
+  AssetSharingResponseDto,
   FeedItemDto,
   FeedPageResponseDto,
   FeedSearchDto,
@@ -150,6 +151,52 @@ export class FeedService {
         emoji,
         createdAt: asDateTimeString(createdAt),
       })),
+    };
+  }
+
+  /**
+   * Where an item is shared and the activity on it in each place, limited to what the caller may see: the shared
+   * albums and spaces they are in that show them the item, and for their own item, the partners holding a copy,
+   * its direct shares and its public links. A Locked or rule-hidden item reaches partners only, so it lists no
+   * other place. `unseen` compares other people's newest activity with the caller's family feed seen mark.
+   */
+  async getSharing(auth: AuthDto, assetId: string): Promise<AssetSharingResponseDto> {
+    await requireAccess(this.access, { auth, permission: Permission.AssetRead, ids: [assetId] });
+    const viewerId = auth.user.id;
+    const isOwner = (await this.feed.getAssetOwnerId(assetId)) === viewerId;
+    const hasOwnReactions = isOwner || (await this.feed.isOwnOrSharedDirectly(viewerId, assetId));
+    // the owner's list names everyone who can see the item; anyone else's, only where they see it themselves
+    const placeOptions = isOwner ? {} : feedViewerOptions(auth);
+    const [seenAt, places, own, partners, directShares, sharedLinkCount] = await Promise.all([
+      this.feed.getSeenAt(viewerId),
+      this.feed.getSharingPlaces(viewerId, assetId, placeOptions),
+      hasOwnReactions ? this.feed.getOwnReactionSummary(viewerId, assetId) : undefined,
+      isOwner ? this.feed.getSharingPartners(assetId) : [],
+      isOwner ? this.feed.getSharingDirectShares(assetId) : [],
+      isOwner ? this.feed.countSharingLinks(assetId) : 0,
+    ]);
+    const activity = (value: Date | null) => {
+      const latest = value ? new Date(value) : null;
+      return {
+        unseen: !!latest && (!seenAt || latest > seenAt),
+        latestActivityAt: latest ? asDateTimeString(latest) : null,
+      };
+    };
+    return {
+      isOwner,
+      places: places.map(({ albumId, name, kind, memberCount, reactionCount, commentCount, latestActivityAt }) => ({
+        albumId,
+        name,
+        kind: kind === AlbumKind.Space ? 'space' : 'album',
+        memberCount,
+        reactionCount,
+        commentCount,
+        ...activity(latestActivityAt),
+      })),
+      partners,
+      directShares,
+      sharedLinkCount,
+      own: own ? { reactionCount: own.reactionCount, ...activity(own.latestActivityAt) } : null,
     };
   }
 

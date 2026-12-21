@@ -75,6 +75,7 @@ import type {
   AssetRestorationRoute,
   AssetRestorationSourceType,
   AssetRestorationStatus,
+  AssetSharingPlaceKind,
   AssetTypeEnum,
   AssetUploadAction,
   AssetVisibility,
@@ -10859,6 +10860,48 @@ export type ScanSplitOfferResponseDto = {
   inScanAlbum: boolean;
   /** Prints found on an upload to an album that holds scans; 0 means no offer */
   printCount: number;
+};
+
+export type AssetSharingResponseDto = {
+  /** People the item is shared with directly. Only for your own items; empty otherwise */
+  directShares: FeedPersonDto[];
+  /** The item is yours */
+  isOwner: boolean;
+  /** Reactions on the item itself (no album). Null unless the item is yours or shared with you directly */
+  own: AssetSharingOwnDto | null;
+  /** Partners who hold a copy of the item. Only for your own items; empty otherwise */
+  partners: FeedPersonDto[];
+  /** Shared albums and spaces you are in that show you this item, oldest first */
+  places: AssetSharingPlaceDto[];
+  /** Live public links that show the item, directly or through an album. Only for your own items; 0 otherwise */
+  sharedLinkCount: number;
+};
+
+export type AssetSharingOwnDto = {
+  /** When someone else last reacted or commented here; null when no one has */
+  latestActivityAt: string | null;
+  /** Reactions on the item itself, from its owner and its direct shares */
+  reactionCount: number;
+  /** Someone else reacted or commented here after your family feed seen mark (`/feed/seen`) */
+  unseen: boolean;
+};
+
+export type AssetSharingPlaceDto = {
+  /** Album or space ID */
+  albumId: string;
+  /** Comments on the item here; 0 when comments are turned off */
+  commentCount: number;
+  kind: AssetSharingPlaceKind;
+  /** When someone else last reacted or commented here; null when no one has */
+  latestActivityAt: string | null;
+  /** People in it, its owner included */
+  memberCount: number;
+  /** Album or space name */
+  name: string;
+  /** Emoji reactions to the item here, from people still in it */
+  reactionCount: number;
+  /** Someone else reacted or commented here after your family feed seen mark (`/feed/seen`) */
+  unseen: boolean;
 };
 
 export type AssetSourceResponseDto = {

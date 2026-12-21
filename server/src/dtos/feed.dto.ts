@@ -122,7 +122,63 @@ const AssetReactionsSchema = z
   .object({ reactions: z.array(AssetReactionSchema) })
   .meta({ id: 'AssetReactionsResponseDto' });
 
+const ActivityAtSchema = z
+  .string()
+  .meta({ format: 'date-time' })
+  .nullable()
+  .describe('When someone else last reacted or commented here; null when no one has');
+
+const UnseenSchema = z
+  .boolean()
+  .describe('Someone else reacted or commented here after your family feed seen mark (`/feed/seen`)');
+
+const AssetSharingPlaceSchema = z
+  .object({
+    albumId: z.uuidv4().describe('Album or space ID'),
+    name: z.string().describe('Album or space name'),
+    kind: z.enum(['album', 'space']).describe('An album or a shared space').meta({ id: 'AssetSharingPlaceKind' }),
+    memberCount: z.int().min(0).describe('People in it, its owner included'),
+    reactionCount: z.int().min(0).describe('Emoji reactions to the item here, from people still in it'),
+    commentCount: z.int().min(0).describe('Comments on the item here; 0 when comments are turned off'),
+    unseen: UnseenSchema,
+    latestActivityAt: ActivityAtSchema,
+  })
+  .meta({ id: 'AssetSharingPlaceDto' });
+
+const AssetSharingOwnSchema = z
+  .object({
+    reactionCount: z.int().min(0).describe('Reactions on the item itself, from its owner and its direct shares'),
+    unseen: UnseenSchema,
+    latestActivityAt: ActivityAtSchema,
+  })
+  .meta({ id: 'AssetSharingOwnDto' });
+
+const AssetSharingSchema = z
+  .object({
+    isOwner: z.boolean().describe('The item is yours'),
+    places: z
+      .array(AssetSharingPlaceSchema)
+      .describe('Shared albums and spaces you are in that show you this item, oldest first'),
+    partners: z
+      .array(FeedPersonSchema)
+      .describe('Partners who hold a copy of the item. Only for your own items; empty otherwise'),
+    directShares: z
+      .array(FeedPersonSchema)
+      .describe('People the item is shared with directly. Only for your own items; empty otherwise'),
+    sharedLinkCount: z
+      .int()
+      .min(0)
+      .describe(
+        'Live public links that show the item, directly or through an album. Only for your own items; 0 otherwise',
+      ),
+    own: AssetSharingOwnSchema.nullable().describe(
+      'Reactions on the item itself (no album). Null unless the item is yours or shared with you directly',
+    ),
+  })
+  .meta({ id: 'AssetSharingResponseDto' });
+
 export class FeedItemDto extends createZodDto(FeedItemSchema) {}
+export class AssetSharingResponseDto extends createZodDto(AssetSharingSchema) {}
 export class FeedPageResponseDto extends createZodDto(FeedPageSchema) {}
 export class FeedSearchDto extends createZodDto(FeedSearchSchema) {}
 export class FeedSeenDto extends createZodDto(FeedSeenSchema) {}

@@ -7,6 +7,7 @@ import {
   AssetReactionQueryDto,
   AssetReactionUpsertDto,
   AssetReactionsResponseDto,
+  AssetSharingResponseDto,
   FeedPageResponseDto,
   FeedSearchDto,
   FeedSeenDto,
@@ -77,6 +78,18 @@ export class AssetReactionController {
     @Query() dto: AssetReactionQueryDto,
   ): Promise<AssetReactionsResponseDto> {
     return this.service.getReactions(auth, id, dto);
+  }
+
+  @Get(':id/sharing')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Read where an item is shared',
+    description:
+      'Where this item is shared and the reactions and comments in each place, limited to what you may see: the shared albums and spaces you are in that show you the item, and for your own item, the partners holding a copy, its direct shares and how many public links show it. A Locked item reaches partners only. `unseen` says someone else reacted or commented after your family feed seen mark.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAssetSharing(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetSharingResponseDto> {
+    return this.service.getSharing(auth, id);
   }
 
   @Put(':id/reactions')

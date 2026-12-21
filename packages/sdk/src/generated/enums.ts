@@ -2867,6 +2867,12 @@ export enum AssetRestorationFileKind {
   ResultPreview = "result_preview",
 }
 
+/** An album or a shared space */
+export enum AssetSharingPlaceKind {
+  Album = "album",
+  Space = "space",
+}
+
 export enum ImportedFrom {
   Eagle = "eagle",
 }
