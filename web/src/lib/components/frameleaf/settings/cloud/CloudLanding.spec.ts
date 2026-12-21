@@ -120,6 +120,23 @@ describe('Frameleaf Cloud landing (FL-367)', () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it('says Frameleaf Cloud ended the link, as Account & link does, not "not linked yet" (FL-2230)', () => {
+    cloud.status = {
+      state: 'revoked',
+      configured: true,
+      remoteAccessEnabled: false,
+      revoked: { at: '2026-12-01T09:12:00.000Z', reason: '' },
+    };
+    cloud.license = null;
+    cloud.backupCoverage = null;
+    render(CloudLanding);
+    expect(screen.getByRole('heading', { name: 'Frameleaf Cloud ended this link' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /isn.t linked to Frameleaf yet/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Link ended')).toBeInTheDocument();
+    expect(screen.queryByText('The first step')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Link again/ }).length).toBeGreaterThan(0);
+  });
 });
 
 describe('what each feature needs', () => {

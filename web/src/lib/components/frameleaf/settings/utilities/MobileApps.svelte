@@ -19,6 +19,7 @@
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import { phonesBehind } from '$lib/components/frameleaf/settings/overview/overview';
   import { receiptLine } from '$lib/components/frameleaf/settings/utilities/receipt-words';
   import { allDevices, receiptScope, receiptState } from '$lib/frameleaf/backup-receipt';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -35,7 +36,7 @@
     type ServerAppReleasesResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiAndroid, mdiApple, mdiCellphone, mdiCellphoneCheck, mdiChevronRight } from '@mdi/js';
+  import { mdiAndroid, mdiApple, mdiCellphone, mdiCellphoneCheck, mdiCellphoneRemove, mdiChevronRight } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -87,6 +88,8 @@
   ]);
 
   const ago = (iso: string | null) => (iso ? (DateTime.fromISO(iso, { locale: $locale }).toRelative() ?? '') : '');
+  // FL-2247: a phone that has gone quiet is not "backing up"; the same rule as Phones and the Overview
+  const quiet = $derived(phonesBehind(phones ?? []));
   const newest = $derived(
     (phones ?? [])
       .filter((phone) => phone.lastSuccessfulBackupAt)
@@ -104,16 +107,24 @@
   {#if phones !== null}
     <Hero
       label={$t('frameleaf_mobile_label')}
-      icon={phones.length > 0 ? mdiCellphoneCheck : mdiCellphone}
-      tone={phones.length > 0 ? 'good' : 'quiet'}
-      title={phones.length > 0 ? $t('frameleaf_mobile_backing_up') : $t('frameleaf_mobile_none')}
-      body={phones.length > 0
-        ? newest
-          ? $t('frameleaf_mobile_backing_up_body', {
-              values: { name: newest.displayName, ago: ago(newest.lastSuccessfulBackupAt) },
-            })
-          : $t('frameleaf_mobile_backing_up_body_unknown')
-        : $t(address ? 'frameleaf_mobile_none_body' : 'frameleaf_mobile_none_body_no_code')}
+      icon={quiet.length > 0 ? mdiCellphoneRemove : phones.length > 0 ? mdiCellphoneCheck : mdiCellphone}
+      tone={quiet.length > 0 ? 'warn' : phones.length > 0 ? 'good' : 'quiet'}
+      title={quiet.length > 0
+        ? $t('frameleaf_phones_behind', { values: { count: quiet.length } })
+        : phones.length > 0
+          ? $t('frameleaf_mobile_backing_up')
+          : $t('frameleaf_mobile_none')}
+      body={quiet.length > 0
+        ? $t('frameleaf_mobile_backing_up_body', {
+            values: { name: quiet[0].displayName, ago: ago(quiet[0].lastSuccessfulBackupAt) },
+          })
+        : phones.length > 0
+          ? newest
+            ? $t('frameleaf_mobile_backing_up_body', {
+                values: { name: newest.displayName, ago: ago(newest.lastSuccessfulBackupAt) },
+              })
+            : $t('frameleaf_mobile_backing_up_body_unknown')
+          : $t(address ? 'frameleaf_mobile_none_body' : 'frameleaf_mobile_none_body_no_code')}
     />
   {/if}
 

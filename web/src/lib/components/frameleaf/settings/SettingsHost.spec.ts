@@ -496,6 +496,25 @@ describe('the Command Center (FL-71)', () => {
     expect(search).toHaveValue('');
   });
 
+  it.each([true, false])(
+    'suggests only words that find a page for this account when nothing matches (FL-2244, admin: %s)',
+    async (isAdmin) => {
+      open('/user-settings?area=preferences', isAdmin);
+      render(SettingsHost, { sections });
+      const search = screen.getByRole('searchbox', { name: 'Search all settings' });
+      await userEvent.type(search, 'xyzzyq');
+      expect(await screen.findByText('No settings found')).toBeInTheDocument();
+      const hint = screen.getByText(/^Try /).textContent ?? '';
+      const words = [...hint.matchAll(/“([^”]+)”/g)].map((match) => match[1]);
+      expect(words.length).toBeGreaterThan(0);
+      for (const word of words) {
+        await userEvent.clear(search);
+        await userEvent.type(search, word);
+        await waitFor(() => expect(screen.queryByText('No settings found'), word).toBeNull());
+      }
+    },
+  );
+
   it('keeps the search results up until the result page has opened, not the page it started from', async () => {
     open('/user-settings?area=overview');
     let arrive = () => {};

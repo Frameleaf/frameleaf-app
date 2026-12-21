@@ -25,6 +25,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { eagleImportUi } from '$lib/frameleaf/eagle/eagle-import-status.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { phonesBehind } from '$lib/components/frameleaf/settings/overview/overview';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
@@ -33,6 +34,7 @@
     listICloudConnections,
     listTakeoutImports,
     TakeoutState,
+    type BackupDeviceDto,
     type ICloudConnectionsResponseDto,
     type LibraryResponseDto,
     type TakeoutResponseDto,
@@ -58,7 +60,9 @@
   const imports = $derived(everyImport?.filter((item) => isGoogleTakeout(item)));
   let icloud = $state<ICloudConnectionsResponseDto | null>(null);
   let libraries = $state<LibraryResponseDto[] | null>(null);
-  let phones = $state<number | null>(null);
+  let phones = $state<BackupDeviceDto[] | null>(null);
+  // FL-2247: a phone that has gone quiet is not "backing up"; the same rule as Phones and the Overview
+  const quietPhones = $derived(phonesBehind(phones ?? []));
 
   onMount(() => {
     void listTakeoutImports()
@@ -69,7 +73,7 @@
       .catch(() => (icloud = null));
     // FL-1808: the phone row says how many phones back up, as the other rows say their own state.
     void listBackupDevices({ limit: 100 })
-      .then((value) => (phones = value.devices.length))
+      .then((value) => (phones = value.devices))
       .catch(() => (phones = null));
     if (authManager.user.isAdmin) {
       void getAllLibraries({})
@@ -132,9 +136,12 @@
     {
       icon: mdiCellphone,
       title: $t('frameleaf_import_phone'),
-      body: phones
-        ? $t('frameleaf_import_phone_connected', { values: { count: phones } })
-        : $t('frameleaf_import_phone_body'),
+      body:
+        quietPhones.length > 0
+          ? $t('frameleaf_import_phone_behind', { values: { count: quietPhones.length } })
+          : phones && phones.length > 0
+            ? $t('frameleaf_import_phone_connected', { values: { count: phones.length } })
+            : $t('frameleaf_import_phone_body'),
       href: commandCenterUrl('utilities', 'downloads'),
     },
     {

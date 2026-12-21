@@ -94,7 +94,7 @@
     type SettingsGroupId,
     type SettingsHostSection,
   } from '$lib/frameleaf/settings-areas';
-  import { searchSettings } from '$lib/frameleaf/settings-search';
+  import { searchHintWords, searchSettings } from '$lib/frameleaf/settings-search';
   import { motionFade, motionScrollBehavior, motionSlide, reveal } from '$lib/frameleaf/motion';
   import { DURATION } from '$lib/frameleaf/tokens';
   import { sectionForConfigPath } from '$lib/frameleaf/system-config-draft';
@@ -103,7 +103,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
-  import { sidebarCollapsed } from '$lib/stores/preferences.store';
+  import { locale, sidebarCollapsed } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import {
     AnalyticsScopeKind,
@@ -646,6 +646,21 @@
     });
   });
 
+  // FL-2244: "No settings found" suggests only words that find a page for this account.
+  const searchHint = $derived.by(() => {
+    if (!query.trim() || results.length > 0) {
+      return '';
+    }
+    const words = searchHintWords($t, searchable, isAdmin).map((word) =>
+      $t('frameleaf_cc_search_quoted', { values: { word } }),
+    );
+    return words.length > 0
+      ? $t('frameleaf_cc_search_try', {
+          values: { words: new Intl.ListFormat($locale, { style: 'long', type: 'disjunction' }).format(words) },
+        })
+      : '';
+  });
+
   /** Settings pages (by section) holding unsaved changes of the settings draft. */
   const pendingSections = $derived(
     new Set((settingsDraft?.changes ?? []).flatMap((change) => sectionForConfigPath(change.path) ?? [])),
@@ -1127,7 +1142,7 @@
           <EmptyState
             icon={mdiMagnify}
             title={$t('frameleaf_cc_no_results')}
-            message={$t('frameleaf_cc_search_help')}
+            message={searchHint}
             action={{ label: $t('frameleaf_cc_clear'), onClick: () => (query = '') }}
           />
         {/if}

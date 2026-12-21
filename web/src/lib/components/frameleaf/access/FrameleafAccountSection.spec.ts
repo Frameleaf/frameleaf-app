@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import FrameleafAccountSection from './FrameleafAccountSection.svelte';
 
 const confirm = vi.hoisted(() => ({ answer: true }));
@@ -106,5 +108,26 @@ describe('FrameleafAccountSection (FL-158)', () => {
     expect(screen.queryByText(/Checking your Frameleaf account/)).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText(/has not linked this server to Frameleaf yet/)).toBeInTheDocument();
+  });
+  it('tells an administrator Frameleaf Cloud ended the server link, not that it is not linked yet (FL-2230)', async () => {
+    authManager.setUser(userAdminFactory.build({ isAdmin: true }));
+    sdkMock.getCloudStatus.mockResolvedValue({
+      state: 'revoked',
+      configured: true,
+      revoked: { at: '2026-12-01T09:12:00.000Z', reason: '' },
+    } as never);
+    sdkMock.getFrameleafAccountLink.mockResolvedValue({
+      available: false,
+      linked: false,
+      email: null,
+      linkedAt: null,
+      lastSignInAt: null,
+    });
+    render(FrameleafAccountSection, { view: 'page' });
+    expect(await screen.findByRole('heading', { name: 'Frameleaf Cloud ended this link' })).toBeInTheDocument();
+    expect(screen.queryByText('This server is not linked to Frameleaf yet')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Link again/ })).toBeInTheDocument();
+    cleanup();
+    authManager.reset();
   });
 });

@@ -10,7 +10,6 @@
     retrySpeechIndexing,
     deleteSpeechIndex,
     getAllAlbums,
-    getHardwareCheck,
     getMlCapabilities,
     MlWorkload,
     MlDestinationKind,
@@ -27,6 +26,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
+  import { readHardwareCheck } from '$lib/frameleaf/hardware-check';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 
@@ -86,9 +86,8 @@
         getSpeechStatus({ signal }),
         getAllAlbums({ isOwned: true }, { signal }),
         getMlCapabilities({ signal }),
-        Promise.resolve(getHardwareCheck({ signal }))
-          .then((answer) => answer ?? null)
-          .catch(() => null),
+        // FL-2239: the hardware check is an administrator's; a member's page asks nothing
+        readHardwareCheck({ signal }),
       ]);
       if (own !== epoch || !valid()) {
         return;

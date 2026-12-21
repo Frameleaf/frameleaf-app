@@ -191983,6 +191983,10 @@
             "description": "Whether map feature is enabled",
             "type": "boolean"
           },
+          "mcp": {
+            "description": "Whether this server answers AI assistants at its assistant address, /api/mcp (FL-2231)",
+            "type": "boolean"
+          },
           "nsfwDetection": {
             "description": "Whether NSFW detection is enabled",
             "type": "boolean"
@@ -192065,6 +192069,7 @@
           "imageDescription",
           "importFaces",
           "map",
+          "mcp",
           "nsfwDetection",
           "nsfwHiding",
           "oauth",

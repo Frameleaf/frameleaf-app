@@ -25055,6 +25055,8 @@ export type ServerFeaturesDto = {
   jobCapacity?: ServerJobCapacityDto;
   /** Whether map feature is enabled */
   map: boolean;
+  /** Whether this server answers AI assistants at its assistant address, /api/mcp (FL-2231) */
+  mcp: boolean;
   /** Whether NSFW detection is enabled */
   nsfwDetection: boolean;
   /** Whether NSFW-tagged assets are hidden from non-elevated library views */

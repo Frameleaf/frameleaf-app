@@ -78,6 +78,18 @@ describe('Import (FL-365, FL-1808)', () => {
     expect(goto).toHaveBeenCalledWith('/pro');
   });
 
+  it('says how many phones are backing up, and not one that went quiet (FL-2247)', async () => {
+    render(ImportLanding);
+    expect(await screen.findByText('3 phones are backing up.')).toBeInTheDocument();
+  });
+
+  it('says a phone stopped sending photos by the same rule as Phones and the Overview (FL-2247)', async () => {
+    sdk.listBackupDevices.mockResolvedValue({ devices: [{ quietForDays: 9 }], nextOffset: null });
+    render(ImportLanding);
+    expect(await screen.findByText('1 phone stopped sending photos.')).toBeInTheDocument();
+    expect(screen.queryByText(/is backing up/)).toBeNull();
+  });
+
   it('says when an import is running', async () => {
     sdk.listTakeoutImports.mockResolvedValue([
       {

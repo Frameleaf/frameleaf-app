@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * Your server › Frameleaf Cloud (FL-367, the approved prototype's `settings-v2/cloud/CloudLanding.jsx`).
-   * It opens on one answer (linked and working, a plan that needs attention, not linked yet, or
-   * turned off), then the things a household can obtain (account, plan, licence, AI credit) with
-   * each one's state and what it costs, the extras they add, and what each feature needs. The states
+   * It opens on one answer (linked and working, a plan that needs attention, a link Frameleaf
+   * Cloud ended (FL-2230), not linked yet, or turned off), then the things a household can obtain
+   * (account, plan, licence, AI credit) with each one's state and what it costs, the extras they add, and what each feature needs. The states
    * are the ones the Frameleaf Cloud pages already read (`cloudManager`).
    *
    * FL-542: current Cloud Backup account cover comes from Cloud's grant, not the local key kind.
@@ -50,6 +50,8 @@
   const glance = $derived(status ? cloudGlance(status, license) : null);
   const off = $derived(!!glance && !glance.configured);
   const linked = $derived(!!glance?.configured && glance.link === 'linked');
+  // FL-2230: a link Frameleaf Cloud ended is not "not linked yet"; say what Account & link says
+  const revoked = $derived(!off && status?.state === 'revoked');
   const plan = $derived(glance?.configured ? glance.plan : 'none');
   const hasPlan = $derived(plan === 'active' || plan === 'grace');
   const planNeedsAttention = $derived(['grace', 'expired', 'invalid'].includes(plan));
@@ -81,6 +83,14 @@
         icon: mdiCloudOffOutline,
         title: $t('frameleaf_cloud_landing_off'),
         body: $t('frameleaf_cloud_landing_off_body'),
+      };
+    }
+    if (revoked) {
+      return {
+        tone: 'bad' as const,
+        icon: mdiCloudOffOutline,
+        title: $t('frameleaf_cloud_revoked_title'),
+        body: `${status?.revoked?.reason || $t('frameleaf_cloud_revoked_no_reason')} ${$t('frameleaf_cloud_revoked_help')}`,
       };
     }
     if (!linked) {
@@ -129,16 +139,26 @@
       icon: mdiAccountCircleOutline,
       name: $t('frameleaf_cloud_landing_account'),
       detail: $t('frameleaf_cloud_landing_account_detail'),
-      tone: linked ? 'good' : 'off',
-      status: linked ? $t('frameleaf_cloud_landing_linked') : $t('frameleaf_cloud_landing_not_linked'),
+      tone: linked ? 'good' : revoked ? 'bad' : 'off',
+      status: linked
+        ? $t('frameleaf_cloud_landing_linked')
+        : revoked
+          ? $t('frameleaf_cloud_status_revoked')
+          : $t('frameleaf_cloud_landing_not_linked'),
       note: linked
         ? status?.account?.label
           ? $t('frameleaf_cloud_landing_linked_as', { values: { account: status.account.label } })
           : undefined
-        : $t('frameleaf_cloud_landing_first_step'),
+        : revoked
+          ? $t('frameleaf_account_history_cloud_revoked')
+          : $t('frameleaf_cloud_landing_first_step'),
       cost: $t('frameleaf_cloud_landing_free'),
       href: commandCenterUrl('cloud', 'cloud-account'),
-      action: linked ? $t('frameleaf_cloud_landing_manage') : $t('frameleaf_cloud_landing_link'),
+      action: linked
+        ? $t('frameleaf_cloud_landing_manage')
+        : revoked
+          ? $t('frameleaf_cloud_link_again')
+          : $t('frameleaf_cloud_landing_link'),
     },
     {
       icon: mdiCreditCardOutline,
@@ -281,7 +301,11 @@
     {#snippet actions()}
       {#if off || !linked}
         <Button variant={off ? 'default' : 'primary'} onclick={() => goto(commandCenterUrl('cloud', 'cloud-account'))}
-          >{off ? $t('frameleaf_cloud_landing_how_on') : $t('frameleaf_cloud_landing_link_server')}</Button
+          >{off
+            ? $t('frameleaf_cloud_landing_how_on')
+            : revoked
+              ? $t('frameleaf_cloud_link_again')
+              : $t('frameleaf_cloud_landing_link_server')}</Button
         >
       {:else if checkin.state === 'relink' || checkin.state === 'twice'}
         <Button variant="primary" onclick={() => goto(commandCenterUrl('cloud', 'cloud-account'))}
