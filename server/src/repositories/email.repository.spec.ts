@@ -410,7 +410,7 @@ describe('EmailRepository', () => {
         expect(french.text).toContain(catalogues.fr.test_body);
         expect(french.text).not.toContain(enStrings.test_body);
 
-        for (const unsupportedLocale of ['ja', 'fr-CA', 'not a locale', undefined]) {
+        for (const unsupportedLocale of ['is', 'fr-CA', 'not a locale', undefined]) {
           const fallback = await renderTemplate({
             template: MailTemplate.TEST_EMAIL,
             data: { ...basePayload, locale: unsupportedLocale },
@@ -420,19 +420,47 @@ describe('EmailRepository', () => {
         }
       });
 
-      it.each(['fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'nb-NO'])(
-        'provides non-empty translations with matching placeholders for locale %s',
-        (locale) => {
-          const extractPlaceholders = (message: string) =>
-            Array.from(message.matchAll(/\{(\w+)\}/g), ([, name]) => name).sort();
+      it.each([
+        'fr',
+        'es',
+        'de',
+        'it',
+        'pt',
+        'nl',
+        'pl',
+        'sv',
+        'da',
+        'nb-NO',
+        'zh-Hans',
+        'hi',
+        'ar',
+        'bn',
+        'ru',
+        'id',
+        'ur',
+        'ja',
+        'mr',
+        'vi',
+        'te',
+        'tr',
+        'sw',
+        'fil',
+        'ta',
+        'zh-Hant',
+        'fa',
+        'ko',
+        'ms',
+        'th',
+      ])('provides non-empty translations with matching placeholders for locale %s', (locale) => {
+        const extractPlaceholders = (message: string) =>
+          Array.from(message.matchAll(/\{(\w+)\}/g), ([, name]) => name).sort();
 
-          for (const [key, sourceText] of Object.entries(enStrings)) {
-            const localizedText = catalogues[locale]?.[key] ?? '';
-            expect(localizedText.trim(), `${locale}.${key}`).not.toBe('');
-            expect(extractPlaceholders(localizedText), `${locale}.${key}`).toEqual(extractPlaceholders(sourceText));
-          }
-        },
-      );
+        for (const [key, sourceText] of Object.entries(enStrings)) {
+          const localizedText = catalogues[locale]?.[key] ?? '';
+          expect(localizedText.trim(), `${locale}.${key}`).not.toBe('');
+          expect(extractPlaceholders(localizedText), `${locale}.${key}`).toEqual(extractPlaceholders(sourceText));
+        }
+      });
     });
   });
 });

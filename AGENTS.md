@@ -47,9 +47,11 @@
   checks must pass for the exact candidate before an authorized merge; source
   review, CI, deployment, and acceptance are separate claims.
 - **Languages are always respected and enforced.** Every pull request that adds
-  or rewords a user-facing string ships English plus all ten translations (fr,
-  es, de, it, pt, nl, pl, sv, da, nb_NO) in the same pull request: web `i18n/*.json`,
-  server emails (`server/src/emails/translations/locales.json`) and notifications
+  or rewords a user-facing string ships English plus all thirty translations (fr,
+  es, de, it, pt, nl, pl, sv, da, nb_NO, zh_Hans, hi, ar, bn, ru, id, ur, ja,
+  mr, vi, te, tr, sw, fil, ta, zh_Hant, fa, ko, ms, th) in the same pull
+  request: web `i18n/*.json`, server emails
+  (`server/src/emails/translations/locales.json`) and notifications
   (`server/src/utils/notification-translations.json`). Never merge English-only
   strings or leave translations to a follow-up. `web/src/lib/i18n-catalogues.spec.ts`
   (Test Web, a required check) fails only a web key that is missing or empty, or a

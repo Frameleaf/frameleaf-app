@@ -17,7 +17,38 @@ const catalogs = { ...NOTIFICATION_CATALOGS, ...fixtures.catalogs } as Notificat
 const sessionId = '11111111-1111-4111-8111-111111111111';
 
 describe('shipped notification translations', () => {
-  const locales = ['fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'nb-NO'];
+  const locales = [
+    'fr',
+    'es',
+    'de',
+    'it',
+    'pt',
+    'nl',
+    'pl',
+    'sv',
+    'da',
+    'nb-NO',
+    'zh-Hans',
+    'hi',
+    'ar',
+    'bn',
+    'ru',
+    'id',
+    'ur',
+    'ja',
+    'mr',
+    'vi',
+    'te',
+    'tr',
+    'sw',
+    'fil',
+    'ta',
+    'zh-Hant',
+    'fa',
+    'ko',
+    'ms',
+    'th',
+  ];
   const placeholders = ({ title, body }: { title: string; body: string }) =>
     [...new Set(Array.from(`${title}${body}`.matchAll(/\{(\w+)\}/g), ([, name]) => name))].sort();
 

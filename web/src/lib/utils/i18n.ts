@@ -4,7 +4,7 @@ import { areaRoutes, loaders, merged } from 'virtual:frameleaf-messages';
 import type { Lang } from '$lib/constants';
 
 /**
- * The 11 languages shipped with Frameleaf, each listed in its native name for language pickers
+ * The 31 languages shipped with Frameleaf, each listed in its native name for language pickers
  * (setup, the account tool, and Settings › Preferences).
  */
 export const SHIPPED_LANGUAGES: readonly { code: string; name: string }[] = [
@@ -19,7 +19,39 @@ export const SHIPPED_LANGUAGES: readonly { code: string; name: string }[] = [
   { code: 'sv', name: 'Svenska' },
   { code: 'da', name: 'Dansk' },
   { code: 'nb_NO', name: 'Norsk bokmål' },
+  { code: 'zh_Hans', name: '简体中文' },
+  { code: 'hi', name: 'हिन्दी' },
+  { code: 'ar', name: 'العربية' },
+  { code: 'bn', name: 'বাংলা' },
+  { code: 'ru', name: 'Русский' },
+  { code: 'id', name: 'Bahasa Indonesia' },
+  { code: 'ur', name: 'اردو' },
+  { code: 'ja', name: '日本語' },
+  { code: 'mr', name: 'मराठी' },
+  { code: 'vi', name: 'Tiếng Việt' },
+  { code: 'te', name: 'తెలుగు' },
+  { code: 'tr', name: 'Türkçe' },
+  { code: 'sw', name: 'Kiswahili' },
+  { code: 'fil', name: 'Filipino' },
+  { code: 'ta', name: 'தமிழ்' },
+  { code: 'zh_Hant', name: '繁體中文' },
+  { code: 'fa', name: 'فارسی' },
+  { code: 'ko', name: '한국어' },
+  { code: 'ms', name: 'Bahasa Melayu' },
+  { code: 'th', name: 'ไทย' },
 ];
+
+const aliases: Record<string, string> = {
+  'zh-CN': 'zh-Hans',
+  'zh-SG': 'zh-Hans',
+  'zh-HK': 'zh-Hant',
+  'zh-MO': 'zh-Hant',
+  'zh-TW': 'zh-Hant',
+  tl: 'fil',
+  'tl-PH': 'fil',
+};
+
+const rtlCodes = new Set(['ar', 'fa', 'ur']);
 
 export const convertBCP47 = (code: string) => code.replaceAll('_', '-');
 
@@ -33,7 +65,8 @@ export const langCodes = fileCodes.map((code) => convertBCP47(code));
 const availableLocales = new Set(langCodes);
 
 const matchLocaleTag = (tag: string, available: ReadonlySet<string>): string | undefined => {
-  let candidate = convertBCP47(tag);
+  const normalized = convertBCP47(tag);
+  let candidate = aliases[normalized] ?? normalized;
   for (;;) {
     if (available.has(candidate)) {
       return candidate;
@@ -91,7 +124,7 @@ export const langs: Lang[] = [
     .map((code) => ({
       name: getDisplayName(code),
       code,
-      rtl: false,
+      rtl: rtlCodes.has(code),
     }))
     .sort((a, b) => a.code.localeCompare(b.code)),
   { name: 'Development (keys only)', code: 'dev', rtl: false },

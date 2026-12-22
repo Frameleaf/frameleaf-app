@@ -25,9 +25,18 @@ describe('languageManager.setLanguage', () => {
     expect(document.body.getAttribute('dir')).toBe('ltr');
   });
 
-  it('keeps the page left to right for a right-to-left language that no longer ships', () => {
+  it.each(['ar', 'ur', 'fa'])('sets lang and dir="rtl" for the shipped right-to-left language %s', (code) => {
     languageManager.setLanguage('de');
-    languageManager.setLanguage('ar');
+    languageManager.setLanguage(code);
+    expect(document.documentElement.lang).toBe(code);
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(document.body.getAttribute('dir')).toBe('rtl');
+    expect(languageManager.rtl).toBe(true);
+  });
+
+  it('keeps the page left to right for a right-to-left language that does not ship', () => {
+    languageManager.setLanguage('de');
+    languageManager.setLanguage('he');
     expect(document.documentElement.lang).toBe('de');
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.body.getAttribute('dir')).toBe('ltr');

@@ -28,12 +28,41 @@ it.each([PrintSaleEmail, ReviewRequestEmail, MiniSessionEmail])(
     expect(html).toContain('https://photos.example.test/api/photography/unsubscribe/fixture');
   },
 );
-it.each(['en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'nb-NO'])(
-  'has localized unsubscribe messages for %s',
-  (locale) => {
-    expect(emailText(locale, 'campaign_unsubscribe')).toBeTruthy();
-    expect(emailText(locale, 'campaign_unsubscribed')).toBeTruthy();
-    if (locale !== 'en')
-      expect(emailText(locale, 'campaign_unsubscribed')).not.toBe(emailText('en', 'campaign_unsubscribed'));
-  },
-);
+it.each([
+  'en',
+  'fr',
+  'es',
+  'de',
+  'it',
+  'pt',
+  'nl',
+  'pl',
+  'sv',
+  'da',
+  'nb-NO',
+  'zh-Hans',
+  'hi',
+  'ar',
+  'bn',
+  'ru',
+  'id',
+  'ur',
+  'ja',
+  'mr',
+  'vi',
+  'te',
+  'tr',
+  'sw',
+  'fil',
+  'ta',
+  'zh-Hant',
+  'fa',
+  'ko',
+  'ms',
+  'th',
+])('has localized unsubscribe messages for %s', (locale) => {
+  expect(emailText(locale, 'campaign_unsubscribe')).toBeTruthy();
+  expect(emailText(locale, 'campaign_unsubscribed')).toBeTruthy();
+  if (locale !== 'en')
+    expect(emailText(locale, 'campaign_unsubscribed')).not.toBe(emailText('en', 'campaign_unsubscribed'));
+});
