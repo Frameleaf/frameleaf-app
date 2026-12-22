@@ -74,6 +74,7 @@ import { LocalEffectsPendingError, MediaRecoveryService } from 'src/services/med
 import { checkAccess } from 'src/utils/access.js';
 import { executionDelay } from 'src/utils/execution-signal.js';
 import { maskAppleAccount } from 'src/utils/icloud-identity.js';
+import { evaluateICloudQuietHours, isValidIanaTimeZone, isValidIsoCalendarDate } from 'src/utils/icloud-schedule.js';
 import { hasWeeklyAuthorityInput, isPrivateICloudOperation } from 'src/utils/icloud-weekly.js';
 import { isActiveMediaOperation } from 'src/utils/media-operation.js';
 import { noteServerStrain, serverStrainedSince } from 'src/utils/server-strain.js';
@@ -512,6 +513,18 @@ export class ICloudSyncService {
       concurrency < config.concurrency
     ) {
       throw new BadRequestException('icloud_admin_limit_exceeded');
+    }
+    if (config.startDate && !isValidIsoCalendarDate(config.startDate)) {
+      throw new BadRequestException('icloud_invalid_date_range');
+    }
+    if (config.endDate && !isValidIsoCalendarDate(config.endDate)) {
+      throw new BadRequestException('icloud_invalid_date_range');
+    }
+    if (config.startDate && config.endDate && config.startDate > config.endDate) {
+      throw new BadRequestException('icloud_invalid_date_range');
+    }
+    if (config.quietHours?.enabled && !isValidIanaTimeZone(config.quietHours.timezone)) {
+      throw new BadRequestException('icloud_invalid_timezone');
     }
   }
 
@@ -1069,6 +1082,14 @@ export class ICloudSyncService {
             current ? connectionStateCode(current) : 'icloud_connection_unavailable',
           );
           return;
+        }
+        if (snapshot.trigger === 'schedule' || snapshot.trigger === 'overnight') {
+          const quiet = evaluateICloudQuietHours(current.config);
+          if (quiet.paused) {
+            await drain();
+            await this.wait(claim, connectionId, quiet.resumeAfterMs ?? ICLOUD_IDLE_WAIT_MS, idleWaits);
+            return;
+          }
         }
 
         let outcome: StepOutcome;
@@ -1936,9 +1957,10 @@ export class ICloudSyncService {
                 return;
               }
             }
+            const effectiveMbps = evaluateICloudQuietHours(connection.config).effectiveBandwidthMbps;
             const maxBytesPerSec =
-              typeof connection.config.maxBandwidthMbps === 'number' && connection.config.maxBandwidthMbps > 0
-                ? Math.floor((connection.config.maxBandwidthMbps * 1_000_000) / 8)
+              typeof effectiveMbps === 'number' && effectiveMbps > 0
+                ? Math.floor((effectiveMbps * 1_000_000) / 8)
                 : undefined;
             const path =
               maxBytesPerSec !== undefined

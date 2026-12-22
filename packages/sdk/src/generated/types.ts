@@ -338,6 +338,8 @@ import type {
   ICloudItemState,
   ICloudLibraryArea,
   ICloudMatchStrength,
+  ICloudMediaTypesFilter,
+  ICloudQuietHoursMode,
   ICloudReviewDifferenceField,
   ICloudReviewEffect,
   ICloudReviewGroup,
@@ -14989,14 +14991,24 @@ export type ICloudConnectionResponseDto = {
     albums: string[];
     automatic: boolean;
     concurrency: number;
+    /** Optional inclusive latest capture date (YYYY-MM-DD) to sync */
+    endDate?: string | null;
     includeEdits: boolean;
     includeHidden: boolean;
     intervalHours: number;
     libraries: string[];
     /** Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited */
     maxBandwidthMbps?: number | null;
+    /** Optional maximum single-file size in decimal megabytes; null or omitted means unlimited */
+    maxFileSizeMb?: number | null;
+    /** Optional media type filter; omitted defaults to all */
+    mediaTypes?: ICloudMediaTypesFilter;
+    /** Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window */
+    quietHours?: ICloudQuietHoursDto | null;
     recoverExternalAsManaged: boolean;
     stagingBytes: number;
+    /** Optional inclusive earliest capture date (YYYY-MM-DD) to sync */
+    startDate?: string | null;
     /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
     syncOrder?: ICloudSyncOrder;
   };
@@ -15020,6 +15032,15 @@ export type ICloudConnectionResponseDto = {
   state: string;
   /** Masked trusted phone numbers returned transiently for SMS two-factor delivery; never persisted */
   twoFactorPhones?: ICloudTwoFactorPhoneDto[];
+};
+
+export type ICloudQuietHoursDto = {
+  enabled?: boolean;
+  endHour?: number;
+  mode?: ICloudQuietHoursMode;
+  startHour?: number;
+  throttleMbps?: number | null;
+  timezone?: string;
 };
 
 export type ICloudSyncRunDto = {
@@ -15065,14 +15086,24 @@ export type ICloudConnectionCreateDto = {
     albums?: string[];
     automatic?: boolean;
     concurrency?: number;
+    /** Optional inclusive latest capture date (YYYY-MM-DD) to sync */
+    endDate?: string | null;
     includeEdits?: boolean;
     includeHidden?: boolean;
     intervalHours?: number;
     libraries?: string[];
     /** Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited */
     maxBandwidthMbps?: number | null;
+    /** Optional maximum single-file size in decimal megabytes; null or omitted means unlimited */
+    maxFileSizeMb?: number | null;
+    /** Optional media type filter; omitted defaults to all */
+    mediaTypes?: ICloudMediaTypesFilter;
+    /** Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window */
+    quietHours?: ICloudQuietHoursDto | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
+    /** Optional inclusive earliest capture date (YYYY-MM-DD) to sync */
+    startDate?: string | null;
     /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
     syncOrder?: ICloudSyncOrder;
   };
@@ -15089,14 +15120,24 @@ export type ICloudConnectionUpdateDto = {
     albums?: string[];
     automatic?: boolean;
     concurrency?: number;
+    /** Optional inclusive latest capture date (YYYY-MM-DD) to sync */
+    endDate?: string | null;
     includeEdits?: boolean;
     includeHidden?: boolean;
     intervalHours?: number;
     libraries?: string[];
     /** Optional per-connection download bandwidth limit in megabits per second; null or omitted means unlimited */
     maxBandwidthMbps?: number | null;
+    /** Optional maximum single-file size in decimal megabytes; null or omitted means unlimited */
+    maxFileSizeMb?: number | null;
+    /** Optional media type filter; omitted defaults to all */
+    mediaTypes?: ICloudMediaTypesFilter;
+    /** Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window */
+    quietHours?: ICloudQuietHoursDto | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
+    /** Optional inclusive earliest capture date (YYYY-MM-DD) to sync */
+    startDate?: string | null;
     /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
     syncOrder?: ICloudSyncOrder;
   };

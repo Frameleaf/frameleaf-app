@@ -136230,6 +136230,12 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "endDate": {
+                "description": "Optional inclusive latest capture date (YYYY-MM-DD) to sync",
+                "nullable": true,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
               "includeEdits": {
                 "default": true,
                 "type": "boolean"
@@ -136261,6 +136267,26 @@
                 "nullable": true,
                 "type": "integer"
               },
+              "maxFileSizeMb": {
+                "description": "Optional maximum single-file size in decimal megabytes; null or omitted means unlimited",
+                "maximum": 1000000,
+                "minimum": 1,
+                "nullable": true,
+                "type": "integer"
+              },
+              "mediaTypes": {
+                "$ref": "#/components/schemas/ICloudMediaTypesFilter",
+                "description": "Optional media type filter; omitted defaults to all"
+              },
+              "quietHours": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ICloudQuietHoursDto"
+                  }
+                ],
+                "description": "Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window",
+                "nullable": true
+              },
               "recoverExternalAsManaged": {
                 "default": false,
                 "type": "boolean"
@@ -136270,6 +136296,12 @@
                 "maximum": 9007199254740991,
                 "minimum": 1048576,
                 "type": "integer"
+              },
+              "startDate": {
+                "description": "Optional inclusive earliest capture date (YYYY-MM-DD) to sync",
+                "nullable": true,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
               },
               "syncOrder": {
                 "$ref": "#/components/schemas/ICloudSyncOrder",
@@ -136326,6 +136358,12 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "endDate": {
+                "description": "Optional inclusive latest capture date (YYYY-MM-DD) to sync",
+                "nullable": true,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
               "includeEdits": {
                 "type": "boolean"
               },
@@ -136353,6 +136391,26 @@
                 "nullable": true,
                 "type": "integer"
               },
+              "maxFileSizeMb": {
+                "description": "Optional maximum single-file size in decimal megabytes; null or omitted means unlimited",
+                "maximum": 1000000,
+                "minimum": 1,
+                "nullable": true,
+                "type": "integer"
+              },
+              "mediaTypes": {
+                "$ref": "#/components/schemas/ICloudMediaTypesFilter",
+                "description": "Optional media type filter; omitted defaults to all"
+              },
+              "quietHours": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ICloudQuietHoursDto"
+                  }
+                ],
+                "description": "Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window",
+                "nullable": true
+              },
               "recoverExternalAsManaged": {
                 "type": "boolean"
               },
@@ -136360,6 +136418,12 @@
                 "maximum": 9007199254740991,
                 "minimum": 1048576,
                 "type": "integer"
+              },
+              "startDate": {
+                "description": "Optional inclusive earliest capture date (YYYY-MM-DD) to sync",
+                "nullable": true,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
               },
               "syncOrder": {
                 "$ref": "#/components/schemas/ICloudSyncOrder",
@@ -136490,6 +136554,12 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "endDate": {
+                "description": "Optional inclusive latest capture date (YYYY-MM-DD) to sync",
+                "nullable": true,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
               "includeEdits": {
                 "type": "boolean"
               },
@@ -136517,6 +136587,26 @@
                 "nullable": true,
                 "type": "integer"
               },
+              "maxFileSizeMb": {
+                "description": "Optional maximum single-file size in decimal megabytes; null or omitted means unlimited",
+                "maximum": 1000000,
+                "minimum": 1,
+                "nullable": true,
+                "type": "integer"
+              },
+              "mediaTypes": {
+                "$ref": "#/components/schemas/ICloudMediaTypesFilter",
+                "description": "Optional media type filter; omitted defaults to all"
+              },
+              "quietHours": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ICloudQuietHoursDto"
+                  }
+                ],
+                "description": "Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window",
+                "nullable": true
+              },
               "recoverExternalAsManaged": {
                 "type": "boolean"
               },
@@ -136524,6 +136614,12 @@
                 "maximum": 9007199254740991,
                 "minimum": 1048576,
                 "type": "integer"
+              },
+              "startDate": {
+                "description": "Optional inclusive earliest capture date (YYYY-MM-DD) to sync",
+                "nullable": true,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
               },
               "syncOrder": {
                 "$ref": "#/components/schemas/ICloudSyncOrder",
@@ -137739,6 +137835,59 @@
           "exact",
           "corroborated",
           "hint"
+        ],
+        "type": "string"
+      },
+      "ICloudMediaTypesFilter": {
+        "enum": [
+          "all",
+          "photos",
+          "videos"
+        ],
+        "type": "string"
+      },
+      "ICloudQuietHoursDto": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "endHour": {
+            "default": 22,
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ICloudQuietHoursMode",
+            "default": "throttle"
+          },
+          "startHour": {
+            "default": 8,
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "throttleMbps": {
+            "maximum": 10000,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "timezone": {
+            "default": "UTC",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ICloudQuietHoursMode": {
+        "enum": [
+          "pause",
+          "throttle"
         ],
         "type": "string"
       },

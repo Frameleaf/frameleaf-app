@@ -1,5 +1,8 @@
 import {
+  ICloudMediaTypesFilter,
+  ICloudQuietHoursMode,
   ICloudReviewKind,
+  ICloudSyncOrder,
   MediaOperationStatus,
   type ICloudConnectionResponseDto,
   type ICloudSyncRunDto,
@@ -232,6 +235,45 @@ describe('sync preferences', () => {
     ).toEqual(['label', 'interval', 'concurrency', 'staging']);
     expect(icloudDraftProblems({ ...draft, intervalHours: '1.5' })).toEqual(['interval']);
     expect(icloudDraftProblems({ ...draft, librariesAll: false, libraries: [] })).toEqual(['libraries']);
+    expect(icloudDraftProblems({ ...draft, startDate: '2026-05-10', endDate: '2026-05-01' })).toEqual(['dateRange']);
+    expect(icloudDraftProblems({ ...draft, maxFileSizeMb: '0' })).toEqual(['maxFileSize']);
+    expect(icloudDraftProblems({ ...draft, quietHoursEnabled: true, quietHoursStartHour: '25' })).toEqual([
+      'quietHours',
+    ]);
+  });
+
+  it('round-trips syncOrder, filters, and quietHours in icloudDraftUpdate', () => {
+    const current = connection();
+    const draft = {
+      ...icloudDraft(current),
+      syncOrder: ICloudSyncOrder.NewestFirst,
+      mediaTypes: ICloudMediaTypesFilter.Photos,
+      startDate: '2025-01-01',
+      endDate: '2025-12-31',
+      maxFileSizeMb: '500',
+      quietHoursEnabled: true,
+      quietHoursMode: ICloudQuietHoursMode.Throttle,
+      quietHoursStartHour: '8',
+      quietHoursEndHour: '22',
+      quietHoursTimezone: 'America/Chicago',
+      quietHoursThrottleMbps: '25',
+    };
+    expect(icloudDraftProblems(draft)).toEqual([]);
+    expect(icloudDraftUpdate(draft, current).config).toMatchObject({
+      syncOrder: ICloudSyncOrder.NewestFirst,
+      mediaTypes: ICloudMediaTypesFilter.Photos,
+      startDate: '2025-01-01',
+      endDate: '2025-12-31',
+      maxFileSizeMb: 500,
+      quietHours: {
+        enabled: true,
+        startHour: 8,
+        endHour: 22,
+        timezone: 'America/Chicago',
+        mode: ICloudQuietHoursMode.Throttle,
+        throttleMbps: 25,
+      },
+    });
   });
 
   it('keeps "all libraries" as the server’s empty list and makes a partial choice explicit', () => {

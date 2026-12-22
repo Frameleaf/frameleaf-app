@@ -33,6 +33,7 @@ import {
   type ICloudReviewEffect,
   type ICloudReviewGroup,
 } from 'src/utils/icloud-review.js';
+import { matchesICloudFilters } from 'src/utils/icloud-schedule.js';
 import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { icloudMediaKinds } from 'src/utils/media-kinds.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
@@ -2076,6 +2077,9 @@ export class ICloudSyncRepository {
           continue;
         }
         if (this.editedLivePhotoPairingByConnection.get(connection.id) === false && resource.role === 'edited-motion') {
+          continue;
+        }
+        if (!matchesICloudFilters(connection.config, resource).allowed) {
           continue;
         }
         // the same item twice in one batch: the later copy wins, as it did when each was written in turn
