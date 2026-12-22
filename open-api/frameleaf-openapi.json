@@ -144173,7 +144173,7 @@
       "LibraryRedoCancelDto": {
         "properties": {
           "queue": {
-            "$ref": "#/components/schemas/LibraryRedoQueue"
+            "$ref": "#/components/schemas/OvernightTonightWork"
           }
         },
         "required": [
@@ -156813,9 +156813,9 @@
             "type": "array"
           },
           "redo": {
-            "description": "FL-2290: features a \"Save and … tonight\" starts again over every photo in the next run",
+            "description": "FL-2290, FL-2334: work a \"… tonight\" button starts again over every photo in the next run",
             "items": {
-              "$ref": "#/components/schemas/LibraryRedoQueue"
+              "$ref": "#/components/schemas/OvernightTonightWork"
             },
             "type": "array"
           },
@@ -156947,6 +156947,18 @@
           "nightly",
           "weekly",
           "manual"
+        ],
+        "type": "string"
+      },
+      "OvernightTonightWork": {
+        "description": "A redo queue (see LibraryRedoQueue); bestPhotos: recalculate Best Photos; duplicateDetection: compare look-alike photos again",
+        "enum": [
+          "smartSearch",
+          "facialRecognition",
+          "thumbnailGeneration",
+          "videoConversion",
+          "bestPhotos",
+          "duplicateDetection"
         ],
         "type": "string"
       },

@@ -499,6 +499,7 @@ import type {
   OvernightStep,
   OvernightStepResult,
   OvernightStepTiming,
+  OvernightTonightWork,
   OwnerBackupDeletionDateState,
   OwnerBackupItemState,
   OwnerBackupKeptStatus,
@@ -4574,7 +4575,7 @@ export type LibraryRedoResponseDto = {
 };
 
 export type LibraryRedoCancelDto = {
-  queue: LibraryRedoQueue;
+  queue: OvernightTonightWork;
 };
 
 export type LicenseStatusResponseDto = {
@@ -4884,8 +4885,8 @@ export type OvernightResponseDto = {
   nextRunAt: string | null;
   /** The most recent runs, newest first */
   nights: OvernightNightDto[];
-  /** FL-2290: features a "Save and … tonight" starts again over every photo in the next run */
-  redo: LibraryRedoQueue[];
+  /** FL-2290, FL-2334: work a "… tonight" button starts again over every photo in the next run */
+  redo: OvernightTonightWork[];
   /** The run in progress */
   run: OvernightRunDto | null;
   /** The steps, in the order a night runs them */

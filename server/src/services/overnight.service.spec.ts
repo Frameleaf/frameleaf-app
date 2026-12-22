@@ -223,6 +223,23 @@ describe(OvernightService.name, () => {
     await expect(sut.getStatus()).resolves.toMatchObject({ redo: [QueueName.VideoConversion] });
   });
 
+  it('lists Best Photos\' "Recalculate tonight" and Duplicates\' "Save and start tonight" too (FL-2334)', async () => {
+    const { sut, mocks } = setup();
+    mocks.metadata.get.mockImplementation((key: SystemMetadataKey) =>
+      Promise.resolve(
+        key === SystemMetadataKey.OvernightRedo
+          ? ({ queues: [QueueName.SmartSearch], bestPhotos: true } as never)
+          : key === SystemMetadataKey.DuplicateRecompare
+            ? ({ requestedAt: 'then' } as never)
+            : undefined,
+      ),
+    );
+
+    await expect(sut.getStatus()).resolves.toMatchObject({
+      redo: [QueueName.SmartSearch, 'bestPhotos', QueueName.DuplicateDetection],
+    });
+  });
+
   it('scores Best Photos again once when "Recalculate tonight" asked for it (FL-1597)', async () => {
     const { sut, mocks } = setup();
     mocks.metadata.get.mockImplementation((key: SystemMetadataKey) =>

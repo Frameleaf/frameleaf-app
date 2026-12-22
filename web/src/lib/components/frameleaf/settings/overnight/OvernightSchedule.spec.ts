@@ -1,4 +1,4 @@
-import { LibraryRedoQueue, OvernightStepResult } from '@frameleaf/sdk';
+import { LibraryRedoQueue, OvernightStepResult, OvernightTonightWork } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '../../../../../../../i18n/en.json';
@@ -171,6 +171,33 @@ describe('Overnight schedule › Save and … tonight (FL-2290)', () => {
     await waitFor(() => expect(screen.queryByText('Playback copies are remade')).not.toBeInTheDocument());
     expect(screen.getByText('Visual search reads every photo again')).toBeInTheDocument();
     expect(screen.getByText('Cancelled. It no longer runs tonight.')).toBeInTheDocument();
+  });
+
+  it('lists Best Photos and Duplicates "… tonight" too, and cancels each (FL-2334)', async () => {
+    sdk.getOvernight.mockResolvedValue({
+      ...(await sdk.getOvernight()),
+      redo: [LibraryRedoQueue.SmartSearch, OvernightTonightWork.BestPhotos, OvernightTonightWork.DuplicateDetection],
+    });
+    sdk.cancelLibraryRedo.mockReset().mockResolvedValue({ tonight: [LibraryRedoQueue.SmartSearch] });
+    render(OvernightSchedule);
+
+    expect(await screen.findByText('Best Photos is recalculated')).toBeInTheDocument();
+    expect(screen.getByText('Look-alike photos are compared again')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel: Best Photos is recalculated' }));
+    expect(sdk.cancelLibraryRedo).toHaveBeenCalledWith({
+      libraryRedoCancelDto: { queue: OvernightTonightWork.BestPhotos },
+    });
+    await waitFor(() => expect(screen.queryByText('Best Photos is recalculated')).not.toBeInTheDocument());
+    // the reply lists only the redo queues; the Duplicates request stays until it is cancelled
+    expect(screen.getByText('Look-alike photos are compared again')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel: Look-alike photos are compared again' }));
+    expect(sdk.cancelLibraryRedo).toHaveBeenLastCalledWith({
+      libraryRedoCancelDto: { queue: OvernightTonightWork.DuplicateDetection },
+    });
+    await waitFor(() => expect(screen.queryByText('Look-alike photos are compared again')).not.toBeInTheDocument());
+    expect(screen.getByText('Visual search reads every photo again')).toBeInTheDocument();
   });
 
   it('shows nothing extra when nothing waits for tonight', async () => {

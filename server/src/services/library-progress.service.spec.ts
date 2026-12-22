@@ -26,6 +26,10 @@ const setup = (stored: Partial<Record<SystemMetadataKey, unknown>> = {}) => {
       stored[key] = value;
       return Promise.resolve();
     }),
+    delete: vi.fn((key: SystemMetadataKey) => {
+      delete stored[key];
+      return Promise.resolve();
+    }),
   };
   const assetJob = {
     countFeatureProgress: vi.fn(),
@@ -265,6 +269,23 @@ describe(LibraryProgressService.name, () => {
       tonight: [QueueName.SmartSearch],
     });
     expect(stored[SystemMetadataKey.OvernightRedo]).toEqual({ queues: [QueueName.SmartSearch], bestPhotos: true });
+  });
+
+  it('takes back Best Photos\' "Recalculate tonight" and Duplicates\' "Save and start tonight" (FL-2334)', async () => {
+    const { sut, stored } = setup({
+      [SystemMetadataKey.OvernightRedo]: { queues: [QueueName.SmartSearch], bestPhotos: true },
+      [SystemMetadataKey.DuplicateRecompare]: { requestedAt: '2026-12-22T10:00:00.000Z' },
+    });
+
+    await expect(sut.cancelRedo({ queue: 'bestPhotos' })).resolves.toEqual({ tonight: [QueueName.SmartSearch] });
+    expect(stored[SystemMetadataKey.OvernightRedo]).toEqual({ queues: [QueueName.SmartSearch], bestPhotos: false });
+    expect(stored[SystemMetadataKey.DuplicateRecompare]).toBeDefined();
+
+    await expect(sut.cancelRedo({ queue: QueueName.DuplicateDetection })).resolves.toEqual({
+      tonight: [QueueName.SmartSearch],
+    });
+    expect(stored[SystemMetadataKey.DuplicateRecompare]).toBeUndefined();
+    expect(stored[SystemMetadataKey.OvernightRedo]).toEqual({ queues: [QueueName.SmartSearch], bestPhotos: false });
   });
 
   it('counts the photos a learned Best Photos score would improve, only for a model that has one (FL-1597)', async () => {

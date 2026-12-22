@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import type { SystemConfig } from 'src/config.js';
 import type { OvernightResponseDto } from 'src/dtos/overnight.dto.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
-import { REDO_QUEUES } from 'src/dtos/library-progress.dto.js';
+import { REDO_QUEUES, type TonightWork } from 'src/dtos/library-progress.dto.js';
 import {
   DatabaseLock,
   FrameleafEnvironment,
@@ -742,11 +742,30 @@ export class OvernightService {
     return this.getStatus();
   }
 
+  /**
+   * FL-2290, FL-2334: every "… tonight" button's request the next run starts: the redo queues, Best
+   * Photos' "Recalculate tonight" and Duplicates' "Save and start tonight", each with a Cancel.
+   */
+  private async tonightWork(): Promise<TonightWork[]> {
+    const [redo, recompare] = await Promise.all([
+      this.systemMetadataRepository.get(SystemMetadataKey.OvernightRedo),
+      this.systemMetadataRepository.get(SystemMetadataKey.DuplicateRecompare),
+    ]);
+    const queues = (redo?.queues ?? []).filter((queue): queue is (typeof REDO_QUEUES)[number] =>
+      (REDO_QUEUES as readonly string[]).includes(queue),
+    );
+    return [
+      ...queues,
+      ...(redo?.bestPhotos ? (['bestPhotos'] as const) : []),
+      ...(recompare ? [QueueName.DuplicateDetection as const] : []),
+    ];
+  }
+
   /** What the Overnight schedule page shows: the next start, the run in progress and recent nights. */
   async getStatus(): Promise<OvernightResponseDto> {
     const config = await this.readConfig();
     const state = await this.state();
-    const redo = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightRedo);
+    const redo = await this.tonightWork();
     const timezone = serverTimeZone(config.server);
     let nextRunAt: string | null = null;
     try {
@@ -775,9 +794,7 @@ export class OvernightService {
           }
         : null,
       nights: state.nights,
-      redo: (redo?.queues ?? []).filter((queue): queue is (typeof REDO_QUEUES)[number] =>
-        (REDO_QUEUES as readonly string[]).includes(queue),
-      ),
+      redo,
     };
   }
 }
