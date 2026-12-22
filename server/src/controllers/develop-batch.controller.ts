@@ -3,8 +3,11 @@ import {
   Body,
   CallHandler,
   Controller,
+  Delete,
   ExecutionContext,
   Get,
+  HttpCode,
+  HttpStatus,
   Injectable,
   Param,
   Post,
@@ -195,5 +198,16 @@ export class DevelopBatchController {
   @Endpoint({ summary: 'Cancel unfinished batch work and retain completed versions', history: history() })
   cancelDevelopBatch(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<DevelopBatchResponseDto> {
     return this.service.cancel(auth, id);
+  }
+  @Delete(':id')
+  @Authenticated({ permission: Permission.AssetEditDelete })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Remove a cancelled external editor batch',
+    description: 'Removes a cancelled batch from your list. The versions it made stay with their photos.',
+    history: history(),
+  })
+  deleteDevelopBatch(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
+    return this.service.remove(auth, id);
   }
 }

@@ -746,6 +746,49 @@ describe('QuickEditor', () => {
       expect(hold).toHaveAttribute('aria-pressed', 'false');
     });
 
+    it('undoes and redoes with ⌘Z while an adjustment slider has focus (FL-2286)', async () => {
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await ready();
+      const slider = screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' }) as HTMLInputElement;
+      await fireEvent.input(slider, { target: { value: '25' } });
+      expect(slider.value).toBe('25');
+
+      await fireEvent.keyDown(slider, { key: 'z', code: 'KeyZ', metaKey: true });
+      expect(slider.value).toBe('0');
+      await fireEvent.keyDown(slider, { key: 'z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+      expect(slider.value).toBe('25');
+    });
+
+    it('shows the version made current on the stage, the original included (FL-2285)', async () => {
+      const version = revision({ isCurrent: true, recipe: { version: 1, rotation: 90 } });
+      vi.mocked(getAssetDevelop).mockResolvedValue({
+        assetId: photo.id,
+        currentRevisionId: version.id,
+        revisions: [version],
+      });
+      vi.mocked(revertAssetDevelop)
+        .mockResolvedValueOnce({
+          assetId: photo.id,
+          currentRevisionId: null,
+          revisions: [{ ...version, isCurrent: false }],
+        })
+        .mockResolvedValueOnce({ assetId: photo.id, currentRevisionId: version.id, revisions: [version] });
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await ready();
+      expect(stageImage().getAttribute('style')).toContain('rotate(90deg)');
+      const save = screen.getByRole('button', { name: 'frameleaf_editor_save_version' });
+
+      await manageVersions();
+      await fireEvent.click(screen.getByRole('button', { name: /frameleaf_editor_make_current/ }));
+      await waitFor(() => expect(stageImage().getAttribute('style')).toContain('rotate(0deg)'));
+      expect(save).toBeDisabled();
+
+      await manageVersions();
+      await fireEvent.click(screen.getByRole('button', { name: /frameleaf_editor_make_current/ }));
+      await waitFor(() => expect(stageImage().getAttribute('style')).toContain('rotate(90deg)'));
+      expect(save).toBeDisabled();
+    });
+
     it('keeps the edited framing in split view', async () => {
       render(QuickEditor, { asset: photo, onClose: vi.fn() });
       await ready();
@@ -1134,7 +1177,9 @@ describe('QuickEditor', () => {
   it(String.raw`hands the dialog keys to the video editor: undo with ⌘Z, compare with \ (VE-12)`, async () => {
     const video = assetFactory.build({ type: AssetTypeEnum.Video, originalFileName: 'MOV_0001.mp4' });
     render(QuickEditor, { asset: video, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' })).toHaveAttribute('max', '24'),
+    );
 
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
     const mute = screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' });
@@ -1152,6 +1197,28 @@ describe('QuickEditor', () => {
     expect(compare).toHaveAttribute('aria-pressed', 'true');
     await fireEvent.keyUp(dialog, { key: '\\' });
     expect(compare).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('marks In and Out and undoes while the playhead scrubber has focus (FL-2296)', async () => {
+    const video = assetFactory.build({ type: AssetTypeEnum.Video, originalFileName: 'MOV_0001.mp4' });
+    render(QuickEditor, { asset: video, onClose: vi.fn() });
+    await waitFor(() =>
+      expect(screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' })).toHaveAttribute('max', '24'),
+    );
+    const scrub = screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' });
+    const inField = screen.getByLabelText('frameleaf_video_editor_in_seconds') as HTMLInputElement;
+    const outField = screen.getByLabelText('frameleaf_video_editor_out_seconds') as HTMLInputElement;
+
+    await fireEvent.input(scrub, { target: { value: '3.2' } });
+    await fireEvent.keyDown(scrub, { key: 'i', code: 'KeyI' });
+    expect(inField.value).toBe('3.2');
+    await fireEvent.input(scrub, { target: { value: '9' } });
+    await fireEvent.keyDown(scrub, { key: 'o', code: 'KeyO' });
+    expect(outField.value).toBe('9');
+
+    await fireEvent.keyDown(scrub, { key: 'z', code: 'KeyZ', metaKey: true });
+    expect(outField.value).toBe('24');
+    expect(inField.value).toBe('3.2');
   });
 
   describe('the prototype tool rail (FL-83 E-9)', () => {

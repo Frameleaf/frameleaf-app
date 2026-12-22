@@ -2050,12 +2050,19 @@
   border-bottom: 0;
 }
 .ed-ruler {
-  display: flex;
-  justify-content: space-between;
+  position: relative;
+  height: 1.5em;
   color: var(--fl-viewer-muted);
   font-family: inherit;
   font-variant-numeric: tabular-nums;
   font-size: var(--fl-font-micro);
+}
+/* FL-2288: each label sits at the time it names (shifted by as much of its width as its position, so the first
+   and last stay inside the ruler). */
+.ed-ruler span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
 }
 .ed-text-layer {
   position: absolute;

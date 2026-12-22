@@ -1,0 +1,130 @@
+diff --git a/src/features/editor/components/audio-meter-panel.tsx b/src/features/editor/components/audio-meter-panel.tsx
+--- a/src/features/editor/components/audio-meter-panel.tsx
++++ b/src/features/editor/components/audio-meter-panel.tsx
+@@ -50,6 +50,7 @@ import {
+   estimatePerTrackLevels,
+   formatMeterDb,
+   getAudioMeterStatus,
++  visibleAudioMeterScaleMarks,
+   isAudioMixerTrack,
+   linearLevelToPercent,
+   getLiveBusVolumeOverride,
+@@ -275,6 +276,23 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
+     Map<string, AudioMeterWaveform | null>
+   >(new Map())
+   const meterVisualRootRef = useRef<HTMLDivElement | null>(null)
++  // FL-2297: label only the scale marks that fit the meter's height, so a short panel never overprints them.
++  const meterScaleRef = useRef<HTMLDivElement | null>(null)
++  const [meterScaleHeight, setMeterScaleHeight] = useState(0)
++  useEffect(() => {
++    const element = meterScaleRef.current
++    if (!element || typeof ResizeObserver === 'undefined') return
++    // The observer reports the first size as soon as it starts observing.
++    const observer = new ResizeObserver(() =>
++      setMeterScaleHeight(element.getBoundingClientRect().height),
++    )
++    observer.observe(element)
++    return () => observer.disconnect()
++  }, [])
++  const labelledScaleMarks = useMemo(
++    () => new Set(visibleAudioMeterScaleMarks(meterScaleHeight)),
++    [meterScaleHeight],
++  )
+   const targetPercentRef = useRef({ left: 0, right: 0 })
+   const isPlayingRef = useRef(false)
+   const animationFrameRef = useRef<number | null>(null)
+@@ -1145,15 +1163,17 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
+ 
+             <div className="flex min-h-0 flex-1 items-stretch gap-3">
+               {/* Scale marks */}
+-              <div className="relative flex-1 min-w-0">
++              <div ref={meterScaleRef} className="relative flex-1 min-w-0">
+                 {AUDIO_METER_SCALE_MARKS.map((mark) => {
+                   const bottom = `${dbMarkToPercent(mark)}%`
+                   return (
+                     <div key={mark} className="absolute inset-x-0" style={{ bottom }}>
+                       <div className="absolute left-0 right-5 h-px bg-border/30" />
+-                      <span className="absolute right-0 -translate-y-1/2 text-[10px] font-mono text-muted-foreground">
+-                        {mark}
+-                      </span>
++                      {labelledScaleMarks.has(mark) && (
++                        <span className="absolute right-0 -translate-y-1/2 text-[10px] font-mono text-muted-foreground">
++                          {mark}
++                        </span>
++                      )}
+                     </div>
+                   )
+                 })}
+diff --git a/src/features/editor/components/audio-meter-utils.test.ts b/src/features/editor/components/audio-meter-utils.test.ts
+--- a/src/features/editor/components/audio-meter-utils.test.ts
++++ b/src/features/editor/components/audio-meter-utils.test.ts
+@@ -11,6 +11,7 @@ import {
+   resolveCompiledAudioMeterSources,
+   resolveAudioMeterSources,
+   setLiveTrackVolumeOverride,
++  visibleAudioMeterScaleMarks,
+ } from './audio-meter-utils'
+ 
+ function makeTrack(overrides: Partial<TimelineTrack> = {}): TimelineTrack {
+@@ -982,3 +983,23 @@ describe('FL-1561 channel-mapped meter sources', () => {
+     })
+   })
+ })
++
++describe('visibleAudioMeterScaleMarks (Frameleaf FL-2297)', () => {
++  it('labels every mark on a tall meter', () => {
++    expect(visibleAudioMeterScaleMarks(400)).toEqual([-50, -40, -30, -20, -15, -10, -5, 0])
++  })
++
++  it('drops labels that would overprint on a short meter, keeping 0 dB', () => {
++    // 70px over the 60 dB range: 5 dB is under 6px, so neighbours must be 15 dB or more apart.
++    const marks = visibleAudioMeterScaleMarks(70)
++    expect(marks).toContain(0)
++    const pixels = marks.map((mark) => ((mark + 54) / 60) * 70).sort((a, b) => b - a)
++    const gaps = pixels.slice(1).map((below, index) => (pixels[index] ?? 0) - below)
++    expect(gaps.length).toBeGreaterThan(0)
++    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(12)
++  })
++
++  it('labels every mark until the height is known', () => {
++    expect(visibleAudioMeterScaleMarks(0)).toHaveLength(8)
++  })
++})
+diff --git a/src/features/editor/components/audio-meter-utils.ts b/src/features/editor/components/audio-meter-utils.ts
+--- a/src/features/editor/components/audio-meter-utils.ts
++++ b/src/features/editor/components/audio-meter-utils.ts
+@@ -1318,6 +1318,34 @@ export function dbMarkToPercent(mark: number): number {
+   return linearLevelToPercent(Math.pow(10, mark / 20))
+ }
+ 
++/** Space a scale label needs from the next one, in CSS pixels (10px text plus a little air). */
++export const AUDIO_METER_SCALE_LABEL_GAP_PX = 12
++
++/**
++ * The scale marks whose labels fit a meter this tall without overprinting each other (Frameleaf
++ * FL-2297). 0 dB is always labelled; going down, a mark is labelled only once it sits at least
++ * `minGapPx` below the last labelled one. Before the height is known every mark is labelled.
++ */
++export function visibleAudioMeterScaleMarks(
++  heightPx: number,
++  minGapPx: number = AUDIO_METER_SCALE_LABEL_GAP_PX,
++): number[] {
++  if (!(heightPx > 0)) {
++    return [...AUDIO_METER_SCALE_MARKS]
++  }
++  const fromTop = [...AUDIO_METER_SCALE_MARKS].sort((a, b) => b - a)
++  const visible: number[] = []
++  let lastPx = Number.POSITIVE_INFINITY
++  for (const mark of fromTop) {
++    const px = (dbMarkToPercent(mark) / 100) * heightPx
++    if (lastPx - px >= minGapPx) {
++      visible.push(mark)
++      lastPx = px
++    }
++  }
++  return visible.sort((a, b) => a - b)
++}
++
+ export function isAudioMixerTrack(track: TimelineTrack): boolean {
+   if (track.isGroup) {
+     return false

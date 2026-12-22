@@ -2246,6 +2246,18 @@ export function getDevelopBatch({
   }));
 }
 
+/** Remove a cancelled external editor batch */
+export function deleteDevelopBatch({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/develop-batches/${encodeURIComponent(id)}`, {
+    ...opts,
+    method: "DELETE",
+  }));
+}
+
 /** Cancel unfinished batch work and retain completed versions */
 export function cancelDevelopBatch({
   id,

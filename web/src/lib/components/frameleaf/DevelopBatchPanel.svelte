@@ -7,6 +7,7 @@
     cancelDevelopBatch,
     confirmDevelopBatchReturns,
     createDevelopBatch,
+    deleteDevelopBatch,
     getBaseUrl,
     getDevelopBatch,
     getDevelopBatches,
@@ -18,6 +19,7 @@
     type DevelopBatchItemResponseDto,
     type DevelopBatchMatchResponseDto,
   } from '@frameleaf/sdk';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { hasDevelopBatches, batchErrorCode, batchReason } from '$lib/frameleaf/develop-batches';
   import { hashFile } from '$lib/workers/hash-file';
@@ -61,10 +63,13 @@
   const showError = (error_: unknown) => {
     error = reason(batchErrorCode(error_));
   };
-  const load = async () => {
+  const loadList = async () => {
     const page = await getDevelopBatches({});
     batches = page.items;
     nextCursor = page.nextCursor;
+  };
+  const load = async () => {
+    await loadList();
     if (batch) {
       batch = await getDevelopBatch({ id: batch.id });
     }
@@ -267,7 +272,42 @@
     stop = true;
     await perform(async () => {
       batch = await cancelDevelopBatch({ id: batch!.id });
+      // FL-2307: the picker reads the list, so it says Cancelled at once rather than after a reload.
+      await loadList();
     });
+  };
+  /** FL-2307: a cancelled batch can leave the list; the versions it made stay with their photos. */
+  const remove = async () => {
+    if (!batch || batch.status !== 'cancelled') {
+      return;
+    }
+    const id = batch.id;
+    const confirmed = await confirmFrameleaf({
+      title: $t('frameleaf_batch.remove_title'),
+      prompt: $t('frameleaf_batch.remove_prompt'),
+      confirmText: $t('frameleaf_batch.remove'),
+      danger: true,
+    });
+    if (!confirmed) {
+      return;
+    }
+    await perform(async () => {
+      await deleteDevelopBatch({ id });
+      batch = null;
+      files = [];
+      matches = [];
+      await load();
+    });
+  };
+  /** Where a photo stands: in a cancelled batch, one still waiting to be prepared or returned never will be. */
+  const itemState = (item: DevelopBatchItemResponseDto, status: DevelopBatchResponseDto['status']) => {
+    if (status === 'cancelled' && (item.preparationStatus === 'prepared' || item.preparationStatus === 'pending')) {
+      return 'cancelled';
+    }
+    if (item.preparationStatus === 'prepared') {
+      return 'pending';
+    }
+    return item.preparationStatus === 'pending' ? 'not_prepared' : item.preparationStatus;
   };
   const retryReturn = (itemId: string, confirmationId: string, checksum: string) =>
     perform(async () => {
@@ -461,10 +501,10 @@
             <li>
               <div class="row-head">
                 <strong>{item.fileName ?? $t('frameleaf_batch.unavailable_item')}</strong>
-                {#if item.returns.length === 0}<span class="pill" data-tone={item.preparationStatus}
-                    >{$t(
-                      `frameleaf_batch.${item.preparationStatus === 'prepared' ? 'pending' : item.preparationStatus === 'pending' ? 'not_prepared' : item.preparationStatus}` as Translations,
-                    )}</span
+                {#if item.returns.length === 0}<span
+                    class="pill"
+                    data-tone={batch.status === 'cancelled' ? 'cancelled' : item.preparationStatus}
+                    >{$t(`frameleaf_batch.${itemState(item, batch.status)}` as Translations)}</span
                   >{/if}
               </div>
               {#if item.errorCode}<p>{reason(item.errorCode)}</p>{/if}
@@ -486,9 +526,10 @@
         </ul>
       </div>
       <div class="buttons footer">
-        <a href={withBase(`/develop-batches?batch=${batch.id}`)}>{$t('frameleaf_batch.resume_link')}</a>
-        {#if batch.status !== 'cancelled'}<Button variant="danger" disabled={busy} onclick={() => void cancel()}
-            >{$t('frameleaf_batch.cancel')}</Button
+        {#if batch.status === 'cancelled'}<Button variant="danger" disabled={busy} onclick={() => void remove()}
+            >{$t('frameleaf_batch.remove')}</Button
+          >{:else}<a href={withBase(`/develop-batches?batch=${batch.id}`)}>{$t('frameleaf_batch.resume_link')}</a>
+          <Button variant="danger" disabled={busy} onclick={() => void cancel()}>{$t('frameleaf_batch.cancel')}</Button
           >{/if}
       </div>
     {/if}

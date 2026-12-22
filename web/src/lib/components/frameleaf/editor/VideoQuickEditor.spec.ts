@@ -53,6 +53,15 @@ const originalVideo = { width: 1920, height: 1080, durationMs: 24_000 };
 const video = () =>
   assetFactory.build({ type: AssetTypeEnum.Video, originalFileName: 'MOV_0001.mp4', isEdited: false });
 
+/** The clip's metadata is in: the playhead runs over the whole clip. */
+const loaded = () =>
+  waitFor(() =>
+    expect(screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' })).toHaveAttribute(
+      'max',
+      String(originalVideo.durationMs / 1000),
+    ),
+  );
+
 const opened = async (edits: Array<{ action: AssetEditAction; parameters: object }> = []) => {
   vi.mocked(getAssetEdits).mockResolvedValue({
     assetId: 'asset',
@@ -63,7 +72,7 @@ const opened = async (edits: Array<{ action: AssetEditAction; parameters: object
   const asset = video();
   render(VideoQuickEditor, { asset, onClose });
   await waitFor(() => expect(getAssetEdits).toHaveBeenCalledWith({ id: asset.id }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+  await loaded();
   return { asset, onClose };
 };
 
@@ -104,7 +113,7 @@ describe('VideoQuickEditor', () => {
     vi.mocked(getAssetEdits).mockResolvedValue({ assetId: 'asset', edits: [], originalVideo } as never);
     const asset = video();
     const first = render(VideoQuickEditor, { asset, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await loaded();
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
     await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
     await waitFor(() => expect(readEditorContinuity<VideoDraft>(asset.id)?.draft.edit.volume).toBe(0));
@@ -128,7 +137,7 @@ describe('VideoQuickEditor', () => {
     const asset = video();
     vi.mocked(getAssetEdits).mockResolvedValue({ assetId: asset.id, edits: [], originalVideo } as never);
     const first = render(VideoQuickEditor, { asset, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await loaded();
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
     await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
     await waitFor(() => expect(readEditorContinuity(asset.id)?.kind).toBe('video'));
@@ -159,7 +168,7 @@ describe('VideoQuickEditor', () => {
     const asset = video();
     vi.mocked(getAssetEdits).mockResolvedValue({ assetId: asset.id, edits: [], originalVideo } as never);
     const first = render(VideoQuickEditor, { asset, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await loaded();
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
     await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
     await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' }), {
@@ -191,7 +200,7 @@ describe('VideoQuickEditor', () => {
     const asset = video();
     vi.mocked(getAssetEdits).mockResolvedValue({ assetId: asset.id, edits: [], originalVideo } as never);
     const first = render(VideoQuickEditor, { asset, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await loaded();
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
     await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
     await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' }), {
@@ -223,7 +232,7 @@ describe('VideoQuickEditor', () => {
     const asset = video();
     vi.mocked(getAssetEdits).mockResolvedValue({ assetId: asset.id, edits: [], originalVideo } as never);
     const first = render(VideoQuickEditor, { asset, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await loaded();
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_text' }));
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_video_editor_add_text' }));
     await waitFor(() => expect(readEditorContinuity(asset.id)?.kind).toBe('video'));
@@ -239,7 +248,7 @@ describe('VideoQuickEditor', () => {
     const asset = video();
     vi.mocked(getAssetEdits).mockResolvedValue({ assetId: asset.id, edits: [], originalVideo } as never);
     const first = render(VideoQuickEditor, { asset, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await loaded();
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
     await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
     await fireEvent.click(screen.getByRole('button', { name: 'undo' }));
@@ -332,7 +341,7 @@ describe('VideoQuickEditor', () => {
     expect(screen.getByRole('note')).toHaveTextContent('frameleaf_video_editor_legacy_adjustments');
   });
 
-  it.each(['cancel', 'save', 'empty-original-save'] as const)(
+  it.each(['cancel', 'save'] as const)(
     'does not rewrite a cleared draft during batched parent teardown after %s',
     async (action) => {
       const asset = video();
@@ -345,14 +354,10 @@ describe('VideoQuickEditor', () => {
       const removals = vi.spyOn(sessionStorage, 'removeItem');
       const onClose = vi.fn();
       render(VideoEditorCloseHost, { asset, onClose });
-      await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+      await loaded();
       await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_speed' }));
       await fireEvent.click(screen.getByRole('radio', { name: '2×' }));
       await waitFor(() => expect(readEditorContinuity<VideoDraft>(asset.id)?.draft.edit.speed).toBe(2));
-      if (action === 'empty-original-save') {
-        await fireEvent.click(screen.getByRole('radio', { name: '1×' }));
-        await waitFor(() => expect(readEditorContinuity<VideoDraft>(asset.id)?.draft.undo.length).toBeGreaterThan(0));
-      }
       writes.mockClear();
       removals.mockClear();
       await fireEvent.click(
@@ -373,7 +378,7 @@ describe('VideoQuickEditor', () => {
     const asset = video();
     vi.mocked(getAssetEdits).mockResolvedValue({ assetId: asset.id, edits: [], originalVideo } as never);
     render(VideoEditorCloseHost, { asset, onClose: vi.fn() });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled());
+    await loaded();
     await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_speed' }));
     await fireEvent.click(screen.getByRole('radio', { name: '0.5×' }));
     // With an unsaved edit, More names what Studio will open on.
@@ -418,6 +423,35 @@ describe('VideoQuickEditor', () => {
     expect(screen.getByText('frameleaf_restoration_compare_empty')).toHaveClass('ed-restore-hint');
   });
 
+  it('offers Save version only once the edit differs from the version on show (FL-2289)', async () => {
+    await opened([{ action: AssetEditAction.Trim, parameters: { mode: 'precise', startMs: 2000, endMs: 6000 } }]);
+    const save = screen.getByRole('button', { name: 'frameleaf_editor_save_version' });
+    expect(save).toBeDisabled();
+    await fireEvent.click(save);
+    expect(editAsset).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
+    await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
+    expect(save).toBeEnabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+    expect(save).toBeDisabled();
+  });
+
+  it('labels the ruler on whole seconds at the times the labels sit at (FL-2288)', async () => {
+    vi.mocked(getAssetEdits).mockResolvedValue({
+      assetId: 'asset',
+      edits: [],
+      originalVideo: { width: 640, height: 360, durationMs: 8000 },
+    });
+    const { container } = render(VideoQuickEditor, { asset: video(), onClose: vi.fn() });
+    await waitFor(() =>
+      expect(screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' })).toHaveAttribute('max', '8'),
+    );
+    const labels = [...container.querySelector('.ed-ruler')!.querySelectorAll<HTMLElement>(':scope > span')];
+    expect(labels.map((label) => label.textContent)).toEqual(['00:00', '00:02', '00:04', '00:06', '00:08']);
+    expect(labels.map((label) => label.style.left)).toEqual(['0%', '25%', '50%', '75%', '100%']);
+  });
+
   it('says the clip cannot be edited when its original cannot be read', async () => {
     vi.mocked(getAssetEdits).mockRejectedValue(new Error('nope'));
     render(VideoQuickEditor, { asset: video(), onClose: vi.fn() });
@@ -440,6 +474,8 @@ describe('HDR and Dolby Vision clips (FL-113)', () => {
   it('says an HDR clip is edited in standard range while the HDR original is kept, and still saves', async () => {
     await openWith('tone-map');
     expect(screen.getByTestId('video-color-policy')).toHaveTextContent('frameleaf_video_editor_color_tone_map');
+    await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
+    await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
     expect(screen.getByRole('button', { name: 'frameleaf_editor_save_version' })).toBeEnabled();
   });
 

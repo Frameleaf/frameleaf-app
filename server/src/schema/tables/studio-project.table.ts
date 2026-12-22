@@ -1,4 +1,5 @@
 import {
+  BeforeUpdateTrigger,
   Column,
   CreateDateColumn,
   ForeignKeyColumn,
@@ -10,6 +11,7 @@ import {
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { Int8Writable } from 'src/schema/int8-writable.js';
 import { PrimaryGeneratedUuidV7Column, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { studio_project_updated_at } from 'src/schema/functions.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
@@ -46,7 +48,7 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 @Unique({ columns: ['importOperationId'] })
 @Unique({ columns: ['ownerId', 'createRequestKey'] })
 @Table('studio_project')
-@UpdatedAtTrigger('studio_project_updatedAt')
+@BeforeUpdateTrigger({ name: 'studio_project_updatedAt', scope: 'row', function: studio_project_updated_at })
 export class StudioProjectTable {
   @PrimaryGeneratedUuidV7Column()
   id!: Generated<string>;

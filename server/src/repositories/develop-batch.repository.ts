@@ -307,6 +307,33 @@ export class DevelopBatchRepository {
       this.db,
     );
   }
+  /**
+   * FL-2307: removes a cancelled batch, its items and their returns. Versions it made stay with their photos. An open
+   * batch is cancelled first, and one whose cancelled work is still stopping (a staged file, or a version still
+   * rendering, which would otherwise publish as an ordinary version once its batch row is gone) waits until it stops.
+   */
+  async remove(ownerId: string, id: string) {
+    await this.db.transaction().execute(async (tx) => {
+      const batch = await tx
+        .selectFrom('develop_batch')
+        .select(['id', 'status'])
+        .where('ownerId', '=', ownerId)
+        .where('id', '=', id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!batch) throw new NotFoundException('Editing batch not found');
+      if (batch.status !== 'cancelled')
+        throw new ConflictException({ message: 'Cancel the batch before removing it', code: 'develop_batch_open' });
+      const { rows } = await sql<{
+        busy: number;
+      }>`SELECT count(*)::int AS busy FROM develop_batch_return r JOIN develop_batch_item item ON item.id=r."itemId" LEFT JOIN asset_develop_revision revision ON revision.id=r."revisionId" WHERE item."batchId"=${id}::uuid AND (r."pendingMasterPath" IS NOT NULL OR revision.status IN ('saved','queued','rendering'))`.execute(
+        tx,
+      );
+      if ((rows[0]?.busy ?? 0) > 0)
+        throw new ConflictException({ message: 'The batch is still stopping', code: 'develop_batch_busy' });
+      await tx.deleteFrom('develop_batch').where('id', '=', id).execute();
+    });
+  }
   async cancel(ownerId: string, id: string) {
     return this.db.transaction().execute(async (tx) => {
       const batch = await tx

@@ -312,11 +312,12 @@
     action: () => Promise<unknown>,
     doneKey: Translations,
     undo?: () => Promise<unknown>,
+    name = project.name,
   ) => {
     busyId = project.id;
     try {
       await action();
-      announcement = $t(doneKey, { values: { name: project.name } });
+      announcement = $t(doneKey, { values: { name } });
       if (undo) {
         toastUndo(announcement, async () => {
           try {
@@ -343,6 +344,10 @@
   };
 
   const commitRename = (project: StudioProjectDto) => {
+    // FL-2303: Escape (or Enter) has already ended this rename, and the field's blur as it goes must not save it.
+    if (renamingId !== project.id) {
+      return;
+    }
     const name = renameValue.trim();
     renamingId = null;
     if (!name || name === project.name) {
@@ -352,6 +357,8 @@
       project,
       () => updateStudioProject({ id: project.id, studioProjectUpdateDto: { name } }),
       'frameleaf_studio_library_renamed',
+      undefined,
+      name,
     );
   };
 

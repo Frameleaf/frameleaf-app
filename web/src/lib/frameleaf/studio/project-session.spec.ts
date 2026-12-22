@@ -1165,6 +1165,39 @@ describe('studio project session', () => {
 
   // FL-174: a canonical command or undo stages the host's own graph; the editor reloads to show it.
   // An editor draft sent before that reload was built without the command and must never replace it.
+  describe('an untouched visit (FL-2233)', () => {
+    it('saves nothing when the editor hands back the stored document, and saves the first real edit', async () => {
+      api.save.mockResolvedValue(saved(4));
+      api.get.mockResolvedValue(
+        detail({
+          envelope: {
+            schemaVersion: 1,
+            engine: 'freecut',
+            engineRevision: 'rev',
+            graph: { id: 'g', updatedAt: 1, timeline: { items: [] } },
+          },
+        }),
+      );
+      const session = create();
+      await session.open();
+
+      // Opening the project rewrites Freecut's project file, which stamps a new `updatedAt`.
+      expect(session.stageEditor({ timeline: { items: [] }, id: 'g', updatedAt: 2 }, ['editor.save'], 3, 0)).toBe(
+        'unchanged',
+      );
+      expect(studioDraftResult('unchanged', false)).toEqual({ status: 'staged' });
+      await session.flush();
+      expect(api.save).not.toHaveBeenCalled();
+      expect(last()).toMatchObject({ hasDraft: false, project: { revision: 3 } });
+
+      const edited = { id: 'g', updatedAt: 3, timeline: { items: [{ id: 'clip' }] } };
+      expect(session.stageEditor(edited, ['editor.save'], 3, 0)).toBe('staged');
+      await session.flush();
+      expect(api.save).toHaveBeenCalledOnce();
+      expect(api.save.mock.calls[0][1].envelope.graph).toEqual(edited);
+    });
+  });
+
   describe('host graph and editor drafts (FL-174)', () => {
     const command = {
       id: 'clip.add',

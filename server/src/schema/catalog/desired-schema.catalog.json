@@ -7403,7 +7403,6 @@
           "definition": "CREATE TRIGGER \"api_key_updatedAt\" BEFORE UPDATE ON public.api_key FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "api_key",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -7573,7 +7572,6 @@
           "tableName": "asset_edit",
           "functionName": "asset_edit_insert",
           "referencingNewTableAs": "inserted_edit",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert"
@@ -7586,7 +7584,6 @@
           "definition": "CREATE TRIGGER \"asset_edit_updatedAt\" BEFORE UPDATE ON public.asset_edit FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset_edit",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -7796,7 +7793,6 @@
           "definition": "CREATE TRIGGER \"asset_file_updatedAt\" BEFORE UPDATE ON public.asset_file FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset_file",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -7809,7 +7805,6 @@
           "definition": "CREATE TRIGGER connect_event_asset_file_ready AFTER INSERT OR UPDATE OF \"assetId\", type, path, \"isEdited\" ON public.asset_file FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
           "tableName": "asset_file",
           "functionName": "connect_event_asset_ready",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -7994,7 +7989,6 @@
           "definition": "CREATE TRIGGER \"asset_health_candidate_updatedAt\" BEFORE UPDATE ON public.asset_health_candidate FOR EACH ROW EXECUTE FUNCTION media_health_updated_at()",
           "tableName": "asset_health_candidate",
           "functionName": "media_health_updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -8239,7 +8233,6 @@
           "definition": "CREATE TRIGGER \"asset_health_updatedAt\" BEFORE UPDATE ON public.asset_health FOR EACH ROW EXECUTE FUNCTION media_health_updated_at()",
           "tableName": "asset_health",
           "functionName": "media_health_updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -8400,7 +8393,6 @@
           "definition": "CREATE TRIGGER asset_metadata_updated_at BEFORE UPDATE ON public.asset_metadata FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset_metadata",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -8646,7 +8638,6 @@
           "definition": "CREATE TRIGGER \"asset_ocr_updatedAt\" BEFORE UPDATE ON public.asset_ocr FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset_ocr",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -9181,7 +9172,6 @@
           "definition": "CREATE TRIGGER \"asset_restoration_updatedAt\" BEFORE UPDATE ON public.asset_restoration FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset_restoration",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -9486,7 +9476,6 @@
           "definition": "CREATE TRIGGER \"bookmark_updatedAt\" BEFORE UPDATE ON public.bookmark FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "bookmark",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -9621,7 +9610,6 @@
           "definition": "CREATE TRIGGER \"cluster_group_updatedAt\" BEFORE UPDATE ON public.cluster_group FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "cluster_group",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -9873,7 +9861,6 @@
           "definition": "CREATE TRIGGER icloud_weekly_cohort_frozen BEFORE UPDATE ON public.icloud_weekly_cohort FOR EACH ROW EXECUTE FUNCTION freeze_icloud_weekly_bindings()",
           "tableName": "icloud_weekly_cohort",
           "functionName": "freeze_icloud_weekly_bindings",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -10230,7 +10217,6 @@
           "definition": "CREATE TRIGGER icloud_weekly_member_frozen BEFORE UPDATE ON public.icloud_weekly_member FOR EACH ROW EXECUTE FUNCTION freeze_icloud_weekly_bindings()",
           "tableName": "icloud_weekly_member",
           "functionName": "freeze_icloud_weekly_bindings",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -10537,7 +10523,6 @@
           "definition": "CREATE TRIGGER icloud_weekly_privacy_retirement AFTER INSERT OR DELETE OR UPDATE ON public.user_metadata FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
           "tableName": "user_metadata",
           "functionName": "retire_icloud_weekly_authority",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -10566,7 +10551,6 @@
           "definition": "CREATE TRIGGER user_metadata_updated_at BEFORE UPDATE ON public.user_metadata FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "user_metadata",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -10579,7 +10563,6 @@
           "definition": "CREATE TRIGGER user_metadata_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.user_metadata FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "user_metadata",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -10912,7 +10895,6 @@
           "definition": "CREATE TRIGGER \"media_operation_checkpoint_updatedAt\" BEFORE UPDATE ON public.media_operation_checkpoint FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "media_operation_checkpoint",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -11077,7 +11059,6 @@
           "definition": "CREATE TRIGGER \"memory_asset_updatedAt\" BEFORE UPDATE ON public.memory_asset FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "memory_asset",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -11281,7 +11262,6 @@
           "definition": "CREATE TRIGGER \"notification_updatedAt\" BEFORE UPDATE ON public.notification FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "notification",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -11457,7 +11437,6 @@
           "definition": "CREATE TRIGGER \"partner_updatedAt\" BEFORE UPDATE ON public.partner FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "partner",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -11470,7 +11449,6 @@
           "definition": "CREATE TRIGGER partner_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.partner FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "partner",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -11646,7 +11624,6 @@
           "definition": "CREATE TRIGGER \"person_group_updatedAt\" BEFORE UPDATE ON public.person_group FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "person_group",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -11850,7 +11827,6 @@
           "tableName": "pet",
           "functionName": "pet_delete_audit",
           "referencingOldTableAs": "old",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -11863,7 +11839,6 @@
           "definition": "CREATE TRIGGER pet_update_id BEFORE UPDATE ON public.pet FOR EACH ROW EXECUTE FUNCTION pet_update_id()",
           "tableName": "pet",
           "functionName": "pet_update_id",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -11876,7 +11851,6 @@
           "definition": "CREATE TRIGGER pet_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.pet FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "pet",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -12130,7 +12104,6 @@
           "tableName": "pet_observation",
           "functionName": "pet_observation_delete_audit",
           "referencingOldTableAs": "old",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -12143,7 +12116,6 @@
           "definition": "CREATE TRIGGER pet_observation_update_id BEFORE UPDATE ON public.pet_observation FOR EACH ROW EXECUTE FUNCTION pet_observation_update_id()",
           "tableName": "pet_observation",
           "functionName": "pet_observation_update_id",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -12156,7 +12128,6 @@
           "definition": "CREATE TRIGGER pet_observation_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.pet_observation FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "pet_observation",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -12370,7 +12341,6 @@
           "definition": "CREATE TRIGGER \"physical_file_updatedAt\" BEFORE UPDATE ON public.physical_file FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "physical_file",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -12589,7 +12559,6 @@
           "definition": "CREATE TRIGGER \"preservation_item_updatedAt\" BEFORE UPDATE ON public.preservation_item FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "preservation_item",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -12888,7 +12857,6 @@
           "definition": "CREATE TRIGGER \"preservation_package_updatedAt\" BEFORE UPDATE ON public.preservation_package FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "preservation_package",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -13151,7 +13119,6 @@
           "definition": "CREATE TRIGGER \"preservation_restore_item_updatedAt\" BEFORE UPDATE ON public.preservation_restore_item FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "preservation_restore_item",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -13367,7 +13334,6 @@
           "definition": "CREATE TRIGGER \"preservation_restore_updatedAt\" BEFORE UPDATE ON public.preservation_restore FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "preservation_restore",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -13537,7 +13503,6 @@
           "definition": "CREATE TRIGGER \"render_worker_limit_updatedAt\" BEFORE UPDATE ON public.render_worker_limit FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "render_worker_limit",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -13838,7 +13803,6 @@
           "definition": "CREATE TRIGGER \"render_worker_updatedAt\" BEFORE UPDATE ON public.render_worker FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "render_worker",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -13968,7 +13932,6 @@
           "definition": "CREATE TRIGGER \"session_sync_checkpoint_updatedAt\" BEFORE UPDATE ON public.session_sync_checkpoint FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "session_sync_checkpoint",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -14217,7 +14180,6 @@
           "definition": "CREATE TRIGGER \"session_updatedAt\" BEFORE UPDATE ON public.session FOR EACH ROW EXECUTE FUNCTION session_updated_at()",
           "tableName": "session",
           "functionName": "session_updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -14344,7 +14306,6 @@
           "definition": "CREATE TRIGGER smart_search_description_producer_guard BEFORE INSERT OR UPDATE ON public.smart_search_description FOR EACH ROW EXECUTE FUNCTION desktop_clip_producer_guard()",
           "tableName": "smart_search_description",
           "functionName": "desktop_clip_producer_guard",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -14480,7 +14441,6 @@
           "definition": "CREATE TRIGGER smart_search_producer_guard BEFORE INSERT OR UPDATE ON public.smart_search FOR EACH ROW EXECUTE FUNCTION desktop_clip_producer_guard()",
           "tableName": "smart_search",
           "functionName": "desktop_clip_producer_guard",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -14919,7 +14879,6 @@
           "definition": "CREATE TRIGGER \"studio_preview_frame_updatedAt\" BEFORE UPDATE ON public.studio_preview_frame FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "studio_preview_frame",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -15168,7 +15127,6 @@
           "definition": "CREATE TRIGGER \"studio_project_comment_updatedAt\" BEFORE UPDATE ON public.studio_project_comment FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "studio_project_comment",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -15533,10 +15491,9 @@
       "triggers": [
         {
           "name": "studio_project_updatedAt",
-          "definition": "CREATE TRIGGER \"studio_project_updatedAt\" BEFORE UPDATE ON public.studio_project FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "definition": "CREATE TRIGGER \"studio_project_updatedAt\" BEFORE UPDATE ON public.studio_project FOR EACH ROW EXECUTE FUNCTION studio_project_updated_at()",
           "tableName": "studio_project",
-          "functionName": "updated_at",
-          "when": null,
+          "functionName": "studio_project_updated_at",
           "synchronize": true,
           "actions": [
             "update"
@@ -15771,7 +15728,6 @@
           "tableName": "tag",
           "functionName": "tag_delete_audit",
           "referencingOldTableAs": "old",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -15784,7 +15740,6 @@
           "definition": "CREATE TRIGGER \"tag_updatedAt\" BEFORE UPDATE ON public.tag FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "tag",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -15797,7 +15752,6 @@
           "definition": "CREATE TRIGGER tag_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "tag",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -15946,7 +15900,6 @@
           "definition": "CREATE TRIGGER video_moment_frame_embedding_producer_guard BEFORE INSERT OR UPDATE ON public.video_moment_frame_embedding FOR EACH ROW EXECUTE FUNCTION desktop_clip_producer_guard()",
           "tableName": "video_moment_frame_embedding",
           "functionName": "desktop_clip_producer_guard",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -16156,7 +16109,6 @@
           "definition": "CREATE TRIGGER \"video_moment_frame_updatedAt\" BEFORE UPDATE ON public.video_moment_frame FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "video_moment_frame",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -16408,7 +16360,6 @@
           "definition": "CREATE TRIGGER \"video_moment_index_updatedAt\" BEFORE UPDATE ON public.video_moment_index FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "video_moment_index",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -16645,7 +16596,6 @@
           "definition": "CREATE TRIGGER \"video_moment_updatedAt\" BEFORE UPDATE ON public.video_moment FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "video_moment",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -16835,7 +16785,6 @@
           "definition": "CREATE TRIGGER \"workflow_updatedAt\" BEFORE UPDATE ON public.workflow FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "workflow",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -19551,7 +19500,6 @@
           "definition": "CREATE TRIGGER asset_lock_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_lock FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "asset_lock",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -28564,7 +28512,6 @@
           "definition": "CREATE TRIGGER connect_event_studio_published AFTER INSERT OR UPDATE ON public.studio_export_version FOR EACH ROW EXECUTE FUNCTION connect_event_studio_published()",
           "tableName": "studio_export_version",
           "functionName": "connect_event_studio_published",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -28578,7 +28525,6 @@
           "definition": "CREATE TRIGGER studio_export_version_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.studio_export_version FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "studio_export_version",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -31447,7 +31393,6 @@
           "definition": "CREATE TRIGGER shared_link_asset_print_back_not_shared BEFORE INSERT ON public.shared_link_asset FOR EACH ROW EXECUTE FUNCTION asset_print_back_not_shared()",
           "tableName": "shared_link_asset",
           "functionName": "asset_print_back_not_shared",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert"
@@ -34300,7 +34245,6 @@
           "definition": "CREATE TRIGGER studio_export_version_source_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.studio_export_version_source FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "studio_export_version_source",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -34606,7 +34550,6 @@
           "definition": "CREATE TRIGGER tag_closure_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag_closure FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "tag_closure",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -46876,7 +46819,6 @@
           "definition": "CREATE TRIGGER \"album_asset_updatedAt\" BEFORE UPDATE ON public.album_asset FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "album_asset",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -46889,7 +46831,6 @@
           "definition": "CREATE TRIGGER media_import_collection_removed AFTER DELETE ON public.album_asset FOR EACH ROW EXECUTE FUNCTION media_import_collection_removed()",
           "tableName": "album_asset",
           "functionName": "media_import_collection_removed",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -46902,7 +46843,6 @@
           "definition": "CREATE TRIGGER album_asset_print_back_not_shared BEFORE INSERT ON public.album_asset FOR EACH ROW EXECUTE FUNCTION asset_print_back_not_shared()",
           "tableName": "album_asset",
           "functionName": "asset_print_back_not_shared",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert"
@@ -46915,7 +46855,6 @@
           "definition": "CREATE TRIGGER album_asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.album_asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "album_asset",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -46931,7 +46870,6 @@
           "tableName": "album_asset",
           "functionName": "connect_event_album_added",
           "referencingNewTableAs": "inserted_album_asset",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert"
@@ -47121,7 +47059,6 @@
           "definition": "CREATE TRIGGER \"album_text_card_updatedAt\" BEFORE UPDATE ON public.album_text_card FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "album_text_card",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -47357,7 +47294,6 @@
           "definition": "CREATE TRIGGER asset_favorite_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_favorite FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "asset_favorite",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -50739,7 +50675,6 @@
           "definition": "CREATE TRIGGER asset_print_back_released_trigger AFTER DELETE ON public.asset_print_back FOR EACH ROW EXECUTE FUNCTION asset_print_back_released()",
           "tableName": "asset_print_back",
           "functionName": "asset_print_back_released",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -51120,7 +51055,6 @@
           "definition": "CREATE TRIGGER \"activity_updatedAt\" BEFORE UPDATE ON public.activity FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "activity",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -53816,7 +53750,6 @@
           "definition": "CREATE TRIGGER \"stack_updatedAt\" BEFORE UPDATE ON public.stack FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "stack",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -53829,7 +53762,6 @@
           "definition": "CREATE TRIGGER stack_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.stack FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "stack",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -54375,7 +54307,6 @@
           "definition": "CREATE TRIGGER album_library_scope_refresh_trigger AFTER UPDATE ON public.album FOR EACH ROW EXECUTE FUNCTION album_library_scope_refresh()",
           "tableName": "album",
           "functionName": "album_library_scope_refresh",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -54388,7 +54319,6 @@
           "definition": "CREATE TRIGGER album_parent_cycle_check_trigger BEFORE INSERT OR UPDATE ON public.album FOR EACH ROW EXECUTE FUNCTION album_parent_cycle_check()",
           "tableName": "album",
           "functionName": "album_parent_cycle_check",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -54402,7 +54332,6 @@
           "definition": "CREATE TRIGGER \"album_updatedAt\" BEFORE UPDATE ON public.album FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "album",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -54415,7 +54344,6 @@
           "definition": "CREATE TRIGGER album_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.album FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "album",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -55350,7 +55278,6 @@
           "definition": "CREATE TRIGGER connect_event_metadata_ready AFTER INSERT OR UPDATE OF \"metadataExtractedAt\" ON public.asset_job_status FOR EACH ROW EXECUTE FUNCTION connect_event_asset_ready()",
           "tableName": "asset_job_status",
           "functionName": "connect_event_asset_ready",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -55603,7 +55530,6 @@
           "definition": "CREATE TRIGGER \"person_updatedAt\" BEFORE UPDATE ON public.person FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "person",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -55616,7 +55542,6 @@
           "definition": "CREATE TRIGGER person_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.person FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "person",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -57544,7 +57469,6 @@
           "definition": "CREATE TRIGGER \"user_updatedAt\" BEFORE UPDATE ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "user",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -57557,7 +57481,6 @@
           "definition": "CREATE TRIGGER icloud_weekly_pin_retirement AFTER DELETE OR UPDATE OF \"pinCode\", \"deletedAt\" ON public.\"user\" FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
           "tableName": "user",
           "functionName": "retire_icloud_weekly_authority",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete",
@@ -57800,7 +57723,6 @@
           "definition": "CREATE TRIGGER icloud_connection_unhealthy_since BEFORE INSERT OR UPDATE OF state ON public.icloud_connection FOR EACH ROW EXECUTE FUNCTION icloud_connection_unhealthy_since()",
           "tableName": "icloud_connection",
           "functionName": "icloud_connection_unhealthy_since",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -57814,7 +57736,6 @@
           "definition": "CREATE TRIGGER icloud_weekly_connection_retirement AFTER UPDATE OF config, \"encryptedSession\", \"lastError\", state ON public.icloud_connection FOR EACH ROW EXECUTE FUNCTION retire_icloud_weekly_authority()",
           "tableName": "icloud_connection",
           "functionName": "retire_icloud_weekly_authority",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -58226,21 +58147,6 @@
           "synchronize": true
         },
         {
-          "name": "icloud_resource_claim_order_newest_idx",
-          "definition": "CREATE INDEX icloud_resource_claim_order_newest_idx ON public.icloud_resource USING btree (\"connectionId\", (\nCASE\n    WHEN (status = 'committed'::text) THEN 0\n    ELSE 1\nEND), ((source ->> 'fileCreatedAt'::text)) DESC NULLS LAST, \"createdAt\" DESC, id) WHERE ((\"auditRequestId\" IS NULL) AND (status = ANY (ARRAY['pending'::text, 'retry'::text, 'staging'::text, 'validated'::text, 'promoted'::text, 'committed'::text])))",
-          "tableName": "icloud_resource",
-          "columnNames": [
-            "connectionId",
-            "createdAt",
-            "id"
-          ],
-          "expression": "\nCASE\n    WHEN (status = 'committed'::text) THEN 0\n    ELSE 1\nEND, (source ->> 'fileCreatedAt'::text)",
-          "using": "btree",
-          "where": "((\"auditRequestId\" IS NULL) AND (status = ANY (ARRAY['pending'::text, 'retry'::text, 'staging'::text, 'validated'::text, 'promoted'::text, 'committed'::text])))",
-          "unique": false,
-          "synchronize": true
-        },
-        {
           "name": "icloud_resource_audit_request_key",
           "definition": "CREATE UNIQUE INDEX icloud_resource_audit_request_key ON public.icloud_resource USING btree (\"auditRequestId\") WHERE (\"auditRequestId\" IS NOT NULL)",
           "tableName": "icloud_resource",
@@ -58310,6 +58216,21 @@
           ],
           "using": "btree",
           "where": "(status = ANY (ARRAY['pending'::text, 'retry'::text]))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "icloud_resource_claim_order_newest_idx",
+          "definition": "CREATE INDEX icloud_resource_claim_order_newest_idx ON public.icloud_resource USING btree (\"connectionId\", (\nCASE\n    WHEN (status = 'committed'::text) THEN 0\n    ELSE 1\nEND), ((source ->> 'fileCreatedAt'::text)) DESC NULLS LAST, \"createdAt\" DESC, id) WHERE ((\"auditRequestId\" IS NULL) AND (status = ANY (ARRAY['pending'::text, 'retry'::text, 'staging'::text, 'validated'::text, 'promoted'::text, 'committed'::text])))",
+          "tableName": "icloud_resource",
+          "columnNames": [
+            "connectionId",
+            "createdAt",
+            "id"
+          ],
+          "expression": "\nCASE\n    WHEN (status = 'committed'::text) THEN 0\n    ELSE 1\nEND, (source ->> 'fileCreatedAt'::text)",
+          "using": "btree",
+          "where": "((\"auditRequestId\" IS NULL) AND (status = ANY (ARRAY['pending'::text, 'retry'::text, 'staging'::text, 'validated'::text, 'promoted'::text, 'committed'::text])))",
           "unique": false,
           "synchronize": true
         }
@@ -59618,7 +59539,6 @@
           "definition": "CREATE TRIGGER \"media_operation_updatedAt\" BEFORE UPDATE ON public.media_operation FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "media_operation",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -61135,7 +61055,6 @@
           "definition": "CREATE TRIGGER asset_backup_deletion_capture_trigger BEFORE DELETE ON public.asset FOR EACH ROW EXECUTE FUNCTION asset_backup_deletion_capture()",
           "tableName": "asset",
           "functionName": "asset_backup_deletion_capture",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -61162,7 +61081,6 @@
           "definition": "CREATE TRIGGER asset_library_scope_refresh_trigger AFTER UPDATE ON public.asset FOR EACH ROW EXECUTE FUNCTION asset_library_scope_refresh()",
           "tableName": "asset",
           "functionName": "asset_library_scope_refresh",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -61175,7 +61093,6 @@
           "definition": "CREATE TRIGGER media_import_asset_deleted AFTER DELETE ON public.asset FOR EACH ROW EXECUTE FUNCTION media_import_asset_removed()",
           "tableName": "asset",
           "functionName": "media_import_asset_removed",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -61188,7 +61105,6 @@
           "definition": "CREATE TRIGGER media_import_asset_trashed AFTER UPDATE OF \"deletedAt\" ON public.asset FOR EACH ROW EXECUTE FUNCTION media_import_asset_removed()",
           "tableName": "asset",
           "functionName": "media_import_asset_removed",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -61201,7 +61117,6 @@
           "definition": "CREATE TRIGGER asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "asset",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -61216,7 +61131,6 @@
           "definition": "CREATE TRIGGER \"asset_updatedAt\" BEFORE UPDATE ON public.asset FOR EACH ROW EXECUTE FUNCTION updated_at_if_changed()",
           "tableName": "asset",
           "functionName": "updated_at_if_changed",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -61229,7 +61143,6 @@
           "definition": "CREATE TRIGGER \"asset_updatedAt_touch\" BEFORE UPDATE OF \"updatedAt\" ON public.asset FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -62011,7 +61924,6 @@
           "definition": "CREATE TRIGGER asset_exif_landmark_match_insert AFTER INSERT ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION asset_exif_landmark_match()",
           "tableName": "asset_exif",
           "functionName": "asset_exif_landmark_match",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert"
@@ -62024,7 +61936,6 @@
           "definition": "CREATE TRIGGER asset_exif_photo_location_invalidate AFTER UPDATE ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION photo_location_invalidate()",
           "tableName": "asset_exif",
           "functionName": "photo_location_invalidate",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -62037,7 +61948,6 @@
           "definition": "CREATE TRIGGER asset_exif_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_exif FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "asset_exif",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -62052,7 +61962,6 @@
           "definition": "CREATE TRIGGER asset_exif_landmark_match_update AFTER UPDATE OF latitude, longitude ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION asset_exif_landmark_match()",
           "tableName": "asset_exif",
           "functionName": "asset_exif_landmark_match",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -62065,7 +61974,6 @@
           "definition": "CREATE TRIGGER \"asset_exif_updatedAt\" BEFORE UPDATE ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION updated_at_if_changed()",
           "tableName": "asset_exif",
           "functionName": "updated_at_if_changed",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -62078,7 +61986,6 @@
           "definition": "CREATE TRIGGER \"asset_exif_updatedAt_touch\" BEFORE UPDATE OF \"updatedAt\" ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset_exif",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -62393,7 +62300,6 @@
           "definition": "CREATE TRIGGER asset_face_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.asset_face FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "asset_face",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -62408,7 +62314,6 @@
           "definition": "CREATE TRIGGER \"asset_face_updatedAt\" BEFORE UPDATE ON public.asset_face FOR EACH ROW EXECUTE FUNCTION asset_face_updated_at()",
           "tableName": "asset_face",
           "functionName": "asset_face_updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -62421,7 +62326,6 @@
           "definition": "CREATE TRIGGER \"asset_face_updatedAt_touch\" BEFORE UPDATE OF \"updatedAt\" ON public.asset_face FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "asset_face",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -65052,7 +64956,6 @@
           "definition": "CREATE TRIGGER \"library_updatedAt\" BEFORE UPDATE ON public.library FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "library",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -65239,7 +65142,6 @@
           "tableName": "album_user",
           "functionName": "album_user_after_insert",
           "referencingNewTableAs": "inserted_rows",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert"
@@ -65253,7 +65155,6 @@
           "tableName": "album_user",
           "functionName": "album_user_delete",
           "referencingOldTableAs": "old",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -65280,7 +65181,6 @@
           "definition": "CREATE TRIGGER \"album_user_updatedAt\" BEFORE UPDATE ON public.album_user FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "album_user",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -65293,7 +65193,6 @@
           "definition": "CREATE TRIGGER album_user_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.album_user FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "album_user",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -65564,7 +65463,6 @@
           "definition": "CREATE TRIGGER \"memory_updatedAt\" BEFORE UPDATE ON public.memory FOR EACH ROW EXECUTE FUNCTION updated_at()",
           "tableName": "memory",
           "functionName": "updated_at",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -66859,7 +66757,6 @@
           "tableName": "tag_asset",
           "functionName": "tag_asset_delete_audit",
           "referencingOldTableAs": "old",
-          "when": null,
           "synchronize": true,
           "actions": [
             "delete"
@@ -66872,7 +66769,6 @@
           "definition": "CREATE TRIGGER tag_asset_update_id BEFORE UPDATE ON public.tag_asset FOR EACH ROW EXECUTE FUNCTION tag_asset_update_id()",
           "tableName": "tag_asset",
           "functionName": "tag_asset_update_id",
-          "when": null,
           "synchronize": true,
           "actions": [
             "update"
@@ -66885,7 +66781,6 @@
           "definition": "CREATE TRIGGER tag_asset_timeline_change AFTER INSERT OR DELETE OR UPDATE ON public.tag_asset FOR EACH STATEMENT EXECUTE FUNCTION timeline_change_log()",
           "tableName": "tag_asset",
           "functionName": "timeline_change_log",
-          "when": null,
           "synchronize": true,
           "actions": [
             "insert",
@@ -67034,6 +66929,11 @@
     {
       "name": "album_parent_cycle_check",
       "expression": "CREATE OR REPLACE FUNCTION public.album_parent_cycle_check()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      -- Setting parent to self is always a cycle.\n      IF NEW.\"parentId\" IS NOT NULL AND NEW.\"parentId\" = NEW.id THEN\n        RAISE EXCEPTION 'Album % cannot be its own parent', NEW.id;\n      END IF;\n      -- New parent must not already be a descendant of this album (excluding the\n      -- self-row, which is always present per closure semantics).\n      IF NEW.\"parentId\" IS NOT NULL AND EXISTS (\n        SELECT 1\n        FROM album_closure\n        WHERE id_ancestor = NEW.id\n          AND id_descendant = NEW.\"parentId\"\n          AND id_ancestor <> id_descendant\n      ) THEN\n        RAISE EXCEPTION 'Album % cannot have % as parent (would create a cycle)', NEW.id, NEW.\"parentId\";\n      END IF;\n      RETURN NEW;\n    END\n  $function$\n",
+      "synchronize": true
+    },
+    {
+      "name": "studio_project_updated_at",
+      "expression": "CREATE OR REPLACE FUNCTION public.studio_project_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE\n      old_cmp public.studio_project;\n    BEGIN\n      old_cmp := OLD;\n      old_cmp.\"leaseHolderId\" := NEW.\"leaseHolderId\";\n      old_cmp.\"leaseClientId\" := NEW.\"leaseClientId\";\n      old_cmp.\"leaseExpiresAt\" := NEW.\"leaseExpiresAt\";\n      old_cmp.\"lastOpenedAt\" := NEW.\"lastOpenedAt\";\n      IF NEW IS NOT DISTINCT FROM old_cmp THEN\n        RETURN NEW;\n      END IF;\n      NEW.\"updatedAt\" := clock_timestamp();\n      NEW.\"updateId\" := uuidv7();\n      RETURN NEW;\n    END;$function$\n",
       "synchronize": true
     },
     {

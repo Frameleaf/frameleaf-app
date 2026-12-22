@@ -14,7 +14,7 @@ const batch = 'e2d7dc82-8095-42ff-8338-19d9e3caac21';
 const item = 'e2d7dc82-8095-42ff-8338-19d9e3caac22';
 describe('batch multipart validation cleanup', () => {
   let ctx: ControllerContext, root: string, previous: string;
-  const service = { import: vi.fn() };
+  const service = { import: vi.fn(), remove: vi.fn() };
   beforeAll(async () => {
     try {
       previous = StorageCore.getMediaLocation();
@@ -36,6 +36,15 @@ describe('batch multipart validation cleanup', () => {
     await ctx.close();
     if (previous) StorageCore.setMediaLocation(previous);
     await rm(root, { recursive: true, force: true });
+  });
+  it('removes a batch with DELETE and answers 204 (FL-2307)', async () => {
+    service.remove.mockResolvedValue(undefined);
+    const result = await request(ctx.getHttpServer()).delete(`/develop-batches/${batch}`);
+    expect(result.status).toBe(204);
+    expect(service.remove).toHaveBeenCalledWith(expect.objectContaining({ user: { id: owner } }), batch);
+    const invalid = await request(ctx.getHttpServer()).delete('/develop-batches/not-a-uuid');
+    expect(invalid.status).toBe(400);
+    expect(service.remove).toHaveBeenCalledTimes(1);
   });
   it('removes staged bytes when body validation fails and rejects invalid IDs before staging', async () => {
     const base = `/develop-batches/${batch}/items/${item}/import`;

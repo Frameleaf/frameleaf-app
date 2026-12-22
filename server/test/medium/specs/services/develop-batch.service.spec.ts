@@ -364,6 +364,23 @@ it('preserves partial successes, retries a failed render as the same version, an
   await f.sut.cancel(f.auth, batch.id);
   expect(await usage(f.user.id)).toBe(f.bytes.length);
 });
+it('removes a batch only once it is cancelled and its work has stopped, keeping the versions it made (FL-2307)', async () => {
+  const f = await prepare();
+  const { user: stranger } = await f.ctx.newUser();
+  await expect(f.sut.remove(factory.auth({ user: stranger }), f.batch.id)).rejects.toThrow('Editing batch not found');
+  await expect(f.sut.remove(f.auth, f.batch.id)).rejects.toThrow('Cancel the batch before removing it');
+  await f.sut.import(f.auth, f.batch.id, f.item.id, f.dto, await stage(f.user.id, f.batch.id, f.bytes));
+  const revisionId = (await f.sut.get(f.auth, f.batch.id)).items[0].returns[0].revisionId!;
+  await f.sut.cancel(f.auth, f.batch.id);
+  // the cancelled version is still stopping: removing the batch now would let it publish as an ordinary version
+  await expect(f.sut.remove(f.auth, f.batch.id)).rejects.toThrow('The batch is still stopping');
+  await f.revisions.update(revisionId, { status: AssetDevelopRevisionStatus.Cancelled });
+
+  await f.sut.remove(f.auth, f.batch.id);
+  await expect(f.sut.get(f.auth, f.batch.id)).rejects.toThrow('Editing batch not found');
+  expect((await f.sut.list(f.auth)).items.map(({ id }) => id)).not.toContain(f.batch.id);
+  expect(await f.revisions.get(revisionId)).toBeTruthy();
+});
 it('recovers insert-before-queue crashes and serializes quota recount with concurrent admission and deletion', async () => {
   const f = await prepare();
   const staged = await stage(f.user.id, f.batch.id, f.bytes);

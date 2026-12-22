@@ -13,7 +13,7 @@ import {
   type StudioConflict,
   type StudioProjectAccess,
   type StudioProjectStatus,
-  type StudioStageOutcome,
+  type StudioEditorStageOutcome,
 } from './project-session';
 
 export interface StudioDraftGate {
@@ -57,7 +57,11 @@ export const studioDraftHeld = (status: StudioProjectStatus | undefined, hasDraf
  * is kept out so the host's change stands, and the editor reloads to show it. A draft the session
  * did not keep is refused as `lease-lost`, so the editor never believes an edit is kept when it is not.
  */
-export const studioDraftResult = (outcome: StudioStageOutcome, hasDraft: boolean): StudioDraftResult => {
+export const studioDraftResult = (outcome: StudioEditorStageOutcome, hasDraft: boolean): StudioDraftResult => {
+  // FL-2233: the stored document came back; the editor's work is kept without a save.
+  if (outcome === 'unchanged') {
+    return { status: 'staged' };
+  }
   if (outcome === 'superseded') {
     return { status: 'rejected', reason: 'superseded' };
   }

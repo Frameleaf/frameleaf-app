@@ -339,4 +339,33 @@ describe('StudioProjectLibrary states and cards', () => {
     expect(sdkMock.exportStudioProjectBundle).toHaveBeenCalledTimes(1);
     answer({ id: 'op-1', kind: 'studio-bundle-export', status: 'queued', progress: null, attempt: 0 } as never);
   });
+
+  it('cancels a rename on Escape, and names the new name once a rename is saved (FL-2303)', async () => {
+    sdkMock.searchStudioProjects.mockResolvedValue({ items: [project(null)], total: 1 });
+    sdkMock.updateStudioProject.mockReset();
+    sdkMock.updateStudioProject.mockResolvedValue(project(null));
+    render(StudioProjectLibrary);
+    const rename = async () => {
+      await fireEvent.click(await screen.findByRole('button', { name: 'Actions for Lake trip' }));
+      await fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+      return screen.getByRole('textbox', { name: 'Project name' });
+    };
+
+    const field = await rename();
+    await fireEvent.input(field, { target: { value: 'Should not save' } });
+    await fireEvent.keyDown(field, { key: 'Escape' });
+    await fireEvent.blur(field);
+    expect(await screen.findByRole('link', { name: 'Lake trip' })).toBeInTheDocument();
+    expect(sdkMock.updateStudioProject).not.toHaveBeenCalled();
+
+    const again = await rename();
+    await fireEvent.input(again, { target: { value: 'Lake trip 2' } });
+    await fireEvent.keyDown(again, { key: 'Enter' });
+    await fireEvent.blur(again);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Renamed to "Lake trip 2"'));
+    expect(sdkMock.updateStudioProject).toHaveBeenCalledExactlyOnceWith({
+      id: 'p-1',
+      studioProjectUpdateDto: { name: 'Lake trip 2' },
+    });
+  });
 });
