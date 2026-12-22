@@ -143,8 +143,11 @@
 
   let { albumId, title, onOpenAsset, onSearchArea }: Props = $props();
 
+  /** The hover card's height and gap, over half a grown photo bubble. */
+  const CARD_ROOM = 140;
   const MIN_ZOOM = 1;
-  const MAX_ZOOM = 18;
+  // As close as the server groups items for (MAX_CLUSTER_ZOOM): photos taken a few steps apart come apart.
+  const MAX_ZOOM = 22;
   const SEARCH_AREA_BESIDE_BOX_PX = 860;
 
   type SettingsSwitch =
@@ -975,6 +978,10 @@
     changed = true;
   };
 
+  /** Near the map's top edge the hover card has no room above its bubble: it goes below. */
+  const cardBelow = (feature: Feature) =>
+    (map?.project((feature.geometry as Point).coordinates as [number, number]).y ?? CARD_ROOM) < CARD_ROOM;
+
   const openCluster = async (feature: Feature) => {
     if (!map) {
       return;
@@ -1191,7 +1198,7 @@
               {count.toLocaleString($locale)}
               {#if bubbleKey(hoveredCluster) === bubbleKey(feature)}
                 {@const preview = clusterPreview?.cluster === bubbleKey(feature) ? clusterPreview : undefined}
-                <span class="card" aria-hidden="true">
+                <span class="card" class:below={cardBelow(feature)} aria-hidden="true">
                   {#if preview}
                     <img src={getAssetMediaUrl({ id: preview.id, size: AssetMediaSize.Thumbnail })} alt="" />
                   {:else}
@@ -1230,7 +1237,7 @@
                 <span class="video-dot" aria-hidden="true"></span>
               {/if}
               {#if hoveredSingle?.properties?.id === id}
-                <span class="card" aria-hidden="true">
+                <span class="card" class:below={cardBelow(feature)} aria-hidden="true">
                   <img src={getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail })} alt="" />
                   <span class="card-copy">
                     <strong>{name}</strong>
@@ -1249,7 +1256,7 @@
           lngLat={[landmark.longitude, landmark.latitude]}
           anchor="bottom"
           offset={[0, -30]}
-          zIndex={2}
+          zIndex={4}
           asButton
           onclick={() => void goto(landmarkHref(landmark.id))}
         >
@@ -1300,7 +1307,7 @@
         <Marker
           lngLat={[draft.longitude, draft.latitude]}
           anchor="center"
-          zIndex={3}
+          zIndex={5}
           draggable
           ondragend={({ lngLat }) => {
             if (draft) {
@@ -1901,6 +1908,31 @@
     border-radius: 50%;
     object-fit: cover;
   }
+  /* A photo grows under the pointer or the keyboard focus, to be seen before it is opened. */
+  .single,
+  .single > img {
+    transition:
+      width var(--fl-motion) var(--fl-ease),
+      height var(--fl-motion) var(--fl-ease),
+      border-color var(--fl-motion) var(--fl-ease);
+  }
+  :global(.maplibregl-marker:hover) .single,
+  :global(.maplibregl-marker:focus-visible) .single {
+    width: 116px;
+    height: 116px;
+  }
+  :global(.maplibregl-marker:hover) .single > img,
+  :global(.maplibregl-marker:focus-visible) .single > img {
+    width: 112px;
+    height: 112px;
+  }
+  /* Over its neighbours, under a landmark pin (4); the photo under the pointer over the focused one. */
+  :global(.maplibregl-marker:focus-visible):has(.single) {
+    z-index: 2;
+  }
+  :global(.maplibregl-marker:hover):has(.single) {
+    z-index: 3;
+  }
   /* Landmark pins: icon and name, lifted above the photo bubble at the same spot (landmarks.css `.lm-pin`). */
   .lm-pin {
     position: relative;
@@ -1973,6 +2005,10 @@
     color: var(--fl-text);
     text-align: start;
     pointer-events: none;
+  }
+  .card.below {
+    top: calc(100% + 10px);
+    bottom: auto;
   }
   .card img,
   .card-empty {
