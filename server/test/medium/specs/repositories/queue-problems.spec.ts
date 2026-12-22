@@ -150,6 +150,29 @@ describe('listQueueProblems', () => {
     expect(await countQueueProblemItems(database)).toBe(3);
   });
 
+  it('counts each subject once, and leaves out photo steps whose photo is gone for good (FL-2336)', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset: photo } = await ctx.newAsset({ ownerId: user.id });
+    const gone = randomUUID();
+    const face = randomUUID();
+
+    await job('smartSearch', JobName.SmartSearch, null, ML, { subject: photo.id });
+    // a deleted photo's failed steps: nothing to look at or try again
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await job('smartSearch', JobName.SmartSearch, null, ML, { subject: gone });
+    }
+    // work about something that is not a photo counts once per subject, not once per failed job
+    await job('faceDetection', JobName.FacialRecognition, null, 'boom', { subject: face });
+    await job('faceDetection', JobName.FacialRecognition, null, 'boom', { subject: face });
+
+    expect(await countQueueProblemItems(database)).toBe(2);
+    const problems = await listQueueProblems(database, {});
+    expect(problems.find(({ cause }) => cause === 'mlUnavailable')).toMatchObject({ count: 1, unit: 'photos' });
+    expect(problems.find(({ cause }) => cause === 'other')).toMatchObject({ count: 1, unit: 'jobs' });
+    expect((await queueProblemJobs(database, 'mlUnavailable')).flatMap(({ ids }) => ids)).toHaveLength(1);
+  });
+
   it('counts a refused write apart from other failures', async () => {
     const ctx = setup();
     const { user } = await ctx.newUser();

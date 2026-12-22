@@ -61,7 +61,8 @@ export async function coordinate({
   const client = createClient(2);
   // LISTEN owns its own bounded one-connection pool; it can never reserve a dispatch connection.
   const listener = createClient(1);
-  const heartbeatClient = createClient(1);
+  // A slow renewal still renews: on saturated NAS disks a 5 s limit can fail every beat until the lease runs out.
+  const heartbeatClient = createQueueClient(connection, 1, QUEUE_TIMING.heartbeat);
   // Two sessions so `reconcileHolds` never waits behind a long `finishRuns`/`refreshRunCounts` sweep.
   const maintenanceClient = createClient(2);
   const db = new Kysely<any>({ dialect: new PostgresJSDialect({ postgres: client }) });
@@ -129,8 +130,9 @@ export async function coordinate({
     try {
       await heartbeatStore.heartbeat(workerId, active.values().toArray());
       lastHeartbeat = performance.now();
-    } catch {
-      parentPort!.postMessage({ type: 'unavailable' });
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      parentPort!.postMessage({ type: 'heartbeatFailing', code: typeof code === 'string' ? code : undefined });
     }
   });
   const heartbeat = setInterval(() => void beat(), QUEUE_TIMING.heartbeat);

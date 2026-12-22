@@ -45,11 +45,25 @@ describe('download formats (FL-826)', () => {
     const heic = { ...photo, originalFileName: 'a.heic', size: 2_500_000, fileSizeInByte: 2_000_000 };
     expect(estimateDownloadSize(heic, 'original')).toBe(2_500_000);
     expect(estimateDownloadSize({ ...heic, fullsizeSize: '3100000' }, 'jpeg')).toBe(3_100_000);
-    expect(estimateDownloadSize(heic, 'jpeg')).toBe(Math.round(4000 * 3000 * 0.6));
-    expect(estimateDownloadSize(heic, 'web')).toBe(Math.round(2048 * 1536 * 0.6));
+    // twice the bytes per pixel of the photo's own file (2 MB over 12 MP)
+    expect(estimateDownloadSize(heic, 'jpeg')).toBe(Math.round(4000 * 3000 * (2_000_000 / 12_000_000) * 2));
+    expect(estimateDownloadSize(heic, 'web')).toBe(Math.round(2048 * 1536 * (2_000_000 / 12_000_000) * 2));
+    // a RAW's own file says nothing about its JPEG: at most 0.6 bytes per pixel
+    const raw = { ...heic, originalFileName: 'a.nef', fileSizeInByte: 30_000_000 };
+    expect(estimateDownloadSize(raw, 'web')).toBe(Math.round(2048 * 1536 * 0.6));
     expect(estimateDownloadSize({ ...heic, width: null, height: null }, 'jpeg')).toBe(2_000_000);
     expect(estimateDownloadSize({ ...heic, width: null, height: null, fileSizeInByte: 500 }, 'web')).toBe(500);
     expect(estimateDownloadSize({ ...heic, type: AssetType.Video }, 'web')).toBe(2_500_000);
+  });
+
+  it('estimates web size from the photo itself, never above a JPEG original (FL-2338)', () => {
+    // the QA photos: 2400x1600 at 399 KB, and 3637x2433 at 2.1 MB (their real web files: 541 KB and 1.32 MB)
+    const plain = { ...photo, width: 2400, height: 1600, originalFileName: 'a.jpg', size: 399_000 };
+    const busy = { ...photo, width: 3637, height: 2433, originalFileName: 'b.jpg', size: 2_100_000 };
+    expect(estimateDownloadSize(plain, 'web')).toBe(399_000);
+    expect(estimateDownloadSize(busy, 'web')).toBeGreaterThan(1_200_000);
+    expect(estimateDownloadSize(busy, 'web')).toBeLessThan(1_500_000);
+    expect(estimateDownloadSize(busy, 'web')).toBeLessThan(estimateDownloadSize(busy, 'original'));
   });
 
   it('renders an edited photo only from edited pixels, and a RAW from its derived copies', () => {

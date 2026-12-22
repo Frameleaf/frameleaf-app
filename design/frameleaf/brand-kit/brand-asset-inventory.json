@@ -1,11 +1,11 @@
 {
   "approvedReferences": [
     {
-      "bytes": 10479,
+      "bytes": 10472,
       "id": "reference:design/frameleaf/tokens.json",
       "path": "design/frameleaf/tokens.json",
       "role": "approved-token-reference",
-      "sha256": "7da31eb27030ba761be7d86b944640c159616dc828d9090f7aba3c2faaa560bd"
+      "sha256": "8f94137e465b9bdfc5ffb7f46e989659c29864e5c884172f55515152c42b9e13"
     },
     {
       "bytes": 988033,
@@ -50,7 +50,7 @@
     "suppliedVectors": 7
   },
   "digests": {
-    "approvedReferenceLedgerSha256": "c10f000e66200023895ab35ea85dfccd91e2d975ac1991dae197696c8ff61b7c",
+    "approvedReferenceLedgerSha256": "564b41b8a60c12b49525b82e2ebeb821b8b36fb0c0efb1e3fc19c8647d039953",
     "suppliedSourceLedgerSha256": "59f073d84b24756562e8047f7db74a098c049c3f2ed817d479d08e399d4aaced"
   },
   "expectedDuplicateContent": [],

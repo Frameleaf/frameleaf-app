@@ -5,7 +5,7 @@
    * original with the CSS approximation applied to the sampled pixels, and says which it is.
    * Sampling runs on the next animation frame after any input changes.
    */
-  import { histogramBins, tonePixels, type CssFilterInfo } from '$lib/frameleaf/develop';
+  import { drawHistogram, histogramBins, tonePixels, type CssFilterInfo } from '$lib/frameleaf/develop';
   import type { HdrHistogram } from '$lib/frameleaf/develop-api';
   import { t } from 'svelte-i18n';
 
@@ -33,46 +33,6 @@
   let clipped = $state({ shadows: 0, highlights: 0 });
   let sampler: HTMLCanvasElement | undefined;
 
-  const draw = (target: HTMLCanvasElement, bins: ReturnType<typeof histogramBins>) => {
-    const ratio = globalThis.devicePixelRatio || 1;
-    const width = target.clientWidth || 268;
-    const height = target.clientHeight || 90;
-    target.width = Math.round(width * ratio);
-    target.height = Math.round(height * ratio);
-    const context = target.getContext('2d');
-    if (!context) {
-      return;
-    }
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width, height);
-    const max = bins.max || 1;
-    const trace = (values: number[], fill: string | null, stroke?: string) => {
-      const last = values.length - 1;
-      const path = new Path2D();
-      path.moveTo(0, height);
-      for (const [index, value] of values.entries()) {
-        path.lineTo((index / last) * width, height - (value / max) ** 0.65 * (height - 6));
-      }
-      path.lineTo(width, height);
-      path.closePath();
-      if (fill) {
-        context.fillStyle = fill;
-        context.fill(path);
-      }
-      if (stroke) {
-        context.strokeStyle = stroke;
-        context.lineWidth = 1;
-        context.stroke(path);
-      }
-    };
-    context.globalCompositeOperation = 'screen';
-    trace(bins.red, 'rgba(240, 92, 92, 0.55)');
-    trace(bins.green, 'rgba(96, 214, 132, 0.55)');
-    trace(bins.blue, 'rgba(96, 150, 255, 0.55)');
-    context.globalCompositeOperation = 'source-over';
-    trace(bins.luma, null, 'rgba(236, 238, 241, 0.85)');
-  };
-
   $effect(() => {
     const target = canvas;
     const image = source;
@@ -89,7 +49,7 @@
         status = 'unavailable';
         return;
       }
-      draw(target, bins);
+      drawHistogram(target, bins);
       clipped = bins.clipped;
       status = 'ok';
       return;
@@ -121,7 +81,7 @@
           tonePixels(pixels.data, info.numeric, info.params);
         }
         const bins = histogramBins(pixels, 64);
-        draw(target, bins);
+        drawHistogram(target, bins);
         clipped = bins.clipped;
         status = 'ok';
       } catch {

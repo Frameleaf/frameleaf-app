@@ -10,8 +10,9 @@ import { personFactory } from '@test-data/factories/person-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 /**
- * FL-37 / FL-29: every people photo has one shape, drawn by the global `fl-squircle` mask in
- * app.css so it is identical in every engine. Since FL-1395 that shape is a rounded square.
+ * FL-37 / FL-29: every people photo has one shape, set by the global `fl-squircle` class in
+ * app.css. That shape is a circle (owner 2026-12-22), except on the People grid, which keeps the
+ * rounded square of FL-1395.
  */
 describe('squircle people photos', () => {
   it('masks the person avatar and drops the circular thumbnail', () => {
@@ -48,6 +49,12 @@ describe('squircle people photos', () => {
     for (const avatar of avatars) {
       expect(avatar).toHaveClass('fl-squircle');
     }
+  });
+
+  it('keeps the People grid a square with softly rounded corners', () => {
+    // Owner 2026-12-22: the People page alone is not a circle, so more of each face shows.
+    const source = readFileSync('src/lib/components/frameleaf/people/PersonCard.svelte', 'utf8');
+    expect(source).toMatch(/\.pl-face :global\(\.fl-squircle\) \{\s*border-radius: 18% !important;/);
   });
 
   it('keeps every other people photo surface on the squircle mask', () => {

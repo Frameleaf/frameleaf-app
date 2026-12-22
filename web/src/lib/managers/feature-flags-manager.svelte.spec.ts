@@ -47,4 +47,27 @@ describe('feature flags manager', () => {
     await older;
     expect(featureFlagsManager.value).toEqual(flags(true));
   });
+
+  // FL-2341: a page load (Prints) runs alongside the root layout's, so it can ask before the flags are in.
+  it('waits for the flags when a page asks before the layout has read them', async () => {
+    let answer!: (value: never) => void;
+    sdkMock.getServerFeatures.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)) as never);
+    const { featureFlagsManager } = await import('$lib/managers/feature-flags-manager.svelte');
+    const layout = featureFlagsManager.init();
+    expect(() => featureFlagsManager.value).toThrow('Feature flags manager must be initialized first');
+    const page = featureFlagsManager.ready();
+    answer(flags(true));
+    await expect(page).resolves.toEqual(flags(true));
+    await layout;
+    // the page waited for the layout's request rather than asking again
+    expect(sdkMock.getServerFeatures).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the flags itself when a page asks before anything started reading them', async () => {
+    sdkMock.getServerFeatures.mockResolvedValue(flags(false));
+    const { featureFlagsManager } = await import('$lib/managers/feature-flags-manager.svelte');
+    await expect(featureFlagsManager.ready()).resolves.toEqual(flags(false));
+    await expect(featureFlagsManager.ready()).resolves.toEqual(flags(false));
+    expect(sdkMock.getServerFeatures).toHaveBeenCalledTimes(1);
+  });
 });

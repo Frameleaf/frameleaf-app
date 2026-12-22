@@ -40,6 +40,7 @@
   import { largeFileFormat } from '$lib/frameleaf/large-files';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
+  import { drawHistogram, histogramBins, type HistogramBins } from '$lib/frameleaf/develop';
   import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import {
@@ -86,6 +87,34 @@
   $effect(() => {
     void previewKey;
     previewFailed = null;
+  });
+  /** The colour histogram of the item whose preview image was last counted. */
+  let histogram = $state<{ key: string | null; bins: HistogramBins | null }>({ key: null, bins: null });
+  const histBins = $derived(histogram.key === previewKey ? histogram.bins : null);
+  let histCanvas = $state<HTMLCanvasElement>();
+  /** Counts the loaded preview's own pixels. Nothing is shown for an item with no image to count. */
+  const countHistogram = (event: Event) => {
+    const image = event.currentTarget as HTMLImageElement;
+    const key = previewKey;
+    try {
+      const canvas = document.createElement('canvas');
+      // ponytail: a 160px-wide copy is plenty for a chart this size; sample the full preview if it grows.
+      canvas.width = 160;
+      // Capped, so a very tall image is squeezed, not read whole: the mix of tones is the same.
+      canvas.height = Math.min(640, Math.max(1, Math.round((160 * image.naturalHeight) / (image.naturalWidth || 1))));
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context?.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const bins = histogramBins(context?.getImageData(0, 0, canvas.width, canvas.height));
+      histogram = { key, bins: bins.samples ? bins : null };
+    } catch {
+      // An image the browser will not let the page read has no histogram, rather than a guessed one.
+      histogram = { key, bins: null };
+    }
+  };
+  $effect(() => {
+    if (histCanvas && histBins) {
+      drawHistogram(histCanvas, histBins);
+    }
   });
 
   let tab = $state<'info' | 'people'>('info');
@@ -454,6 +483,7 @@
           <img
             src={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash })}
             alt=""
+            onload={countHistogram}
             onerror={() => (previewFailed = previewKey)}
           />
         </a>
@@ -500,6 +530,7 @@
         {:else if detail}<img
             src={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Thumbnail, cacheKey: asset.thumbhash })}
             alt=""
+            onload={countHistogram}
             onerror={() => (previewFailed = previewKey)}
           />
           {#if asset.isVideo}
@@ -575,11 +606,6 @@
           {/if}
         {:else if tab === 'info'}
           {@const descText = detail.exifInfo?.description?.trim() ?? ''}
-          {@const histBars = Array.from({ length: 24 }, (_, idx) => {
-            const seed = detail ? (detail.id.codePointAt(idx % detail.id.length) ?? 42) : 42;
-            const wave = Math.sin((idx + (seed % 7)) * 0.42) * 30 + 48;
-            return Math.max(12, Math.min(96, Math.round(wave + Math.cos(idx * 0.7 + seed) * 16)));
-          })}
           {#if descText}
             <section class="part fl-desc-card">
               <div class="fl-desc-head">
@@ -591,13 +617,13 @@
               <p class="fl-desc-text">{descText}</p>
             </section>
           {/if}
-          <section class="part">
-            <div class="fl-histogram" role="img" aria-label={$t('frameleaf_inspector_histogram')}>
-              {#each histBars as barHeight, idx (idx)}
-                <i style:height="{barHeight}%"></i>
-              {/each}
-            </div>
-          </section>
+          {#if histBins}
+            <section class="part">
+              <div class="fl-histogram" role="img" aria-label={$t('frameleaf_editor_histogram_label')}>
+                <canvas bind:this={histCanvas}></canvas>
+              </div>
+            </section>
+          {/if}
           <section class="part">
             <AssetPalette assetId={asset.id} canRetry={isOwner} onChoose={onChooseColor} />
           </section>
@@ -1038,20 +1064,16 @@
     color: var(--fl-text);
   }
   .fl-histogram {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--fl-space-half);
-    height: 44px;
-    padding: var(--fl-space-2);
+    height: 72px;
+    overflow: hidden;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
-    background: var(--fl-canvas);
+    /* A dark well in either theme: the curves are light added to light, as in the editor. */
+    background: var(--fl-viewer-canvas);
   }
-  .fl-histogram i {
-    flex: 1;
+  .fl-histogram canvas {
     display: block;
-    border-radius: var(--fl-radius-xs) var(--fl-radius-xs) 0 0;
-    background: var(--fl-muted);
-    opacity: 0.6;
+    width: 100%;
+    height: 100%;
   }
 </style>

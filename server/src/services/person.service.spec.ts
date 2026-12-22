@@ -1281,7 +1281,7 @@ function suiteBlock_1() {
       const thumbJobName = JobName.PersonGenerateThumbnail;
       const expectedThumbJob = {
         name: thumbJobName,
-        data: { ownerId: target.ownerId, personGroupId: target.personGroupId },
+        data: { ownerId: target.ownerId, personGroupId: target.personGroupId, onDemand: true },
       };
       expect(deps.job.queue).toHaveBeenCalledWith(expectedThumbJob);
       expect(deps.access.person.checkOwnerAccess).toHaveBeenCalledWith(caller.user.id, new Set([target.personGroupId]));

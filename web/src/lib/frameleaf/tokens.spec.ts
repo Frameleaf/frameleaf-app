@@ -670,18 +670,15 @@ describe('Frameleaf theme contract', () => {
     }
   });
 
-  it('draws every people photo with one mask, a rounded square, the same shape in every engine', () => {
+  it('draws every people photo as one shape, a circle', () => {
     // Global (app.css), because people photos also render outside a .frameleaf scope.
-    expect(appCss).toMatch(/:root\s*{\s*--fl-squircle: url\("data:image\/svg\+xml,[^"]+"\);\s*}/);
-    // FL-1395 (owner 2026-11-10): a rounded square with corners 18% of the side, not the squircle
-    expect(appCss).toContain(
-      "--fl-squircle: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18'/%3E%3C/svg%3E\");",
-    );
+    // Owner 2026-12-22: a circle, in place of FL-1395's rounded-square mask.
     const rule = blockAfter(appCss, '.fl-squircle {');
-    expect(rule).toContain('mask: var(--fl-squircle) center / 100% 100% no-repeat;');
-    expect(rule).toContain('-webkit-mask: var(--fl-squircle) center / 100% 100% no-repeat;');
-    // Nothing inside keeps its own circle.
-    expect(appCss).toMatch(/\.fl-squircle :where\(img, figure\) {\s*border-radius: 0 !important;/);
+    expect(rule).toContain('border-radius: 50% !important;');
+    expect(rule).toContain('overflow: clip;');
+    expect(appCss).not.toContain('--fl-squircle');
+    // Nothing inside keeps its own corners.
+    expect(appCss).toMatch(/\.fl-squircle :where\(img, figure\):not\(\.fl-squircle\) {\s*border-radius: 0 !important;/);
   });
 
   it('sets continuous corners on component surfaces through one global class', () => {

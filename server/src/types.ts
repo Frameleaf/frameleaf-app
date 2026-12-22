@@ -870,7 +870,7 @@ type PeopleAndEnrichmentJobItem =
   | JobEntry<JobName.FacialRecognitionQueueAll, INightlyJob>
   | JobEntry<JobName.FacialRecognition, IDeferrableJob & { force?: boolean }>
   | JobEntry<JobName.ProfileImageRepair, Record<string, never>>
-  | JobEntry<JobName.PersonGenerateThumbnail, IPersonJob>
+  | JobEntry<JobName.PersonGenerateThumbnail, IPersonJob & { onDemand?: boolean }>
   | JobEntry<JobName.PersonIdentityRefresh, IPersonIdentityRefreshJob>
   | OptionalJobEntry<JobName.PersonCleanup, IBaseJob & { mergeCandidatesOwnerId?: string }>
   | JobEntry<JobName.SmartSearchQueueAll, IBaseJob>
