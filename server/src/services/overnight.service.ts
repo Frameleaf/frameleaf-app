@@ -765,7 +765,7 @@ export class OvernightService {
   async getStatus(): Promise<OvernightResponseDto> {
     const config = await this.readConfig();
     const state = await this.state();
-    const redo = await this.tonightWork();
+    const tonight = await this.tonightWork();
     const timezone = serverTimeZone(config.server);
     let nextRunAt: string | null = null;
     try {
@@ -794,7 +794,10 @@ export class OvernightService {
           }
         : null,
       nights: state.nights,
-      redo,
+      redo: tonight.filter((work): work is (typeof REDO_QUEUES)[number] =>
+        (REDO_QUEUES as readonly string[]).includes(work),
+      ),
+      tonight,
     };
   }
 }

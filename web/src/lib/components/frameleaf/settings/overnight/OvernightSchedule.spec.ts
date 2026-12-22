@@ -66,6 +66,7 @@ describe('Overnight schedule (FL-363)', () => {
         },
       ],
       redo: [],
+      tonight: [],
     });
     sdk.getBackupSchedule.mockReset().mockResolvedValue({
       cronExpression: '0 2 * * *',
@@ -153,6 +154,7 @@ describe('Overnight schedule › Save and … tonight (FL-2290)', () => {
       run: null,
       nights: [],
       redo: [LibraryRedoQueue.VideoConversion, LibraryRedoQueue.SmartSearch],
+      tonight: [OvernightTonightWork.VideoConversion, OvernightTonightWork.SmartSearch],
     });
   });
 
@@ -176,7 +178,12 @@ describe('Overnight schedule › Save and … tonight (FL-2290)', () => {
   it('lists Best Photos and Duplicates "… tonight" too, and cancels each (FL-2334)', async () => {
     sdk.getOvernight.mockResolvedValue({
       ...(await sdk.getOvernight()),
-      redo: [LibraryRedoQueue.SmartSearch, OvernightTonightWork.BestPhotos, OvernightTonightWork.DuplicateDetection],
+      redo: [LibraryRedoQueue.SmartSearch],
+      tonight: [
+        OvernightTonightWork.SmartSearch,
+        OvernightTonightWork.BestPhotos,
+        OvernightTonightWork.DuplicateDetection,
+      ],
     });
     sdk.cancelLibraryRedo.mockReset().mockResolvedValue({ tonight: [LibraryRedoQueue.SmartSearch] });
     render(OvernightSchedule);
@@ -201,7 +208,7 @@ describe('Overnight schedule › Save and … tonight (FL-2290)', () => {
   });
 
   it('shows nothing extra when nothing waits for tonight', async () => {
-    sdk.getOvernight.mockResolvedValue({ ...(await sdk.getOvernight()), redo: [] });
+    sdk.getOvernight.mockResolvedValue({ ...(await sdk.getOvernight()), redo: [], tonight: [] });
     render(OvernightSchedule);
     await waitFor(() => expect(sdk.getOvernight).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));

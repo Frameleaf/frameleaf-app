@@ -236,7 +236,8 @@ describe(OvernightService.name, () => {
     );
 
     await expect(sut.getStatus()).resolves.toMatchObject({
-      redo: [QueueName.SmartSearch, 'bestPhotos', QueueName.DuplicateDetection],
+      redo: [QueueName.SmartSearch],
+      tonight: [QueueName.SmartSearch, 'bestPhotos', QueueName.DuplicateDetection],
     });
   });
 

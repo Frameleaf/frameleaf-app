@@ -296,7 +296,7 @@
     try {
       await cancelLibraryRedo({ libraryRedoCancelDto: { queue } });
       if (status) {
-        status = { ...status, redo: status.redo.filter((work) => work !== queue) };
+        status = { ...status, tonight: status.tonight.filter((work) => work !== queue) };
       }
       said = $t('frameleaf_overnight_redo_said_cancelled');
     } catch {
@@ -643,9 +643,9 @@
     </aside>
   </div>
 
-  {#if status && status.redo.length > 0}
+  {#if status && status.tonight.length > 0}
     <Section title={$t('frameleaf_overnight_redo_title')} description={$t('frameleaf_overnight_redo_description')}>
-      {#each status.redo as queue (queue)}
+      {#each status.tonight as queue (queue)}
         <Row label={redoName(queue)}>
           <Button
             disabled={busy}

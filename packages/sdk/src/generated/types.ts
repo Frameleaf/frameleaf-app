@@ -4885,14 +4885,16 @@ export type OvernightResponseDto = {
   nextRunAt: string | null;
   /** The most recent runs, newest first */
   nights: OvernightNightDto[];
-  /** FL-2290, FL-2334: work a "… tonight" button starts again over every photo in the next run */
-  redo: OvernightTonightWork[];
+  /** FL-2290: features a "Save and … tonight" starts again over every photo in the next run */
+  redo: LibraryRedoQueue[];
   /** The run in progress */
   run: OvernightRunDto | null;
   /** The steps, in the order a night runs them */
   steps: OvernightStepStatusDto[];
   /** The server time zone the schedule runs in */
   timezone: string;
+  /** FL-2334: everything a "… tonight" button leaves for the next run: the redo features, Best Photos and Duplicates */
+  tonight: OvernightTonightWork[];
 };
 
 export type OvernightNightDto = {
