@@ -183,6 +183,7 @@ export class TimelineManager extends VirtualScrollManager {
   limitedScroll = $derived(this.maxScrollPercent < 0.5);
 
   albumAssets: Set<string> = new SvelteSet();
+  #albumAssetCounts = new Map<string, number>();
   viewportTopMonthIntersection: ViewportTopMonthIntersection | undefined;
 
   // Cross-month flow coordination state owned by `internal/flow-support.svelte.ts`.
@@ -325,6 +326,11 @@ export class TimelineManager extends VirtualScrollManager {
     this.#assetMutationRevisions.set(id, ++this.#assetMutationSequence);
   }
 
+  #clearAlbumAssets(): void {
+    this.albumAssets.clear();
+    this.#albumAssetCounts.clear();
+  }
+
   /**
    * Update the album membership owned by `month` and keep `this.albumAssets` accurate regardless
    * of the order concurrent page reconciliations complete in.
@@ -333,11 +339,23 @@ export class TimelineManager extends VirtualScrollManager {
     const previousIds = month.albumAssetIds;
     month.albumAssetIds = nextIds;
     for (const id of nextIds) {
-      this.albumAssets.add(id);
+      if (!previousIds.has(id)) {
+        const nextCount = (this.#albumAssetCounts.get(id) ?? 0) + 1;
+        this.#albumAssetCounts.set(id, nextCount);
+        if (nextCount === 1) {
+          this.albumAssets.add(id);
+        }
+      }
     }
     for (const id of previousIds) {
-      if (!nextIds.has(id) && this.months.every((other) => other === month || !other.albumAssetIds.has(id))) {
-        this.albumAssets.delete(id);
+      if (!nextIds.has(id)) {
+        const nextCount = (this.#albumAssetCounts.get(id) ?? 0) - 1;
+        if (nextCount <= 0) {
+          this.#albumAssetCounts.delete(id);
+          this.albumAssets.delete(id);
+        } else {
+          this.#albumAssetCounts.set(id, nextCount);
+        }
       }
     }
   }
@@ -350,8 +368,12 @@ export class TimelineManager extends VirtualScrollManager {
     const previousIds = month.albumAssetIds;
     month.albumAssetIds = new Set();
     for (const id of previousIds) {
-      if (this.months.every((other) => other === month || !other.albumAssetIds.has(id))) {
+      const nextCount = (this.#albumAssetCounts.get(id) ?? 0) - 1;
+      if (nextCount <= 0) {
+        this.#albumAssetCounts.delete(id);
         this.albumAssets.delete(id);
+      } else {
+        this.#albumAssetCounts.set(id, nextCount);
       }
     }
   }
@@ -502,30 +524,45 @@ export class TimelineManager extends VirtualScrollManager {
   }
 
   #releaseDistantPages(keep?: TimelineMonth): void {
+    if (this.#loadedPages.size <= MAX_CACHED_PAGES) {
+      return;
+    }
+    const candidates = new Set<TimelineMonth>([...this.#loadedPages, ...this.#activeProximityMonths]);
     for (const month of this.#loadedPages) {
       if (this.#loadedPages.size <= MAX_CACHED_PAGES) {
         break;
       }
-      if (
-        month === keep ||
-        month.isInOrNearViewport ||
-        month.loader?.loading ||
-        this.#pinnedPages.has(month) ||
-        this.months.some(
-          (other) => other.isInOrNearViewport && other.flowCarried.some((item) => item.day.timelineMonth === month),
-        )
-      ) {
+      if (month === keep || month.isInOrNearViewport || month.loader?.loading || this.#pinnedPages.has(month)) {
+        continue;
+      }
+      let carriedByActive = false;
+      for (const other of candidates) {
+        if (
+          other !== month &&
+          other.isInOrNearViewport &&
+          other.flowCarried.some((item) => item.day.timelineMonth === month)
+        ) {
+          carriedByActive = true;
+          break;
+        }
+      }
+      if (carriedByActive) {
         continue;
       }
       month.releaseAssets();
-      for (const other of this.months) {
+      for (const other of candidates) {
         if (other.flowLinkedTo === month) {
           other.flowLinkedTo = undefined;
         }
-        other.flowCarried = other.flowCarried.filter((item) => item.day.timelineMonth !== month);
-        other.flowTail = other.flowTail.filter((item) => item.day.timelineMonth !== month);
+        if (other.flowCarried.some((item) => item.day.timelineMonth === month)) {
+          other.flowCarried = other.flowCarried.filter((item) => item.day.timelineMonth !== month);
+        }
+        if (other.flowTail.some((item) => item.day.timelineMonth === month)) {
+          other.flowTail = other.flowTail.filter((item) => item.day.timelineMonth !== month);
+        }
       }
       this.#loadedPages.delete(month);
+      candidates.delete(month);
     }
   }
 
@@ -771,7 +808,7 @@ export class TimelineManager extends VirtualScrollManager {
     this.#activeProximityMonths.clear();
     this.#loadedPages.clear();
     this.#assetMutationRevisions.clear();
-    this.albumAssets.clear();
+    this.#clearAlbumAssets();
   }
 
   #commitRefreshedMonths(
@@ -801,7 +838,12 @@ export class TimelineManager extends VirtualScrollManager {
       leaveFlow(previous);
     }
     if (!refreshing || reused.size === 0) {
-      this.albumAssets.clear();
+      this.#clearAlbumAssets();
+      if (!refreshing) {
+        for (const month of reused) {
+          month.albumAssetIds = new Set();
+        }
+      }
     }
     for (const loaded of this.#loadedPages) {
       if (!reused.has(loaded)) {
@@ -1106,7 +1148,7 @@ export class TimelineManager extends VirtualScrollManager {
     this.#activeProximityMonths.clear();
     this.#loadedPages.clear();
     this.#assetMutationRevisions.clear();
-    this.albumAssets.clear();
+    this.#clearAlbumAssets();
     this.#nsfwHiddenIds.clear();
 
     await this.initTask.execute(async (signal) => {
@@ -1127,7 +1169,7 @@ export class TimelineManager extends VirtualScrollManager {
     this.#pinnedPages.clear();
     this.#inFlightSyncs.clear();
     this.#assetMutationRevisions.clear();
-    this.albumAssets.clear();
+    this.#clearAlbumAssets();
     this.disconnect();
     this.isInitialized = false;
 

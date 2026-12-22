@@ -34,7 +34,13 @@ describe('viewer keys', () => {
     expect(isControlTarget(make('<button>Go</button>'))).toBe(true);
     expect(isControlTarget(make('<a href="/x">x</a>'))).toBe(true);
     expect(isControlTarget(make('<li role="menuitem">x</li>'))).toBe(true);
-    expect(isControlTarget(make('<input />'))).toBe(true);
+    expect(isControlTarget(make('<div role="switch"></div>'))).toBe(true);
+    expect(isControlTarget(make('<div role="checkbox"></div>'))).toBe(true);
+    expect(isControlTarget(make('<div role="radio"></div>'))).toBe(true);
+    expect(isControlTarget(make('<input type="checkbox" />'))).toBe(true);
+    expect(isControlTarget(make('<input type="range" />'))).toBe(true);
+    expect(isControlTarget(make('<media-play-button></media-play-button>'))).toBe(true);
+    expect(isTypingTarget(make('<frameleaf-time-range></frameleaf-time-range>'))).toBe(true);
     expect(isControlTarget(make('<div tabindex="0"></div>'))).toBe(false);
     expect(isControlTarget(document.body)).toBe(false);
   });

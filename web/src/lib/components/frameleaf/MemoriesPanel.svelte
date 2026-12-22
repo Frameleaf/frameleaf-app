@@ -203,6 +203,16 @@
   );
   const availableYears = $derived(extractMemoryYears(allEnriched));
   const madeForYouItems = $derived(autoMoviesEnabled ? pickMadeForYou(memoryManager.memories, 6) : []);
+  const visibleFilterCategories = $derived(
+    autoMoviesEnabled
+      ? MEMORY_FILTER_CATEGORIES
+      : MEMORY_FILTER_CATEGORIES.filter((category) => category.id !== 'made_for_you'),
+  );
+  $effect(() => {
+    if (!autoMoviesEnabled && activeCategory === 'made_for_you') {
+      activeCategory = 'all';
+    }
+  });
   const isFiltered = $derived(activeCategory !== 'all' || activeYear !== null);
 
   const earlierBentoEntries = $derived.by(() => {
@@ -380,7 +390,12 @@
 
   const applySetting = async (patch: Partial<MemoriesPreferences>) => {
     userPreferencesManager.memories = { ...userPreferencesManager.memories, ...patch };
-    await memoryManager.applyPreferences();
+    try {
+      await memoryManager.applyPreferences();
+      failed = false;
+    } catch {
+      failed = true;
+    }
   };
 
   const closeSettings = (refocus: boolean) => {
@@ -478,7 +493,7 @@
         {@render coverImage(memory, true)}
       {/if}
       <span class="fm-shade" aria-hidden="true"></span>
-      {#if enriched?.isMadeForYou && size === 'hero'}
+      {#if autoMoviesEnabled && enriched?.isMadeForYou && size === 'hero'}
         <span class="fm-movie-chip">
           <Icon icon={mdiCreation} size="12" aria-hidden="true" />
           {$t(studioTemplateById(enriched.templateId).labelKey)}
@@ -687,12 +702,11 @@
   {:else}
     {#if !nothing && memoryManager.memories.length > 0}
       <nav class="fm-filters" aria-label={$t('frameleaf_memories_filters_label')}>
-        <div class="fm-filter-pills" role="tablist" aria-label={$t('frameleaf_memories_filters_label')}>
-          {#each MEMORY_FILTER_CATEGORIES as category (category.id)}
+        <div class="fm-filter-pills" role="group" aria-label={$t('frameleaf_memories_filters_label')}>
+          {#each visibleFilterCategories as category (category.id)}
             <button
               type="button"
-              role="tab"
-              aria-selected={activeCategory === category.id}
+              aria-pressed={activeCategory === category.id}
               class="fm-filter-pill"
               class:is-active={activeCategory === category.id}
               onclick={() => (activeCategory = category.id)}

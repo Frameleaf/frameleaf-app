@@ -177,4 +177,51 @@ describe('ViewerSharingPanel', () => {
     expect(screen.getByRole('link', { name: /Lake weekend/ })).toHaveAttribute('href', '/sharing/album-1');
     expect(state.init).not.toHaveBeenCalled();
   });
+
+  it('resets unsent comment draft and status notice when navigating to another asset', async () => {
+    state.addActivity.mockResolvedValue({});
+    const onActivity = vi.fn();
+    const { rerender } = render(ViewerSharingPanel, { asset, album, sharing: sharing(), onActivity });
+
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: 'First photo comment' } });
+    await fireEvent.submit(input.closest('form')!);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Comment added'));
+
+    await fireEvent.input(input, { target: { value: 'Unsent draft for asset 1' } });
+    expect(input.value).toBe('Unsent draft for asset 1');
+
+    const secondAsset = assetFactory.build({ id: 'asset-2', visibility: AssetVisibility.Timeline });
+    await rerender({ asset: secondAsset, album, sharing: sharing(), onActivity });
+
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('ignores in-flight comment completion after navigating to another asset', async () => {
+    let resolveAdd!: () => void;
+    state.addActivity.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveAdd = resolve;
+        }),
+    );
+    const onActivity = vi.fn();
+    const { rerender } = render(ViewerSharingPanel, { asset, album, sharing: sharing(), onActivity });
+
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: 'Slow comment' } });
+    await fireEvent.submit(input.closest('form')!);
+
+    const secondAsset = assetFactory.build({ id: 'asset-2', visibility: AssetVisibility.Timeline });
+    await rerender({ asset: secondAsset, album, sharing: sharing(), onActivity });
+    await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Draft on asset 2' } });
+
+    resolveAdd();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Draft on asset 2');
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    expect(onActivity).not.toHaveBeenCalled();
+  });
 });

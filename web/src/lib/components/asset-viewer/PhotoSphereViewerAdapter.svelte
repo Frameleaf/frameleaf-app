@@ -249,18 +249,17 @@
     sphereViewer = instance;
 
     const resolutionPlugin = instance.getPlugin<ResolutionPlugin>(ResolutionPlugin);
+    const canUpgradeToOriginal = Boolean(originalPanorama && !$alwaysLoadOriginalFile);
     let upgradedToOriginal = false;
     const handleZoomChange = ({ zoomLevel }: events.ZoomUpdatedEvent) => {
       assetViewerManager.zoom = zoomLevel / 50;
-      if (Math.round(zoomLevel) >= 75 && !upgradedToOriginal) {
+      if (canUpgradeToOriginal && Math.round(zoomLevel) >= 75 && !upgradedToOriginal) {
         upgradedToOriginal = true;
         void resolutionPlugin.setResolution('original');
       }
     };
 
-    if (originalPanorama && !$alwaysLoadOriginalFile) {
-      instance.addEventListener(events.ZoomUpdatedEvent.type, handleZoomChange, { passive: true });
-    }
+    instance.addEventListener(events.ZoomUpdatedEvent.type, handleZoomChange, { passive: true });
 
     const handleReady = () => syncOcrMarkers(ocrManager.showOverlay, ocrManager.data, false);
     let pendingOcrProjection = false;

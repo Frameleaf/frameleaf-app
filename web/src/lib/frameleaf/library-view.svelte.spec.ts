@@ -4,6 +4,7 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { DEFAULT_LIBRARY_VIEW } from '$lib/frameleaf/library-view';
 import { LibraryViewStore } from '$lib/frameleaf/library-view.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 
 const preferences = (libraryView?: Record<string, unknown>) =>
   ({ libraryView }) as unknown as UserPreferencesResponseDto;
@@ -97,5 +98,44 @@ describe('LibraryViewStore (FL-1398)', () => {
     expect(sdkMock.updateMyPreferences).toHaveBeenNthCalledWith(2, {
       userPreferencesUpdateDto: { libraryView: expect.objectContaining({ quickFilters: true }) },
     });
+    store.destroy();
+  });
+
+  it('clears local overrides and cancels pending saves on AuthLogout', async () => {
+    const store = new LibraryViewStore();
+    store.set({ archived: false, highlights: false });
+    expect(store.value).toMatchObject({ archived: false, highlights: false });
+
+    eventManager.emit('AuthLogout');
+    await vi.runAllTimersAsync();
+
+    expect(sdkMock.updateMyPreferences).not.toHaveBeenCalled();
+    expect(store.value).toEqual({ ...DEFAULT_LIBRARY_VIEW, groupBy: 'month', archived: true });
+    store.destroy();
+  });
+
+  it('ignores an in-flight preference save response if the session changed before it resolved', async () => {
+    const store = new LibraryViewStore();
+    let sessionAlive = true;
+    vi.spyOn(authManager, 'captureSession').mockImplementation(() => () => sessionAlive);
+
+    let resolveSave!: (value: UserPreferencesResponseDto) => void;
+    sdkMock.updateMyPreferences.mockImplementationOnce(
+      () =>
+        new Promise<UserPreferencesResponseDto>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+
+    store.set({ ratings: false });
+    const pending = store.save();
+
+    sessionAlive = false;
+    eventManager.emit('AuthLogout');
+    resolveSave(preferences({ ratings: false }));
+    await pending;
+
+    expect(authManager.setPreferences).not.toHaveBeenCalled();
+    store.destroy();
   });
 });

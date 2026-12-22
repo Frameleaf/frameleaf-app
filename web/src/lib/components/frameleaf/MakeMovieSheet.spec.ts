@@ -164,4 +164,43 @@ describe('MakeMovieSheet', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Make movie' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Close this movie in Studio');
   });
+
+  it('supports roving tabindex and arrow/Home/End keyboard navigation across radiogroups', async () => {
+    render(MakeMovieSheet, { open: true, source: album });
+    const oneMin = await screen.findByRole('radio', { name: '1 min' });
+    const threeMin = screen.getByRole('radio', { name: '3 min' });
+    const thirtySec = screen.getByRole('radio', { name: '30 sec' });
+
+    expect(oneMin).toHaveAttribute('tabindex', '0');
+    expect(threeMin).toHaveAttribute('tabindex', '-1');
+    expect(thirtySec).toHaveAttribute('tabindex', '-1');
+
+    oneMin.focus();
+    await fireEvent.keyDown(oneMin, { key: 'ArrowRight' });
+    expect(threeMin).toHaveAttribute('aria-checked', 'true');
+    expect(threeMin).toHaveAttribute('tabindex', '0');
+    expect(threeMin).toHaveFocus();
+
+    await fireEvent.keyDown(threeMin, { key: 'Home' });
+    expect(thirtySec).toHaveAttribute('aria-checked', 'true');
+    expect(thirtySec).toHaveFocus();
+
+    await fireEvent.keyDown(thirtySec, { key: 'End' });
+    expect(threeMin).toHaveAttribute('aria-checked', 'true');
+    expect(threeMin).toHaveFocus();
+  });
+
+  it('clears the debounced song search timer when unmounted mid-search', async () => {
+    vi.useFakeTimers();
+    const { unmount } = render(MakeMovieSheet, { open: true, source: album });
+    await fireEvent.click(screen.getByRole('radio', { name: /A song from my library/ }));
+    sdkMock.getStudioMovieSongs.mockClear();
+
+    const searchInput = screen.getByRole('searchbox', { name: /Search your songs/i });
+    await fireEvent.input(searchInput, { target: { value: 'sunrise' } });
+    unmount();
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sdkMock.getStudioMovieSongs).not.toHaveBeenCalled();
+  });
 });

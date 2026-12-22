@@ -57,6 +57,7 @@
   import { motionFade } from '$lib/frameleaf/motion';
   import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { filmstripFrameAt, tapZone, VideoTaps, type PreviewFrame, type TapZone } from '$lib/frameleaf/video-controls';
+  import { isControlTarget, isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
   import '$lib/frameleaf/tokens.css';
   import { describeVideoFailure, type VideoFailure } from '$lib/frameleaf/video-failure';
   import {
@@ -848,13 +849,18 @@
   let timeMs = $state(0);
   const playingChapter = $derived(chapterAt(chapters, timeMs));
   $effect(() => {
+    void assetId;
     const player = videoPlayer;
-    if (!player || !readsVideo) {
+    if (!player) {
+      timeMs = 0;
       return;
     }
     const follow = () => {
-      timeMs = player.currentTime * 1000;
-      videoUnderstanding.timeMs = timeMs;
+      const nextMs = Number.isFinite(player.currentTime) ? player.currentTime * 1000 : 0;
+      timeMs = nextMs;
+      if (readsVideo) {
+        videoUnderstanding.timeMs = nextMs;
+      }
     };
     player.addEventListener('timeupdate', follow);
     player.addEventListener('seeked', follow);
@@ -869,9 +875,12 @@
       return;
     }
     const seconds = ms / 1000;
-    videoPlayer.currentTime = Number.isFinite(videoPlayer.duration) ? Math.min(seconds, videoPlayer.duration) : seconds;
-    timeMs = ms;
-    videoUnderstanding.timeMs = ms;
+    const clampedSeconds = Number.isFinite(videoPlayer.duration) ? Math.min(seconds, videoPlayer.duration) : seconds;
+    videoPlayer.currentTime = clampedSeconds;
+    timeMs = clampedSeconds * 1000;
+    if (readsVideo) {
+      videoUnderstanding.timeMs = timeMs;
+    }
   };
   $effect(() => (readsVideo ? videoUnderstanding.bindPlayer(assetId, seekTo) : undefined));
   // While the video waits to be read or is being read, what is found keeps arriving.
@@ -927,7 +936,11 @@
     metadataReady = true;
   };
 
-  const handleSpaceShortcut = () => {
+  const handleSpaceShortcut = (event: KeyboardEvent) => {
+    if (isControlTarget(event.target) || isDialogOpen()) {
+      return;
+    }
+    event.preventDefault();
     if ($slideshowState !== SlideshowState.None) {
       $slideshowState =
         $slideshowState === SlideshowState.PlaySlideshow ? SlideshowState.PauseSlideshow : SlideshowState.PlaySlideshow;
@@ -936,7 +949,11 @@
     return videoPlayer?.paused ? videoPlayer.play() : videoPlayer?.pause();
   };
 
-  const stepOrNudgeBackward = () => {
+  const stepOrNudgeBackward = (event: KeyboardEvent) => {
+    if (isTypingTarget(event.target) || isDialogOpen()) {
+      return;
+    }
+    event.preventDefault();
     if (chapters.length > 0) {
       return stepChapter('previous');
     }
@@ -945,7 +962,11 @@
     }
   };
 
-  const stepOrNudgeForward = () => {
+  const stepOrNudgeForward = (event: KeyboardEvent) => {
+    if (isTypingTarget(event.target) || isDialogOpen()) {
+      return;
+    }
+    event.preventDefault();
     if (chapters.length > 0) {
       return stepChapter('next');
     }
@@ -1073,9 +1094,9 @@
   });
 
   const videoShortcuts = $derived([
-    { shortcut: { key: ' ' }, onShortcut: handleSpaceShortcut },
-    { shortcut: { shift: true, key: 'ArrowLeft' }, onShortcut: stepOrNudgeBackward },
-    { shortcut: { shift: true, key: 'ArrowRight' }, onShortcut: stepOrNudgeForward },
+    { shortcut: { key: ' ' }, onShortcut: handleSpaceShortcut, preventDefault: false },
+    { shortcut: { shift: true, key: 'ArrowLeft' }, onShortcut: stepOrNudgeBackward, preventDefault: false },
+    { shortcut: { shift: true, key: 'ArrowRight' }, onShortcut: stepOrNudgeForward, preventDefault: false },
     ...(canZoom
       ? [
           { shortcut: { key: 'z' }, onShortcut: toggleZoom, preventDefault: true },
@@ -1182,11 +1203,9 @@
               <VideoSpokenOverlay
                 slot="strip"
                 assetId={asset.id}
-                currentTime={videoPlayer?.currentTime ?? 0}
+                currentTime={timeMs / 1000}
                 onSeek={(seconds) => {
-                  if (videoPlayer) {
-                    videoPlayer.currentTime = seconds;
-                  }
+                  seekTo(seconds * 1000);
                 }}
               />
             {/snippet}

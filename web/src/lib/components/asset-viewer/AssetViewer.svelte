@@ -550,6 +550,9 @@
       unsubState();
       unsubNav();
       viewerAlive = false;
+      fullscreenExitToken++;
+      clearTimeout(fullscreenExitTimer);
+      fullscreenExitTimer = undefined;
       if ($slideshowState !== SlideshowState.None) {
         $slideshowState = SlideshowState.None;
       }
@@ -1244,11 +1247,12 @@
     const wanted = sharingWanted;
     const answer = currentSharing;
     const here = currentHere;
+    const arrivalKey = `${id}:${wanted}`;
     untrack(() => {
-      if (sharingArrivalFor === id || (wanted && answer === undefined)) {
+      if (sharingArrivalFor === arrivalKey || (wanted && answer === undefined)) {
         return;
       }
-      sharingArrivalFor = id;
+      sharingArrivalFor = arrivalKey;
       const fresh =
         wanted &&
         !!here &&
@@ -1553,6 +1557,15 @@
    */
   const activePointers = new Set<number>();
   const releasePointer = (event: PointerEvent) => activePointers.delete(event.pointerId);
+  const resetPointers = () => {
+    activePointers.clear();
+    if (gesture.active) {
+      gesture.cancel();
+    }
+    if (swipe.active) {
+      swipe.cancel();
+    }
+  };
 
   const onCanvasPointerDown = (event: PointerEvent) => {
     if (
@@ -1698,6 +1711,7 @@
   /** The viewer itself is leaving full screen (the top bar's toggle, a slideshow ending), not Escape. */
   let leavingFullscreenOurselves = false;
   let fullscreenExitToken = 0;
+  let fullscreenExitTimer: ReturnType<typeof setTimeout> | undefined;
 
   const exitFullscreenOurselves = async () => {
     if (!currentFullscreenElement()) {
@@ -1716,18 +1730,20 @@
     // A browser that never reports the change must not leave the mark on for the next exit. Each exit
     // owns its timer, and the mark is cleared only once full screen is really gone (iPadOS before 16.4
     // settles at once and animates out afterwards).
+    clearTimeout(fullscreenExitTimer);
     const exit = ++fullscreenExitToken;
     const clearMark = () => {
-      if (exit !== fullscreenExitToken) {
+      fullscreenExitTimer = undefined;
+      if (!viewerAlive || exit !== fullscreenExitToken) {
         return;
       }
       if (currentFullscreenElement()) {
-        setTimeout(clearMark, 500);
+        fullscreenExitTimer = setTimeout(clearMark, 500);
         return;
       }
       leavingFullscreenOurselves = false;
     };
-    setTimeout(clearMark, 1000);
+    fullscreenExitTimer = setTimeout(clearMark, 1000);
   };
 
   const onFullscreenChange = () => {
@@ -1739,6 +1755,8 @@
     }
     const ours = leavingFullscreenOurselves;
     leavingFullscreenOurselves = false;
+    clearTimeout(fullscreenExitTimer);
+    fullscreenExitTimer = undefined;
     fullscreenLeftAt = performance.now();
     // The browser left full screen (Escape, or its own exit control): a slideshow ends with it.
     if (!ours && $slideshowState !== SlideshowState.None) {
@@ -2020,6 +2038,14 @@
   {onAssetsDelete}
 />
 
+<svelte:document
+  onvisibilitychange={() => {
+    if (document.visibilityState === 'hidden') {
+      resetPointers();
+    }
+  }}
+/>
+
 <svelte:window
   onkeydowncapture={(event) => {
     lastInputWasKey = true;
@@ -2027,8 +2053,12 @@
     leaveFullscreenOnEscape(event);
   }}
   onkeydown={revealChrome}
+  onblur={resetPointers}
   onpointerdowncapture={(event) => {
     lastInputWasKey = false;
+    if (event.isPrimary) {
+      activePointers.clear();
+    }
     activePointers.add(event.pointerId);
   }}
   onpointerupcapture={releasePointer}
@@ -2043,7 +2073,9 @@
     if (gesture.pointerId === event.pointerId) {
       gesture.cancel();
     }
-    swipe.cancel();
+    if (swipe.pointerId === event.pointerId) {
+      swipe.cancel();
+    }
   }}
 />
 

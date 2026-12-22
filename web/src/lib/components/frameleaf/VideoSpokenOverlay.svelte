@@ -34,6 +34,7 @@
   let enabled = $state(readSpokenOverlayEnabled());
   let cues = $state<SpokenOverlayCue[]>([]);
   let activeCueId = $state<string | null>(null);
+  let activeCueFromTime: number | null = null;
 
   onMount(() => {
     const sync = (event: Event) => {
@@ -53,11 +54,13 @@
     if (slot !== 'strip' || !assetId || !enabled || !authManager.authenticated || isSharedLink) {
       cues = [];
       activeCueId = null;
+      activeCueFromTime = null;
       return;
     }
     let alive = true;
     cues = [];
     activeCueId = null;
+    activeCueFromTime = null;
     void getVideoMoments({ id: assetId })
       .then((response) => {
         if (!alive) {
@@ -75,6 +78,33 @@
     };
   });
 
+  const timeBasedCue = $derived.by(() => {
+    if (cues.length === 0) {
+      return null;
+    }
+    let latest: SpokenOverlayCue = cues[0];
+    for (const cue of cues) {
+      if (cue.timeSeconds <= currentTime + 0.5) {
+        latest = cue;
+      }
+    }
+    return latest;
+  });
+
+  $effect(() => {
+    const selectedId = activeCueId;
+    const now = currentTime;
+    const natural = timeBasedCue;
+    if (!selectedId || now === activeCueFromTime) {
+      return;
+    }
+    const clicked = cues.find((cue) => cue.id === selectedId);
+    if (!clicked || natural?.id === selectedId || Math.abs(now - clicked.timeSeconds) > 0.75) {
+      activeCueId = null;
+      activeCueFromTime = null;
+    }
+  });
+
   const currentCue = $derived.by(() => {
     if (cues.length === 0) {
       return null;
@@ -85,13 +115,7 @@
         return explicit;
       }
     }
-    let latest: SpokenOverlayCue = cues[0];
-    for (const cue of cues) {
-      if (cue.timeSeconds <= currentTime + 0.5) {
-        latest = cue;
-      }
-    }
-    return latest;
+    return timeBasedCue;
   });
 
   const toggle = () => {
@@ -136,6 +160,7 @@
           class:is-active={active}
           onclick={() => {
             activeCueId = cue.id;
+            activeCueFromTime = currentTime;
             onSeek(cue.timeSeconds);
           }}
         >

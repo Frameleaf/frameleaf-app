@@ -3,6 +3,7 @@ import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { DEFAULT_LIBRARY_VIEW, libraryViewFrom, type LibraryViewOptions } from '$lib/frameleaf/library-view';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
 
 /** Switches flipped one after another are saved together. */
@@ -21,6 +22,13 @@ export class LibraryViewStore {
   #pending: Partial<LibraryViewOptions> = {};
   #timer: ReturnType<typeof setTimeout> | undefined;
   #inFlight: Promise<void> | undefined;
+  #unsubscribe: () => void;
+
+  constructor() {
+    this.#unsubscribe = eventManager.on({
+      AuthLogout: () => this.resetSession(),
+    });
+  }
 
   #account() {
     return authManager.authenticated && !authManager.isSharedLink;
@@ -52,23 +60,47 @@ export class LibraryViewStore {
     this.set({ ...DEFAULT_LIBRARY_VIEW, quickFilterButtons });
   }
 
+  /** Drop unsaved overrides and timers when the signed-in account changes or signs out. */
+  resetSession() {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#pending = {};
+    this.#local = {};
+  }
+
+  destroy() {
+    this.resetSession();
+    this.#unsubscribe();
+  }
+
   /** Save what is waiting now, serializing overlapping saves so later changes always land last. */
   async save() {
     clearTimeout(this.#timer);
+    this.#timer = undefined;
     if (this.#inFlight) {
       return this.#inFlight;
     }
-    if (Object.keys(this.#pending).length === 0) {
+    if (!this.#account() || Object.keys(this.#pending).length === 0) {
       return;
     }
     const run = async () => {
       while (Object.keys(this.#pending).length > 0) {
+        if (!this.#account()) {
+          this.#pending = {};
+          return;
+        }
+        const isCurrentSession = authManager.captureSession();
         const libraryView = this.#pending;
         this.#pending = {};
         try {
-          authManager.setPreferences(await updateMyPreferences({ userPreferencesUpdateDto: { libraryView } }));
+          const preferences = await updateMyPreferences({ userPreferencesUpdateDto: { libraryView } });
+          if (isCurrentSession()) {
+            authManager.setPreferences(preferences);
+          }
         } catch (error) {
-          handleError(error, get(t)('frameleaf_library_view_save_failed'));
+          if (isCurrentSession()) {
+            handleError(error, get(t)('frameleaf_library_view_save_failed'));
+          }
         }
       }
     };
@@ -76,7 +108,7 @@ export class LibraryViewStore {
       if (this.#inFlight === promise) {
         this.#inFlight = undefined;
       }
-      if (Object.keys(this.#pending).length > 0) {
+      if (this.#account() && Object.keys(this.#pending).length > 0) {
         void this.save();
       }
     });

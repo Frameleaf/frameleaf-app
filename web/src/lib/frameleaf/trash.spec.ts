@@ -62,6 +62,12 @@ describe('what an item in the Trash is (FL-2128)', () => {
     const kind = (originalFileName: string, type = AssetTypeEnum.Image) => trashKind({ originalFileName, type });
     expect(kind('lake.jpg')).toEqual({ key: 'frameleaf_trash_kind_photo' });
     expect(kind('lake.mov', AssetTypeEnum.Video)).toEqual({ key: 'frameleaf_trash_kind_video' });
+    expect(kind('voice-memo.m4a', AssetTypeEnum.Audio)).toEqual({ key: 'frameleaf_trash_media_audio' });
+    expect(kind('notes.pdf', AssetTypeEnum.Other)).toEqual({
+      key: 'frameleaf_trash_kind_file',
+      values: { format: 'PDF' },
+    });
+    expect(kind('README', AssetTypeEnum.Other)).toEqual({ key: 'other' });
     expect(kind('Lodge Serif.otf')).toEqual({ key: 'frameleaf_boards_font' });
     expect(kind('poster.fig')).toEqual({ key: 'frameleaf_trash_kind_file', values: { format: 'FIG' } });
     expect(kind('DSC_1.NEF')).toEqual({ key: 'frameleaf_trash_kind_file', values: { format: 'NEF' } });

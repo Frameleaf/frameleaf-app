@@ -36,13 +36,15 @@
   {#await viewerBundle}
     <LoadingSpinner />
   {:then [PhotoSphereViewer, videoAdapter, videoPlugin]}
-    <PhotoSphereViewer
-      panorama={playbackPanorama}
-      {originalPanorama}
-      adapter={videoAdapter}
-      plugins={[videoPlugin]}
-      navbar
-    />
+    {#key asset.id}
+      <PhotoSphereViewer
+        panorama={playbackPanorama}
+        {originalPanorama}
+        adapter={videoAdapter}
+        plugins={[videoPlugin]}
+        navbar
+      />
+    {/key}
   {:catch}
     {$t('errors.failed_to_load_asset')}
   {/await}

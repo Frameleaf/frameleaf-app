@@ -7,6 +7,10 @@ import {
   sharingHere,
   sharingSeenAt,
 } from '$lib/frameleaf/viewer/viewer-sharing';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const place = {
   albumId: 'album-1',
@@ -30,7 +34,15 @@ const sharing = (overrides: Partial<AssetSharingResponseDto> = {}): AssetSharing
 });
 
 describe('viewer sharing', () => {
-  afterEach(() => localStorage.clear());
+  beforeEach(() => {
+    authManager.setUser(userAdminFactory.build({ id: 'user-a' }));
+    authManager.setPreferences(preferencesFactory.build());
+  });
+
+  afterEach(() => {
+    authManager.reset();
+    localStorage.clear();
+  });
 
   it('reads an item shared nowhere as private, with nothing to react to', () => {
     expect(isPrivateItem(sharing())).toBe(true);
@@ -61,7 +73,10 @@ describe('viewer sharing', () => {
   });
 
   it('reads a stored mark that is not text as unseen', () => {
-    localStorage.setItem('frameleaf-viewer-sharing-seen', JSON.stringify({ 'asset-1:album-1': { toString: null } }));
+    localStorage.setItem(
+      'frameleaf-viewer-sharing-seen:user-a',
+      JSON.stringify({ 'asset-1:album-1': { toString: null } }),
+    );
     expect(sharingSeenAt('asset-1', 'album-1')).toBeNull();
     expect(hasNewSharing('asset-1', sharingHere(sharing({ places: [place] }), 'album-1'))).toBe(true);
   });
@@ -73,5 +88,28 @@ describe('viewer sharing', () => {
     expect(isNewActivity({ createdAt: at, userId: 'me' }, 'me', null)).toBe(false);
     expect(isNewActivity({ createdAt: at, userId: 'them' }, 'me', '2026-12-11T00:00:00.000Z')).toBe(false);
     expect(isNewActivity({ createdAt: at, userId: 'them' }, 'me', '2026-12-09T00:00:00.000Z')).toBe(true);
+  });
+
+  it('scopes seen marks per signed-in user, ignores unauthenticated calls, and clears on AuthLogout', () => {
+    const here = sharingHere(sharing({ places: [place] }), 'album-1');
+
+    markSharingSeen('asset-1', 'album-1', place.latestActivityAt);
+    expect(hasNewSharing('asset-1', here)).toBe(false);
+    expect(localStorage.getItem('frameleaf-viewer-sharing-seen:user-a')).toContain('asset-1');
+    expect(localStorage.getItem('frameleaf-viewer-sharing-seen')).toBeNull();
+
+    // Switching to another account must not suppress their unseen badge.
+    authManager.setUser(userAdminFactory.build({ id: 'user-b' }));
+    expect(sharingSeenAt('asset-1', 'album-1')).toBeNull();
+    expect(hasNewSharing('asset-1', here)).toBe(true);
+
+    // Unauthenticated callers neither read nor write localStorage.
+    authManager.reset();
+    markSharingSeen('asset-2', 'album-1', place.latestActivityAt);
+    expect(sharingSeenAt('asset-2', 'album-1')).toBeNull();
+
+    // Logging out purges stored user-scoped seen keys.
+    eventManager.emit('AuthLogout');
+    expect(localStorage.getItem('frameleaf-viewer-sharing-seen:user-a')).toBeNull();
   });
 });

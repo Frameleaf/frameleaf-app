@@ -296,6 +296,24 @@ describe('SlideshowBar (FL-36)', () => {
     await fireEvent.keyDown(outside, { key: ' ' });
     expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow);
     outside.remove();
+
+    // Focused controls inside Information, Sharing or a menu keep Space for themselves.
+    slideshowStore.slideshowState.set(SlideshowState.PauseSlideshow);
+    for (const [attr, value] of [
+      ['id', 'detail-panel'],
+      ['id', 'sharing-panel'],
+      ['role', 'menu'],
+    ] as const) {
+      const panel = document.createElement('div');
+      panel.setAttribute(attr, value);
+      const btn = document.createElement('button');
+      panel.append(btn);
+      document.body.append(panel);
+      btn.focus();
+      await fireEvent.keyDown(btn, { key: ' ' });
+      expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PauseSlideshow);
+      panel.remove();
+    }
   });
 
   it('plays and pauses with S, and follows play and pause set from the top bar', async () => {
@@ -426,6 +444,34 @@ describe('SlideshowBar (FL-36)', () => {
       openSettingsFromMenu();
       await vi.advanceTimersByTimeAsync(0);
       expect(progress()).not.toHaveClass('chrome-hidden');
+    });
+
+    it('does not toggle viewer chrome when clicking video player controls or the video surface', async () => {
+      renderBar();
+      const surface = document.createElement('div');
+      surface.dataset.videoSurface = '';
+      const video = document.createElement('video');
+      surface.append(video);
+      const controlBar = document.createElement('div');
+      controlBar.dataset.videoControls = '';
+      const playButton = document.createElement('button');
+      controlBar.append(playButton);
+      canvas.append(surface, controlBar);
+
+      await fireEvent.pointerDown(playButton, { clientX: 10, clientY: 10 });
+      await fireEvent.pointerUp(playButton, { clientX: 10, clientY: 10 });
+      expect(progress()).not.toHaveClass('chrome-hidden');
+
+      await fireEvent.pointerDown(controlBar, { clientX: 10, clientY: 10 });
+      await fireEvent.pointerUp(controlBar, { clientX: 10, clientY: 10 });
+      expect(progress()).not.toHaveClass('chrome-hidden');
+
+      await fireEvent.pointerDown(video, { clientX: 10, clientY: 10 });
+      await fireEvent.pointerUp(video, { clientX: 10, clientY: 10 });
+      expect(progress()).not.toHaveClass('chrome-hidden');
+
+      surface.remove();
+      controlBar.remove();
     });
   });
 });

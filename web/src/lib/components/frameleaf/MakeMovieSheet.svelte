@@ -105,9 +105,14 @@
     clearTimeout(poll);
     poll = undefined;
   };
+  const stopSongSearch = () => {
+    clearTimeout(songSearch);
+    songSearch = undefined;
+  };
   onDestroy(() => {
     observerGeneration += 1;
     stopPolling();
+    stopSongSearch();
   });
 
   const sourceKey = $derived(makeMovieSourceKey(source));
@@ -150,19 +155,79 @@
 
   let songSearch: ReturnType<typeof setTimeout> | undefined;
   const fetchSongs = async (query: string) => {
+    const generation = observerGeneration;
     try {
-      songs = await getStudioMovieSongs({ query: query.trim() || undefined });
+      const nextSongs = await getStudioMovieSongs({ query: query.trim() || undefined });
+      if (generation !== observerGeneration) {
+        return;
+      }
+      songs = nextSongs;
       if (!songId || songs.every((song) => song.id !== songId)) {
         songId = songs[0]?.id ?? null;
       }
     } catch (error) {
+      if (generation !== observerGeneration) {
+        return;
+      }
       songs = [];
       handleError(error, $t('frameleaf_movie_failed'));
     }
   };
   const loadSongs = (query: string) => {
-    clearTimeout(songSearch);
-    songSearch = setTimeout(() => void fetchSongs(query), 200);
+    stopSongSearch();
+    songSearch = setTimeout(() => {
+      songSearch = undefined;
+      void fetchSongs(query);
+    }, 200);
+  };
+
+  /** WAI-ARIA radiogroup arrow/Home/End navigation with roving focus and selection. */
+  const handleRadioKeydown = <T,>(
+    event: KeyboardEvent,
+    items: readonly T[],
+    currentIndex: number,
+    onSelect: (item: T) => void,
+  ) => {
+    if (items.length === 0) {
+      return;
+    }
+    let nextIndex: number | undefined;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown': {
+        nextIndex = (currentIndex + 1) % items.length;
+        break;
+      }
+      case 'ArrowLeft':
+      case 'ArrowUp': {
+        nextIndex = (currentIndex - 1 + items.length) % items.length;
+        break;
+      }
+      case 'Home': {
+        nextIndex = 0;
+        break;
+      }
+      case 'End': {
+        nextIndex = items.length - 1;
+        break;
+      }
+      default: {
+        return;
+      }
+    }
+    event.preventDefault();
+    onSelect(items[nextIndex]);
+    const group = (event.currentTarget as HTMLElement | null)?.closest('[role="radiogroup"]');
+    const radios = group?.querySelectorAll<HTMLElement>('[role="radio"]');
+    radios?.[nextIndex]?.focus();
+  };
+
+  const musicOptions = ['generated', 'song'] as const;
+  const selectMood = (id: MovieMood) => {
+    mood = id;
+    if (styleTemplate && studioTemplateById(styleTemplate).mood !== id) {
+      styleTemplate = null;
+    }
   };
   $effect(() => {
     if (open && music === 'song' && songs === null) {
@@ -367,13 +432,17 @@
       <fieldset class="group">
         <legend>{$t('frameleaf_movie_length')}</legend>
         <div class="segmented" role="radiogroup" aria-label={$t('frameleaf_movie_length')}>
-          {#each movieLengths as item (item.seconds)}
+          {#each movieLengths as item, index (item.seconds)}
             <button
               type="button"
               role="radio"
+              tabindex={lengthSeconds === item.seconds ? 0 : -1}
               aria-checked={lengthSeconds === item.seconds}
               class:is-on={lengthSeconds === item.seconds}
-              onclick={() => (lengthSeconds = item.seconds)}>{$t(item.label)}</button
+              onclick={() => (lengthSeconds = item.seconds)}
+              onkeydown={(event) =>
+                handleRadioKeydown(event, movieLengths, index, (next) => (lengthSeconds = next.seconds))}
+              >{$t(item.label)}</button
             >
           {/each}
         </div>
@@ -413,10 +482,12 @@
           <button
             type="button"
             role="radio"
+            tabindex={music === 'generated' ? 0 : -1}
             class="choice"
             class:is-on={music === 'generated'}
             aria-checked={music === 'generated'}
             onclick={() => (music = 'generated')}
+            onkeydown={(event) => handleRadioKeydown(event, musicOptions, 0, (next) => (music = next))}
           >
             <Icon icon={mdiCreation} size="20" aria-hidden={true} />
             <span>
@@ -431,10 +502,12 @@
           <button
             type="button"
             role="radio"
+            tabindex={music === 'song' ? 0 : -1}
             class="choice"
             class:is-on={music === 'song'}
             aria-checked={music === 'song'}
             onclick={() => (music = 'song')}
+            onkeydown={(event) => handleRadioKeydown(event, musicOptions, 1, (next) => (music = next))}
           >
             <Icon icon={mdiMusicNoteOutline} size="20" aria-hidden={true} />
             <span>
@@ -448,19 +521,16 @@
         {/if}
         {#if music === 'generated'}
           <div class="moods" role="radiogroup" aria-label={$t('frameleaf_movie_mood')}>
-            {#each movieMoods as item (item.id)}
+            {#each movieMoods as item, index (item.id)}
               <button
                 type="button"
                 role="radio"
+                tabindex={mood === item.id ? 0 : -1}
                 class="mood"
                 class:is-on={mood === item.id}
                 aria-checked={mood === item.id}
-                onclick={() => {
-                  mood = item.id;
-                  if (styleTemplate && studioTemplateById(styleTemplate).mood !== item.id) {
-                    styleTemplate = null;
-                  }
-                }}
+                onclick={() => selectMood(item.id)}
+                onkeydown={(event) => handleRadioKeydown(event, movieMoods, index, (next) => selectMood(next.id))}
               >
                 <Icon icon={moodIcons[item.id]} size="18" aria-hidden={true} />
                 <b>{$t(item.label)}</b>
@@ -482,16 +552,19 @@
           {:else if songs.length === 0}
             <p class="note">{$t('frameleaf_movie_songs_empty')}</p>
           {:else}
+            {@const hasSelectedSong = songs.some((item) => item.id === songId)}
             <ul class="songs" role="radiogroup" aria-label={$t('frameleaf_movie_song')}>
-              {#each songs as song (song.id)}
+              {#each songs as song, index (song.id)}
                 <li>
                   <button
                     type="button"
                     role="radio"
+                    tabindex={songId === song.id || (!hasSelectedSong && index === 0) ? 0 : -1}
                     class="song"
                     class:is-on={songId === song.id}
                     aria-checked={songId === song.id}
                     onclick={() => (songId = song.id)}
+                    onkeydown={(event) => handleRadioKeydown(event, songs ?? [], index, (next) => (songId = next.id))}
                   >
                     <Icon
                       icon={songId === song.id ? mdiCheckCircle : mdiMusicNoteOutline}
