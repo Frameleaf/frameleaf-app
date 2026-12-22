@@ -144,7 +144,8 @@
   let { albumId, title, onOpenAsset, onSearchArea }: Props = $props();
 
   const MIN_ZOOM = 1;
-  const MAX_ZOOM = 18;
+  // As close as the server groups items for (MAX_CLUSTER_ZOOM): photos taken a few steps apart come apart.
+  const MAX_ZOOM = 22;
   const SEARCH_AREA_BESIDE_BOX_PX = 860;
 
   type SettingsSwitch =
@@ -1900,6 +1901,28 @@
     height: 38px;
     border-radius: 50%;
     object-fit: cover;
+  }
+  /* A photo grows under the pointer or the keyboard focus, to be seen before it is opened. */
+  .single,
+  .single > img {
+    transition:
+      width var(--fl-motion) var(--fl-ease),
+      height var(--fl-motion) var(--fl-ease),
+      border-color var(--fl-motion) var(--fl-ease);
+  }
+  :global(.maplibregl-marker:hover) .single,
+  :global(.maplibregl-marker:focus-visible) .single {
+    width: 116px;
+    height: 116px;
+  }
+  :global(.maplibregl-marker:hover) .single > img,
+  :global(.maplibregl-marker:focus-visible) .single > img {
+    width: 112px;
+    height: 112px;
+  }
+  :global(.maplibregl-marker:hover):has(.single),
+  :global(.maplibregl-marker:focus-visible):has(.single) {
+    z-index: 3;
   }
   /* Landmark pins: icon and name, lifted above the photo bubble at the same spot (landmarks.css `.lm-pin`). */
   .lm-pin {
