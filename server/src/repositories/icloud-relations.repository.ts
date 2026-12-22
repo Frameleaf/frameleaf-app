@@ -1228,7 +1228,7 @@ export class ICloudRelationsRepository {
           SET source = jsonb_set(
             jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb), true),
             '{_sync,burst}',
-            ${JSON.stringify(state)}::jsonb,
+            ${state}::jsonb,
             true
           ),
           "updatedAt" = now()
@@ -1251,7 +1251,7 @@ export class ICloudRelationsRepository {
                 true
               ),
               '{_sync,relations,events}',
-              coalesce(source#>'{_sync,relations,events}', '[]'::jsonb) || ${JSON.stringify([event])}::jsonb,
+              coalesce(source#>'{_sync,relations,events}', '[]'::jsonb) || jsonb_build_array(${event}::jsonb),
               true
             )
             WHERE id = ${resourceIds[0]}::uuid AND "ownerId" = ${ownerId}::uuid
