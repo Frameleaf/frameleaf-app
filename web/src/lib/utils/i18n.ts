@@ -64,12 +64,31 @@ export const langCodes = fileCodes.map((code) => convertBCP47(code));
 
 const availableLocales = new Set(langCodes);
 
-const matchLocaleTag = (tag: string, available: ReadonlySet<string>): string | undefined => {
+/**
+ * Resolves an explicit locale alias (such as `zh-TW` -> `zh-Hant` or `tl-PH` -> `fil`), checking
+ * successively shorter subtags while preserving ordinary regional tags such as `fr-CA`.
+ */
+export const resolveLocaleAlias = (tag: string): string => {
   const normalized = convertBCP47(tag);
-  let candidate = aliases[normalized] ?? normalized;
+  let candidate = normalized;
   for (;;) {
-    if (available.has(candidate)) {
-      return candidate;
+    if (Object.hasOwn(aliases, candidate)) {
+      return aliases[candidate];
+    }
+    const separator = candidate.lastIndexOf('-');
+    if (separator === -1) {
+      return normalized;
+    }
+    candidate = candidate.slice(0, separator);
+  }
+};
+
+const matchLocaleTag = (tag: string, available: ReadonlySet<string>): string | undefined => {
+  let candidate = convertBCP47(tag);
+  for (;;) {
+    const resolved = aliases[candidate] ?? candidate;
+    if (available.has(resolved)) {
+      return resolved;
     }
     const separator = candidate.lastIndexOf('-');
     if (separator === -1) {
@@ -224,7 +243,7 @@ export const loadRouteMessages = async (routeId: string | null) => {
 /** Switches the active language after every bundle already in use is loaded for the new language. */
 export const setLanguage = async (language: string) => {
   await Promise.all([...wanted].map((bundle) => loadMessages(bundle, language)));
-  await locale.set(convertBCP47(language));
+  await locale.set(resolveLocaleAlias(language));
 };
 
 // Recovery passes for keys missing from the currently loaded bundles: first `rest`, then every area.

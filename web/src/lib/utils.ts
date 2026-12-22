@@ -30,7 +30,7 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { alwaysLoadOriginalFile, lang, locale } from '$lib/stores/preferences.store';
 import { isWebCompatibleImage } from '$lib/utils/asset-utils';
 import { handleError } from '$lib/utils/handle-error';
-import { convertBCP47, handleMissingMessage, languageCodeFor, loadMessages } from '$lib/utils/i18n';
+import { handleMissingMessage, languageCodeFor, loadMessages, resolveLocaleAlias } from '$lib/utils/i18n';
 
 interface DateFormatter {
   formatDate: (date: Date) => string;
@@ -61,7 +61,7 @@ export const initLanguage = async (): Promise<void> => {
   if (get(lang) !== 'dev' && !languageCodeFor(get(lang))) {
     lang.set(defaultLang.code);
   }
-  const activeLocale = convertBCP47(get(lang));
+  const activeLocale = resolveLocaleAlias(get(lang));
   await loadMessages('core', activeLocale);
   await init({
     fallbackLocale: activeLocale === 'dev' ? 'dev' : defaultLang.code,

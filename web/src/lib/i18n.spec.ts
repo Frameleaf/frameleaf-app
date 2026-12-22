@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { getClosestAvailableLocale, languageChoices, languageCodeFor, langs, SHIPPED_LANGUAGES } from '$lib/utils/i18n';
+import {
+  getClosestAvailableLocale,
+  languageChoices,
+  languageCodeFor,
+  langs,
+  resolveLocaleAlias,
+  SHIPPED_LANGUAGES,
+} from '$lib/utils/i18n';
 
 describe('getClosestAvailableLocale', () => {
   const supportedLocales = ['da', 'de', 'en', 'en-US', 'fr', 'nb-NO', 'pt'];
@@ -121,9 +128,21 @@ describe('language choices (FL-708 B4)', () => {
     expect(languageCodeFor('ar-EG')).toBe('ar');
     expect(languageCodeFor('zh-CN')).toBe('zh-Hans');
     expect(languageCodeFor('zh-TW')).toBe('zh-Hant');
+    expect(languageCodeFor('zh-TW-u-nu-latn')).toBe('zh-Hant');
     expect(languageCodeFor('tl-PH')).toBe('fil');
+    expect(languageCodeFor('tl-US')).toBe('fil');
     expect(languageCodeFor('is-IS')).toBeUndefined();
     expect(languageCodeFor('xx-YY')).toBeUndefined();
+  });
+
+  it('resolves explicit aliases for startup activation while preserving regional tags', () => {
+    expect(resolveLocaleAlias('zh-CN')).toBe('zh-Hans');
+    expect(resolveLocaleAlias('zh_TW')).toBe('zh-Hant');
+    expect(resolveLocaleAlias('zh-TW-u-nu-latn')).toBe('zh-Hant');
+    expect(resolveLocaleAlias('tl-PH')).toBe('fil');
+    expect(resolveLocaleAlias('tl-US')).toBe('fil');
+    expect(resolveLocaleAlias('fr-CA')).toBe('fr-CA');
+    expect(resolveLocaleAlias('nb_NO')).toBe('nb-NO');
   });
 });
 

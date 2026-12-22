@@ -5545,12 +5545,12 @@
         "body": "{name} 申请在此服务器上创建账号。请在“设置 › 用户”中批准或拒绝。"
       },
       "icloud-reauth-required": {
-        "title": "需要登录 iCloud 照片",
-        "body": "由于 Apple 要求重新登录，“{label}”的自动同步已暂停。请打开“实用工具 › iCloud 照片”以验证您的账号。"
+        "title": "需要登录 iCloud Photos",
+        "body": "由于 Apple 要求重新登录，“{label}”的自动同步已暂停。请打开“实用工具 › iCloud Photos”以验证您的账号。"
       },
       "icloud-session-expiring": {
-        "title": "iCloud 照片会话即将过期",
-        "body": "“{label}”的 Apple 会话已持续 {days} 天，可能很快需要验证。请打开“实用工具 › iCloud 照片”以保持自动同步正常运行。"
+        "title": "iCloud Photos 会话即将过期",
+        "body": "“{label}”的 Apple 会话已持续 {days} 天，可能很快需要验证。请打开“实用工具 › iCloud Photos”以保持自动同步正常运行。"
       }
     }
   },
@@ -11100,12 +11100,12 @@
         "body": "{name} bu sunucuda hesap istedi. Ayarlar › Kullanıcılar bölümünden onaylayın veya reddedin."
       },
       "icloud-reauth-required": {
-        "title": "iCloud Fotoğraflar oturumu açmanız gerekiyor",
-        "body": "Apple yeniden oturum açmanızı gerektirdiğinden “{label}” için otomatik eşzamanlama duraklatıldı. Hesabınızı doğrulamak için Yardımcı Araçlar › iCloud Fotoğraflar bölümünü açın."
+        "title": "iCloud Photos oturumu açmanız gerekiyor",
+        "body": "Apple yeniden oturum açmanızı gerektirdiğinden “{label}” için otomatik eşzamanlama duraklatıldı. Hesabınızı doğrulamak için Yardımcı Araçlar › iCloud Photos bölümünü açın."
       },
       "icloud-session-expiring": {
-        "title": "iCloud Fotoğraflar oturumunun süresi yakında doluyor",
-        "body": "“{label}” için Apple oturumu {days} günlük ve yakında doğrulama gerektirebilir. Otomatik eşzamanlamaların çalışmaya devam etmesi için Yardımcı Araçlar › iCloud Fotoğraflar bölümünü açın."
+        "title": "iCloud Photos oturumunun süresi yakında doluyor",
+        "body": "“{label}” için Apple oturumu {days} günlük ve yakında doğrulama gerektirebilir. Otomatik eşzamanlamaların çalışmaya devam etmesi için Yardımcı Araçlar › iCloud Photos bölümünü açın."
       }
     }
   },
@@ -14130,12 +14130,12 @@
         "body": "{name}님이 이 서버의 계정을 요청했습니다. 설정 › 사용자에서 승인하거나 거절하세요."
       },
       "icloud-reauth-required": {
-        "title": "iCloud 사진 로그인 필요",
-        "body": "Apple에서 다시 로그인을 요구하여 “{label}”의 자동 동기화가 일시 중지되었습니다. 유틸리티 › iCloud 사진을 열어 계정을 인증하세요."
+        "title": "iCloud Photos 로그인 필요",
+        "body": "Apple에서 다시 로그인을 요구하여 “{label}”의 자동 동기화가 일시 중지되었습니다. 유틸리티 › iCloud Photos를 열어 계정을 인증하세요."
       },
       "icloud-session-expiring": {
-        "title": "iCloud 사진 세션이 곧 만료됩니다",
-        "body": "“{label}”의 Apple 세션이 {days}일 경과하여 곧 인증이 필요할 수 있습니다. 자동 동기화를 계속 유지하려면 유틸리티 › iCloud 사진을 여세요."
+        "title": "iCloud Photos 세션이 곧 만료됩니다",
+        "body": "“{label}”의 Apple 세션이 {days}일 경과하여 곧 인증이 필요할 수 있습니다. 자동 동기화를 계속 유지하려면 유틸리티 › iCloud Photos를 여세요."
       }
     }
   },

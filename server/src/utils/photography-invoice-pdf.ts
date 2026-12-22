@@ -1,6 +1,6 @@
 import type { InvoiceRow } from 'src/repositories/photography-invoice.repository.js';
 import { emailText } from 'src/emails/components/email-locale.js';
-import { createClientsPdf } from 'src/utils/photography-contract-pdf.js';
+import { createClientsPdf, pdfLocale } from 'src/utils/photography-contract-pdf.js';
 
 /** FL-2115: a large diagonal mark over each page, see-through so the text under it stays readable. */
 function stampEveryPage(doc: PDFKit.PDFDocument, text: string) {
@@ -31,7 +31,8 @@ export function renderInvoicePdf(input: {
   /** When it was first sent; nothing for a draft. */
   issued?: string;
 }) {
-  const { row, studio, money, date, locale } = input;
+  const { row, studio, money, date } = input;
+  const locale = pdfLocale(input.locale);
   const t = (key: Parameters<typeof emailText>[1], values?: Record<string, string>) => emailText(locale, key, values);
   const title = t('invoice_pdf_title', { number: input.label });
   const { doc, done } = createClientsPdf(locale, { Title: title, Author: studio.name }, true);
