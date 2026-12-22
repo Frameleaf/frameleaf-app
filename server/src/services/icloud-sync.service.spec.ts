@@ -1669,16 +1669,40 @@ describe(ICloudSyncService.name, () => {
       await sut.run(operation(), 'token');
       expect(people.seedBlankPersonNames).not.toHaveBeenCalled();
 
-      // Opt-in enabled: queries kind='people' and calls seedBlankPersonNames.
-      repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, importPeopleNames: true } });
+      // Opt-in enabled: queries kind='people' and calls seedBlankPersonNames scoped to the library.
+      const optedInConnection = { ...connection, config: { ...connection.config, importPeopleNames: true } };
+      repository.get.mockResolvedValue(optedInConnection);
+      repository.useSession.mockImplementationOnce(async (_id, _owner, callback) => {
+        const result = await callback(optedInConnection);
+        return result.value;
+      });
       await sut.run(operation(), 'token');
       expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'people', library }));
       expect(people.seedBlankPersonNames).toHaveBeenCalledWith(
         'connection',
         'owner',
+        'personal',
         [expect.objectContaining({ personId: 'p1', fullName: 'Ada' })],
         [expect.objectContaining({ faceCropId: 'fc1', personId: 'p1', sourceAssetId: 'asset-1' })],
       );
+
+      // Incomplete People inventory (complete: false): never seeds partial results.
+      people.seedBlankPersonNames.mockClear();
+      transport.inventory.mockResolvedValueOnce({
+        version: 1,
+        session: { version: 1 },
+        records: [
+          { recordName: 'p1', recordType: 'CPLPerson', fields: { fullName: { type: 'STRING', value: 'Ada' } } },
+        ],
+        complete: false,
+        capabilities: { people: true },
+      });
+      repository.useSession.mockImplementationOnce(async (_id, _owner, callback) => {
+        const result = await callback(optedInConnection);
+        return result.value;
+      });
+      await sut.run(operation(), 'token');
+      expect(people.seedBlankPersonNames).not.toHaveBeenCalled();
     });
 
     it('steps down high concurrency on rate_limited instead of parking the whole run', async () => {

@@ -1507,7 +1507,8 @@ export class ICloudSyncService {
 
   /**
    * Opt-in best-effort seeding of blank Frameleaf People names from iCloud `CPLPerson` + `CPLFaceCrop`
-   * records. Never fails the photo import if the bridge lacks `people: true` or returns an error.
+   * records. Re-checks live opt-in before querying, scopes records per library, and only applies
+   * assignments for libraries whose bridge inventory finished with `complete: true`.
    */
   private async seedPeopleNamesForConnection(connection: ICloudConnection): Promise<void> {
     if (!this.people || typeof this.transport.capabilities !== 'function') {
@@ -1525,19 +1526,27 @@ export class ICloudSyncService {
       if (selectedLibraries.length === 0) {
         return;
       }
-      const peopleRecords: ICloudPersonRecord[] = [];
-      const cropRecords: ICloudFaceCropRecord[] = [];
+
+      const completeByLibrary: Array<{
+        libraryKey: string;
+        people: ICloudPersonRecord[];
+        crops: ICloudFaceCropRecord[];
+      }> = [];
 
       await this.repository.useSession(connection.id, connection.ownerId, async (current) => {
-        if (!current.encryptedSession) {
+        // Re-check live opt-in so turning the setting off mid-run stops any People lookup.
+        if (!current.encryptedSession || current.config.importPeopleNames !== true) {
           return { value: undefined };
         }
         let session = await this.transport.decodeSession(connection.id, current.encryptedSession);
         let sessionChanged = false;
-        const maxPagesPerLibrary = 20;
+        const maxPagesPerLibrary = 50;
 
         for (const lib of selectedLibraries) {
+          const peopleRecords: ICloudPersonRecord[] = [];
+          const cropRecords: ICloudFaceCropRecord[] = [];
           let cursor: unknown;
+          let libraryComplete = false;
           for (let pageIndex = 0; pageIndex < maxPagesPerLibrary; pageIndex++) {
             const page = await this.transport.inventory({
               session,
@@ -1560,10 +1569,23 @@ export class ICloudSyncService {
                 cropRecords.push(crop);
               }
             }
-            if (page.complete || !page.nextCursor) {
+            if (page.complete) {
+              libraryComplete = true;
+              break;
+            }
+            if (!page.nextCursor) {
               break;
             }
             cursor = page.nextCursor;
+          }
+          if (!libraryComplete) {
+            this.logger.warn(
+              `iCloud connection ${connection.id}: skipping People name seeding for library ${lib.id} after reaching ${maxPagesPerLibrary}-page limit before completion`,
+            );
+            continue;
+          }
+          if (peopleRecords.length > 0 && cropRecords.length > 0) {
+            completeByLibrary.push({ libraryKey: lib.id, people: peopleRecords, crops: cropRecords });
           }
         }
 
@@ -1573,16 +1595,17 @@ export class ICloudSyncService {
         return { value: undefined, encryptedSession };
       });
 
-      if (peopleRecords.length > 0 && cropRecords.length > 0) {
+      for (const batch of completeByLibrary) {
         const result = await this.people.seedBlankPersonNames(
           connection.id,
           connection.ownerId,
-          peopleRecords,
-          cropRecords,
+          batch.libraryKey,
+          batch.people,
+          batch.crops,
         );
         if (result.namedPeople > 0) {
           this.logger.log(
-            `iCloud connection ${connection.id}: seeded ${result.namedPeople} unnamed people from ${result.matchedCrops} matched face crops`,
+            `iCloud connection ${connection.id}: seeded ${result.namedPeople} unnamed people in ${batch.libraryKey} from ${result.matchedCrops} matched face crops`,
           );
         }
       }

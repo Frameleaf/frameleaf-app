@@ -71,6 +71,23 @@ describe('resolveUnambiguousPersonNames', () => {
     expect(result.assignments.size).toBe(0);
   });
 
+  it('rejects assignment when a local group matches both a named crop and an unnamed crop', () => {
+    const result = resolveUnambiguousPersonNames(
+      [person('p1', 'Ada Lovelace'), person('p2', '')],
+      [
+        crop({ faceCropId: 'c1', personId: 'p1', sourceAssetId: 'src-1' }),
+        crop({ faceCropId: 'c2', personId: 'p2', sourceAssetId: 'src-2' }),
+      ],
+      new Map([
+        ['src-1', 'asset-1'],
+        ['src-2', 'asset-2'],
+      ]),
+      [face({ assetId: 'asset-1', personGroupId: 'group-1' }), face({ assetId: 'asset-2', personGroupId: 'group-1' })],
+    );
+    expect(result.matchedCrops).toBe(2);
+    expect(result.assignments.size).toBe(0);
+  });
+
   it('ignores crops whose bounding box IoU is below 0.45', () => {
     const result = resolveUnambiguousPersonNames(
       [person('p1', 'Ada Lovelace')],

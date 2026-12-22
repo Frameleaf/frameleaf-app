@@ -3,6 +3,7 @@ import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DB } from 'src/schema/index.js';
 import { type ICloudFaceCropRecord, type ICloudPersonRecord, faceBoxIoU } from 'src/utils/icloud-records.js';
+import { isNotLocked } from 'src/utils/locked.js';
 
 export const ICLOUD_PEOPLE_MIN_IOU = 0.45;
 
@@ -25,7 +26,8 @@ export type LocalAssetFace = {
  * Guarantees:
  * - Never overwrites a non-blank local `person.name`.
  * - Never merges, splits, or reassigns face clusters.
- * - Requires all matched crops for a `personGroupId` to agree on a single non-empty trimmed name.
+ * - Evaluates ALL non-deleted crops (including unnamed ones) so a local group is only named when
+ *   every matched crop agrees on one single non-empty trimmed name.
  */
 export function resolveUnambiguousPersonNames(
   people: readonly ICloudPersonRecord[],
@@ -61,8 +63,6 @@ export function resolveUnambiguousPersonNames(
 
   for (const crop of crops) {
     if (crop.deleted) continue;
-    const iCloudName = nameByPersonId.get(crop.personId);
-    if (!iCloudName) continue;
     const assetId = assetIdBySource.get(crop.sourceAssetId);
     if (!assetId) continue;
     const faces = facesByAsset.get(assetId);
@@ -86,6 +86,8 @@ export function resolveUnambiguousPersonNames(
 
     if (!bestFace || tied) continue;
     matchedCrops++;
+    // Record empty string for unnamed/missing persons so mixed named+unnamed crops reject auto-naming.
+    const iCloudName = nameByPersonId.get(crop.personId) ?? '';
     const votes = candidateNamesByGroup.get(bestFace.personGroupId) ?? new Set<string>();
     votes.add(iCloudName);
     candidateNamesByGroup.set(bestFace.personGroupId, votes);
@@ -112,38 +114,40 @@ export class ICloudPeopleRepository {
   ) {}
 
   /**
-   * Non-destructively fills blank `person.name` overlays for `ownerId` from iCloud `CPLPerson` + `CPLFaceCrop`
-   * records matched against existing visible `asset_face` rows on unlocked, non-deleted assets owned by `ownerId`.
+   * Non-destructively fills blank `person.name` overlays for `ownerId` from one library's complete
+   * iCloud `CPLPerson` + `CPLFaceCrop` inventory, matched against current unlocked visible `asset_face` rows.
+   * Re-verifies the connection's `importPeopleNames` opt-in inside the write transaction.
    */
   async seedBlankPersonNames(
     connectionId: string,
     ownerId: string,
+    libraryKey: string,
     people: readonly ICloudPersonRecord[],
     crops: readonly ICloudFaceCropRecord[],
   ): Promise<{ matchedCrops: number; namedPeople: number }> {
-    const namedPersonIds = new Set(
-      people.filter((person) => !person.deleted && person.fullName.trim().length > 0).map((person) => person.personId),
-    );
-    const relevantCrops = crops.filter((crop) => !crop.deleted && namedPersonIds.has(crop.personId));
-    if (relevantCrops.length === 0) {
+    const hasNamedPerson = people.some((person) => !person.deleted && person.fullName.trim().length > 0);
+    const activeCrops = crops.filter((crop) => !crop.deleted);
+    if (!hasNamedPerson || activeCrops.length === 0) {
       return { matchedCrops: 0, namedPeople: 0 };
     }
 
-    const sourceAssetIds = [...new Set(relevantCrops.map((crop) => crop.sourceAssetId))];
+    const sourceAssetIds = [...new Set(activeCrops.map((crop) => crop.sourceAssetId))];
     const { rows: mapped } = await sql<{ sourceAssetId: string; assetId: string }>`
       SELECT DISTINCT ON (r."sourceAssetId") r."sourceAssetId", r."assetId"
       FROM public.icloud_resource r
       JOIN asset a ON a.id = r."assetId"
       WHERE r."connectionId" = ${connectionId}::uuid
         AND r."ownerId" = ${ownerId}::uuid
+        AND r."libraryKey" = ${libraryKey}
         AND r."auditRequestId" IS NULL
         AND r.role = 'original'
+        AND coalesce((r.source->>'current')::boolean, true)
         AND r.status IN ('committed', 'finalized', 'reused')
         AND r."assetId" IS NOT NULL
         AND r."sourceAssetId" = ANY(${sourceAssetIds}::text[])
         AND a."ownerId" = ${ownerId}::uuid
         AND a."deletedAt" IS NULL
-        AND a.visibility <> 'locked'
+        AND ${isNotLocked('a')}
       ORDER BY r."sourceAssetId", r.id
     `.execute(this.db);
 
@@ -179,7 +183,7 @@ export class ICloudPeopleRepository {
 
     const { matchedCrops, assignments } = resolveUnambiguousPersonNames(
       people,
-      relevantCrops,
+      activeCrops,
       assetIdBySource,
       localFaces,
     );
@@ -190,6 +194,19 @@ export class ICloudPeopleRepository {
 
     let namedPeople = 0;
     await this.db.transaction().execute(async (tx) => {
+      // Bind the write to the live connection opt-in so a mid-run opt-out stops any late name write.
+      const optedIn = await sql`
+        SELECT id FROM public.icloud_connection
+        WHERE id = ${connectionId}::uuid
+          AND "ownerId" = ${ownerId}::uuid
+          AND state = 'connected'
+          AND coalesce((config->>'importPeopleNames')::boolean, false) IS TRUE
+        FOR SHARE
+      `.execute(tx);
+      if (optedIn.rows.length !== 1) {
+        return;
+      }
+
       for (const [personGroupId, name] of assignments) {
         const result = await sql`
           UPDATE person

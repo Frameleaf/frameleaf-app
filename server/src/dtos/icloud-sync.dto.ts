@@ -86,7 +86,7 @@ export const ICloudConfigSchema = z
       .boolean()
       .optional()
       .describe(
-        'Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches; omitted defaults to false',
+        'Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable).',
       ),
   })
   .strict();

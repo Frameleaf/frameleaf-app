@@ -1115,7 +1115,14 @@ export class ICloudRelationsRepository {
           r."libraryKey",
           r.source->>'burstId' AS "burstId",
           md5(string_agg(
-            concat_ws('|', r.id::text, coalesce(r."assetId"::text, ''), r.status, coalesce(r.source->>'burstFlags', '')),
+            concat_ws(
+              '|',
+              r.id::text,
+              coalesce(r."assetId"::text, ''),
+              r.status,
+              coalesce(r.source->>'burstFlags', ''),
+              coalesce(r.source->>'fileCreatedAt', '')
+            ),
             ',' ORDER BY r.id
           )) AS signature,
           count(DISTINCT r."assetId") FILTER (
@@ -1168,7 +1175,7 @@ export class ICloudRelationsRepository {
         throw new Error('icloud_connection_not_found');
       }
 
-      const { rows: rows } = await sql<{
+      const { rows } = await sql<{
         id: string;
         assetId: string | null;
         status: string;
@@ -1180,7 +1187,7 @@ export class ICloudRelationsRepository {
           r.id,
           r."assetId",
           r.status,
-          CASE WHEN jsonb_typeof(r.source->'burstFlags') = 'number' THEN (r.source->>'burstFlags')::int ELSE NULL END AS "burstFlags",
+          CASE WHEN jsonb_typeof(r.source->'burstFlags') = 'number' THEN (r.source->>'burstFlags')::double precision ELSE NULL END AS "burstFlags",
           r.source->>'fileCreatedAt' AS "fileCreatedAt",
           r.source#>'{_sync,burst}' AS "prevBurst"
         FROM public.icloud_resource r
@@ -1200,38 +1207,57 @@ export class ICloudRelationsRepository {
         return;
       }
 
+      const previousStates = rows
+        .map((row) => row.prevBurst)
+        .filter((prev): prev is BurstState => Boolean(prev?.stackId));
+      const previousStackIds = [...new Set(previousStates.map((prev) => prev.stackId!))];
+      const previous = previousStackIds.length === 1 ? previousStates[0] : undefined;
+      const retainedProvenance = previous
+        ? {
+            stackId: previous.stackId,
+            appliedPrimaryAssetId: previous.appliedPrimaryAssetId,
+            memberAssetIds: previous.memberAssetIds,
+          }
+        : {};
+
       const saveBurstState = async (state: BurstState, event?: ICloudRelationEvent) => {
-        for (let i = 0; i < resourceIds.length; i++) {
-          const rid = resourceIds[i];
+        await this.fenceDrain(db);
+        // Stamp the full group scope that the selector checks so oversized (>100) groups settle cleanly.
+        await sql`
+          UPDATE public.icloud_resource
+          SET source = jsonb_set(
+            jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb), true),
+            '{_sync,burst}',
+            ${JSON.stringify(state)}::jsonb,
+            true
+          ),
+          "updatedAt" = now()
+          WHERE "auditRequestId" IS NULL
+            AND "connectionId" = ${connectionId}::uuid
+            AND "ownerId" = ${ownerId}::uuid
+            AND role = 'original'
+            AND coalesce((source->>'current')::boolean, true)
+            AND "libraryKey" = ${nextGroup.libraryKey}
+            AND source->>'burstId' = ${nextGroup.burstId}
+        `.execute(db);
+        if (event) {
           await sql`
             UPDATE public.icloud_resource
             SET source = jsonb_set(
-              jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb), true),
-              '{_sync,burst}',
-              ${JSON.stringify(state)}::jsonb,
-              true
-            ),
-            "updatedAt" = now()
-            WHERE id = ${rid}::uuid AND "ownerId" = ${ownerId}::uuid
-          `.execute(db);
-          if (i === 0 && event) {
-            await sql`
-              UPDATE public.icloud_resource
-              SET source = jsonb_set(
-                jsonb_set(
-                  jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb), true),
-                  '{_sync,relations}',
-                  coalesce(source#>'{_sync,relations}', '{}'::jsonb),
-                  true
-                ),
-                '{_sync,relations,events}',
-                coalesce(source#>'{_sync,relations,events}', '[]'::jsonb) || ${JSON.stringify([event])}::jsonb,
+              jsonb_set(
+                jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb), true),
+                '{_sync,relations}',
+                coalesce(source#>'{_sync,relations}', '{}'::jsonb),
                 true
-              )
-              WHERE id = ${rid}::uuid AND "ownerId" = ${ownerId}::uuid
-            `.execute(db);
-          }
+              ),
+              '{_sync,relations,events}',
+              coalesce(source#>'{_sync,relations,events}', '[]'::jsonb) || ${JSON.stringify([event])}::jsonb,
+              true
+            )
+            WHERE id = ${resourceIds[0]}::uuid AND "ownerId" = ${ownerId}::uuid
+          `.execute(db);
         }
+        await this.fenceDrain(db);
       };
 
       const readyRows = rows.filter(
@@ -1251,6 +1277,7 @@ export class ICloudRelationsRepository {
       const members = uniqueByAsset.values().toArray();
       if (rows.length > 100 || members.length < 2) {
         await saveBurstState({
+          ...retainedProvenance,
           signature: nextGroup.signature,
           status: 'skipped',
           reason: rows.length > 100 ? 'burst_family_too_large' : 'burst_incomplete',
@@ -1271,6 +1298,7 @@ export class ICloudRelationsRepository {
 
       if (assets.length < 2) {
         await saveBurstState({
+          ...retainedProvenance,
           signature: nextGroup.signature,
           status: 'skipped',
           reason: 'burst_assets_unavailable',
@@ -1282,10 +1310,6 @@ export class ICloudRelationsRepository {
       const liveMembers = members.filter((m) => liveIds.includes(m.assetId));
       const primary = selectBurstPrimary(liveMembers);
 
-      const previousStates = rows
-        .map((row) => row.prevBurst)
-        .filter((prev): prev is BurstState => Boolean(prev?.stackId));
-      const previousStackIds = [...new Set(previousStates.map((prev) => prev.stackId!))];
       if (previousStackIds.length > 1) {
         await saveBurstState({
           signature: nextGroup.signature,
@@ -1294,23 +1318,20 @@ export class ICloudRelationsRepository {
         });
         return;
       }
-      const previous = previousStates[0];
 
       // Preserve edit stacks and manual user stacks: never hijack an asset already in another stack.
       const foreignStacks = assets.filter((a) => a.stackId !== null && a.stackId !== previous?.stackId);
       if (foreignStacks.length > 0) {
         await saveBurstState({
-          ...(previous && {
-            stackId: previous.stackId,
-            appliedPrimaryAssetId: previous.appliedPrimaryAssetId,
-            memberAssetIds: previous.memberAssetIds,
-          }),
+          ...retainedProvenance,
           signature: nextGroup.signature,
           status: 'skipped',
           reason: 'manual_stack_conflict',
         });
         return;
       }
+
+      await this.fenceDrain(db);
 
       if (!previous?.stackId) {
         const stackId = await sql<{ id: string }>`
@@ -1352,6 +1373,7 @@ export class ICloudRelationsRepository {
 
       if (!existingStack) {
         await saveBurstState({
+          ...retainedProvenance,
           signature: nextGroup.signature,
           status: 'skipped',
           reason: 'source_stack_removed',
@@ -1369,12 +1391,10 @@ export class ICloudRelationsRepository {
         JSON.stringify(currentMembers.map((a) => a.id)) !== JSON.stringify([...(previous.memberAssetIds ?? [])].sort())
       ) {
         await saveBurstState({
+          ...retainedProvenance,
           signature: nextGroup.signature,
           status: 'skipped',
           reason: 'local_stack_membership_override',
-          stackId: previous.stackId,
-          appliedPrimaryAssetId: previous.appliedPrimaryAssetId,
-          memberAssetIds: previous.memberAssetIds,
         });
         return;
       }
