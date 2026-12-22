@@ -10,6 +10,7 @@ import {
   type ICloudInventoryResponseDto,
   type ICloudSyncRunDto,
 } from '@frameleaf/sdk';
+import { DateTime } from 'luxon';
 import type { Translations } from 'svelte-i18n';
 
 /**
@@ -331,7 +332,7 @@ export type ICloudDraft = {
 
 const defaultBrowserTimeZone = (): string => {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    return DateTime.local().zoneName || 'UTC';
   } catch {
     return 'UTC';
   }
