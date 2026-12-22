@@ -366,8 +366,13 @@ describe('ICloudSyncPanel', () => {
           pauseRequested: true,
         },
       });
-      const stalePoll = Promise.withResolvers<{ enabled: boolean; connections: ICloudConnectionResponseDto[] }>();
-      mocks.listICloudConnections.mockReturnValueOnce(stalePoll.promise);
+      let resolveStalePoll!: (value: { enabled: boolean; connections: ICloudConnectionResponseDto[] }) => void;
+      const stalePollPromise = new Promise<{ enabled: boolean; connections: ICloudConnectionResponseDto[] }>(
+        (resolve) => {
+          resolveStalePoll = resolve;
+        },
+      );
+      mocks.listICloudConnections.mockReturnValueOnce(stalePollPromise);
       mocks.controlICloudConnection.mockResolvedValueOnce(paused);
 
       render(ICloudSyncPanel, { initial: { enabled: true, connections: [running] } });
@@ -381,7 +386,7 @@ describe('ICloudSyncPanel', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: en.frameleaf_icloud_resume })).toBeInTheDocument());
 
       // Now the stale poll resolves with the old Rendering snapshot; UI must keep Paused state.
-      stalePoll.resolve({ enabled: true, connections: [running] });
+      resolveStalePoll({ enabled: true, connections: [running] });
       await Promise.resolve();
       await Promise.resolve();
       expect(screen.getByRole('button', { name: en.frameleaf_icloud_resume })).toBeInTheDocument();
@@ -407,7 +412,9 @@ describe('ICloudSyncPanel', () => {
 
     // Fix date range and clear label -> inline label problem message appears.
     await fireEvent.input(endDate, { target: { value: '2026-06-20' } });
-    await fireEvent.input(screen.getByLabelText(en.frameleaf_icloud_connection_name), { target: { value: '   ' } });
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_icloud_connection_name), {
+      target: { value: ' '.repeat(3) },
+    });
     expect(screen.getByText(en.frameleaf_icloud_problem_label)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: en.frameleaf_icloud_save })).toBeDisabled();
   });

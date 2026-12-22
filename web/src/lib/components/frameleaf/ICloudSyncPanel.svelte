@@ -193,8 +193,8 @@
     problems.filter(
       (problem) =>
         problem === 'interval' ||
-        (!filtersOpen && (problem === 'dateRange' || problem === 'maxFileSize' || problem === 'quietHours')) ||
-        (!limitsOpen && (problem === 'concurrency' || problem === 'staging' || problem === 'bandwidth')),
+        (!filtersOpen && ['dateRange', 'maxFileSize', 'quietHours'].includes(problem)) ||
+        (!limitsOpen && ['concurrency', 'staging', 'bandwidth'].includes(problem)),
     ),
   );
   const summary = $derived(icloudSummary(selected?.counts ?? {}));
