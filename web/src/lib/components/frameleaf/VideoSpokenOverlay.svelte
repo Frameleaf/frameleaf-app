@@ -222,4 +222,13 @@
     border-color: var(--fl-accent);
     color: var(--fl-on-material-accent);
   }
+  /* A phone's control row has no room for the label; the button keeps its spoken name. */
+  @media (max-width: 700px) {
+    .fl-spoken-toggle {
+      padding: 0 var(--fl-space-2);
+    }
+    .fl-spoken-toggle span {
+      display: none;
+    }
+  }
 </style>
