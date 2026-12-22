@@ -81,24 +81,39 @@ test('the rendered stack carries the overrides and nothing else changes', async 
     assert.equal(await readFile(join(stack, 'database-password'), 'utf8'), 'pw');
     assert.equal(((await stat(join(stack, 'database-password'))).mode & 0o777), 0o600);
     assert.ok(!JSON.stringify(compose).includes('"pw"'));
-    // Default port 2283 installation also publishes Frameleaf Cloud direct HTTPS port 2443.
+    // Default installation publishes only its HTTP port so upgrades never fail on an already-occupied 2443.
     assert.deepEqual(
       compose.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
-      [['2283', 2283], ['2443', 2443]],
+      [['2283', 2283]],
     );
-    // Secondary installations on non-2283 ports omit 2443 unless explicitly configured.
-    await renderCompose(release, { ...installation, port: 2284 }, 'pw', stack, config, 'cpu');
-    const secondary = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8'));
-    assert.deepEqual(
-      secondary.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
-      [['2284', 2283]],
-    );
+    // Explicit installation.httpsPort publishes Frameleaf Cloud direct HTTPS port 2443.
     await renderCompose(release, { ...installation, port: 2284, httpsPort: 3443 }, 'pw', stack, config, 'cpu');
     const customHttps = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8'));
     assert.deepEqual(
       customHttps.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
       [['2284', 2283], ['3443', 2443]],
     );
+    // FRAMELEAF_HOST_HTTPS_PORT overrides installation.httpsPort when set, and 0 disables it.
+    const previousEnv = process.env.FRAMELEAF_HOST_HTTPS_PORT;
+    try {
+      process.env.FRAMELEAF_HOST_HTTPS_PORT = '2443';
+      await renderCompose(release, installation, 'pw', stack, config, 'cpu');
+      const envEnabled = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8'));
+      assert.deepEqual(
+        envEnabled.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
+        [['2283', 2283], ['2443', 2443]],
+      );
+      process.env.FRAMELEAF_HOST_HTTPS_PORT = '0';
+      await renderCompose(release, { ...installation, httpsPort: 3443 }, 'pw', stack, config, 'cpu');
+      const envDisabled = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8'));
+      assert.deepEqual(
+        envDisabled.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
+        [['2283', 2283]],
+      );
+    } finally {
+      if (previousEnv === undefined) delete process.env.FRAMELEAF_HOST_HTTPS_PORT;
+      else process.env.FRAMELEAF_HOST_HTTPS_PORT = previousEnv;
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

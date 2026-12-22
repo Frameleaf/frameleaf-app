@@ -240,21 +240,20 @@ jobs:
             echo "::error::Could not determine whether $IMAGE:$VERSION_TAG exists; refusing to publish."
             exit 1
           fi
-          if [[ -n "$existing" ]]; then
-            # A version tag is immutable: a new build has a new digest, so it needs a new version tag.
-            docker buildx imagetools create --tag "$IMAGE:commit-$SOURCE_SHA" "${children[@]}"
-            index=$(digest_of "$IMAGE:commit-$SOURCE_SHA")
-            if [[ "$existing" != "$index" ]]; then
-              echo "::error::$IMAGE:$VERSION_TAG already points to $existing; this build is $index. Publish a new version tag instead of overwriting it."
-              exit 1
-            fi
-          else
-            docker buildx imagetools create --tag "$IMAGE:$VERSION_TAG" --tag "$IMAGE:commit-$SOURCE_SHA" "${children[@]}"
-            index=$(digest_of "$IMAGE:$VERSION_TAG")
-          fi
+          docker buildx imagetools create --tag "$IMAGE:commit-$SOURCE_SHA" "${children[@]}"
+          index=$(digest_of "$IMAGE:commit-$SOURCE_SHA")
           [[ "$index" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::Unreadable published digest"; exit 1; }
+          if [[ -n "$existing" && "$existing" != "$index" ]]; then
+            # A version tag is immutable: a new build has a new digest, so it needs a new version tag.
+            echo "::error::$IMAGE:$VERSION_TAG already points to $existing; this build is $index. Publish a new version tag instead of overwriting it."
+            exit 1
+          fi
           cosign sign --yes --key env://COSIGN_PRIVATE_KEY "$IMAGE@$index"
           cosign verify --key cosign.pub "$IMAGE@$index" > /dev/null
+          if [[ -z "$existing" ]]; then
+            # Publish the immutable public version tag last, only after the exact index is signed and verified.
+            docker buildx imagetools create --tag "$IMAGE:$VERSION_TAG" "$IMAGE@$index"
+          fi
           echo "digest=$index" >> "$GITHUB_OUTPUT"
           echo "tag=$VERSION_TAG" >> "$GITHUB_OUTPUT"
           jq -n --arg image "$IMAGE" --arg tag "$VERSION_TAG" --arg digest "$index" --arg source "$SOURCE_SHA" \

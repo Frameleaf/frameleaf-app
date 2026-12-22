@@ -37,5 +37,5 @@ COPY cosign.pub cosign-previous.pub /app/
 ENV NODE_ENV=production
 EXPOSE 9443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["/bin/sh", "-c", "proto=https; host=127.0.0.1:9443; case \"${MANAGER_ORIGIN:-}\" in http://*) proto=http; host=${MANAGER_ORIGIN#http://}; host=${host%%/*}; host=${host%:80};; https://*) host=${MANAGER_ORIGIN#https://}; host=${host%%/*}; host=${host%:443};; esac; curl -fsSk --max-time 4 -H \"Host: $host\" \"${proto}://127.0.0.1:9443/manager-api/status\" >/dev/null"]
+  CMD ["node", "-e", "let u;try{u=new URL(process.env.MANAGER_ORIGIN||'https://127.0.0.1:9443')}catch{u=new URL('https://127.0.0.1:9443')}const m=u.protocol==='http:'?require('node:http'):require('node:https');const r=m.request({host:'127.0.0.1',port:9443,path:'/manager-api/status',headers:{Host:u.host},rejectUnauthorized:false,timeout:4000},res=>{res.resume();process.exit(res.statusCode>=200&&res.statusCode<300?0:1)});r.on('error',()=>process.exit(1));r.on('timeout',()=>{r.destroy();process.exit(1)});r.end()"]
 ENTRYPOINT ["/bin/sh", "/app/manager/entrypoint.sh"]

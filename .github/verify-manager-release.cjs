@@ -1,11 +1,7 @@
 // Authenticated Manager component releases are separate from application releases.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const {
-  cosign,
-  github,
-  REPOSITORY,
-} = require("./frameleaf-release.cjs");
+const { cosign, github, REPOSITORY } = require("./frameleaf-release.cjs");
 const {
   verifyAttestedPredicate,
   verifyWithAnyKey,

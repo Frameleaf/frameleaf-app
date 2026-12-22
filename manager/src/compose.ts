@@ -570,6 +570,17 @@ export function suggestedPort(containers: Container[], reserved: number[] = []):
   while (used.has(port)) port++;
   return port;
 }
+export function resolveDirectHttpsPort(installation?: Pick<Installation, 'httpsPort'> | null): number | null {
+  const rawHttpsPort = process.env.FRAMELEAF_HOST_HTTPS_PORT?.trim();
+  if (rawHttpsPort) {
+    if (/^(?:0|false|off|none)$/i.test(rawHttpsPort)) return null;
+    if (/^\d+$/.test(rawHttpsPort) && Number(rawHttpsPort) >= 1 && Number(rawHttpsPort) <= 65535) {
+      return Number(rawHttpsPort);
+    }
+  }
+  return installation?.httpsPort ?? null;
+}
+
 export async function renderCompose(
   release: VerifiedRelease,
   installation: Installation,
@@ -676,21 +687,7 @@ export async function renderCompose(
     environment.FRAMELEAF_MANAGER_ML_ENABLED = String(installation.ml);
   }
   const bindAddress = process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1';
-  const rawHttpsPort = process.env.FRAMELEAF_HOST_HTTPS_PORT?.trim();
-  const envHttpsPort =
-    rawHttpsPort && /^(?:0|false|off|none)$/i.test(rawHttpsPort)
-      ? null
-      : rawHttpsPort && /^\d+$/.test(rawHttpsPort) && Number(rawHttpsPort) >= 1 && Number(rawHttpsPort) <= 65535
-        ? Number(rawHttpsPort)
-        : undefined;
-  const httpsPort =
-    envHttpsPort !== undefined
-      ? envHttpsPort
-      : installation.httpsPort !== undefined
-        ? installation.httpsPort
-        : installation.port === 2283
-          ? 2443
-          : null;
+  const httpsPort = resolveDirectHttpsPort(installation);
   const services: Record<string, unknown> = {
     database: {
       image: postgres,

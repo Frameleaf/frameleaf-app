@@ -299,14 +299,7 @@ async function verifyAttestedPredicate(
   await verifyWithAnyKey(async (key) => {
     const envelopes = (
       await cosign(
-        [
-          "verify-attestation",
-          "--key",
-          key,
-          "--type",
-          type,
-          reference,
-        ],
+        ["verify-attestation", "--key", key, "--type", type, reference],
         run,
       )
     )

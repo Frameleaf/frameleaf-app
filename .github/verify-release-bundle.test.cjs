@@ -443,7 +443,9 @@ test("a release from before 1.4.0 still verifies, so Manager can go back to it",
 
 test("cosign key rotation accepts signatures and attestations from cosign-previous.pub", async () => {
   const { ATTESTATION_TYPE, SOURCE } = require("./frameleaf-release.cjs");
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "frameleaf-cosign-rot-"));
+  const root = await fs.mkdtemp(
+    path.join(os.tmpdir(), "frameleaf-cosign-rot-"),
+  );
   const tag = "frameleaf-v1.4.0";
   const sourceCommit = "a".repeat(40);
   const pgDigest = `sha256:${"c".repeat(64)}`;
@@ -451,7 +453,9 @@ test("cosign key rotation accepts signatures and attestations from cosign-previo
   const previousKey = path.resolve(__dirname, "..", "cosign-previous.pub");
   try {
     await fs.mkdir(path.join(root, "docker"));
-    await fs.mkdir(path.join(root, "server/src/fork-schema"), { recursive: true });
+    await fs.mkdir(path.join(root, "server/src/fork-schema"), {
+      recursive: true,
+    });
     await fs.mkdir(path.join(root, "packaging/nas"), { recursive: true });
     for (const name of INSTALL_FILES)
       await fs.writeFile(
@@ -501,7 +505,8 @@ test("cosign key rotation accepts signatures and attestations from cosign-previo
       assert.equal(program, "cosign");
       const key = args[args.indexOf("--key") + 1];
       keysTried.add(key);
-      if (key === primaryKey) throw new Error("no matching signatures for primary key");
+      if (key === primaryKey)
+        throw new Error("no matching signatures for primary key");
       assert.equal(key, previousKey);
       if (args[0] === "verify") return "[]";
       const [name, digest] = args.at(-1).split("@");
