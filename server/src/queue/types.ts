@@ -28,8 +28,8 @@ export type QueueOptions = {
   delay?: number;
   deduplication?: { id: string; keepLastIfActive?: boolean };
   /**
-   * FL-2234: queued as if started by hand (Start now, Run on one item): claimed at the next pass even while its queue
-   * is closed by quiet hours, paused or full. For work a person is waiting on, never for background work.
+   * FL-2234: queued as user-initiated priority work: claimed ahead of arrivals and backlog even while its queue
+   * is closed by quiet hours, while still respecting an explicit queue pause and queue concurrency.
    */
   startedByHand?: boolean;
 };

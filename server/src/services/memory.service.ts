@@ -6,6 +6,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Memory, MemoryExport } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { AssetRepository } from 'src/repositories/asset.repository.js';
+import type { MapRepository } from 'src/repositories/map.repository.js';
 import type { BirthdaySubject, MemoryCurationFilter, MemoryShowLessRow } from 'src/repositories/memory.repository.js';
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -70,9 +72,12 @@ import {
 import { HIGH_IMPORTANCE_RETENTION_THRESHOLD, scoreMemoryImportance } from 'src/utils/memory-importance.js';
 import {
   BURST_SECONDS,
+  BoundedEventStoryStream,
+  BoundedHolidayStoryStream,
   EVENT_GAP_HOURS,
+  type FinalizedEventStory,
+  type FinalizedHolidayStory,
   MAX_LANDMARK_DAYS_PER_YEAR,
-  MIN_EVENT_DAYS,
   birthdayAge,
   birthdayOn,
   calendarDayWindow,
@@ -261,6 +266,8 @@ const MEMORY_BACKFILL_STATE = 'memory-backfill' as SystemMetadataKey;
 const MEMORY_BACKFILL_LOOKBACK_YEARS = 10;
 /** Cap historical backfilled stories per owner so large libraries stay bounded and high-signal. */
 const MAX_BACKFILL_STORIES_PER_OWNER = 24;
+/** Bounded page size per yearly backfill slice so large libraries never load 10 years at once. */
+const MEMORY_BACKFILL_PAGE_SIZE = 5000;
 
 @Injectable()
 export class MemoryService extends BaseService {
@@ -771,23 +778,12 @@ export class MemoryService extends BaseService {
       return false;
     }
 
-    const candidates = (
-      await this.assetRepository.getEventStoryCandidates(ownerId, from.toJSDate(), until.toJSDate())
-    ).filter(({ localDateTime }) => localDateTime.getTime() < until.toMillis());
-    if (candidates.length === 0) {
-      return false;
+    const remainingBudget = Math.max(0, MAX_BACKFILL_STORIES_PER_OWNER - alreadyBackfilled);
+    if (remainingBudget === 0) {
+      return true;
     }
 
-    const located = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-    const namedPlaces = await this.mapRepository.getUserPlaces(ownerId);
-
-    const existing = await this.memoryRepository.getExistingMemoryDates(
-      ownerId,
-      MemoryType.EventStory,
-      from.toJSDate(),
-      until.toJSDate(),
-    );
-    const taken = new Set(existing.map((date) => date.getTime()));
+    type BackfillCandidate = Awaited<ReturnType<AssetRepository['getEventStoryCandidates']>>[number];
 
     type RankedBackfill = {
       startAt: Date;
@@ -797,9 +793,7 @@ export class MemoryService extends BaseService {
       dayCount: number;
       totalAssets: number;
       assetIds: string[];
-      place: (typeof candidates)[number] extends never
-        ? never
-        : { city: string | null; state: string | null; country: string | null } | null;
+      place: { city: string | null; state: string | null; country: string | null } | null;
       places: string[];
       title?: string;
       holidayKind?: string;
@@ -808,18 +802,44 @@ export class MemoryService extends BaseService {
       templateId: string;
     };
 
-    const proposed: RankedBackfill[] = [];
-    const seenStartTimes = new Set<number>();
+    let namedPlaces: Awaited<ReturnType<MapRepository['getUserPlaces']>> = [];
+    let taken = new Set<number>();
 
-    for (const holiday of detectHolidayStories(candidates)) {
-      const startMs = holiday.startAt.getTime();
-      if (taken.has(startMs) || seenStartTimes.has(startMs)) {
-        continue;
+    const proposedHolidays: RankedBackfill[] = [];
+    const proposedTrips: RankedBackfill[] = [];
+    const seenHolidayKeys = new Set<string>();
+    const cursorTimestampOf = (candidate: { localDateTime: Date; localDateTimeCursor?: string }): string =>
+      candidate.localDateTimeCursor ?? `${candidate.localDateTime.toISOString().slice(0, -1)}000Z`;
+    const isAfterCursor = (
+      candidate: { localDateTime: Date; localDateTimeCursor?: string; id: string },
+      cursor: { localDateTime: string; id: string },
+    ): boolean => {
+      const ts = cursorTimestampOf(candidate);
+      return ts > cursor.localDateTime || (ts === cursor.localDateTime && candidate.id > cursor.id);
+    };
+
+    const loadOwnerContext = async () => {
+      namedPlaces = await this.mapRepository.getUserPlaces(ownerId);
+      const existing = await this.memoryRepository.getExistingMemoryDates(
+        ownerId,
+        MemoryType.EventStory,
+        from.toJSDate(),
+        until.toJSDate(),
+      );
+      taken = new Set(existing.map((date) => date.getTime()));
+    };
+
+    const recordHoliday = (finalized: FinalizedHolidayStory<BackfillCandidate> | null) => {
+      if (!finalized) {
+        return;
       }
-      const holidayCandidates = holiday.assetIds
-        .map((id) => located.get(id))
-        .filter((candidate): candidate is (typeof candidates)[number] => Boolean(candidate));
-      const places = distinctStoryPlaces(holidayCandidates);
+      const { story: holiday, keptCandidates } = finalized;
+      const holidayKey = `${holiday.holidayKind}:${holiday.title}`;
+      const startMs = holiday.startAt.getTime();
+      if (seenHolidayKeys.has(holidayKey) || taken.has(startMs)) {
+        return;
+      }
+      const places = distinctStoryPlaces(keptCandidates);
       const importance = scoreMemoryImportance({
         type: MemoryType.EventStory,
         assetCount: holiday.totalAssets,
@@ -829,8 +849,8 @@ export class MemoryService extends BaseService {
         startDate: holiday.startDate,
         title: holiday.title,
       });
-      seenStartTimes.add(startMs);
-      proposed.push({
+      seenHolidayKeys.add(holidayKey);
+      proposedHolidays.push({
         startAt: holiday.startAt,
         endAt: holiday.endAt,
         startDate: holiday.startDate,
@@ -846,22 +866,20 @@ export class MemoryService extends BaseService {
         importanceScore: Math.max(importance.score, HIGH_IMPORTANCE_RETENTION_THRESHOLD),
         templateId: importance.templateId,
       });
-    }
+    };
 
-    for (const trip of groupEventStories(candidates)) {
-      const startMs = trip.startAt.getTime();
-      if (trip.dayCount < MIN_EVENT_DAYS || taken.has(startMs) || seenStartTimes.has(startMs)) {
-        continue;
+    const recordTrip = (finalized: FinalizedEventStory<BackfillCandidate> | null) => {
+      if (!finalized) {
+        return;
       }
-      const tripCandidates = trip.assetIds
-        .map((id) => located.get(id))
-        .filter((candidate): candidate is (typeof candidates)[number] => Boolean(candidate));
-      const namedPlace = dominantNamedPlace(
-        namedPlaces,
-        trip.assetIds.map((id) => located.get(id) ?? { latitude: null, longitude: null }),
-      );
+      const { story: trip, keptCandidates } = finalized;
+      const startMs = trip.startAt.getTime();
+      if (taken.has(startMs)) {
+        return;
+      }
+      const namedPlace = dominantNamedPlace(namedPlaces, keptCandidates);
       const label = namedPlace?.name ?? placeLabel(trip.place);
-      const places = distinctStoryPlaces(tripCandidates);
+      const places = distinctStoryPlaces(keptCandidates);
       const importance = scoreMemoryImportance({
         type: MemoryType.EventStory,
         assetCount: trip.totalAssets,
@@ -872,10 +890,9 @@ export class MemoryService extends BaseService {
         title: label ?? null,
       });
       if (importance.score < HIGH_IMPORTANCE_RETENTION_THRESHOLD && !label) {
-        continue;
+        return;
       }
-      seenStartTimes.add(startMs);
-      proposed.push({
+      proposedTrips.push({
         startAt: trip.startAt,
         endAt: trip.endAt,
         startDate: trip.startDate,
@@ -890,11 +907,82 @@ export class MemoryService extends BaseService {
         importanceScore: Math.max(importance.score, HIGH_IMPORTANCE_RETENTION_THRESHOLD),
         templateId: importance.templateId,
       });
+    };
+
+    let hasAnyCandidates = false;
+    const holidayStream = new BoundedHolidayStoryStream<BackfillCandidate>();
+    const tripStream = new BoundedEventStoryStream<BackfillCandidate>();
+
+    for (let sliceStart = from; sliceStart < until; sliceStart = sliceStart.plus({ years: 1 })) {
+      const sliceEnd = DateTime.min(sliceStart.plus({ years: 1 }), until);
+      const sliceStartMs = sliceStart.toMillis();
+      const sliceEndMs = sliceEnd.toMillis();
+      let after: { localDateTime: string; id: string } | undefined;
+
+      for (;;) {
+        const rawPage = await this.assetRepository.getEventStoryCandidates(
+          ownerId,
+          sliceStart.toJSDate(),
+          sliceEnd.toJSDate(),
+          { includeLandmarks: false, limit: MEMORY_BACKFILL_PAGE_SIZE, ...(after && { after }) },
+        );
+        const page = rawPage.filter((candidate) => {
+          const ts = candidate.localDateTime.getTime();
+          if (ts < sliceStartMs || ts >= sliceEndMs) {
+            return false;
+          }
+          return !after || isAfterCursor(candidate, after);
+        });
+
+        const lastRaw = rawPage.at(-1);
+        const hasMoreInSlice =
+          rawPage.length >= MEMORY_BACKFILL_PAGE_SIZE &&
+          lastRaw !== undefined &&
+          (!after || isAfterCursor(lastRaw, after));
+
+        if (page.length > 0) {
+          if (!hasAnyCandidates) {
+            await loadOwnerContext();
+            hasAnyCandidates = true;
+          }
+          for (const candidate of page) {
+            recordHoliday(holidayStream.push(candidate));
+            recordTrip(tripStream.push(candidate));
+          }
+        }
+
+        if (!hasMoreInSlice) {
+          break;
+        }
+        after = { localDateTime: cursorTimestampOf(lastRaw!), id: lastRaw!.id };
+      }
     }
 
-    const remainingBudget = Math.max(0, MAX_BACKFILL_STORIES_PER_OWNER - alreadyBackfilled);
-    if (remainingBudget === 0) {
-      return true;
+    recordHoliday(holidayStream.flush());
+    recordTrip(tripStream.flush());
+
+    if (!hasAnyCandidates) {
+      return false;
+    }
+
+    // Holidays always take priority over ordinary trips sharing the same start instant.
+    const proposed: RankedBackfill[] = [];
+    const seenStartTimes = new Set<number>();
+    for (const holiday of proposedHolidays) {
+      const startMs = holiday.startAt.getTime();
+      if (seenStartTimes.has(startMs)) {
+        continue;
+      }
+      seenStartTimes.add(startMs);
+      proposed.push(holiday);
+    }
+    for (const trip of proposedTrips) {
+      const startMs = trip.startAt.getTime();
+      if (seenStartTimes.has(startMs)) {
+        continue;
+      }
+      seenStartTimes.add(startMs);
+      proposed.push(trip);
     }
 
     const selected = proposed

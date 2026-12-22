@@ -1,5 +1,7 @@
 import {
   BURST_SECONDS,
+  BoundedEventStoryStream,
+  BoundedHolidayStoryStream,
   EVENT_GAP_HOURS,
   MAX_PET_STORY_ASSETS,
   MIN_EVENT_ASSETS,
@@ -19,6 +21,7 @@ import {
   groupEventStories,
   groupPetStories,
   placeLabel,
+  splitTrailingEventRun,
   suppressBursts,
 } from 'src/utils/memory-story.js';
 
@@ -378,5 +381,118 @@ describe('birthdays and recaps (FL-62)', () => {
       ['christmas', 'Christmas 2025'],
     ]);
     expect(distinctStoryPlaces(christmas)).toEqual(['Aspen', 'Denver']);
+  });
+
+  it('pairs Dec 31 and Jan 1-2 captures into New Year’s stories across multiple years via day bucketing', () => {
+    const newYears2025 = [
+      at('2024-12-31T21:00:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2024-12-31T22:00:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2024-12-31T23:30:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2025-01-01T00:05:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2025-01-01T01:00:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2025-01-02T10:00:00Z', { city: 'Sydney', country: 'Australia' }),
+    ];
+    const valentines2026 = Array.from({ length: MIN_HOLIDAY_ASSETS }, (_, index) =>
+      at(`2026-02-14T${String(10 + index).padStart(2, '0')}:00:00Z`, { city: 'Paris', country: 'France' }),
+    );
+    const stories = detectHolidayStories([...newYears2025, ...valentines2026]);
+    expect(stories.map((story) => [story.holidayKind, story.title, story.startDate, story.endDate])).toEqual([
+      ['new_years', "New Year's 2025", '2024-12-31', '2025-01-02'],
+      ['valentines', "Valentine's Day 2026", '2026-02-14', '2026-02-14'],
+    ]);
+  });
+
+  it('splits only the trailing open event run for chunked backfill carryover', () => {
+    const firstTrip = [at('2024-05-01T10:00:00Z'), at('2024-05-01T14:00:00Z')];
+    const openTrip = [at('2024-12-31T18:00:00Z'), at('2024-12-31T23:00:00Z')];
+    const { complete, trailing } = splitTrailingEventRun([...firstTrip, ...openTrip]);
+    expect(complete.map(({ id }) => id)).toEqual(firstTrip.map(({ id }) => id));
+    expect(trailing.map(({ id }) => id)).toEqual(openTrip.map(({ id }) => id));
+  });
+
+  it('handles huge single-day holiday buckets without overflowing the call stack', () => {
+    const baseMs = Date.UTC(2025, 11, 25, 0, 0, 0);
+    const hugeDay: StoryCandidate[] = Array.from({ length: 160_000 }, (_, index) => ({
+      id: `xmas-huge-${index}`,
+      localDateTime: new Date(baseMs + index * 500),
+      city: 'Denver',
+      state: 'Colorado',
+      country: 'United States',
+    }));
+
+    const stories = detectHolidayStories(hugeDay);
+    expect(stories).toHaveLength(1);
+    expect(stories[0]).toMatchObject({
+      holidayKind: 'christmas',
+      title: 'Christmas 2025',
+      startDate: '2025-12-25',
+      endDate: '2025-12-25',
+      totalAssets: 4000,
+    });
+    expect(stories[0].assetIds).toHaveLength(60);
+  });
+
+  it('matches full-range detectHolidayStories on 15,001 Christmas Day captures in BoundedHolidayStoryStream', () => {
+    const baseMs = Date.UTC(2024, 11, 25, 0, 0, 0);
+    const captures: StoryCandidate[] = Array.from({ length: 15_001 }, (_, index) => ({
+      id: `xmas-${String(index).padStart(5, '0')}`,
+      localDateTime: new Date(baseMs + index * 1000),
+      city: 'Aspen',
+      state: 'Colorado',
+      country: 'United States',
+    }));
+
+    const expected = detectHolidayStories(captures);
+    const stream = new BoundedHolidayStoryStream<StoryCandidate>();
+    const streamed = [];
+    for (const candidate of captures) {
+      const done = stream.push(candidate);
+      if (done) {
+        streamed.push(done.story);
+      }
+    }
+    const last = stream.flush();
+    if (last) {
+      streamed.push(last.story);
+    }
+
+    expect(streamed).toEqual(expected);
+  });
+
+  it('matches full-range groupEventStories on 16,000 continuous trip captures and 65-day runs in BoundedEventStoryStream', () => {
+    const baseMs = Date.UTC(2024, 5, 1, 0, 0, 0);
+    const longBurstTrip: StoryCandidate[] = Array.from({ length: 16_000 }, (_, index) => ({
+      id: `trip-${String(index).padStart(5, '0')}`,
+      localDateTime: new Date(baseMs + index * 20_000),
+      city: 'Kyoto',
+      state: 'Kyoto',
+      country: 'Japan',
+    }));
+    // Follow with a 65-day continuous run (1 capture every 12h) to verify > MAX_EVENT_ASSETS days parity.
+    const multiMonthStart = Date.UTC(2024, 7, 1, 0, 0, 0);
+    const sixtyFiveDayTrip: StoryCandidate[] = Array.from({ length: 130 }, (_, index) => ({
+      id: `long-${String(index).padStart(3, '0')}`,
+      localDateTime: new Date(multiMonthStart + index * 12 * 3_600_000),
+      city: 'Lisbon',
+      state: 'Lisboa',
+      country: 'Portugal',
+    }));
+    const all = [...longBurstTrip, ...sixtyFiveDayTrip];
+
+    const expected = groupEventStories(all);
+    const stream = new BoundedEventStoryStream<StoryCandidate>();
+    const streamed = [];
+    for (const candidate of all) {
+      const done = stream.push(candidate);
+      if (done) {
+        streamed.push(done.story);
+      }
+    }
+    const last = stream.flush();
+    if (last) {
+      streamed.push(last.story);
+    }
+
+    expect(streamed).toEqual(expected);
   });
 });

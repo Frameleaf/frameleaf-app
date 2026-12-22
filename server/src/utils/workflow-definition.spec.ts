@@ -7,6 +7,8 @@ import {
   builtInValues,
   choosePath,
   fillValues,
+  incompleteStepIssues,
+  missingRequiredFields,
   needsAdvanced,
   planWorkflowItems,
   resumeWorkflowItems,
@@ -393,5 +395,80 @@ describe('definition version 2 (FL-1975)', () => {
       other: '{{nope}}',
     });
     expect(builtInValues({}, ['Emma', 'Noah']).people).toBe('Emma and Noah');
+  });
+
+  it('treats null/undefined values as missing required fields and rejects non-object step configs even when disabled', () => {
+    const schema: WorkflowParameterSchema = {
+      type: 'object',
+      required: ['albumIds'],
+      properties: {
+        albumIds: { type: 'array', title: 'Albums' },
+        albumName: { type: 'string', title: 'Album name' },
+      },
+    };
+    expect(missingRequiredFields(schema, { albumIds: null })).toEqual(['Albums']);
+    expect(missingRequiredFields(schema, { albumIds: undefined })).toEqual(['Albums']);
+    expect(missingRequiredFields(schema, { albumIds: null, albumName: null })).toEqual(['Albums']);
+    expect(missingRequiredFields(schema, { albumIds: null, albumName: 'Trips' })).toEqual([]);
+
+    const stepMethods = [
+      {
+        id: 'm-albums',
+        pluginName: 'core',
+        name: 'addToAlbums',
+        types: [WorkflowType.AssetV1],
+        schema,
+      },
+      {
+        id: 'm-fav',
+        pluginName: 'core',
+        name: 'favorite',
+        types: [WorkflowType.AssetV1],
+        schema: { type: 'object', properties: {} },
+      },
+    ];
+
+    for (const malformedConfig of [[], 'not-an-object', 42, true]) {
+      const issues = incompleteStepIssues(
+        {
+          steps: [
+            {
+              id: 's1',
+              method: 'core#addToAlbums',
+              config: malformedConfig as unknown as Record<string, unknown>,
+              enabled: true,
+              extra: {},
+            },
+          ],
+        },
+        stepMethods,
+      );
+      expect(issues).toEqual([
+        {
+          step: 0,
+          code: WorkflowIssueCode.ConfigInvalid,
+          message: 'Step 1 must be an object.',
+        },
+      ]);
+    }
+
+    // Null config on a required-field step reports the missing required field; on a parameterless step it is valid.
+    expect(
+      incompleteStepIssues(
+        {
+          steps: [
+            { id: 's1', method: 'core#addToAlbums', config: null, enabled: true, extra: {} },
+            { id: 's2', method: 'core#favorite', config: null, enabled: true, extra: {} },
+          ],
+        },
+        stepMethods,
+      ),
+    ).toEqual([
+      {
+        step: 0,
+        code: WorkflowIssueCode.ConfigInvalid,
+        message: 'Step 1: Albums is required.',
+      },
+    ]);
   });
 });

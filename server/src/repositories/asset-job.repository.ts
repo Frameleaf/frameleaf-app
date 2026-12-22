@@ -1219,8 +1219,8 @@ export class AssetJobRepository {
 
   /** Where the original and its sidecar are now, read under the asset's sidecar lock just before a move. */
   @GenerateSql({ params: [DummyValue.UUID] })
-  getStorageTemplatePaths(id: string) {
-    return this.db
+  getStorageTemplatePaths(id: string, kysely: Kysely<DB> = this.db) {
+    return kysely
       .selectFrom('asset')
       .select(['asset.originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))

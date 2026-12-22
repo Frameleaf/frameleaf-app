@@ -21,6 +21,42 @@ export const distinctLocked = <T extends LockableProperty[] | null>(
   columns: T,
 ) => sql<T>`nullif(array(select distinct unnest(${eb.ref('asset_exif.lockedProperties')} || ${columns})), '{}')`;
 
+const DATE_LOCK_LIST = ['dateTimeOriginal', 'timeZone'] as const;
+const DATE_LOCK_PROPERTIES = new Set<LockableProperty>(DATE_LOCK_LIST);
+
+const dateLocksOf = (properties?: readonly LockableProperty[] | null): ('dateTimeOriginal' | 'timeZone')[] => [
+  ...new Set(
+    (properties ?? []).filter((property): property is 'dateTimeOriginal' | 'timeZone' =>
+      DATE_LOCK_PROPERTIES.has(property),
+    ),
+  ),
+];
+
+/**
+ * Settles pending undo date locks on already-undone Date Doctor items once those date/zone locks
+ * are explicitly written by hand or released by sidecar completion, leaving unrelated EXIF edits
+ * (such as description or rating changes) untouched.
+ */
+const settleUndoneDateLocks = async (
+  db: Kysely<DB>,
+  assetIds: readonly string[],
+  locks: readonly ('dateTimeOriginal' | 'timeZone')[],
+): Promise<void> => {
+  if (assetIds.length === 0 || locks.length === 0) {
+    return;
+  }
+  const lockList = [...locks];
+  await sql`
+    update date_fix_item
+    set "previousLocks" = array(select distinct unnest(date_fix_item."previousLocks" || ${lockList}::varchar[]))
+    from date_fix_batch
+    where date_fix_batch.id = date_fix_item."batchId"
+      and date_fix_batch."undoneAt" is not null
+      and date_fix_item."assetId" = any(${[...assetIds]}::uuid[])
+      and not (date_fix_item."previousLocks" @> ${lockList}::varchar[])
+  `.execute(db);
+};
+
 const withOptionalAvUpserts = (
   base: Kysely<DB>,
   { audio, video, keyframes }: Pick<UpsertExifOptions, 'audio' | 'video' | 'keyframes'>,
@@ -181,8 +217,18 @@ export const executeUpsertExif = async (
           : update.where('asset_exif.updateId', expectedUpdateId === null ? 'is' : '=', expectedUpdateId);
       });
 
+  const settledDateLocks =
+    lockedPropertiesBehavior === 'append'
+      ? dateLocksOf(exif.lockedProperties)
+      : lockedPropertiesBehavior === 'override' && exif.lockedProperties !== undefined
+        ? DATE_LOCK_LIST
+        : [];
+
   if (cameraEvidence === undefined) {
     await buildExifQuery(query).execute();
+    if (exif.assetId && settledDateLocks.length > 0) {
+      await settleUndoneDateLocks(root, [exif.assetId], settledDateLocks);
+    }
     return;
   }
 
@@ -202,6 +248,9 @@ export const executeUpsertExif = async (
     )
     .onConflict((oc) => oc.columns(['assetId', 'key']).doUpdateSet((eb) => ({ value: eb.ref('excluded.value') })))
     .execute();
+  if (exif.assetId && settledDateLocks.length > 0) {
+    await settleUndoneDateLocks(root, [exif.assetId], settledDateLocks);
+  }
 };
 
 export const executeUpdateAllExif = async (
@@ -229,6 +278,10 @@ export const executeUpdateAllExif = async (
     }))
     .where('assetId', 'in', ids)
     .execute();
+  const settledDateLocks = dateLocksOf([...locked, ...unlock]);
+  if (settledDateLocks.length > 0) {
+    await settleUndoneDateLocks(db, ids, settledDateLocks);
+  }
 };
 
 export const executeClearLocation = async (db: Kysely<DB>, ids: string[]): Promise<void> => {
@@ -259,7 +312,7 @@ export const executeUpdateDateTimeOriginal = async (
   exactOnly = false,
 ) => {
   await lockAssetRowsForExif(db, ids);
-  return db
+  const rows = await db
     .updateTable('asset_exif')
     .set((eb) => ({
       dateTimeOriginal: sql`"dateTimeOriginal" + ${(delta ?? 0) + ' minute'}::interval`,
@@ -281,11 +334,19 @@ export const executeUpdateDateTimeOriginal = async (
     )
     .returning(['assetId', 'dateTimeOriginal', 'timeZone'])
     .execute();
+  if (rows.length > 0) {
+    await settleUndoneDateLocks(
+      db,
+      rows.map(({ assetId }) => assetId),
+      DATE_LOCK_LIST,
+    );
+  }
+  return rows;
 };
 
 export const executeSetDateTimeOriginal = async (db: Kysely<DB>, assetId: string, dateTimeOriginal: Date) => {
   await lockAssetRowsForExif(db, [assetId]);
-  return db
+  const row = await db
     .updateTable('asset_exif')
     .set((eb) => ({
       dateTimeOriginal,
@@ -294,6 +355,10 @@ export const executeSetDateTimeOriginal = async (db: Kysely<DB>, assetId: string
     .where('assetId', '=', assetId)
     .returning(['assetId', 'dateTimeOriginal', 'timeZone'])
     .executeTakeFirst();
+  if (row) {
+    await settleUndoneDateLocks(db, [row.assetId], DATE_LOCK_LIST);
+  }
+  return row;
 };
 
 export const executeSetDateTimeOriginals = async (
@@ -317,6 +382,13 @@ export const executeSetDateTimeOriginals = async (
       where asset_exif."assetId" = batch."assetId"
       returning asset_exif."assetId", asset_exif."dateTimeOriginal", asset_exif."timeZone"
     `.execute(db);
+  if (rows.length > 0) {
+    await settleUndoneDateLocks(
+      db,
+      rows.map(({ assetId }) => assetId),
+      DATE_LOCK_LIST,
+    );
+  }
   return rows;
 };
 
@@ -342,13 +414,18 @@ export const executeUpdateDateTimes = async (
 
 export const executeUnlockProperties = async (db: Kysely<DB>, assetId: string, properties: LockableProperty[]) => {
   await lockAssetRowsForExif(db, [assetId]);
-  return db
+  const result = await db
     .updateTable('asset_exif')
     .where('assetId', '=', assetId)
     .set((eb) => ({
       lockedProperties: sql`nullif(array(select distinct property from unnest(${eb.ref('asset_exif.lockedProperties')}) property where not property = any(${properties})), '{}')`,
     }))
     .execute();
+  const dateLocks = dateLocksOf(properties);
+  if (dateLocks.length > 0) {
+    await settleUndoneDateLocks(db, [assetId], dateLocks);
+  }
+  return result;
 };
 
 export const executeUpdateTagsForAssets = async (db: Kysely<DB>, ids: string[]): Promise<void> => {

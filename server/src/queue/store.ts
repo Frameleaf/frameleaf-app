@@ -105,6 +105,12 @@ const deferralDelay = (reason: JobDependencyReason) =>
  * from the epoch: queued work is available from when it was queued (arrivals from ARRIVAL), or later when delayed.
  */
 const STARTED_BY_HAND = sql`'epoch'::timestamptz`;
+/**
+ * FL-2234: a job queued with `startedByHand` (such as a saved video edit or export). Runs ahead of arrivals and
+ * backlog and skips quiet hours (`closed`), while still respecting an explicit queue pause and queue concurrency so
+ * multiple user-initiated edits cannot starve global worker slots.
+ */
+const PRIORITY_BY_HAND = sql`'epoch'::timestamptz + interval '1 hour'`;
 /** FL-1265: a held job (setup, a setup pause, a parked stage) waits with this `availableAt`; claims never reach it. */
 const HELD = sql`'infinity'::timestamptz`;
 const LIVE = sql`('pending','waiting','active')`;
@@ -148,7 +154,7 @@ const availability = (
 const intentAvailability = (intent: QueueIntent) =>
   intent.options?.startedByHand && !intent.options.delay
     ? sql`case when ${stageHeld(sql`${intent.runId ?? null}::uuid`, sql`${intent.name}::text`)} then ${HELD}
-        else ${STARTED_BY_HAND} end`
+        else ${PRIORITY_BY_HAND} end`
     : availability(
         sql`${intent.runId ?? null}::uuid`,
         sql`${intent.name}::text`,
@@ -554,9 +560,9 @@ export class SqlQueueStore {
         )
         update job j set "availableAt" = j."resumeAt", "resumeAt" = null
         from due where j.id = due.id`.execute(tx);
-      // Started by hand (Start now, Run on one item): claimed first, even while the task is paused, closed or full.
-      const byHand = await this.claimPending(tx, queue, workerId, Math.min(QUEUE_BATCH, maxClaims), true);
-      if (config.paused || config.closed || byHand.length >= maxClaims) {
+      // Started by hand via Start now / Run on one item: claimed first, even while the task is paused, closed or full.
+      const byHand = await this.claimPending(tx, queue, workerId, Math.min(QUEUE_BATCH, maxClaims), 'startNow');
+      if (config.paused || byHand.length >= maxClaims) {
         return byHand;
       }
       const {
@@ -568,29 +574,38 @@ export class SqlQueueStore {
       if (capacity <= 0) {
         return byHand;
       }
-      return [...byHand, ...(await this.claimPending(tx, queue, workerId, capacity, false))];
+      // Queued with `startedByHand` (e.g. saved video edits): skip quiet hours while honoring pause and concurrency.
+      const mode = config.closed ? 'priorityByHand' : 'ready';
+      return [...byHand, ...(await this.claimPending(tx, queue, workerId, capacity, mode))];
     });
   }
 
   /**
-   * Claims up to `limit` jobs of one queue in claim order; `byHand` takes only the ones started by hand
-   * (`startNow`). The page is made active and audited before any claim reaches an executor.
+   * Claims up to `limit` jobs of one queue in claim order; `mode` selects explicit `startNow` overrides,
+   * quiet-hours-bypassing `priorityByHand` jobs, or all ready jobs. The page is made active and audited before any
+   * claim reaches an executor.
    */
   private async claimPending(
     tx: Transaction<DB>,
     queue: string,
     workerId: string,
     limit: number,
-    byHand: boolean,
+    mode: 'startNow' | 'priorityByHand' | 'ready',
   ): Promise<QueueClaim[]> {
     if (limit <= 0) {
       return [];
     }
+    const availableFilter =
+      mode === 'startNow'
+        ? sql`"availableAt" = ${STARTED_BY_HAND}`
+        : mode === 'priorityByHand'
+          ? sql`"availableAt" = ${PRIORITY_BY_HAND}`
+          : sql`"availableAt" <= now()`;
     const { rows: picked } = await sql<QueueClaim & { state: string }>`
       with candidates as materialized (
         select j.id, (${queuedProcessingIsSetAside}) as "setAside" from job j
         where queue = ${queue} and state in ('pending','waiting')
-          and ${byHand ? sql`"availableAt" = ${STARTED_BY_HAND}` : sql`"availableAt" <= now()`}
+          and ${availableFilter}
           and ("cancelRequestedAt" is null or "cancelReason" = 'deadline')
           and ("parentId" is null or exists (select 1 from job p where p.id = j."parentId" and p.state = 'completed'))
         order by "availableAt", "createdAt", id limit ${limit} for update skip locked
