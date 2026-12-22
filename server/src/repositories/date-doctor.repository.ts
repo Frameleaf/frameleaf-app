@@ -95,7 +95,9 @@ const TAKEN_MONTH = sql<Date>`(date_trunc('MONTH', asset."localDateTime" AT TIME
  * The photo's `lock` (`asset_exif` and `asset` in scope) is set by hand. Not a lock an undone Doctor fix holds only until
  * its sidecar is rewritten (`releaseDateLock`): from the moment the undo commits, the photo is as it was before the fix,
  * and a scan run before the sidecar job would otherwise pass over it as dated by hand. Such a lock is one the photo
- * did not have before the fix, on a photo still holding exactly the values the undo put back.
+ * did not have before the fix, on a photo still holding exactly the values the undo put back. Once that date lock is
+ * released by the sidecar or explicitly re-locked by hand (`settleUndoneDateLocks`), `previousLocks` records it so
+ * subsequent manual re-locks are respected while unrelated EXIF writes (such as descriptions) keep undo eligibility.
  */
 const lockedByHand = (lock: DateLock) => sql<boolean>`(
   coalesce(${sql.lit(lock)} = any(asset_exif."lockedProperties"), false)
@@ -107,7 +109,6 @@ const lockedByHand = (lock: DateLock) => sql<boolean>`(
       and undone_item."previousTakenAt" = asset."fileCreatedAt"
       and undone_item."previousLocalDateTime" = asset."localDateTime"
       and undone_item."previousZone" is not distinct from asset_exif."timeZone"
-      and asset_exif."updatedAt" <= undone_batch."undoneAt"
   )
 )`;
 

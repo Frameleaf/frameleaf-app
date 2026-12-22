@@ -143,3 +143,72 @@ it('reuses one checked-out connection when withAssetSidecarSessionLock nests ins
     await db.destroy();
   }
 });
+
+it('does not leak a previous holder session connection to a queued withAssetSidecarSessionLock waiter', async () => {
+  const { db } = scriptedKysely();
+  const connectionSpy = vi.spyOn(db, 'connection');
+  try {
+    const repository = new DatabaseRepository(db, { setContext: vi.fn() } as never, undefined as never);
+    const assetId = '00000000-0000-4000-8000-000000000002';
+    const holderAcquired = Promise.withResolvers<void>();
+    const releaseHolderSidecar = Promise.withResolvers<void>();
+    const releaseHolderOuter = Promise.withResolvers<void>();
+    const waiterAcquired = Promise.withResolvers<void>();
+    let holderConn: unknown;
+    let waiterConn: unknown;
+
+    const holder = repository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
+      await repository.withAssetSidecarSessionLock(assetId, async (kysely) => {
+        holderConn = kysely;
+        holderAcquired.resolve();
+        await releaseHolderSidecar.promise;
+      });
+      await waiterAcquired.promise;
+      await releaseHolderOuter.promise;
+    });
+
+    await holderAcquired.promise;
+    const waiter = repository.withAssetSidecarSessionLock(assetId, (kysely) => {
+      waiterConn = kysely;
+      waiterAcquired.resolve();
+      return Promise.resolve();
+    });
+
+    releaseHolderSidecar.resolve();
+    await waiter;
+    releaseHolderOuter.resolve();
+    await holder;
+
+    expect(connectionSpy).toHaveBeenCalledTimes(2);
+    expect(holderConn).toBeDefined();
+    expect(waiterConn).toBeDefined();
+    expect(waiterConn).not.toBe(holderConn);
+  } finally {
+    await db.destroy();
+  }
+});
+
+it('does not leak a previous holder session connection to a queued withLock waiter', async () => {
+  const { db } = scriptedKysely();
+  const connectionSpy = vi.spyOn(db, 'connection');
+  try {
+    const repository = new DatabaseRepository(db, { setContext: vi.fn() } as never, undefined as never);
+    const holderAcquired = Promise.withResolvers<void>();
+    const releaseHolder = Promise.withResolvers<void>();
+
+    const holder = repository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
+      holderAcquired.resolve();
+      await releaseHolder.promise;
+    });
+
+    await holderAcquired.promise;
+    const waiter = repository.withLock(DatabaseLock.StorageTemplateMigration, () => Promise.resolve());
+
+    releaseHolder.resolve();
+    await Promise.all([holder, waiter]);
+
+    expect(connectionSpy).toHaveBeenCalledTimes(2);
+  } finally {
+    await db.destroy();
+  }
+});

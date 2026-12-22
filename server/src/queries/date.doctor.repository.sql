@@ -54,7 +54,6 @@ select
         and undone_item."previousTakenAt" = asset."fileCreatedAt"
         and undone_item."previousLocalDateTime" = asset."localDateTime"
         and undone_item."previousZone" is not distinct from asset_exif."timeZone"
-        and asset_exif."updatedAt" <= undone_batch."undoneAt"
     )
   ) as "dateLocked",
   (
@@ -75,7 +74,6 @@ select
         and undone_item."previousTakenAt" = asset."fileCreatedAt"
         and undone_item."previousLocalDateTime" = asset."localDateTime"
         and undone_item."previousZone" is not distinct from asset_exif."timeZone"
-        and asset_exif."updatedAt" <= undone_batch."undoneAt"
     )
   ) as "zoneLocked",
   (

@@ -586,7 +586,7 @@ export class AssetRepository {
     options?: {
       includeLandmarks?: boolean;
       limit?: number;
-      after?: { localDateTime: Date; id: string };
+      after?: { localDateTime: string; id: string };
     },
   ) {
     const includeLandmarks = options?.includeLandmarks ?? true;
@@ -598,6 +598,9 @@ export class AssetRepository {
       .select([
         'asset.id as id',
         'asset.localDateTime as localDateTime',
+        sql<string>`to_char(asset."localDateTime" at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+          'localDateTimeCursor',
+        ),
         'asset_exif.city as city',
         'asset_exif.state as state',
         'asset_exif.country as country',
@@ -626,7 +629,7 @@ export class AssetRepository {
       .where('asset.localDateTime', '<=', to)
       .$if(Boolean(options?.after), (qb) =>
         qb.where(
-          sql<boolean>`(asset."localDateTime", asset.id) > (${options!.after!.localDateTime}, ${options!.after!.id}::uuid)`,
+          sql<boolean>`(asset."localDateTime", asset.id) > (${options!.after!.localDateTime}::timestamptz, ${options!.after!.id}::uuid)`,
         ),
       )
       .where((eb) =>

@@ -465,16 +465,20 @@ describe('MemoryService', () => {
   describe('onMemoriesCreate landmark visits (FL-356)', () => {
     const park = { id: 'Q181185', name: 'Disneyland Park', kind: 'theme_park', rank: 80, radiusM: 600 };
     const dayAtThePark = () =>
-      [9, 10, 11, 12, 13].map((hour) => ({
-        id: `asset-${hour}`,
-        localDateTime: new Date(Date.UTC(2026, 5, 1, hour)),
-        city: 'Anaheim',
-        state: 'California',
-        country: 'United States',
-        latitude: null,
-        longitude: null,
-        landmarks: [park],
-      }));
+      [9, 10, 11, 12, 13].map((hour) => {
+        const localDateTime = new Date(Date.UTC(2026, 5, 1, hour));
+        return {
+          id: `asset-${hour}`,
+          localDateTime,
+          localDateTimeCursor: `${localDateTime.toISOString().slice(0, -1)}000Z`,
+          city: 'Anaheim',
+          state: 'California',
+          country: 'United States',
+          latitude: null,
+          longitude: null,
+          landmarks: [park],
+        };
+      });
     const eventStory = expect.objectContaining({ type: MemoryType.EventStory });
 
     beforeEach(() => {
@@ -3133,6 +3137,223 @@ describe('MemoryService', () => {
         (call) => call[3]?.includeLandmarks === false,
       );
       expect(backfillCalls).toHaveLength(0);
+    });
+
+    it('preserves holiday priority over trips sharing a start time across slices while keeping ordinary trips', async () => {
+      // Dec 23-24 2024 has 10 hourly captures (both a 2-day trip and Christmas starting at the exact same instant),
+      // plus an ordinary May 2024 trip.
+      const christmasTrip = [
+        ...Array.from({ length: 5 }, (_, index) => ({
+          id: `xmas-23-${index}`,
+          localDateTime: new Date(Date.UTC(2024, 11, 23, 10 + index)),
+          city: 'Aspen',
+          state: 'Colorado',
+          country: 'United States',
+          latitude: 39.19,
+          longitude: -106.82,
+        })),
+        ...Array.from({ length: 5 }, (_, index) => ({
+          id: `xmas-24-${index}`,
+          localDateTime: new Date(Date.UTC(2024, 11, 24, 10 + index)),
+          city: 'Aspen',
+          state: 'Colorado',
+          country: 'United States',
+          latitude: 39.19,
+          longitude: -106.82,
+        })),
+      ];
+      const ordinaryTrip = [
+        ...Array.from({ length: 5 }, (_, index) => ({
+          id: `kyoto-1-${index}`,
+          localDateTime: new Date(Date.UTC(2024, 4, 10, 10 + index)),
+          city: 'Kyoto',
+          state: 'Kyoto',
+          country: 'Japan',
+          latitude: 35.01,
+          longitude: 135.76,
+        })),
+        ...Array.from({ length: 5 }, (_, index) => ({
+          id: `kyoto-2-${index}`,
+          localDateTime: new Date(Date.UTC(2024, 4, 11, 10 + index)),
+          city: 'Kyoto',
+          state: 'Kyoto',
+          country: 'Japan',
+          latitude: 35.01,
+          longitude: 135.76,
+        })),
+      ];
+      const all = [...ordinaryTrip, ...christmasTrip];
+      mocks.asset.getEventStoryCandidates.mockImplementation((_owner, from, to, options) => {
+        if (options?.includeLandmarks !== false) {
+          return Promise.resolve([] as never);
+        }
+        return Promise.resolve(
+          all.filter(
+            ({ localDateTime }) => localDateTime.getTime() >= from.getTime() && localDateTime.getTime() <= to.getTime(),
+          ) as never,
+        );
+      });
+
+      await sut.onMemoriesCreate();
+
+      const created = mocks.memory.create.mock.calls
+        .map(([memory]) => memory)
+        .filter((memory) => memory.type === MemoryType.EventStory)
+        .map((memory) => memory.data);
+      expect(created).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ storyCategory: 'holiday', holidayKind: 'christmas', title: 'Christmas 2024' }),
+          expect.objectContaining({ storyCategory: 'backfill', title: 'Kyoto, Japan' }),
+        ]),
+      );
+      expect(created).toHaveLength(2);
+    });
+
+    it('advances keyset pagination at microsecond precision when a full page falls within one millisecond', async () => {
+      const sameMs = new Date('2024-06-01T10:00:00.123Z');
+      // 5,000 rows in the same millisecond (sub-millisecond microsecond cursors .123001Z .. .123500Z),
+      // followed by a second page on June 2 that completes the 2-day trip.
+      const page1 = Array.from({ length: 5000 }, (_, index) => ({
+        id: `same-ms-${String(index).padStart(4, '0')}`,
+        localDateTime: sameMs,
+        localDateTimeCursor: `2024-06-01T10:00:00.${String(123_000 + Math.floor(index / 10)).padStart(6, '0')}Z`,
+        city: 'Rome',
+        state: 'Lazio',
+        country: 'Italy',
+        latitude: 41.9,
+        longitude: 12.5,
+      }));
+      const page2 = Array.from({ length: 8 }, (_, index) => ({
+        id: `day2-${index}`,
+        localDateTime: new Date(Date.UTC(2024, 5, 2, 1 + index)),
+        localDateTimeCursor: `2024-06-02T0${1 + index}:00:00.000000Z`,
+        city: 'Rome',
+        state: 'Lazio',
+        country: 'Italy',
+        latitude: 41.9,
+        longitude: 12.5,
+      }));
+      const all = [...page1, ...page2];
+
+      mocks.asset.getEventStoryCandidates.mockImplementation((_owner, from, to, options) => {
+        if (options?.includeLandmarks !== false) {
+          return Promise.resolve([] as never);
+        }
+        const filtered = all.filter((candidate) => {
+          const ts = candidate.localDateTime.getTime();
+          if (ts < from.getTime() || ts > to.getTime()) {
+            return false;
+          }
+          if (!options.after) {
+            return true;
+          }
+          return (
+            candidate.localDateTimeCursor > options.after.localDateTime ||
+            (candidate.localDateTimeCursor === options.after.localDateTime && candidate.id > options.after.id)
+          );
+        });
+        return Promise.resolve(filtered.slice(0, options.limit) as never);
+      });
+
+      await sut.onMemoriesCreate();
+
+      const pagedCalls = mocks.asset.getEventStoryCandidates.mock.calls.filter(
+        (call) => call[3]?.includeLandmarks === false && call[3]?.after,
+      );
+      expect(pagedCalls).toHaveLength(1);
+      expect(pagedCalls[0][3]?.after).toEqual({
+        localDateTime: page1.at(-1)!.localDateTimeCursor,
+        id: page1.at(-1)!.id,
+      });
+      const created = mocks.memory.create.mock.calls
+        .map(([memory]) => memory)
+        .filter((memory) => memory.type === MemoryType.EventStory);
+      expect(created).toHaveLength(1);
+      expect(created[0].data).toMatchObject({
+        startDate: '2024-06-01',
+        endDate: '2024-06-02',
+        dayCount: 2,
+        assetCount: 9,
+        storyCategory: 'backfill',
+      });
+    });
+
+    it('preserves full holiday prefix and continuous multi-page trips across >15,000 paged candidates', async () => {
+      const xmasStart = Date.UTC(2024, 11, 25, 0, 0, 0);
+      const christmas15001 = Array.from({ length: 15_001 }, (_, index) => {
+        const dt = new Date(xmasStart + index * 1000);
+        return {
+          id: `xmas-${String(index).padStart(5, '0')}`,
+          localDateTime: dt,
+          localDateTimeCursor: `${dt.toISOString().slice(0, -1)}000Z`,
+          city: 'Aspen',
+          state: 'Colorado',
+          country: 'United States',
+          latitude: 39.19,
+          longitude: -106.82,
+        };
+      });
+      const tripStart = Date.UTC(2024, 5, 1, 0, 0, 0);
+      const trip16000 = Array.from({ length: 16_000 }, (_, index) => {
+        const dt = new Date(tripStart + index * 20_000);
+        return {
+          id: `trip-${String(index).padStart(5, '0')}`,
+          localDateTime: dt,
+          localDateTimeCursor: `${dt.toISOString().slice(0, -1)}000Z`,
+          city: 'Kyoto',
+          state: 'Kyoto',
+          country: 'Japan',
+          latitude: 35.01,
+          longitude: 135.76,
+        };
+      });
+      const all = [...trip16000, ...christmas15001];
+
+      mocks.asset.getEventStoryCandidates.mockImplementation((_owner, from, to, options) => {
+        if (options?.includeLandmarks !== false) {
+          return Promise.resolve([] as never);
+        }
+        const filtered = all.filter((candidate) => {
+          const ts = candidate.localDateTime.getTime();
+          if (ts < from.getTime() || ts > to.getTime()) {
+            return false;
+          }
+          if (!options.after) {
+            return true;
+          }
+          return (
+            candidate.localDateTimeCursor > options.after.localDateTime ||
+            (candidate.localDateTimeCursor === options.after.localDateTime && candidate.id > options.after.id)
+          );
+        });
+        return Promise.resolve(filtered.slice(0, options.limit) as never);
+      });
+
+      await sut.onMemoriesCreate();
+
+      const created = mocks.memory.create.mock.calls
+        .map(([memory, assets]) => ({ memory, assets }))
+        .filter(({ memory }) => memory.type === MemoryType.EventStory);
+      const christmas = created.find(
+        ({ memory }) => (memory.data as { holidayKind?: string }).holidayKind === 'christmas',
+      );
+      const trip = created.find(
+        ({ memory }) => (memory.data as { storyCategory?: string }).storyCategory === 'backfill',
+      );
+
+      expect(christmas?.memory.memoryAt).toBe(christmas15001[0].localDateTime.toISOString());
+      expect(christmas?.memory.showAt).toBe(christmas15001[15_000].localDateTime.toISOString());
+      expect(christmas?.memory.data).toMatchObject({ assetCount: 751, startDate: '2024-12-25', endDate: '2024-12-25' });
+      expect(christmas?.assets.has(christmas15001[0].id)).toBe(true);
+
+      expect(trip?.memory.memoryAt).toBe(trip16000[0].localDateTime.toISOString());
+      expect(trip?.memory.showAt).toBe(trip16000[15_999].localDateTime.toISOString());
+      expect(trip?.memory.data).toMatchObject({
+        assetCount: 16_000,
+        startDate: '2024-06-01',
+        endDate: '2024-06-04',
+        dayCount: 4,
+      });
     });
   });
 });

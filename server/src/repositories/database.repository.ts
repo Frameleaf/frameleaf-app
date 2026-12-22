@@ -635,8 +635,8 @@ export class DatabaseRepository {
   }
 
   async withLock<R>(lock: DatabaseLock, callback: () => Promise<R>): Promise<R> {
+    const existing = this.sessionLockConnection.getStore();
     return this.processLocks.acquire(DatabaseLock[lock], () => {
-      const existing = this.sessionLockConnection.getStore();
       const run = async (connection: Kysely<DB>) => {
         try {
           await this.lockAdvisory(lock, connection);
@@ -784,8 +784,8 @@ export class DatabaseRepository {
   }
 
   async withAssetSidecarSessionLock<R>(assetId: string, callback: (kysely: Kysely<DB>) => Promise<R>): Promise<R> {
+    const existing = this.sessionLockConnection.getStore();
     return this.processLocks.acquire(`AssetSidecar:${assetId}`, () => {
-      const existing = this.sessionLockConnection.getStore();
       const run = async (connection: Kysely<DB>) => {
         try {
           await sql`SELECT pg_advisory_lock(-3, hashtext(${assetId})::int)`.execute(connection);

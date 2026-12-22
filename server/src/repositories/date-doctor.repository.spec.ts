@@ -1,4 +1,13 @@
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { DateDoctorRepository } from 'src/repositories/date-doctor.repository.js';
+import {
+  executeSetDateTimeOriginal,
+  executeSetDateTimeOriginals,
+  executeUnlockProperties,
+  executeUpdateAllExif,
+  executeUpdateDateTimeOriginal,
+  executeUpsertExif,
+} from 'src/repositories/internal/asset-exif.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
 
 describe('DateDoctorRepository locking and manual re-lock detection', () => {
@@ -91,14 +100,91 @@ describe('DateDoctorRepository locking and manual re-lock detection', () => {
     }
   });
 
-  it('compares asset_exif.updatedAt against undone_batch.undoneAt in lockedByHand so manual re-locks take effect immediately', async () => {
+  it('does not treat whole-row asset_exif.updatedAt changes as date re-locks in lockedByHand', async () => {
     const { db, queries } = scriptedKysely();
     try {
       const repository = new DateDoctorRepository(db);
       await repository.getScanRows(ownerId);
       const scanQuery = queries[0]?.sql ?? '';
-      const matches = scanQuery.match(/asset_exif\."updatedAt"\s*<=\s*undone_batch\."undoneAt"/g) ?? [];
-      expect(matches).toHaveLength(2);
+      expect(scanQuery).not.toContain('asset_exif."updatedAt"');
+      const undoneMatches = scanQuery.match(/undone_item\."previousLocks"/g) ?? [];
+      expect(undoneMatches).toHaveLength(2);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('settles undone date_fix_item.previousLocks only on date lock changes and unlocks, never on unrelated EXIF writes', async () => {
+    const { db, queries } = scriptedKysely(({ sql }) =>
+      sql.includes('returning')
+        ? { rows: [{ assetId: assetA, dateTimeOriginal: new Date('2026-01-01T00:00:00Z'), timeZone: 'UTC' }] }
+        : { rows: [] },
+    );
+    try {
+      // Unrelated description edit preserves pending-undo eligibility (does not touch date_fix_item).
+      await executeUpsertExif(db, {
+        exif: { assetId: assetA, description: 'sunset', lockedProperties: ['description'] },
+        lockedPropertiesBehavior: 'append',
+      });
+      await executeUnlockProperties(db, assetA, ['description']);
+      await executeUpdateAllExif(db, [assetA], { description: 'sunrise' });
+      expect(queries.some(({ sql }) => sql.includes('update date_fix_item'))).toBe(false);
+
+      // Unlocking dateTimeOriginal/timeZone (sidecar completion) settles those locks on undone items.
+      await executeUnlockProperties(db, assetA, ['dateTimeOriginal', 'timeZone']);
+      const unlockSettle = queries.findLast(({ sql }) => sql.includes('update date_fix_item'));
+      expect(unlockSettle).toBeDefined();
+      expect(unlockSettle!.parameters).toContainEqual(['dateTimeOriginal', 'timeZone']);
+      expect(unlockSettle!.parameters).toContainEqual([assetA]);
+
+      // Manual date re-lock via upsertExif settles only the locked date property.
+      const beforeUpsertDate = queries.length;
+      await executeUpsertExif(db, {
+        exif: {
+          assetId: assetA,
+          dateTimeOriginal: new Date('2026-01-01T00:00:00Z'),
+          lockedProperties: ['dateTimeOriginal'],
+        },
+        lockedPropertiesBehavior: 'append',
+      });
+      const upsertSettle = queries.slice(beforeUpsertDate).find(({ sql }) => sql.includes('update date_fix_item'));
+      expect(upsertSettle).toBeDefined();
+      expect(upsertSettle!.parameters).toContainEqual(['dateTimeOriginal']);
+
+      // Direct date setters and bulk date updates also settle undone date locks.
+      for (const run of [
+        () => executeUpdateDateTimeOriginal(db, [assetA], 60, 'UTC'),
+        () => executeSetDateTimeOriginal(db, assetA, new Date('2026-01-01T00:00:00Z')),
+        () =>
+          executeSetDateTimeOriginals(db, [{ assetId: assetA, dateTimeOriginal: new Date('2026-01-01T00:00:00Z') }]),
+        () => executeUpdateAllExif(db, [assetA], { dateTimeOriginal: new Date('2026-01-01T00:00:00Z') }),
+      ]) {
+        const before = queries.length;
+        await run();
+        expect(queries.slice(before).some(({ sql }) => sql.includes('update date_fix_item'))).toBe(true);
+      }
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('uses microsecond text cursor for AssetRepository.getEventStoryCandidates keyset pagination', async () => {
+    const { db, queries } = scriptedKysely();
+    try {
+      const assets = new AssetRepository(db);
+      await assets.getEventStoryCandidates(
+        ownerId,
+        new Date('2024-01-01T00:00:00Z'),
+        new Date('2025-01-01T00:00:00Z'),
+        {
+          includeLandmarks: false,
+          limit: 5000,
+          after: { localDateTime: '2024-06-01T10:00:00.123456Z', id: assetA },
+        },
+      );
+      expect(queries[0]?.sql).toContain('YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
+      expect(queries[0]?.sql).toContain('::timestamptz');
+      expect(queries[0]?.parameters).toContain('2024-06-01T10:00:00.123456Z');
     } finally {
       await db.destroy();
     }

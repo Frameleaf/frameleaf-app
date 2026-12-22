@@ -499,7 +499,9 @@ export const detectHolidayStories = (candidates: StoryCandidate[]): HolidayStory
       for (const day of window.days) {
         const bucket = byDay.get(day);
         if (bucket) {
-          matching.push(...bucket);
+          for (const candidate of bucket) {
+            matching.push(candidate);
+          }
         }
       }
       if (matching.length < MIN_HOLIDAY_ASSETS) {
@@ -533,6 +535,225 @@ export const detectHolidayStories = (candidates: StoryCandidate[]): HolidayStory
 
   return stories;
 };
+
+export type FinalizedEventStory<T extends StoryCandidate> = {
+  story: EventStoryGroup;
+  keptCandidates: T[];
+};
+
+export type FinalizedHolidayStory<T extends StoryCandidate> = {
+  story: HolidayStoryGroup;
+  keptCandidates: T[];
+};
+
+/**
+ * Bounded single-pass accumulator for one chronological story run (either a trip or a holiday
+ * window). Computes exact burst suppression, total asset count, distinct day count, dominant
+ * place, and `diversifyByDay(..., MAX_EVENT_ASSETS)` output while retaining at most
+ * `MAX_EVENT_ASSETS` candidates for each of the first `MAX_EVENT_ASSETS` local days.
+ */
+class BoundedStoryAccumulator<T extends StoryCandidate> {
+  private lastKeptAtMs: number | null = null;
+  private first: T | null = null;
+  private last: T | null = null;
+  private totalAssets = 0;
+  private readonly days = new Set<string>();
+  private readonly placeCounts = new Map<string, { place: StoryPlace; count: number }>();
+  private readonly keptByDay = new Map<string, T[]>();
+
+  add(candidate: T): void {
+    const ts = candidate.localDateTime.getTime();
+    if (this.lastKeptAtMs !== null && Math.abs(ts - this.lastKeptAtMs) < BURST_SECONDS * 1000) {
+      return;
+    }
+    this.lastKeptAtMs = ts;
+    if (!this.first) {
+      this.first = candidate;
+    }
+    this.last = candidate;
+    this.totalAssets += 1;
+
+    const day = localDay(candidate.localDateTime);
+    this.days.add(day);
+
+    const key = placeKey(candidate);
+    if (key) {
+      const entry = this.placeCounts.get(key);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        this.placeCounts.set(key, {
+          place: { city: candidate.city, state: candidate.state, country: candidate.country },
+          count: 1,
+        });
+      }
+    }
+
+    const bucket = this.keptByDay.get(day);
+    if (bucket) {
+      if (bucket.length < MAX_EVENT_ASSETS) {
+        bucket.push(candidate);
+      }
+    } else if (this.keptByDay.size < MAX_EVENT_ASSETS) {
+      this.keptByDay.set(day, [candidate]);
+    }
+  }
+
+  finalize(): FinalizedEventStory<T> | null {
+    if (!this.first || !this.last || this.totalAssets === 0) {
+      return null;
+    }
+
+    const retained: T[] = [];
+    for (const bucket of this.keptByDay.values()) {
+      for (const candidate of bucket) {
+        retained.push(candidate);
+      }
+    }
+    const keptCandidates = diversifyByDay(retained, MAX_EVENT_ASSETS);
+
+    let winner: { place: StoryPlace; count: number } | undefined;
+    for (const entry of this.placeCounts.values()) {
+      if (!winner || entry.count > winner.count) {
+        winner = entry;
+      }
+    }
+
+    return {
+      story: {
+        startDate: localDay(this.first.localDateTime),
+        endDate: localDay(this.last.localDateTime),
+        startAt: this.first.localDateTime,
+        endAt: this.last.localDateTime,
+        dayCount: this.days.size,
+        place: winner?.place ?? null,
+        assetIds: keptCandidates.map(({ id }) => id),
+        totalAssets: this.totalAssets,
+      },
+      keptCandidates,
+    };
+  }
+}
+
+/**
+ * Streaming trip detector for chronological paged scans (without landmarks). Never splits an open
+ * run on page or slice boundaries and keeps O(MAX_EVENT_ASSETS^2) candidate memory regardless of
+ * run length.
+ */
+export class BoundedEventStoryStream<T extends StoryCandidate> {
+  private lastRaw: T | null = null;
+  private current: BoundedStoryAccumulator<T> | null = null;
+
+  push(candidate: T): FinalizedEventStory<T> | null {
+    if (this.lastRaw && isEventSplit(this.lastRaw, candidate)) {
+      const finished = this.finishCurrent();
+      this.current = new BoundedStoryAccumulator<T>();
+      this.current.add(candidate);
+      this.lastRaw = candidate;
+      return finished;
+    }
+
+    if (!this.current) {
+      this.current = new BoundedStoryAccumulator<T>();
+    }
+    this.current.add(candidate);
+    this.lastRaw = candidate;
+    return null;
+  }
+
+  flush(): FinalizedEventStory<T> | null {
+    const finished = this.finishCurrent();
+    this.lastRaw = null;
+    return finished;
+  }
+
+  private finishCurrent(): FinalizedEventStory<T> | null {
+    const accumulator = this.current;
+    this.current = null;
+    if (!accumulator) {
+      return null;
+    }
+    const result = accumulator.finalize();
+    if (!result || result.story.dayCount < MIN_EVENT_DAYS || result.story.totalAssets < MIN_EVENT_ASSETS) {
+      return null;
+    }
+    return result;
+  }
+}
+
+/**
+ * Streaming holiday detector for chronological paged scans. Retains bounded per-day state for at
+ * most one open holiday window (<= 4 days) without discarding prefix candidates on large bursts.
+ */
+export class BoundedHolidayStoryStream<T extends StoryCandidate> {
+  private readonly windowsByYear = new Map<number, Map<string, HolidayWindow>>();
+  private openWindow: HolidayWindow | null = null;
+  private current: BoundedStoryAccumulator<T> | null = null;
+
+  push(candidate: T): FinalizedHolidayStory<T> | null {
+    const day = localDay(candidate.localDateTime);
+    const window = this.windowForDay(day);
+    let finished: FinalizedHolidayStory<T> | null = null;
+
+    if (this.openWindow && (!window || window.kind !== this.openWindow.kind || window.year !== this.openWindow.year)) {
+      finished = this.finishCurrent();
+    }
+
+    if (window) {
+      if (!this.openWindow) {
+        this.openWindow = window;
+        this.current = new BoundedStoryAccumulator<T>();
+      }
+      this.current!.add(candidate);
+    }
+
+    return finished;
+  }
+
+  flush(): FinalizedHolidayStory<T> | null {
+    return this.finishCurrent();
+  }
+
+  private windowForDay(day: string): HolidayWindow | null {
+    const year = Number(day.slice(0, 4));
+    const monthDay = day.slice(5);
+    // Jan 1–2 belong to the prior year's New Year's window (Dec 31 – Jan 2).
+    const lookupYear = monthDay === '01-01' || monthDay === '01-02' ? year - 1 : year;
+    let byDay = this.windowsByYear.get(lookupYear);
+    if (!byDay) {
+      byDay = new Map<string, HolidayWindow>();
+      for (const window of holidayWindowsForYear(lookupYear)) {
+        for (const windowDay of window.days) {
+          byDay.set(windowDay, window);
+        }
+      }
+      this.windowsByYear.set(lookupYear, byDay);
+    }
+    return byDay.get(day) ?? null;
+  }
+
+  private finishCurrent(): FinalizedHolidayStory<T> | null {
+    const window = this.openWindow;
+    const accumulator = this.current;
+    this.openWindow = null;
+    this.current = null;
+    if (!window || !accumulator) {
+      return null;
+    }
+    const result = accumulator.finalize();
+    if (!result || result.story.totalAssets < MIN_HOLIDAY_ASSETS) {
+      return null;
+    }
+    return {
+      story: {
+        ...result.story,
+        holidayKind: window.kind,
+        title: window.title,
+      },
+      keptCandidates: result.keptCandidates,
+    };
+  }
+}
 
 /* -------------------------------------------------------------------------------------------- */
 /* Pet stories (FL-58)                                                                          */
