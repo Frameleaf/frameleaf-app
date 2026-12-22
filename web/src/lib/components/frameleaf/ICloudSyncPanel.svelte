@@ -817,10 +817,10 @@
           </Row>
           <Row label={$t('frameleaf_icloud_quiet_hours')} help={$t('frameleaf_icloud_quiet_hours_help')}>
             <Switch
-              aria-label={$t('frameleaf_icloud_quiet_hours')}
+              label={$t('frameleaf_icloud_quiet_hours')}
               checked={draft.quietHoursEnabled}
-              onchange={(checked) => (draft.quietHoursEnabled = checked)}
-              disabled={busy}
+              held={busy}
+              onChange={(value) => (draft.quietHoursEnabled = value)}
             />
           </Row>
           {#if draft.quietHoursEnabled}
