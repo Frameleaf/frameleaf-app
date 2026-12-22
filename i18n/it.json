@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "Una breve anteprima nella libreria, senza aprire il video.",
   "frameleaf_prefs_look_language": "Lingua",
   "frameleaf_prefs_look_language_help": "Cambia la lingua su questo dispositivo, delle notifiche e delle email che riceve questo account. Ogni lingua è indicata con il proprio nome.",
+  "frameleaf_prefs_look_language_help_translate": "Aiuta a tradurre Frameleaf",
   "frameleaf_prefs_look_loop": "Ripeti i video",
   "frameleaf_prefs_look_loop_help": "Un video ricomincia quando arriva alla fine.",
   "frameleaf_prefs_look_media": "Foto e video",

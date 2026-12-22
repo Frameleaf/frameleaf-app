@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "Pratinjau singkat di pustaka, tanpa membuka video.",
   "frameleaf_prefs_look_language": "Bahasa",
   "frameleaf_prefs_look_language_help": "Mengubah bahasa di perangkat ini, serta bahasa notifikasi dan email yang diterima akun ini. Setiap bahasa tercantum dalam namanya sendiri.",
+  "frameleaf_prefs_look_language_help_translate": "Bantu terjemahkan Frameleaf",
   "frameleaf_prefs_look_loop": "Ulangi video",
   "frameleaf_prefs_look_loop_help": "Video dimulai kembali saat mencapai akhir.",
   "frameleaf_prefs_look_media": "Foto dan video",

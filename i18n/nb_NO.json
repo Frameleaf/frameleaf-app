@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "En kort forhåndsvisning i biblioteket, uten å åpne videoen.",
   "frameleaf_prefs_look_language": "Språk",
   "frameleaf_prefs_look_language_help": "Endrer språket på denne enheten, og for varslene og e-postene denne kontoen får. Hvert språk er oppført under sitt eget navn.",
+  "frameleaf_prefs_look_language_help_translate": "Hjelp med å oversette Frameleaf",
   "frameleaf_prefs_look_loop": "Gjenta videoer",
   "frameleaf_prefs_look_loop_help": "En video starter på nytt når den når slutten.",
   "frameleaf_prefs_look_media": "Bilder og videoer",

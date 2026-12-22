@@ -66,6 +66,10 @@ describe('AppSettings: Look & playback (FL-368)', () => {
       'Safety',
     ]);
     expect(screen.getByRole('combobox', { name: 'Language' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Help translate Frameleaf/i })).toHaveAttribute(
+      'href',
+      'https://frameleaf.app/help/translate?lang=en',
+    );
     expect(screen.getByRole('group', { name: 'Light or dark' })).toBeInTheDocument();
   });
 

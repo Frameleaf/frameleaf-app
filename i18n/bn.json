@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "ভিডিওটি না খুলেই লাইব্রেরিতে একটি সংক্ষিপ্ত প্রিভিউ দেখাবে।",
   "frameleaf_prefs_look_language": "ভাষা",
   "frameleaf_prefs_look_language_help": "এই ডিভাইসের ভাষা এবং এই অ্যাকাউন্টে আসা বিজ্ঞপ্তি ও ইমেইলের ভাষা পরিবর্তন করে। প্রতিটি ভাষা তার নিজস্ব নামে তালিকাভুক্ত রয়েছে।",
+  "frameleaf_prefs_look_language_help_translate": "Frameleaf অনুবাদ করতে সাহায্য করুন",
   "frameleaf_prefs_look_loop": "ভিডিও পুনরায় চালান",
   "frameleaf_prefs_look_loop_help": "ভিডিও শেষ হলে সেটি আবার শুরু থেকে চলবে।",
   "frameleaf_prefs_look_media": "ছবি ও ভিডিও",

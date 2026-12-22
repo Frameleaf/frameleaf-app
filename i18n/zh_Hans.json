@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "无需打开视频，即可在媒体库中查看简短预览。",
   "frameleaf_prefs_look_language": "语言",
   "frameleaf_prefs_look_language_help": "更改此设备以及此账号收到的通知和邮件的语言。每种语言均以其自身名称列出。",
+  "frameleaf_prefs_look_language_help_translate": "帮助翻译 Frameleaf",
   "frameleaf_prefs_look_loop": "循环播放视频",
   "frameleaf_prefs_look_loop_help": "视频播完后自动从头开始播放。",
   "frameleaf_prefs_look_media": "照片与视频",

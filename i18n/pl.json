@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "Krótki podgląd w bibliotece, bez otwierania filmu.",
   "frameleaf_prefs_look_language": "Język",
   "frameleaf_prefs_look_language_help": "Zmienia język na tym urządzeniu oraz język powiadomień i e-maili tego konta. Każdy język jest wyświetlany pod własną nazwą.",
+  "frameleaf_prefs_look_language_help_translate": "Pomóż tłumaczyć Frameleaf",
   "frameleaf_prefs_look_loop": "Powtarzaj filmy",
   "frameleaf_prefs_look_loop_help": "Film zaczyna się od nowa, gdy dojdzie do końca.",
   "frameleaf_prefs_look_media": "Zdjęcia i filmy",

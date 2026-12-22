@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "Videoyu açmadan kitaplıkta kısa bir önizleme gösterir.",
   "frameleaf_prefs_look_language": "Dil",
   "frameleaf_prefs_look_language_help": "Bu cihazdaki dili ve bu hesabın aldığı bildirimler ile e-postaların dilini değiştirir. Her dil kendi adıyla listelenir.",
+  "frameleaf_prefs_look_language_help_translate": "Frameleaf çevirisine yardımcı ol",
   "frameleaf_prefs_look_loop": "Videoları tekrarla",
   "frameleaf_prefs_look_loop_help": "Bir video sona ulaştığında baştan başlar.",
   "frameleaf_prefs_look_media": "Fotoğraflar ve videolar",
