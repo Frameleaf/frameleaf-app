@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -8,6 +8,8 @@ import { type PriceListRow, PrintRepository } from 'src/repositories/print.repos
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
 import { PrintStoreService } from 'src/services/print-store.service.js';
 import { PrintService } from 'src/services/print.service.js';
+import { FrameleafEnvironment } from 'src/utils/environment-values.js';
+import { envData, mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { AutoMocked, ServiceMocks, automock, newTestService } from 'test/utils.js';
 
 const STUDIO = '6c1d0e2f-0000-4000-8000-000000000001';
@@ -66,7 +68,14 @@ describe(PrintStoreService.name, () => {
     ({ sut, mocks } = newTestService(PrintStoreService));
     prints = automock(PrintRepository, { args: [{} as never] });
     workspace = automock(PhotographyWorkspaceRepository, { args: [{} as never] });
-    ({ sut: printService } = newTestService(PrintService));
+    let printServiceMocks: ServiceMocks;
+    ({ sut: printService, mocks: printServiceMocks } = newTestService(PrintService));
+    const testingEnv = mockEnvData({
+      environment: FrameleafEnvironment.Testing,
+      frameleafCloud: { ...envData.frameleafCloud, url: 'https://account.frameleaf.app' },
+    });
+    mocks.config.getEnv.mockReturnValue(testingEnv);
+    printServiceMocks.config.getEnv.mockReturnValue(testingEnv);
     Object.assign(printService, { printRepository: prints });
     Object.assign(sut, {
       printRepository: prints,
@@ -124,7 +133,11 @@ describe(PrintStoreService.name, () => {
     prints.setPayment.mockImplementation((_id, payment, paymentId) =>
       Promise.resolve({ ...stored, payment, paymentId: paymentId ?? null } as never),
     );
-    mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
+    mocks.systemMetadata.get.mockResolvedValue({
+      status: 'linked',
+      instanceId: 'inst-1',
+      cloudUrl: 'https://account.frameleaf.app',
+    } as never);
   });
 
   describe('gallery products', () => {
@@ -230,12 +243,28 @@ describe(PrintStoreService.name, () => {
       await expect(sut.createOrder(SHOOT, TOKEN, dto)).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('refuses when the gallery sells no prints, or the server is not linked', async () => {
+    it('refuses when the gallery sells no prints, or the server is not linked or revoked', async () => {
       prints.getStoreSettings.mockResolvedValue({ enabled: false, shoots: {} });
       await expect(sut.createOrder(SHOOT, TOKEN, dto)).rejects.toBeInstanceOf(ForbiddenException);
       prints.getStoreSettings.mockResolvedValue({ enabled: true, shoots: {} });
       mocks.systemMetadata.get.mockResolvedValue(null);
       await expect(sut.createOrder(SHOOT, TOKEN, dto)).rejects.toBeInstanceOf(ConflictException);
+      mocks.systemMetadata.get.mockResolvedValue({
+        status: 'revoked',
+        instanceId: 'inst-1',
+        cloudUrl: 'https://account.frameleaf.app',
+      } as never);
+      await expect(sut.createOrder(SHOOT, TOKEN, dto)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects sandbox Clients Print Store orders in Production', async () => {
+      mocks.config.getEnv.mockReturnValue(
+        mockEnvData({
+          environment: FrameleafEnvironment.Production,
+          frameleafCloud: { ...envData.frameleafCloud, url: 'https://account.frameleaf.app' },
+        }),
+      );
+      await expect(sut.createOrder(SHOOT, TOKEN, dto)).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 

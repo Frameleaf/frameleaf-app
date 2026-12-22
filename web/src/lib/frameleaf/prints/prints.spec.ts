@@ -1,17 +1,27 @@
-import { payErrorCode, printErrorCode, printsApi, toPrintError, type PrintQuote } from '$lib/frameleaf/prints/api';
+import {
+  payErrorCode,
+  printErrorCode,
+  printsApi,
+  toPrintError,
+  type PrintOrder,
+  type PrintQuote,
+} from '$lib/frameleaf/prints/api';
 import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
 import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
 import {
   addressComplete,
   blankAddress,
   cropFrame,
+  isSafeCheckoutUrl,
   nudgeCrop,
+  resolveSpeedName,
   sandboxPaymentToken,
   SANDBOX_DECLINED_CARD,
   SANDBOX_UNREACHABLE_CARD,
   stepPages,
 } from '$lib/frameleaf/prints/prints';
 import { QuoteRequest } from '$lib/frameleaf/prints/quote.svelte';
+import { receiptHtml } from '$lib/frameleaf/prints/receipt';
 import { printsSearch, readPrintsRoute } from '$lib/frameleaf/prints/route';
 
 vi.mock('@frameleaf/sdk', async (original) => ({
@@ -172,5 +182,111 @@ describe('quotes (FL-1066)', () => {
 
     request.ask({ items: [item('b')] });
     expect(request.value).toBeUndefined();
+  });
+});
+
+describe('checkout URL safety, speed labels, and pickup receipts', () => {
+  it('allows only credential-free https URLs for external checkout redirects', () => {
+    const insecureUrl = new URL('https://account.frameleaf.app/store');
+    insecureUrl.protocol = 'http:';
+    expect(isSafeCheckoutUrl('https://account.frameleaf.app/store?printCheckout=123')).toBe(true);
+    expect(isSafeCheckoutUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeCheckoutUrl(insecureUrl.toString())).toBe(false);
+    expect(isSafeCheckoutUrl('https://user:pass@account.frameleaf.app/store')).toBe(false);
+    expect(isSafeCheckoutUrl('not-a-url')).toBe(false);
+  });
+
+  it('resolves pickup_1hr to a friendly label even when the active country catalogue omits it', () => {
+    const speeds = [
+      { id: 'standard', name: 'Standard' },
+      { id: 'express', name: 'Express' },
+    ];
+    expect(resolveSpeedName('pickup_1hr', speeds, '1-hour pickup')).toBe('1-hour pickup');
+    expect(resolveSpeedName('express', speeds, '1-hour pickup')).toBe('Express');
+    expect(resolveSpeedName(undefined, speeds, '1-hour pickup')).toBe('');
+  });
+
+  it('renders Walgreens pay-in-store receipts with pickup store, pickup code, Free, and due-at-pickup wording', () => {
+    const pickupOrder = {
+      id: 'order-1',
+      number: 'ABCD1234',
+      status: 'ordered',
+      fulfilment: 'submitted',
+      failure: null,
+      createdAt: '2026-12-21T15:00:00.000Z',
+      currency: 'USD',
+      speedId: 'pickup_1hr',
+      providerId: 'walgreens',
+      fulfillmentMode: 'pickup',
+      checkoutMode: 'pay_in_store',
+      pickupCode: 'WG998877',
+      pickupStore: {
+        storeNumber: '1012',
+        providerId: 'walgreens',
+        name: 'Walgreens #1012',
+        address: '151 N State St',
+        city: 'Chicago',
+        state: 'IL',
+        postcode: '60601',
+        phone: '(312) 555-0142',
+        distanceMiles: 0.6,
+        hours: '7:00 AM – 10:00 PM',
+        readyEstimate: 'Ready in about 1 hour',
+      },
+      items: [
+        {
+          assetId: 'a1',
+          projectId: null,
+          productId: 'prints',
+          sizeId: '10x15',
+          optionId: 'lustre',
+          crop: null,
+          quantity: 2,
+          title: 'Print, 10 × 15 cm',
+          detail: 'Finish: Lustre',
+          unitPrice: 35,
+        },
+      ],
+      totals: { subtotal: 70, shipping: 0, tax: 5, total: 75 },
+      address: {
+        name: 'Me',
+        line1: '151 N State St',
+        line2: '',
+        city: 'Chicago',
+        region: 'IL',
+        postcode: '60601',
+        country: 'United States',
+        phone: '3125550199',
+      },
+      timeline: [],
+      tracking: null,
+      problem: null,
+      reprint: null,
+      arrivesFrom: null,
+      arrivesTo: null,
+    } as unknown as PrintOrder;
+
+    const html = receiptHtml(pickupOrder, {
+      title: 'Frameleaf receipt, order ABCD1234',
+      placed: 'Placed Dec 21, 2026',
+      deliverTo: 'Pickup store',
+      subtotal: 'Subtotal',
+      delivery: 'Delivery (1-hour pickup)',
+      deliveryValue: 'Free',
+      tax: 'Tax',
+      paid: 'Estimated due at pickup',
+      pickupCodeLabel: 'Pickup code',
+      money: (cents) => `$${(cents / 100).toFixed(2)}`,
+    });
+
+    expect(html).toContain('Pickup store');
+    expect(html).toContain('Walgreens #1012');
+    expect(html).toContain('151 N State St');
+    expect(html).toContain('Pickup code');
+    expect(html).toContain('WG998877');
+    expect(html).toContain('Free');
+    expect(html).toContain('Estimated due at pickup');
+    expect(html).not.toContain('<td>Paid</td>');
+    expect(html).not.toContain('Deliver to');
   });
 });

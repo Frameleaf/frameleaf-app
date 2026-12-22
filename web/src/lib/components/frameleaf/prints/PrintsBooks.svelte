@@ -65,15 +65,23 @@
   }
   const say = (text: string) => toastManager.primary(text);
 
+  let catalogueRequestId = 0;
   async function loadCatalogue(nextCountry = countryCode) {
+    const requestId = ++catalogueRequestId;
     catalogueFailed = false;
     try {
       const loaded = await printsApi.catalogue(nextCountry);
+      if (requestId !== catalogueRequestId) {
+        return;
+      }
       catalogue = loaded;
       if (loaded.countryCode) {
         countryCode = loaded.countryCode;
       }
     } catch {
+      if (requestId !== catalogueRequestId) {
+        return;
+      }
       catalogueFailed = true;
     }
   }
@@ -85,6 +93,7 @@
   onMount(() => {
     void loadCatalogue(countryCode);
     return () => {
+      catalogueRequestId += 1;
       starting = null;
     };
   });

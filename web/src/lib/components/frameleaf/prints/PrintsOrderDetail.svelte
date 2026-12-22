@@ -9,7 +9,7 @@
   import { printsApi, type PrintCatalogue, type PrintOrder } from '$lib/frameleaf/prints/api';
   import { printBasket } from '$lib/frameleaf/prints/basket.svelte';
   import { loadPhotosById } from '$lib/frameleaf/prints/pool';
-  import { addressLines, formatDay, formatWindow } from '$lib/frameleaf/prints/prints';
+  import { addressLines, formatDay, formatWindow, resolveSpeedName } from '$lib/frameleaf/prints/prints';
   import { receiptHtml } from '$lib/frameleaf/prints/receipt';
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
   import { formatMoney } from '$lib/frameleaf/number-format';
@@ -40,7 +40,7 @@
 
   const money = (cents: number) => formatMoney(cents, order?.currency ?? catalogue.currency, $locale);
   const speedName = $derived(
-    catalogue.shippingSpeeds.find((speed) => speed.id === order?.speedId)?.name ?? order?.speedId ?? '',
+    resolveSpeedName(order?.speedId, catalogue.shippingSpeeds, $t('frameleaf_prints_provider_walgreens_badge')),
   );
   const reasons = $derived([
     ['damaged', $t('frameleaf_prints_problem_damaged')],
@@ -106,14 +106,19 @@
     if (!order) {
       return;
     }
+    const isPickup = order.fulfillmentMode === 'pickup' || Boolean(order.pickupStore);
+    const payInStore = order.checkoutMode === 'pay_in_store';
     const html = receiptHtml(order, {
       title: $t('frameleaf_prints_receipt_title', { values: { number: order.number } }),
       placed: $t('frameleaf_prints_placed', { values: { date: formatDay(order.createdAt, $locale) } }),
-      deliverTo: $t('frameleaf_prints_deliver_to'),
+      deliverTo: isPickup ? $t('frameleaf_prints_pickup_store_label') : $t('frameleaf_prints_deliver_to'),
       subtotal: $t('frameleaf_prints_subtotal'),
       delivery: $t('frameleaf_prints_delivery_named', { values: { speed: speedName } }),
+      deliveryValue:
+        order.totals.shipping === 0 && isPickup ? $t('frameleaf_prints_free_pickup') : money(order.totals.shipping),
       tax: $t('frameleaf_prints_tax'),
-      paid: $t('frameleaf_prints_paid'),
+      paid: payInStore ? $t('frameleaf_prints_due_at_pickup') : $t('frameleaf_prints_paid'),
+      pickupCodeLabel: $t('frameleaf_prints_pickup_code_label'),
       money,
     });
     const link = document.createElement('a');

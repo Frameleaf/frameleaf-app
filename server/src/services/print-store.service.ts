@@ -19,7 +19,6 @@ import {
   PrintStoreShootUpdateDto,
   PrintStoreUpdateDto,
 } from 'src/dtos/print-store.dto.js';
-import { SystemMetadataKey } from 'src/enum.js';
 import { PhotographyWorkspaceRepository } from 'src/repositories/photography-workspace.repository.js';
 import {
   type PriceListRow,
@@ -31,6 +30,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
 import { PrintService, orderNumber } from 'src/services/print.service.js';
 import { asDateTimeString } from 'src/utils/date.js';
+import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   PRINT_COUNTRIES,
   PRINT_CURRENCY,
@@ -40,6 +40,7 @@ import {
   type PriceRounding,
   SHIPPING_SPEEDS,
 } from 'src/utils/print-catalogue.js';
+import { arePrintStoreAvailable } from 'src/utils/print-lab.js';
 import {
   DEFAULT_CROP,
   type PriceListRules,
@@ -83,15 +84,23 @@ export class PrintStoreService extends BaseService {
     return auth.user.id;
   }
 
+  private async cloudLinked() {
+    const { linked } = await readCloudLink({
+      configRepository: this.configRepository,
+      systemMetadataRepository: this.systemMetadataRepository,
+    });
+    return linked;
+  }
+
   /* ---------- Studio ---------- */
 
   async get(auth: AuthDto): Promise<PrintStoreResponseDto> {
     const ownerId = this.studio(auth);
-    const [settings, lists, workspace, link] = await Promise.all([
+    const [settings, lists, workspace, linked] = await Promise.all([
       this.printRepository.getStoreSettings(ownerId),
       this.printRepository.getPriceLists(ownerId),
       this.workspace.get(ownerId),
-      this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudLink),
+      this.cloudLinked(),
     ]);
     const shoots = (workspace?.value.shoots ?? []).map((shoot) => ({
       shootId: shoot.id,
@@ -104,7 +113,7 @@ export class PrintStoreService extends BaseService {
       sample: true,
       currency: PRINT_CURRENCY,
       feeRate: PRINT_FRAMELEAF_FEE,
-      cloudLinked: !!link,
+      cloudLinked: linked,
       priceLists: lists.map((list) =>
         this.mapList(
           list,
@@ -311,6 +320,9 @@ export class PrintStoreService extends BaseService {
     token: string | undefined,
     dto: GalleryPrintOrderCreateDto,
   ): Promise<GalleryPrintOrderResponseDto> {
+    if (!arePrintStoreAvailable(this.configRepository.getEnv().environment)) {
+      throw new NotFoundException('Clients print store is not available on this server');
+    }
     const { gallery, list } = await this.galleryStore(id, token);
     // Before anything else can refuse it: a retry of a payment that went through answers with its order.
     const paid = await this.prints.findPaidRepeat(gallery.ownerId, dto.idempotencyKey, {
@@ -319,7 +331,7 @@ export class PrintStoreService extends BaseService {
     });
     if (paid) return this.mapGalleryOrder(paid);
     if (!list) throw new ForbiddenException('This gallery does not sell prints');
-    if (!(await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudLink))) {
+    if (!(await this.cloudLinked())) {
       throw new ConflictException({
         message: 'Prints can’t be ordered from this gallery right now.',
         code: 'cloud_unlinked',

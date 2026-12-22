@@ -1,6 +1,8 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import z from 'zod';
 import type { PrintPickupStore } from 'src/utils/print-lab.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -9,10 +11,23 @@ import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repos
 import { InstanceIdentityRepository } from 'src/repositories/instance-identity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { cloudAddressProblem } from 'src/utils/frameleaf-cloud.js';
 
 const BASE = '/v1/instance/prints';
+/** 10-minute transfer ceiling matching Frameleaf Cloud ML uploads for large photo-book PDFs. */
+export const PRINT_UPLOAD_TIMEOUT_MS = 10 * 60_000;
+
+export class PrintUploadHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message = `Print file upload failed with HTTP ${status}`,
+  ) {
+    super(message);
+    this.name = 'PrintUploadHttpError';
+  }
+}
 
 const pickupStoreSchema = z.object({
   storeNumber: z.string(),
@@ -62,6 +77,11 @@ const orderCreateResponseSchema = z.object({
   paymentStatus: z.string(),
   currency: z.string(),
   totals: totalsSchema,
+  uploadSlots: z.array(uploadSlotSchema),
+  pickupCode: z.string().nullable().optional(),
+});
+
+const uploadSlotsResponseSchema = z.object({
   uploadSlots: z.array(uploadSlotSchema),
 });
 
@@ -176,15 +196,16 @@ export class PrintCloudService {
     if (!link) throw new ServiceUnavailableException('Link this server to Frameleaf Cloud first');
     await loadInstanceIdentity(this.deps());
     const document = await this.frameleafCloudRepository.discovery(link.cloudUrl);
+    const api = document.api.replace(/\/+$/, '');
     const token = await this.frameleafCloudRepository.accessToken(
       document,
       link.instanceId,
-      document.api,
+      api,
       this.instanceIdentityRepository.currentSigner(),
     );
     return this.frameleafCloudRepository.requestJson(schema, {
       ...options,
-      url: `${document.api.replace(/\/+$/, '')}${BASE}${path}`,
+      url: `${api}${BASE}${path}`,
       dpop: token,
       headers: ownerId
         ? { 'X-Frameleaf-User-Fingerprint': PrintCloudService.fingerprint(link.instanceId, ownerId) }
@@ -210,8 +231,13 @@ export class PrintCloudService {
       try {
         return await this.request(storeSearchSchema, `/stores?${params.toString()}`, null);
       } catch (error) {
-        this.logger.warn(`Cloud Walgreens store lookup failed, using local fallback: ${error}`);
+        this.logger.warn(`Cloud Walgreens store lookup failed: ${error}`);
+        throw new ServiceUnavailableException('Could not reach Frameleaf Cloud to search nearby Walgreens stores.');
       }
+    }
+
+    if (this.configRepository.getEnv().environment === FrameleafEnvironment.Production) {
+      throw new ServiceUnavailableException('Link this server to Frameleaf Cloud to search nearby Walgreens stores.');
     }
 
     return {
@@ -222,7 +248,26 @@ export class PrintCloudService {
   }
 
   async createOrder(ownerId: string, body: Record<string, unknown>): Promise<CloudPrintOrderCreated> {
-    return this.request(orderCreateResponseSchema, '/orders', ownerId, { method: 'POST', body });
+    const link = await this.link();
+    if (!link) throw new ServiceUnavailableException('Link this server to Frameleaf Cloud first');
+    const created = await this.request(orderCreateResponseSchema, '/orders', ownerId, { method: 'POST', body });
+    if (created.checkoutUrl) {
+      const problem = cloudAddressProblem(link.cloudUrl, 'print checkout address', created.checkoutUrl);
+      if (problem) {
+        throw new ServiceUnavailableException(`Refused print checkout address: ${problem}`);
+      }
+    }
+    return created;
+  }
+
+  async refreshUploadSlots(ownerId: string, cloudOrderId: string): Promise<CloudPrintUploadSlot[]> {
+    const { uploadSlots } = await this.request(
+      uploadSlotsResponseSchema,
+      `/orders/${encodeURIComponent(cloudOrderId)}/upload-slots`,
+      ownerId,
+      { method: 'POST' },
+    );
+    return uploadSlots;
   }
 
   async uploadFile(slot: CloudPrintUploadSlot, filePath: string): Promise<void> {
@@ -232,19 +277,27 @@ export class PrintCloudService {
     if (problem) {
       throw new ServiceUnavailableException(`Refused print upload address: ${problem}`);
     }
-    const bytes = await readFile(filePath);
-    const res = await fetch(slot.uploadUrl, {
-      method: slot.method,
-      redirect: 'error',
-      signal: AbortSignal.timeout(60_000),
-      headers: {
-        ...slot.headers,
-        'content-length': String(bytes.byteLength),
-      },
-      body: bytes,
-    });
-    if (!res.ok) {
-      throw new Error(`Print file upload failed with HTTP ${res.status}`);
+    const { size } = await stat(filePath);
+    const stream = createReadStream(filePath);
+    let res: Response | undefined;
+    try {
+      res = await fetch(slot.uploadUrl, {
+        method: slot.method,
+        redirect: 'error',
+        signal: AbortSignal.timeout(PRINT_UPLOAD_TIMEOUT_MS),
+        headers: {
+          ...slot.headers,
+          'content-length': String(size),
+        },
+        body: Readable.toWeb(stream) as unknown as BodyInit,
+        duplex: 'half',
+      } as RequestInit);
+      if (!res.ok) {
+        throw new PrintUploadHttpError(res.status);
+      }
+    } finally {
+      stream.destroy();
+      await res?.body?.cancel().catch(() => {});
     }
   }
 

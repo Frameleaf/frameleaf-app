@@ -1,10 +1,20 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { JobName, JobStatus } from 'src/enum.js';
+import { JobName, JobStatus, MlAdmissionRefusal } from 'src/enum.js';
 import { type PrintAssetFacts, type PrintOrderRow, PrintRepository } from 'src/repositories/print.repository.js';
+import { PrintUploadHttpError } from 'src/services/print-cloud.service.js';
 import { PrintService, mapPrintOrder } from 'src/services/print.service.js';
+import { FrameleafEnvironment } from 'src/utils/environment-values.js';
+import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
+import { envData, mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { AutoMocked, ServiceMocks, automock, newTestService } from 'test/utils.js';
 
 const ME = '5b1c0d2e-0000-4000-8000-000000000001';
@@ -95,7 +105,17 @@ describe(PrintService.name, () => {
     prints.setPayment.mockImplementation((_id, payment, paymentId) =>
       Promise.resolve({ ...stored, payment, paymentId: paymentId ?? null }),
     );
-    mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
+    mocks.config.getEnv.mockReturnValue(
+      mockEnvData({
+        environment: FrameleafEnvironment.Testing,
+        frameleafCloud: { ...envData.frameleafCloud, url: 'https://account.frameleaf.app' },
+      }),
+    );
+    mocks.systemMetadata.get.mockResolvedValue({
+      status: 'linked',
+      instanceId: 'inst-1',
+      cloudUrl: 'https://account.frameleaf.app',
+    } as never);
   });
 
   it('lists holidays by region for the calendar editor', async () => {
@@ -153,6 +173,7 @@ describe(PrintService.name, () => {
       items: [line],
       speedId: 'standard' as const,
       address,
+      consentAccepted: true,
       paymentToken: 'sandbox-paid',
       expectedTotal: 1005,
       idempotencyKey: KEY,
@@ -683,6 +704,543 @@ describe(PrintService.name, () => {
       );
       expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'paid', '11111111-1111-4111-8111-111111111111');
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+    });
+
+    it('rejects omitted consentAccepted as well as explicit false', async () => {
+      await expect(
+        sut.createOrder(auth, {
+          items: [line],
+          speedId: 'standard',
+          address,
+          paymentToken: 'sandbox-paid',
+          expectedTotal: 1005,
+          idempotencyKey: KEY,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('blocks sandbox paymentToken and sandbox fallback in Production', async () => {
+      mocks.config.getEnv.mockReturnValue(
+        mockEnvData({
+          environment: FrameleafEnvironment.Production,
+          frameleafCloud: { ...envData.frameleafCloud, url: 'https://account.frameleaf.app' },
+        }),
+      );
+
+      // Client-supplied sandbox paymentToken is rejected outright in Production.
+      await expect(
+        sut.createOrder(auth, {
+          items: [line],
+          speedId: 'standard',
+          address,
+          consentAccepted: true,
+          paymentToken: 'sandbox-paid',
+          expectedTotal: 1005,
+          idempotencyKey: KEY,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      // Without an active Cloud link, Production fails closed with cloud_unlinked instead of falling back to sandbox.
+      const unlinkedCloud = { link: vi.fn().mockResolvedValue(null) };
+      Object.assign(sut, { printCloud: unlinkedCloud });
+      await expect(
+        sut.createOrder(auth, {
+          items: [line],
+          speedId: 'standard',
+          address,
+          consentAccepted: true,
+          paymentToken: null,
+          expectedTotal: 1005,
+          idempotencyKey: KEY,
+        }),
+      ).rejects.toMatchObject({ status: 409, response: { code: 'cloud_unlinked' } });
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('treats unlinked, revoked, and pending Frameleaf Cloud metadata as unlinked', async () => {
+      for (const status of ['unlinked', 'revoked', 'pending']) {
+        mocks.systemMetadata.get.mockResolvedValue({
+          status,
+          instanceId: 'inst-1',
+          cloudUrl: 'https://account.frameleaf.app',
+        } as never);
+        const catalogue = await sut.getCatalogue(auth);
+        expect(catalogue.cloudLinked).toBe(false);
+        expect(catalogue.sample).toBe(true);
+      }
+    });
+
+    it('validates returnUrl scheme and origin before forwarding to Cloud', async () => {
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        createOrder: vi.fn(),
+      };
+      Object.assign(sut, { printCloud });
+
+      await expect(
+        sut.createOrder(
+          auth,
+          {
+            items: [line],
+            speedId: 'standard',
+            address,
+            consentAccepted: true,
+            returnUrl: 'javascript:alert(1)',
+            paymentToken: null,
+            expectedTotal: 1005,
+            idempotencyKey: KEY,
+          },
+          'photos.example.com',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      await expect(
+        sut.createOrder(
+          auth,
+          {
+            items: [line],
+            speedId: 'standard',
+            address,
+            consentAccepted: true,
+            returnUrl: 'https://evil.example/phish',
+            paymentToken: null,
+            expectedTotal: 1005,
+            idempotencyKey: KEY,
+          },
+          'photos.example.com',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(printCloud.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('preserves pending Cloud Store orders on idempotent retry instead of marking them failed', async () => {
+      const cloudOrderId = '11111111-1111-4111-8111-111111111111';
+      const pendingCloudOrder = orderRow({
+        payment: 'pending',
+        paymentId: null,
+        cloudOrderId,
+        events: { _checkoutUrl: 'https://account.frameleaf.app/store?printCheckout=abc' },
+      });
+      prints.getOrderByKey.mockResolvedValue(pendingCloudOrder);
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        getOrder: vi.fn().mockResolvedValue({
+          cloudOrderId,
+          serverOrderId: ORDER,
+          checkoutId: 'c1',
+          providerId: 'delivery',
+          fulfillmentMode: 'delivery',
+          checkoutMode: 'cloud_store',
+          status: 'awaiting_payment',
+          paymentStatus: 'pending',
+          filesReady: false,
+          labOrderId: null,
+          pickupCode: null,
+          pickupStore: null,
+          currency: 'CAD',
+          totals: { subtotal: 258, shipping: 699, tax: 48, total: 1005 },
+          events: {},
+          tracking: null,
+          problem: null,
+          reprint: null,
+          failureReason: null,
+          submittedAt: null,
+          arrivesFrom: null,
+          arrivesTo: null,
+        }),
+        createOrder: vi.fn(),
+      };
+      Object.assign(sut, { printCloud });
+
+      const repeated = await sut.createOrder(auth, {
+        items: [line],
+        speedId: 'standard',
+        address,
+        consentAccepted: true,
+        paymentToken: null,
+        expectedTotal: 1005,
+        idempotencyKey: KEY,
+      });
+
+      expect(repeated.id).toBe(ORDER);
+      expect(repeated.checkoutUrl).toBe('https://account.frameleaf.app/store?printCheckout=abc');
+      expect(prints.setPayment).not.toHaveBeenCalled();
+      expect(printCloud.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('maps FrameleafCloudError in createOrder to 503 unreachable and marks local pending row failed', async () => {
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        createOrder: vi
+          .fn()
+          .mockRejectedValue(new FrameleafCloudError(MlAdmissionRefusal.CloudUnavailable, 503, 'upstream down')),
+      };
+      Object.assign(sut, { printCloud });
+
+      await expect(
+        sut.createOrder(auth, {
+          items: [line],
+          speedId: 'standard',
+          address,
+          consentAccepted: true,
+          paymentToken: null,
+          expectedTotal: 1005,
+          idempotencyKey: KEY,
+        }),
+      ).rejects.toMatchObject({ status: 503, response: { code: 'unreachable' } });
+
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'failed');
+    });
+
+    it('does not fabricate a local WG pickup code for live Cloud Walgreens pickup orders', async () => {
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        createOrder: vi.fn().mockResolvedValue({
+          cloudOrderId: '33333333-3333-4333-8333-333333333333',
+          checkoutId: '44444444-4444-4444-8444-444444444444',
+          checkoutUrl: null,
+          checkoutExpiresAt: '2026-12-22T00:00:00.000Z',
+          providerId: 'walgreens',
+          fulfillmentMode: 'pickup',
+          checkoutMode: 'pay_in_store',
+          status: 'ordered',
+          paymentStatus: 'paid',
+          currency: 'USD',
+          totals: { subtotal: 186, shipping: 0, tax: 13, total: 199 },
+          uploadSlots: [],
+        }),
+      };
+      Object.assign(sut, { printCloud });
+      const pickupQuote = await sut.quote(auth, {
+        items: [line],
+        country: 'US',
+        providerId: 'walgreens',
+        fulfillmentMode: 'pickup',
+      });
+      const store = {
+        storeNumber: '1012',
+        providerId: 'walgreens' as const,
+        name: 'Walgreens #1012',
+        address: '151 N State St',
+        city: 'Chicago',
+        state: 'IL',
+        postcode: '60601',
+        phone: '(312) 555-0142',
+        distanceMiles: 0.6,
+        hours: '7:00 AM – 10:00 PM',
+        readyEstimate: 'Ready in about 1 hour',
+      };
+      const order = await sut.createOrder(auth, {
+        items: [line],
+        speedId: 'pickup_1hr',
+        providerId: 'walgreens',
+        fulfillmentMode: 'pickup',
+        pickupStore: store,
+        consentAccepted: true,
+        address: {
+          name: 'Me',
+          line1: store.address,
+          line2: '',
+          city: store.city,
+          region: store.state,
+          postcode: store.postcode,
+          country: 'United States',
+          countryCode: 'US',
+          phone: '3125550199',
+        },
+        paymentToken: null,
+        expectedTotal: pickupQuote.totals.total,
+        idempotencyKey: KEY,
+      });
+
+      expect(order.pickupCode).toBeNull();
+    });
+
+    it('enforces idempotency integrity and restores failed -> pending on Cloud Store retry', async () => {
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        createOrder: vi.fn().mockResolvedValue({
+          cloudOrderId: '11111111-1111-4111-8111-111111111111',
+          checkoutId: '22222222-2222-4222-8222-222222222222',
+          checkoutUrl: 'https://account.frameleaf.app/store?printCheckout=retry',
+          checkoutExpiresAt: '2026-12-22T00:00:00.000Z',
+          providerId: 'delivery',
+          fulfillmentMode: 'delivery',
+          checkoutMode: 'cloud_store',
+          status: 'awaiting_payment',
+          paymentStatus: 'pending',
+          currency: 'CAD',
+          totals: { subtotal: 258, shipping: 699, tax: 48, total: 1005 },
+          uploadSlots: [],
+        }),
+      };
+      Object.assign(sut, { printCloud });
+
+      // Mismatched order on existing failed key is rejected with 409 idempotency.
+      prints.createOrder.mockImplementationOnce((order) =>
+        Promise.resolve({
+          order: orderRow({ ...order, totals: { ...order.totals, total: 1 }, payment: 'failed', paymentId: null }),
+          created: false,
+        }),
+      );
+      await expect(
+        sut.createOrder(auth, {
+          items: [line],
+          speedId: 'standard',
+          address,
+          consentAccepted: true,
+          paymentToken: null,
+          expectedTotal: 1005,
+          idempotencyKey: KEY,
+        }),
+      ).rejects.toMatchObject({ status: 409, response: { code: 'idempotency' } });
+      expect(printCloud.createOrder).not.toHaveBeenCalled();
+
+      // Exact matching retry restores failed -> pending before calling Cloud.
+      prints.createOrder.mockImplementationOnce((order) =>
+        Promise.resolve({
+          order: orderRow({ ...order, payment: 'failed', paymentId: null }),
+          created: false,
+        }),
+      );
+      await sut.createOrder(auth, {
+        items: [line],
+        speedId: 'standard',
+        address,
+        consentAccepted: true,
+        paymentToken: null,
+        expectedTotal: 1005,
+        idempotencyKey: KEY,
+      });
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'pending');
+      expect(printCloud.createOrder).toHaveBeenCalledOnce();
+    });
+
+    it('prices country consistently across quote, createOrder without countryCode, and orderAgain', async () => {
+      const usQuote = await sut.quote(auth, { items: [line], country: 'United States', speedId: 'standard' });
+      expect(usQuote.currency).toBe('USD');
+
+      const created = await sut.createOrder(auth, {
+        items: [line],
+        speedId: 'standard',
+        address: { ...address, country: 'United States' },
+        consentAccepted: true,
+        paymentToken: 'sandbox-paid',
+        expectedTotal: usQuote.totals.total,
+        idempotencyKey: KEY,
+      });
+      expect(created.currency).toBe('USD');
+      expect(created.totals.total).toBe(usQuote.totals.total);
+
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          currency: 'USD',
+          speedId: 'pickup_1hr',
+          address: { ...address, country: 'United States', countryCode: 'US' },
+          events: { _providerId: 'walgreens', _fulfillmentMode: 'pickup' },
+          items: [
+            {
+              ...line,
+              revisionId: null,
+              projectId: null,
+              crop: null,
+              title: 'Print, 13 × 18 cm',
+              detail: 'Finish: Lustre',
+              unitPrice: 93,
+            },
+          ],
+        }),
+      );
+      const again = await sut.orderAgain(auth, ORDER);
+      expect(again.currency).toBe('USD');
+      expect(again.fulfillmentMode).toBe('pickup');
+      expect(again.totals.shipping).toBe(0);
+    });
+
+    it('propagates 503 when printCloud.reportProblem fails instead of locking local order as problem', async () => {
+      const shipped = orderRow({
+        status: 'shipped',
+        fulfilment: 'submitted',
+        cloudOrderId: '11111111-1111-4111-8111-111111111111',
+      });
+      prints.getOrder.mockResolvedValue(shipped);
+      const printCloud = {
+        getOrder: vi.fn().mockResolvedValue({
+          cloudOrderId: shipped.cloudOrderId,
+          serverOrderId: ORDER,
+          checkoutId: 'c1',
+          providerId: 'delivery',
+          fulfillmentMode: 'delivery',
+          checkoutMode: 'cloud_store',
+          status: 'shipped',
+          paymentStatus: 'paid',
+          filesReady: true,
+          labOrderId: 'lab-1',
+          pickupCode: null,
+          pickupStore: null,
+          currency: 'USD',
+          totals: shipped.totals,
+          events: {},
+          tracking: null,
+          problem: null,
+          reprint: null,
+          failureReason: null,
+          submittedAt: null,
+          arrivesFrom: null,
+          arrivesTo: null,
+        }),
+        reportProblem: vi
+          .fn()
+          .mockRejectedValue(new FrameleafCloudError(MlAdmissionRefusal.CloudUnavailable, 503, 'down')),
+      };
+      Object.assign(sut, { printCloud });
+
+      await expect(sut.reportProblem(auth, ORDER, { text: 'Damaged corner' })).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(prints.updateOrder).not.toHaveBeenCalled();
+    });
+
+    it('fails handleOrderRender cleanly when Cloud upload slots are missing and refreshes expired slots on 403', async () => {
+      const cloudOrderId = '11111111-1111-4111-8111-111111111111';
+      const itemWithFile = {
+        ...line,
+        revisionId: null,
+        projectId: null,
+        crop: null,
+        title: 'Print',
+        detail: '',
+        unitPrice: 129,
+        file: '/tmp/already-rendered.jpg',
+      };
+      // Ensure exists(item.file) returns true via renderPhotoFile spy
+      vi.spyOn(sut as unknown as { renderPhotoFile: () => Promise<string> }, 'renderPhotoFile').mockResolvedValue(
+        '/tmp/rendered-1.jpg',
+      );
+
+      // Missing slots: must NOT call submitFiles or mark submitted.
+      const printCloudMissing = {
+        uploadFile: vi.fn(),
+        submitFiles: vi.fn(),
+      };
+      Object.assign(sut, { printCloud: printCloudMissing });
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          cloudOrderId,
+          items: [itemWithFile],
+          events: {},
+          createdAt: new Date(),
+        }),
+      );
+
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+      expect(printCloudMissing.submitFiles).not.toHaveBeenCalled();
+
+      // Expired slot / HTTP 403 triggers refreshUploadSlots and submits uploaded fileIds.
+      const future = new Date(Date.now() + 3_600_000).toISOString();
+      const printCloudRefresh = {
+        uploadFile: vi.fn().mockRejectedValueOnce(new PrintUploadHttpError(403)).mockResolvedValueOnce(undefined),
+        refreshUploadSlots: vi.fn().mockResolvedValue([
+          {
+            index: 0,
+            fileId: 'fresh-file-1',
+            uploadUrl: 'https://uploads.frameleaf.app/fresh-1',
+            method: 'PUT',
+            headers: {},
+            expiresAt: future,
+          },
+        ]),
+        submitFiles: vi.fn().mockResolvedValue({
+          cloudOrderId,
+          serverOrderId: ORDER,
+          checkoutId: 'c1',
+          providerId: 'delivery',
+          fulfillmentMode: 'delivery',
+          checkoutMode: 'cloud_store',
+          status: 'ordered',
+          paymentStatus: 'paid',
+          filesReady: true,
+          labOrderId: 'lab-9',
+          pickupCode: 'WG-REAL-1',
+          pickupStore: null,
+          currency: 'USD',
+          totals: { subtotal: 0, shipping: 0, tax: 0, total: 0 },
+          events: { ordered: future },
+          tracking: null,
+          problem: null,
+          reprint: null,
+          failureReason: null,
+          submittedAt: future,
+          arrivesFrom: null,
+          arrivesTo: null,
+        }),
+      };
+      Object.assign(sut, { printCloud: printCloudRefresh });
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          cloudOrderId,
+          items: [itemWithFile],
+          events: {
+            _uploadSlots: JSON.stringify([
+              {
+                index: 0,
+                fileId: 'stale-file-1',
+                uploadUrl: 'https://uploads.frameleaf.app/stale-1',
+                method: 'PUT',
+                headers: {},
+                expiresAt: future,
+              },
+            ]),
+          },
+          createdAt: new Date(),
+        }),
+      );
+
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Success);
+      expect(printCloudRefresh.refreshUploadSlots).toHaveBeenCalledWith(ME, cloudOrderId);
+      expect(printCloudRefresh.submitFiles).toHaveBeenCalledWith(ME, cloudOrderId, ['fresh-file-1']);
+    });
+
+    it('handles failed/cancelled payment events and optimistic concurrency guard in pullCloudEvents', async () => {
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        pullEvents: vi.fn().mockResolvedValue([
+          {
+            id: 'ev-fail',
+            type: 'payment.failed',
+            cloudOrderId: '11111111-1111-4111-8111-111111111111',
+            serverOrderId: ORDER,
+            createdAt: '2026-12-21T15:00:00.000Z',
+            status: 'cancelled',
+            paymentStatus: 'failed',
+            labOrderId: null,
+            pickupCode: null,
+            tracking: null,
+            reprint: null,
+            failureReason: 'cancelled',
+            events: {},
+          },
+        ]),
+        ackEvents: vi.fn().mockResolvedValue(undefined),
+      };
+      Object.assign(sut, { printCloud });
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          payment: 'pending',
+          paymentId: null,
+          cloudOrderId: '11111111-1111-4111-8111-111111111111',
+        }),
+      );
+      prints.getPreparingOrderIds.mockResolvedValue([]);
+      prints.getOpenOrderIds.mockResolvedValue([]);
+      prints.purgeUnpaidOrders.mockResolvedValue(undefined);
+      prints.purgeTrashedProjects.mockResolvedValue([]);
+
+      await sut.handleOrderSync();
+
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'failed');
+      expect(printCloud.ackEvents).toHaveBeenCalledWith(['ev-fail']);
     });
   });
 });

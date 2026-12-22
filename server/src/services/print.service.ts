@@ -48,7 +48,6 @@ import {
   Permission,
   QueueName,
   StorageFolder,
-  SystemMetadataKey,
 } from 'src/enum.js';
 import {
   type NewPrintOrder,
@@ -60,9 +59,19 @@ import {
 } from 'src/repositories/print.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
-import { type CloudPrintUploadSlot, PrintCloudService } from 'src/services/print-cloud.service.js';
+import {
+  type CloudPrintOrderCreated,
+  type CloudPrintOrderStatus,
+  type CloudPrintUploadSlot,
+  PrintCloudService,
+  PrintUploadHttpError,
+} from 'src/services/print-cloud.service.js';
+import { isOwnAddress } from 'src/utils/clients-payments.js';
 import { asDateTimeString } from 'src/utils/date.js';
+import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
+import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
+import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { LockedKeyUnavailableError, deferForLockedKey, withPlainCopy } from 'src/utils/locked-read.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -82,6 +91,7 @@ import {
   PRINT_TAX_RATE,
   type PrintCountryProfile,
   SHIPPING_SPEEDS,
+  findPrintCountryProfile,
   resolvePrintCountryProfile,
 } from 'src/utils/print-catalogue.js';
 import {
@@ -317,8 +327,56 @@ export class PrintService extends BaseService {
     }
   }
 
+  private isProduction() {
+    return this.configRepository.getEnv().environment === FrameleafEnvironment.Production;
+  }
+
+  private cloudUnlinkedException() {
+    return new ConflictException({
+      message: 'Ordering goes through Frameleaf Cloud. Link this server to Frameleaf Cloud to order.',
+      code: 'cloud_unlinked',
+    });
+  }
+
   private async cloudLinked() {
-    return !!(await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudLink));
+    if (this.printCloud) {
+      return Boolean(await this.printCloud.link());
+    }
+    const { linked } = await readCloudLink({
+      configRepository: this.configRepository,
+      systemMetadataRepository: this.systemMetadataRepository,
+    });
+    return linked;
+  }
+
+  private async validateReturnUrl(returnUrl?: string, hostname?: string): Promise<string | undefined> {
+    if (!returnUrl) return undefined;
+    let parsed: URL;
+    try {
+      parsed = new URL(returnUrl);
+    } catch {
+      throw new BadRequestException('Invalid return URL.');
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      throw new BadRequestException('Invalid return URL.');
+    }
+    let publicUrl: string | null = null;
+    try {
+      const { server } = await this.getConfig({ withCache: true });
+      publicUrl = (await this.getPublicUrl(server)) ?? null;
+    } catch {
+      // Leave publicUrl null when config is unavailable in isolated unit tests.
+    }
+    if (publicUrl || hostname) {
+      if (!isOwnAddress(returnUrl, publicUrl, hostname ?? '')) {
+        throw new BadRequestException('Return URL must match this server’s address.');
+      }
+      return returnUrl;
+    }
+    if (this.isProduction()) {
+      throw new BadRequestException('Return URL could not be verified against this server’s address.');
+    }
+    return returnUrl;
   }
 
   /* ---------- Catalogue and quotes ---------- */
@@ -361,6 +419,9 @@ export class PrintService extends BaseService {
     if (this.printCloud) {
       return this.printCloud.searchStores(query);
     }
+    if (this.isProduction()) {
+      throw new ServiceUnavailableException('Link this server to Frameleaf Cloud to search nearby Walgreens stores.');
+    }
     const zip = /^\d{5}/.test((query.postcode ?? '').trim()) ? (query.postcode ?? '').trim().slice(0, 5) : '60601';
     const place = (query.city ?? '').trim() || 'Chicago';
     return {
@@ -390,8 +451,9 @@ export class PrintService extends BaseService {
     const unavailable = this.lab.unavailableProducts(country ?? profile.name);
     const now = new Date();
     const speeds = SHIPPING_SPEEDS.filter((s) => s.id !== 'pickup_1hr' || profile.pickupAvailable);
+    const linked = await this.cloudLinked();
     return {
-      sample: !(await this.cloudLinked()),
+      sample: !linked,
       countryCode: profile.code,
       countryName: profile.name,
       unitSystem: profile.unitSystem,
@@ -406,7 +468,7 @@ export class PrintService extends BaseService {
       currency: country ? profile.currency : PRINT_CURRENCY,
       taxRate: country ? profile.taxRate : PRINT_TAX_RATE,
       goodPpi: PRINT_GOOD_PPI,
-      cloudLinked: await this.cloudLinked(),
+      cloudLinked: linked,
       products: PRINT_PRODUCTS.map((product) => ({
         id: product.id,
         name: product.name,
@@ -665,31 +727,27 @@ export class PrintService extends BaseService {
 
   /* ---------- Orders ---------- */
 
-  async createOrder(auth: AuthDto, dto: PrintOrderCreateDto): Promise<PrintOrderResponse> {
+  async createOrder(auth: AuthDto, dto: PrintOrderCreateDto, hostname?: string): Promise<PrintOrderResponse> {
     this.requireUser(auth);
-    if (dto.consentAccepted === false) {
+    if (dto.consentAccepted !== true) {
       throw new BadRequestException('Consent is required before sharing photos with a print partner.');
     }
+    if (this.isProduction() && dto.paymentToken) {
+      throw new BadRequestException('Sandbox payment tokens are not accepted in production.');
+    }
+    const returnUrl = await this.validateReturnUrl(dto.returnUrl, hostname);
     // Before anything else can refuse it: a retry of a payment that went through answers with its order.
     const paid = await this.findPaidRepeat(auth.user.id, dto.idempotencyKey, { shootId: null });
     if (paid) return mapPrintOrder(paid);
     if (!(await this.cloudLinked())) {
-      throw new ConflictException({
-        message: 'Ordering goes through Frameleaf Cloud. Link this server to Frameleaf Cloud to order.',
-        code: 'cloud_unlinked',
-      });
+      throw this.cloudUnlinkedException();
     }
     const isPickup = dto.fulfillmentMode === 'pickup' || dto.providerId === 'walgreens' || dto.speedId === 'pickup_1hr';
     if (isPickup && !dto.pickupStore) {
       throw new BadRequestException('Choose a Walgreens store for 1-hour pickup.');
     }
-    const useRegionalProfile =
-      isPickup ||
-      dto.providerId !== undefined ||
-      dto.fulfillmentMode !== undefined ||
-      dto.address.countryCode !== undefined;
     const countryInput = isPickup ? 'US' : (dto.address.countryCode ?? dto.address.country);
-    const profile = useRegionalProfile ? resolvePrintCountryProfile(countryInput) : undefined;
+    const profile = findPrintCountryProfile(countryInput);
     const speedId = isPickup ? 'pickup_1hr' : dto.speedId;
     const lines = await this.priceLines(auth, dto.items, countryInput, { pickup: isPickup, profile });
     const inProjects = await this.printableFacts(auth, [...new Set(lines.flatMap((line) => line.photoIds))]);
@@ -726,35 +784,35 @@ export class PrintService extends BaseService {
     this.requireExpectedTotal(totals.total, dto.expectedTotal);
     const currency = profile ? profile.currency : PRINT_CURRENCY;
     const nowIso = new Date().toISOString();
+    const orderInput: NewPrintOrder = {
+      ownerId: auth.user.id,
+      items: lines.map((line) => line.item),
+      totals,
+      currency,
+      speedId,
+      address: dto.address,
+      idempotencyKey: dto.idempotencyKey,
+      shootId: null,
+      client: null,
+    };
+    const cloudLink = this.printCloud ? await this.printCloud.link() : null;
 
     // Walgreens US 1-hour pickup: pay in store (no upfront card required).
     if (isPickup) {
-      const recorded = await this.printRepository.createOrder({
-        ownerId: auth.user.id,
-        items: lines.map((line) => line.item),
-        totals,
-        currency,
-        speedId,
-        address: dto.address,
-        idempotencyKey: dto.idempotencyKey,
-        shootId: null,
-        client: null,
-      });
-      if ('limited' in recorded) {
-        throw new HttpException(
-          { message: 'Too many orders right now.', code: 'rate_limited' },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
+      if (this.isProduction() && (!this.printCloud || !cloudLink)) {
+        throw this.cloudUnlinkedException();
       }
-      const { order } = recorded;
+      const order = await this.recordOrReuseOrder(orderInput);
+      if (order.payment === 'paid') return mapPrintOrder(order);
       let cloudOrderId: string | null = order.cloudOrderId;
       let uploadSlotsJson: string | undefined;
-      if (this.printCloud && (await this.printCloud.link())) {
+      let pickupCode: string | null;
+      if (this.printCloud && cloudLink) {
         const photoCount = Math.max(
           1,
           lines.reduce((sum, l) => sum + (l.item.assetId ? 1 : l.photoIds.length), 0),
         );
-        const cloudOrder = await this.printCloud.createOrder(auth.user.id, {
+        const cloudOrder = await this.submitCloudCreateOrder(order, auth.user.id, {
           idempotencyKey: dto.idempotencyKey,
           serverOrderId: order.id,
           orderKind: 'household',
@@ -762,12 +820,12 @@ export class PrintService extends BaseService {
           providerId: 'walgreens',
           fulfillmentMode: 'pickup',
           speedId: 'pickup_1hr',
-          consentAccepted: true,
+          consentAccepted: dto.consentAccepted,
           consentVersion: dto.consentVersion ?? 'prints-share-v1',
           consentPhotoCount: photoCount,
           address: { ...dto.address, countryCode: 'US' },
           pickupStore: dto.pickupStore,
-          returnUrl: dto.returnUrl,
+          returnUrl,
           items: lines.map((l) => ({
             productId: l.item.productId,
             sizeId: l.item.sizeId,
@@ -779,18 +837,21 @@ export class PrintService extends BaseService {
           })),
         });
         cloudOrderId = cloudOrder.cloudOrderId;
+        pickupCode = cloudOrder.pickupCode ?? null;
         if (cloudOrder.uploadSlots.length > 0) {
           uploadSlotsJson = JSON.stringify(cloudOrder.uploadSlots);
         }
+      } else {
+        // Local non-production sandbox only: synthetic pickup code for offline testing.
+        pickupCode = `WG${createHash('sha256').update(order.id).digest('hex').slice(0, 6).toUpperCase()}`;
       }
-      const pickupCode = `WG${createHash('sha256').update(order.id).digest('hex').slice(0, 6).toUpperCase()}`;
       const metaEvents: Record<string, string> = {
         ...order.events,
         ordered: order.events.ordered ?? nowIso,
         _providerId: 'walgreens',
         _fulfillmentMode: 'pickup',
         _checkoutMode: 'pay_in_store',
-        _pickupCode: pickupCode,
+        ...(pickupCode ? { _pickupCode: pickupCode } : {}),
         _pickupStore: JSON.stringify(dto.pickupStore),
         _consentAcceptedAt: nowIso,
         ...(uploadSlotsJson ? { _uploadSlots: uploadSlotsJson } : {}),
@@ -803,31 +864,18 @@ export class PrintService extends BaseService {
       return mapPrintOrder({ ...marked, cloudOrderId: cloudOrderId ?? marked.cloudOrderId, events: metaEvents });
     }
 
-    // Unified Frameleaf Cloud Store checkout (when linked & no sandbox token is passed).
-    if (!dto.paymentToken && this.printCloud && (await this.printCloud.link())) {
-      const recorded = await this.printRepository.createOrder({
-        ownerId: auth.user.id,
-        items: lines.map((line) => line.item),
-        totals,
-        currency,
-        speedId,
-        address: dto.address,
-        idempotencyKey: dto.idempotencyKey,
-        shootId: null,
-        client: null,
-      });
-      if ('limited' in recorded) {
-        throw new HttpException(
-          { message: 'Too many orders right now.', code: 'rate_limited' },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-      const { order } = recorded;
+    // Unified Frameleaf Cloud Store checkout (required in Production; used whenever linked without sandbox token).
+    if (this.isProduction() && (!this.printCloud || !cloudLink)) {
+      throw this.cloudUnlinkedException();
+    }
+    if (!dto.paymentToken && this.printCloud && cloudLink) {
+      const order = await this.recordOrReuseOrder(orderInput);
+      if (order.payment === 'paid') return mapPrintOrder(order);
       const photoCount = Math.max(
         1,
         lines.reduce((sum, l) => sum + (l.item.assetId ? 1 : l.photoIds.length), 0),
       );
-      const cloudOrder = await this.printCloud.createOrder(auth.user.id, {
+      const cloudOrder = await this.submitCloudCreateOrder(order, auth.user.id, {
         idempotencyKey: dto.idempotencyKey,
         serverOrderId: order.id,
         orderKind: 'household',
@@ -835,11 +883,11 @@ export class PrintService extends BaseService {
         providerId: 'delivery',
         fulfillmentMode: 'delivery',
         speedId,
-        consentAccepted: true,
+        consentAccepted: dto.consentAccepted,
         consentVersion: dto.consentVersion ?? 'prints-share-v1',
         consentPhotoCount: photoCount,
         address: { ...dto.address, countryCode: profile?.code ?? 'CA' },
-        returnUrl: dto.returnUrl,
+        returnUrl,
         items: lines.map((l) => ({
           productId: l.item.productId,
           sizeId: l.item.sizeId,
@@ -867,21 +915,75 @@ export class PrintService extends BaseService {
       return mapPrintOrder(updated ?? { ...order, cloudOrderId: cloudOrder.cloudOrderId, events: metaEvents });
     }
 
-    const order = await this.placeOrder(
-      {
-        ownerId: auth.user.id,
-        items: lines.map((line) => line.item),
-        totals,
-        currency,
-        speedId,
-        address: dto.address,
-        idempotencyKey: dto.idempotencyKey,
-        shootId: null,
-        client: null,
-      },
-      dto.paymentToken,
-    );
+    if (this.isProduction()) {
+      throw this.cloudUnlinkedException();
+    }
+
+    const order = await this.placeOrder(orderInput, dto.paymentToken);
     return mapPrintOrder(order);
+  }
+
+  private async recordOrReuseOrder(input: NewPrintOrder): Promise<PrintOrderRow> {
+    const recorded = await this.printRepository.createOrder(input);
+    if ('limited' in recorded) {
+      throw new HttpException(
+        { message: 'Too many orders right now.', code: 'rate_limited' },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const { order, created } = recorded;
+    if (!created) {
+      this.requireSameBuyer(order, { shootId: input.shootId, recipientId: input.client?.recipientId });
+      if (order.payment === 'paid') return order;
+      if (!sameOrder(order, input)) {
+        if (order.payment === 'pending') throw this.unconfirmed();
+        throw new ConflictException({ message: 'This idempotency key belongs to another order', code: 'idempotency' });
+      }
+      if (order.payment !== 'pending') {
+        const reopened = await this.printRepository.setPayment(order.id, 'pending');
+        if (!reopened) {
+          const current = await this.printRepository.getOrder(order.id);
+          if (current?.payment === 'paid') return current;
+        }
+      }
+    }
+    return order;
+  }
+
+  private async submitCloudCreateOrder(
+    order: PrintOrderRow,
+    ownerId: string,
+    payload: Record<string, unknown>,
+  ): Promise<CloudPrintOrderCreated> {
+    try {
+      return await this.printCloud!.createOrder(ownerId, payload);
+    } catch (error) {
+      if (!isCloudOrderId(order.cloudOrderId)) {
+        await this.printRepository.setPayment(order.id, 'failed').catch(() => {});
+      }
+      if (error instanceof FrameleafCloudError) {
+        this.logger.warn(`Cloud createOrder failed for print order ${order.id}: ${error.message}`);
+        throw new ServiceUnavailableException({
+          message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
+          code: 'unreachable',
+        });
+      }
+      if (error instanceof HttpException) {
+        if (error.getStatus() >= 500) {
+          this.logger.warn(`Cloud createOrder unavailable for print order ${order.id}: ${error.message}`);
+          throw new ServiceUnavailableException({
+            message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
+            code: 'unreachable',
+          });
+        }
+        throw error;
+      }
+      this.logger.warn(`Unexpected Cloud createOrder error for print order ${order.id}: ${error}`);
+      throw new ServiceUnavailableException({
+        message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
+        code: 'unreachable',
+      });
+    }
   }
 
   /** The buyer pays what they were shown, or is asked again. */
@@ -923,6 +1025,26 @@ export class PrintService extends BaseService {
       return order;
     }
     if (order.payment !== 'pending') return;
+    if (isCloudOrderId(order.cloudOrderId) && this.printCloud) {
+      let cloud: CloudPrintOrderStatus;
+      try {
+        cloud = await this.printCloud.getOrder(order.ownerId, order.cloudOrderId);
+      } catch {
+        throw this.unconfirmed();
+      }
+      if (cloud.paymentStatus === 'paid') {
+        return this.markPaid(order.id, order.cloudOrderId);
+      }
+      if (cloud.paymentStatus === 'failed' || cloud.status === 'cancelled') {
+        const settled = await this.printRepository.setPayment(order.id, 'failed');
+        return settled ? undefined : this.printRepository.getOrder(order.id);
+      }
+      // Still awaiting payment on Frameleaf Cloud Store: return the existing pending order (with its checkoutUrl).
+      return order;
+    }
+    if (this.isProduction()) {
+      throw this.unconfirmed();
+    }
     const result = await this.cloudCheckout.lookup(order.id).catch(() => {
       throw this.unconfirmed();
     });
@@ -1030,6 +1152,10 @@ export class PrintService extends BaseService {
         }
         continue;
       }
+      if (this.isProduction()) {
+        await this.printRepository.setPayment(order.id, 'failed');
+        continue;
+      }
       let result: CheckoutResult | { outcome: 'none' };
       try {
         result = await this.cloudCheckout.lookup(order.id);
@@ -1094,6 +1220,10 @@ export class PrintService extends BaseService {
         await this.printCloud.reportProblem(order.ownerId, order.cloudOrderId, dto.text);
       } catch (error) {
         this.logger.warn(`Cloud reportProblem failed for order ${order.id}: ${error}`);
+        throw new ServiceUnavailableException({
+          message: 'Could not reach Frameleaf Cloud to report this problem. Try again.',
+          code: 'unreachable',
+        });
       }
     }
     const updated = await this.printRepository.updateOrder(
@@ -1120,7 +1250,15 @@ export class PrintService extends BaseService {
             crop: item.crop ?? undefined,
           },
     );
-    return this.quoteResponse(await this.priceLines(auth, lines), order.speedId);
+    const isPickup =
+      order.events?._fulfillmentMode === 'pickup' ||
+      order.events?._providerId === 'walgreens' ||
+      order.speedId === 'pickup_1hr';
+    const address = order.address as PrintAddress;
+    const countryInput = isPickup ? 'US' : (address?.countryCode ?? address?.country);
+    const profile = countryInput ? findPrintCountryProfile(countryInput) : undefined;
+    const priced = await this.priceLines(auth, lines, countryInput, { pickup: isPickup, profile });
+    return this.quoteResponse(priced, isPickup ? 'pickup_1hr' : order.speedId, { pickup: isPickup, profile });
   }
 
   private lastSynced = new Map<string, number>();
@@ -1307,17 +1445,53 @@ export class PrintService extends BaseService {
             slots = [];
           }
         }
-        for (const [index, item] of items.entries()) {
-          const slot = slots.find((s) => s.index === index) ?? slots[index];
-          if (slot && item.file) {
-            await this.printCloud.uploadFile(slot, item.file);
-          }
+        const slotFor = (candidate: CloudPrintUploadSlot[], index: number) =>
+          candidate.find((s) => s.index === index) ?? candidate[index];
+        const slotsReady = (candidate: CloudPrintUploadSlot[]) =>
+          items.every((_, index) => {
+            const slot = slotFor(candidate, index);
+            if (!slot) return false;
+            const expires = Date.parse(slot.expiresAt);
+            return !Number.isNaN(expires) && expires > Date.now() + 30_000;
+          });
+        let refreshed = false;
+        const refreshSlots = async () => {
+          if (refreshed || typeof this.printCloud?.refreshUploadSlots !== 'function') return false;
+          refreshed = true;
+          slots = await this.printCloud.refreshUploadSlots(order.ownerId, order.cloudOrderId!);
+          await this.printRepository.updateOrder(order.id, {
+            events: { ...order.events, _uploadSlots: JSON.stringify(slots) },
+          });
+          return true;
+        };
+        if (!slotsReady(slots)) {
+          await refreshSlots();
         }
-        const cloudStatus = await this.printCloud.submitFiles(
-          order.ownerId,
-          order.cloudOrderId,
-          slots.map((s) => s.fileId),
-        );
+        const uploadedFileIds: string[] = [];
+        for (const [index, item] of items.entries()) {
+          let slot = slotFor(slots, index);
+          if (!slot || !item.file) {
+            throw new Error(`Missing print upload slot or rendered file for order ${order.id} item ${index}`);
+          }
+          try {
+            await this.printCloud.uploadFile(slot, item.file);
+          } catch (error) {
+            if (error instanceof PrintUploadHttpError && error.status === 403 && (await refreshSlots())) {
+              slot = slotFor(slots, index);
+              if (!slot) {
+                throw new Error(`Missing refreshed upload slot for order ${order.id} item ${index}`, { cause: error });
+              }
+              await this.printCloud.uploadFile(slot, item.file);
+            } else {
+              throw error;
+            }
+          }
+          uploadedFileIds.push(slot.fileId);
+        }
+        if (uploadedFileIds.length !== items.length) {
+          throw new Error(`Incomplete print file uploads for order ${order.id}`);
+        }
+        const cloudStatus = await this.printCloud.submitFiles(order.ownerId, order.cloudOrderId, uploadedFileIds);
         const nextEvents: Record<string, string> = {
           ...preserveMetaEvents(order.events),
           ...cloudStatus.events,
@@ -1332,6 +1506,9 @@ export class PrintService extends BaseService {
           submittedAt: cloudStatus.submittedAt ? new Date(cloudStatus.submittedAt) : new Date(),
         });
         return JobStatus.Success;
+      }
+      if (this.isProduction()) {
+        throw new PrintRefusedError('Sandbox print lab is not available in production.');
       }
       const { labOrderId } = await this.lab.submit({
         orderId: order.id,
@@ -1529,13 +1706,19 @@ export class PrintService extends BaseService {
     }
     const ackIds: string[] = [];
     for (const event of events) {
-      const order = await this.printRepository.getOrder(event.serverOrderId);
+      let order = await this.printRepository.getOrder(event.serverOrderId);
       if (!order) {
         ackIds.push(event.id);
         continue;
       }
-      if (order.payment === 'pending' && event.paymentStatus === 'paid') {
-        await this.markPaid(order.id, event.cloudOrderId);
+      if (order.payment === 'pending') {
+        if (event.paymentStatus === 'paid') {
+          order = await this.markPaid(order.id, event.cloudOrderId);
+        } else if (event.paymentStatus === 'failed' || event.status === 'cancelled') {
+          await this.printRepository.setPayment(order.id, 'failed');
+          ackIds.push(event.id);
+          continue;
+        }
       }
       const nextStatus = mapCloudStatus(event.status);
       const nextEvents: Record<string, string> = {
@@ -1546,18 +1729,37 @@ export class PrintService extends BaseService {
         ...(event.pickupCode ? { _pickupCode: event.pickupCode } : {}),
       };
       const tracking = event.tracking ? { number: event.tracking.number, note: event.tracking.note } : order.tracking;
-      const updated = await this.printRepository.updateOrder(order.id, {
-        status: nextStatus,
-        events: nextEvents,
-        tracking,
-        reprint: event.reprint ?? order.reprint,
-      });
+      const reprint = event.reprint ?? order.reprint;
+      const changed =
+        nextStatus !== order.status ||
+        JSON.stringify(nextEvents) !== JSON.stringify(order.events) ||
+        JSON.stringify(tracking) !== JSON.stringify(order.tracking) ||
+        JSON.stringify(reprint) !== JSON.stringify(order.reprint);
+      if (!changed) {
+        ackIds.push(event.id);
+        continue;
+      }
+      const updated = await this.printRepository.updateOrder(
+        order.id,
+        {
+          status: nextStatus,
+          events: nextEvents,
+          tracking,
+          reprint,
+        },
+        order.status,
+      );
       if (updated) {
         if (FILES_DONE.has(nextStatus) && !FILES_DONE.has(order.status)) await this.removeOrderFiles(order);
         const notice = STATUS_NOTICE[nextStatus];
         if (nextStatus !== order.status && notice && !order.shootId) await this.notify(order, notice);
+        ackIds.push(event.id);
+      } else {
+        const current = await this.printRepository.getOrder(order.id);
+        if (!current || current.status === nextStatus) {
+          ackIds.push(event.id);
+        }
       }
-      ackIds.push(event.id);
     }
     if (ackIds.length > 0) {
       await this.printCloud.ackEvents(ackIds).catch((error) => this.logger.warn(`Cloud event ack failed: ${error}`));
