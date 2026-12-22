@@ -13,6 +13,7 @@ import {
   type MlWorkloadRouteDto,
   type RenderWorkerCompatibilityResponseDto,
 } from '@frameleaf/sdk';
+import { cloudLinkFromStatus } from '$lib/frameleaf/cloud-link-state';
 
 /** The workloads the ordinary machine-learning container serves (the Overview's "ML endpoint"). */
 const LIBRARY_WORKLOADS = new Set<MlWorkload>([
@@ -51,8 +52,11 @@ export const mlEndpointState = (
     : 'unchecked';
 };
 
-/** The Frameleaf Cloud glance tile's link part (FL-168; `cloudSummary` in frameleaf-cloud-data.mjs). */
-export type CloudGlanceLink = 'linked' | 'pending' | 'unlinked';
+/**
+ * The Frameleaf Cloud glance tile's link part (FL-168; `cloudSummary` in frameleaf-cloud-data.mjs). A link
+ * Frameleaf Cloud ended is `revoked`, never `unlinked` (FL-2349), as `cloudLinkFromStatus` reads it.
+ */
+export type CloudGlanceLink = 'linked' | 'pending' | 'revoked' | 'unlinked';
 /** Its plan part: the plan when there is one, else a supporter key, else none. */
 export type CloudGlancePlan = 'none' | 'supporter' | 'active' | 'grace' | 'expired' | 'invalid';
 
@@ -76,9 +80,11 @@ export const cloudGlance = (
   if (!status.configured || status.state === CloudLinkState.NotConfigured) {
     return { configured: false, attention: false };
   }
-  const link: CloudGlanceLink =
-    status.state === CloudLinkState.Linked
-      ? 'linked'
+  const read = cloudLinkFromStatus(status);
+  const link: CloudGlanceLink = read.linked
+    ? 'linked'
+    : read.revoked
+      ? 'revoked'
       : status.state === CloudLinkState.Pending
         ? 'pending'
         : 'unlinked';

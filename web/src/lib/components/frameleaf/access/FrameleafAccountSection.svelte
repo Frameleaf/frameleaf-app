@@ -20,6 +20,7 @@
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import { cloudLinkFromStatus } from '$lib/frameleaf/cloud-link-state';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { locale } from '$lib/stores/preferences.store';
   import { Icon } from '@frameleaf/ui';
@@ -81,7 +82,7 @@
       ? cloudManager.listen({ includeProducts: false, includeBackupCoverage: false })
       : undefined,
   );
-  const serverRevoked = $derived(cloudManager.status?.state === 'revoked');
+  const serverRevoked = $derived(!!cloudManager.status && cloudLinkFromStatus(cloudManager.status).revoked);
 
   const since = (value: string | null) => (value ? formatDate(new Date(value), { dateStyle: 'medium' }, $locale) : '');
 

@@ -262,6 +262,8 @@
 
   const dismissed = $derived(new Set<string>(attention?.dismissed));
   const cloud = $derived(cloudManager.status ? cloudGlance(cloudManager.status, cloudManager.license) : null);
+  /** FL-2349: Frameleaf Cloud ended this server's link; the card says so and offers to link again. */
+  const cloudEnded = $derived(!!cloud?.configured && cloud.link === 'revoked');
   /**
    * FL-1870: search and recognition switched off is a choice, not a fault. The computer that would run
    * them does not answer while they are off, so the saved switch is read first: off is said as
@@ -836,26 +838,38 @@
         icon: mdiCloudOutline,
         name: $t('frameleaf_settings_area_cloud'),
         detail: $t('frameleaf_overview_check_cloud_detail'),
-        tone: !cloud?.configured ? 'off' : silent || cloud.attention ? 'bad' : cloud.link === 'linked' ? 'good' : 'off',
+        tone: !cloud?.configured
+          ? 'off'
+          : silent || cloud.attention || cloud.link === 'revoked'
+            ? 'bad'
+            : cloud.link === 'linked'
+              ? 'good'
+              : 'off',
+        // FL-2349: a link Frameleaf Cloud ended says so, as Create, Prints and the account menu do
         status: !cloud
           ? unread
           : !cloud.configured
             ? $t('frameleaf_cc_cloud_not_set_up')
-            : checkin.state === 'worked'
-              ? $t('frameleaf_cloud_silent_status_worked')
-              : checkin.state === 'relink' || checkin.state === 'twice'
-                ? $t('frameleaf_cloud_silent_status_you')
-                : silent
-                  ? $t('frameleaf_cloud_silent_status_failing')
-                  : $t(`frameleaf_cc_cloud_link_${cloud.link}` as Translations),
+            : cloud.link === 'revoked'
+              ? $t('frameleaf_cloud_status_revoked')
+              : checkin.state === 'worked'
+                ? $t('frameleaf_cloud_silent_status_worked')
+                : checkin.state === 'relink' || checkin.state === 'twice'
+                  ? $t('frameleaf_cloud_silent_status_you')
+                  : silent
+                    ? $t('frameleaf_cloud_silent_status_failing')
+                    : $t(`frameleaf_cc_cloud_link_${cloud.link}` as Translations),
         note: !cloud?.configured
           ? undefined
-          : checkin.state === 'worked'
-            ? $t('frameleaf_cloud_silent_note_now')
-            : silent && heard
-              ? $t('frameleaf_cloud_silent_note_last', { values: { when: heardWhen } })
-              : $t(`frameleaf_cc_cloud_plan_${cloud.plan}` as Translations),
-        href: commandCenterUrl('cloud'),
+          : cloud.link === 'revoked'
+            ? $t('frameleaf_cloud_revoked_title')
+            : checkin.state === 'worked'
+              ? $t('frameleaf_cloud_silent_note_now')
+              : silent && heard
+                ? $t('frameleaf_cloud_silent_note_last', { values: { when: heardWhen } })
+                : $t(`frameleaf_cc_cloud_plan_${cloud.plan}` as Translations),
+        href: cloudEnded ? commandCenterUrl('cloud', 'cloud-account') : commandCenterUrl('cloud'),
+        action: cloudEnded ? $t('frameleaf_cloud_link_again') : undefined,
       },
       {
         id: 'phones',

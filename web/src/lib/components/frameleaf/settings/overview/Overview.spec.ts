@@ -189,6 +189,19 @@ describe('Overview (FL-363)', () => {
       );
     });
 
+    it('says a link Frameleaf Cloud ended has ended, never "Not linked", and offers to link again (FL-2349)', async () => {
+      cloud.status = linked({ state: 'revoked', revoked: { at: '2026-12-01T00:00:00.000Z', reason: null } });
+      render(Overview);
+      expect(await screen.findByText('Link ended')).toBeInTheDocument();
+      expect(screen.getByText('Frameleaf Cloud ended this link')).toBeInTheDocument();
+      expect(screen.queryByText('Not linked')).not.toBeInTheDocument();
+      expect(screen.queryByText('No plan')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Link again' })).toHaveAttribute(
+        'href',
+        expect.stringContaining('section=cloud-account'),
+      );
+    });
+
     it('lets an unfinished library move go, after asking', async () => {
       libraryMove.notice = {
         paused: true,
