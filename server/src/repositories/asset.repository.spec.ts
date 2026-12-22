@@ -612,14 +612,15 @@ describe('batched date-time writes', () => {
           localDateTime: new Date('2024-01-02T10:00:00Z'),
         },
       ]);
-      expect(queries).toHaveLength(2);
+      expect(queries).toHaveLength(3);
       expect(queries[0].sql).toContain('update asset_exif');
       expect(queries[0].sql).toContain('from unnest(');
       expect(queries[0].parameters[1]).toEqual(['2024-01-01T10:00:00.000Z', '2024-01-02T10:00:00.000Z']);
-      expect(queries[1].sql).toContain('update asset');
-      expect(queries[1].sql).toContain('from unnest(');
-      expect(queries[1].parameters[1]).toEqual(['2024-01-01T10:00:00.000Z', '2024-01-02T10:00:00.000Z']);
-      expect(queries[1].parameters[2]).toEqual(['2024-01-01T10:00:00.000Z', '2024-01-02T10:00:00.000Z']);
+      expect(queries[1].sql).toContain('update date_fix_item');
+      expect(queries[2].sql).toContain('update asset');
+      expect(queries[2].sql).toContain('from unnest(');
+      expect(queries[2].parameters[1]).toEqual(['2024-01-01T10:00:00.000Z', '2024-01-02T10:00:00.000Z']);
+      expect(queries[2].parameters[2]).toEqual(['2024-01-01T10:00:00.000Z', '2024-01-02T10:00:00.000Z']);
     } finally {
       await db.destroy();
     }
