@@ -2574,6 +2574,10 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+  /* A notice or banner under the title stands clear of it, whichever one it is. */
+  .fl-library-header-content > :global(.fl-library-title + *) {
+    margin-top: var(--fl-space-3);
+  }
   .fl-library-header:has(> .fl-library-header-content > :global(*)) {
     padding-bottom: var(--fl-space-3);
   }

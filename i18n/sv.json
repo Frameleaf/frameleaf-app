@@ -12550,7 +12550,6 @@
   "frameleaf_info_written_by_you": "Skrivet av dig",
   "frameleaf_inspector_caption_ai": "AI",
   "frameleaf_inspector_caption_yours": "Din",
-  "frameleaf_inspector_histogram": "Luminanshistogram",
   "frameleaf_intel_album_advanced": "Avancerat: de två listorna och talet",
   "frameleaf_intel_album_advanced_explain": "Bakom ”Ord som lägger till en bild” finns två listor. Ett enskilt ord är en tagg, som måste finnas på bilden exakt. Flera ord är en beskrivning som jämförs med hur bilden ser ut. Talet anger hur nära matchningen måste vara.",
   "frameleaf_intel_album_all_off": "Smarta album är av",

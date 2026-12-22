@@ -12550,7 +12550,6 @@
   "frameleaf_info_written_by_you": "Rédigé par vous",
   "frameleaf_inspector_caption_ai": "IA",
   "frameleaf_inspector_caption_yours": "La vôtre",
-  "frameleaf_inspector_histogram": "Histogramme de luminance",
   "frameleaf_intel_album_advanced": "Avancé : les deux listes et le seuil",
   "frameleaf_intel_album_advanced_explain": "Derrière « Mots qui ajoutent une photo » se trouvent deux listes. Un mot seul est une étiquette qui doit figurer à l’identique sur la photo. Plusieurs mots forment une description, comparée au contenu visuel de la photo ; le seuil indique le degré de correspondance requis.",
   "frameleaf_intel_album_all_off": "Les albums intelligents sont désactivés",

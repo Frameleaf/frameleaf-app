@@ -341,25 +341,22 @@ body:not(.asset-viewer-open) {
 }
 
 /*
- * FL-37 / FL-29: every people photo has one shape. FL-1395 (owner 2026-11-10): that shape is a
- * rounded square with corners 18% of the side; the squircle before it looked too rounded. A mask
- * rather than `border-radius`, so the corners scale with the photo and nothing inside can bring its
- * own circle back. It is global, not scoped to .frameleaf, because people photos also render in the
- * asset viewer's information panel and in shared upstream components (UserAvatar).
- * ponytail: the token and class keep the name `fl-squircle`; rename them if the name misleads.
+ * FL-37 / FL-29: every people photo has one shape, except the People grid, which keeps a square
+ * with softly rounded corners to show more of each face (PersonCard.svelte). That shape is a
+ * circle (owner 2026-12-22); it
+ * was a rounded square after FL-1395, drawn by a mask that also cut off any ring around a photo, so
+ * overlapped faces ran together. It is global, not scoped to .frameleaf, because people photos also
+ * render in the asset viewer's information panel and in shared upstream components (UserAvatar).
+ * ponytail: the class keeps the name `fl-squircle` (24 files carry it); rename it if it misleads.
  */
-:root {
-  --fl-squircle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18'/%3E%3C/svg%3E");
-}
-
-.fl-squircle,
-.fl-squircle :where(img, figure) {
-  border-radius: 0 !important;
-}
-
 .fl-squircle {
-  -webkit-mask: var(--fl-squircle) center / 100% 100% no-repeat;
-  mask: var(--fl-squircle) center / 100% 100% no-repeat;
+  border-radius: 50% !important;
+  overflow: clip;
+}
+
+/* Nothing inside brings its own corners: the photo fills the circle and is cut by it. */
+.fl-squircle :where(img, figure):not(.fl-squircle) {
+  border-radius: 0 !important;
 }
 
 /*
