@@ -54,6 +54,35 @@ export const sharedAlbumIds = (
     and ${isShareablePath(root, sql.ref('below.id_descendant'), owner)}
 )`;
 
+/**
+ * FL-2279: the albums whose items `album` holds, as a subquery of ids. For a shared space that is the space itself and
+ * every album its owner linked into it since FL-2070, with the sub-albums the link brings; these are the albums the
+ * space's members were given view access to, and what its header counts (`getLinkedAlbumCounts`). A link from before
+ * FL-2070 shares nothing, so it adds nothing. For any other album it is the album alone.
+ */
+export const albumContentIds = (album: RawBuilder<unknown>) => sql<string>`(
+  select ${album} as id
+  union all
+  select linked.id
+  from shared_space_album link
+  cross join lateral ${sharedAlbumIds(
+    sql.ref('link.linkedAlbumId'),
+    sql.ref('link.linkedById'),
+    sql<boolean>`link."includeSubAlbums"`,
+  )} linked
+  where link."albumId" = ${album}
+    and link."includeSubAlbums" is not null
+    and exists (
+      select 1 from album root
+      inner join album_user root_owner on root_owner."albumId" = root.id
+      where root.id = link."linkedAlbumId"
+        and root_owner."userId" = link."linkedById"
+        and root_owner.role = 'owner'
+        and root."deletedAt" is null
+        and not root."isLocked"
+    )
+)`;
+
 /** The surrounding query's `asset` is in one of these albums. */
 export const assetInAlbums = (albumIds: RawBuilder<string>) => sql<boolean>`asset.id in (
   select album_asset."assetId" from album_asset where album_asset."albumId" in ${albumIds}

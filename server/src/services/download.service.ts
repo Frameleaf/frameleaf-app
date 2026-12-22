@@ -144,6 +144,8 @@ export class DownloadService extends BaseService {
         ...getLockedVisibilityOptions(auth),
         ...getOthersRulesQueryOptions(auth),
         ...(auth.sharedLink?.includeSubAlbums && { subAlbumsOf: auth.user.id }),
+        // FL-2279: a member downloads the albums linked into a shared space too; a shared link only the space's own items
+        withSpaceContent: !auth.sharedLink,
       };
       return this.downloadRepository.downloadAlbumId(dto.albumId, albumScope);
     }

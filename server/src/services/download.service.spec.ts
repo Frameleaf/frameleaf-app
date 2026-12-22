@@ -519,6 +519,7 @@ function runDownloadServiceSpecs() {
       expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
         excludeNsfw: true,
         othersRulesViewerId: auth.user.id,
+        withSpaceContent: true,
       });
     });
 
@@ -538,6 +539,7 @@ function runDownloadServiceSpecs() {
       expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
         lockedOwnerId: auth.user.id,
         othersRulesViewerId: auth.user.id,
+        withSpaceContent: true,
       });
     });
     it('should filter timeline downloads when NSFW hiding is active', async () => {
@@ -768,7 +770,7 @@ describe('FL-826 download formats', () => {
 
       expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith(
         'album-1',
-        expect.objectContaining({ subAlbumsOf: authStub.adminSharedLink.user.id }),
+        expect.objectContaining({ subAlbumsOf: authStub.adminSharedLink.user.id, withSpaceContent: false }),
       );
     });
   });
@@ -1112,6 +1114,7 @@ function buildDownloadInfoCoreCases(ctx: DownloadCtx): SpecEntry[] {
         expect(deps.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['album-1']));
         expect(deps.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
           othersRulesViewerId: authStub.admin.user.id,
+          withSpaceContent: true,
         });
       },
     ],

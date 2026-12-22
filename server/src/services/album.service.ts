@@ -1169,6 +1169,7 @@ export class AlbumService extends BaseService {
     const rawMarkers = await this.mapRepository.getAlbumMapMarkers(id, {
       ...this.nsfwOptions(auth),
       ...searchOpts,
+      withSpaceContent: true,
     });
     return this.localizeMarkerPlaces(auth, rawMarkers);
   }

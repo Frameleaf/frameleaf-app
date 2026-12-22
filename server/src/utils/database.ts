@@ -60,6 +60,7 @@ import {
 } from 'src/repositories/search.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
+import { albumContentIds, assetInAlbums } from 'src/utils/album-subtree.js';
 import { assetColorPredicate, assetTransparencyPredicate } from 'src/utils/asset-palette-query.js';
 import { assetSourcePredicate } from 'src/utils/asset-source-query.js';
 import { clipSpaceOf } from 'src/utils/desktop-model-equivalents.js';
@@ -517,7 +518,18 @@ export function inSharedAlbum(eb: ExpressionBuilder<DB, 'asset'>, userId: string
   );
 }
 
-export function inAlbums<O>(qb: SelectQueryBuilder<DB, 'asset', O>, albumIds: string[]) {
+/**
+ * Items in every one of `albumIds`. With `withSpaceContent`, a shared space holds what is linked into it as well as its
+ * own items (FL-2279), as its members see it; a shared link reaches only the space's own items, so it never asks.
+ */
+export function inAlbums<O>(
+  qb: SelectQueryBuilder<DB, 'asset', O>,
+  albumIds: string[],
+  { withSpaceContent = false }: { withSpaceContent?: boolean } = {},
+) {
+  if (withSpaceContent) {
+    return albumIds.reduce((query, id) => query.where(assetInAlbums(albumContentIds(asUuid(id)))), qb);
+  }
   return qb.innerJoin(
     (eb) =>
       eb
@@ -702,7 +714,9 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
       q.where((eb) => eb.not(isMotionOfLockedStill(eb, options.lockedOwnerId))),
     )
     .$if(allowsHiddenRows(options.visibility), (q) => q.where(sql<SqlBool>`not ${isPrintBack('asset')}`))
-    .$if(Boolean(options.albumIds?.length), (q) => inAlbums(q, options.albumIds!))
+    .$if(Boolean(options.albumIds?.length), (q) =>
+      inAlbums(q, options.albumIds!, { withSpaceContent: !options.sharedLink }),
+    )
     .$if(Boolean(options.tagIds?.length), (q) => hasTags(q, options.tagIds!))
     .$if(options.tagIds === null, (q) =>
       q.where((eb) => eb.not(eb.exists((inner) => inner.selectFrom('tag_asset').whereRef('assetId', '=', 'asset.id')))),

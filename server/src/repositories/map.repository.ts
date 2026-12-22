@@ -26,7 +26,8 @@ import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { LandmarkAreaTable, LandmarkTable } from 'src/schema/tables/landmark.table.js';
 import { NaturalEarthCountriesTable } from 'src/schema/tables/natural-earth-countries.table.js';
 import { UserPlaceTable } from 'src/schema/tables/user-place.table.js';
-import { withAlbumVisibility, withHiddenContentFilter } from 'src/utils/database.js';
+import { albumContentIds, assetInAlbums } from 'src/utils/album-subtree.js';
+import { asUuid, withAlbumVisibility, withHiddenContentFilter } from 'src/utils/database.js';
 import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isTimelineVisible, visibilityIs } from 'src/utils/locked.js';
@@ -66,6 +67,8 @@ export interface AlbumMapMarkerSearchOptions {
   fileCreatedAfter?: Date;
   favoriteOwnerId?: string;
   onlyOwnerId?: string;
+  /** FL-2279: a shared space's map holds what is linked into it too; a shared link sees only its own items. */
+  withSpaceContent?: boolean;
 }
 
 export interface GeoPoint {
@@ -476,8 +479,10 @@ export class MapRepository {
   ) {
     const { isArchived, isFavorite, fileCreatedAfter, fileCreatedBefore, favoriteOwnerId, onlyOwnerId } = options;
     return this.selectMarkers()
-      .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
-      .where('album_asset.albumId', '=', albumId)
+      .$if(!options.withSpaceContent, (qb) =>
+        qb.innerJoin('album_asset', 'asset.id', 'album_asset.assetId').where('album_asset.albumId', '=', albumId),
+      )
+      .$if(Boolean(options.withSpaceContent), (qb) => qb.where(assetInAlbums(albumContentIds(asUuid(albumId)))))
       .$call((qb) => withAlbumVisibility(qb, options.lockedOwnerId))
       .$call((qb) => withHiddenContentFilter(qb, options))
       .$if(isArchived === false, (qb) => qb.where('asset.visibility', '!=', sql.lit(AssetVisibility.Archive)))

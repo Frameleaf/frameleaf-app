@@ -10,7 +10,7 @@ import { AlbumUserRole, AssetFileType, AssetType, AssetVisibility, LibraryScope 
 import { assetAnnotationRevision } from 'src/repositories/asset-annotation.repository.js';
 import { BookmarkRepository } from 'src/repositories/bookmark.repository.js';
 import { DB } from 'src/schema/index.js';
-import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { albumContentIds, assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,
@@ -26,6 +26,8 @@ import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
 type DownloadPrivacyOptions = HiddenContentQueryOptions &
   LockedVisibilityOptions & {
     subAlbumsOf?: string;
+    /** FL-2279: a shared space's download holds what is linked into it too, as its members see it. */
+    withSpaceContent?: boolean;
   };
 
 const selectDownloadAssets = (db: Kysely<DB>, options: DownloadPrivacyOptions = {}) =>
@@ -130,8 +132,11 @@ export class DownloadRepository {
 
   downloadAlbumId(albumId: string, options?: DownloadPrivacyOptions) {
     return selectDownloadAssets(this.db, options)
-      .$if(!options?.subAlbumsOf, (qb) =>
+      .$if(!options?.subAlbumsOf && !options?.withSpaceContent, (qb) =>
         qb.innerJoin('album_asset', 'asset.id', 'album_asset.assetId').where('album_asset.albumId', '=', albumId),
+      )
+      .$if(!options?.subAlbumsOf && Boolean(options?.withSpaceContent), (qb) =>
+        qb.where(assetInAlbums(albumContentIds(asUuid(albumId)))),
       )
       .$if(Boolean(options?.subAlbumsOf), (qb) =>
         qb.where(assetInAlbums(sharedAlbumIds(asUuid(albumId), asUuid(options!.subAlbumsOf!)))),
