@@ -9,7 +9,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import type { SvelteURL } from 'svelte/reactivity';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { goto } from '$app/navigation';
+import { afterNavigate, goto } from '$app/navigation';
 import { page } from '$app/state';
 import { memoryManager } from '$lib/managers/memory-manager.svelte';
 import en from '../../../../../i18n/en.json';
@@ -234,5 +234,36 @@ describe('MemoryPlayerPanel (FL-62)', () => {
       vi.useRealTimers();
       vi.mocked(getMemoryExports).mockResolvedValue([]);
     }
+  });
+
+  // FL-2319: opened from the Library's Highlights & Memories rail, Close and Esc landed on Memories.
+  describe('closing', () => {
+    afterEach(() => vi.mocked(afterNavigate).mockReset());
+
+    const openedFrom = (routeId: string, href: string) => {
+      vi.mocked(afterNavigate).mockImplementation((callback) =>
+        callback({ from: { route: { id: routeId }, url: new URL(href) } } as Parameters<typeof callback>[0]),
+      );
+    };
+
+    it('goes back to the Library it was opened from, with Close or Esc', async () => {
+      openedFrom('/(user)/photos/[[assetId=id]]', 'http://localhost/photos?fl=abc#top');
+      render(MemoryPlayerPanel);
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Close memory' }));
+      expect(goto).toHaveBeenLastCalledWith('/photos?fl=abc#top');
+
+      await fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(goto).toHaveBeenCalledTimes(2);
+      expect(goto).toHaveBeenLastCalledWith('/photos?fl=abc#top');
+    });
+
+    it('goes to Memories when it was opened from another memory or directly', async () => {
+      openedFrom('/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]', 'http://localhost/memories/memory-0');
+      render(MemoryPlayerPanel);
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Close memory' }));
+      expect(goto).toHaveBeenLastCalledWith('/memories');
+    });
   });
 });

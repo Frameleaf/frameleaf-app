@@ -9170,6 +9170,7 @@
   "frameleaf_download_format_jpeg_note": "Volledige grootte, overal te openen. Bewerkingen zijn inbegrepen.",
   "frameleaf_download_format_original": "Origineel",
   "frameleaf_download_format_original_note": "Het bestand precies zoals het is toegevoegd: RAW, HEIC of video, op volledige grootte.",
+  "frameleaf_download_format_original_with_edits_note": "Volledige grootte, niet omgezet: RAW, HEIC of video. Bewerkte foto's komen met hun bewerkingen.",
   "frameleaf_download_format_title_count": "{count, plural, one {# item} other {# items}} downloaden",
   "frameleaf_download_format_videos": "Video’s worden als het originele bestand gedownload.",
   "frameleaf_download_format_web": "Webformaat (2048 px)",

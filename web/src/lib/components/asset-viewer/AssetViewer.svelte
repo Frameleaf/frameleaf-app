@@ -2093,7 +2093,7 @@
   style:--fl-viewer-strips-height="{showFilmstripStrip ? stripsHeight : 0}px"
   style:--fl-viewer-strips-area-height="{stripsAreaHeight}px"
   style:background-color={dismissDrag ? `rgb(0 0 0 / ${1 - dismissDrag.progress})` : undefined}
-  use:focusTrap
+  use:focusTrap={{ initialFocus: 'container' }}
   onfocusin={revealChromeOnFocus}
 >
   {#if !assetViewerManager.isShowEditor}

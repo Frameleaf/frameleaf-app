@@ -655,6 +655,28 @@ function assetViewerSuite() {
     }
   });
 
+  // FL-2304: focus started on "Close viewer", so Space pressed it and closed the viewer instead of
+  // reaching the viewer's key table (play or pause a video, a slideshow).
+  it('opens with focus on the viewer itself, so Space does not press Close', async () => {
+    const user = userAdminFactory.build();
+    const asset = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image });
+    authManager.setUser(user);
+    authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+    const onClose = vi.fn();
+    const { container, getByLabelText } = renderWithTooltips(AssetViewer, {
+      cursor: { current: asset },
+      showNavigation: false,
+      onClose,
+    });
+    const viewer = container.querySelector<HTMLElement>(':scope #frameleaf-asset-viewer')!;
+    expect(getByLabelText('frameleaf_viewer_close_label')).toBeInTheDocument();
+
+    await waitFor(() => expect(document.activeElement).toBe(viewer));
+    await fireEvent.keyDown(viewer, { key: ' ', code: 'Space' });
+    await fireEvent.keyUp(viewer, { key: ' ', code: 'Space' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('keeps the information card’s Close above its scrolling details', async () => {
     const user = userAdminFactory.build();
     const asset = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image, hasMetadata: true });

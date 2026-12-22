@@ -84,4 +84,22 @@ describe('DownloadFormatDialog (FL-826)', () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(undefined));
   });
+
+  // A download that sends edited photos as their edits must not promise "the file exactly as it was
+  // added" under Original: that file is Download original.
+  it('says Original carries the edits when the download sends edited photos as their edits', () => {
+    const onClose = vi.fn();
+    const { unmount } = render(DownloadFormatDialog, {
+      count: 1,
+      initial: DownloadFormat.Original,
+      withEdits: true,
+      onClose,
+    });
+    expect(radio(/^Original/)).toHaveTextContent('Edited photos come with their edits.');
+    expect(radio(/^Original/)).not.toHaveTextContent('exactly as it was added');
+    unmount();
+
+    render(DownloadFormatDialog, { count: 1, initial: DownloadFormat.Original, onClose });
+    expect(radio(/^Original/)).toHaveTextContent('The file exactly as it was added');
+  });
 });

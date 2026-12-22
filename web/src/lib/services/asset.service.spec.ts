@@ -3,6 +3,7 @@ import { modalManager, toastManager } from '@frameleaf/ui';
 import { mdiTune } from '@mdi/js';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi, vitest } from 'vitest';
+import { askDownloadFormat } from '$lib/frameleaf/download-format';
 import { resetPlaybackRevisions, setDevelopPlaybackRevision } from '$lib/frameleaf/playback-revision.svelte';
 import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -353,6 +354,15 @@ describe('handleDownloadAsset', () => {
     } finally {
       ask.format = 'original';
     }
+  });
+
+  // Download sends the edit, so its question says Original carries the edits; Download original does not.
+  it('asks with the edits only for the download that sends them', async () => {
+    const asset = assetFactory.build({ type: AssetTypeEnum.Image, livePhotoVideoId: null, isEdited: true });
+    await handleDownloadAsset(asset, { edited: true });
+    expect(askDownloadFormat).toHaveBeenLastCalledWith(expect.objectContaining({ withEdits: true }));
+    await handleDownloadAsset(asset, { edited: false });
+    expect(askDownloadFormat).toHaveBeenLastCalledWith(expect.objectContaining({ withEdits: false }));
   });
 
   it('downloads nothing when the format question is cancelled (FL-826)', async () => {

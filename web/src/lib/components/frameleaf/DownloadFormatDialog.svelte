@@ -23,7 +23,7 @@
     onClose: (format?: DownloadFormat) => void;
   }
 
-  const { count, info, hasVideo = false, initial, onClose }: Props = $props();
+  const { count, info, hasVideo = false, withEdits = false, initial, onClose }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let format = $state(initial);
@@ -35,7 +35,10 @@
   const preferencesHref = `${Route.userSettings()}?area=preferences&section=download-settings`;
 
   const label = (id: DownloadFormat) => $t(`frameleaf_download_format_${id}` as Translations);
-  const note = (id: DownloadFormat) => $t(`frameleaf_download_format_${id}_note` as Translations);
+  const note = (id: DownloadFormat) =>
+    id === DownloadFormat.Original && withEdits
+      ? $t('frameleaf_download_format_original_with_edits_note')
+      : $t(`frameleaf_download_format_${id}_note` as Translations);
   const several = $derived(count === undefined ? !!info?.albumId : count > 1);
   const hint = $derived(
     [

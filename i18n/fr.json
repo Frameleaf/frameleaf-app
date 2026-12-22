@@ -9170,6 +9170,7 @@
   "frameleaf_download_format_jpeg_note": "Taille réelle, s’ouvre partout. Les modifications sont incluses.",
   "frameleaf_download_format_original": "Original",
   "frameleaf_download_format_original_note": "Le fichier tel qu’il a été ajouté : RAW, HEIC ou vidéo, en taille réelle.",
+  "frameleaf_download_format_original_with_edits_note": "Taille réelle, sans conversion : RAW, HEIC ou vidéo. Les photos modifiées arrivent avec leurs modifications.",
   "frameleaf_download_format_title_count": "Télécharger {count, plural, one {# élément} other {# éléments}}",
   "frameleaf_download_format_videos": "Les vidéos sont téléchargées dans leur fichier original.",
   "frameleaf_download_format_web": "Taille web (2048 px)",

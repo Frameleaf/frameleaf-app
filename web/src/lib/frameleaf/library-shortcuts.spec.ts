@@ -96,7 +96,7 @@ describe('matchLibraryShortcut', () => {
 
   it('routes a shared key to the right surface', () => {
     expect(matchLibraryShortcut(press('d'), { surface: 'timeline' })?.id).toBe('group-days');
-    expect(matchLibraryShortcut(press('d'), { surface: 'viewer' })?.id).toBe('previous-or-next-day');
+    expect(matchLibraryShortcut(press('d'), { surface: 'viewer' })).toBeNull();
     expect(matchLibraryShortcut(press(' '), { surface: 'timeline' })).toBeNull();
     expect(matchLibraryShortcut(press(' '), { surface: 'viewer' })?.id).toBe('play-pause');
   });
@@ -223,6 +223,22 @@ describe('help content', () => {
     expect(matchLibraryShortcut(press('s'), { surface: 'viewer' })).toBeNull();
     expect(matchLibraryShortcut(press('z'), { surface: 'viewer' })).toBeNull();
     expect(matchLibraryShortcut(press('s'), { surface: 'timeline' })?.id).toBe('stack');
+  });
+
+  // FL-2291: the viewer's help listed D, M, Y and G, which the viewer never handled.
+  it('lists no date-stepping or go-to-date keys in the viewer help, and matches none there', () => {
+    const viewer = libraryShortcutGroups(translate, { surface: 'viewer', mac: false });
+    const rows = Object.values(viewer)
+      .flat()
+      .map((row) => row.key.join('+'));
+    for (const letter of ['D', 'M', 'Y', 'G']) {
+      expect(rows).not.toContain(letter);
+      expect(matchLibraryShortcut(press(letter.toLowerCase()), { surface: 'viewer' })).toBeNull();
+    }
+    const timeline = libraryShortcutGroups(translate, { surface: 'timeline', mac: false });
+    expect(timeline.general.map((row) => row.id)).toEqual(
+      expect.arrayContaining(['group-days', 'group-months', 'group-years', 'go-to-date']),
+    );
   });
 
   it('uses the timeline wording where a shared key does something else there', () => {

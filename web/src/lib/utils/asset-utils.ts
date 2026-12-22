@@ -314,7 +314,8 @@ export const downloadArchive = async (
   }
 
   const chosenFormat =
-    contents.format ?? (await askDownloadFormat({ count: options.assetIds?.length, info: options, hasVideo: true }));
+    contents.format ??
+    (await askDownloadFormat({ count: options.assetIds?.length, info: options, hasVideo: true, withEdits: true }));
   if (!chosenFormat) {
     return undefined;
   }
