@@ -146,7 +146,15 @@
         />
       </Row>
 
-      <Row label={$t('frameleaf_prefs_look_language')} help={$t('frameleaf_prefs_look_language_help')}>
+      <Row
+        label={$t('frameleaf_prefs_look_language')}
+        help={$t('frameleaf_prefs_look_language_help')}
+        link={{
+          text: $t('frameleaf_prefs_look_language_help_translate'),
+          href: `https://frameleaf.app/help/translate?lang=${encodeURIComponent(selectedLanguage)}`,
+          external: true,
+        }}
+      >
         <Select
           label={$t('frameleaf_prefs_look_language')}
           value={selectedLanguage}
