@@ -1185,11 +1185,11 @@
         "body": "Die letzten {count} Verbindungsprüfungen sind fehlgeschlagen ({error}). Cloud-Funktionen pausieren möglicherweise; lokale Funktionen laufen weiter."
       },
       "license-grace": {
-        "title": "Die Verlängerung deines Frameleaf-Cloud-Tarifs ist nicht durchgegangen",
+        "title": "Die Verlängerung deines Tarifs für Frameleaf Cloud ist nicht durchgegangen",
         "body": "Fernzugriff und Cloud-Sicherung funktionieren bis {until} weiter. Aktualisiere deine Zahlungsmethode in deinem Frameleaf-Konto, um eine Pause zu vermeiden. Lokale Funktionen sind nicht betroffen."
       },
       "license-expired": {
-        "title": "Dein Frameleaf-Cloud-Tarif ist beendet",
+        "title": "Dein Tarif für Frameleaf Cloud ist beendet",
         "body": "Fernzugriff und Cloud-Sicherung sind pausiert. Alles andere auf diesem Server, einschließlich aller Fotos, funktioniert weiter."
       },
       "buddy-backup-stale": {
@@ -4880,11 +4880,11 @@
         "body": "{label} ble avbrutt"
       },
       "studio-render-progress": {
-        "title": "Rendering",
+        "title": "Gjengir",
         "body": "Studio-eksporten din · {percent}%"
       },
       "studio-render-progress-named": {
-        "title": "Rendering",
+        "title": "Gjengir",
         "body": "{label} · {percent}%"
       },
       "legacy-contact-invited": {
