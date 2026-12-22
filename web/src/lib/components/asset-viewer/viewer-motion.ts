@@ -7,7 +7,7 @@ import {
   REDUCED_MOTION_FADE_MS,
   springEasing,
 } from '$lib/frameleaf/motion';
-import { DURATION, EASE, SNAPPY } from '$lib/frameleaf/tokens';
+import { DURATION, EASE } from '$lib/frameleaf/tokens';
 import { languageManager } from '$lib/managers/language-manager.svelte';
 import { getAssetMediaUrl } from '$lib/utils';
 
@@ -89,20 +89,6 @@ export const fadeAway = (
     cancelled = true;
     animation.cancel();
   };
-};
-
-/** How far, in px, an item arriving by arrow key or button travels. */
-export const ARRIVE_OFFSET = 16;
-
-/** A short settle from the side the new item came from (1: the right, -1: the left). Nothing under Reduce Motion. */
-export const arriveFrom = (node: Element | null | undefined, side: 1 | -1): void => {
-  if (!canAnimate(node) || prefersReducedMotion()) {
-    return;
-  }
-  node.animate([{ translate: `${side * ARRIVE_OFFSET}px 0` }, { translate: '0 0' }], {
-    duration: DURATION.slow,
-    easing: SNAPPY,
-  });
 };
 
 /** Sideways travel (px) before the photo starts to follow. */
