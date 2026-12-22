@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { getClosestAvailableLocale, languageChoices, languageCodeFor, langs, SHIPPED_LANGUAGES } from '$lib/utils/i18n';
+import {
+  getClosestAvailableLocale,
+  languageChoices,
+  languageCodeFor,
+  langs,
+  resolveLocaleAlias,
+  SHIPPED_LANGUAGES,
+} from '$lib/utils/i18n';
 
 describe('getClosestAvailableLocale', () => {
   const supportedLocales = ['da', 'de', 'en', 'en-US', 'fr', 'nb-NO', 'pt'];
@@ -63,6 +70,26 @@ describe('language choices (FL-708 B4)', () => {
       'Svenska',
       'Dansk',
       'Norsk bokmål',
+      '简体中文',
+      'हिन्दी',
+      'العربية',
+      'বাংলা',
+      'Русский',
+      'Bahasa Indonesia',
+      'اردو',
+      '日本語',
+      'मराठी',
+      'Tiếng Việt',
+      'తెలుగు',
+      'Türkçe',
+      'Kiswahili',
+      'Filipino',
+      'தமிழ்',
+      '繁體中文',
+      'فارسی',
+      '한국어',
+      'Bahasa Melayu',
+      'ไทย',
     ]);
     expect(languageChoices().some((entry) => entry.code === 'dev')).toBe(false);
   });
@@ -86,25 +113,42 @@ describe('language choices (FL-708 B4)', () => {
   it('never duplicates shipped languages or adds unshipped or development codes', () => {
     expect(languageChoices('fr')).toHaveLength(SHIPPED_LANGUAGES.length);
     expect(languageChoices('dev')).toHaveLength(SHIPPED_LANGUAGES.length);
-    expect(languageChoices('ja')).toHaveLength(SHIPPED_LANGUAGES.length);
+    expect(languageChoices('is')).toHaveLength(SHIPPED_LANGUAGES.length);
     expect(languageChoices('fr-CA', 'fr', 'nb_NO')).toHaveLength(SHIPPED_LANGUAGES.length);
   });
 
-  it('matches regional and underscore tags to shipped language files', () => {
+  it('matches regional, script, alias, and underscore tags to shipped language files', () => {
     expect(languageCodeFor('fr')).toBe('fr');
     expect(languageCodeFor('fr-CA')).toBe('fr');
     expect(languageCodeFor('pt_BR')).toBe('pt');
     expect(languageCodeFor('de-AT')).toBe('de');
     expect(languageCodeFor('nb-NO')).toBe('nb-NO');
     expect(languageCodeFor('nb_NO')).toBe('nb-NO');
-    expect(languageCodeFor('ja-JP')).toBeUndefined();
+    expect(languageCodeFor('ja-JP')).toBe('ja');
+    expect(languageCodeFor('ar-EG')).toBe('ar');
+    expect(languageCodeFor('zh-CN')).toBe('zh-Hans');
+    expect(languageCodeFor('zh-TW')).toBe('zh-Hant');
+    expect(languageCodeFor('zh-TW-u-nu-latn')).toBe('zh-Hant');
+    expect(languageCodeFor('tl-PH')).toBe('fil');
+    expect(languageCodeFor('tl-US')).toBe('fil');
+    expect(languageCodeFor('is-IS')).toBeUndefined();
     expect(languageCodeFor('xx-YY')).toBeUndefined();
+  });
+
+  it('resolves explicit aliases for startup activation while preserving regional tags', () => {
+    expect(resolveLocaleAlias('zh-CN')).toBe('zh-Hans');
+    expect(resolveLocaleAlias('zh_TW')).toBe('zh-Hant');
+    expect(resolveLocaleAlias('zh-TW-u-nu-latn')).toBe('zh-Hant');
+    expect(resolveLocaleAlias('tl-PH')).toBe('fil');
+    expect(resolveLocaleAlias('tl-US')).toBe('fil');
+    expect(resolveLocaleAlias('fr-CA')).toBe('fr-CA');
+    expect(resolveLocaleAlias('nb_NO')).toBe('nb-NO');
   });
 });
 
 describe('language files', () => {
   // What each language's bundles hold is checked in frameleaf/message-areas.spec.ts (FL-1797).
-  it('offers strictly the 11 shipped language files', () => {
+  it('offers strictly the 31 shipped language files', () => {
     const codes = readdirSync('../i18n')
       .filter((filename) => /^\w+\.json$/.test(filename))
       .map((filename) => filename.replace('.json', ''))

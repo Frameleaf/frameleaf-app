@@ -108,14 +108,14 @@
     "/photography/pay/[slug]": 480308,
     "/photography/sign/[token]": 481184,
     "/studio/[id]": 497331,
-    "messages/automations": 14331,
-    "messages/boards": 4653,
-    "messages/clients": 26042,
-    "messages/core": 213122,
-    "messages/prints": 8044,
+    "messages/automations": 16734,
+    "messages/boards": 5449,
+    "messages/clients": 30324,
+    "messages/core": 250536,
+    "messages/prints": 9781,
     "messages/rest": 45509,
-    "messages/settings": 290867,
-    "messages/studio": 14464
+    "messages/settings": 334734,
+    "messages/studio": 16954
   },
   "raises": [
     {
@@ -1040,6 +1040,23 @@
       "routes": {
         "messages/clients": 566,
         "messages/prints": 1183
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 92989,
+      "date": "2026-12-22",
+      "raised": 7,
+      "reason": "FL-2345: add 20 worldwide languages including non-Latin scripts",
+      "removed": 0,
+      "routes": {
+        "messages/automations": 2403,
+        "messages/boards": 796,
+        "messages/clients": 4282,
+        "messages/core": 37414,
+        "messages/prints": 1737,
+        "messages/settings": 43867,
+        "messages/studio": 2490
       }
     }
   ]

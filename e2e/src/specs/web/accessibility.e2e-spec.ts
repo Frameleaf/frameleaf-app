@@ -143,7 +143,7 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     page,
   }) => {
     await utils.setAuthCookies(context, admin.accessToken);
-    await page.addInitScript(() => localStorage.setItem('lang', 'ar'));
+    await page.addInitScript(() => localStorage.setItem('lang', 'he'));
     await page.goto('/photos');
     await page.waitForLoadState('networkidle');
 

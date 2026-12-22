@@ -48,11 +48,14 @@ const OVERPASS_WEB_FONT = {
   format: 'woff2' as const,
 };
 
+const RTL_EMAIL_LOCALES = new Set(['ar', 'fa', 'ur']);
+
 export const FrameleafLayout = ({ children, preview, baseUrl, showBranding = true }: FrameleafLayoutProps) => {
   const locale = React.useContext(EmailLocaleContext);
+  const dir = RTL_EMAIL_LOCALES.has(locale) ? 'rtl' : 'ltr';
 
   return (
-    <Html lang={locale}>
+    <Html lang={locale} dir={dir}>
       <Tailwind config={TAILWIND_THEME_CONFIG}>
         <Head>
           <Font
@@ -64,7 +67,7 @@ export const FrameleafLayout = ({ children, preview, baseUrl, showBranding = tru
           />
         </Head>
         <Preview>{preview}</Preview>
-        <Body className="bg-[#F4F4f4] my-auto mx-auto px-2 font-sans text-base text-gray-800">
+        <Body dir={dir} className="bg-[#F4F4f4] my-auto mx-auto px-2 font-sans text-base text-gray-800">
           <Container className="my-[40px] mx-auto max-w-[465px]">
             <Section className="my-6 p-12 border border-red-400 rounded-[50px] bg-gray-50">
               {showBranding && (

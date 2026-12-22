@@ -86,19 +86,25 @@ describe('messages split by area (FL-1797)', () => {
     expect(areaOf.frameleaf_cc_section_signals_description).toBe('settings');
   });
 
-  it('merges English into every shipped language, so its readers fetch one file per area', () => {
-    for (const { code } of SHIPPED_LANGUAGES) {
-      if (code === 'en') {
-        continue;
-      }
+  const expectedKeysByBundle = Object.fromEntries(
+    BUNDLES.map((name) => [
+      name,
+      Object.keys(en)
+        .filter((key) => areaOf[key] === name)
+        .sort(),
+    ]),
+  );
+
+  it.each(SHIPPED_LANGUAGES.filter(({ code }) => code !== 'en'))(
+    'merges English into $code, so its readers fetch one file per area',
+    ({ code }) => {
       const { merged, bundles } = bundlesFor({ code, own: readLanguage(directory, code), en, areaOf });
       expect(merged, code).toBe(true);
       for (const name of BUNDLES) {
-        const keys = Object.keys(en).filter((key) => areaOf[key] === name);
-        expect(Object.keys(bundles[name] ?? {}).sort(), `${code}/${name}`).toEqual(keys.sort());
+        expect(Object.keys(bundles[name] ?? {}).sort(), `${code}/${name}`).toEqual(expectedKeysByBundle[name]);
       }
-    }
-  });
+    },
+  );
 
   it('keeps a partial translation to its own messages, read beside the English bundle', () => {
     const own = {

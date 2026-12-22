@@ -98,18 +98,38 @@ describe('Desktop GPU Expansion translations (non-English parity)', () => {
 
   const nonEnglishLocales = SHIPPED_LANGUAGES.filter(({ code }) => code !== 'en');
 
-  it('checks all 10 non-English shipped locales', () => {
+  it('checks all 30 non-English shipped locales', () => {
     expect(nonEnglishLocales.map(({ code }) => code).sort()).toEqual([
+      'ar',
+      'bn',
       'da',
       'de',
       'es',
+      'fa',
+      'fil',
       'fr',
+      'hi',
+      'id',
       'it',
+      'ja',
+      'ko',
+      'mr',
+      'ms',
       'nb_NO',
       'nl',
       'pl',
       'pt',
+      'ru',
       'sv',
+      'sw',
+      'ta',
+      'te',
+      'th',
+      'tr',
+      'ur',
+      'vi',
+      'zh_Hans',
+      'zh_Hant',
     ]);
   });
 

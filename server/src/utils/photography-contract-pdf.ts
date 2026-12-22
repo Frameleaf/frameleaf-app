@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import type { ContractEvent } from 'src/repositories/photography-contract.repository.js';
-import { emailText } from 'src/emails/components/email-locale.js';
+import { emailLocale, emailText } from 'src/emails/components/email-locale.js';
 
 const fontRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../resources/fonts');
 const serif = resolve(fontRoot, 'noto-serif.ttf');
@@ -34,6 +34,37 @@ const eventKey = {
   finalized: 'contract_pdf_event_finalized',
   voided: 'contract_pdf_event_voided',
 } as const;
+
+/**
+ * Bundled PDF fonts (`google-sans.ttf` and `noto-serif.ttf`) cover Latin and Cyrillic scripts only.
+ * Fall back to English for scripts without bundled PDF glyphs so contract and invoice PDFs never
+ * render missing-glyph boxes until multi-script PDF fonts are bundled.
+ */
+const PDF_FONT_SUPPORTED_LOCALES = new Set([
+  'en',
+  'fr',
+  'es',
+  'de',
+  'it',
+  'pt',
+  'nl',
+  'pl',
+  'sv',
+  'da',
+  'nb-NO',
+  'ru',
+  'id',
+  'vi',
+  'tr',
+  'sw',
+  'fil',
+  'ms',
+]);
+
+export function pdfLocale(locale: string): string {
+  const resolved = emailLocale(locale);
+  return PDF_FONT_SUPPORTED_LOCALES.has(resolved) ? resolved : 'en';
+}
 
 /** A PDF/A-3b document with the bundled fonts registered as `serif`, `sans` and `script`, and its finished bytes. */
 export function createClientsPdf(locale: string, info: PDFKit.DocumentInfo, bufferPages = false) {
@@ -74,7 +105,8 @@ export function renderContractPdf(input: {
   audit: ContractAudit;
   locale: string;
 }): Promise<Buffer> {
-  const { audit, locale } = input;
+  const { audit } = input;
+  const locale = pdfLocale(input.locale);
   const t = (key: Parameters<typeof emailText>[1], values?: Record<string, string>) => emailText(locale, key, values);
   const when = (iso: string | Date) =>
     new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'long', timeZone: 'UTC' }).format(new Date(iso));

@@ -4,7 +4,7 @@ import { areaRoutes, loaders, merged } from 'virtual:frameleaf-messages';
 import type { Lang } from '$lib/constants';
 
 /**
- * The 11 languages shipped with Frameleaf, each listed in its native name for language pickers
+ * The 31 languages shipped with Frameleaf, each listed in its native name for language pickers
  * (setup, the account tool, and Settings › Preferences).
  */
 export const SHIPPED_LANGUAGES: readonly { code: string; name: string }[] = [
@@ -19,7 +19,39 @@ export const SHIPPED_LANGUAGES: readonly { code: string; name: string }[] = [
   { code: 'sv', name: 'Svenska' },
   { code: 'da', name: 'Dansk' },
   { code: 'nb_NO', name: 'Norsk bokmål' },
+  { code: 'zh_Hans', name: '简体中文' },
+  { code: 'hi', name: 'हिन्दी' },
+  { code: 'ar', name: 'العربية' },
+  { code: 'bn', name: 'বাংলা' },
+  { code: 'ru', name: 'Русский' },
+  { code: 'id', name: 'Bahasa Indonesia' },
+  { code: 'ur', name: 'اردو' },
+  { code: 'ja', name: '日本語' },
+  { code: 'mr', name: 'मराठी' },
+  { code: 'vi', name: 'Tiếng Việt' },
+  { code: 'te', name: 'తెలుగు' },
+  { code: 'tr', name: 'Türkçe' },
+  { code: 'sw', name: 'Kiswahili' },
+  { code: 'fil', name: 'Filipino' },
+  { code: 'ta', name: 'தமிழ்' },
+  { code: 'zh_Hant', name: '繁體中文' },
+  { code: 'fa', name: 'فارسی' },
+  { code: 'ko', name: '한국어' },
+  { code: 'ms', name: 'Bahasa Melayu' },
+  { code: 'th', name: 'ไทย' },
 ];
+
+const aliases: Record<string, string> = {
+  'zh-CN': 'zh-Hans',
+  'zh-SG': 'zh-Hans',
+  'zh-HK': 'zh-Hant',
+  'zh-MO': 'zh-Hant',
+  'zh-TW': 'zh-Hant',
+  tl: 'fil',
+  'tl-PH': 'fil',
+};
+
+const rtlCodes = new Set(['ar', 'fa', 'ur']);
 
 export const convertBCP47 = (code: string) => code.replaceAll('_', '-');
 
@@ -32,11 +64,31 @@ export const langCodes = fileCodes.map((code) => convertBCP47(code));
 
 const availableLocales = new Set(langCodes);
 
+/**
+ * Resolves an explicit locale alias (such as `zh-TW` -> `zh-Hant` or `tl-PH` -> `fil`), checking
+ * successively shorter subtags while preserving ordinary regional tags such as `fr-CA`.
+ */
+export const resolveLocaleAlias = (tag: string): string => {
+  const normalized = convertBCP47(tag);
+  let candidate = normalized;
+  for (;;) {
+    if (Object.hasOwn(aliases, candidate)) {
+      return aliases[candidate];
+    }
+    const separator = candidate.lastIndexOf('-');
+    if (separator === -1) {
+      return normalized;
+    }
+    candidate = candidate.slice(0, separator);
+  }
+};
+
 const matchLocaleTag = (tag: string, available: ReadonlySet<string>): string | undefined => {
   let candidate = convertBCP47(tag);
   for (;;) {
-    if (available.has(candidate)) {
-      return candidate;
+    const resolved = aliases[candidate] ?? candidate;
+    if (available.has(resolved)) {
+      return resolved;
     }
     const separator = candidate.lastIndexOf('-');
     if (separator === -1) {
@@ -91,7 +143,7 @@ export const langs: Lang[] = [
     .map((code) => ({
       name: getDisplayName(code),
       code,
-      rtl: false,
+      rtl: rtlCodes.has(code),
     }))
     .sort((a, b) => a.code.localeCompare(b.code)),
   { name: 'Development (keys only)', code: 'dev', rtl: false },
@@ -191,7 +243,7 @@ export const loadRouteMessages = async (routeId: string | null) => {
 /** Switches the active language after every bundle already in use is loaded for the new language. */
 export const setLanguage = async (language: string) => {
   await Promise.all([...wanted].map((bundle) => loadMessages(bundle, language)));
-  await locale.set(convertBCP47(language));
+  await locale.set(resolveLocaleAlias(language));
 };
 
 // Recovery passes for keys missing from the currently loaded bundles: first `rest`, then every area.
