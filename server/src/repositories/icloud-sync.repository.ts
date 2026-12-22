@@ -793,7 +793,6 @@ export class ICloudSyncRepository {
             THEN r."assetId" END AS removed_asset_id,
           (r."auditRequestId" IS NULL
             AND r.role <> 'motion'
-            AND (r.role <> 'edited-motion' OR r.status = 'needs-review')
             AND coalesce((r.source->>'current')::boolean, true)
             AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
             AND (r.status = 'needs-review' OR r.source#>>'{_sync,metadata,status}' = 'needs-review'
@@ -1737,28 +1736,38 @@ export class ICloudSyncRepository {
    * caller only passes for an unlocked session: its file name is itself private.
    */
   async reviewItems(connectionId: string, ownerId: string, includePrivate: boolean): Promise<ICloudReviewItem[]> {
-    const { rows } = await sql<ICloudReviewItem>`SELECT r.id AS "resourceId", r.role,
-        CASE WHEN r.status = 'preserve-trashed' THEN 'kept-trashed'
-          WHEN NOT coalesce((r.source->>'current')::boolean, true) THEN 'source-removed'
-          WHEN r.status = 'failed' THEN 'failed'
-          WHEN r.status = 'unsupported' THEN 'unsupported'
-          ELSE 'review' END AS kind,
-        coalesce(r."lastError", r.source#>>'{_sync,relations,reason}', r.source#>>'{_sync,metadata,reason}') AS reason,
-        CASE WHEN a.id IS NOT NULL THEN a."originalFileName" ELSE r.source->>'originalFileName' END AS "fileName",
-        CASE WHEN a.id IS NOT NULL AND a."deletedAt" IS NULL THEN a.id END AS "assetId"
-      FROM public.icloud_resource r
-        LEFT JOIN asset a ON a.id = r."assetId" AND a."ownerId" = r."ownerId"
-      WHERE r."connectionId" = ${connectionId}::uuid AND r."ownerId" = ${ownerId}::uuid
-        AND r.role <> 'motion' AND (r.role <> 'edited-motion' OR r.status = 'needs-review')
-        AND (
-          (coalesce((r.source->>'current')::boolean, true) AND (r.status IN ('needs-review', 'failed', 'unsupported', 'preserve-trashed')
-            OR r.source#>>'{_sync,metadata,status}' = 'needs-review' OR r.source#>>'{_sync,relations,status}' = 'needs-review'))
-          OR (coalesce((r.source->>'sourceDisappeared')::boolean, false) AND a.id IS NOT NULL AND a."deletedAt" IS NULL)
+    const { rows } = await sql<ICloudReviewItem>`WITH eligible AS (
+        SELECT r.id AS "resourceId", r."libraryKey", r."sourceAssetId", r.role, r."updatedAt",
+          CASE WHEN r.status = 'preserve-trashed' THEN 'kept-trashed'
+            WHEN NOT coalesce((r.source->>'current')::boolean, true) THEN 'source-removed'
+            WHEN r.status = 'failed' THEN 'failed'
+            WHEN r.status = 'unsupported' THEN 'unsupported'
+            ELSE 'review' END AS kind,
+          coalesce(r."lastError", r.source#>>'{_sync,relations,reason}', r.source#>>'{_sync,metadata,reason}') AS reason,
+          CASE WHEN a.id IS NOT NULL THEN a."originalFileName" ELSE r.source->>'originalFileName' END AS "fileName",
+          CASE WHEN a.id IS NOT NULL AND a."deletedAt" IS NULL THEN a.id END AS "assetId"
+        FROM public.icloud_resource r
+          LEFT JOIN asset a ON a.id = r."assetId" AND a."ownerId" = r."ownerId"
+        WHERE r."connectionId" = ${connectionId}::uuid AND r."ownerId" = ${ownerId}::uuid
+          AND r.role <> 'motion'
+          AND (
+            (coalesce((r.source->>'current')::boolean, true) AND (r.status IN ('needs-review', 'failed', 'unsupported', 'preserve-trashed')
+              OR r.source#>>'{_sync,metadata,status}' = 'needs-review' OR r.source#>>'{_sync,relations,status}' = 'needs-review'))
+            OR (coalesce((r.source->>'sourceDisappeared')::boolean, false) AND a.id IS NOT NULL AND a."deletedAt" IS NULL)
+          )
+          AND (${includePrivate}::boolean OR (NOT coalesce((r.source->>'isHidden')::boolean, false)
+            AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = r."assetId")))
+          AND NOT coalesce(r.source#>'{_sync,acceptedReasons}' ? r."lastError", false)
+      )
+      SELECT e."resourceId", e.role, e.kind, e.reason, e."fileName", e."assetId"
+      FROM eligible e
+      WHERE e.role <> 'edited-motion'
+        OR NOT EXISTS (
+          SELECT 1 FROM eligible p
+          WHERE p."libraryKey" = e."libraryKey" AND p."sourceAssetId" = e."sourceAssetId"
+            AND p.role <> 'edited-motion'
         )
-        AND (${includePrivate}::boolean OR (NOT coalesce((r.source->>'isHidden')::boolean, false)
-          AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = r."assetId")))
-        AND NOT coalesce(r.source#>'{_sync,acceptedReasons}' ? r."lastError", false)
-      ORDER BY r."updatedAt" DESC, r.id LIMIT 50`.execute(this.db);
+      ORDER BY e."updatedAt" DESC, e."resourceId" LIMIT 50`.execute(this.db);
     return rows;
   }
   /**
@@ -1773,8 +1782,7 @@ export class ICloudSyncRepository {
             WHEN r.source#>>'{_sync,relations,status}'='needs-review' THEN r.source#>>'{_sync,relations,reason}'
             ELSE r.source#>>'{_sync,metadata,reason}' END, 'unknown') AS reason
         FROM public.icloud_resource r
-        WHERE ${where} AND r."auditRequestId" IS NULL
-          AND r.role <> 'motion' AND (r.role <> 'edited-motion' OR r.status = 'needs-review')
+        WHERE ${where} AND r."auditRequestId" IS NULL AND r.role <> 'motion'
           AND coalesce((r.source->>'current')::boolean, true)
           AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
           AND (r.status='needs-review' OR r.source#>>'{_sync,metadata,status}'='needs-review'
@@ -1789,7 +1797,7 @@ export class ICloudSyncRepository {
   private reviewPhotos(where: RawBuilder<unknown>, includePrivate: boolean) {
     return sql`SELECT DISTINCT ON (s."libraryKey", s."sourceAssetId") s.*
       FROM (${this.reviewResources(where, includePrivate)}) s
-      ORDER BY s."libraryKey", s."sourceAssetId", (s.role = 'original') DESC, s.id`;
+      ORDER BY s."libraryKey", s."sourceAssetId", (s.role = 'original') DESC, (s.role <> 'edited-motion') DESC, s.id`;
   }
   async reviewPage(
     connectionId: string,

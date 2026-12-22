@@ -218,7 +218,7 @@ describe('ICloudSyncRepository helpers and guards', () => {
     }
   });
 
-  it('excludes motion and non-review edited-motion while keeping needs-review edited-motion settleable', async () => {
+  it('keeps independent edited-motion review issues settleable while suppressing duplicate companions', async () => {
     const { db, queries } = scriptedKysely((query) => {
       if (query.sql.includes('WITH expected AS')) {
         return { rows: [{ counts: {} }] };
@@ -237,17 +237,17 @@ describe('ICloudSyncRepository helpers and guards', () => {
       const countsSql = queries.find((q) => q.sql.includes('WITH expected AS'))?.sql ?? '';
       const reviewItemsSql =
         queries.find((q) => q.sql.includes('AS "resourceId"') && q.sql.includes('LIMIT 50'))?.sql ?? '';
-      const reviewPageSql = queries.find((q) => q.sql.includes('GROUP BY 1, 2'))?.sql ?? '';
+      const reviewPageSql = queries.find((q) => q.sql.includes('SELECT p."group", p.effect'))?.sql ?? '';
       const acceptReviewSql = queries.find((q) => q.sql.includes('AS accepted'))?.sql ?? '';
-      const expectedFilter = "r.role <> 'edited-motion' OR r.status = 'needs-review'";
       expect(countsSql).toContain("r.role <> 'motion'");
-      expect(countsSql).toContain(expectedFilter);
+      expect(countsSql).not.toContain("r.role <> 'edited-motion'");
       expect(reviewItemsSql).toContain("r.role <> 'motion'");
-      expect(reviewItemsSql).toContain(expectedFilter);
+      expect(reviewItemsSql).toContain("e.role <> 'edited-motion'");
+      expect(reviewItemsSql).toContain('NOT EXISTS');
       expect(reviewPageSql).toContain("r.role <> 'motion'");
-      expect(reviewPageSql).toContain(expectedFilter);
+      expect(reviewPageSql).toContain("(s.role <> 'edited-motion') DESC");
       expect(acceptReviewSql).toContain("r.role <> 'motion'");
-      expect(acceptReviewSql).toContain(expectedFilter);
+      expect(acceptReviewSql).toContain("(s.role <> 'edited-motion') DESC");
     } finally {
       await db.destroy();
     }

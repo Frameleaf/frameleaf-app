@@ -118,6 +118,8 @@
   let limitsOpen = $state(false);
   /** Monotonic mutation counter so in-flight 5s polls never overwrite fresher auth/save/control responses. */
   let mutationEpoch = 0;
+  /** Monotonic inventory load counter so overlapping reloads for the same connection never apply stale responses. */
+  let inventoryEpoch = 0;
   let destroyed = false;
 
   // Secrets: this component's memory only, for the one request that sends them.
@@ -284,13 +286,14 @@
     if (!id) {
       return;
     }
+    const epoch = ++inventoryEpoch;
     try {
       const loaded = await getICloudInventory({ id });
-      if (!destroyed && id === selectedId) {
+      if (!destroyed && id === selectedId && epoch === inventoryEpoch) {
         inventory = loaded;
       }
     } catch (error_) {
-      if (!destroyed && id === selectedId) {
+      if (!destroyed && id === selectedId && epoch === inventoryEpoch) {
         error = failure(error_);
       }
     }
@@ -938,10 +941,16 @@
         <h3>{$t('frameleaf_icloud_sync_limits')}</h3>
         <label>
           {$t('frameleaf_icloud_connection_name')}
-          <input bind:value={draft.label} maxlength={100} disabled={busy} aria-invalid={problems.includes('label')} />
+          <input
+            bind:value={draft.label}
+            maxlength={100}
+            disabled={busy}
+            aria-invalid={problems.includes('label')}
+            aria-describedby={problems.includes('label') ? 'ic-problem-label' : undefined}
+          />
         </label>
         {#if problems.includes('label')}
-          <p class="ic-problem" role="alert">{problemMessage('label')}</p>
+          <p id="ic-problem-label" class="ic-problem" role="alert">{problemMessage('label')}</p>
         {/if}
         <!-- FL-539: "By itself" checks in the overnight run (FL-518); "Only when I ask" waits for Check now -->
         <Row
@@ -1000,6 +1009,7 @@
                   oninput={(event) => (draft.startDate = event.currentTarget.value)}
                   disabled={busy}
                   aria-invalid={problems.includes('dateRange')}
+                  aria-describedby={problems.includes('dateRange') ? 'ic-problem-date-range' : undefined}
                 />
               </label>
               <span class="ic-range-sep" aria-hidden="true">–</span>
@@ -1011,12 +1021,13 @@
                   oninput={(event) => (draft.endDate = event.currentTarget.value)}
                   disabled={busy}
                   aria-invalid={problems.includes('dateRange')}
+                  aria-describedby={problems.includes('dateRange') ? 'ic-problem-date-range' : undefined}
                 />
               </label>
             </div>
           </Row>
           {#if problems.includes('dateRange')}
-            <p class="ic-problem" role="alert">{problemMessage('dateRange')}</p>
+            <p id="ic-problem-date-range" class="ic-problem" role="alert">{problemMessage('dateRange')}</p>
           {/if}
           <Row label={$t('frameleaf_icloud_max_file_size')} help={$t('frameleaf_icloud_max_file_size_help')}>
             <input
@@ -1031,10 +1042,11 @@
               oninput={(event) => (draft.maxFileSizeMb = event.currentTarget.value)}
               disabled={busy}
               aria-invalid={problems.includes('maxFileSize')}
+              aria-describedby={problems.includes('maxFileSize') ? 'ic-problem-max-file-size' : undefined}
             />
           </Row>
           {#if problems.includes('maxFileSize')}
-            <p class="ic-problem" role="alert">{problemMessage('maxFileSize')}</p>
+            <p id="ic-problem-max-file-size" class="ic-problem" role="alert">{problemMessage('maxFileSize')}</p>
           {/if}
           <Row label={$t('frameleaf_icloud_quiet_hours')} help={$t('frameleaf_icloud_quiet_hours_help')}>
             <Switch
@@ -1074,6 +1086,7 @@
                     oninput={(event) => (draft.quietHoursStartHour = event.currentTarget.value)}
                     disabled={busy}
                     aria-invalid={problems.includes('quietHours')}
+                    aria-describedby={problems.includes('quietHours') ? 'ic-problem-quiet-hours' : undefined}
                   />
                 </label>
                 <span class="ic-range-sep" aria-hidden="true">–</span>
@@ -1089,6 +1102,7 @@
                     oninput={(event) => (draft.quietHoursEndHour = event.currentTarget.value)}
                     disabled={busy}
                     aria-invalid={problems.includes('quietHours')}
+                    aria-describedby={problems.includes('quietHours') ? 'ic-problem-quiet-hours' : undefined}
                   />
                 </label>
               </div>
@@ -1101,6 +1115,7 @@
                 oninput={(event) => (draft.quietHoursTimezone = event.currentTarget.value)}
                 disabled={busy}
                 aria-invalid={problems.includes('quietHours')}
+                aria-describedby={problems.includes('quietHours') ? 'ic-problem-quiet-hours' : undefined}
               />
             </Row>
             {#if draft.quietHoursMode === ICloudQuietHoursMode.Throttle}
@@ -1117,11 +1132,12 @@
                   oninput={(event) => (draft.quietHoursThrottleMbps = event.currentTarget.value)}
                   disabled={busy}
                   aria-invalid={problems.includes('quietHours')}
+                  aria-describedby={problems.includes('quietHours') ? 'ic-problem-quiet-hours' : undefined}
                 />
               </Row>
             {/if}
             {#if problems.includes('quietHours')}
-              <p class="ic-problem" role="alert">{problemMessage('quietHours')}</p>
+              <p id="ic-problem-quiet-hours" class="ic-problem" role="alert">{problemMessage('quietHours')}</p>
             {/if}
           {/if}
         </Advanced>
@@ -1138,10 +1154,11 @@
               oninput={(event) => (draft.concurrency = event.currentTarget.value)}
               disabled={busy}
               aria-invalid={problems.includes('concurrency')}
+              aria-describedby={problems.includes('concurrency') ? 'ic-problem-concurrency' : undefined}
             />
           </Row>
           {#if problems.includes('concurrency')}
-            <p class="ic-problem" role="alert">{problemMessage('concurrency')}</p>
+            <p id="ic-problem-concurrency" class="ic-problem" role="alert">{problemMessage('concurrency')}</p>
           {/if}
           <Row
             label={$t('frameleaf_icloud_staging')}
@@ -1158,10 +1175,11 @@
               oninput={(event) => (draft.stagingGb = event.currentTarget.value)}
               disabled={busy}
               aria-invalid={problems.includes('staging')}
+              aria-describedby={problems.includes('staging') ? 'ic-problem-staging' : undefined}
             />
           </Row>
           {#if problems.includes('staging')}
-            <p class="ic-problem" role="alert">{problemMessage('staging')}</p>
+            <p id="ic-problem-staging" class="ic-problem" role="alert">{problemMessage('staging')}</p>
           {/if}
           <Row label={$t('frameleaf_icloud_bandwidth_limit')} help={$t('frameleaf_icloud_bandwidth_limit_help')}>
             <input
@@ -1176,10 +1194,11 @@
               oninput={(event) => (draft.maxBandwidthMbps = event.currentTarget.value)}
               disabled={busy}
               aria-invalid={problems.includes('bandwidth')}
+              aria-describedby={problems.includes('bandwidth') ? 'ic-problem-bandwidth' : undefined}
             />
           </Row>
           {#if problems.includes('bandwidth')}
-            <p class="ic-problem" role="alert">{problemMessage('bandwidth')}</p>
+            <p id="ic-problem-bandwidth" class="ic-problem" role="alert">{problemMessage('bandwidth')}</p>
           {/if}
           <p class="ic-hint">{$t('frameleaf_icloud_limits_hint')}</p>
         </Advanced>

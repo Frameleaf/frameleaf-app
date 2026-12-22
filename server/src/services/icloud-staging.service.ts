@@ -1035,14 +1035,14 @@ export class ICloudStagingService {
               const savedSparse = await persistSidecar(completedRanges);
               if (!savedSparse) {
                 const contiguousEnd = contiguousBytePrefix(completedRanges);
-                await removeSidecar();
                 try {
                   await file.truncate(contiguousEnd);
+                  await removeSidecar();
+                  completedRanges = contiguousEnd > 0 ? [[0, contiguousEnd]] : [];
+                  received = contiguousEnd;
                 } catch {
                   contiguousSafe = false;
                 }
-                completedRanges = contiguousEnd > 0 ? [[0, contiguousEnd]] : [];
-                received = contiguousEnd;
               }
             }
           }
