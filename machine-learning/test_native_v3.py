@@ -189,34 +189,58 @@ def test_musicgen_and_voice_cleanup_respect_native_ort_policy_providers(
     from frameleaf_ml import native_ort
     from frameleaf_ml.models.musicgen import MusicGenModel
     from frameleaf_ml.models.voice_cleanup import VoiceCleanupModel
+    from frameleaf_ml.sessions import ort as ort_session
 
     recorded_providers: list[list[str]] = []
+    created_sessions: list[Any] = []
 
     class FakeSession:
-        def __init__(self, path: str, options: Any, providers: list[str]) -> None:
-            recorded_providers.append(providers)
+        def __init__(
+            self,
+            path: str,
+            providers: list[str] | None = None,
+            provider_options: list[dict[str, Any]] | None = None,
+            sess_options: Any = None,
+            disabled_optimizers: list[str] | None = None,
+        ) -> None:
+            self.path = path
+            self.providers = list(providers or [])
+            self.provider_options = provider_options
+            self.sess_options = sess_options
+            self.disabled_optimizers = disabled_optimizers
+            self.fallback_disabled = False
+            recorded_providers.append(self.providers)
+            created_sessions.append(self)
 
-    fake_ort = SimpleNamespace(
-        SessionOptions=lambda: SimpleNamespace(intra_op_num_threads=0, inter_op_num_threads=0),
-        InferenceSession=FakeSession,
-        get_available_providers=lambda: ["CoreMLExecutionProvider", "CPUExecutionProvider"],
-    )
+        def disable_fallback(self) -> None:
+            self.fallback_disabled = True
+
+        def get_providers(self) -> list[str]:
+            return self.providers
+
+        def get_inputs(self) -> list[Any]:
+            return []
+
     fake_tokenizers = SimpleNamespace(
         Tokenizer=SimpleNamespace(from_file=lambda _path: SimpleNamespace()),
     )
-    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+    monkeypatch.setattr(ort_session.ort, "InferenceSession", FakeSession)
+    monkeypatch.setattr(ort_session.ort, "get_available_providers", lambda: ["CPUExecutionProvider"])
     monkeypatch.setitem(sys.modules, "tokenizers", fake_tokenizers)
 
-    policy = SimpleNamespace(provider="CoreMLExecutionProvider")
-    monkeypatch.setattr(native_ort, "current_policy", lambda: policy)
+    policy = native_ort.NativeOrtPolicy("CoreMLExecutionProvider", None)
+    monkeypatch.setattr(native_ort, "_policy", policy)
 
     music = MusicGenModel("musicgen-small", cache_dir=tmp_path)
-    music._load()
+    music_parts = music._load()
     voice = VoiceCleanupModel("deepfilternet3", cache_dir=tmp_path)
-    voice._load()
+    voice_parts = voice._load()
 
-    assert recorded_providers
+    assert len(recorded_providers) == 6
     assert all(p == ["CoreMLExecutionProvider", "CPUExecutionProvider"] for p in recorded_providers)
+    assert all(session.fallback_disabled for session in created_sessions)
+    assert all(isinstance(music_parts[key], ort_session.OrtSession) for key in ("text", "decoder", "encodec"))
+    assert all(isinstance(voice_parts[key], ort_session.OrtSession) for key in ("enc", "erb_dec", "df_dec"))
 
 
 def test_all_829_catalogue_profiles_validate_with_qualification_spec() -> None:
