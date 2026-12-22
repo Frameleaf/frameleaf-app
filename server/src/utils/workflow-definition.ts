@@ -572,6 +572,8 @@ export function missingRequiredFields(schema: WorkflowParameterSchema, config: R
     const value = config[key];
     return (
       !Object.hasOwn(config, key) ||
+      value === undefined ||
+      value === null ||
       (Array.isArray(value) && value.length === 0) ||
       (typeof value === 'string' && value.trim() === '' && !schema.properties?.[key]?.enum?.includes(value))
     );
@@ -596,8 +598,16 @@ export function incompleteStepIssues(
   const issues: WorkflowIssue[] = [];
   for (const [index, step] of workflowActions(definition.steps).entries()) {
     const method = resolveDefinitionMethod(methods, step.method);
+    if (!method) {
+      continue;
+    }
     const config = step.config ?? {};
-    if (!method || !isPlainObject(config)) {
+    if (!isPlainObject(config)) {
+      issues.push({
+        step: index,
+        code: WorkflowIssueCode.ConfigInvalid,
+        message: `Step ${index + 1} must be an object.`,
+      });
       continue;
     }
     const [field] = missingRequiredFields(method.schema ?? {}, config);

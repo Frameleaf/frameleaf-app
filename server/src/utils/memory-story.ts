@@ -288,6 +288,30 @@ export const dominantLandmark = (candidates: StoryCandidate[]): StoryLandmark | 
  * a story even on a single day, unless the landmark is one of those: a place the owner is at all
  * year is not an outing.
  */
+const isEventSplit = (previous: StoryCandidate, candidate: StoryCandidate): boolean => {
+  const gap = hoursBetween(previous.localDateTime, candidate.localDateTime);
+  const movedOn = placeKey(previous) !== '' && placeKey(candidate) !== '' && placeKey(previous) !== placeKey(candidate);
+  return gap > EVENT_GAP_HOURS || (movedOn && gap > PLACE_CHANGE_GAP_HOURS);
+};
+
+/**
+ * Splits off the trailing run of a chronological chunk so bounded/paged scans can carry only the
+ * still-open run into the next chunk without cutting trips at slice boundaries.
+ */
+export const splitTrailingEventRun = <T extends StoryCandidate>(candidates: T[]): { complete: T[]; trailing: T[] } => {
+  if (candidates.length === 0) {
+    return { complete: [], trailing: [] };
+  }
+  let start = candidates.length - 1;
+  while (start > 0 && !isEventSplit(candidates[start - 1], candidates[start])) {
+    start -= 1;
+  }
+  return {
+    complete: candidates.slice(0, start),
+    trailing: candidates.slice(start),
+  };
+};
+
 export const groupEventStories = (
   candidates: StoryCandidate[],
   frequentLandmarkIds?: ReadonlySet<string>,
@@ -306,12 +330,7 @@ export const groupEventStories = (
       continue;
     }
 
-    const gap = hoursBetween(previous.localDateTime, candidate.localDateTime);
-    const movedOn =
-      placeKey(previous) !== '' && placeKey(candidate) !== '' && placeKey(previous) !== placeKey(candidate);
-    const split = gap > EVENT_GAP_HOURS || (movedOn && gap > PLACE_CHANGE_GAP_HOURS);
-
-    if (split) {
+    if (isEventSplit(previous, candidate)) {
       runs.push(run);
       run = [candidate];
     } else {
@@ -405,8 +424,7 @@ type HolidayWindow = {
   kind: HolidayKind;
   year: number;
   title: string;
-  start: string;
-  end: string;
+  days: readonly string[];
 };
 
 const holidayWindowsForYear = (year: number): HolidayWindow[] => {
@@ -416,36 +434,31 @@ const holidayWindowsForYear = (year: number): HolidayWindow[] => {
       kind: 'valentines',
       year,
       title: `Valentine's Day ${year}`,
-      start: `${year}-02-14`,
-      end: `${year}-02-14`,
+      days: [`${year}-02-14`],
     },
     {
       kind: 'halloween',
       year,
       title: `Halloween ${year}`,
-      start: `${year}-10-30`,
-      end: `${year}-11-01`,
+      days: [`${year}-10-30`, `${year}-10-31`, `${year}-11-01`],
     },
     {
       kind: 'thanksgiving',
       year,
       title: `Thanksgiving ${year}`,
-      start: thanksgiving.toFormat('yyyy-MM-dd'),
-      end: thanksgiving.plus({ days: 3 }).toFormat('yyyy-MM-dd'),
+      days: [0, 1, 2, 3].map((offset) => thanksgiving.plus({ days: offset }).toFormat('yyyy-MM-dd')),
     },
     {
       kind: 'christmas',
       year,
       title: `Christmas ${year}`,
-      start: `${year}-12-23`,
-      end: `${year}-12-26`,
+      days: [`${year}-12-23`, `${year}-12-24`, `${year}-12-25`, `${year}-12-26`],
     },
     {
       kind: 'new_years',
       year: year + 1,
       title: `New Year's ${year + 1}`,
-      start: `${year}-12-31`,
-      end: `${year + 1}-01-02`,
+      days: [`${year}-12-31`, `${year + 1}-01-01`, `${year + 1}-01-02`],
     },
   ];
 };
@@ -461,11 +474,17 @@ export const detectHolidayStories = (candidates: StoryCandidate[]): HolidayStory
   }
 
   const years = new Set<number>();
-  const indexed = candidates.map((candidate) => {
+  const byDay = new Map<string, StoryCandidate[]>();
+  for (const candidate of candidates) {
     const day = localDay(candidate.localDateTime);
     years.add(Number(day.slice(0, 4)));
-    return { candidate, day };
-  });
+    const bucket = byDay.get(day);
+    if (bucket) {
+      bucket.push(candidate);
+    } else {
+      byDay.set(day, [candidate]);
+    }
+  }
 
   // Include year - 1 so Jan 1–2 New Year's captures pair with Dec 31 of the prior year.
   const expandedYears = new Set<number>(years);
@@ -476,9 +495,13 @@ export const detectHolidayStories = (candidates: StoryCandidate[]): HolidayStory
   const stories: HolidayStoryGroup[] = [];
   for (const year of [...expandedYears].sort((a, b) => a - b)) {
     for (const window of holidayWindowsForYear(year)) {
-      const matching = indexed
-        .filter(({ day }) => day >= window.start && day <= window.end)
-        .map(({ candidate }) => candidate);
+      const matching: StoryCandidate[] = [];
+      for (const day of window.days) {
+        const bucket = byDay.get(day);
+        if (bucket) {
+          matching.push(...bucket);
+        }
+      }
       if (matching.length < MIN_HOLIDAY_ASSETS) {
         continue;
       }

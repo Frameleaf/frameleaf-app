@@ -6,6 +6,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Memory, MemoryExport } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { AssetRepository } from 'src/repositories/asset.repository.js';
+import type { MapRepository } from 'src/repositories/map.repository.js';
 import type { BirthdaySubject, MemoryCurationFilter, MemoryShowLessRow } from 'src/repositories/memory.repository.js';
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -83,6 +85,7 @@ import {
   groupEventStories,
   groupPetStories,
   placeLabel,
+  splitTrailingEventRun,
   suppressBursts,
 } from 'src/utils/memory-story.js';
 import { findOrFail as findRecordOrFail } from 'src/utils/misc.js';
@@ -261,6 +264,12 @@ const MEMORY_BACKFILL_STATE = 'memory-backfill' as SystemMetadataKey;
 const MEMORY_BACKFILL_LOOKBACK_YEARS = 10;
 /** Cap historical backfilled stories per owner so large libraries stay bounded and high-signal. */
 const MAX_BACKFILL_STORIES_PER_OWNER = 24;
+/** Bounded page size per yearly backfill slice so large libraries never load 10 years at once. */
+const MEMORY_BACKFILL_PAGE_SIZE = 5000;
+/** Cap carried-over boundary candidates so even pathological continuous runs stay bounded in memory. */
+const MEMORY_BACKFILL_MAX_CARRY_OVER = 10_000;
+/** Longest holiday window spans 4 local days (e.g. Thanksgiving Thu–Sun, Christmas Dec 23–26). */
+const MEMORY_BACKFILL_HOLIDAY_MARGIN_DAYS = 4;
 
 @Injectable()
 export class MemoryService extends BaseService {
@@ -771,23 +780,12 @@ export class MemoryService extends BaseService {
       return false;
     }
 
-    const candidates = (
-      await this.assetRepository.getEventStoryCandidates(ownerId, from.toJSDate(), until.toJSDate())
-    ).filter(({ localDateTime }) => localDateTime.getTime() < until.toMillis());
-    if (candidates.length === 0) {
-      return false;
+    const remainingBudget = Math.max(0, MAX_BACKFILL_STORIES_PER_OWNER - alreadyBackfilled);
+    if (remainingBudget === 0) {
+      return true;
     }
 
-    const located = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-    const namedPlaces = await this.mapRepository.getUserPlaces(ownerId);
-
-    const existing = await this.memoryRepository.getExistingMemoryDates(
-      ownerId,
-      MemoryType.EventStory,
-      from.toJSDate(),
-      until.toJSDate(),
-    );
-    const taken = new Set(existing.map((date) => date.getTime()));
+    type BackfillCandidate = Awaited<ReturnType<AssetRepository['getEventStoryCandidates']>>[number];
 
     type RankedBackfill = {
       startAt: Date;
@@ -797,9 +795,7 @@ export class MemoryService extends BaseService {
       dayCount: number;
       totalAssets: number;
       assetIds: string[];
-      place: (typeof candidates)[number] extends never
-        ? never
-        : { city: string | null; state: string | null; country: string | null } | null;
+      place: { city: string | null; state: string | null; country: string | null } | null;
       places: string[];
       title?: string;
       holidayKind?: string;
@@ -808,93 +804,221 @@ export class MemoryService extends BaseService {
       templateId: string;
     };
 
+    let namedPlaces: Awaited<ReturnType<MapRepository['getUserPlaces']>> = [];
+    let taken = new Set<number>();
+
     const proposed: RankedBackfill[] = [];
     const seenStartTimes = new Set<number>();
+    const seenHolidayKeys = new Set<string>();
+    const localDayOf = (value: Date) => DateTime.fromJSDate(value, { zone: 'utc' }).toFormat('yyyy-MM-dd');
 
-    for (const holiday of detectHolidayStories(candidates)) {
-      const startMs = holiday.startAt.getTime();
-      if (taken.has(startMs) || seenStartTimes.has(startMs)) {
-        continue;
-      }
-      const holidayCandidates = holiday.assetIds
-        .map((id) => located.get(id))
-        .filter((candidate): candidate is (typeof candidates)[number] => Boolean(candidate));
-      const places = distinctStoryPlaces(holidayCandidates);
-      const importance = scoreMemoryImportance({
-        type: MemoryType.EventStory,
-        assetCount: holiday.totalAssets,
-        dayCount: holiday.dayCount,
-        places,
-        holidayKind: holiday.holidayKind,
-        startDate: holiday.startDate,
-        title: holiday.title,
-      });
-      seenStartTimes.add(startMs);
-      proposed.push({
-        startAt: holiday.startAt,
-        endAt: holiday.endAt,
-        startDate: holiday.startDate,
-        endDate: holiday.endDate,
-        dayCount: holiday.dayCount,
-        totalAssets: holiday.totalAssets,
-        assetIds: holiday.assetIds,
-        place: holiday.place,
-        places,
-        title: holiday.title,
-        holidayKind: holiday.holidayKind,
-        storyCategory: 'holiday',
-        importanceScore: Math.max(importance.score, HIGH_IMPORTANCE_RETENTION_THRESHOLD),
-        templateId: importance.templateId,
-      });
-    }
-
-    for (const trip of groupEventStories(candidates)) {
-      const startMs = trip.startAt.getTime();
-      if (trip.dayCount < MIN_EVENT_DAYS || taken.has(startMs) || seenStartTimes.has(startMs)) {
-        continue;
-      }
-      const tripCandidates = trip.assetIds
-        .map((id) => located.get(id))
-        .filter((candidate): candidate is (typeof candidates)[number] => Boolean(candidate));
-      const namedPlace = dominantNamedPlace(
-        namedPlaces,
-        trip.assetIds.map((id) => located.get(id) ?? { latitude: null, longitude: null }),
+    const loadOwnerContext = async () => {
+      namedPlaces = await this.mapRepository.getUserPlaces(ownerId);
+      const existing = await this.memoryRepository.getExistingMemoryDates(
+        ownerId,
+        MemoryType.EventStory,
+        from.toJSDate(),
+        until.toJSDate(),
       );
-      const label = namedPlace?.name ?? placeLabel(trip.place);
-      const places = distinctStoryPlaces(tripCandidates);
-      const importance = scoreMemoryImportance({
-        type: MemoryType.EventStory,
-        assetCount: trip.totalAssets,
-        dayCount: trip.dayCount,
-        places,
-        hasNamedPlace: Boolean(namedPlace),
-        startDate: trip.startDate,
-        title: label ?? null,
-      });
-      if (importance.score < HIGH_IMPORTANCE_RETENTION_THRESHOLD && !label) {
-        continue;
+      taken = new Set(existing.map((date) => date.getTime()));
+    };
+
+    const recordHolidays = (chunk: BackfillCandidate[], readyThroughDay: string | null) => {
+      if (chunk.length === 0) {
+        return;
       }
-      seenStartTimes.add(startMs);
-      proposed.push({
-        startAt: trip.startAt,
-        endAt: trip.endAt,
-        startDate: trip.startDate,
-        endDate: trip.endDate,
-        dayCount: trip.dayCount,
-        totalAssets: trip.totalAssets,
-        assetIds: trip.assetIds,
-        place: trip.place,
-        places,
-        title: label,
-        storyCategory: 'backfill',
-        importanceScore: Math.max(importance.score, HIGH_IMPORTANCE_RETENTION_THRESHOLD),
-        templateId: importance.templateId,
-      });
+      const located = new Map(chunk.map((candidate) => [candidate.id, candidate]));
+      for (const holiday of detectHolidayStories(chunk)) {
+        if (readyThroughDay !== null && holiday.startDate > readyThroughDay) {
+          continue;
+        }
+        const holidayKey = `${holiday.holidayKind}:${holiday.title}`;
+        const startMs = holiday.startAt.getTime();
+        if (seenHolidayKeys.has(holidayKey) || taken.has(startMs) || seenStartTimes.has(startMs)) {
+          continue;
+        }
+        const holidayCandidates = holiday.assetIds
+          .map((id) => located.get(id))
+          .filter((candidate): candidate is BackfillCandidate => Boolean(candidate));
+        const places = distinctStoryPlaces(holidayCandidates);
+        const importance = scoreMemoryImportance({
+          type: MemoryType.EventStory,
+          assetCount: holiday.totalAssets,
+          dayCount: holiday.dayCount,
+          places,
+          holidayKind: holiday.holidayKind,
+          startDate: holiday.startDate,
+          title: holiday.title,
+        });
+        seenHolidayKeys.add(holidayKey);
+        seenStartTimes.add(startMs);
+        proposed.push({
+          startAt: holiday.startAt,
+          endAt: holiday.endAt,
+          startDate: holiday.startDate,
+          endDate: holiday.endDate,
+          dayCount: holiday.dayCount,
+          totalAssets: holiday.totalAssets,
+          assetIds: holiday.assetIds,
+          place: holiday.place,
+          places,
+          title: holiday.title,
+          holidayKind: holiday.holidayKind,
+          storyCategory: 'holiday',
+          importanceScore: Math.max(importance.score, HIGH_IMPORTANCE_RETENTION_THRESHOLD),
+          templateId: importance.templateId,
+        });
+      }
+    };
+
+    const recordTrips = (chunk: BackfillCandidate[]) => {
+      if (chunk.length === 0) {
+        return;
+      }
+      const located = new Map(chunk.map((candidate) => [candidate.id, candidate]));
+      for (const trip of groupEventStories(chunk)) {
+        const startMs = trip.startAt.getTime();
+        if (trip.dayCount < MIN_EVENT_DAYS || taken.has(startMs) || seenStartTimes.has(startMs)) {
+          continue;
+        }
+        const tripCandidates = trip.assetIds
+          .map((id) => located.get(id))
+          .filter((candidate): candidate is BackfillCandidate => Boolean(candidate));
+        const namedPlace = dominantNamedPlace(
+          namedPlaces,
+          trip.assetIds.map((id) => located.get(id) ?? { latitude: null, longitude: null }),
+        );
+        const label = namedPlace?.name ?? placeLabel(trip.place);
+        const places = distinctStoryPlaces(tripCandidates);
+        const importance = scoreMemoryImportance({
+          type: MemoryType.EventStory,
+          assetCount: trip.totalAssets,
+          dayCount: trip.dayCount,
+          places,
+          hasNamedPlace: Boolean(namedPlace),
+          startDate: trip.startDate,
+          title: label ?? null,
+        });
+        if (importance.score < HIGH_IMPORTANCE_RETENTION_THRESHOLD && !label) {
+          continue;
+        }
+        seenStartTimes.add(startMs);
+        proposed.push({
+          startAt: trip.startAt,
+          endAt: trip.endAt,
+          startDate: trip.startDate,
+          endDate: trip.endDate,
+          dayCount: trip.dayCount,
+          totalAssets: trip.totalAssets,
+          assetIds: trip.assetIds,
+          place: trip.place,
+          places,
+          title: label,
+          storyCategory: 'backfill',
+          importanceScore: Math.max(importance.score, HIGH_IMPORTANCE_RETENTION_THRESHOLD),
+          templateId: importance.templateId,
+        });
+      }
+    };
+
+    let hasAnyCandidates = false;
+    let tripCarryOver: BackfillCandidate[] = [];
+    let holidayCarryOver: BackfillCandidate[] = [];
+
+    for (let sliceStart = from; sliceStart < until; sliceStart = sliceStart.plus({ years: 1 })) {
+      const sliceEnd = DateTime.min(sliceStart.plus({ years: 1 }), until);
+      const sliceStartMs = sliceStart.toMillis();
+      const sliceEndMs = sliceEnd.toMillis();
+      let after: { localDateTime: Date; id: string } | undefined;
+
+      for (;;) {
+        const rawPage = await this.assetRepository.getEventStoryCandidates(
+          ownerId,
+          sliceStart.toJSDate(),
+          sliceEnd.toJSDate(),
+          { includeLandmarks: false, limit: MEMORY_BACKFILL_PAGE_SIZE, ...(after && { after }) },
+        );
+        const page = rawPage.filter(({ localDateTime, id }) => {
+          const ts = localDateTime.getTime();
+          if (ts < sliceStartMs || ts >= sliceEndMs) {
+            return false;
+          }
+          if (!after) {
+            return true;
+          }
+          const afterMs = after.localDateTime.getTime();
+          return ts > afterMs || (ts === afterMs && id > after.id);
+        });
+
+        const hasMoreInSlice =
+          rawPage.length >= MEMORY_BACKFILL_PAGE_SIZE &&
+          rawPage.at(-1) !== undefined &&
+          (!after ||
+            rawPage.at(-1)!.localDateTime.getTime() > after.localDateTime.getTime() ||
+            (rawPage.at(-1)!.localDateTime.getTime() === after.localDateTime.getTime() &&
+              rawPage.at(-1)!.id > after.id));
+
+        if (page.length > 0) {
+          if (!hasAnyCandidates) {
+            await loadOwnerContext();
+            hasAnyCandidates = true;
+          }
+          const isFinalChunk = !hasMoreInSlice && sliceEnd >= until;
+          const tripInput = tripCarryOver.length > 0 ? [...tripCarryOver, ...page] : page;
+          const holidayInput = holidayCarryOver.length > 0 ? [...holidayCarryOver, ...page] : page;
+
+          if (isFinalChunk) {
+            recordHolidays(holidayInput, null);
+            recordTrips(tripInput);
+            tripCarryOver = [];
+            holidayCarryOver = [];
+          } else {
+            const lastMs = page.at(-1)!.localDateTime.getTime();
+            const cutoffDt = hasMoreInSlice
+              ? DateTime.fromMillis(lastMs, { zone: 'utc' })
+              : sliceEnd.minus({ milliseconds: 1 });
+            const readyThroughDay = cutoffDt
+              .minus({ days: MEMORY_BACKFILL_HOLIDAY_MARGIN_DAYS })
+              .toFormat('yyyy-MM-dd');
+            recordHolidays(holidayInput, readyThroughDay);
+            holidayCarryOver = holidayInput
+              .filter(({ localDateTime }) => localDayOf(localDateTime) >= readyThroughDay)
+              .slice(-MEMORY_BACKFILL_MAX_CARRY_OVER);
+
+            const canContinueTrip = hasMoreInSlice || sliceEndMs - lastMs <= EVENT_GAP_HOURS * 3_600_000;
+            if (canContinueTrip) {
+              const { complete, trailing } = splitTrailingEventRun(tripInput);
+              if (trailing.length > MEMORY_BACKFILL_MAX_CARRY_OVER) {
+                recordTrips(tripInput);
+                tripCarryOver = [];
+              } else {
+                recordTrips(complete);
+                tripCarryOver = trailing;
+              }
+            } else {
+              recordTrips(tripInput);
+              tripCarryOver = [];
+            }
+          }
+        }
+
+        if (!hasMoreInSlice) {
+          break;
+        }
+        const lastRaw = rawPage.at(-1)!;
+        after = { localDateTime: lastRaw.localDateTime, id: lastRaw.id };
+      }
     }
 
-    const remainingBudget = Math.max(0, MAX_BACKFILL_STORIES_PER_OWNER - alreadyBackfilled);
-    if (remainingBudget === 0) {
-      return true;
+    if (holidayCarryOver.length > 0) {
+      recordHolidays(holidayCarryOver, null);
+    }
+    if (tripCarryOver.length > 0) {
+      recordTrips(tripCarryOver);
+    }
+
+    if (!hasAnyCandidates) {
+      return false;
     }
 
     const selected = proposed

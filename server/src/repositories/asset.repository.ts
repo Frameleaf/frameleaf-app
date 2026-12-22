@@ -579,7 +579,17 @@ export class AssetRepository {
     });
   }
 
-  getEventStoryCandidates(ownerId: string, from: Date, to: Date) {
+  getEventStoryCandidates(
+    ownerId: string,
+    from: Date,
+    to: Date,
+    options?: {
+      includeLandmarks?: boolean;
+      limit?: number;
+      after?: { localDateTime: Date; id: string };
+    },
+  ) {
+    const includeLandmarks = options?.includeLandmarks ?? true;
     return this.db
       .selectFrom('asset')
       .where(libraryScopePredicate(LibraryScope.Personal))
@@ -595,14 +605,18 @@ export class AssetRepository {
         'asset_exif.longitude as longitude',
       ])
       .select((eb) =>
-        jsonArrayFrom(
-          eb
-            .selectFrom('asset_landmark')
-            .innerJoin('landmark', 'landmark.id', 'asset_landmark.landmarkId')
-            .select(['landmark.id', 'landmark.name', 'landmark.kind', 'landmark.rank', 'landmark.radiusM'])
-            .where('asset_landmark.inference', 'is', null)
-            .whereRef('asset_landmark.assetId', '=', 'asset.id'),
-        ).as('landmarks'),
+        includeLandmarks
+          ? jsonArrayFrom(
+              eb
+                .selectFrom('asset_landmark')
+                .innerJoin('landmark', 'landmark.id', 'asset_landmark.landmarkId')
+                .select(['landmark.id', 'landmark.name', 'landmark.kind', 'landmark.rank', 'landmark.radiusM'])
+                .where('asset_landmark.inference', 'is', null)
+                .whereRef('asset_landmark.assetId', '=', 'asset.id'),
+            ).as('landmarks')
+          : sql<Array<{ id: string; name: string; kind: string; rank: number; radiusM: number }>>`'[]'::json`.as(
+              'landmarks',
+            ),
       )
       .where('asset.ownerId', '=', ownerId)
       .where(isOnTimelineWhateverLock('asset'))
@@ -610,6 +624,11 @@ export class AssetRepository {
       .where('asset.dateAccuracy', 'is', null)
       .where('asset.localDateTime', '>=', from)
       .where('asset.localDateTime', '<=', to)
+      .$if(Boolean(options?.after), (qb) =>
+        qb.where(
+          sql<boolean>`(asset."localDateTime", asset.id) > (${options!.after!.localDateTime}, ${options!.after!.id}::uuid)`,
+        ),
+      )
       .where((eb) =>
         eb.exists((qb) =>
           qb
@@ -620,6 +639,7 @@ export class AssetRepository {
       )
       .orderBy('asset.localDateTime', 'asc')
       .orderBy('asset.id', 'asc')
+      .$if(Boolean(options?.limit), (qb) => qb.limit(options!.limit!))
       .execute();
   }
 

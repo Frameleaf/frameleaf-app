@@ -12,6 +12,7 @@ import { AssetBulkUpdateDto, AssetJobName, AssetStatsResponseDto, UpdateAssetDto
 import { defaults } from 'src/dtos/config.dto.js';
 import { AssetEditAction, type AssetEditActionItem, VideoTrimMode } from 'src/dtos/editing.dto.js';
 import * as _mod1 from 'src/enum.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import * as _mod2 from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -21,6 +22,7 @@ import * as _mod4 from 'test/factories/auth.factory.js';
 import { UserFactory } from 'test/factories/user.factory.js';
 import * as _mod5 from 'test/fixtures/auth.stub.js';
 import { getForAsset, getForAssetDeletion } from 'test/mappers.js';
+import { scriptedKysely } from 'test/scripted-kysely.js';
 import * as _mod6 from 'test/small.factory.js';
 import { type ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
@@ -3378,12 +3380,87 @@ function runOuterServiceSuite() {
                 '/data/thumbs/moved.webp.m2.moving',
               ],
               removedAssetId: asset.id,
+              additionalOriginals: [
+                {
+                  path: '/data/library/2024/moved.jpg',
+                  ownerId: asset.ownerId,
+                  assetId: asset.id,
+                  originalFileName: asset.originalFileName,
+                  checksum: Buffer.from(asset.checksum).toString('hex'),
+                  sizeInBytes: asset.exifInfo?.fileSizeInByte ?? 0,
+                },
+              ],
               original: expect.objectContaining({ assetId: asset.id }),
             },
           });
         },
       ],
     ]);
+    registerCases([
+      [
+        'protects both pendingMove.oldPath and pendingMove.newPath with file-trash when distinct from originalPath',
+        async () => {
+          const asset = AssetFactory.from().exif({ fileSizeInByte: 1234 }).build();
+          mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
+          removedExtras = {
+            pendingMoves: [
+              {
+                pathType: AssetPathType.Original,
+                oldPath: '/data/library/2023/earlier.jpg',
+                newPath: '/data/library/2024/moved.jpg',
+                stagedPath: '/data/library/2024/moved.jpg.m1.moving',
+              },
+            ],
+          };
+          await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
+          const cleanup = mocks.job.queue.mock.calls.find(([job]) => job.name === JobName.FileDelete)?.[0].data;
+          expect(cleanup).toMatchObject({
+            additionalOriginals: [
+              expect.objectContaining({ path: '/data/library/2023/earlier.jpg', assetId: asset.id, sizeInBytes: 1234 }),
+              expect.objectContaining({ path: '/data/library/2024/moved.jpg', assetId: asset.id, sizeInBytes: 1234 }),
+            ],
+          });
+        },
+      ],
+    ]);
+    it('wraps afterAssetRemoval hooks in SAVEPOINT inside publicationTransaction so errors do not abort the transaction', async () => {
+      const target = AssetFactory.from().exif({ fileSizeInByte: 5000 }).build();
+      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(target));
+      mocks.user.updateUsage.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code: '55P03' }));
+      const { db, queries } = scriptedKysely();
+      try {
+        await db.transaction().execute((tx) =>
+          publicationTransaction.run(tx, async () => {
+            await expect(sut.handleAssetDeletion({ id: target.id, deleteOnDisk: true })).resolves.toBe(
+              JobStatus.Success,
+            );
+          }),
+        );
+        const savepointSql = queries.map(({ sql }) => sql).filter((statement) => /SAVEPOINT/i.test(statement));
+        expect(savepointSql).toContain('SAVEPOINT asset_after_removal');
+        expect(savepointSql).toContain('ROLLBACK TO SAVEPOINT asset_after_removal');
+        expect(savepointSql).toContain('RELEASE SAVEPOINT asset_after_removal');
+      } finally {
+        await db.destroy();
+      }
+    });
+    it('rethrows PostgreSQL deadlock errors from afterAssetRemoval inside publicationTransaction', async () => {
+      const target = AssetFactory.from().exif({ fileSizeInByte: 5000 }).build();
+      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(target));
+      mocks.user.updateUsage.mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+      const { db } = scriptedKysely();
+      try {
+        await expect(
+          db
+            .transaction()
+            .execute((tx) =>
+              publicationTransaction.run(tx, () => sut.handleAssetDeletion({ id: target.id, deleteOnDisk: true })),
+            ),
+        ).rejects.toThrow('deadlock detected');
+      } finally {
+        await db.destroy();
+      }
+    });
     registerCases([
       [
         "keeps both paths of a shared original's unfinished move: either can hold the only copy (FL-412)",

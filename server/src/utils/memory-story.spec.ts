@@ -19,6 +19,7 @@ import {
   groupEventStories,
   groupPetStories,
   placeLabel,
+  splitTrailingEventRun,
   suppressBursts,
 } from 'src/utils/memory-story.js';
 
@@ -378,5 +379,32 @@ describe('birthdays and recaps (FL-62)', () => {
       ['christmas', 'Christmas 2025'],
     ]);
     expect(distinctStoryPlaces(christmas)).toEqual(['Aspen', 'Denver']);
+  });
+
+  it('pairs Dec 31 and Jan 1-2 captures into New Year’s stories across multiple years via day bucketing', () => {
+    const newYears2025 = [
+      at('2024-12-31T21:00:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2024-12-31T22:00:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2024-12-31T23:30:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2025-01-01T00:05:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2025-01-01T01:00:00Z', { city: 'Sydney', country: 'Australia' }),
+      at('2025-01-02T10:00:00Z', { city: 'Sydney', country: 'Australia' }),
+    ];
+    const valentines2026 = Array.from({ length: MIN_HOLIDAY_ASSETS }, (_, index) =>
+      at(`2026-02-14T${String(10 + index).padStart(2, '0')}:00:00Z`, { city: 'Paris', country: 'France' }),
+    );
+    const stories = detectHolidayStories([...newYears2025, ...valentines2026]);
+    expect(stories.map((story) => [story.holidayKind, story.title, story.startDate, story.endDate])).toEqual([
+      ['new_years', "New Year's 2025", '2024-12-31', '2025-01-02'],
+      ['valentines', "Valentine's Day 2026", '2026-02-14', '2026-02-14'],
+    ]);
+  });
+
+  it('splits only the trailing open event run for chunked backfill carryover', () => {
+    const firstTrip = [at('2024-05-01T10:00:00Z'), at('2024-05-01T14:00:00Z')];
+    const openTrip = [at('2024-12-31T18:00:00Z'), at('2024-12-31T23:00:00Z')];
+    const { complete, trailing } = splitTrailingEventRun([...firstTrip, ...openTrip]);
+    expect(complete.map(({ id }) => id)).toEqual(firstTrip.map(({ id }) => id));
+    expect(trailing.map(({ id }) => id)).toEqual(openTrip.map(({ id }) => id));
   });
 });

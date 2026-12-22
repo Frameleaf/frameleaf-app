@@ -1191,13 +1191,15 @@ function suiteBlock_1() {
       mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
       mocks.move.create.mockImplementation((move) => Promise.resolve({ id: `move-${move.pathType}`, ...move }));
       const order: string[] = [];
+      const lockConnection = { id: 'shared-lock-connection' } as never;
       mocks.database.withAssetSidecarSessionLock.mockImplementation(async (id, fn) => {
         order.push(`lock:${id}`);
-        const result = await fn(undefined as never);
+        const result = await fn(lockConnection);
         order.push('unlock');
         return result;
       });
-      mocks.assetJob.getStorageTemplatePaths.mockImplementation((id) => {
+      mocks.assetJob.getStorageTemplatePaths.mockImplementation((id, kysely) => {
+        expect(kysely).toBe(lockConnection);
         order.push(`read:${id}`);
         return Promise.resolve({
           originalPath: asset.originalPath,

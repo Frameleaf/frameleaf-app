@@ -4,6 +4,7 @@ import AsyncLock from 'async-lock';
 import { Kysely, type RawBuilder, type Transaction, sql } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import { InjectKysely } from 'nestjs-kysely';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import z from 'zod';
 import type { DB } from 'src/schema/index.js';
@@ -50,10 +51,11 @@ const VECTOR_DIM_SCHEMA = z
   .min(1)
   .max(2 ** 16);
 
-const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
+export const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['asset', ['originalPath', 'libraryPath']],
   ['asset_file', ['path']],
   ['asset_companion_file', ['path']],
+  ['asset_source', ['posterPath']],
   ['person', ['thumbnailPath']],
   ['user', ['profileImagePath']],
   ['physical_file', ['path']],
@@ -63,6 +65,7 @@ const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> =
   ['video_edit_version', ['masterPath', 'proxyPath', 'sourcePath']],
   ['asset_develop_revision', ['masterPath', 'previewPath', 'hdrMasterPath', 'hdrPreviewPath', 'thumbnailPath']],
   ['asset_develop_artifact', ['path']],
+  ['develop_batch_return', ['pendingMasterPath']],
   ['asset_restoration', ['previewBeforePath', 'previewAfterPath', 'resultPath', 'resultPreviewPath']],
   ['asset_health', ['originalPath']],
   ['asset_health_candidate', ['candidatePath']],
@@ -78,7 +81,14 @@ const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> =
   ['takeout_source', ['path']],
   ['takeout_file', ['path']],
   ['takeout_item', ['createPath']],
+  ['media_creator', ['avatarPath', 'bannerPath']],
   ['media_operation_checkpoint', ['outputPath', 'subtitlePath']],
+  ['photography_contract', ['pdfPath']],
+  ['household_inbound_share', ['partialPath']],
+  ['household_received_file', ['path']],
+  ['household_remote_author', ['avatarPath']],
+  ['found_file', ['path', 'previousPath']],
+  ['face_folder_exclusion', ['pathPrefix']],
   ['studio_export_version', ['outputPath', 'subtitlePath']],
   ['studio_preview_frame', ['framePath']],
   ['studio_project_import', ['path']],
@@ -88,12 +98,14 @@ const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> =
   ['studio_hdr_intermediate', ['path']],
 ];
 
-const ARRAY_PATH_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+export const ARRAY_PATH_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ['asset_checksum', 'verifiedPaths'],
   ['cloud_backup_selection', 'folders'],
+  ['partner_scope', 'folders'],
 ];
 
-const JSON_PATH_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+export const JSON_PATH_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ['asset_source', 'captions'],
   ['video_edit_version', 'files'],
   ['photography_workflow', 'value'],
 ];
@@ -119,6 +131,7 @@ const isSupportedClipDimension = (dimension: number): boolean =>
 export class DatabaseRepository {
   private readonly processLocks = new AsyncLock();
   private readonly sessionLockPids = new Map<DatabaseLock, number>();
+  private readonly sessionLockConnection = new AsyncLocalStorage<Kysely<DB>>();
 
   constructor(
     @InjectKysely() private db: Kysely<DB>,
@@ -622,16 +635,22 @@ export class DatabaseRepository {
   }
 
   async withLock<R>(lock: DatabaseLock, callback: () => Promise<R>): Promise<R> {
-    return this.processLocks.acquire(DatabaseLock[lock], () =>
-      this.db.connection().execute(async (connection) => {
+    return this.processLocks.acquire(DatabaseLock[lock], () => {
+      const existing = this.sessionLockConnection.getStore();
+      const run = async (connection: Kysely<DB>) => {
         try {
           await this.lockAdvisory(lock, connection);
           return await callback();
         } finally {
           await this.unlockAdvisory(lock, connection);
         }
-      }),
-    );
+      };
+      return existing
+        ? run(existing)
+        : this.db
+            .connection()
+            .execute((connection) => this.sessionLockConnection.run(connection, () => run(connection)));
+    });
   }
 
   async isSchemaReady(): Promise<boolean> {
@@ -765,8 +784,9 @@ export class DatabaseRepository {
   }
 
   async withAssetSidecarSessionLock<R>(assetId: string, callback: (kysely: Kysely<DB>) => Promise<R>): Promise<R> {
-    return this.processLocks.acquire(`AssetSidecar:${assetId}`, () =>
-      this.db.connection().execute(async (connection) => {
+    return this.processLocks.acquire(`AssetSidecar:${assetId}`, () => {
+      const existing = this.sessionLockConnection.getStore();
+      const run = async (connection: Kysely<DB>) => {
         try {
           await sql`SELECT pg_advisory_lock(-3, hashtext(${assetId})::int)`.execute(connection);
           return await callback(connection);
@@ -775,8 +795,13 @@ export class DatabaseRepository {
             sql`SELECT pg_advisory_unlock(-3, hashtext(${assetId})::int)`.execute(connection),
           );
         }
-      }),
-    );
+      };
+      return existing
+        ? run(existing)
+        : this.db
+            .connection()
+            .execute((connection) => this.sessionLockConnection.run(connection, () => run(connection)));
+    });
   }
 
   async withLibraryFolderAlbumsLock<R>(libraryId: string, callback: () => Promise<R>): Promise<R> {

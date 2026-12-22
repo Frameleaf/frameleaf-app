@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { sql } from 'kysely';
 import { isNumber, isUndefined, omitBy } from 'lodash-es';
 import { DateTime, Duration } from 'luxon';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -71,6 +72,7 @@ import {
 } from 'src/enum.js';
 import { advanceJobProgress, deferJobAdoption, queueExecution } from 'src/queue/context.js';
 import { isProcessingFailureStep } from 'src/queue/processing-failure.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
 import {
   ContentCredentialRepository,
   mapContentCredentialsDetail,
@@ -1530,6 +1532,25 @@ export class AssetService extends BaseService {
           const preserveSharedOriginal = isSharedOriginal && pendingMove.pathType === AssetPathType.Original;
           if ((ownsOriginalFile || !isOwnerOwnedPath) && !preserveSharedOriginal) {
             pathsToDelete.push(pendingMove.oldPath, pendingMove.newPath);
+            if (pendingMove.pathType === AssetPathType.Original) {
+              additionalOriginals ??= [];
+              for (const pendingPath of [pendingMove.oldPath, pendingMove.newPath]) {
+                if (
+                  pendingPath &&
+                  pendingPath !== removedOriginalPath &&
+                  additionalOriginals.every((extra) => extra.path !== pendingPath)
+                ) {
+                  additionalOriginals.push({
+                    path: pendingPath,
+                    ownerId: record.ownerId,
+                    assetId: id,
+                    originalFileName: record.originalFileName,
+                    checksum: Buffer.from(record.checksum).toString('hex'),
+                    sizeInBytes: record.exifInfo?.fileSizeInByte ?? 0,
+                  });
+                }
+              }
+            }
           }
           pathsToDelete.push(pendingMove.stagedPath);
         }
@@ -1621,9 +1642,25 @@ export class AssetService extends BaseService {
   }
 
   private async afterAssetRemoval(id: string, actionLabel: string, operation: () => Promise<void>): Promise<void> {
+    const tx = publicationTransaction.getStore();
+    const hasSql = typeof (tx as { executeQuery?: unknown } | undefined)?.executeQuery === 'function';
+    if (tx && hasSql) {
+      await sql`SAVEPOINT asset_after_removal`.execute(tx);
+    }
     try {
       await operation();
+      if (tx && hasSql) {
+        await sql`RELEASE SAVEPOINT asset_after_removal`.execute(tx);
+      }
     } catch (error: any) {
+      if (tx && hasSql) {
+        const pgCode = (error as { code?: string })?.code;
+        if (pgCode === '40P01' || pgCode === '40001') {
+          throw error;
+        }
+        await sql`ROLLBACK TO SAVEPOINT asset_after_removal`.execute(tx);
+        await sql`RELEASE SAVEPOINT asset_after_removal`.execute(tx);
+      }
       this.logger.error(`Deleted asset ${id} but could not ${actionLabel}: ${error}`, error?.stack);
     }
   }

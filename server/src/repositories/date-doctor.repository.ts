@@ -107,6 +107,7 @@ const lockedByHand = (lock: DateLock) => sql<boolean>`(
       and undone_item."previousTakenAt" = asset."fileCreatedAt"
       and undone_item."previousLocalDateTime" = asset."localDateTime"
       and undone_item."previousZone" is not distinct from asset_exif."timeZone"
+      and asset_exif."updatedAt" <= undone_batch."undoneAt"
   )
 )`;
 
@@ -483,6 +484,18 @@ export class DateDoctorRepository {
       if (batch.undoneAt) {
         return { batch, restored: [], alreadyUndone: true };
       }
+      const batchItems = await tx
+        .selectFrom('date_fix_item')
+        .select('assetId')
+        .where('batchId', '=', batchId)
+        .execute();
+      const batchAssetIds = [...new Set(batchItems.map(({ assetId }) => assetId))];
+      if (batchAssetIds.length > 0) {
+        // FL-2046: lock asset rows before asset_exif rows in deterministic sorted order, matching applyFixes & metadata extraction
+        await lockAssetRowsForExif(tx, batchAssetIds);
+        await sql`select "assetId" from asset_exif where "assetId" = any(${batchAssetIds}::uuid[])
+          order by "assetId" for update`.execute(tx);
+      }
       const { rows: restored } = await sql<{ assetId: string; previousLocks: DateLock[] }>`update asset
         set "fileCreatedAt" = item."previousTakenAt", "localDateTime" = item."previousLocalDateTime",
           "dateAccuracy" = item."previousDateAccuracy", "dateDetail" = item."previousDateDetail"
@@ -493,13 +506,15 @@ export class DateDoctorRepository {
           and asset."dateAccuracy" is not distinct from item."newDateAccuracy"
           and asset."dateDetail" is not distinct from item."newDateDetail"
         returning asset.id as "assetId", item."previousLocks"`.execute(tx);
-      await sql`update asset_exif set "dateTimeOriginal" = item."previousDate", "timeZone" = item."previousZone"
-        from date_fix_item item
-        where item."batchId" = ${batchId}::uuid and asset_exif."assetId" = item."assetId"
-          and item."assetId" = any(${restored.map(({ assetId }) => assetId)}::uuid[])`.execute(tx);
+      if (restored.length > 0) {
+        await sql`update asset_exif set "dateTimeOriginal" = item."previousDate", "timeZone" = item."previousZone"
+          from date_fix_item item
+          where item."batchId" = ${batchId}::uuid and asset_exif."assetId" = item."assetId"
+            and item."assetId" = any(${restored.map(({ assetId }) => assetId)}::uuid[])`.execute(tx);
+      }
       const undone = await tx
         .updateTable('date_fix_batch')
-        .set({ undoneAt: new Date() })
+        .set({ undoneAt: sql<Date>`clock_timestamp()` })
         .where('id', '=', batchId)
         .returningAll()
         .executeTakeFirstOrThrow();

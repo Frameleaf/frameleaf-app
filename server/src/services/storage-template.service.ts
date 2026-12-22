@@ -406,9 +406,9 @@ export class StorageTemplateService extends BaseService {
     // FL-2223: a sidecar write for the asset holds its sidecar lock from reading the paths until the file is written;
     // the move waits for it, and the write that follows reads the moved paths (a first import's new photo).
     return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, () =>
-      this.databaseRepository.withAssetSidecarSessionLock(asset.id, async () => {
+      this.databaseRepository.withAssetSidecarSessionLock(asset.id, async (kysely) => {
         // an asset gone since is left to the move's own transaction, as before
-        const current = await this.assetJobRepository.getStorageTemplatePaths(asset.id);
+        const current = await this.assetJobRepository.getStorageTemplatePaths(asset.id, kysely);
         await this.moveAssetFiles(current ? { ...asset, ...current } : asset, metadata, stillPhoto);
       }),
     );

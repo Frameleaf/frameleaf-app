@@ -3032,4 +3032,107 @@ describe('MemoryService', () => {
       });
     });
   });
+
+  describe('historical backfill chunking', () => {
+    const userId = '00000000-0000-4000-8000-000000000011';
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(
+          key === SystemMetadataKey.MemoriesState
+            ? ({ lastOnThisDayDate: '2026-06-15T00:00:00.000Z', lastYearInReviewYear: 2025 } as never)
+            : null,
+        ),
+      );
+      mocks.asset.getByDayOfYear.mockResolvedValue([]);
+      mocks.asset.getYearInReviewCandidates.mockResolvedValue([]);
+      mocks.memory.getExistingMemoryDates.mockResolvedValue([]);
+      mocks.memory.hasSubjectMemory.mockResolvedValue(false);
+      mocks.memory.create.mockResolvedValue({} as never);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('scans historical backfill in bounded yearly slices without landmark subqueries and preserves cross-slice trips', async () => {
+      // Until is 2026-05-16T00:00:00Z; yearly slice boundary falls at 2024-05-16T00:00:00Z.
+      const boundaryTrip = [
+        ...Array.from({ length: 5 }, (_, index) => ({
+          id: `trip-a-${index}`,
+          localDateTime: new Date(Date.UTC(2024, 4, 15, 14 + index)),
+          city: 'Kyoto',
+          state: 'Kyoto',
+          country: 'Japan',
+          latitude: 35.01,
+          longitude: 135.76,
+        })),
+        ...Array.from({ length: 5 }, (_, index) => ({
+          id: `trip-b-${index}`,
+          localDateTime: new Date(Date.UTC(2024, 4, 16, 6 + index)),
+          city: 'Kyoto',
+          state: 'Kyoto',
+          country: 'Japan',
+          latitude: 35.01,
+          longitude: 135.76,
+        })),
+      ];
+      mocks.asset.getEventStoryCandidates.mockImplementation((_owner, from, to, options) => {
+        if (options?.includeLandmarks !== false) {
+          return Promise.resolve([] as never);
+        }
+        return Promise.resolve(
+          boundaryTrip.filter(
+            ({ localDateTime }) => localDateTime.getTime() >= from.getTime() && localDateTime.getTime() <= to.getTime(),
+          ) as never,
+        );
+      });
+
+      await sut.onMemoriesCreate();
+
+      const backfillCalls = mocks.asset.getEventStoryCandidates.mock.calls.filter(
+        (call) => call[3]?.includeLandmarks === false,
+      );
+      expect(backfillCalls).toHaveLength(10);
+      for (const [, sliceFrom, sliceTo, options] of backfillCalls) {
+        expect(sliceTo.getTime() - sliceFrom.getTime()).toBeLessThanOrEqual(366 * 86_400_000);
+        expect(options).toEqual({ includeLandmarks: false, limit: 5000 });
+      }
+      const createdBackfills = mocks.memory.create.mock.calls
+        .map(([memory, assets]) => ({ memory, assets }))
+        .filter(({ memory }) => memory.type === MemoryType.EventStory);
+      expect(createdBackfills).toHaveLength(1);
+      expect(createdBackfills[0].memory.data).toMatchObject({
+        startDate: '2024-05-15',
+        endDate: '2024-05-16',
+        dayCount: 2,
+        assetCount: 10,
+        storyCategory: 'backfill',
+      });
+      expect(createdBackfills[0].assets.size).toBe(10);
+    });
+
+    it('skips querying backfill candidates when owner already reached the backfill budget', async () => {
+      mocks.systemMetadata.get.mockImplementation((key) => {
+        if (key === SystemMetadataKey.MemoriesState) {
+          return Promise.resolve({
+            lastOnThisDayDate: '2026-06-15T00:00:00.000Z',
+            lastYearInReviewYear: 2025,
+          } as never);
+        }
+        return Promise.resolve({ completedUsers: {}, backfillCounts: { [userId]: 24 } } as never);
+      });
+      mocks.asset.getEventStoryCandidates.mockResolvedValue([] as never);
+
+      await sut.onMemoriesCreate();
+
+      const backfillCalls = mocks.asset.getEventStoryCandidates.mock.calls.filter(
+        (call) => call[3]?.includeLandmarks === false,
+      );
+      expect(backfillCalls).toHaveLength(0);
+    });
+  });
 });
