@@ -125,6 +125,47 @@ describe('WorkflowParameter tag and album pickers (FL-647)', () => {
     expect(onChange).toHaveBeenCalledWith([TRIP]);
   });
 
+  it('makes a tag from the picker when there is none to choose (FL-2316)', async () => {
+    const onChange = vi.fn();
+    const KIDS = '7f9a1c2e-1111-4a6b-9c3d-000000000004';
+    // someone with no tags at all: every search finds nothing
+    sdkMock.searchTags.mockResolvedValue([]);
+    sdkMock.upsertTags.mockResolvedValue([tag(KIDS, 'Kids')]);
+    render(WorkflowParameter, { schema: tags, value: [], label: 'Tags', onChange });
+
+    const input = screen.getByRole('combobox', { name: 'Find a tag' });
+    await fireEvent.focus(input);
+    // nothing typed: nothing to make yet
+    expect(await screen.findByText(en.frameleaf_search_no_matching_options)).toBeInTheDocument();
+    await fireEvent.input(input, { target: { value: ' Kids ' } });
+    await fireEvent.click(await screen.findByRole('option', { name: 'Create tag “Kids”' }));
+
+    expect(sdkMock.upsertTags).toHaveBeenCalledExactlyOnceWith({ tagUpsertDto: { tags: ['Kids'] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith([KIDS]));
+  });
+
+  it('offers no new tag for a name that already exists, and says when a tag could not be made (FL-2316)', async () => {
+    sdkMock.searchTags.mockResolvedValue([tag(FAMILY, 'Family')]);
+    sdkMock.upsertTags.mockRejectedValue(new Error('no'));
+    const onChange = vi.fn();
+    render(WorkflowParameter, { schema: tags, value: [], label: 'Tags', onChange });
+
+    const input = screen.getByRole('combobox', { name: 'Find a tag' });
+    await fireEvent.focus(input);
+    await fireEvent.input(input, { target: { value: 'family' } });
+    await waitFor(() =>
+      expect(sdkMock.searchTags).toHaveBeenLastCalledWith({ search: 'family', take: 20 }, expect.anything()),
+    );
+    expect(await screen.findByRole('option', { name: 'Family' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Create tag/ })).toBeNull();
+
+    sdkMock.searchTags.mockResolvedValue([]);
+    await fireEvent.input(input, { target: { value: 'Pets' } });
+    await fireEvent.click(await screen.findByRole('option', { name: 'Create tag “Pets”' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.frameleaf_workflows.create_tag_failed);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('searches albums by name, not the whole list', async () => {
     sdkMock.getAllAlbums.mockResolvedValue([album(FAMILY, 'Family')]);
     render(WorkflowParameter, { schema: albums, value: [], label: 'Albums', onChange: vi.fn() });

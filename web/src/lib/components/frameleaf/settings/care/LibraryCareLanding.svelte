@@ -27,7 +27,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
+  import { reviewGroupCount, reviewGroupsToReview } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import {
     fileProblemCounts,
@@ -77,6 +77,7 @@
     updateQueue,
     type AlbumChangeRunResponseDto,
     type AlbumCleanupStatusResponseDto,
+    type DuplicateReviewSummaryDto,
     type IdenticalFilesStatusDto,
     type IntegrityCheckRunsResponseDto,
     type IntegrityOverviewResponseDto,
@@ -116,7 +117,9 @@
   const isAdmin = $derived(authManager.user.isAdmin);
 
   let summary = $state<MediaHealthSummaryResponseDto>();
-  let reviewGroups = $state<number>();
+  /** FL-2321: the review's two tabs, read once; `reviewGroups` is their sum. */
+  let reviewLanes = $state<Pick<DuplicateReviewSummaryDto, 'same' | 'alike'>>();
+  const reviewGroups = $derived(reviewLanes && reviewGroupCount(reviewLanes));
   /** FL-2235: whether the look-alike groups were read, or failed to be: Things to fix waits for it. */
   let reviewGroupsRead = $state(false);
   let integrity = $state<IntegrityOverviewResponseDto>();
@@ -204,7 +207,7 @@
   $effect(() => {
     void (async () => {
       try {
-        reviewGroups = reviewGroupCount(await getDuplicateReviewSummary());
+        reviewLanes = await getDuplicateReviewSummary();
       } catch {
         // the row says nothing about look-alikes
       } finally {
@@ -377,13 +380,12 @@
       careAttention.set(attention);
     }
   });
-  /** FL-2130: the groups the review lists; the care summary also counts photos already stacked. */
+  /**
+   * FL-2130: the groups the review lists; the care summary also counts photos already stacked. FL-2321: split as the
+   * review splits them, so copies of one photo are not called look-alikes.
+   */
   const lookAlikes = $derived(
-    reviewGroups === undefined
-      ? undefined
-      : reviewGroups > 0
-        ? $t('frameleaf_carehome_row_dupes_groups', { values: { count: reviewGroups } })
-        : $t('frameleaf_carehome_row_dupes_none'),
+    reviewLanes && (reviewGroupsToReview($t, reviewLanes) ?? $t('frameleaf_carehome_row_dupes_none')),
   );
   /** "Stored once" only after a finished check; a member can't read the check, so their row is about look-alikes. */
   const duplicatesRow = $derived.by((): { tone: KitTone; status?: string; note?: string } => {

@@ -11,7 +11,13 @@
   import PersonPicker from '$lib/components/frameleaf/people/PersonPicker.svelte';
   import type { ComboBoxOption } from '$lib/components/shared-components/Combobox.svelte';
   import { blankInputKind, blanksAnswered, templateBlankLabel, type BlankInputKind } from '$lib/frameleaf/automations';
-  import { searchWorkflowReferences, type WorkflowReferenceKind } from '$lib/frameleaf/workflow-references';
+  import {
+    createdReferenceName,
+    createReferenceOption,
+    createWorkflowReference,
+    searchWorkflowReferences,
+    type WorkflowReferenceKind,
+  } from '$lib/frameleaf/workflow-references';
   import { getUserPlaces, type PluginTemplateBlankDto, type PluginTemplateResponseDto } from '@frameleaf/sdk';
   import { onDestroy, onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -78,10 +84,26 @@
       : options;
   };
   const pick = (blank: PluginTemplateBlankDto, option: ComboBoxOption | undefined) => {
+    const newName = option && createdReferenceName(option);
+    if (newName !== undefined) {
+      void create(blank, newName);
+      return;
+    }
     if (option) {
       picked = { ...picked, [blank.key]: option };
     }
     answer(blank, option ? [option.value] : undefined);
+  };
+
+  /** FL-2316: "Create tag" makes the tag that was typed and chooses it, so someone with no tags can still answer. */
+  const create = async (blank: PluginTemplateBlankDto, tagName: string) => {
+    error = '';
+    try {
+      const created = await createWorkflowReference('TagId', tagName);
+      pick(blank, { id: created.id, label: created.label, value: created.id });
+    } catch {
+      error = $t('frameleaf_workflows.create_tag_failed');
+    }
   };
 
   /** Tags and albums are searched as the person types, a page at a time, as in the editor (FL-647). */
@@ -98,7 +120,13 @@
             try {
               const found = await searchWorkflowReferences(kind, query, abort.signal);
               if (!abort.signal.aborted) {
-                matches[blank.key] = found.map((item) => ({ id: item.id, label: item.label, value: item.id }));
+                const make = createReferenceOption(kind, query, found, (tagName) =>
+                  $t('frameleaf_workflows.create_tag', { values: { name: tagName } }),
+                );
+                matches[blank.key] = [
+                  ...found.map((item) => ({ id: item.id, label: item.label, value: item.id })),
+                  ...(make ? [make] : []),
+                ];
               }
             } catch {
               if (!abort.signal.aborted) {

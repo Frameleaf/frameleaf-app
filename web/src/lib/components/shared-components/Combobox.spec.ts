@@ -97,3 +97,30 @@ it('opens on the chosen option, in view, and keeps it when closed unchanged', as
   await fireEvent.keyDown(input, { key: 'Escape' });
   expect(input.value).toBe('America/Edmonton');
 });
+
+it('lets Escape reach the dialog once its list is closed, and keeps it only while the list is open (FL-2327)', async () => {
+  const reached = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
+  document.addEventListener('keydown', reached);
+  try {
+    render(TestWrapper, { component: Combobox, componentProps: { label: 'Tag to add', options } });
+    const input = screen.getByRole('combobox');
+
+    // focus opens the list: the first Escape closes the list only, so the dialog stays
+    await fireEvent.focus(input);
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(await fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(reached).not.toHaveBeenCalled();
+
+    // with the list closed, Escape is neither stopped nor marked handled: a native dialog cancels on it
+    expect(await fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
+    expect(reached).toHaveBeenCalledOnce();
+    expect(reached).toHaveReturnedWith(false);
+
+    // the same from a control inside the field that is not the text box (the clear button's wrapper)
+    expect(await fireEvent.keyDown(input.parentElement!, { key: 'Escape' })).toBe(true);
+    expect(reached).toHaveBeenCalledTimes(2);
+  } finally {
+    document.removeEventListener('keydown', reached);
+  }
+});

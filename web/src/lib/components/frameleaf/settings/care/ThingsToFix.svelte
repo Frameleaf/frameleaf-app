@@ -34,7 +34,7 @@
     lookingForLivePairs,
     thingsToFixCounts,
   } from '$lib/frameleaf/library-care';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
+  import { reviewGroupCount, reviewGroupsToReview } from '$lib/frameleaf/duplicate-group-count';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -49,6 +49,7 @@
     getLivePhotoCandidates,
     getDuplicateReviewSummary,
     getSummary,
+    type DuplicateReviewSummaryDto,
     type IntegrityOverviewResponseDto,
     type LivePhotoCandidatesResponseDto,
     type MediaHealthSummaryResponseDto,
@@ -118,12 +119,13 @@
   };
 
   /** FL-2130: the groups the review lists, which are this person's own; the server may take a while to count them. */
-  let lookAlikes = $state<number>();
+  let reviewLanes = $state<Pick<DuplicateReviewSummaryDto, 'same' | 'alike'>>();
+  const lookAlikes = $derived(reviewLanes && reviewGroupCount(reviewLanes));
   let lookAlikesFailed = $state(false);
   $effect(() => {
     void (async () => {
       try {
-        lookAlikes = reviewGroupCount(await getDuplicateReviewSummary());
+        reviewLanes = await getDuplicateReviewSummary();
       } catch {
         lookAlikesFailed = true;
       }
@@ -401,7 +403,10 @@
     }
     return {
       tone: row.tone,
-      status: $t(`frameleaf_care_fix_count_${row.unit}`, { values: { count: row.count } }),
+      // FL-2321: the groups split as Duplicate review splits them, not all called look-alikes
+      status:
+        (row.id === 'alike' && reviewLanes && reviewGroupsToReview($t, reviewLanes)) ||
+        $t(`frameleaf_care_fix_count_${row.unit}`, { values: { count: row.count } }),
       note: row.note || undefined,
     };
   };

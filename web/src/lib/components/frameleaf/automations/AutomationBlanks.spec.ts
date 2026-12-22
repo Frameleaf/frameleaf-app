@@ -169,6 +169,35 @@ describe('AutomationBlanks', () => {
     expect(screen.getByRole('button', { name: en.automation_template_blanks_continue })).toBeEnabled();
   });
 
+  it('makes the tag a template asks for when there is none to choose (FL-2316)', async () => {
+    const downloads: PluginTemplateResponseDto = {
+      ...homeTag,
+      key: 'frameleaf-plugin-core#downloads',
+      source: { filter: {} },
+      blanks: [homeTag.blanks![1]],
+    };
+    sdkMock.searchTags.mockResolvedValue([]);
+    sdkMock.upsertTags.mockResolvedValue([tag('t9', 'Downloads')]);
+    const onContinue = vi.fn();
+    renderWithTooltips(AutomationBlanks, {
+      template: downloads,
+      title: 'Tag downloaded images',
+      onContinue,
+      onCancel: vi.fn(),
+    });
+    const picker = screen.getByRole('combobox', { name: en.automation_template_blank_downloads_tag });
+    await fireEvent.focus(picker);
+    await fireEvent.input(picker, { target: { value: 'Downloads' } });
+    await fireEvent.click(await screen.findByRole('option', { name: 'Create tag “Downloads”' }));
+
+    expect(sdkMock.upsertTags).toHaveBeenCalledExactlyOnceWith({ tagUpsertDto: { tags: ['Downloads'] } });
+    const proceed = screen.getByRole('button', { name: en.automation_template_blanks_continue });
+    await waitFor(() => expect(proceed).toBeEnabled());
+    await waitFor(() => expect(picker).toHaveValue('Downloads'));
+    await fireEvent.click(proceed);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith({ tag: ['t9'] }));
+  });
+
   it('continues when the form is sent, so Enter in a field works', async () => {
     const onContinue = vi.fn();
     renderWithTooltips(AutomationBlanks, {
