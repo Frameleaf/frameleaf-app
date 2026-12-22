@@ -661,9 +661,25 @@ export class ServerBackup {
       })
       .strict()
       .parse(input);
+    const forbidden = [
+      process.env.MANAGER_DATA ? realTargetSync(process.env.MANAGER_DATA) : null,
+      realTargetSync(this.store.directory),
+    ].filter((dir): dir is string => !!dir);
     for (const item of items) {
       const place = into === null ? sep + item.join(sep) : resolve(into);
       if (item.includes('..') || item.includes('.') || !this.insideApproved(place)) throw new Refusal('server_backup_folder_outside', 409, place);
+      const realPlace = realTargetSync(place);
+      const target = into === null ? place : join(place, item.at(-1)!);
+      const realTarget = realTargetSync(target);
+      if (
+        forbidden.some(
+          (dir) =>
+            within(realPlace, dir) ||
+            within(realTarget, dir) ||
+            within(dir, realTarget),
+        )
+      )
+        throw new Refusal('server_backup_folder_outside', 409, place);
     }
     const rootKey = await this.rootKey(false);
     return this.launch('restore', 'you', rootKey, (target) => ({ kind: 'restore', target, rootKey, snapshot, items, into: into === null ? null : resolve(into), damaged: this.saved().damaged }));

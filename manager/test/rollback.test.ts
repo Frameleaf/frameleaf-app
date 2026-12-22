@@ -434,3 +434,49 @@ test('with Frameleaf stopped, no drive is taken to be back', async () => {
     await f.cleanup();
   }
 });
+
+test('rollback rewrites stack/database-password and application-settings.json on disk before starting the database', async () => {
+  const f = await fixture();
+  try {
+    const recoveredPassword = 'r'.repeat(48);
+    // Simulate diverged post-update files on disk.
+    await writeFile(join(f.directory, 'stack', 'database-password'), 'new-diverged-password');
+    await writeFile(join(f.directory, 'stack', 'application-settings.json'), JSON.stringify({ theme: 'post-update' }));
+    const backups = (f.operations as any).backups;
+    const origRestore = backups.restore;
+    backups.restore = async (snapshot: string, checkpoint: string) => {
+      await origRestore(snapshot, checkpoint);
+      const recoveryPath = join(checkpoint, 'recovery.json');
+      const recovery = JSON.parse(await readFile(recoveryPath, 'utf8'));
+      recovery.databasePassword = recoveredPassword;
+      recovery.application = {
+        environment: {},
+        settings: { server: { externalDomain: 'https://photos.example.test' } },
+        authority: 'file',
+      };
+      await writeFile(recoveryPath, JSON.stringify(recovery));
+    };
+    let passwordAtDbStart: string | null = null;
+    let settingsAtDbStart: any = null;
+    const docker = (f.operations as any).docker;
+    const origCompose = docker.compose;
+    docker.compose = async (dir: string, project: string, action: string, services: string[] = []) => {
+      if (action === 'up' && services.includes('database')) {
+        passwordAtDbStart = await readFile(join(f.directory, 'stack', 'database-password'), 'utf8');
+        settingsAtDbStart = JSON.parse(await readFile(join(f.directory, 'stack', 'application-settings.json'), 'utf8'));
+      }
+      await origCompose(dir, project, action, services);
+    };
+    const review = await f.operations.reviewRollback();
+    const operation = f.operations.rollback(review.id, 'k-files');
+    const done = await settle(f.operations, operation.id);
+    assert.equal(done.state, 'complete', String(done.error));
+    assert.equal(passwordAtDbStart, recoveredPassword);
+    assert.deepEqual(settingsAtDbStart, {
+      server: { externalDomain: 'https://photos.example.test' },
+      machineLearning: { enabled: false, urls: ['http://frameleaf-machine-learning:3003'] },
+    });
+  } finally {
+    await f.cleanup();
+  }
+});

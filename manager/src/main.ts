@@ -34,7 +34,7 @@ import { Cloud } from './cloud-link.js';
 import { CloudBackup, reasonOf } from './server-backup-cloud.js';
 import { ServerBackup } from './server-backup.js';
 import { thumbnailMount } from './mounts.js';
-import { Security, trustedProxyList } from './security.js';
+import { Security, originPort, trustedProxyList } from './security.js';
 import { Backups, containerHost, containerLockOwner } from './backups.js';
 import { Releases } from './releases.js';
 import { CommonImportBootstrapCredentials } from './common-import-runtime.js';
@@ -282,7 +282,7 @@ async function driveReport(sizes: Parameters<typeof suggestFolders>[1]) {
 // FL-1321: Check this server says when the database is on hard drives and a faster drive is there.
 operations.driveReport = (sizes) => driveReport(sizes);
 /** The port the administrator reached Manager on: never offered to, or accepted for, the Frameleaf stack. */
-const managerPort = (request: Request) => Number(new URL(security.requestOrigin(request)).port || 443);
+const managerPort = (request: Request) => originPort(security.requestOrigin(request));
 const RequestKey = z.string().uuid();
 const Password = z.string().min(14).max(256);
 
@@ -412,7 +412,7 @@ class Api {
       /** FL-1742: what a Noodle Gallery import carried and left behind, as the importer reported it. */
       importedGallery: installation ? (store.get(`import-gallery:${installation.id}`) ?? null) : null,
       installations: hostInstallations(inventory, installation?.id, security.requestOrigin(request)),
-      suggestedPort: suggestedPort(inventory, [Number(new URL(security.requestOrigin(request)).port || 443)]),
+      suggestedPort: suggestedPort(inventory, [managerPort(request)]),
       appUrl: installation ? new URL(`http://${new URL(security.requestOrigin(request)).hostname}:${installation.port}`).origin : null,
       librarySetup: installation
         ? await operations.libraryStatus().catch(() => ({ phase: 'unavailable', canFinish: false }))

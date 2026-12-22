@@ -20,8 +20,9 @@ import { rollbackCommonImport } from './common-import-lifecycle.js';
 import type { ImportPreparationSeal, ImportSourceAuthoritySeal } from './import-source-authority.js';
 import type { AutostartFile } from './unraid-autostart.js';
 import { containerNumber } from './dockerman.js';
-import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, OVERRIDABLE_SERVICES, changedAcceleration, detectAcceleration, releaseImages, renderCompose, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath, type Acceleration } from './compose.js';
-import { atomicJson, copyVerified, fileHash } from './files.js';
+import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, DATABASE_PASSWORD_FILE, OVERRIDABLE_SERVICES, changedAcceleration, detectAcceleration, releaseImages, renderCompose, resolveDirectHttpsPort, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath, type Acceleration } from './compose.js';
+import { atomicJson, atomicSecret, copyVerified, fileHash } from './files.js';
+import { originPort } from './security.js';
 import { PostgresStorage } from './postgres-storage.js';
 import { toHost } from './host-paths.js';
 import { hostRealpaths, type HostRealpaths } from './host-realpath.js';
@@ -1503,10 +1504,19 @@ export class Operations {
     await checks.run(
       'port',
       async () => {
+        const httpsPort = resolveDirectHttpsPort(installation);
         await this.checkPort(port, installation, source, managerPort);
-        const open = await this.probes.hostFreePorts([port]);
+        if (httpsPort !== null) {
+          if (httpsPort === port) throw new Refusal('port_in_use');
+          await this.checkPort(httpsPort, installation, source, managerPort);
+        }
+        const portsToCheck = httpsPort !== null ? [port, httpsPort] : [port];
+        const open = await this.probes.hostFreePorts(portsToCheck);
         if (!open) return { outcome: { status: 'unknown', code: 'host_port_unchecked', facts: { port } } };
-        if (!open.includes(port) && !(await this.publishedPorts()).has(port)) throw new Refusal('port_in_use');
+        const published = await this.publishedPorts();
+        for (const candidate of portsToCheck) {
+          if (!open.includes(candidate) && !published.has(candidate)) throw new Refusal('port_in_use');
+        }
         return { outcome: { facts: { port } } };
       },
       { unknownOnError: true },
@@ -1562,7 +1572,7 @@ export class Operations {
     // publishes for this Manager container, so an unset MANAGER_ORIGIN cannot leave the guess at 2282.
     // Docker's bind at compose up remains the final authority for ports used by non-container host processes.
     const own = new Set([
-      Number(new URL(process.env.MANAGER_ORIGIN || 'https://localhost:2282').port || 443),
+      originPort(process.env.MANAGER_ORIGIN || 'https://localhost:2282'),
       ...(managerPort ? [managerPort] : []),
       ...containers
         .filter(
@@ -3599,6 +3609,18 @@ export class Operations {
       const compose = JSON.parse(await readFile(composeFile, 'utf8'));
       const data = compose.services.database.volumes.find((v: any) => v.target === '/var/lib/postgresql');
       data.source = installation.databasePath.replaceAll('$', () => '$$');
+      await atomicSecret(join(this.directory(), DATABASE_PASSWORD_FILE), review.recovery.databasePassword);
+      if (review.recovery.application.authority === 'file') {
+        const settings = {
+          ...review.recovery.application.settings,
+          machineLearning: {
+            ...(review.recovery.application.settings?.machineLearning as Record<string, unknown> | undefined),
+            enabled: installation.ml,
+            urls: ['http://frameleaf-machine-learning:3003'],
+          },
+        };
+        await atomicJson(join(this.directory(), 'application-settings.json'), settings);
+      }
       await atomicJson(join(this.directory(), 'compose.json'), compose);
       this.store.set('database-password', review.recovery.databasePassword);
       // The compose.json above carries these settings; the next render must not bring newer ones back.

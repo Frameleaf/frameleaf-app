@@ -181,9 +181,13 @@ test('authenticated TrueNAS and Unraid packaging refuses untrusted releases and 
     const nas = JSON.parse(fs.readFileSync(path.join(bundle, 'nas-manifest.json')));
     assert.equal(nas.images.postgres, `${database}@${digest(8)}`);
     const calls = [];
+    const trustedKeys = new Set([
+      path.resolve(__dirname, '../../cosign.pub'),
+      path.resolve(__dirname, '../../cosign-previous.pub'),
+    ]);
     const run = (command, args) => {
       assert.equal(command, 'cosign');
-      assert.equal(args[2], path.resolve(__dirname, '../../cosign.pub'));
+      assert(trustedKeys.has(args[2]), `Unexpected cosign key: ${args[2]}`);
       calls.push(args);
       if (args[0] === 'verify') return '[]';
       const [name, value] = args.at(-1).split('@');

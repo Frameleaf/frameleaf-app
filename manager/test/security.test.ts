@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Request, Response } from 'express';
 import { Store } from '../src/store.js';
-import { Security, defaultGateway, trustedProxyList } from '../src/security.js';
+import { Security, defaultGateway, originPort, trustedProxyList } from '../src/security.js';
+
+test('originPort uses protocol default when port is omitted', () => {
+  assert.equal(originPort('http://nas.local'), 80);
+  assert.equal(originPort('https://nas.local'), 443);
+  assert.equal(originPort('http://nas.local:2282'), 2282);
+  assert.equal(originPort('https://nas.local:9443'), 9443);
+});
 
 test('import bootstrap credentials require configured HTTPS or a direct TLS request', () => {
   const configured = (origin?: string) => new Security({} as Store, origin);

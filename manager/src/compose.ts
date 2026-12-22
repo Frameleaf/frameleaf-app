@@ -570,6 +570,17 @@ export function suggestedPort(containers: Container[], reserved: number[] = []):
   while (used.has(port)) port++;
   return port;
 }
+export function resolveDirectHttpsPort(installation?: Pick<Installation, 'httpsPort'> | null): number | null {
+  const rawHttpsPort = process.env.FRAMELEAF_HOST_HTTPS_PORT?.trim();
+  if (rawHttpsPort) {
+    if (/^(?:0|false|off|none)$/i.test(rawHttpsPort)) return null;
+    if (/^\d+$/.test(rawHttpsPort) && Number(rawHttpsPort) >= 1 && Number(rawHttpsPort) <= 65535) {
+      return Number(rawHttpsPort);
+    }
+  }
+  return installation?.httpsPort ?? null;
+}
+
 export async function renderCompose(
   release: VerifiedRelease,
   installation: Installation,
@@ -675,6 +686,8 @@ export async function renderCompose(
     // installations retain their normal settings editor and credential rotation controls.
     environment.FRAMELEAF_MANAGER_ML_ENABLED = String(installation.ml);
   }
+  const bindAddress = process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1';
+  const httpsPort = resolveDirectHttpsPort(installation);
   const services: Record<string, unknown> = {
     database: {
       image: postgres,
@@ -712,8 +725,17 @@ export async function renderCompose(
         {
           target: 2283,
           published: String(installation.port),
-          host_ip: process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1',
+          host_ip: bindAddress,
         },
+        ...(httpsPort
+          ? [
+              {
+                target: 2443,
+                published: String(httpsPort),
+                host_ip: bindAddress,
+              },
+            ]
+          : []),
       ],
       depends_on: { database: { condition: 'service_healthy' } },
       stop_grace_period: '60s',
@@ -723,7 +745,6 @@ export async function renderCompose(
     },
   };
   // Older signed bundles do not contain the companion. Loopback-only installations stay private.
-  const bindAddress = process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1';
   if (
     template.services['frameleaf-lan-discovery'] &&
     !(/^(127\.|::ffff:127\.)/.test(bindAddress) || bindAddress === '::1')

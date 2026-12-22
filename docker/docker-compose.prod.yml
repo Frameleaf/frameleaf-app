@@ -25,7 +25,9 @@ services:
       - '/etc/localtime:/etc/localtime:ro'
       # FL-408: bundled Studio worker enrolment shared read-only with the ML container.
       - 'studio-worker:/run/frameleaf/studio-worker'
-    depends_on: ['database']
+    depends_on:
+      database:
+        condition: service_healthy
     healthcheck: { disable: false }
 
   frameleaf-machine-learning:
@@ -64,7 +66,7 @@ services:
       POSTGRES_USER: '${DB_USERNAME}'
       POSTGRES_DB: '${DB_DATABASE_NAME}'
       POSTGRES_INITDB_ARGS: '--data-checksums'
-    ports: ['5432:5432']
+    ports: ['127.0.0.1:5432:5432']
     volumes: ['${UPLOAD_LOCATION}/postgres19:/var/lib/postgresql']
     healthcheck: { disable: false }
 

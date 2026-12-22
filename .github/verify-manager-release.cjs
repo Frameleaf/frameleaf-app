@@ -1,14 +1,11 @@
 // Authenticated Manager component releases are separate from application releases.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const path = require("node:path");
+const { cosign, github, REPOSITORY } = require("./frameleaf-release.cjs");
 const {
-  cosign,
-  github,
-  REPOSITORY,
-  COSIGN_PUBLIC_KEY,
-} = require("./frameleaf-release.cjs");
-const { verifyAttestedPredicate } = require("./verify-release-bundle.cjs");
+  verifyAttestedPredicate,
+  verifyWithAnyKey,
+} = require("./verify-release-bundle.cjs");
 const {
   validateInstallerBinding,
 } = require("../packaging/nas/manager-installers.cjs");
@@ -71,14 +68,8 @@ async function verifyManagerRelease(file, { run, request = github } = {}) {
     manifest.architectures[1].runAttempt,
     manifest.architectures[0].runAttempt,
   );
-  await cosign(
-    [
-      "verify",
-      "--key",
-      path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY),
-      manifest.image,
-    ],
-    run,
+  await verifyWithAnyKey((key) =>
+    cosign(["verify", "--key", key, manifest.image], run),
   );
   await verifyAttestedPredicate(manifest.image, TYPE, manifest, run);
   if (manifest.installers !== undefined) validateInstallerBinding(manifest);

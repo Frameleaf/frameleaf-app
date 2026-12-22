@@ -33,7 +33,9 @@ COPY --from=build /app/manager/build ./build
 COPY --from=build /app/manager/ui/dist ./ui/dist
 COPY manager/package.json manager/release-worker.cjs manager/media-copy.cjs manager/entrypoint.sh ./
 COPY .github/frameleaf-release.cjs .github/verify-release-bundle.cjs /app/.github/
-COPY cosign.pub /app/cosign.pub
+COPY cosign.pub cosign-previous.pub /app/
 ENV NODE_ENV=production
 EXPOSE 9443
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["node", "-e", "let u;try{u=new URL(process.env.MANAGER_ORIGIN||'https://127.0.0.1:9443')}catch{u=new URL('https://127.0.0.1:9443')}const m=u.protocol==='http:'?require('node:http'):require('node:https');const r=m.request({host:'127.0.0.1',port:9443,path:'/manager-api/status',headers:{Host:u.host},rejectUnauthorized:false,timeout:4000},res=>{res.resume();process.exit(res.statusCode>=200&&res.statusCode<300?0:1)});r.on('error',()=>process.exit(1));r.on('timeout',()=>{r.destroy();process.exit(1)});r.end()"]
 ENTRYPOINT ["/bin/sh", "/app/manager/entrypoint.sh"]

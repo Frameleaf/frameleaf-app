@@ -20,7 +20,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   plugin:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -44,7 +43,9 @@ jobs:
   publish:
     # Stable download link for the docs: releases/download/lightroom-plugin/frameleaf-lightroom.zip
     # A prerelease that is never "Latest"; Manager only offers frameleaf-v<version> releases.
-    if: github.event_name != 'pull_request'
+    needs: plugin
+    environment: production
+    if: ${{ github.repository == 'Frameleaf/frameleaf-app' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

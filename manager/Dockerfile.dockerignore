@@ -11,6 +11,7 @@ packages/backup-core/*
 !packages/backup-core/package.json
 !packages/backup-core/dist/
 !cosign.pub
+!cosign-previous.pub
 !.github/
 !.github/frameleaf-release.cjs
 !.github/verify-release-bundle.cjs

@@ -661,3 +661,37 @@ test('a week’s check that can’t start says so in the history', async () => {
   const run = backups.runs(1)[0]!;
   assert.deepEqual([run.kind, run.trigger, run.state, run.error], ['verify', 'schedule', 'failed', 'server_backup_key_missing']);
 });
+
+test('restore refuses to write into MANAGER_DATA or its stack directory even when inside approved roots', async () => {
+  const snapshot = service.view()!.snapshots[0]!.key;
+  const documents = parts(at('server', 'documents'));
+  const managerData = at('server', 'manager-data');
+  await mkdir(join(managerData, 'stack'), { recursive: true });
+  const previous = process.env.MANAGER_DATA;
+  process.env.MANAGER_DATA = managerData;
+  try {
+    await assert.rejects(
+      service.restore({ snapshot, items: [[...documents, 'notes.txt']], into: managerData }),
+      refused('server_backup_folder_outside'),
+    );
+    await assert.rejects(
+      service.restore({ snapshot, items: [[...documents, 'notes.txt']], into: join(managerData, 'stack') }),
+      refused('server_backup_folder_outside'),
+    );
+    await assert.rejects(
+      service.restore({ snapshot, items: [[...parts(managerData), 'manager.sqlite']], into: null }),
+      refused('server_backup_folder_outside'),
+    );
+    await assert.rejects(
+      service.restore({ snapshot, items: [['backup', 'manager-data']], into: at('server') }),
+      refused('server_backup_folder_outside'),
+    );
+    await assert.rejects(
+      service.restore({ snapshot, items: [parts(at('server'))], into: null }),
+      refused('server_backup_folder_outside'),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.MANAGER_DATA;
+    else process.env.MANAGER_DATA = previous;
+  }
+});
