@@ -440,3 +440,111 @@ test("a release from before 1.4.0 still verifies, so Manager can go back to it",
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("cosign key rotation accepts signatures and attestations from cosign-previous.pub", async () => {
+  const { ATTESTATION_TYPE, SOURCE } = require("./frameleaf-release.cjs");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "frameleaf-cosign-rot-"));
+  const tag = "frameleaf-v1.4.0";
+  const sourceCommit = "a".repeat(40);
+  const pgDigest = `sha256:${"c".repeat(64)}`;
+  const primaryKey = path.resolve(__dirname, "..", "cosign.pub");
+  const previousKey = path.resolve(__dirname, "..", "cosign-previous.pub");
+  try {
+    await fs.mkdir(path.join(root, "docker"));
+    await fs.mkdir(path.join(root, "server/src/fork-schema"), { recursive: true });
+    await fs.mkdir(path.join(root, "packaging/nas"), { recursive: true });
+    for (const name of INSTALL_FILES)
+      await fs.writeFile(
+        path.join(root, "docker", name),
+        name === "example.env"
+          ? "FRAMELEAF_VERSION=latest\n"
+          : name.startsWith("docker-compose")
+            ? [
+                "services:",
+                "  frameleaf-server:",
+                "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}",
+                "  frameleaf-machine-learning:",
+                "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}",
+                "  database:",
+                `    image: ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7@${pgDigest}`,
+                "",
+              ].join("\n")
+            : "services: {}\n",
+      );
+    const manifest = {
+      schemaVersion: 3,
+      repository: REPOSITORY,
+      tag,
+      sourceCommit,
+      buildRun: `${SOURCE}/actions/runs/456`,
+      dependencies: [
+        {
+          reference: "ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7",
+          digest: pgDigest,
+        },
+      ],
+      images: VARIANTS.map((spec) => ({
+        image: `ghcr.io/frameleaf/${spec.image}`,
+        suffix: spec.suffix,
+        platforms: spec.platforms,
+        digest: `sha256:${"b".repeat(64)}`,
+        sourceCommit,
+      })),
+    };
+    const bundle = path.join(root, "bundle");
+    await createBundle(bundle, root, tag, manifest);
+    const signedManifest = JSON.parse(
+      await fs.readFile(path.join(bundle, "release-manifest.json"), "utf8"),
+    );
+    const keysTried = new Set();
+    const runPreviousOnly = (program, args) => {
+      assert.equal(program, "cosign");
+      const key = args[args.indexOf("--key") + 1];
+      keysTried.add(key);
+      if (key === primaryKey) throw new Error("no matching signatures for primary key");
+      assert.equal(key, previousKey);
+      if (args[0] === "verify") return "[]";
+      const [name, digest] = args.at(-1).split("@");
+      return JSON.stringify({
+        payload: Buffer.from(
+          JSON.stringify({
+            predicateType: ATTESTATION_TYPE,
+            predicate: signedManifest,
+            subject: [{ name, digest: { sha256: digest.slice(7) } }],
+          }),
+        ).toString("base64"),
+      });
+    };
+    const request = async (endpoint) => {
+      assert.equal(endpoint, "actions/runs/456");
+      return {
+        head_sha: sourceCommit,
+        head_branch: "main",
+        head_repository: { full_name: REPOSITORY },
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        path: ".github/workflows/docker.yml",
+      };
+    };
+    await verifyBundle(bundle, tag, {
+      authenticate: true,
+      run: runPreviousOnly,
+      request,
+    });
+    assert.ok(keysTried.has(primaryKey));
+    assert.ok(keysTried.has(previousKey));
+    await assert.rejects(
+      verifyBundle(bundle, tag, {
+        authenticate: true,
+        run: () => {
+          throw new Error("unsigned");
+        },
+        request,
+      }),
+      /unsigned/,
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

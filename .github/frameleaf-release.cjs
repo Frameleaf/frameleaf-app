@@ -1514,6 +1514,7 @@ async function resolveCandidate(
 // never passed on a command line or printed), the release manifest is attached as an attestation, and
 // both are verified against the committed public key before anything is promoted.
 const COSIGN_PUBLIC_KEY = "cosign.pub";
+const COSIGN_PREVIOUS_PUBLIC_KEY = "cosign-previous.pub";
 const ATTESTATION_TYPE =
   "https://frameleaf.app/attestations/release-manifest/v3";
 function cosign(args, run = execFileSync) {
@@ -2173,6 +2174,7 @@ module.exports = {
   cosign,
   github,
   COSIGN_PUBLIC_KEY,
+  COSIGN_PREVIOUS_PUBLIC_KEY,
   parsePercent,
   ATTESTATION_TYPE,
 };

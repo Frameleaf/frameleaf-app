@@ -33,7 +33,9 @@ COPY --from=build /app/manager/build ./build
 COPY --from=build /app/manager/ui/dist ./ui/dist
 COPY manager/package.json manager/release-worker.cjs manager/media-copy.cjs manager/entrypoint.sh ./
 COPY .github/frameleaf-release.cjs .github/verify-release-bundle.cjs /app/.github/
-COPY cosign.pub /app/cosign.pub
+COPY cosign.pub cosign-previous.pub /app/
 ENV NODE_ENV=production
 EXPOSE 9443
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["/bin/sh", "-c", "proto=https; host=127.0.0.1:9443; case \"${MANAGER_ORIGIN:-}\" in http://*) proto=http; host=${MANAGER_ORIGIN#http://}; host=${host%%/*}; host=${host%:80};; https://*) host=${MANAGER_ORIGIN#https://}; host=${host%%/*}; host=${host%:443};; esac; curl -fsSk --max-time 4 -H \"Host: $host\" \"${proto}://127.0.0.1:9443/manager-api/status\" >/dev/null"]
 ENTRYPOINT ["/bin/sh", "/app/manager/entrypoint.sh"]

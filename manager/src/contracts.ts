@@ -146,6 +146,8 @@ export type Installation = {
   project: string;
   release: string;
   port: number;
+  /** Optional host port mapped to container port 2443 for Frameleaf Cloud direct HTTPS. */
+  httpsPort?: number | null;
   ml: boolean;
   origin: 'new_library' | 'new_import' | 'restored_library';
   /** Original Manager import identity carried by reviewed canonical restore lineage. */

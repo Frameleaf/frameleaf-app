@@ -50,6 +50,11 @@ export function defaultGateway(route = '/proc/net/route'): string | null {
   }
   return null;
 }
+/** Default port for an HTTP or HTTPS origin when no explicit port is present. */
+export function originPort(origin: string): number {
+  const url = new URL(origin);
+  return url.port ? Number(url.port) : url.protocol === 'http:' ? 80 : 443;
+}
 /** Comma, space or colon separated IPv4/IPv6 addresses or CIDR prefixes of proxies whose X-Forwarded-For is trusted. */
 export function trustedProxyList(value: string | undefined): string[] {
   return (value ?? '').split(/[\s,]+/).map((entry) => entry.trim()).filter(Boolean);

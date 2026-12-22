@@ -206,23 +206,30 @@ for template in templates:
 test('launch.sh short form maps one folder; the long form still names each one', async () => {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'manager-launch-')));
   try {
-    const bin = path.join(directory, 'bin'), log = path.join(directory, 'run'), dockerRoot = path.join(directory, 'docker');
+    const bin = path.join(directory, 'bin'), log = path.join(directory, 'run'), cosignLog = path.join(directory, 'cosign'), dockerRoot = path.join(directory, 'docker');
     await fs.mkdir(bin); await fs.mkdir(dockerRoot);
+    const ghcrDigest = `${IMAGE}@sha256:${'a'.repeat(64)}`;
+    const hubDigest = `frameleaf/frameleaf-manager@sha256:${'b'.repeat(64)}`;
     for (const [name, script] of [
-      ['docker', `case "$1" in info) echo "${dockerRoot}";; image) echo "${IMAGE}@sha256:abc";; run) printf '%s\\n' "$@" > "${log}";; esac`],
+      ['docker', `case "$1" in info) echo "${dockerRoot}";; image) printf '%s\\n%s\\n' "${ghcrDigest}" "${hubDigest}";; run) printf '%s\\n' "$@" > "${log}";; esac`],
       ['findmnt', 'case "$*" in *FSTYPE*) echo ext4;; *) echo /dev/sda1;; esac'],
-      ['cosign', 'exit 0'],
+      ['cosign', `key=''; next=0; for arg in "$@"; do if [ "$next" = 1 ]; then key=$arg; next=0; elif [ "$arg" = --key ]; then next=1; fi; done; test -f "$key" || exit 1; printf '%s %s\\n' "$key" "$*" >> "${cosignLog}"; if [ "\${TEST_REQUIRE_PREVIOUS:-0}" = 1 ] && [ "$(basename "$key")" = "cosign.pub" ]; then exit 1; fi; exit 0`],
     ]) await fs.writeFile(path.join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
-    const launch = args => spawnSync('sh', [path.join(__dirname, '../../manager/launch.sh'), `${IMAGE}:latest`, ...args],
-      { env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' });
+    const launch = (args, extraEnv = {}) => spawnSync('sh', [path.join(__dirname, '../../manager/launch.sh'), `${IMAGE}:latest`, ...args],
+      { env: { PATH: `${bin}:/usr/bin:/bin`, ...extraEnv }, encoding: 'utf8' });
 
     const root = path.join(directory, 'library', 'frameleaf');
     assert.equal(launch(['https://nas.local:2282', root]).status, 0);
     let run = (await fs.readFile(log, 'utf8')).split('\n');
+    assert.equal(run.at(-2), ghcrDigest, 'launch.sh must pin the GHCR RepoDigest when GHCR was requested');
     assert((await fs.stat(path.join(root, 'manager'))).isDirectory());
     for (const arg of [`type=bind,source=${root},target=${root}`, `MANAGER_FOLDER_ROOT=${root}`, `MANAGER_DATA=${root}/manager`, 'MANAGER_ORIGIN=https://nas.local:2282'])
       assert(run.includes(arg), arg);
     assert(!run.some(arg => arg.startsWith('MANAGER_STORAGE_ROOTS=')));
+
+    // Fallback to cosign-previous.pub when cosign.pub rejects a pre-rotation signature.
+    assert.equal(launch(['https://nas.local:2282', root], { TEST_REQUIRE_PREVIOUS: '1' }).status, 0);
+    assert.match(await fs.readFile(cosignLog, 'utf8'), /cosign-previous\.pub/);
 
     const folders = ['state', 'media', 'backups', 'appdata'].map(name => path.join(directory, name));
     await Promise.all(folders.map(folder => fs.mkdir(folder)));
@@ -237,7 +244,9 @@ test('launch.sh short form maps one folder; the long form still names each one',
     const named = image => spawnSync('sh', [path.join(__dirname, '../../manager/launch.sh'), image, 'https://nas.local:2282', root],
       { env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' }).status;
     assert.equal(named('frameleaf/frameleaf-manager:latest'), 0);
+    assert.equal((await fs.readFile(log, 'utf8')).split('\n').at(-2), hubDigest, 'launch.sh must pick Docker Hub RepoDigest, not blind index 0');
     assert.equal(named('docker.io/frameleaf/frameleaf-manager:latest'), 0);
+    assert.equal((await fs.readFile(log, 'utf8')).split('\n').at(-2), hubDigest, 'docker.io/ prefix must match Docker Hub RepoDigest');
     assert.equal(named('frameleaf/frameleaf-manager:manager-v1.3.2'), 2);
     assert.equal(named('example/frameleaf-manager:latest'), 2);
     assert.equal(launch(['https://nas.local:2282', '/frameleaf']).status, 2);

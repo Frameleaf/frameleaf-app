@@ -9,7 +9,7 @@ RUN apt-get update --error-on=any && \
 
 WORKDIR /usr/src/app
 
-RUN npm install --global corepack@latest && corepack enable pnpm
+RUN npm install --global --ignore-scripts corepack@0.37.0 && corepack enable pnpm
 
 COPY package* pnpm* .pnpmfile.cjs ./
 COPY ./packages/patches ./packages/patches/

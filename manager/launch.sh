@@ -116,10 +116,31 @@ shared=$(docker ps -aq | xargs -r docker inspect --format '{{range .Mounts}}{{$.
 test -z "$shared" || echo "Warning: the state or backup folder is also mapped by: $shared- a second Manager must use separate folders" >&2
 command -v cosign >/dev/null || { echo 'Install Cosign to verify the Manager image before launch' >&2; exit 2; }
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+key_dir=$script_dir
+if test ! -f "$key_dir/cosign.pub" && test -f "$script_dir/../cosign.pub"; then
+  key_dir=$(CDPATH='' cd -- "$script_dir/.." && pwd)
+fi
+test -f "$key_dir/cosign.pub" || { echo 'Missing cosign.pub beside launch.sh or at repository root' >&2; exit 2; }
 docker pull "$image"
-# Verify the exact bytes just pulled, then run those bytes, so the tag cannot move in between.
-image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
-cosign verify --key "$script_dir/cosign.pub" "$image" >/dev/null
+# Verify the exact bytes just pulled for the requested repository, then run those bytes, so the tag cannot move in between.
+requested_repo=${image%@*}
+case "${requested_repo##*/}" in *:*) requested_repo=${requested_repo%:*};; esac
+canonical_repo=${requested_repo#docker.io/}
+resolved=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" |
+  awk -v req="$requested_repo" -v canon="$canonical_repo" '
+    index($0, req "@sha256:") == 1 || index($0, canon "@sha256:") == 1 || index($0, "docker.io/" canon "@sha256:") == 1 {
+      print; exit
+    }
+  ')
+test -n "$resolved" || { echo "Could not find the pulled digest for $image" >&2; exit 2; }
+image=$resolved
+if ! cosign verify --key "$key_dir/cosign.pub" "$image" >/dev/null 2>&1; then
+  if test -f "$key_dir/cosign-previous.pub"; then
+    cosign verify --key "$key_dir/cosign-previous.pub" "$image" >/dev/null
+  else
+    cosign verify --key "$key_dir/cosign.pub" "$image" >/dev/null
+  fi
+fi
 set --
 if test "$platform" = unraid; then
   set -- --mount type=bind,source=/boot/config/docker.cfg,target=/run/frameleaf-host/docker.cfg,readonly

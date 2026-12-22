@@ -81,6 +81,24 @@ test('the rendered stack carries the overrides and nothing else changes', async 
     assert.equal(await readFile(join(stack, 'database-password'), 'utf8'), 'pw');
     assert.equal(((await stat(join(stack, 'database-password'))).mode & 0o777), 0o600);
     assert.ok(!JSON.stringify(compose).includes('"pw"'));
+    // Default port 2283 installation also publishes Frameleaf Cloud direct HTTPS port 2443.
+    assert.deepEqual(
+      compose.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
+      [['2283', 2283], ['2443', 2443]],
+    );
+    // Secondary installations on non-2283 ports omit 2443 unless explicitly configured.
+    await renderCompose(release, { ...installation, port: 2284 }, 'pw', stack, config, 'cpu');
+    const secondary = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8'));
+    assert.deepEqual(
+      secondary.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
+      [['2284', 2283]],
+    );
+    await renderCompose(release, { ...installation, port: 2284, httpsPort: 3443 }, 'pw', stack, config, 'cpu');
+    const customHttps = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8'));
+    assert.deepEqual(
+      customHttps.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
+      [['2284', 2283], ['3443', 2443]],
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

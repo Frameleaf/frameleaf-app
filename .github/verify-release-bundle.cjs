@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Shared release integrity check; NAS packaging also requires signed build provenance.
 const assert = require("node:assert/strict");
+const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -21,6 +22,7 @@ const {
   trustedRun,
   ATTESTATION_TYPE,
   COSIGN_PUBLIC_KEY,
+  COSIGN_PREVIOUS_PUBLIC_KEY,
   runFromUrl,
   FORGEJO_SOURCE,
 } = require("./frameleaf-release.cjs");
@@ -28,6 +30,26 @@ const FORGEJO_RUN = new RegExp(`^${FORGEJO_SOURCE}/actions/runs/[0-9]+$`);
 // One check is a few registry requests; a registry that stops answering must not hold the rest.
 const COSIGN_TIMEOUT = 60_000;
 const CHECKS_AT_ONCE = 4;
+/**
+ * Trusted signing keys for release verification: the current key first, then the rotated previous key
+ * when present (FL-1678), so older releases and key rotations stay verifiable for rollbacks and recovery.
+ */
+function cosignKeys() {
+  const primary = path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY);
+  const previous = path.resolve(__dirname, "..", COSIGN_PREVIOUS_PUBLIC_KEY);
+  return fsSync.existsSync(previous) ? [primary, previous] : [primary];
+}
+async function verifyWithAnyKey(check) {
+  let lastError;
+  for (const key of cosignKeys()) {
+    try {
+      return await check(key);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
 /** Runs cosign without blocking; `cache` is where it keeps Sigstore's trust root (default ~/.sigstore). */
 const cosignRunner = (cache) => async (file, args) =>
   (
@@ -209,12 +231,14 @@ async function verifyBundle(
       `${name} authenticated checksum differs`,
     );
   if (authenticate) {
-    const key = path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY);
     const checks = manifest.images.flatMap((image) => {
       const canonical = `${image.image}@${image.digest}`;
       const reference = mirror ? mirrored(canonical) : canonical;
       return [
-        (run) => cosign(["verify", "--key", key, reference], run),
+        (run) =>
+          verifyWithAnyKey((key) =>
+            cosign(["verify", "--key", key, reference], run),
+          ),
         // The attestation is copied unchanged, so its subject is the GHCR name on either registry.
         (run) =>
           verifyAttestedPredicate(
@@ -229,14 +253,16 @@ async function verifyBundle(
     // The database is pinned by digest in the attested NAS manifest; this proves the copy is there to pull.
     if (mirror)
       checks.push((run) =>
-        cosign(
-          [
-            "verify",
-            "--key",
-            key,
-            mirrored(nas.images.postgres).replace(/:[^/@]+(?=@)/, ""),
-          ],
-          run,
+        verifyWithAnyKey((key) =>
+          cosign(
+            [
+              "verify",
+              "--key",
+              key,
+              mirrored(nas.images.postgres).replace(/:[^/@]+(?=@)/, ""),
+            ],
+            run,
+          ),
         ),
       );
     await runChecks(checks, run);
@@ -270,40 +296,42 @@ async function verifyAttestedPredicate(
   image = reference.split("@")[0],
 ) {
   const digest = reference.split("@")[1];
-  const envelopes = (
-    await cosign(
-      [
-        "verify-attestation",
-        "--key",
-        path.resolve(__dirname, "..", COSIGN_PUBLIC_KEY),
-        "--type",
-        type,
-        reference,
-      ],
-      run,
+  await verifyWithAnyKey(async (key) => {
+    const envelopes = (
+      await cosign(
+        [
+          "verify-attestation",
+          "--key",
+          key,
+          "--type",
+          type,
+          reference,
+        ],
+        run,
+      )
     )
-  )
-    .trim()
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-  assert(
-    envelopes.some((envelope) => {
-      const statement = JSON.parse(
-        Buffer.from(envelope.payload, "base64").toString("utf8"),
-      );
-      return (
-        statement.predicateType === type &&
-        statement.subject?.some(
-          (subject) =>
-            subject.name === image &&
-            subject.digest?.sha256 === digest.slice(7),
-        ) &&
-        isDeepStrictEqual(statement.predicate, predicate)
-      );
-    }),
-    "Signed attestation differs from expected evidence",
-  );
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    assert(
+      envelopes.some((envelope) => {
+        const statement = JSON.parse(
+          Buffer.from(envelope.payload, "base64").toString("utf8"),
+        );
+        return (
+          statement.predicateType === type &&
+          statement.subject?.some(
+            (subject) =>
+              subject.name === image &&
+              subject.digest?.sha256 === digest.slice(7),
+          ) &&
+          isDeepStrictEqual(statement.predicate, predicate)
+        );
+      }),
+      "Signed attestation differs from expected evidence",
+    );
+  });
 }
 
 function verifyNasManifest(nas, release) {
@@ -517,6 +545,7 @@ module.exports = {
   verifyNasManifest,
   verifyAttestedPredicate,
   verifyDatabaseImageChange,
+  verifyWithAnyKey,
 };
 if (require.main === module)
   verifyBundle(process.argv[2], process.argv[3])
