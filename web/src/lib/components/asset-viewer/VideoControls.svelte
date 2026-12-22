@@ -140,7 +140,10 @@
       element.addEventListener(name, sync);
     }
     // A new source (the next video in a slideshow) drops an arrow-key seek still waiting on the bar.
-    const newSource = () => (sources += 1);
+    const newSource = () => {
+      sources += 1;
+      drag = null; // the last video's scrub position is not this one's
+    };
     element.addEventListener('emptied', newSource);
     sync();
     return () => {
