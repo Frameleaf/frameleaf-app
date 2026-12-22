@@ -516,7 +516,7 @@ describe('compiling the palette', () => {
 describe('side column answers (FL-2329)', () => {
   const answers = () => ({
     facets: { [SearchFacetField.Type]: [{ value: AssetTypeEnum.Image, count: 85 }] },
-    histogram: { unit: 'month' as const, buckets: [{ start: '2025-01-01', end: '2025-02-01', count: 85 }] },
+    histogram: { unit: 'month' as const, buckets: [{ date: '2025-01-01', count: 85 }] },
     enrichmentCounts: { [ImageEnrichmentFilter.MissingImageDescription]: 85 },
   });
 
