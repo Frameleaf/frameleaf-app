@@ -101,7 +101,11 @@ export const markSharingSeen = (assetId: string, albumId: string | undefined, la
  * Puts back what had been seen before the panel opened, when its conversation never loaded: its New
  * markers and the panel's own opening are still owed. `undefined`: nothing was marked, so nothing to undo.
  */
-export const restoreSharingSeen = (assetId: string, albumId: string | undefined, previous: string | null | undefined) => {
+export const restoreSharingSeen = (
+  assetId: string,
+  albumId: string | undefined,
+  previous: string | null | undefined,
+) => {
   if (previous === undefined) {
     return;
   }
