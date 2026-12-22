@@ -191,12 +191,21 @@
   };
 
   const remove = async (entry: ActivityResponseDto, done = $t('frameleaf_album_activity_comment_deleted')) => {
+    // Moved to another item, place or account meanwhile: say nothing about this one there.
+    const assetId = asset.id;
+    const albumId = album?.id;
+    const isCurrentSession = authManager.captureSession();
+    const stillHere = () => asset.id === assetId && album?.id === albumId && isCurrentSession();
     try {
       await activityManager.deleteActivity(entry);
-      note = done;
-      onActivity?.();
+      if (stillHere()) {
+        note = done;
+        onActivity?.();
+      }
     } catch (error) {
-      handleError(error, $t('errors.unable_to_remove_reaction'));
+      if (stillHere()) {
+        handleError(error, $t('errors.unable_to_remove_reaction'));
+      }
     }
   };
 

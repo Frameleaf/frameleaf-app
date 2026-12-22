@@ -111,6 +111,7 @@
   let captionsShown = $state<TextTrack | null>(null);
   let drag = $state<number | null>(null);
   let hover = $state<number | null>(null);
+  let sources = $state(0);
 
   $effect(() => {
     const element = video;
@@ -138,11 +139,15 @@
     for (const name of events) {
       element.addEventListener(name, sync);
     }
+    // A new source (the next video in a slideshow) drops an arrow-key seek still waiting on the bar.
+    const newSource = () => (sources += 1);
+    element.addEventListener('emptied', newSource);
     sync();
     return () => {
       for (const name of events) {
         element.removeEventListener(name, sync);
       }
+      element.removeEventListener('emptied', newSource);
     };
   });
 
@@ -278,11 +283,11 @@
         menuOpen = false;
       }
     };
-    window.addEventListener('keydown', onKey, { capture: true });
-    window.addEventListener('pointerdown', onPress, { capture: true });
+    addEventListener('keydown', onKey, { capture: true });
+    addEventListener('pointerdown', onPress, { capture: true });
     return () => {
-      window.removeEventListener('keydown', onKey, { capture: true });
-      window.removeEventListener('pointerdown', onPress, { capture: true });
+      removeEventListener('keydown', onKey, { capture: true });
+      removeEventListener('pointerdown', onPress, { capture: true });
     };
   });
 </script>
@@ -337,6 +342,7 @@
       pageStep={30}
       oninput={scrub}
       oncommit={release}
+      resetKey={sources}
       onhover={(value) => (hover = value)}
       onapproach={onscrubapproach}
     >

@@ -29,6 +29,8 @@
     onhover?: (value: number | null) => void;
     /** A pointer or focus reaches the slider (the seek bar reads its preview thumbnails then). */
     onapproach?: () => void;
+    /** A change drops an arrow-key value still waiting to commit (the media under the bar changed). */
+    resetKey?: unknown;
     children?: Snippet;
   }
 
@@ -44,6 +46,7 @@
     oncommit,
     onhover,
     onapproach,
+    resetKey,
     children,
   }: Props = $props();
 
@@ -151,6 +154,12 @@
   };
 
   $effect(() => () => clearTimeout(keyTimer));
+  $effect(() => {
+    void resetKey;
+    clearTimeout(keyTimer);
+    keyTimer = undefined;
+    keyValue = undefined;
+  });
 </script>
 
 <div
