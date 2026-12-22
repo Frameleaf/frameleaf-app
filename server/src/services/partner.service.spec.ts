@@ -127,26 +127,29 @@ function suiteBlock_1() {
       expect(entry).not.toHaveProperty('receivedCount');
     });
 
-    it('never exposes sharer private albums, people, or folder paths on SharedWith search', async () => {
+    it('shows visible scope labels while omitting hidden/deleted entries and raw server folder paths on SharedWith search', async () => {
       const { owner, inbound } = buildUserPair();
       deps.partner.getAll.mockResolvedValue([getForPartner(inbound)]);
       deps.partner.getScope.mockResolvedValue({
         sinceDate: '2025-01-01',
-        albumIds: ['album-secret'],
-        personIds: ['person-secret'],
+        albumIds: ['album-shared', 'album-deleted'],
+        personIds: ['person-visible', 'person-hidden'],
         folders: ['/mnt/private/secret'],
+      });
+      deps.partner.getScopeLabels.mockResolvedValue({
+        albums: [{ id: 'album-shared', name: 'Summer' }],
+        people: [{ id: 'person-visible', name: 'Alex' }],
       });
 
       const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
         direction: PartnerDirection.SharedWith,
       });
 
-      expect(deps.partner.getScopeLabels).not.toHaveBeenCalled();
       expect(entry.scope).toEqual({
         mode: 'chosen',
         sinceDate: '2025-01-01',
-        albums: [],
-        people: [],
+        albums: [{ id: 'album-shared', name: 'Summer' }],
+        people: [{ id: 'person-visible', name: 'Alex' }],
         folders: [],
       });
     });
