@@ -69,6 +69,17 @@ select
             where
               asset_lock."assetId" = "asset"."id"
           )
+          and not (
+            "asset"."visibility" = 'hidden'
+            and exists (
+              select
+                1
+              from
+                asset_print_back
+              where
+                asset_print_back."backAssetId" = "asset"."id"
+            )
+          )
           and not ("asset"."is_nsfw" is true)
         order by
           "asset"."fileCreatedAt" asc
@@ -252,6 +263,17 @@ from
             where
               asset_lock."assetId" = "asset"."id"
           )
+          and not (
+            "asset"."visibility" = 'hidden'
+            and exists (
+              select
+                1
+              from
+                asset_print_back
+              where
+                asset_print_back."backAssetId" = "asset"."id"
+            )
+          )
           and not ("asset"."is_nsfw" is true)
         order by
           "asset"."fileCreatedAt" asc
@@ -364,6 +386,17 @@ select
             where
               asset_lock."assetId" = "asset"."id"
           )
+          and not (
+            "asset"."visibility" = 'hidden'
+            and exists (
+              select
+                1
+              from
+                asset_print_back
+              where
+                asset_print_back."backAssetId" = "asset"."id"
+            )
+          )
         order by
           "asset"."fileCreatedAt" asc
         limit
@@ -470,6 +503,17 @@ select
           where
             asset_lock."assetId" = "asset"."id"
         )
+        and not (
+          "asset"."visibility" = 'hidden'
+          and exists (
+            select
+              1
+            from
+              asset_print_back
+            where
+              asset_print_back."backAssetId" = "asset"."id"
+          )
+        )
     )
     else (
       select
@@ -487,6 +531,17 @@ select
             asset_lock
           where
             asset_lock."assetId" = "asset"."id"
+        )
+        and not (
+          "asset"."visibility" = 'hidden'
+          and exists (
+            select
+              1
+            from
+              asset_print_back
+            where
+              asset_print_back."backAssetId" = "asset"."id"
+          )
         )
     )
   end as "assetCount",
@@ -563,6 +618,17 @@ select
               asset_lock
             where
               asset_lock."assetId" = "asset"."id"
+          )
+          and not (
+            "asset"."visibility" = 'hidden'
+            and exists (
+              select
+                1
+              from
+                asset_print_back
+              where
+                asset_print_back."backAssetId" = "asset"."id"
+            )
           )
         order by
           "asset"."id" = "cover_album"."albumThumbnailAssetId" desc,
@@ -641,6 +707,17 @@ select
             where
               asset_lock."assetId" = "asset"."id"
           )
+          and not (
+            "asset"."visibility" = 'hidden'
+            and exists (
+              select
+                1
+              from
+                asset_print_back
+              where
+                asset_print_back."backAssetId" = "asset"."id"
+            )
+          )
         order by
           "asset"."fileCreatedAt" asc
         limit
@@ -747,6 +824,17 @@ select
           where
             asset_lock."assetId" = "asset"."id"
         )
+        and not (
+          "asset"."visibility" = 'hidden'
+          and exists (
+            select
+              1
+            from
+              asset_print_back
+            where
+              asset_print_back."backAssetId" = "asset"."id"
+          )
+        )
     )
     else (
       select
@@ -764,6 +852,17 @@ select
             asset_lock
           where
             asset_lock."assetId" = "asset"."id"
+        )
+        and not (
+          "asset"."visibility" = 'hidden'
+          and exists (
+            select
+              1
+            from
+              asset_print_back
+            where
+              asset_print_back."backAssetId" = "asset"."id"
+          )
         )
     )
   end as "assetCount",
@@ -840,6 +939,17 @@ select
               asset_lock
             where
               asset_lock."assetId" = "asset"."id"
+          )
+          and not (
+            "asset"."visibility" = 'hidden'
+            and exists (
+              select
+                1
+              from
+                asset_print_back
+              where
+                asset_print_back."backAssetId" = "asset"."id"
+            )
           )
         order by
           "asset"."id" = "cover_album"."albumThumbnailAssetId" desc,
