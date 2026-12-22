@@ -7,6 +7,7 @@ import {
   ICLOUD_DEFAULT_MAX_STAGING_BYTES,
   ICLOUD_MAX_CONCURRENCY,
   type ICloudConfig,
+  type ICloudQueueItemStatus,
 } from 'src/dtos/icloud-sync.dto.js';
 import {
   AssetStatus,
@@ -37,6 +38,12 @@ import { matchesICloudFilters } from 'src/utils/icloud-schedule.js';
 import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { icloudMediaKinds } from 'src/utils/media-kinds.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
+import {
+  type SystemNotificationTemplate,
+  notificationLocaleOf,
+  renderSystemNotification,
+} from 'src/utils/notification-locale.js';
+import { getPreferences } from 'src/utils/preferences.js';
 
 /** Resources at or above this size are treated as large transfers and capped to avoid bandwidth contention. */
 export const ICLOUD_LARGE_FILE_BYTES = 1024 ** 3;
@@ -76,6 +83,7 @@ export type ICloudConnection = {
   accountHint?: string | null;
   authAttempts?: number;
   authRetryAt?: Date | null;
+  createdAt?: Date;
 };
 /** FL-2211: one admitted sign-in step. Admission counts up inside a window, so no two steps share both values. */
 export type ICloudAuthAttempt = Pick<ICloudConnection, 'authAttempts' | 'authRetryAt'>;
@@ -1838,11 +1846,160 @@ export class ICloudSyncRepository {
     });
   }
   /** One notification for the owner (FL-68). Plain wording; never a file name or a path. */
-  async notify(ownerId: string, level: NotificationLevel, title: string, description: string): Promise<void> {
+  async notify(
+    ownerId: string,
+    level: NotificationLevel,
+    title: string,
+    description: string,
+    options?: { template?: SystemNotificationTemplate; dedupeHours?: number },
+  ): Promise<void> {
+    let renderedTitle = title;
+    let renderedBody = description;
+    if (options?.template) {
+      try {
+        const metaRows = await sql<{ key: string; value: Record<string, unknown> }>`
+          SELECT key, value FROM user_metadata WHERE "userId" = ${ownerId}::uuid AND key = 'preferences' LIMIT 1`.execute(
+          this.db,
+        );
+        const locale = notificationLocaleOf(getPreferences(metaRows.rows as never));
+        const localized = renderSystemNotification(options.template, locale, { title, body: description });
+        renderedTitle = localized.title;
+        renderedBody = localized.body;
+      } catch {
+        // Keep English fallback if user preferences cannot be read.
+      }
+    }
+    if (options?.dedupeHours && options.dedupeHours > 0) {
+      const existing = await sql`
+        SELECT 1 FROM notification
+        WHERE "userId" = ${ownerId}::uuid
+          AND title = ${renderedTitle}
+          AND description = ${renderedBody}
+          AND "createdAt" > now() - make_interval(hours => ${options.dedupeHours}::int)
+        LIMIT 1`.execute(this.db);
+      if (existing.rows.length > 0) {
+        return;
+      }
+    }
     await this.db
       .insertInto('notification')
-      .values({ userId: ownerId, type: NotificationType.Custom, level, title, description })
+      .values({
+        userId: ownerId,
+        type: NotificationType.Custom,
+        level,
+        title: renderedTitle,
+        description: renderedBody,
+      })
       .execute();
+  }
+
+  /** Paginated list of queued/retrying/failed/unsupported items for per-item inspection and retry/skip. */
+  async listQueueItems(
+    connectionId: string,
+    ownerId: string,
+    options: { status?: ICloudQueueItemStatus; page: number; size: number; includePrivate: boolean },
+  ) {
+    const allowedStatuses: ICloudQueueItemStatus[] = options.status
+      ? [options.status]
+      : ['failed', 'unsupported', 'retry', 'pending'];
+    const privacyFence = options.includePrivate ? sql`` : sql`AND NOT coalesce((source->>'isHidden')::boolean, false)`;
+    const where = sql`"connectionId" = ${connectionId}::uuid AND "ownerId" = ${ownerId}::uuid
+      AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean, true)
+      AND status = ANY(${allowedStatuses}::text[]) ${privacyFence}`;
+    const offset = (options.page - 1) * options.size;
+    const [countResult, rowsResult] = await Promise.all([
+      sql<{ total: number }>`SELECT count(*)::int AS total FROM public.icloud_resource WHERE ${where}`.execute(this.db),
+      sql<{
+        id: string;
+        fileName: string | null;
+        role: string;
+        status: ICloudQueueItemStatus;
+        expectedSize: number;
+        attempts: number;
+        lastError: string | null;
+        nextAttemptAt: Date | null;
+      }>`SELECT id, source->>'originalFileName' AS "fileName", role, status,
+          "expectedSize"::float8 AS "expectedSize", attempts, "lastError", "nextAttemptAt"
+        FROM public.icloud_resource
+        WHERE ${where}
+        ORDER BY CASE status WHEN 'failed' THEN 0 WHEN 'retry' THEN 1 WHEN 'unsupported' THEN 2 ELSE 3 END,
+          "updatedAt" DESC, id
+        LIMIT ${options.size} OFFSET ${offset}`.execute(this.db),
+    ]);
+    const total = countResult.rows[0]?.total ?? 0;
+    const pages = Math.max(1, Math.ceil(total / options.size));
+    return {
+      total,
+      page: options.page,
+      pages,
+      size: options.size,
+      items: rowsResult.rows.map((row) => ({
+        id: row.id,
+        fileName: row.fileName,
+        role: row.role,
+        status: row.status,
+        expectedSize: Math.max(0, Math.round(Number(row.expectedSize ?? 0))),
+        attempts: row.attempts,
+        lastError: row.lastError,
+        nextAttemptAt: row.nextAttemptAt ? new Date(row.nextAttemptAt).toISOString() : null,
+      })),
+    };
+  }
+
+  /** Resets a single failed/unsupported/retrying item back to pending for immediate re-download. */
+  async retryQueueItem(
+    connectionId: string,
+    ownerId: string,
+    itemId: string,
+    includePrivate = false,
+  ): Promise<boolean> {
+    return this.active(async (db) => {
+      const privacyFence = includePrivate ? sql`` : sql`AND NOT coalesce((source->>'isHidden')::boolean, false)`;
+      const { rows } = await sql<{ id: string }>`
+        UPDATE public.icloud_resource
+        SET status = 'pending', attempts = 0, "lastError" = NULL, "nextAttemptAt" = NULL, "updatedAt" = now()
+        WHERE id = ${itemId}::uuid AND "connectionId" = ${connectionId}::uuid AND "ownerId" = ${ownerId}::uuid
+          AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean, true)
+          AND status IN ('failed', 'unsupported', 'retry') ${privacyFence}
+          AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < now())
+        RETURNING id`.execute(db);
+      return rows.length > 0;
+    });
+  }
+
+  /** Marks a single non-leased queued/retrying/failed item skipped (unsupported / owner_skipped). */
+  async skipQueueItem(
+    connectionId: string,
+    ownerId: string,
+    itemId: string,
+    includePrivate = false,
+    cleanupPartial?: (resource: ICloudResource) => Promise<boolean>,
+  ): Promise<boolean> {
+    return this.active(async (db) => {
+      const privacyFence = includePrivate ? sql`` : sql`AND NOT coalesce((source->>'isHidden')::boolean, false)`;
+      const row = await sql<ICloudResource>`
+        SELECT *, "expectedSize"::float8 AS "expectedSize" FROM public.icloud_resource
+        WHERE id = ${itemId}::uuid AND "connectionId" = ${connectionId}::uuid AND "ownerId" = ${ownerId}::uuid
+          AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean, true)
+          AND status IN ('failed', 'retry', 'pending') ${privacyFence}
+          AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < now())
+        FOR UPDATE`
+        .execute(db)
+        .then(({ rows }) => rows[0]);
+      if (!row) {
+        return false;
+      }
+      const cleaned = row.stagingPath && cleanupPartial ? await cleanupPartial(row).catch(() => false) : true;
+      await sql`
+        UPDATE public.icloud_resource
+        SET status = 'unsupported', "lastError" = 'owner_skipped', "nextAttemptAt" = NULL,
+            "leaseToken" = NULL, "leaseExpiresAt" = NULL,
+            "stagingPath" = CASE WHEN ${cleaned} THEN NULL ELSE "stagingPath" END,
+            "reservedBytes" = CASE WHEN ${cleaned} THEN 0 ELSE "reservedBytes" END,
+            "updatedAt" = now()
+        WHERE id = ${itemId}::uuid`.execute(db);
+      return true;
+    });
   }
   async inventory(connectionId: string, transaction?: Kysely<DB>) {
     const libraries = await sql<{

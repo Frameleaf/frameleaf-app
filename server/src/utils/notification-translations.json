@@ -485,6 +485,14 @@
       "account-request-admin": {
         "title": "{name} a demandé un compte",
         "body": "{name} a demandé un compte sur ce serveur. Approuvez ou refusez la demande dans Paramètres › Utilisateurs."
+      },
+      "icloud-reauth-required": {
+        "title": "Connexion requise pour iCloud Photos",
+        "body": "La synchronisation automatique de « {label} » s’est mise en pause car Apple vous demande de vous reconnecter. Ouvrez Utilitaires › iCloud Photos pour vérifier votre compte."
+      },
+      "icloud-session-expiring": {
+        "title": "Session iCloud Photos bientôt expirée",
+        "body": "La session Apple de « {label} » date de {days} jours et pourrait bientôt nécessiter une vérification. Ouvrez Utilitaires › iCloud Photos pour maintenir la synchronisation automatique."
       }
     }
   },
@@ -974,6 +982,14 @@
       "account-request-admin": {
         "title": "{name} ha pedido una cuenta",
         "body": "{name} ha pedido una cuenta en este servidor. Apruébala o recházala en Ajustes › Usuarios."
+      },
+      "icloud-reauth-required": {
+        "title": "Inicio de sesión requerido en iCloud Photos",
+        "body": "La sincronización automática de «{label}» se pausó porque Apple solicita iniciar sesión de nuevo. Abre Utilidades › iCloud Photos para verificar tu cuenta."
+      },
+      "icloud-session-expiring": {
+        "title": "La sesión de iCloud Photos vencerá pronto",
+        "body": "La sesión de Apple para «{label}» tiene {days} días y pronto podría requerir verificación. Abre Utilidades › iCloud Photos para mantener activas las sincronizaciones automáticas."
       }
     }
   },
@@ -1463,6 +1479,14 @@
       "account-request-admin": {
         "title": "{name} hat ein Konto angefragt",
         "body": "{name} hat ein Konto auf diesem Server angefragt. Genehmige oder lehne die Anfrage unter Einstellungen › Benutzer ab."
+      },
+      "icloud-reauth-required": {
+        "title": "Anmeldung für iCloud Photos erforderlich",
+        "body": "Die automatische Synchronisierung für „{label}“ wurde pausiert, da Apple eine erneute Anmeldung verlangt. Öffne Dienstprogramme › iCloud Photos, um dein Konto zu bestätigen."
+      },
+      "icloud-session-expiring": {
+        "title": "iCloud Photos-Sitzung läuft bald ab",
+        "body": "Die Apple-Sitzung für „{label}“ ist {days} Tage alt und muss möglicherweise bald erneut bestätigt werden. Öffne Dienstprogramme › iCloud Photos, damit automatische Synchronisierungen weiterlaufen."
       }
     }
   },
@@ -1952,6 +1976,14 @@
       "account-request-admin": {
         "title": "{name} ha chiesto un account",
         "body": "{name} ha chiesto un account su questo server. Approva o rifiuta la richiesta in Impostazioni › Utenti."
+      },
+      "icloud-reauth-required": {
+        "title": "Accesso richiesto per iCloud Photos",
+        "body": "La sincronizzazione automatica di «{label}» è in pausa perché Apple richiede un nuovo accesso. Apri Utilità › iCloud Photos per verificare l’account."
+      },
+      "icloud-session-expiring": {
+        "title": "Sessione iCloud Photos in scadenza",
+        "body": "La sessione Apple per «{label}» ha {days} giorni e potrebbe presto richiedere una verifica. Apri Utilità › iCloud Photos per mantenere attive le sincronizzazioni automatiche."
       }
     }
   },
@@ -2441,6 +2473,14 @@
       "account-request-admin": {
         "title": "{name} pediu uma conta",
         "body": "{name} pediu uma conta neste servidor. Aprove ou recuse o pedido em Definições › Utilizadores."
+      },
+      "icloud-reauth-required": {
+        "title": "Login necessário no iCloud Photos",
+        "body": "A sincronização automática de “{label}” foi pausada porque a Apple exige um novo login. Abra Utilitários › iCloud Photos para verificar sua conta."
+      },
+      "icloud-session-expiring": {
+        "title": "Sessão do iCloud Photos prestes a expirar",
+        "body": "A sessão da Apple para “{label}” tem {days} dias e pode exigir verificação em breve. Abra Utilitários › iCloud Photos para manter as sincronizações automáticas funcionando."
       }
     }
   },
@@ -2930,6 +2970,14 @@
       "account-request-admin": {
         "title": "{name} heeft een account aangevraagd",
         "body": "{name} heeft een account op deze server aangevraagd. Keur het verzoek goed of wijs het af in Instellingen › Gebruikers."
+      },
+      "icloud-reauth-required": {
+        "title": "Opnieuw inloggen vereist voor iCloud Photos",
+        "body": "De automatische synchronisatie voor “{label}” is gepauzeerd omdat Apple om een nieuwe aanmelding vraagt. Open Hulpmiddelen › iCloud Photos om je account te verifiëren."
+      },
+      "icloud-session-expiring": {
+        "title": "Sessie voor iCloud Photos verloopt binnenkort",
+        "body": "De Apple-sessie voor “{label}” is {days} dagen oud en vereist mogelijk binnenkort verificatie. Open Hulpmiddelen › iCloud Photos om automatische synchronisaties te laten doorlopen."
       }
     }
   },
@@ -3419,6 +3467,14 @@
       "account-request-admin": {
         "title": "{name} prosi o konto",
         "body": "{name} prosi o konto na tym serwerze. Zatwierdź lub odrzuć prośbę w Ustawienia › Użytkownicy."
+      },
+      "icloud-reauth-required": {
+        "title": "Wymagane ponowne logowanie do iCloud Photos",
+        "body": "Automatyczna synchronizacja dla „{label}” została wstrzymana, ponieważ Apple wymaga ponownego zalogowania. Otwórz Narzędzia › iCloud Photos, aby zweryfikować konto."
+      },
+      "icloud-session-expiring": {
+        "title": "Sesja iCloud Photos wkrótce wygaśnie",
+        "body": "Sesja Apple dla „{label}” ma już {days} dni i wkrótce może wymagać weryfikacji. Otwórz Narzędzia › iCloud Photos, aby utrzymać automatyczną synchronizację."
       }
     }
   },
@@ -3908,6 +3964,14 @@
       "account-request-admin": {
         "title": "{name} har bett om ett konto",
         "body": "{name} har bett om ett konto på den här servern. Godkänn eller avböj förfrågan under Inställningar › Användare."
+      },
+      "icloud-reauth-required": {
+        "title": "Inloggning krävs för iCloud Photos",
+        "body": "Automatisk synkronisering för ”{label}” pausades eftersom Apple kräver att du loggar in igen. Öppna Verktyg › iCloud Photos för att verifiera ditt konto."
+      },
+      "icloud-session-expiring": {
+        "title": "Sessionen för iCloud Photos går snart ut",
+        "body": "Apple-sessionen för ”{label}” är {days} dagar gammal och kan snart kräva verifiering. Öppna Verktyg › iCloud Photos för att hålla automatiska synkroniseringar igång."
       }
     }
   },
@@ -4397,6 +4461,14 @@
       "account-request-admin": {
         "title": "{name} har bedt om en konto",
         "body": "{name} har bedt om en konto på denne server. Godkend eller afvis anmodningen under Indstillinger › Brugere."
+      },
+      "icloud-reauth-required": {
+        "title": "Log ind kræves for iCloud Photos",
+        "body": "Automatisk synkronisering for “{label}” blev sat på pause, fordi Apple kræver, at du logger ind igen. Åbn Værktøjer › iCloud Photos for at bekræfte din konto."
+      },
+      "icloud-session-expiring": {
+        "title": "Session for iCloud Photos udløber snart",
+        "body": "Apple-sessionen for “{label}” er {days} dage gammel og kræver muligvis snart bekræftelse. Åbn Værktøjer › iCloud Photos for at holde automatiske synkroniseringer kørende."
       }
     }
   },
@@ -4886,6 +4958,14 @@
       "account-request-admin": {
         "title": "{name} har bedt om en konto",
         "body": "{name} har bedt om en konto på denne serveren. Godkjenn eller avslå forespørselen under Innstillinger › Brukere."
+      },
+      "icloud-reauth-required": {
+        "title": "Pålogging kreves for iCloud Photos",
+        "body": "Automatisk synkronisering for «{label}» ble satt på pause fordi Apple krever at du logger inn på nytt. Åpne Verktøy › iCloud Photos for å bekrefte kontoen."
+      },
+      "icloud-session-expiring": {
+        "title": "Økten for iCloud Photos utløper snart",
+        "body": "Apple-økten for «{label}» er {days} dager gammel og kan snart kreve bekreftelse. Åpne Verktøy › iCloud Photos for å holde automatiske synkroniseringer i gang."
       }
     }
   }

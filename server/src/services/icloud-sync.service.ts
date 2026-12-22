@@ -8,6 +8,7 @@ import {
   ICLOUD_DEFAULT_MAX_STAGING_BYTES,
   ICLOUD_MAX_CONCURRENCY,
   ICloudAuthDto,
+  ICloudBridgeStatsResponseDto,
   ICloudConnectionCreateDto,
   ICloudConnectionResponseDto,
   ICloudConnectionUpdateDto,
@@ -16,6 +17,9 @@ import {
   ICloudIdentityReuseAuthorityDto,
   ICloudIdentityReuseAuthorityStatusDto,
   ICloudInventoryResponseDto,
+  ICloudQueueItemActionResponseDto,
+  ICloudQueueItemsQueryDto,
+  ICloudQueueItemsResponseDto,
   ICloudReviewAcceptDto,
   ICloudReviewAcceptResponseDto,
   ICloudReviewPageResponseDto,
@@ -304,11 +308,18 @@ const parseActiveTransfers = (value: unknown): ICloudActiveTransfer[] => {
       Number.isSafeInteger(raw.bytesPerSec) &&
       raw.bytesPerSec >= 0
     ) {
+      const etaSeconds =
+        typeof raw.etaSeconds === 'number' && Number.isSafeInteger(raw.etaSeconds) && raw.etaSeconds >= 0
+          ? raw.etaSeconds
+          : raw.bytesPerSec > 0 && raw.expectedSize > raw.bytesReceived
+            ? Math.ceil((raw.expectedSize - raw.bytesReceived) / raw.bytesPerSec)
+            : null;
       result.push({
         fileName: raw.fileName,
         bytesReceived: raw.bytesReceived,
         expectedSize: raw.expectedSize,
         bytesPerSec: raw.bytesPerSec,
+        etaSeconds,
       });
     }
   }
@@ -329,6 +340,13 @@ export const mapICloudRun = (operation: MediaOperation, liveTransfers?: ICloudAc
       ? liveTransfers
       : parseActiveTransfers(asObject(operation.result).activeTransfers)
     : [];
+  const totalBytesPerSec = transfers.reduce((sum, item) => sum + item.bytesPerSec, 0);
+  const totalRemainingBytes = transfers.reduce(
+    (sum, item) => sum + Math.max(0, item.expectedSize - item.bytesReceived),
+    0,
+  );
+  const etaSeconds =
+    totalBytesPerSec > 0 && totalRemainingBytes > 0 ? Math.ceil(totalRemainingBytes / totalBytesPerSec) : null;
   return {
     id: operation.id,
     status,
@@ -345,7 +363,11 @@ export const mapICloudRun = (operation: MediaOperation, liveTransfers?: ICloudAc
     startedAt: asIso(operation.startedAt),
     finishedAt: asIso(operation.finishedAt),
     createdAt: asIso(operation.createdAt) ?? new Date(0).toISOString(),
-    ...(transfers.length > 0 && { activeTransfers: transfers }),
+    ...(transfers.length > 0 && {
+      activeTransfers: transfers,
+      totalBytesPerSec,
+      etaSeconds,
+    }),
   };
 };
 
@@ -474,6 +496,89 @@ export class ICloudSyncService {
   }
 
   /** Server-wide, for the administrator's warning before turning iCloud Photos off. */
+  /** Admin bridge diagnostics (`GET /v1/stats` + `rcloneVersion`). Never exposes credentials or PII. */
+  async bridgeStats(): Promise<ICloudBridgeStatsResponseDto> {
+    const enabled = this.transport.enabled();
+    if (!enabled) {
+      return { enabled: false, available: false, stats: null };
+    }
+    try {
+      const [rawStats, rawCaps] = await Promise.all([
+        this.transport.stats(),
+        this.transport.capabilities().catch(() => ({}) as Record<string, unknown>),
+      ]);
+      const readCounter = (key: string) => {
+        const value = rawStats[key];
+        return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
+      };
+      return {
+        enabled: true,
+        available: true,
+        rcloneVersion: typeof rawCaps.rcloneVersion === 'string' ? rawCaps.rcloneVersion : null,
+        stats: {
+          activeDownloads: readCounter('activeDownloads'),
+          completedDownloads: readCounter('completedDownloads'),
+          abortedDownloads: readCounter('abortedDownloads'),
+          bytesStreamed: readCounter('bytesStreamed'),
+          urlRefreshes: readCounter('urlRefreshes'),
+          urlCacheHits: readCounter('urlCacheHits'),
+          urlCacheMisses: readCounter('urlCacheMisses'),
+          upstreamReopens: readCounter('upstreamReopens'),
+          rateLimits: readCounter('rateLimits'),
+          uptimeSeconds: readCounter('uptimeSeconds'),
+        },
+      };
+    } catch {
+      return { enabled: true, available: false, stats: null };
+    }
+  }
+
+  /** Paginated per-item queue/failure view for a connection, gated by private-unlock fence for hidden items. */
+  async queueItems(auth: AuthDto, id: string, dto: ICloudQueueItemsQueryDto): Promise<ICloudQueueItemsResponseDto> {
+    await this.owned(auth, id);
+    const includePrivate = auth.session?.hasElevatedPermission === true;
+    return this.repository.listQueueItems(id, auth.user.id, {
+      status: dto.status,
+      page: dto.page,
+      size: dto.size,
+      includePrivate,
+    });
+  }
+
+  /** Re-queues one failed/unsupported/retrying item immediately and nudges the sync worker. */
+  async retryQueueItem(auth: AuthDto, id: string, itemId: string): Promise<ICloudQueueItemActionResponseDto> {
+    const connection = await this.owned(auth, id);
+    const updated = await this.repository.retryQueueItem(
+      id,
+      auth.user.id,
+      itemId,
+      auth.session?.hasElevatedPermission === true,
+    );
+    if (!updated) {
+      throw new NotFoundException('icloud_queue_item_not_found');
+    }
+    if (connection.state === 'connected' && connection.encryptedSession) {
+      await this.queue(connection, 'manual').catch(() => {});
+    }
+    return { id: itemId, status: 'pending' };
+  }
+
+  /** Marks one failed/retrying/pending item skipped without rescanning the connection. */
+  async skipQueueItem(auth: AuthDto, id: string, itemId: string): Promise<ICloudQueueItemActionResponseDto> {
+    await this.owned(auth, id);
+    const updated = await this.repository.skipQueueItem(
+      id,
+      auth.user.id,
+      itemId,
+      auth.session?.hasElevatedPermission === true,
+      (item) => this.staging.cleanupPartial(item),
+    );
+    if (!updated) {
+      throw new NotFoundException('icloud_queue_item_not_found');
+    }
+    return { id: itemId, status: 'unsupported' };
+  }
+
   async activity(): Promise<ICloudSyncActivityResponseDto> {
     return { running: await this.repository.countActiveRuns() };
   }
@@ -1014,6 +1119,32 @@ export class ICloudSyncService {
     }
 
     await this.repository.startRun(connection);
+    if (snapshot.trigger === 'schedule') {
+      const authTimestamp = connection.authRetryAt
+        ? new Date(connection.authRetryAt).getTime() - 15 * 60_000
+        : connection.createdAt
+          ? new Date(connection.createdAt).getTime()
+          : undefined;
+      const ageDays = authTimestamp ? Math.floor((Date.now() - authTimestamp) / 86_400_000) : 0;
+      if (ageDays >= 50) {
+        await this.repository
+          .notify(
+            ownerId,
+            NotificationLevel.Warning,
+            'iCloud Photos session expiring soon',
+            `The Apple session for “${connection.label}” is ${ageDays} days old and may soon require verification. Open Utilities › iCloud Photos to keep automatic syncs running.`,
+            {
+              template: {
+                version: 1,
+                key: 'icloud-session-expiring',
+                args: { label: connection.label, days: ageDays },
+              },
+              dedupeHours: 24 * 7,
+            },
+          )
+          .catch(() => {});
+      }
+    }
     if (
       typeof this.repository.listAbandonedPartials === 'function' &&
       typeof this.repository.releaseAbandonedPartial === 'function' &&
@@ -1488,7 +1619,21 @@ export class ICloudSyncService {
       await this.repository.endRun(connectionId, 'failed').catch(() => {});
     }
     // FL-538: a pause the administrator chose is not a failure to warn the owner about
-    if (outcome === 'failed' && !SIGN_IN_CODES.has(code) && code !== 'icloud_uploads_paused') {
+    const trigger = asObject(claim.operation.snapshot).trigger;
+    if (outcome === 'failed' && SIGN_IN_CODES.has(code) && trigger === 'schedule') {
+      await this.repository
+        .notify(
+          claim.operation.ownerId,
+          NotificationLevel.Warning,
+          'iCloud Photos sign-in required',
+          `Automatic sync for “${claim.operation.label}” paused because Apple requires you to sign in again. Open Utilities › iCloud Photos to verify your account.`,
+          {
+            template: { version: 1, key: 'icloud-reauth-required', args: { label: claim.operation.label } },
+            dedupeHours: 24,
+          },
+        )
+        .catch(() => {});
+    } else if (outcome === 'failed' && !SIGN_IN_CODES.has(code) && code !== 'icloud_uploads_paused') {
       await this.repository
         .notify(
           claim.operation.ownerId,

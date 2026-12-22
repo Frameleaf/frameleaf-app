@@ -300,6 +300,13 @@ const ActiveTransferSchema = z
     bytesReceived: z.number().int().min(0),
     expectedSize: z.number().int().min(0),
     bytesPerSec: z.number().int().min(0),
+    etaSeconds: z
+      .number()
+      .int()
+      .min(0)
+      .nullable()
+      .optional()
+      .describe('Estimated seconds remaining for this file based on current throughput; null when rate is zero'),
   })
   .meta({ id: 'ICloudActiveTransferDto' });
 
@@ -336,6 +343,19 @@ const RunSchema = z
       .array(ActiveTransferSchema)
       .optional()
       .describe('Currently downloading files with byte progress and throughput'),
+    totalBytesPerSec: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe('Aggregate download throughput in bytes per second across active transfers'),
+    etaSeconds: z
+      .number()
+      .int()
+      .min(0)
+      .nullable()
+      .optional()
+      .describe('Estimated seconds remaining across currently active transfers'),
   })
   .meta({ id: 'ICloudSyncRunDto' });
 
@@ -370,6 +390,88 @@ export class ICloudSyncActivityResponseDto extends createZodDto(
   z
     .object({ running: z.int().min(0).describe('Syncs on this server, for any account, that are running or queued') })
     .meta({ id: 'ICloudSyncActivityResponseDto' }),
+) {}
+
+export class ICloudBridgeStatsResponseDto extends createZodDto(
+  z
+    .object({
+      enabled: z.boolean(),
+      available: z.boolean(),
+      rcloneVersion: z.string().nullable().optional(),
+      stats: z
+        .object({
+          activeDownloads: z.number().int().min(0),
+          completedDownloads: z.number().int().min(0),
+          abortedDownloads: z.number().int().min(0),
+          bytesStreamed: z.number().int().min(0),
+          urlRefreshes: z.number().int().min(0),
+          urlCacheHits: z.number().int().min(0),
+          urlCacheMisses: z.number().int().min(0),
+          upstreamReopens: z.number().int().min(0),
+          rateLimits: z.number().int().min(0),
+          uptimeSeconds: z.number().int().min(0),
+        })
+        .nullable(),
+    })
+    .meta({ id: 'ICloudBridgeStatsResponseDto' }),
+) {}
+
+export const ICloudQueueItemStatusSchema = z
+  .enum(['failed', 'unsupported', 'retry', 'pending'])
+  .meta({ id: 'ICloudQueueItemStatus' });
+export type ICloudQueueItemStatus = z.infer<typeof ICloudQueueItemStatusSchema>;
+
+export class ICloudQueueItemsQueryDto extends createZodDto(
+  z
+    .object({
+      status: ICloudQueueItemStatusSchema.optional(),
+      page: z.coerce.number().int().min(1).default(1),
+      size: z.coerce.number().int().min(1).max(200).default(25),
+    })
+    .strict()
+    .meta({ id: 'ICloudQueueItemsQueryDto' }),
+) {}
+
+export class ICloudQueueItemParamsDto extends createZodDto(
+  z
+    .object({
+      id: z.uuid(),
+      itemId: z.uuid(),
+    })
+    .strict()
+    .meta({ id: 'ICloudQueueItemParamsDto' }),
+) {}
+
+export class ICloudQueueItemsResponseDto extends createZodDto(
+  z
+    .object({
+      total: z.int().min(0),
+      page: z.int().min(1),
+      pages: z.int().min(1),
+      size: z.int().min(1),
+      items: z.array(
+        z.object({
+          id: z.uuid(),
+          fileName: z.string().nullable(),
+          role: z.string(),
+          status: ICloudQueueItemStatusSchema,
+          expectedSize: z.number().int().min(0),
+          attempts: z.number().int().min(0),
+          lastError: z.string().nullable(),
+          nextAttemptAt: z.string().nullable(),
+        }),
+      ),
+    })
+    .meta({ id: 'ICloudQueueItemsResponseDto' }),
+) {}
+
+export class ICloudQueueItemActionResponseDto extends createZodDto(
+  z
+    .object({
+      id: z.uuid(),
+      status: ICloudQueueItemStatusSchema,
+    })
+    .meta({ id: 'ICloudQueueItemActionResponseDto' }),
 ) {}
 export class ICloudInventoryResponseDto extends createZodDto(
   z

@@ -132,6 +132,9 @@ const argumentsOf = {
   'print-order-failed': z.object({ number: name }).strict(),
   // FL-876: someone asked for an account from the sign-in page
   'account-request-admin': z.object({ name }).strict(),
+  // FL-2274: proactive iCloud Photos session notices
+  'icloud-reauth-required': z.object({ label: name }).strict(),
+  'icloud-session-expiring': z.object({ label: name, days: count }).strict(),
 } as const;
 
 type TemplateKey = keyof typeof argumentsOf;
@@ -508,6 +511,14 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'account-request-admin': {
         title: '{name} asked for an account',
         body: '{name} asked for an account on this server. Approve or decline it in Settings › Users.',
+      },
+      'icloud-reauth-required': {
+        title: 'iCloud Photos sign-in required',
+        body: 'Automatic sync for “{label}” paused because Apple requires you to sign in again. Open Utilities › iCloud Photos to verify your account.',
+      },
+      'icloud-session-expiring': {
+        title: 'iCloud Photos session expiring soon',
+        body: 'The Apple session for “{label}” is {days} days old and may soon require verification. Open Utilities › iCloud Photos to keep automatic syncs running.',
       },
     },
   },

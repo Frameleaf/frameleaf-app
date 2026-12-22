@@ -339,6 +339,7 @@ import type {
   ICloudLibraryArea,
   ICloudMatchStrength,
   ICloudMediaTypesFilter,
+  ICloudQueueItemStatus,
   ICloudQuietHoursMode,
   ICloudReviewDifferenceField,
   ICloudReviewEffect,
@@ -15047,6 +15048,8 @@ export type ICloudSyncRunDto = {
   createdAt: string;
   /** Stable failure code, translated by the client */
   errorCode: string | null;
+  /** Estimated seconds remaining across currently active transfers */
+  etaSeconds?: number | null;
   finishedAt: string | null;
   /** Media operation ID of the run */
   id: string;
@@ -15060,6 +15063,8 @@ export type ICloudSyncRunDto = {
   retrying: boolean;
   startedAt: string | null;
   status: MediaOperationStatus;
+  /** Aggregate download throughput in bytes per second across active transfers */
+  totalBytesPerSec?: number;
   /** Resources known so far; null until the inventory is counted */
   totalUnits: number | null;
   /** Handed back to wait for the provider or a backed-off item */
@@ -15069,6 +15074,8 @@ export type ICloudSyncRunDto = {
 export type ICloudActiveTransferDto = {
   bytesPerSec: number;
   bytesReceived: number;
+  /** Estimated seconds remaining for this file based on current throughput; null when rate is zero */
+  etaSeconds?: number | null;
   expectedSize: number;
   fileName: string | null;
 };
@@ -15118,6 +15125,24 @@ export type ICloudConnectionCreateDto = {
 export type ICloudSyncActivityResponseDto = {
   /** Syncs on this server, for any account, that are running or queued */
   running: number;
+};
+
+export type ICloudBridgeStatsResponseDto = {
+  available: boolean;
+  enabled: boolean;
+  rcloneVersion?: string | null;
+  stats: {
+    abortedDownloads: number;
+    activeDownloads: number;
+    bytesStreamed: number;
+    completedDownloads: number;
+    rateLimits: number;
+    upstreamReopens: number;
+    uptimeSeconds: number;
+    urlCacheHits: number;
+    urlCacheMisses: number;
+    urlRefreshes: number;
+  } | null;
 };
 
 export type ICloudConnectionUpdateDto = {
@@ -15217,6 +15242,28 @@ export type ICloudInventoryResponseDto = {
     resourceId: string;
     role: string;
   })[];
+};
+
+export type ICloudQueueItemsResponseDto = {
+  items: ({
+    attempts: number;
+    expectedSize: number;
+    fileName: string | null;
+    id: string;
+    lastError: string | null;
+    nextAttemptAt: string | null;
+    role: string;
+    status: ICloudQueueItemStatus;
+  })[];
+  page: number;
+  pages: number;
+  size: number;
+  total: number;
+};
+
+export type ICloudQueueItemActionResponseDto = {
+  id: string;
+  status: ICloudQueueItemStatus;
 };
 
 export type ICloudReviewPageResponseDto = {
@@ -30972,6 +31019,17 @@ export type HdrAssetDevelopRecipeV6 = {
 
 export type ICloudEditEvidenceQueryDto = {
   assetId: string;
+};
+
+export type ICloudQueueItemParamsDto = {
+  id: string;
+  itemId: string;
+};
+
+export type ICloudQueueItemsQueryDto = {
+  page?: number;
+  size?: number;
+  status?: ICloudQueueItemStatus;
 };
 
 export type ICloudReviewQueryDto = {
