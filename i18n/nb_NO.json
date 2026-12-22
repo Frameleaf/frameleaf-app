@@ -22001,6 +22001,8 @@
   "frameleaf_shortcut_album_nest": "Legg albumet i det over",
   "frameleaf_shortcut_album_unnest": "Ta albumet ut ett nivå",
   "frameleaf_shortcut_photo_menu": "Handlinger for det fokuserte bildet, som ved høyreklikk",
+  "frameleaf_shortcut_slideshow_play_pause": "Spill av eller sett lysbildefremvisningen på pause",
+  "frameleaf_shortcut_video_step": "Forrige eller neste kapittel, eller flytt videoen litt",
   "frameleaf_shortcuts_albums": "Album i sidefeltet",
   "frameleaf_shortcuts_note": "Hurtigtaster settes på pause mens du skriver i et felt. Hold ⇧ nede mens du klikker for å velge et område.",
   "frameleaf_signin_accounts": "Kontoer fra leverandøren din",

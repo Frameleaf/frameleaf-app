@@ -1,4 +1,4 @@
-import { TimelineOrderedSort } from '@frameleaf/sdk';
+import { AssetVisibility, TimelineOrderedSort } from '@frameleaf/sdk';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { handleError } from '$lib/utils/handle-error';
 import { fromISODateTimeUTCToObject } from '$lib/utils/timeline-util';
@@ -194,6 +194,41 @@ it('lets a stale page conflict go quietly once a refresh has already replaced th
     conflict({ status: 409 });
     await load;
     expect(handleError).not.toHaveBeenCalled();
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('reads a page against the new summaries when Undo puts an archived item back', async () => {
+  const [first, second] = assets;
+  let onServer = [first, second];
+  const summary = () => [
+    { ...pages[0], count: onServer.length, firstAssetId: onServer[0].id, lastAssetId: onServer.at(-1)!.id },
+  ];
+  sdkMock.getTimeBuckets.mockImplementation(async () => summary());
+  // The server answers 409 to a page read whose summary no longer matches, as `getTimeBucket` does.
+  sdkMock.getTimeBucket.mockImplementation(async ({ take, lastAssetId }) => {
+    if (take !== onServer.length || lastAssetId !== onServer.at(-1)!.id) {
+      throw { status: 409 };
+    }
+    return toResponseDto(...onServer);
+  });
+  const manager = new TimelineManager();
+  try {
+    await manager.updateOptions({});
+    await manager.loadTimelineMonth(manager.months[0].yearMonth, { cancelable: false });
+    onServer = [first];
+    manager.upsertAssets([{ ...second, visibility: AssetVisibility.Archive }]);
+    await vi.waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(manager.months[0].calendarPage?.count).toBe(1));
+    // Undo, and the viewer goes straight back to the item.
+    onServer = [first, second];
+    manager.upsertAssets([{ ...second, visibility: AssetVisibility.Timeline }]);
+    await manager.loadTimelineMonth(manager.months[0].yearMonth, { cancelable: false });
+    const reads = sdkMock.getTimeBucket.mock.calls.map(([args]) => args.take);
+    expect(reads.at(-1)).toBe(2);
+    expect(reads).not.toContain(1);
+    expect(manager.months[0].getAssets().map(({ id }) => id)).toEqual([first.id, second.id]);
   } finally {
     manager.destroy();
   }

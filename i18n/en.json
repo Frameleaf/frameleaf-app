@@ -22001,6 +22001,8 @@
   "frameleaf_shortcut_album_nest": "Put the album in the one above",
   "frameleaf_shortcut_album_unnest": "Take the album out one level",
   "frameleaf_shortcut_photo_menu": "Actions for the focused photo, as on right-click",
+  "frameleaf_shortcut_slideshow_play_pause": "Play or pause the slideshow",
+  "frameleaf_shortcut_video_step": "Previous or next chapter, or nudge the video",
   "frameleaf_shortcuts_albums": "Albums in the sidebar",
   "frameleaf_shortcuts_note": "Shortcuts pause while you type in a field. Hold ⇧ while clicking to select a range.",
   "frameleaf_signin_accounts": "Accounts from your provider",

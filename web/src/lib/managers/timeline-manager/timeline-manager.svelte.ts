@@ -1351,6 +1351,13 @@ export class TimelineManager extends VirtualScrollManager {
 
   async loadTimelineMonth(yearMonth: TimelinePageKey, options?: { cancelable: boolean }): Promise<void> {
     const cancelable = options?.cancelable ?? true;
+    // A calendar page is read against its summary (count, first and last item). While the summaries are
+    // being read again (an Undo put an item back, say), the old page would only earn a 409 and a second
+    // refresh: wait for the new pages first, including a follow-up refresh one queued behind another. The
+    // refresh never awaits a page load, so this cannot wait on itself.
+    while (this.calendarPaged && this.#refreshPromise) {
+      await this.#refreshPromise;
+    }
     const month = getTimelineMonthByDate(this, yearMonth);
     if (!month) {
       return;
@@ -1411,7 +1418,7 @@ export class TimelineManager extends VirtualScrollManager {
 
   upsertAssets(assets: TimelineAsset[]): void {
     if (this.calendarPaged && assets.length > 0) {
-      this.#refreshPagedAssets(assets);
+      this.#refreshPagedAssets(assets, { live: false });
       return;
     }
     const unmatched = this.#updateAssets(assets);
@@ -1425,7 +1432,7 @@ export class TimelineManager extends VirtualScrollManager {
   upsertAssetsFromLiveEvent(assets: TimelineAsset[]): void {
     this.invalidateLiveProjection();
     if (this.calendarPaged && assets.length > 0) {
-      this.#refreshPagedAssets(assets);
+      this.#refreshPagedAssets(assets, { live: true });
       return;
     }
     const unmatched = this.#updateAssets(assets);
@@ -1436,7 +1443,12 @@ export class TimelineManager extends VirtualScrollManager {
     this.addAssetsUpsertSegments(insertable);
   }
 
-  #refreshPagedAssets(assets: TimelineAsset[]): void {
+  /**
+   * `live`: from another device, batched until it goes quiet. Otherwise a change made here (an Undo
+   * putting an archived item back) that no loaded page holds makes the summaries stale at once: read
+   * them now, before the viewer asks for the item's page against the old ones.
+   */
+  #refreshPagedAssets(assets: TimelineAsset[], { live }: { live: boolean }): void {
     this.invalidateLiveProjection();
     const byId = new Map<string, TimelineAsset>(assets.map((asset) => [asset.id, asset]));
     const lockedView = this.#options.visibility === AssetVisibility.Locked;
@@ -1476,7 +1488,8 @@ export class TimelineManager extends VirtualScrollManager {
     }
 
     const excludedIds = assets.filter((asset) => this.isExcluded(asset)).map((asset) => asset.id);
-    const immediateRefresh = accessOrExclusionOnScreen || excludedIds.length > 0;
+    const immediateRefresh =
+      accessOrExclusionOnScreen || excludedIds.length > 0 || (!live && result.notUpdated.size > 0);
 
     if (immediateRefresh) {
       this.#summaryGeneration++;

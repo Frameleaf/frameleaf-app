@@ -22001,6 +22001,8 @@
   "frameleaf_shortcut_album_nest": "Placer l’album dans celui du dessus",
   "frameleaf_shortcut_album_unnest": "Sortir l’album d’un niveau",
   "frameleaf_shortcut_photo_menu": "Actions pour la photo sélectionnée, comme avec un clic droit",
+  "frameleaf_shortcut_slideshow_play_pause": "Lire ou mettre en pause le diaporama",
+  "frameleaf_shortcut_video_step": "Chapitre précédent ou suivant, ou avancer un peu la vidéo",
   "frameleaf_shortcuts_albums": "Albums dans la barre latérale",
   "frameleaf_shortcuts_note": "Les raccourcis sont suspendus pendant que vous saisissez du texte dans un champ. Maintenez ⇧ en cliquant pour sélectionner une plage.",
   "frameleaf_signin_accounts": "Comptes de votre fournisseur",

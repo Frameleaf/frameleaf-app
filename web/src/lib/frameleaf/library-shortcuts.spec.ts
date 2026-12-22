@@ -203,6 +203,28 @@ describe('help content', () => {
     expect(timeline.general.some((row) => row.key.includes('Click'))).toBe(true);
   });
 
+  it('lists the viewer’s own keys there, and S as the slideshow’s key rather than stacking', () => {
+    const viewer = libraryShortcutGroups(translate, { surface: 'viewer', mac: true });
+    const timeline = libraryShortcutGroups(translate, { surface: 'timeline', mac: true });
+    const actions = viewer.actions.map((row) => row.action);
+    for (const label of [
+      't:frameleaf_shortcut_slideshow_play_pause',
+      't:zoom_image',
+      't:frameleaf_viewer_zoom',
+      't:frameleaf_shortcut_video_step',
+      't:copy_image',
+    ]) {
+      expect(actions).toContain(label);
+      expect(timeline.actions.map((row) => row.action)).not.toContain(label);
+    }
+    expect(actions).not.toContain('t:frameleaf_library_shortcut_stack_selected');
+    expect(viewer.actions.find((row) => row.id === 'copy-image')?.key).toEqual(['⌘', 'C']);
+    // Listed only: the photo, video and slideshow bind these keys themselves.
+    expect(matchLibraryShortcut(press('s'), { surface: 'viewer' })).toBeNull();
+    expect(matchLibraryShortcut(press('z'), { surface: 'viewer' })).toBeNull();
+    expect(matchLibraryShortcut(press('s'), { surface: 'timeline' })?.id).toBe('stack');
+  });
+
   it('uses the timeline wording where a shared key does something else there', () => {
     const timeline = libraryShortcutGroups(translate, { surface: 'timeline', mac: false });
     const viewer = libraryShortcutGroups(translate, { surface: 'viewer', mac: false });
