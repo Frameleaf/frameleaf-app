@@ -7,6 +7,7 @@ import {
   mapDateWindow,
   mapFiltersReset,
   mapIsNarrowed,
+  mapLinkView,
   parseMapArea,
   toMapArea,
   widenMapArea,
@@ -182,5 +183,21 @@ describe('visible map area across the antimeridian', () => {
     expect(mapAreasMeet(view, { west: 160, south: -5, east: 172, north: 5 })).toBe(true);
     expect(mapAreasMeet(view, { west: 0, south: -5, east: 10, north: 5 })).toBe(false);
     expect(mapAreasMeet(view, { west: 175, south: 11, east: 178, north: 20 })).toBe(false);
+  });
+});
+
+describe('mapLinkView (FL-2312)', () => {
+  it('reads the view a #zoom/lat/lng link names, as MapLibre takes it', () => {
+    expect(mapLinkView('#14/51.178/-115.57')).toEqual({ zoom: 14, center: [-115.57, 51.178] });
+    // a bearing and pitch after the place are not part of it
+    expect(mapLinkView('#11.5/52.87/-118.08/30/45')).toEqual({ zoom: 11.5, center: [-118.08, 52.87] });
+  });
+
+  it('refuses anything that is not a place', () => {
+    expect(mapLinkView('')).toBeUndefined();
+    expect(mapLinkView('#14/51.178')).toBeUndefined();
+    expect(mapLinkView('#14/95/-115.57')).toBeUndefined();
+    expect(mapLinkView('#14/51/-190')).toBeUndefined();
+    expect(mapLinkView('#a/b/c')).toBeUndefined();
   });
 });

@@ -8,7 +8,13 @@ import { BUBBLE_NAME_LAYER, CLUSTER_OBSTACLE_LAYER, clusterObstacleLayer } from 
 import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { mapSettings } from '$lib/stores/preferences.store';
-import { getMapLibreStubProps, resetMapLibreStub, setMapLibreStubMap } from '@test-data/frameleaf/map-libre-stub';
+import {
+  getGeoJsonStubProps,
+  getMapLibreStubProps,
+  resetMapLibreStub,
+  setMapLibreStubMap,
+  setMapLibreStubRenderChildren,
+} from '@test-data/frameleaf/map-libre-stub';
 import en from '../../../../../i18n/en.json';
 
 /**
@@ -31,7 +37,7 @@ vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: 
 vi.mock('svelte-maplibre', async () => ({
   MapLibre: (await import('@test-data/frameleaf/MapLibreStub.svelte')).default,
   AttributionControl: (await import('@test-data/frameleaf/MapLibreChildStub.svelte')).default,
-  GeoJSON: (await import('@test-data/frameleaf/MapLibreChildStub.svelte')).default,
+  GeoJSON: (await import('@test-data/frameleaf/GeoJSONStub.svelte')).default,
   MarkerLayer: (await import('@test-data/frameleaf/MapLibreChildStub.svelte')).default,
   Marker: (await import('@test-data/frameleaf/MapLibreChildStub.svelte')).default,
 }));
@@ -852,5 +858,103 @@ describe('MapScreen named places (FL-1019)', () => {
     await screen.findByRole('toolbar');
     expect(screen.queryByRole('button', { name: 'Name this place' })).toBeNull();
     expect(sdkMock.getUserPlaces).not.toHaveBeenCalled();
+  });
+});
+
+describe('MapScreen RC map fixes', () => {
+  const marker = (index: number, lat: number, lon: number) => ({
+    id: `a0000000-0000-4000-8000-00000000000${index}`,
+    lat,
+    lon,
+    city: 'Jasper',
+    state: null,
+    country: 'Canada',
+    originalFileName: `${index}.jpg`,
+  });
+  const stubView = (extra: Record<string, unknown> = {}) =>
+    setMapLibreStubMap({
+      getBounds: () => ({ getWest: () => -180, getEast: () => 180, getSouth: () => -90, getNorth: () => 90 }),
+      getZoom: () => 3,
+      fitBounds: vi.fn(),
+      setStyle: vi.fn(),
+      ...extra,
+    });
+
+  afterEach(() => {
+    history.replaceState(null, '', location.pathname);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the place a #zoom/lat/lng link names, whatever the stage does as it lays out (FL-2312)', async () => {
+    history.replaceState(null, '', '#14/51.178/-115.57');
+    const jumpTo = vi.fn();
+    stubView({ jumpTo });
+    render(MapScreen, { title: 'Map', onOpenAsset: vi.fn() });
+
+    // set outright (which also stops svelte-maplibre's ease towards the same place), not eased to
+    await waitFor(() => expect(jumpTo).toHaveBeenCalledWith({ zoom: 14, center: [-115.57, 51.178] }));
+    expect(jumpTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives every point its own id as its feature id, so a point read from two tiles is drawn once (FL-2309)', async () => {
+    sdkMock.getMapMarkers.mockResolvedValue([marker(1, 52.87, -118.08), marker(2, 52.871, -118.081)]);
+    stubView();
+    setMapLibreStubRenderChildren(true);
+    render(MapScreen, { title: 'Map', onOpenAsset: vi.fn() });
+    await waitFor(() => expect(screen.getByText('2 items in view')).toBeInTheDocument());
+
+    const { promoteId, data } = getGeoJsonStubProps() as {
+      promoteId?: string;
+      data: { features: { properties: Record<string, unknown> }[] };
+    };
+    expect(promoteId).toBeTypeOf('string');
+    const ids = data.features.map(({ properties }) => properties[promoteId!]);
+    expect(ids).toEqual(['a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002']);
+  });
+
+  it('opens a focused photo marker on Enter, as it does on Space (FL-2313)', async () => {
+    stubView();
+    const { container } = render(MapScreen, { title: 'Map', onOpenAsset: vi.fn() });
+    // what svelte-maplibre puts on the map for a marker drawn `asButton`
+    const button = document.createElement('div');
+    button.className = 'maplibregl-marker';
+    button.setAttribute('role', 'button');
+    button.tabIndex = 0;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+    container.querySelector('.stage')!.append(button);
+
+    await fireEvent.keyDown(button, { key: 'Enter' });
+
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('fits everything below the search box and the in-view chip on a phone (FL-2314)', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('640px'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    sdkMock.getMapMarkers.mockResolvedValue([marker(1, 10, 50)]);
+    const fitBounds = vi.fn();
+    stubView({ fitBounds });
+    const { container } = render(MapScreen, { title: 'Map', onOpenAsset: vi.fn() });
+    await waitFor(() => expect(screen.getByText('1 item in view')).toBeInTheDocument());
+    // the stage starts under the 55px header; the box and chip end 162px down the page
+    vi.spyOn(container.querySelector('.stage')!, 'getBoundingClientRect').mockReturnValue({ top: 55 } as DOMRect);
+    vi.spyOn(container.querySelector('.overlay.top-left')!, 'getBoundingClientRect').mockReturnValue({
+      bottom: 162,
+    } as DOMRect);
+
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_map_show_all }));
+
+    expect(fitBounds).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ padding: { top: 107 + 64, bottom: 156, left: 32, right: 32 } }),
+    );
   });
 });

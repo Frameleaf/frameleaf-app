@@ -56,6 +56,7 @@
     mapDateWindow,
     mapFiltersReset,
     mapIsNarrowed,
+    mapLinkView,
     MAP_DATE_PRESETS,
     toMapArea,
     widenMapArea,
@@ -253,6 +254,14 @@
   );
   // A link from Places, an asset's location or the map itself carries `#zoom/lat/lng`.
   const focusedByLink = typeof location !== 'undefined' && /^#[\d.-]+\/[\d.-]+\/[\d.-]+/.test(location.hash);
+  /**
+   * FL-2312: the view that link names. svelte-maplibre restores it as an `[lng, lat]` array, which never
+   * compares equal to the map's own centre, so it also eases the new map "to" the same place. The map
+   * is made before the page has laid the stage out at its full size, and an ease holds its target at
+   * the centre pixel it started from: once the stage widens (or, on a phone, grows taller) the view
+   * lands half the growth off the link, and the hash records it, further off on every reload.
+   */
+  let linkView = focusedByLink ? mapLinkView(location.hash) : undefined;
 
   const patchSettings = (patch: Partial<MapSettings>) => ($mapSettings = { ...$mapSettings, ...patch });
   /** FL-1412 (M13): an empty map under a narrowing setting is "none match", not "none yet". */
@@ -526,6 +535,7 @@
   let draftError = $state<string>();
   let draftSaving = $state(false);
   let stage = $state<HTMLElement>();
+  let topOverlay = $state<HTMLElement>();
   let nameButton = $state<HTMLElement>();
   let draftPanel = $state<HTMLElement>();
   const yourPlaces = $derived(scoped ? [] : namedPlaces.places.filter((place) => place.id !== draft?.id));
@@ -692,6 +702,17 @@
       instance.off('zoom', followZoom);
     };
   });
+  // FL-2312: the map shows the place in the link. Once the effects that made the map have run (one of
+  // them starts that ease), the view is set outright, which also stops the ease before its first frame.
+  $effect(() => {
+    const instance = map;
+    const view = linkView;
+    if (!instance || !view || scoped) {
+      return;
+    }
+    linkView = undefined;
+    queueMicrotask(() => instance.jumpTo(view));
+  });
   onMount(() => {
     if (scoped) {
       return;
@@ -797,6 +818,13 @@
     count: number;
     videos: number;
   };
+  /**
+   * FL-2309: each point's id is its feature id. MapLibre reads a source's features tile by tile, so a
+   * point near a tile's edge, or in a tile still drawn from the zoom before, comes back more than
+   * once; svelte-maplibre draws one marker per feature id and gives a feature with none a new id each
+   * time, which drew those photos twice. MapLibre's own bubbles keep their `cluster_id`.
+   */
+  const FEATURE_ID = 'id';
   const features = $derived({
     type: 'FeatureCollection' as const,
     features: points.map((point): Feature<Point, PointProperties> => {
@@ -865,16 +893,29 @@
     followView();
   };
 
+  /** Room past an overlay's edge for a bubble, or a landmark pin standing above its photos. */
+  const FIT_CLEARANCE = 64;
+  /**
+   * Clear of the floating overlays: the in-view chip and legend (top, bottom) and the tools, a column
+   * on the right (72px) or, on a phone, a bar above the legend (DISCOVERY-P2, about 140px from the foot).
+   * FL-2314: on a phone the search box and the in-view chip run across the whole top of the map, so the
+   * fit starts below where they end.
+   */
+  const fitPadding = () => {
+    if (!phone.current) {
+      return { top: FIT_CLEARANCE, bottom: 64, left: 48, right: 120 };
+    }
+    const covered =
+      stage && topOverlay ? topOverlay.getBoundingClientRect().bottom - stage.getBoundingClientRect().top : 0;
+    return { top: Math.round(Math.max(0, covered) + FIT_CLEARANCE), bottom: 156, left: 32, right: 32 };
+  };
+
   const fitAll = (announce = true) => {
     if (!map || located === 0) {
       return;
     }
-    // Clear of the floating overlays: the in-view chip and legend (top, bottom) and the tools, a column
-    // on the right (72px) or, on a phone, a bar above the legend (DISCOVERY-P2, about 140px from the foot).
     map.fitBounds(extent(), {
-      padding: phone.current
-        ? { top: 64, bottom: 156, left: 32, right: 32 }
-        : { top: 64, bottom: 64, left: 48, right: 120 },
+      padding: fitPadding(),
       maxZoom: 15,
       animate: announce,
     });
@@ -1009,6 +1050,17 @@
       return;
     }
     const target = event.target as HTMLElement | null;
+    // FL-2313: svelte-maplibre's markers are `role="button"` but answer only Space. Enter opens a photo,
+    // a bubble or a landmark pin too, as it does on any button.
+    if (
+      event.key === 'Enter' &&
+      target?.classList.contains('maplibregl-marker') &&
+      target.getAttribute('role') === 'button'
+    ) {
+      event.preventDefault();
+      target.click();
+      return;
+    }
     if (target?.classList.contains('maplibregl-canvas') && (event.key === 'Home' || event.key === '0')) {
       event.preventDefault();
       fitAll();
@@ -1119,6 +1171,7 @@
       <GeoJSON
         data={features}
         id="geojson"
+        promoteId={FEATURE_ID}
         cluster={{ radius: MAP_CLUSTER_DISTANCE, maxZoom: 17, properties: CLUSTER_PROPERTIES }}
       >
         <MarkerLayer
@@ -1279,7 +1332,7 @@
 
     <p id="fl-map-help" class="sr-only">{$t('frameleaf_map_help')}</p>
 
-    <div class="overlay top-left" class:with-search={showSearch}>
+    <div bind:this={topOverlay} class="overlay top-left" class:with-search={showSearch}>
       {#if showSearch}
         <MapSearch
           places={namedPlaces.places}

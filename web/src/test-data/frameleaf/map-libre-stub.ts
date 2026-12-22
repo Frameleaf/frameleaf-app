@@ -12,6 +12,8 @@ export interface MapLibreStubProps {
 
 let latest: MapLibreStubProps | undefined;
 let stubMap: unknown;
+let renderChildren = false;
+let geoJsonProps: Record<string, unknown> | undefined;
 
 /** FL-51: the map instance the stub binds to its consumer's `bind:map`, for specs that move the view. */
 export const setMapLibreStubMap = (map: unknown) => {
@@ -31,7 +33,30 @@ export const getMapLibreStubProps = (): MapLibreStubProps => {
   return latest;
 };
 
+/**
+ * FL-2309: the stub renders what the consumer puts inside `<MapLibre>` only when a spec asks, so the
+ * `<GeoJSON>` source (`GeoJSONStub`) can record the options it was given.
+ */
+export const setMapLibreStubRenderChildren = (render: boolean) => {
+  renderChildren = render;
+};
+
+export const getMapLibreStubRenderChildren = () => renderChildren;
+
+export const setGeoJsonStubProps = (props: Record<string, unknown>) => {
+  geoJsonProps = props;
+};
+
+export const getGeoJsonStubProps = () => {
+  if (!geoJsonProps) {
+    throw new Error('GeoJSONStub has not been mounted yet');
+  }
+  return geoJsonProps;
+};
+
 export const resetMapLibreStub = () => {
   latest = undefined;
   stubMap = undefined;
+  renderChildren = false;
+  geoJsonProps = undefined;
 };
