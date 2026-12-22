@@ -84,6 +84,25 @@ const cronExpressionSchema = z
 const emptyOrUrl = (error: string) =>
   z.string().refine((url) => url.length === 0 || z.url().safeParse(url).success, { error });
 
+const emptyOrHttpUrl = (error: string) =>
+  z.string().refine(
+    (url) => {
+      if (url.length === 0) {
+        return true;
+      }
+      if (!z.url().safeParse(url).success) {
+        return false;
+      }
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    },
+    { error },
+  );
+
 const doubleInRange = (min: number, max: number) => z.number().min(min).max(max).meta({ format: 'double' });
 
 const hhmmTimeSchema = () =>
@@ -1189,9 +1208,9 @@ const AdminConfigSchemaWithVisibility = z
           .default(''),
         scope: z.string().describe('Scope'),
         prompt: z.string().describe('OAuth prompt parameter (e.g. select_account, login, consent)'),
-        endSessionEndpoint: emptyOrUrl('endSessionEndpoint must be an empty string or a valid URL').describe(
-          'End session endpoint',
-        ),
+        endSessionEndpoint: emptyOrHttpUrl(
+          'endSessionEndpoint must be an empty string or a valid http(s) URL',
+        ).describe('End session endpoint'),
         signingAlgorithm: z.string().describe('Signing algorithm'),
         profileSigningAlgorithm: z.string().describe('Profile signing algorithm'),
         storageLabelClaim: z.string().describe('Storage label claim'),

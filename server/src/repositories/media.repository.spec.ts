@@ -1609,4 +1609,61 @@ describe('FFmpeg slot (FL-2212)', () => {
     await Promise.all([first, full]);
     expect(encoded).toBe(true);
   });
+
+  it('adds -protocol_whitelist file,pipe and rejects disguised playlist files in transcode', async () => {
+    vi.restoreAllMocks();
+    const dir = mkdtempSync(joinPath(osTmpDir(), 'frameleaf-media-security-'));
+    try {
+      const playlist = joinPath(dir, 'disguised.mp4');
+      writeFileSync(
+        playlist,
+        '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\nhttp://169.254.169.254/latest/meta-data/\n#EXT-X-ENDLIST\n',
+      );
+      await expect(
+        sut.transcode(playlist, joinPath(dir, 'out.mp4'), {
+          inputOptions: [],
+          outputOptions: ['-frames:v', '1'],
+          twoPass: false,
+          progress: { frameCount: 0, percentInterval: 5 },
+        }),
+      ).rejects.toThrow(/Unsupported media container format/);
+
+      const concatFile = joinPath(dir, 'fake.mp4');
+      writeFileSync(concatFile, "ffconcat version 1.0\nfile '/etc/passwd'\n");
+      await expect(
+        sut.transcode(concatFile, joinPath(dir, 'out2.mp4'), {
+          inputOptions: [],
+          outputOptions: ['-frames:v', '1'],
+          twoPass: false,
+          progress: { frameCount: 0, percentInterval: 5 },
+        }),
+      ).rejects.toThrow(/Unsupported media container format/);
+
+      const call = (
+        sut as unknown as {
+          configureFfmpegCall: (
+            input: string,
+            output: string,
+            options: {
+              inputOptions: string[];
+              outputOptions: string[];
+              twoPass: boolean;
+              progress: { frameCount: number; percentInterval: number };
+            },
+          ) => { _inputs: Array<{ options: { get: () => string[] } }> };
+        }
+      ).configureFfmpegCall('in.mp4', 'out.mp4', {
+        inputOptions: [],
+        outputOptions: ['-c:v', 'copy'],
+        twoPass: false,
+        progress: { frameCount: 0, percentInterval: 5 },
+      });
+      const args = call._inputs[0].options.get();
+      const idx = args.indexOf('-protocol_whitelist');
+      expect(idx).toBeGreaterThanOrEqual(0);
+      expect(args[idx + 1]).toBe('file,pipe');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

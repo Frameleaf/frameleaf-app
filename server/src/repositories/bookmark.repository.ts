@@ -12,6 +12,7 @@ import { SearchFilterBranch, isAlbumConfined } from 'src/dtos/search.dto.js';
 import { AlbumUserRole, AssetType, AssetVisibility, LibraryScope, UserMetadataKey } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { BookmarkTable } from 'src/schema/tables/bookmark.table.js';
+import { linkIncludesSubAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { assetColorDistance, assetColorPredicate, assetTransparencyPredicate } from 'src/utils/asset-palette-query.js';
 import {
   anyUuid,
@@ -80,7 +81,7 @@ export const owned = (auth: AuthDto) => sql<boolean>`bookmark."ownerId" = ${auth
 const albumReadable = (auth: AuthDto, albumId: string | Expression<unknown>) => sql<boolean>`exists (
   select 1 from album where album.id = ${albumId}::uuid and album."deletedAt" is null and ${
     auth.sharedLink
-      ? sql`exists (select 1 from shared_link where shared_link.id = ${auth.sharedLink.id}::uuid and shared_link."albumId" = album.id)`
+      ? sql`exists (select 1 from shared_link where shared_link.id = ${auth.sharedLink.id}::uuid and album.id in ${sharedAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums())})`
       : sql`exists (select 1 from album_user where album_user."albumId" = album.id and album_user."userId" = ${auth.user.id}::uuid)`
   }
 )`;

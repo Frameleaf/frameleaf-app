@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { AssetReactionUpsertDto, FeedSearchDto } from 'src/dtos/feed.dto.js';
-import { AlbumKind } from 'src/enum.js';
+import { AlbumKind, Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetSharingPlaceRow, FeedRepository, FeedRow } from 'src/repositories/feed.repository.js';
 import { FeedService, decodeFeedCursor, encodeFeedCursor, feedViewerOptions } from 'src/services/feed.service.js';
@@ -386,6 +386,35 @@ describe(FeedService.name, () => {
       const { own, partners } = await sut.getSharing(auth, 'asset-id');
       expect(own).toEqual({ reactionCount: 3, unseen: false, latestActivityAt: null });
       expect(partners).toEqual([]);
+    });
+
+    it('rejects OAuth app tokens on GET /assets/:id/sharing', async () => {
+      const oauthAuth = { ...auth, oauthApp: { grantId: 'grant', clientId: 'client', scopes: ['library:read'] } };
+      await expect(sut.getSharing(oauthAuth as never, 'asset-id')).rejects.toThrow(
+        'Connected apps cannot view sharing details',
+      );
+      expect(feed.getSharingPlaces).not.toHaveBeenCalled();
+      expect(feed.getSharingPartners).not.toHaveBeenCalled();
+    });
+
+    it('gates sharing sections by API key permissions', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-id']));
+      feed.getAssetOwnerId.mockResolvedValue(auth.user.id);
+      const narrowKeyAuth = { ...auth, apiKey: { id: 'key-1', permissions: [Permission.AssetRead] } };
+
+      await expect(sut.getSharing(narrowKeyAuth as never, 'asset-id')).resolves.toEqual({
+        isOwner: true,
+        places: [],
+        partners: [],
+        directShares: [],
+        sharedLinkCount: 0,
+        own: null,
+      });
+      expect(feed.getSharingPlaces).not.toHaveBeenCalled();
+      expect(feed.getSharingPartners).not.toHaveBeenCalled();
+      expect(feed.getSharingDirectShares).not.toHaveBeenCalled();
+      expect(feed.countSharingLinks).not.toHaveBeenCalled();
+      expect(feed.getOwnReactionSummary).not.toHaveBeenCalled();
     });
   });
 });

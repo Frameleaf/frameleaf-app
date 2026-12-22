@@ -98,6 +98,7 @@ describe('Connect', function()
       elseif url == LIB .. '/.well-known/oauth-authorization-server' then
         return respond(200, {
           issuer = LIB,
+          code_challenge_methods_supported = { 'S256' },
           authorization_endpoint = LIB .. '/api/oauth/apps/authorize',
           token_endpoint = LIB .. '/api/oauth/apps/token',
           registration_endpoint = LIB .. '/api/oauth/apps/register',
@@ -263,6 +264,82 @@ describe('Connect', function()
     os.remove(path)
     assert.are.equal(2, #outputs)
     assert.are_not.equal(outputs[1], outputs[2])
+  end)
+
+  it('rejects discovery responses with mismatched issuer, missing S256, or cross-origin/downgraded endpoints', function()
+    local badCases = {
+      {
+        issuer = 'https://evil.example.test',
+        code_challenge_methods_supported = { 'S256' },
+        authorization_endpoint = LIB .. '/api/oauth/apps/authorize',
+        token_endpoint = LIB .. '/api/oauth/apps/token',
+      },
+      {
+        issuer = LIB,
+        code_challenge_methods_supported = { 'plain' },
+        authorization_endpoint = LIB .. '/api/oauth/apps/authorize',
+        token_endpoint = LIB .. '/api/oauth/apps/token',
+      },
+      {
+        issuer = LIB,
+        code_challenge_methods_supported = { 'S256' },
+        authorization_endpoint = 'https://evil.example.test/authorize',
+        token_endpoint = LIB .. '/api/oauth/apps/token',
+      },
+      {
+        issuer = LIB,
+        code_challenge_methods_supported = { 'S256' },
+        authorization_endpoint = 'http://photos.example.test/api/oauth/apps/authorize',
+        token_endpoint = LIB .. '/api/oauth/apps/token',
+      },
+      {
+        issuer = LIB,
+        code_challenge_methods_supported = { 'S256' },
+        authorization_endpoint = LIB .. '/api/oauth/apps/authorize',
+        token_endpoint = 'https://evil.example.test/token',
+      },
+      {
+        issuer = LIB,
+        code_challenge_methods_supported = { 'S256' },
+        authorization_endpoint = LIB .. '/api/oauth/apps/authorize',
+        token_endpoint = LIB .. '/api/oauth/apps/token',
+        registration_endpoint = 'https://evil.example.test/register',
+      },
+      {
+        issuer = LIB,
+        code_challenge_methods_supported = { 'S256' },
+        authorization_endpoint = LIB .. '/api/oauth/apps/authorize',
+        token_endpoint = LIB .. '/api/oauth/apps/token',
+        revocation_endpoint = 'https://evil.example.test/revoke',
+      },
+    }
+    for _, metadata in ipairs(badCases) do
+      opened = nil
+      server = function(_, url)
+        if url == LIB .. '/.well-known/oauth-protected-resource/api/connect' then
+          return respond(200, { resource = LIB .. '/api/connect' })
+        elseif url == LIB .. '/.well-known/oauth-authorization-server' then
+          return respond(200, metadata)
+        end
+        error('unexpected ' .. url)
+      end
+      local ok = pcall(Connect.beginSignIn, LIB, '', false)
+      assert.is_false(ok)
+      assert.is_nil(opened)
+    end
+  end)
+
+  it('refuses cmd.exe metacharacters in Windows fileSha256 paths without spawning a shell', function()
+    local executed = false
+    local origExecute = sdk.LrTasks.execute
+    local origWin = _G.WIN_ENV
+    _G.WIN_ENV = true
+    sdk.LrTasks.execute = function() executed = true; return 0 end
+    local ok = pcall(Connect.fileSha256, 'C:\\temp\\photo"&calc.exe&.jpg')
+    _G.WIN_ENV = origWin
+    sdk.LrTasks.execute = origExecute
+    assert.is_false(ok)
+    assert.is_false(executed)
   end)
 
   it('lists writable photo and mixed-workspace albums sorted by name', function()

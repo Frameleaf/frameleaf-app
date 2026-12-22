@@ -1,4 +1,5 @@
 import { Cache, environment, getPreferenceValues, LocalStorage, OAuth } from "@raycast/api";
+import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -22,15 +23,22 @@ type Preferences = { libraryUrl?: string; clientId?: string; allowOriginals?: bo
 /**
  * Non-secret connection facts. Tokens live only in Raycast's encrypted OAuth token store.
  * `registered` marks a client ID this extension registered itself (safe to forget and register again).
+ * `spentDigest` holds only a SHA-256 digest of an in-flight refresh token for replay detection.
  */
-type Connection = { origin: string; clientId?: string; registered?: boolean; serverId?: string; spent?: string };
+type Connection = { origin: string; clientId?: string; registered?: boolean; serverId?: string; spentDigest?: string };
 const CONNECTION = "connection";
+
+const tokenDigest = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 export const tempDir = (name: "previews" | "clipboard") => join(environment.supportPath, name);
 
 async function savedConnection(): Promise<Connection | undefined> {
   const raw = await LocalStorage.getItem<string>(CONNECTION);
-  return raw ? (JSON.parse(raw) as Connection) : undefined;
+  if (!raw) return undefined;
+  const parsed = JSON.parse(raw) as Connection & { spent?: string };
+  // Never propagate any legacy plaintext `spent` token field from earlier versions.
+  const { spent: _legacySpent, ...clean } = parsed;
+  return clean;
 }
 
 async function readConnection(origin: string): Promise<Connection> {
@@ -38,7 +46,10 @@ async function readConnection(origin: string): Promise<Connection> {
   return saved?.origin === origin ? saved : { origin };
 }
 
-const writeConnection = (connection: Connection) => LocalStorage.setItem(CONNECTION, JSON.stringify(connection));
+const writeConnection = (connection: Connection) => {
+  const { origin, clientId, registered, serverId, spentDigest } = connection;
+  return LocalStorage.setItem(CONNECTION, JSON.stringify({ origin, clientId, registered, serverId, spentDigest }));
+};
 
 function oauthClient(endpoints?: Endpoints) {
   return new OAuth.PKCEClient({
@@ -86,7 +97,7 @@ async function revokeAndForget(connection: Connection) {
   const saved = await oauthClient().getTokens();
   if (saved && connection.clientId) {
     const endpoints = await endpointsFor(connection.origin);
-    const token = connection.spent ?? saved.refreshToken ?? saved.accessToken;
+    const token = saved.refreshToken ?? saved.accessToken;
     await revoke(fetch, endpoints.revoke, connection.clientId, token);
   }
   await dropTokensQuietly();
@@ -105,7 +116,7 @@ async function authorize(origin: string, endpoints: Endpoints, preferences: Pref
     ...connection,
     clientId,
     registered: preset ? undefined : connection.registered || !connection.clientId,
-    spent: undefined,
+    spentDigest: undefined,
   };
   await writeConnection(next);
 
@@ -154,15 +165,15 @@ async function token(origin: string, preferences: Preferences, rejected?: string
     if (!saved) return undefined;
     if (saved.accessToken !== rejected && !saved.isExpired()) return saved.accessToken;
 
-    if (!saved.refreshToken || saved.refreshToken === connection.spent) {
+    if (!saved.refreshToken || (connection.spentDigest && tokenDigest(saved.refreshToken) === connection.spentDigest)) {
       // That refresh token was sent and its answer lost. Sending it again would revoke the grant, so
       // revoke it explicitly (the Library accepts a spent token) and connect again.
       await revokeAndForget(connection).catch(dropTokensQuietly);
-      await writeConnection({ ...connection, spent: undefined });
+      await writeConnection({ ...connection, spentDigest: undefined });
       return undefined;
     }
-    // Never send the same refresh token twice: record it as spent before sending.
-    await writeConnection({ ...connection, spent: saved.refreshToken });
+    // Never send the same refresh token twice: record only its SHA-256 digest before sending.
+    await writeConnection({ ...connection, spentDigest: tokenDigest(saved.refreshToken) });
     let tokens: Awaited<ReturnType<typeof exchange>>;
     try {
       tokens = await exchange(fetch, endpoints, {
@@ -174,18 +185,18 @@ async function token(origin: string, preferences: Preferences, rejected?: string
       // An error status means the Library didn't rotate the token, so it may be sent again later.
       // Only a lost or unusable answer leaves it spent.
       if (error instanceof ConnectError && error.kind !== "offline" && error.kind !== "protocol") {
-        await writeConnection({ ...connection, spent: undefined });
+        await writeConnection({ ...connection, spentDigest: undefined });
       }
       throw error;
     }
     if ("error" in tokens) {
       // The grant was revoked, or the app registration removed.
       await dropTokensQuietly();
-      await writeConnection({ ...withoutDeadClient(connection), spent: undefined });
+      await writeConnection({ ...withoutDeadClient(connection), spentDigest: undefined });
       throw fail("revoked");
     }
     await saveTokens(client, tokens);
-    await writeConnection({ ...connection, spent: undefined });
+    await writeConnection({ ...connection, spentDigest: undefined });
     return tokens.accessToken;
   });
   if (fresh) return fresh;
@@ -281,6 +292,6 @@ export async function forgetSignIn(forgetLibrary = false) {
     await clearLocalData();
   } else {
     await oauthClient().removeTokens();
-    await writeConnection({ ...connection, spent: undefined });
+    await writeConnection({ ...connection, spentDigest: undefined });
   }
 }

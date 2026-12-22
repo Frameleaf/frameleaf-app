@@ -344,6 +344,7 @@ class AssetAccess extends ScopedAccess {
       .where((eb) => eb.or([eb('asset.id', '=', anyUuid(ids)), eb('asset.livePhotoVideoId', '=', anyUuid(ids))]))
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .where(isNotLocked('asset'))
+      .where(sql<boolean>`not ${isPrintBack('asset')}`)
       .$call((qb) => withHiddenContentFilter(qb, options))
       .execute();
 

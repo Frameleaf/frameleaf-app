@@ -28,6 +28,30 @@ const POSTGRES_INT_MAX = 2_147_483_647;
 const MAX_PROBE_STDOUT_BYTES = 16 * 1024 * 1024;
 const MAX_STDERR_CHARS = 65_536;
 
+export const FFMPEG_PROTOCOL_WHITELIST = 'file,pipe';
+
+export const DISALLOWED_MEDIA_FORMATS = new Set(['hls', 'applehttp', 'concat', 'dash', 'imf', 'sdp', 'rtsp', 'rtp']);
+
+export const isDisallowedMediaFormat = (formatName?: string): boolean =>
+  Boolean(
+    formatName &&
+    formatName
+      .toLowerCase()
+      .split(',')
+      .some((part) => DISALLOWED_MEDIA_FORMATS.has(part.trim())),
+  );
+
+export const assertSafeMediaFormat = (formatName?: string): void => {
+  if (isDisallowedMediaFormat(formatName)) {
+    throw new Error(`Unsupported media container format: ${formatName}`);
+  }
+};
+
+const withProtocolWhitelist = (options: string[]): string[] =>
+  options.some((option) => option === '-protocol_whitelist' || option.startsWith('-protocol_whitelist '))
+    ? options
+    : ['-protocol_whitelist', FFMPEG_PROTOCOL_WHITELIST, ...options];
+
 const pascalCase = (value: string) => upperFirst(camelCase(value.toLowerCase()));
 
 // ============================================================================
@@ -172,7 +196,12 @@ export const probeFfprobeData = async (
 ): Promise<FfprobeData> => {
   const stdout = await runBoundedMediaProcess({
     command: 'ffprobe',
-    args: ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', ...options, input],
+    args: [
+      '-v',
+      'error',
+      ...withProtocolWhitelist(['-show_streams', '-show_format', '-of', 'json', ...options]),
+      input,
+    ],
     signal,
     maxStdoutBytes: MAX_PROBE_STDOUT_BYTES,
     stdoutLimitMessage: 'Media probe output exceeds its resource limit',
@@ -183,6 +212,7 @@ export const probeFfprobeData = async (
   if (!Array.isArray(data.streams) || !data.format) {
     throw new Error('Media probe returned an invalid result');
   }
+  assertSafeMediaFormat(data.format.format_name);
 
   for (const stream of data.streams) {
     const sideData = (stream as FfprobeStream & { side_data_list?: Record<string, unknown>[] }).side_data_list;
@@ -365,6 +395,30 @@ export const mapFfprobeToVideoInfo = (results: FfprobeData, options?: ProbeOptio
 // Packet Scanning & CFR Frame Estimation
 // ============================================================================
 
+export const probeInputFormatName = async (input: string, signal = executionSignal()): Promise<string | undefined> => {
+  const stdout = await runBoundedMediaProcess({
+    command: 'ffprobe',
+    args: [
+      '-v',
+      'error',
+      '-protocol_whitelist',
+      FFMPEG_PROTOCOL_WHITELIST,
+      '-show_entries',
+      'format=format_name',
+      '-of',
+      'json',
+      input,
+    ],
+    signal,
+    deadlineMs: 10_000,
+    maxStdoutBytes: 65_536,
+    stdoutLimitMessage: 'Media probe output exceeds its resource limit',
+    exitErrorMessage: (code, stderr) => `ffprobe exited with code ${code}: ${stderr}`,
+  });
+  const parsed = JSON.parse(stdout.toString()) as { format?: { format_name?: string } };
+  return parsed.format?.format_name;
+};
+
 export const countStreamPackets = (
   input: string,
   streamIndex: number,
@@ -375,6 +429,8 @@ export const countStreamPackets = (
     [
       '-v',
       'error',
+      '-protocol_whitelist',
+      FFMPEG_PROTOCOL_WHITELIST,
       '-select_streams',
       String(streamIndex),
       '-show_entries',
@@ -482,6 +538,8 @@ export const probeStreamPackets = (
     [
       '-v',
       'error',
+      '-protocol_whitelist',
+      FFMPEG_PROTOCOL_WHITELIST,
       '-select_streams',
       String(streamIndex),
       '-show_entries',

@@ -455,8 +455,11 @@ export class SharedLinkService extends BaseService {
     }
 
     const [asset] = link.assets;
-    const hiddenSet = await this.assetRepository.getHiddenContentAssetIds([asset.id], everyOwnersRules);
-    if (hiddenSet.has(asset.id)) {
+    const [hiddenSet, printBacks] = await Promise.all([
+      this.assetRepository.getHiddenContentAssetIds([asset.id], everyOwnersRules),
+      this.accessRepository.asset.checkPrintBacks(new Set([asset.id])),
+    ]);
+    if (hiddenSet.has(asset.id) || printBacks.has(asset.id)) {
       throw rejectNotFound();
     }
 

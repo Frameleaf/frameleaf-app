@@ -120,6 +120,33 @@ describe(OAuthRepository.name, () => {
       await expect(promise).rejects.toThrow('OAuth login failed');
     });
   });
+
+  describe('SSRF and error hygiene', () => {
+    it('rejects private/metadata URLs in getProfilePicture via fetchPublic', async () => {
+      await expect(sut.getProfilePicture('http://169.254.169.254/latest/meta-data/')).rejects.toThrow();
+      await expect(sut.getProfilePicture('http://127.0.0.1:2283/api/users')).rejects.toThrow();
+      await expect(sut.getProfilePicture('file:///etc/passwd')).rejects.toThrow();
+    });
+
+    it('rejects cloud metadata issuerUrl and non-https endpoints when allowInsecureRequests is false without leaking raw errors', async () => {
+      await expect(sut.check({ ...config, issuerUrl: 'http://169.254.169.254/latest/meta-data/' })).rejects.toThrow(
+        /^Error in OAuth discovery$/,
+      );
+
+      await expect(
+        // eslint-disable-next-line unicorn/prefer-https
+        sut.check({ ...config, issuerUrl: 'http://issuer.example.com', allowInsecureRequests: false }),
+      ).rejects.toThrow(/^Error in OAuth discovery$/);
+
+      vi.mocked(openidClient.discovery).mockResolvedValueOnce({
+        serverMetadata: () => ({
+          issuer: 'https://issuer.example.com',
+          jwks_uri: 'http://169.254.169.254/jwks.json',
+        }),
+      } as unknown as openidClient.Configuration);
+      await expect(sut.check(config)).rejects.toThrow(/^Error in OAuth discovery$/);
+    });
+  });
 });
 
 describe('oauthTimeoutSeconds (FL-367)', () => {

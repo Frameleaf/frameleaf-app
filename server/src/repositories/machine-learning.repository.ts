@@ -74,6 +74,7 @@ import { deferForLockedKey, readPlainFile } from 'src/utils/locked-read.js';
 import { MODEL_DOWNLOAD_KEY_HEADER } from 'src/utils/model-download-key.js';
 import { canonicalJson } from 'src/utils/object.js';
 import { parseBoundOcrResult } from 'src/utils/ocr-result.js';
+import { assertEndpointHostResolvesSafely, checkSafeEndpointUrl } from 'src/utils/public-fetch.js';
 import { recoveryMlRefusal } from 'src/utils/recovery-ml-authority.js';
 import {
   LOCAL_RIFE_CANDIDATE_ID,
@@ -2476,7 +2477,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     try {
       await this.authorize(endpoint);
-      const pingResponse = await fetch(new URL('ping', endpoint.url), {
+      const safeBaseUrl = checkSafeEndpointUrl(endpoint.url, { allowHttp: true, allowLoopback: true });
+      await assertEndpointHostResolvesSafely(safeBaseUrl, { allowLoopback: true });
+      const pingResponse = await fetch(new URL('ping', safeBaseUrl), {
         headers: this.buildAuthHeaders(endpoint),
         signal: AbortSignal.timeout(timeout),
         redirect: 'error',

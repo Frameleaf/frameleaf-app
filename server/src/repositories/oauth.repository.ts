@@ -21,6 +21,7 @@ import {
 } from 'openid-client';
 import { OAuthTokenEndpointAuthMethod } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { checkSafeEndpointUrl, fetchPublic } from 'src/utils/public-fetch.js';
 
 export type OAuthConfig = {
   clientId: string;
@@ -224,12 +225,16 @@ export class OAuthRepository {
   }
 
   async getProfilePicture(url: string) {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch picture: ${response.statusText}`);
+    const response = await fetchPublic(url, {
+      maxBytes: 5 * 1024 * 1024,
+      accept: 'image/*',
+      timeoutMs: 10_000,
+    });
+    if (!response.contentType.startsWith('image/')) {
+      throw new Error(`Unexpected profile picture content type: ${response.contentType || 'unknown'}`);
     }
 
-    return response.arrayBuffer();
+    return response.body.buffer.slice(response.body.byteOffset, response.body.byteOffset + response.body.byteLength);
   }
 
   /**
@@ -328,10 +333,13 @@ export class OAuthRepository {
       if (!jwksUri) {
         throw new Error('Unable to get JWKS URI');
       }
-      let remoteSet = this.jwksCache.get(jwksUri);
+      const safeJwksUrl = checkSafeEndpointUrl(jwksUri, {
+        allowHttp: config.allowInsecureRequests,
+      });
+      let remoteSet = this.jwksCache.get(safeJwksUrl.href);
       if (!remoteSet) {
-        remoteSet = createRemoteJWKSet(new URL(jwksUri));
-        this.jwksCache.set(jwksUri, remoteSet);
+        remoteSet = createRemoteJWKSet(safeJwksUrl);
+        this.jwksCache.set(safeJwksUrl.href, remoteSet);
       }
       key = remoteSet;
     }
@@ -357,8 +365,11 @@ export class OAuthRepository {
     } = config;
 
     try {
-      return await discovery(
-        new URL(issuerUrl),
+      const safeIssuerUrl = checkSafeEndpointUrl(issuerUrl, {
+        allowHttp: allowInsecureRequests,
+      });
+      const client = await discovery(
+        safeIssuerUrl,
         clientId,
         {
           client_secret: clientSecret,
@@ -372,9 +383,21 @@ export class OAuthRepository {
           timeout: oauthTimeoutSeconds(timeout),
         },
       );
+      const metadata = client.serverMetadata();
+      for (const endpoint of [
+        metadata.jwks_uri,
+        metadata.token_endpoint,
+        metadata.userinfo_endpoint,
+        metadata.end_session_endpoint,
+      ]) {
+        if (endpoint) {
+          checkSafeEndpointUrl(endpoint, { allowHttp: allowInsecureRequests });
+        }
+      }
+      return client;
     } catch (error: any | AggregateError) {
       this.logger.error('Error in OAuth discovery', error);
-      throw new InternalServerErrorException(`Error in OAuth discovery: ${error}`, { cause: error });
+      throw new InternalServerErrorException('Error in OAuth discovery', { cause: error });
     }
   }
 }

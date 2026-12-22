@@ -5,6 +5,7 @@ import { CastMediaUrlCreateDto, CastMediaUrlResponseDto } from 'src/dtos/cast.dt
 import { Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isGranted } from 'src/utils/access.js';
+import { accessHasEnded } from 'src/utils/account-kind.js';
 import {
   CAST_MEDIA_PURPOSE,
   CAST_MEDIA_TTL_MS,
@@ -63,7 +64,7 @@ export class CastService extends BaseService {
       throw new UnauthorizedException(INVALID_CAST_URL);
     }
     const user = await this.userRepository.get(claims.u, {});
-    if (!user) {
+    if (!user || accessHasEnded(user)) {
       throw new UnauthorizedException(INVALID_CAST_URL);
     }
     const auth: AuthDto = {

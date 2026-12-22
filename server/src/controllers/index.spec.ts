@@ -219,6 +219,7 @@ const EXPECTED_RATE_LIMIT_POLICY: Record<string, RateLimitRule> = {
   'POST auth/passkeys/login/options': RATE_LIMITS.passkeyLoginOptions,
   'POST auth/passkeys/register/options': RATE_LIMITS.passkeyChange,
   'POST auth/passkeys/register': RATE_LIMITS.passkeyChange,
+  'POST auth/change-password': RATE_LIMITS.login,
   'POST auth/password-link/check': RATE_LIMITS.login,
   'POST auth/password-link': RATE_LIMITS.login,
   'POST auth/admin-sign-up': RATE_LIMITS.frameleafSetup,

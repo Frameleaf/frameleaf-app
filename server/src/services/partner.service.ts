@@ -188,7 +188,17 @@ export class PartnerService extends BaseService {
       activePartnerships.map(async (entry) => {
         const backfillRecord = await this.partnerOriginRepository.getBackfill(entry.sharedById, entry.sharedWithId);
         const scope = (await this.partnerRepository.getScope(entry)) ?? null;
-        const hydratedScope = await this.hydrateScopeDto(entry.sharedById, scope);
+        // Recipients must never see the sharer's private album names, person names, or raw filesystem folder paths.
+        const hydratedScope: PartnerScopeDto =
+          direction === PartnerDirection.SharedWith
+            ? {
+                mode: scope ? 'chosen' : 'everything',
+                sinceDate: scope?.sinceDate ?? null,
+                albums: [],
+                people: [],
+                folders: [],
+              }
+            : await this.hydrateScopeDto(entry.sharedById, scope);
 
         return {
           ...toPartnerUserDto(entry, direction),

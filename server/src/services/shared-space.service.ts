@@ -10,6 +10,7 @@ import { DateTime } from 'luxon';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AlbumResponseDto, mapAlbum } from 'src/dtos/album.dto.js';
+import { UserVisibility, effectiveUserVisibility } from 'src/dtos/config.dto.js';
 import {
   RecipientGroupCreateDto,
   RecipientGroupResponseDto,
@@ -212,7 +213,7 @@ export class SharedSpaceService extends BaseService {
   async getRecipientGroups(auth: AuthDto): Promise<RecipientGroupResponseDto[]> {
     const [groups, users] = await Promise.all([
       this.albumUserRepository.getRecipientGroups(auth.user.id),
-      this.userRepository.getList({}),
+      this.loadVisibleRecipientUsers(auth),
     ]);
     return groups.map((group) => this.mapRecipientGroup(group, users));
   }
@@ -222,7 +223,7 @@ export class SharedSpaceService extends BaseService {
    * owner applies it to a space and sends the invitations it proposes.
    */
   async createRecipientGroup(auth: AuthDto, dto: RecipientGroupCreateDto): Promise<RecipientGroupResponseDto> {
-    const users = await this.userRepository.getList({});
+    const users = await this.loadVisibleRecipientUsers(auth);
     const userIds = this.recipientIds(auth, dto.userIds, users);
     const group = await this.albumUserRepository.createRecipientGroup(auth.user.id, dto.name, userIds);
     return this.mapRecipientGroup(group, users);
@@ -238,13 +239,28 @@ export class SharedSpaceService extends BaseService {
     id: string,
     dto: RecipientGroupUpdateDto,
   ): Promise<RecipientGroupResponseDto> {
-    const users = await this.userRepository.getList({});
+    const users = await this.loadVisibleRecipientUsers(auth);
     const userIds = dto.userIds === undefined ? undefined : this.recipientIds(auth, dto.userIds, users);
     const group = await this.albumUserRepository.updateRecipientGroup(auth.user.id, id, { name: dto.name, userIds });
     if (!group) {
       throw new NotFoundException('Recipient group not found');
     }
     return this.mapRecipientGroup(group, users);
+  }
+
+  private async loadVisibleRecipientUsers(auth: AuthDto) {
+    if (auth.user.isAdmin) {
+      return this.userRepository.getList({ withDeleted: false });
+    }
+    const { server } = await this.getConfig({ withCache: false });
+    const visibility = effectiveUserVisibility(server);
+    if (visibility === UserVisibility.Everyone) {
+      return this.userRepository.getList({ withDeleted: false });
+    }
+    if (visibility === UserVisibility.SharedWith) {
+      return this.userRepository.getVisibleUsers(auth.user.id);
+    }
+    return [];
   }
 
   /** Delete a group. Nobody loses access to anything. */

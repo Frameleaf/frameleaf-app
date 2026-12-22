@@ -96,6 +96,7 @@ import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import { MCP_PATH, isAssistantResource, isOAuthAccessToken } from 'src/utils/oauth-apps.js';
 import { getPreferences, relockMinutesOf } from 'src/utils/preferences.js';
 import { generateProfileImage } from 'src/utils/profile-image.js';
+import { checkSafeEndpointUrl } from 'src/utils/public-fetch.js';
 import { getUserAgentDetails } from 'src/utils/request.js';
 import { checkSecret } from 'src/utils/secret-attempts.js';
 import {
@@ -1026,7 +1027,13 @@ export class AuthService extends BaseService {
     password: string,
     newPassword: string,
   ) {
-    if (!(await this.validateSecret(password, user.password))) throw new BadRequestException('Wrong password');
+    await checkSecret(user.id, async (verify) => {
+      await verify(async () => {
+        if (!(await this.validateSecret(password, user.password))) {
+          throw new BadRequestException('Wrong password');
+        }
+      });
+    });
     return this.userRepository.update(user.id, {
       password: await this.cryptoRepository.hashBcrypt(newPassword, SALT_ROUNDS),
       shouldChangePassword: false,
@@ -1977,7 +1984,13 @@ export class AuthService extends BaseService {
       return LOGIN_URL;
     }
 
-    const target = new URL(endpoint);
+    let target: URL;
+    try {
+      target = checkSafeEndpointUrl(endpoint, { allowHttp: oauth.allowInsecureRequests });
+    } catch {
+      this.logger.warn('Refused unsafe OAuth end-session redirect endpoint');
+      return LOGIN_URL;
+    }
     if (idToken) {
       target.searchParams.set('id_token_hint', idToken);
     }

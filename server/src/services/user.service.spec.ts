@@ -444,8 +444,24 @@ function suiteBlock_1() {
     }
 
     it("keeps another person's email from a non-admin, even while users are public (FL-1743, FL-1871)", async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: true, userVisibility: 'everyone' } });
       mocks.user.get.mockResolvedValue(userStub.admin);
 
+      await expect(sut.get(authStub.user1, userStub.admin.id)).resolves.toMatchObject({
+        id: userStub.admin.id,
+        email: '',
+      });
+    });
+
+    it('enforces userVisibility nobody and shared-with on GET /users/:id', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: false, userVisibility: 'nobody' } });
+      await expect(sut.get(authStub.user1, userStub.admin.id)).rejects.toThrow('User not found');
+
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: false, userVisibility: 'sharedWith' } });
+      mocks.user.getVisibleUsers.mockResolvedValue([userStub.user1]);
+      await expect(sut.get(authStub.user1, userStub.admin.id)).rejects.toThrow('User not found');
+
+      mocks.user.getVisibleUsers.mockResolvedValue([userStub.user1, userStub.admin]);
       await expect(sut.get(authStub.user1, userStub.admin.id)).resolves.toMatchObject({
         id: userStub.admin.id,
         email: '',

@@ -261,6 +261,22 @@ class AuthManager {
       return true;
     }
 
+    let isSafeExternalRedirect: boolean;
+    try {
+      const parsed = new URL(redirectUri);
+      isSafeExternalRedirect = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      isSafeExternalRedirect = false;
+    }
+
+    if (!isSafeExternalRedirect) {
+      this.isPurchased = false;
+      this.reset();
+      eventManager.emit('AuthLogout');
+      await goto(Route.login());
+      return true;
+    }
+
     // FL-655: preserve return destination across external OIDC/provider sign-out redirects.
     if (options.continue) {
       keepExtensionContinue(options.continue);

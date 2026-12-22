@@ -229,7 +229,7 @@ export class DatabaseBackupService {
         parsed.searchParams.delete('uselibpqcompat');
 
         databaseUsername = decodeURIComponent(parsed.username) || parsed.searchParams.get('user');
-        databasePassword = decodeURIComponent(parsed.password);
+        databasePassword = decodeURIComponent(parsed.password) || parsed.searchParams.get('password') || '';
 
         if (options.database) {
           parsed.pathname = `/${encodeURIComponent(options.database)}`;
@@ -237,12 +237,14 @@ export class DatabaseBackupService {
         }
         if (options.username) {
           parsed.searchParams.delete('user');
-          parsed.searchParams.delete('password');
           parsed.username = encodeURIComponent(options.username);
-          parsed.password = encodeURIComponent(options.password ?? '');
           databaseUsername = options.username;
           databasePassword = options.password ?? '';
         }
+
+        // Never pass plaintext passwords in process argv; PGPASSWORD supplies credentials via env.
+        parsed.password = '';
+        parsed.searchParams.delete('password');
 
         connectionUrl = parsed.href;
       } else if (options.database) {
@@ -729,7 +731,8 @@ export class DatabaseBackupService {
 
       const dumpStream = this.openDumpStream(backupFilePath);
       const restoreSql = Readable.from(prependRestorePrelude(dumpStream, databaseUsername, fence));
-      const psql = this.processRepository.spawnDuplexStream(bin, args, {
+      const psqlArgs = args.includes('--no-psqlrc') ? args : ['--no-psqlrc', ...args];
+      const psql = this.processRepository.spawnDuplexStream(bin, psqlArgs, {
         env: {
           PATH: process.env.PATH,
           PGPASSWORD: databasePassword,
@@ -744,9 +747,17 @@ export class DatabaseBackupService {
         progressCb?.('restore', progress);
       });
 
-      await pipeline(restoreSql, createSqlOwnerTransformStream(databaseUsername), progressSource, psql, progressSink, {
-        signal: jobSignal(),
-      });
+      await pipeline(
+        restoreSql,
+        createSqlCommandGuard(),
+        createSqlOwnerTransformStream(databaseUsername),
+        progressSource,
+        psql,
+        progressSink,
+        {
+          signal: jobSignal(),
+        },
+      );
 
       try {
         await fence?.assert();
@@ -769,7 +780,7 @@ export class DatabaseBackupService {
           progressCb?.('rollback', 0);
           const rollbackDump = this.openDumpStream(restorePointPath);
           const rollbackSql = Readable.from(prependRestorePrelude(rollbackDump, databaseUsername, fence));
-          const rollbackPsql = this.processRepository.spawnDuplexStream(bin, args, {
+          const rollbackPsql = this.processRepository.spawnDuplexStream(bin, psqlArgs, {
             env: {
               PATH: process.env.PATH,
               PGPASSWORD: databasePassword,
@@ -784,7 +795,7 @@ export class DatabaseBackupService {
             progressCb?.('rollback', progress);
           });
 
-          await pipeline(rollbackSql, rollbackSource, rollbackPsql, rollbackSink);
+          await pipeline(rollbackSql, createSqlCommandGuard(), rollbackSource, rollbackPsql, rollbackSink);
         } catch (rollbackError) {
           this.logger.error(
             `Rollback after a failed restore did not finish: ${rollbackError}. The database may be incomplete; restore it by hand from the restore point ${restorePointPath}.`,
@@ -1031,7 +1042,8 @@ export function createSqlCommandGuard(): PassThrough {
     return startsCopy;
   };
 
-  const inspectLine = (line: string): void => {
+  const inspectLine = (rawLine: string): void => {
+    const line = rawLine.replace(/\r$/, '');
     if (inCopyPayload) {
       if (line === String.raw`\.`) {
         inCopyPayload = false;
@@ -1075,7 +1087,7 @@ export function createSqlCommandGuard(): PassThrough {
             continue;
           }
           if (ch === '$' && !/[\w$]/.test(line[i - 1] ?? '')) {
-            const tagMatch = /^\$[A-Za-z_]*\$/.exec(line.slice(i));
+            const tagMatch = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(line.slice(i));
             if (tagMatch) {
               mode = 'dollar';
               dollarTag = tagMatch[0];
@@ -1189,7 +1201,7 @@ export function createSqlCommandGuard(): PassThrough {
 export function createSqlExtensionFilter(): PassThrough {
   const decoder = new StringDecoder('utf8');
   let carry = '';
-  const shouldKeep = (line: string): boolean => !EXTENSION_DDL_PATTERN.test(line);
+  const shouldKeep = (line: string): boolean => !EXTENSION_DDL_PATTERN.test(line.replace(/\r$/, ''));
 
   return new PassThrough({
     transform(chunk: Buffer, _encoding, callback) {

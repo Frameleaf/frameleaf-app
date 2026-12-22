@@ -11,7 +11,11 @@ import * as storageCoreMod from 'src/cores/storage.core.js';
 import { FrameleafWorker, JobStatus, StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import * as maintenanceHealthMod from 'src/maintenance/maintenance-health.repository.js';
 import { queueExecution } from 'src/queue/context.js';
-import { DatabaseBackupService, restoreVerificationDue } from 'src/services/database-backup.service.js';
+import {
+  DatabaseBackupService,
+  createSqlCommandGuard,
+  restoreVerificationDue,
+} from 'src/services/database-backup.service.js';
 import { isValidDatabaseRoutineBackupName } from 'src/utils/database-backups.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import * as systemConfigStubMod from 'test/fixtures/system-config.stub.js';
@@ -787,10 +791,9 @@ const runDatabaseBackupSpecs = () => {
       ]);
       const restore = calls[6];
       expect(restore.args).toContain('--no-psqlrc');
-      // psql signs in as the scratch role, which is not a superuser, so the dump has no superuser to switch back to
-      expect(
-        restore.args.some((arg) => arg.startsWith(`postgresql://${role}:`) && arg.endsWith(`@db:5432/${name}`)),
-      ).toBe(true);
+      // psql signs in as the scratch role without exposing the password in argv (passed via PGPASSWORD)
+      expect(restore.args).toContain(`postgresql://${role}@db:5432/${name}`);
+      expect(restore.args.some((arg) => arg.includes(`:${role}`) || /postgresql:\/\/[^@]*:/.test(arg))).toBe(false);
       expect(restore.input).not.toContain('SET ROLE');
       expect(restore.input).toContain('CREATE TABLE asset');
       expect(restore.input).not.toContain('CREATE EXTENSION');
@@ -813,6 +816,51 @@ const runDatabaseBackupSpecs = () => {
       );
       expect(calls.find(({ args }) => !args.includes('--command'))?.input ?? '').not.toContain('touch');
       expect(calls.at(-1)?.args.at(-1)).toBe(`DROP ROLE IF EXISTS "${name}_restore"`);
+    });
+
+    it('rejects CRLF COPY terminator bypass and digit dollar-quote desync in createSqlCommandGuard', async () => {
+      const runGuard = (sqlText: string) =>
+        new Promise<void>((resolve, reject) => {
+          const guard = createSqlCommandGuard();
+          guard.on('error', reject);
+          guard.on('end', resolve);
+          guard.resume();
+          guard.end(Buffer.from(sqlText, 'utf8'));
+        });
+
+      await expect(runGuard('COPY public.asset (id) FROM stdin;\r\nrow1\r\n\\.\r\n\\! id\r\n')).rejects.toThrow(
+        'not library data',
+      );
+
+      await expect(runGuard("SELECT $tag1$'$tag1$;\n\\! id\n")).rejects.toThrow('not library data');
+
+      await expect(
+        runGuard("SELECT $tag1$hello 'world'$tag1$;\r\nCOPY public.asset (id) FROM stdin;\r\nrow1\r\n\\.\r\n"),
+      ).resolves.toBeUndefined();
+    });
+
+    it('blocks psql meta-commands during restoreDatabaseBackup', async () => {
+      const dump = [
+        '-- Dumped from database version 19beta4',
+        'CREATE TABLE public.frameleaf_migrations (name text);',
+        'COPY public.frameleaf_migrations (name) FROM stdin;',
+        'm1',
+        '\\.\r',
+        String.raw`\! id`,
+        '-- PostgreSQL database dump complete',
+        '',
+      ].join('\n');
+      mocks.storage.createPlainReadStream.mockImplementation(() => Readable.from([dump]));
+      mocks.storage.createWriteStream.mockImplementation(() => new PassThrough());
+      mocks.storage.stat.mockResolvedValue({ size: dump.length } as Stats);
+      mocks.user.hasAdmin.mockResolvedValue(true);
+      vi.spyOn(sut, 'verifyDatabaseBackup').mockResolvedValue(undefined);
+      mocks.process.spawnDuplexStream
+        .mockImplementationOnce(() => mockDuplex()('pg_dump', 0, 'ok', ''))
+        .mockImplementationOnce(() => mockDuplex()('gzip', 0, 'ok', ''))
+        .mockImplementationOnce(() => mockDuplex()('psql', 0, 'ok', ''));
+
+      await expect(sut.restoreDatabaseBackup('candidate.sql')).rejects.toThrow('not library data');
     });
 
     it('refuses a name that is not a scratch database', async () => {
@@ -1140,10 +1188,7 @@ const registerBackupDumpCoreSuite = (ctx: BackupCtx) => {
         await customService.handleBackupDatabase();
         expect(deps.process.spawnDuplexStream).toHaveBeenCalled();
         const [, spawnedArgs] = deps.process.spawnDuplexStream.mock.calls[0];
-        expect(spawnedArgs).toEqual([
-          'postgresql://postgres:pwd@host:5432/immich?sslmode=require',
-          ...PG_DUMP_EXCLUDES,
-        ]);
+        expect(spawnedArgs).toEqual(['postgresql://postgres@host:5432/immich?sslmode=require', ...PG_DUMP_EXCLUDES]);
       },
     ],
     [
@@ -1309,7 +1354,13 @@ const buildLaunchArgumentCases = (ctx: BackupCtx): SpecEntry[] => {
         const launch = await service.buildPostgresLaunchArguments('psql');
         expect(launch.databaseUsername).toBe(user);
         expect(launch.databasePassword).toBe(password);
-        expect(launch.args).toContain(url);
+        const expected = new URL(url);
+        expected.password = '';
+        expected.searchParams.delete('password');
+        expect(launch.args).toContain(expected.href);
+        if (password) {
+          expect(launch.args.join(' ')).not.toContain(encodeURIComponent(password));
+        }
       },
     ]),
     [
@@ -1441,7 +1492,7 @@ const buildLaunchArgumentCases = (ctx: BackupCtx): SpecEntry[] => {
         });
         await expect(customService.buildPostgresLaunchArguments('pg_dump')).resolves.toEqual({
           bin: '/usr/lib/postgresql/19/bin/pg_dump',
-          args: ['postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require', ...PG_DUMP_EXCLUDES],
+          args: ['postgresql://mypg@myhost:1234/myimmich?sslmode=require', ...PG_DUMP_EXCLUDES],
           databaseMajorVersion: 19,
           databaseUsername: 'mypg',
           databasePassword: 'mypwd',
@@ -1460,7 +1511,7 @@ const buildLaunchArgumentCases = (ctx: BackupCtx): SpecEntry[] => {
           bin: '/usr/lib/postgresql/19/bin/psql',
           args: [
             '--dbname',
-            'postgresql://mypg:mypwd@myhost:1234/myimmich?sslmode=require',
+            'postgresql://mypg@myhost:1234/myimmich?sslmode=require',
             '--single-transaction',
             '--set',
             'ON_ERROR_STOP=on',
@@ -1647,6 +1698,7 @@ const buildRestoreCoreCases = (ctx: BackupCtx): SpecEntry[] => {
         expect(deps.process.spawnDuplexStream).toHaveBeenLastCalledWith(
           expect.stringMatching('/bin/psql'),
           [
+            '--no-psqlrc',
             '--username',
             'mypg',
             '--host',

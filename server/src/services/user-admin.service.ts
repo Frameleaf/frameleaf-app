@@ -356,7 +356,10 @@ export class UserAdminService extends BaseService {
 
     await this.applyAccountKindTransitions(id, before, after, nextAccountKind, nextGuardians);
 
-    if (fields.accessEndsAt && accessHasEnded({ accessEndsAt: fields.accessEndsAt })) {
+    if (
+      fields.password !== undefined ||
+      (fields.accessEndsAt && accessHasEnded({ accessEndsAt: fields.accessEndsAt }))
+    ) {
       await this.revokeAllUserSessions(id);
     }
 

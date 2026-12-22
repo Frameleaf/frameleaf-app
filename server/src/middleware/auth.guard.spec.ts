@@ -59,6 +59,9 @@ class FixtureController {
   @PasswordChangeExempt()
   accountMaintenance() {}
 
+  @Authenticated({ sessionOnly: true })
+  sessionOnlyEndpoint() {}
+
   @Authenticated(OPEN_PUBLIC_OPTS)
   @OriginalTransfer()
   publicOriginalDownload() {}
@@ -316,6 +319,33 @@ suite('AuthGuard', () => {
         true,
       );
       expect(authSpy).not.toHaveBeenCalled();
+    });
+
+    test('enforces @Authenticated({ sessionOnly: true }) by rejecting API keys and OAuth apps', async () => {
+      vi.spyOn(auth, 'authenticate').mockResolvedValueOnce({
+        user: { id: 'u1' },
+        session: { id: 's1', hasElevatedPermission: false },
+      } as never);
+      await expect(guard.canActivate(buildHttpContext(FixtureController.prototype.sessionOnlyEndpoint))).resolves.toBe(
+        true,
+      );
+
+      vi.spyOn(auth, 'authenticate').mockResolvedValueOnce({
+        user: { id: 'u1' },
+        apiKey: { id: 'k1', permissions: [] },
+      } as never);
+      await expect(
+        guard.canActivate(buildHttpContext(FixtureController.prototype.sessionOnlyEndpoint)),
+      ).rejects.toThrow('interactive session');
+
+      vi.spyOn(auth, 'authenticate').mockResolvedValueOnce({
+        user: { id: 'u1' },
+        session: { id: 's1', hasElevatedPermission: false },
+        oauthApp: { grantId: 'g1', clientId: 'c1', scopes: [] },
+      } as never);
+      await expect(
+        guard.canActivate(buildHttpContext(FixtureController.prototype.sessionOnlyEndpoint)),
+      ).rejects.toThrow('interactive session');
     });
   });
 });

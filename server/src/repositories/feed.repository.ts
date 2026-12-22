@@ -6,7 +6,7 @@ import { AlbumKind, SharedSpaceEventType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { FeedTables } from 'src/schema/tables/asset-reaction.table.js';
 import { linkIncludesSubAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
-import { hiddenByOwnerRules, hiddenContentOrOthersRules } from 'src/utils/database.js';
+import { hiddenByOwnerRules, hiddenContentOrOthersRules, isPrintBack } from 'src/utils/database.js';
 import { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { isDefaultVisible } from 'src/utils/locked.js';
 
@@ -164,7 +164,7 @@ export class FeedRepository {
     const { rows } = await sql<AssetReactionRow>`
       select r."userId", u.name as "userName", r.emoji, r."createdAt"
       from asset_reaction r
-      inner join "user" u on u.id = r."userId"
+      inner join "user" u on u.id = r."userId" and u."deletedAt" is null
       inner join asset on asset.id = r."assetId"
       where r."assetId" = ${assetId}::uuid
         and ${
@@ -231,6 +231,7 @@ export class FeedRepository {
         where aa."assetId" = ${assetId}::uuid
           and exists (select 1 from album_user me where me."albumId" = album.id and me."userId" = ${viewer})
           and ${this.shareable('asset')} and ${this.visible('asset', options)}
+          and (album.kind <> ${SPACE} or asset.is_nsfw is not true)
       )
       select place.id as "albumId", place."albumName" as name, place.kind, place."memberCount",
         reactions.count as "reactionCount", comments.count as "commentCount",
@@ -239,6 +240,7 @@ export class FeedRepository {
       cross join lateral (
         select count(*)::int as count, max(${ms(sql`r."createdAt"`)}) filter (where r."userId" <> ${viewer}) as latest
         from asset_reaction r
+        inner join "user" ru on ru.id = r."userId" and ru."deletedAt" is null
         where r."albumId" = place.id and r."assetId" = ${assetId}::uuid
           and exists (select 1 from album_user au where au."albumId" = r."albumId" and au."userId" = r."userId")
       ) reactions
@@ -265,7 +267,7 @@ export class FeedRepository {
       select count(*)::int as "reactionCount",
         max(${ms(sql`r."createdAt"`)}) filter (where r."userId" <> ${viewerId}::uuid) as "latestActivityAt"
       from asset_reaction r
-      inner join "user" u on u.id = r."userId"
+      inner join "user" u on u.id = r."userId" and u."deletedAt" is null
       inner join asset on asset.id = r."assetId"
       where r."assetId" = ${assetId}::uuid and r."albumId" is null and ${this.directReactorStillHasAccess()}
     `.execute(this.db);
@@ -313,6 +315,9 @@ export class FeedRepository {
     const { rows } = await sql<{ count: number }>`
       select count(*)::int as count
       from shared_link
+      inner join "user" link_owner on link_owner.id = shared_link."userId"
+        and link_owner."deletedAt" is null
+        and (link_owner."accessEndsAt" is null or link_owner."accessEndsAt" > now())
       inner join asset on asset.id = ${assetId}::uuid
       left join album on album.id = shared_link."albumId" and album."deletedAt" is null
       where not shared_link."uploadOnly" and (shared_link."expiresAt" is null or shared_link."expiresAt" > now())
@@ -328,9 +333,9 @@ export class FeedRepository {
     return rows[0]?.count ?? 0;
   }
 
-  /** The item can reach people other than its owner's partners: not trashed, not Locked, not hidden by its owner's Locked rules. */
+  /** The item can reach people other than its owner's partners: not trashed, not Locked, not a print back, not hidden by its owner's Locked rules. */
   private shareable(alias: string) {
-    return sql<boolean>`(${sql.ref(`${alias}.deletedAt`)} is null and ${isDefaultVisible(alias)} and not ${hiddenByOwnerRules(alias)})`;
+    return sql<boolean>`(${sql.ref(`${alias}.deletedAt`)} is null and ${isDefaultVisible(alias)} and not ${isPrintBack(alias)} and not ${hiddenByOwnerRules(alias)})`;
   }
 
   /** A reaction with no album still counts while its author owns the item or it is still shared with them. */

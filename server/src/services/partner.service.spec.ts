@@ -126,6 +126,30 @@ function suiteBlock_1() {
       expect(deps.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
       expect(entry).not.toHaveProperty('receivedCount');
     });
+
+    it('never exposes sharer private albums, people, or folder paths on SharedWith search', async () => {
+      const { owner, inbound } = buildUserPair();
+      deps.partner.getAll.mockResolvedValue([getForPartner(inbound)]);
+      deps.partner.getScope.mockResolvedValue({
+        sinceDate: '2025-01-01',
+        albumIds: ['album-secret'],
+        personIds: ['person-secret'],
+        folders: ['/mnt/private/secret'],
+      });
+
+      const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
+        direction: PartnerDirection.SharedWith,
+      });
+
+      expect(deps.partner.getScopeLabels).not.toHaveBeenCalled();
+      expect(entry.scope).toEqual({
+        mode: 'chosen',
+        sinceDate: '2025-01-01',
+        albums: [],
+        people: [],
+        folders: [],
+      });
+    });
   }
 
   describe('scope estimation and retrieval (FL-784)', () => {
