@@ -520,7 +520,9 @@ describe('Library care landing (FL-366)', () => {
     render(LibraryCareLanding);
 
     expect(await screen.findByText(en.frameleaf_dupes_not_checked)).toBeInTheDocument();
-    expect(await screen.findByText('2 look-alike groups to review')).toBeInTheDocument();
+    // FL-2321: one copy of the same photo and one look-alike group, as Duplicate review's tabs show them
+    expect(await screen.findByText('1 same-photo group and 1 look-alike group to review')).toBeInTheDocument();
+    expect(screen.queryByText('2 look-alike groups to review')).not.toBeInTheDocument();
     expect(screen.queryByText(/Identical files stored once/)).not.toBeInTheDocument();
   });
 

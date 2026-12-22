@@ -163,7 +163,10 @@ describe('Things to fix (FL-366)', () => {
 
     expect(await hero().findByRole('heading', { name: '41 suggestions are waiting for you' })).toBeInTheDocument();
     expect(row('Live Photos to reconnect').getByText('3 waiting')).toBeInTheDocument();
-    expect(row('Look-alike photos').getByText('38 groups')).toBeInTheDocument();
+    // FL-2321: split as Duplicate review's tabs split them, so a copy of one photo is not called a look-alike
+    expect(
+      row('Look-alike photos').getByText('8 same-photo groups and 30 look-alike groups to review'),
+    ).toBeInTheDocument();
     expect(row('Look-alike photos').getByText('Turned on and off in Duplicates')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review Live Photos to reconnect' })).toBeInTheDocument();
     expect(screen.queryByText('Just you')).not.toBeInTheDocument();

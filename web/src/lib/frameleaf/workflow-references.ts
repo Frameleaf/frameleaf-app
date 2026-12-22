@@ -6,6 +6,7 @@ import {
   LibraryViewScope,
   searchTags,
   searchUsers,
+  upsertTags,
 } from '@frameleaf/sdk';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -13,6 +14,8 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 /** The kinds of identifiers a workflow parameter can pick from (its schema's `uiHint.type`). */
 export type WorkflowReferenceKind = 'TagId' | 'AlbumId' | 'UserId' | 'SpaceId' | 'PlaceId' | 'PresetId' | 'BoardId';
 export type WorkflowReference = { id: string; label: string };
+/** A picker option, as the shared Combobox takes it. */
+type ReferenceOption = { id?: string; label: string; value: string };
 
 /** How many matches a picker shows for what was typed. */
 export const WORKFLOW_REFERENCE_RESULTS = 20;
@@ -182,6 +185,51 @@ export const resolveWorkflowReferences = async (
     const label = names.get(key(from.owner, kind, id));
     return label === undefined ? [] : [{ id, label }];
   });
+};
+
+/** FL-2316: the kinds a picker can make a new one of from what was typed: tags, as tagging does everywhere else. */
+export const canCreateWorkflowReference = (kind: WorkflowReferenceKind | undefined): kind is 'TagId' =>
+  kind === 'TagId';
+
+// Ids are UUIDs, so an option value with this prefix is never a real choice.
+const CREATE_PREFIX = 'create:';
+
+/**
+ * FL-2316: the "Create tag" option a tag picker adds after its matches when what was typed names no tag yet, so a
+ * person with no tags can still choose one. `label` words it; nothing is offered for an empty query or another kind.
+ */
+export const createReferenceOption = (
+  kind: WorkflowReferenceKind | undefined,
+  query: string,
+  found: readonly WorkflowReference[],
+  label: (name: string) => string,
+): ReferenceOption | undefined => {
+  const name = query.trim();
+  if (!canCreateWorkflowReference(kind) || !name) {
+    return undefined;
+  }
+  const needle = name.toLocaleLowerCase();
+  if (found.some((item) => item.label.toLocaleLowerCase() === needle)) {
+    return undefined;
+  }
+  return { label: label(name), value: `${CREATE_PREFIX}${name}` };
+};
+
+/** The name a "Create tag" option makes, or undefined for an ordinary choice. */
+export const createdReferenceName = (option: ReferenceOption): string | undefined =>
+  option.value.startsWith(CREATE_PREFIX) ? option.value.slice(CREATE_PREFIX.length) : undefined;
+
+/** FL-2316: makes the tag (or finds the one already called that) and returns it as a choice. */
+export const createWorkflowReference = async (kind: 'TagId', name: string): Promise<WorkflowReference> => {
+  const from = scope();
+  const tags = await upsertTags({ tagUpsertDto: { tags: [name] } });
+  const tag = tags.find((item) => item.value.toLocaleLowerCase() === name.toLocaleLowerCase()) ?? tags.at(-1);
+  if (!tag) {
+    throw new Error('The tag was not created');
+  }
+  const created = { id: tag.id, label: tag.value };
+  remember(from, kind, [created]);
+  return created;
 };
 
 /** Tests: forget the names read so far. */

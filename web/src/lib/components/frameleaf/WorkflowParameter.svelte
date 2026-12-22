@@ -14,6 +14,9 @@
   import Picker from '$lib/components/frameleaf/Picker.svelte';
   import type { ComboBoxOption } from '$lib/components/shared-components/Combobox.svelte';
   import {
+    createdReferenceName,
+    createReferenceOption,
+    createWorkflowReference,
     isWorkflowReferenceKind,
     resolveWorkflowReferences,
     searchWorkflowReferences,
@@ -71,6 +74,8 @@
   let epoch = $state(0);
   let matches = $state<ComboBoxOption[]>([]);
   let picked = $state<ComboBoxOption | undefined>();
+  /** FL-2316: a tag made from the picker could not be created. */
+  let createFailed = $state(false);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let searchAbort: AbortController | undefined;
   const isCredential = $derived(isCredentialKey(name));
@@ -128,7 +133,14 @@
             for (const item of found) {
               referenceNames.set(item.id, item.label);
             }
-            matches = found.map((item) => ({ id: item.id, label: item.label, value: item.id }));
+            // FL-2316: a tag that does not exist yet can be made from here
+            const create = createReferenceOption(kind, query, found, (tagName) =>
+              $t('frameleaf_workflows.create_tag', { values: { name: tagName } }),
+            );
+            matches = [
+              ...found.map((item) => ({ id: item.id, label: item.label, value: item.id })),
+              ...(create ? [create] : []),
+            ];
           })
           .catch(() => {
             // identifiers can still be entered directly
@@ -139,10 +151,36 @@
   };
 
   const addReference = (option: ComboBoxOption | undefined) => {
+    picked = undefined;
+    const newName = option && createdReferenceName(option);
+    if (newName !== undefined) {
+      void createReference(newName);
+      return;
+    }
     if (option && !entries.includes(option.value)) {
       onChange([...entries, option.value]);
     }
-    picked = undefined;
+  };
+
+  /** FL-2316: makes the tag that was typed and adds it, as choosing an existing one does. */
+  const createReference = async (tagName: string) => {
+    const started = epoch;
+    createFailed = false;
+    try {
+      const created = await createWorkflowReference('TagId', tagName);
+      if (destroyed || started !== epoch) {
+        return;
+      }
+      referenceNames.set(created.id, created.label);
+      matches = [];
+      if (!entries.includes(created.id)) {
+        onChange([...entries, created.id]);
+      }
+    } catch {
+      if (!destroyed && started === epoch) {
+        createFailed = true;
+      }
+    }
   };
 
   // A session lock forgets every tag and album name this picker read while unlocked, and an account
@@ -240,6 +278,7 @@
           onSearch={searchReferences}
           onSelect={addReference}
         />
+        {#if createFailed}<small role="alert">{$t('frameleaf_workflows.create_tag_failed')}</small>{/if}
       </div>
     {/if}
     <details>

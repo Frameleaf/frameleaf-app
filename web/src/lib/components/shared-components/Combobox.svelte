@@ -246,6 +246,20 @@
     closeList();
   };
 
+  /**
+   * FL-2327: Escape with the list open closes the list and nothing else. With the list closed it is left alone, neither
+   * stopped nor marked handled, so the dialog around the field closes: a native `<dialog>` skips its cancel for an
+   * Escape whose default was prevented, which the shortcut action does unless told not to.
+   */
+  const closeListOnEscape = (event: KeyboardEvent) => {
+    if (!open) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    cancelSearch();
+  };
+
   const leaveEditMode = () => {
     queryText = selectedOption?.label ?? '';
     editing = false;
@@ -304,10 +318,9 @@
   use:shortcuts={[
     {
       shortcut: { key: 'Escape' },
-      onShortcut: (event) => {
-        event.stopPropagation();
-        cancelSearch();
-      },
+      // FL-2327: only an open list keeps Escape; see `closeListOnEscape`
+      preventDefault: false,
+      onShortcut: closeListOnEscape,
     },
   ]}
 >
@@ -382,13 +395,8 @@
         },
         {
           shortcut: { key: 'Escape' },
-          onShortcut: (event) => {
-            if (!open) {
-              return;
-            }
-            event.stopPropagation();
-            cancelSearch();
-          },
+          preventDefault: false,
+          onShortcut: closeListOnEscape,
         },
       ]}
     />

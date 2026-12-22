@@ -51,7 +51,7 @@ const makeDraft = (overrides: Parameters<typeof config>[0] = {}) => {
   return store;
 };
 
-const summary = (groups: number) => ({ same: { groups }, alike: { groups: 0 } }) as never;
+const summary = (groups: number) => ({ same: { groups: 0 }, alike: { groups } }) as never;
 
 /** FL-416: where the identical-files check stands. */
 const status = (overrides: Record<string, unknown> = {}) =>
@@ -99,9 +99,9 @@ describe('Library care › Duplicates (FL-366)', () => {
     sdkMock.getDuplicateReviewSummary.mockResolvedValue(summary(38));
     render(Duplicates);
 
-    expect(await hero().findByText(/38 groups of look-alike photos are waiting/)).toBeInTheDocument();
+    expect(await hero().findByText(/38 groups of photos are waiting/)).toBeInTheDocument();
     expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_hero_once })).toBeInTheDocument();
-    expect(hero().getByText('38 groups to review')).toBeInTheDocument();
+    expect(hero().getByText('38 look-alike groups to review')).toBeInTheDocument();
     expect(hero().getByText(en.frameleaf_dupes_exact_stored_once)).toBeInTheDocument();
     await fireEvent.click(hero().getByRole('button', { name: en.frameleaf_dupes_review }));
     expect(goto).toHaveBeenCalledWith(expect.stringContaining('duplicates'));
@@ -276,7 +276,7 @@ describe('Library care › Duplicates (FL-366)', () => {
     expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_not_checked })).toBeInTheDocument();
     expect(hero().queryByText(en.frameleaf_dupes_exact_stored_once)).not.toBeInTheDocument();
     expect(hero().queryByText(/stored once/)).not.toBeInTheDocument();
-    expect(hero().getByText('2 groups to review')).toBeInTheDocument();
+    expect(hero().getByText('2 look-alike groups to review')).toBeInTheDocument();
     // nor anywhere else on the page
     expect(screen.getByRole('region', { name: en.frameleaf_dupes_exact })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /stored once/i })).not.toBeInTheDocument();
@@ -330,8 +330,9 @@ describe('Library care › Duplicates (FL-366)', () => {
     expect(await screen.findByRole('link', { name: /Duplicates/ })).toHaveTextContent('2 groups to review');
     tidy.unmount();
 
+    // FL-2321: the same two groups, split as Duplicate review's tabs split them
     render(Duplicates);
-    expect(await hero().findByText('2 groups to review')).toBeInTheDocument();
+    expect(await hero().findByText('1 same-photo group and 1 look-alike group to review')).toBeInTheDocument();
   });
 
   it('shows a number that matches no choice as Custom', () => {

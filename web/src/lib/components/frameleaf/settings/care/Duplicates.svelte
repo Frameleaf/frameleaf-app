@@ -59,7 +59,7 @@
   import KeepRules from '$lib/components/frameleaf/settings/care/KeepRules.svelte';
   import { identicalProblems, PROBLEM_COPY } from '$lib/components/frameleaf/settings/care/identical-files';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
-  import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
+  import { reviewGroupCount, reviewGroupsToReview } from '$lib/frameleaf/duplicate-group-count';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -81,6 +81,7 @@
     recompareDuplicates,
     type AnalyticsReportResponseDto,
     type DuplicateEstimateResponseDto,
+    type DuplicateReviewSummaryDto,
     type IdenticalFilesExtraCopiesDto,
     type IdenticalFilesStatusDto,
     type LibraryResponseDto,
@@ -124,8 +125,10 @@
   const alike = $derived(alikeChoiceOf(dupes.maxDistance));
   const distanceChanged = $derived(dupes.maxDistance !== saved.maxDistance);
 
-  /** Look-alike groups waiting in this account's review. */
+  /** Groups waiting in this account's review, both tabs. */
   let groups = $state<number | null>(null);
+  /** FL-2321: the same groups as the review's tabs split them. */
+  let lanes = $state<Pick<DuplicateReviewSummaryDto, 'same' | 'alike'>>();
 
   /** FL-520: groups for each choice and the time comparing again takes; extra copies on the drive. */
   let estimate = $state<DuplicateEstimateResponseDto>();
@@ -178,7 +181,8 @@
   onMount(() => {
     void (async () => {
       try {
-        groups = reviewGroupCount(await getDuplicateReviewSummary());
+        lanes = await getDuplicateReviewSummary();
+        groups = reviewGroupCount(lanes);
       } catch {
         groups = null;
       }
@@ -387,7 +391,8 @@
           tone: waiting > 0 || !looking || groups === null ? 'off' : 'good',
           value:
             waiting > 0
-              ? $t('frameleaf_dupes_alike_groups', { values: { count: waiting } })
+              ? ((lanes && reviewGroupsToReview($t, lanes)) ??
+                $t('frameleaf_dupes_alike_groups', { values: { count: waiting } }))
               : looking
                 ? $t(groups === null ? 'frameleaf_dupes_unread' : 'frameleaf_dupes_alike_none')
                 : $t('frameleaf_dupes_alike_off'),
