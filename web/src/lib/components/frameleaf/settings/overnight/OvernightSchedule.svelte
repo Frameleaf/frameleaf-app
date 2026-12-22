@@ -61,7 +61,7 @@
     runOvernight,
     stopOvernight,
     type BackupScheduleResponseDto,
-    type LibraryRedoQueue,
+    type OvernightTonightWork,
     type OvernightResponseDto,
   } from '@frameleaf/sdk';
   import {
@@ -289,14 +289,14 @@
     }
   };
 
-  // ---- FL-2290: "Save and … tonight": what the next run also starts over, with a Cancel ----
-  const redoName = (queue: LibraryRedoQueue) => $t(`frameleaf_overnight_redo_${queue}` as Translations);
-  const cancelRedo = async (queue: LibraryRedoQueue) => {
+  // ---- FL-2290, FL-2334: every "… tonight" button's work the next run also starts, with a Cancel ----
+  const redoName = (queue: OvernightTonightWork) => $t(`frameleaf_overnight_redo_${queue}` as Translations);
+  const cancelRedo = async (queue: OvernightTonightWork) => {
     busy = true;
     try {
-      const { tonight } = await cancelLibraryRedo({ libraryRedoCancelDto: { queue } });
+      await cancelLibraryRedo({ libraryRedoCancelDto: { queue } });
       if (status) {
-        status = { ...status, redo: tonight };
+        status = { ...status, tonight: status.tonight.filter((work) => work !== queue) };
       }
       said = $t('frameleaf_overnight_redo_said_cancelled');
     } catch {
@@ -643,9 +643,9 @@
     </aside>
   </div>
 
-  {#if status && status.redo.length > 0}
+  {#if status && status.tonight.length > 0}
     <Section title={$t('frameleaf_overnight_redo_title')} description={$t('frameleaf_overnight_redo_description')}>
-      {#each status.redo as queue (queue)}
+      {#each status.tonight as queue (queue)}
         <Row label={redoName(queue)}>
           <Button
             disabled={busy}

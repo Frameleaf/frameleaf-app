@@ -499,6 +499,7 @@ import type {
   OvernightStep,
   OvernightStepResult,
   OvernightStepTiming,
+  OvernightTonightWork,
   OwnerBackupDeletionDateState,
   OwnerBackupItemState,
   OwnerBackupKeptStatus,
@@ -4574,7 +4575,7 @@ export type LibraryRedoResponseDto = {
 };
 
 export type LibraryRedoCancelDto = {
-  queue: LibraryRedoQueue;
+  queue: OvernightTonightWork;
 };
 
 export type LicenseStatusResponseDto = {
@@ -4892,6 +4893,8 @@ export type OvernightResponseDto = {
   steps: OvernightStepStatusDto[];
   /** The server time zone the schedule runs in */
   timezone: string;
+  /** FL-2334: everything a "… tonight" button leaves for the next run: the redo features, Best Photos and Duplicates */
+  tonight: OvernightTonightWork[];
 };
 
 export type OvernightNightDto = {

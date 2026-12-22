@@ -11,7 +11,7 @@ import {
   REDO_QUEUES,
   VideoCardDto,
 } from 'src/dtos/library-progress.dto.js';
-import { AnalyticsSeriesId, JobName, QueueCommand, SystemMetadataKey } from 'src/enum.js';
+import { AnalyticsSeriesId, JobName, QueueCommand, QueueName, SystemMetadataKey } from 'src/enum.js';
 import { AnalyticsRepository } from 'src/repositories/analytics.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -171,11 +171,23 @@ export class LibraryProgressService {
     return { tonight: waiting };
   }
 
-  /** FL-2290: Cancel on Overnight schedule: the work no longer starts over tonight. */
+  /**
+   * FL-2290: Cancel on Overnight schedule: the work no longer starts over tonight. FL-2334: also takes
+   * back Best Photos' "Recalculate tonight" and Duplicates' "Save and start tonight".
+   */
   async cancelRedo({ queue }: LibraryRedoCancelDto): Promise<LibraryRedoResponseDto> {
+    if (queue === QueueName.DuplicateDetection) {
+      await this.systemMetadataRepository.delete(SystemMetadataKey.DuplicateRecompare);
+    }
     const stored = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightRedo);
     const waiting = this.tonight(stored?.queues).filter((name) => name !== queue);
-    await this.systemMetadataRepository.set(SystemMetadataKey.OvernightRedo, { ...stored, queues: waiting });
+    if (queue !== QueueName.DuplicateDetection) {
+      await this.systemMetadataRepository.set(SystemMetadataKey.OvernightRedo, {
+        ...stored,
+        queues: waiting,
+        bestPhotos: queue === 'bestPhotos' ? false : (stored?.bestPhotos ?? false),
+      });
+    }
     return { tonight: waiting };
   }
 

@@ -75,8 +75,22 @@ const LibraryRedoSchema = z
   .object({ queue: LibraryRedoQueueSchema, when: LibraryRedoWhenSchema })
   .meta({ id: 'LibraryRedoDto' });
 
-/** FL-2290: take back a "Save and … tonight" before the night starts it. */
-const LibraryRedoCancelSchema = z.object({ queue: LibraryRedoQueueSchema }).meta({ id: 'LibraryRedoCancelDto' });
+/**
+ * FL-2334: everything a "… tonight" button leaves for the next overnight run: the four redo queues,
+ * Best Photos' "Recalculate tonight" and Duplicates' "Save and start tonight".
+ */
+export const TONIGHT_WORK = [...REDO_QUEUES, 'bestPhotos', QueueName.DuplicateDetection] as const;
+export type TonightWork = (typeof TONIGHT_WORK)[number];
+
+export const OvernightTonightWorkSchema = z
+  .enum(TONIGHT_WORK)
+  .describe(
+    'A redo queue (see LibraryRedoQueue); bestPhotos: recalculate Best Photos; duplicateDetection: compare look-alike photos again',
+  )
+  .meta({ id: 'OvernightTonightWork' });
+
+/** FL-2290: take back a "… tonight" before the night starts it. */
+const LibraryRedoCancelSchema = z.object({ queue: OvernightTonightWorkSchema }).meta({ id: 'LibraryRedoCancelDto' });
 
 /** FL-1597: "Recalculate tonight / now" for Best Photos. */
 const LibraryBestPhotosRedoSchema = z.object({ when: LibraryRedoWhenSchema }).meta({ id: 'LibraryBestPhotosRedoDto' });

@@ -144221,7 +144221,7 @@
       "LibraryRedoCancelDto": {
         "properties": {
           "queue": {
-            "$ref": "#/components/schemas/LibraryRedoQueue"
+            "$ref": "#/components/schemas/OvernightTonightWork"
           }
         },
         "required": [
@@ -156886,6 +156886,13 @@
           "timezone": {
             "description": "The server time zone the schedule runs in",
             "type": "string"
+          },
+          "tonight": {
+            "description": "FL-2334: everything a \"… tonight\" button leaves for the next run: the redo features, Best Photos and Duplicates",
+            "items": {
+              "$ref": "#/components/schemas/OvernightTonightWork"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -156894,7 +156901,8 @@
           "redo",
           "run",
           "steps",
-          "timezone"
+          "timezone",
+          "tonight"
         ],
         "type": "object"
       },
@@ -156995,6 +157003,18 @@
           "nightly",
           "weekly",
           "manual"
+        ],
+        "type": "string"
+      },
+      "OvernightTonightWork": {
+        "description": "A redo queue (see LibraryRedoQueue); bestPhotos: recalculate Best Photos; duplicateDetection: compare look-alike photos again",
+        "enum": [
+          "smartSearch",
+          "facialRecognition",
+          "thumbnailGeneration",
+          "videoConversion",
+          "bestPhotos",
+          "duplicateDetection"
         ],
         "type": "string"
       },

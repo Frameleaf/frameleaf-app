@@ -1152,6 +1152,16 @@ export enum LibraryRedoQueue {
   VideoConversion = "videoConversion",
 }
 
+/** A redo queue (see LibraryRedoQueue); bestPhotos: recalculate Best Photos; duplicateDetection: compare look-alike photos again */
+export enum OvernightTonightWork {
+  SmartSearch = "smartSearch",
+  FacialRecognition = "facialRecognition",
+  ThumbnailGeneration = "thumbnailGeneration",
+  VideoConversion = "videoConversion",
+  BestPhotos = "bestPhotos",
+  DuplicateDetection = "duplicateDetection",
+}
+
 /** server or individual supporter key, or a Frameleaf Cloud plan */
 export enum LicenseKind {
   Server = "server",
