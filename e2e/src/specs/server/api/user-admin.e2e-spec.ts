@@ -150,10 +150,14 @@ describe('/admin/users', () => {
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ email: memberAccount.userEmail });
 
+      const revoked = await request(app).get('/users/me').set(bearer(memberAccount.accessToken));
+      expect(revoked.status).toBe(401);
+
       const freshLogin = await login({
         loginCredentialDto: { email: memberAccount.userEmail, password: 'super-secret' },
       });
       expect(freshLogin.accessToken).toBeDefined();
+      memberAccount.accessToken = freshLogin.accessToken;
 
       const profile = await getMyUser({ headers: asBearerAuth(freshLogin.accessToken) });
       expect(profile).toMatchObject({ email: memberAccount.userEmail });

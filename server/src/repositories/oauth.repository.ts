@@ -225,8 +225,31 @@ export class OAuthRepository {
   }
 
   async getProfilePicture(url: string) {
+    const maxBytes = 5 * 1024 * 1024;
+    if (url.startsWith('data:')) {
+      const comma = url.indexOf(',');
+      if (comma === -1) {
+        throw new Error('Invalid embedded profile picture');
+      }
+      const header = url.slice(5, comma);
+      const payload = url.slice(comma + 1);
+      const parts = header.split(';').map((part) => part.trim().toLowerCase());
+      const mime = parts[0] ?? '';
+      if (!mime.startsWith('image/') || !parts.includes('base64')) {
+        throw new Error(`Unexpected profile picture content type: ${mime || 'unknown'}`);
+      }
+      if (payload.length > Math.ceil((maxBytes * 4) / 3) + 64) {
+        throw new Error('Embedded profile picture exceeds size limit');
+      }
+      const body = Buffer.from(payload, 'base64');
+      if (body.byteLength === 0 || body.byteLength > maxBytes) {
+        throw new Error('Embedded profile picture exceeds size limit');
+      }
+      return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+    }
+
     const response = await fetchPublic(url, {
-      maxBytes: 5 * 1024 * 1024,
+      maxBytes,
       accept: 'image/*',
       timeoutMs: 10_000,
     });

@@ -128,6 +128,17 @@ describe(OAuthRepository.name, () => {
       await expect(sut.getProfilePicture('file:///etc/passwd')).rejects.toThrow();
     });
 
+    it('decodes bounded embedded image data URIs in getProfilePicture without network requests', async () => {
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+      const buffer = await sut.getProfilePicture(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+      expect(Buffer.from(buffer).toString('utf8')).toBe(svg);
+
+      await expect(
+        sut.getProfilePicture(`data:text/html;base64,${Buffer.from('<b>x</b>').toString('base64')}`),
+      ).rejects.toThrow(/Unexpected profile picture content type/);
+      await expect(sut.getProfilePicture('data:image/png;base64,')).rejects.toThrow(/size limit/);
+    });
+
     it('rejects cloud metadata issuerUrl and non-https endpoints when allowInsecureRequests is false without leaking raw errors', async () => {
       await expect(sut.check({ ...config, issuerUrl: 'http://169.254.169.254/latest/meta-data/' })).rejects.toThrow(
         /^Error in OAuth discovery$/,
