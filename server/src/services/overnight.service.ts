@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { CronTime } from 'cron';
 import { DateTime } from 'luxon';
 import type { SystemConfig } from 'src/config.js';
+import { REDO_QUEUES } from 'src/dtos/library-progress.dto.js';
 import type { OvernightResponseDto } from 'src/dtos/overnight.dto.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import {
@@ -745,6 +746,7 @@ export class OvernightService {
   async getStatus(): Promise<OvernightResponseDto> {
     const config = await this.readConfig();
     const state = await this.state();
+    const redo = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightRedo);
     const timezone = serverTimeZone(config.server);
     let nextRunAt: string | null = null;
     try {
@@ -773,6 +775,9 @@ export class OvernightService {
           }
         : null,
       nights: state.nights,
+      redo: (redo?.queues ?? []).filter((queue): queue is (typeof REDO_QUEUES)[number] =>
+        (REDO_QUEUES as readonly string[]).includes(queue),
+      ),
     };
   }
 }

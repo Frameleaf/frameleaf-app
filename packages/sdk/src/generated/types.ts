@@ -4573,6 +4573,10 @@ export type LibraryRedoResponseDto = {
   tonight: LibraryRedoQueue[];
 };
 
+export type LibraryRedoCancelDto = {
+  queue: LibraryRedoQueue;
+};
+
 export type LicenseStatusResponseDto = {
   /** Frameleaf Cloud is set up on this server (FRAMELEAF_CLOUD_URL) */
   configured: boolean;
@@ -4880,6 +4884,8 @@ export type OvernightResponseDto = {
   nextRunAt: string | null;
   /** The most recent runs, newest first */
   nights: OvernightNightDto[];
+  /** FL-2290: features a "Save and … tonight" starts again over every photo in the next run */
+  redo: LibraryRedoQueue[];
   /** The run in progress */
   run: OvernightRunDto | null;
   /** The steps, in the order a night runs them */

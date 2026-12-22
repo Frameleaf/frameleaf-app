@@ -210,6 +210,19 @@ describe(OvernightService.name, () => {
     });
   });
 
+  it('lists the work a "Save and … tonight" starts again in the next run (FL-2290)', async () => {
+    const { sut, mocks } = setup();
+    mocks.metadata.get.mockImplementation((key: SystemMetadataKey) =>
+      Promise.resolve(
+        key === SystemMetadataKey.OvernightRedo
+          ? ({ queues: [QueueName.VideoConversion, 'notARedo'] } as never)
+          : undefined,
+      ),
+    );
+
+    await expect(sut.getStatus()).resolves.toMatchObject({ redo: [QueueName.VideoConversion] });
+  });
+
   it('scores Best Photos again once when "Recalculate tonight" asked for it (FL-1597)', async () => {
     const { sut, mocks } = setup();
     mocks.metadata.get.mockImplementation((key: SystemMetadataKey) =>

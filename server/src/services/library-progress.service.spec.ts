@@ -253,6 +253,17 @@ describe(LibraryProgressService.name, () => {
     });
   });
 
+  it('takes back a start over tonight, and only that one (FL-2290)', async () => {
+    const { sut, stored } = setup({
+      [SystemMetadataKey.OvernightRedo]: { queues: [QueueName.VideoConversion, QueueName.SmartSearch], bestPhotos: true },
+    });
+
+    await expect(sut.cancelRedo({ queue: QueueName.VideoConversion })).resolves.toEqual({
+      tonight: [QueueName.SmartSearch],
+    });
+    expect(stored[SystemMetadataKey.OvernightRedo]).toEqual({ queues: [QueueName.SmartSearch], bestPhotos: true });
+  });
+
   it('counts the photos a learned Best Photos score would improve, only for a model that has one (FL-1597)', async () => {
     const { sut, assetJob } = setup({ [SystemMetadataKey.OvernightRedo]: { queues: [], bestPhotos: true } });
     assetJob.countFeatureProgress.mockResolvedValue(counts(400));

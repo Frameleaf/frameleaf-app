@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import { LibraryRedoQueueSchema } from 'src/dtos/library-progress.dto.js';
 import { OvernightStepTimingSchema } from 'src/enum.js';
 
 /** FL-363: the overnight schedule's steps, in the order a night runs them. */
@@ -78,6 +79,9 @@ const OvernightResponseSchema = z
           .meta({ id: 'OvernightNightDto' }),
       )
       .describe('The most recent runs, newest first'),
+    redo: z
+      .array(LibraryRedoQueueSchema)
+      .describe('FL-2290: features a "Save and … tonight" starts again over every photo in the next run'),
   })
   .meta({ id: 'OvernightResponseDto' });
 

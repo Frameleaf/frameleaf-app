@@ -1,5 +1,5 @@
-import { OvernightStepResult } from '@frameleaf/sdk';
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { LibraryRedoQueue, OvernightStepResult } from '@frameleaf/sdk';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '../../../../../../../i18n/en.json';
 import OvernightSchedule from './OvernightSchedule.svelte';
@@ -11,6 +11,7 @@ const sdk = vi.hoisted(() => ({
   getBackupSchedule: vi.fn(),
   runOvernight: vi.fn(),
   stopOvernight: vi.fn(),
+  cancelLibraryRedo: vi.fn(),
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
@@ -64,6 +65,7 @@ describe('Overnight schedule (FL-363)', () => {
           newFiles: 214,
         },
       ],
+      redo: [],
     });
     sdk.getBackupSchedule.mockReset().mockResolvedValue({
       cronExpression: '0 2 * * *',
@@ -136,6 +138,47 @@ describe('Overnight schedule (FL-363)', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Run now' }));
     expect(sdk.runOvernight).toHaveBeenCalled();
     expect(await screen.findByText(/Every step that is on runs now/)).toBeInTheDocument();
+  });
+});
+
+describe('Overnight schedule › Save and … tonight (FL-2290)', () => {
+  beforeAll(() => addMessages('dev', en));
+  beforeEach(() => {
+    draft.store = { draft: config(), baseline: config() };
+    sdk.getBackupSchedule.mockReset().mockResolvedValue(null);
+    sdk.getOvernight.mockReset().mockResolvedValue({
+      timezone: 'UTC',
+      nextRunAt: '2026-10-21T00:00:00.000Z',
+      steps: [{ id: 'cleanup', on: true, timing: 'nightly' }],
+      run: null,
+      nights: [],
+      redo: [LibraryRedoQueue.VideoConversion, LibraryRedoQueue.SmartSearch],
+    });
+  });
+
+  it('lists what the next run also starts over, and cancels one of them', async () => {
+    sdk.cancelLibraryRedo.mockReset().mockResolvedValue({ tonight: [LibraryRedoQueue.SmartSearch] });
+    render(OvernightSchedule);
+
+    expect(await screen.findByRole('heading', { name: 'Also tonight' })).toBeInTheDocument();
+    expect(screen.getByText('Playback copies are remade')).toBeInTheDocument();
+    expect(screen.getByText('Visual search reads every photo again')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel: Playback copies are remade' }));
+    expect(sdk.cancelLibraryRedo).toHaveBeenCalledWith({
+      libraryRedoCancelDto: { queue: LibraryRedoQueue.VideoConversion },
+    });
+    await waitFor(() => expect(screen.queryByText('Playback copies are remade')).not.toBeInTheDocument());
+    expect(screen.getByText('Visual search reads every photo again')).toBeInTheDocument();
+    expect(screen.getByText('Cancelled. It no longer runs tonight.')).toBeInTheDocument();
+  });
+
+  it('shows nothing extra when nothing waits for tonight', async () => {
+    sdk.getOvernight.mockResolvedValue({ ...(await sdk.getOvernight()), redo: [] });
+    render(OvernightSchedule);
+    await waitFor(() => expect(sdk.getOvernight).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole('heading', { name: 'Also tonight' })).not.toBeInTheDocument();
   });
 });
 
