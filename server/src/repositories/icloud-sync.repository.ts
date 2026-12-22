@@ -1696,7 +1696,10 @@ export class ICloudSyncRepository {
       if (!connection) {
         return 'not-found';
       }
-      if (connection.state !== 'disconnected') {
+      // FL-2305: a connection that holds no Apple session has nothing to disconnect, so one that never signed
+      // in (a mistaken Add connection) can be removed as it is. One mid sign-in is left until that settles.
+      const holdsSession = !!connection.encryptedSession || connection.state === 'authenticating';
+      if (connection.state !== 'disconnected' && holdsSession) {
         return 'still-connected';
       }
       if (await this.latestOperation(id, ownerId, { activeOnly: true, includeAudits: true }, db)) {

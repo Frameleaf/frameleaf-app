@@ -37,3 +37,29 @@ export function appCallback(overrideEnabled: boolean, mobileRedirectUri: string)
   url.hash = '';
   return url.href;
 }
+
+/** FL-2298: an address a person is sent to. Only http(s) is kept by the server and offered to people. */
+export const isWebAddress = (value: string): boolean => {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch {
+    return false;
+  }
+};
+
+export type OAuthAddressField = 'issuerUrl' | 'endSessionEndpoint' | 'accountManagementUrl';
+
+/**
+ * FL-2298: the sign-in addresses typed in a form the server would refuse, so the page marks them before
+ * Review changes. An empty one is left to the page (the provider address is needed, the others are optional).
+ */
+export const oauthAddressProblems = (oauth: {
+  issuerUrl: string;
+  endSessionEndpoint: string;
+  accountManagementUrl?: string | null;
+}): OAuthAddressField[] =>
+  (['issuerUrl', 'endSessionEndpoint', 'accountManagementUrl'] as const).filter((field) => {
+    const value = oauth[field] ?? '';
+    return value !== '' && !isWebAddress(value);
+  });

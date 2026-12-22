@@ -106,6 +106,7 @@
     getImageDescriptionRequeueEstimate,
     getAnalyticsScopes,
     getQueueJobs,
+    getQueueOverview,
     retryQueueJob,
     runQueueOnOne,
     startQueueJob,
@@ -391,6 +392,33 @@
       return `${failed}${queue.isPaused ? 'p' : ''}${waiting + paused + delayed > 0 ? 'w' : ''}${active > 0 ? 'a' : ''}`;
     });
     return `${jobsReload}|${states.join(',')}`;
+  });
+
+  /**
+   * FL-2325: Everyday says how many items need a look as Advanced does (the overview's problems), not one per failed
+   * job. Read again whenever Advanced would read it; unknown (not read yet, or it failed) falls back to the jobs.
+   */
+  let failedItems = $state<number>();
+  let failedItemsGeneration = 0;
+  $effect(() => {
+    void overviewToken;
+    if (view !== 'everyday') {
+      return;
+    }
+    const mine = ++failedItemsGeneration;
+    untrack(() => {
+      getQueueOverview()
+        .then(({ problems }) => {
+          if (mine === failedItemsGeneration) {
+            failedItems = problems.reduce((sum, { count }) => sum + count, 0);
+          }
+        })
+        .catch(() => {
+          if (mine === failedItemsGeneration) {
+            failedItems = undefined;
+          }
+        });
+    });
   });
 
   let createOpen = $state(false);
@@ -1281,6 +1309,7 @@
     <BackgroundWorkEveryday
       rows={overviewRows}
       unknown={owner === 'all' ? undefined : failedStats}
+      failedItems={owner === 'all' ? failedItems : undefined}
       pending={queuesPending || countsLoading}
       unavailable={queuesUnavailable}
       store={draft}

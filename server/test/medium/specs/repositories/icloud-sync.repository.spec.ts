@@ -92,6 +92,23 @@ describe(ICloudSyncRepository.name, () => {
     },
   );
 
+  describe('removing a connection (FL-2305)', () => {
+    it('removes a connection that never signed in, as Add connection left it', async () => {
+      const fresh = (await repository.create(connection.ownerId, 'Mistake', ICloudConfigSchema.parse({})))!;
+      expect(fresh.encryptedSession).toBeNull();
+      expect(fresh.state).not.toBe('disconnected');
+      expect(await repository.remove(fresh.id, fresh.ownerId, async () => {})).toBe('removed');
+      expect(await repository.get(fresh.id)).toBeUndefined();
+    });
+
+    it('still asks to disconnect a connection that holds an Apple session first', async () => {
+      await repository.update(connection.id, connection.ownerId, { encryptedSession: 'signed-in' });
+      expect(await repository.remove(connection.id, connection.ownerId, async () => {})).toBe('still-connected');
+      await repository.update(connection.id, connection.ownerId, { encryptedSession: null, state: 'authenticating' });
+      expect(await repository.remove(connection.id, connection.ownerId, async () => {})).toBe('still-connected');
+    });
+  });
+
   it('saves a record listed and then deleted on one page as deleted, under its own type', async () => {
     const tombstone = { recordName: master.recordName, deleted: true };
     await repository.savePage(connection.id, 'changes:library', 'library', [master, tombstone], null, false);

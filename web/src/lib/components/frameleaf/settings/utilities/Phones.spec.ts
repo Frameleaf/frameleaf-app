@@ -58,10 +58,13 @@ const check = (overrides: Partial<NonNullable<BackupDeviceDto['lastCheck']>>) =>
   ...overrides,
 });
 
-const show = (devices: BackupDeviceDto[], { elevated = true, open }: { elevated?: boolean; open?: string } = {}) => {
+const show = (
+  devices: BackupDeviceDto[],
+  { elevated = true, pin = true, open }: { elevated?: boolean; pin?: boolean; open?: string } = {},
+) => {
   state.url = new URL(`http://localhost/user-settings?area=utilities&section=phones${open ? `&phone=${open}` : ''}`);
   sdkMock.listBackupDevices.mockResolvedValue({ devices, nextOffset: null });
-  sdkMock.getAuthStatus.mockResolvedValue({ isElevated: elevated } as never);
+  sdkMock.getAuthStatus.mockResolvedValue({ isElevated: elevated, pinCode: pin } as never);
   sdkMock.getBackupDeviceReceipt.mockResolvedValue({} as never);
   render(Phones);
 };
@@ -184,6 +187,16 @@ describe('Tools › Phones (FL-792)', () => {
     expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
     expect(screen.queryByText('Not checked yet')).toBeNull();
     expect(sdkMock.getBackupDeviceReceipt).not.toHaveBeenCalled();
+  });
+
+  it('asks an account with no PIN to set one up, never to unlock with a PIN it does not have (FL-2299)', async () => {
+    show([phone()], { elevated: false, pin: false });
+    expect(await screen.findByRole('heading', { name: en.frameleaf_phones_receipt_pin_needed })).toBeInTheDocument();
+    expect(screen.getByText(en.frameleaf_phones_receipt_pin_needed_body)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.frameleaf_locked_dialog_set_up_pin })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.frameleaf_phones_unlock })).toBeNull();
+    expect(screen.queryByText(en.frameleaf_phones_receipt_locked_body)).toBeNull();
+    expect(screen.queryByText(new RegExp(en.frameleaf_phones_receipt_server_locked))).toBeNull();
   });
 
   it('shows administrators everyone’s phones as counts only', async () => {

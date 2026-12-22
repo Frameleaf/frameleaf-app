@@ -44,6 +44,7 @@
     icloudErrorKey,
     icloudLibraryTotals,
     icloudOutcomeKey,
+    icloudRemovable,
     icloudReviewReasonKey,
     icloudRunControls,
     icloudRunProgress,
@@ -871,7 +872,7 @@
         {:else}
           <p class="ic-hint">{$t('frameleaf_icloud_libraries_pending')}</p>
         {/if}
-        {#if inventory && !inventory.complete}
+        {#if signedIn && inventory && !inventory.complete && inventory.libraries.length > 0}
           <p class="ic-hint">{$t('frameleaf_icloud_inventory_partial')}</p>
         {/if}
 
@@ -1520,7 +1521,7 @@
             <input type="password" bind:value={password} autocomplete="off" required disabled={busy} />
           </label>
           <div class="ic-dialog-actions">
-            {#if selected.state === 'disconnected'}
+            {#if icloudRemovable(selected)}
               <Button disabled={busy} onclick={() => void remove()}>{$t('frameleaf_icloud_remove')}</Button>
             {:else if selected.authenticated}
               {#if selected.state === 'error'}

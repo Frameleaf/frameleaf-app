@@ -9,6 +9,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { settingLabel, settingValue } from '$lib/frameleaf/setting-words';
   import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
+  import { locale } from '$lib/stores/preferences.store';
   import { Icon } from '@frameleaf/ui';
   import { mdiClose } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -26,7 +27,17 @@
       load_failed: $t('frameleaf_settings_draft_error_load'),
       invalid_file: $t('frameleaf_settings_draft_error_file'),
     }[error.code];
-    return [message, error.detail].filter(Boolean).join(' ');
+    // FL-2298: refused settings are named as their pages name them, never by the server's field keys.
+    const fields = error.invalidPaths?.length
+      ? $t('frameleaf_settings_draft_error_fields', {
+          values: {
+            fields: new Intl.ListFormat($locale, { type: 'conjunction' }).format(
+              error.invalidPaths.map((path) => settingLabel($t, 'server', path)),
+            ),
+          },
+        })
+      : error.detail;
+    return [message, fields].filter(Boolean).join(' ');
   });
 
   const noticeLines = $derived.by((): string[] => {

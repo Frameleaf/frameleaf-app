@@ -74,6 +74,26 @@ const collectValidationDetails = (issues: unknown): string[] => {
   return summaries;
 };
 
+/** The dotted paths of the fields a validation error (400) names, for example `config.oauth.issuerUrl`. */
+export function getValidationIssuePaths(error: unknown): string[] {
+  if (!isHttpError(error)) {
+    return [];
+  }
+  const issues = parseHttpPayload(error.data)?.errors;
+  if (!Array.isArray(issues)) {
+    return [];
+  }
+  const paths: string[] = [];
+  for (const item of issues) {
+    const path = item && typeof item === 'object' ? (item as { path?: unknown }).path : undefined;
+    const formatted = Array.isArray(path) ? formatIssuePath(path) : null;
+    if (formatted && !paths.includes(formatted)) {
+      paths.push(formatted);
+    }
+  }
+  return paths;
+}
+
 export function getServerErrorMessage(error: unknown): string | undefined {
   if (!isHttpError(error)) {
     return undefined;

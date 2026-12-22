@@ -16,7 +16,8 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import SaveBarFrame from '$lib/components/frameleaf/settings/SaveBarFrame.svelte';
   import { presentedAreaForSection, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
-  import { describeChange } from '$lib/frameleaf/setting-words';
+  import { describeChange, settingLabel } from '$lib/frameleaf/setting-words';
+  import { locale } from '$lib/stores/preferences.store';
   import { sectionForConfigPath, type ConfigChange } from '$lib/frameleaf/system-config-draft';
   import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
   import { Icon } from '@frameleaf/ui';
@@ -72,7 +73,13 @@
       return $t('frameleaf_settings_draft_stale_help');
     }
     if (store.error?.code === 'save_failed') {
-      return $t('frameleaf_settings_draft_error_save');
+      // FL-2298: the bar stays on screen, so it keeps naming the settings to fix.
+      const fields = store.error.invalidPaths?.map((path) => settingLabel($t, 'server', path)) ?? [];
+      return fields.length > 0
+        ? `${$t('frameleaf_settings_draft_error_save')} ${$t('frameleaf_settings_draft_error_fields', {
+            values: { fields: new Intl.ListFormat($locale, { type: 'conjunction' }).format(fields) },
+          })}`
+        : $t('frameleaf_settings_draft_error_save');
     }
     if (!store.journalAvailable) {
       return $t('frameleaf_settings_draft_journal_unavailable');

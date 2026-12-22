@@ -350,7 +350,10 @@ export class AttentionService {
     const quiet = quietHoursHolds(overnight, config.nightlyTasks, serverTimeZone(config.server));
     const names = Object.values(QueueName);
     const pausedUnheld = names.filter((name) => pausedQueues.has(name) && !held.has(name) && !quiet.has(name));
-    const byQueue = await this.jobRepository.getAttentionCounts(pausedUnheld);
+    const [byQueue, failedItems] = await Promise.all([
+      this.jobRepository.getAttentionCounts(pausedUnheld),
+      this.jobRepository.countQueueProblemItems(),
+    ]);
     const queues: QueueFacts[] = names.map((name) => {
       const counts = byQueue.get(name);
       return {
@@ -368,7 +371,7 @@ export class AttentionService {
         heldByQuietHours: quiet.has(name),
       };
     });
-    return workSignal(queues);
+    return workSignal(queues, failedItems);
   }
 
   private async version(config: SystemConfig): Promise<SignalResult> {

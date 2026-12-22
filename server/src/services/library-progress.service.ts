@@ -4,6 +4,7 @@ import {
   LIBRARY_PROGRESS_FEATURES,
   LibraryBestPhotosRedoDto,
   LibraryProgressResponseDto,
+  LibraryRedoCancelDto,
   LibraryRedoDto,
   LibraryRedoResponseDto,
   MediaCopiesResponseDto,
@@ -166,6 +167,14 @@ export class LibraryProgressService {
     } else {
       waiting.push(queue);
     }
+    await this.systemMetadataRepository.set(SystemMetadataKey.OvernightRedo, { ...stored, queues: waiting });
+    return { tonight: waiting };
+  }
+
+  /** FL-2290: Cancel on Overnight schedule: the work no longer starts over tonight. */
+  async cancelRedo({ queue }: LibraryRedoCancelDto): Promise<LibraryRedoResponseDto> {
+    const stored = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightRedo);
+    const waiting = this.tonight(stored?.queues).filter((name) => name !== queue);
     await this.systemMetadataRepository.set(SystemMetadataKey.OvernightRedo, { ...stored, queues: waiting });
     return { tonight: waiting };
   }

@@ -15,8 +15,14 @@ import {
 
 type T = (key: Translations, options?: { values?: Record<string, string | number> }) => string;
 
+/**
+ * FL-2299: a withheld check is shown only after an unlock with the Locked PIN. An account with no PIN
+ * (`pinless`) has none to unlock with, so its words ask for one to be set up instead.
+ */
+export type ReceiptLock = { pinless?: boolean };
+
 /** "12,348 on this phone · 12,340 safely on the server · 8 waiting", without guessing. */
-export const receiptLine = (t: T, phone: BackupDeviceDto, state: ReceiptState) => {
+export const receiptLine = (t: T, phone: BackupDeviceDto, state: ReceiptState, { pinless }: ReceiptLock = {}) => {
   const verified = serverVerified(phone);
   const waiting = waitingTotal(phone, state !== 'locked');
   const parts = [
@@ -24,7 +30,7 @@ export const receiptLine = (t: T, phone: BackupDeviceDto, state: ReceiptState) =
       ? t('frameleaf_phones_receipt_phone_unknown')
       : t('frameleaf_phones_receipt_on_phone', { values: { count: phone.phoneItemCount } }),
     state === 'locked'
-      ? t('frameleaf_phones_receipt_server_locked')
+      ? t(pinless ? 'frameleaf_phones_receipt_pin_needed' : 'frameleaf_phones_receipt_server_locked')
       : verified === null
         ? t('frameleaf_phones_receipt_server_unknown')
         : t('frameleaf_phones_receipt_on_server', { values: { count: verified } }),
@@ -35,11 +41,13 @@ export const receiptLine = (t: T, phone: BackupDeviceDto, state: ReceiptState) =
   return parts.join(' · ');
 };
 
-export const receiptHeadline = (t: T, phone: BackupDeviceDto, state: ReceiptState) => {
+export const receiptHeadline = (t: T, phone: BackupDeviceDto, state: ReceiptState, { pinless }: ReceiptLock = {}) => {
   const values = { phone: phone.displayName, count: 0 };
   switch (state) {
     case 'locked': {
-      return { title: t('frameleaf_phones_receipt_locked'), body: t('frameleaf_phones_receipt_locked_body') };
+      return pinless
+        ? { title: t('frameleaf_phones_receipt_pin_needed'), body: t('frameleaf_phones_receipt_pin_needed_body') }
+        : { title: t('frameleaf_phones_receipt_locked'), body: t('frameleaf_phones_receipt_locked_body') };
     }
     case 'never': {
       return { title: t('frameleaf_phones_receipt_never'), body: t('frameleaf_phones_receipt_never_body', { values }) };
@@ -72,10 +80,10 @@ export const receiptHeadline = (t: T, phone: BackupDeviceDto, state: ReceiptStat
 };
 
 /** The short status beside a phone in a list. */
-export const receiptStatus = (t: T, phone: BackupDeviceDto, state: ReceiptState) => {
+export const receiptStatus = (t: T, phone: BackupDeviceDto, state: ReceiptState, { pinless }: ReceiptLock = {}) => {
   switch (state) {
     case 'locked': {
-      return t('frameleaf_phones_status_locked');
+      return t(pinless ? 'frameleaf_phones_status_pin_needed' : 'frameleaf_phones_status_locked');
     }
     case 'never': {
       return t('frameleaf_phones_receipt_never');

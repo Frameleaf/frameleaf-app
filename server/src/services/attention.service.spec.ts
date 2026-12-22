@@ -59,6 +59,7 @@ const setup = () => {
     job: {
       getPausedQueues: vi.fn().mockResolvedValue(new Set<string>()),
       getAttentionCounts: vi.fn().mockResolvedValue(new Map<QueueName, { failed: number; paused: number }>()),
+      countQueueProblemItems: vi.fn().mockResolvedValue(undefined as number | undefined),
     },
     buddy: {
       state: vi.fn().mockResolvedValue({ settings: null, pairing: null, lastCompleteAt: null, run: null }),
@@ -537,6 +538,26 @@ describe(AttentionService.name, () => {
         work: { count: 10, queues: [{ name: QueueName.FaceDetection, count: 10 }], allPaused: false },
       }),
     ]);
+  });
+
+  it('counts the items that need a look, not one per failed job, as Background work does (FL-2325)', async () => {
+    const { sut, mocks } = setup();
+    mocks.job.getAttentionCounts.mockResolvedValue(
+      new Map([
+        [QueueName.Ocr, { failed: 211, paused: 0 }],
+        [QueueName.DuplicateDetection, { failed: 95, paused: 0 }],
+      ]),
+    );
+    mocks.job.countQueueProblemItems.mockResolvedValue(260);
+
+    const { items } = await sut.getAttention(admin);
+    expect(items).toEqual([
+      expect.objectContaining({ id: 'work:failed', work: expect.objectContaining({ count: 260 }) }),
+    ]);
+
+    // failures all stopped: nothing is left to look at
+    mocks.job.countQueueProblemItems.mockResolvedValue(0);
+    expect((await sut.getAttention(admin)).items).toEqual([]);
   });
 
   it('leaves out the heavy work quiet hours save for tonight on a new server (FL-711)', async () => {

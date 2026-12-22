@@ -492,7 +492,8 @@
             {/if}
           {/if}
           {#if failed > 0 || anyUnknown}
-            <span class:ja-bad={failed > 0}>{$t('frameleaf_jobs_adv_sum_look', { values: { count: failed } })}</span>
+            <!-- FL-2325: the same words and count as Everyday and the Overview -->
+            <span class:ja-bad={failed > 0}>{$t('frameleaf_bgwork_failed', { values: { count: failed } })}</span>
           {/if}
         </p>
       </div>

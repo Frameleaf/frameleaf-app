@@ -340,6 +340,18 @@ describe('ICloudSyncPanel', () => {
     expect(mocks.disconnectICloudConnection).not.toHaveBeenCalled();
   });
 
+  it('offers Remove for a connection that never signed in and says nothing is being read (FL-2305)', async () => {
+    mocks.getICloudInventory.mockResolvedValue({ ...inventory, complete: false, libraries: [], albums: [] });
+    render(ICloudSyncPanel, {
+      initial: { enabled: true, connections: [connection({ state: 'paused', authenticated: false, counts: {} })] },
+    });
+    await waitFor(() => expect(mocks.getICloudInventory).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(en.frameleaf_icloud_inventory_partial)).toBeNull();
+    await openConnectionDialog(en.frameleaf_icloud_connect_account);
+    expect(screen.getByRole('button', { name: en.frameleaf_icloud_remove })).toBeInTheDocument();
+  });
+
   it('discards stale background poll responses that resolve after a newer mutation', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {

@@ -127,7 +127,7 @@ describe('Needs a look (FL-1486)', () => {
       problemRow('The face and search helper').getByText(/In Recognising people, Finding faces/),
     ).toBeInTheDocument();
     // the summary counts everything that needs a look, folded or not
-    expect(screen.getByText('118,032 need a look')).toBeInTheDocument();
+    expect(screen.getByText('118,032 things failed')).toBeInTheDocument();
 
     const fold = screen.getByRole('button', { name: '3 more reasons, 1,019 items' });
     expect(fold).toHaveAttribute('aria-expanded', 'false');
@@ -214,7 +214,7 @@ describe('Needs a look (FL-1486)', () => {
     expect(settled.getByText('Queued again. They run when Recognising people is resumed.')).toBeInTheDocument();
     expect(settled.queryByRole('button')).toBeNull();
     // what is settled no longer needs a look, and the next reason takes the primary action
-    expect(screen.getByText('7,348 need a look')).toBeInTheDocument();
+    expect(screen.getByText('7,348 things failed')).toBeInTheDocument();
     expect(problemRow('It took too long').getByRole('button', { name: 'Try again' })).toHaveClass('primary');
   });
 
@@ -258,7 +258,7 @@ describe('Needs a look (FL-1486)', () => {
     show([row(QueueName.Library)]);
     expect(await screen.findByText('Nothing has failed.')).toBeInTheDocument();
     expect(screen.getByText('All caught up.')).toBeInTheDocument();
-    expect(screen.queryByText(/need a look/)).toBeNull();
+    expect(screen.queryByText(/things failed/)).toBeNull();
     expect(screen.queryByRole('heading', { level: 4 })).toBeNull();
   });
 

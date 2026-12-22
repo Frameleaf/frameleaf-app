@@ -9,7 +9,8 @@ vi.mock('@frameleaf/sdk', async (originalImport) => ({
   isHttpError: (error: unknown) => typeof error === 'object' && error !== null && 'status' in error,
 }));
 
-vi.mock('$lib/utils/handle-error', () => ({
+vi.mock('$lib/utils/handle-error', async (originalImport) => ({
+  ...(await originalImport<typeof import('$lib/utils/handle-error')>()),
   getServerErrorMessage: (error: { data?: { message?: string } }) => error?.data?.message,
 }));
 
@@ -121,6 +122,27 @@ describe('SystemConfigDraftStore (FL-66)', () => {
 
     expect(store.revision).toBe('r2');
     expect(store.baseline.trash.days).toBe(10);
+  });
+
+  it('names the settings a refused save points at, never the server text (FL-2298)', async () => {
+    const store = createStore();
+    store.draft.oauth.issuerUrl = 'not a url';
+    store.draft.oauth.endSessionEndpoint = 'javascript:alert(1)';
+    save.mockRejectedValue({
+      status: 400,
+      data: {
+        message: 'Validation failed',
+        errors: [
+          { path: ['config', 'oauth', 'issuerUrl'], message: 'Issuer URL must be an empty string or a valid URL' },
+          { path: ['config', 'oauth', 'endSessionEndpoint'], message: 'endSessionEndpoint must be …' },
+        ],
+      },
+    });
+
+    await expect(store.save()).resolves.toBe(false);
+
+    expect(store.error).toEqual({ code: 'save_failed', invalidPaths: ['oauth.issuerUrl', 'oauth.endSessionEndpoint'] });
+    expect(store.draft.oauth.issuerUrl).toBe('not a url');
   });
 
   it('keeps the draft when a save fails for another reason', async () => {

@@ -20,6 +20,7 @@ import {
   icloudDraftUpdate,
   icloudErrorKey,
   icloudLibraryTotals,
+  icloudRemovable,
   icloudReviewReasonKey,
   icloudRunControls,
   icloudRunProgress,
@@ -227,6 +228,15 @@ describe('icloudLibraryTotals (FL-1955)', () => {
   });
 });
 
+describe('icloudRemovable (FL-2305)', () => {
+  it('lets a connection that never signed in be removed, but not one with a session or mid sign-in', () => {
+    expect(icloudRemovable({ state: 'paused', authenticated: false })).toBe(true);
+    expect(icloudRemovable({ state: 'disconnected', authenticated: false })).toBe(true);
+    expect(icloudRemovable({ state: 'paused', authenticated: true })).toBe(false);
+    expect(icloudRemovable({ state: 'authenticating', authenticated: false })).toBe(false);
+  });
+});
+
 describe('sync preferences', () => {
   it('validates the design’s bounds', () => {
     const draft = icloudDraft(connection());
@@ -235,6 +245,9 @@ describe('sync preferences', () => {
       icloudDraftProblems({ ...draft, label: ' ', intervalHours: '0', concurrency: '101', stagingGb: '0.0001' }),
     ).toEqual(['label', 'interval', 'concurrency', 'staging']);
     expect(icloudDraftProblems({ ...draft, intervalHours: '1.5' })).toEqual(['interval']);
+    // FL-2305: the floor is the round 0.01 GB the message names, not a raw 1 MiB (0.001049 GB).
+    expect(icloudDraftProblems({ ...draft, stagingGb: '0.01' })).toEqual([]);
+    expect(icloudDraftProblems({ ...draft, stagingGb: '0.009' })).toEqual(['staging']);
     expect(icloudDraftProblems({ ...draft, librariesAll: false, libraries: [] })).toEqual(['libraries']);
     expect(icloudDraftProblems({ ...draft, startDate: '2026-05-10', endDate: '2026-05-01' })).toEqual(['dateRange']);
     expect(icloudDraftProblems({ ...draft, maxFileSizeMb: '0' })).toEqual(['maxFileSize']);

@@ -214,8 +214,19 @@ describe('setting words (FL-368)', () => {
 
   it('has a string for every label and option in the table', () => {
     const messages = en as Record<string, unknown>;
+    // A dotted key ("admin.oauth_auto_register") names a nested message, as svelte-i18n reads it.
+    const message = (key: string) => {
+      if (Object.hasOwn(messages, key)) {
+        return messages[key];
+      }
+      let at: unknown = messages;
+      for (const part of key.split('.')) {
+        at = (at as Record<string, unknown> | undefined)?.[part];
+      }
+      return at;
+    };
     for (const words of [...Object.values(SERVER_WORDS), ...Object.values(PREFERENCE_WORDS)]) {
-      expect(messages[words.label], words.label).toBeTypeOf('string');
+      expect(message(words.label), words.label).toBeTypeOf('string');
       if (words.values && typeof words.values !== 'function') {
         for (const key of Object.values(words.values)) {
           expect(messages[key], key).toBeTypeOf('string');
@@ -226,6 +237,17 @@ describe('setting words (FL-368)', () => {
 
   // The pages rebuilt in plain words so far have their own words. The numbers fall as the next
   // settings stories add their lines; a rise means a setting was added without words.
+  it('names the sign-in settings in the review as their page does, never by key (FL-2298)', () => {
+    const label = (path: string) => describeChange($t(), 'server', { path, before: '', after: 'x' }).label;
+    expect(label('oauth.issuerUrl')).toBe(en.frameleaf_signin_issuer_url);
+    expect(label('oauth.endSessionEndpoint')).toBe(en.frameleaf_signin_end_session);
+    expect(label('oauth.accountManagementUrl')).toBe(en.admin.oauth_account_management_url);
+    expect(label('oauth.clientId')).toBe(en.frameleaf_signin_client_id_label);
+    expect(describeChange($t(), 'server', { path: 'oauth.enabled', before: false, after: true }).label).toBe(
+      en.frameleaf_signin_provider,
+    );
+  });
+
   it('counts the settings still described from their name', () => {
     const without = (kind: 'server' | 'preference', rows: typeof SETTINGS_LEAF_COVERAGE) =>
       rows.filter((row) => row.kind === 'control' && !row.pattern.includes('*') && !hasWords(kind, row.pattern)).length;
@@ -235,7 +257,7 @@ describe('setting words (FL-368)', () => {
     }).toMatchInlineSnapshot(`
       {
         "preference": 6,
-        "server": 147,
+        "server": 127,
       }
     `);
   });

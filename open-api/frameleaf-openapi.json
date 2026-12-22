@@ -9303,6 +9303,63 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/admin/library-progress/redo/cancel": {
+      "post": {
+        "description": "Takes back a \"Save and … tonight\": the feature no longer starts again over every photo in the next overnight run.",
+        "operationId": "cancelLibraryRedo",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryRedoCancelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryRedoResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Cancel a start over tonight",
+        "tags": [
+          "Jobs"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "job.create",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/admin/license": {
       "delete": {
         "description": "Removes the supporter key from this server, deactivating it with Frameleaf Cloud when reachable. A Frameleaf Cloud plan is not affected.",
@@ -144059,6 +144116,17 @@
         ],
         "type": "object"
       },
+      "LibraryRedoCancelDto": {
+        "properties": {
+          "queue": {
+            "$ref": "#/components/schemas/LibraryRedoQueue"
+          }
+        },
+        "required": [
+          "queue"
+        ],
+        "type": "object"
+      },
       "LibraryRedoDto": {
         "properties": {
           "queue": {
@@ -156690,6 +156758,13 @@
             },
             "type": "array"
           },
+          "redo": {
+            "description": "FL-2290: features a \"Save and … tonight\" starts again over every photo in the next run",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRedoQueue"
+            },
+            "type": "array"
+          },
           "run": {
             "allOf": [
               {
@@ -156714,6 +156789,7 @@
         "required": [
           "nextRunAt",
           "nights",
+          "redo",
           "run",
           "steps",
           "timezone"

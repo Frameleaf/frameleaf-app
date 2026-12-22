@@ -111,6 +111,7 @@ export function newJobRepositoryMock(): Mocked<RepositoryInterface<JobRepository
     getJobCounts: vi.fn(),
     getJobCountsForDisplay: vi.fn(),
     getAttentionCounts: vi.fn().mockResolvedValue(new Map()),
+    countQueueProblemItems: vi.fn().mockResolvedValue(0),
     hasUnfinishedWork: vi.fn().mockResolvedValue(false),
     getPausedQueues: vi.fn().mockResolvedValue(new Set()),
     getQueuesWithUnfinishedWork: vi.fn().mockResolvedValue(new Set()),

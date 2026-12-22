@@ -56,6 +56,14 @@ describe('Settings search (FL-2110)', () => {
     ['licence', 'cloud-license', undefined],
     ['person', 'accounts', 'Add a person'],
     ['trash', 'trash', undefined],
+    // FL-2292: the words Immich users and the app's own copy use
+    ['mcp', 'authentication', 'AI agents'],
+    ['transcode', 'video-transcoding', undefined],
+    ['ffmpeg', 'video-transcoding', undefined],
+    ['machine learning', 'smart-search', undefined],
+    ['smart search', 'smart-search', undefined],
+    ['storage template', 'storage-template', undefined],
+    ['reverse geocoding', 'location', undefined],
   ])('finds the right page first for "%s"', (query, section, setting) => {
     const [first] = search(query);
     expect(first?.section).toBe(section);
@@ -98,6 +106,10 @@ describe('Settings search (FL-2110)', () => {
       expect(missing).toEqual([]);
     },
   );
+
+  it('finds Connected apps for a member who asks for MCP (FL-2292)', () => {
+    expect(search('mcp', false)[0]?.section).toBe('connected-apps');
+  });
 
   it('takes either apostrophe', () => {
     const [page] = searchSettings(

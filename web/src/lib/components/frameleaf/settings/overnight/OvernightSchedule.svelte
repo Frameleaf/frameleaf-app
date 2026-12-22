@@ -54,12 +54,14 @@
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    cancelLibraryRedo,
     getBackupSchedule,
     getOvernight,
     OvernightStepTiming,
     runOvernight,
     stopOvernight,
     type BackupScheduleResponseDto,
+    type LibraryRedoQueue,
     type OvernightResponseDto,
   } from '@frameleaf/sdk';
   import {
@@ -282,6 +284,23 @@
       said = $t('frameleaf_overnight_said_stopped');
     } catch {
       said = $t('frameleaf_overnight_said_not_stopped');
+    } finally {
+      busy = false;
+    }
+  };
+
+  // ---- FL-2290: "Save and … tonight": what the next run also starts over, with a Cancel ----
+  const redoName = (queue: LibraryRedoQueue) => $t(`frameleaf_overnight_redo_${queue}` as Translations);
+  const cancelRedo = async (queue: LibraryRedoQueue) => {
+    busy = true;
+    try {
+      const { tonight } = await cancelLibraryRedo({ libraryRedoCancelDto: { queue } });
+      if (status) {
+        status = { ...status, redo: tonight };
+      }
+      said = $t('frameleaf_overnight_redo_said_cancelled');
+    } catch {
+      said = $t('frameleaf_overnight_redo_said_not_cancelled');
     } finally {
       busy = false;
     }
@@ -623,6 +642,20 @@
       {/if}
     </aside>
   </div>
+
+  {#if status && status.redo.length > 0}
+    <Section title={$t('frameleaf_overnight_redo_title')} description={$t('frameleaf_overnight_redo_description')}>
+      {#each status.redo as queue (queue)}
+        <Row label={redoName(queue)}>
+          <Button
+            disabled={busy}
+            label={$t('frameleaf_overnight_redo_cancel', { values: { work: redoName(queue) } })}
+            onclick={() => void cancelRedo(queue)}>{$t('cancel')}</Button
+          >
+        </Row>
+      {/each}
+    </Section>
+  {/if}
 
   <Section title={$t('frameleaf_overnight_tidy_title')} description={$t('frameleaf_overnight_tidy_description')}>
     <Row

@@ -38,7 +38,13 @@ import {
 import { NO_FAILURE_REASON, deferJobAdoption, queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { deliverJobObservers } from 'src/queue/observers.js';
-import { listQueueProblems, queueHolds, queueProblemJobs, queueProgress } from 'src/queue/queue-problems.js';
+import {
+  countQueueProblemItems,
+  listQueueProblems,
+  queueHolds,
+  queueProblemJobs,
+  queueProgress,
+} from 'src/queue/queue-problems.js';
 import { recentFileCheck, recentWorkScope } from 'src/queue/recent-work.js';
 import { causeRank, queueProblemCause } from 'src/queue/run-failure-cause.js';
 import { type RunFailurePrivacy, reviewRunFailures } from 'src/queue/run-failures.js';
@@ -1288,6 +1294,10 @@ export class JobRepository {
 
   listQueueProblems(privacy: RunFailurePrivacy) {
     return listQueueProblems(this.store.db, privacy);
+  }
+
+  countQueueProblemItems() {
+    return countQueueProblemItems(this.store.db);
   }
 
   clearRepeatedFailures(name: JobName) {

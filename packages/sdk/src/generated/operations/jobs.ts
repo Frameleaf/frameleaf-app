@@ -21,6 +21,7 @@ import type {
   JobRunPageDto,
   LibraryBestPhotosRedoDto,
   LibraryProgressResponseDto,
+  LibraryRedoCancelDto,
   LibraryRedoDto,
   LibraryRedoResponseDto,
   MediaCopiesResponseDto,
@@ -90,6 +91,22 @@ export function redoLibraryWork({
     ...opts,
     method: "POST",
     body: libraryRedoDto,
+  })));
+}
+
+/** Cancel a start over tonight */
+export function cancelLibraryRedo({
+  libraryRedoCancelDto,
+}: {
+  libraryRedoCancelDto: LibraryRedoCancelDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: LibraryRedoResponseDto;
+  }>("/admin/library-progress/redo/cancel", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: libraryRedoCancelDto,
   })));
 }
 

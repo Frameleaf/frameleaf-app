@@ -1202,7 +1202,8 @@ const AdminConfigSchemaWithVisibility = z
           .describe('Default storage quota in GB (1 GB = 1,000,000,000 bytes) when the provider sends none'),
         enabled: configBool.describe('Enabled').meta({ visibility: Public }),
         issuerUrl: emptyOrUrl('Issuer URL must be an empty string or a valid URL').describe('Issuer URL'),
-        accountManagementUrl: emptyOrUrl('Account management URL must be an empty string or a valid URL')
+        // FL-2298: only an http(s) link is ever offered to people, so nothing else is kept.
+        accountManagementUrl: emptyOrHttpUrl('Account management URL must be an empty string or a valid http(s) URL')
           .describe('Account management URL')
           .optional()
           .default(''),

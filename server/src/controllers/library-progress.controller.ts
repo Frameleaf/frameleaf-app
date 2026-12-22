@@ -4,6 +4,7 @@ import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   LibraryBestPhotosRedoDto,
   LibraryProgressResponseDto,
+  LibraryRedoCancelDto,
   LibraryRedoDto,
   LibraryRedoResponseDto,
   MediaCopiesResponseDto,
@@ -70,6 +71,19 @@ export class LibraryProgressController {
   })
   redoLibraryWork(@Body() dto: LibraryRedoDto): Promise<LibraryRedoResponseDto> {
     return this.service.redo(dto);
+  }
+
+  @Post('redo/cancel')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.JobCreate, admin: true })
+  @Endpoint({
+    summary: 'Cancel a start over tonight',
+    description:
+      'Takes back a "Save and … tonight": the feature no longer starts again over every photo in the next overnight run.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  cancelLibraryRedo(@Body() dto: LibraryRedoCancelDto): Promise<LibraryRedoResponseDto> {
+    return this.service.cancelRedo(dto);
   }
 
   @Post('best-photos')

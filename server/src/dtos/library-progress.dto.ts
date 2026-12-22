@@ -59,7 +59,7 @@ export const REDO_QUEUES = [
   QueueName.VideoConversion,
 ] as const;
 
-const LibraryRedoQueueSchema = z
+export const LibraryRedoQueueSchema = z
   .enum(REDO_QUEUES)
   .describe(
     'smartSearch: read again for Visual search; facialRecognition: group faces again; thumbnailGeneration: rebuild previews; videoConversion: remake playback copies',
@@ -74,6 +74,9 @@ const LibraryRedoWhenSchema = z
 const LibraryRedoSchema = z
   .object({ queue: LibraryRedoQueueSchema, when: LibraryRedoWhenSchema })
   .meta({ id: 'LibraryRedoDto' });
+
+/** FL-2290: take back a "Save and … tonight" before the night starts it. */
+const LibraryRedoCancelSchema = z.object({ queue: LibraryRedoQueueSchema }).meta({ id: 'LibraryRedoCancelDto' });
 
 /** FL-1597: "Recalculate tonight / now" for Best Photos. */
 const LibraryBestPhotosRedoSchema = z.object({ when: LibraryRedoWhenSchema }).meta({ id: 'LibraryBestPhotosRedoDto' });
@@ -149,6 +152,7 @@ const MediaCopiesResponseSchema = z
 
 export class LibraryProgressResponseDto extends createZodDto(LibraryProgressResponseSchema) {}
 export class LibraryRedoDto extends createZodDto(LibraryRedoSchema) {}
+export class LibraryRedoCancelDto extends createZodDto(LibraryRedoCancelSchema) {}
 export class LibraryBestPhotosRedoDto extends createZodDto(LibraryBestPhotosRedoSchema) {}
 export class LibraryRedoResponseDto extends createZodDto(LibraryRedoResponseSchema) {}
 export class MediaCopiesResponseDto extends createZodDto(MediaCopiesResponseSchema) {}
