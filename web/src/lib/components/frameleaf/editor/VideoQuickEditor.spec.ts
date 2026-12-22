@@ -447,7 +447,7 @@ describe('VideoQuickEditor', () => {
     await waitFor(() =>
       expect(screen.getByRole('slider', { name: 'frameleaf_video_editor_playhead' })).toHaveAttribute('max', '8'),
     );
-    const labels = [...container.querySelectorAll<HTMLElement>('.ed-ruler span')];
+    const labels = [...container.querySelector('.ed-ruler')!.querySelectorAll<HTMLElement>(':scope > span')];
     expect(labels.map((label) => label.textContent)).toEqual(['00:00', '00:02', '00:04', '00:06', '00:08']);
     expect(labels.map((label) => label.style.left)).toEqual(['0%', '25%', '50%', '75%', '100%']);
   });

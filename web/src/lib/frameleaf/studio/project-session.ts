@@ -450,7 +450,7 @@ const sameStudioDocument = (left: unknown, right: unknown): boolean => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       return jsonContent(value);
     }
-    const { updatedAt: _stamp, ...rest } = value as Record<string, unknown>;
+    const { updatedAt: _, ...rest } = value as Record<string, unknown>;
     return jsonContent(rest);
   };
   return content(left) === content(right);
