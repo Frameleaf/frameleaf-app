@@ -2993,3 +2993,58 @@ def test_face_alignment_does_not_raise_on_identical_landmarks() -> None:
     image = np.zeros((64, 64, 3), dtype=np.uint8)
     aligned = align_face(image, np.full((5, 2), 10.0, dtype=np.float32))
     assert aligned.shape == (112, 112, 3)
+
+
+def test_predict_rejects_corrupted_oversized_and_bomb_images(deployed_app: TestClient, mocker: MockerFixture) -> None:
+    from frameleaf_ml import main
+    from frameleaf_ml.models.transforms import decode_pil
+
+    entries = json.dumps({"clip": {"visual": {"modelName": _CLIP_MODEL}}})
+
+    corrupt = deployed_app.post(
+        "http://localhost:3003/predict",
+        data={"entries": entries},
+        files={"image": ("corrupt.png", b"not-an-image", "image/png")},
+    )
+    assert corrupt.status_code == 400
+
+    # Decompression bomb guard triggers before image.load()
+    with pytest.raises(Image.DecompressionBombError):
+        decode_pil(_encode_png(20, 20), max_pixels=100)
+
+    mocker.patch.object(main, "decode_pil", side_effect=Image.DecompressionBombError("too many pixels"))
+    bomb = deployed_app.post(
+        "http://localhost:3003/predict",
+        data={"entries": entries},
+        files={"image": ("bomb.png", _encode_png(10, 10), "image/png")},
+    )
+    assert bomb.status_code == 413
+
+    mocker.patch.object(main, "MAX_PREDICT_IMAGE_BYTES", 64)
+    oversized = deployed_app.post(
+        "http://localhost:3003/predict",
+        data={"entries": entries},
+        files={"image": ("big.png", b"x" * 128, "image/png")},
+    )
+    assert oversized.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_heavy_endpoint_end_request_schedules_idle_allocator_release(mocker: MockerFixture) -> None:
+    from frameleaf_ml import main
+
+    release_mock = mocker.patch.object(main.allocator, "release")
+    main.requests_since_release = 0
+    if main.release is not None:
+        main.release.cancel()
+        main.release = None
+    before_active = main.active_requests
+    main._begin_request()
+    assert main.active_requests == before_active + 1
+    assert main.release is None
+    main._end_request()
+    assert main.active_requests == before_active
+    assert main.release is not None
+    # Firing the scheduled callback trims native heap pages.
+    main._idle_release()
+    release_mock.assert_called_once()

@@ -431,7 +431,12 @@ class GenerativeEditModel(InferenceModel):
         from diffusers import QwenImage21Pipeline
         from diffusers.hooks import apply_layerwise_casting
 
-        pipeline = QwenImage21Pipeline.from_pretrained(self.cache_dir, torch_dtype=torch.bfloat16)
+        pipeline = QwenImage21Pipeline.from_pretrained(
+            self.cache_dir,
+            torch_dtype=torch.bfloat16,
+            local_files_only=True,
+            use_safetensors=True,
+        )
         vram = _vram_mb() or 0
         if vram < FULL_PRECISION_VRAM_MB:
             # 8-bit storage, 16-bit compute: 17 GB of weights instead of 33 (FL-775).

@@ -112,6 +112,28 @@ def bit_depth_of(pix_fmt: str | None, bits_per_raw_sample: str | None) -> int:
     return 8
 
 
+def _stream_rotation(stream: dict[str, Any]) -> int:
+    """Return video rotation in degrees from FFprobe displaymatrix side data or tags.rotate."""
+    for side_data in stream.get("side_data_list") or ():
+        if not isinstance(side_data, dict):
+            continue
+        rotation = side_data.get("rotation")
+        if rotation is not None:
+            try:
+                return int(round(float(rotation)))
+            except (TypeError, ValueError):
+                continue
+    tags = stream.get("tags")
+    if isinstance(tags, dict):
+        rotate = tags.get("rotate") or tags.get("ROTATE")
+        if rotate is not None:
+            try:
+                return int(round(float(rotate)))
+            except (TypeError, ValueError):
+                pass
+    return 0
+
+
 def parse_probe(payload: dict[str, Any], *, still: bool = False) -> SourceProbe:
     """Interpret ``ffprobe -show_streams -show_format -of json`` output. A still has no
     meaningful frame rate or duration; it is treated as one frame at 1/1 lasting 0 ms."""
@@ -128,6 +150,9 @@ def parse_probe(payload: dict[str, Any], *, still: bool = False) -> SourceProbe:
     height = int(video.get("height") or 0)
     if width <= 0 or height <= 0:
         raise MediaError("the video stream has no dimensions", unsupported=True)
+    # Videos are autorotated by FFmpeg during frame extraction and validation; match display dimensions.
+    if not still and abs(_stream_rotation(video)) % 180 == 90:
+        width, height = height, width
 
     if still:
         nominal, variable, duration_ms = Fraction(1, 1), False, 0

@@ -287,3 +287,25 @@ def test_predict_continues_when_landmark_model_fails_to_load(deployed_app: Any, 
     assert len(faces) == 1
     assert "eyesOpen" not in faces[0]
     assert "eyeSharpness" not in faces[0]
+
+
+def test_eye_scores_rejects_corrupted_and_oversized_images(deployed_app: Any, mocker: MockerFixture) -> None:
+    from frameleaf_ml import main
+
+    mocker.patch.object(FaceLandmarker, "download")
+    mocker.patch.object(FaceLandmarker, "load")
+
+    corrupt = deployed_app.post(
+        "/face-eye-scores",
+        files={"image": ("corrupt.png", b"not-a-valid-image", "image/png")},
+        data={"boxes": "[[10, 10, 50, 50]]"},
+    )
+    assert corrupt.status_code == 400
+
+    mocker.patch.object(main, "MAX_PREDICT_IMAGE_BYTES", 64)
+    oversized = deployed_app.post(
+        "/face-eye-scores",
+        files={"image": ("huge.png", b"x" * 128, "image/png")},
+        data={"boxes": "[[10, 10, 50, 50]]"},
+    )
+    assert oversized.status_code == 413

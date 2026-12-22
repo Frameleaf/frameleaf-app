@@ -314,8 +314,58 @@ describe(ClassificationService.name, () => {
       expect(await planWith('ViT-B-32__openai', { careKind: 'documents', threshold: 0.28 })).toBe(0.28);
     });
 
-    it('leaves the threshold of an ordinary rule as it was given', async () => {
-      expect(await planWith('ViT-B-16-SigLIP-384__webli', { careKind: null, threshold: 0.25 })).toBe(0.25);
+    it('calibrates the threshold of an ordinary visual rule on SigLIP', async () => {
+      expect(await planWith('ViT-B-16-SigLIP-384__webli', { careKind: null, threshold: 0.25 })).toBe(0.09);
+    });
+
+    it('preserves the threshold of an ordinary visual rule on CLIP', async () => {
+      expect(await planWith('ViT-B-32__openai', { careKind: null, threshold: 0.25 })).toBe(0.25);
+    });
+
+    it('calibrates visual preview thresholds for SigLIP models', async () => {
+      const auth = factory.auth();
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { clip: { modelName: 'ViT-B-16-SigLIP-384__webli' } },
+      });
+      mocks.machineLearning.encodeText.mockResolvedValue('[0.1,0.2]');
+      mocks.classification.countEligible.mockResolvedValue(10);
+      mocks.classification.countMatches.mockResolvedValue(2);
+      mocks.classification.findMatches.mockResolvedValue([]);
+
+      await sut.preview(auth, { ...criteria, visualQueries: ['a sunset beach'], threshold: 0.25, sampleSize: 100 });
+
+      expect(mocks.classification.countMatches).toHaveBeenCalledWith(
+        expect.objectContaining({ threshold: 0.09 }),
+        ['[0.1,0.2]'],
+        { sampleSize: 100 },
+      );
+      expect(mocks.classification.findMatches).toHaveBeenCalledWith(
+        expect.objectContaining({ threshold: 0.09 }),
+        ['[0.1,0.2]'],
+        { sampleSize: 100, limit: 24 },
+      );
+    });
+  });
+
+  describe('phraseCache LRU cap', () => {
+    it('bounds interactive phraseCache to 500 entries and evicts the least recently used phrase', async () => {
+      mocks.machineLearning.encodeText.mockResolvedValue('[0.1,0.2]');
+      for (let i = 0; i < 500; i++) {
+        await sut.encodePhrases([`phrase-${i}`]);
+      }
+      // Touch phrase-0 so phrase-1 becomes the oldest entry.
+      await sut.encodePhrases(['phrase-0']);
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(500);
+
+      // Adding a 501st distinct phrase evicts phrase-1, not phrase-0.
+      await sut.encodePhrases(['phrase-500']);
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(501);
+
+      await sut.encodePhrases(['phrase-0']);
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(501);
+
+      await sut.encodePhrases(['phrase-1']);
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(502);
     });
   });
 

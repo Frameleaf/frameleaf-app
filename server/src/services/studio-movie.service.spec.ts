@@ -226,6 +226,8 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
   const users = { get: vi.fn().mockResolvedValue(owner.user) };
   const storage = {
     mkdirSync: vi.fn(),
+    unlink: vi.fn().mockResolvedValue(undefined),
+    unlinkIfExists: vi.fn().mockResolvedValue(undefined),
     unlinkDir: vi.fn().mockResolvedValue(undefined),
     stat: vi.fn().mockResolvedValue({ size: 1234 }),
   };
@@ -264,7 +266,19 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
     machineLearning as never,
     mlDestinations as never,
   );
-  return { sut, operation, operations, movies, studio, imports, catalog, machineLearning, mlDestinations, query };
+  return {
+    sut,
+    operation,
+    operations,
+    movies,
+    studio,
+    imports,
+    catalog,
+    storage,
+    machineLearning,
+    mlDestinations,
+    query,
+  };
 };
 
 const run = async (context: ReturnType<typeof setup>) => {
@@ -464,6 +478,62 @@ describe(StudioMovieService.name, () => {
           }),
         }),
       );
+    });
+
+    it('falls back to the next candidate and built-in soundtrack on ML busy, 5xx, network, or stream errors', async () => {
+      const context = setup(snapshotOf({ styleTemplate: 'postcard' }));
+      context.machineLearning.generateMusic
+        .mockRejectedValueOnce(new Error('The music worker answered 500'))
+        .mockRejectedValueOnce(new TypeError('fetch failed'));
+      await run(context);
+      expect(vi.mocked(selectMlDestination).mock.calls.map((call) => call[1].destinationId)).toEqual([local, lan]);
+      expect(context.storage.unlinkIfExists).toHaveBeenCalledTimes(2);
+      expect(context.storage.unlinkIfExists).toHaveBeenCalledWith(expect.stringMatching(/music\.wav$/));
+      expect(vi.mocked(writeStudioFallbackWav)).toHaveBeenCalledWith(
+        expect.stringMatching(/music\.wav$/),
+        expect.objectContaining({ durationSeconds: 30, styleTemplate: 'postcard', mood: 'calm' }),
+      );
+      expect(context.operations.fail).not.toHaveBeenCalled();
+    });
+
+    it('rethrows instead of falling back when music generation is aborted by cancellation', async () => {
+      const context = setup();
+      const abortController = new AbortController();
+      abortController.abort(new Error('cancelled'));
+      context.machineLearning.generateMusic.mockRejectedValueOnce(abortController.signal.reason);
+      await expect(
+        (
+          context.sut as unknown as {
+            generate: (
+              jobId: string,
+              ownerId: string,
+              options: { prompt: string; durationSeconds: number; seed: number; mood: 'calm' },
+              wavPath: string,
+              signal: AbortSignal,
+              onProgress: () => void,
+            ) => Promise<unknown>;
+          }
+        ).generate(
+          operationId,
+          owner.user.id,
+          { prompt: 'calm', durationSeconds: 30, seed: 1, mood: 'calm' },
+          '/tmp/music.wav',
+          abortController.signal,
+          () => {},
+        ),
+      ).rejects.toThrow('cancelled');
+      expect(vi.mocked(writeStudioFallbackWav)).not.toHaveBeenCalled();
+    });
+
+    it('cleans up partial incoming audio file when encodeMusic fails before upload', async () => {
+      const context = setup();
+      context.movies.encodeMusic.mockRejectedValueOnce(new Error('ffmpeg exited 1'));
+      await run(context);
+      expect(context.storage.unlinkIfExists).toHaveBeenCalledWith(
+        expect.stringMatching(/\/studio-imports\/incoming\/[\da-f-]{36}\.upload$/),
+      );
+      expect(context.imports.upload).not.toHaveBeenCalled();
+      expect(context.operations.fail).toHaveBeenCalled();
     });
 
     it('leaves the project alone when the person opened it while a song could not be read', async () => {

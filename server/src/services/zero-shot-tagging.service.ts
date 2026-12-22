@@ -11,6 +11,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { dot, l2Normalize, parseEmbedding } from 'src/utils/embedding.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { upsertTags } from 'src/utils/tag.js';
+import { calibrateVisualThreshold } from 'src/utils/tidy-up-thresholds.js';
 
 type LabelEmbedding = { label: string; embedding: Float32Array };
 
@@ -50,7 +51,10 @@ export class ZeroShotTaggingService extends BaseService {
       if (labels.length === 0) {
         return;
       }
-      const scored = scoreLabels(vector, labels, settings);
+      const scored = scoreLabels(vector, labels, {
+        ...settings,
+        minSimilarity: calibrateVisualThreshold(settings.minSimilarity, machineLearning.clip.modelName),
+      });
       if (scored.length === 0) {
         return;
       }

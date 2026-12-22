@@ -47,13 +47,16 @@ import { parseEmbedding } from 'src/utils/embedding.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { collectFilterIds, requireSourceFilterAllowed } from 'src/utils/search-filter.js';
 import { upsertTags } from 'src/utils/tag.js';
-import { strictnessOf, tidyUpThreshold } from 'src/utils/tidy-up-thresholds.js';
+import { calibrateVisualThreshold, strictnessOf, tidyUpThreshold } from 'src/utils/tidy-up-thresholds.js';
 
 type CriteriaInput = Omit<ClassificationRuleCriteria, 'ownerId'>;
 
+const PHRASE_CACHE_MAX_ENTRIES = 500;
+
 /**
- * Encoded visual phrases, keyed on `<model>\0<phrase>`. The promise is cached so concurrent
- * evaluations share one request; a failure is evicted so the next evaluation retries.
+ * Encoded visual phrases, keyed on `<model>\0<producer>\0<phrase>`. Bounded LRU so repeated
+ * previews with distinct phrases cannot grow memory without bound; a failure is evicted so the
+ * next evaluation retries.
  */
 const phraseCache = new Map<string, Promise<string>>();
 /** Resolved visual phrases for queued jobs (no shared in-flight promise across jobs). */
@@ -260,10 +263,11 @@ export class ClassificationService extends BaseService {
     }
 
     const { sampleSize } = dto;
+    const scored = await this.scoredFor(rule);
     const [sampled, matched, items] = await Promise.all([
       this.classificationRepository.countEligible(auth.user.id, sampleSize, criteria.filter ?? null),
-      this.classificationRepository.countMatches(rule, vectors, { sampleSize }),
-      this.classificationRepository.findMatches(rule, vectors, { sampleSize, limit: CLASSIFICATION_PREVIEW_ITEMS }),
+      this.classificationRepository.countMatches(scored, vectors, { sampleSize }),
+      this.classificationRepository.findMatches(scored, vectors, { sampleSize, limit: CLASSIFICATION_PREVIEW_ITEMS }),
     ]);
     await read.assertCurrent();
     return { exact: false, sampled, matched, items, visualSearchAvailable: true };
@@ -530,15 +534,22 @@ export class ClassificationService extends BaseService {
   }
 
   /**
-   * The rule as its phrases are compared with the configured visual search model. A Tidy up rule (FL-1469) saves
-   * its strictness as a CLIP score, which a SigLIP model never reaches; it is compared at that model's own score
-   * for the strictness. Other rules keep the score they were given.
+   * The rule as its phrases are compared with the configured visual search model. Rules store their
+   * threshold on the CLIP scale (e.g. 0.25), which SigLIP models rarely reach; translate to the
+   * configured model family's calibrated score so both Tidy up and user visual Smart Albums work
+   * consistently across CLIP and SigLIP models.
    */
-  private async scoredFor<T extends ClassificationRuleWithAlbum>(rule: T): Promise<T> {
-    if (!rule.careKind || rule.visualQueries.length === 0) {
+  private async scoredFor<
+    T extends Pick<ClassificationRuleCriteria, 'visualQueries' | 'threshold'> & { careKind?: string | null },
+  >(rule: T): Promise<T> {
+    if (rule.visualQueries.length === 0) {
       return rule;
     }
-    return { ...rule, threshold: await this.tidyUpThreshold(strictnessOf(rule.threshold)) };
+    if (rule.careKind) {
+      return { ...rule, threshold: await this.tidyUpThreshold(strictnessOf(rule.threshold)) };
+    }
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    return { ...rule, threshold: calibrateVisualThreshold(rule.threshold, machineLearning.clip.modelName) };
   }
 
   /** The score a Tidy up phrase must reach for this strictness with the configured visual search model. */
@@ -593,7 +604,7 @@ export class ClassificationService extends BaseService {
       const encoded = await this.machineLearningRepository.encodeText(selection, phrase, { modelName });
       const parsed = parseEmbedding(encoded);
       if (parsed && parsed.some((value) => value !== 0)) {
-        if (queuePhraseCache.size >= 500) {
+        if (queuePhraseCache.size >= PHRASE_CACHE_MAX_ENTRIES) {
           const oldest = queuePhraseCache.keys().next().value;
           if (oldest !== undefined) queuePhraseCache.delete(oldest);
         }
@@ -604,14 +615,22 @@ export class ClassificationService extends BaseService {
     const key = `${modelName}\u{0}${producer}\u{0}${phrase}`;
     const cached = phraseCache.get(key);
     if (cached) {
+      phraseCache.delete(key);
+      phraseCache.set(key, cached);
       return cached;
     }
     const promise = this.selectClipTextDestination()
       .then((selection) => this.machineLearningRepository.encodeText(selection, phrase, { modelName }))
       .catch((error) => {
-        phraseCache.delete(key);
+        if (phraseCache.get(key) === promise) {
+          phraseCache.delete(key);
+        }
         throw error;
       });
+    if (phraseCache.size >= PHRASE_CACHE_MAX_ENTRIES) {
+      const oldest = phraseCache.keys().next().value;
+      if (oldest !== undefined) phraseCache.delete(oldest);
+    }
     phraseCache.set(key, promise);
     return promise;
   }

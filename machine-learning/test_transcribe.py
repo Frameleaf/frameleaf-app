@@ -538,3 +538,87 @@ def test_parakeet_tdt_streams_info_and_decoded_words_and_supports_25_languages(t
 
     empty_events = list(model.stream(np.zeros(0, dtype=np.float32)))
     assert len(empty_events) == 1 and empty_events[0]["duration"] == 0.0
+
+
+def test_parakeet_tdt_chunks_long_audio_and_offsets_timestamps(tmp_path: Path) -> None:
+    from frameleaf_ml.models.transcribe import (
+        PARAKEET_CHUNK_SECONDS,
+        PARAKEET_MAX_SEGMENT_CHARS,
+        PARAKEET_MAX_SEGMENT_WORDS,
+        SAMPLE_RATE,
+        _split_parakeet_segments,
+    )
+
+    vocab = {0: "\u2581hello", 1: "<blk>"}
+    chunk_lengths: list[int] = []
+
+    class FakePre:
+        def get_inputs(self):
+            return [SimpleNamespace(name="audio_signal"), SimpleNamespace(name="length")]
+
+        def run(self, _names, feed):
+            n = int(feed["length"][0])
+            chunk_lengths.append(n)
+            return np.zeros((1, 80, 2), dtype=np.float32), np.array([1], dtype=np.int64)
+
+    class FakeEnc:
+        def get_inputs(self):
+            return [SimpleNamespace(name="audio_signal"), SimpleNamespace(name="length")]
+
+        def run(self, _names, _feed):
+            return np.zeros((1, 512, 1), dtype=np.float32), np.array([1], dtype=np.int64)
+
+    class FakeDec:
+        def run(self, _names, _feed):
+            # vocab_size=2, duration buckets=[0, 1] -> emit "▁hello" and advance by 1
+            logits = np.full((1, 1, 4), -10.0, dtype=np.float32)
+            logits[0, 0, 0] = 10.0
+            logits[0, 0, 3] = 10.0
+            return [logits, None, np.zeros((2, 1, 640), dtype=np.float32), np.zeros((2, 1, 640), dtype=np.float32)]
+
+    model = TranscribeModel("parakeet-tdt-0.6b-v3", cache_dir=tmp_path)
+    model.session = {  # type: ignore[assignment]
+        "kind": "parakeet",
+        "preprocessor": FakePre(),
+        "encoder": FakeEnc(),
+        "decoder": FakeDec(),
+        "vocab": vocab,
+        "blank_id": 1,
+    }
+    model.loaded = True
+
+    total_seconds = PARAKEET_CHUNK_SECONDS * 2 + 5
+    audio = np.zeros(total_seconds * SAMPLE_RATE, dtype=np.float32)
+    events = list(model.stream(audio, language="en", wordTimestamps=True))
+
+    assert len(chunk_lengths) == 3
+    assert all(length <= PARAKEET_CHUNK_SECONDS * SAMPLE_RATE for length in chunk_lengths)
+    assert sum(chunk_lengths) == len(audio)
+
+    segments = [event for event in events if event["type"] == "segment"]
+    assert len(segments) == 3
+    assert [seg["start"] for seg in segments] == [0.0, float(PARAKEET_CHUNK_SECONDS), float(PARAKEET_CHUNK_SECONDS * 2)]
+
+    # Verify _split_parakeet_segments caps very dense segments below server Zod bounds.
+    many_words = [{"start": i * 0.01, "end": (i + 1) * 0.01, "text": " word"} for i in range(1200)]
+    split = list(_split_parakeet_segments(many_words, 20.0, True))
+    assert len(split) >= 3
+    assert all(len(seg["words"]) <= PARAKEET_MAX_SEGMENT_WORDS for seg in split)
+    assert all(len(seg["text"]) <= PARAKEET_MAX_SEGMENT_CHARS for seg in split)
+
+
+def test_parakeet_load_uses_model_default_threads_when_intra_op_setting_is_zero(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    (tmp_path / "vocab.txt").write_text("\u2581hi 0\n<blk> 1\n", encoding="utf-8")
+    mocker.patch.object(settings, "model_intra_op_threads", 0)
+    ort_mock = mocker.patch("frameleaf_ml.sessions.ort.OrtSession", return_value=mocker.Mock())
+
+    model = TranscribeModel("parakeet-tdt-0.6b-v3", cache_dir=tmp_path)
+    loaded = model._load_parakeet()
+
+    assert loaded["kind"] == "parakeet"
+    assert ort_mock.call_count == 3
+    assert all(
+        call.kwargs["threads"] == model.threads and call.kwargs["threads"] > 0 for call in ort_mock.call_args_list
+    )

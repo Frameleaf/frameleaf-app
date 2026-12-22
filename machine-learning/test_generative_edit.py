@@ -322,3 +322,49 @@ def test_the_endpoint_refuses_an_oversized_picture_before_decoding_it(
     assert response.status_code == 400
     assert "reference" in response.json()["detail"]
     decode.assert_not_called()
+
+
+def test_load_passes_local_files_only_and_use_safetensors(tmp_path: Any, mocker: MockerFixture) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    fake_pipeline = mocker.Mock()
+    from_pretrained = mocker.Mock(return_value=fake_pipeline)
+    fake_diffusers = SimpleNamespace(QwenImage21Pipeline=SimpleNamespace(from_pretrained=from_pretrained))
+    fake_hooks = SimpleNamespace(apply_layerwise_casting=mocker.Mock())
+    mocker.patch.dict(sys.modules, {"diffusers": fake_diffusers, "diffusers.hooks": fake_hooks})
+    mocker.patch.object(ge, "_vram_mb", return_value=ge.FULL_PRECISION_VRAM_MB)
+    mocker.patch("torch.cuda.is_available", return_value=False)
+    mocker.patch.object(ge, "_mps_available", return_value=False)
+
+    model = ge.GenerativeEditModel("qwen-image-2.1", cache_dir=tmp_path)
+    loaded = model._load()
+
+    assert loaded is fake_pipeline
+    assert from_pretrained.call_args.kwargs["local_files_only"] is True
+    assert from_pretrained.call_args.kwargs["use_safetensors"] is True
+
+
+def test_the_endpoint_refuses_oversized_upload_and_decompression_bomb(
+    deployed_app: TestClient, mocker: MockerFixture
+) -> None:
+    from frameleaf_ml import main
+
+    mocker.patch.object(ge, "generative_edit_status", return_value={"available": True})
+    mocker.patch.object(main, "MAX_GENERATIVE_EDIT_IMAGE_BYTES", 64)
+
+    too_large = deployed_app.post(
+        "http://localhost:3003/generative-edit",
+        data={"params": json.dumps({"mode": "instruct", "prompt": "x"})},
+        files={"image": b"x" * 128},
+    )
+    assert too_large.status_code == 413
+
+    mocker.patch.object(main, "MAX_GENERATIVE_EDIT_IMAGE_BYTES", 64 * 1024 * 1024)
+    mocker.patch.object(main, "MAX_IMAGE_PIXELS", 100)
+    bomb = deployed_app.post(
+        "http://localhost:3003/generative-edit",
+        data={"params": json.dumps({"mode": "instruct", "prompt": "x"})},
+        files={"image": png(photo(20, 20))},
+    )
+    assert bomb.status_code == 413

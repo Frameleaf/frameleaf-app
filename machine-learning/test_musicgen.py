@@ -291,3 +291,19 @@ class TestEndpoint:
         mocker.patch("frameleaf_ml.main.model_cache.get", side_effect=get)
         response = deployed_app.post("http://localhost:3003/music", data={"entries": entries(prompt="x", duration=1.0)})
         assert response.status_code == 503
+
+    def test_load_uses_ort_session_for_all_submodels(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        sut = MusicGenModel(MUSIC_MODEL_ALIAS, cache_dir=tmp_path)
+        sut.model_dir.mkdir(parents=True, exist_ok=True)
+        ort_mock = mocker.patch("frameleaf_ml.sessions.ort.OrtSession", return_value=mocker.Mock())
+        tok_mock = mocker.patch("tokenizers.Tokenizer.from_file", return_value=mocker.Mock())
+
+        parts = sut._load()
+
+        tok_mock.assert_called_once_with(str(sut.model_dir / "tokenizer.json"))
+        assert [call.args[0].name for call in ort_mock.call_args_list] == [
+            "text_encoder.onnx",
+            "decoder_model_merged.onnx",
+            "encodec_decode.onnx",
+        ]
+        assert set(parts) == {"tokenizer", "text", "decoder", "encodec"}

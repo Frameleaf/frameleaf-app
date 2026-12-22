@@ -36,7 +36,7 @@ from typing import Any, BinaryIO, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from frameleaf_ml.config import clean_name, log, model_source_url, settings
+from frameleaf_ml.config import clean_name, log, model_source_url
 from frameleaf_ml.models.base import MODEL_SOURCE_ORG, InferenceModel, ModelUnavailableError
 from frameleaf_ml.schemas import ModelFormat, ModelTask, ModelType
 
@@ -469,31 +469,13 @@ class VoiceCleanupModel(InferenceModel):
 
     def _load(self) -> Any:
         try:
-            import onnxruntime as ort
+            from frameleaf_ml.sessions.ort import OrtSession
         except ImportError as error:
             raise ModelUnavailableError("This worker has no ONNX Runtime for voice clean-up") from error
-        from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS
-        from frameleaf_ml.native_ort import current_policy
-
-        policy = current_policy()
-        available = set(ort.get_available_providers())
-        if policy is not None:
-            providers = (
-                [policy.provider]
-                if policy.provider == "CPUExecutionProvider"
-                else [policy.provider, "CPUExecutionProvider"]
-            )
-        else:
-            providers = [p for p in SUPPORTED_PROVIDERS if p in available] or ["CPUExecutionProvider"]
-        log.info(f"Loading voice clean-up model '{self.model_name}' with providers {providers}")
-        options = ort.SessionOptions()
-        if settings.model_intra_op_threads > 0:
-            options.intra_op_num_threads = settings.model_intra_op_threads
-        if settings.model_inter_op_threads > 0:
-            options.inter_op_num_threads = settings.model_inter_op_threads
+        log.info(f"Loading voice clean-up model '{self.model_name}'")
 
         def session(name: str) -> Any:
-            return ort.InferenceSession(str(self.model_dir / name), options, providers=providers)
+            return OrtSession(self.model_dir / name, threads=self.threads)
 
         return {"enc": session("enc.onnx"), "erb_dec": session("erb_dec.onnx"), "df_dec": session("df_dec.onnx")}
 
