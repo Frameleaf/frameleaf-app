@@ -195,22 +195,30 @@ describe('AlbumHeader', () => {
     expect(more.queryByRole('menuitem', { name: /Leave album/ })).toBeNull();
   });
 
-  // FL-1066 / FL-1068 (approved mock FL-857): the Print group in More actions.
-  it('orders prints of the album and starts a photo book from it', async () => {
+  // FL-1066 / FL-1068 (approved mock FL-857): the Print group in More actions and clear top-level Order prints button.
+  it('orders prints of the album from the toolbar button and More actions, and starts a photo book from it', async () => {
     sdkMock.searchAssets.mockResolvedValue({ assets: { items: [{ id: 'a' }, { id: 'b' }], nextPage: null } } as never);
     renderHeader(albumAs(AlbumUserRole.Owner));
 
-    let more = await openMore();
-    expect(more.getByRole('group', { name: 'Print' })).toBeInTheDocument();
-    await fireEvent.click(more.getByRole('menuitem', { name: 'Order prints' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Order prints' }));
     await waitFor(() => expect(goto).toHaveBeenCalledWith('/prints?view=order&step=product&photos=a%2Cb'));
     expect(sdkMock.searchAssets).toHaveBeenCalledWith({
       metadataSearchDto: expect.objectContaining({ albumIds: ['album-1'], type: 'IMAGE' }),
     });
 
+    let more = await openMore();
+    expect(more.getByRole('group', { name: 'Print' })).toBeInTheDocument();
+    await fireEvent.click(more.getByRole('menuitem', { name: 'Order prints' }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/prints?view=order&step=product&photos=a%2Cb'));
+
     more = await openMore();
     await fireEvent.click(more.getByRole('menuitem', { name: 'Make a book' }));
     expect(goto).toHaveBeenCalledWith('/prints?view=book&source=album%3Aalbum-1');
+  });
+
+  it('disables Order prints when an album is empty', () => {
+    renderHeader(albumAs(AlbumUserRole.Owner, { assetCount: 0 }));
+    expect(screen.getByRole('button', { name: 'Order prints' })).toBeDisabled();
   });
 
   it('offers no Print group on a server without prints (FL-754)', async () => {

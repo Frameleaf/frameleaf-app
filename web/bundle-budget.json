@@ -110,9 +110,9 @@
     "/studio/[id]": 497331,
     "messages/automations": 14331,
     "messages/boards": 4653,
-    "messages/clients": 25476,
+    "messages/clients": 26042,
     "messages/core": 213122,
-    "messages/prints": 6861,
+    "messages/prints": 8044,
     "messages/rest": 45509,
     "messages/settings": 290867,
     "messages/studio": 14464
@@ -1028,6 +1028,18 @@
       "removed": 0,
       "routes": {
         "/(user)/search/[[photos=photos]]/[[assetId=id]]": 17855
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 1749,
+      "date": "2026-12-21",
+      "raised": 2,
+      "reason": "FL-1064: multi-country prints, Walgreens pickup, and photo-sharing consent copy",
+      "removed": 0,
+      "routes": {
+        "messages/clients": 566,
+        "messages/prints": 1183
       }
     }
   ]

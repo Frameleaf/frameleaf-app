@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, link, lstat, mkdir, open, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
+import { access, link, lstat, mkdir, open, readdir, realpath, rename, rmdir, unlink } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -106,10 +106,163 @@ const isPreservablePartialError = (error: unknown): boolean => {
 };
 
 const isPartialFileName = (name: string) =>
-  /^[\da-f-]{36}\.partial$/.test(name) || /^resume-[\da-f]{32}\.partial$/.test(name);
+  /^[\da-f-]{36}\.partial(?:\.ranges\.(?:json|tmp))?$/.test(name) ||
+  /^resume-[\da-f]{32}\.partial(?:\.ranges\.(?:json|tmp))?$/.test(name);
 
 const resumablePartialName = (resource: Pick<ICloudResource, 'fingerprint' | 'expectedSize'>) =>
   `resume-${createHash('sha256').update(`${resource.fingerprint}\0${resource.expectedSize}`).digest('hex').slice(0, 32)}.partial`;
+
+const rangesSidecarName = (partialName: string) => `${partialName}.ranges.json`;
+
+/** Merges sorted/unsorted half-open byte intervals `[start, end)` into disjoint sorted intervals. */
+export const mergeByteRanges = (ranges: ReadonlyArray<readonly [number, number]>): Array<[number, number]> => {
+  const valid = ranges
+    .filter(([start, end]) => Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end > start)
+    .map(([start, end]): [number, number] => [start, end])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged: Array<[number, number]> = [];
+  for (const [start, end] of valid) {
+    const last = merged.at(-1);
+    if (last && start <= last[1]) {
+      if (end > last[1]) {
+        last[1] = end;
+      }
+    } else {
+      merged.push([start, end]);
+    }
+  }
+  return merged;
+};
+
+/** Computes total bytes covered by a merged set of half-open intervals. */
+export const coveredByteCount = (ranges: ReadonlyArray<readonly [number, number]>): number =>
+  ranges.reduce((sum, [start, end]) => sum + (end - start), 0);
+
+/** Length of the contiguous prefix starting at byte 0. */
+export const contiguousBytePrefix = (ranges: ReadonlyArray<readonly [number, number]>): number =>
+  ranges[0]?.[0] === 0 ? ranges[0][1] : 0;
+
+/**
+ * Computes inclusive `{ start, end }` segments of at most `segmentBytes` covering every byte in
+ * `[0, expectedSize)` that is not yet in `completed`.
+ */
+export const missingByteSegments = (
+  completed: ReadonlyArray<readonly [number, number]>,
+  expectedSize: number,
+  segmentBytes: number,
+): Array<{ start: number; end: number }> => {
+  if (expectedSize <= 0) {
+    return [];
+  }
+  const merged = mergeByteRanges(completed);
+  const gaps: Array<[number, number]> = [];
+  let cursor = 0;
+  for (const [start, end] of merged) {
+    if (start >= expectedSize) {
+      break;
+    }
+    const clampedEnd = Math.min(end, expectedSize);
+    if (start > cursor) {
+      gaps.push([cursor, start]);
+    }
+    if (clampedEnd > cursor) {
+      cursor = clampedEnd;
+    }
+  }
+  if (cursor < expectedSize) {
+    gaps.push([cursor, expectedSize]);
+  }
+  const segments: Array<{ start: number; end: number }> = [];
+  const chunk = Math.max(1, Math.floor(segmentBytes));
+  for (const [gapStart, gapEnd] of gaps) {
+    for (let pos = gapStart; pos < gapEnd; pos += chunk) {
+      segments.push({ start: pos, end: Math.min(gapEnd - 1, pos + chunk - 1) });
+    }
+  }
+  return segments;
+};
+
+const readRangesSidecar = async (
+  sidecarPath: string,
+  expectedFingerprint: string,
+  expectedSize: number,
+  actualFileSize: number,
+): Promise<Array<[number, number]> | undefined> => {
+  let handle;
+  try {
+    handle = await open(sidecarPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > 512 * 1024) {
+      return undefined;
+    }
+    const raw = (await handle.readFile()).toString('utf8');
+    const parsed = JSON.parse(raw) as {
+      version?: unknown;
+      fingerprint?: unknown;
+      expectedSize?: unknown;
+      ranges?: unknown;
+    };
+    if (
+      parsed.version !== 1 ||
+      parsed.fingerprint !== expectedFingerprint ||
+      parsed.expectedSize !== expectedSize ||
+      !Array.isArray(parsed.ranges)
+    ) {
+      return undefined;
+    }
+    const pairs: Array<[number, number]> = [];
+    for (const item of parsed.ranges) {
+      if (
+        !Array.isArray(item) ||
+        item.length !== 2 ||
+        typeof item[0] !== 'number' ||
+        typeof item[1] !== 'number' ||
+        !Number.isSafeInteger(item[0]) ||
+        !Number.isSafeInteger(item[1]) ||
+        item[0] < 0 ||
+        item[1] <= item[0] ||
+        item[1] > actualFileSize ||
+        item[1] > expectedSize
+      ) {
+        return undefined;
+      }
+      pairs.push([item[0], item[1]]);
+    }
+    const merged = mergeByteRanges(pairs);
+    return merged.length > 0 ? merged : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+};
+
+const writeRangesSidecar = async (
+  sidecarPath: string,
+  fingerprint: string,
+  expectedSize: number,
+  ranges: ReadonlyArray<readonly [number, number]>,
+): Promise<void> => {
+  const tempPath = `${sidecarPath.replace(/\.json$/, '')}.tmp`;
+  const payload = JSON.stringify({ version: 1, fingerprint, expectedSize, ranges });
+  await unlink(tempPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+  });
+  const handle = await open(
+    tempPath,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    await handle.writeFile(payload, 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await rename(tempPath, sidecarPath);
+};
 
 const expectedAppleChecksumOf = (resource: ICloudResource): string | undefined => {
   const checksum = (resource.source?.resource as Record<string, unknown> | undefined)?.fileChecksum;
@@ -348,8 +501,11 @@ export class ICloudStagingService {
     }
     const expectedAppleChecksum = resource.auditRequestId ? undefined : expectedAppleChecksumOf(resource);
     const partialName = expectedAppleChecksum ? resumablePartialName(resource) : `${resource.leaseToken}.partial`;
+    const sidecarName = rangesSidecarName(partialName);
     const temporary = join(directory, partialName);
-    let resumedBytes = 0;
+    const sidecarPath = join(directory, sidecarName);
+    let completedRanges: Array<[number, number]> = [];
+    let existingSize = 0;
     if (expectedAppleChecksum) {
       const existing = await lstat(temporary).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
@@ -361,17 +517,38 @@ export class ICloudStagingService {
         if (existing.isSymbolicLink() || !existing.isFile()) {
           throw new Error('staging_symlink');
         }
-        if (existing.size > 0 && existing.size < resource.expectedSize) {
-          resumedBytes = existing.size;
+        if (existing.size > 0 && existing.size <= resource.expectedSize) {
+          const savedRanges = await readRangesSidecar(
+            sidecarPath,
+            resource.fingerprint,
+            resource.expectedSize,
+            existing.size,
+          );
+          if (savedRanges) {
+            completedRanges = savedRanges;
+            existingSize = existing.size;
+          } else if (existing.size < resource.expectedSize) {
+            completedRanges = [[0, existing.size]];
+            existingSize = existing.size;
+          } else {
+            await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
+              if (error.code !== 'ENOENT') {
+                throw error;
+              }
+            });
+            await unlink(sidecarPath).catch(() => {});
+          }
         } else {
           await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
             if (error.code !== 'ENOENT') {
               throw error;
             }
           });
+          await unlink(sidecarPath).catch(() => {});
         }
       }
     }
+    const resumedBytes = coveredByteCount(completedRanges);
     const remainingToFit = Math.max(0, resource.expectedSize - resumedBytes);
     if (!(await this.fits(directory, remainingToFit))) {
       throw new Error('staging_disk_full');
@@ -385,7 +562,7 @@ export class ICloudStagingService {
       throw new Error('staging_requires_cleanup');
     }
     for (const name of abandoned) {
-      if (isPartialFileName(name) && name !== partialName) {
+      if (isPartialFileName(name) && name !== partialName && name !== sidecarName) {
         await unlink(join(directory, name)).catch((error) => {
           if (error.code !== 'ENOENT') {
             throw error;
@@ -394,16 +571,16 @@ export class ICloudStagingService {
       }
     }
     const file =
-      resumedBytes > 0
+      existingSize > 0
         ? await open(temporary, constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
         : await open(
             temporary,
             constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
             0o600,
           );
-    if (resumedBytes > 0) {
+    if (existingSize > 0) {
       const verified = await file.stat();
-      if (!verified.isFile() || verified.size !== resumedBytes) {
+      if (!verified.isFile() || verified.size !== existingSize) {
         await file.close();
         throw new Error('staging_symlink');
       }
@@ -600,36 +777,43 @@ export class ICloudStagingService {
 
     try {
       let lastUpstreamRanges: 'bytes' | 'none' | undefined;
+      let sidecarQueue: Promise<void> = Promise.resolve();
+      const persistSidecar = (ranges: Array<[number, number]>): Promise<boolean> => {
+        if (!expectedAppleChecksum || ranges.length === 0) {
+          return Promise.resolve(false);
+        }
+        const snapshot = ranges.map(([s, e]): [number, number] => [s, e]);
+        const next = sidecarQueue.then(() =>
+          writeRangesSidecar(sidecarPath, resource.fingerprint, resource.expectedSize, snapshot)
+            .then(() => true)
+            .catch(() => false),
+        );
+        sidecarQueue = next.then(() => {});
+        return next;
+      };
       while (received < resource.expectedSize) {
         if (controller.signal.aborted) {
           throw new ICloudTransportError('icloud_cancelled');
+        }
+        const missing = missingByteSegments(
+          completedRanges,
+          resource.expectedSize,
+          segmented ? this.segmentBytes : resource.expectedSize,
+        );
+        if (missing.length === 0) {
+          received = resource.expectedSize;
+          break;
         }
         const workers = parseParallelSegments(this.parallelSegments);
         const canParallel =
           segmented &&
           workers > 1 &&
           lastUpstreamRanges === 'bytes' &&
-          resource.expectedSize - received > this.segmentBytes &&
+          missing.length > 1 &&
           !serverStrainedSince(Date.now() - ICLOUD_STRAIN_PARALLEL_COOLDOWN_MS);
         if (canParallel) {
           canStreamHash = false;
-          const segments: Array<{ start: number; end: number }> = [];
-          for (let start = received; start < resource.expectedSize; start += this.segmentBytes) {
-            segments.push({
-              start,
-              end: Math.min(resource.expectedSize - 1, start + this.segmentBytes - 1),
-            });
-          }
-          let contiguousEnd = received;
-          const completed = new Map<number, number>();
           const partial = new Map<number, number>();
-          const advanceContiguous = () => {
-            while (completed.has(contiguousEnd)) {
-              const next = completed.get(contiguousEnd)!;
-              completed.delete(contiguousEnd);
-              contiguousEnd = next;
-            }
-          };
           const parallelAbort = new AbortController();
           const workerSignal = AbortSignal.any([controller.signal, parallelAbort.signal]);
           let nextIndex = 0;
@@ -637,10 +821,10 @@ export class ICloudStagingService {
           const runWorker = async () => {
             while (!workerSignal.aborted) {
               const index = nextIndex++;
-              if (index >= segments.length) {
+              if (index >= missing.length) {
                 return;
               }
-              const segment = segments[index];
+              const segment = missing[index];
               let segPos = segment.start;
               try {
                 await downloadSegment({
@@ -654,8 +838,11 @@ export class ICloudStagingService {
                   },
                 });
                 partial.delete(segment.start);
-                completed.set(segment.start, segment.end + 1);
-                advanceContiguous();
+                completedRanges = mergeByteRanges([...completedRanges, [segment.start, segment.end + 1]]);
+                received = coveredByteCount(completedRanges);
+                if (expectedAppleChecksum) {
+                  void persistSidecar(completedRanges);
+                }
               } catch (error) {
                 if (segPos > segment.start) {
                   partial.set(segment.start, segPos);
@@ -668,44 +855,80 @@ export class ICloudStagingService {
               }
             }
           };
-          await Promise.all(Array.from({ length: Math.min(workers, segments.length) }, () => runWorker()));
-          advanceContiguous();
-          const leadingPartial = partial.get(contiguousEnd);
-          if (leadingPartial !== undefined && leadingPartial > contiguousEnd) {
-            contiguousEnd = leadingPartial;
-          }
-          if (firstError !== undefined) {
-            try {
-              await file.truncate(contiguousEnd);
-            } catch {
-              contiguousSafe = false;
+          await Promise.all(Array.from({ length: Math.min(workers, missing.length) }, () => runWorker()));
+          for (const [segStart, segEnd] of partial) {
+            if (segEnd > segStart) {
+              completedRanges = mergeByteRanges([...completedRanges, [segStart, segEnd]]);
             }
-            received = contiguousEnd;
+          }
+          received = coveredByteCount(completedRanges);
+          if (firstError !== undefined) {
+            await sidecarQueue;
+            const savedSparse =
+              expectedAppleChecksum && completedRanges.length > 0 && (await persistSidecar(completedRanges));
+            if (!savedSparse) {
+              const contiguousEnd = contiguousBytePrefix(completedRanges);
+              await unlink(sidecarPath).catch(() => {});
+              try {
+                await file.truncate(contiguousEnd);
+              } catch {
+                contiguousSafe = false;
+              }
+              completedRanges = contiguousEnd > 0 ? [[0, contiguousEnd]] : [];
+              received = contiguousEnd;
+            }
             throw firstError;
           }
-          received = contiguousEnd;
           break;
         }
-        const segmentStart = received;
-        const segmentEnd = segmented
-          ? Math.min(resource.expectedSize - 1, segmentStart + this.segmentBytes - 1)
-          : resource.expectedSize - 1;
-        const { upstreamRanges } = await downloadSegment({
-          start: segmentStart,
-          end: segmentEnd,
-          useRange: segmented || segmentStart > 0,
-          signal: controller.signal,
-          allowStreamHash: true,
-          onAdvance: (pos) => {
-            received = pos;
-          },
-        });
-        lastUpstreamRanges = upstreamRanges;
-        if ((segmented || segmentStart > 0) && upstreamRanges === 'none') {
-          // Upstream ignored Range headers; avoid slicing further requests so the bridge does not skip from byte 0.
-          segmented = false;
+        const nextSeg = missing[0];
+        let segPos = nextSeg.start;
+        try {
+          const { upstreamRanges } = await downloadSegment({
+            start: nextSeg.start,
+            end: nextSeg.end,
+            useRange: segmented || nextSeg.start > 0 || nextSeg.end < resource.expectedSize - 1,
+            signal: controller.signal,
+            allowStreamHash: true,
+            onAdvance: (pos) => {
+              segPos = pos;
+              if (completedRanges.length === 0 || (completedRanges.length === 1 && completedRanges[0][0] === 0)) {
+                received = pos;
+              }
+            },
+          });
+          completedRanges = mergeByteRanges([...completedRanges, [nextSeg.start, nextSeg.end + 1]]);
+          received = coveredByteCount(completedRanges);
+          if (expectedAppleChecksum && completedRanges.length > 1) {
+            await persistSidecar(completedRanges);
+          }
+          lastUpstreamRanges = upstreamRanges;
+          if ((segmented || nextSeg.start > 0) && upstreamRanges === 'none') {
+            // Upstream ignored Range headers; avoid slicing further requests so the bridge does not skip from byte 0.
+            segmented = false;
+          }
+        } catch (error) {
+          if (segPos > nextSeg.start) {
+            completedRanges = mergeByteRanges([...completedRanges, [nextSeg.start, segPos]]);
+            received = coveredByteCount(completedRanges);
+            if (expectedAppleChecksum && completedRanges.length > 1) {
+              const savedSparse = await persistSidecar(completedRanges);
+              if (!savedSparse) {
+                const contiguousEnd = contiguousBytePrefix(completedRanges);
+                try {
+                  await file.truncate(contiguousEnd);
+                } catch {
+                  contiguousSafe = false;
+                }
+                completedRanges = contiguousEnd > 0 ? [[0, contiguousEnd]] : [];
+                received = contiguousEnd;
+              }
+            }
+          }
+          throw error;
         }
       }
+      await sidecarQueue;
       if (received !== resource.expectedSize) {
         throw new Error('source_size_mismatch');
       }
@@ -785,6 +1008,8 @@ export class ICloudStagingService {
       await file.close();
       if (staged || (!keepPartial && unlinkAllowed)) {
         await unlink(temporary).catch(() => {});
+        await unlink(sidecarPath).catch(() => {});
+        await unlink(`${sidecarPath.replace(/\.json$/, '')}.tmp`).catch(() => {});
       }
     }
   }

@@ -1,0 +1,326 @@
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import z from 'zod';
+import type { PrintPickupStore } from 'src/utils/print-lab.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
+import { InstanceIdentityRepository } from 'src/repositories/instance-identity.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
+import { cloudAddressProblem } from 'src/utils/frameleaf-cloud.js';
+
+const BASE = '/v1/instance/prints';
+
+const pickupStoreSchema = z.object({
+  storeNumber: z.string(),
+  providerId: z.literal('walgreens').default('walgreens'),
+  name: z.string(),
+  address: z.string(),
+  city: z.string(),
+  state: z.string(),
+  postcode: z.string(),
+  phone: z.string().default(''),
+  distanceMiles: z.number().nullable().default(null),
+  hours: z.string().default(''),
+  readyEstimate: z.string().default('Ready in about 1 hour'),
+});
+
+const storeSearchSchema = z.object({
+  providerId: z.literal('walgreens'),
+  sandbox: z.boolean(),
+  stores: z.array(pickupStoreSchema),
+});
+
+const uploadSlotSchema = z.object({
+  index: z.number().int(),
+  fileId: z.string(),
+  uploadUrl: z.string(),
+  method: z.enum(['PUT', 'POST']),
+  headers: z.record(z.string(), z.string()),
+  expiresAt: z.string(),
+});
+
+const totalsSchema = z.object({
+  subtotal: z.number().int(),
+  shipping: z.number().int(),
+  tax: z.number().int(),
+  total: z.number().int(),
+});
+
+const orderCreateResponseSchema = z.object({
+  cloudOrderId: z.string(),
+  checkoutId: z.string(),
+  checkoutUrl: z.string().nullable(),
+  checkoutExpiresAt: z.string(),
+  providerId: z.enum(['delivery', 'walgreens']),
+  fulfillmentMode: z.enum(['delivery', 'pickup']),
+  checkoutMode: z.enum(['cloud_store', 'pay_in_store']),
+  status: z.string(),
+  paymentStatus: z.string(),
+  currency: z.string(),
+  totals: totalsSchema,
+  uploadSlots: z.array(uploadSlotSchema),
+});
+
+const orderStatusSchema = z.object({
+  cloudOrderId: z.string(),
+  serverOrderId: z.string(),
+  checkoutId: z.string(),
+  providerId: z.enum(['delivery', 'walgreens']),
+  fulfillmentMode: z.enum(['delivery', 'pickup']),
+  checkoutMode: z.enum(['cloud_store', 'pay_in_store']),
+  status: z.string(),
+  paymentStatus: z.string(),
+  filesReady: z.boolean(),
+  labOrderId: z.string().nullable(),
+  pickupCode: z.string().nullable(),
+  pickupStore: pickupStoreSchema.nullable(),
+  currency: z.string(),
+  totals: totalsSchema,
+  events: z.record(z.string(), z.string()),
+  tracking: z
+    .object({
+      number: z.string(),
+      carrier: z.string().optional(),
+      url: z.string().optional(),
+      note: z.string(),
+    })
+    .nullable(),
+  problem: z.object({ at: z.string(), text: z.string() }).nullable(),
+  reprint: z.object({ at: z.string(), text: z.string() }).nullable(),
+  failureReason: z.string().nullable(),
+  submittedAt: z.string().nullable(),
+  arrivesFrom: z.string().nullable(),
+  arrivesTo: z.string().nullable(),
+});
+
+const eventsResponseSchema = z.object({
+  events: z.array(
+    z.object({
+      id: z.string(),
+      type: z.string(),
+      cloudOrderId: z.string(),
+      serverOrderId: z.string(),
+      createdAt: z.string(),
+      status: z.string(),
+      paymentStatus: z.string(),
+      labOrderId: z.string().nullable(),
+      pickupCode: z.string().nullable(),
+      tracking: z
+        .object({
+          number: z.string(),
+          carrier: z.string().optional(),
+          url: z.string().optional(),
+          note: z.string(),
+        })
+        .nullable(),
+      reprint: z.object({ at: z.string(), text: z.string() }).nullable(),
+      failureReason: z.string().nullable(),
+      events: z.record(z.string(), z.string()),
+    }),
+  ),
+});
+
+export type CloudPrintUploadSlot = z.infer<typeof uploadSlotSchema>;
+export type CloudPrintOrderCreated = z.infer<typeof orderCreateResponseSchema>;
+export type CloudPrintOrderStatus = z.infer<typeof orderStatusSchema>;
+export type CloudPrintEvent = z.infer<typeof eventsResponseSchema>['events'][number];
+
+/**
+ * FL-1064: DPoP-authenticated client to Frameleaf Cloud's `/v1/instance/prints/*` relay (FC-319).
+ *
+ * Self-hosted servers never hold partner API keys (Gelato, Walgreens, Stripe). This client calls Frameleaf Cloud
+ * with the instance's DPoP-bound token and uploads EXIF-stripped print files only to the presigned regional URLs
+ * returned after explicit user consent.
+ */
+@Injectable()
+export class PrintCloudService {
+  constructor(
+    private readonly configRepository: ConfigRepository,
+    private readonly databaseRepository: DatabaseRepository,
+    private readonly systemMetadataRepository: SystemMetadataRepository,
+    private readonly instanceIdentityRepository: InstanceIdentityRepository,
+    private readonly frameleafCloudRepository: FrameleafCloudRepository,
+    private readonly logger: LoggingRepository,
+  ) {}
+
+  private deps() {
+    return {
+      configRepository: this.configRepository,
+      databaseRepository: this.databaseRepository,
+      systemMetadataRepository: this.systemMetadataRepository,
+      instanceIdentityRepository: this.instanceIdentityRepository,
+      frameleafCloudRepository: this.frameleafCloudRepository,
+    };
+  }
+
+  private static fingerprint(instanceId: string, ownerId: string) {
+    return createHash('sha256').update(`${instanceId}${ownerId}`).digest('hex');
+  }
+
+  async link() {
+    const { cloudUrl, link, linked } = await readCloudLink(this.deps());
+    return linked && cloudUrl && link?.instanceId ? { cloudUrl, instanceId: link.instanceId } : null;
+  }
+
+  private async request<T extends z.ZodType>(
+    schema: T,
+    path: string,
+    ownerId: string | null,
+    options: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  ): Promise<z.infer<T>> {
+    const link = await this.link();
+    if (!link) throw new ServiceUnavailableException('Link this server to Frameleaf Cloud first');
+    await loadInstanceIdentity(this.deps());
+    const document = await this.frameleafCloudRepository.discovery(link.cloudUrl);
+    const token = await this.frameleafCloudRepository.accessToken(
+      document,
+      link.instanceId,
+      document.api,
+      this.instanceIdentityRepository.currentSigner(),
+    );
+    return this.frameleafCloudRepository.requestJson(schema, {
+      ...options,
+      url: `${document.api.replace(/\/+$/, '')}${BASE}${path}`,
+      dpop: token,
+      headers: ownerId
+        ? { 'X-Frameleaf-User-Fingerprint': PrintCloudService.fingerprint(link.instanceId, ownerId) }
+        : {},
+    });
+  }
+
+  async searchStores(query: {
+    countryCode?: string;
+    postcode?: string;
+    city?: string;
+    lat?: number;
+    lng?: number;
+  }): Promise<{ providerId: 'walgreens'; sandbox: boolean; stores: PrintPickupStore[] }> {
+    const params = new URLSearchParams();
+    params.set('countryCode', (query.countryCode || 'US').toUpperCase());
+    if (query.postcode?.trim()) params.set('postcode', query.postcode.trim());
+    if (query.city?.trim()) params.set('city', query.city.trim());
+    if (query.lat !== undefined) params.set('lat', String(query.lat));
+    if (query.lng !== undefined) params.set('lng', String(query.lng));
+
+    if (await this.link()) {
+      try {
+        return await this.request(storeSearchSchema, `/stores?${params.toString()}`, null);
+      } catch (error) {
+        this.logger.warn(`Cloud Walgreens store lookup failed, using local fallback: ${error}`);
+      }
+    }
+
+    return {
+      providerId: 'walgreens',
+      sandbox: true,
+      stores: this.sandboxWalgreensStores(query.postcode ?? '', query.city ?? ''),
+    };
+  }
+
+  async createOrder(ownerId: string, body: Record<string, unknown>): Promise<CloudPrintOrderCreated> {
+    return this.request(orderCreateResponseSchema, '/orders', ownerId, { method: 'POST', body });
+  }
+
+  async uploadFile(slot: CloudPrintUploadSlot, filePath: string): Promise<void> {
+    const link = await this.link();
+    if (!link) throw new ServiceUnavailableException('Link this server to Frameleaf Cloud first');
+    const problem = cloudAddressProblem(link.cloudUrl, 'print upload address', slot.uploadUrl);
+    if (problem) {
+      throw new ServiceUnavailableException(`Refused print upload address: ${problem}`);
+    }
+    const bytes = await readFile(filePath);
+    const res = await fetch(slot.uploadUrl, {
+      method: slot.method,
+      redirect: 'error',
+      signal: AbortSignal.timeout(60_000),
+      headers: {
+        ...slot.headers,
+        'content-length': String(bytes.byteLength),
+      },
+      body: bytes,
+    });
+    if (!res.ok) {
+      throw new Error(`Print file upload failed with HTTP ${res.status}`);
+    }
+  }
+
+  async submitFiles(ownerId: string, cloudOrderId: string, fileIds: string[]): Promise<CloudPrintOrderStatus> {
+    return this.request(orderStatusSchema, `/orders/${encodeURIComponent(cloudOrderId)}/submit`, ownerId, {
+      method: 'POST',
+      body: { fileIds },
+    });
+  }
+
+  async getOrder(ownerId: string, cloudOrderId: string): Promise<CloudPrintOrderStatus> {
+    return this.request(orderStatusSchema, `/orders/${encodeURIComponent(cloudOrderId)}`, ownerId);
+  }
+
+  async reportProblem(ownerId: string, cloudOrderId: string, text: string): Promise<CloudPrintOrderStatus> {
+    return this.request(orderStatusSchema, `/orders/${encodeURIComponent(cloudOrderId)}/problem`, ownerId, {
+      method: 'POST',
+      body: { text },
+    });
+  }
+
+  async pullEvents(): Promise<CloudPrintEvent[]> {
+    const { events } = await this.request(eventsResponseSchema, '/events', null);
+    return events;
+  }
+
+  async ackEvents(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.request(z.unknown(), '/events/ack', null, { method: 'POST', body: { ids } });
+  }
+
+  private sandboxWalgreensStores(postcode: string, city: string): PrintPickupStore[] {
+    const zip = /^\d{5}/.test(postcode.trim()) ? postcode.trim().slice(0, 5) : '60601';
+    const place = city.trim() || (zip.startsWith('9') ? 'Seattle' : zip.startsWith('1') ? 'New York' : 'Chicago');
+    const state = zip.startsWith('9') ? 'WA' : zip.startsWith('1') ? 'NY' : 'IL';
+    const base = Number(zip.slice(0, 4)) || 1000;
+    return [
+      {
+        storeNumber: String(base + 12),
+        providerId: 'walgreens',
+        name: `Walgreens #${base + 12}`,
+        address: '151 N State St',
+        city: place,
+        state,
+        postcode: zip,
+        phone: '(312) 555-0142',
+        distanceMiles: 0.6,
+        hours: '7:00 AM – 10:00 PM',
+        readyEstimate: 'Ready in about 1 hour',
+      },
+      {
+        storeNumber: String(base + 47),
+        providerId: 'walgreens',
+        name: `Walgreens #${base + 47}`,
+        address: '757 N Michigan Ave',
+        city: place,
+        state,
+        postcode: zip,
+        phone: '(312) 555-0188',
+        distanceMiles: 1.4,
+        hours: 'Open 24 hours',
+        readyEstimate: 'Ready in about 1 hour',
+      },
+      {
+        storeNumber: String(base + 93),
+        providerId: 'walgreens',
+        name: `Walgreens #${base + 93}`,
+        address: '2001 N Milwaukee Ave',
+        city: place,
+        state,
+        postcode: zip,
+        phone: '(312) 555-0194',
+        distanceMiles: 2.8,
+        hours: '8:00 AM – 9:00 PM',
+        readyEstimate: 'Ready in about 1 hour',
+      },
+    ];
+  }
+}

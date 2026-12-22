@@ -30,6 +30,7 @@ import type {
   PrintQuoteResponseDto,
   PrintStoreOrdersResponseDto,
   PrintStoreResponseDto,
+  PrintStoreSearchResponseDto,
   PrintStoreShootUpdateDto,
   PrintStoreUpdateDto,
 } from '../types.js';
@@ -172,11 +173,17 @@ export function updatePrintStoreShoot({
 }
 
 /** Print products and prices */
-export function getPrintCatalogue(opts?: RequestOpts) {
+export function getPrintCatalogue({
+  country,
+}: {
+  country?: string;
+}, opts?: RequestOpts) {
   return unwrap(fetchJson<{
     status: 200;
     data: PrintCatalogueResponseDto;
-  }>("/prints/catalogue", {
+  }>(`/prints/catalogue${encodeQuery({
+      country,
+    })}`, {
     ...opts,
   }));
 }
@@ -374,4 +381,28 @@ export function quotePrints({
     method: "POST",
     body: printQuoteDto,
   })));
+}
+
+/** Search nearby US Walgreens pickup stores */
+export function searchPrintStores({
+  city, countryCode, lat, lng, postcode,
+}: {
+  city?: string;
+  countryCode?: string;
+  lat?: number;
+  lng?: number;
+  postcode?: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PrintStoreSearchResponseDto;
+  }>(`/prints/stores${encodeQuery({
+      city,
+      countryCode,
+      lat,
+      lng,
+      postcode,
+    })}`, {
+    ...opts,
+  }));
 }

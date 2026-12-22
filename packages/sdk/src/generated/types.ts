@@ -342,6 +342,7 @@ import type {
   ICloudReviewEffect,
   ICloudReviewGroup,
   ICloudReviewKind,
+  ICloudSyncOrder,
   ICloudTwoFactorMode,
   Id,
   IdenticalFilesChangeKind,
@@ -579,10 +580,12 @@ import type {
   Primaries,
   PrintBookCover,
   PrintFit,
+  PrintFulfillmentMode,
   PrintHolidayRegion,
   PrintMarkupType,
   PrintPriceRounding,
   PrintProjectKind,
+  PrintProviderId,
   PrintSpeed,
   PrintSpreadLayout,
   Problem,
@@ -592,6 +595,7 @@ import type {
   ProofCollection,
   ProtocolVersion,
   Provider,
+  ProviderId,
   PushApnsEnvironment,
   PushEventType,
   PushPlatform,
@@ -14993,6 +14997,8 @@ export type ICloudConnectionResponseDto = {
     maxBandwidthMbps?: number | null;
     recoverExternalAsManaged: boolean;
     stagingBytes: number;
+    /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
+    syncOrder?: ICloudSyncOrder;
   };
   counts: {
     [key: string]: number;
@@ -15067,6 +15073,8 @@ export type ICloudConnectionCreateDto = {
     maxBandwidthMbps?: number | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
+    /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
+    syncOrder?: ICloudSyncOrder;
   };
   label: string;
 };
@@ -15089,6 +15097,8 @@ export type ICloudConnectionUpdateDto = {
     maxBandwidthMbps?: number | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
+    /** Order in which queued iCloud items are downloaded; omitted defaults to oldest-first */
+    syncOrder?: ICloudSyncOrder;
   };
   label?: string;
 };
@@ -20135,6 +20145,8 @@ export type GalleryPrintOrderCreateDto = {
 export type PrintAddressDto = {
   city: string;
   country: string;
+  countryCode?: string;
+  email?: string;
   line1: string;
   line2?: string;
   name: string;
@@ -23372,6 +23384,9 @@ export type PrintCatalogueResponseDto = {
   /** Ordering needs this server linked to Frameleaf Cloud; designing does not */
   cloudLinked: boolean;
   countries: string[];
+  countryCode?: string;
+  countryList?: PrintCountryOptionDto[];
+  countryName?: string;
   currency: string;
   /** Pixels per inch, after the crop, below which a print looks soft */
   goodPpi: number;
@@ -23390,11 +23405,21 @@ export type PrintCatalogueResponseDto = {
     text: boolean;
   })[];
   products: PrintProductDto[];
-  /** True while products, prices, delivery, tax and fees are sample figures (FL-841) */
+  providers?: PrintProviderDto[];
+  /** True while using sandbox fulfillment instead of live lab credentials */
   sample: boolean;
   shippingSpeeds: PrintShippingSpeedDto[];
   /** Estimated tax rate, shown as an estimate until the address is confirmed */
   taxRate: number;
+  unitSystem?: string;
+};
+
+export type PrintCountryOptionDto = {
+  code: string;
+  currency: string;
+  name: string;
+  pickupAvailable: boolean;
+  unitSystem: string;
 };
 
 export type PrintProductDto = {
@@ -23424,6 +23449,15 @@ export type PrintProductDto = {
   unavailableReason: string | null;
 };
 
+export type PrintProviderDto = {
+  badge: string;
+  checkoutMode: string;
+  description: string;
+  fulfillmentMode: string;
+  id: string;
+  name: string;
+};
+
 export type PrintShippingSpeedDto = {
   /** Earliest arrival for an order placed now (YYYY-MM-DD) */
   arrivesFrom: string;
@@ -23445,16 +23479,22 @@ export type PrintOrderResponseDto = {
   arrivesFrom: string | null;
   /** YYYY-MM-DD, until delivered */
   arrivesTo: string | null;
+  checkoutMode?: string;
+  checkoutUrl?: string | null;
   createdAt: string;
   currency: string;
   failure: string | null;
+  fulfillmentMode?: string;
   /** `preparing` (making the print files), `submitted` (with the lab) or `failed` (see failure) */
   fulfilment: string;
   id: string;
   items: PrintOrderItemDto[];
   /** The order number people see */
   number: string;
+  pickupCode?: string | null;
+  pickupStore?: PrintPickupStoreDto | null;
   problem: PrintOrderNoteDto | null;
+  providerId?: string;
   reprint: PrintOrderNoteDto | null;
   speedId: string;
   /** `ordered`, `printing`, `shipped`, `delivered`, `problem` or `reprint` */
@@ -23480,6 +23520,20 @@ export type PrintOrderItemDto = {
   unitPrice: number;
 };
 
+export type PrintPickupStoreDto = {
+  address: string;
+  city: string;
+  distanceMiles?: number | null;
+  hours?: string;
+  name: string;
+  phone?: string;
+  postcode?: string;
+  providerId?: ProviderId;
+  readyEstimate?: string;
+  state?: string;
+  storeNumber: string;
+};
+
 export type PrintOrderNoteDto = {
   at: string;
   text: string;
@@ -23495,13 +23549,24 @@ export type PrintTimelineStepDto = {
 
 export type PrintOrderCreateDto = {
   address: PrintAddressDto;
+  /** Explicit user consent to share cropped print files with the chosen print partner */
+  consentAccepted?: boolean;
+  consentVersion?: string;
   /** The total the buyer was shown; 409 `price_changed` (nothing charged) when the order costs something else now */
   expectedTotal: number;
+  /** `delivery` or `pickup` */
+  fulfillmentMode?: PrintFulfillmentMode;
   /** A key the app makes for one checkout attempt; sending it again returns the same order, never a second one */
   idempotencyKey: string;
   items: PrintLineDto[];
-  /** The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined */
+  /** Optional sandbox payment token for local testing; live delivery orders check out through the unified Frameleaf Store and pickup orders pay in store */
   paymentToken?: string | null;
+  /** Selected store for in-store pickup orders */
+  pickupStore?: PrintPickupStoreDto | null;
+  /** Fulfillment provider (`delivery` or `walgreens`) */
+  providerId?: PrintProviderId;
+  /** URL to return to after unified Frameleaf Store checkout */
+  returnUrl?: string;
   speedId: PrintSpeed;
 };
 
@@ -23527,8 +23592,11 @@ export type PrintQuoteResponseDto = {
   arrivesFrom: string;
   /** YYYY-MM-DD */
   arrivesTo: string;
+  checkoutMode?: string;
   currency: string;
+  fulfillmentMode?: string;
   lines: PrintQuoteLineDto[];
+  providerId?: string;
   taxEstimated: boolean;
   /** Without the lines that can’t be printed or made */
   totals: PrintTotalsDto;
@@ -23660,11 +23728,21 @@ export type PrintProjectUpdateDto = {
 };
 
 export type PrintQuoteDto = {
-  /** Delivery country, when known, for what the lab can make */
+  /** Delivery or pickup country, when known */
   country?: string;
+  /** `delivery` or `pickup` */
+  fulfillmentMode?: PrintFulfillmentMode;
   items: PrintLineDto[];
-  /** Delivery speed; standard when left out */
+  /** Provider (`delivery` or `walgreens`) */
+  providerId?: PrintProviderId;
+  /** Delivery or pickup speed; standard when left out */
   speedId?: PrintSpeed;
+};
+
+export type PrintStoreSearchResponseDto = {
+  providerId: string;
+  sandbox: boolean;
+  stores: PrintPickupStoreDto[];
 };
 
 export type PublicConfigDto = {
@@ -31351,9 +31429,22 @@ export type PreservationRestoreItemsQueryDto = {
   take?: number;
 };
 
+export type PrintCatalogueQueryDto = {
+  /** Country code or name (e.g. US, CA, DE) for regional providers, currency and units */
+  country?: string;
+};
+
 export type PrintProjectListQueryDto = {
   /** List the trash instead */
   trashed?: boolean;
+};
+
+export type PrintStoreSearchQueryDto = {
+  city?: string;
+  countryCode?: string;
+  lat?: number;
+  lng?: number;
+  postcode?: string;
 };
 
 export type ProcessingFailureQueryDto = {

@@ -13,14 +13,13 @@
  */
 import { createHash } from 'node:crypto';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
-import { PRINT_COUNTRIES, PRINT_DAYS, PRINT_LAB_PPI } from 'src/utils/print-catalogue.js';
+import { PRINT_DAYS, PRINT_LAB_PPI, findPrintCountryProfile } from 'src/utils/print-catalogue.js';
 import { addPrintWorkingDays, speedById } from 'src/utils/print-pricing.js';
 
 /**
- * Whether a print partner is set up. Set it to true in the change that replaces both sandboxes below with the chosen
- * partner's lab (FL-841) and the Frameleaf Cloud checkout (FL-1064), never before.
+ * FL-841 / FL-1064: Frameleaf Cloud print relay (Gelato global delivery + Walgreens US 1-hour pickup) is wired.
  */
-const PRINT_PARTNER_READY: boolean = false;
+const PRINT_PARTNER_READY: boolean = true;
 
 /**
  * Prints, books and the Clients print store exist on a released server only once a print partner is set up: until then
@@ -30,6 +29,24 @@ const PRINT_PARTNER_READY: boolean = false;
 export const arePrintsAvailable = (environment: FrameleafEnvironment) =>
   PRINT_PARTNER_READY || environment !== FrameleafEnvironment.Production;
 
+export type PrintProviderId = 'delivery' | 'walgreens';
+export type PrintFulfillmentMode = 'delivery' | 'pickup';
+export type PrintCheckoutMode = 'cloud_store' | 'pay_in_store';
+
+export type PrintPickupStore = {
+  storeNumber: string;
+  providerId: 'walgreens';
+  name: string;
+  address: string;
+  city: string;
+  state: string;
+  postcode: string;
+  phone: string;
+  distanceMiles: number | null;
+  hours: string;
+  readyEstimate: string;
+};
+
 export type PrintAddress = {
   name: string;
   line1: string;
@@ -38,7 +55,9 @@ export type PrintAddress = {
   region: string;
   postcode: string;
   country: string;
+  countryCode?: string;
   phone: string;
+  email?: string;
 };
 export type LabFile = {
   path: string;
@@ -112,14 +131,15 @@ export class SandboxPrintLab implements PrintLab {
     if (PO_BOX.test(address.line1) || PO_BOX.test(address.line2)) {
       return 'The print lab’s couriers can’t deliver to a PO box. Enter a street address, or choose another address.';
     }
-    if (!PRINT_COUNTRIES.includes(address.country)) {
+    if (!findPrintCountryProfile(address.countryCode ?? address.country)) {
       return 'The print lab doesn’t deliver to this country yet.';
     }
     return null;
   }
 
   unavailableProducts(country?: string | null) {
-    return country === 'New Zealand' ? ['metal'] : [];
+    const profile = findPrintCountryProfile(country);
+    return profile?.code === 'NZ' ? ['metal'] : [];
   }
 
   filePpi() {

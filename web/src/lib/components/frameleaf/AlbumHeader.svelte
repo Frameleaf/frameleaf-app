@@ -994,6 +994,18 @@
       </button>
     {/if}
 
+    {#if !folded && featureFlagsManager.value.prints && album.kind !== AlbumKind.Space && !boards && !album.isLocked}
+      <button
+        type="button"
+        class="action fl-control"
+        disabled={assetCount === 0}
+        onclick={() => void orderAlbumPrints(album.id)}
+      >
+        <Icon icon={mdiPrinterOutline} size="18" />
+        <span>{$t('frameleaf_prints_order_prints')}</span>
+      </button>
+    {/if}
+
     <!--
       On phones the secondary actions move into the "…" menu instead of running off-screen
       (CollectionHeader.jsx:1142-1154, 1410-1510; apple-style.css:872-877): only Add photos (or New

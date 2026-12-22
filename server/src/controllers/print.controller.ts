@@ -18,6 +18,7 @@ import type { NextFunction, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
+  PrintCatalogueQueryDto,
   PrintCatalogueResponseDto,
   PrintOrderCreateDto,
   PrintOrderListResponseDto,
@@ -30,6 +31,8 @@ import {
   PrintProjectUpdateDto,
   PrintQuoteDto,
   PrintQuoteResponseDto,
+  PrintStoreSearchQueryDto,
+  PrintStoreSearchResponseDto,
 } from 'src/dtos/print.dto.js';
 import { ApiTag } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
@@ -56,11 +59,25 @@ export class PrintController {
   @Authenticated()
   @Endpoint({
     summary: 'Print products and prices',
-    description: 'Products, sizes, finishes, delivery speeds, book and calendar sizes, and spread layouts.',
+    description: 'Products, sizes, finishes, delivery speeds, providers, book and calendar sizes, and spread layouts.',
     history: history(),
   })
-  getPrintCatalogue(@Auth() auth: AuthDto): Promise<PrintCatalogueResponseDto> {
-    return this.service.getCatalogue(auth);
+  getPrintCatalogue(@Auth() auth: AuthDto, @Query() query: PrintCatalogueQueryDto): Promise<PrintCatalogueResponseDto> {
+    return this.service.getCatalogue(auth, query?.country);
+  }
+
+  @Get('stores')
+  @Authenticated()
+  @Endpoint({
+    summary: 'Search nearby US Walgreens pickup stores',
+    description: 'Finds Walgreens & Duane Reade photo locations offering 1-hour store pickup in the United States.',
+    history: history(),
+  })
+  searchPrintStores(
+    @Auth() auth: AuthDto,
+    @Query() query: PrintStoreSearchQueryDto,
+  ): Promise<PrintStoreSearchResponseDto> {
+    return this.service.searchStores(auth, query);
   }
 
   @Post('quote')

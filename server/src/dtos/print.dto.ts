@@ -18,7 +18,22 @@ const FitSchema = z
   .enum(['fill', 'fit'])
   .describe('`fill` covers the paper, cropping the photo; `fit` shows the whole photo')
   .meta({ id: 'PrintFit' });
-export const PrintSpeedSchema = z.enum(['standard', 'express']).describe('Delivery speed').meta({ id: 'PrintSpeed' });
+export const PrintSpeedSchema = z
+  .enum(['standard', 'express', 'pickup_1hr'])
+  .describe('Delivery or store pickup speed')
+  .meta({ id: 'PrintSpeed' });
+export const PrintProviderIdSchema = z
+  .enum(['delivery', 'walgreens'])
+  .describe('Fulfillment provider')
+  .meta({ id: 'PrintProviderId' });
+export const PrintFulfillmentModeSchema = z
+  .enum(['delivery', 'pickup'])
+  .describe('Delivery to an address or in-store pickup')
+  .meta({ id: 'PrintFulfillmentMode' });
+export const PrintUnitSystemSchema = z
+  .enum(['imperial', 'metric', 'dual'])
+  .describe('Preferred print dimension units for the country')
+  .meta({ id: 'PrintUnitSystem' });
 const CoverSchema = z.enum(['soft', 'hard']).describe('Book cover').meta({ id: 'PrintBookCover' });
 const LayoutSchema = z.enum(SPREAD_LAYOUT_IDS).describe('Spread layout').meta({ id: 'PrintSpreadLayout' });
 const RegionSchema = z
@@ -60,11 +75,58 @@ const PrintLineSchema = z
   .meta({ id: 'PrintLineDto' });
 export type PrintLine = z.infer<typeof PrintLineSchema>;
 
+const PrintCatalogueQuerySchema = z
+  .strictObject({
+    country: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe('Country code or name (e.g. US, CA, DE) for regional providers, currency and units'),
+  })
+  .meta({ id: 'PrintCatalogueQueryDto' });
+
+const PrintStoreSearchQuerySchema = z
+  .strictObject({
+    countryCode: z.string().trim().length(2).default('US'),
+    postcode: z.string().trim().max(20).optional(),
+    city: z.string().trim().max(100).optional(),
+    lat: z.coerce.number().meta({ format: 'double' }).min(-90).max(90).optional(),
+    lng: z.coerce.number().meta({ format: 'double' }).min(-180).max(180).optional(),
+  })
+  .meta({ id: 'PrintStoreSearchQueryDto' });
+
+export const PrintPickupStoreSchema = z
+  .strictObject({
+    storeNumber: z.string().trim().min(1).max(40),
+    providerId: z.literal('walgreens').default('walgreens'),
+    name: z.string().trim().min(1).max(200),
+    address: z.string().trim().min(1).max(200),
+    city: z.string().trim().min(1).max(100),
+    state: z.string().trim().max(40).default(''),
+    postcode: z.string().trim().max(20).default(''),
+    phone: z.string().trim().max(40).default(''),
+    distanceMiles: z.number().meta({ format: 'double' }).nullable().default(null),
+    hours: z.string().trim().max(200).default(''),
+    readyEstimate: z.string().trim().max(120).default('Ready in about 1 hour'),
+  })
+  .meta({ id: 'PrintPickupStoreDto' });
+
+const PrintStoreSearchResponseSchema = z
+  .object({
+    providerId: z.string(),
+    sandbox: z.boolean(),
+    stores: z.array(PrintPickupStoreSchema),
+  })
+  .meta({ id: 'PrintStoreSearchResponseDto' });
+
 const PrintQuoteSchema = z
   .strictObject({
     items: z.array(PrintLineSchema).min(1).max(200),
-    speedId: PrintSpeedSchema.optional().describe('Delivery speed; standard when left out'),
-    country: z.string().max(100).optional().describe('Delivery country, when known, for what the lab can make'),
+    speedId: PrintSpeedSchema.optional().describe('Delivery or pickup speed; standard when left out'),
+    country: z.string().max(100).optional().describe('Delivery or pickup country, when known'),
+    providerId: PrintProviderIdSchema.optional().describe('Provider (`delivery` or `walgreens`)'),
+    fulfillmentMode: PrintFulfillmentModeSchema.optional().describe('`delivery` or `pickup`'),
   })
   .meta({ id: 'PrintQuoteDto' });
 
@@ -77,7 +139,9 @@ export const PrintAddressSchema = z
     region: z.string().trim().max(100).default(''),
     postcode: z.string().trim().max(20).default(''),
     country: z.string().trim().min(1).max(100),
+    countryCode: z.string().trim().length(2).optional(),
     phone: z.string().trim().max(40).default(''),
+    email: z.string().trim().max(320).optional(),
   })
   .meta({ id: 'PrintAddressDto' });
 
@@ -90,13 +154,27 @@ const PrintOrderCreateSchema = z
     items: z.array(PrintLineSchema).min(1).max(200),
     speedId: PrintSpeedSchema,
     address: PrintAddressSchema,
+    providerId: PrintProviderIdSchema.optional().describe('Fulfillment provider (`delivery` or `walgreens`)'),
+    fulfillmentMode: PrintFulfillmentModeSchema.optional().describe('`delivery` or `pickup`'),
+    pickupStore: PrintPickupStoreSchema.nullable().optional().describe('Selected store for in-store pickup orders'),
+    consentAccepted: z
+      .boolean()
+      .optional()
+      .describe('Explicit user consent to share cropped print files with the chosen print partner'),
+    consentVersion: z.string().trim().max(40).optional(),
+    returnUrl: z
+      .string()
+      .trim()
+      .max(2000)
+      .optional()
+      .describe('URL to return to after unified Frameleaf Store checkout'),
     paymentToken: z
       .string()
       .max(500)
       .nullable()
       .default(null)
       .describe(
-        'The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined',
+        'Optional sandbox payment token for local testing; live delivery orders check out through the unified Frameleaf Store and pickup orders pay in store',
       ),
     expectedTotal: ExpectedTotalSchema,
     idempotencyKey: z
@@ -167,9 +245,35 @@ const LayoutResponse = z.object({
     .describe('[x, y, width, height] in percent of the spread; the first is largest'),
   text: z.boolean(),
 });
+const PrintProviderResponse = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    fulfillmentMode: z.string(),
+    checkoutMode: z.string(),
+    badge: z.string(),
+    description: z.string(),
+  })
+  .meta({ id: 'PrintProviderDto' });
+
+const PrintCountryOptionResponse = z
+  .object({
+    code: z.string(),
+    name: z.string(),
+    currency: z.string(),
+    unitSystem: z.string(),
+    pickupAvailable: z.boolean(),
+  })
+  .meta({ id: 'PrintCountryOptionDto' });
+
 const PrintCatalogueSchema = z
   .object({
-    sample: z.boolean().describe('True while products, prices, delivery, tax and fees are sample figures (FL-841)'),
+    sample: z.boolean().describe('True while using sandbox fulfillment instead of live lab credentials'),
+    countryCode: z.string().optional(),
+    countryName: z.string().optional(),
+    unitSystem: z.string().optional(),
+    providers: z.array(PrintProviderResponse).optional(),
+    countryList: z.array(PrintCountryOptionResponse).optional(),
     currency: z.string(),
     taxRate: z
       .number()
@@ -219,6 +323,9 @@ export const PrintTotalsSchema = z
 const PrintQuoteResponseSchema = z
   .object({
     currency: z.string(),
+    providerId: z.string().optional(),
+    fulfillmentMode: z.string().optional(),
+    checkoutMode: z.string().optional(),
     lines: z.array(PrintQuoteLineResponse),
     totals: PrintTotalsSchema.describe('Without the lines that can’t be printed or made'),
     taxEstimated: z.boolean(),
@@ -272,6 +379,12 @@ export const PrintOrderResponseSchema = z
     reprint: PrintNote.nullable(),
     arrivesFrom: z.string().nullable().describe('YYYY-MM-DD, until delivered'),
     arrivesTo: z.string().nullable().describe('YYYY-MM-DD, until delivered'),
+    providerId: z.string().optional(),
+    fulfillmentMode: z.string().optional(),
+    checkoutMode: z.string().optional(),
+    checkoutUrl: z.string().nullable().optional(),
+    pickupStore: PrintPickupStoreSchema.nullable().optional(),
+    pickupCode: z.string().nullable().optional(),
   })
   .meta({ id: 'PrintOrderResponseDto' });
 const PrintOrderListSchema = z
@@ -380,6 +493,9 @@ const PrintProjectListSchema = z
   .object({ projects: z.array(PrintProjectResponseSchema) })
   .meta({ id: 'PrintProjectListResponseDto' });
 
+export class PrintCatalogueQueryDto extends createZodDto(PrintCatalogueQuerySchema) {}
+export class PrintStoreSearchQueryDto extends createZodDto(PrintStoreSearchQuerySchema) {}
+export class PrintStoreSearchResponseDto extends createZodDto(PrintStoreSearchResponseSchema) {}
 export class PrintQuoteDto extends createZodDto(PrintQuoteSchema) {}
 export class PrintOrderCreateDto extends createZodDto(PrintOrderCreateSchema) {}
 export class PrintProblemDto extends createZodDto(PrintProblemSchema) {}
