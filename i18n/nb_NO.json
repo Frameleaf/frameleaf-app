@@ -12128,6 +12128,8 @@
   "frameleaf_icloud_filters_schedule": "Filtre og tidsplan",
   "frameleaf_icloud_find_albums": "Finn album",
   "frameleaf_icloud_hidden_always_locked": "Bilder som er skjult i iCloud kommer alltid inn og havner i de låste bildene dine.",
+  "frameleaf_icloud_import_people_names": "Fyll inn navn på navnløse personer fra iCloud",
+  "frameleaf_icloud_import_people_names_help": "Valgfritt: kobler ansiktsrammer fra iCloud People til eksisterende ansiktsgrupper i Frameleaf og fyller bare inn tomme navn når alle matchede bilder samsvarer. Eksisterende navn og grupper overskrives eller slås aldri sammen.",
   "frameleaf_icloud_inventory_partial": "Biblioteket leses fortsatt. Manglende album eller bilder regnes aldri som fjernet før det er ferdig.",
   "frameleaf_icloud_libraries_pending": "Fotobibliotekene dine vises her etter at den første synkroniseringen har lest kontoen. Frem til da er alle bibliotek med.",
   "frameleaf_icloud_library_personal": "Personlig bibliotek",

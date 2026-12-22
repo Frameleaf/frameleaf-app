@@ -82,6 +82,12 @@ export const ICloudConfigSchema = z
     quietHours: ICloudQuietHoursSchema.nullable()
       .optional()
       .describe('Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window'),
+    importPeopleNames: z
+      .boolean()
+      .optional()
+      .describe(
+        'Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable).',
+      ),
   })
   .strict();
 export type ICloudConfig = z.infer<typeof ICloudConfigSchema>;
@@ -104,6 +110,7 @@ const ConfigFieldsSchema = z
     mediaTypes: ICloudConfigSchema.shape.mediaTypes,
     maxFileSizeMb: ICloudConfigSchema.shape.maxFileSizeMb,
     quietHours: ICloudConfigSchema.shape.quietHours,
+    importPeopleNames: ICloudConfigSchema.shape.importPeopleNames,
   })
   .strict();
 

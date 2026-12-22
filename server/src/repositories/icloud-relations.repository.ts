@@ -17,6 +17,7 @@ import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { DB } from 'src/schema/index.js';
 import { linkLivePhotoAssets } from 'src/utils/asset.util.js';
+import { selectBurstPrimary } from 'src/utils/icloud-records.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
 import { isLockedRow } from 'src/utils/locked.js';
 
@@ -1087,5 +1088,347 @@ export class ICloudRelationsRepository {
       state.reason = 'shared_edit_primary_ambiguous';
     }
     state.events!.push({ name: 'StackUpdate', stackId: state.stackId, userId: ownerId });
+  }
+
+  /**
+   * Groups finalized burst originals sharing `(libraryKey, burstId)` into a Frameleaf stack with Apple's
+   * picked/representative frame as primary. Coexists safely with edit stacks, manual stacks, user stack
+   * overrides, and locked-stack cascades (`onStacksJoined`).
+   */
+  async reconcileBursts(connectionId: string, ownerId: string): Promise<boolean> {
+    return this.reconcileOneBurst(connectionId, ownerId);
+  }
+
+  private async reconcileOneBurst(connectionId: string, ownerId: string): Promise<boolean> {
+    type BurstState = {
+      signature: string;
+      status: 'applied' | 'skipped';
+      reason?: string;
+      stackId?: string;
+      appliedPrimaryAssetId?: string;
+      memberAssetIds?: string[];
+    };
+
+    const nextGroup = await sql<{ libraryKey: string; burstId: string; signature: string }>`
+      WITH grouped AS (
+        SELECT
+          r."libraryKey",
+          r.source->>'burstId' AS "burstId",
+          md5(string_agg(
+            concat_ws(
+              '|',
+              r.id::text,
+              coalesce(r."assetId"::text, ''),
+              r.status,
+              coalesce(r.source->>'burstFlags', ''),
+              coalesce(r.source->>'fileCreatedAt', '')
+            ),
+            ',' ORDER BY r.id
+          )) AS signature,
+          count(DISTINCT r."assetId") FILTER (
+            WHERE r."assetId" IS NOT NULL AND r.status IN ('committed', 'finalized', 'reused')
+          ) AS ready_count,
+          count(*) FILTER (
+            WHERE r.status IN ('pending', 'retry', 'staging', 'validated', 'promoted')
+          ) AS inflight_count
+        FROM public.icloud_resource r
+        WHERE r."auditRequestId" IS NULL
+          AND r."connectionId" = ${connectionId}::uuid
+          AND r."ownerId" = ${ownerId}::uuid
+          AND r.role = 'original'
+          AND coalesce((r.source->>'current')::boolean, true)
+          AND nullif(btrim(r.source->>'burstId'), '') IS NOT NULL
+        GROUP BY r."libraryKey", r.source->>'burstId'
+      )
+      SELECT g."libraryKey", g."burstId", g.signature
+      FROM grouped g
+      WHERE g.ready_count >= 2
+        AND g.inflight_count = 0
+        AND EXISTS (
+          SELECT 1
+          FROM public.icloud_resource r
+          WHERE r."auditRequestId" IS NULL
+            AND r."connectionId" = ${connectionId}::uuid
+            AND r."ownerId" = ${ownerId}::uuid
+            AND r.role = 'original'
+            AND coalesce((r.source->>'current')::boolean, true)
+            AND r."libraryKey" = g."libraryKey"
+            AND r.source->>'burstId' = g."burstId"
+            AND coalesce(r.source#>>'{_sync,burst,signature}', '') <> g.signature
+        )
+      ORDER BY g."libraryKey", g."burstId"
+      LIMIT 1
+    `
+      .execute(this.db)
+      .then(({ rows }) => rows[0]);
+
+    if (!nextGroup) {
+      return true;
+    }
+
+    await this.db.transaction().execute(async (db) => {
+      const connection =
+        await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`.execute(
+          db,
+        );
+      if (connection.rows.length === 0) {
+        throw new Error('icloud_connection_not_found');
+      }
+
+      const { rows } = await sql<{
+        id: string;
+        assetId: string | null;
+        status: string;
+        burstFlags: number | null;
+        fileCreatedAt: string | null;
+        prevBurst: BurstState | null;
+      }>`
+        SELECT
+          r.id,
+          r."assetId",
+          r.status,
+          CASE WHEN jsonb_typeof(r.source->'burstFlags') = 'number' THEN (r.source->>'burstFlags')::double precision ELSE NULL END AS "burstFlags",
+          r.source->>'fileCreatedAt' AS "fileCreatedAt",
+          r.source#>'{_sync,burst}' AS "prevBurst"
+        FROM public.icloud_resource r
+        WHERE r."auditRequestId" IS NULL
+          AND r."connectionId" = ${connectionId}::uuid
+          AND r."ownerId" = ${ownerId}::uuid
+          AND r.role = 'original'
+          AND coalesce((r.source->>'current')::boolean, true)
+          AND r."libraryKey" = ${nextGroup.libraryKey}
+          AND r.source->>'burstId' = ${nextGroup.burstId}
+        ORDER BY r.id
+        LIMIT 101
+      `.execute(db);
+
+      const resourceIds = rows.map((row) => row.id);
+      if (resourceIds.length === 0) {
+        return;
+      }
+
+      const previousStates = rows
+        .map((row) => row.prevBurst)
+        .filter((prev): prev is BurstState => Boolean(prev?.stackId));
+      const previousStackIds = [...new Set(previousStates.map((prev) => prev.stackId!))];
+      const previous = previousStackIds.length === 1 ? previousStates[0] : undefined;
+      const retainedProvenance = previous
+        ? {
+            stackId: previous.stackId,
+            appliedPrimaryAssetId: previous.appliedPrimaryAssetId,
+            memberAssetIds: previous.memberAssetIds,
+          }
+        : {};
+
+      const saveBurstState = async (state: BurstState, event?: ICloudRelationEvent) => {
+        await this.fenceDrain(db);
+        // Stamp the full group scope that the selector checks so oversized (>100) groups settle cleanly.
+        await sql`
+          UPDATE public.icloud_resource
+          SET source = jsonb_set(
+            jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb), true),
+            '{_sync,burst}',
+            ${state}::jsonb,
+            true
+          ),
+          "updatedAt" = now()
+          WHERE "auditRequestId" IS NULL
+            AND "connectionId" = ${connectionId}::uuid
+            AND "ownerId" = ${ownerId}::uuid
+            AND role = 'original'
+            AND coalesce((source->>'current')::boolean, true)
+            AND "libraryKey" = ${nextGroup.libraryKey}
+            AND source->>'burstId' = ${nextGroup.burstId}
+        `.execute(db);
+        if (event) {
+          await sql`
+            UPDATE public.icloud_resource
+            SET source = jsonb_set(
+              jsonb_set(
+                jsonb_set(source, '{_sync}', coalesce(source->'_sync', '{}'::jsonb), true),
+                '{_sync,relations}',
+                coalesce(source#>'{_sync,relations}', '{}'::jsonb),
+                true
+              ),
+              '{_sync,relations,events}',
+              coalesce(source#>'{_sync,relations,events}', '[]'::jsonb) || jsonb_build_array(${event}::jsonb),
+              true
+            )
+            WHERE id = ${resourceIds[0]}::uuid AND "ownerId" = ${ownerId}::uuid
+          `.execute(db);
+        }
+        await this.fenceDrain(db);
+      };
+
+      const readyRows = rows.filter(
+        (row): row is typeof row & { assetId: string } =>
+          row.assetId !== null && ['committed', 'finalized', 'reused'].includes(row.status),
+      );
+      const uniqueByAsset = new Map<string, { assetId: string; burstFlags?: number; fileCreatedAt?: string }>();
+      for (const row of readyRows) {
+        if (!uniqueByAsset.has(row.assetId)) {
+          uniqueByAsset.set(row.assetId, {
+            assetId: row.assetId,
+            ...(row.burstFlags !== null && { burstFlags: row.burstFlags }),
+            ...(row.fileCreatedAt !== null && { fileCreatedAt: row.fileCreatedAt }),
+          });
+        }
+      }
+      const members = uniqueByAsset.values().toArray();
+      if (rows.length > 100 || members.length < 2) {
+        await saveBurstState({
+          ...retainedProvenance,
+          signature: nextGroup.signature,
+          status: 'skipped',
+          reason: rows.length > 100 ? 'burst_family_too_large' : 'burst_incomplete',
+        });
+        return;
+      }
+
+      const memberIds = members.map((m) => m.assetId).sort();
+      const assets = await db
+        .selectFrom('asset')
+        .select(['id', 'ownerId', 'stackId', 'deletedAt'])
+        .where('id', 'in', memberIds)
+        .where('ownerId', '=', ownerId)
+        .where('deletedAt', 'is', null)
+        .orderBy('id')
+        .forUpdate()
+        .execute();
+
+      if (assets.length < 2) {
+        await saveBurstState({
+          ...retainedProvenance,
+          signature: nextGroup.signature,
+          status: 'skipped',
+          reason: 'burst_assets_unavailable',
+        });
+        return;
+      }
+
+      const liveIds = assets.map((a) => a.id);
+      const liveMembers = members.filter((m) => liveIds.includes(m.assetId));
+      const primary = selectBurstPrimary(liveMembers);
+
+      if (previousStackIds.length > 1) {
+        await saveBurstState({
+          signature: nextGroup.signature,
+          status: 'skipped',
+          reason: 'source_stack_provenance_conflict',
+        });
+        return;
+      }
+
+      // Preserve edit stacks and manual user stacks: never hijack an asset already in another stack.
+      const foreignStacks = assets.filter((a) => a.stackId !== null && a.stackId !== previous?.stackId);
+      if (foreignStacks.length > 0) {
+        await saveBurstState({
+          ...retainedProvenance,
+          signature: nextGroup.signature,
+          status: 'skipped',
+          reason: 'manual_stack_conflict',
+        });
+        return;
+      }
+
+      await this.fenceDrain(db);
+
+      if (!previous?.stackId) {
+        const stackId = await sql<{ id: string }>`
+          INSERT INTO stack("ownerId", "primaryAssetId")
+          VALUES (${ownerId}::uuid, ${primary}::uuid)
+          RETURNING id
+        `
+          .execute(db)
+          .then(({ rows: inserted }) => inserted[0].id);
+
+        await db
+          .updateTable('asset')
+          .set({ stackId })
+          .where('id', 'in', liveIds)
+          .where('ownerId', '=', ownerId)
+          .execute();
+        await onStacksJoined(db, [stackId]);
+
+        await saveBurstState(
+          {
+            signature: nextGroup.signature,
+            status: 'applied',
+            stackId,
+            appliedPrimaryAssetId: primary,
+            memberAssetIds: liveIds,
+          },
+          { name: 'StackCreate', stackId, userId: ownerId },
+        );
+        return;
+      }
+
+      const existingStack = await sql<{ primaryAssetId: string }>`
+        SELECT "primaryAssetId" FROM stack
+        WHERE id = ${previous.stackId}::uuid AND "ownerId" = ${ownerId}::uuid
+        FOR UPDATE
+      `
+        .execute(db)
+        .then(({ rows: stackRows }) => stackRows[0]);
+
+      if (!existingStack) {
+        await saveBurstState({
+          ...retainedProvenance,
+          signature: nextGroup.signature,
+          status: 'skipped',
+          reason: 'source_stack_removed',
+        });
+        return;
+      }
+
+      const currentMembers = await db
+        .selectFrom('asset')
+        .select('id')
+        .where('stackId', '=', previous.stackId)
+        .orderBy('id')
+        .execute();
+      if (
+        JSON.stringify(currentMembers.map((a) => a.id)) !== JSON.stringify([...(previous.memberAssetIds ?? [])].sort())
+      ) {
+        await saveBurstState({
+          ...retainedProvenance,
+          signature: nextGroup.signature,
+          status: 'skipped',
+          reason: 'local_stack_membership_override',
+        });
+        return;
+      }
+
+      await db
+        .updateTable('asset')
+        .set({ stackId: previous.stackId })
+        .where('id', 'in', liveIds)
+        .where('ownerId', '=', ownerId)
+        .where('stackId', 'is', null)
+        .execute();
+      await onStacksJoined(db, [previous.stackId]);
+
+      let appliedPrimary = previous.appliedPrimaryAssetId ?? existingStack.primaryAssetId;
+      if (existingStack.primaryAssetId === previous.appliedPrimaryAssetId && primary !== existingStack.primaryAssetId) {
+        await sql`
+          UPDATE stack SET "primaryAssetId" = ${primary}::uuid
+          WHERE id = ${previous.stackId}::uuid AND "ownerId" = ${ownerId}::uuid
+        `.execute(db);
+        appliedPrimary = primary;
+      }
+
+      await saveBurstState(
+        {
+          signature: nextGroup.signature,
+          status: 'applied',
+          stackId: previous.stackId,
+          appliedPrimaryAssetId: appliedPrimary,
+          memberAssetIds: [...new Set([...(previous.memberAssetIds ?? []), ...liveIds])].sort(),
+        },
+        { name: 'StackUpdate', stackId: previous.stackId, userId: ownerId },
+      );
+    });
+
+    return false;
   }
 }

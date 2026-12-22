@@ -78,7 +78,7 @@ var titleBudget, titleTimeout = 30 * time.Second, 10 * time.Second
 var capabilities = map[string]any{
 	"protocolVersion": 1, "rcloneVersion": fs.VersionTag, "rcloneCommit": revision,
 	"rawRecords": true, "pagedInventory": true, "smartAlbums": true, "nestedAlbums": true, "originals": true, "livePhotos": true, "rawAlternatives": true, "renderedEdits": true,
-	"lookup": true, "counts": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": true, "smsTwoFactor": true, "cloudWrites": false,
+	"lookup": true, "counts": true, "people": true, "sharedLibraries": true, "sharedAlbums": false, "sharedCollections": true, "adjustmentRendering": false, "editedLivePhotoPairing": true, "smsTwoFactor": true, "cloudWrites": false,
 	"fingerprintAlgorithm": "sha256-descriptor-v1",
 }
 
@@ -1074,8 +1074,8 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 	if q.Collections && q.Kind != "libraries" {
 		return bad()
 	}
-	// A shared album has no folders, albums or Media Types of its own: only its photos and their changes.
-	if q.Library != nil && isCollection(q.Library.ZoneID["zoneName"]) && (q.Kind == "albums" || q.Kind == "memberships" || q.SmartAlbum != "") {
+	// A shared album has no folders, albums, people, or Media Types of its own: only its photos and their changes.
+	if q.Library != nil && isCollection(q.Library.ZoneID["zoneName"]) && (q.Kind == "albums" || q.Kind == "memberships" || q.Kind == "people" || q.SmartAlbum != "") {
 		return bad()
 	}
 	if len(q.AlbumID) > 512 || (q.SmartAlbum != "" && (q.Kind != "assets" || !smartAlbums[q.SmartAlbum])) {
@@ -1252,6 +1252,43 @@ func (b *bridge) inventory(w http.ResponseWriter, r *http.Request, q *request) e
 				complete = false
 			}
 		}
+		if !complete {
+			next = encodeCursor(c)
+		}
+	case "people":
+		if q.AlbumID != "" || q.SmartAlbum != "" || c.Phase > 1 {
+			return bad()
+		}
+		recordType := "CPLPerson"
+		if c.Phase == 1 {
+			recordType = "CPLFaceCrop"
+		}
+		body := map[string]any{
+			"zoneID":       q.Library.ZoneID,
+			"resultsLimit": q.Limit,
+			"query":        map[string]any{"recordType": recordType},
+		}
+		if c.Marker != "" {
+			body["continuationMarker"] = c.Marker
+		}
+		var out struct {
+			Records            []json.RawMessage `json:"records"`
+			ContinuationMarker string            `json:"continuationMarker"`
+		}
+		if err = b.cloud(r.Context(), e, q.Library.Area, "records/query", body, &out); err != nil {
+			return err
+		}
+		records = out.Records
+		if out.ContinuationMarker != "" {
+			if out.ContinuationMarker == c.Marker {
+				return upstream()
+			}
+			c.Marker = out.ContinuationMarker
+		} else {
+			c.Phase++
+			c.Marker = ""
+		}
+		complete = c.Phase > 1
 		if !complete {
 			next = encodeCursor(c)
 		}

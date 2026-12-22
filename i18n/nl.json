@@ -12128,6 +12128,8 @@
   "frameleaf_icloud_filters_schedule": "Filters en planning",
   "frameleaf_icloud_find_albums": "Albums zoeken",
   "frameleaf_icloud_hidden_always_locked": "Foto’s die in iCloud verborgen zijn, komen altijd binnen en gaan naar je vergrendelde foto’s.",
+  "frameleaf_icloud_import_people_names": "Naamloze personen invullen vanuit iCloud",
+  "frameleaf_icloud_import_people_names_help": "Optioneel: koppelt gezichtskaders uit iCloud People aan bestaande Frameleaf-gezichtsgroepen en vult lege namen alleen in wanneer alle overeenkomende foto’s hetzelfde aangeven. Bestaande namen en groepen worden nooit overschreven of samengevoegd.",
   "frameleaf_icloud_inventory_partial": "De bibliotheek wordt nog gelezen. Ontbrekende albums of foto’s worden nooit als verwijderd behandeld totdat dat klaar is.",
   "frameleaf_icloud_libraries_pending": "Je fotobibliotheken verschijnen hier nadat de eerste synchronisatie het account heeft gelezen. Tot die tijd is elke bibliotheek inbegrepen.",
   "frameleaf_icloud_library_personal": "Persoonlijke bibliotheek",

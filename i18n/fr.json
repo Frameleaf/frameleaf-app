@@ -12128,6 +12128,8 @@
   "frameleaf_icloud_filters_schedule": "Filtres et planification",
   "frameleaf_icloud_find_albums": "Rechercher des albums",
   "frameleaf_icloud_hidden_always_locked": "Les photos masquées dans iCloud sont toujours importées et placées dans vos photos verrouillées.",
+  "frameleaf_icloud_import_people_names": "Préremplir les personnes sans nom depuis iCloud",
+  "frameleaf_icloud_import_people_names_help": "Optionnel : associe les visages d’iCloud People aux groupes de visages Frameleaf existants et remplit les noms vides uniquement lorsque toutes les photos correspondantes concordent. Les noms et groupes existants ne sont jamais écrasés ni fusionnés.",
   "frameleaf_icloud_inventory_partial": "La lecture de la bibliothèque est en cours. Aucun album ni aucune photo manquante n’est considéré comme supprimé avant la fin de la lecture.",
   "frameleaf_icloud_libraries_pending": "Vos photothèques apparaîtront ici après la lecture du compte lors de la première synchronisation. D’ici là, toutes les bibliothèques sont incluses.",
   "frameleaf_icloud_library_personal": "Bibliothèque personnelle",

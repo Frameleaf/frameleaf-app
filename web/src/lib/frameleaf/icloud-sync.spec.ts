@@ -318,6 +318,12 @@ describe('sync preferences', () => {
     expect(icloudDraftUpdate({ ...draft, stagingGb: '2' }, current).config?.stagingBytes).toBe(2 * GB);
     expect(icloudDraftUpdate({ ...draft, maxBandwidthMbps: '250' }, current).config?.maxBandwidthMbps).toBe(250);
     expect(icloudDraftUpdate({ ...draft, maxBandwidthMbps: '' }, current).config?.maxBandwidthMbps).toBeNull();
+    expect(icloudDraftUpdate(draft, current).config).not.toHaveProperty('importPeopleNames');
+    expect(icloudDraftUpdate({ ...draft, importPeopleNames: true }, current).config?.importPeopleNames).toBe(true);
+    expect(
+      icloudDraftUpdate({ ...draft, loadedImportPeopleNames: true, importPeopleNames: false }, current).config
+        ?.importPeopleNames,
+    ).toBe(false);
     expect(icloudDraftProblems({ ...draft, maxBandwidthMbps: '0' })).toContain('bandwidth');
     expect(icloudDraftProblems({ ...draft, maxBandwidthMbps: '10001' })).toContain('bandwidth');
     expect(icloudDraftProblems({ ...draft, maxBandwidthMbps: '250' })).toEqual([]);

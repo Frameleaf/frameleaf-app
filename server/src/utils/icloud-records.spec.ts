@@ -1,13 +1,17 @@
 import {
   ICloudRecord,
+  faceBoxIoU,
   iCloudAddedBy,
   iCloudContributors,
   iCloudPhotoDetails,
   parseICloudAlbum,
+  parseICloudFaceCrop,
+  parseICloudPerson,
   parseICloudRelation,
   resourceFingerprint,
   resourcesForICloudAsset,
   sanitizeICloudFields,
+  selectBurstPrimary,
 } from 'src/utils/icloud-records.js';
 
 // Redacted shapes from rclone v1.75.1 photos_test.go TestBuildPhotos/TestGetAlbums.
@@ -382,5 +386,130 @@ describe('iCloud Shared Library contributors (FL-1957)', () => {
     expect(iCloudAddedBy([], '_me')).toBeUndefined();
     expect(iCloudAddedBy(['_me'], undefined)).toBeUndefined();
     expect(iCloudAddedBy(['_me'], '__defaultOwner__')).toBeUndefined();
+  });
+});
+
+describe('iCloud burst metadata and primary selection', () => {
+  it('extracts burstId and burstFlags onto resources while rejecting invalid values', () => {
+    const burstAsset = {
+      ...asset,
+      fields: {
+        ...asset.fields,
+        burstId: { type: 'STRING', value: 'BURST-42' },
+        burstFlags: { type: 'INT64', value: 6 },
+      },
+    };
+    const items = resourcesForICloudAsset(burstAsset, master);
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item.source.burstId).toBe('BURST-42');
+      expect(item.source.burstFlags).toBe(6);
+    }
+
+    const badBurst = {
+      ...asset,
+      fields: {
+        ...asset.fields,
+        burstId: { type: 'STRING', value: 'bad\0id' },
+        burstFlags: { type: 'INT64', value: -1 },
+      },
+    };
+    const badItems = resourcesForICloudAsset(badBurst, master);
+    expect(badItems[0].source).not.toHaveProperty('burstId');
+    expect(badItems[0].source).not.toHaveProperty('burstFlags');
+  });
+
+  it('picks user-picked (0x02) over auto-picked (0x04) over selected (0x08) over capture date', () => {
+    expect(
+      selectBurstPrimary([
+        { assetId: 'a1', burstFlags: 0x04, fileCreatedAt: '2026-01-01T00:00:00.000Z' },
+        { assetId: 'a2', burstFlags: 0x02, fileCreatedAt: '2026-01-01T00:00:01.000Z' },
+        { assetId: 'a3', burstFlags: 0x08, fileCreatedAt: '2026-01-01T00:00:02.000Z' },
+      ]),
+    ).toBe('a2');
+    expect(
+      selectBurstPrimary([
+        { assetId: 'a1', burstFlags: 0x08, fileCreatedAt: '2026-01-01T00:00:00.000Z' },
+        { assetId: 'a2', burstFlags: 0x04, fileCreatedAt: '2026-01-01T00:00:01.000Z' },
+      ]),
+    ).toBe('a2');
+    expect(
+      selectBurstPrimary([
+        { assetId: 'b', fileCreatedAt: '2026-01-01T00:00:02.000Z' },
+        { assetId: 'a', fileCreatedAt: '2026-01-01T00:00:01.000Z' },
+      ]),
+    ).toBe('a');
+  });
+});
+
+describe('iCloud People and FaceCrop parsing and IoU geometry', () => {
+  it('parses CPLPerson and CPLFaceCrop records cleanly', () => {
+    expect(
+      parseICloudPerson({
+        recordName: 'person-1',
+        recordType: 'CPLPerson',
+        fields: {
+          fullName: { type: 'STRING', value: '  Ada Lovelace  ' },
+          personType: { type: 'INT64', value: 1 },
+          isFavorite: { type: 'INT64', value: 1 },
+        },
+      }),
+    ).toEqual({
+      personId: 'person-1',
+      fullName: 'Ada Lovelace',
+      personType: 1,
+      isFavorite: true,
+      deleted: false,
+    });
+
+    expect(
+      parseICloudFaceCrop({
+        recordName: 'crop-1',
+        recordType: 'CPLFaceCrop',
+        fields: {
+          personIdentifier: { type: 'STRING', value: 'person-1' },
+          assetIdentifier: { type: 'STRING', value: 'asset-1' },
+          positionX: { type: 'DOUBLE', value: 0.5 },
+          positionY: { type: 'DOUBLE', value: 0.7 },
+          size: { type: 'DOUBLE', value: 0.2 },
+        },
+      }),
+    ).toEqual({
+      faceCropId: 'crop-1',
+      personId: 'person-1',
+      sourceAssetId: 'asset-1',
+      x: 0.5,
+      y: 0.7,
+      size: 0.2,
+      deleted: false,
+    });
+  });
+
+  it('computes accurate IoU converting Vision bottom-left center coordinates to pixel boxes', () => {
+    const exact = faceBoxIoU(
+      { x: 0.5, y: 0.7, size: 0.2 },
+      {
+        imageWidth: 1000,
+        imageHeight: 1000,
+        boundingBoxX1: 400,
+        boundingBoxY1: 200,
+        boundingBoxX2: 600,
+        boundingBoxY2: 400,
+      },
+    );
+    expect(exact).toBeCloseTo(1, 5);
+
+    const disjoint = faceBoxIoU(
+      { x: 0.1, y: 0.9, size: 0.1 },
+      {
+        imageWidth: 1000,
+        imageHeight: 1000,
+        boundingBoxX1: 700,
+        boundingBoxY1: 700,
+        boundingBoxX2: 900,
+        boundingBoxY2: 900,
+      },
+    );
+    expect(disjoint).toBe(0);
   });
 });

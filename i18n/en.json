@@ -12128,6 +12128,8 @@
   "frameleaf_icloud_filters_schedule": "Filters and schedule",
   "frameleaf_icloud_find_albums": "Find albums",
   "frameleaf_icloud_hidden_always_locked": "Photos hidden in iCloud always come in and go to your Locked photos.",
+  "frameleaf_icloud_import_people_names": "Seed unnamed People from iCloud",
+  "frameleaf_icloud_import_people_names_help": "Opt-in: matches iCloud People face boxes to existing Frameleaf face clusters and fills blank names only when every matched photo agrees. Existing names and face groups are never overwritten or merged.",
   "frameleaf_icloud_inventory_partial": "The library is still being read. Missing albums or photos are never treated as removed until it finishes.",
   "frameleaf_icloud_libraries_pending": "Your photo libraries appear here after the first sync reads the account. Until then, every library is included.",
   "frameleaf_icloud_library_personal": "Personal library",

@@ -536,7 +536,7 @@ export class ICloudTransportRepository implements OnModuleDestroy {
 
   async inventory(input: {
     session: unknown;
-    kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup' | 'counts';
+    kind: 'libraries' | 'albums' | 'assets' | 'changes' | 'memberships' | 'lookup' | 'counts' | 'people';
     library?: ICloudLibrary;
     albumId?: string;
     cursor?: unknown;

@@ -14994,6 +14994,8 @@ export type ICloudConnectionResponseDto = {
     concurrency: number;
     /** Optional inclusive latest capture date (YYYY-MM-DD) to sync */
     endDate?: string | null;
+    /** Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable). */
+    importPeopleNames?: boolean;
     includeEdits: boolean;
     includeHidden: boolean;
     intervalHours: number;
@@ -15093,6 +15095,8 @@ export type ICloudConnectionCreateDto = {
     concurrency?: number;
     /** Optional inclusive latest capture date (YYYY-MM-DD) to sync */
     endDate?: string | null;
+    /** Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable). */
+    importPeopleNames?: boolean;
     includeEdits?: boolean;
     includeHidden?: boolean;
     intervalHours?: number;
@@ -15152,6 +15156,8 @@ export type ICloudConnectionUpdateDto = {
     concurrency?: number;
     /** Optional inclusive latest capture date (YYYY-MM-DD) to sync */
     endDate?: string | null;
+    /** Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable). */
+    importPeopleNames?: boolean;
     includeEdits?: boolean;
     includeHidden?: boolean;
     intervalHours?: number;

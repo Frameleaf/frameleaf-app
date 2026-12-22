@@ -287,6 +287,17 @@ export function resourcesForICloudAsset(asset: ICloudRecord, master?: ICloudReco
       common[flag] = value;
     }
   }
+  const rawBurstId = valueOf(asset.fields, 'burstId') ?? valueOf(asset.fields, 'burstIdentifier');
+  if (typeof rawBurstId === 'string') {
+    const trimmed = rawBurstId.trim();
+    if (trimmed && trimmed.length <= 128 && !trimmed.includes('\0')) {
+      common.burstId = trimmed;
+    }
+  }
+  const rawBurstFlags = valueOf(asset.fields, 'burstFlags');
+  if (typeof rawBurstFlags === 'number' && Number.isSafeInteger(rawBurstFlags) && rawBurstFlags >= 0) {
+    common.burstFlags = rawBurstFlags;
+  }
   const add = (record: ICloudRecord | undefined, resourceKey: string, role: ResourceRole, type: unknown) => {
     if (!record) {
       return;
@@ -404,4 +415,186 @@ export function parseICloudRelation(
     sourceAssetId,
     present: record.deleted !== true && boolOf(valueOf(fields, 'isDeleted')) !== true,
   };
+}
+
+/** Apple CPLAsset burstFlags bitmask constants: user-picked (0x02), auto-picked representative (0x04), selected (0x08). */
+const BURST_FLAG_USER_PICKED = 0x02;
+const BURST_FLAG_AUTO_PICKED = 0x04;
+const BURST_FLAG_SELECTED = 0x08;
+
+/**
+ * Picks the primary frame for a burst stack deterministically: user-picked (`0x02`) > auto-picked (`0x04`)
+ * > selected (`0x08`), breaking ties by earliest capture timestamp then lexicographical assetId.
+ */
+export function selectBurstPrimary(
+  members: Array<{ assetId: string; burstFlags?: number; fileCreatedAt?: string }>,
+): string {
+  const rankOf = (flags: number | undefined) => {
+    if (typeof flags !== 'number' || !Number.isFinite(flags)) return 0;
+    if ((flags & BURST_FLAG_USER_PICKED) !== 0) return 3;
+    if ((flags & BURST_FLAG_AUTO_PICKED) !== 0) return 2;
+    if ((flags & BURST_FLAG_SELECTED) !== 0) return 1;
+    return 0;
+  };
+  const sorted = [...members].sort((left, right) => {
+    const rankDiff = rankOf(right.burstFlags) - rankOf(left.burstFlags);
+    if (rankDiff !== 0) return rankDiff;
+    const leftDate = left.fileCreatedAt ?? '';
+    const rightDate = right.fileCreatedAt ?? '';
+    if (leftDate !== rightDate) {
+      if (!leftDate) return 1;
+      if (!rightDate) return -1;
+      return leftDate < rightDate ? -1 : 1;
+    }
+    return left.assetId < right.assetId ? -1 : left.assetId > right.assetId ? 1 : 0;
+  });
+  return sorted[0].assetId;
+}
+
+export type ICloudPersonRecord = {
+  personId: string;
+  fullName: string;
+  personType?: number;
+  isVerified?: boolean;
+  isFavorite?: boolean;
+  deleted: boolean;
+};
+
+export type ICloudFaceCropRecord = {
+  faceCropId: string;
+  personId: string;
+  sourceAssetId: string;
+  x: number;
+  y: number;
+  size: number;
+  deleted: boolean;
+};
+
+export function parseICloudPerson(
+  record: Pick<ICloudRecord, 'recordName' | 'recordType' | 'deleted'> & { fields?: Record<string, unknown> },
+): ICloudPersonRecord | undefined {
+  if (!record.recordName || (record.recordType !== undefined && record.recordType !== 'CPLPerson')) {
+    return;
+  }
+  const fields = record.fields ?? {};
+  const deleted = record.deleted === true || boolOf(valueOf(fields, 'isDeleted')) === true;
+  const rawName =
+    decodedName(fields.fullName) ??
+    decodedName(fields.displayName) ??
+    (typeof valueOf(fields, 'fullName') === 'string'
+      ? (valueOf(fields, 'fullName') as string).normalize('NFC')
+      : undefined);
+  const fullName = rawName && !rawName.includes('\0') ? rawName.trim() : '';
+  const personType = valueOf(fields, 'personType');
+  return {
+    personId: record.recordName,
+    fullName,
+    ...(typeof personType === 'number' && Number.isSafeInteger(personType) && { personType }),
+    ...(boolOf(valueOf(fields, 'verifiedType')) !== undefined && {
+      isVerified: boolOf(valueOf(fields, 'verifiedType')),
+    }),
+    ...(boolOf(valueOf(fields, 'isVerified')) !== undefined && {
+      isVerified: boolOf(valueOf(fields, 'isVerified')),
+    }),
+    ...(boolOf(valueOf(fields, 'isFavorite')) !== undefined && {
+      isFavorite: boolOf(valueOf(fields, 'isFavorite')),
+    }),
+    deleted,
+  };
+}
+
+export function parseICloudFaceCrop(
+  record: Pick<ICloudRecord, 'recordName' | 'recordType' | 'deleted'> & { fields?: Record<string, unknown> },
+): ICloudFaceCropRecord | undefined {
+  if (!record.recordName || (record.recordType !== undefined && record.recordType !== 'CPLFaceCrop')) {
+    return;
+  }
+  const fields = record.fields ?? {};
+  const deleted = record.deleted === true || boolOf(valueOf(fields, 'isDeleted')) === true;
+  const rawPersonRef = valueOf(fields, 'personIdentifier') ?? valueOf(fields, 'personRef');
+  const personId =
+    typeof rawPersonRef === 'string'
+      ? rawPersonRef.trim()
+      : object(rawPersonRef) && typeof rawPersonRef.recordName === 'string'
+        ? rawPersonRef.recordName.trim()
+        : '';
+  const rawAssetRef = valueOf(fields, 'assetIdentifier') ?? valueOf(fields, 'assetRef');
+  const sourceAssetId =
+    typeof rawAssetRef === 'string'
+      ? rawAssetRef.trim()
+      : object(rawAssetRef) && typeof rawAssetRef.recordName === 'string'
+        ? rawAssetRef.recordName.trim()
+        : '';
+  const x = valueOf(fields, 'positionX') ?? valueOf(fields, 'centerX');
+  const y = valueOf(fields, 'positionY') ?? valueOf(fields, 'centerY');
+  const size = valueOf(fields, 'size');
+  if (
+    !personId ||
+    !sourceAssetId ||
+    !finite(x) ||
+    !finite(y) ||
+    !finite(size) ||
+    x < 0 ||
+    x > 1 ||
+    y < 0 ||
+    y > 1 ||
+    size <= 0 ||
+    size > 1
+  ) {
+    return;
+  }
+  return {
+    faceCropId: record.recordName,
+    personId,
+    sourceAssetId,
+    x,
+    y,
+    size,
+    deleted,
+  };
+}
+
+/**
+ * Computes Intersection-over-Union (IoU) between an Apple CPLFaceCrop (normalized centerX/centerY with
+ * bottom-left Vision origin and size normalized to max(imageWidth, imageHeight)) and a Frameleaf pixel face box.
+ */
+export function faceBoxIoU(
+  crop: Pick<ICloudFaceCropRecord, 'x' | 'y' | 'size'>,
+  face: {
+    imageWidth: number;
+    imageHeight: number;
+    boundingBoxX1: number;
+    boundingBoxY1: number;
+    boundingBoxX2: number;
+    boundingBoxY2: number;
+  },
+): number {
+  const cropSize = crop.size;
+  if (face.imageWidth <= 0 || face.imageHeight <= 0 || cropSize <= 0) {
+    return 0;
+  }
+  const maxDim = Math.max(face.imageWidth, face.imageHeight);
+  const halfW = (cropSize * maxDim) / (2 * face.imageWidth);
+  const halfH = (cropSize * maxDim) / (2 * face.imageHeight);
+  const cy = 1 - crop.y;
+  const ax1 = Math.max(0, crop.x - halfW);
+  const ay1 = Math.max(0, cy - halfH);
+  const ax2 = Math.min(1, crop.x + halfW);
+  const ay2 = Math.min(1, cy + halfH);
+
+  const bx1 = Math.max(0, Math.min(1, face.boundingBoxX1 / face.imageWidth));
+  const by1 = Math.max(0, Math.min(1, face.boundingBoxY1 / face.imageHeight));
+  const bx2 = Math.max(0, Math.min(1, face.boundingBoxX2 / face.imageWidth));
+  const by2 = Math.max(0, Math.min(1, face.boundingBoxY2 / face.imageHeight));
+
+  const interW = Math.max(0, Math.min(ax2, bx2) - Math.max(ax1, bx1));
+  const interH = Math.max(0, Math.min(ay2, by2) - Math.max(ay1, by1));
+  const inter = interW * interH;
+  if (inter <= 0) {
+    return 0;
+  }
+  const areaA = Math.max(0, ax2 - ax1) * Math.max(0, ay2 - ay1);
+  const areaB = Math.max(0, bx2 - bx1) * Math.max(0, by2 - by1);
+  const union = areaA + areaB - inter;
+  return union > 0 ? inter / union : 0;
 }

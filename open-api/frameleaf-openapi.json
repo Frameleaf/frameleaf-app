@@ -136587,6 +136587,10 @@
                 "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                 "type": "string"
               },
+              "importPeopleNames": {
+                "description": "Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable).",
+                "type": "boolean"
+              },
               "includeEdits": {
                 "default": true,
                 "type": "boolean"
@@ -136745,6 +136749,10 @@
                 "nullable": true,
                 "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                 "type": "string"
+              },
+              "importPeopleNames": {
+                "description": "Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable).",
+                "type": "boolean"
               },
               "includeEdits": {
                 "type": "boolean"
@@ -136972,6 +136980,10 @@
                 "nullable": true,
                 "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                 "type": "string"
+              },
+              "importPeopleNames": {
+                "description": "Optional opt-in seeding of blank Frameleaf People names from iCloud People face matches. Defaults to false on creation; omitting it in a PATCH preserves the existing value (send false to disable).",
+                "type": "boolean"
               },
               "includeEdits": {
                 "type": "boolean"

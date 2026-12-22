@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
@@ -42,6 +42,7 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { editAuthorityReviewReason } from 'src/repositories/icloud-edit-authority.repository.js';
 import { ICloudIdentityRepository } from 'src/repositories/icloud-identity.repository.js';
+import { ICloudPeopleRepository } from 'src/repositories/icloud-people.repository.js';
 import {
   COLLECTION_ALBUM,
   ICloudAuthAttempt,
@@ -78,6 +79,12 @@ import { LocalEffectsPendingError, MediaRecoveryService } from 'src/services/med
 import { checkAccess } from 'src/utils/access.js';
 import { executionDelay } from 'src/utils/execution-signal.js';
 import { maskAppleAccount } from 'src/utils/icloud-identity.js';
+import {
+  type ICloudFaceCropRecord,
+  type ICloudPersonRecord,
+  parseICloudFaceCrop,
+  parseICloudPerson,
+} from 'src/utils/icloud-records.js';
 import { evaluateICloudQuietHours, isValidIanaTimeZone, isValidIsoCalendarDate } from 'src/utils/icloud-schedule.js';
 import { hasWeeklyAuthorityInput, isPrivateICloudOperation } from 'src/utils/icloud-weekly.js';
 import { isActiveMediaOperation } from 'src/utils/media-operation.js';
@@ -173,6 +180,8 @@ type TransferPool = {
   stageAt: number;
   /** Whether the bridge reported `editedLivePhotoPairing: true` during this run. */
   editedLivePhotoPairing?: boolean;
+  /** Set once opt-in iCloud People name seeding has run during this sync run. */
+  peopleSeeded?: boolean;
 };
 
 const at = (pool: TransferPool | undefined, stage: string) => {
@@ -410,6 +419,7 @@ export class ICloudSyncService {
     private adoption: ICloudIdentityAdoptionService,
     private weekly: ICloudWeeklyRepository,
     private weeklySchedule: ICloudWeeklyService,
+    @Optional() private people?: ICloudPeopleRepository,
   ) {
     this.logger.setContext(ICloudSyncService.name);
   }
@@ -1477,6 +1487,10 @@ export class ICloudSyncService {
     const albumsComplete = inventoryComplete && (await this.albums.reconcile(id, connection.ownerId));
     const relationsComplete = albumsComplete && (await this.relations.reconcile(id, connection.ownerId));
     const metadataComplete = relationsComplete && (await this.metadata.reconcile(id, connection.ownerId));
+    if (metadataComplete && connection.config.importPeopleNames === true && !pool.peopleSeeded) {
+      pool.peopleSeeded = true;
+      await this.seedPeopleNamesForConnection(connection);
+    }
     if (
       claimed > 0 ||
       awaited ||
@@ -1489,6 +1503,115 @@ export class ICloudSyncService {
       return 'more';
     }
     return (await this.repository.hasPending(id)) ? 'idle' : 'done';
+  }
+
+  /**
+   * Opt-in best-effort seeding of blank Frameleaf People names from iCloud `CPLPerson` + `CPLFaceCrop`
+   * records. Re-checks live opt-in before querying, scopes records per library, and only applies
+   * assignments for libraries whose bridge inventory finished with `complete: true`.
+   */
+  private async seedPeopleNamesForConnection(connection: ICloudConnection): Promise<void> {
+    if (!this.people || typeof this.transport.capabilities !== 'function') {
+      return;
+    }
+    try {
+      const caps = await this.transport.capabilities();
+      if (caps.people !== true) {
+        return;
+      }
+      const inv = await this.repository.inventory(connection.id);
+      const selectedLibraries = inv.libraries.filter(
+        (lib) => connection.config.libraries.length === 0 || connection.config.libraries.includes(lib.id),
+      );
+      if (selectedLibraries.length === 0) {
+        return;
+      }
+
+      const completeByLibrary: Array<{
+        libraryKey: string;
+        people: ICloudPersonRecord[];
+        crops: ICloudFaceCropRecord[];
+      }> = [];
+
+      await this.repository.useSession(connection.id, connection.ownerId, async (current) => {
+        // Re-check live opt-in so turning the setting off mid-run stops any People lookup.
+        if (!current.encryptedSession || current.config.importPeopleNames !== true) {
+          return { value: undefined };
+        }
+        let session = await this.transport.decodeSession(connection.id, current.encryptedSession);
+        let sessionChanged = false;
+        const maxPagesPerLibrary = 50;
+
+        for (const lib of selectedLibraries) {
+          const peopleRecords: ICloudPersonRecord[] = [];
+          const cropRecords: ICloudFaceCropRecord[] = [];
+          let cursor: unknown;
+          let libraryComplete = false;
+          for (let pageIndex = 0; pageIndex < maxPagesPerLibrary; pageIndex++) {
+            const page = await this.transport.inventory({
+              session,
+              kind: 'people',
+              library: lib.fields,
+              ...(cursor !== undefined && { cursor }),
+            });
+            if (page.session) {
+              session = page.session;
+              sessionChanged = true;
+            }
+            for (const raw of page.records) {
+              const person = parseICloudPerson(raw);
+              if (person) {
+                peopleRecords.push(person);
+                continue;
+              }
+              const crop = parseICloudFaceCrop(raw);
+              if (crop) {
+                cropRecords.push(crop);
+              }
+            }
+            if (page.complete) {
+              libraryComplete = true;
+              break;
+            }
+            if (!page.nextCursor) {
+              break;
+            }
+            cursor = page.nextCursor;
+          }
+          if (!libraryComplete) {
+            this.logger.warn(
+              `iCloud connection ${connection.id}: skipping People name seeding for library ${lib.id} after reaching ${maxPagesPerLibrary}-page limit before completion`,
+            );
+            continue;
+          }
+          if (peopleRecords.length > 0 && cropRecords.length > 0) {
+            completeByLibrary.push({ libraryKey: lib.id, people: peopleRecords, crops: cropRecords });
+          }
+        }
+
+        const encryptedSession = sessionChanged
+          ? await this.transport.encodeSession(connection.id, session)
+          : undefined;
+        return { value: undefined, encryptedSession };
+      });
+
+      for (const batch of completeByLibrary) {
+        const result = await this.people.seedBlankPersonNames(
+          connection.id,
+          connection.ownerId,
+          batch.libraryKey,
+          batch.people,
+          batch.crops,
+        );
+        if (result.namedPeople > 0) {
+          this.logger.log(
+            `iCloud connection ${connection.id}: seeded ${result.namedPeople} unnamed people in ${batch.libraryKey} from ${result.matchedCrops} matched face crops`,
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.warn(`iCloud connection ${connection.id}: people name seeding skipped (${message(error)})`);
+    }
   }
 
   /**
