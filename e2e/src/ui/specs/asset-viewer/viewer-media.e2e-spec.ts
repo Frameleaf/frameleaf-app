@@ -139,22 +139,22 @@ test.describe('viewer media sources', () => {
     await expect(page.getByRole('group', { name: 'Emoji reactions' })).toHaveCount(0);
   });
 
-  // Viewer rewrite: the Original / Optimized switch left with the footer; the video player's own settings
-  // menu takes it next (slice 5), and these two come back with it.
-  test.fixme('a video switches between its original and encoded rendition', async ({ page }) => {
+  test('a video switches between its original and encoded rendition', async ({ page }) => {
     const video = selectRandom(
       fixture.assets.filter((asset) => asset.isVideo),
       rng,
     );
     await page.goto(`/photos/${video.id}`);
     await assetViewerUtils.waitForViewerLoad(page, video);
-    const source = page.getByTestId('viewer-footer').getByRole('group', { name: 'Video source' });
+    // the source lives in the player's settings menu (it was the footer's)
+    await page.getByRole('button', { name: 'Playback settings' }).click();
+    const source = page.getByRole('group', { name: 'Video source' });
     await expect(source.getByRole('button', { name: 'Play optimized' })).toHaveAttribute('aria-pressed', 'true');
     await source.getByRole('button', { name: 'Play original' }).click();
     await expect(source.getByRole('button', { name: 'Play original' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test.fixme('an original in a format the browser cannot play says so and offers the encoded rendition', async ({
+  test('an original in a format the browser cannot play says so and offers the encoded rendition', async ({
     context,
     page,
   }) => {
@@ -169,12 +169,17 @@ test.describe('viewer media sources', () => {
     );
     await page.goto(`/photos/${dto.id}`);
     await assetViewerUtils.waitForViewerLoad(page, video);
-    const source = page.getByTestId('viewer-footer').getByRole('group', { name: 'Video source' });
+    await page.getByRole('button', { name: 'Playback settings' }).click();
+    const source = page.getByRole('group', { name: 'Video source' });
     await source.getByRole('button', { name: 'Play original' }).click();
 
     const alert = page.getByRole('alert').filter({ hasText: "This browser can't play the original file's format." });
     await expect(alert).toBeVisible();
     await alert.getByRole('button', { name: 'Play optimized version' }).click();
+    // a press outside the menu closes it; open it again to read the choice
+    const settings = page.getByRole('button', { name: 'Playback settings' });
+    await expect(settings).toHaveAttribute('aria-expanded', 'false');
+    await settings.click();
     await expect(source.getByRole('button', { name: 'Play optimized' })).toHaveAttribute('aria-pressed', 'true');
     await expect(alert).toHaveCount(0);
   });

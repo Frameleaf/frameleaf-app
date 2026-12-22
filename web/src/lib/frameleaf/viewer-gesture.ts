@@ -132,11 +132,11 @@ export class ViewerGesture {
  * The video picture itself swipes and drags like a photo (FL-2262); only its tap is its own.
  */
 export const GESTURE_EXEMPT_SELECTOR =
-  'button, a, input, select, textarea, media-controller > :not([slot="media"]), [role="button"], [contenteditable="true"], [data-viewer-look-around]';
+  'button, a, input, select, textarea, [data-video-controls], [role="button"], [role="slider"], [contenteditable="true"], [data-viewer-look-around]';
 
 /** The video picture: a tap there plays or pauses it instead of hiding the viewer's controls. */
 export const isVideoSurface = (target: EventTarget | null): boolean =>
-  target instanceof Element && !!target.closest('media-controller, video, hls-video');
+  target instanceof Element && !!target.closest('[data-video-surface], video, hls-video');
 
 export const isGestureExempt = (target: EventTarget | null): boolean =>
   target instanceof Element && !!target.closest(GESTURE_EXEMPT_SELECTOR);

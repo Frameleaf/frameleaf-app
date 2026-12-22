@@ -103,26 +103,6 @@ export const pollEvery = (data: VideoUnderstandingResponseDto): number | null =>
   return data.state === VideoUnderstandingState.Waiting ? 60_000 : null;
 };
 
-const vttTime = (ms: number) => {
-  const total = Math.max(0, Math.round(ms));
-  const pad = (value: number, size = 2) => String(value).padStart(size, '0');
-  return `${pad(Math.floor(total / 3_600_000))}:${pad(Math.floor((total % 3_600_000) / 60_000))}:${pad(
-    Math.floor((total % 60_000) / 1000),
-  )}.${pad(total % 1000, 3)}`;
-};
-
-/** A WebVTT chapters track, which media-chrome shows as the chapter title over the seek-bar thumbnail. */
-export const chaptersToVtt = (chapters: Pick<VideoChapterDto, 'startMs' | 'endMs' | 'title'>[]) =>
-  [
-    'WEBVTT',
-    '',
-    ...chapters.flatMap((chapter) => [
-      `${vttTime(chapter.startMs)} --> ${vttTime(chapter.endMs)}`,
-      chapter.title.replaceAll('\n', ' '),
-      '',
-    ]),
-  ].join('\n');
-
 type Entry = { loading: boolean; failed: boolean; data?: VideoUnderstandingResponseDto };
 
 class VideoUnderstandingStore {

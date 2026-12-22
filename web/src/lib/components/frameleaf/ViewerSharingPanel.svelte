@@ -57,7 +57,7 @@
     /** The existing share flow; left out where sharing is not allowed. */
     onShare?: () => void;
     /** A caller's own conversation for the item (a shared space), shown in the comments area. */
-    activityPanel?: Snippet<[AssetResponseDto, () => void]>;
+    activityPanel?: Snippet<[AssetResponseDto, () => void, string | null | undefined]>;
     /** A reaction or comment was added or removed here, so the viewer can refresh its badge. */
     onActivity?: () => void;
   }
@@ -190,13 +190,22 @@
     }
   };
 
-  const remove = async (entry: ActivityResponseDto) => {
+  const remove = async (entry: ActivityResponseDto, done = $t('frameleaf_album_activity_comment_deleted')) => {
+    // Moved to another item, place or account meanwhile: say nothing about this one there.
+    const assetId = asset.id;
+    const albumId = album?.id;
+    const isCurrentSession = authManager.captureSession();
+    const stillHere = () => asset.id === assetId && album?.id === albumId && isCurrentSession();
     try {
       await activityManager.deleteActivity(entry);
-      note = $t('frameleaf_album_activity_comment_deleted');
-      onActivity?.();
+      if (stillHere()) {
+        note = done;
+        onActivity?.();
+      }
     } catch (error) {
-      handleError(error, $t('errors.unable_to_remove_reaction'));
+      if (stillHere()) {
+        handleError(error, $t('errors.unable_to_remove_reaction'));
+      }
     }
   };
 
@@ -377,6 +386,20 @@
                   .join(', '),
               },
             })}
+            <!-- Your own Like, or any Like for the album's owner, can be taken off here. -->
+            {#each likers.filter((entry) => entry.user.id === userId || isAlbumOwner) as entry (entry.id)}
+              <button
+                type="button"
+                class="delete named"
+                aria-label={entry.user.id === userId
+                  ? $t('frameleaf_viewer_sharing_remove_your_like')
+                  : $t('frameleaf_viewer_sharing_remove_like_by', { values: { name: entry.user.name } })}
+                onclick={() => void remove(entry, $t('frameleaf_album_activity_unliked'))}
+              >
+                <Icon icon={mdiDeleteOutline} size="15" aria-hidden />
+                <span aria-hidden="true">{entry.user.id === userId ? $t('frameleaf_album_you') : entry.user.name}</span>
+              </button>
+            {/each}
           </p>
         {/if}
       </section>
@@ -386,7 +409,7 @@
       <section aria-labelledby="fl-sharing-comments" class="comments-area">
         <h3 id="fl-sharing-comments">{$t('frameleaf_viewer_sharing_comments_in', { values: { place: placeName } })}</h3>
         {#if activityPanel}
-          <div class="caller-panel">{@render activityPanel(asset, () => onActivity?.())}</div>
+          <div class="caller-panel">{@render activityPanel(asset, () => onActivity?.(), seenBefore)}</div>
         {:else}
           {#if !activityOn}
             <p class="note">{$t('frameleaf_album_activity_disabled')}</p>
@@ -633,6 +656,14 @@
   .delete {
     width: 28px;
     height: 28px;
+  }
+
+  .delete.named {
+    width: auto;
+    gap: var(--fl-space-1);
+    margin-inline-start: var(--fl-space-2);
+    padding-inline: var(--fl-space-2);
+    font-size: var(--fl-font-micro);
   }
 
   .send {

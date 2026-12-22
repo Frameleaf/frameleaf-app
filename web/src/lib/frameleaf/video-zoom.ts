@@ -1,4 +1,5 @@
 import { prefersReducedMotion } from '$lib/frameleaf/motion';
+import { tapZone } from '$lib/frameleaf/video-controls';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 
 /**
@@ -10,7 +11,7 @@ import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
  * `z`, `+`, `-` and `0` keys and the wheel, pinch, double-click and double-tap all act on it.
  */
 
-/** The same ceiling as the photo zoom (`zoom-image.ts`, `ViewerFooter`). */
+/** The same ceiling as the photo zoom (`zoom-image.ts`). */
 export const VIDEO_MAX_ZOOM = 10;
 /** A double-click or double-tap goes this far in from fit, and back. */
 export const VIDEO_POINT_ZOOM = 2;
@@ -75,6 +76,11 @@ export interface VideoZoomOptions {
   target: HTMLElement | undefined;
   /** Off for a cast or a video that cannot zoom; the picture returns to fit. */
   enabled: boolean;
+  /**
+   * The player skips 10 seconds on a double tap or double click on the left or right third while the
+   * picture is at fit, so only the middle third zooms in then (design section 4).
+   */
+  sideSkips?: boolean;
 }
 
 const clearTransform = (target: HTMLElement | undefined) => {
@@ -85,8 +91,8 @@ const clearTransform = (target: HTMLElement | undefined) => {
 };
 
 /**
- * On the player's frame (`media-controller`), which is the video's own box. Only presses on the
- * picture count: the controls are children of the frame, and a press on them is theirs.
+ * On the player's frame, which is the video's own box. Only presses on the picture count; the
+ * controls are drawn over the player beside the frame, and a press on them is theirs.
  */
 export const videoZoomAction = (node: HTMLElement, initial: VideoZoomOptions) => {
   let options = initial;
@@ -139,8 +145,15 @@ export const videoZoomAction = (node: HTMLElement, initial: VideoZoomOptions) =>
     return { px: clientX - rect.left, py: clientY - rect.top };
   };
 
+  /** A double press on a side third at fit is the player's skip, not a zoom. */
+  const skipsHere = (clientX: number) =>
+    !!options.sideSkips && view.zoom === 1 && tapZone(clientX, node.getBoundingClientRect()) !== 'middle';
+
   /** Double-click or double-tap: in to 2x toward the point, or back to fit. */
   const togglePointZoom = (clientX: number, clientY: number) => {
+    if (skipsHere(clientX)) {
+      return;
+    }
     stopAnimations();
     const { px, py } = pointFor(clientX, clientY);
     const { width, height } = size();

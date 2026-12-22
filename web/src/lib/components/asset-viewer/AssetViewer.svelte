@@ -165,8 +165,9 @@
     /** Custom asset transition handler for routes without an asset URL parameter. */
     onNavigateToAsset?: (asset: Pick<AssetResponseDto, 'id'>) => Promise<void>;
     /** Custom per-item conversation snippet, shown in the Sharing panel's comments area. Its second
-     * argument is called after a reaction or comment there, so the Sharing badge is read again. */
-    activityPanel?: Snippet<[AssetResponseDto, () => void]>;
+     * argument is called after a reaction or comment there, so the Sharing badge is read again; its
+     * third is the latest activity seen before the panel opened, so newer entries are marked. */
+    activityPanel?: Snippet<[AssetResponseDto, () => void, string | null | undefined]>;
     /** Current position within the collection for the header/footer counter. */
     position?: ViewerPosition | null;
     /** Optional caller-managed step (e.g. album text card); return true when handled. */
@@ -1271,18 +1272,29 @@
   });
 
   const shareAction = $derived(getAssetActions($t, asset).Share);
+  const shareThenRefresh = () => {
+    const id = asset.id;
+    const isCurrentSession = authManager.captureSession();
+    void Promise.resolve(shareAction.onAction(shareAction)).finally(() => {
+      if (viewerAlive && asset.id === id && isCurrentSession()) {
+        loadSharing(id);
+      }
+    });
+  };
 
   /**
    * VIEWER-P1 (MediaViewer.jsx:1071-1074): opening Information or Sharing during a slideshow pauses it.
    * A card that was already open when the slideshow started stays open and does not stop it.
    */
-  let panelWasOpen = untrack(() => assetViewerManager.isShowDetailPanel || viewerSession.panel === 'sharing');
+  const shownPanel = () =>
+    assetViewerManager.isShowDetailPanel ? 'info' : viewerSession.panel === 'sharing' ? 'sharing' : null;
+  let panelBefore = untrack(shownPanel);
   $effect(() => {
-    const open = assetViewerManager.isShowDetailPanel || viewerSession.panel === 'sharing';
-    if (open && !panelWasOpen && untrack(() => $slideshowState) === SlideshowState.PlaySlideshow) {
+    const panel = shownPanel();
+    if (panel && panel !== panelBefore && untrack(() => $slideshowState) === SlideshowState.PlaySlideshow) {
       $slideshowState = SlideshowState.PauseSlideshow;
     }
-    panelWasOpen = open;
+    panelBefore = panel;
   });
 
   // The editor and the face tagger take over the screen: a slideshow under them ends.
@@ -2195,6 +2207,8 @@
             onVideoStarted={pauseSlideshowProgressForVideo}
             playOriginalVideo={isPlayingOriginalVideo}
             onPlayEncoded={() => setPlayOriginalVideo(false)}
+            onPlayOriginalVideo={setPlayOriginalVideo}
+            onToggleFullscreen={() => handlePromiseError(toggleFullscreen())}
           />
         {/await}
       {/if}
@@ -2368,7 +2382,7 @@
             {album}
             sharing={currentSharing}
             seenBefore={viewerSession.sharingSeenBefore}
-            onShare={isEnabled(shareAction) ? () => shareAction.onAction(shareAction) : undefined}
+            onShare={isEnabled(shareAction) ? shareThenRefresh : undefined}
             {activityPanel}
             onActivity={() => loadSharing(asset.id)}
           />

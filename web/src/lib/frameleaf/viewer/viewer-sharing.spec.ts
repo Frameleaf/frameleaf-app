@@ -60,6 +60,12 @@ describe('viewer sharing', () => {
     expect(hasNewSharing('asset-1', { ...here, unseen: false })).toBe(false);
   });
 
+  it('reads a stored mark that is not text as unseen', () => {
+    localStorage.setItem('frameleaf-viewer-sharing-seen', JSON.stringify({ 'asset-1:album-1': { toString: null } }));
+    expect(sharingSeenAt('asset-1', 'album-1')).toBeNull();
+    expect(hasNewSharing('asset-1', sharingHere(sharing({ places: [place] }), 'album-1'))).toBe(true);
+  });
+
   it('marks entries by others after what had been seen', () => {
     const at = '2026-12-10T10:00:00.000Z';
     expect(isNewActivity({ createdAt: at, userId: 'them' }, 'me', undefined)).toBe(false);

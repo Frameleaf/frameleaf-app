@@ -19,6 +19,8 @@
     onVideoEnded?: () => void;
     onVideoStarted?: () => void;
     onPlayEncoded?: () => void;
+    onToggleFullscreen?: () => void;
+    onPlayOriginalVideo?: (original: boolean) => void;
   };
 
   const {

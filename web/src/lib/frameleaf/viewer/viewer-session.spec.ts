@@ -74,5 +74,7 @@ describe('fullscreenControl', () => {
 
   it('keeps Full screen for a video, which goes to the system player', () => {
     expect(kind({ canFullscreen: false, systemPlayer: true })).toBe('enter');
+    // When the system player was refused and only the controls were hidden, the button shows them again.
+    expect(kind({ canFullscreen: false, systemPlayer: true, fullscreen: 'controls-hidden' })).toBe('show');
   });
 });

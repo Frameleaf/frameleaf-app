@@ -6,7 +6,7 @@ import {
   VideoUnderstandingState,
 } from '@frameleaf/sdk';
 import '@testing-library/jest-dom';
-import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import Hls from 'hls.js';
 import type { Component, ComponentProps } from 'svelte';
 import { tick } from 'svelte';
@@ -17,6 +17,7 @@ import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { clearMediaSession } from '$lib/frameleaf/media-session';
 import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
 import { videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
+import { isGestureExempt } from '$lib/frameleaf/viewer-gesture';
 import { listenToViewerKeys } from '$lib/frameleaf/viewer/viewer-input.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -24,10 +25,11 @@ import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte'
 import { mediaCapabilitiesManager } from '$lib/managers/media-capabilities-manager.svelte';
 import { videoQuality } from '$lib/stores/preferences.store';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
-import { getAssetHlsUrl, getAssetMediaUrl, getAssetPlaybackUrl } from '$lib/utils';
+import { getAssetHlsUrl, getAssetMediaUrl, getAssetPlaybackUrl, setSharedLink } from '$lib/utils';
 import { renderWithTooltips } from '$tests/helpers';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { sharedLinkFactory } from '@test-data/factories/shared-link-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import VideoNativeViewer from './VideoNativeViewer.svelte';
 
@@ -95,25 +97,6 @@ vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
     value: { realtimeTranscoding: false, videoUnderstanding: true },
   } as never,
 }));
-
-vi.mock('media-chrome/media-control-bar', () => ({}));
-vi.mock('media-chrome/media-controller', () => ({}));
-vi.mock('media-chrome/media-fullscreen-button', () => ({}));
-vi.mock('media-chrome/media-mute-button', () => ({}));
-vi.mock('media-chrome/media-play-button', () => ({}));
-vi.mock('media-chrome/media-playback-rate-button', () => ({}));
-vi.mock('media-chrome/media-time-display', () => ({}));
-vi.mock('media-chrome/media-time-range', () => ({
-  default: class extends HTMLElement {
-    connectedCallback() {}
-    disconnectedCallback() {}
-  },
-}));
-vi.mock('media-chrome/media-volume-range', () => ({}));
-vi.mock('media-chrome/menu/media-playback-rate-menu', () => ({}));
-vi.mock('media-chrome/menu/media-settings-menu', () => ({}));
-vi.mock('media-chrome/menu/media-settings-menu-button', () => ({}));
-vi.mock('media-chrome/menu/media-settings-menu-item', () => ({}));
 
 describe('VideoNativeViewer component', () => {
   // FL-2262: the viewer frame listens for the key table; these tests render the part alone.
@@ -193,16 +176,23 @@ describe('VideoNativeViewer component', () => {
     };
   };
 
-  it('uses the navbar source choice even when realtime transcoding is enabled', async () => {
+  it('uses the settings source choice even when realtime transcoding is enabled', async () => {
     featureFlagsManager.value.realtimeTranscoding = true;
     const props = videoProps();
-    const viewer = renderViewer(props);
+    // The source choice is the player's settings menu, Original / Optimised (it was the viewer footer's).
+    const rendered: { viewer?: ReturnType<typeof renderViewer> } = {};
+    const choose = (original: boolean) =>
+      void rendered.viewer?.rerender({
+        componentProps: { ...props, onPlayOriginalVideo: choose, playOriginalVideo: original },
+      });
+    const viewer = renderViewer({ ...props, onPlayOriginalVideo: choose });
+    rendered.viewer = viewer;
     await waitFor(() =>
       expect(viewer.container.querySelector('hls-video')).toHaveAttribute('src', getAssetHlsUrl(props.asset.id)),
     );
     const api = hlsMocks.instances[0];
-    // The viewer passes the Original / Optimized choice down (the footer that offered it is gone).
-    await viewer.rerender({ componentProps: { ...props, playOriginalVideo: true } });
+    await fireEvent.click(viewer.getByRole('button', { name: 'frameleaf_video_playback_settings' }));
+    await fireEvent.click(viewer.getByRole('button', { name: 'frameleaf_viewer_source_original' }));
     await waitFor(() =>
       expect(viewer.container.querySelector('video')).toHaveAttribute(
         'src',
@@ -210,7 +200,7 @@ describe('VideoNativeViewer component', () => {
       ),
     );
     expect(viewer.container.querySelector('hls-video')).not.toBeInTheDocument();
-    expect(viewer.container.querySelector('media-rendition-menu')).not.toBeInTheDocument();
+    expect(viewer.queryByRole('group', { name: 'media_chrome.quality' })).not.toBeInTheDocument();
     expect(api.stopLoad).toHaveBeenCalled();
     expect(api.off).toHaveBeenCalledTimes(3);
   });
@@ -349,7 +339,13 @@ describe('VideoNativeViewer component', () => {
         expect(viewer.getAllByRole('button', { name: 'frameleaf_video_next_chapter' })[0]).toBeDisabled();
         await fireEvent.keyDown(document.body, { key: 'ArrowLeft', shiftKey: true });
         expect(video.currentTime).toBe(100);
-        expect(viewer.container.querySelector('track[kind="chapters"]')).toHaveAttribute('src', 'blob:chapters');
+        // the seek bar's preview names the chapter under the pointer
+        Object.defineProperty(video, 'duration', { configurable: true, value: 300 });
+        await fireEvent.durationChange(video);
+        const seek = viewer.getByRole('slider', { name: 'frameleaf_video_seek' });
+        await fireEvent.focus(seek);
+        await fireEvent.keyDown(seek, { key: 'End' });
+        expect(viewer.getByTestId('video-seek-preview')).toHaveTextContent('Swimming');
       } finally {
         fetchMock.mockRestore();
         URL.createObjectURL = createObjectURL;
@@ -808,11 +804,15 @@ describe('VideoNativeViewer component', () => {
     expect(api.startLevel).toBe(1);
     expect(api.startLoad).toHaveBeenCalled();
 
-    const controller = viewer.container.querySelector('media-controller')!;
-    controller.dispatchEvent(new CustomEvent('mediarenditionrequest', { detail: '2' }));
+    await fireEvent.click(viewer.getByRole('button', { name: 'frameleaf_video_playback_settings' }));
+    const qualityMenu = viewer.getByRole('group', { name: 'media_chrome.quality' });
+    expect(within(qualityMenu).getByRole('button', { name: '720p' })).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.click(within(qualityMenu).getByRole('button', { name: '1080p' }));
     expect(get(videoQuality)).toBe(1080);
-    controller.dispatchEvent(new CustomEvent('mediarenditionrequest', { detail: 'auto' }));
+    expect(element.videoRenditions.selectedIndex).toBe(2);
+    await fireEvent.click(within(qualityMenu).getByRole('button', { name: 'media_chrome.auto' }));
     expect(get(videoQuality)).toBe('auto');
+    expect(element.videoRenditions.selectedIndex).toBe(-1);
     viewer.unmount();
     fetchMock.mockRestore();
     vi.mocked(mediaCapabilitiesManager.efficientLevels).mockRestore();
@@ -907,7 +907,7 @@ describe('VideoNativeViewer component', () => {
   // FL-801: zoom and pan inside a video, with the playback controls staying in place.
   describe('video zoom', () => {
     const zoomProps = () => ({ ...videoProps(), zoomable: true });
-    const frame = () => document.querySelector('media-controller') as HTMLElement;
+    const frame = () => document.querySelector('[data-video-surface]') as HTMLElement;
 
     afterEach(() => assetViewerManager.resetZoomState());
 
@@ -919,8 +919,8 @@ describe('VideoNativeViewer component', () => {
       assetViewerManager.zoom = 2;
       await waitFor(() => expect(viewerVideo()!.style.transform).toBe('translate(0px, 0px) scale(2)'));
       expect(frame()).toHaveAttribute('data-zoomed');
-      expect(document.querySelector('media-control-bar')!.getAttribute('style') ?? '').not.toContain('transform');
-      expect(document.querySelector('frameleaf-time-range')!.getAttribute('style') ?? '').not.toContain('transform');
+      expect(document.querySelector('[data-video-controls]')!.getAttribute('style') ?? '').not.toContain('transform');
+      expect(document.querySelector('[role="slider"]')!.getAttribute('style') ?? '').not.toContain('transform');
 
       assetViewerManager.zoom = 1;
       await waitFor(() => expect(viewerVideo()!.style.transform).toBe(''));
@@ -931,7 +931,7 @@ describe('VideoNativeViewer component', () => {
       renderViewer(zoomProps());
       await waitFor(() => expect(viewerVideo()).toBeTruthy());
 
-      await fireEvent.wheel(document.querySelector('media-control-bar')!, { deltaY: -100 });
+      await fireEvent.wheel(document.querySelector('[data-video-controls]')!, { deltaY: -100 });
       expect(assetViewerManager.zoom).toBe(1);
 
       await fireEvent.wheel(frame(), { deltaY: -100 });
@@ -984,6 +984,266 @@ describe('VideoNativeViewer component', () => {
       await fireEvent.wheel(frame(), { deltaY: -100 });
       expect(assetViewerManager.zoom).toBe(1);
       expect(viewerVideo()!.style.transform).toBe('');
+    });
+  });
+
+  // Viewer rewrite slice 5: the Frameleaf controls that replaced media-chrome (design sections 4 and 5).
+  describe('Frameleaf controls', () => {
+    const settingsButton = () =>
+      document.querySelector<HTMLElement>('[aria-label="frameleaf_video_playback_settings"]')!;
+    const withLength = async (seconds: number, at = 0) => {
+      const video = viewerVideo()!;
+      Object.defineProperty(video, 'duration', { configurable: true, value: seconds });
+      video.currentTime = at;
+      await fireEvent.durationChange(video);
+      return video;
+    };
+    /** The viewer frame the player sits in, as AssetViewer draws it. */
+    const inViewerFrame = (container: HTMLElement) => {
+      const frame = document.createElement('section');
+      frame.id = 'frameleaf-asset-viewer';
+      frame.tabIndex = -1;
+      document.body.append(frame);
+      frame.append(container);
+      return frame;
+    };
+
+    afterEach(() => {
+      document.querySelector('#frameleaf-asset-viewer')?.remove();
+      setSharedLink(undefined);
+    });
+
+    // FL-2243: the floating reactions pill sat over media-chrome's Play, so a click on Play added a heart.
+    it('keeps Play clickable, in a marked layer above what floats on the viewer bottom', async () => {
+      const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+      const viewer = renderViewer(videoProps());
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      const button = viewer.getByRole('button', { name: 'play' });
+      const controls = button.closest<HTMLElement>('[data-video-controls]')!;
+      expect(controls).toBeTruthy();
+      // the viewer measures this layer to lift its floats clear of it, and its own gestures leave it alone
+      expect(isGestureExempt(button)).toBe(true);
+      // the layer is drawn after the picture and the viewer's floats (z-index 11, above their 10); the
+      // e2e spec video-keys checks in a real browser that Play is the top element where it is drawn
+      const layer = controls.parentElement!;
+      expect(layer).toHaveClass('fl-video-controls-layer');
+      expect(layer.previousElementSibling).toHaveAttribute('data-video-surface');
+      await fireEvent.pointerDown(button);
+      await fireEvent.click(button);
+      expect(play).toHaveBeenCalledTimes(1);
+      play.mockRestore();
+    });
+
+    it('chooses a speed from the settings menu', async () => {
+      const viewer = renderViewer(videoProps());
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      await fireEvent.click(settingsButton());
+      expect(settingsButton()).toHaveAttribute('aria-expanded', 'true');
+      const speed = viewer.getByRole('group', { name: 'frameleaf_video_speed' });
+      expect(
+        within(speed)
+          .getAllByRole('button')
+          .map((button) => button.textContent?.trim()),
+      ).toEqual(['0.5×', '1×', '1.5×', '2×']);
+      expect(within(speed).getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
+      await fireEvent.click(within(speed).getByRole('button', { name: '2×' }));
+      await fireEvent(viewerVideo()!, new Event('ratechange'));
+      expect(viewerVideo()!.playbackRate).toBe(2);
+      expect(within(speed).getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(speed).getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('switches between the original and the optimised version from the settings menu', async () => {
+      const onPlayOriginalVideo = vi.fn();
+      const props = { ...videoProps(), onPlayOriginalVideo };
+      const viewer = renderViewer({ ...props, asset: { ...props.asset, playbackCopy: true } });
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      await fireEvent.click(settingsButton());
+      const source = viewer.getByRole('group', { name: 'frameleaf_viewer_video_source' });
+      const optimised = within(source).getByRole('button', { name: 'frameleaf_viewer_source_optimized' });
+      expect(optimised).toHaveAttribute('aria-pressed', 'true');
+      expect(optimised).toHaveTextContent('frameleaf_viewer_source_optimized_short');
+      await fireEvent.click(within(source).getByRole('button', { name: 'frameleaf_viewer_source_original' }));
+      expect(onPlayOriginalVideo).toHaveBeenCalledWith(true);
+    });
+
+    it('selects the original when the video has no playback copy (FL-630)', async () => {
+      const props = { ...videoProps(), onPlayOriginalVideo: vi.fn() };
+      const viewer = renderViewer({ ...props, asset: { ...props.asset, playbackCopy: false } });
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      await fireEvent.click(settingsButton());
+      const source = viewer.getByRole('group', { name: 'frameleaf_viewer_video_source' });
+      expect(within(source).getByRole('button', { name: 'frameleaf_viewer_source_original' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const optimised = within(source).getByRole('button', { name: 'frameleaf_viewer_source_optimized' });
+      expect(optimised).toBeDisabled();
+      expect(optimised).toHaveAttribute('title', 'frameleaf_viewer_optimized_none');
+    });
+
+    it('offers no source choice in a restricted shared-link preview', async () => {
+      setSharedLink(sharedLinkFactory.build({ userId: 'owner-id', allowDownload: false, showMetadata: true }));
+      const viewer = renderViewer({ ...videoProps(), onPlayOriginalVideo: vi.fn() });
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      await fireEvent.click(settingsButton());
+      expect(viewer.getByRole('group', { name: 'frameleaf_video_playback_settings' })).toBeInTheDocument();
+      expect(viewer.queryByRole('group', { name: 'frameleaf_viewer_video_source' })).not.toBeInTheDocument();
+    });
+
+    it('hands focus back to the viewer frame after a pointer press on a control, not after a key', async () => {
+      const viewer = renderViewer(videoProps());
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      const frame = inViewerFrame(viewer.container);
+      const mute = viewer.getByRole('button', { name: 'media_chrome.mute' });
+
+      await fireEvent.pointerDown(mute);
+      mute.focus(); // the browser focuses a pressed button
+      await fireEvent.click(mute, { detail: 1 });
+      expect(frame).toHaveFocus();
+      expect(viewerVideo()!.muted).toBe(true);
+      await fireEvent(viewerVideo()!, new Event('volumechange'));
+
+      const unmute = viewer.getByRole('button', { name: 'media_chrome.unmute' });
+      unmute.focus();
+      await fireEvent.keyDown(unmute, { key: 'Enter' });
+      await fireEvent.click(unmute);
+      expect(unmute).toHaveFocus();
+    });
+
+    it('lets the seek bar take arrow keys only when the keyboard focused it', async () => {
+      const viewer = renderViewer({ ...videoProps(), playOriginalVideo: true });
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      const frame = inViewerFrame(viewer.container);
+      const video = await withLength(100, 30);
+      const seek = viewer.getByRole('slider', { name: 'frameleaf_video_seek' });
+      const viewerArrows = vi.fn();
+      document.addEventListener('keydown', viewerArrows);
+      try {
+        // keyboard: the slider steps and the viewer never sees the key
+        seek.focus();
+        await fireEvent.keyDown(seek, { key: 'ArrowRight' });
+        expect(video.currentTime).toBe(35);
+        expect(viewerArrows).not.toHaveBeenCalled();
+        expect(seek).toHaveAttribute('aria-valuenow', '35');
+
+        // pointer: the press ends with focus on the frame, so the next arrow moves between items
+        seek.blur();
+        await fireEvent.pointerDown(seek, { pointerId: 3, button: 0 });
+        seek.focus();
+        await fireEvent.keyDown(seek, { key: 'ArrowRight' });
+        expect(video.currentTime).toBe(35);
+        await fireEvent.pointerUp(seek, { pointerId: 3 });
+        expect(frame).toHaveFocus();
+        await fireEvent.keyDown(frame, { key: 'ArrowRight' });
+        expect(viewerArrows).toHaveBeenCalledTimes(2);
+      } finally {
+        document.removeEventListener('keydown', viewerArrows);
+      }
+    });
+
+    it('closes the settings menu on Escape before the viewer sees the key', async () => {
+      const viewer = renderViewer(videoProps());
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      // the viewer closes on Escape from the page body (its Close action's shortcut)
+      const closeViewer = vi.fn();
+      document.body.addEventListener('keydown', closeViewer);
+      try {
+        await fireEvent.click(settingsButton());
+        expect(viewer.getByRole('group', { name: 'frameleaf_video_playback_settings' })).toBeInTheDocument();
+        await fireEvent.keyDown(document.body, { key: 'Escape' });
+        expect(viewer.queryByRole('group', { name: 'frameleaf_video_playback_settings' })).not.toBeInTheDocument();
+        expect(settingsButton()).toHaveAttribute('aria-expanded', 'false');
+        expect(closeViewer).not.toHaveBeenCalled();
+
+        await fireEvent.keyDown(document.body, { key: 'Escape' });
+        expect(closeViewer).toHaveBeenCalledTimes(1);
+      } finally {
+        document.body.removeEventListener('keydown', closeViewer);
+      }
+    });
+
+    describe('taps on the picture', () => {
+      const tap = async (target: HTMLElement, clientX: number, pointerType = 'touch') => {
+        await fireEvent.pointerDown(target, { pointerId: 1, pointerType, clientX, clientY: 100, button: 0 });
+        await fireEvent.pointerUp(target, { pointerId: 1, pointerType, clientX, clientY: 100, button: 0 });
+      };
+      const setup = async () => {
+        const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+        const pause = vi.mocked(HTMLMediaElement.prototype.pause);
+        renderViewer(videoProps());
+        await waitFor(() => expect(viewerVideo()).toBeTruthy());
+        const video = await withLength(100, 30);
+        const surface = document.querySelector<HTMLElement>('[data-video-surface]')!;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 200 }) as DOMRect;
+        pause.mockClear();
+        return { play, pause, video };
+      };
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 350));
+
+      it('plays or pauses on a tap', async () => {
+        const { play, video } = await setup();
+        await tap(video, 150);
+        await settle();
+        expect(play).toHaveBeenCalledTimes(1);
+        expect(video.currentTime).toBe(30);
+        play.mockRestore();
+      });
+
+      it('skips 10 seconds on a double tap on the left or right third, without pausing', async () => {
+        const { play, pause, video } = await setup();
+        await tap(video, 280);
+        await tap(video, 280);
+        expect(video.currentTime).toBe(40);
+        await settle();
+        // taps that keep coming on one side keep skipping
+        await tap(video, 20);
+        await tap(video, 20);
+        await tap(video, 20);
+        expect(video.currentTime).toBe(20);
+        await settle();
+        expect(play).not.toHaveBeenCalled();
+        expect(pause).not.toHaveBeenCalled();
+        play.mockRestore();
+      });
+
+      it('skips on a double click and leaves the play state as it was', async () => {
+        const { play, pause, video } = await setup();
+        await tap(video, 20, 'mouse');
+        expect(play).toHaveBeenCalledTimes(1);
+        await tap(video, 20, 'mouse');
+        expect(video.currentTime).toBe(20);
+        // the first click played (in a real browser it would now be playing); the second put it back
+        expect(play.mock.calls.length + pause.mock.calls.length).toBe(2);
+        play.mockRestore();
+      });
+
+      it('ignores a press that moved: that is a swipe for the viewer', async () => {
+        const { play, video } = await setup();
+        await fireEvent.pointerDown(video, { pointerId: 1, pointerType: 'touch', clientX: 150, clientY: 100 });
+        await fireEvent.pointerUp(video, { pointerId: 1, pointerType: 'touch', clientX: 60, clientY: 100 });
+        await settle();
+        expect(play).not.toHaveBeenCalled();
+        play.mockRestore();
+      });
+    });
+
+    // FL-2218 and design section 6: with no page full screen the button opens the system's player.
+    it('names the system player where the page cannot go full screen, and gives a Locked video none', async () => {
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+      const onToggleFullscreen = vi.fn();
+      const props = { ...videoProps(), onToggleFullscreen };
+      const viewer = renderViewer(props);
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      await fireEvent.click(viewer.getByRole('button', { name: 'frameleaf_video_fullscreen_system' }));
+      expect(onToggleFullscreen).toHaveBeenCalledTimes(1);
+      viewer.unmount();
+
+      const locked = renderViewer({ ...props, asset: { ...props.asset, visibility: AssetVisibility.Locked } });
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      expect(locked.queryByRole('button', { name: 'frameleaf_video_fullscreen_system' })).not.toBeInTheDocument();
+      expect(locked.queryByRole('button', { name: 'frameleaf_viewer_enter_fullscreen' })).not.toBeInTheDocument();
+      Reflect.deleteProperty(document, 'fullscreenEnabled');
     });
   });
 });
