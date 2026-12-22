@@ -1859,4 +1859,104 @@ describe(PersonService.name, () => {
       });
     });
   });
+
+  describe('choosing a featured photo', () => {
+    it('shows the chosen photo as the person thumbnail once the job has run', async () => {
+      const { sut, ctx } = await createIsolatedHarness();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user });
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Ada' });
+      const personId = { ownerId: user.id, personGroupId: person.personGroupId };
+      const photos = [];
+      for (const path of ['/data/first.jpg', '/data/second.jpg']) {
+        const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: path });
+        const { assetFace } = await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+        photos.push({ asset, face: assetFace });
+      }
+      const [first, second] = photos;
+      await ctx
+        .get(PersonRepository)
+        .update({ ...personId, faceAssetId: first.face.id, thumbnailPath: '/data/thumbs/old.jpeg' });
+      const loadPerson = () => ctx.get(PersonRepository).getByGroupId(personId);
+
+      await expect(
+        sut.update(auth, person.personGroupId, { featureFaceAssetId: second.asset.id }),
+      ).resolves.toMatchObject({ featuredAssetId: second.asset.id });
+      await expect(loadPerson()).resolves.toMatchObject({ faceAssetId: second.face.id, isFeaturedFaceManual: true });
+      const queued = ctx
+        .getMock(JobRepository)
+        .queue.mock.calls.map(([item]) => item)
+        .find((item) => item.name === JobName.PersonGenerateThumbnail);
+      expect(queued).toEqual({ name: JobName.PersonGenerateThumbnail, data: { ...personId, onDemand: true } });
+
+      const queueName = `person-thumbnail-${randomUUID()}`;
+      const workerId = randomUUID();
+      const queueStore = new SqlQueueStore(ctx.database);
+      await queueStore.initialize([queueName], workerId);
+      await queueStore.enqueue([
+        {
+          queue: queueName,
+          name: JobName.PersonGenerateThumbnail,
+          data: personId,
+          safeToRetry: true,
+          sensitive: false,
+          deadlineMs: 60_000,
+        },
+      ]);
+      const [claim] = await queueStore.claim(queueName, workerId);
+      const execution: QueueExecution = {
+        claim,
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        buffering: false,
+      };
+
+      StorageCore.reset();
+      try {
+        const media = newMediumService(MediaService, {
+          database: ctx.database,
+          real: [ConfigRepository, PersonRepository, SystemMetadataRepository],
+          mock: [JobRepository, LoggingRepository, MediaRepository, StorageRepository],
+        });
+        StorageCore.setMediaLocation('/data');
+        useRealJobPublication(ctx.database, media.ctx.getMock(JobRepository), [media.sut]);
+        media.ctx.getMock(JobRepository).queue.mockResolvedValue();
+        media.ctx.getMock(StorageRepository).mkdirSync.mockReturnValue(undefined);
+        media.ctx.getMock(MediaRepository).generatePersonThumbnail.mockResolvedValue({});
+
+        await expect(
+          queueExecution.run(execution, () => media.sut.handleGeneratePersonThumbnail(personId)),
+        ).resolves.toBe(JobStatus.Success);
+        await queueStore.complete(claim, execution.followups, (tx) =>
+          publicationTransaction.run(tx, () =>
+            queueExecution.run(execution, async () => {
+              execution.buffering = true;
+              for (const adopt of execution.adoptions) {
+                await adopt(tx);
+              }
+            }),
+          ),
+        );
+
+        expect(media.ctx.getMock(MediaRepository).generatePersonThumbnail).toHaveBeenCalledWith(
+          '/data/second.jpg',
+          expect.any(Object),
+          expect.any(Object),
+          expect.any(String),
+        );
+      } finally {
+        StorageCore.reset();
+      }
+
+      const saved = await loadPerson();
+      expect(saved).toMatchObject({ faceAssetId: second.face.id });
+      expect(saved?.thumbnailPath).not.toBe('/data/thumbs/old.jpeg');
+      await expect(sut.getById(auth, person.personGroupId)).resolves.toMatchObject({
+        featuredAssetId: second.asset.id,
+      });
+    });
+  });
 });
