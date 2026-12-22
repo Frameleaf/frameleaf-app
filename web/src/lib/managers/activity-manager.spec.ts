@@ -124,6 +124,28 @@ describe('activity view ownership', () => {
     expect(activityManager.activities.map(({ id }) => id)).toEqual(['a']);
   });
 
+  it('says a delete was not done when it failed for a view that has since changed', async () => {
+    await activityManager.init('delete-album', 'old');
+    let fail!: (error: Error) => void;
+    sdkMock.deleteActivity.mockReturnValue(
+      new Promise<never>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const pending = activityManager.deleteActivity(comment('old'));
+    // Paged away and back: the panel's own checks pass again, but this request is from an older view.
+    await activityManager.init('delete-album', 'new');
+    await activityManager.init('delete-album', 'old');
+    fail(new Error('forbidden'));
+    await expect(pending).resolves.toBe(false);
+  });
+
+  it('says a delete was done once the server confirms it', async () => {
+    await activityManager.init('delete-album', 'item');
+    sdkMock.getActivities.mockReturnValue(new Promise(() => {}));
+    await expect(activityManager.deleteActivity(comment('item'))).resolves.toBe(true);
+  });
+
   it('does not change a newer view when an old like finishes', async () => {
     await activityManager.init('like-album', 'old');
     const pendingLike = deferred<ActivityResponseDto>();

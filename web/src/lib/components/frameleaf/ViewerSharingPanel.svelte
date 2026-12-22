@@ -218,8 +218,9 @@
     const stillHere = () =>
       generation === commentGeneration && asset.id === assetId && album?.id === albumId && isCurrentSession();
     try {
-      await activityManager.deleteActivity(entry);
-      if (stillHere()) {
+      // false: the request failed for a view the manager no longer has open, so it was not removed.
+      const deleted = await activityManager.deleteActivity(entry);
+      if (deleted && stillHere()) {
         note = done;
         onActivity?.();
       }

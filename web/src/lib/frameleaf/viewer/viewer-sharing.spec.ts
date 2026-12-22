@@ -4,6 +4,7 @@ import {
   isNewActivity,
   isPrivateItem,
   markSharingSeen,
+  restoreSharingSeen,
   sharingHere,
   sharingSeenAt,
 } from '$lib/frameleaf/viewer/viewer-sharing';
@@ -70,6 +71,20 @@ describe('viewer sharing', () => {
     expect(sharingSeenAt('asset-1')).toBeNull();
     expect(hasNewSharing('asset-2', here)).toBe(true);
     expect(hasNewSharing('asset-1', { ...here, unseen: false })).toBe(false);
+  });
+
+  it('puts back what had been seen when the conversation never loaded', () => {
+    markSharingSeen('asset-3', undefined, '2026-12-01T00:00:00.000Z');
+    markSharingSeen('asset-3', undefined, place.latestActivityAt);
+    restoreSharingSeen('asset-3', undefined, '2026-12-01T00:00:00.000Z');
+    expect(sharingSeenAt('asset-3')).toBe('2026-12-01T00:00:00.000Z');
+    // Nothing had been seen: the mark goes, so the item is new again.
+    restoreSharingSeen('asset-3', undefined, null);
+    expect(sharingSeenAt('asset-3')).toBeNull();
+    // Nothing was marked when the panel opened: nothing to undo.
+    markSharingSeen('asset-3', undefined, place.latestActivityAt);
+    restoreSharingSeen('asset-3', undefined, undefined);
+    expect(sharingSeenAt('asset-3')).toBe(place.latestActivityAt);
   });
 
   it('reads a stored mark that is not text as unseen', () => {

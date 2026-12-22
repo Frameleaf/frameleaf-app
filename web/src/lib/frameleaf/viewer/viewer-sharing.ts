@@ -136,6 +136,32 @@ export const markSharingSeen = (assetId: string, albumId: string | undefined, la
   }
 };
 
+/**
+ * Puts back what had been seen before the panel opened, when its conversation never loaded: its New
+ * markers and the panel's own opening are still owed. `undefined`: nothing was marked, so nothing to undo.
+ */
+export const restoreSharingSeen = (
+  assetId: string,
+  albumId: string | undefined,
+  previous: string | null | undefined,
+) => {
+  if (previous === undefined) {
+    return;
+  }
+  const seen = readSeen();
+  const key = seenKey(assetId, albumId);
+  if (previous === null) {
+    delete seen[key];
+  } else {
+    seen[key] = previous;
+  }
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+  } catch {
+    // A full or blocked store only means these markers are not shown again.
+  }
+};
+
 /** A reaction or comment here that the person has not seen, in the feed or in this panel. */
 export const hasNewSharing = (assetId: string, here: SharingHere): boolean => {
   if (!here.social || !here.unseen || !here.latestActivityAt) {
