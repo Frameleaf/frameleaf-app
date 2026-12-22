@@ -171,6 +171,23 @@ describe('SharedSpaceDetail header (FL-83 AL-42)', () => {
     expect(panel()).toBe('members');
   });
 
+  it('takes the panel out of the address when Photos is chosen again (FL-2287)', async () => {
+    // As SvelteKit does: a shallow replaceState changes the address bar, never `page.url`.
+    vi.mocked(replaceState).mockImplementation(async (url) => {
+      history.replaceState(null, '', url);
+    });
+    history.replaceState(null, '', '/sharing/space-1');
+    renderSpace(spaceAs(AlbumUserRole.Owner));
+    const sections = within(screen.getByRole('group', { name: 'Shared space sections' }));
+
+    await fireEvent.click(sections.getByRole('button', { name: 'Members' }));
+    expect(location.search).toBe('?panel=members');
+
+    await fireEvent.click(sections.getByRole('button', { name: 'Photos' }));
+    expect(panel()).toBe('timeline');
+    expect(location.search).toBe('');
+  });
+
   it('adds photos from the library or by uploading', async () => {
     renderSpace(spaceAs(AlbumUserRole.Owner));
 

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { afterNavigate, beforeNavigate, invalidate } from '$app/navigation';
+  import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import SharedSpaceDetail from '$lib/components/frameleaf/SharedSpaceDetail.svelte';
+  import SharedSpaceInvitations from '$lib/components/frameleaf/SharedSpaceInvitations.svelte';
+  import { Route } from '$lib/route';
   import Theme from '$lib/components/frameleaf/Theme.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import { isEnteringViewer, isLeavingViewer } from '$lib/frameleaf/space-viewer';
@@ -17,6 +19,9 @@
   // Membership changes re-run this route's loader, the pattern the shared
   // spaces workspace and the Albums page both use.
   const refresh = () => invalidate('space:data');
+
+  // FL-2320: joining opens the space here; declining goes back to the shared spaces.
+  const answered = (accepted: boolean) => (accepted ? refresh() : goto(Route.sharing()));
 
   /*
    * The space's viewer is this same page with an item in the address, so the page, its open panel
@@ -80,18 +85,31 @@
 
 <UserPageLayout use={[captureScroller]}>
   <Theme theme={themeManager.value === AppTheme.Dark ? 'dark' : 'light'}>
-    <SharedSpaceDetail
-      space={data.space}
-      members={data.members}
-      albums={data.albums}
-      linkedAlbums={data.linkedAlbums}
-      people={data.people}
-      newSince={data.newSince}
-      activity={data.activity}
-      canEditDetails={data.canEditDetails}
-      editorsCanEditDetails={data.editorsCanEditDetails}
-      includeInMemories={data.includeInMemories}
-      onRefresh={refresh}
-    />
+    {#if data.invitation}
+      <div class="invitation">
+        <SharedSpaceInvitations invitations={[data.invitation]} households={false} onAnswered={answered} />
+      </div>
+    {:else}
+      <SharedSpaceDetail
+        space={data.space}
+        members={data.members}
+        albums={data.albums}
+        linkedAlbums={data.linkedAlbums}
+        people={data.people}
+        newSince={data.newSince}
+        activity={data.activity}
+        canEditDetails={data.canEditDetails}
+        editorsCanEditDetails={data.editorsCanEditDetails}
+        includeInMemories={data.includeInMemories}
+        onRefresh={refresh}
+      />
+    {/if}
   </Theme>
 </UserPageLayout>
+
+<style>
+  .invitation {
+    max-width: 40rem;
+    padding: var(--fl-space-6);
+  }
+</style>

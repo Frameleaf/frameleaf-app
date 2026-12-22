@@ -268,6 +268,20 @@ it.each(['current', 'close', 'session'])('announces mark-all only for its panel 
   }
 });
 
+it('opens an invitation to a shared space on the space, not on the album page (FL-2320)', async () => {
+  notificationManager.notifications = [
+    {
+      ...notification('space', 'Shared space invitation'),
+      type: NotificationType.AlbumInvite,
+      data: JSON.stringify({ albumId: 'space-id', space: true }) as unknown as NotificationDto['data'],
+    },
+  ];
+  sdkMock.updateNotification.mockResolvedValueOnce(undefined as never);
+  render(NotificationPanel);
+  await fireEvent.click(screen.getByText('Shared space invitation'));
+  await waitFor(() => expect(goto).toHaveBeenCalledWith('/sharing/space-id'));
+});
+
 it('reports malformed notification data without starting navigation', async () => {
   notificationManager.notifications = [
     {

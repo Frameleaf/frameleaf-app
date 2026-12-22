@@ -243,7 +243,7 @@
       {#if holds && layout === 'grid'}
         <span class="inside-badge">
           <Icon icon={mdiImageMultipleOutline} size={ICON_SIZE.xs} aria-hidden />
-          {$t('frameleaf_albums_count', { values: { count: inside } })}
+          {$t('frameleaf_albums_count', { values: { count: albumsInside } })}
         </span>
       {/if}
     </a>

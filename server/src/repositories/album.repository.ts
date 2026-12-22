@@ -38,7 +38,12 @@ import {
   subfolderSql,
   versionVisibleTo,
 } from 'src/utils/album-folders.js';
-import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
+import {
+  type SubAlbumAccessChange,
+  albumContentIds,
+  assetInAlbums,
+  reconcileSubAlbumAccess,
+} from 'src/utils/album-subtree.js';
 import {
   type SharedViewerCoverScope,
   albumCoverReplacement,
@@ -586,14 +591,18 @@ export class AlbumRepository {
     return new Map(rows.map(({ albumId, count }) => [albumId, count]));
   }
 
+  /**
+   * The newest items of a shared space, for its invitation (FL-349). FL-2302: from the albums linked into it too
+   * (`albumContentIds`, what joining gives view access to), so a space that holds only a linked album is not
+   * shown empty to the person invited.
+   */
   async getSpacePreviewAssetIds(albumId: string, limit: number): Promise<string[]> {
     const rows = await this.db
       .selectFrom('asset')
       .$call((qb) => withDefaultVisibility(qb))
       .$call((qb) => withHiddenContentFilter(qb, { excludeNsfw: true, ...everyOwnersRules }))
-      .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
       .select('asset.id')
-      .where('album_asset.albumId', '=', albumId)
+      .where(assetInAlbums(albumContentIds(asUuid(albumId))))
       .where('asset.deletedAt', 'is', null)
       .orderBy('asset.fileCreatedAt', 'desc')
       .orderBy('asset.id', 'asc')

@@ -76,7 +76,9 @@ const setup = async () => {
     return ids.sort();
   };
 
-  return { albums, owner, space, trip, day, own, inTrip, inDay, link, search, markers, download };
+  const preview = async () => (await albums.getSpacePreviewAssetIds(space, 12)).sort();
+
+  return { albums, owner, space, trip, day, own, inTrip, inDay, link, search, markers, download, preview };
 };
 
 describe('what a shared space holds (FL-2279)', () => {
@@ -118,5 +120,15 @@ describe('what a shared space holds (FL-2279)', () => {
     await locked.link(locked.trip, true);
     await locked.albums.update(locked.trip, { isLocked: true }, locked.owner.id);
     await expect(locked.search()).resolves.toEqual([locked.own]);
+  });
+});
+
+describe('the invitation to a shared space (FL-2302)', () => {
+  it('previews the items of the albums linked into the space with its own', async () => {
+    const { trip, own, inTrip, inDay, link, preview } = await setup();
+    await expect(preview()).resolves.toEqual([own]);
+
+    await link(trip, true);
+    await expect(preview()).resolves.toEqual([own, inTrip, inDay].sort());
   });
 });

@@ -93,10 +93,15 @@
         if (typeof entry.data !== 'string') {
           return;
         }
-        const payload = JSON.parse(entry.data) as { albumId?: string } | null;
-        if (payload?.albumId) {
-          await goto(Route.viewAlbum({ id: payload.albumId }));
+        const payload = JSON.parse(entry.data) as { albumId?: string; space?: boolean } | null;
+        if (!payload?.albumId) {
+          break;
         }
+        // FL-2320: an invitation to a shared space opens the space, which offers Join while it is unanswered;
+        // the album page cannot be read before joining.
+        await goto(
+          payload.space ? Route.viewSharedSpace({ id: payload.albumId }) : Route.viewAlbum({ id: payload.albumId }),
+        );
         break;
       }
 

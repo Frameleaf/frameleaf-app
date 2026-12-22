@@ -259,16 +259,20 @@
     })),
   );
 
-  // A shallow replace: the address follows the panel without re-running the loader.
+  // A shallow replace: the address follows the panel without re-running the loader. FL-2287: it starts
+  // from the address bar, not `page.url`, which a shallow `replaceState` never updates: from
+  // `?panel=members`, Photos compared against the first address, found nothing to change and left
+  // the old panel in the address for a reload to open.
   const choosePanel = (next: string) => {
     panel = panelFromSearch(new URLSearchParams({ panel: next }));
-    const url = new URL(page.url.href);
+    const current = new URL(globalThis.location?.href ?? page.url.href);
+    const url = new URL(current);
     if (panel === 'timeline') {
       url.searchParams.delete('panel');
     } else {
       url.searchParams.set('panel', panel);
     }
-    if (url.href !== page.url.href) {
+    if (url.href !== current.href) {
       replaceState(url, page.state).catch((error) => handleError(error, $t('error')));
     }
   };
@@ -347,7 +351,7 @@
           albumId: space.id,
           userId: currentUserId,
           isOwner: isSpaceOwner(space, currentUserId),
-          leftLocally: leftLocally(removal.albumId),
+          leftLocally: leftLocally(space.id),
         });
         if (outcome === 'refresh') {
           void onRefresh();

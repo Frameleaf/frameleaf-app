@@ -90,6 +90,7 @@ import {
   spaceOwnerId,
   threadComments,
 } from 'src/utils/shared-space.js';
+import { readSpaceLinkedContent } from 'src/utils/space-content.js';
 import { getSupporters } from 'src/utils/supporter.js';
 
 /**
@@ -1505,6 +1506,9 @@ export class SharedSpaceService extends BaseService {
     }
 
     const [metadata] = await this.albumRepository.getMetadataForIds([id], SPACE_CONTENT_OPTIONS);
+    // FL-2302: what joining brings, as the space's tile and page count it after joining: its own items and
+    // those of the albums linked into it.
+    const linked = await readSpaceLinkedContent(this.albumUserRepository, id, SPACE_CONTENT_OPTIONS);
     const invitedBy = invite?.invitedById ? ((await this.userRepository.get(invite.invitedById, {})) ?? null) : null;
 
     return {
@@ -1518,7 +1522,7 @@ export class SharedSpaceService extends BaseService {
       invitedAt: asDateTimeString(invite?.createdAt ?? album.createdAt),
       accepted,
       memberCount: album.albumUsers.length,
-      assetCount: metadata?.assetCount ?? 0,
+      assetCount: (metadata?.assetCount ?? 0) + linked.assetCount,
       startDate: asDateTimeString(metadata?.startDate ?? undefined),
       endDate: asDateTimeString(metadata?.endDate ?? undefined),
       previewAssetIds: await this.albumRepository.getSpacePreviewAssetIds(id, PREVIEW_ASSET_LIMIT),

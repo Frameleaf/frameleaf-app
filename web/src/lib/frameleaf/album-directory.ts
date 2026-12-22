@@ -876,16 +876,25 @@ export const spaceContents = (
  * `refresh` when it is someone else; `exit` when the viewer was removed by someone else and can no
  * longer read the page; `ignore` when the viewer left from this tab, because that leave action
  * already navigates and a second navigation would race it. An owner is never removed.
+ *
+ * `tree` when the viewer lost another album (the sidebar changes, the page does not). FL-2284: a leave
+ * from this tab also takes away the sub-albums the share included, and their removals arrive before
+ * the leave action has navigated away; re-reading then re-ran the page's loader for the album just
+ * left (400), so while this tab is leaving the page's album, every removal is ignored.
+ * `page.leftLocally` is whether this tab is leaving the page's own album.
  */
 export const removalOutcome = (
   removal: { albumId: string; userId: string },
   page: { albumId: string; userId: string; isOwner: boolean; leftLocally: boolean },
-): 'ignore' | 'refresh' | 'exit' => {
-  if (removal.albumId !== page.albumId) {
+): 'ignore' | 'refresh' | 'exit' | 'tree' => {
+  if (page.leftLocally) {
     return 'ignore';
+  }
+  if (removal.albumId !== page.albumId) {
+    return removal.userId === page.userId ? 'tree' : 'ignore';
   }
   if (removal.userId !== page.userId || page.isOwner) {
     return 'refresh';
   }
-  return page.leftLocally ? 'ignore' : 'exit';
+  return 'exit';
 };

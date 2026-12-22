@@ -106,6 +106,14 @@
       .filter(({ user, role }) => role !== AlbumUserRole.Owner && viaGroup.get(user.id)?.id === groupId)
       .map(({ user, role, pending }) => ({ user, role, pending }));
 
+  /** FL-2315: everyone in the group in the space or invited, those who were before the group was given it too. */
+  const everyoneIn = (group: (typeof sharedGroups)[number]) => {
+    const ids = new Set(group.memberUserIds);
+    return members
+      .filter(({ user, role }) => role !== AlbumUserRole.Owner && ids.has(user.id))
+      .map(({ user, role, pending }) => ({ user, role, pending }));
+  };
+
   // FL-998: people from linked households. Only the owner can read them.
   let household = $state<HouseholdShareState>();
   $effect(() => {
@@ -397,6 +405,7 @@
       <UserGroupAccessRows
         {group}
         people={peopleVia(group.id)}
+        everyone={everyoneIn(group)}
         albumId={space.id}
         isSpace
         canManage={owner}
@@ -484,6 +493,7 @@
         albumId={space.id}
         isSpace
         sharedGroupIds={sharedGroups.map(({ id }) => id)}
+        accessUserIds={members.map(({ user }) => user.id)}
         {query}
         onChanged={() => onChanged()}
       />

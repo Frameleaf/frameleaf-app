@@ -1,4 +1,5 @@
 import { Kysely } from 'kysely';
+import { AssetVisibility } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   AssetOriginField,
@@ -31,6 +32,28 @@ it('installs feature tables in the real canonical baseline', async () => {
 });
 
 describe(PartnerOriginRepository.name, () => {
+  it('counts what a partnership sends as the receiver counts its copies: Locked once, motion parts never (FL-2317)', async () => {
+    const { ctx, sut } = setup();
+    const { user: alice } = await ctx.newUser();
+    const { user: bob } = await ctx.newUser();
+    await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+    const sent = [AssetVisibility.Timeline, AssetVisibility.Locked, AssetVisibility.Hidden];
+    for (const visibility of sent) {
+      const { asset: source } = await ctx.newAsset({ ownerId: alice.id, visibility });
+      const { asset: copy } = await ctx.newAsset({ ownerId: bob.id, visibility });
+      await sut.createAssetOrigin({
+        id: copy.id,
+        sourceId: source.id,
+        ownerId: bob.id,
+        rootOwnerId: alice.id,
+        partnerSharedById: alice.id,
+      });
+    }
+
+    await expect(sut.countSharedItems(alice.id, bob.id)).resolves.toBe(2);
+    await expect(sut.countReceivedCopies(bob.id, [alice.id])).resolves.toEqual(new Map([[alice.id, 2]]));
+  });
+
   it.each(['copy', 'propagation'] as const)('keeps incoming %s behind an owner-wide tag edit', async (operation) => {
     const { ctx, sut } = setup();
     const { user: alice } = await ctx.newUser();

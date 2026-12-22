@@ -66,6 +66,28 @@ function suiteBlock_1() {
       expect(entry).toMatchObject({ id: peer.id, backfill: { state: 'running', total: 3200, done: 1240 } });
     });
 
+    it('counts what a finished partnership copied as the partner counts it, Locked items included (FL-2317)', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.getAll.mockResolvedValue([getForPartner(outbound)]);
+      // The first copy walked 80 items; one more was shared and Locked since.
+      deps.partnerOrigin.getBackfill.mockResolvedValue({
+        sharedById: owner.id,
+        sharedWithId: peer.id,
+        state: PartnerBackfillState.Done,
+        cursor: null,
+        total: 80,
+        done: 80,
+      });
+      deps.partnerOrigin.countSharedItems.mockResolvedValue(81);
+
+      const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
+        direction: PartnerDirection.SharedBy,
+      });
+
+      expect(deps.partnerOrigin.countSharedItems).toHaveBeenCalledExactlyOnceWith(owner.id, peer.id);
+      expect(entry.backfill).toEqual({ state: 'done', total: 81, done: 81 });
+    });
+
     it('returns null backfill when no copy has been started', specCase_4);
     async function specCase_4() {
       const { owner, peer, inbound } = buildUserPair();

@@ -325,7 +325,16 @@ describe('SharedSpaceMembers', () => {
     const familyId = '6f3b1a52-4b9d-4c1e-8a7f-2d5e9c0b1a11';
     const shared = {
       ...space,
-      groups: [{ id: familyId, name: 'Family', color: 'green', role: AlbumUserRole.Editor, userIds: ['bo'] }],
+      groups: [
+        {
+          id: familyId,
+          name: 'Family',
+          color: 'green',
+          role: AlbumUserRole.Editor,
+          userIds: ['bo'],
+          memberUserIds: ['bo'],
+        },
+      ],
     };
 
     it('tags who came through a group “via Family”, and leaves their role and removal to the group', async () => {

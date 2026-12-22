@@ -58,9 +58,11 @@ describe('AlbumTile', () => {
       spaceAlbumAssetCount: 4,
       startDate: undefined,
     });
-    render(AlbumTile, { album: space, currentUserId: 'me' });
+    const { container } = render(AlbumTile, { album: space, currentUserId: 'me' });
     expect(screen.getByText('1 album · 4 items')).toBeInTheDocument();
     expect(screen.queryByText(/Empty/)).toBeNull();
+    // FL-2301: the badge on the cover counts the same linked album as the caption, not "0 albums".
+    expect(container.querySelector('.inside-badge')).toHaveTextContent('1 album');
   });
 
   it('shows no mark on your own albums', () => {

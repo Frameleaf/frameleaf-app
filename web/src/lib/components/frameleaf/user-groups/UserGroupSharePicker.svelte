@@ -38,6 +38,7 @@
     albumId,
     isSpace = false,
     sharedGroupIds = [],
+    accessUserIds = [],
     query = '',
     onChanged,
   }: {
@@ -45,6 +46,8 @@
     isSpace?: boolean;
     /** Groups the album is already shared with. */
     sharedGroupIds?: string[];
+    /** FL-2315: people who already have the album, or an invitation to the space. */
+    accessUserIds?: string[];
     query?: string;
     onChanged: () => Promise<void> | void;
   } = $props();
@@ -98,9 +101,12 @@
     chosen = chosen.map((item) => (item.id === id ? { ...item, role } : item));
   };
 
-  /** Everyone in the group but the person sharing, who has the album already. */
-  const othersIn = (group: UserGroupResponseDto) =>
-    group.members.filter(({ id }) => id !== authManager.user?.id).length;
+  /**
+   * Who sharing with the group adds: everyone in it but the person sharing, who has the album already. FL-2315: and
+   * but those who had it (or an invitation) before, whom the share leaves as they were.
+   */
+  const newIn = (group: UserGroupResponseDto, had: Set<string>) =>
+    group.members.filter(({ id }) => id !== authManager.user?.id && !had.has(id)).length;
 
   const share = async () => {
     const work = [...picked];
@@ -109,13 +115,18 @@
     }
     busy = true;
     const done: string[] = [];
+    const had = new Set(accessUserIds);
     try {
       for (const { group, role } of work) {
         await shareAlbumWithUserGroup({ id: group.id, albumId, userGroupAlbumDto: { role } });
         done.push(group.id);
+        const count = newIn(group, had);
+        for (const { id } of group.members) {
+          had.add(id);
+        }
         said = isSpace
-          ? $t('user_group_share_added_space', { values: { group: group.name, count: othersIn(group) } })
-          : $t('user_group_share_added_album', { values: { group: group.name, count: othersIn(group) } });
+          ? $t('user_group_share_added_space', { values: { group: group.name, count } })
+          : $t('user_group_share_added_album', { values: { group: group.name, count } });
       }
     } catch (error) {
       handleError(error, $t('user_group_save_error'));

@@ -4388,6 +4388,39 @@ function runOuterServiceSuite() {
         spaceAlbumAssetCount: 4,
       });
     }
+    it('covers a shared space that has no cover of its own with an item of its linked albums (FL-2301)', async () => {
+      const deps = mocks;
+      const space = AlbumFactory.from({ kind: AlbumKind.Space, albumThumbnailAssetId: null }).build();
+      const owner = ownerOf(space);
+      const emptyLinkId = newUuid();
+      const linkedAlbumId = newUuid();
+      const coverId = newUuid();
+      deps.album.getAll.mockResolvedValue([getForAlbum(space)]);
+      deps.album.getMetadataForIds.mockResolvedValue([]);
+      deps.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
+      const link = (id: string) => ({
+        albumId: space.id,
+        linkedAlbumId: id,
+        linkedAlbumName: 'QA walk',
+        linkedAlbumIcon: null,
+        linkedById: owner.id,
+        includeSubAlbums: true,
+        createdAt: new Date(),
+      });
+      deps.albumUser.getLinkedAlbums.mockResolvedValue([link(emptyLinkId), link(linkedAlbumId)]);
+      deps.albumUser.getLinkedAlbumCounts.mockResolvedValue([
+        { albumId: linkedAlbumId, assetCount: 6, thumbnailAssetId: coverId },
+      ]);
+
+      const tree = await sut.getTree(AuthFactory.create(owner));
+      expect(tree.spaces[0]).toMatchObject({
+        id: space.id,
+        albumThumbnailAssetId: coverId,
+        spaceAlbumCount: 2,
+        spaceAlbumAssetCount: 6,
+      });
+      expect(tree.spaces[0]).not.toHaveProperty('cover');
+    });
     it('marks the Recovered Media album the identical-files run made, by id (FL-416)', runCase_107);
     async function runCase_107() {
       const deps = mocks;

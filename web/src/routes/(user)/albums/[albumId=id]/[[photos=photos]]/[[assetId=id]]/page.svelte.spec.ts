@@ -233,7 +233,7 @@ it('shows the people a group share added, though their news arrives while the sh
       { user: userAdminFactory.build({ id: 'taylor' }), role: AlbumUserRole.Viewer },
       { user: userAdminFactory.build({ id: 'jamie' }), role: AlbumUserRole.Viewer },
     ],
-    groups: [{ id: 'qa', name: 'QA walk', color: 'purple', role: AlbumUserRole.Viewer, userIds: ['taylor', 'jamie'] }],
+    groups: [{ id: 'qa', name: 'QA walk', color: 'purple', role: AlbumUserRole.Viewer, userIds: ['taylor', 'jamie'], memberUserIds: ['taylor', 'jamie'] }],
   };
   const sheetRead = deferredPromise<AlbumResponseDto>();
   vi.mocked(getAlbumInfo).mockReset().mockReturnValueOnce(sheetRead.promise).mockResolvedValue(after);
