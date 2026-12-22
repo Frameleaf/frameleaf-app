@@ -12179,7 +12179,7 @@
   "frameleaf_icloud_problem_libraries": "Wähle mindestens eine Bibliothek.",
   "frameleaf_icloud_problem_max_file_size": "Gib eine ganzzahlige maximale Dateigröße zwischen 1 und {max, number} MB an oder lasse das Feld leer.",
   "frameleaf_icloud_problem_quiet_hours": "Gib ganzzahlige Ruhezeiten zwischen 0 und 23, eine gültige Zeitzone und optional ein ganzzahliges Tempolimit zwischen 1 und {max, number} Mbit/s an.",
-  "frameleaf_icloud_problem_staging": "Gib ein Limit für temporären Speicherplatz von mindestens 0,001049 GB an.",
+  "frameleaf_icloud_problem_staging": "Gib ein Limit für temporären Speicherplatz von mindestens 0,01 GB an.",
   "frameleaf_icloud_queue_empty": "Keine Warteschlangenelemente entsprechen diesem Filter.",
   "frameleaf_icloud_queue_filter": "Warteschlangenelemente nach Status filtern",
   "frameleaf_icloud_queue_item_retry": "Erneut versuchen",

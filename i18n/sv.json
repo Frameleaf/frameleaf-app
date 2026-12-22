@@ -12179,7 +12179,7 @@
   "frameleaf_icloud_problem_libraries": "Välj minst ett bibliotek.",
   "frameleaf_icloud_problem_max_file_size": "Ange ett heltal för maximal filstorlek mellan 1 och {max, number} MB, eller lämna tomt.",
   "frameleaf_icloud_problem_quiet_hours": "Ange heltal för stilla timmar mellan 0 och 23, en giltig tidszon och ett valfritt heltal för hastighetsgränsen mellan 1 och {max, number} Mbps.",
-  "frameleaf_icloud_problem_staging": "Ange en gräns för tillfälligt utrymme på minst 0,001049 GB.",
+  "frameleaf_icloud_problem_staging": "Ange en gräns för tillfälligt utrymme på minst 0,01 GB.",
   "frameleaf_icloud_queue_empty": "Inga köobjekt matchar det här filtret.",
   "frameleaf_icloud_queue_filter": "Filtrera köobjekt efter status",
   "frameleaf_icloud_queue_item_retry": "Försök igen",

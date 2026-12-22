@@ -868,7 +868,7 @@ export class ICloudSyncService {
   }
 
   /**
-   * Remove a disconnected connection and everything it recorded about the source. Photos it
+   * Remove a disconnected (or never signed-in) connection and everything it recorded about the source. Photos it
    * imported are ordinary assets in the owner's library and are not touched.
    */
   async remove(auth: AuthDto, id: string): Promise<void> {

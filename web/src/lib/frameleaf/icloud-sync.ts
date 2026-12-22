@@ -34,7 +34,8 @@ export const icloudWeeklyConsentIsCurrent = (
 
 /** D5: the staging budget is typed in decimal GB (1 GB = 1,000,000,000 bytes). */
 export const GB = 1000 ** 3;
-const MIN_STAGING_BYTES = 1024 ** 2;
+/** FL-2305: the smallest budget the form takes, a round 0.01 GB (the server's floor is 1 MiB, just below it). */
+const MIN_STAGING_BYTES = 0.01 * GB;
 const MAX_STAGING_BYTES = Number.MAX_SAFE_INTEGER;
 
 /** What the connection's badge says: its account state first, then its current run. */
@@ -77,6 +78,13 @@ type Connection = Pick<ICloudConnectionResponseDto, 'state' | 'authenticated' | 
 /** Apple locked the account: no sign-in can work until its owner unlocks it with Apple. Kept across a disconnect. */
 export const icloudAccountLocked = (connection: Pick<ICloudConnectionResponseDto, 'lastError'>): boolean =>
   connection.lastError === 'account_locked';
+
+/**
+ * FL-2305: whether the connection can be removed as it is. One that holds no Apple session (disconnected, or never
+ * signed in after Add connection) has nothing to disconnect first; one mid sign-in is left until that settles.
+ */
+export const icloudRemovable = (connection: Pick<ICloudConnectionResponseDto, 'state' | 'authenticated'>): boolean =>
+  connection.state === 'disconnected' || (!connection.authenticated && connection.state !== 'authenticating');
 
 export const icloudStatus = (connection: Connection): ICloudStatus => {
   switch (connection.state) {

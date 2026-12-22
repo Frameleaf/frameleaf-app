@@ -12179,7 +12179,7 @@
   "frameleaf_icloud_problem_libraries": "Choisissez au moins une photothèque.",
   "frameleaf_icloud_problem_max_file_size": "Saisissez une taille maximale par fichier en nombre entier entre 1 et {max, number} Mo, ou laissez vide.",
   "frameleaf_icloud_problem_quiet_hours": "Saisissez des heures calmes en nombres entiers entre 0 et 23, un fuseau horaire valide et une limite de vitesse facultative en nombre entier entre 1 et {max, number} Mbit/s.",
-  "frameleaf_icloud_problem_staging": "Saisissez une limite d’espace temporaire d’au moins 0,001049 GB.",
+  "frameleaf_icloud_problem_staging": "Saisissez une limite d’espace temporaire d’au moins 0,01 GB.",
   "frameleaf_icloud_queue_empty": "Aucun élément de la file d’attente ne correspond à ce filtre.",
   "frameleaf_icloud_queue_filter": "Filtrer les éléments de la file par état",
   "frameleaf_icloud_queue_item_retry": "Réessayer",

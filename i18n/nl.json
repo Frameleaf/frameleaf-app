@@ -12179,7 +12179,7 @@
   "frameleaf_icloud_problem_libraries": "Kies ten minste één bibliotheek.",
   "frameleaf_icloud_problem_max_file_size": "Voer een geheel getal als maximale bestandsgrootte tussen 1 en {max, number} MB in, of laat dit leeg.",
   "frameleaf_icloud_problem_quiet_hours": "Voer gehele getallen voor stille uren tussen 0 en 23, een geldige tijdzone en optioneel een geheel getal als snelheidslimiet tussen 1 en {max, number} Mbps in.",
-  "frameleaf_icloud_problem_staging": "Voer een limiet voor tijdelijke ruimte van ten minste 0,001049 GB in.",
+  "frameleaf_icloud_problem_staging": "Voer een limiet voor tijdelijke ruimte van ten minste 0,01 GB in.",
   "frameleaf_icloud_queue_empty": "Geen wachtrij-items komen overeen met dit filter.",
   "frameleaf_icloud_queue_filter": "Wachtrij-items filteren op status",
   "frameleaf_icloud_queue_item_retry": "Opnieuw proberen",
