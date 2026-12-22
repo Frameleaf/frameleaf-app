@@ -3,7 +3,10 @@
    * Quick filters, after the prototype's `QuickFilters.jsx`: one-click filters and a date chart in a
    * band directly above the library toolbar. Your preferences › Look & playback hides it.
    *
-   * The chart draws the whole library by year and a year's months once it is chosen. The pencil
+   * The chart draws the whole library by year and a year's months once it is chosen. Its bars stand
+   * on a baseline between the first and last date, so it reads as a time axis, and each names its
+   * date and count on hover or focus. The row is quiet next to the toolbar: no caption, and no
+   * outlines on the buttons. The pencil
    * chooses the buttons and pins saved searches; both are kept with the account. "Clear all" beside
    * the active filters clears what is chosen here. Phones get one row that scrolls sideways.
    */
@@ -162,6 +165,14 @@
     onApply(
       value ? { ...query, filter: { ...query.filter, takenAt: value } } : withoutDiscoveryFilter(query, 'takenAt'),
     );
+  /** The axis ends: a year as it is, a month without its year (the back button already names it). */
+  const endLabel = (bar: ChartBar) =>
+    chart.year === null
+      ? bar.label
+      : new Date(`${bar.key}-15T00:00:00Z`).toLocaleDateString($locale ?? undefined, {
+          month: 'short',
+          timeZone: 'UTC',
+        });
   const pickBar = (bar: ChartBar) => {
     if (bar !== active) {
       setDates({ gte: bar.from, lte: bar.to });
@@ -179,7 +190,6 @@
   data-testid="frameleaf-quick-filters"
 >
   <div class="fl-quick-scroll">
-    <span class="fl-quick-label" aria-hidden="true">{$t('frameleaf_quick_filters_label')}</span>
     {#each buttons as item (item.id)}
       {@const on = isOn(item)}
       <button
@@ -244,11 +254,8 @@
           <Icon icon={mdiChevronLeft} size="16" aria-hidden />
           {active?.label ?? chart.year}
         </button>
-      {:else}
-        <span class="fl-quick-range">
-          {active?.label ?? `${chart.bars[0].label}–${chart.bars.at(-1)?.label}`}
-        </span>
       {/if}
+      <span class="fl-quick-end">{endLabel(chart.bars[0])}</span>
       <div
         class="fl-quick-bars"
         role="group"
@@ -263,13 +270,14 @@
             class:is-dim={active && bar !== active}
             aria-pressed={bar === active}
             aria-label={$t('frameleaf_quick_filters_bar', { values: { label: bar.label, count: bar.count } })}
-            title={`${bar.label} · ${bar.count.toLocaleString($locale ?? undefined)}`}
+            data-tip={`${bar.label} · ${$t('frameleaf_memories_item_count', { values: { count: bar.count } })}`}
             onclick={() => pickBar(bar)}
           >
             <span style:height="{bar.heightPercent}%"></span>
           </button>
         {/each}
       </div>
+      <span class="fl-quick-end">{endLabel(chart.bars.at(-1)!)}</span>
     </div>
   {/if}
 </div>
@@ -300,12 +308,6 @@
   .fl-quick-scroll:dir(rtl) {
     mask-image: linear-gradient(to left, black calc(100% - var(--fl-space-4)), transparent);
   }
-  .fl-quick-label {
-    flex: none;
-    margin-inline-end: var(--fl-space-1);
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-  }
   .fl-quick-chip {
     display: inline-flex;
     flex: none;
@@ -314,10 +316,10 @@
     height: var(--fl-chip-height);
     min-height: 0;
     padding: 0 var(--fl-space-3);
-    border: 1px solid var(--fl-border);
+    border: none;
     border-radius: var(--fl-radius-control);
-    background: var(--fl-raised);
-    color: var(--fl-text);
+    background: transparent;
+    color: var(--fl-muted);
     font-size: var(--fl-font-small);
     font-weight: 500;
     line-height: 1;
@@ -325,10 +327,12 @@
     cursor: pointer;
     transition:
       background-color var(--fl-motion-fast) var(--fl-ease),
-      border-color var(--fl-motion-fast) var(--fl-ease);
+      color var(--fl-motion-fast) var(--fl-ease);
   }
+  /* Quiet until used: the toolbar below keeps the outlined buttons. */
   .fl-quick-chip:hover {
-    border-color: var(--fl-border-strong);
+    background: var(--fl-raised);
+    color: var(--fl-text);
   }
   /* Inside the scroller, which would clip a ring drawn outside the button. */
   .fl-quick-chip:focus-visible {
@@ -336,13 +340,13 @@
   }
   .fl-quick-chip.is-on {
     background: var(--fl-accent-soft);
-    border-color: var(--fl-accent);
     color: var(--fl-accent);
   }
   .fl-quick-chip.is-ask {
-    background: var(--fl-ai-soft);
-    border-color: color-mix(in srgb, var(--fl-ai) 50%, transparent);
     color: var(--fl-ai-ink);
+  }
+  .fl-quick-chip.is-ask:hover {
+    background: var(--fl-ai-soft);
   }
   .fl-quick-name {
     max-width: 12rem;
@@ -370,7 +374,7 @@
     gap: var(--fl-space-2);
     margin-inline-start: auto;
   }
-  .fl-quick-range,
+  .fl-quick-end,
   .fl-quick-back {
     color: var(--fl-muted);
     font-size: var(--fl-font-micro);
@@ -388,17 +392,16 @@
     color: var(--fl-accent);
     cursor: pointer;
   }
+  /* A time axis, not a boxed control: bars stand on a baseline between the first and last date. */
   .fl-quick-bars {
     display: flex;
     max-width: 280px;
-    height: 32px;
-    padding: var(--fl-space-1) var(--fl-space-2);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control-compact);
-    background: var(--fl-canvas);
+    height: 26px;
+    border-bottom: 1px solid var(--fl-border);
   }
   /* The whole column is the target, not only the drawn bar; a long library's bars get thinner. */
   .fl-quick-bars button {
+    position: relative;
     display: flex;
     flex: 0 1 11px;
     align-items: flex-end;
@@ -415,19 +418,31 @@
   .fl-quick-bars span {
     width: calc(100% - 2px);
     border-radius: var(--fl-radius-xs) var(--fl-radius-xs) 0 0;
-    background: var(--fl-muted);
-    opacity: 0.55;
-    transition: opacity var(--fl-motion-fast) var(--fl-ease);
+    background: color-mix(in srgb, var(--fl-accent) 50%, transparent);
+    transition: background-color var(--fl-motion-fast) var(--fl-ease);
   }
-  .fl-quick-bars .is-dim span {
-    opacity: 0.25;
+  .fl-quick-bars .is-dim:not(:hover, :focus-visible) span {
+    background: color-mix(in srgb, var(--fl-accent) 22%, transparent);
   }
-  .fl-quick-bars button:hover span {
-    opacity: 0.9;
-  }
+  .fl-quick-bars button:is(:hover, :focus-visible) span,
   .fl-quick-bars .is-on span {
     background: var(--fl-accent);
-    opacity: 1;
+  }
+  /* The date and count show at once; a title tooltip waits a second and never shows on focus. */
+  .fl-quick-bars button:is(:hover, :focus-visible)::after {
+    content: attr(data-tip);
+    position: absolute;
+    inset-block-start: calc(100% + var(--fl-space-2));
+    inset-inline-end: 0;
+    z-index: var(--fl-z-popover);
+    padding: var(--fl-space-1) var(--fl-space-2);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-text);
+    color: var(--fl-canvas);
+    font-size: var(--fl-font-micro);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
   }
   /* Phones: one row, without the chart. The photos run to 8px from the edge; controls sit at the 16px gutter. */
   @media (max-width: 767px) {
@@ -438,7 +453,6 @@
     .fl-quick-scroll {
       flex: 1;
     }
-    .fl-quick-label,
     .fl-quick-dates {
       display: none;
     }

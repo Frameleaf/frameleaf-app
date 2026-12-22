@@ -244,7 +244,7 @@
     "control-compact": 7,
     "corner": "squircle where supported",
     "panel": 12,
-    "people": "squircle mask",
+    "people": "circle",
     "pill": 999,
     "rule": "the prototype scale (apple-style.css): 9px controls, 12px cards, 16px capsules, 22px sheets",
     "sheet": 22,

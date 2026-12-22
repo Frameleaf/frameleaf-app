@@ -18,23 +18,9 @@
 <span class="person-photo" aria-hidden="true"><UserAvatar {user} {size} noTitle /></span>
 
 <style>
-  /*
-   * The people photo shape comes from the foundation token (--fl-squircle in app.css: a rounded
-   * square since FL-1395); the same shape is supplied here in case the token is missing, so the
-   * people photo is never a circle.
-   */
+  /* The shape is the shared people photo circle (app.css), through UserAvatar. */
   .person-photo {
-    --person-squircle: var(
-      --fl-squircle,
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18'/%3E%3C/svg%3E")
-    );
     display: inline-flex;
     flex-shrink: 0;
-    -webkit-mask: var(--person-squircle) center / 100% 100% no-repeat;
-    mask: var(--person-squircle) center / 100% 100% no-repeat;
-  }
-  /* An owner decision for every people photo: the shared shape beats the avatar's own circle. */
-  .person-photo :global(*) {
-    border-radius: 0 !important;
   }
 </style>

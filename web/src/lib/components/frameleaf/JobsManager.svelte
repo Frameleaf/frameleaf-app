@@ -2499,8 +2499,12 @@
     font-size: 12px;
   }
   .jm-confirm input {
-    /* Centre the box on the first line of text, not below it. */
+    /*
+     * Centre the box on the first line of text, not below it. The app-wide control height would
+     * make it 36px tall and draw the box in the middle of that; the label is the target here.
+     */
     flex-shrink: 0;
+    min-height: auto;
     margin: calc((1lh - 13px) / 2) 0 0;
     accent-color: var(--jm-green);
   }

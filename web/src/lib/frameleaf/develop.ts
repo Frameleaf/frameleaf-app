@@ -434,6 +434,50 @@ export function histogramBins(imageData: { data: ArrayLike<number> } | null | un
   return { bins: count, red, green, blue, luma, max, samples, clipped };
 }
 
+/** Draws the red, green and blue curves, and the brightness line over them, on a canvas. */
+export function drawHistogram(
+  target: HTMLCanvasElement,
+  bins: Pick<HistogramBins, 'red' | 'green' | 'blue' | 'luma' | 'max'>,
+): void {
+  const ratio = globalThis.devicePixelRatio || 1;
+  const width = target.clientWidth || 268;
+  const height = target.clientHeight || 90;
+  target.width = Math.round(width * ratio);
+  target.height = Math.round(height * ratio);
+  const context = target.getContext('2d');
+  if (!context) {
+    return;
+  }
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  const max = bins.max || 1;
+  const trace = (values: number[], fill: string | null, stroke?: string) => {
+    const last = values.length - 1;
+    const path = new Path2D();
+    path.moveTo(0, height);
+    for (const [index, value] of values.entries()) {
+      path.lineTo((index / last) * width, height - (value / max) ** 0.65 * (height - 6));
+    }
+    path.lineTo(width, height);
+    path.closePath();
+    if (fill) {
+      context.fillStyle = fill;
+      context.fill(path);
+    }
+    if (stroke) {
+      context.strokeStyle = stroke;
+      context.lineWidth = 1;
+      context.stroke(path);
+    }
+  };
+  context.globalCompositeOperation = 'screen';
+  trace(bins.red, 'rgba(240, 92, 92, 0.55)');
+  trace(bins.green, 'rgba(96, 214, 132, 0.55)');
+  trace(bins.blue, 'rgba(96, 150, 255, 0.55)');
+  context.globalCompositeOperation = 'source-over';
+  trace(bins.luma, null, 'rgba(236, 238, 241, 0.85)');
+}
+
 /* Crop geometry ---------------------------------------------------------- */
 
 export type AspectId = 'Free' | 'Original' | '1:1' | '16:9' | '9:16' | '4:3' | '3:2' | '4:5';

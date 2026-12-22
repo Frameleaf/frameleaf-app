@@ -3,8 +3,9 @@
    * Highlights & Memories rail displayed directly beneath the Library toolbar on `/photos`
    * when expanded and not in Work layout or an active filter/search view.
    *
-   * Expanded by default with a remembered 1-click collapse pill, plus a View menu switch
-   * (`preferences.libraryView.highlights`) to hide it completely.
+   * Expanded by default with a remembered 1-click collapse row, plus a View menu switch
+   * (`preferences.libraryView.highlights`) to hide it completely. It has no box of its own: the
+   * cards are the content, and the row runs off the page's end edge to show that it scrolls.
    */
   import { AssetMediaSize } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -270,7 +271,7 @@
 <style>
   .fl-hl {
     margin: 0.5rem 0 0.875rem;
-    padding: 0 var(--fl-page-inline, 1rem);
+    padding-inline: var(--fl-page-inline, 1rem) 0;
   }
 
   .fl-hl-pill {
@@ -278,10 +279,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    padding: 0.375rem 0.75rem;
-    background: var(--fl-panel);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
+    padding-inline-end: var(--fl-page-inline, 1rem);
   }
 
   .fl-hl-pill-toggle {
@@ -308,6 +306,7 @@
     justify-content: space-between;
     gap: 0.75rem;
     margin-block-end: 0.625rem;
+    padding-inline-end: var(--fl-page-inline, 1rem);
   }
 
   .fl-hl-heading {
@@ -317,14 +316,11 @@
     min-width: 0;
   }
 
+  /* The reserved indigo sparkle on its own, without a filled tile. */
   .fl-hl-spark {
     display: inline-grid;
     place-items: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    color: var(--fl-ai-text);
-    background: var(--fl-ai);
-    border-radius: 0.4375rem;
+    color: var(--fl-ai-ink);
     flex-shrink: 0;
   }
 
@@ -354,18 +350,18 @@
     align-items: center;
     gap: 0.25rem;
     min-height: 1.875rem;
-    padding: 0 0.625rem;
+    padding: 0 0.375rem;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
-    background: var(--fl-raised);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-pill);
+    background: none;
+    border: 0;
+    border-radius: var(--fl-radius-control);
     cursor: pointer;
   }
 
   .fl-hl-btn:hover {
     color: var(--fl-text);
-    border-color: var(--fl-border-strong, var(--fl-border));
+    background: var(--fl-raised);
   }
 
   .fl-hl-all {

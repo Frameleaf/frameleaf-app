@@ -267,8 +267,15 @@
     padding: 0;
     background: none;
     border: 0;
-    border-radius: 50%;
+    border-radius: 18%;
     transition: transform var(--fl-motion) var(--fl-ease);
+  }
+  /*
+   * The People grid alone keeps a square with softly rounded corners, so as much of each face
+   * shows as possible (owner 2026-12-22). Every other people photo is a circle (app.css).
+   */
+  .pl-face :global(.fl-squircle) {
+    border-radius: 18% !important;
   }
   .pl-face:hover {
     transform: scale(1.02);
