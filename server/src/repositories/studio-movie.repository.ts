@@ -7,6 +7,7 @@ import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
 import { superviseMediaProcess } from 'src/queue/process-lifetime.js';
+import { assertSafeMediaFormat } from 'src/repositories/internal/media-probe.js';
 import { DB } from 'src/schema/index.js';
 import { hiddenByOwnerRules, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
@@ -427,17 +428,23 @@ export class StudioMovieRepository {
       [
         '-v',
         'error',
+        '-protocol_whitelist',
+        'file,pipe',
         '-select_streams',
         'a:0',
         '-show_entries',
-        'stream=duration:format=duration',
+        'stream=duration:format=format_name,duration',
         '-of',
         'json',
         input,
       ],
       { maxBuffer: 1024 * 1024, signal },
     );
-    const parsed = JSON.parse(stdout) as { streams?: Array<{ duration?: string }>; format?: { duration?: string } };
+    const parsed = JSON.parse(stdout) as {
+      streams?: Array<{ duration?: string }>;
+      format?: { format_name?: string; duration?: string };
+    };
+    assertSafeMediaFormat(parsed.format?.format_name);
     if (!parsed.streams?.length) {
       return null;
     }

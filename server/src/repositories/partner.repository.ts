@@ -169,6 +169,7 @@ export class PartnerRepository {
       FROM public.person p
       WHERE p."personGroupId" = ANY(${personIds}::uuid[])
         AND p."ownerId" = ${ownerId}::uuid
+        AND p."isHidden" = false
     `.execute(this.db);
 
     const resolveOrdered = (targetKind: 'album' | 'person', requestedIds: string[]) => {

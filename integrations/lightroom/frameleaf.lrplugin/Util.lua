@@ -301,6 +301,36 @@ function Util.normalizeLibraryUrl(input)
   return scheme .. '://' .. host:lower() .. path
 end
 
+-- Extract normalized scheme://host[:port] origin from an http(s) URL, rejecting credentials and fragments.
+function Util.urlOrigin(input)
+  if type(input) ~= 'string' then return nil end
+  if input:find('#', 1, true) or input:find('[%c%s]') then return nil end
+  local scheme, authority = input:match('^(%a[%w+.-]*)://([^/?#]+)')
+  if not scheme or not authority then return nil end
+  scheme = scheme:lower()
+  if scheme ~= 'http' and scheme ~= 'https' then return nil end
+  if authority:find('@', 1, true) then return nil end
+  authority = authority:lower()
+  if scheme == 'https' then
+    authority = authority:gsub(':443$', '')
+  elseif scheme == 'http' then
+    authority = authority:gsub(':80$', '')
+  end
+  return scheme .. '://' .. authority
+end
+
+-- True when endpoint is an http(s) URL sharing the exact scheme and origin of library (never downgrading https to http).
+function Util.sameOrigin(library, endpoint)
+  local expected = Util.urlOrigin(library)
+  local actual = Util.urlOrigin(endpoint)
+  return expected ~= nil and actual ~= nil and expected == actual
+end
+
+-- True when a Windows file path contains no cmd.exe metacharacters or control characters.
+function Util.isSafeWindowsPath(path)
+  return type(path) == 'string' and path ~= '' and not path:find('["&|<>^%%\r\n!%c]')
+end
+
 ---------------------------------------------------------------------------
 -- Publish mapping
 ---------------------------------------------------------------------------

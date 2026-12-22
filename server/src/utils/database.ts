@@ -759,7 +759,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
         : q.where((eb) => excludeOthersTrash(eb, options.viewingUserId!)),
     )
     .$if(!options.userIds && Boolean(options.albumIds?.length), (q) =>
-      q.where(sql<boolean>`not ${hiddenFromOthers(options.viewingUserId, 'asset')}`),
+      q.where(sql<boolean>`not ${hiddenFromOthers(options.sharedLink ? null : options.viewingUserId, 'asset')}`),
     )
     .$if(Boolean(options.encodedVideoPath), (q) =>
       q
@@ -1485,7 +1485,9 @@ export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuild
     .where(notLockedOrOwnedBy(effectiveScope.lockedOwnerId || undefined, 'asset'))
     .$if(Boolean(effectiveScope.sharedLink), (q) => q.where('asset.deletedAt', 'is', null))
     .$if(!effectiveScope.sharedLink && Boolean(viewerId), (q) => q.where((eb) => excludeOthersTrash(eb, viewerId!)))
-    .$if(!applyGlobalScope, (q) => q.where(sql<boolean>`not ${hiddenFromOthers(viewerId, 'asset')}`))
+    .$if(!applyGlobalScope, (q) =>
+      q.where(sql<boolean>`not ${hiddenFromOthers(effectiveScope.sharedLink ? null : viewerId, 'asset')}`),
+    )
     .$if(Boolean(effectiveScope.lockedMotion), (q) =>
       q.where((eb) => eb.not(isMotionOfLockedStill(eb, effectiveScope.lockedMotion!.lockedOwnerId))),
     )

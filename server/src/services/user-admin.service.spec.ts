@@ -769,6 +769,18 @@ function suiteBlock_1() {
       expect(mocks.session.lockAll).not.toHaveBeenCalled();
     });
 
+    it('revokes all active sessions when an admin resets a user password', async () => {
+      mocks.user.update.mockResolvedValue(userStub.user1);
+      mocks.crypto.hashBcrypt.mockResolvedValue('hashed-pw');
+      mocks.session.invalidateAll.mockResolvedValue(['sess-1', 'sess-2']);
+
+      await sut.update(authStub.admin, userStub.user1.id, { password: 'new-strong-password' });
+
+      expect(mocks.session.invalidateAll).toHaveBeenCalledWith({ userId: userStub.user1.id });
+      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'sess-1' });
+      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'sess-2' });
+    });
+
     it('rejects updating a non-existent user', specCase_12);
     async function specCase_12() {
       deps.user.get.mockResolvedValueOnce(undefined);

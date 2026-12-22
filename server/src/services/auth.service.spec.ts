@@ -1332,19 +1332,44 @@ function runOuterServiceSuite() {
             label: 'discovered OAuth end-session endpoint',
             config: systemConfigStub.enabled,
             authType: AuthType.OAuth,
-            expectedRedirect: 'http://end-session-endpoint/',
+            expectedRedirect: 'https://end-session-endpoint/',
           },
           {
             label: 'custom configured end-session endpoint',
-            config: { oauth: { enabled: true, endSessionEndpoint: 'http://custom-logout-url' } },
+            config: { oauth: { enabled: true, endSessionEndpoint: 'https://custom-logout-url' } },
             authType: AuthType.OAuth,
-            expectedRedirect: 'http://custom-logout-url/',
+            expectedRedirect: 'https://custom-logout-url/',
           },
           {
             label: 'discovered endpoint when custom endSessionEndpoint is blank',
             config: { oauth: { enabled: true, endSessionEndpoint: '' } },
             authType: AuthType.OAuth,
-            expectedRedirect: 'http://end-session-endpoint/',
+            expectedRedirect: 'https://end-session-endpoint/',
+          },
+          {
+            label:
+              'fallback to local login when custom endSessionEndpoint uses plain http without allowInsecureRequests',
+            config: {
+              oauth: { enabled: true, endSessionEndpoint: 'http://custom-logout-url', allowInsecureRequests: false },
+            },
+            authType: AuthType.OAuth,
+            expectedRedirect: '/auth/login?autoLaunch=0',
+          },
+          {
+            label: 'custom plain http endSessionEndpoint when allowInsecureRequests is enabled',
+            config: {
+              oauth: { enabled: true, endSessionEndpoint: 'http://custom-logout-url', allowInsecureRequests: true },
+            },
+            authType: AuthType.OAuth,
+            expectedRedirect: 'http://custom-logout-url/',
+          },
+          {
+            label: 'fallback to local login when custom endSessionEndpoint uses javascript scheme',
+            config: {
+              oauth: { enabled: true, endSessionEndpoint: 'javascript:alert(1)', allowInsecureRequests: true },
+            },
+            authType: AuthType.OAuth,
+            expectedRedirect: '/auth/login?autoLaunch=0',
           },
           {
             label: 'local login redirect for password sessions',
@@ -1379,7 +1404,7 @@ function runOuterServiceSuite() {
           mocks.session.delete.mockResolvedValue();
           await expect(sut.logout(principal, AuthType.OAuth)).resolves.toEqual({
             successful: true,
-            redirectUri: 'http://end-session-endpoint/?id_token_hint=id-token',
+            redirectUri: 'https://end-session-endpoint/?id_token_hint=id-token',
           });
         },
       ],
@@ -3903,7 +3928,7 @@ function runOuterServiceSuite() {
     sut = context.sut;
     mocks = context.mocks;
     mocks.oauth.authorize.mockResolvedValue({ url: 'http://test', state: 'state', codeVerifier: 'codeVerifier' });
-    mocks.oauth.getLogoutEndpoint.mockResolvedValue('http://end-session-endpoint');
+    mocks.oauth.getLogoutEndpoint.mockResolvedValue('https://end-session-endpoint');
     mocks.lockedKey.read.mockResolvedValue(null);
     mocks.lockedKey.exists.mockResolvedValue(false);
     mocks.lockedKey.write.mockResolvedValue();

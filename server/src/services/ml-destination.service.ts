@@ -81,6 +81,7 @@ import {
   processingSourceStatuses,
   sourcesFor,
 } from 'src/utils/ml-processing-order.js';
+import { PublicFetchError, assertEndpointHostResolvesSafely, checkSafeEndpointUrl } from 'src/utils/public-fetch.js';
 import { SDR_ONLY, SDR_TEN_BIT_PROFILE, provesOutput, requiredOutput } from 'src/utils/render-admission.js';
 import { STUDIO_EXPORT_FORMATS } from 'src/utils/studio-export.js';
 import { supportsLocalRenderKind } from 'src/utils/studio-preview-worker.js';
@@ -292,6 +293,9 @@ export class MlDestinationService extends BaseService {
     if (dto.kind === MlDestinationKind.Lan && !dto.url) {
       throw new BadRequestException('A LAN destination needs a URL');
     }
+    if (dto.url) {
+      await this.assertValidDestinationUrl(dto.url, dto.kind);
+    }
     const workloads = this.uniqueWorkloads(dto.workloads);
     this.assertWorkloadPolicy(dto.kind, workloads, dto.sharesLibraryHardware ?? false);
 
@@ -317,6 +321,9 @@ export class MlDestinationService extends BaseService {
     }
     if (current.kind === MlDestinationKind.Lan && dto.url === null) {
       throw new BadRequestException('A LAN destination needs a URL');
+    }
+    if (dto.url) {
+      await this.assertValidDestinationUrl(dto.url, current.kind);
     }
     const nextWorkloads = dto.workloads === undefined ? current.workloads : this.uniqueWorkloads(dto.workloads);
     // Checked only when the allowed work changes, so a row saved before FL-72 that mixes roles
@@ -1006,6 +1013,19 @@ export class MlDestinationService extends BaseService {
       throw new NotFoundException(`Machine learning destination ${id} does not exist`);
     }
     return row;
+  }
+
+  private async assertValidDestinationUrl(rawUrl: string, kind: MlDestinationKind): Promise<void> {
+    const allowLoopback = kind === MlDestinationKind.Local;
+    try {
+      const parsed = checkSafeEndpointUrl(rawUrl, { allowHttp: true, allowLoopback });
+      await assertEndpointHostResolvesSafely(parsed, { allowLoopback });
+    } catch (error) {
+      if (error instanceof PublicFetchError || error instanceof TypeError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
   }
 
   private uniqueWorkloads(workloads: MlWorkload[]): MlWorkload[] {

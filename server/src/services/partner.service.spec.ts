@@ -126,6 +126,33 @@ function suiteBlock_1() {
       expect(deps.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
       expect(entry).not.toHaveProperty('receivedCount');
     });
+
+    it('shows visible scope labels while omitting hidden/deleted entries and raw server folder paths on SharedWith search', async () => {
+      const { owner, inbound } = buildUserPair();
+      deps.partner.getAll.mockResolvedValue([getForPartner(inbound)]);
+      deps.partner.getScope.mockResolvedValue({
+        sinceDate: '2025-01-01',
+        albumIds: ['album-shared', 'album-deleted'],
+        personIds: ['person-visible', 'person-hidden'],
+        folders: ['/mnt/private/secret'],
+      });
+      deps.partner.getScopeLabels.mockResolvedValue({
+        albums: [{ id: 'album-shared', name: 'Summer' }],
+        people: [{ id: 'person-visible', name: 'Alex' }],
+      });
+
+      const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
+        direction: PartnerDirection.SharedWith,
+      });
+
+      expect(entry.scope).toEqual({
+        mode: 'chosen',
+        sinceDate: '2025-01-01',
+        albums: [{ id: 'album-shared', name: 'Summer' }],
+        people: [{ id: 'person-visible', name: 'Alex' }],
+        folders: [],
+      });
+    });
   }
 
   describe('scope estimation and retrieval (FL-784)', () => {

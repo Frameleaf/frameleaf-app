@@ -296,6 +296,7 @@ export class AuthController {
   // =========================================================================
 
   @Post('change-password')
+  @RateLimited(RATE_LIMITS.login)
   @PasswordChangeExempt()
   @Authenticated({ permission: Permission.AuthChangePassword })
   @HttpCode(HttpStatus.OK)

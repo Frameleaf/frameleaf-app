@@ -73,7 +73,7 @@ export const getRevealQueryOptions = (auth: AuthDto): Pick<HiddenContentQueryOpt
  * or map within an album, an album download, album activity, the sync streams — adds these options.
  */
 export const getOthersRulesQueryOptions = (auth: AuthDto): Pick<HiddenContentQueryOptions, 'othersRulesViewerId'> => ({
-  othersRulesViewerId: auth.user.id,
+  othersRulesViewerId: auth.sharedLink ? null : auth.user.id,
 });
 
 /** FL-446: every owner's Locked-rule matches are hidden, the viewer's own included. */

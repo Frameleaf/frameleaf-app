@@ -148,6 +148,8 @@ export const stillConverters = (filename: string): StillConverter[] => {
           '-nostdin',
           '-v',
           'error',
+          '-protocol_whitelist',
+          'file,pipe',
           '-noautorotate',
           '-i',
           input,

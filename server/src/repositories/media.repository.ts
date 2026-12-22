@@ -37,9 +37,12 @@ import { containerMemory } from 'src/queue/sharp-configuration.js';
 import { SharpOperationError, imageWorkerDiagnostics, sharpProcessPool } from 'src/queue/sharp-pool.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import {
+  FFMPEG_PROTOCOL_WHITELIST,
+  assertSafeMediaFormat,
   countStreamPackets,
   mapFfprobeToVideoInfo,
   probeFfprobeData,
+  probeInputFormatName,
   probeStreamPackets,
   runBoundedMediaProcess,
 } from 'src/repositories/internal/media-probe.js';
@@ -851,6 +854,8 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
         '-hide_banner',
         '-v',
         'error',
+        '-protocol_whitelist',
+        FFMPEG_PROTOCOL_WHITELIST,
         '-ss',
         '0.5',
         '-i',
@@ -905,6 +910,8 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
         '-v',
         'error',
         '-nostdin',
+        '-protocol_whitelist',
+        FFMPEG_PROTOCOL_WHITELIST,
         '-threads',
         '1',
         '-i',
@@ -965,6 +972,7 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
     signal: AbortSignal | undefined = jobSignal(),
   ): Promise<void> {
     signal?.throwIfAborted();
+    await this.assertSafeTranscodeInput(input, options.inputOptions, signal);
     if (!options.twoPass) {
       await (isSingleFrameCut(options)
         ? this.runTranscodePass(input, output, options, signal)
@@ -1054,17 +1062,72 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private async assertSafeTranscodeInput(
+    input: string,
+    inputOptions: string[],
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const hasExplicitFormat = inputOptions.some(
+      (option, index) => option === '-f' || option.startsWith('-f ') || (index > 0 && inputOptions[index - 1] === '-f'),
+    );
+    if (hasExplicitFormat) {
+      return;
+    }
+
+    const isFile = await fs
+      .stat(input)
+      .then((stats) => stats.isFile())
+      .catch(() => false);
+    if (!isFile) {
+      return;
+    }
+
+    const handle = await fs.open(input, 'r');
+    try {
+      const header = Buffer.alloc(512);
+      const { bytesRead } = await handle.read(header, 0, header.length, 0);
+      const prefix = header.subarray(0, bytesRead).toString('utf8').trimStart();
+      if (
+        prefix.startsWith('#EXTM3U') ||
+        /^ffconcat\s+version\b/i.test(prefix) ||
+        /^<(?:!doctype|mpd|\?xml[\s\S]*<mpd)\b/i.test(prefix)
+      ) {
+        throw new Error('Unsupported media container format: playlist');
+      }
+    } finally {
+      await handle.close();
+    }
+
+    let formatName: string | undefined;
+    try {
+      formatName = await probeInputFormatName(input, signal);
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      // If ffprobe cannot parse a raw/damaged file, let ffmpeg emit its normal error (still restricted by -protocol_whitelist).
+      return;
+    }
+    assertSafeMediaFormat(formatName);
+  }
+
   private configureFfmpegCall(input: string, output: string | Writable, options: TranscodeCommand) {
     const hasExplicitThreads = options.outputOptions.some(
       (option) => option === '-threads' || option.startsWith('-threads '),
     );
+    const hasProtocolWhitelist = options.inputOptions.some(
+      (option) => option === '-protocol_whitelist' || option.startsWith('-protocol_whitelist '),
+    );
+    const inputOptions = hasProtocolWhitelist
+      ? options.inputOptions
+      : ['-protocol_whitelist', FFMPEG_PROTOCOL_WHITELIST, ...options.inputOptions];
     const outputOptions =
       !hasExplicitThreads && containerMemory() < FOUR_GIB_BYTES
         ? [...options.outputOptions, '-threads 2']
         : options.outputOptions;
 
     const call = ffmpeg(input, { niceness: 10 })
-      .inputOptions(options.inputOptions)
+      .inputOptions(inputOptions)
       .outputOptions(outputOptions)
       .output(output)
       .on('start', (command: string) => this.logger.debug(command))

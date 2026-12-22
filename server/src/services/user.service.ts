@@ -234,6 +234,13 @@ export class UserService extends BaseService {
     }
 
     const saved = await this.userRepository.update(auth.user.id, patch);
+    if (dto.password) {
+      await this.eventRepository.emit('AuthChangePassword', {
+        userId: auth.user.id,
+        currentSessionId: auth.session?.id,
+        invalidateSessions: true,
+      });
+    }
     return mapUserAdmin({ ...saved, lockedEncryption: await this.lockedEncryption.isOn(saved.id) });
   }
 
@@ -353,6 +360,21 @@ export class UserService extends BaseService {
   }
 
   async get(auth: AuthDto, id: string): Promise<UserResponseDto> {
+    if (!auth.user.isAdmin && auth.user.id !== id) {
+      const { server } = await this.getConfig({ withCache: false });
+      const visibility = effectiveUserVisibility(server);
+      if (visibility === UserVisibility.Nobody) {
+        throw new BadRequestException('User not found');
+      }
+      if (visibility === UserVisibility.SharedWith) {
+        const visible = await this.userRepository.getVisibleUsers(auth.user.id);
+        const match = visible.find((entry) => entry.id === id);
+        if (!match) {
+          throw new BadRequestException('User not found');
+        }
+        return mapMember(match);
+      }
+    }
     const target = await this.loadUserOrFail(id, { withDeleted: false });
     return auth.user.isAdmin || auth.user.id === target.id ? mapUser(target) : mapMember(target);
   }

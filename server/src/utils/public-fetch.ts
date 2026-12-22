@@ -200,12 +200,35 @@ export const unmapped = (address: string): string => {
   return address;
 };
 
-/** Cloud metadata services that sit inside private ranges (Alibaba, AWS and Google Cloud over IPv6): never reachable. */
+/** Cloud metadata services and link-local ranges: never reachable from OAuth, webhooks, or ML destinations. */
 const metadataAddresses = subnets([
+  ['169.254.0.0', 16, 'ipv4'],
   ['100.100.100.200', 32, 'ipv4'],
+  ['fe80::', 10, 'ipv6'],
   ['fd00:ec2::254', 128, 'ipv6'],
   ['fd20:ce::254', 128, 'ipv6'],
 ]);
+
+const loopbackAddresses = subnets([
+  ['0.0.0.0', 8, 'ipv4'],
+  ['127.0.0.0', 8, 'ipv4'],
+  ['::', 128, 'ipv6'],
+  ['::1', 128, 'ipv6'],
+]);
+
+/** True when `address` is a cloud metadata or link-local IP address. */
+export const isCloudMetadataAddress = (address: string): boolean => {
+  const plain = unmapped(address);
+  const family = isIP(plain);
+  return family !== 0 && metadataAddresses.check(plain, family === 4 ? 'ipv4' : 'ipv6');
+};
+
+/** True when `address` is a loopback or unspecified IP address. */
+export const isLoopbackAddress = (address: string): boolean => {
+  const plain = unmapped(address);
+  const family = isIP(plain);
+  return family !== 0 && loopbackAddresses.check(plain, family === 4 ? 'ipv4' : 'ipv6');
+};
 
 /** Whether an automation may send to `address`: anywhere public, a home address only when allowed. */
 export const isWebhookAddressAllowed = (address: string, allowHomeNetwork: boolean): boolean => {
@@ -280,6 +303,59 @@ const METADATA_HOSTS = new Set([
 
 /** FL-944: a name a cloud provider gives its metadata service. */
 export const isCloudMetadataHost = (host: string): boolean => METADATA_HOSTS.has(host.toLowerCase().replace(/\.$/, ''));
+
+/** Validates an http(s) URL does not target cloud metadata hosts/IPs (and optionally loopback or plain http). */
+export const checkSafeEndpointUrl = (
+  value: string,
+  { allowHttp = true, allowLoopback = true }: { allowHttp?: boolean; allowLoopback?: boolean } = {},
+): URL => {
+  const url = new URL(value);
+  const allowedProtocols = allowHttp ? ['http:', 'https:'] : ['https:'];
+  if (!allowedProtocols.includes(url.protocol)) {
+    throw new PublicFetchError(allowHttp ? 'Only http and https URLs are allowed' : 'Only https URLs are allowed');
+  }
+  if (url.username || url.password) {
+    throw new PublicFetchError('URLs must not include embedded credentials');
+  }
+  const host = url.hostname.replaceAll(/^\[|\]$/g, '').toLowerCase();
+  if (isCloudMetadataHost(host) || isCloudMetadataAddress(host)) {
+    throw new PublicFetchError(`${host} is not an allowed destination`);
+  }
+  if (!allowLoopback && (host === 'localhost' || host.endsWith('.localhost') || isLoopbackAddress(host))) {
+    throw new PublicFetchError(`${host} is not an allowed destination`);
+  }
+  return url;
+};
+
+/** DNS lookup guard that refuses cloud metadata/link-local addresses (and optionally loopback). */
+export const assertEndpointHostResolvesSafely = async (
+  url: URL,
+  { allowLoopback = true }: { allowLoopback?: boolean } = {},
+): Promise<void> => {
+  const host = url.hostname.replaceAll(/^\[|\]$/g, '').toLowerCase();
+  if (isIP(host)) {
+    if (isCloudMetadataAddress(host) || (!allowLoopback && isLoopbackAddress(host))) {
+      throw new PublicFetchError(`${host} is not an allowed destination`);
+    }
+    return;
+  }
+  if (isCloudMetadataHost(host) || (!allowLoopback && (host === 'localhost' || host.endsWith('.localhost')))) {
+    throw new PublicFetchError(`${host} is not an allowed destination`);
+  }
+  const addresses = await new Promise<LookupAddress[]>((resolve, reject) => {
+    dnsLookup(host, { all: true }, (error, result) => {
+      if (error) {
+        return reject(error);
+      }
+      resolve(result);
+    });
+  }).catch(() => [] as LookupAddress[]);
+  if (
+    addresses.some(({ address }) => isCloudMetadataAddress(address) || (!allowLoopback && isLoopbackAddress(address)))
+  ) {
+    throw new PublicFetchError(`${host} resolves to a disallowed address`);
+  }
+};
 
 const WEBHOOK_REQUEST_BYTES = 256_000;
 const WEBHOOK_RESPONSE_BYTES = 64_000;

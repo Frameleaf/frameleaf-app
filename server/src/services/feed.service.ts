@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   AssetReactionContextDto,
@@ -14,7 +14,7 @@ import {
 import { AlbumKind, Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { FeedCursor, FeedRepository, FeedRow } from 'src/repositories/feed.repository.js';
-import { requireAccess } from 'src/utils/access.js';
+import { isGranted, requireAccess } from 'src/utils/access.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { HiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 
@@ -161,19 +161,30 @@ export class FeedService {
    * other place. `unseen` compares other people's newest activity with the caller's family feed seen mark.
    */
   async getSharing(auth: AuthDto, assetId: string): Promise<AssetSharingResponseDto> {
+    if (auth.oauthApp) {
+      throw new ForbiddenException('Connected apps cannot view sharing details');
+    }
     await requireAccess(this.access, { auth, permission: Permission.AssetRead, ids: [assetId] });
     const viewerId = auth.user.id;
     const isOwner = (await this.feed.getAssetOwnerId(assetId)) === viewerId;
-    const hasOwnReactions = isOwner || (await this.feed.isOwnOrSharedDirectly(viewerId, assetId));
+    const canRead = (permission: Permission) =>
+      !auth.apiKey || isGranted({ requested: [permission], current: auth.apiKey.permissions });
+    const canReadAlbums = canRead(Permission.AlbumRead);
+    const canReadActivity = canRead(Permission.ActivityRead);
+    const canReadPartners = canRead(Permission.PartnerRead);
+    const canReadUsers = canRead(Permission.UserRead);
+    const canReadSharedLinks = canRead(Permission.SharedLinkRead);
+
+    const hasOwnReactions = canReadActivity && (isOwner || (await this.feed.isOwnOrSharedDirectly(viewerId, assetId)));
     // the owner's list names everyone who can see the item; anyone else's, only where they see it themselves
     const placeOptions = isOwner ? {} : feedViewerOptions(auth);
     const [seenAt, places, own, partners, directShares, sharedLinkCount] = await Promise.all([
-      this.feed.getSeenAt(viewerId),
-      this.feed.getSharingPlaces(viewerId, assetId, placeOptions),
+      canReadActivity ? this.feed.getSeenAt(viewerId) : null,
+      canReadAlbums ? this.feed.getSharingPlaces(viewerId, assetId, placeOptions) : [],
       hasOwnReactions ? this.feed.getOwnReactionSummary(viewerId, assetId) : undefined,
-      isOwner ? this.feed.getSharingPartners(assetId) : [],
-      isOwner ? this.feed.getSharingDirectShares(assetId) : [],
-      isOwner ? this.feed.countSharingLinks(assetId) : 0,
+      isOwner && canReadPartners ? this.feed.getSharingPartners(assetId) : [],
+      isOwner && canReadUsers ? this.feed.getSharingDirectShares(assetId) : [],
+      isOwner && canReadSharedLinks ? this.feed.countSharingLinks(assetId) : 0,
     ]);
     const activity = (value: Date | null) => {
       const latest = value ? new Date(value) : null;
@@ -189,9 +200,9 @@ export class FeedService {
         name,
         kind: kind === AlbumKind.Space ? 'space' : 'album',
         memberCount,
-        reactionCount,
-        commentCount,
-        ...activity(latestActivityAt),
+        reactionCount: canReadActivity ? reactionCount : 0,
+        commentCount: canReadActivity ? commentCount : 0,
+        ...(canReadActivity ? activity(latestActivityAt) : { unseen: false, latestActivityAt: null }),
       })),
       partners,
       directShares,

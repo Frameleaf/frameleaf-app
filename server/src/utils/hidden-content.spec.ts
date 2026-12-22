@@ -106,6 +106,12 @@ describe('hidden content utils', () => {
       expect(everyOwnersRules).toEqual({ othersRulesViewerId: null });
     });
 
+    it('spares nobody for a shared-link read so the link creator’s own Locked-rule Studio exports stay hidden (FL-447)', () => {
+      expect(getOthersRulesQueryOptions({ user, sharedLink: { id: 'link-1' } } as AuthDto)).toEqual({
+        othersRulesViewerId: null,
+      });
+    });
+
     it('is never part of the ordinary session options, which only read the viewer’s own media', () => {
       expect(getHiddenContentQueryOptions({ user, hiddenContent } as AuthDto)).not.toHaveProperty(
         'othersRulesViewerId',

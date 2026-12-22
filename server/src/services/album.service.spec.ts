@@ -3593,7 +3593,7 @@ function runOuterServiceSuite() {
 
       expect(mocks.album.getById).toHaveBeenCalledWith(
         target.id,
-        { withAssets: false, othersRulesViewerId: linkAuth.user.id },
+        { withAssets: false, othersRulesViewerId: null },
         linkAuth.user.id,
       );
       expect(mocks.access.album.checkSharedLinkAccess).toHaveBeenCalledWith(
@@ -4296,7 +4296,7 @@ function runOuterServiceSuite() {
         withSharedAlbums: false,
       });
       // a shared link reaches only the space's own items, never what is linked into it (FL-2279)
-      expect(deps.map.getAlbumMapMarkers).toHaveBeenCalledWith(albumId, { othersRulesViewerId: auth.user.id });
+      expect(deps.map.getAlbumMapMarkers).toHaveBeenCalledWith(albumId, { othersRulesViewerId: null });
     }
     it('returns nothing to a shared link that hides metadata, filters or not', runCase_96);
     async function runCase_96() {

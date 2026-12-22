@@ -102,6 +102,7 @@ const selectDirectLinkAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, option
     .innerJoin('asset', 'asset.id', 'shared_link_asset.assetId')
     .where('asset.deletedAt', 'is', null)
     .where(isNotLocked('asset'))
+    .where(sql<boolean>`not ${isPrintBack('asset')}`)
     .$call((qb) => withHiddenContentFilter(qb, options))
     .selectAll('asset')
     .orderBy('asset.fileCreatedAt', 'asc');
@@ -116,6 +117,7 @@ const selectAlbumLinkAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, options
     )
     .where('asset.deletedAt', 'is', null)
     .where(isNotLocked('asset'))
+    .where(sql<boolean>`not ${isPrintBack('asset')}`)
     .$call((qb) => withHiddenContentFilter(qb, options));
 
 const selectLinkOwnerName = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
@@ -184,6 +186,7 @@ export class SharedLinkRepository {
                   )
                   .where('asset.deletedAt', 'is', null)
                   .where(isNotLocked('asset'))
+                  .where(sql<boolean>`not ${isPrintBack('asset')}`)
                   .$call((qb) => withHiddenContentFilter(qb, options))
                   .innerJoinLateral(withExifInfo, (join) => join.onTrue())
                   .select((assetEb) => assetEb.fn.toJson(assetEb.table('exifInfo')).as('exifInfo'))

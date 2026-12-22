@@ -6,6 +6,7 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
+import { isPrintBack } from 'src/utils/database.js';
 import { getOwnerHiddenShareIds } from 'src/utils/item-share.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
@@ -135,6 +136,7 @@ export class ItemShareRepository {
       WHERE share."sharedWithId" = ${userId}::uuid
         AND asset.visibility != ${sql.lit(AssetVisibility.Hidden)}
         AND ${isNotLocked('asset')}
+        AND NOT ${isPrintBack('asset')}
       ORDER BY share."createdAt" DESC, share.id
     `.execute(this.db);
     const hidden = await getOwnerHiddenShareIds(

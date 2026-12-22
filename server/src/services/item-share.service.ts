@@ -215,6 +215,10 @@ export class ItemShareService extends BaseService {
     if (assets.some(({ visibility }) => visibility === AssetVisibility.Hidden)) {
       throw new BadRequestException(ITEM_SHARE_HIDDEN);
     }
+    const printBacks = await access.asset.checkPrintBacks(new Set(assetIds));
+    if (printBacks.size > 0) {
+      throw new BadRequestException(ITEM_SHARE_HIDDEN);
+    }
     const locked = await repository.getLockedAssetIds(assetIds);
     // FL-447: `everyOwnersRules` also refuses a Studio export made from a source the rules hide
     const suppressed = await repository.getHiddenContentAssetIds(assetIds, {

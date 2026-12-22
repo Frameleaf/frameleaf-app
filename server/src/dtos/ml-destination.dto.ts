@@ -14,6 +14,7 @@ import {
 } from 'src/enum.js';
 import { DesktopAffinityConfigSchema } from 'src/utils/desktop-gpu-policy.js';
 import { STUDIO_AI_CLOUD_FEATURES } from 'src/utils/frameleaf-cloud.js';
+import { checkSafeEndpointUrl } from 'src/utils/public-fetch.js';
 
 /**
  * Machine-learning destinations and workload capabilities (FL-110).
@@ -117,16 +118,26 @@ const costControlFields = {
   maxUploadBytes: z.number().int().min(1).meta({ format: 'double' }).nullable().optional(),
 };
 
+const isSafeMlDestinationUrl = (value: string): boolean => {
+  try {
+    checkSafeEndpointUrl(value, { allowHttp: true, allowLoopback: true });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const MlDestinationUrlSchema = z.url().refine(isSafeMlDestinationUrl, {
+  error: 'URL must use http or https and must not target cloud metadata services',
+});
+
 const MlDestinationCreateSchema = z
   .object({
     kind: MlDestinationKindSchema,
     name: z.string().trim().min(1).max(80),
-    url: z
-      .url()
-      .optional()
-      .describe(
-        'Required for a LAN destination, optional for a local one; Frameleaf Cloud is added from its own endpoint',
-      ),
+    url: MlDestinationUrlSchema.optional().describe(
+      'Required for a LAN destination, optional for a local one; Frameleaf Cloud is added from its own endpoint',
+    ),
     authToken: z.string().max(4096).optional().describe('Bearer token for a LAN worker (write-only)'),
     workloads: z.array(MlWorkloadSchema).max(16).default([]),
     enabled: z.boolean().default(true),
@@ -138,7 +149,7 @@ const MlDestinationCreateSchema = z
 const MlDestinationUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
-    url: z.url().nullable().optional(),
+    url: MlDestinationUrlSchema.nullable().optional(),
     authToken: z
       .string()
       .max(4096)

@@ -60,7 +60,7 @@ describe(SharedSpaceService.name, () => {
       const jamie = UserFactory.create({ name: 'Jamie' });
       const saved = group(owner.id, [jamie.id, newUuid()]);
       mocks.albumUser.getRecipientGroups.mockResolvedValue([saved]);
-      mocks.user.getList.mockResolvedValue([owner, jamie] as never);
+      mocks.user.getVisibleUsers.mockResolvedValue([owner, jamie] as never);
 
       const groups = await sut.getRecipientGroups(AuthFactory.create(owner));
 
@@ -73,7 +73,7 @@ describe(SharedSpaceService.name, () => {
     it('saves a group without inviting anybody or changing any access', async () => {
       const owner = UserFactory.create();
       const jamie = UserFactory.create();
-      mocks.user.getList.mockResolvedValue([owner, jamie] as never);
+      mocks.user.getVisibleUsers.mockResolvedValue([owner, jamie] as never);
       mocks.albumUser.createRecipientGroup.mockResolvedValue(group(owner.id, [jamie.id]));
 
       await sut.createRecipientGroup(AuthFactory.create(owner), {
@@ -88,7 +88,7 @@ describe(SharedSpaceService.name, () => {
 
     it('refuses an unknown person', async () => {
       const owner = UserFactory.create();
-      mocks.user.getList.mockResolvedValue([owner] as never);
+      mocks.user.getVisibleUsers.mockResolvedValue([owner] as never);
 
       await expect(
         sut.createRecipientGroup(AuthFactory.create(owner), { name: 'Family', userIds: [newUuid()] }),
@@ -96,12 +96,31 @@ describe(SharedSpaceService.name, () => {
       expect(mocks.albumUser.createRecipientGroup).not.toHaveBeenCalled();
     });
 
+    it('refuses invisible users when userVisibility is nobody or shared-with', async () => {
+      const owner = UserFactory.create();
+      const hidden = UserFactory.create();
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: false, userVisibility: 'nobody' } });
+
+      await expect(
+        sut.createRecipientGroup(AuthFactory.create(owner), { name: 'Family', userIds: [hidden.id] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.user.getList).not.toHaveBeenCalled();
+
+      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: false, userVisibility: 'sharedWith' } });
+      mocks.user.getVisibleUsers.mockResolvedValue([owner] as never);
+
+      await expect(
+        sut.createRecipientGroup(AuthFactory.create(owner), { name: 'Family', userIds: [hidden.id] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.user.getList).not.toHaveBeenCalled();
+    });
+
     it('edits a group without touching invitations or memberships made from it', async () => {
       const owner = UserFactory.create();
       const jamie = UserFactory.create();
       const sam = UserFactory.create();
       const saved = group(owner.id, [sam.id], 'Hiking');
-      mocks.user.getList.mockResolvedValue([owner, jamie, sam] as never);
+      mocks.user.getVisibleUsers.mockResolvedValue([owner, jamie, sam] as never);
       mocks.albumUser.updateRecipientGroup.mockResolvedValue(saved);
 
       await sut.updateRecipientGroup(AuthFactory.create(owner), saved.id, { name: 'Hiking', userIds: [sam.id] });
@@ -118,7 +137,7 @@ describe(SharedSpaceService.name, () => {
 
     it('treats somebody else’s group as not found, for reading, editing and deleting', async () => {
       const stranger = UserFactory.create();
-      mocks.user.getList.mockResolvedValue([stranger] as never);
+      mocks.user.getVisibleUsers.mockResolvedValue([stranger] as never);
       mocks.albumUser.updateRecipientGroup.mockResolvedValue(undefined);
       mocks.albumUser.deleteRecipientGroup.mockResolvedValue(false);
       const id = newUuid();

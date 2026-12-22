@@ -148,14 +148,39 @@ end
 -- Discovery and registration
 ---------------------------------------------------------------------------
 
+local function listContains(list, target)
+  if type(list) ~= 'table' then return false end
+  for _, v in ipairs(list) do
+    if v == target then return true end
+  end
+  return false
+end
+
 local function discover(library)
+  local notLibrary = LOC('$$$/Frameleaf/Error/NotLibrary=This address isn’t a Frameleaf Library that supports Lightroom. Check the address, and ask your administrator to update Frameleaf if it is.')
   local status, resource = exchange('GET', library .. '/.well-known/oauth-protected-resource/api/connect', nil, {})
-  if status ~= 200 or type(resource) ~= 'table' or type(resource.resource) ~= 'string' then
-    fail(LOC('$$$/Frameleaf/Error/NotLibrary=This address isn’t a Frameleaf Library that supports Lightroom. Check the address, and ask your administrator to update Frameleaf if it is.'))
+  if status ~= 200 or type(resource) ~= 'table' or type(resource.resource) ~= 'string' or not Util.sameOrigin(library, resource.resource) then
+    fail(notLibrary)
   end
   local status2, server = exchange('GET', library .. '/.well-known/oauth-authorization-server', nil, {})
   if status2 ~= 200 or type(server) ~= 'table' or not server.authorization_endpoint or not server.token_endpoint then
-    fail(LOC('$$$/Frameleaf/Error/NotLibrary=This address isn’t a Frameleaf Library that supports Lightroom. Check the address, and ask your administrator to update Frameleaf if it is.'))
+    fail(notLibrary)
+  end
+  local issuer = type(server.issuer) == 'string' and server.issuer:gsub('/+$', '') or nil
+  if issuer ~= library:gsub('/+$', '') then
+    fail(notLibrary)
+  end
+  if not listContains(server.code_challenge_methods_supported, 'S256') then
+    fail(notLibrary)
+  end
+  if not Util.sameOrigin(library, server.authorization_endpoint) or not Util.sameOrigin(library, server.token_endpoint) then
+    fail(notLibrary)
+  end
+  if server.registration_endpoint ~= nil and not Util.sameOrigin(library, server.registration_endpoint) then
+    fail(notLibrary)
+  end
+  if server.revocation_endpoint ~= nil and not Util.sameOrigin(library, server.revocation_endpoint) then
+    fail(notLibrary)
   end
   return resource.resource, server
 end
@@ -502,6 +527,9 @@ function Connect.fileSha256(path)
   local out = LrPathUtils.child(LrPathUtils.getStandardFilePath('temp'), 'frameleaf-sha-' .. LrUUID.generateUUID() .. '.txt')
   local cmd
   if WIN_ENV then
+    if not Util.isSafeWindowsPath(path) or not Util.isSafeWindowsPath(out) then
+      fail(LOC('$$$/Frameleaf/Error/Hash=Lightroom couldn’t check the exported file.'))
+    end
     cmd = '"certutil -hashfile "' .. path .. '" SHA256 > "' .. out .. '""'
   else
     cmd = "/usr/bin/shasum -a 256 '" .. path:gsub("'", "'\\''") .. "' > '" .. out:gsub("'", "'\\''") .. "'"

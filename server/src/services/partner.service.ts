@@ -188,7 +188,11 @@ export class PartnerService extends BaseService {
       activePartnerships.map(async (entry) => {
         const backfillRecord = await this.partnerOriginRepository.getBackfill(entry.sharedById, entry.sharedWithId);
         const scope = (await this.partnerRepository.getScope(entry)) ?? null;
-        const hydratedScope = await this.hydrateScopeDto(entry.sharedById, scope);
+        const hydratedScope = await this.hydrateScopeDto(
+          entry.sharedById,
+          scope,
+          direction === PartnerDirection.SharedWith,
+        );
 
         return {
           ...toPartnerUserDto(entry, direction),
@@ -283,7 +287,11 @@ export class PartnerService extends BaseService {
     return normalized;
   }
 
-  private async hydrateScopeDto(ownerId: string, scope: PartnerScopeChoice | null): Promise<PartnerScopeDto> {
+  private async hydrateScopeDto(
+    ownerId: string,
+    scope: PartnerScopeChoice | null,
+    forRecipient = false,
+  ): Promise<PartnerScopeDto> {
     if (!scope) {
       return { ...EVERYTHING_SCOPE_DTO, albums: [], people: [], folders: [] };
     }
@@ -295,9 +303,20 @@ export class PartnerService extends BaseService {
     return {
       mode: 'chosen',
       sinceDate: scope.sinceDate,
-      albums: scope.albumIds.map((albumId) => albumLookup.get(albumId) ?? { id: albumId, name: '' }),
-      people: scope.personIds.map((personId) => personLookup.get(personId) ?? { id: personId, name: '' }),
-      folders: scope.folders,
+      albums: forRecipient
+        ? scope.albumIds.flatMap((albumId) => {
+            const match = albumLookup.get(albumId);
+            return match ? [match] : [];
+          })
+        : scope.albumIds.map((albumId) => albumLookup.get(albumId) ?? { id: albumId, name: '' }),
+      people: forRecipient
+        ? scope.personIds.flatMap((personId) => {
+            const match = personLookup.get(personId);
+            return match ? [match] : [];
+          })
+        : scope.personIds.map((personId) => personLookup.get(personId) ?? { id: personId, name: '' }),
+      // Never expose raw server filesystem folder prefixes to a recipient.
+      folders: forRecipient ? [] : scope.folders,
     };
   }
 }

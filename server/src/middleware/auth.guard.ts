@@ -221,6 +221,13 @@ export class AuthGuard implements CanActivate {
       },
     });
 
+    if (
+      (options as { sessionOnly?: true }).sessionOnly &&
+      (!request.user.session || request.user.apiKey || request.user.oauthApp)
+    ) {
+      throw new ForbiddenException('This route requires an interactive session');
+    }
+
     if (isOriginalTransfer) {
       await this.authService.requireOriginalTransfer(via, request.path);
     }

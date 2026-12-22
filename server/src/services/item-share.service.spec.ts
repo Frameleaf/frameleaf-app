@@ -159,6 +159,15 @@ describe(ItemShareService.name, () => {
       expect(mocks.itemShare.add).not.toHaveBeenCalled();
     });
 
+    it('refuses a paired print back (FL-967)', async () => {
+      const back = newUuid();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([back]));
+      mocks.access.asset.checkPrintBacks.mockResolvedValue(new Set([back]));
+
+      await expect(sut.share(auth, { assetIds: [back], userIds: [jamie.id] })).rejects.toThrow(BadRequestException);
+      expect(mocks.itemShare.add).not.toHaveBeenCalled();
+    });
+
     it("refuses a Studio export of a source hidden by the owner's Locked rules (FL-447)", async () => {
       const exported = newUuid();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([exported]));

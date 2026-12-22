@@ -128,4 +128,13 @@ describe(CastService.name, () => {
     mocks.session.get.mockResolvedValue(undefined);
     await expect(sut.resolveMediaUrl(tokenOf(path))).rejects.toBeInstanceOf(UnauthorizedException);
   });
+
+  it('rejects Cast media URLs once a guest account accessEndsAt has passed', async () => {
+    const { path } = await sut.createMediaUrl(auth, assetId, { kind: CastMediaKind.Original });
+    mocks.user.get.mockResolvedValue({
+      ...user,
+      accessEndsAt: new Date(Date.now() - 60_000),
+    } as never);
+    await expect(sut.resolveMediaUrl(tokenOf(path))).rejects.toBeInstanceOf(UnauthorizedException);
+  });
 });

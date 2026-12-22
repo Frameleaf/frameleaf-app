@@ -1881,5 +1881,26 @@ describe(MlDestinationService.name, () => {
       expect(cloud.cloud).toMatchObject({ region: 'eu', entitled: true, balanceUsd: 40, heldUsd: 5, refusal: null });
       expect(cloud.costControls).toMatchObject({ budgetLimitUsd: 25, spentUsd: 4.25, budgetWindowDays: 30 });
     });
+
+    it('rejects cloud metadata and non-http URLs when creating or updating a LAN destination', async () => {
+      for (const badUrl of [
+        'http://169.254.169.254/latest/meta-data/',
+        'http://metadata.google.internal/computeMetadata/v1/',
+        'http://[fd00:ec2::254]/latest/meta-data/',
+        'http://127.0.0.1:3003',
+        'file:///etc/passwd',
+      ]) {
+        await expect(
+          sut.create({
+            kind: MlDestinationKind.Lan,
+            name: 'Unsafe LAN',
+            url: badUrl,
+            workloads: [MlWorkload.Face],
+            enabled: true,
+          }),
+        ).rejects.toThrow();
+      }
+      expect(mocks.mlDestination.create).not.toHaveBeenCalled();
+    });
   });
 });

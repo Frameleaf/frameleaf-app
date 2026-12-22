@@ -1019,6 +1019,13 @@ function suiteBlock_1() {
       await expect(sut.getDirectImage({ slug: 'lake-morning' }, {})).rejects.toBeInstanceOf(NotFoundException);
     });
 
+    it('answers 404 when the photo is a paired print back (FL-967)', async () => {
+      const link = singlePhoto();
+      serve(link);
+      mocks.access.asset.checkPrintBacks.mockResolvedValue(new Set([link.assets[0].id]));
+      await expect(sut.getDirectImage({ slug: 'lake-morning' }, {})).rejects.toBeInstanceOf(NotFoundException);
+    });
+
     it('refuses rather than serve a file whose location could not be removed', async () => {
       serve(singlePhoto());
       mocks.metadata.acquireLocationFreeOriginal.mockRejectedValue(new Error('exiftool failed'));
