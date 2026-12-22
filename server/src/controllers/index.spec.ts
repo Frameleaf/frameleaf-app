@@ -46,6 +46,7 @@ const NON_PREFIXED_ADMIN_ROUTES = new Set([
   'GET eagle-imports/libraries',
   'GET enrichment/options',
   'GET icloud-sync/connections/activity',
+  'GET icloud-sync/connections/stats',
   'GET import-connections/statistics',
   'GET jobs',
   'GET jobs/runs',
