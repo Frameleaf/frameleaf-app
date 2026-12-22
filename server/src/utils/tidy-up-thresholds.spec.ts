@@ -1,5 +1,11 @@
 import { TIDY_UP_STRICTNESS } from 'src/dtos/tidy-up.dto.js';
-import { TIDY_UP_THRESHOLDS, strictnessOf, tidyUpThreshold, visualModelFamily } from 'src/utils/tidy-up-thresholds.js';
+import {
+  TIDY_UP_THRESHOLDS,
+  calibrateVisualThreshold,
+  strictnessOf,
+  tidyUpThreshold,
+  visualModelFamily,
+} from 'src/utils/tidy-up-thresholds.js';
 
 const SIGLIP = 'ViT-B-16-SigLIP-384__webli';
 const CLIP = 'ViT-B-32__openai';
@@ -45,5 +51,17 @@ describe('Tidy up thresholds', () => {
     for (const strictness of TIDY_UP_STRICTNESS) {
       expect(strictnessOf(TIDY_UP_THRESHOLDS[strictness])).toBe(strictness);
     }
+  });
+
+  it('calibrates arbitrary CLIP-scale thresholds for SigLIP while keeping CLIP thresholds unchanged', () => {
+    expect(calibrateVisualThreshold(0.22, SIGLIP)).toBe(0.07);
+    expect(calibrateVisualThreshold(0.25, SIGLIP)).toBe(0.09);
+    expect(calibrateVisualThreshold(0.28, SIGLIP)).toBe(0.11);
+    expect(calibrateVisualThreshold(0, SIGLIP)).toBe(0);
+    expect(calibrateVisualThreshold(0.18, SIGLIP)).toBeGreaterThan(0);
+    expect(calibrateVisualThreshold(0.18, SIGLIP)).toBeLessThan(0.07);
+    expect(calibrateVisualThreshold(0.35, SIGLIP)).toBeGreaterThan(0.11);
+    expect(calibrateVisualThreshold(0.25, CLIP)).toBe(0.25);
+    expect(calibrateVisualThreshold(0.35, CLIP)).toBe(0.35);
   });
 });

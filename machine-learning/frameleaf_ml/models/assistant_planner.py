@@ -453,8 +453,12 @@ class AssistantPlannerModel(InferenceModel):
             raise ModelRuntimeUnavailable("This worker has no transformers runtime") from error
         device = "cuda" if torch.cuda.is_available() else "cpu"
         log.info(f"Loading assistant planner '{self.model_name}' with transformers on {device}")
-        tokenizer = AutoTokenizer.from_pretrained(str(self.model_dir))
-        model: Any = AutoModelForCausalLM.from_pretrained(str(self.model_dir))
+        tokenizer = AutoTokenizer.from_pretrained(str(self.model_dir), local_files_only=True)
+        model: Any = AutoModelForCausalLM.from_pretrained(
+            str(self.model_dir),
+            local_files_only=True,
+            use_safetensors=True,
+        )
         model = model.to(device).eval()
         return {"runtime": "transformers", "tokenizer": tokenizer, "model": model, "device": device}
 

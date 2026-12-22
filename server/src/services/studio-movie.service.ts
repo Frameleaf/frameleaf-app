@@ -27,7 +27,7 @@ import {
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { MachineLearningRepository, MusicUnavailableError } from 'src/repositories/machine-learning.repository.js';
+import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -872,8 +872,14 @@ export class StudioMovieService {
     // Kept with the project as an audio import, like music someone adds in Studio.
     const incoming = studioImportStagePath(operation.ownerId);
     this.storage.mkdirSync(studioImportIncomingFolder(operation.ownerId));
-    await this.movies.encodeMusic(source, incoming, seconds, signal);
-    const { size } = await this.storage.stat(incoming);
+    let size: number;
+    try {
+      await this.movies.encodeMusic(source, incoming, seconds, signal);
+      ({ size } = await this.storage.stat(incoming));
+    } catch (error) {
+      await this.storage.unlinkIfExists(incoming).catch(() => {});
+      throw error;
+    }
     const importId = randomUUID();
     await this.imports.upload(auth, projectId, importId, {
       path: incoming,
@@ -947,6 +953,9 @@ export class StudioMovieService {
           }
         }
       } catch (error) {
+        if (signal.aborted) {
+          throw error;
+        }
         this.logger.warn(`Make a movie ${jobId}: ${candidate.destinationId} cannot take music now: ${error}`);
         continue;
       }
@@ -960,11 +969,13 @@ export class StudioMovieService {
         );
         return { seconds: generated.seconds, source: 'musicgen' };
       } catch (error) {
-        if (error instanceof MusicUnavailableError) {
-          this.logger.warn(`Make a movie ${jobId}: ${candidate.destinationId} cannot make music: ${error.message}`);
-          continue;
+        if (signal.aborted) {
+          throw error;
         }
-        throw error;
+        await this.storage.unlinkIfExists(wavPath).catch(() => {});
+        const reason = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`Make a movie ${jobId}: ${candidate.destinationId} cannot make music: ${reason}`);
+        continue;
       }
     }
     signal.throwIfAborted();
@@ -976,6 +987,7 @@ export class StudioMovieService {
       styleTemplate: options.styleTemplate ?? null,
       mood: options.mood,
       seed: options.seed,
+      signal,
     });
     onProgress(100, 100);
     return { seconds: built.seconds, source: 'builtin' };

@@ -1,8 +1,12 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { STUDIO_MOVIE_STYLE_TEMPLATES } from 'src/utils/memory-importance.js';
 import {
   FALLBACK_MUSIC_SAMPLE_RATE,
   buildStudioFallbackWav,
   resolveFallbackMusicRecipe,
+  writeStudioFallbackWav,
 } from 'src/utils/studio-fallback-music.js';
 
 describe('studio-fallback-music', () => {
@@ -18,14 +22,14 @@ describe('studio-fallback-music', () => {
     expect(ids.size).toBe(STUDIO_MOVIE_STYLE_TEMPLATES.length);
   });
 
-  it('synthesizes a valid deterministic 16-bit stereo PCM WAV of the exact requested duration', () => {
-    const first = buildStudioFallbackWav({
+  it('synthesizes a valid deterministic 16-bit stereo PCM WAV of the exact requested duration', async () => {
+    const first = await buildStudioFallbackWav({
       durationSeconds: 4,
       styleTemplate: 'sunlit-summer',
       seed: 42,
       sampleRate: 11_025,
     });
-    const second = buildStudioFallbackWav({
+    const second = await buildStudioFallbackWav({
       durationSeconds: 4,
       styleTemplate: 'sunlit-summer',
       seed: 42,
@@ -41,5 +45,47 @@ describe('studio-fallback-music', () => {
     expect(first.seconds).toBe(4);
     expect(first.bpm).toBe(116);
     expect(FALLBACK_MUSIC_SAMPLE_RATE).toBe(44_100);
+  });
+
+  it('yields to the event loop across chunks and writes identical bytes incrementally', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'frameleaf-fallback-music-'));
+    try {
+      const wavPath = join(dir, 'track.wav');
+      let yieldedDuringBuild = false;
+      const promise = buildStudioFallbackWav({
+        durationSeconds: 6,
+        styleTemplate: 'postcard',
+        seed: 7,
+        sampleRate: 11_025,
+      });
+      setImmediate(() => {
+        yieldedDuringBuild = true;
+      });
+      const built = await promise;
+      expect(yieldedDuringBuild).toBe(true);
+
+      await writeStudioFallbackWav(wavPath, {
+        durationSeconds: 6,
+        styleTemplate: 'postcard',
+        seed: 7,
+        sampleRate: 11_025,
+      });
+      const onDisk = await readFile(wavPath);
+      expect(onDisk.equals(built.wav)).toBe(true);
+
+      const abortedPath = join(dir, 'aborted.wav');
+      const controller = new AbortController();
+      controller.abort(new Error('cancelled'));
+      await expect(
+        writeStudioFallbackWav(abortedPath, {
+          durationSeconds: 4,
+          styleTemplate: 'postcard',
+          signal: controller.signal,
+        }),
+      ).rejects.toThrow('cancelled');
+      await expect(stat(abortedPath)).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

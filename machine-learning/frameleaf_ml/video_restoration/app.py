@@ -435,9 +435,10 @@ def create_app(
         # The upload and intermediate frames are no longer needed; the whole working
         # directory goes once the restored file has been streamed.
         media_path.unlink(missing_ok=True)
+        media_type = "image/png" if output_path.suffix.lower() == ".png" else "video/mp4"
         return FileResponse(
             output_path,
-            media_type="video/mp4",
+            media_type=media_type,
             headers={RESULT_HEADER: encode_result(result)},
             background=BackgroundTask(remove_work_dir, work_dir),
         )

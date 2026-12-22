@@ -125,6 +125,16 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 38: the server's own AI after the 1.4.1 Studio and ML hardening fixes (FL-2276)
+
+Epoch 38 appends 19 processor profiles for runtime source `53aab483` (`53aab4832ed3549baf6cf3fdd405b891e5436576`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 25 gives each of the eight models' twins a space. Nothing before them changes.
+
+Why: FL-2276 changed `main.py`, `models/assistant_planner.py`, `models/generative_edit.py`, `models/musicgen.py`, `models/transcribe.py`, `models/transforms.py` and `models/voice_cleanup.py` (ML input caps, OrtSession routing for MusicGen and DeepFilterNet3, Parakeet chunking, and assistant/edit/eye-score guards), so the preprocessing identity became `04a48e9b…`. None of them changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`. The nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0); the ten protocol 3 profiles carry placeholder reference outputs and are cloned, as the script does for them.
+
+What this is not: no desktop runtime has been built or factory-signed from `53aab483`. Like the server-only recuts before it (`5485717d` at epoch 33, `ef88a7d7` at 34, `4bf4c477` at 35, `98f672e6` at 36, `4c79a91b` at 37), these profiles are there for the server's own AI; Desktop compiles them and never stages them.
+
 ## Epoch 37: the server's own AI after the face alignment and OCR scaling fixes (FL-2221)
 
 Epoch 37 appends 19 processor profiles for runtime source `4c79a91b` (`4c79a91b6302cc5c918d9a3da63c02186cea716c`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 24 gives each of the eight models' twins a space. Nothing before them changes.

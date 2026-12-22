@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { StudioMovieStyleTemplate } from 'src/utils/memory-importance.js';
 import type { StudioMovieMood } from 'src/utils/studio-movie.js';
@@ -6,6 +6,9 @@ import type { StudioMovieMood } from 'src/utils/studio-movie.js';
 export const FALLBACK_MUSIC_SAMPLE_RATE = 44_100;
 const CHANNELS = 2;
 const BITS_PER_SAMPLE = 16;
+const BYTES_PER_FRAME = CHANNELS * (BITS_PER_SAMPLE / 8);
+/** Synthesize 0.5 seconds per slice before yielding back to the Node.js event loop. */
+const SYNTHESIS_CHUNK_SAMPLES = 22_050;
 
 type TrackRecipe = {
   id: string;
@@ -166,40 +169,35 @@ export const resolveFallbackMusicRecipe = (options: {
   return TEMPLATE_RECIPES[MOOD_DEFAULT_TEMPLATE[mood]];
 };
 
-/**
- * Generates a deterministic, royalty-free, beat-aligned stereo 16-bit PCM WAV soundtrack
- * tailored to a Studio movie template or mood so movie creation always works offline
- * even when no local/LAN MusicGen worker is configured.
- */
-export const buildStudioFallbackWav = (options: {
+const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+type FallbackWavParams = {
+  sampleRate: number;
+  durationSeconds: number;
+  recipe: TrackRecipe;
+  totalSamples: number;
+  dataBytes: number;
+  beatSeconds: number;
+  barSeconds: number;
+  eighthSeconds: number;
+  seedPhase: number;
+  fadeInSamples: number;
+  fadeOutSamples: number;
+  chordTable: Array<{ bassW: number; notesW: number[]; leadW: number[] }>;
+};
+
+const prepareFallbackWavParams = (options: {
   durationSeconds: number;
   styleTemplate?: StudioMovieStyleTemplate | null;
   mood?: StudioMovieMood | null;
   seed?: number;
   sampleRate?: number;
-}): { wav: Buffer; seconds: number; bpm: number; trackId: string; label: string } => {
+}): FallbackWavParams => {
   const sampleRate = options.sampleRate ?? FALLBACK_MUSIC_SAMPLE_RATE;
   const durationSeconds = Math.max(1, Math.min(300, Math.round(options.durationSeconds * 1000) / 1000));
   const recipe = resolveFallbackMusicRecipe(options);
   const totalSamples = Math.max(1, Math.floor(durationSeconds * sampleRate));
-  const dataBytes = totalSamples * CHANNELS * (BITS_PER_SAMPLE / 8);
-  const wav = Buffer.alloc(44 + dataBytes);
-
-  // Standard 44-byte RIFF/WAVE PCM header
-  wav.write('RIFF', 0, 'ascii');
-  wav.writeUInt32LE(36 + dataBytes, 4);
-  wav.write('WAVE', 8, 'ascii');
-  wav.write('fmt ', 12, 'ascii');
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20); // PCM format
-  wav.writeUInt16LE(CHANNELS, 22);
-  wav.writeUInt32LE(sampleRate, 24);
-  wav.writeUInt32LE(sampleRate * CHANNELS * (BITS_PER_SAMPLE / 8), 28);
-  wav.writeUInt16LE(CHANNELS * (BITS_PER_SAMPLE / 8), 32);
-  wav.writeUInt16LE(BITS_PER_SAMPLE, 34);
-  wav.write('data', 36, 'ascii');
-  wav.writeUInt32LE(dataBytes, 40);
-
+  const dataBytes = totalSamples * BYTES_PER_FRAME;
   const beatSeconds = 60 / recipe.bpm;
   const barSeconds = beatSeconds * 4;
   const eighthSeconds = beatSeconds / 2;
@@ -214,8 +212,62 @@ export const buildStudioFallbackWav = (options: {
     leadW: notes.map((midi) => 2 * Math.PI * midiToHz(midi + 12)),
   }));
 
-  let offset = 44;
-  for (let i = 0; i < totalSamples; i++) {
+  return {
+    sampleRate,
+    durationSeconds,
+    recipe,
+    totalSamples,
+    dataBytes,
+    beatSeconds,
+    barSeconds,
+    eighthSeconds,
+    seedPhase,
+    fadeInSamples,
+    fadeOutSamples,
+    chordTable,
+  };
+};
+
+const writeWavHeader = (target: Buffer, dataBytes: number, sampleRate: number) => {
+  // Standard 44-byte RIFF/WAVE PCM header
+  target.write('RIFF', 0, 'ascii');
+  target.writeUInt32LE(36 + dataBytes, 4);
+  target.write('WAVE', 8, 'ascii');
+  target.write('fmt ', 12, 'ascii');
+  target.writeUInt32LE(16, 16);
+  target.writeUInt16LE(1, 20); // PCM format
+  target.writeUInt16LE(CHANNELS, 22);
+  target.writeUInt32LE(sampleRate, 24);
+  target.writeUInt32LE(sampleRate * BYTES_PER_FRAME, 28);
+  target.writeUInt16LE(BYTES_PER_FRAME, 32);
+  target.writeUInt16LE(BITS_PER_SAMPLE, 34);
+  target.write('data', 36, 'ascii');
+  target.writeUInt32LE(dataBytes, 40);
+};
+
+const synthesizeChunk = (
+  target: Buffer,
+  byteOffset: number,
+  startSample: number,
+  sampleCount: number,
+  params: FallbackWavParams,
+) => {
+  const {
+    sampleRate,
+    recipe,
+    totalSamples,
+    beatSeconds,
+    barSeconds,
+    eighthSeconds,
+    seedPhase,
+    fadeInSamples,
+    fadeOutSamples,
+    chordTable,
+  } = params;
+  const endSample = startSample + sampleCount;
+  let offset = byteOffset;
+
+  for (let i = startSample; i < endSample; i++) {
     const t = i / sampleRate;
     const barIndex = Math.floor(t / barSeconds);
     const barPos = t - barIndex * barSeconds;
@@ -277,21 +329,50 @@ export const buildStudioFallbackWav = (options: {
     left = Math.tanh(left * gain * 1.15) * 0.85;
     right = Math.tanh(right * gain * 1.15) * 0.85;
 
-    wav.writeInt16LE(Math.round(left * 32_767), offset);
-    wav.writeInt16LE(Math.round(right * 32_767), offset + 2);
-    offset += 4;
+    target.writeInt16LE(Math.round(left * 32_767), offset);
+    target.writeInt16LE(Math.round(right * 32_767), offset + 2);
+    offset += BYTES_PER_FRAME;
+  }
+};
+
+/**
+ * Generates a deterministic, royalty-free, beat-aligned stereo 16-bit PCM WAV soundtrack
+ * tailored to a Studio movie template or mood so movie creation always works offline
+ * even when no local/LAN MusicGen worker is configured. Yields between chunks so long
+ * tracks do not block the Node.js event loop.
+ */
+export const buildStudioFallbackWav = async (options: {
+  durationSeconds: number;
+  styleTemplate?: StudioMovieStyleTemplate | null;
+  mood?: StudioMovieMood | null;
+  seed?: number;
+  sampleRate?: number;
+  signal?: AbortSignal;
+}): Promise<{ wav: Buffer; seconds: number; bpm: number; trackId: string; label: string }> => {
+  options.signal?.throwIfAborted();
+  const params = prepareFallbackWavParams(options);
+  const wav = Buffer.alloc(44 + params.dataBytes);
+  writeWavHeader(wav, params.dataBytes, params.sampleRate);
+
+  for (let start = 0; start < params.totalSamples; start += SYNTHESIS_CHUNK_SAMPLES) {
+    if (start > 0) {
+      await yieldToEventLoop();
+      options.signal?.throwIfAborted();
+    }
+    const count = Math.min(SYNTHESIS_CHUNK_SAMPLES, params.totalSamples - start);
+    synthesizeChunk(wav, 44 + start * BYTES_PER_FRAME, start, count, params);
   }
 
   return {
     wav,
-    seconds: durationSeconds,
-    bpm: recipe.bpm,
-    trackId: recipe.id,
-    label: recipe.label,
+    seconds: params.durationSeconds,
+    bpm: params.recipe.bpm,
+    trackId: params.recipe.id,
+    label: params.recipe.label,
   };
 };
 
-/** Writes a fallback Studio movie soundtrack WAV file to `wavPath`. */
+/** Writes a fallback Studio movie soundtrack WAV file incrementally to `wavPath`. */
 export const writeStudioFallbackWav = async (
   wavPath: string,
   options: {
@@ -299,15 +380,47 @@ export const writeStudioFallbackWav = async (
     styleTemplate?: StudioMovieStyleTemplate | null;
     mood?: StudioMovieMood | null;
     seed?: number;
+    sampleRate?: number;
+    signal?: AbortSignal;
   },
 ): Promise<{ seconds: number; bpm: number; trackId: string; label: string }> => {
-  const built = buildStudioFallbackWav(options);
+  options.signal?.throwIfAborted();
+  const params = prepareFallbackWavParams(options);
   await mkdir(dirname(wavPath), { recursive: true });
-  await writeFile(wavPath, built.wav);
+  const handle = await open(wavPath, 'w');
+  try {
+    const header = Buffer.alloc(44);
+    writeWavHeader(header, params.dataBytes, params.sampleRate);
+    await handle.write(header, 0, header.length);
+
+    const chunkSamples = Math.min(SYNTHESIS_CHUNK_SAMPLES, params.totalSamples);
+    const chunkBuf = Buffer.allocUnsafe(chunkSamples * BYTES_PER_FRAME);
+
+    for (let start = 0; start < params.totalSamples; start += chunkSamples) {
+      if (start > 0) {
+        await yieldToEventLoop();
+      }
+      options.signal?.throwIfAborted();
+      const count = Math.min(chunkSamples, params.totalSamples - start);
+      synthesizeChunk(chunkBuf, 0, start, count, params);
+      const byteLength = count * BYTES_PER_FRAME;
+      let written = 0;
+      while (written < byteLength) {
+        const result = await handle.write(chunkBuf, written, byteLength - written);
+        written += result.bytesWritten;
+      }
+    }
+  } catch (error) {
+    await handle.close().catch(() => {});
+    await unlink(wavPath).catch(() => {});
+    throw error;
+  }
+  await handle.close();
+
   return {
-    seconds: built.seconds,
-    bpm: built.bpm,
-    trackId: built.trackId,
-    label: built.label,
+    seconds: params.durationSeconds,
+    bpm: params.recipe.bpm,
+    trackId: params.recipe.id,
+    label: params.recipe.label,
   };
 };

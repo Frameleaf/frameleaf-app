@@ -1210,3 +1210,68 @@ class TestSmoothMotion:
         assert asked[-1] == ("frameleaf/rife-4.25", "flownet.pkl")
         assert fetch_weights(manifest, download=download(b"flownet")) == ["rife-test flownet: already present"]
         assert list((tmp_path / "weights" / "rife").iterdir()) == [tmp_path / "weights" / "rife" / "flownet.pkl"]
+
+
+def test_parse_probe_swaps_dimensions_for_rotated_video_but_not_still() -> None:
+    base_stream = {
+        "codec_type": "video",
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "30/1",
+        "avg_frame_rate": "30/1",
+        "duration": "2.0",
+        "pix_fmt": "yuv420p",
+    }
+    rotated_side_data = {
+        "format": {"format_name": "mov,mp4"},
+        "streams": [{**base_stream, "side_data_list": [{"side_data_type": "Display Matrix", "rotation": -90}]}],
+    }
+    probed_video = media.parse_probe(rotated_side_data, still=False)
+    assert (probed_video.width, probed_video.height) == (1080, 1920)
+
+    rotated_tag = {
+        "format": {"format_name": "mov,mp4"},
+        "streams": [{**base_stream, "tags": {"rotate": "270"}}],
+    }
+    assert (media.parse_probe(rotated_tag, still=False).width, media.parse_probe(rotated_tag, still=False).height) == (
+        1080,
+        1920,
+    )
+
+    upside_down = {
+        "format": {"format_name": "mov,mp4"},
+        "streams": [{**base_stream, "side_data_list": [{"rotation": 180}]}],
+    }
+    assert (media.parse_probe(upside_down, still=False).width, media.parse_probe(upside_down, still=False).height) == (
+        1920,
+        1080,
+    )
+
+    # Stills preserve their stored pixel grid (pipeline runs ffmpeg with -noautorotate for photo operations).
+    probed_still = media.parse_probe(rotated_side_data, still=True)
+    assert (probed_still.width, probed_still.height) == (1920, 1080)
+
+
+def test_still_restoration_returns_image_png_media_type(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = RestorationRegistry(tmp_path / "models.json", tmp_path / "qualification.json", gpu_query=lambda: [])
+    work_root = tmp_path / "work"
+    work_root.mkdir()
+
+    def fake_restore(
+        _registry: RestorationRegistry, _request: RestorationRequest, _media_path: Path, work_dir: Path, **_: Any
+    ) -> tuple[RestorationResult, Path]:
+        out = work_dir / "restored.png"
+        Image.new("RGB", (16, 16), (10, 20, 30)).save(out, format="PNG")
+        return fake_result(out), out
+
+    monkeypatch.setattr("frameleaf_ml.video_restoration.app.restore", fake_restore)
+    client = TestClient(create_app(registry, work_root=work_root, refresh_on_startup=False))
+    png_buf = tmp_path / "in.png"
+    Image.new("RGB", (8, 8)).save(png_buf, format="PNG")
+    response = client.post(
+        "/restoration/restore",
+        data={"request": json.dumps(request_payload(kind="image"))},
+        files={"media": ("photo.png", png_buf.read_bytes(), "image/png")},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"

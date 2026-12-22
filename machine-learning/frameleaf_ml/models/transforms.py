@@ -13,13 +13,20 @@ from PIL import Image
 
 _RESAMPLING_BY_NAME: dict[str, Image.Resampling] = {mode.name.lower(): mode for mode in Image.Resampling}
 _STRIP_PUNCTUATION = str.maketrans("", "", string.punctuation)
+# Cap decoded images at 32 megapixels (~96 MiB RGB) so decompression bombs fail before pixel allocation.
+MAX_IMAGE_PIXELS = 32 * 1024 * 1024
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
 def get_pil_resampling(resample: str) -> Image.Resampling:
     return _RESAMPLING_BY_NAME[resample.lower()]
 
 
-def decode_pil(image_bytes: bytes | Image.Image | NDArray[np.uint8]) -> Image.Image:
+def decode_pil(
+    image_bytes: bytes | Image.Image | NDArray[np.uint8],
+    *,
+    max_pixels: int = MAX_IMAGE_PIXELS,
+) -> Image.Image:
     """Decode bytes, a NumPy RGB buffer, or a PIL Image into an eagerly loaded RGB Image."""
     if isinstance(image_bytes, Image.Image):
         image = image_bytes
@@ -29,6 +36,11 @@ def decode_pil(image_bytes: bytes | Image.Image | NDArray[np.uint8]) -> Image.Im
         image = Image.open(BytesIO(image_bytes))
     else:
         raise TypeError(f"Unsupported image input type: {type(image_bytes).__name__}")
+
+    if image.width * image.height > max_pixels:
+        raise Image.DecompressionBombError(
+            f"Image size ({image.width * image.height} pixels) exceeds limit of {max_pixels} pixels"
+        )
 
     image.load()
     return image if image.mode == "RGB" else image.convert("RGB")

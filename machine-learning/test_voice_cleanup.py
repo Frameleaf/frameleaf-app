@@ -499,3 +499,17 @@ class TestEndpoint:
 
         mocker.patch("frameleaf_ml.main.model_cache.get", side_effect=get)
         assert self.post(deployed_app, fixture_wav, mode="clean", noises=["background"]).status_code == 503
+
+    def test_load_uses_ort_session_for_all_submodels(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        sut = VoiceCleanupModel(VOICE_CLEANUP_MODEL_ALIAS, cache_dir=tmp_path)
+        sut.model_dir.mkdir(parents=True, exist_ok=True)
+        ort_mock = mocker.patch("frameleaf_ml.sessions.ort.OrtSession", return_value=mocker.Mock())
+
+        parts = sut._load()
+
+        assert [call.args[0].name for call in ort_mock.call_args_list] == [
+            "enc.onnx",
+            "erb_dec.onnx",
+            "df_dec.onnx",
+        ]
+        assert set(parts) == {"enc", "erb_dec", "df_dec"}

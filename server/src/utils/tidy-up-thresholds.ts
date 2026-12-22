@@ -25,6 +25,26 @@ export type VisualModelFamily = 'clip' | 'siglip';
 export const visualModelFamily = (modelName: string): VisualModelFamily =>
   /siglip/i.test(modelName) ? 'siglip' : 'clip';
 
+/**
+ * Translates a CLIP-scale cosine similarity threshold (e.g. 0.25) to the equivalent score for
+ * the configured visual search model. CLIP models keep the score as-is; SigLIP models map
+ * piecewise-linearly through the calibrated anchor points (0.22 -> 0.07, 0.25 -> 0.09, 0.28 -> 0.11)
+ * so default zero-shot tagging and visual Smart Album rules keep their meaning across model families.
+ */
+export const calibrateVisualThreshold = (threshold: number, modelName: string): number => {
+  if (visualModelFamily(modelName) === 'clip') {
+    return threshold;
+  }
+  if (threshold <= 0) {
+    return 0;
+  }
+  const lowClip = TIDY_UP_THRESHOLDS.more;
+  const lowSiglip = SIGLIP_THRESHOLDS.more;
+  const slope = (SIGLIP_THRESHOLDS.surer - lowSiglip) / (TIDY_UP_THRESHOLDS.surer - lowClip);
+  const raw = threshold <= lowClip ? threshold * (lowSiglip / lowClip) : lowSiglip + (threshold - lowClip) * slope;
+  return Math.min(1, Math.round(raw * 10_000) / 10_000);
+};
+
 /** The score a phrase must reach for this strictness with this model. */
 export const tidyUpThreshold = (strictness: TidyUpStrictness, modelName: string): number =>
   (visualModelFamily(modelName) === 'siglip' ? SIGLIP_THRESHOLDS : TIDY_UP_THRESHOLDS)[strictness];

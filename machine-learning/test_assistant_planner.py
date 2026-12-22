@@ -349,3 +349,36 @@ class TestHardening:
         with pytest.raises(Exception):
             model._download()  # the file never arrives, so it is refused
         download.assert_called_once_with("fake-planner", allow_patterns=["textual/config.json"])
+
+    def test_transformers_load_passes_local_files_only_and_use_safetensors(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        content = b"{}"
+        pinned = FAKE_MODEL._replace(
+            files=(("textual/config.json", hashlib.sha256(content).hexdigest()),), runtime="transformers"
+        )
+        mocker.patch.dict(assistant_planner.PLANNER_MODELS, {"fake-planner": pinned})
+        model = AssistantPlannerModel("fake-planner", cache_dir=tmp_path / "planner")
+        model.model_dir.mkdir(parents=True)
+        model.model_path.write_bytes(content)
+
+        tok_from_pretrained = mocker.Mock(return_value=mocker.Mock())
+        fake_causal = mocker.Mock()
+        fake_causal.to.return_value = fake_causal
+        fake_causal.eval.return_value = fake_causal
+        model_from_pretrained = mocker.Mock(return_value=fake_causal)
+        mocker.patch.dict(
+            "sys.modules",
+            {
+                "transformers": SimpleNamespace(
+                    AutoTokenizer=SimpleNamespace(from_pretrained=tok_from_pretrained),
+                    AutoModelForCausalLM=SimpleNamespace(from_pretrained=model_from_pretrained),
+                )
+            },
+        )
+        mocker.patch("torch.cuda.is_available", return_value=False)
+
+        model.load(allow_download=False)
+
+        tok_from_pretrained.assert_called_once_with(str(model.model_dir), local_files_only=True)
+        model_from_pretrained.assert_called_once_with(str(model.model_dir), local_files_only=True, use_safetensors=True)

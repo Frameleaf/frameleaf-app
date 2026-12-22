@@ -191,4 +191,36 @@ describe(ZeroShotTaggingService.name, () => {
     expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
     expect(mocks.tag.upsertValue).not.toHaveBeenCalled();
   });
+
+  it('calibrates default 0.25 minSimilarity for SigLIP models while keeping CLIP thresholds unchanged', async () => {
+    // Cosine similarity between [1, 0] and [0.11, sqrt(1 - 0.11^2)] is 0.11 — typical strong SigLIP match,
+    // well below CLIP's 0.25.
+    const lowCosineEmbedding = `[0.11, ${Math.sqrt(1 - 0.11 * 0.11)}]`;
+
+    const siglip = newTestService(ZeroShotTaggingService);
+    withConfig(siglip.mocks, {
+      clip: {
+        modelName: 'ViT-B-16-SigLIP-384__webli',
+        zeroShotTagging: { enabled: true, minSimilarity: 0.25, maxTags: 6 },
+      },
+    });
+    siglip.mocks.machineLearning.encodeText.mockResolvedValue(EMBEDDING);
+    mockTagUpserts(siglip.mocks);
+
+    await siglip.sut.tagAsset(ASSET_ID, OWNER_ID, lowCosineEmbedding);
+    expect(siglip.mocks.tag.upsertAssetIds).toHaveBeenCalledOnce();
+
+    const clip = newTestService(ZeroShotTaggingService);
+    withConfig(clip.mocks, {
+      clip: {
+        modelName: 'ViT-B-32__openai',
+        zeroShotTagging: { enabled: true, minSimilarity: 0.25, maxTags: 6 },
+      },
+    });
+    clip.mocks.machineLearning.encodeText.mockResolvedValue(EMBEDDING);
+    mockTagUpserts(clip.mocks);
+
+    await clip.sut.tagAsset(ASSET_ID, OWNER_ID, lowCosineEmbedding);
+    expect(clip.mocks.tag.upsertAssetIds).not.toHaveBeenCalled();
+  });
 });

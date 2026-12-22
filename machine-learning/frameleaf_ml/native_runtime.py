@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hmac
+import io
 import os
 import sys
 import tempfile
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import orjson
-from fastapi import Depends, FastAPI, File, Form, HTTPException
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -193,7 +194,8 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
                 response = JSONResponse(output)
                 max_output_bytes = 12 * 1024 * 1024 if qwen.spec.protocol_version >= 3 else 4 * 1024 * 1024
             else:
-                response = await main.predict(entries=selected, image=image, text=text, mask=None)
+                upload_image = UploadFile(file=io.BytesIO(image), filename="image") if image is not None else None
+                response = await main.predict(entries=selected, image=upload_image, text=text, mask=None)
                 matched = binding.matched_binding(value, kind) if hasattr(binding, "matched_binding") else None
                 protocol_version = getattr(
                     getattr(matched, "spec", None),

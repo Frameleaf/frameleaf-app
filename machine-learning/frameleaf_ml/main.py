@@ -54,7 +54,7 @@ from frameleaf_ml.models.transcribe import (
     transcription_identity,
     wav_memory_bytes,
 )
-from frameleaf_ml.models.transforms import decode_pil
+from frameleaf_ml.models.transforms import MAX_IMAGE_PIXELS, decode_pil
 from frameleaf_ml.models.translate import MAX_LINE_CHARS, MAX_LINES, TranslateModel
 from frameleaf_ml.models.voice_cleanup import (
     MODEL_NOISES,
@@ -161,6 +161,10 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     finally:
         if idle_task is not None:
             idle_task.cancel()
+        global release
+        if release is not None:
+            release.cancel()
+            release = None
         # IMPORTANT ordering for actual GPU memory release:
         #   1. Quiesce the thread pool so no in-flight `predict` thread still
         #      holds a model instance via its local stack.
@@ -264,23 +268,78 @@ async def preload_models(preload: PreloadModelData) -> None:
         )
 
 
-async def update_state() -> AsyncGenerator[None, None]:
-    global active_requests, last_called, release, requests_since_release
+def _begin_request() -> None:
+    global active_requests, last_called, release
     active_requests += 1
     last_called = time.time()
     if release is not None:
         release.cancel()
         release = None
+
+
+def _end_request() -> None:
+    global active_requests, last_called, release, requests_since_release
+    active_requests -= 1
+    last_called = time.time()
+    requests_since_release += 1
+    if requests_since_release >= ALLOCATOR_RELEASE_INTERVAL:
+        requests_since_release = 0
+        allocator.release()
+    elif not active_requests:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            allocator.release()
+        else:
+            release = loop.call_later(5, _idle_release)
+
+
+async def update_state() -> AsyncGenerator[None, None]:
+    _begin_request()
     try:
         yield
     finally:
-        active_requests -= 1
-        requests_since_release += 1
-        if requests_since_release >= ALLOCATOR_RELEASE_INTERVAL:
-            requests_since_release = 0
-            allocator.release()
-        elif not active_requests:
-            release = asyncio.get_running_loop().call_later(5, _idle_release)
+        _end_request()
+
+
+MAX_PREDICT_IMAGE_BYTES = 16 * 1024 * 1024
+MAX_GENERATIVE_EDIT_IMAGE_BYTES = 64 * 1024 * 1024
+_UPLOAD_READ_CHUNK_BYTES = 1024 * 1024
+
+
+async def _read_bounded_upload(
+    upload: UploadFile,
+    max_bytes: int,
+    label: str = "Image",
+    *,
+    overflow_status: int = 413,
+) -> bytes:
+    """Stream an UploadFile up to `max_bytes`, failing before buffering oversized uploads in RAM."""
+    if upload.size is not None and upload.size > max_bytes:
+        raise HTTPException(overflow_status, f"{label} exceeds maximum size of {max_bytes // (1024 * 1024)} MiB")
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await upload.read(_UPLOAD_READ_CHUNK_BYTES):
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(overflow_status, f"{label} exceeds maximum size of {max_bytes // (1024 * 1024)} MiB")
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(400, f"{label} is empty")
+    return data
+
+
+async def _decode_uploaded_image(data: bytes, label: str = "Image") -> Image:
+    """Decode uploaded image bytes off the event loop, turning malformed or bomb inputs into 400/413."""
+    try:
+        return await run(lambda: decode_pil(data))
+    except InferenceBusy:
+        raise
+    except PILImage.DecompressionBombError as error:
+        raise HTTPException(413, f"{label} exceeds maximum allowed pixel count") from error
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as error:
+        raise HTTPException(400, f"{label} is not a valid image") from error
 
 
 # Longer than any Hub `owner/name` (96 characters a side) or published model name.
@@ -684,7 +743,7 @@ def _eye_scores_for_boxes(
 
 
 @app.post("/face-eye-scores", dependencies=[Depends(update_state)])
-async def face_eye_scores(image: bytes = File(), boxes: str = Form()) -> ORJSONResponse:
+async def face_eye_scores(image: UploadFile = File(), boxes: str = Form()) -> ORJSONResponse:
     """FL-863 backfill: eye scores for faces already found, from their stored boxes, without detecting again."""
     try:
         parsed = orjson.loads(boxes)
@@ -704,6 +763,7 @@ async def face_eye_scores(image: bytes = File(), boxes: str = Form()) -> ORJSONR
         )
     ):
         raise HTTPException(422, "boxes must be 1 to 256 [x1, y1, x2, y2] lists")
+    image_bytes = await _read_bounded_upload(image, MAX_PREDICT_IMAGE_BYTES, "Image")
     landmarker = await model_cache.get(
         LANDMARK_REPO,
         ModelType.DETECTION,
@@ -715,7 +775,13 @@ async def face_eye_scores(image: bytes = File(), boxes: str = Form()) -> ORJSONR
     try:
         loaded_landmarker = await load(landmarker)
         assert isinstance(loaded_landmarker, FaceLandmarker)
-        faces = await run(_eye_scores_for_boxes, loaded_landmarker, image, parsed)
+        faces = await run(_eye_scores_for_boxes, loaded_landmarker, image_bytes, parsed)
+    except InferenceBusy:
+        raise
+    except PILImage.DecompressionBombError as error:
+        raise HTTPException(413, "Image exceeds maximum allowed pixel count") from error
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as error:
+        raise HTTPException(400, "Image is not a valid image") from error
     except ModelUnavailableError as error:
         raise HTTPException(503, str(error)) from error
     return ORJSONResponse({"faces": faces})
@@ -724,16 +790,17 @@ async def face_eye_scores(image: bytes = File(), boxes: str = Form()) -> ORJSONR
 @app.post("/predict", dependencies=[Depends(update_state)])
 async def predict(
     entries: InferenceEntries = Depends(get_entries),
-    image: bytes | None = File(default=None),
+    image: UploadFile | None = File(default=None),
     text: str | None = Form(default=None),
-    mask: bytes | None = File(default=None),
+    mask: UploadFile | None = File(default=None),
 ) -> Any:
     with ExitStack() as observations:
         if inference_metrics is not None:
             for task in {str(entry["task"]) for stage in entries for entry in stage}:
                 observations.enter_context(inference_metrics.request(task))
         if image is not None:
-            decoded = await run(lambda: decode_pil(image))
+            image_bytes = await _read_bounded_upload(image, MAX_PREDICT_IMAGE_BYTES, "Image")
+            decoded = await _decode_uploaded_image(image_bytes, "Image")
             if decoded.width == 0 or decoded.height == 0:
                 raise HTTPException(400, "Image has zero width or height")
             inputs: Image | str = decoded
@@ -746,7 +813,8 @@ async def predict(
         if mask is not None:
             if not isinstance(inputs, Image):
                 raise HTTPException(400, "A mask needs an image")
-            decoded_mask = await run(lambda: decode_pil(mask))
+            mask_bytes = await _read_bounded_upload(mask, MAX_PREDICT_IMAGE_BYTES, "Mask")
+            decoded_mask = await _decode_uploaded_image(mask_bytes, "Mask")
             if decoded_mask.size != inputs.size:
                 raise HTTPException(400, "The mask must be the same size as the image")
         response = await run_inference(inputs, entries, decoded_mask)
@@ -786,11 +854,12 @@ async def predict_batch(
 
     raw_images: list[bytes] = []
     for upload in images:
-        if upload.size is not None and upload.size > MAX_PREDICT_BATCH_IMAGE_BYTES:
-            raise HTTPException(400, "Image exceeds maximum batch item size")
-        data = await upload.read()
-        if not data or len(data) > MAX_PREDICT_BATCH_IMAGE_BYTES:
-            raise HTTPException(400, "Image is empty or exceeds maximum batch item size")
+        data = await _read_bounded_upload(
+            upload,
+            MAX_PREDICT_BATCH_IMAGE_BYTES,
+            "Image",
+            overflow_status=400,
+        )
         raw_images.append(data)
 
     try:
@@ -931,17 +1000,14 @@ async def transcribe(
         reservation = audio_memory_budget.reserve(size)
     except AudioFormatError as error:
         raise HTTPException(400, str(error)) from error
-    global active_requests, last_called
-    active_requests += 1
-    last_called = time.time()
+    _begin_request()
     released = False
 
     def release_request() -> None:
         nonlocal released
-        global active_requests
         if not released:
             released = True
-            active_requests -= 1
+            _end_request()
             reservation.release()
 
     samples = None
@@ -1023,9 +1089,9 @@ async def music(entries: InferenceEntries = Depends(get_entries)) -> StreamingRe
     items = model.stream(**options)
 
     async def body() -> AsyncGenerator[bytes, None]:
-        global active_requests, last_called
+        global last_called
         # Counted here, as for /transcribe: the stream outlives the handler.
-        active_requests += 1
+        _begin_request()
         try:
             while True:
                 last_called = time.time()
@@ -1054,7 +1120,7 @@ async def music(entries: InferenceEntries = Depends(get_entries)) -> StreamingRe
             except ValueError:
                 # Still writing in the thread pool after a disconnect; it is never advanced again.
                 pass
-            active_requests -= 1
+            _end_request()
 
     return StreamingResponse(body(), media_type="application/x-ndjson")
 
@@ -1082,17 +1148,14 @@ async def voice_cleanup(
         reservation = audio_memory_budget.reserve(size)
     except VoiceAudioError as error:
         raise HTTPException(400, str(error)) from error
-    global active_requests, last_called
-    active_requests += 1
-    last_called = time.time()
+    _begin_request()
     released = False
 
     def release_request() -> None:
         nonlocal released
-        global active_requests
         if not released:
             released = True
-            active_requests -= 1
+            _end_request()
             reservation.release()
 
     try:
@@ -1194,15 +1257,13 @@ async def translate(request: Request) -> ORJSONResponse:
             raise HTTPException(503, error.detail) from error
         raise
     assert isinstance(model, TranslateModel)
-    global active_requests, last_called
-    active_requests += 1
-    last_called = time.time()
+    _begin_request()
     try:
         result = await run(model.predict, texts, **options)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     finally:
-        active_requests -= 1
+        _end_request()
     return ORJSONResponse(result)
 
 
@@ -1236,9 +1297,7 @@ async def assistant_plan(body: AssistantPlanRequest) -> ORJSONResponse:
         if error.status_code == 500:
             return ORJSONResponse({"detail": "assistant_planner_unavailable", "reason": "load-failed"}, 503)
         raise
-    global active_requests, last_called
-    active_requests += 1
-    last_called = time.time()
+    _begin_request()
     try:
         for _attempt in range(2):
             raw = await run(model.predict, messages, body.tool_schema)
@@ -1251,7 +1310,7 @@ async def assistant_plan(body: AssistantPlanRequest) -> ORJSONResponse:
                 {"role": "user", "content": assistant_planner.RETRY_PROMPT},
             ]
     finally:
-        active_requests -= 1
+        _end_request()
     log.debug("The assistant planner answered with an invalid plan twice")
     return ORJSONResponse({"detail": "invalid_plan"}, status_code=422)
 
@@ -1263,10 +1322,10 @@ generative_edit_turn = asyncio.Lock()
 @app.post("/generative-edit")
 async def generative_edit_endpoint(
     params: str = Form(),
-    image: bytes = File(),
-    mask: bytes | None = File(default=None),
-    reference: bytes | None = File(default=None),
-    referenceMask: bytes | None = File(default=None),  # noqa: N803 - the multipart field the server sends
+    image: UploadFile = File(),
+    mask: UploadFile | None = File(default=None),
+    reference: UploadFile | None = File(default=None),
+    referenceMask: UploadFile | None = File(default=None),  # noqa: N803 - the multipart field the server sends
 ) -> ORJSONResponse:
     """Generative Develop (FL-823): edit a photo with Qwen-Image-2.1 and answer `{png, width, height, seed, model}`.
 
@@ -1284,17 +1343,27 @@ async def generative_edit_endpoint(
     if not status["available"]:
         return ORJSONResponse({"detail": "generative_edit_unavailable", "reason": status["reason"]}, status_code=422)
 
+    uploads = {"image": image, "mask": mask, "reference": reference, "referenceMask": referenceMask}
+    fields: dict[str, bytes | None] = {}
+    for name, upload in uploads.items():
+        fields[name] = (
+            None if upload is None else await _read_bounded_upload(upload, MAX_GENERATIVE_EDIT_IMAGE_BYTES, name)
+        )
+
     def check(name: str, data: bytes) -> None:
         try:
             # The header gives the size without decoding, so an oversized picture is refused before it fills memory.
             with PILImage.open(io.BytesIO(data)) as header:
                 width, height = header.size
+        except PILImage.DecompressionBombError as error:
+            raise HTTPException(413, f"{name} exceeds maximum allowed pixel count") from error
         except Exception as error:
             raise HTTPException(400, f"{name} is not an image") from error
         if not (0 < width <= generative_edit.MAX_INPUT_EDGE and 0 < height <= generative_edit.MAX_INPUT_EDGE):
             raise HTTPException(400, f"{name} must be 1 to {generative_edit.MAX_INPUT_EDGE} pixels a side")
+        if width * height > MAX_IMAGE_PIXELS:
+            raise HTTPException(413, f"{name} exceeds maximum allowed pixel count")
 
-    fields = {"image": image, "mask": mask, "reference": reference, "referenceMask": referenceMask}
     for name, data in fields.items():
         if data is not None:
             check(name, data)
@@ -1302,13 +1371,20 @@ async def generative_edit_endpoint(
     def inputs() -> list[Image | None]:
         return [None if data is None else decode_pil(data) for data in fields.values()]
 
-    global active_requests, last_called
-    active_requests += 1
+    global last_called
+    _begin_request()
     try:
         # Decoded and loaded only in turn: waiting requests hold bytes, not pictures, and never a second model.
         async with generative_edit_turn:
             last_called = time.time()
-            photo, *extras = await run(inputs)
+            try:
+                photo, *extras = await run(inputs)
+            except InferenceBusy:
+                raise
+            except PILImage.DecompressionBombError as error:
+                raise HTTPException(413, "Image exceeds maximum allowed pixel count") from error
+            except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as error:
+                raise HTTPException(400, "Invalid or corrupted image") from error
             key = (generative_edit.MODEL_NAME, ModelType.VISUAL, ModelTask.GENERATIVE_EDIT)
             model = await load(await model_cache.get(*key, ttl=settings.model_ttl))
             generation = asyncio.ensure_future(run(model.predict, photo, parsed, *extras))
@@ -1325,8 +1401,7 @@ async def generative_edit_endpoint(
             # A generation can outlast the cache's idle time: touch the entry so the next request finds this model.
             await model_cache.get(*key, ttl=settings.model_ttl)
     finally:
-        active_requests -= 1
-        last_called = time.time()
+        _end_request()
     return ORJSONResponse(result)
 
 
@@ -1383,9 +1458,9 @@ async def subject_matte(
     items = model.stream(images, **options)
 
     async def body() -> AsyncGenerator[bytes, None]:
-        global active_requests, last_called
+        global last_called
         # Counted here, as for /music: the stream outlives the handler.
-        active_requests += 1
+        _begin_request()
         try:
             last_called = time.time()
             # One cut-out runs at a time. Later ones wait here, on the event loop, rather than in pool
@@ -1413,7 +1488,7 @@ async def subject_matte(
             except ValueError:
                 # Still running in the thread pool after a disconnect; it is never advanced again.
                 pass
-            active_requests -= 1
+            _end_request()
 
     return StreamingResponse(body(), media_type="application/x-ndjson")
 
