@@ -17,8 +17,13 @@ import {
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { type PrecomputedMediaDigests } from 'src/services/media-integrity.service.js';
 import { getDiskUsageBigInt } from 'src/utils/disk-usage.js';
-import { ICloudBandwidthLimiter } from 'src/utils/icloud-bandwidth.js';
+import {
+  ICloudBandwidthLimiter,
+  allowsParallelSegmentsForBandwidth,
+  resolveGlobalBandwidthLimitBytesPerSec,
+} from 'src/utils/icloud-bandwidth.js';
 import { appleFingerprintHash, isAppleFingerprint } from 'src/utils/icloud-identity.js';
+import { evaluateICloudQuietHours } from 'src/utils/icloud-schedule.js';
 import { isWithinDirectory } from 'src/utils/icloud-sync.js';
 import { serverStrainedSince } from 'src/utils/server-strain.js';
 
@@ -71,6 +76,7 @@ const NON_PRESERVABLE_OWN_ERRORS = new Set([
   'source_identity_changed',
   'source_size_mismatch',
   'staging_disk_full',
+  'staging_resource_empty',
   'staging_symlink',
   'staging_permissions_invalid',
   'staging_path_invalid',
@@ -497,6 +503,9 @@ export class ICloudStagingService {
     if (resource.stagingPath && resource.stagingPath !== target) {
       throw new Error('staging_path_invalid');
     }
+    if (!Number.isSafeInteger(resource.expectedSize) || resource.expectedSize <= 0) {
+      throw new Error('staging_resource_empty');
+    }
     if (
       await lstat(target)
         .then((stat) => stat.isFile() && !stat.isSymbolicLink())
@@ -511,6 +520,8 @@ export class ICloudStagingService {
     const sidecarPath = join(directory, sidecarName);
     let completedRanges: Array<[number, number]> = [];
     let existingSize = 0;
+    let hasSidecar = false;
+    let resumedAlreadyVerified = false;
     if (expectedAppleChecksum) {
       const existing = await lstat(temporary).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
@@ -532,9 +543,16 @@ export class ICloudStagingService {
           if (savedRanges) {
             completedRanges = savedRanges;
             existingSize = existing.size;
+            hasSidecar = true;
           } else if (existing.size < resource.expectedSize) {
             completedRanges = [[0, existing.size]];
             existingSize = existing.size;
+          } else if (await verifyAppleChecksum(temporary, expectedAppleChecksum, resource.expectedSize)) {
+            // A sequential download that crashed between the final write and link() can promote without re-downloading.
+            completedRanges = [[0, existing.size]];
+            existingSize = existing.size;
+            resumedAlreadyVerified = true;
+            await unlink(sidecarPath).catch(() => {});
           } else {
             await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
               if (error.code !== 'ENOENT') {
@@ -590,6 +608,13 @@ export class ICloudStagingService {
         throw new Error('staging_symlink');
       }
     }
+    const initialThrottleKey = JSON.stringify({
+      maxBandwidthMbps: connection.config?.maxBandwidthMbps ?? null,
+      quietHours: connection.config?.quietHours ?? null,
+    });
+    let liveThrottleConfig: ICloudConnection['config'] | undefined;
+    let lastRateCheckAt = 0;
+    let cachedRate: number | undefined = typeof maxBytesPerSec === 'function' ? undefined : maxBytesPerSec;
     const controller = new AbortController();
     let checking: Promise<void> | undefined;
     const heartbeat = setInterval(() => {
@@ -604,9 +629,23 @@ export class ICloudStagingService {
         if (current === unanswered) {
           return;
         }
-        if ((current as ICloudConnection | undefined)?.state !== 'connected' || (auditCheck && !(await auditCheck()))) {
+        const liveConnection = current as ICloudConnection | undefined;
+        if (liveConnection?.state !== 'connected' || (auditCheck && !(await auditCheck()))) {
           controller.abort();
           return;
+        }
+        if (liveConnection.config) {
+          const nextThrottleKey = JSON.stringify({
+            maxBandwidthMbps: liveConnection.config.maxBandwidthMbps ?? null,
+            quietHours: liveConnection.config.quietHours ?? null,
+          });
+          if (nextThrottleKey !== initialThrottleKey) {
+            liveThrottleConfig = liveConnection.config;
+            lastRateCheckAt = 0;
+          } else if (liveThrottleConfig) {
+            liveThrottleConfig = undefined;
+            lastRateCheckAt = 0;
+          }
         }
         if ((await this.repository.progress(resource, { status: 'staging' }).catch(() => unanswered)) === false) {
           controller.abort();
@@ -628,9 +667,19 @@ export class ICloudStagingService {
     const sha1Hash = canStreamHash ? createHash('sha1') : undefined;
     const sha256Hash = canStreamHash ? createHash('sha256') : undefined;
     let hashedBytes = 0;
-    let lastRateCheckAt = 0;
-    let cachedRate: number | undefined = typeof maxBytesPerSec === 'function' ? undefined : maxBytesPerSec;
     const resolveBandwidthScope = (): { key: string; bytesPerSec: number } | undefined => {
+      if (liveThrottleConfig) {
+        const now = Date.now();
+        if (lastRateCheckAt === 0 || now - lastRateCheckAt >= 5000) {
+          lastRateCheckAt = now;
+          const effectiveMbps = evaluateICloudQuietHours(liveThrottleConfig).effectiveBandwidthMbps;
+          cachedRate =
+            typeof effectiveMbps === 'number' && effectiveMbps > 0
+              ? Math.floor((effectiveMbps * 1_000_000) / 8)
+              : undefined;
+        }
+        return { key: connection.id, bytesPerSec: cachedRate !== undefined && cachedRate > 0 ? cachedRate : 0 };
+      }
       if (typeof maxBytesPerSec === 'function') {
         const now = Date.now();
         if (lastRateCheckAt === 0 || now - lastRateCheckAt >= 5000) {
@@ -638,6 +687,9 @@ export class ICloudStagingService {
           cachedRate = maxBytesPerSec();
         }
         return { key: connection.id, bytesPerSec: cachedRate !== undefined && cachedRate > 0 ? cachedRate : 0 };
+      }
+      if (lastRateCheckAt === 0) {
+        cachedRate = maxBytesPerSec;
       }
       return cachedRate !== undefined && cachedRate > 0 ? { key: connection.id, bytesPerSec: cachedRate } : undefined;
     };
@@ -799,11 +851,41 @@ export class ICloudStagingService {
         const snapshot = ranges.map(([s, e]): [number, number] => [s, e]);
         const next = sidecarQueue.then(() =>
           writeRangesSidecar(sidecarPath, resource.fingerprint, resource.expectedSize, snapshot)
-            .then(() => true)
+            .then(() => {
+              hasSidecar = true;
+              return true;
+            })
             .catch(() => false),
         );
         sidecarQueue = next.then(() => {});
         return next;
+      };
+      const removeSidecar = (): Promise<boolean> => {
+        const next = sidecarQueue.then(() =>
+          unlink(sidecarPath)
+            .then(() => {
+              hasSidecar = false;
+              return true;
+            })
+            .catch((error: NodeJS.ErrnoException) => {
+              if (error.code === 'ENOENT') {
+                hasSidecar = false;
+                return true;
+              }
+              return false;
+            }),
+        );
+        sidecarQueue = next.then(() => {});
+        return next;
+      };
+      const activeBandwidthLimitBytesPerSec = (): number | undefined => {
+        const globalRate = resolveGlobalBandwidthLimitBytesPerSec();
+        const scopedRate = resolveBandwidthScope()?.bytesPerSec;
+        const normalizedScoped = scopedRate !== undefined && scopedRate > 0 ? scopedRate : undefined;
+        if (globalRate !== undefined && normalizedScoped !== undefined) {
+          return Math.min(globalRate, normalizedScoped);
+        }
+        return globalRate ?? normalizedScoped;
       };
       while (received < resource.expectedSize) {
         if (controller.signal.aborted) {
@@ -819,12 +901,23 @@ export class ICloudStagingService {
           break;
         }
         const workers = parseParallelSegments(this.parallelSegments);
-        const canParallel =
+        let canParallel =
           segmented &&
           workers > 1 &&
           lastUpstreamRanges === 'bytes' &&
           missing.length > 1 &&
+          allowsParallelSegmentsForBandwidth(activeBandwidthLimitBytesPerSec()) &&
           !serverStrainedSince(Date.now() - ICLOUD_STRAIN_PARALLEL_COOLDOWN_MS);
+        if (
+          canParallel &&
+          expectedAppleChecksum &&
+          completedRanges.length > 0 &&
+          !(await persistSidecar(completedRanges))
+        ) {
+          // Pre-persist the sidecar before spawning parallel sparse workers so an abrupt crash
+          // mid-wave never leaves unrecorded sparse holes on disk without a sidecar.
+          canParallel = false;
+        }
         if (canParallel) {
           canStreamHash = false;
           const partial = new Map<number, number>();
@@ -882,7 +975,7 @@ export class ICloudStagingService {
               expectedAppleChecksum && completedRanges.length > 0 && (await persistSidecar(completedRanges));
             if (!savedSparse) {
               const contiguousEnd = contiguousBytePrefix(completedRanges);
-              await unlink(sidecarPath).catch(() => {});
+              await removeSidecar();
               try {
                 await file.truncate(contiguousEnd);
               } catch {
@@ -913,8 +1006,21 @@ export class ICloudStagingService {
           });
           completedRanges = mergeByteRanges([...completedRanges, [nextSeg.start, nextSeg.end + 1]]);
           received = coveredByteCount(completedRanges);
-          if (expectedAppleChecksum && completedRanges.length > 1) {
-            await persistSidecar(completedRanges);
+          if (expectedAppleChecksum) {
+            if (completedRanges.length > 1) {
+              await persistSidecar(completedRanges);
+            } else if (hasSidecar && completedRanges.length === 1) {
+              // Gap-fill merged sparse ranges back into a single contiguous interval: remove the stale
+              // sidecar once file size matches the interval end, or update it if trailing bytes exist.
+              const currentStat = await file.stat().catch(() => {});
+              if (currentStat && completedRanges[0][0] === 0 && currentStat.size === completedRanges[0][1]) {
+                if (!(await removeSidecar())) {
+                  await persistSidecar(completedRanges);
+                }
+              } else {
+                await persistSidecar(completedRanges);
+              }
+            }
           }
           lastUpstreamRanges = upstreamRanges;
           if ((segmented || nextSeg.start > 0) && upstreamRanges === 'none') {
@@ -925,17 +1031,18 @@ export class ICloudStagingService {
           if (segPos > nextSeg.start) {
             completedRanges = mergeByteRanges([...completedRanges, [nextSeg.start, segPos]]);
             received = coveredByteCount(completedRanges);
-            if (expectedAppleChecksum && completedRanges.length > 1) {
+            if (expectedAppleChecksum && (completedRanges.length > 1 || hasSidecar)) {
               const savedSparse = await persistSidecar(completedRanges);
               if (!savedSparse) {
                 const contiguousEnd = contiguousBytePrefix(completedRanges);
                 try {
                   await file.truncate(contiguousEnd);
+                  await removeSidecar();
+                  completedRanges = contiguousEnd > 0 ? [[0, contiguousEnd]] : [];
+                  received = contiguousEnd;
                 } catch {
                   contiguousSafe = false;
                 }
-                completedRanges = contiguousEnd > 0 ? [[0, contiguousEnd]] : [];
-                received = contiguousEnd;
               }
             }
           }
@@ -947,7 +1054,7 @@ export class ICloudStagingService {
         throw new Error('source_size_mismatch');
       }
       await file.sync();
-      if (resumedBytes > 0 && expectedAppleChecksum) {
+      if (resumedBytes > 0 && expectedAppleChecksum && !resumedAlreadyVerified) {
         const authentic = await verifyAppleChecksum(temporary, expectedAppleChecksum, resource.expectedSize);
         if (!authentic) {
           throw new Error('source_identity_changed');

@@ -648,11 +648,21 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 			}
 			err = e.Upstream.Validate2FACode(ctx, q.Code)
 			q.Code = ""
-			if err == nil {
+			if err != nil {
+				if isUpstreamAuthRateLimit(err) {
+					return fault{status: 429, code: "rate_limited"}
+				}
+				if isTwoFactorCodeRejected(err) {
+					e.State = "awaiting-2fa"
+					err = nil
+				} else if isTransientTwoFactorError(err) {
+					return upstream()
+				}
+			} else {
 				err = e.Upstream.ValidateSession(ctx)
-			}
-			if err == nil {
-				err = b.connectedState(ctx, e)
+				if err == nil {
+					err = b.connectedState(ctx, e)
+				}
 			}
 		case "sms-options":
 			if e.State != "awaiting-2fa" || q.Code != "" || q.PhoneID != 0 || q.Mode != "" {
@@ -689,11 +699,21 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 			}
 			err = e.Upstream.ValidateSMSCode(ctx, q.Code, q.PhoneID, normalizeSMSMode(q.Mode))
 			q.Code = ""
-			if err == nil {
+			if err != nil {
+				if isUpstreamAuthRateLimit(err) {
+					return fault{status: 429, code: "rate_limited"}
+				}
+				if isTwoFactorCodeRejected(err) {
+					e.State = "awaiting-2fa"
+					err = nil
+				} else if isTransientTwoFactorError(err) {
+					return upstream()
+				}
+			} else {
 				err = e.Upstream.ValidateSession(ctx)
-			}
-			if err == nil {
-				err = b.connectedState(ctx, e)
+				if err == nil {
+					err = b.connectedState(ctx, e)
+				}
 			}
 		case "validate":
 			if q.Code != "" || q.PhoneID != 0 || q.Mode != "" {
@@ -736,6 +756,32 @@ func (b *bridge) auth(w http.ResponseWriter, r *http.Request, q *request) error 
 	writeJSON(w, resp)
 	return nil
 }
+func isTwoFactorCodeRejected(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "validate2FACode failed:") && !strings.HasPrefix(msg, "validateSMSCode:") {
+		return false
+	}
+	return strings.Contains(msg, "HTTP error 400 ") || strings.Contains(msg, "HTTP error 409 ")
+}
+
+func isUpstreamAuthRateLimit(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "HTTP error 429 ")
+}
+
+func isTransientTwoFactorError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "validate2FACode failed:") && !strings.HasPrefix(msg, "validateSMSCode:") {
+		return false
+	}
+	return !strings.Contains(msg, "HTTP error ") || strings.Contains(msg, "HTTP error 5")
+}
+
 func (b *bridge) connectedState(ctx context.Context, e *envelope) error {
 	ws := e.Upstream.AccountInfo.Webservices[api.WsPhotos]
 	if ws == nil || ws.Status != "active" {
@@ -1704,6 +1750,8 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 		status = http.StatusPartialContent
 	}
 	sink := &progressWriter{w: w, control: http.NewResponseController(w), touch: touch}
+	// Clear the per-write socket deadline before returning the connection to the HTTP/1.1 keep-alive pool.
+	defer func() { _ = sink.control.SetWriteDeadline(time.Time{}) }()
 	b.stats.activeDownloads.Add(1)
 	defer b.stats.activeDownloads.Add(-1)
 	w.WriteHeader(status)
@@ -1715,6 +1763,14 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 			b.stats.bytesStreamed.Add(n)
 		}
 		if copyErr == nil {
+			// Flush buffered response bytes while the write deadline is still active, before the deferred clear
+			// returns the socket to the HTTP/1.1 keep-alive pool.
+			_ = sink.control.SetWriteDeadline(time.Now().Add(downloadIdleTimeout))
+			if flushErr := sink.control.Flush(); flushErr != nil && !errors.Is(flushErr, http.ErrNotSupported) {
+				b.stats.abortedDownloads.Add(1)
+				diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "caller_stopped_reading"})
+				panic(http.ErrAbortHandler)
+			}
 			b.stats.completedDownloads.Add(1)
 			return nil
 		}

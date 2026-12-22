@@ -58226,6 +58226,21 @@
           "synchronize": true
         },
         {
+          "name": "icloud_resource_claim_order_newest_idx",
+          "definition": "CREATE INDEX icloud_resource_claim_order_newest_idx ON public.icloud_resource USING btree (\"connectionId\", (\nCASE\n    WHEN (status = 'committed'::text) THEN 0\n    ELSE 1\nEND), ((source ->> 'fileCreatedAt'::text)) DESC NULLS LAST, \"createdAt\" DESC, id) WHERE ((\"auditRequestId\" IS NULL) AND (status = ANY (ARRAY['pending'::text, 'retry'::text, 'staging'::text, 'validated'::text, 'promoted'::text, 'committed'::text])))",
+          "tableName": "icloud_resource",
+          "columnNames": [
+            "connectionId",
+            "createdAt",
+            "id"
+          ],
+          "expression": "\nCASE\n    WHEN (status = 'committed'::text) THEN 0\n    ELSE 1\nEND, (source ->> 'fileCreatedAt'::text)",
+          "using": "btree",
+          "where": "((\"auditRequestId\" IS NULL) AND (status = ANY (ARRAY['pending'::text, 'retry'::text, 'staging'::text, 'validated'::text, 'promoted'::text, 'committed'::text])))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "icloud_resource_audit_request_key",
           "definition": "CREATE UNIQUE INDEX icloud_resource_audit_request_key ON public.icloud_resource USING btree (\"auditRequestId\") WHERE (\"auditRequestId\" IS NOT NULL)",
           "tableName": "icloud_resource",
