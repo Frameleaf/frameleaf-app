@@ -22,12 +22,23 @@ import { addPrintWorkingDays, speedById } from 'src/utils/print-pricing.js';
 const PRINT_PARTNER_READY: boolean = true;
 
 /**
- * Prints, books and the Clients print store exist on a released server only once a print partner is set up: until then
- * every route answers 404 (`PrintsGuard`) and the web app shows none of it (the `prints` server feature). Development
- * and test servers (`FRAMELEAF_ENV`) run on the sandboxes.
+ * FL-1069: Clients Print Store still runs on sandbox checkout/lab and stays gated off in Production
+ * until real Frameleaf Cloud checkout is wired for gallery print orders.
+ */
+const PRINT_STORE_PARTNER_READY: boolean = false;
+
+/**
+ * Household prints and books exist on a released server once the Frameleaf Cloud print relay is ready.
+ * Development and test servers (`FRAMELEAF_ENV`) may also run on the sandboxes.
  */
 export const arePrintsAvailable = (environment: FrameleafEnvironment) =>
   PRINT_PARTNER_READY || environment !== FrameleafEnvironment.Production;
+
+/**
+ * Clients Print Store routes stay gated off in Production until real Cloud checkout/fulfillment is wired.
+ */
+export const arePrintStoreAvailable = (environment: FrameleafEnvironment) =>
+  PRINT_STORE_PARTNER_READY || environment !== FrameleafEnvironment.Production;
 
 export type PrintProviderId = 'delivery' | 'walgreens';
 export type PrintFulfillmentMode = 'delivery' | 'pickup';

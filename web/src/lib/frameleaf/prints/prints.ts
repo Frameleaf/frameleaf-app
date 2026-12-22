@@ -197,3 +197,32 @@ export function printPpi(photo: Dimensions, size: Paper, crop: Pick<PrintCrop, '
 /** True when no size of any product would look good: the photo is left out of an order. */
 export const tooSmallToPrint = (photo: Dimensions, products: { sizes: Paper[] }[], goodPpi: number) =>
   products.length > 0 && products.every((product) => product.sizes.every((size) => printPpi(photo, size) < goodPpi));
+
+/** Only allow credential-free https URLs before redirecting the browser to an external checkout page. */
+export function isSafeCheckoutUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+/** Friendly display name for an order or quote speed id even if the active country catalogue omits it. */
+export function resolveSpeedName(
+  speedId: string | undefined,
+  shippingSpeeds: ReadonlyArray<{ id: string; name: string }>,
+  pickupFallback: string,
+): string {
+  if (!speedId) {
+    return '';
+  }
+  const matched = shippingSpeeds.find((speed) => speed.id === speedId)?.name;
+  if (matched) {
+    return matched;
+  }
+  if (speedId === 'pickup_1hr') {
+    return pickupFallback;
+  }
+  return speedId;
+}

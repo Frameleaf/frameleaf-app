@@ -25,6 +25,8 @@
     blankCard,
     cardComplete,
     formatWindow,
+    isSafeCheckoutUrl,
+    resolveSpeedName,
     sandboxPaymentToken,
   } from '$lib/frameleaf/prints/prints';
   import { QuoteRequest } from '$lib/frameleaf/prints/quote.svelte';
@@ -228,7 +230,7 @@
             address: {
               ...blankAddress(),
               ...deliverTo,
-              countryCode: matchedCountry?.code ?? catalogue.countryCode ?? undefined,
+              countryCode: matchedCountry?.code,
               email: authManager.user?.email || undefined,
             },
             paymentToken: useUnifiedCloudStore ? null : sandboxPaymentToken(card.number),
@@ -236,15 +238,25 @@
             idempotencyKey: attempt.key(),
           });
 
+      if (order.checkoutUrl) {
+        if (!isSafeCheckoutUrl(order.checkoutUrl)) {
+          failure = 'request_failed';
+          return;
+        }
+        placed = order;
+        attempt.renew();
+        basket.clear();
+        card = blankCard();
+        if (typeof window !== 'undefined') {
+          location.assign(order.checkoutUrl);
+        }
+        return;
+      }
+
       placed = order;
       attempt.renew();
       basket.clear();
       card = blankCard();
-
-      if (order.checkoutUrl && typeof window !== 'undefined') {
-        location.assign(order.checkoutUrl);
-        return;
-      }
 
       go({ view: 'checkout', step: 'done', order: order.id });
     } catch (error) {
@@ -310,13 +322,18 @@
         {@const totals = placed && step === 'done' ? placed.totals : quote.value!.totals}
         {@const payInStore =
           (placed && step === 'done' ? placed.checkoutMode : quote.value?.checkoutMode) === 'pay_in_store'}
+        {@const summarySpeedName = resolveSpeedName(
+          placed && step === 'done' ? placed.speedId : effectiveSpeedId,
+          catalogue.shippingSpeeds,
+          $t('frameleaf_prints_provider_walgreens_badge'),
+        )}
         <dl class="pb-sums">
           <div>
             <dt>{$t('frameleaf_prints_subtotal')}</dt>
             <dd>{money(totals.subtotal)}</dd>
           </div>
           <div>
-            <dt>{$t('frameleaf_prints_delivery_named', { values: { speed: speed?.name ?? '' } })}</dt>
+            <dt>{$t('frameleaf_prints_delivery_named', { values: { speed: summarySpeedName } })}</dt>
             <dd>
               {totals.shipping === 0 && (isPickup || placed?.fulfillmentMode === 'pickup')
                 ? $t('frameleaf_prints_free_pickup')

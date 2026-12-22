@@ -282,12 +282,14 @@ export class PrintRepository {
   }
 
   /**
-   * Orders waiting on a charge last asked for before `before` (a crash between charging and recording it), or one
-   * owner's own orders only.
+   * Orders waiting on a charge: Cloud Store orders settle immediately on return (`cloudOrderId` is not a sandbox id),
+   * while synchronous sandbox/card charges wait until `before` (a crash between charging and recording it).
    */
   async getPendingOrders(before: Date, ownerId?: string): Promise<PrintOrderRow[]> {
     const { rows } = await sql<PrintOrderRow>`
-      SELECT * FROM print_order WHERE payment = 'pending' AND "updatedAt" < ${before}
+      SELECT * FROM print_order
+      WHERE payment = 'pending'
+        AND ("updatedAt" < ${before} OR ("cloudOrderId" IS NOT NULL AND "cloudOrderId" NOT LIKE 'sandbox-%'))
         AND (${ownerId ?? null}::uuid IS NULL OR "ownerId" = ${ownerId ?? null}::uuid)
       ORDER BY "updatedAt" LIMIT 1000`.execute(this.db);
     return rows;

@@ -10,11 +10,12 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { NextFunction, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
@@ -102,8 +103,12 @@ export class PrintController {
       'Pays through Frameleaf Cloud checkout, then makes the print-ready files and hands them to the lab. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable`, `unprintable` or `price_changed`; 402 `declined` and 503 `unreachable` charge nothing.',
     history: history(),
   })
-  createPrintOrder(@Auth() auth: AuthDto, @Body() dto: PrintOrderCreateDto): Promise<PrintOrderResponseDto> {
-    return this.service.createOrder(auth, dto);
+  createPrintOrder(
+    @Auth() auth: AuthDto,
+    @Body() dto: PrintOrderCreateDto,
+    @Req() req: Request,
+  ): Promise<PrintOrderResponseDto> {
+    return this.service.createOrder(auth, dto, req.hostname);
   }
 
   @Get('orders')

@@ -20,12 +20,15 @@
   let failed = $state(false);
   let stores = $state<PrintPickupStore[]>([]);
 
+  let searchRequestId = 0;
+
   async function search(event?: Event) {
     event?.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) {
       return;
     }
+    const requestId = ++searchRequestId;
     searching = true;
     failed = false;
     try {
@@ -35,15 +38,25 @@
         postcode: isZip ? trimmed : undefined,
         city: isZip ? undefined : trimmed,
       });
+      if (requestId !== searchRequestId) {
+        return;
+      }
       stores = res.stores;
       searched = true;
-      if (stores.length > 0 && (!selected || stores.every((s) => s.storeNumber !== selected?.storeNumber))) {
+      if (stores.length === 0) {
+        selected = null;
+      } else if (!selected || stores.every((s) => s.storeNumber !== selected?.storeNumber)) {
         selected = stores[0];
       }
     } catch {
+      if (requestId !== searchRequestId) {
+        return;
+      }
       failed = true;
     } finally {
-      searching = false;
+      if (requestId === searchRequestId) {
+        searching = false;
+      }
     }
   }
 </script>

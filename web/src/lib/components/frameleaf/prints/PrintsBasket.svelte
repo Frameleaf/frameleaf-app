@@ -67,8 +67,8 @@
   const thumb = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
 
   function remove(line: BasketLine) {
-    basket.remove(line.id);
     const title = quoteFor(indexOf(line))?.title ?? line.name ?? '';
+    basket.remove(line.id);
     say(
       line.projectId
         ? $t('frameleaf_prints_project_removed', { values: { title } })

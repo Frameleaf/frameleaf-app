@@ -29,7 +29,7 @@ import {
 } from 'src/dtos/print-store.dto.js';
 import { ApiTag } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
-import { PrintsGuard } from 'src/middleware/prints.guard.js';
+import { PrintStoreGuard } from 'src/middleware/prints.guard.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { PrintStoreService } from 'src/services/print-store.service.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -44,7 +44,7 @@ const GallerySession = ApiHeader({
 /** FL-1069: the Clients print store. Studio routes show costs and margins; gallery routes show the client's price. */
 @ApiTags(ApiTag.Prints)
 @Controller('photography')
-@UseGuards(PrintsGuard)
+@UseGuards(PrintStoreGuard)
 export class PrintStoreController {
   constructor(private service: PrintStoreService) {}
 
