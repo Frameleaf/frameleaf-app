@@ -90,13 +90,15 @@ export const filterMaterializableICloudResources = <
     }
     return matchesICloudFilters(config, resource).allowed;
   });
+  const hadOriginal = normalized.some((resource) => resource.role === 'original');
+  const hadEditedImage = normalized.some((resource) => resource.role === 'edited-image');
   const hasAllowedOriginal = eligible.some((resource) => resource.role === 'original');
   const hasAllowedEditedImage = eligible.some((resource) => resource.role === 'edited-image');
   return eligible.filter((resource) => {
-    if (resource.role === 'motion' && !hasAllowedOriginal) {
+    if (resource.role === 'motion' && hadOriginal && !hasAllowedOriginal) {
       return false;
     }
-    if (resource.role === 'edited-motion' && !hasAllowedEditedImage) {
+    if (resource.role === 'edited-motion' && hadEditedImage && !hasAllowedEditedImage) {
       return false;
     }
     return true;
