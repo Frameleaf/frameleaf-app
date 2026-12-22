@@ -4239,6 +4239,7 @@ function runOuterServiceSuite() {
         fileCreatedBefore: before,
         favoriteOwnerId: auth.user.id,
         othersRulesViewerId: auth.user.id,
+        withSpaceContent: true,
       });
     }
     it('keeps the album behaviour for a client that sends no filters', runCase_85);
@@ -4250,6 +4251,7 @@ function runOuterServiceSuite() {
       expect(deps.map.getAlbumMapMarkers).toHaveBeenCalledWith(albumId, {
         favoriteOwnerId: auth.user.id,
         othersRulesViewerId: auth.user.id,
+        withSpaceContent: true,
       });
     }
     registerCases([
@@ -4263,17 +4265,20 @@ function runOuterServiceSuite() {
             favoriteOwnerId: auth.user.id,
             onlyOwnerId: auth.user.id,
             othersRulesViewerId: auth.user.id,
+            withSpaceContent: true,
           });
           // "Shared spaces" only hides the viewer's own shared-space-only items, which album markers never are
           await sut.getMapMarkers(auth, albumId, { withPartners: true, withSharedAlbums: false });
           expect(mocks.map.getAlbumMapMarkers).toHaveBeenLastCalledWith(albumId, {
             favoriteOwnerId: auth.user.id,
             othersRulesViewerId: auth.user.id,
+            withSpaceContent: true,
           });
           await sut.getMapMarkers(auth, albumId, { withPartners: true, withSharedAlbums: true });
           expect(mocks.map.getAlbumMapMarkers).toHaveBeenLastCalledWith(albumId, {
             favoriteOwnerId: auth.user.id,
             othersRulesViewerId: auth.user.id,
+            withSpaceContent: true,
           });
         },
       ],
@@ -4290,6 +4295,7 @@ function runOuterServiceSuite() {
         withPartners: false,
         withSharedAlbums: false,
       });
+      // a shared link reaches only the space's own items, never what is linked into it (FL-2279)
       expect(deps.map.getAlbumMapMarkers).toHaveBeenCalledWith(albumId, { othersRulesViewerId: auth.user.id });
     }
     it('returns nothing to a shared link that hides metadata, filters or not', runCase_96);

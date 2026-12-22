@@ -322,6 +322,24 @@ describe('SharedSpaceDetail header (FL-83 AL-42)', () => {
     expect(dialog.queryByText(/It has no items/)).toBeNull();
   });
 
+  it('keeps Map, Slideshow and Download for a space that holds only linked albums (FL-2279)', () => {
+    renderSpace({ ...spaceAs(AlbumUserRole.Owner), assetCount: 0, spaceAlbumCount: 1, spaceAlbumAssetCount: 4 });
+
+    const toolbar = within(screen.getByRole('toolbar'));
+    for (const name of ['Map', 'Slideshow', 'Download']) {
+      expect(toolbar.getByRole('button', { name })).toBeEnabled();
+    }
+  });
+
+  it('turns Map, Slideshow and Download off only when the space and its albums hold nothing', () => {
+    renderSpace({ ...spaceAs(AlbumUserRole.Owner), assetCount: 0, spaceAlbumCount: 1, spaceAlbumAssetCount: 0 });
+
+    const toolbar = within(screen.getByRole('toolbar'));
+    for (const name of ['Map', 'Slideshow', 'Download']) {
+      expect(toolbar.getByRole('button', { name })).toBeDisabled();
+    }
+  });
+
   it('counts its own items with the linked ones', () => {
     renderSpace({ ...spaceAs(AlbumUserRole.Owner), assetCount: 12, spaceAlbumCount: 2, spaceAlbumAssetCount: 3 });
 

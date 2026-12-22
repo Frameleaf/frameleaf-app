@@ -173,6 +173,8 @@
   const ownerUser = $derived(spaceOwner(space));
   /** FL-2261: the albums linked into the space and what they hold count towards it, as on its tile and header (FL-2257). */
   const contents = $derived(spaceContents(space) ?? { albums: 0, items: space.assetCount });
+  /** FL-2279: a space holding only linked albums is not empty; its photos, map and download include them. */
+  const empty = $derived(contents.items === 0);
   const deleteKeepNote = $derived(
     [
       contents.albums > 0 && space.assetCount === 0
@@ -682,32 +684,17 @@
         {/if}
 
         <!-- The space's own map and conversation are its Places and Comments panels. -->
-        <button
-          type="button"
-          class="action fl-control"
-          disabled={space.assetCount === 0}
-          onclick={() => choosePanel('places')}
-        >
+        <button type="button" class="action fl-control" disabled={empty} onclick={() => choosePanel('places')}>
           <Icon icon={mdiMapOutline} size="18" />
           <span>{$t('map')}</span>
         </button>
 
-        <button
-          type="button"
-          class="action fl-control"
-          disabled={space.assetCount === 0}
-          onclick={() => void startSlideshow()}
-        >
+        <button type="button" class="action fl-control" disabled={empty} onclick={() => void startSlideshow()}>
           <Icon icon={mdiPlayCircleOutline} size="18" />
           <span>{$t('slideshow')}</span>
         </button>
 
-        <button
-          type="button"
-          class="action fl-control"
-          disabled={space.assetCount === 0}
-          onclick={() => handleDownloadAlbum(space)}
-        >
+        <button type="button" class="action fl-control" disabled={empty} onclick={() => handleDownloadAlbum(space)}>
           <Icon icon={mdiDownloadOutline} size="18" />
           <span>{$t('download')}</span>
         </button>
@@ -741,15 +728,15 @@
               {$t('frameleaf_spaces_links')}
             </MenuItem>
           {/if}
-          <MenuItem disabled={space.assetCount === 0} onSelect={() => choosePanel('places')}>
+          <MenuItem disabled={empty} onSelect={() => choosePanel('places')}>
             <Icon icon={mdiMapOutline} size="18" />
             {$t('map')}
           </MenuItem>
-          <MenuItem disabled={space.assetCount === 0} onSelect={() => void startSlideshow()}>
+          <MenuItem disabled={empty} onSelect={() => void startSlideshow()}>
             <Icon icon={mdiPlayCircleOutline} size="18" />
             {$t('slideshow')}
           </MenuItem>
-          <MenuItem disabled={space.assetCount === 0} onSelect={() => handleDownloadAlbum(space)}>
+          <MenuItem disabled={empty} onSelect={() => handleDownloadAlbum(space)}>
             <Icon icon={mdiDownloadOutline} size="18" />
             {$t('download')}
           </MenuItem>
