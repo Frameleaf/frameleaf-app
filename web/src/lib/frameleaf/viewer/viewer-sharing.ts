@@ -145,7 +145,9 @@ export const restoreSharingSeen = (
   albumId: string | undefined,
   previous: string | null | undefined,
 ) => {
-  if (previous === undefined) {
+  ensureLogoutCleanup();
+  const storageKey = seenStorageKey();
+  if (previous === undefined || !storageKey) {
     return;
   }
   const seen = readSeen();
@@ -156,7 +158,7 @@ export const restoreSharingSeen = (
     seen[key] = previous;
   }
   try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+    localStorage.setItem(storageKey, JSON.stringify(seen));
   } catch {
     // A full or blocked store only means these markers are not shown again.
   }
