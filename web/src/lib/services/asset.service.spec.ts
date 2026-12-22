@@ -80,6 +80,19 @@ describe('getAssetActions', () => {
       ...overrides,
     });
 
+  it('offers Copy image only on a photo, even with an image still bound from the last photo (FL-2277)', () => {
+    setOwnerUser();
+    const canCopy = vi.spyOn(assetViewerManager, 'canCopyImage').mockReturnValue(true);
+    try {
+      expect(getAssetActions(() => '', assetFactory.build({ ownerId, type: AssetTypeEnum.Image })).Copy.$if?.()).toBe(
+        true,
+      );
+      expect(getAssetActions(() => '', buildEditableVideo()).Copy.$if?.()).toBe(false);
+    } finally {
+      canCopy.mockRestore();
+    }
+  });
+
   it('lets a member heart an item someone else owns, but never a shared link visitor (FL-786)', () => {
     authManager.setUser(userAdminFactory.build({ id: 'member' }));
     const asset = assetFactory.build({ ownerId, isFavorite: false });

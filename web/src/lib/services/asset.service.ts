@@ -341,7 +341,8 @@ export const getAssetActions = (
   const Copy: ActionItem = {
     title: $t('copy_image'),
     icon: mdiContentCopy,
-    $if: () => assetViewerManager.canCopyImage(),
+    // FL-2277: the photo viewer's image stays bound after it unmounts, so a video must not offer it.
+    $if: () => asset.type === AssetTypeEnum.Image && assetViewerManager.canCopyImage(),
     onAction: () => assetViewerManager.emit('Copy'),
   };
 
