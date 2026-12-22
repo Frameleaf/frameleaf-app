@@ -13,7 +13,13 @@ import { searchStore } from '$lib/stores/search.svelte';
 import { renderWithTooltips } from '$tests/helpers';
 import SearchPalette from './SearchPalette.svelte';
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
+const navigationHooks = vi.hoisted(() => ({ before: [] as ((navigation: unknown) => void)[] }));
+vi.mock('$app/navigation', () => ({
+  goto: vi.fn(() => Promise.resolve()),
+  beforeNavigate: (callback: (navigation: unknown) => void) => {
+    navigationHooks.before.push(callback);
+  },
+}));
 const features = vi.hoisted(() => ({ value: { smartSearch: true, search: true, ocr: true } }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: features }));
 
@@ -434,6 +440,43 @@ describe('SearchPalette', () => {
     await fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     expect(goto).toHaveBeenCalledWith('/search');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  // FL-2282: "campfire -lake" sent "-lake" to smart search, which widened the results instead
+  it('leaves an excluded word out of smart search instead of searching for it', async () => {
+    const { input } = setup({ ...emptyDiscoveryQuery(), mode: 'smart' });
+    await type(input, 'campfire -lake');
+    await waitFor(() =>
+      expect(sdkMock.searchSmart).toHaveBeenCalledWith(
+        {
+          smartSearchDto: expect.objectContaining({
+            query: 'campfire',
+            filter: expect.objectContaining({ description: { notLike: 'lake' }, originalPath: { notLike: 'lake' } }),
+          }),
+        },
+        expect.anything(),
+      ),
+    );
+    expect(screen.queryByText(/not lake/)).not.toBeInTheDocument();
+  });
+
+  // FL-2330: a phone has no Esc key, and its Back must not take the page away with the palette
+  it('closes on Back without leaving the page, and from its own Cancel button', async () => {
+    const { onClose } = setup();
+    const cancel = vi.fn();
+    navigationHooks.before.at(-1)!({ type: 'popstate', cancel });
+    expect(cancel).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+
+    const link = vi.fn();
+    navigationHooks.before.at(-1)!({ type: 'goto', cancel: link });
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it('offers Cancel in the header (shown on touch screens and phones)', async () => {
+    const { onClose } = setup();
+    await fireEvent.click(screen.getByTestId('search-palette-cancel'));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
   it('hands a leading ">" to the command palette', async () => {

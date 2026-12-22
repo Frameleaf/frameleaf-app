@@ -26,6 +26,7 @@ import {
   histogramUnitFor,
   narrowToBar,
   paletteSearchLabel,
+  paletteSideAnswers,
   smartAlbumCriteria,
   typedTokensFromQuery,
   paletteScopeOf,
@@ -508,6 +509,96 @@ describe('compiling the palette', () => {
     expect(body.filter?.originalFileName).toEqual({ like: 'IMG' });
     expect(body.filter?.visibility).toEqual({ eq: 'timeline' });
     expect(paletteStatisticsBody(body)).toEqual({ filter: body.filter, imageEnrichment: 'nsfw-review' });
+  });
+});
+
+// FL-2329: the side column never promises more than the search has.
+describe('side column answers (FL-2329)', () => {
+  const answers = () => ({
+    facets: { [SearchFacetField.Type]: [{ value: AssetTypeEnum.Image, count: 85 }] },
+    histogram: { unit: 'month' as const, buckets: [{ start: '2025-01-01', end: '2025-02-01', count: 85 }] },
+    enrichmentCounts: { [ImageEnrichmentFilter.MissingImageDescription]: 85 },
+  });
+
+  it('offers no refinements for a search with no matches', () => {
+    for (const smart of [true, false]) {
+      expect(paletteSideAnswers(answers(), { smart, total: 0 })).toMatchObject({
+        facets: {},
+        histogram: { buckets: [] },
+        enrichmentCounts: {},
+      });
+    }
+  });
+
+  it('shows no library-wide numbers beside smart matches, and no histogram made of them', () => {
+    const side = paletteSideAnswers(answers(), { smart: true, total: 15 });
+    expect(side.showCounts).toBe(false);
+    expect(side.histogram.buckets).toEqual([]);
+    expect(side.facets).toEqual(answers().facets);
+  });
+
+  it('keeps the counts of a text search, which are its own', () => {
+    expect(paletteSideAnswers(answers(), { smart: false, total: 85 })).toEqual({ ...answers(), showCounts: true });
+    expect(paletteSideAnswers(answers(), { smart: false, total: null }).showCounts).toBe(true);
+  });
+});
+
+// FL-2282: the syntax help's "-word" leaves items out in every mode instead of being searched for.
+describe('excluding a word (FL-2282)', () => {
+  const left = (word: string) => ({ notLike: word });
+
+  it('takes a bare or quoted -word out of the text, leaving dashes inside words and lone dashes', () => {
+    expect(parseSearchInput('campfire -lake', catalog)).toMatchObject({ text: 'campfire', excludedWords: ['lake'] });
+    expect(parseSearchInput('-"old town" well-known - x', catalog)).toMatchObject({
+      text: 'well-known - x',
+      excludedWords: ['old town'],
+    });
+    expect(parseSearchInput('-rating:5', catalog).text).toBe('-rating:5');
+    expect(parseSearchInput('campfire', catalog).excludedWords).toBeUndefined();
+  });
+
+  it('leaves the word out of the file name, description and folder in smart search', () => {
+    const query = compilePaletteQuery(emptyDiscoveryQuery(), parseSearchInput('campfire -lake', catalog), 'smart')!;
+    expect(query.text).toBe('campfire');
+    expect(query.filter).toEqual({ description: left('lake'), originalPath: left('lake') });
+    const body = paletteSearchBody(query);
+    expect(body.query).toBe('campfire');
+    expect(body.filter).toMatchObject({ description: left('lake'), originalPath: left('lake') });
+  });
+
+  it('matches the rest literally in a text mode, never the minus sign', () => {
+    const query = compilePaletteQuery(
+      emptyDiscoveryQuery(),
+      parseSearchInput('jpg -1157395', catalog),
+      'originalFileName',
+    )!;
+    expect(query.text).toBe('jpg');
+    expect(paletteSearchBody(query).filter).toMatchObject({
+      originalFileName: { like: 'jpg' },
+      originalPath: left('1157395'),
+      description: left('1157395'),
+    });
+    const alone = compilePaletteQuery(emptyDiscoveryQuery(), parseSearchInput('-campfire', catalog), 'originalPath')!;
+    expect(alone.text).toBe('');
+    expect(alone.filter).toEqual({ description: left('campfire'), originalPath: left('campfire') });
+  });
+
+  it('carries a second word in every "All text" branch, and reads both back as typed', () => {
+    const query = compilePaletteQuery(emptyDiscoveryQuery(), parseSearchInput('agnes -lake -dock', catalog), 'all')!;
+    expect(isDiscoveryFilter(query.filter)).toBe(true);
+    expect(query.filter.originalPath).toEqual(left('lake'));
+    expect(query.filter.or).toHaveLength(4);
+    for (const branch of query.filter.or ?? []) {
+      expect(branch).toMatchObject({ description: { notLike: 'dock' }, originalPath: { notLike: 'dock' } });
+    }
+    expect(readPaletteState(query)).toMatchObject({ input: 'agnes -lake -dock', mode: 'all' });
+    expect(readPaletteState(query).base.filter).toEqual({});
+  });
+
+  it('keeps a word it has no room for in the text rather than dropping it', () => {
+    const query = compilePaletteQuery(emptyDiscoveryQuery(), parseSearchInput('-a -b -"c d"', catalog), 'smart')!;
+    expect(query.text).toBe('-"c d"');
+    expect(readPaletteState(query).input).toBe('-"c d" -a -b');
   });
 });
 

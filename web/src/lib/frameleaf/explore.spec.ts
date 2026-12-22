@@ -7,6 +7,10 @@ import {
   buildExplorePlaces,
   buildExploreShortcuts,
   buildExploreThings,
+  buildExploreTogether,
+  EXPLORE_COLORS,
+  EXPLORE_HIDDEN_GEMS_HREF,
+  exploreColorsWithMatches,
   isThingKeyword,
   isThingTag,
   EXPLORE_FACET_LIMIT,
@@ -261,6 +265,44 @@ describe('explore', () => {
         { id: '00000000-0000-4000-8000-000000000001', label: 'Biscuit' },
         { id: '00000000-0000-4000-8000-000000000002', label: '' },
       ]);
+    });
+  });
+  // FL-2293: "Jamie & Taylor" opened an empty search
+  describe('buildExploreTogether', () => {
+    const card = (id: string, name: string) =>
+      buildExplorePeople([{ value: id, count: 3 }], [personFactory.build({ id, name, isHidden: false })])[0];
+    const people = [card('jamie', 'Jamie'), card('emma', 'Emma'), card('taylor', 'Taylor')];
+
+    it('leaves out a pair known to share no photo, and keeps one whose count is unknown', () => {
+      const pairs = buildExploreTogether(people, 4, { 'jamie:emma': 2, 'jamie:taylor': 0, 'emma:taylor': null });
+      expect(pairs.map(({ label }) => label)).toEqual(['Jamie & Emma', 'Emma & Taylor']);
+      expect(searchOf(pairs[0].href)).toEqual({ filter: { personIds: { all: ['jamie', 'emma'] } } });
+    });
+  });
+
+  // FL-2300: "Favorites 0 items" and "Videos 0 items" opened empty searches
+  describe('empty shortcuts', () => {
+    it('leaves out a shortcut with nothing behind it, but not one still loading', () => {
+      const shortcuts = buildExploreShortcuts({ favorites: 0, photos: 80, videos: 0, withoutPeople: null });
+      expect(shortcuts.map(({ id }) => id)).toEqual(['photos', 'withoutPeople']);
+    });
+  });
+
+  // FL-2294: Hidden gems asked for exactly four stars and left out the five-star photos
+  describe('hidden gems', () => {
+    it('opens every photo rated four stars or more', () => {
+      expect(searchOf(EXPLORE_HIDDEN_GEMS_HREF)).toEqual({ filter: { rating: { gte: 4 } } });
+    });
+  });
+
+  // FL-2295: "Forest green" and "Rose & blush" opened empty searches
+  describe('exploreColorsWithMatches', () => {
+    it('shows only the colours this library has, once their counts are in', () => {
+      expect(exploreColorsWithMatches(null)).toEqual([]);
+      const counts = Object.fromEntries(EXPLORE_COLORS.map(({ id }) => [id, 5]));
+      const moods = exploreColorsWithMatches({ ...counts, 'forest-green': 0, 'rose-blush': 0, 'cool-slate': null });
+      expect(moods.map(({ id }) => id)).toEqual(['warm-sunset', 'ocean-blue', 'golden-glow', 'cool-slate']);
+      expect(searchOf(moods[0].href)).toEqual({ filter: moods[0].filter });
     });
   });
 });

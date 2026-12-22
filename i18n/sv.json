@@ -20984,7 +20984,7 @@
   "frameleaf_search_example_ocr": "Välkommen",
   "frameleaf_search_example_smart": "Födelsedagstårta med ljus",
   "frameleaf_search_example_video": "Snö i bergen",
-  "frameleaf_search_exclude_word": "Exkludera ett ord",
+  "frameleaf_search_exclude_word": "Exkludera ett ord i filnamn, beskrivningar och mappar",
   "frameleaf_search_failed": "Det gick inte att söka just nu",
   "frameleaf_search_failed_hint": "Kontrollera din anslutning och försök igen.",
   "frameleaf_search_field_created_at": "Tillagd",

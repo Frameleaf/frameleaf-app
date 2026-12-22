@@ -20984,7 +20984,7 @@
   "frameleaf_search_example_ocr": "Witamy",
   "frameleaf_search_example_smart": "Tort urodzinowy ze świeczkami",
   "frameleaf_search_example_video": "Śnieg w górach",
-  "frameleaf_search_exclude_word": "Wyklucz słowo",
+  "frameleaf_search_exclude_word": "Wyklucz słowo w nazwach plików, opisach i folderach",
   "frameleaf_search_failed": "Nie udało się teraz wyszukać",
   "frameleaf_search_failed_hint": "Sprawdź połączenie i spróbuj ponownie.",
   "frameleaf_search_field_created_at": "Dodano",

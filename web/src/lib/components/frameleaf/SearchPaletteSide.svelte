@@ -46,6 +46,7 @@
     histogram,
     typing,
     facets,
+    showCounts = true,
     people,
     namedPlaces = [],
     selectedPeople,
@@ -63,6 +64,8 @@
     /** Whether anything is typed: the refinement facets show only then, the places facet only before. */
     typing: boolean;
     facets: PaletteFacets;
+    /** FL-2329: false when the numbers are not the search's own (smart search), so none are shown. */
+    showCounts?: boolean;
     people: PersonResponseDto[];
     /** FL-1019: the places this person named, as chips before anything is typed. */
     namedPlaces?: { id: string; name: string }[];
@@ -202,7 +205,9 @@
             onclick={() => onPickPerson(item.value, item.person?.name)}
           >
             <PersonAvatar person={item.person} size={28} />
-            <small>{item.count.toLocaleString($locale ?? undefined)}</small>
+            {#if showCounts}
+              <small>{item.count.toLocaleString($locale ?? undefined)}</small>
+            {/if}
           </button>
         {/each}
       </div>
@@ -222,7 +227,9 @@
                 onclick={() => toggleToken(group.token(item.value))}
               >
                 {group.label(item.value)}
-                <small>{item.count.toLocaleString($locale ?? undefined)}</small>
+                {#if showCounts}
+                  <small>{item.count.toLocaleString($locale ?? undefined)}</small>
+                {/if}
               </button>
             {/each}
           </div>
@@ -265,7 +272,9 @@
             onclick={() => toggleToken(operatorToken('place', item.value))}
           >
             {item.value}
-            <small>{item.count.toLocaleString($locale ?? undefined)}</small>
+            {#if showCounts}
+              <small>{item.count.toLocaleString($locale ?? undefined)}</small>
+            {/if}
           </button>
         {/each}
       </div>
@@ -281,7 +290,7 @@
           <button type="button" aria-pressed={enrichment === item.value} onclick={() => onToggleEnrichment(item.value)}>
             <Icon icon={ENRICHMENT_ICONS[item.icon]} size="14" aria-hidden={true} />
             {$t(item.labelKey)}
-            {#if enrichmentCounts[item.value] !== undefined}
+            {#if showCounts && enrichmentCounts[item.value] !== undefined}
               <small>{enrichmentCounts[item.value]?.toLocaleString($locale ?? undefined)}</small>
             {/if}
           </button>

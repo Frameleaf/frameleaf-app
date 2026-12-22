@@ -31,7 +31,8 @@
     buildExploreRecentDays,
     buildExploreShortcuts,
     buildExploreTogether,
-    EXPLORE_COLORS,
+    EXPLORE_HIDDEN_GEMS_HREF,
+    exploreColorsWithMatches,
     EXPLORE_PLACE_LIMIT,
     EXPLORE_VISUAL_THEMES,
   } from '$lib/frameleaf/explore';
@@ -108,6 +109,12 @@
     /** False when the account opted out of "Made for you movies" (`memories.autoMovies === false`). */
     autoMovies?: boolean;
     shortcutCounts: ExploreShortcutCounts;
+    /** FL-2294/FL-2300: photos rated four stars or more; 0 leaves the Hidden gems card out, null keeps it. */
+    hiddenGemsTotal?: number | null;
+    /** FL-2295: matches per colour card id; a card with 0 is left out, and none show until they arrive. */
+    colorCounts?: Record<string, number | null> | null;
+    /** FL-2293: photos each "Together" pair shares, by pair id; a pair with 0 is left out. */
+    togetherCounts?: Record<string, number | null>;
     /** Items the account can see in the library, when known; 0 shows the empty state. */
     libraryTotal?: number | null;
     /** Sections whose request failed: each shows its heading and a retry instead of vanishing. */
@@ -134,6 +141,9 @@
     showBestPhotos = true,
     autoMovies,
     shortcutCounts,
+    hiddenGemsTotal = null,
+    colorCounts = null,
+    togetherCounts = {},
     libraryTotal = null,
     failed = {},
     onRetry,
@@ -142,7 +152,8 @@
   }: Props = $props();
 
   const shortcuts = $derived(buildExploreShortcuts(shortcutCounts));
-  const togetherPairs = $derived(buildExploreTogether(people, 4));
+  const togetherPairs = $derived(buildExploreTogether(people, 4, togetherCounts));
+  const colorMoods = $derived(exploreColorsWithMatches(colorCounts));
   const autoMoviesEnabled = $derived(
     autoMovies ??
       (authManager.authenticated
@@ -368,14 +379,16 @@
         {/if}
         <div class="el-hub-side">
           <div class="el-hub-cards">
-            <a class="el-hub-card" href={Route.search({ rating: 4 })}>
-              <span class="el-hub-icon is-gems"><Icon icon={mdiDiamondStone} size="18" aria-hidden="true" /></span>
-              <span>
-                <strong>{$t('frameleaf_explore_hidden_gems')}</strong>
-                <small>{$t('frameleaf_explore_hidden_gems_note')}</small>
-              </span>
-              <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
-            </a>
+            {#if hiddenGemsTotal !== 0}
+              <a class="el-hub-card" href={EXPLORE_HIDDEN_GEMS_HREF}>
+                <span class="el-hub-icon is-gems"><Icon icon={mdiDiamondStone} size="18" aria-hidden="true" /></span>
+                <span>
+                  <strong>{$t('frameleaf_explore_hidden_gems')}</strong>
+                  <small>{$t('frameleaf_explore_hidden_gems_note')}</small>
+                </span>
+                <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
+              </a>
+            {/if}
             <a class="el-hub-card" href={Route.memories()}>
               <span class="el-hub-icon is-studio"><Icon icon={mdiCreation} size="18" aria-hidden="true" /></span>
               <span>
@@ -661,17 +674,19 @@
       </div>
     </section>
 
-    <section class="el-section el-rise" style="--i: 4" aria-labelledby="explore-colors-heading">
-      {@render heading('explore-colors-heading', $t('frameleaf_explore_colors_moods'))}
-      <div class="el-colors">
-        {#each EXPLORE_COLORS as mood (mood.id)}
-          <a href={mood.href} class="el-color-card">
-            <span class="el-color-swatch" style:background={mood.hex} aria-hidden="true"></span>
-            <strong>{$t(mood.labelKey)}</strong>
-          </a>
-        {/each}
-      </div>
-    </section>
+    {#if colorMoods.length > 0}
+      <section class="el-section el-rise" style="--i: 4" aria-labelledby="explore-colors-heading">
+        {@render heading('explore-colors-heading', $t('frameleaf_explore_colors_moods'))}
+        <div class="el-colors">
+          {#each colorMoods as mood (mood.id)}
+            <a href={mood.href} class="el-color-card">
+              <span class="el-color-swatch" style:background={mood.hex} aria-hidden="true"></span>
+              <strong>{$t(mood.labelKey)}</strong>
+            </a>
+          {/each}
+        </div>
+      </section>
+    {/if}
 
     {#if !failed.places && cameras.length > 0}
       <section class="el-section el-rise" style="--i: 5" aria-labelledby="explore-cameras-heading">

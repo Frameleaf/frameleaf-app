@@ -312,6 +312,49 @@ describe('SearchVideoHits', () => {
     await waitFor(() => expect(screen.queryByTestId('search-video-hits')).not.toBeInTheDocument());
   });
 
+  // FL-2283: the row follows the search's filters, as the grid does
+  it('keeps to the search filter, and shows nothing when the filter only takes photos', async () => {
+    const OTHER = '00000000-0000-4000-8000-0000000000a2';
+    const scene = (assetId: string, chapterId: string, title: string, city: string) => ({
+      assetId,
+      chapterId,
+      startMs: 10_000,
+      title,
+      caption: null,
+      originalFileName: `${title}.mp4`,
+      fileCreatedAt: '2026-09-30T10:00:00.000Z',
+      city,
+    });
+    sdkMock.searchPerson.mockResolvedValue([]);
+    sdkMock.searchVideoScenes.mockResolvedValue({
+      items: [scene(ASSET_ID, 'c1', 'Rockies drive', 'Banff'), scene(OTHER, 'c2', 'Lake walk', 'Jasper')],
+      remaining: 0,
+    });
+    sdkMock.searchAssets.mockResolvedValue({ assets: { items: [{ id: OTHER }] } } as never);
+    const city = { city: { eq: 'Jasper' } };
+    const view = render(SearchVideoHits, { query: 'campfire', filter: city });
+    expect(await screen.findByText(/^Lake walk · .*Jasper$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Banff/)).not.toBeInTheDocument();
+    expect(sdkMock.searchAssets).toHaveBeenCalledWith(
+      {
+        metadataSearchDto: {
+          filter: {
+            ...city,
+            type: { eq: 'VIDEO' },
+            or: [{ id: { eq: ASSET_ID } }, { id: { eq: OTHER } }],
+          },
+          size: 2,
+        },
+      },
+      expect.anything(),
+    );
+
+    sdkMock.searchVideoScenes.mockClear();
+    await view.rerender({ query: 'campfire', filter: { type: { eq: 'IMAGE' as never } } });
+    await waitFor(() => expect(screen.queryByTestId('search-video-hits')).not.toBeInTheDocument());
+    expect(sdkMock.searchVideoScenes).not.toHaveBeenCalled();
+  });
+
   it('says when it could not look inside videos', async () => {
     sdkMock.searchPerson.mockRejectedValue(new Error('offline'));
     render(SearchVideoHits, { query: 'cake' });

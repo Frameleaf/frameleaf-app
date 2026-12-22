@@ -1,4 +1,5 @@
 import { AssetTypeEnum, ImageEnrichmentFilter } from '@frameleaf/sdk';
+import { IntlMessageFormat } from 'intl-messageformat';
 import type { MessageFormatter } from 'svelte-i18n';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
@@ -218,6 +219,22 @@ describe('describeFilterChips', () => {
     )) as unknown as MessageFormatter;
   const reads = (filter: Record<string, unknown>) =>
     describeFilterChips(english, query(filter), { locale: 'en' }).map(({ label }) => label);
+
+  // FL-2295: an Explore colour card's chip read "color: #16a34a; broad"
+  it('names a colour filter in words, as the colour picker does', () => {
+    const icu = ((key: keyof typeof en, options?: { values?: Record<string, string> }) =>
+      new IntlMessageFormat(String(en[key] ?? key), 'en').format(options?.values)) as unknown as MessageFormatter;
+    const chip = (color: Record<string, unknown>) =>
+      describeFilterChips(icu, query({ color }), { locale: 'en' }).map(({ label }) => label);
+    expect(chip({ hex: '#16a34a', tolerance: 'broad' })).toEqual(['Color: Green · loose']);
+    expect(chip({ hex: '#0284c7', tolerance: 'broad' })).toEqual(['Color: Blue · loose']);
+    expect(chip({ hex: '#3f8f8a', tolerance: 'tight' })).toEqual(['Color: Teal · exact']);
+    expect(chip({ hex: '#ec4899' })).toEqual(['Color: Pink · close']);
+  });
+
+  it('reads a left-out word as left out (FL-2282)', () => {
+    expect(reads({ description: { notLike: 'lake' } })).toEqual(['Description: not lake']);
+  });
 
   it('writes out size conditions as sentences, with their unit (FL-2119)', () => {
     expect(reads({ height: { lt: 400 } })).toEqual(['Height is less than 400 px']);

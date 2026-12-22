@@ -20984,7 +20984,7 @@
   "frameleaf_search_example_ocr": "Welcome",
   "frameleaf_search_example_smart": "Birthday cake with candles",
   "frameleaf_search_example_video": "Snow in the mountains",
-  "frameleaf_search_exclude_word": "Exclude a word",
+  "frameleaf_search_exclude_word": "Exclude a word in file names, descriptions and folders",
   "frameleaf_search_failed": "Couldn’t search just now",
   "frameleaf_search_failed_hint": "Check your connection and try again.",
   "frameleaf_search_field_created_at": "Added",

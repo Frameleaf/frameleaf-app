@@ -1,7 +1,7 @@
 <script lang="ts">
   import { withBase } from '$lib/utils/base-path';
   import { locale } from '$lib/stores/preferences.store';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { clickOutside } from '$lib/actions/click-outside';
   import FilterPanel from '$lib/components/frameleaf/FilterPanel.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
@@ -65,7 +65,9 @@
     PALETTE_MODES,
     paletteScopeOf,
     paletteSearchBody,
+    paletteSideAnswers,
     parseSearchInput,
+    readExcludedWords,
     readPaletteState,
     rememberRecentSearch,
     suggestSearchTokens,
@@ -145,8 +147,9 @@
    * Production differences, each for a real contract rather than taste:
    * - The prototype's "Understood" chips come from its sample phrase resolver. Production smart search
    *   interprets text on the server, so that row shows the non-typed filters the search carries instead.
-   * - The prototype's note "Sample library…" is replaced by a note in smart mode that facets and the
-   *   histogram describe the filters smart search ranks within (their endpoints take no smart text).
+   * - The prototype's note "Sample library…" is replaced by a note in smart mode. The facet and histogram
+   *   endpoints take no smart text, so in smart mode the facets refine without numbers and the histogram
+   *   is left out (FL-2329).
    * - "Save search" offers the prototype's Smart album, Album snapshot and saved search
    *   (`SearchSaveDialog.svelte`); the saved search is the compiled query in the `savedSearches`
    *   preference, with ids rather than typed names, so the server can withhold it while locked.
@@ -187,6 +190,14 @@
     leaving = true;
     leave(dialog, 'pop', closed, { backdrop: true });
   };
+
+  // FL-2330: Back (a phone's system Back above all) closes the palette and stays on the page under it
+  beforeNavigate((navigation) => {
+    if (navigation.type === 'popstate' && !leaving) {
+      navigation.cancel();
+      onClose();
+    }
+  });
 
   const TOP_HITS = 12;
   const PENDING_TILES = Array.from({ length: TOP_HITS }, (_, index) => index);
@@ -393,6 +404,10 @@
   const selectedCount = $derived(
     mode === 'speech' ? null : scopeChoice === 'library' ? counts.library : counts.current,
   );
+  // FL-2329: no refinements for a search with no matches, and no library-wide numbers beside smart matches
+  const side = $derived(
+    paletteSideAnswers({ facets, histogram, enrichmentCounts }, { smart, total: selectedCount?.total }),
+  );
   const otherCount = $derived(mode === 'speech' ? null : scopeChoice === 'library' ? counts.current : counts.library);
 
   const suggestions = $derived<PaletteSuggestion[]>(
@@ -529,7 +544,9 @@
 
   /** The non-typed filters the search carries, shown so nothing narrows the search out of sight. */
   const baseChips = $derived.by(() => {
-    const scopeless = withoutPaletteScope(next, scope);
+    const scoped = withoutPaletteScope(next, scope);
+    // FL-2282: a typed "-word" is in the field already, not a filter beside it
+    const scopeless = { ...scoped, filter: readExcludedWords(scoped.filter).filter };
     const typed = new Set(parsed.tokens.flatMap((token) => token.fields as string[]));
     return describeFilterChips($t, scopeless, {
       nameFor: (field, id) => {
@@ -1362,6 +1379,10 @@
       >
         <Icon icon={mdiHelpCircleOutline} size="18" aria-hidden={true} />
       </button>
+      <!-- FL-2330: phones and touch screens have no Esc key, so the palette offers its own way out -->
+      <button type="button" class="sp-cancel" data-testid="search-palette-cancel" onclick={() => onClose()}>
+        {$t('cancel')}
+      </button>
     </div>
 
     <div class="sp-bar">
@@ -1738,15 +1759,16 @@
 
       <SearchPaletteSide
         {previewAsset}
-        {histogram}
+        histogram={side.histogram}
         {typing}
-        {facets}
+        facets={side.facets}
+        showCounts={side.showCounts}
         people={options.people}
         namedPlaces={options.namedPlaces}
         {selectedPeople}
         {tokens}
         enrichment={base.imageEnrichment}
-        {enrichmentCounts}
+        enrichmentCounts={side.enrichmentCounts}
         onNarrow={(bar) => (tokens = narrowToBar(tokens, bar))}
         onAddToken={addToken}
         onRemoveToken={dropToken}
@@ -1974,7 +1996,25 @@
     border-radius: 8px;
     background: transparent;
   }
+  .sp-cancel {
+    display: none;
+    flex: none;
+    height: 32px;
+    padding: 0 var(--fl-space-2);
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+  }
+  @media (pointer: coarse) {
+    .sp-cancel {
+      display: block;
+    }
+  }
   .sp-icon-button:hover,
+  .sp-cancel:hover,
   .sp-mode > button:hover {
     background: var(--sp-row);
   }
@@ -2438,6 +2478,9 @@
       width: 32px;
       padding: 0;
       justify-content: center;
+    }
+    .sp-cancel {
+      display: block;
     }
     .sp-mode > button {
       gap: var(--fl-space-half);

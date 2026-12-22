@@ -300,7 +300,13 @@ export type PaletteToken = {
   id?: string;
 };
 
-export type ParsedPaletteInput = { text: string; filter: SearchFilter; tokens: PaletteToken[] };
+export type ParsedPaletteInput = {
+  text: string;
+  filter: SearchFilter;
+  tokens: PaletteToken[];
+  /** FL-2282: bare `-word` (or `-"two words"`) the search leaves out; see `withExcludedWords`. */
+  excludedWords?: string[];
+};
 
 /**
  * The most free text the palette searches; longer text is cut and the palette says so. Typed chips are
@@ -312,6 +318,12 @@ const MAX_PARSE_INPUT = 8192;
 
 /** key:value, key:"quoted value", with an optional leading "-" to exclude. */
 const TOKEN = /(^|\s)(-?)([a-z]+):(?:"([^"]*)"|(\S+))/gi;
+
+/**
+ * FL-2282: a bare `-word` or `-"two words"` left in the free text after the operators. The word must
+ * start right after the minus, so a dash between words ("well-known") or a lone "-" stays text.
+ */
+const EXCLUDED_WORD = /(^|\s)-(?:"([^"]+)"|([^\s"-]\S*))/g;
 
 const DAY_MS = 86_400_000;
 const isoInstant = (time: number) => new Date(time).toISOString();
@@ -445,7 +457,24 @@ export const parseSearchInput = (
       return lead;
     },
   );
-  return { text: text.replaceAll(/\s+/g, ' ').trim(), filter: filter as SearchFilter, tokens };
+  const excludedWords: string[] = [];
+  const rest = text.replaceAll(EXCLUDED_WORD, (raw: string, lead: string, quoted?: string, bare?: string) => {
+    // an operator the filter cannot express (`-rating:5`) stays in the text, as above
+    if (bare && /^[a-z]+:/i.test(bare)) {
+      return raw;
+    }
+    const word = (quoted ?? bare ?? '').trim();
+    if (word && excludedWords.every((known) => fold(known) !== fold(word))) {
+      excludedWords.push(word);
+    }
+    return lead;
+  });
+  return {
+    text: rest.replaceAll(/\s+/g, ' ').trim(),
+    filter: filter as SearchFilter,
+    tokens,
+    ...(excludedWords.length > 0 && { excludedWords }),
+  };
 };
 
 /** Writes one operator into the filter; returns what its chip shows, or null to leave it as text. */
@@ -972,6 +1001,33 @@ export const buildPaletteCatalog = (
 
 export type HistogramUnit = 'day' | 'month' | 'year';
 
+/** The palette's side column answers: the facets, the "When" histogram and the review filters' counts. */
+export type PaletteSideAnswers = {
+  facets: PaletteFacets;
+  histogram: { unit: HistogramUnit; buckets: SearchHistogramBucketDto[] };
+  enrichmentCounts: Partial<Record<ImageEnrichmentFilter, number>>;
+};
+
+/**
+ * FL-2329: what the side column may show beside the search's own count. A search with no matches offers
+ * no refinements, since each would lead to nothing. The facet, histogram and quick-filter endpoints take
+ * no smart text, so in smart search their numbers are the whole filter's (the library's, with nothing
+ * else picked), not the matches': the refinements stay, without numbers, and the histogram, whose bars
+ * are those numbers, goes.
+ */
+export const paletteSideAnswers = (
+  answers: PaletteSideAnswers,
+  { smart, total }: { smart: boolean; total: number | null | undefined },
+): PaletteSideAnswers & { showCounts: boolean } => {
+  if (total === 0) {
+    return { facets: {}, histogram: { ...answers.histogram, buckets: [] }, enrichmentCounts: {}, showCounts: !smart };
+  }
+  if (smart) {
+    return { ...answers, histogram: { ...answers.histogram, buckets: [] }, showCounts: false };
+  }
+  return { ...answers, showCounts: true };
+};
+
 /** One bar: `[start, end)` as UTC calendar days, and how many matches it holds (zero for a gap). */
 export type HistogramBar = { start: string; end: string; count: number };
 
@@ -1066,6 +1122,98 @@ export const narrowToBar = (tokens: string[], bar: HistogramBar): string[] => [
 /* Compiling the palette into the shared query                                  */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * FL-2282: the text fields a `-word` leaves out, in every mode. The folder path holds the file name, so
+ * together these are every pattern-searchable text an item has; text read from photos (OCR) has no
+ * negation on the server, and smart search ranks by meaning, so neither can drop a word itself.
+ */
+export const EXCLUDED_WORD_FIELDS = ['description', 'originalPath'] as const;
+
+type ExclusionSlot = Partial<Record<(typeof EXCLUDED_WORD_FIELDS)[number], { notLike?: unknown }>>;
+
+const exclusionFree = (target: ExclusionSlot) =>
+  EXCLUDED_WORD_FIELDS.every((field) => target[field]?.notLike === undefined);
+
+const withExclusion = <T extends ExclusionSlot>(target: T, word: string): T => {
+  const result: Record<string, unknown> = { ...target };
+  for (const field of EXCLUDED_WORD_FIELDS) {
+    result[field] = { ...target[field], notLike: word };
+  }
+  return result as T;
+};
+
+/**
+ * Leaves out every item whose description or folder path (and so file name) contains one of the words.
+ * A field takes one `notLike`, so the first word sits on the filter itself and the next in every branch
+ * of its `or` (a one-branch `or` when there is none, which is still a conjunction). A word with no free
+ * place left is returned in `left`, and the palette keeps it in the text rather than dropping it.
+ */
+export const withExcludedWords = (
+  filter: SearchFilter,
+  words: readonly string[],
+): { filter: SearchFilter; left: string[] } => {
+  let result: SearchFilter = structuredClone(filter);
+  const left: string[] = [];
+  for (const word of words) {
+    if (exclusionFree(result as ExclusionSlot)) {
+      result = withExclusion(result, word);
+      continue;
+    }
+    const branches = result.or?.length ? result.or : [{}];
+    if (branches.every((branch) => exclusionFree(branch as ExclusionSlot))) {
+      result = { ...result, or: branches.map((branch) => withExclusion(branch, word)) };
+      continue;
+    }
+    left.push(word);
+  }
+  return { filter: result, left };
+};
+
+const exclusionOf = (target: ExclusionSlot | undefined): string | undefined => {
+  const words = EXCLUDED_WORD_FIELDS.map((field) => target?.[field]?.notLike);
+  const [word] = words;
+  return typeof word === 'string' && words.every((value) => value === word) ? word : undefined;
+};
+
+const withoutExclusion = <T extends ExclusionSlot>(target: T): T => {
+  const result: Record<string, unknown> = { ...target };
+  for (const field of EXCLUDED_WORD_FIELDS) {
+    const rest: Record<string, unknown> = { ...target[field] };
+    delete rest.notLike;
+    if (Object.keys(rest).length > 0) {
+      result[field] = rest;
+    } else {
+      delete result[field];
+    }
+  }
+  return result as T;
+};
+
+/** `withExcludedWords` read back: the words it wrote, and the filter without them. */
+export const readExcludedWords = (filter: SearchFilter): { filter: SearchFilter; words: string[] } => {
+  let result = structuredClone(filter);
+  const words: string[] = [];
+  const top = exclusionOf(result as ExclusionSlot);
+  if (top !== undefined) {
+    words.push(top);
+    result = withoutExclusion(result);
+  }
+  const branches = result.or ?? [];
+  const inBranches = branches.length > 0 ? exclusionOf(branches[0] as ExclusionSlot) : undefined;
+  if (inBranches !== undefined && branches.every((branch) => exclusionOf(branch as ExclusionSlot) === inBranches)) {
+    words.push(inBranches);
+    const stripped = branches.map((branch) => withoutExclusion(branch));
+    result = { ...result, or: stripped };
+    if (stripped.length === 1 && Object.keys(stripped[0]).length === 0) {
+      delete result.or;
+    }
+  }
+  return { filter: result, words };
+};
+
+/** A word as typed after a minus: quoted when it has a space. */
+export const excludedWordToken = (word: string) => `-${/\s/.test(word) ? `"${word}"` : word}`;
+
 /** What the palette holds besides its typed text: its mode and the graphical (non-typed) query. */
 export type PaletteState = { input: string; mode: PaletteMode; base: DiscoveryQuery };
 
@@ -1077,21 +1225,28 @@ export type PaletteState = { input: string; mode: PaletteMode; base: DiscoveryQu
  */
 export const compilePaletteQuery = (
   base: DiscoveryQuery,
-  parsed: Pick<ParsedPaletteInput, 'text' | 'filter'>,
+  parsed: Pick<ParsedPaletteInput, 'text' | 'filter' | 'excludedWords'>,
   mode: PaletteMode,
 ): DiscoveryQuery | undefined => {
   const result = structuredClone(base);
   result.filter = { ...result.filter, ...structuredClone(parsed.filter) };
-  const text = parsed.text.trim();
   delete result.textField;
+  // FL-2282: "-word" is applied after "All text" has built its `or`, so each of its branches carries it
+  const exclude = (query: DiscoveryQuery) => {
+    const { filter, left } = withExcludedWords(query.filter, parsed.excludedWords ?? []);
+    query.filter = filter;
+    return left;
+  };
   if (mode === 'smart' || mode === 'speech') {
+    const left = exclude(result);
     result.mode = mode;
-    result.text = text;
+    result.text = [parsed.text.trim(), ...left.map((word) => excludedWordToken(word))].join(' ').trim();
     return result;
   }
   result.mode = 'text';
   if (mode === 'all') {
     result.text = '';
+    const text = parsed.text.trim();
     if (text) {
       const filter = withAllText(result.filter, text);
       if (!filter) {
@@ -1099,8 +1254,13 @@ export const compilePaletteQuery = (
       }
       result.filter = filter;
     }
+    if (exclude(result).length > 0) {
+      return undefined;
+    }
     return result;
   }
+  const left = exclude(result);
+  const text = [parsed.text.trim(), ...left.map((word) => excludedWordToken(word))].join(' ').trim();
   result.text = text;
   // File name is the default field, except in Boards, where a query without a field reads as All text.
   if (mode !== 'originalFileName' || result.filter.libraryScope === LibraryViewScope.Design) {
@@ -1112,6 +1272,11 @@ export const compilePaletteQuery = (
 /** The palette state a query opens in: an "All text" `or` becomes the text again. */
 export const readPaletteState = (query: DiscoveryQuery): PaletteState => {
   const base = structuredClone(query);
+  // FL-2282: the words a "-word" left out come back as typed
+  const excluded = readExcludedWords(base.filter);
+  base.filter = excluded.filter;
+  const withExcluded = (input: string) =>
+    [input, ...excluded.words.map((word) => excludedWordToken(word))].join(' ').trim();
   const allText = readAllText(base.filter);
   if (allText !== undefined && !base.text && base.mode !== 'smart') {
     if (base.filter.text) {
@@ -1120,9 +1285,9 @@ export const readPaletteState = (query: DiscoveryQuery): PaletteState => {
       delete base.filter.or;
     }
     delete base.textField;
-    return { input: allText, mode: 'all', base: { ...base, mode: 'text' } };
+    return { input: withExcluded(allText), mode: 'all', base: { ...base, mode: 'text' } };
   }
-  const input = base.text;
+  const input = withExcluded(base.text);
   const mode: PaletteMode =
     base.mode === 'smart' || base.mode === 'speech'
       ? base.mode

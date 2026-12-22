@@ -1,8 +1,8 @@
-import { AssetTypeEnum, AssetVisibility } from '@frameleaf/sdk';
+import { AssetTypeEnum, AssetVisibility, ColorTolerance, type ColorFilter } from '@frameleaf/sdk';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { activeFilterFields, ENRICHMENT_FIELD, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { formatDate } from '$lib/frameleaf/date-format';
-import { VISIBILITY_LABEL_KEYS } from '$lib/frameleaf/library-filters';
+import { COLOR_PRESETS, isHexColor, VISIBILITY_LABEL_KEYS } from '$lib/frameleaf/library-filters';
 import { mediaKindInfo } from '$lib/frameleaf/media-kinds';
 import { albumCountAtLeast, albumCountText, ENRICHMENT_OPTIONS, isOnly } from '$lib/frameleaf/search-filters';
 import { getByteUnitString } from '$lib/utils/byte-units';
@@ -57,6 +57,7 @@ const FIELD_LABEL_KEYS: Record<string, Translations> = {
   technicalScore: 'frameleaf_search_field_technical_score',
   checksum: 'checksum',
   libraryId: 'library',
+  color: 'color',
   [ENRICHMENT_FIELD]: 'image_enrichment',
 };
 
@@ -110,6 +111,35 @@ const measureLabel = (field: string, value: number, locale?: string): string => 
     }
   }
 };
+
+const rgbOf = (hex: string) => [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+
+/**
+ * FL-2295: the colour a chip names: the swatch it is, or the nearest of the picker's named swatches for
+ * any other hex (an Explore colour card, a colour picked freely), since the search itself matches loosely.
+ */
+const nearestColorName = (hex: string) => {
+  const [r, g, b] = rgbOf(hex.toLowerCase());
+  let best: { id: string; distance: number } | undefined;
+  for (const preset of COLOR_PRESETS) {
+    const [pr, pg, pb] = rgbOf(preset.hex);
+    const distance = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+    if (!best || distance < best.distance) {
+      best = { id: preset.id, distance };
+    }
+  }
+  return best?.id ?? 'other';
+};
+
+/** "Color: Green · loose", in the picker's own words for the swatch and how close it must be. */
+const colorChipLabel = ($t: MessageFormatter, label: string, color: ColorFilter) =>
+  `${label}: ${$t('frameleaf_boards_colour_pill', {
+    values: {
+      name: nearestColorName(color.hex),
+      hex: color.hex.toUpperCase(),
+      closeness: color.tolerance ?? ColorTolerance.Normal,
+    },
+  })}`;
 
 export interface FilterChipDescriptor {
   field: string;
@@ -214,8 +244,10 @@ const operatorLabel = ($t: MessageFormatter, field: string, operator: string, fo
     case 'none': {
       return $t('frameleaf_search_op_without', { values: { value: formatted } });
     }
+    // FL-2282: `notLike` (a "-word") leaves out the text it names; its chip must not read as a search for it
     case 'ne':
-    case 'notIn': {
+    case 'notIn':
+    case 'notLike': {
       return $t('frameleaf_search_op_not', { values: { value: formatted } });
     }
     case 'gte': {
@@ -281,6 +313,10 @@ export const describeFilterChips = (
 
     if (!isRecord(condition)) {
       return { field, personIds: [], label: `${label}: ${$t('frameleaf_search_invalid_filter')}` };
+    }
+
+    if (field === 'color' && typeof condition.hex === 'string' && isHexColor(condition.hex)) {
+      return { field, personIds: [], label: colorChipLabel($t, label, condition as ColorFilter) };
     }
 
     const booleanLabels = BOOLEAN_LABEL_KEYS[field];

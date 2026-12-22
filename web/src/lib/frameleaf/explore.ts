@@ -7,6 +7,7 @@ import {
   type AssetResponseDto,
   type PersonResponseDto,
   type SearchFacetResponseDto,
+  type SearchFilter,
 } from '@frameleaf/sdk';
 import {
   mdiAccountBoxOutline,
@@ -92,7 +93,11 @@ export interface ExploreShortcut {
  * `searchAssetStatistics` call used for its count, so the number a person sees is the
  * number they land on.
  */
-export const buildExploreShortcuts = (counts: ExploreShortcutCounts): ExploreShortcut[] => [
+export const buildExploreShortcuts = (counts: ExploreShortcutCounts): ExploreShortcut[] =>
+  // FL-2300: a shortcut with nothing behind it leads only to "No matching photos or videos"
+  exploreShortcutList(counts).filter((shortcut) => shortcut.count !== 0);
+
+const exploreShortcutList = (counts: ExploreShortcutCounts): ExploreShortcut[] => [
   {
     id: 'favorites',
     labelKey: 'favorites',
@@ -421,24 +426,43 @@ export interface ExploreTogetherCard {
   href: string;
 }
 
-/** Builds clean "Together" duo chips from the top named people (skipping unnamed people). */
-export const buildExploreTogether = (people: readonly ExplorePersonCard[], limit = 4): ExploreTogetherCard[] => {
+/** The people a "Together" pair shows in one photo: both of them, as its search asks. */
+export const exploreTogetherFilter = (firstId: string, secondId: string): SearchFilter => ({
+  personIds: { all: [firstId, secondId] },
+});
+
+/** Every "Together" pair the top four named people make, before any is known to share a photo. */
+export const exploreTogetherCandidates = (people: readonly ExplorePersonCard[]): ExploreTogetherCard[] => {
   const named = people.filter((person) => person.label.trim().length > 0).slice(0, 4);
   const pairs: ExploreTogetherCard[] = [];
-  for (let i = 0; i < named.length && pairs.length < limit; i++) {
-    for (let j = i + 1; j < named.length && pairs.length < limit; j++) {
+  for (let i = 0; i < named.length; i++) {
+    for (let j = i + 1; j < named.length; j++) {
       const first = named[i];
       const second = named[j];
       pairs.push({
         id: `${first.id}:${second.id}`,
         people: [first, second],
         label: `${first.label.trim()} & ${second.label.trim()}`,
-        href: Route.search({ filter: { personIds: { all: [first.id, second.id] } } }),
+        href: Route.search({ filter: exploreTogetherFilter(first.id, second.id) }),
       });
     }
   }
   return pairs;
 };
+
+/**
+ * Builds clean "Together" duo chips from the top named people (skipping unnamed people). FL-2293: a pair
+ * whose count of shared photos is known to be zero is left out, so every chip leads somewhere; a pair
+ * whose count could not be read keeps its chip.
+ */
+export const buildExploreTogether = (
+  people: readonly ExplorePersonCard[],
+  limit = 4,
+  sharedCounts: Readonly<Record<string, number | null>> = {},
+): ExploreTogetherCard[] =>
+  exploreTogetherCandidates(people)
+    .filter((pair) => sharedCounts[pair.id] !== 0)
+    .slice(0, limit);
 
 /** "Shot with" camera model cards from the `model` facet. */
 export const buildExploreCameras = (counts: ExploreFacetCount[], limit = 8): ExploreCoverCard[] =>
@@ -546,47 +570,35 @@ export interface ExploreColorMood {
   id: string;
   labelKey: Translations;
   hex: string;
+  /** The search the card opens, and the one its count is read with. */
+  filter: SearchFilter;
   href: string;
 }
 
+const colorMood = (id: string, labelKey: Translations, hex: string): ExploreColorMood => {
+  const filter: SearchFilter = { color: { hex, tolerance: ColorTolerance.Broad } };
+  return { id, labelKey, hex, filter, href: Route.search({ filter }) };
+};
+
 export const EXPLORE_COLORS: readonly ExploreColorMood[] = [
-  {
-    id: 'warm-sunset',
-    labelKey: 'frameleaf_explore_color_sunset',
-    hex: '#ea580c',
-    href: Route.search({ filter: { color: { hex: '#ea580c', tolerance: ColorTolerance.Broad } } }),
-  },
-  {
-    id: 'ocean-blue',
-    labelKey: 'frameleaf_explore_color_ocean',
-    hex: '#0284c7',
-    href: Route.search({ filter: { color: { hex: '#0284c7', tolerance: ColorTolerance.Broad } } }),
-  },
-  {
-    id: 'forest-green',
-    labelKey: 'frameleaf_explore_color_forest',
-    hex: '#16a34a',
-    href: Route.search({ filter: { color: { hex: '#16a34a', tolerance: ColorTolerance.Broad } } }),
-  },
-  {
-    id: 'golden-glow',
-    labelKey: 'frameleaf_explore_color_gold',
-    hex: '#eab308',
-    href: Route.search({ filter: { color: { hex: '#eab308', tolerance: ColorTolerance.Broad } } }),
-  },
-  {
-    id: 'rose-blush',
-    labelKey: 'frameleaf_explore_color_rose',
-    hex: '#ec4899',
-    href: Route.search({ filter: { color: { hex: '#ec4899', tolerance: ColorTolerance.Broad } } }),
-  },
-  {
-    id: 'cool-slate',
-    labelKey: 'frameleaf_explore_color_slate',
-    hex: '#475569',
-    href: Route.search({ filter: { color: { hex: '#475569', tolerance: ColorTolerance.Broad } } }),
-  },
+  colorMood('warm-sunset', 'frameleaf_explore_color_sunset', '#ea580c'),
+  colorMood('ocean-blue', 'frameleaf_explore_color_ocean', '#0284c7'),
+  colorMood('forest-green', 'frameleaf_explore_color_forest', '#16a34a'),
+  colorMood('golden-glow', 'frameleaf_explore_color_gold', '#eab308'),
+  colorMood('rose-blush', 'frameleaf_explore_color_rose', '#ec4899'),
+  colorMood('cool-slate', 'frameleaf_explore_color_slate', '#475569'),
 ];
+
+/**
+ * FL-2295: the colour cards that lead somewhere: a colour this library has no photo of is left out. A
+ * colour whose count could not be read keeps its card; until the counts arrive (`null`) none is shown.
+ */
+export const exploreColorsWithMatches = (counts: Readonly<Record<string, number | null>> | null): ExploreColorMood[] =>
+  counts ? EXPLORE_COLORS.filter((mood) => counts[mood.id] !== 0) : [];
+
+/** FL-2294: "Hidden gems · Top-rated photos" is every photo rated four stars or more, five included. */
+export const EXPLORE_HIDDEN_GEMS_FILTER: SearchFilter = { rating: { gte: 4 } };
+export const EXPLORE_HIDDEN_GEMS_HREF = Route.search({ filter: EXPLORE_HIDDEN_GEMS_FILTER });
 
 export interface ExploreRecentDayCard {
   day: string;
