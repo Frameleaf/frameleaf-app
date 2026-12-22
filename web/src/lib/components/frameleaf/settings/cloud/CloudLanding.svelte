@@ -51,7 +51,7 @@
   const off = $derived(!!glance && !glance.configured);
   const linked = $derived(!!glance?.configured && glance.link === 'linked');
   // FL-2230: a link Frameleaf Cloud ended is not "not linked yet"; say what Account & link says
-  const revoked = $derived(!off && status?.state === 'revoked');
+  const revoked = $derived(!!glance?.configured && glance.link === 'revoked');
   const plan = $derived(glance?.configured ? glance.plan : 'none');
   const hasPlan = $derived(plan === 'active' || plan === 'grace');
   const planNeedsAttention = $derived(['grace', 'expired', 'invalid'].includes(plan));

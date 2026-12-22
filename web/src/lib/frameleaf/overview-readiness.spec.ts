@@ -47,6 +47,12 @@ describe('Overview readiness (FL-71 CC-9)', () => {
       ).toEqual({ configured: false, attention: false });
     });
 
+    it('reads a link Frameleaf Cloud ended as ended, never as not linked (FL-2349)', () => {
+      expect(
+        cloudGlance({ configured: true, state: CloudLinkState.Revoked, remoteAccessEnabled: false }, null),
+      ).toMatchObject({ configured: true, link: 'revoked', plan: 'none' });
+    });
+
     it('reads an unlinked server as not linked, remote off, no plan', () => {
       expect(
         cloudGlance(
@@ -54,9 +60,6 @@ describe('Overview readiness (FL-71 CC-9)', () => {
           { state: LicenseState.None, plan: null, entitlements },
         ),
       ).toEqual({ configured: true, link: 'unlinked', remote: false, plan: 'none', attention: false });
-      expect(
-        cloudGlance({ configured: true, state: CloudLinkState.Revoked, remoteAccessEnabled: false }, null),
-      ).toMatchObject({ link: 'unlinked', plan: 'none' });
       expect(
         cloudGlance({ configured: true, state: CloudLinkState.Pending, remoteAccessEnabled: false }, null),
       ).toMatchObject({ link: 'pending' });
