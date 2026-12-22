@@ -14,15 +14,25 @@ export type ViewerKeyLayer = (typeof LAYERS)[number];
  */
 class ViewerKeys {
   #layers = $state<Partial<Record<ViewerKeyLayer, ShortcutOptions[]>>>({});
+  #owners: Partial<Record<ViewerKeyLayer, symbol>> = {};
 
   readonly table = $derived(LAYERS.flatMap((layer) => this.#layers[layer] ?? []));
 
-  set(layer: ViewerKeyLayer, keys: ShortcutOptions[]): void {
+  set(layer: ViewerKeyLayer, keys: ShortcutOptions[], owner?: symbol): void {
     this.#layers[layer] = keys;
+    if (owner === undefined) {
+      delete this.#owners[layer];
+    } else {
+      this.#owners[layer] = owner;
+    }
   }
 
-  clear(layer: ViewerKeyLayer): void {
+  clear(layer: ViewerKeyLayer, owner?: symbol): void {
+    if (owner !== undefined && this.#owners[layer] !== owner) {
+      return;
+    }
     delete this.#layers[layer];
+    delete this.#owners[layer];
   }
 }
 
@@ -30,10 +40,11 @@ export const viewerKeys = new ViewerKeys();
 
 /** Adds a component's keys to the table for as long as it is mounted; call it during component setup. */
 export const useViewerKeys = (layer: ViewerKeyLayer, keys: () => ShortcutOptions[]): void => {
+  const owner = Symbol(layer);
   $effect(() => {
-    viewerKeys.set(layer, keys());
+    viewerKeys.set(layer, keys(), owner);
   });
-  $effect(() => () => viewerKeys.clear(layer));
+  $effect(() => () => viewerKeys.clear(layer, owner));
 };
 
 /**

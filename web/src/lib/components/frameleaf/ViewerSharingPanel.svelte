@@ -132,7 +132,9 @@
       await (removing
         ? deleteAssetReaction({ id, assetReactionContextDto: albumId ? { albumId } : {} })
         : upsertAssetReaction({ id, assetReactionUpsertDto: { emoji, ...(albumId && { albumId }) } }));
-      onActivity?.();
+      if (request === requestId) {
+        onActivity?.();
+      }
     } catch {
       // The tally goes back to what the server has, as the reactions strip does.
       if (request === requestId) {
@@ -171,31 +173,50 @@
   let draft = $state('');
   let sending = $state(false);
   let note = $state('');
+  let commentGeneration = 0;
+
+  $effect(() => {
+    void asset.id;
+    void album?.id;
+    commentGeneration++;
+    draft = '';
+    sending = false;
+    note = '';
+  });
 
   const send = async () => {
     const comment = draft.trim();
     if (!comment || !album || !activityOn || sending) {
       return;
     }
+    const generation = commentGeneration;
     sending = true;
     try {
       await activityManager.addActivity({ albumId: album.id, assetId: asset.id, type: ReactionType.Comment, comment });
-      draft = '';
-      note = $t('frameleaf_album_activity_comment_added');
-      onActivity?.();
+      if (generation === commentGeneration) {
+        draft = '';
+        note = $t('frameleaf_album_activity_comment_added');
+        onActivity?.();
+      }
     } catch (error) {
-      handleError(error, $t('errors.unable_to_add_comment'));
+      if (generation === commentGeneration) {
+        handleError(error, $t('errors.unable_to_add_comment'));
+      }
     } finally {
-      sending = false;
+      if (generation === commentGeneration) {
+        sending = false;
+      }
     }
   };
 
   const remove = async (entry: ActivityResponseDto, done = $t('frameleaf_album_activity_comment_deleted')) => {
     // Moved to another item, place or account meanwhile: say nothing about this one there.
+    const generation = commentGeneration;
     const assetId = asset.id;
     const albumId = album?.id;
     const isCurrentSession = authManager.captureSession();
-    const stillHere = () => asset.id === assetId && album?.id === albumId && isCurrentSession();
+    const stillHere = () =>
+      generation === commentGeneration && asset.id === assetId && album?.id === albumId && isCurrentSession();
     try {
       await activityManager.deleteActivity(entry);
       if (stillHere()) {

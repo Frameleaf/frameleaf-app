@@ -1,4 +1,6 @@
 import type { AssetSharingPlaceDto, AssetSharingResponseDto } from '@frameleaf/sdk';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 
 /**
  * The Sharing panel's reading of `GET /assets/:id/sharing` (viewer rewrite, design section 2).
@@ -63,13 +65,48 @@ const SEEN_LIMIT = 500;
 
 const seenKey = (assetId: string, albumId?: string) => `${assetId}:${albumId ?? ''}`;
 
+const seenStorageKey = (): string | null => {
+  if (!authManager.authenticated || !authManager.user?.id) {
+    return null;
+  }
+  return `${SEEN_KEY}:${authManager.user.id}`;
+};
+
 const readSeen = (): Record<string, string> => {
+  const storageKey = seenStorageKey();
+  if (!storageKey) {
+    return {};
+  }
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}');
+    const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, string>) : {};
   } catch {
     return {};
   }
+};
+
+/** Clears all stored viewer-sharing seen marks on logout so private IDs do not linger on shared browsers. */
+export const clearSharingSeen = () => {
+  try {
+    localStorage.removeItem(SEEN_KEY);
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(`${SEEN_KEY}:`)) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Storage may be unavailable in restricted contexts.
+  }
+};
+
+let logoutCleanupBound = false;
+const ensureLogoutCleanup = () => {
+  if (logoutCleanupBound) {
+    return;
+  }
+  logoutCleanupBound = true;
+  eventManager.on({ AuthLogout: clearSharingSeen });
 };
 
 /** The latest activity seen for this item and place, or `null`. */
@@ -79,7 +116,9 @@ export const sharingSeenAt = (assetId: string, albumId?: string): string | null 
 };
 
 export const markSharingSeen = (assetId: string, albumId: string | undefined, latestActivityAt: string | null) => {
-  if (!latestActivityAt) {
+  ensureLogoutCleanup();
+  const storageKey = seenStorageKey();
+  if (!latestActivityAt || !storageKey) {
     return;
   }
   const seen = readSeen();
@@ -91,7 +130,7 @@ export const markSharingSeen = (assetId: string, albumId: string | undefined, la
     delete seen[old];
   }
   try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+    localStorage.setItem(storageKey, JSON.stringify(seen));
   } catch {
     // A full or blocked store only means the panel may open once more for the same activity.
   }

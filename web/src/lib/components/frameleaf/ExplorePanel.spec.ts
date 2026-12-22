@@ -245,4 +245,22 @@ describe('ExplorePanel', () => {
     expect(empty.querySelector('button, a')).toBeNull();
     expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
   });
+
+  it('does not count made-for-you stories on Studio Creations when autoMovies is false', () => {
+    const madeForYouMemory = {
+      id: 'mem-1',
+      title: 'Autumn in Kyoto',
+      href: '/memories/mem-1',
+      alt: 'Autumn',
+      src: '/thumb/1',
+      count: 12,
+      isMadeForYou: true,
+    };
+    const { unmount } = render(ExplorePanel, props({ memories: [madeForYouMemory], autoMovies: true }));
+    expect(screen.getByRole('link', { name: /Studio Creations/ })).toHaveTextContent('1 story');
+    unmount();
+
+    render(ExplorePanel, props({ memories: [madeForYouMemory], autoMovies: false }));
+    expect(screen.getByRole('link', { name: /Studio Creations/ })).not.toHaveTextContent('1 story');
+  });
 });

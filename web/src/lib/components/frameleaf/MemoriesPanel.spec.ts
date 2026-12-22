@@ -10,7 +10,10 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { memoryManager } from '$lib/managers/memory-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import en from '../../../../../i18n/en.json';
 import MemoriesPanel from './MemoriesPanel.svelte';
 
@@ -46,6 +49,7 @@ describe('MemoriesPanel', () => {
   });
 
   afterEach(() => {
+    authManager.reset();
     memoryManager.memories = [];
     memoryManager.hidden = [];
     memoryManager.preparing = false;
@@ -404,5 +408,39 @@ describe('MemoriesPanel', () => {
     expect(within(settings).getByRole('switch', { name: /Show upcoming/ })).toBeInTheDocument();
     expect(within(settings).getByText('Preview memories for the next two weeks')).toBeInTheDocument();
     expect(within(settings).getByText('Show memories you have marked with a heart')).toBeInTheDocument();
+  });
+
+  it('uses role="group" with aria-pressed for filter pills and hides Made for you when autoMovies is false', () => {
+    vi.useFakeTimers({ now: new Date(2026, 8, 25, 12), toFake: ['Date'] });
+    authManager.setUser(userAdminFactory.build());
+    authManager.setPreferences(
+      preferencesFactory.build({
+        memories: { enabled: true, autoMovies: false } as never,
+      }),
+    );
+    const rich = {
+      ...onDay('today-rich', '2026-09-25', 2025, ['Kyoto', 'Tokyo']),
+      assets: ['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => asset(id)),
+    } as unknown as MemoryResponseDto;
+    memoryManager.memories = [rich];
+
+    const { container } = render(MemoriesPanel);
+
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    const filterGroup = screen.getByRole('group', { name: 'Filter memories' });
+    expect(within(filterGroup).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(filterGroup).queryByRole('button', { name: 'Made for you' })).not.toBeInTheDocument();
+    expect(container.querySelector('.fm-movie-chip')).toBeNull();
+  });
+
+  it('handles applyPreferences rejections cleanly in Memory settings without unhandled rejection', async () => {
+    const spy = vi.spyOn(memoryManager, 'applyPreferences').mockRejectedValueOnce(new Error('network down'));
+    render(MemoriesPanel);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Memory settings' }));
+    await fireEvent.click(screen.getByRole('switch', { name: /Show upcoming/ }));
+
+    expect(spy).toHaveBeenCalledOnce();
+    spy.mockRestore();
   });
 });

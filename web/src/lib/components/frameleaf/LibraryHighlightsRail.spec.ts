@@ -2,7 +2,10 @@ import { AssetTypeEnum, AssetVisibility, MemoryType } from '@frameleaf/sdk';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LibraryHighlightsRail from '$lib/components/frameleaf/LibraryHighlightsRail.svelte';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import type { LoadedMemory } from '$lib/managers/memory-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const slim = (id: string) => ({
   id,
@@ -41,6 +44,7 @@ const tripMemory = {
 
 describe('LibraryHighlightsRail', () => {
   beforeEach(() => {
+    authManager.reset();
     localStorage.clear();
   });
 
@@ -69,5 +73,40 @@ describe('LibraryHighlightsRail', () => {
     await fireEvent.click(expandBtn);
     expect(localStorage.getItem('frameleaf:library-highlights-collapsed')).toBe('false');
     expect(screen.getByText('Autumn in Kyoto')).toBeInTheDocument();
+  });
+
+  it('hides Made-for-you badges and Make Movie button when memories.autoMovies is false', () => {
+    authManager.setUser(userAdminFactory.build());
+    authManager.setPreferences(
+      preferencesFactory.build({
+        memories: { enabled: true, autoMovies: false } as never,
+      }),
+    );
+
+    const { container } = render(LibraryHighlightsRail, { memories: [tripMemory], onMakeMovie: vi.fn() });
+
+    expect(screen.getByTestId('library-highlights-rail')).toBeInTheDocument();
+    expect(container.querySelector('.fl-hl-badge')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'frameleaf_library_highlights_make_movie_for' })).toBeNull();
+  });
+
+  it('degrades gracefully when localStorage throws on read and write', async () => {
+    const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+
+    try {
+      render(LibraryHighlightsRail, { memories: [tripMemory] });
+      expect(screen.getByText('Autumn in Kyoto')).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_highlights_collapse' }));
+      expect(screen.queryByText('Autumn in Kyoto')).not.toBeInTheDocument();
+    } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
+    }
   });
 });

@@ -221,6 +221,7 @@
     albums={data.albums}
     bestPhotos={data.bestPhotosPreview}
     showBestPhotos={authManager.preferences.bestPhotos?.enabled ?? true}
+    autoMovies={(authManager.preferences.memories as { autoMovies?: boolean } | undefined)?.autoMovies ?? true}
     shortcutCounts={{ ...data.shortcutCounts, withoutPeople: resolvedFacets?.withoutPeople ?? null }}
     failed={{
       ...data.failed,

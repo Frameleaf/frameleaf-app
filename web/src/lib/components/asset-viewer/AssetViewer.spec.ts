@@ -1740,7 +1740,7 @@ function assetViewerSuite() {
       const second = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image, hasMetadata: true });
       const view = renderWithTooltips(AssetViewer, { cursor: { current: first }, showNavigation: false });
       const panel = () => document.querySelector('#sharing-panel');
-      return { view, first, second, panel };
+      return { view, user, first, second, panel };
     };
     afterEach(() => {
       assetViewerManager.closeActivityPanel();
@@ -1749,9 +1749,9 @@ function assetViewerSuite() {
 
     it('opens by itself on something new, marks it seen, and closes on the next item with nothing new', async () => {
       vi.mocked(getAssetSharing).mockResolvedValueOnce(unseen()).mockResolvedValue(privateSharing());
-      const { view, first, second, panel } = open();
+      const { view, user, first, second, panel } = open();
       await waitFor(() => expect(panel()).not.toBeNull());
-      expect(localStorage.getItem('frameleaf-viewer-sharing-seen')).toContain(first.id);
+      expect(localStorage.getItem(`frameleaf-viewer-sharing-seen:${user.id}`)).toContain(first.id);
       expect(view.getByRole('heading', { name: 'sharing' })).toBeInTheDocument();
 
       await view.rerender({ componentProps: { cursor: { current: second }, showNavigation: false } });
@@ -1759,19 +1759,24 @@ function assetViewerSuite() {
       await waitFor(() => expect(panel()).toBeNull());
     });
 
-    it('does not open again for activity already seen', async () => {
+    it('does not open again for activity already seen by the same user, but opens for another user', async () => {
       vi.mocked(getAssetSharing).mockResolvedValue(unseen());
       const first = open();
       await waitFor(() => expect(first.panel()).not.toBeNull());
       first.view.unmount();
       assetViewerManager.closeActivityPanel();
 
-      const user = userAdminFactory.build();
-      authManager.setUser(user);
-      renderWithTooltips(AssetViewer, { cursor: { current: first.first }, showNavigation: false });
+      authManager.setUser(first.user);
+      const secondView = renderWithTooltips(AssetViewer, { cursor: { current: first.first }, showNavigation: false });
       await waitFor(() => expect(getAssetSharing).toHaveBeenCalledTimes(2));
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(first.panel()).toBeNull();
+      secondView.unmount();
+
+      const otherUser = userAdminFactory.build();
+      authManager.setUser(otherUser);
+      renderWithTooltips(AssetViewer, { cursor: { current: first.first }, showNavigation: false });
+      await waitFor(() => expect(first.panel()).not.toBeNull());
     });
 
     it('stays open while browsing when the person opened it', async () => {
@@ -1791,7 +1796,7 @@ function assetViewerSuite() {
       expect(document.querySelector('#detail-panel')).not.toBeNull();
     });
 
-    it('never opens by itself during a slideshow', async () => {
+    it('never opens by itself during a slideshow, then auto-opens once the slideshow stops on that item', async () => {
       vi.mocked(getAssetSharing).mockResolvedValue(unseen());
       slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
       const { view, panel } = open();
@@ -1799,6 +1804,11 @@ function assetViewerSuite() {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(getAssetSharing).not.toHaveBeenCalled();
       expect(panel()).toBeNull();
+
+      // Stopping the slideshow on this same item loads sharing and opens the panel automatically.
+      slideshowStore.slideshowState.set(SlideshowState.None);
+      await waitFor(() => expect(getAssetSharing).toHaveBeenCalledOnce());
+      await waitFor(() => expect(panel()).not.toBeNull());
     });
   });
 
@@ -2210,6 +2220,31 @@ function assetViewerSuite() {
     await fireEvent.click(getByLabelText('frameleaf_viewer_close_label'));
     expect(onClose).toHaveBeenCalledWith(asset.id);
     await waitFor(() => expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.None));
+  });
+
+  it('recovers tap gestures after an orphaned pointer when the window blurs or a primary pointer starts', async () => {
+    const user = userAdminFactory.build();
+    const asset = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image });
+    authManager.setUser(user);
+    authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+
+    const { container } = renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false });
+    const viewer = container.querySelector<HTMLElement>('#frameleaf-asset-viewer')!;
+    const canvas = container.querySelector<HTMLElement>('[data-viewer-content]')!;
+
+    // Simulate an orphaned pointer that never receives pointerup/pointercancel.
+    dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 50 }));
+    dispatchEvent(new Event('blur'));
+
+    const down = new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 });
+    Object.defineProperties(down, { pointerId: { value: 2 }, isPrimary: { value: true } });
+    const up = new MouseEvent('pointerup', { bubbles: true, clientX: 100, clientY: 100 });
+    Object.defineProperty(up, 'pointerId', { value: 2 });
+
+    canvas.dispatchEvent(down);
+    dispatchEvent(up);
+
+    await waitFor(() => expect(viewer).toHaveClass('chrome-hidden'));
   });
 }
 

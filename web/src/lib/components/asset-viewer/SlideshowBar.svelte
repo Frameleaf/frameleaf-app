@@ -9,6 +9,7 @@
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
   import { isForwardKey } from '$lib/frameleaf/reading-direction';
+  import { isGestureExempt, isVideoSurface } from '$lib/frameleaf/viewer-gesture';
   import { isControlTarget, isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -164,7 +165,13 @@
     }
     activePointerIds.add(event.pointerId);
 
-    if (activePointerIds.size === 1 && target?.closest?.(CONTENT_SELECTOR) && !isInsideChrome(target)) {
+    if (
+      activePointerIds.size === 1 &&
+      target?.closest?.(CONTENT_SELECTOR) &&
+      !isInsideChrome(target) &&
+      !isGestureExempt(target) &&
+      !isVideoSurface(target)
+    ) {
       activeTap = {
         id: event.pointerId,
         x: event.clientX,
@@ -284,6 +291,19 @@
 
   let barElement = $state<HTMLElement>();
 
+  const isExemptSpaceTarget = (target: EventTarget | null) => {
+    if (isTypingTarget(target) || isDialogOpen()) {
+      return true;
+    }
+    if (!isControlTarget(target) || !(target instanceof Element)) {
+      return false;
+    }
+    return (
+      Boolean(barElement?.contains(target)) ||
+      target.closest('#detail-panel, #sharing-panel, [role="menu"], [role="dialog"]') !== null
+    );
+  };
+
   const keyboardShortcuts = $derived.by((): ShortcutOptions[] => {
     if ($settingsOpen) {
       return [{ shortcut: { key: 'Escape' }, onShortcut: () => void closeSettings() }];
@@ -296,13 +316,13 @@
     ];
 
     if (!isVideoSlide) {
-      // Space on one of this bar's buttons (End, Settings) presses it. Elsewhere it plays and pauses,
-      // even on a focused top-bar button: the viewer opens with focus on Close.
+      // Space on controls inside this bar, side panels or menus presses them. Elsewhere it plays and
+      // pauses, even on a focused top-bar button: the viewer opens with focus on Close.
       list.push({
         shortcut: { key: ' ' },
         preventDefault: false,
         onShortcut: (event: KeyboardEvent) => {
-          if (isControlTarget(event.target) && barElement?.contains(event.target as Node)) {
+          if (isExemptSpaceTarget(event.target)) {
             return;
           }
           event.preventDefault();

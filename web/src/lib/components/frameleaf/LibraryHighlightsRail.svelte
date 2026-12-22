@@ -28,6 +28,7 @@
   import { memoryOverlineKey, memoryPreviewMotion, memoryMotionStyle } from '$lib/frameleaf/memory-engine';
   import { memoryOccasion, memoryStoryKind, occasionOverlineKey } from '$lib/frameleaf/memory-stories';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { LoadedMemory } from '$lib/managers/memory-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl, memoryHeadline } from '$lib/utils';
@@ -36,21 +37,44 @@
 
   interface Props {
     memories: readonly LoadedMemory[];
+    autoMovies?: boolean;
     onMakeMovie?: (memory: LoadedMemory, title: string, templateId: StudioTemplateId) => void;
   }
 
-  let { memories, onMakeMovie }: Props = $props();
+  let { memories, autoMovies, onMakeMovie }: Props = $props();
 
-  let collapsed = $state(typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) === 'true');
+  const readCollapsed = (): boolean => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  };
+
+  const writeCollapsed = (value: boolean): void => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, value ? 'true' : 'false');
+      }
+    } catch {
+      // Storage may be blocked or full; keep the toggle working in memory.
+    }
+  };
+
+  let collapsed = $state(readCollapsed());
   let track = $state<HTMLElement>();
 
+  const autoMoviesEnabled = $derived(
+    autoMovies ??
+      (authManager.authenticated
+        ? ((authManager.preferences?.memories as { autoMovies?: boolean } | undefined)?.autoMovies ?? true)
+        : true),
+  );
   const highlights = $derived(pickLibraryHighlights(memories, 8));
 
   const toggleCollapsed = () => {
     collapsed = !collapsed;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, collapsed ? 'true' : 'false');
-    }
+    writeCollapsed(collapsed);
   };
 
   const scrollTrack = (direction: -1 | 1) => {
@@ -187,7 +211,7 @@
                 {/if}
                 <span class="fl-hl-shade" aria-hidden="true"></span>
 
-                {#if item.isMadeForYou}
+                {#if autoMoviesEnabled && item.isMadeForYou}
                   <span class="fl-hl-badge">
                     <Icon icon={mdiCreation} size="12" aria-hidden="true" />
                     {$t(isLead ? 'frameleaf_memories_filter_made_for_you' : 'frameleaf_library_highlights_movie_badge')}
@@ -214,7 +238,7 @@
                 <span class="fl-hl-play" aria-hidden="true"><Icon icon={mdiPlay} size="18" /></span>
               </a>
 
-              {#if item.isMadeForYou && onMakeMovie}
+              {#if autoMoviesEnabled && item.isMadeForYou && onMakeMovie}
                 <button
                   type="button"
                   class="fl-hl-studio"

@@ -44,6 +44,7 @@
   import { studioTemplateById, type StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import { formatLocalDateRange } from '$lib/frameleaf/memory-stories';
   import { makeMovieSourceKey, type MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
@@ -104,6 +105,8 @@
     bestPhotos: ExploreBestPhotosPreview;
     /** FL-1886: false when the account turned Best Photos off; its card goes and the shortcuts take the row. */
     showBestPhotos?: boolean;
+    /** False when the account opted out of "Made for you movies" (`memories.autoMovies === false`). */
+    autoMovies?: boolean;
     shortcutCounts: ExploreShortcutCounts;
     /** Items the account can see in the library, when known; 0 shows the empty state. */
     libraryTotal?: number | null;
@@ -129,6 +132,7 @@
     albums,
     bestPhotos,
     showBestPhotos = true,
+    autoMovies,
     shortcutCounts,
     libraryTotal = null,
     failed = {},
@@ -139,8 +143,14 @@
 
   const shortcuts = $derived(buildExploreShortcuts(shortcutCounts));
   const togetherPairs = $derived(buildExploreTogether(people, 4));
+  const autoMoviesEnabled = $derived(
+    autoMovies ??
+      (authManager.authenticated
+        ? ((authManager.preferences?.memories as { autoMovies?: boolean } | undefined)?.autoMovies ?? true)
+        : true),
+  );
   const tripMemories = $derived(memories.filter((memory) => memory.isTrip).slice(0, 4));
-  const madeForYouCount = $derived(memories.filter((memory) => memory.isMadeForYou).length);
+  const madeForYouCount = $derived(autoMoviesEnabled ? memories.filter((memory) => memory.isMadeForYou).length : 0);
   const recentDays = $derived(buildExploreRecentDays(recents, 6));
 
   let movieOpen = $state(false);

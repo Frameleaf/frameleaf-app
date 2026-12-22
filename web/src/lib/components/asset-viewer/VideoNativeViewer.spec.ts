@@ -1246,6 +1246,56 @@ describe('VideoNativeViewer component', () => {
       Reflect.deleteProperty(document, 'fullscreenEnabled');
     });
   });
+
+  describe('keyboard shortcut target guards', () => {
+    it('does not hijack Space on focused buttons, checkboxes, switches, or sliders', async () => {
+      const asset = assetFactory.build({
+        type: AssetTypeEnum.Video,
+        originalPath: '/upload/video.mp4',
+        originalFileName: 'video.mp4',
+        duration: 10_000,
+      });
+      renderViewer({
+        asset,
+        assetId: asset.id,
+        loopVideo: false,
+        cacheKey: null,
+        playOriginalVideo: false,
+        extendedControls: true,
+      });
+      await waitFor(() => expect(viewerVideo()).toBeTruthy());
+      const video = viewerVideo()!;
+      const playSpy = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+      const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {});
+      Object.defineProperty(video, 'paused', { value: true, configurable: true });
+
+      const targets = [
+        '<button type="button">Action</button>',
+        '<input type="checkbox" />',
+        '<div role="switch" tabindex="0"></div>',
+        '<div role="slider" tabindex="0"></div>',
+      ];
+      for (const html of targets) {
+        const host = document.createElement('div');
+        host.innerHTML = html;
+        const el = host.firstElementChild as HTMLElement;
+        document.body.append(host);
+        el.focus();
+        const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+        el.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(playSpy).not.toHaveBeenCalled();
+        expect(pauseSpy).not.toHaveBeenCalled();
+        host.remove();
+      }
+
+      // Pressing Space on the document body still toggles playback.
+      const bodyEvent = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(bodyEvent);
+      expect(bodyEvent.defaultPrevented).toBe(true);
+      expect(playSpy).toHaveBeenCalledOnce();
+    });
+  });
 });
 
 const viewerVideo = () => document.querySelector('video');

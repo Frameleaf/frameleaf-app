@@ -6,9 +6,10 @@
  * iPadOS keeps the arrow keys of a focused playing video for itself.
  */
 export const VIEWER_TYPING_SELECTOR =
-  'input, select, textarea, [contenteditable="true"], [contenteditable=""], [role="slider"], [role="combobox"]';
+  'input, select, textarea, [contenteditable="true"], [contenteditable=""], [role="slider"], [role="combobox"], frameleaf-time-range, media-time-range, media-volume-range';
 
-export const VIEWER_CONTROL_SELECTOR = 'button, a[href], [role="button"], [role="menuitem"], [role="option"]';
+export const VIEWER_CONTROL_SELECTOR =
+  'button, a[href], summary, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], media-play-button, media-mute-button, media-settings-menu-button, media-settings-menu-item, media-playback-rate-menu-item, media-rendition-menu-item, media-fullscreen-button, media-pip-button';
 
 const closest = (target: EventTarget | null, selector: string): boolean =>
   typeof Element !== 'undefined' && target instanceof Element && !!target.closest(selector);

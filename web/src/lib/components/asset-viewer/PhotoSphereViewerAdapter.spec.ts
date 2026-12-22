@@ -247,4 +247,11 @@ describe('panorama OCR projection', () => {
     expect(mocks.manager.hideHiddenPeople).toHaveBeenCalledTimes(1);
     expect(mocks.manager.zoom).toBe(1);
   });
+
+  it('keeps assetViewerManager.zoom updated even when originalPanorama is omitted', async () => {
+    await mount();
+    emit('ZoomUpdated', { zoomLevel: 100 });
+    expect(mocks.manager.zoom).toBe(2);
+    expect(mocks.resolution.setResolution).not.toHaveBeenCalled();
+  });
 });

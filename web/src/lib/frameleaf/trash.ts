@@ -73,11 +73,19 @@ export const trashKind = ({
   if (type === AssetTypeEnum.Video) {
     return { key: 'frameleaf_trash_kind_video' };
   }
+  if (type === AssetTypeEnum.Audio) {
+    return { key: 'frameleaf_trash_media_audio' };
+  }
   if (isFontName(name)) {
     return { key: 'frameleaf_boards_font' };
   }
   if (isRawFileName(name) || isDesignFileName(name)) {
     return { key: 'frameleaf_trash_kind_file', values: { format: name.split('.').pop()!.toUpperCase() } };
+  }
+  if (type === AssetTypeEnum.Other) {
+    const dot = name.lastIndexOf('.');
+    const ext = dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toUpperCase() : '';
+    return ext ? { key: 'frameleaf_trash_kind_file', values: { format: ext } } : { key: 'other' };
   }
   return { key: 'frameleaf_trash_kind_photo' };
 };
