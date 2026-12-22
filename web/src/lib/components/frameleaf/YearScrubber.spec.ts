@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { readFileSync } from 'node:fs';
 import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
 import YearScrubber from './YearScrubber.svelte';
 
@@ -205,6 +206,14 @@ describe('YearScrubber', () => {
       expect(onScrub).toHaveBeenCalledWith(
         expect.objectContaining({ scrubberMonth: undefined, overallScrollPercent: 0 }),
       );
+    });
+
+    // FL-2275: the hover bubble sits over the label's overhang, so a real press on the label landed
+    // on the bubble and fell through to a plain track scrub ("2026" stopped 228px down).
+    it('lets presses through the hover bubble to the label under it', () => {
+      const source = readFileSync('src/lib/components/frameleaf/YearScrubber.svelte', 'utf8');
+      const rule = /\.fl-scrub-bubble\s*\{([^}]*)\}/.exec(source)?.[1] ?? '';
+      expect(rule).toMatch(/pointer-events:\s*none;/);
     });
 
     it('keeps the track where it was pressed while the page header collapses under a drag', async () => {

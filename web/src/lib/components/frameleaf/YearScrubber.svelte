@@ -506,10 +506,16 @@
     background: var(--fl-accent);
     transform: translateY(-50%);
   }
+  /*
+   * FL-2275: the bubble is drawn inside the track beside the pointer, over the year label that
+   * overhangs the track's edge. It only shows what is under the pointer, so presses go through it
+   * to the label or the track.
+   */
   .fl-scrub-bubble {
     position: absolute;
     inset-inline-end: 28px;
     transform: translateY(-50%);
+    pointer-events: none;
     display: grid;
     padding: var(--fl-space-1) var(--fl-space-2);
     border-radius: var(--fl-radius-control-compact);
