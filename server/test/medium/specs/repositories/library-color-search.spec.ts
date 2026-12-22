@@ -197,6 +197,28 @@ describe('shared color and subtree search', () => {
     const absent = { id: { eq: missing.asset.id }, aspectRatio: { eq: null }, durationMs: { eq: null } };
     expect((await repo.searchStatisticsV3({ filter: absent }, scope(user.id))).total).toBe(1);
   });
+  // FL-2340: foliage photographs as a darker, quieter green than the swatch a person picks
+  it('finds dark, muted foliage greens for "Green" and "Forest green" without taking greys or lake water', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const swatches = { meadow: '#3f5b07', forest: '#3a6e2b', grey: '#5f6366', charcoal: '#2b2d2f', lake: '#02bfc9' };
+    const ids: Record<string, string> = {};
+    for (const [name, hex] of Object.entries(swatches)) {
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await palette(asset.id, hex);
+      ids[asset.id] = name;
+    }
+    const repo = new SearchRepository(db);
+    const found = async (hex: string, tolerance: string) => {
+      const filter = MetadataSearchDto.schema.parse({ filter: { color: { hex, tolerance } } }).filter!;
+      const page = await repo.searchMetadataV3({ take: 100 }, { filter }, scope(user.id));
+      return page.items.map(({ id }) => ids[id]).sort();
+    };
+    expect(await found('#3fb46a', 'normal')).toEqual(['forest', 'meadow']);
+    expect(await found('#16a34a', 'broad')).toEqual(['forest', 'meadow']);
+    // a grey is still its lightness: it takes neither the foliage nor the charcoal
+    expect(await found('#5f6366', 'normal')).toEqual(['grey']);
+  });
   it('does not match a previously ready palette after its asset is trashed or goes offline', async () => {
     const ctx = setup();
     const { user } = await ctx.newUser();

@@ -3,12 +3,14 @@
    * FL-1082: the Create page (prototype `CreateHub`): start an Animate or a Restyle from a photo, follow what is being
    * made, and see recent results with the photo each was made from. When this server is not linked to Frameleaf
    * Cloud it says so plainly and links an administrator to the Cloud settings (FL-2318: a member, who cannot link the
-   * server, is told who can instead of being sent to a settings page with nothing to set up). Prices are the server's; a start card shows none until
+   * server, is told who can instead of being sent to a settings page with nothing to set up; FL-2342: a link Frameleaf
+   * Cloud ended reads as ended, as the account menu says, with a way to link again). Prices are the server's; a start card shows none until
    * one is known.
    */
   import './create.css';
   import { goto } from '$app/navigation';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import { readCloudLink, type CloudLinkSummary } from '$lib/frameleaf/cloud-link-state';
   import { formatUsd } from '$lib/frameleaf/cloud-ml';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { timeLeft, type CreateKind } from '$lib/frameleaf/create';
@@ -55,6 +57,8 @@
   const POLL_MS = 5000;
 
   let hub = $state<CloudCreationsDto | null>(null);
+  /** The link as the account menu reads it, for an administrator: unknown (null) until it is read. */
+  let link = $state<CloudLinkSummary | null>(null);
   let failed = $state(false);
   let names = $state<Record<string, string>>({});
   /** The person's own recent photos, for the start cards and the examples (the web has no sample photos). */
@@ -119,6 +123,15 @@
 
   onMount(() => {
     void load();
+    if (authManager.user.isAdmin) {
+      void readCloudLink()
+        .then((read) => {
+          if (alive) {
+            link = read;
+          }
+        })
+        .catch(() => undefined);
+    }
     void searchAssets({
       metadataSearchDto: {
         type: AssetTypeEnum.Image,
@@ -305,7 +318,17 @@
     {:else if !linked}
       <div class="crt-status crt-block">
         <h3><Icon icon={mdiCloudOutline} size="20" aria-hidden /> {$t('frameleaf_create_not_linked_title')}</h3>
-        {#if canLink}
+        {#if canLink && link?.revoked}
+          <p class="crt-help">
+            {link.revokedReason || $t('frameleaf_cloud_revoked_no_reason')}
+            {$t('frameleaf_cloud_revoked_help')}
+          </p>
+          <div class="crt-actions is-row">
+            <a class="button primary" href={commandCenterUrl('cloud', 'cloud-account')}>
+              {$t('frameleaf_cloud_link_again')}
+            </a>
+          </div>
+        {:else if canLink}
           <p class="crt-help">{$t('frameleaf_create_not_linked_body')}</p>
           <div class="crt-actions is-row">
             <a class="button primary" href={commandCenterUrl('cloud', 'cloud-account')}>

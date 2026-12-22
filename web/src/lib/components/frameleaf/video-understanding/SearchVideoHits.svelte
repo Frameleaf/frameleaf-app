@@ -16,7 +16,7 @@
   import { resolveEntityName } from '$lib/frameleaf/filter-entity-names';
   import { videoTitle, videoWhere } from '$lib/frameleaf/video-hit-details';
   import { openVideoAt } from '$lib/frameleaf/video-understanding.svelte';
-  import { filterAllowsVideos, videosInFilter } from '$lib/frameleaf/video-hit-scope';
+  import { filterAllowsVideos, keepVideosInFilter } from '$lib/frameleaf/video-hit-scope';
   import { locale } from '$lib/stores/preferences.store';
   import {
     getPersonVideoAppearances,
@@ -72,23 +72,17 @@
       if (person) {
         loading = { kind: 'person', name: person.name };
         const result = await getPersonVideoAppearances({ id: person.id, page: 1, size: 24 });
-        const kept = await videosInFilter(
-          scope,
-          result.items.map((video) => video.assetId),
-        );
+        const videos = await keepVideosInFilter(scope, result.items);
         if (current()) {
-          found = { kind: 'person', person, videos: result.items.filter((video) => kept.has(video.assetId)) };
+          found = { kind: 'person', person, videos };
           remaining = result.remaining;
         }
       } else {
         loading = { kind: 'scenes' };
         const result = await searchVideoScenes({ query: text, limit: 24 });
-        const kept = await videosInFilter(
-          scope,
-          result.items.map((scene) => scene.assetId),
-        );
+        const scenes = await keepVideosInFilter(scope, result.items);
         if (current()) {
-          found = { kind: 'scenes', scenes: result.items.filter((scene) => kept.has(scene.assetId)) };
+          found = { kind: 'scenes', scenes };
           remaining = result.remaining;
         }
       }

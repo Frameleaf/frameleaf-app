@@ -9,9 +9,13 @@
    * matches (FL-1439): frames found by meaning against the frame index, and the words of captions
    * and typed transcripts, one entry per video counted from all of its matching moments. Nothing
    * is shown when no video matches.
+   *
+   * FL-2283: the strip follows the search's filter, as the grid does: none under a photos-only filter
+   * ("Media type: Image"), and only the videos the filter keeps (a city, dates, people, albums …).
    */
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { formatMomentTime } from '$lib/frameleaf/enrichment';
+  import { filterAllowsVideos, keepVideosInFilter } from '$lib/frameleaf/video-hit-scope';
   import { momentImageUrl } from '$lib/frameleaf/video-moment-image';
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -21,15 +25,19 @@
     getAssetInfo,
     searchVideoMoments,
     type AssetResponseDto,
+    type SearchFilter,
     type VideoMomentSearchVideoDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiPlay } from '@mdi/js';
   import { DateTime } from 'luxon';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   type Props = {
     query: string;
+    /** The search's structured filter, as the results request sends it; the videos shown must match it. */
+    filter?: SearchFilter;
     /** The results already on the page: a video among them needs no lookup for its date and place. */
     assets?: AssetResponseDto[];
     /**
@@ -39,7 +47,7 @@
     onFound?: (count: number | undefined) => void;
   };
 
-  let { query, assets = [], onFound }: Props = $props();
+  let { query, filter, assets = [], onFound }: Props = $props();
 
   let videos = $state<VideoMomentSearchVideoDto[]>([]);
   let searching = $state(false);
@@ -51,15 +59,14 @@
    */
   const MOMENTS_TIMEOUT_MS = 10_000;
 
-  const search = async (text: string, request: number) => {
+  const search = async (text: string, scope: SearchFilter | undefined, request: number) => {
     try {
+      const signal = AbortSignal.timeout(MOMENTS_TIMEOUT_MS);
       // Up to 24 videos, each counted from all of its matching moments (FL-1439).
-      const response = await searchVideoMoments(
-        { videoMomentSearchDto: { query: text, limit: 24 } },
-        { signal: AbortSignal.timeout(MOMENTS_TIMEOUT_MS) },
-      );
+      const response = await searchVideoMoments({ videoMomentSearchDto: { query: text, limit: 24 } }, { signal });
+      const kept = await keepVideosInFilter(scope, response.videos ?? [], signal);
       if (request === latest) {
-        videos = response.videos ?? [];
+        videos = kept;
       }
     } catch {
       // Moments are an addition to the results, never a reason for the search to fail.
@@ -73,15 +80,25 @@
     }
   };
 
-  $effect(() => {
-    const text = query.trim();
+  // Read through deriveds, so a page render that hands over the same words and filter asks nothing again
+  const text = $derived(query.trim());
+  // The filter arrives as a new object with every page render; only a change in what it says counts
+  const filterKey = $derived(JSON.stringify(filter ?? null));
+
+  const start = () => {
     const request = ++latest;
     // Another query's moments are not this one's: the strip, and the count it reports (FL-1457), start empty.
     videos = [];
-    searching = !!text;
-    if (text) {
-      void search(text, request);
+    searching = !!text && filterAllowsVideos(filter);
+    if (searching) {
+      void search(text, filter, request);
     }
+  };
+
+  $effect(() => {
+    void text;
+    void filterKey;
+    untrack(start);
   });
 
   $effect(() => {

@@ -1087,7 +1087,12 @@
       {/if}
 
       {#if typeof terms.query === 'string' && terms.query.trim()}
-        <VideoMomentResults query={terms.query} {assets} onFound={(count) => (videoMomentCount = count)} />
+        <VideoMomentResults
+          query={terms.query}
+          filter={videoHitsFilter}
+          {assets}
+          onFound={(count) => (videoMomentCount = count)}
+        />
       {/if}
 
       {#if featureFlagsManager.value.videoUnderstanding && (singlePersonVideoFilter || (typeof terms.query === 'string' && terms.query.trim()))}

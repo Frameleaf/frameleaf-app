@@ -64,3 +64,28 @@ export const videosInFilter = async (
   );
   return new Set(answers.flatMap((answer) => answer.assets.items.map((item) => item.id)));
 };
+
+/**
+ * FL-2283: the one way a row of video results ("Moments in your videos", the scenes and a person's videos)
+ * keeps to the search's filter. Nothing when the filter only takes photos; otherwise the items whose video
+ * the filter keeps, in their order. Every such row routes through here, so none can show a video the grid
+ * below would leave out.
+ */
+export const keepVideosInFilter = async <T extends { assetId: string }>(
+  filter: SearchFilter | undefined,
+  items: readonly T[],
+  signal?: AbortSignal,
+): Promise<T[]> => {
+  if (!filter) {
+    return [...items];
+  }
+  if (!filterAllowsVideos(filter)) {
+    return [];
+  }
+  const kept = await videosInFilter(
+    filter,
+    items.map((item) => item.assetId),
+    signal,
+  );
+  return items.filter((item) => kept.has(item.assetId));
+};

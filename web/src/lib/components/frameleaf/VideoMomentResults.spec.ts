@@ -123,4 +123,50 @@ describe('VideoMomentResults (FL-1393)', () => {
     await waitFor(() => expect(found).toBe(0));
     expect(sdkMock.searchVideoMoments.mock.calls[0][1]).toEqual({ signal: expect.any(AbortSignal) });
   });
+
+  // FL-2283 (reopened): the strip users see keeps to the search's filters, as the grid does
+  it('keeps to the search filter, and shows nothing when the filter only takes photos', async () => {
+    sdkMock.searchVideoMoments.mockResolvedValue({
+      hits: [],
+      videos: [videoOf(DRIVE, 1, 9000), videoOf(LAKE, 2, 42_000)],
+    });
+    // Of the two videos, only the Jasper one is in the filter.
+    sdkMock.searchAssets.mockResolvedValue({ assets: { items: [{ id: LAKE }] } } as never);
+    const city = { city: { eq: 'Jasper' } };
+    let found: number | undefined = -1;
+    const view = render(VideoMomentResults, {
+      query: 'campfire',
+      filter: city,
+      onFound: (count: number | undefined) => (found = count),
+    });
+
+    const strip = await screen.findByRole('region', { name: 'Moments in your videos' });
+    await waitFor(() => expect(within(strip).getAllByRole('button')).toHaveLength(1));
+    expect(within(strip).getByRole('button')).toHaveTextContent('2 moments');
+    expect(found).toBe(1);
+    expect(sdkMock.searchAssets).toHaveBeenCalledWith(
+      {
+        metadataSearchDto: {
+          filter: { ...city, type: { eq: 'VIDEO' }, or: [{ id: { eq: DRIVE } }, { id: { eq: LAKE } }] },
+          size: 2,
+        },
+      },
+      { signal: expect.any(AbortSignal) },
+    );
+
+    sdkMock.searchVideoMoments.mockClear();
+    await view.rerender({ query: 'campfire', filter: { type: { eq: 'IMAGE' as never } } });
+    await waitFor(() => expect(screen.queryByTestId('search-moments')).toBeNull());
+    expect(found).toBe(0);
+    expect(sdkMock.searchVideoMoments).not.toHaveBeenCalled();
+  });
+
+  it('asks only once for the same filter given again as a new object', async () => {
+    sdkMock.searchVideoMoments.mockResolvedValue({ hits: [], videos: [] });
+    const view = render(VideoMomentResults, { query: 'lake', filter: { city: { eq: 'Banff' } } });
+    await waitFor(() => expect(sdkMock.searchVideoMoments).toHaveBeenCalledOnce());
+    await view.rerender({ query: 'lake', filter: { city: { eq: 'Banff' } } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sdkMock.searchVideoMoments).toHaveBeenCalledOnce();
+  });
 });
