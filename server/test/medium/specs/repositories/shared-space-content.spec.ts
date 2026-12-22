@@ -58,10 +58,12 @@ const setup = async () => {
     members.createLinkedAlbum({ albumId: space, linkedAlbumId, userId: owner.id, includeSubAlbums });
 
   const search = async (sharedLink = false) => {
-    const { items } = await ctx.get(SearchRepository).searchMetadata(
-      { page: 1, size: 50 },
-      { albumIds: [space], viewingUserId: friend.id, sharedLink, orderDirection: AssetOrder.Desc },
-    );
+    const { items } = await ctx
+      .get(SearchRepository)
+      .searchMetadata(
+        { page: 1, size: 50 },
+        { albumIds: [space], viewingUserId: friend.id, sharedLink, orderDirection: AssetOrder.Desc },
+      );
     return items.map(({ id }) => id).sort();
   };
   const markers = async (withSpaceContent: boolean) =>

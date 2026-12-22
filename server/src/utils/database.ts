@@ -528,7 +528,11 @@ export function inAlbums<O>(
   { withSpaceContent = false }: { withSpaceContent?: boolean } = {},
 ) {
   if (withSpaceContent) {
-    return albumIds.reduce((query, id) => query.where(assetInAlbums(albumContentIds(asUuid(id)))), qb);
+    let query = qb;
+    for (const id of albumIds) {
+      query = query.where(assetInAlbums(albumContentIds(asUuid(id))));
+    }
+    return query;
   }
   return qb.innerJoin(
     (eb) =>
