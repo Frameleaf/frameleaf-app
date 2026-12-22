@@ -30,7 +30,7 @@
   import SettingActions from '$lib/components/frameleaf/settings/SettingActions.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { helpLinks } from '$lib/frameleaf/help-links.svelte';
-  import { appCallback, FRAMELEAF_APP_CALLBACK } from '$lib/frameleaf/oauth-callbacks';
+  import { appCallback, FRAMELEAF_APP_CALLBACK, oauthAddressProblems } from '$lib/frameleaf/oauth-callbacks';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
@@ -44,6 +44,13 @@
   const editableConfig = $derived(draftStore.draft);
   const savedConfig = $derived(draftStore.baseline);
   const isFrameleafLinked = $derived(cloudManager.status?.state === 'linked');
+
+  // FL-2298: addresses the server would refuse are marked as they are typed, and a refused save marks the
+  // settings it names, so nothing waits for Review changes or a message that does not say which field.
+  const addressProblems = $derived(oauthAddressProblems(editableConfig.oauth));
+  const refused = $derived(new Set(draftStore.error?.invalidPaths ?? []));
+  const addressInvalid = (field: 'issuerUrl' | 'endSessionEndpoint' | 'accountManagementUrl') =>
+    addressProblems.includes(field) || refused.has(`oauth.${field}`);
 
   const serverOrigin = appOrigin();
   const oauthDocsUrl = $derived(helpLinks.docs('administration/oauth'));
@@ -285,11 +292,15 @@
             label={$t('frameleaf_signin_issuer_url')}
             value={editableConfig.oauth.issuerUrl}
             disabled={isLocked}
-            invalid={!editableConfig.oauth.issuerUrl}
+            invalid={!editableConfig.oauth.issuerUrl || addressInvalid('issuerUrl')}
+            describedBy={addressInvalid('issuerUrl') ? 'oauth-issuer-problem' : undefined}
             onChange={(value) => {
               editableConfig.oauth.issuerUrl = value;
             }}
           />
+          {#if addressInvalid('issuerUrl')}
+            <p class="field-problem" id="oauth-issuer-problem">{$t('frameleaf_signin_address_invalid')}</p>
+          {/if}
         </Row>
 
         <Row label={$t('frameleaf_signin_client_id_label')} help={$t('frameleaf_signin_client_id_help')}>
@@ -449,10 +460,15 @@
               placeholder="https://"
               value={editableConfig.oauth.endSessionEndpoint}
               disabled={isLocked}
+              invalid={addressInvalid('endSessionEndpoint')}
+              describedBy={addressInvalid('endSessionEndpoint') ? 'oauth-end-session-problem' : undefined}
               onChange={(value) => {
                 editableConfig.oauth.endSessionEndpoint = value;
               }}
             />
+            {#if addressInvalid('endSessionEndpoint')}
+              <p class="field-problem" id="oauth-end-session-problem">{$t('frameleaf_signin_address_invalid')}</p>
+            {/if}
           </Row>
 
           <Row label={$t('frameleaf_signin_wait')} help={$t('frameleaf_signin_timeout_description')}>
@@ -533,10 +549,15 @@
               placeholder="https://"
               value={editableConfig.oauth.accountManagementUrl ?? ''}
               disabled={isLocked}
+              invalid={addressInvalid('accountManagementUrl')}
+              describedBy={addressInvalid('accountManagementUrl') ? 'oauth-account-problem' : undefined}
               onChange={(value) => {
                 editableConfig.oauth.accountManagementUrl = value;
               }}
             />
+            {#if addressInvalid('accountManagementUrl')}
+              <p class="field-problem" id="oauth-account-problem">{$t('frameleaf_signin_address_invalid')}</p>
+            {/if}
           </Row>
 
           <Row
@@ -650,6 +671,15 @@
   .secret-band {
     padding: var(--fl-space-2) 0;
     border-top: 1px solid var(--fl-border);
+  }
+
+  /* Under its field: the control row wraps, so the line takes a row of its own. */
+  .field-problem {
+    flex-basis: 100%;
+    margin: 0;
+    text-align: end;
+    color: var(--fl-danger);
+    font-size: var(--fl-font-small);
   }
 
   .callback-error {

@@ -252,6 +252,34 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
       everyone: 'frameleaf_signin_require_everyone',
     },
   },
+  // FL-2298: Who can sign in › Sign-in methods. The review names each setting as the page does ("Provider
+  // address"), never by its stored key ("Issuer url").
+  'passwordLogin.enabled': { label: 'frameleaf_signin_password_switch' },
+  'oauth.enabled': { label: 'frameleaf_signin_provider' },
+  'oauth.issuerUrl': { label: 'frameleaf_signin_issuer_url' },
+  'oauth.clientId': { label: 'frameleaf_signin_client_id_label' },
+  'oauth.autoRegister': { label: 'admin.oauth_auto_register' },
+  'oauth.buttonText': { label: 'frameleaf_signin_button_words' },
+  'oauth.scope': { label: 'frameleaf_signin_scope' },
+  'oauth.signingAlgorithm': { label: 'frameleaf_signin_signing' },
+  'oauth.profileSigningAlgorithm': { label: 'frameleaf_signin_profile_signing' },
+  'oauth.prompt': { label: 'frameleaf_signin_prompt' },
+  'oauth.endSessionEndpoint': { label: 'frameleaf_signin_end_session' },
+  'oauth.timeout': {
+    label: 'frameleaf_signin_wait',
+    values: ($t, value) =>
+      typeof value === 'number'
+        ? $t('frameleaf_prefs_tools_seconds', { values: { count: Math.round(value / 1000) } })
+        : undefined,
+  },
+  'oauth.allowInsecureRequests': { label: 'frameleaf_signin_insecure' },
+  'oauth.autoLaunch': { label: 'frameleaf_signin_straight' },
+  'oauth.storageLabelClaim': { label: 'frameleaf_signin_folder_claim' },
+  'oauth.roleClaim': { label: 'frameleaf_signin_role_claim' },
+  'oauth.storageQuotaClaim': { label: 'frameleaf_signin_quota_claim' },
+  'oauth.accountManagementUrl': { label: 'admin.oauth_account_management_url' },
+  'oauth.mobileOverrideEnabled': { label: 'frameleaf_signin_older_app' },
+  'oauth.mobileRedirectUri': { label: 'admin.oauth_mobile_redirect_uri' },
   'oauth.tokenEndpointAuthMethod': {
     label: 'frameleaf_signin_proves',
     values: {

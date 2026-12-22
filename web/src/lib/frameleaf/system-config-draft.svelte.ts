@@ -41,11 +41,16 @@ import {
   SERVER_MANAGED_CONFIG_PATHS,
   type ConfigConflict,
 } from '$lib/frameleaf/system-config-draft';
-import { getServerErrorMessage } from '$lib/utils/handle-error';
+import { getServerErrorMessage, getValidationIssuePaths } from '$lib/utils/handle-error';
 
 export type SystemConfigDraftError = {
   code: 'save_failed' | 'partial_save_failed' | 'load_failed' | 'invalid_file';
   detail?: string;
+  /**
+   * FL-2298: the settings the server refused, as config paths (`oauth.issuerUrl`). When set, the
+   * message names them in the words of their pages instead of repeating the server's text.
+   */
+  invalidPaths?: string[];
 };
 
 type SystemConfigDraftMessage =
@@ -340,7 +345,10 @@ export class SystemConfigDraftStore {
       await this.refresh();
       return;
     }
-    this.error = { code, detail: getServerErrorMessage(error) };
+    const invalidPaths = getValidationIssuePaths(error)
+      .filter((path) => path.startsWith('config.'))
+      .map((path) => path.slice('config.'.length));
+    this.error = invalidPaths.length > 0 ? { code, invalidPaths } : { code, detail: getServerErrorMessage(error) };
   }
 
   /** Saves the whole draft; resolves true when the settings were saved. */

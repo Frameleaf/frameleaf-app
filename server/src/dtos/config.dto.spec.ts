@@ -264,3 +264,19 @@ describe('server.logo validation', () => {
     expect(parseLogo(logo).success).toBe(false);
   });
 });
+
+describe('oauth.accountManagementUrl (FL-2298)', () => {
+  const withAccountUrl = (accountManagementUrl: string) =>
+    AdminConfigSchema.safeParse({ ...defaults, oauth: { ...defaults.oauth, accountManagementUrl } });
+
+  it('keeps an empty value or an http(s) link', () => {
+    expect(withAccountUrl('').success).toBe(true);
+    expect(withAccountUrl('https://id.example.com/account').success).toBe(true);
+    expect(withAccountUrl('http://id.example.com/account').success).toBe(true);
+  });
+
+  it('refuses a link people are never shown, such as ftp or javascript', () => {
+    expect(withAccountUrl('ftp://example.com/x').success).toBe(false);
+    expect(withAccountUrl('javascript:alert(1)').success).toBe(false);
+  });
+});
