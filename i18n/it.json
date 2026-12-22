@@ -13255,7 +13255,6 @@
   "frameleaf_jobs_adv_sum_idle_paused": "{count, plural, one {Hai messo in pausa un processo.} other {Hai messo in pausa # processi.}}",
   "frameleaf_jobs_adv_sum_idle_waiting": "{count, plural, one {# processo è in attesa.} other {# processi sono in attesa.}}",
   "frameleaf_jobs_adv_sum_left": "{count, plural, one {# rimasto} other {# rimasti}}",
-  "frameleaf_jobs_adv_sum_look": "{count, plural, one {# da controllare} other {# da controllare}}",
   "frameleaf_jobs_adv_sum_running_now": "{count, plural, one {# in esecuzione ora} other {# in esecuzione ora}}",
   "frameleaf_jobs_adv_tasks": "Attività con lavoro",
   "frameleaf_jobs_adv_tasks_help": "Che cosa è in corso e perché il resto no. Apri un’attività per vederne i processi.",

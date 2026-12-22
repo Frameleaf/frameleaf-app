@@ -211,7 +211,7 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     ).toBeInTheDocument();
     expect(look.getByText('In Finding faces')).toBeInTheDocument();
     expect(look.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByText('3 need a look')).toBeInTheDocument();
+    expect(screen.getByText('3 things failed')).toBeInTheDocument();
 
     // every task the server reports has a row: none is folded here, each has work or a reason shown
     const tasks = within(screen.getByRole('region', { name: 'Tasks with work' }));
@@ -792,8 +792,34 @@ describe('Enrichment tasks (FL-59, JobsManager.jsx EnrichmentJobDialog)', () => 
 });
 
 describe('Background work › Everyday (approved design, 2026-11-04)', () => {
+  const overviewWith = (count: number) =>
+    vi.mocked(getQueueOverview).mockResolvedValue({
+      problems: [
+        {
+          cause: QueueProblemCause.MlUnavailable,
+          count,
+          unit: QueueProblemUnit.Photos,
+          queues: [QueueName.FaceDetection],
+          message: null,
+        },
+      ],
+      tasks: [],
+    });
+
+  it('says how many things need a look as Advanced counts them, never one per failed job (FL-2325)', async () => {
+    at('');
+    // three failed jobs, on two photos: one of them failed twice
+    overviewWith(2);
+    render(JobsManager);
+
+    const status = within(screen.getByRole('region', { name: 'Background work status' }));
+    expect(await status.findByRole('heading', { name: '2 things failed' })).toBeInTheDocument();
+    expect(status.queryByRole('heading', { name: '3 things failed' })).toBeNull();
+  });
+
   it('opens on Everyday: status with Pause all and Resume, pace, when heavy work runs and the eight features', () => {
     at('');
+    overviewWith(3);
     render(JobsManager);
 
     expect(screen.getByRole('button', { name: 'Everyday', pressed: true })).toBeInTheDocument();

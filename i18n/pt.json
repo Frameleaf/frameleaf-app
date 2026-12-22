@@ -13255,7 +13255,6 @@
   "frameleaf_jobs_adv_sum_idle_paused": "{count, plural, one {Pausou uma tarefa.} other {Pausou # tarefas.}}",
   "frameleaf_jobs_adv_sum_idle_waiting": "{count, plural, one {# trabalho está à espera.} other {# trabalhos estão à espera.}}",
   "frameleaf_jobs_adv_sum_left": "{count, plural, one {# restante} other {# restantes}}",
-  "frameleaf_jobs_adv_sum_look": "{count, plural, one {# a rever} other {# a rever}}",
   "frameleaf_jobs_adv_sum_running_now": "{count, plural, one {# em curso agora} other {# em curso agora}}",
   "frameleaf_jobs_adv_tasks": "Tarefas com trabalho",
   "frameleaf_jobs_adv_tasks_help": "O que está em curso e porque é que o resto não está. Abra uma tarefa para ver os seus trabalhos.",

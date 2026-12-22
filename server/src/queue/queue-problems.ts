@@ -29,12 +29,17 @@ const MESSAGE_CANDIDATES = 20;
  * telling task's, from the tasks not stopped (as a run's left-over photos are counted, `runFailureTasks`); a failed
  * job of no photo is its own item. The queues are named so the queue-state index answers it (it leads with `queue`).
  */
-const problemTasks = sql`with failed as materialized (
-    select coalesce(j."rootItemKey", j.id::text) root, j."rootItemKey" is not null rooted, j.id "jobId", j.name, j.queue,
-      j.error, j.sensitive, j."cancelReason" = 'deadline' deadline,
-      case when pg_input_is_valid(j."rootItemKey", 'uuid') then j."rootItemKey"::uuid end "assetId",
+const problemTasks = sql`with jobs as materialized (
+    select j."rootItemKey", j.id "jobId", j.name, j.queue, j.error, j.sensitive, j."cancelReason" = 'deadline' deadline,
       case when pg_input_is_valid(j.data->>'id', 'uuid') then (j.data->>'id')::uuid end "subjectId"
     from job j where j.queue = any(${Object.values(QueueName)}::text[]) and j.state in ('failed','needs_attention')
+  ), failed as materialized (
+    -- FL-2325: a job queued outside a run has no root item; one about a photo is that photo's, so a photo whose
+    -- tasks failed both ways is one item, not one per job.
+    select coalesce(j."rootItemKey", s.id::text, j."jobId"::text) root, j."rootItemKey" is not null or s.id is not null rooted,
+      j."jobId", j.name, j.queue, j.error, j.sensitive, j.deadline, j."subjectId",
+      case when pg_input_is_valid(j."rootItemKey", 'uuid') then j."rootItemKey"::uuid else s.id end "assetId"
+    from jobs j left join asset s on j."rootItemKey" is null and s.id = j."subjectId"
   ), tasks as (
     select f.*, a.type = 'VIDEO' video, ${queueProblemRank({
       asset: sql`a.id is not null`,
@@ -81,6 +86,17 @@ export async function listQueueProblems(db: Kysely<DB>, privacy: RunFailurePriva
       (candidates ?? []).find(({ assetId }) => (assetId ? visible.has(assetId) : !rooted))?.message ?? null,
     ),
   }));
+}
+
+/**
+ * FL-2325: how many items need a look, every cause together: what Background work, Advanced and the Overview all count,
+ * so the same failures are never one number in one place and another elsewhere.
+ */
+export async function countQueueProblemItems(db: Kysely<DB>): Promise<number> {
+  const { rows } = await sql<{ count: number }>`select count(distinct t.root)::int count from (${problemTasks}) t`.execute(
+    db,
+  );
+  return rows[0]?.count ?? 0;
 }
 
 /** The failed jobs behind one problem (not stopped), by queue: what Try again puts back and Stop trying stops. */

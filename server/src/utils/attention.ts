@@ -253,20 +253,24 @@ export const isAllWorkPaused = (paused: ReadonlySet<string>) =>
  * retries or clears them), and work paused with items waiting behind the pause. A pause a library
  * move or quiet hours hold lifts by itself and is not listed.
  */
-export const workSignal = (queues: QueueFacts[]): SignalResult => {
+export const workSignal = (queues: QueueFacts[], failedItems?: number): SignalResult => {
   const items: AttentionItem[] = [];
   const failed = queues
     .filter((queue) => queue.counts.failed > 0)
     .map((queue) => ({ name: queue.name, count: queue.counts.failed }))
     .toSorted(byCount);
-  if (failed.length > 0) {
+  // FL-2325: with the item count known, failures all stopped (nothing left to look at) are no longer listed.
+  const failedCount = failedItems ?? failed.reduce((sum, queue) => sum + queue.count, 0);
+  if (failed.length > 0 && failedCount > 0) {
     items.push(
       item({
         id: 'work:failed',
         kind: 'work',
         reason: 'work-failed',
         level: 'soon',
-        work: { count: failed.reduce((sum, queue) => sum + queue.count, 0), queues: failed },
+        // FL-2325: the items that need a look, as Background work counts them, not one per failed job (a photo whose
+        // text reading and duplicate check both failed is one thing).
+        work: { count: failedCount, queues: failed },
       }),
     );
   }

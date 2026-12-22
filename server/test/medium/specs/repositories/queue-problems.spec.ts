@@ -12,6 +12,7 @@ import {
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import {
+  countQueueProblemItems,
   listQueueProblems,
   queueHolds,
   queueProblemJobs,
@@ -57,6 +58,8 @@ type JobOptions = {
   cancelReason?: string;
   parentId?: string;
   root?: string | null;
+  /** The job's own subject (`data.id`) when it has no root item: work queued outside a run. */
+  subject?: string;
 };
 const job = async (
   queue: string,
@@ -69,7 +72,7 @@ const job = async (
   const state = options.state ?? 'failed';
   await sql`insert into job(id, queue, name, data, "safeToRetry", sensitive, "deadlineMs", "rootItemKey", state, error,
       "cancelReason", "parentId", token, "finishedAt")
-    values (${id}::uuid, ${queue}, ${name}, ${JSON.stringify(root ? { id: root } : {})}::text::jsonb, true,
+    values (${id}::uuid, ${queue}, ${name}, ${JSON.stringify(root ? { id: root } : options.subject ? { id: options.subject } : {})}::text::jsonb, true,
       ${options.sensitive ?? false}, 1000, ${root}, ${state}, ${error}, ${options.cancelReason ?? null},
       ${options.parentId ?? null}::uuid, case when ${state} = 'active' then gen_random_uuid() end,
       case when ${state} in ('pending','waiting','active') then null else now() end)`.execute(db);
@@ -125,6 +128,26 @@ describe('listQueueProblems', () => {
         message: 'duplicate key value violates unique constraint "x"',
       },
     ]);
+  });
+
+  it('counts a photo once when one task failed in a run and another outside one (FL-2325)', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset: photo } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: other } = await ctx.newAsset({ ownerId: user.id });
+
+    // the same photo failed in a run (rooted) and in work queued for it alone (no root, the photo is its subject)
+    await job('faceDetection', JobName.AssetDetectFaces, photo.id, ML);
+    await job('smartSearch', JobName.SmartSearch, null, ML, { subject: photo.id });
+    await job('smartSearch', JobName.SmartSearch, null, ML, { subject: other.id });
+    // work that is no photo's is still its own item
+    await job('backupDatabase', JobName.DatabaseBackup, null, 'boom');
+
+    const problems = await listQueueProblems(database, {});
+    expect(problems.find(({ cause }) => cause === 'mlUnavailable')).toMatchObject({ count: 2, unit: 'photos' });
+    // four failed jobs, three things to look at: the two photos and the backup
+    expect(problems.reduce((sum, { count }) => sum + count, 0)).toBe(3);
+    expect(await countQueueProblemItems(database)).toBe(3);
   });
 
   it('counts a refused write apart from other failures', async () => {

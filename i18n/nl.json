@@ -13255,7 +13255,6 @@
   "frameleaf_jobs_adv_sum_idle_paused": "{count, plural, one {Je hebt één taak gepauzeerd.} other {Je hebt # taken gepauzeerd.}}",
   "frameleaf_jobs_adv_sum_idle_waiting": "{count, plural, one {# taak wacht.} other {# taken wachten.}}",
   "frameleaf_jobs_adv_sum_left": "{count, plural, one {# over} other {# over}}",
-  "frameleaf_jobs_adv_sum_look": "{count, plural, one {# vraagt aandacht} other {# vragen aandacht}}",
   "frameleaf_jobs_adv_sum_running_now": "{count, plural, one {# draait nu} other {# draaien nu}}",
   "frameleaf_jobs_adv_tasks": "Taken met werk",
   "frameleaf_jobs_adv_tasks_help": "Wat er draait, en waarom de rest niet. Open een taak om de onderdelen ervan te zien.",

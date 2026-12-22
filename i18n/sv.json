@@ -13255,7 +13255,6 @@
   "frameleaf_jobs_adv_sum_idle_paused": "{count, plural, one {Du har pausat en uppgift.} other {Du har pausat # uppgifter.}}",
   "frameleaf_jobs_adv_sum_idle_waiting": "{count, plural, one {# jobb väntar.} other {# jobb väntar.}}",
   "frameleaf_jobs_adv_sum_left": "{count, plural, one {# kvar} other {# kvar}}",
-  "frameleaf_jobs_adv_sum_look": "{count, plural, one {# behöver ses över} other {# behöver ses över}}",
   "frameleaf_jobs_adv_sum_running_now": "{count, plural, one {# körs just nu} other {# körs just nu}}",
   "frameleaf_jobs_adv_tasks": "Uppgifter med arbete",
   "frameleaf_jobs_adv_tasks_help": "Vad som körs, och varför resten inte gör det. Öppna en uppgift för att se dess jobb.",

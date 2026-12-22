@@ -58,6 +58,7 @@
   let {
     rows,
     unknown,
+    failedItems,
     pending = false,
     unavailable = false,
     store,
@@ -75,6 +76,11 @@
     rows: WorkRow[];
     /** Kinds of work whose counts could not be read: never shown as up to date. */
     unknown?: ReadonlySet<QueueName>;
+    /**
+     * FL-2325: the items that need a look, every kind of work together, as Advanced counts them (a photo whose text
+     * reading and duplicate check both failed is one). Without it, the failed jobs are counted.
+     */
+    failedItems?: number;
     pending?: boolean;
     unavailable?: boolean;
     store?: SystemConfigDraftStore;
@@ -112,11 +118,12 @@
         body: $t('frameleaf_bgwork_all_paused_body'),
       };
     }
-    if (summary.failedCount > 0) {
+    const failedCount = failedItems ?? summary.failedCount;
+    if (failedCount > 0) {
       return {
         tone: 'warn' as const,
         icon: mdiAlertCircleOutline,
-        title: $t('frameleaf_bgwork_failed', { values: { count: summary.failedCount } }),
+        title: $t('frameleaf_bgwork_failed', { values: { count: failedCount } }),
         body: $t('frameleaf_bgwork_failed_everyday_body'),
       };
     }

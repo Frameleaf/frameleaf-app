@@ -13255,7 +13255,6 @@
   "frameleaf_jobs_adv_sum_idle_paused": "{count, plural, one {You paused one task.} other {You paused # tasks.}}",
   "frameleaf_jobs_adv_sum_idle_waiting": "{count, plural, one {# job is waiting.} other {# jobs are waiting.}}",
   "frameleaf_jobs_adv_sum_left": "{count, plural, one {# left} other {# left}}",
-  "frameleaf_jobs_adv_sum_look": "{count, plural, one {# needs a look} other {# need a look}}",
   "frameleaf_jobs_adv_sum_running_now": "{count, plural, one {# running now} other {# running now}}",
   "frameleaf_jobs_adv_tasks": "Tasks with work",
   "frameleaf_jobs_adv_tasks_help": "What is running, and why the rest is not. Open a task for its jobs.",
