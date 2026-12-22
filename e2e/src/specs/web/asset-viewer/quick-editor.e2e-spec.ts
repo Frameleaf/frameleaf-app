@@ -280,7 +280,8 @@ test.describe('Video quick editor', () => {
     }
     await expect(editor.getByRole('slider', { name: 'Trim in' })).toBeVisible();
     await expect(editor.getByRole('slider', { name: 'Playhead' })).toBeVisible();
-    await expect(editor.getByRole('button', { name: 'Save version' })).toBeEnabled();
+    // FL-2289: nothing to save until the edit differs from the version on show.
+    await expect(editor.getByRole('button', { name: 'Save version' })).toBeDisabled();
   });
 
   test('saves trim, speed and a title as one version', async ({ page }) => {
