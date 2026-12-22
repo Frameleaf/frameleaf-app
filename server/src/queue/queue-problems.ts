@@ -1,6 +1,6 @@
 import { type Kysely, sql } from 'kysely';
 import type { DB } from 'src/schema/index.js';
-import { QueueName } from 'src/enum.js';
+import { JobName, QueueName } from 'src/enum.js';
 import { processingFailureSteps } from 'src/queue/processing-failure.js';
 import {
   QUEUE_PROBLEM_CAUSES,
@@ -26,25 +26,51 @@ export type QueueProblem = {
 const MESSAGE_CANDIDATES = 20;
 
 /**
+ * Work whose subject (`data.id`) is always a photo: the processing steps and the other per-photo jobs. Work about
+ * anything else (a person, a library, an account) is never taken for a deleted photo when its subject is not one.
+ */
+export const photoSubjectJobs: readonly string[] = [
+  ...processingFailureSteps,
+  JobName.AssetDetectDuplicates,
+  JobName.AssetVideoFingerprint,
+  JobName.AssetEditThumbnailGeneration,
+  JobName.AssetPaletteExtract,
+  JobName.AssetWarmFilmstrip,
+  JobName.AssetFileMigration,
+  JobName.BestPhotosScore,
+  JobName.SidecarCheck,
+  JobName.SidecarWrite,
+  JobName.StorageTemplateMigrationSingle,
+];
+
+/** A job about a photo: a run's job with a photo as its root item, or a per-photo job with a photo as its subject. */
+const photoJob = sql<boolean>`(case when j."rootItemKey" is not null then j."photoId" is not null
+    else j."photoId" is not null and j.name = any(${photoSubjectJobs}::text[]) end)`;
+
+/**
  * FL-1486: every failed job with its problem (`queueProblemRank`), stopped ones marked. A photo's problem is its most
  * telling task's, from the tasks not stopped (as a run's left-over photos are counted, `runFailureTasks`); a failed
  * job of no photo is its own item. The queues are named so the queue-state index answers it (it leads with `queue`).
  */
 const problemTasks = sql`with jobs as materialized (
     select j."rootItemKey", j.id "jobId", j.name, j.queue, j.error, j.sensitive, j."cancelReason" = 'deadline' deadline,
-      case when pg_input_is_valid(j.data->>'id', 'uuid') then (j.data->>'id')::uuid end "subjectId"
+      case when pg_input_is_valid(j.data->>'id', 'uuid') then (j.data->>'id')::uuid end "subjectId",
+      -- FL-2346: the photo it is about. A run's job has it as its root item (as runFailureTasks reads a run's photos
+      -- for Activity); one queued outside a run may have it as its subject. A root that is no uuid is no photo's.
+      case when j."rootItemKey" is not null then
+          case when pg_input_is_valid(j."rootItemKey", 'uuid') then j."rootItemKey"::uuid end
+        when pg_input_is_valid(j.data->>'id', 'uuid') then (j.data->>'id')::uuid end "photoId"
     from job j where j.queue = any(${Object.values(QueueName)}::text[]) and j.state in ('failed','needs_attention')
   ), failed as materialized (
     -- FL-2325: a job queued outside a run has no root item; one about a photo is that photo's, so a photo whose
-    -- tasks failed both ways is one item, not one per job. FL-2336: so is one about anything else (its subject), and a
-    -- photo step whose photo is gone for good is left out: there is nothing to look at or try again.
+    -- tasks failed both ways is one item, not one per job. FL-2336: so is one about anything else (its subject).
+    -- FL-2346: a job whose photo is gone for good is left out, whatever its keys: a run's job (its root item is the
+    -- photo) as much as one queued for the photo alone. There is nothing to look at or try again.
     select coalesce(j."rootItemKey", s.id::text, j."subjectId"::text, j."jobId"::text) root,
       j."rootItemKey" is not null or s.id is not null rooted,
-      j."jobId", j.name, j.queue, j.error, j.sensitive, j.deadline, j."subjectId",
-      case when pg_input_is_valid(j."rootItemKey", 'uuid') then j."rootItemKey"::uuid else s.id end "assetId"
-    from jobs j left join asset s on j."rootItemKey" is null and s.id = j."subjectId"
-    where j."rootItemKey" is not null or s.id is not null or j."subjectId" is null
-      or j.name <> all(${[...processingFailureSteps]}::text[])
+      j."jobId", j.name, j.queue, j.error, j.sensitive, j.deadline, j."subjectId", s.id "assetId"
+    from jobs j left join asset s on s.id = j."photoId"
+    where s.id is not null or not ${photoJob}
   ), tasks as (
     select f.*, a.type = 'VIDEO' video, ${queueProblemRank({
       asset: sql`a.id is not null`,
