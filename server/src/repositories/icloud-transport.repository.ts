@@ -106,7 +106,7 @@ const DURATION_UNITS_MS: Record<string, number> = {
   h: 3_600_000,
 };
 
-/** Parses a Go-style duration string (e.g. `5m`, `1m30s`, `300s`) or bare integer seconds into clamped milliseconds. */
+/** Parses a Go-style duration string (e.g. `5m`, `+10m`, `.5h`, `1m30s`) or signed bare integer seconds into clamped milliseconds. */
 export const parseBridgeDurationMs = (
   raw: string | undefined,
   fallbackMs: number,
@@ -118,22 +118,28 @@ export const parseBridgeDurationMs = (
     return fallbackMs;
   }
   let parsedMs: number | undefined;
-  if (/^\d+$/.test(trimmed)) {
+  if (/^[+-]?\d+$/.test(trimmed)) {
     parsedMs = Number(trimmed) * 1000;
   } else {
-    const tokenPattern = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|s|m|h)/g;
+    let sign = 1;
+    let body = trimmed;
+    if (body.startsWith('+') || body.startsWith('-')) {
+      sign = body[0] === '-' ? -1 : 1;
+      body = body.slice(1);
+    }
+    const tokenPattern = /(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)/g;
     let total = 0;
     let consumed = 0;
-    for (const match of trimmed.matchAll(tokenPattern)) {
+    for (const match of body.matchAll(tokenPattern)) {
       if (match.index !== consumed) {
         parsedMs = undefined;
         break;
       }
       consumed += match[0].length;
       total += Number(match[1]) * DURATION_UNITS_MS[match[2]];
-      parsedMs = total;
+      parsedMs = sign * total;
     }
-    if (consumed !== trimmed.length) {
+    if (body.length === 0 || consumed !== body.length) {
       parsedMs = undefined;
     }
   }

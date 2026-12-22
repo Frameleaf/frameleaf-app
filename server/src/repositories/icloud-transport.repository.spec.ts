@@ -340,6 +340,15 @@ describe(ICloudTransportRepository.name, () => {
         ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT: '1m30s',
       }),
     ).toBe((300 + 90 + 60) * 1000);
+    expect(resolveBridgeSilenceMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '+10m' })).toBe((10 + 1 + 1) * 60_000);
+    expect(resolveBridgeIdleTimeoutMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '.5h' })).toBe(30 * 60_000);
+    expect(resolveBridgeIdleTimeoutMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '2.m' })).toBe(2 * 60_000);
+    expect(resolveBridgeIdleTimeoutMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '+300' })).toBe(300_000);
+    expect(resolveBridgeIdleTimeoutMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '-10m' })).toBe(15_000);
+    expect(resolveBridgeIdleTimeoutMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '-5' })).toBe(15_000);
     expect(parseBridgeDurationMs('bogus', 120_000, 15_000, 1_800_000)).toBe(120_000);
+    expect(parseBridgeDurationMs('.h', 120_000, 15_000, 1_800_000)).toBe(120_000);
+    expect(parseBridgeDurationMs('+', 120_000, 15_000, 1_800_000)).toBe(120_000);
+    expect(parseBridgeDurationMs('1m+30s', 120_000, 15_000, 1_800_000)).toBe(120_000);
   });
 });

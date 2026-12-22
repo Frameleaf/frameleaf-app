@@ -911,4 +911,61 @@ describe(ICloudStagingService.name, () => {
       'staging_resource_empty',
     );
   });
+
+  it('refreshes in-flight download bandwidth cap from heartbeat connection config without aborting the lease', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const content = Buffer.from('0123456789abcdef');
+      const item: ICloudResource = {
+        ...resource,
+        id: randomUUID(),
+        expectedSize: content.length,
+      };
+      const acquireSpy = vi
+        .spyOn(
+          (sut as unknown as { bandwidth: { acquire: (...args: unknown[]) => Promise<void> } }).bandwidth,
+          'acquire',
+        )
+        .mockResolvedValue(undefined);
+      const gate = Promise.withResolvers<void>();
+      const firstChunkSeen = Promise.withResolvers<void>();
+      transport.download.mockImplementationOnce(() => {
+        const stream = new Readable({ read() {} });
+        stream.push(content.subarray(0, 8));
+        setImmediate(() => firstChunkSeen.resolve());
+        void gate.promise.then(() => {
+          stream.push(content.subarray(8));
+          stream.push(null);
+        });
+        return Promise.resolve({
+          stream,
+          session: { version: 1 },
+          fingerprint: item.fingerprint,
+          size: content.length,
+        });
+      });
+
+      const updatedConnection: ICloudConnection = {
+        ...connection,
+        config: { ...connection.config, maxBandwidthMbps: 16 },
+      };
+      repository.get.mockResolvedValueOnce(updatedConnection);
+
+      const downloading = sut.download(connection, item);
+      await firstChunkSeen.promise;
+      expect(acquireSpy).toHaveBeenCalledWith(8, expect.anything(), undefined);
+
+      // Heartbeat reads the newly saved bandwidth cap while keeping the lease intact.
+      await vi.advanceTimersByTimeAsync(60_000);
+      gate.resolve();
+      const path = await downloading;
+      expect(await readFile(path)).toEqual(content);
+      expect(acquireSpy).toHaveBeenLastCalledWith(8, expect.anything(), {
+        key: connection.id,
+        bytesPerSec: 2_000_000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

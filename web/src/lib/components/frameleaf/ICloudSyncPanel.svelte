@@ -270,9 +270,13 @@
   };
 
   const accept = (connection: ICloudConnectionResponseDto) => {
+    const wasActive = connection.id === selectedId && isActiveRun(selected?.run);
     connections = connections.some(({ id }) => id === connection.id)
       ? connections.map((item) => (item.id === connection.id ? connection : item))
       : [...connections, connection];
+    if (wasActive && !isActiveRun(connection.run)) {
+      void loadInventory();
+    }
   };
 
   const loadInventory = async () => {
@@ -416,15 +420,15 @@
     const epoch = mutationEpoch;
     polling = true;
     try {
-      const before = selected?.run;
       const response = await listICloudConnections();
       if (epoch !== mutationEpoch || busy || destroyed) {
         return;
       }
+      const wasActive = isActiveRun(selected?.run);
       connections = response.connections;
       enabled = response.enabled;
       const after = connections.find(({ id }) => id === selectedId)?.run;
-      if (isActiveRun(before) && !isActiveRun(after)) {
+      if (wasActive && !isActiveRun(after)) {
         void loadInventory();
       }
     } catch {

@@ -1763,6 +1763,14 @@ func (b *bridge) download(w http.ResponseWriter, r *http.Request, q *request) er
 			b.stats.bytesStreamed.Add(n)
 		}
 		if copyErr == nil {
+			// Flush buffered response bytes while the write deadline is still active, before the deferred clear
+			// returns the socket to the HTTP/1.1 keep-alive pool.
+			_ = sink.control.SetWriteDeadline(time.Now().Add(downloadIdleTimeout))
+			if flushErr := sink.control.Flush(); flushErr != nil && !errors.Is(flushErr, http.ErrNotSupported) {
+				b.stats.abortedDownloads.Add(1)
+				diagnose(r.URL.Path, fault{status: status, code: "stream_aborted", why: "caller_stopped_reading"})
+				panic(http.ErrAbortHandler)
+			}
 			b.stats.completedDownloads.Add(1)
 			return nil
 		}

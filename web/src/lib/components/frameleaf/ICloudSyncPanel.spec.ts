@@ -418,4 +418,64 @@ describe('ICloudSyncPanel', () => {
     expect(screen.getByText(en.frameleaf_icloud_problem_label)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: en.frameleaf_icloud_save })).toBeDisabled();
   });
+
+  it('reloads inventory when Save accepts a completed run while a stale completion poll is discarded', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const running = connection({
+        run: {
+          id: '0195e2a0-0000-7000-8000-000000000002',
+          status: MediaOperationStatus.Rendering,
+          progress: 80,
+          processedUnits: 8,
+          totalUnits: 10,
+          retrying: false,
+          waiting: false,
+          pauseRequested: false,
+          errorCode: null,
+          startedAt: null,
+          finishedAt: null,
+          createdAt: '2026-09-23T10:00:00.000Z',
+        },
+      });
+      const completed = connection({
+        label: 'Updated label',
+        run: {
+          ...running.run!,
+          status: MediaOperationStatus.Completed,
+          progress: 100,
+          processedUnits: 10,
+          finishedAt: '2026-09-23T10:05:00.000Z',
+        },
+      });
+      let resolveStalePoll!: (value: { enabled: boolean; connections: ICloudConnectionResponseDto[] }) => void;
+      const stalePollPromise = new Promise<{ enabled: boolean; connections: ICloudConnectionResponseDto[] }>(
+        (resolve) => {
+          resolveStalePoll = resolve;
+        },
+      );
+      mocks.listICloudConnections.mockReturnValueOnce(stalePollPromise);
+      mocks.updateICloudConnection.mockResolvedValueOnce(completed);
+
+      render(ICloudSyncPanel, { initial: { enabled: true, connections: [running] } });
+      await waitFor(() => expect(mocks.getICloudInventory).toHaveBeenCalledTimes(1));
+
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mocks.listICloudConnections).toHaveBeenCalledTimes(1);
+
+      await fireEvent.input(screen.getByLabelText(en.frameleaf_icloud_connection_name), {
+        target: { value: 'Updated label' },
+      });
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_icloud_save }));
+      await waitFor(() => expect(mocks.getICloudInventory).toHaveBeenCalledTimes(2));
+
+      // Discarded stale poll with the completed run must not trigger a duplicate reload.
+      resolveStalePoll({ enabled: true, connections: [completed] });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(mocks.getICloudInventory).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -792,7 +792,8 @@ export class ICloudSyncRepository {
             AND EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."assetId" AND a."ownerId" = r."ownerId" AND a."deletedAt" IS NULL)
             THEN r."assetId" END AS removed_asset_id,
           (r."auditRequestId" IS NULL
-            AND r.role NOT IN ('motion', 'edited-motion')
+            AND r.role <> 'motion'
+            AND (r.role <> 'edited-motion' OR r.status = 'needs-review')
             AND coalesce((r.source->>'current')::boolean, true)
             AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
             AND (r.status = 'needs-review' OR r.source#>>'{_sync,metadata,status}' = 'needs-review'
@@ -1747,7 +1748,8 @@ export class ICloudSyncRepository {
         CASE WHEN a.id IS NOT NULL AND a."deletedAt" IS NULL THEN a.id END AS "assetId"
       FROM public.icloud_resource r
         LEFT JOIN asset a ON a.id = r."assetId" AND a."ownerId" = r."ownerId"
-      WHERE r."connectionId" = ${connectionId}::uuid AND r."ownerId" = ${ownerId}::uuid AND r.role NOT IN ('motion', 'edited-motion')
+      WHERE r."connectionId" = ${connectionId}::uuid AND r."ownerId" = ${ownerId}::uuid
+        AND r.role <> 'motion' AND (r.role <> 'edited-motion' OR r.status = 'needs-review')
         AND (
           (coalesce((r.source->>'current')::boolean, true) AND (r.status IN ('needs-review', 'failed', 'unsupported', 'preserve-trashed')
             OR r.source#>>'{_sync,metadata,status}' = 'needs-review' OR r.source#>>'{_sync,relations,status}' = 'needs-review'))
@@ -1771,7 +1773,8 @@ export class ICloudSyncRepository {
             WHEN r.source#>>'{_sync,relations,status}'='needs-review' THEN r.source#>>'{_sync,relations,reason}'
             ELSE r.source#>>'{_sync,metadata,reason}' END, 'unknown') AS reason
         FROM public.icloud_resource r
-        WHERE ${where} AND r."auditRequestId" IS NULL AND r.role NOT IN ('motion', 'edited-motion')
+        WHERE ${where} AND r."auditRequestId" IS NULL
+          AND r.role <> 'motion' AND (r.role <> 'edited-motion' OR r.status = 'needs-review')
           AND coalesce((r.source->>'current')::boolean, true)
           AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
           AND (r.status='needs-review' OR r.source#>>'{_sync,metadata,status}'='needs-review'

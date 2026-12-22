@@ -23,6 +23,7 @@ import {
   resolveGlobalBandwidthLimitBytesPerSec,
 } from 'src/utils/icloud-bandwidth.js';
 import { appleFingerprintHash, isAppleFingerprint } from 'src/utils/icloud-identity.js';
+import { evaluateICloudQuietHours } from 'src/utils/icloud-schedule.js';
 import { isWithinDirectory } from 'src/utils/icloud-sync.js';
 import { serverStrainedSince } from 'src/utils/server-strain.js';
 
@@ -607,6 +608,13 @@ export class ICloudStagingService {
         throw new Error('staging_symlink');
       }
     }
+    const initialThrottleKey = JSON.stringify({
+      maxBandwidthMbps: connection.config?.maxBandwidthMbps ?? null,
+      quietHours: connection.config?.quietHours ?? null,
+    });
+    let liveThrottleConfig: ICloudConnection['config'] | undefined;
+    let lastRateCheckAt = 0;
+    let cachedRate: number | undefined = typeof maxBytesPerSec === 'function' ? undefined : maxBytesPerSec;
     const controller = new AbortController();
     let checking: Promise<void> | undefined;
     const heartbeat = setInterval(() => {
@@ -621,9 +629,23 @@ export class ICloudStagingService {
         if (current === unanswered) {
           return;
         }
-        if ((current as ICloudConnection | undefined)?.state !== 'connected' || (auditCheck && !(await auditCheck()))) {
+        const liveConnection = current as ICloudConnection | undefined;
+        if (liveConnection?.state !== 'connected' || (auditCheck && !(await auditCheck()))) {
           controller.abort();
           return;
+        }
+        if (liveConnection.config) {
+          const nextThrottleKey = JSON.stringify({
+            maxBandwidthMbps: liveConnection.config.maxBandwidthMbps ?? null,
+            quietHours: liveConnection.config.quietHours ?? null,
+          });
+          if (nextThrottleKey !== initialThrottleKey) {
+            liveThrottleConfig = liveConnection.config;
+            lastRateCheckAt = 0;
+          } else if (liveThrottleConfig) {
+            liveThrottleConfig = undefined;
+            lastRateCheckAt = 0;
+          }
         }
         if ((await this.repository.progress(resource, { status: 'staging' }).catch(() => unanswered)) === false) {
           controller.abort();
@@ -645,9 +667,19 @@ export class ICloudStagingService {
     const sha1Hash = canStreamHash ? createHash('sha1') : undefined;
     const sha256Hash = canStreamHash ? createHash('sha256') : undefined;
     let hashedBytes = 0;
-    let lastRateCheckAt = 0;
-    let cachedRate: number | undefined = typeof maxBytesPerSec === 'function' ? undefined : maxBytesPerSec;
     const resolveBandwidthScope = (): { key: string; bytesPerSec: number } | undefined => {
+      if (liveThrottleConfig) {
+        const now = Date.now();
+        if (lastRateCheckAt === 0 || now - lastRateCheckAt >= 5000) {
+          lastRateCheckAt = now;
+          const effectiveMbps = evaluateICloudQuietHours(liveThrottleConfig).effectiveBandwidthMbps;
+          cachedRate =
+            typeof effectiveMbps === 'number' && effectiveMbps > 0
+              ? Math.floor((effectiveMbps * 1_000_000) / 8)
+              : undefined;
+        }
+        return { key: connection.id, bytesPerSec: cachedRate !== undefined && cachedRate > 0 ? cachedRate : 0 };
+      }
       if (typeof maxBytesPerSec === 'function') {
         const now = Date.now();
         if (lastRateCheckAt === 0 || now - lastRateCheckAt >= 5000) {
@@ -655,6 +687,9 @@ export class ICloudStagingService {
           cachedRate = maxBytesPerSec();
         }
         return { key: connection.id, bytesPerSec: cachedRate !== undefined && cachedRate > 0 ? cachedRate : 0 };
+      }
+      if (lastRateCheckAt === 0) {
+        cachedRate = maxBytesPerSec;
       }
       return cachedRate !== undefined && cachedRate > 0 ? { key: connection.id, bytesPerSec: cachedRate } : undefined;
     };

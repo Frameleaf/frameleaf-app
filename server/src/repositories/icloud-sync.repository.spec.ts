@@ -218,10 +218,13 @@ describe('ICloudSyncRepository helpers and guards', () => {
     }
   });
 
-  it('excludes both motion and edited-motion in counts() and reviewItems() queries', async () => {
+  it('excludes motion and non-review edited-motion while keeping needs-review edited-motion settleable', async () => {
     const { db, queries } = scriptedKysely((query) => {
       if (query.sql.includes('WITH expected AS')) {
         return { rows: [{ counts: {} }] };
+      }
+      if (query.sql.includes('AS accepted')) {
+        return { rows: [{ accepted: 1, requeued: 1 }] };
       }
       return { rows: [] };
     });
@@ -229,10 +232,22 @@ describe('ICloudSyncRepository helpers and guards', () => {
       const repo = new ICloudSyncRepository(db, {} as never);
       await repo.counts('conn-1');
       await repo.reviewItems('conn-1', 'owner-1', false);
+      await repo.reviewPage('conn-1', 'owner-1', false, { page: 1, size: 20 });
+      await repo.acceptReview('conn-1', 'owner-1', false, { all: true });
       const countsSql = queries.find((q) => q.sql.includes('WITH expected AS'))?.sql ?? '';
-      const reviewSql = queries.find((q) => q.sql.includes('AS "resourceId"'))?.sql ?? '';
-      expect(countsSql).toContain("r.role NOT IN ('motion', 'edited-motion')");
-      expect(reviewSql).toContain("r.role NOT IN ('motion', 'edited-motion')");
+      const reviewItemsSql =
+        queries.find((q) => q.sql.includes('AS "resourceId"') && q.sql.includes('LIMIT 50'))?.sql ?? '';
+      const reviewPageSql = queries.find((q) => q.sql.includes('GROUP BY 1, 2'))?.sql ?? '';
+      const acceptReviewSql = queries.find((q) => q.sql.includes('AS accepted'))?.sql ?? '';
+      const expectedFilter = "r.role <> 'edited-motion' OR r.status = 'needs-review'";
+      expect(countsSql).toContain("r.role <> 'motion'");
+      expect(countsSql).toContain(expectedFilter);
+      expect(reviewItemsSql).toContain("r.role <> 'motion'");
+      expect(reviewItemsSql).toContain(expectedFilter);
+      expect(reviewPageSql).toContain("r.role <> 'motion'");
+      expect(reviewPageSql).toContain(expectedFilter);
+      expect(acceptReviewSql).toContain("r.role <> 'motion'");
+      expect(acceptReviewSql).toContain(expectedFilter);
     } finally {
       await db.destroy();
     }
