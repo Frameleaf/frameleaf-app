@@ -42,6 +42,7 @@ export type DownloadQuestion = {
   /**
    * The download sends an edited photo as its edit (`edited: true`), so Original is the full-size,
    * unconverted file with the edits, not the file exactly as it was added (that is Download original).
+   * Without it (Download original) the JPEG and web size are made from the file as added, without edits.
    */
   withEdits?: boolean;
 };

@@ -1,6 +1,7 @@
 import { type Kysely, sql } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import { QueueName } from 'src/enum.js';
+import { processingFailureSteps } from 'src/queue/processing-failure.js';
 import {
   QUEUE_PROBLEM_CAUSES,
   type QueueProblemCause,
@@ -35,11 +36,15 @@ const problemTasks = sql`with jobs as materialized (
     from job j where j.queue = any(${Object.values(QueueName)}::text[]) and j.state in ('failed','needs_attention')
   ), failed as materialized (
     -- FL-2325: a job queued outside a run has no root item; one about a photo is that photo's, so a photo whose
-    -- tasks failed both ways is one item, not one per job.
-    select coalesce(j."rootItemKey", s.id::text, j."jobId"::text) root, j."rootItemKey" is not null or s.id is not null rooted,
+    -- tasks failed both ways is one item, not one per job. FL-2336: so is one about anything else (its subject), and a
+    -- photo step whose photo is gone for good is left out: there is nothing to look at or try again.
+    select coalesce(j."rootItemKey", s.id::text, j."subjectId"::text, j."jobId"::text) root,
+      j."rootItemKey" is not null or s.id is not null rooted,
       j."jobId", j.name, j.queue, j.error, j.sensitive, j.deadline, j."subjectId",
       case when pg_input_is_valid(j."rootItemKey", 'uuid') then j."rootItemKey"::uuid else s.id end "assetId"
     from jobs j left join asset s on j."rootItemKey" is null and s.id = j."subjectId"
+    where j."rootItemKey" is not null or s.id is not null or j."subjectId" is null
+      or j.name <> all(${[...processingFailureSteps]}::text[])
   ), tasks as (
     select f.*, a.type = 'VIDEO' video, ${queueProblemRank({
       asset: sql`a.id is not null`,

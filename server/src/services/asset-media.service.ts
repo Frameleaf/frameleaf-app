@@ -1518,6 +1518,7 @@ export class AssetMediaService extends BaseService {
       removeLocation: !!auth.sharedLink && !auth.sharedLink.showExif,
       viewerId: lockedViewerOf(auth),
       signal,
+      asIs: shownEditedPath ?? asset.originalPath,
     });
     return new FileDownloadResponse({
       path: rendered.path,
