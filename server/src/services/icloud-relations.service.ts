@@ -84,7 +84,11 @@ export class ICloudRelationsService {
       return false;
     }
     const complete = await this.repository.reconcile(connectionId, ownerId);
-    return (await this.flush(connectionId, ownerId)) && complete;
+    const burstsComplete =
+      complete && typeof this.repository.reconcileBursts === 'function'
+        ? await this.repository.reconcileBursts(connectionId, ownerId)
+        : complete;
+    return (await this.flush(connectionId, ownerId)) && burstsComplete;
   }
 
   private async flush(connectionId: string, ownerId: string): Promise<boolean> {

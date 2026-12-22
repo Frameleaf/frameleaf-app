@@ -87,6 +87,7 @@ import { ICloudAuditRepository } from 'src/repositories/icloud-audit.repository.
 import { ICloudIdentityAdoptionRepository } from 'src/repositories/icloud-identity-adoption.repository.js';
 import { ICloudIdentityRepository } from 'src/repositories/icloud-identity.repository.js';
 import { ICloudMetadataRepository } from 'src/repositories/icloud-metadata.repository.js';
+import { ICloudPeopleRepository } from 'src/repositories/icloud-people.repository.js';
 import { ICloudRelationsRepository } from 'src/repositories/icloud-relations.repository.js';
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
 import { ICloudScheduledWorkerRepository } from 'src/repositories/icloud-scheduled-worker.repository.js';
@@ -282,6 +283,7 @@ export const repositories = [
   ICloudIdentityAdoptionRepository,
   ICloudIdentityRepository,
   ICloudMetadataRepository,
+  ICloudPeopleRepository,
   ICloudRelationsRepository,
   ICloudScheduledStagingRepository,
   ICloudScheduledWorkerRepository,

@@ -85,6 +85,7 @@ describe(ICloudSyncService.name, () => {
     create: vi.fn(),
     startRun: vi.fn(),
     withSession: vi.fn(),
+    useSession: vi.fn(),
     checkpoint: vi.fn(),
     inventory: vi.fn(),
     savePage: vi.fn(),
@@ -150,6 +151,7 @@ describe(ICloudSyncService.name, () => {
     resume: vi.fn(),
   };
   const logger = { setContext: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const people = { seedBlankPersonNames: vi.fn() };
   const working = { status: MediaOperationStatus.Rendering, cancelRequestedAt: null, pauseRequestedAt: null };
   let sut: ICloudSyncService;
 
@@ -168,6 +170,11 @@ describe(ICloudSyncService.name, () => {
       const result = await callback(connection);
       return result.value;
     });
+    repository.useSession.mockImplementation(async (_id, _owner, callback) => {
+      const result = await callback(connection);
+      return result.value;
+    });
+    people.seedBlankPersonNames.mockResolvedValue({ matchedCrops: 0, namedPeople: 0 });
     // every listing page is done; the inventory counts as listed once the run's listing saves it (run start clears it)
     let listed = false;
     repository.savePage.mockImplementation((_id: string, scope: string) => {
@@ -242,6 +249,7 @@ describe(ICloudSyncService.name, () => {
         setAuthority: vi.fn(),
       } as never,
       weeklySchedule as never,
+      people as never,
     );
   });
 
@@ -1627,6 +1635,49 @@ describe(ICloudSyncService.name, () => {
           template: { version: 1, key: 'icloud-reauth-required', args: { label: 'Photos' } },
           dedupeHours: 24,
         }),
+      );
+    });
+
+    it('seeds blank People names only when opt-in importPeopleNames is enabled and bridge reports people capability', async () => {
+      const library = { area: 'private', zoneID: { zoneName: 'PrimarySync' } };
+      repository.inventory.mockResolvedValue({ libraries: [{ id: 'personal', fields: library }], albums: [] });
+      repository.claim.mockReset().mockResolvedValue(undefined);
+      transport.capabilities.mockResolvedValue({ people: true });
+      transport.inventory.mockResolvedValue({
+        version: 1,
+        session: { version: 1 },
+        records: [
+          { recordName: 'p1', recordType: 'CPLPerson', fields: { fullName: { type: 'STRING', value: 'Ada' } } },
+          {
+            recordName: 'fc1',
+            recordType: 'CPLFaceCrop',
+            fields: {
+              personIdentifier: { type: 'STRING', value: 'p1' },
+              assetIdentifier: { type: 'STRING', value: 'asset-1' },
+              positionX: { type: 'DOUBLE', value: 0.5 },
+              positionY: { type: 'DOUBLE', value: 0.7 },
+              size: { type: 'DOUBLE', value: 0.2 },
+            },
+          },
+        ],
+        complete: true,
+        capabilities: { people: true },
+      });
+
+      // Default (false/omitted): never queries people or seeds names.
+      repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, importPeopleNames: false } });
+      await sut.run(operation(), 'token');
+      expect(people.seedBlankPersonNames).not.toHaveBeenCalled();
+
+      // Opt-in enabled: queries kind='people' and calls seedBlankPersonNames.
+      repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, importPeopleNames: true } });
+      await sut.run(operation(), 'token');
+      expect(transport.inventory).toHaveBeenCalledWith(expect.objectContaining({ kind: 'people', library }));
+      expect(people.seedBlankPersonNames).toHaveBeenCalledWith(
+        'connection',
+        'owner',
+        [expect.objectContaining({ personId: 'p1', fullName: 'Ada' })],
+        [expect.objectContaining({ faceCropId: 'fc1', personId: 'p1', sourceAssetId: 'asset-1' })],
       );
     });
 

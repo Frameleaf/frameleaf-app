@@ -351,6 +351,7 @@ export type ICloudDraft = {
   quietHoursEndHour: string;
   quietHoursTimezone: string;
   quietHoursThrottleMbps: string;
+  importPeopleNames: boolean;
 };
 
 const defaultBrowserTimeZone = (): string => {
@@ -388,6 +389,7 @@ export const icloudDraft = (connection: Pick<ICloudConnectionResponseDto, 'label
   quietHoursThrottleMbps: connection.config.quietHours?.throttleMbps
     ? String(connection.config.quietHours.throttleMbps)
     : '',
+  importPeopleNames: connection.config.importPeopleNames ?? false,
 });
 
 /** A draft for no connection, so the page never has to carry an optional one. */
@@ -413,6 +415,7 @@ export const icloudBlankDraft = (): ICloudDraft => ({
   quietHoursEndHour: '22',
   quietHoursTimezone: defaultBrowserTimeZone(),
   quietHoursThrottleMbps: '',
+  importPeopleNames: false,
 });
 
 export const isLibrarySelected = (draft: ICloudDraft, id: string) => draft.librariesAll || draft.libraries.includes(id);
@@ -569,6 +572,7 @@ export const icloudDraftUpdate = (
       endDate,
       maxFileSizeMb,
       quietHours,
+      importPeopleNames: draft.importPeopleNames,
     },
   };
 };

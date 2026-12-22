@@ -856,6 +856,14 @@
             onChange={(value) => (draft.includeEdits = value)}
           />
         </Row>
+        <Row label={$t('frameleaf_icloud_import_people_names')} help={$t('frameleaf_icloud_import_people_names_help')}>
+          <Switch
+            label={$t('frameleaf_icloud_import_people_names')}
+            checked={draft.importPeopleNames}
+            held={busy}
+            onChange={(value) => (draft.importPeopleNames = value)}
+          />
+        </Row>
         <p class="ic-hint">{$t('frameleaf_icloud_hidden_always_locked')}</p>
         <p class="ic-hint">{$t('frameleaf_icloud_external_managed')}</p>
       </section>

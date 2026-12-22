@@ -2027,3 +2027,90 @@ func TestDownloadURLCacheHitsAndRefreshOn403(t *testing.T) {
 		t.Fatalf("unexpected stats: %+v", statsResp.Stats)
 	}
 }
+
+func TestPeopleInventoryPaginationAndCapabilities(t *testing.T) {
+	b := newBridge([]byte(testToken))
+	var queries []struct {
+		recordType string
+		marker     string
+	}
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if !strings.HasSuffix(r.URL.Path, "/records/query") {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		var body struct {
+			ContinuationMarker string `json:"continuationMarker"`
+			Query              struct {
+				RecordType string `json:"recordType"`
+			} `json:"query"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		queries = append(queries, struct {
+			recordType string
+			marker     string
+		}{body.Query.RecordType, body.ContinuationMarker})
+		switch {
+		case body.Query.RecordType == "CPLPerson" && body.ContinuationMarker == "":
+			return response(`{"records":[{"recordName":"p1","recordType":"CPLPerson","fields":{"fullName":{"value":"Ada Lovelace","type":"STRING"}}}],"continuationMarker":"p-page-2"}`), nil
+		case body.Query.RecordType == "CPLPerson" && body.ContinuationMarker == "p-page-2":
+			return response(`{"records":[{"recordName":"p2","recordType":"CPLPerson","fields":{"fullName":{"value":"Grace Hopper","type":"STRING"}}}]}`), nil
+		case body.Query.RecordType == "CPLFaceCrop" && body.ContinuationMarker == "":
+			return response(`{"records":[{"recordName":"fc1","recordType":"CPLFaceCrop","fields":{"personIdentifier":{"value":"p1","type":"STRING"},"assetIdentifier":{"value":"asset-1","type":"STRING"},"positionX":{"value":0.5},"positionY":{"value":0.5},"size":{"value":0.2}}}]}`), nil
+		default:
+			t.Fatalf("unexpected query: %+v", body)
+			return nil, nil
+		}
+	})}
+
+	lib := &library{Area: "private", ZoneID: map[string]string{"zoneName": "PrimarySync"}}
+	// Rejects people on SharedCollection zones and when albumId is supplied.
+	badCol := call(t, b, "/v1/inventory", request{
+		Session: testSession(t),
+		Kind:    "people",
+		Library: &library{Area: "private", ZoneID: map[string]string{"zoneName": "SharedCollection-123"}},
+	})
+	if badCol.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for people on SharedCollection, got %d", badCol.Code)
+	}
+	badAlbum := call(t, b, "/v1/inventory", request{Session: testSession(t), Kind: "people", Library: lib, AlbumID: "a1"})
+	if badAlbum.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for people with albumId, got %d", badAlbum.Code)
+	}
+
+	var allRecords []map[string]any
+	cursor := ""
+	for page := 0; page < 5; page++ {
+		w := call(t, b, "/v1/inventory", request{Session: testSession(t), Kind: "people", Library: lib, Limit: 50, Cursor: cursor})
+		if w.Code != http.StatusOK {
+			t.Fatalf("people page %d failed: %d %s", page, w.Code, w.Body)
+		}
+		var out struct {
+			Records      []map[string]any `json:"records"`
+			NextCursor   string           `json:"nextCursor"`
+			Complete     bool             `json:"complete"`
+			Capabilities map[string]any   `json:"capabilities"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Capabilities["people"] != true {
+			t.Fatalf("expected capabilities.people=true, got %+v", out.Capabilities["people"])
+		}
+		allRecords = append(allRecords, out.Records...)
+		if out.Complete {
+			if out.NextCursor != "" {
+				t.Fatalf("expected empty nextCursor on complete page, got %q", out.NextCursor)
+			}
+			break
+		}
+		cursor = out.NextCursor
+	}
+	if len(queries) != 3 || len(allRecords) != 3 {
+		t.Fatalf("expected 3 queries and 3 records, got queries=%+v records=%d", queries, len(allRecords))
+	}
+	if queries[0].recordType != "CPLPerson" || queries[1].marker != "p-page-2" || queries[2].recordType != "CPLFaceCrop" {
+		t.Fatalf("unexpected query sequence: %+v", queries)
+	}
+}
