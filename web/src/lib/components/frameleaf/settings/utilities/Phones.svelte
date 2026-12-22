@@ -35,6 +35,7 @@
   } from '$lib/components/frameleaf/settings/utilities/receipt-words';
   import {
     allDevices,
+    hasLockedPin,
     type ReasonKey,
     receiptReasons,
     receiptScope,
@@ -86,12 +87,16 @@
   let scoped = $state(false);
   let failed = $state(false);
   let unlocking = $state(false);
+  /** FL-2299: no Locked PIN to unlock with, so the words and the button ask for one to be set up. */
+  let pinless = $state(false);
+  const lock = $derived({ pinless });
 
   const load = async () => {
     failed = false;
     try {
       const devices = await allDevices((query) => listBackupDevices(query));
       scoped = await receiptScope(devices.find((device) => !device.lastCheck)?.id);
+      pinless = !scoped && !(await hasLockedPin());
       phones = devices;
     } catch {
       failed = true;
@@ -184,7 +189,9 @@
 </script>
 
 {#snippet unlockButton()}
-  <Button variant="primary" onclick={() => (unlocking = true)}>{$t('frameleaf_phones_unlock')}</Button>
+  <Button variant="primary" onclick={() => (unlocking = true)}>
+    {pinless ? $t('frameleaf_locked_dialog_set_up_pin') : $t('frameleaf_phones_unlock')}
+  </Button>
 {/snippet}
 
 <KitPage>
@@ -202,7 +209,7 @@
     </Hero>
   {:else if phones && opened}
     {@const { phone, state } = opened}
-    {@const headline = receiptHeadline($t, phone, state)}
+    {@const headline = receiptHeadline($t, phone, state, lock)}
     {@const verified = serverVerified(phone)}
     {@const waiting = waitingTotal(phone, scoped)}
     {@const reasons = receiptReasons(phone, scoped)}
@@ -233,7 +240,7 @@
           <dt>{$t('frameleaf_phones_on_server')}</dt>
           <dd>
             {state === 'locked'
-              ? $t('frameleaf_phones_status_locked')
+              ? receiptStatus($t, phone, state, lock)
               : verified === null
                 ? $t('frameleaf_phones_receipt_never')
                 : number(verified)}
@@ -297,7 +304,7 @@
         body={$t('frameleaf_phones_all_safe_body')}
       />
     {:else}
-      {@const headline = receiptHeadline($t, worst.phone, worst.state)}
+      {@const headline = receiptHeadline($t, worst.phone, worst.state, lock)}
       <Hero
         label={$t('frameleaf_mobile_phones')}
         tone={worst.state === 'missing' || worst.state === 'stale' ? 'warn' : 'quiet'}
@@ -315,9 +322,9 @@
             <Item
               icon={mdiCellphone}
               name={phone.displayName}
-              detail={receiptLine($t, phone, state)}
+              detail={receiptLine($t, phone, state, lock)}
               tone={receiptTone(state)}
-              status={receiptStatus($t, phone, state)}
+              status={receiptStatus($t, phone, state, lock)}
               note={checkedWords($t, phone, state, ago)}
             >
               {#snippet action()}
@@ -391,7 +398,7 @@
               >
               <span role="cell" data-label={$t('frameleaf_phones_on_server')}
                 >{state === 'locked'
-                  ? $t('frameleaf_phones_status_locked')
+                  ? receiptStatus($t, phone, state, lock)
                   : verified === null
                     ? $t('frameleaf_phones_receipt_never')
                     : number(verified)}</span
@@ -401,7 +408,7 @@
               >
               <span role="cell" data-label={$t('frameleaf_phones_column_check')}>
                 <Pill tone={receiptTone(state)}
-                  >{phone.lastCheck ? ago(phone.lastCheck.completedAt) : receiptStatus($t, phone, state)}</Pill
+                  >{phone.lastCheck ? ago(phone.lastCheck.completedAt) : receiptStatus($t, phone, state, lock)}</Pill
                 >
               </span>
             </div>

@@ -153,3 +153,15 @@ export const receiptScope = async (probeId?: string): Promise<boolean> => {
     return !(isHttpError(error) && error.status === 403);
   }
 };
+
+/**
+ * FL-2299: whether the account has a Locked PIN to unlock with. Without one the page asks for a PIN to be
+ * set up rather than for an unlock. Unknown (the status could not be read) counts as having one.
+ */
+export const hasLockedPin = async (): Promise<boolean> => {
+  try {
+    return (await getAuthStatus()).pinCode;
+  } catch {
+    return true;
+  }
+};
