@@ -33,8 +33,15 @@ test('shares one item with a person and removes it when the owner revokes access
     const recipientPage = await recipientContext.newPage();
 
     await ownerPage.goto(`/photos/${shared.id}`);
-    const share = ownerPage.getByTestId('asset-viewer-navbar-actions').getByRole('button', { name: 'Share' });
-    await share.click();
+    // Viewer rewrite: Share… lives in the Sharing panel, opened from the top bar's Sharing button.
+    const shareFromPanel = ownerPage.getByRole('button', { name: 'Share…' });
+    const openShareSheet = async () => {
+      if (!(await shareFromPanel.isVisible())) {
+        await ownerPage.locator('[data-viewer-sharing]').click();
+      }
+      await shareFromPanel.click();
+    };
+    await openShareSheet();
     // ShareSheet.svelte titles the sheet by what is shared ("Share 1 photo"), not by a file name.
     const sheet = ownerPage.getByRole('dialog', { name: 'Share 1 photo' });
     await expect(sheet.getByRole('radio', { name: /Share with people in this library/ })).toHaveAttribute(
@@ -80,7 +87,7 @@ test('shares one item with a person and removes it when the owner revokes access
     const viewer = recipientPage.locator('#frameleaf-asset-viewer');
     await expect(viewer).toHaveAttribute('data-asset-id', shared.id);
 
-    await share.click();
+    await openShareSheet();
     await expect(jamie).toHaveAttribute('aria-pressed', 'true');
     await jamie.click();
     // the primary button names the change it will make
@@ -103,7 +110,7 @@ test('shares one item with a person and removes it when the owner revokes access
 
     // Regrant through the real sheet, then Lock through the real owner API. An open recipient
     // mirror must retire from the assetHidden event, and normal cached media reads must be denied.
-    await share.click();
+    await openShareSheet();
     await expect(jamie).toHaveAttribute('aria-pressed', 'false');
     await jamie.focus();
     await ownerPage.keyboard.press('Space');
