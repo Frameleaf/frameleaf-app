@@ -1376,8 +1376,12 @@ export class JobRepository {
         (item.name === JobName.FacialRecognition && data.deferred ? '/deferred' : '')
       : undefined;
 
+    // `onDemand`: someone is looking at the result now (a first view, a person photo they just chose), so the job
+    // does not wait behind a library-wide thumbnail backlog.
     const prioritizeFront =
-      item.name === JobName.MediaImport || (item.name === JobName.AssetGenerateThumbnails && item.data.onDemand);
+      item.name === JobName.MediaImport ||
+      ((item.name === JobName.AssetGenerateThumbnails || item.name === JobName.PersonGenerateThumbnail) &&
+        item.data.onDemand);
 
     return {
       name: item.name,
