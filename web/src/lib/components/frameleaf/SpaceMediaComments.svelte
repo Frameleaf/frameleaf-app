@@ -5,7 +5,7 @@
   import Status from '$lib/components/frameleaf/Status.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
-  import { isNewActivity } from '$lib/frameleaf/viewer/viewer-sharing';
+  import { isNewActivity, restoreSharingSeen } from '$lib/frameleaf/viewer/viewer-sharing';
   import {
     groupCommentThreads,
     replyPrefill,
@@ -118,6 +118,10 @@
         return;
       }
       failed = true;
+      // A space opens items with no album, so its record is the item's own.
+      if (asset) {
+        restoreSharingSeen(asset, undefined, seenBefore);
+      }
       handleError(error, $t('frameleaf_spaces_comments_error'));
     } finally {
       if (request === latestLoad) {

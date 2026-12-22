@@ -142,10 +142,11 @@ class ActivityManager {
     return created;
   }
 
-  async deleteActivity(activity: ActivityResponseDto, _?: number): Promise<void> {
+  /** True once the server has deleted it; false when it was not, for a view that is no longer open. */
+  async deleteActivity(activity: ActivityResponseDto, _?: number): Promise<boolean> {
     this.#syncSession();
     if (!this.#albumId) {
-      return;
+      return false;
     }
 
     const albumId = this.#albumId;
@@ -159,7 +160,7 @@ class ActivityManager {
       if (isCurrentView()) {
         throw error;
       }
-      return;
+      return false;
     }
 
     if (isCurrentSession()) {
@@ -167,7 +168,7 @@ class ActivityManager {
     }
 
     if (!isCurrentView()) {
-      return;
+      return true;
     }
 
     this.#activities = this.#activities.filter(({ id }) => id !== activity.id);
@@ -178,6 +179,7 @@ class ActivityManager {
     }
 
     handlePromiseError(this.refreshActivities(albumId, assetId));
+    return true;
   }
 
   async toggleLike(): Promise<void> {
