@@ -37,7 +37,11 @@ async function savedConnection(): Promise<Connection | undefined> {
   if (!raw) return undefined;
   const parsed = JSON.parse(raw) as Connection & { spent?: string };
   // Never propagate any legacy plaintext `spent` token field from earlier versions.
-  const { spent: _legacySpent, ...clean } = parsed;
+  const clean: Connection = { origin: parsed.origin };
+  if (parsed.clientId !== undefined) clean.clientId = parsed.clientId;
+  if (parsed.registered !== undefined) clean.registered = parsed.registered;
+  if (parsed.serverId !== undefined) clean.serverId = parsed.serverId;
+  if (parsed.spentDigest !== undefined) clean.spentDigest = parsed.spentDigest;
   return clean;
 }
 
