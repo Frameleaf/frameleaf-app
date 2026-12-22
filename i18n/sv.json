@@ -9170,6 +9170,7 @@
   "frameleaf_download_format_jpeg_note": "Full storlek, går att öppna överallt. Redigeringar ingår.",
   "frameleaf_download_format_original": "Original",
   "frameleaf_download_format_original_note": "Filen precis som den lades till: RAW, HEIC eller video, i full storlek.",
+  "frameleaf_download_format_original_with_edits_note": "Full storlek, utan konvertering: RAW, HEIC eller video. Redigerade bilder kommer med sina redigeringar.",
   "frameleaf_download_format_title_count": "Ladda ner {count, plural, one {# objekt} other {# objekt}}",
   "frameleaf_download_format_videos": "Videor laddas ner som originalfilen.",
   "frameleaf_download_format_web": "Webbstorlek (2048 px)",

@@ -19,6 +19,7 @@
   import LibraryGroupHeader from '$lib/components/frameleaf/LibraryGroupHeader.svelte';
   import TimelineCards from '$lib/components/frameleaf/TimelineCards.svelte';
   import { bindGridZoom } from '$lib/frameleaf/grid-zoom';
+  import { locateViewportTopMonth, scrubberMonthPrefix } from '$lib/frameleaf/viewport-top-month';
   import {
     cellGridOptions,
     stepThumbnailSize,
@@ -1491,16 +1492,7 @@
   });
 
   /** Cumulative heights of `scrubberMonths` for O(log M) lookup on scroll. */
-  const scrubberPrefix = $derived.by(() => {
-    const months = timelineManager.scrubberMonths;
-    const prefix = new Float64Array(months.length + 1);
-    let sum = 0;
-    for (let index = 0; index < months.length; index++) {
-      sum += months[index].height;
-      prefix[index + 1] = sum;
-    }
-    return prefix;
-  });
+  const scrubberPrefix = $derived(scrubberMonthPrefix(timelineManager.scrubberMonths));
 
   // note: don't throttle or debounce - it causes flicker
   const handleScroll = () => {
@@ -1524,42 +1516,16 @@
       return;
     }
     timelineScrollPercent = 0;
-    const scrollTop = timelineManager.scrollTop;
-    const maxScrollPercent = timelineManager.maxScrollPercent;
-    const leadInScaled = timelineManager.topSectionHeight * maxScrollPercent;
-    // a little wiggle room for subpixel resolution
-    if (scrollTop - leadInScaled < -1) {
-      viewportTopMonth = 'lead-in';
-      viewportTopMonthScrollPercent = Math.max(0, scrollTop / Math.max(1, leadInScaled));
-      return;
-    }
-
-    const bodyTop = scrollTop - leadInScaled;
-    const months = timelineManager.scrubberMonths;
-    const prefix = scrubberPrefix;
-    // First month whose cumulative scaled bottom passes `bodyTop + 1` (matches `remaining - seg * maxScrollPercent < -1`).
-    let lo = 0;
-    let hi = months.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (prefix[mid + 1] * maxScrollPercent <= bodyTop + 1) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    if (lo < months.length) {
-      const remaining = bodyTop - prefix[lo] * maxScrollPercent;
-      viewportTopMonth = months[lo];
-      viewportTopMonthScrollPercent = Math.max(0, remaining / Math.max(1, months[lo].height * maxScrollPercent));
-      return;
-    }
-    const leadOutRemaining = bodyTop - prefix[months.length] * maxScrollPercent;
-    const leadOutScaled = timelineManager.bottomSectionHeight * maxScrollPercent;
-    if (leadOutRemaining - leadOutScaled < -1) {
-      viewportTopMonth = 'lead-out';
-      viewportTopMonthScrollPercent = Math.max(0, leadOutRemaining / Math.max(1, leadOutScaled));
-    }
+    const position = locateViewportTopMonth({
+      scrollTop: timelineManager.scrollTop,
+      maxScrollPercent: timelineManager.maxScrollPercent,
+      topSectionHeight: timelineManager.topSectionHeight,
+      bottomSectionHeight: timelineManager.bottomSectionHeight,
+      months: timelineManager.scrubberMonths,
+      prefix: scrubberPrefix,
+    });
+    viewportTopMonth = position.month;
+    viewportTopMonthScrollPercent = position.percent;
   };
 
   /**

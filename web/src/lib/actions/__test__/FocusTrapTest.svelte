@@ -4,9 +4,10 @@
   type Props = {
     show: boolean;
     active?: boolean;
+    initialFocus?: 'first' | 'container';
   };
 
-  let { show = $bindable(), active = $bindable() }: Props = $props();
+  let { show = $bindable(), active = $bindable(), initialFocus }: Props = $props();
 
   const openTrap = () => {
     show = true;
@@ -20,7 +21,7 @@
 <button type="button" onclick={openTrap}>Open</button>
 
 {#if show}
-  <div use:focusTrap={{ active }}>
+  <div data-testid="trap" tabindex="-1" use:focusTrap={{ active, initialFocus }}>
     <div>
       <span>text</span>
       <button data-testid="one" type="button" onclick={closeTrap}>Close</button>

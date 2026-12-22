@@ -9,7 +9,7 @@ const { render, screen } = testingLibrary;
 const tick = flushSvelte;
 configureTabbable({ displayCheck: 'none' });
 
-const mountFocusTrap = async (props: { show: boolean; active?: boolean }) => {
+const mountFocusTrap = async (props: { show: boolean; active?: boolean; initialFocus?: 'first' | 'container' }) => {
   const view = render(FocusTrapFixture, props);
   await flushSvelte();
   return view;
@@ -20,6 +20,13 @@ function focusTrapSuite() {
   function initialFocusAndWrappingSuite() {
     it('moves focus to the first tabbable child when active', async () => {
       await mountFocusTrap({ show: true });
+      expect(document.activeElement).toBe(screen.getByTestId('one'));
+    });
+    // FL-2304: the viewer starts on itself, not on its first control (Close), so Space is its own.
+    it('focuses the container itself when asked, and Tab then goes to the first control', async () => {
+      await mountFocusTrap({ show: true, initialFocus: 'container' });
+      expect(document.activeElement).toBe(screen.getByTestId('trap'));
+      await actor.keyboard('{Tab}');
       expect(document.activeElement).toBe(screen.getByTestId('one'));
     });
     it('leaves focus on document.body when mounted inactive', async () => {

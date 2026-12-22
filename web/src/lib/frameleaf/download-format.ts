@@ -39,6 +39,11 @@ export type DownloadQuestion = {
   info?: Pick<DownloadInfoDto, 'albumId' | 'assetIds' | 'userId'>;
   /** Says that videos stay original when a conversion is chosen. */
   hasVideo?: boolean;
+  /**
+   * The download sends an edited photo as its edit (`edited: true`), so Original is the full-size,
+   * unconverted file with the edits, not the file exactly as it was added (that is Download original).
+   */
+  withEdits?: boolean;
 };
 
 /**

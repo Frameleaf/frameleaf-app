@@ -43,7 +43,7 @@
    * centred card with neighbouring memories and a below-the-fold grid is gone; "Show all items"
    * is the way to see and jump between the memory's items.
    */
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { gotoWithFocusAndScroll } from '$lib/utils/navigation';
   import { shortcuts } from '$lib/actions/shortcut';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
@@ -375,6 +375,19 @@
     });
   });
 
+  /**
+   * FL-2319: Close and Esc go back to the page the player was opened from (the Library's Highlights
+   * & Memories rail, Home), not always to Memories. Moving between memories and their items stays on
+   * the player's own route and keeps that page; opened from a link or a reload, they go to Memories.
+   */
+  let openedFrom = $state<string>();
+  afterNavigate(({ from }) => {
+    if (from?.url && !from.route.id?.startsWith('/(user)/memories/[id]')) {
+      openedFrom = `${from.url.pathname}${from.url.search}${from.url.hash}`;
+    }
+  });
+  const closeHref = $derived(openedFrom ?? memoryManager.memoriesHref);
+
   const handleEscape = async () => {
     if (librarySession.selection.length > 0) {
       librarySession.clearSelection();
@@ -384,7 +397,7 @@
       closeGallery();
       return;
     }
-    await goto(memoryManager.memoriesHref);
+    await goto(closeHref);
   };
 
   const handleAction = async (callingContext: string, action: 'reset' | 'pause' | 'play') => {
@@ -1219,7 +1232,7 @@
         >
           <Icon icon={mdiViewGridOutline} size="20" />
         </IconButton>
-        <IconButton label={$t('frameleaf_memories_close')} onclick={() => goto(memoryManager.memoriesHref)}>
+        <IconButton label={$t('frameleaf_memories_close')} onclick={() => goto(closeHref)}>
           <Icon icon={mdiClose} size="22" />
         </IconButton>
       </div>

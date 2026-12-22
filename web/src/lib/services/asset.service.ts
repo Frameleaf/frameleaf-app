@@ -525,7 +525,7 @@ export const handleDownloadAsset = async (asset: AssetResponseDto, { edited }: {
 
   const selectedFormat =
     asset.type === AssetTypeEnum.Image
-      ? await askDownloadFormat({ count: 1, info: { assetIds: [asset.id] } })
+      ? await askDownloadFormat({ count: 1, info: { assetIds: [asset.id] }, withEdits: edited })
       : DownloadFormat.Original;
 
   if (!selectedFormat || !isContextActive()) {
