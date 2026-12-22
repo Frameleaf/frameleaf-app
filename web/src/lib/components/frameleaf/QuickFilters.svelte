@@ -165,9 +165,12 @@
     onApply(
       value ? { ...query, filter: { ...query.filter, takenAt: value } } : withoutDiscoveryFilter(query, 'takenAt'),
     );
-  /** The axis ends: a year as it is, a month without its year (the back button already names it). */
+  /**
+   * The axis ends: a year as it is; a month without its year where the back button names it, and
+   * with it ("Jun 2025") in a library of one year, where there is no back button.
+   */
   const endLabel = (bar: ChartBar) =>
-    chart.year === null
+    chart.year === null || !chart.canGoBack
       ? bar.label
       : new Date(`${bar.key}-15T00:00:00Z`).toLocaleDateString($locale ?? undefined, {
           month: 'short',

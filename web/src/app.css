@@ -355,7 +355,7 @@ body:not(.asset-viewer-open) {
 }
 
 /* Nothing inside brings its own corners: the photo fills the circle and is cut by it. */
-.fl-squircle :where(img, figure) {
+.fl-squircle :where(img, figure):not(.fl-squircle) {
   border-radius: 0 !important;
 }
 

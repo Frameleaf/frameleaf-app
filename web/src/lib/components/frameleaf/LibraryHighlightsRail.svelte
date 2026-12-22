@@ -272,6 +272,8 @@
   .fl-hl {
     margin: 0.5rem 0 0.875rem;
     padding-inline: var(--fl-page-inline, 1rem) 0;
+    /* Through the timeline's end gutter, so the cut-off card is cut by the page edge. */
+    margin-inline-end: calc(-1 * var(--fl-library-gutter-end, 0px));
   }
 
   .fl-hl-pill {

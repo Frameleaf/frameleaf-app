@@ -678,7 +678,7 @@ describe('Frameleaf theme contract', () => {
     expect(rule).toContain('overflow: clip;');
     expect(appCss).not.toContain('--fl-squircle');
     // Nothing inside keeps its own corners.
-    expect(appCss).toMatch(/\.fl-squircle :where\(img, figure\) {\s*border-radius: 0 !important;/);
+    expect(appCss).toMatch(/\.fl-squircle :where\(img, figure\):not\(\.fl-squircle\) {\s*border-radius: 0 !important;/);
   });
 
   it('sets continuous corners on component surfaces through one global class', () => {

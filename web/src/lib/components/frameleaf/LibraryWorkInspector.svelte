@@ -100,7 +100,8 @@
       const canvas = document.createElement('canvas');
       // ponytail: a 160px-wide copy is plenty for a chart this size; sample the full preview if it grows.
       canvas.width = 160;
-      canvas.height = Math.max(1, Math.round((160 * image.naturalHeight) / (image.naturalWidth || 1)));
+      // Capped, so a very tall image is squeezed, not read whole: the mix of tones is the same.
+      canvas.height = Math.min(640, Math.max(1, Math.round((160 * image.naturalHeight) / (image.naturalWidth || 1))));
       const context = canvas.getContext('2d', { willReadFrequently: true });
       context?.drawImage(image, 0, 0, canvas.width, canvas.height);
       const bins = histogramBins(context?.getImageData(0, 0, canvas.width, canvas.height));
