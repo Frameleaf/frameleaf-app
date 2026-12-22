@@ -13,6 +13,7 @@ import {
 } from 'src/dtos/partner.dto.js';
 import { mapUser } from 'src/dtos/user.dto.js';
 import { AccountEventAction, AssetVisibility, Permission, PushEventType } from 'src/enum.js';
+import { PartnerBackfillState, type PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { PartnerDirection, PartnerIds } from 'src/repositories/partner.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
@@ -196,14 +197,32 @@ export class PartnerService extends BaseService {
 
         return {
           ...toPartnerUserDto(entry, direction),
-          backfill: backfillRecord
-            ? { state: backfillRecord.state, total: backfillRecord.total, done: backfillRecord.done }
-            : null,
+          backfill: await this.backfillOf(entry, direction, backfillRecord),
           scope: hydratedScope,
           ...(receivedBySharer ? { receivedCount: receivedBySharer.get(entry.sharedById) ?? 0 } : {}),
         };
       }),
     );
+  }
+
+  /**
+   * The first copy's progress. FL-2317: once it is done, the sharer's card says how many items the partnership has
+   * copied now, counted as the partner's own card counts them (`receivedCount`), not the item count the first copy
+   * started from: that left out what was shared or Locked since, so the two sides of one partnership disagreed.
+   */
+  private async backfillOf(
+    entry: Partner,
+    direction: PartnerDirection,
+    record: Awaited<ReturnType<PartnerOriginRepository['getBackfill']>>,
+  ): Promise<PartnerResponseDto['backfill']> {
+    if (!record) {
+      return null;
+    }
+    if (direction !== PartnerDirection.SharedBy || record.state !== PartnerBackfillState.Done) {
+      return { state: record.state, total: record.total, done: record.done };
+    }
+    const copied = await this.partnerOriginRepository.countSharedItems(entry.sharedById, entry.sharedWithId);
+    return { state: record.state, total: copied, done: copied };
   }
 
   async update(auth: AuthDto, partnerUserId: string, _dto: PartnerUpdateDto): Promise<PartnerResponseDto> {

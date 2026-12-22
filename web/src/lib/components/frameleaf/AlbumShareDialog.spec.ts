@@ -331,7 +331,14 @@ describe('AlbumShareDialog', () => {
         id: 'album-1',
         albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
         groups: [
-          { id: grandparentsId, name: 'Grandparents', color: 'orange', role: AlbumUserRole.Viewer, userIds: [] },
+          {
+            id: grandparentsId,
+            name: 'Grandparents',
+            color: 'orange',
+            role: AlbumUserRole.Viewer,
+            userIds: [],
+            memberUserIds: [],
+          },
         ],
       });
       render(AlbumShareDialog, { album, open: true, onChanged, onLeave: vi.fn() });
@@ -356,6 +363,28 @@ describe('AlbumShareDialog', () => {
       );
       expect(await screen.findByText('Family can now see this album. 2 people were added.')).toBeInTheDocument();
       expect(onChanged).toHaveBeenCalled();
+    });
+
+    it('adds nobody when everyone in the group already had the album, and says so (FL-2315)', async () => {
+      sdkMock.getMyUserGroups.mockResolvedValue(myGroups);
+      sdkMock.shareAlbumWithUserGroup.mockResolvedValue(undefined as never);
+      sdkMock.getAllSharedLinks.mockResolvedValue([]);
+      const album = albumFactory.build({
+        id: 'album-1',
+        albumUsers: [
+          { user: me, role: AlbumUserRole.Owner },
+          { user: jamie, role: AlbumUserRole.Editor },
+          { user: sam, role: AlbumUserRole.Viewer },
+        ],
+      });
+      render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+      await fireEvent.click(await screen.findByRole('button', { name: /^Family/ }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Share with Family' }));
+
+      expect(
+        await screen.findByText('Family can now see this album. Everyone in it already had access.'),
+      ).toBeInTheDocument();
     });
 
     it('narrows the groups with the search, and says when I am in none', async () => {
@@ -427,12 +456,22 @@ describe('AlbumShareDialog', () => {
           { user: jamie, role: AlbumUserRole.Editor },
           { user: sam, role: AlbumUserRole.Viewer },
         ],
-        groups: [{ id: familyId, name: 'Family', color: 'green', role: AlbumUserRole.Editor, userIds: ['jamie'] }],
+        groups: [
+          {
+            id: familyId,
+            name: 'Family',
+            color: 'green',
+            role: AlbumUserRole.Editor,
+            userIds: ['jamie'],
+            memberUserIds: ['jamie', 'sam'],
+          },
+        ],
       });
       render(AlbumShareDialog, { album, open: true, onChanged, onLeave: vi.fn() });
 
       const access = within(await screen.findByRole('region', { name: 'Who has access' }));
-      expect(access.getByText('1 person · Jamie')).toBeInTheDocument();
+      // FL-2315: Sam is in Family too, though shared with directly before
+      expect(access.getByText('2 people · Jamie and Sam')).toBeInTheDocument();
       expect(access.getByText('via Family')).toHaveAttribute(
         'title',
         'Has access because they’re in Family. Remove them from the group, or remove the group, to take it away.',
@@ -456,7 +495,16 @@ describe('AlbumShareDialog', () => {
           { user: jamie, role: AlbumUserRole.Owner },
           { user: me, role: AlbumUserRole.Viewer },
         ],
-        groups: [{ id: familyId, name: 'Family', color: 'green', role: AlbumUserRole.Viewer, userIds: ['me'] }],
+        groups: [
+          {
+            id: familyId,
+            name: 'Family',
+            color: 'green',
+            role: AlbumUserRole.Viewer,
+            userIds: ['me'],
+            memberUserIds: ['me'],
+          },
+        ],
       });
       render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
 

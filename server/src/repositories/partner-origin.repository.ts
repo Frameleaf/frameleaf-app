@@ -1195,6 +1195,20 @@ export class PartnerOriginRepository {
     return rows[0]?.count ?? 0;
   }
   /**
+   * FL-2317: how many of `sharedById`'s items this partnership sends now, counted as the receiver's copies are
+   * (`countReceivedCopies`): Locked items included, a Live Photo once (its Hidden motion part is not counted). Read
+   * from the sharer's own library only, so the sharer's "items copied" agrees with the partner's without reading it.
+   */
+  async countSharedItems(sharedById: string, sharedWithId: string): Promise<number> {
+    const { rows } = await sql<{ count: number }>`
+      SELECT count(*)::int AS count FROM asset a
+      WHERE a."ownerId" = ${sharedById}::uuid AND a."deletedAt" IS NULL AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
+        AND a.visibility <> ${AssetVisibility.Hidden}
+        AND ${partnerScopePredicate(sharedById, sharedWithId)}
+    `.execute(this.db);
+    return rows[0]?.count ?? 0;
+  }
+  /**
    * FL-784: how many live items in `ownerId`'s own library are copies received from each partner, by the
    * partner who shares. A Live Photo counts once: its Hidden motion part has an origin row of its own. One query for all of `sharedByIds`, on asset_origin_partner_idx; only `ownerId`'s own
    * copies are counted, and nothing about a partner's library is read.

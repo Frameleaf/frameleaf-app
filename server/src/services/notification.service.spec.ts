@@ -583,6 +583,32 @@ function suiteBlock_1() {
     );
   });
 
+  it.each([undefined, 'Alex'])(
+    'invites to a shared space in its own words, and says where to open it, with sender %s (FL-2320)',
+    async (senderName) => {
+      const space = AlbumFactory.create({ albumName: 'QA walk space', kind: AlbumKind.Space });
+      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent as never);
+
+      await sut['sendAlbumLocalNotification'](
+        { ...space, assets: [], albumUsers: [], sharedLinks: [] },
+        userStub.user1.id,
+        NotificationType.AlbumInvite,
+        senderName,
+      );
+
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Shared space invitation',
+          description:
+            senderName === undefined
+              ? 'You were invited to join a shared space (QA walk space)'
+              : 'Alex invited you to join a shared space (QA walk space)',
+          data: JSON.stringify({ albumId: space.id, space: true }),
+        }),
+      );
+    },
+  );
+
   describe('asset visibility websocket events', suiteBlock_7);
   function suiteBlock_7() {
     it('broadcasts on_asset_hidden when an asset is hidden', specCase_8);

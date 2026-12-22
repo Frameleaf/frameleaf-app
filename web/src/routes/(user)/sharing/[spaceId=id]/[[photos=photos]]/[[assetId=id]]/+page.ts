@@ -7,6 +7,7 @@ import {
   getSharedSpaceMembers,
   getSharedSpaceNew,
   getSharedSpacePeople,
+  getSharedSpacePreview,
   isHttpError,
 } from '@frameleaf/sdk';
 import { error } from '@sveltejs/kit';
@@ -37,12 +38,32 @@ import type { PageLoad } from './$types';
  * plain 404 for the space's own error page, which explains it in words instead of showing the
  * server's message. Anything else (the server is down, a timeout) is left as it is, so the page can
  * offer to try again.
+ *
+ * FL-2320: someone invited who has not answered yet (the invitation's notification, or a link to the
+ * space) is shown the invitation with Join and Decline, not "isn't available". The preview, which
+ * answers both members and people invited, is read first, so an invitee's page asks nothing the
+ * server would refuse.
  */
 const SPACE_UNAVAILABLE = { message: 'Shared space not available', code: 404 };
+
+const unavailable = (error_: unknown): never => {
+  if (isHttpError(error_) && isSpaceUnavailableStatus(error_.status)) {
+    error(404, SPACE_UNAVAILABLE);
+  }
+  throw error_;
+};
 
 export const load = (async ({ params, url, depends }) => {
   await authenticate(url);
   depends('space:data');
+
+  const preview = await getSharedSpacePreview({ id: params.spaceId }).catch(unavailable);
+  if (!preview.accepted) {
+    return {
+      invitation: preview,
+      meta: { title: preview.albumName || (await getFormatter())('frameleaf_spaces_title') },
+    };
+  }
 
   // The activity feed's first page rides along so the Activity segment can carry its unread count
   // from the first paint; the panel itself pages older events on demand.
@@ -62,12 +83,7 @@ export const load = (async ({ params, url, depends }) => {
     getSharedSpacePeople({ id: params.spaceId }),
     getSharedSpaceNew({ id: params.spaceId }),
     getSharedSpaceActivity({ id: params.spaceId }),
-  ]).catch((error_: unknown) => {
-    if (isHttpError(error_) && isSpaceUnavailableStatus(error_.status)) {
-      error(404, SPACE_UNAVAILABLE);
-    }
-    throw error_;
-  });
+  ]).catch(unavailable);
 
   if (space.kind !== AlbumKind.Space) {
     // A URL contract is not a licence to render the wrong thing: an album or a
@@ -78,6 +94,7 @@ export const load = (async ({ params, url, depends }) => {
   const $t = await getFormatter();
 
   return {
+    invitation: null,
     space,
     members,
     canEditDetails,

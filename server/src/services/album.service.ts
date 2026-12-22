@@ -109,6 +109,7 @@ import { isLockedRow } from 'src/utils/locked.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 import { getPreferences as readUserPreferences } from 'src/utils/preferences.js';
 import { isSharedSpace, requireInvitableRole, requireSpaceOwner, spaceOwnerId } from 'src/utils/shared-space.js';
+import { readSpaceLinkedContent } from 'src/utils/space-content.js';
 import { getSupporters } from 'src/utils/supporter.js';
 
 /** Why an editor's move is refused. The album's place is one stored value that everyone sees. */
@@ -619,7 +620,10 @@ export class AlbumService extends BaseService {
     }
 
     return safeAlbums.map((album) => ({
-      ...this.withReadableParent(this.toListItem(album, albumMetadata, pending), readable),
+      ...this.withReadableParent(
+        this.toListItem(this.withSpaceCover(album, spaces.get(album.id)?.cover), albumMetadata, pending),
+        readable,
+      ),
       bookmarkCount: bookmarkCounts.get(album.id) ?? 0,
       isSmart: smartBackedIds.has(album.id) || ruleAlbumIds.has(album.id),
       smartRuleId: ruleByAlbum.get(album.id) ?? null,
@@ -627,7 +631,7 @@ export class AlbumService extends BaseService {
       ...(recovered.has(album.id) && { recovered: true }),
       ...(origins.has(album.id) && { origin: origins.get(album.id) }),
       ...folderSources.get(album.id),
-      ...spaces.get(album.id),
+      ...spaces.get(album.id)?.fields,
     }));
   }
 
@@ -635,28 +639,34 @@ export class AlbumService extends BaseService {
    * FL-2257: a shared space's albums are linked into it, not added, so its own count leaves them out and
    * a space holding a full album looked empty. Each space's albums are counted as its Albums panel counts
    * them (GET /shared-spaces/{id}/albums), for every member alike.
+   *
+   * FL-2301: `cover` is the newest item of the first linked album that has one, read with the same rules
+   * as the counts (no Locked, sensitive or hidden-by-its-owner media). The directory's tile shows it for a
+   * space with no cover of its own; the album itself keeps saying it has none, so its cover settings stay.
    */
   private async spaceContents(
     albums: { id: string; kind: AlbumKind | string }[],
-  ): Promise<Map<string, { spaceAlbumCount: number; spaceAlbumAssetCount: number }>> {
-    const result = new Map<string, { spaceAlbumCount: number; spaceAlbumAssetCount: number }>();
+  ): Promise<Map<string, { fields: { spaceAlbumCount: number; spaceAlbumAssetCount: number }; cover: string | null }>> {
+    const result = new Map<
+      string,
+      { fields: { spaceAlbumCount: number; spaceAlbumAssetCount: number }; cover: string | null }
+    >();
     for (const album of albums) {
       if (!isSharedSpace(album)) {
         continue;
       }
-      const { id } = album;
-      const links = await this.albumUserRepository.getLinkedAlbums(id);
-      const counts = await this.albumUserRepository.getLinkedAlbumCounts(
-        id,
-        links.map(({ linkedAlbumId }) => linkedAlbumId),
-        SPACE_CONTENT_OPTIONS,
-      );
-      result.set(id, {
-        spaceAlbumCount: links.length,
-        spaceAlbumAssetCount: counts.reduce((sum, { assetCount }) => sum + assetCount, 0),
+      const linked = await readSpaceLinkedContent(this.albumUserRepository, album.id, SPACE_CONTENT_OPTIONS);
+      result.set(album.id, {
+        fields: { spaceAlbumCount: linked.albumCount, spaceAlbumAssetCount: linked.assetCount },
+        cover: linked.coverAssetId,
       });
     }
     return result;
+  }
+
+  /** FL-2301: a shared space with no cover of its own shows one from the albums linked into it. */
+  private withSpaceCover<T extends { albumThumbnailAssetId: string | null }>(album: T, cover?: string | null): T {
+    return album.albumThumbnailAssetId || !cover ? album : { ...album, albumThumbnailAssetId: cover };
   }
 
   private async loadDirectory(
@@ -895,7 +905,7 @@ export class AlbumService extends BaseService {
     const isRecovered = (await this.recoveredAlbumIds()).has(record.id);
     const folderSourceField = await this.folderSourceOf(auth, record.id);
     const hasFolderLink = !auth.sharedLink && Boolean(await this.albumRepository.getFolderAlbumLink(record.id));
-    const spaceField = auth.sharedLink ? undefined : (await this.spaceContents([record])).get(record.id);
+    const space = auth.sharedLink ? undefined : (await this.spaceContents([record])).get(record.id);
 
     return {
       ...this.withReadableParent(memberPayload, readableParentIds),
@@ -912,7 +922,7 @@ export class AlbumService extends BaseService {
       ...(isRecovered ? { recovered: true } : {}),
       ...folderSourceField,
       ...(hasFolderLink ? { fromFolder: true } : {}),
-      ...spaceField,
+      ...space?.fields,
     };
   }
 

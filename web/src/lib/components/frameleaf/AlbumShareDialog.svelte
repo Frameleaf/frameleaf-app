@@ -34,6 +34,7 @@
     removeSharedSpaceInvitation,
     searchUsers,
     SharedLinkType,
+    type AlbumGroupResponseDto,
     type AlbumResponseDto,
     type SharedLinkResponseDto,
     type SharedSpaceMemberResponseDto,
@@ -204,6 +205,16 @@
   const memberIds = $derived(
     new Set([...album.albumUsers.map(({ user }) => user.id), ...invited.map(({ user }) => user.id)]),
   );
+  /** FL-2315: everyone in the group with access, those who had it before the group was given it too. */
+  const everyoneIn = (group: AlbumGroupResponseDto): GroupPerson[] => {
+    const ids = new Set(group.memberUserIds);
+    return [
+      ...members
+        .filter(({ user, role }) => role !== AlbumUserRole.Owner && ids.has(user.id))
+        .map(({ user, role }) => ({ user, role })),
+      ...invited.filter(({ user }) => ids.has(user.id)).map(({ user, role }) => ({ user, role, pending: true })),
+    ];
+  };
   const available = $derived(candidates.filter((user) => !memberIds.has(user.id)));
   const needle = $derived(query.trim().toLowerCase());
   /**
@@ -539,6 +550,7 @@
                 albumId={album.id}
                 isSpace={album.kind === AlbumKind.Space}
                 sharedGroupIds={sharedGroups.map(({ id }) => id)}
+                accessUserIds={[...memberIds]}
                 {query}
                 onChanged={async () => {
                   await loadInvited();
@@ -791,6 +803,7 @@
     <UserGroupAccessRows
       {group}
       people={peopleVia(group.id)}
+      everyone={everyoneIn(group)}
       albumId={album.id}
       isSpace={album.kind === AlbumKind.Space}
       canManage={isOwner}

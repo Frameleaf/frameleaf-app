@@ -78,6 +78,11 @@ export const AlbumGroupResponseSchema = z
     color: z.string().nullable(),
     role: AlbumUserRoleSchema,
     userIds: z.array(z.uuidv4()).describe('Members and invited people whose access came through this group'),
+    memberUserIds: z
+      .array(z.uuidv4())
+      .describe(
+        'Everyone in this group who has the album or an invitation to the space, including people who had it before the group was given it',
+      ),
   })
   .meta({ id: 'AlbumGroupResponseDto' });
 export type AlbumGroupResponseDto = z.infer<typeof AlbumGroupResponseSchema>;

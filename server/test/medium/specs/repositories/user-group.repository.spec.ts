@@ -206,6 +206,19 @@ describe('household groups (FL-777)', () => {
     expect(groups[1].userIds.toSorted()).toEqual(members.toSorted());
   });
 
+  it('lists the members who had the album before the group was given it with the group (FL-2315)', async () => {
+    const { ctx, repository, owner, members, album, group } = await setup();
+    await ctx.newAlbumUser({ albumId: album.id, userId: members[0], role: AlbumUserRole.Editor });
+    await repository.upsertGroupGrant({ albumId: album.id, groupId: group.id, role: AlbumUserRole.Viewer });
+    const change = await repository.reconcileGroupAccess(album.id, owner.id);
+    expect(change.added.map(({ userId }) => userId).toSorted()).toEqual(members.slice(1).toSorted());
+
+    const [listed] = await repository.getAlbumGroups(album.id);
+    // the direct share stays theirs: removing the group would not take it away
+    expect(listed.userIds.toSorted()).toEqual(members.slice(1).toSorted());
+    expect(listed.memberUserIds.toSorted()).toEqual(members.toSorted());
+  });
+
   it('lists only the groups a person is in', async () => {
     const { repository, members, group } = await setup();
     const other = await repository.createUserGroup({ name: 'Grandparents' });

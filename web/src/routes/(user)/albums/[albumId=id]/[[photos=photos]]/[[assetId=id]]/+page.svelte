@@ -834,18 +834,28 @@
       albumId: currentAlbumId,
       userId: activeUserId,
       isOwner: isOwner(currentAlbum, activeUserId),
-      leftLocally: leftLocally(removal.albumId),
+      leftLocally: leftLocally(currentAlbumId),
     });
 
-    if (result === 'exit') {
-      isActivityPanelOpen = false;
-      toastManager.primary($t('frameleaf_album_access_removed', { values: { name: currentAlbum.albumName } }));
-      await goto(exitDestination);
-    } else if (result === 'refresh') {
-      await reloadAlbumAndTree();
-    } else if (removal.albumId !== currentAlbumId && removal.userId === activeUserId) {
-      await navigating.complete;
-      await refreshAlbumTrees();
+    switch (result) {
+      case 'exit': {
+        isActivityPanelOpen = false;
+        toastManager.primary($t('frameleaf_album_access_removed', { values: { name: currentAlbum.albumName } }));
+        await goto(exitDestination);
+        break;
+      }
+      case 'refresh': {
+        await reloadAlbumAndTree();
+        break;
+      }
+      case 'tree': {
+        await navigating.complete;
+        await refreshAlbumTrees();
+        break;
+      }
+      case 'ignore': {
+        break;
+      }
     }
   }
 

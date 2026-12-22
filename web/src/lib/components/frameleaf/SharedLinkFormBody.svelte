@@ -346,7 +346,7 @@
     showMetadata = link ? link.showMetadata : false;
     uploadOnly = !!link?.uploadOnly;
     uploadEnds = link?.uploadOnly ? 'date' : '7';
-    uploadEndDate = link?.uploadOnly && link.expiresAt ? toLocalInputValue(link.expiresAt).slice(0, 10) : '';
+    uploadEndDate = link?.uploadOnly && link.expiresAt ? linkEndDate(link.expiresAt) : '';
     askUploaderName = link ? !!link.askUploaderName : true;
     uploadLimit = link ? (link.uploadLimit ? String(link.uploadLimit) : 'none') : '200';
     // FL-922: a new link starts on the person's default expiry, else the server's.
@@ -375,6 +375,11 @@
     wasActive = active;
   });
 
+  /** The local day an end falls on, as the End date field holds it. */
+  function linkEndDate(iso: string): string {
+    return toLocalInputValue(iso).slice(0, 10);
+  }
+
   function toLocalInputValue(iso: string): string {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) {
@@ -402,8 +407,15 @@
     const found = PRESETS.find((item) => item.id === preset);
     return found?.ms ? new Date(Date.now() + found.ms).toISOString() : null;
   };
-  /** FL-887: when an upload-only link ends: a number of days from now, or the end of the day picked. */
+  /**
+   * FL-887: when an upload-only link ends: a number of days from now, or the end of the day picked.
+   * FL-2311: the day the link already ends on keeps its exact end, so saving an unchanged link (or changing
+   * only its other settings) never moves the end to 23:59 that day and keeps it open hours longer.
+   */
   const uploadExpiryFromNow = () => {
+    if (uploadEnds === 'date' && link?.uploadOnly && link.expiresAt && uploadEndDate === linkEndDate(link.expiresAt)) {
+      return link.expiresAt;
+    }
     if (uploadEnds === 'date') {
       const at = uploadEndDate ? new Date(`${uploadEndDate}T23:59:59`) : undefined;
       return at && Number.isFinite(at.getTime()) ? at.toISOString() : null;

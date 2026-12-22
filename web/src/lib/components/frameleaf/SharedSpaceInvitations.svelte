@@ -37,11 +37,13 @@
    */
   interface Props {
     invitations: SharedSpacePreviewResponseDto[];
-    /** Re-fetch after an answer; the route owns the loader. */
-    onAnswered: () => Promise<void> | void;
+    /** FL-2320: invitations from linked households too; the space's own page shows only its invitation. */
+    households?: boolean;
+    /** Re-fetch after an answer; the route owns the loader. `accepted` is false after a decline. */
+    onAnswered: (accepted: boolean) => Promise<void> | void;
   }
 
-  let { invitations, onAnswered }: Props = $props();
+  let { invitations, households = true, onAnswered }: Props = $props();
 
   let busyId = $state('');
   let status = $state('');
@@ -58,7 +60,11 @@
       householdShares = [];
     }
   };
-  onMount(() => void loadHouseholdShares());
+  onMount(() => {
+    if (households) {
+      void loadHouseholdShares();
+    }
+  });
 
   const roleLabel = (role: AlbumUserRole) =>
     role === AlbumUserRole.Viewer ? $t('frameleaf_album_role_viewer') : $t('frameleaf_album_role_editor');
@@ -73,7 +79,7 @@
         await declineSharedSpaceInvitation({ id: invitation.id });
         status = $t('frameleaf_spaces_invitation_declined', { values: { name: invitation.albumName } });
       }
-      await onAnswered();
+      await onAnswered(accept);
       if (accept) {
         // The sidebar lists the space at once, not after a reload (FL-2121).
         eventManager.emit('AlbumShare');
@@ -159,7 +165,7 @@
             {share}
             onAnswered={async () => {
               await loadHouseholdShares();
-              await onAnswered();
+              await onAnswered(true);
             }}
           />
         </li>

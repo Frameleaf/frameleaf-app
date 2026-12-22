@@ -7,6 +7,8 @@ import {
   getSharedSpaceMembers,
   getSharedSpaceNew,
   getSharedSpacePeople,
+  getSharedSpacePreview,
+  type SharedSpacePreviewResponseDto,
 } from '@frameleaf/sdk';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { load } from './+page';
@@ -22,7 +24,16 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   getSharedSpaceMembers: vi.fn(),
   getSharedSpaceNew: vi.fn(),
   getSharedSpacePeople: vi.fn(),
+  getSharedSpacePreview: vi.fn(),
 }));
+
+const preview = (accepted: boolean) =>
+  ({ id: 'space', albumName: 'QA walk space', accepted }) as SharedSpacePreviewResponseDto;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getSharedSpacePreview).mockResolvedValue(preview(true));
+});
 
 it('knows the collections too, so their owner can share one that is only listed (FL-2070)', async () => {
   const space = albumFactory.build({ id: 'space', kind: AlbumKind.Space });
@@ -46,5 +57,28 @@ it('knows the collections too, so their owner can share one that is only listed 
     depends: vi.fn(),
   } as never);
 
-  expect(data!.albums.map(({ id }) => id)).toEqual(expect.arrayContaining(['collection', 'inside']));
+  expect(data!.albums!.map(({ id }) => id)).toEqual(expect.arrayContaining(['collection', 'inside']));
+});
+
+it('shows someone invited the invitation, and asks nothing a member would (FL-2320)', async () => {
+  vi.mocked(getSharedSpacePreview).mockResolvedValue(preview(false));
+
+  const data = await load({
+    params: { spaceId: 'space' },
+    url: new URL('http://localhost/sharing/space'),
+    depends: vi.fn(),
+  } as never);
+
+  expect(data).toMatchObject({ invitation: { id: 'space', accepted: false } });
+  // an invitee cannot read these yet: each would answer 400
+  for (const read of [
+    getAlbumInfo,
+    getSharedSpaceMembers,
+    getSharedSpaceAlbums,
+    getSharedSpacePeople,
+    getSharedSpaceNew,
+    getSharedSpaceActivity,
+  ]) {
+    expect(read).not.toHaveBeenCalled();
+  }
 });

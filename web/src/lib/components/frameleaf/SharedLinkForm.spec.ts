@@ -530,6 +530,30 @@ describe('SharedLinkForm', () => {
       );
     });
 
+    it('keeps the exact end of an upload-only link saved without a change (FL-2311)', async () => {
+      // Made with "1 day" at 00:54: it ends tomorrow at 00:54, not at 23:59 tomorrow.
+      const end = new Date(Date.now() + DAY);
+      end.setHours(0, 54, 20, 0);
+      const expiresAt = end.toISOString();
+      const link = sharedLinkFactory.build({
+        type: SharedLinkType.Album,
+        assets: [],
+        password: null,
+        expiresAt,
+        uploadOnly: true,
+        askUploaderName: true,
+        uploadLimit: 200,
+      });
+      render(SharedLinkForm, { open: true, link });
+
+      await fireEvent.click(screen.getByRole('button', { name: en.save }));
+      expect(handleUpdateSharedLink).toHaveBeenCalledWith(
+        link,
+        expect.objectContaining({ uploadOnly: true, expiresAt }),
+        saveOptions,
+      );
+    });
+
     it('ends on the upload-only link, with what to do with it', async () => {
       vi.mocked(handleCreateSharedLink).mockResolvedValue(
         sharedLinkFactory.build({

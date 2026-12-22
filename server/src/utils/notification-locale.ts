@@ -55,6 +55,8 @@ const argumentsOf = {
   'activation-first-backup-running': activationArguments,
   'activation-first-backup-scheduled': activationArguments,
   'album-invite-anonymous': z.object({ albumName: name }).strict(),
+  'space-invite': z.object({ senderName: name, albumName: name }).strict(),
+  'space-invite-anonymous': z.object({ albumName: name }).strict(),
   'cloud-heartbeat-failed': z.object({ count, error: name }).strict(),
   'license-grace': z.object({ until: z.iso.date() }).strict(),
   'license-expired': z.object({}).strict(),
@@ -223,6 +225,14 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'album-invite-anonymous': {
         title: 'Shared album invitation',
         body: 'An album ({albumName}) was shared with you',
+      },
+      'space-invite': {
+        title: 'Shared space invitation',
+        body: '{senderName} invited you to join a shared space ({albumName})',
+      },
+      'space-invite-anonymous': {
+        title: 'Shared space invitation',
+        body: 'You were invited to join a shared space ({albumName})',
       },
       'cloud-heartbeat-failed': {
         title: 'This server cannot reach Frameleaf Cloud',

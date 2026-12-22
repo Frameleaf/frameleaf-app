@@ -186,6 +186,14 @@
         "title": "Invitation à un album partagé",
         "body": "Un album ({albumName}) a été partagé avec vous"
       },
+      "space-invite": {
+        "title": "Invitation à un espace partagé",
+        "body": "{senderName} vous invite à rejoindre un espace partagé ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Invitation à un espace partagé",
+        "body": "Vous êtes invité à rejoindre un espace partagé ({albumName})"
+      },
       "cloud-heartbeat-failed": {
         "title": "Ce serveur ne peut pas joindre Frameleaf Cloud",
         "body": "Les {count} dernières vérifications de connexion ont échoué ({error}). Les fonctions cloud peuvent être suspendues ; les fonctions locales continuent de fonctionner."
@@ -682,6 +690,14 @@
       "album-invite-anonymous": {
         "title": "Invitación a un álbum compartido",
         "body": "Se ha compartido contigo un álbum ({albumName})"
+      },
+      "space-invite": {
+        "title": "Invitación a un espacio compartido",
+        "body": "{senderName} te ha invitado a unirte a un espacio compartido ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Invitación a un espacio compartido",
+        "body": "Te han invitado a unirte a un espacio compartido ({albumName})"
       },
       "cloud-heartbeat-failed": {
         "title": "Este servidor no puede conectar con Frameleaf Cloud",
@@ -1180,6 +1196,14 @@
         "title": "Einladung zu einem geteilten Album",
         "body": "Ein Album ({albumName}) wurde mit dir geteilt"
       },
+      "space-invite": {
+        "title": "Einladung zu einem geteilten Bereich",
+        "body": "{senderName} hat dich eingeladen, einem geteilten Bereich beizutreten ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Einladung zu einem geteilten Bereich",
+        "body": "Du wurdest eingeladen, einem geteilten Bereich beizutreten ({albumName})"
+      },
       "cloud-heartbeat-failed": {
         "title": "Dieser Server kann Frameleaf Cloud nicht erreichen",
         "body": "Die letzten {count} Verbindungsprüfungen sind fehlgeschlagen ({error}). Cloud-Funktionen pausieren möglicherweise; lokale Funktionen laufen weiter."
@@ -1676,6 +1700,14 @@
       "album-invite-anonymous": {
         "title": "Invito a un album condiviso",
         "body": "Un album ({albumName}) è stato condiviso con te"
+      },
+      "space-invite": {
+        "title": "Invito a uno spazio condiviso",
+        "body": "{senderName} ti ha invitato a unirti a uno spazio condiviso ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Invito a uno spazio condiviso",
+        "body": "Sei stato invitato a unirti a uno spazio condiviso ({albumName})"
       },
       "cloud-heartbeat-failed": {
         "title": "Questo server non riesce a raggiungere Frameleaf Cloud",
@@ -2174,6 +2206,14 @@
         "title": "Convite para álbum partilhado",
         "body": "Foi partilhado consigo um álbum ({albumName})"
       },
+      "space-invite": {
+        "title": "Convite para um espaço partilhado",
+        "body": "{senderName} convidou-o a juntar-se a um espaço partilhado ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Convite para um espaço partilhado",
+        "body": "Foi convidado a juntar-se a um espaço partilhado ({albumName})"
+      },
       "cloud-heartbeat-failed": {
         "title": "Este servidor não consegue contactar o Frameleaf Cloud",
         "body": "As últimas {count} verificações de ligação falharam ({error}). As funcionalidades na nuvem podem ficar em pausa; as funcionalidades locais continuam a funcionar."
@@ -2670,6 +2710,14 @@
       "album-invite-anonymous": {
         "title": "Uitnodiging voor gedeeld album",
         "body": "Er is een album ({albumName}) met je gedeeld"
+      },
+      "space-invite": {
+        "title": "Uitnodiging voor een gedeelde ruimte",
+        "body": "{senderName} heeft je uitgenodigd voor een gedeelde ruimte ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Uitnodiging voor een gedeelde ruimte",
+        "body": "Je bent uitgenodigd voor een gedeelde ruimte ({albumName})"
       },
       "cloud-heartbeat-failed": {
         "title": "Deze server kan Frameleaf Cloud niet bereiken",
@@ -3168,6 +3216,14 @@
         "title": "Zaproszenie do udostępnionego albumu",
         "body": "Udostępniono Ci album ({albumName})"
       },
+      "space-invite": {
+        "title": "Zaproszenie do wspólnej przestrzeni",
+        "body": "{senderName} zaprasza Cię do wspólnej przestrzeni ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Zaproszenie do wspólnej przestrzeni",
+        "body": "Zaproszono Cię do wspólnej przestrzeni ({albumName})"
+      },
       "cloud-heartbeat-failed": {
         "title": "Ten serwer nie może połączyć się z Frameleaf Cloud",
         "body": "Ostatnie {count} zgłoszeń nie powiodło się ({error}). Funkcje chmury mogą zostać wstrzymane; funkcje lokalne nadal działają."
@@ -3664,6 +3720,14 @@
       "album-invite-anonymous": {
         "title": "Inbjudan till delat album",
         "body": "Ett album ({albumName}) har delats med dig"
+      },
+      "space-invite": {
+        "title": "Inbjudan till ett delat utrymme",
+        "body": "{senderName} har bjudit in dig till ett delat utrymme ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Inbjudan till ett delat utrymme",
+        "body": "Du har bjudits in till ett delat utrymme ({albumName})"
       },
       "cloud-heartbeat-failed": {
         "title": "Den här servern når inte Frameleaf Cloud",
@@ -4162,6 +4226,14 @@
         "title": "Invitation til delt album",
         "body": "Et album ({albumName}) blev delt med dig"
       },
+      "space-invite": {
+        "title": "Invitation til et delt område",
+        "body": "{senderName} har inviteret dig til et delt område ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Invitation til et delt område",
+        "body": "Du er inviteret til et delt område ({albumName})"
+      },
       "cloud-heartbeat-failed": {
         "title": "Denne server kan ikke nå Frameleaf Cloud",
         "body": "De seneste {count} forbindelsestjek mislykkedes ({error}). Cloud-funktioner kan holde pause; lokale funktioner fortsætter med at virke."
@@ -4658,6 +4730,14 @@
       "album-invite-anonymous": {
         "title": "Invitasjon til delt album",
         "body": "Et album ({albumName}) ble delt med deg"
+      },
+      "space-invite": {
+        "title": "Invitasjon til et delt område",
+        "body": "{senderName} har invitert deg til et delt område ({albumName})"
+      },
+      "space-invite-anonymous": {
+        "title": "Invitasjon til et delt område",
+        "body": "Du er invitert til et delt område ({albumName})"
       },
       "cloud-heartbeat-failed": {
         "title": "Denne serveren når ikke Frameleaf Cloud",

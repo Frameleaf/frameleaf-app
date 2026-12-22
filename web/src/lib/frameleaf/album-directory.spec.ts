@@ -314,13 +314,23 @@ describe('album directory rules', () => {
 
   it('navigates once when someone leaves: the leave action, never the removal echo (FL-53)', () => {
     const page = { albumId: 'a', userId: 'me', isOwner: false, leftLocally: false };
-    expect(removalOutcome({ albumId: 'b', userId: 'me' }, page)).toBe('ignore');
+    expect(removalOutcome({ albumId: 'b', userId: 'jamie' }, page)).toBe('ignore');
     expect(removalOutcome({ albumId: 'a', userId: 'jamie' }, page)).toBe('refresh');
     // Removed by the owner elsewhere: the page leaves and says so.
     expect(removalOutcome({ albumId: 'a', userId: 'me' }, page)).toBe('exit');
     // Left from this tab: the local announcement and the server echo are both ignored.
     expect(removalOutcome({ albumId: 'a', userId: 'me' }, { ...page, leftLocally: true })).toBe('ignore');
     expect(removalOutcome({ albumId: 'a', userId: 'me' }, { ...page, isOwner: true })).toBe('refresh');
+  });
+
+  it('re-reads nothing for the sub-albums a leave from this tab takes with it (FL-2284)', () => {
+    const page = { albumId: 'a', userId: 'me', isOwner: false, leftLocally: false };
+    // Losing another album elsewhere: only the sidebar follows.
+    expect(removalOutcome({ albumId: 'child', userId: 'me' }, page)).toBe('tree');
+    // Leaving the page's album "with sub-albums": the sub-albums' removals arrive before the leave has
+    // navigated away, and re-reading then asked again for the album just left (GET /albums/{id} 400).
+    expect(removalOutcome({ albumId: 'child', userId: 'me' }, { ...page, leftLocally: true })).toBe('ignore');
+    expect(removalOutcome({ albumId: 'a', userId: 'jamie' }, { ...page, leftLocally: true })).toBe('ignore');
   });
 });
 

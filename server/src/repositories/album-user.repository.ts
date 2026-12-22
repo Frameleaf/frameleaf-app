@@ -1215,6 +1215,26 @@ export class AlbumUserRepository {
     return rows.map(({ userId }) => userId);
   }
 
+  /**
+   * FL-2315: everyone but the owner who has the album or a pending invitation to the space, however they got
+   * it: a group shared with people who already had the album lists them too.
+   */
+  private async getNonOwnerAccessUserIds(albumId: string): Promise<string[]> {
+    const rows = await this.groupDb
+      .selectFrom('album_user')
+      .select('album_user.userId')
+      .where('album_user.albumId', '=', asUuid(albumId))
+      .where('album_user.role', '!=', AlbumUserRole.Owner)
+      .union((eb) =>
+        eb
+          .selectFrom('shared_space_invite')
+          .select('shared_space_invite.userId')
+          .where('shared_space_invite.albumId', '=', asUuid(albumId)),
+      )
+      .execute();
+    return rows.map(({ userId }) => userId);
+  }
+
   async getAlbumGroups(albumId: string): Promise<AlbumGroupResponseDto[]> {
     const grants = await this.getGroupGrants({ albumIds: [albumId] });
     if (grants.length === 0) {
@@ -1222,16 +1242,18 @@ export class AlbumUserRepository {
     }
 
     const sourcedSet = new Set(await this.getGroupSourcedUserIds(albumId));
+    const withAccess = new Set(await this.getNonOwnerAccessUserIds(albumId));
     const memberRows = await this.getUserGroupMembers(grants.map(({ groupId }) => groupId));
+    const membersOf = (groupId: string, has: Set<string>) =>
+      memberRows.filter((row) => row.groupId === groupId && has.has(row.userId)).map(({ userId }) => userId);
 
     return grants.map((grant) => ({
       id: grant.groupId,
       name: grant.groupName,
       color: grant.groupColor,
       role: grant.role,
-      userIds: memberRows
-        .filter(({ groupId, userId }) => groupId === grant.groupId && sourcedSet.has(userId))
-        .map(({ userId }) => userId),
+      userIds: membersOf(grant.groupId, sourcedSet),
+      memberUserIds: membersOf(grant.groupId, withAccess),
     }));
   }
 

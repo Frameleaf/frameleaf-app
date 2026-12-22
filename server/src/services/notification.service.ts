@@ -67,7 +67,24 @@ const buildAlbumNotificationCopy = (
   albumName: string,
   isInvite: boolean,
   senderName?: string,
+  isSpace = false,
 ): { template: SystemNotificationTemplate; fallback: NotificationText } => {
+  // FL-2320: a shared space is joined from an invitation, not shared like an album, and says so.
+  if (isInvite && isSpace) {
+    return {
+      template:
+        senderName === undefined
+          ? { version: 1, key: 'space-invite-anonymous', args: { albumName } }
+          : { version: 1, key: 'space-invite', args: { senderName, albumName } },
+      fallback: {
+        title: 'Shared space invitation',
+        body:
+          senderName === undefined
+            ? `You were invited to join a shared space (${albumName})`
+            : `${senderName} invited you to join a shared space (${albumName})`,
+      },
+    };
+  }
   if (isInvite) {
     return {
       template:
@@ -1066,7 +1083,8 @@ export class NotificationService extends BaseService {
     senderName?: string,
   ): Promise<void> {
     const isInvite = notificationType === NotificationType.AlbumInvite;
-    const { template, fallback } = buildAlbumNotificationCopy(album.albumName, isInvite, senderName);
+    const isSpace = album.kind === AlbumKind.Space;
+    const { template, fallback } = buildAlbumNotificationCopy(album.albumName, isInvite, senderName, isSpace);
     const localized = await this.localText(recipientId, template, fallback);
 
     const created = await this.notificationRepository.create({
@@ -1074,7 +1092,8 @@ export class NotificationService extends BaseService {
       type: notificationType,
       level: isInvite ? NotificationLevel.Success : NotificationLevel.Info,
       ...localized,
-      data: JSON.stringify({ albumId: album.id }),
+      // FL-2320: `space` sends a click to the space (and its invitation), not to the album page it cannot open yet
+      data: JSON.stringify(isSpace ? { albumId: album.id, space: true } : { albumId: album.id }),
     });
 
     this.websocketRepository.clientSend('on_notification', recipientId, mapNotification(created));

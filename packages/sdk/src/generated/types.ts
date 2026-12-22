@@ -7095,6 +7095,8 @@ export type AlbumFolderSourceDto = {
 export type AlbumGroupResponseDto = {
   color: string | null;
   id: string;
+  /** Everyone in this group who has the album or an invitation to the space, including people who had it before the group was given it */
+  memberUserIds: string[];
   name: string;
   role: AlbumUserRole;
   /** Members and invited people whose access came through this group */

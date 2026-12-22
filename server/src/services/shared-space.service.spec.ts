@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import type { SharedSpaceEvent } from 'src/repositories/album-user.repository.js';
 import { AlbumKind, AlbumUserRole, AssetFileType, SharedSpaceEventType, UserMetadataKey } from 'src/enum.js';
 import { AssetService } from 'src/services/asset.service.js';
-import { SharedSpaceService } from 'src/services/shared-space.service.js';
+import { SPACE_CONTENT_OPTIONS, SharedSpaceService } from 'src/services/shared-space.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { ActivityFactory } from 'test/factories/activity.factory.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
@@ -37,6 +37,8 @@ describe(SharedSpaceService.name, () => {
     mocks.albumUser.createSpaceEvent.mockResolvedValue();
     mocks.albumUser.createCommentThread.mockResolvedValue();
     mocks.albumUser.getCommentParents.mockResolvedValue([]);
+    mocks.albumUser.getLinkedAlbums.mockResolvedValue([]);
+    mocks.albumUser.getLinkedAlbumCounts.mockResolvedValue([]);
     mocks.albumUser.getCommentReplies.mockResolvedValue([]);
     mocks.albumUser.deleteCommentWithReplies.mockResolvedValue([]);
   });
@@ -158,6 +160,47 @@ describe(SharedSpaceService.name, () => {
   });
 
   describe('getPreview', () => {
+    it('counts what the albums linked into the space bring to the person invited (FL-2302)', async () => {
+      const recipient = UserFactory.create();
+      const space = AlbumFactory.from({ kind: AlbumKind.Space, albumName: 'QA walk space' }).build();
+      const owner = space.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!.user;
+      const linkedAlbumId = newUuid();
+      mocks.albumUser.getInvite.mockResolvedValue({
+        albumId: space.id,
+        userId: recipient.id,
+        role: AlbumUserRole.Viewer,
+        invitedById: owner.id,
+        createdAt: newDate(),
+      });
+      mocks.album.getById.mockResolvedValue(getForAlbum(space));
+      mocks.album.getMetadataForIds.mockResolvedValue([metadata(space.id, 0)]);
+      mocks.album.getSpacePreviewAssetIds.mockResolvedValue([]);
+      mocks.user.get.mockResolvedValue(owner);
+      mocks.albumUser.getLinkedAlbums.mockResolvedValue([
+        {
+          albumId: space.id,
+          linkedAlbumId,
+          linkedAlbumName: 'Summer',
+          linkedAlbumIcon: null,
+          linkedById: owner.id,
+          includeSubAlbums: false,
+          createdAt: new Date(),
+        },
+      ]);
+      mocks.albumUser.getLinkedAlbumCounts.mockResolvedValue([
+        { albumId: linkedAlbumId, assetCount: 6, thumbnailAssetId: newUuid() },
+      ]);
+
+      const preview = await sut.getPreview(AuthFactory.create(recipient), space.id);
+
+      expect(preview.assetCount).toBe(6);
+      expect(mocks.albumUser.getLinkedAlbumCounts).toHaveBeenCalledWith(
+        space.id,
+        [linkedAlbumId],
+        SPACE_CONTENT_OPTIONS,
+      );
+    });
+
     it('shows an invited recipient what the space exposes, with only the preview item ids', async () => {
       const recipient = UserFactory.create();
       const space = AlbumFactory.from({ kind: AlbumKind.Space, albumName: 'Family', icon: 'mdiHomeHeart' }).build();

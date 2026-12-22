@@ -29,6 +29,7 @@
   let {
     group,
     people,
+    everyone,
     albumId,
     isSpace = false,
     canManage = false,
@@ -39,6 +40,11 @@
     group: AlbumGroupResponseDto;
     /** The members and invited people who came through this group. */
     people: GroupPerson[];
+    /**
+     * FL-2315: everyone in the group who has the album or an invitation, however they got it, for the group's own
+     * line. People who had it before the group was given it keep their own rows and controls. Defaults to `people`.
+     */
+    everyone?: GroupPerson[];
     albumId: string;
     isSpace?: boolean;
     canManage?: boolean;
@@ -82,7 +88,7 @@
         : $t('user_group_share_removed_album', { values: { group: group.name } }),
     );
 
-  const names = $derived(people.map(({ user }) => user.name));
+  const names = $derived((everyone ?? people).map(({ user }) => user.name));
 </script>
 
 <li class="group-row">
