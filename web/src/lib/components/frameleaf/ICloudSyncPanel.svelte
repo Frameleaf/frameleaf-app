@@ -266,7 +266,7 @@
     queueLoadedFor = id;
     queueLoading = true;
     try {
-      const loaded = await listICloudQueueItems({ id, ...(status ? { status } : {}), page: 1, size: 25 });
+      const loaded = await listICloudQueueItems({ id, ...(status && { status }), page: 1, size: 25 });
       if (id === selectedId) {
         queueItems = loaded;
       }
