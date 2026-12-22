@@ -22003,6 +22003,8 @@
   "frameleaf_shortcut_album_nest": "Poner el álbum dentro del de arriba",
   "frameleaf_shortcut_album_unnest": "Sacar el álbum un nivel",
   "frameleaf_shortcut_photo_menu": "Acciones de la foto enfocada, como con el clic derecho",
+  "frameleaf_shortcut_slideshow_play_pause": "Reproducir o pausar la presentación",
+  "frameleaf_shortcut_video_step": "Capítulo anterior o siguiente, o mover un poco el vídeo",
   "frameleaf_shortcuts_albums": "Álbumes en la barra lateral",
   "frameleaf_shortcuts_note": "Los atajos se pausan mientras escribes en un campo. Mantén ⇧ al hacer clic para seleccionar un intervalo.",
   "frameleaf_signin_accounts": "Cuentas de tu proveedor",

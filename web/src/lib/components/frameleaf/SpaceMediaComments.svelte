@@ -30,7 +30,6 @@
   import {
     mdiChevronDown,
     mdiChevronUp,
-    mdiClose,
     mdiDeleteOutline,
     mdiHeart,
     mdiHeartOutline,
@@ -397,15 +396,7 @@
     onClose();
   }}
 >
-  <header>
-    <h2>{$t('frameleaf_spaces_comments_title')}</h2>
-    {#if onClose}
-      <button type="button" class="icon" aria-label={$t('close')} onclick={onClose}>
-        <Icon icon={mdiClose} size="18" aria-hidden={true} />
-      </button>
-    {/if}
-  </header>
-
+  <!-- No header of its own: it sits under the Sharing panel's "Comments in …" heading. -->
   {#if likes}
     <div class="likes">
       <button
@@ -520,27 +511,6 @@
     flex-direction: column;
     block-size: 100%;
     min-block-size: 0;
-    background: var(--fl-panel);
-    color: var(--fl-text);
-  }
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.75rem 1rem;
-    border-block-end: 1px solid var(--fl-border);
-  }
-  h2 {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 700;
-  }
-  .icon {
-    display: inline-flex;
-    padding: 0.375rem;
-    border: 0;
-    border-radius: var(--fl-radius-pill);
-    background: transparent;
     color: var(--fl-text);
   }
   .likes {
