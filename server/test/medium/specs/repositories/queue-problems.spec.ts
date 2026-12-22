@@ -173,6 +173,38 @@ describe('listQueueProblems', () => {
     expect((await queueProblemJobs(database, 'mlUnavailable')).flatMap(({ ids }) => ids)).toHaveLength(1);
   });
 
+  it('leaves out every failed job whose photo was deleted, whatever its keys (FL-2346)', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset: photo } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: deleted } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: alsoDeleted } = await ctx.newAsset({ ownerId: user.id });
+    await sql`insert into job_queue(name) values ('duplicateDetection'), ('ocr'), ('sidecar'), ('backgroundTask')
+      on conflict do nothing`.execute(db);
+
+    // a run's duplicate detection and text reading for photos deleted since: each job has the photo as its root item
+    await job('duplicateDetection', JobName.AssetDetectDuplicates, deleted.id, 'boom');
+    await job('ocr', JobName.Ocr, deleted.id, ML);
+    await job('ocr', JobName.Ocr, alsoDeleted.id, ML);
+    // and a sidecar write queued for one of them alone (no root item, the photo is its subject)
+    await job('sidecar', JobName.SidecarWrite, null, 'boom', { subject: alsoDeleted.id });
+    await sql`delete from asset where id = any(${[deleted.id, alsoDeleted.id]}::uuid[])`.execute(db);
+
+    // still counted: a photo that is there, work that is no photo's, and an item of a run that is no photo
+    await job('ocr', JobName.Ocr, photo.id, ML);
+    await job('backupDatabase', JobName.DatabaseBackup, null, 'boom');
+    await job('backgroundTask', JobName.IdenticalFilesCheck, 'import-identical-files', 'boom');
+    await job('faceDetection', JobName.FacialRecognition, null, 'boom', { subject: randomUUID() });
+
+    expect(await countQueueProblemItems(database)).toBe(4);
+    const problems = await listQueueProblems(database, {});
+    expect(problems.find(({ cause }) => cause === 'mlUnavailable')).toMatchObject({ count: 1, unit: 'photos' });
+    expect(problems.reduce((sum, { count }) => sum + count, 0)).toBe(4);
+    // Try again and Stop trying never reach the deleted photos' jobs either
+    expect((await queueProblemJobs(database, 'mlUnavailable')).flatMap(({ ids }) => ids)).toHaveLength(1);
+    expect((await queueProblemJobs(database, 'other')).flatMap(({ ids }) => ids)).toHaveLength(3);
+  });
+
   it('counts a refused write apart from other failures', async () => {
     const ctx = setup();
     const { user } = await ctx.newUser();
