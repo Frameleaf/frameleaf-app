@@ -31,6 +31,7 @@
     ICLOUD_MAX_BANDWIDTH_MBPS,
     ICLOUD_MAX_CONCURRENCY,
     ICLOUD_MAX_CONNECTIONS,
+    ICLOUD_MAX_FILE_SIZE_MB,
     formatTransferBytes,
     formatTransferRate,
     icloudAccountLocked,
@@ -63,6 +64,9 @@
   import {
     ICloudAuthAction,
     ICloudControlAction,
+    ICloudMediaTypesFilter,
+    ICloudQuietHoursMode,
+    ICloudSyncOrder,
     ICloudLibraryArea,
     ICloudReviewKind,
     MediaHealthStatus,
@@ -752,6 +756,146 @@
             </Button>
           </Row>
         {/if}
+        <Advanced summary={$t('frameleaf_icloud_filters_schedule')}>
+          <Row label={$t('frameleaf_icloud_sync_order')} help={$t('frameleaf_icloud_sync_order_help')}>
+            <select
+              aria-label={$t('frameleaf_icloud_sync_order')}
+              value={draft.syncOrder}
+              onchange={(event) => (draft.syncOrder = event.currentTarget.value as ICloudSyncOrder)}
+              disabled={busy}
+            >
+              <option value={ICloudSyncOrder.OldestFirst}>{$t('frameleaf_icloud_sync_order_oldest')}</option>
+              <option value={ICloudSyncOrder.NewestFirst}>{$t('frameleaf_icloud_sync_order_newest')}</option>
+            </select>
+          </Row>
+          <Row label={$t('frameleaf_icloud_media_types')} help={$t('frameleaf_icloud_media_types_help')}>
+            <select
+              aria-label={$t('frameleaf_icloud_media_types')}
+              value={draft.mediaTypes}
+              onchange={(event) => (draft.mediaTypes = event.currentTarget.value as ICloudMediaTypesFilter)}
+              disabled={busy}
+            >
+              <option value={ICloudMediaTypesFilter.All}>{$t('frameleaf_icloud_media_types_all')}</option>
+              <option value={ICloudMediaTypesFilter.Photos}>{$t('frameleaf_icloud_media_types_photos')}</option>
+              <option value={ICloudMediaTypesFilter.Videos}>{$t('frameleaf_icloud_media_types_videos')}</option>
+            </select>
+          </Row>
+          <Row label={$t('frameleaf_icloud_date_range')} help={$t('frameleaf_icloud_date_range_help')}>
+            <div class="ic-inline-inputs">
+              <input
+                type="date"
+                aria-label={$t('frameleaf_icloud_start_date')}
+                value={draft.startDate}
+                oninput={(event) => (draft.startDate = event.currentTarget.value)}
+                disabled={busy}
+                aria-invalid={problems.includes('dateRange')}
+              />
+              <input
+                type="date"
+                aria-label={$t('frameleaf_icloud_end_date')}
+                value={draft.endDate}
+                oninput={(event) => (draft.endDate = event.currentTarget.value)}
+                disabled={busy}
+                aria-invalid={problems.includes('dateRange')}
+              />
+            </div>
+          </Row>
+          <Row label={$t('frameleaf_icloud_max_file_size')} help={$t('frameleaf_icloud_max_file_size_help')}>
+            <input
+              class="ic-amount"
+              type="number"
+              aria-label={$t('frameleaf_icloud_max_file_size')}
+              placeholder={$t('frameleaf_icloud_bandwidth_limit_placeholder')}
+              min={1}
+              max={ICLOUD_MAX_FILE_SIZE_MB}
+              step={1}
+              value={draft.maxFileSizeMb}
+              oninput={(event) => (draft.maxFileSizeMb = event.currentTarget.value)}
+              disabled={busy}
+              aria-invalid={problems.includes('maxFileSize')}
+            />
+          </Row>
+          <Row label={$t('frameleaf_icloud_quiet_hours')} help={$t('frameleaf_icloud_quiet_hours_help')}>
+            <Switch
+              label={$t('frameleaf_icloud_quiet_hours')}
+              checked={draft.quietHoursEnabled}
+              held={busy}
+              onChange={(value) => (draft.quietHoursEnabled = value)}
+            />
+          </Row>
+          {#if draft.quietHoursEnabled}
+            <Row label={$t('frameleaf_icloud_quiet_hours_mode')}>
+              <select
+                aria-label={$t('frameleaf_icloud_quiet_hours_mode')}
+                value={draft.quietHoursMode}
+                onchange={(event) => (draft.quietHoursMode = event.currentTarget.value as ICloudQuietHoursMode)}
+                disabled={busy}
+              >
+                <option value={ICloudQuietHoursMode.Throttle}>{$t('frameleaf_icloud_quiet_hours_mode_throttle')}</option
+                >
+                <option value={ICloudQuietHoursMode.Pause}>{$t('frameleaf_icloud_quiet_hours_mode_pause')}</option>
+              </select>
+            </Row>
+            <Row
+              label={$t('frameleaf_icloud_quiet_hours_window')}
+              help={$t('frameleaf_icloud_quiet_hours_window_help')}
+            >
+              <div class="ic-inline-inputs">
+                <input
+                  class="ic-amount"
+                  type="number"
+                  aria-label={$t('frameleaf_icloud_quiet_hours_start')}
+                  min={0}
+                  max={23}
+                  step={1}
+                  value={draft.quietHoursStartHour}
+                  oninput={(event) => (draft.quietHoursStartHour = event.currentTarget.value)}
+                  disabled={busy}
+                  aria-invalid={problems.includes('quietHours')}
+                />
+                <input
+                  class="ic-amount"
+                  type="number"
+                  aria-label={$t('frameleaf_icloud_quiet_hours_end')}
+                  min={0}
+                  max={23}
+                  step={1}
+                  value={draft.quietHoursEndHour}
+                  oninput={(event) => (draft.quietHoursEndHour = event.currentTarget.value)}
+                  disabled={busy}
+                  aria-invalid={problems.includes('quietHours')}
+                />
+              </div>
+            </Row>
+            <Row label={$t('frameleaf_icloud_quiet_hours_timezone')}>
+              <input
+                type="text"
+                aria-label={$t('frameleaf_icloud_quiet_hours_timezone')}
+                value={draft.quietHoursTimezone}
+                oninput={(event) => (draft.quietHoursTimezone = event.currentTarget.value)}
+                disabled={busy}
+                aria-invalid={problems.includes('quietHours')}
+              />
+            </Row>
+            {#if draft.quietHoursMode === ICloudQuietHoursMode.Throttle}
+              <Row label={$t('frameleaf_icloud_quiet_hours_speed')}>
+                <input
+                  class="ic-amount"
+                  type="number"
+                  aria-label={$t('frameleaf_icloud_quiet_hours_speed')}
+                  placeholder={$t('frameleaf_icloud_quiet_hours_speed_placeholder')}
+                  min={1}
+                  max={ICLOUD_MAX_BANDWIDTH_MBPS}
+                  step={1}
+                  value={draft.quietHoursThrottleMbps}
+                  oninput={(event) => (draft.quietHoursThrottleMbps = event.currentTarget.value)}
+                  disabled={busy}
+                  aria-invalid={problems.includes('quietHours')}
+                />
+              </Row>
+            {/if}
+          {/if}
+        </Advanced>
         <Advanced summary={$t('frameleaf_icloud_download_limits')}>
           <Row label={$t('frameleaf_icloud_concurrency')} help={$t('frameleaf_icloud_at_once_help')}>
             <input
@@ -1248,6 +1392,12 @@
   }
   .ic-bar-transfer {
     height: 3px;
+  }
+  .ic-inline-inputs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+    align-items: center;
   }
   .ic-sms-box {
     display: flex;

@@ -1512,6 +1512,56 @@ describe(ICloudSyncService.name, () => {
       expect(operations.complete).toHaveBeenCalled();
     });
 
+    it('pauses scheduled runs during quiet hours in pause mode while throttling bandwidth in throttle mode', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-06-01T14:00:00Z'));
+      try {
+        repository.get.mockResolvedValue({
+          ...connection,
+          config: {
+            ...connection.config,
+            quietHours: {
+              enabled: true,
+              startHour: 8,
+              endHour: 22,
+              timezone: 'UTC',
+              mode: 'pause',
+            },
+          },
+        });
+        await sut.run(operation({ snapshot: { connectionId: 'connection', trigger: 'schedule' } }), 'token');
+        expect(staging.download).not.toHaveBeenCalled();
+        expect(operations.requeue).toHaveBeenCalled();
+
+        vi.clearAllMocks();
+        repository.get.mockResolvedValue({
+          ...connection,
+          config: {
+            ...connection.config,
+            maxBandwidthMbps: null,
+            quietHours: {
+              enabled: true,
+              startHour: 8,
+              endHour: 22,
+              timezone: 'UTC',
+              mode: 'throttle',
+              throttleMbps: 16,
+            },
+          },
+        });
+        repository.claim.mockReset().mockResolvedValueOnce(resource).mockResolvedValue(undefined);
+        await sut.run(operation({ snapshot: { connectionId: 'connection', trigger: 'schedule' } }), 'token');
+        expect(staging.download).toHaveBeenCalledWith(expect.anything(), resource, undefined, expect.any(Function));
+        const rateFn = staging.download.mock.calls[0][3] as () => number | undefined;
+        expect(rateFn()).toBe(2_000_000);
+        // After quiet hours end (23:00 UTC), active downloads transition to unlimited.
+        vi.setSystemTime(new Date('2026-06-01T23:00:00Z'));
+        expect(rateFn()).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('passes per-connection maxBandwidthMbps to staging download and surfaces activeTransfers on active runs', async () => {
       repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, maxBandwidthMbps: 80 } });
       repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);

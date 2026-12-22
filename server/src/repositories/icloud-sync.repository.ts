@@ -33,6 +33,7 @@ import {
   type ICloudReviewEffect,
   type ICloudReviewGroup,
 } from 'src/utils/icloud-review.js';
+import { matchesICloudFilters } from 'src/utils/icloud-schedule.js';
 import { liveICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { icloudMediaKinds } from 'src/utils/media-kinds.js';
 import { ACTIVE_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
@@ -1491,6 +1492,24 @@ export class ICloudSyncRepository {
       }
       const active = await this.latestOperation(connectionId, ownerId, { activeOnly: true }, db);
       if (active) {
+        if (
+          options.trigger === 'manual' &&
+          ['schedule', 'overnight'].includes(String((active.snapshot as Record<string, unknown>)?.trigger ?? ''))
+        ) {
+          // Allow an explicit manual Sync Now to bypass a quiet-hours deferral on an existing scheduled
+          // operation without creating a second concurrent operation.
+          const promoted = await sql<MediaOperation>`UPDATE media_operation
+            SET snapshot = snapshot || '{"trigger":"manual"}'::jsonb,
+                "retryAt" = CASE WHEN status = 'queued' THEN NULL ELSE "retryAt" END,
+                "updatedAt" = now()
+            WHERE id = ${active.id}::uuid AND "ownerId" = ${ownerId}::uuid
+            RETURNING *`
+            .execute(db)
+            .then(({ rows }) => rows[0]);
+          if (promoted) {
+            return { outcome: 'existing', operation: promoted };
+          }
+        }
         return options.trigger === 'retry' || options.trigger === 'rescan'
           ? { outcome: 'busy', operation: active }
           : { outcome: 'existing', operation: active };
@@ -2076,6 +2095,9 @@ export class ICloudSyncRepository {
           continue;
         }
         if (this.editedLivePhotoPairingByConnection.get(connection.id) === false && resource.role === 'edited-motion') {
+          continue;
+        }
+        if (!matchesICloudFilters(connection.config, resource).allowed) {
           continue;
         }
         // the same item twice in one batch: the later copy wins, as it did when each was written in turn

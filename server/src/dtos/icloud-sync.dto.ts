@@ -7,6 +7,20 @@ export const ICLOUD_MAX_CONCURRENCY = 100;
 /** Default server-wide staging budget cap (`FRAMELEAF_ICLOUD_MAX_STAGING_BYTES`), sized for 50 GB+ video originals. */
 export const ICLOUD_DEFAULT_MAX_STAGING_BYTES = 200 * 1024 ** 3;
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export const ICloudQuietHoursSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    startHour: z.number().int().min(0).max(23).default(8),
+    endHour: z.number().int().min(0).max(23).default(22),
+    timezone: z.string().trim().min(1).max(100).default('UTC'),
+    mode: z.enum(['pause', 'throttle']).meta({ id: 'ICloudQuietHoursMode' }).default('throttle'),
+    throttleMbps: z.number().int().min(1).max(10_000).nullable().optional(),
+  })
+  .strict();
+export type ICloudQuietHours = z.infer<typeof ICloudQuietHoursSchema>;
+
 export const ICloudConfigSchema = z
   .object({
     libraries: z.array(z.string().min(1).max(1024)).max(100).default([]),
@@ -40,6 +54,34 @@ export const ICloudConfigSchema = z
       .meta({ id: 'ICloudSyncOrder' })
       .optional()
       .describe('Order in which queued iCloud items are downloaded; omitted defaults to oldest-first'),
+    startDate: z
+      .string()
+      .regex(ISO_DATE_RE)
+      .nullable()
+      .optional()
+      .describe('Optional inclusive earliest capture date (YYYY-MM-DD) to sync'),
+    endDate: z
+      .string()
+      .regex(ISO_DATE_RE)
+      .nullable()
+      .optional()
+      .describe('Optional inclusive latest capture date (YYYY-MM-DD) to sync'),
+    mediaTypes: z
+      .enum(['all', 'photos', 'videos'])
+      .meta({ id: 'ICloudMediaTypesFilter' })
+      .optional()
+      .describe('Optional media type filter; omitted defaults to all'),
+    maxFileSizeMb: z
+      .number()
+      .int()
+      .min(1)
+      .max(1_000_000)
+      .nullable()
+      .optional()
+      .describe('Optional maximum single-file size in decimal megabytes; null or omitted means unlimited'),
+    quietHours: ICloudQuietHoursSchema.nullable()
+      .optional()
+      .describe('Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window'),
   })
   .strict();
 export type ICloudConfig = z.infer<typeof ICloudConfigSchema>;
@@ -57,6 +99,11 @@ const ConfigFieldsSchema = z
     stagingBytes: ICloudConfigSchema.shape.stagingBytes.unwrap(),
     maxBandwidthMbps: ICloudConfigSchema.shape.maxBandwidthMbps,
     syncOrder: ICloudConfigSchema.shape.syncOrder,
+    startDate: ICloudConfigSchema.shape.startDate,
+    endDate: ICloudConfigSchema.shape.endDate,
+    mediaTypes: ICloudConfigSchema.shape.mediaTypes,
+    maxFileSizeMb: ICloudConfigSchema.shape.maxFileSizeMb,
+    quietHours: ICloudConfigSchema.shape.quietHours,
   })
   .strict();
 

@@ -3475,6 +3475,17 @@ export enum ICloudClaimState {
   Invalid = "invalid",
 }
 
+export enum ICloudMediaTypesFilter {
+  All = "all",
+  Photos = "photos",
+  Videos = "videos",
+}
+
+export enum ICloudQuietHoursMode {
+  Pause = "pause",
+  Throttle = "throttle",
+}
+
 export enum ICloudSyncOrder {
   OldestFirst = "oldest-first",
   NewestFirst = "newest-first",

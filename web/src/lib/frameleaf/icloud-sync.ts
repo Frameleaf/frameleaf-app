@@ -1,5 +1,8 @@
 import {
+  ICloudMediaTypesFilter,
+  ICloudQuietHoursMode,
   ICloudReviewKind,
+  ICloudSyncOrder,
   MediaOperationStatus,
   type ICloudActiveTransferDto,
   type ICloudConnectionResponseDto,
@@ -7,6 +10,7 @@ import {
   type ICloudInventoryResponseDto,
   type ICloudSyncRunDto,
 } from '@frameleaf/sdk';
+import { DateTime } from 'luxon';
 import type { Translations } from 'svelte-i18n';
 
 /**
@@ -313,6 +317,25 @@ export type ICloudDraft = {
   concurrency: string;
   stagingGb: string;
   maxBandwidthMbps: string;
+  syncOrder: ICloudSyncOrder;
+  mediaTypes: ICloudMediaTypesFilter;
+  startDate: string;
+  endDate: string;
+  maxFileSizeMb: string;
+  quietHoursEnabled: boolean;
+  quietHoursMode: ICloudQuietHoursMode;
+  quietHoursStartHour: string;
+  quietHoursEndHour: string;
+  quietHoursTimezone: string;
+  quietHoursThrottleMbps: string;
+};
+
+const defaultBrowserTimeZone = (): string => {
+  try {
+    return DateTime.local().zoneName || 'UTC';
+  } catch {
+    return 'UTC';
+  }
 };
 
 /** Bytes as GB text. An unchanged field is compared as this text, so the stored bytes are kept exactly. */
@@ -329,6 +352,19 @@ export const icloudDraft = (connection: Pick<ICloudConnectionResponseDto, 'label
   concurrency: String(connection.config.concurrency),
   stagingGb: formatGb(connection.config.stagingBytes),
   maxBandwidthMbps: connection.config.maxBandwidthMbps ? String(connection.config.maxBandwidthMbps) : '',
+  syncOrder: connection.config.syncOrder ?? ICloudSyncOrder.OldestFirst,
+  mediaTypes: connection.config.mediaTypes ?? ICloudMediaTypesFilter.All,
+  startDate: connection.config.startDate ?? '',
+  endDate: connection.config.endDate ?? '',
+  maxFileSizeMb: connection.config.maxFileSizeMb ? String(connection.config.maxFileSizeMb) : '',
+  quietHoursEnabled: connection.config.quietHours?.enabled ?? false,
+  quietHoursMode: connection.config.quietHours?.mode ?? ICloudQuietHoursMode.Throttle,
+  quietHoursStartHour: String(connection.config.quietHours?.startHour ?? 8),
+  quietHoursEndHour: String(connection.config.quietHours?.endHour ?? 22),
+  quietHoursTimezone: connection.config.quietHours?.timezone ?? defaultBrowserTimeZone(),
+  quietHoursThrottleMbps: connection.config.quietHours?.throttleMbps
+    ? String(connection.config.quietHours.throttleMbps)
+    : '',
 });
 
 /** A draft for no connection, so the page never has to carry an optional one. */
@@ -343,6 +379,17 @@ export const icloudBlankDraft = (): ICloudDraft => ({
   concurrency: '10',
   stagingGb: '20',
   maxBandwidthMbps: '',
+  syncOrder: ICloudSyncOrder.OldestFirst,
+  mediaTypes: ICloudMediaTypesFilter.All,
+  startDate: '',
+  endDate: '',
+  maxFileSizeMb: '',
+  quietHoursEnabled: false,
+  quietHoursMode: ICloudQuietHoursMode.Throttle,
+  quietHoursStartHour: '8',
+  quietHoursEndHour: '22',
+  quietHoursTimezone: defaultBrowserTimeZone(),
+  quietHoursThrottleMbps: '',
 });
 
 export const isLibrarySelected = (draft: ICloudDraft, id: string) => draft.librariesAll || draft.libraries.includes(id);
@@ -368,13 +415,26 @@ export const toggleAlbum = (draft: ICloudDraft, id: string): ICloudDraft => ({
 export const ICLOUD_MAX_CONCURRENCY = 100;
 /** Per-connection download bandwidth limit ceiling in Mbps (10 Gbps). */
 export const ICLOUD_MAX_BANDWIDTH_MBPS = 10_000;
+/** Optional single-file size filter ceiling in decimal MB (1 TB). */
+export const ICLOUD_MAX_FILE_SIZE_MB = 1_000_000;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const integerIn = (value: string, min: number, max: number) => {
   const number = Number(value);
   return value.trim() !== '' && Number.isSafeInteger(number) && number >= min && number <= max;
 };
 
-export type ICloudDraftProblem = 'label' | 'libraries' | 'interval' | 'concurrency' | 'staging' | 'bandwidth';
+export type ICloudDraftProblem =
+  | 'label'
+  | 'libraries'
+  | 'interval'
+  | 'concurrency'
+  | 'staging'
+  | 'bandwidth'
+  | 'dateRange'
+  | 'maxFileSize'
+  | 'quietHours';
 
 /** Every problem with the draft, in the order the form shows its fields. Empty means it can be saved. */
 export const icloudDraftProblems = (draft: ICloudDraft): ICloudDraftProblem[] => {
@@ -404,6 +464,30 @@ export const icloudDraftProblems = (draft: ICloudDraft): ICloudDraftProblem[] =>
   if (draft.maxBandwidthMbps.trim() !== '' && !integerIn(draft.maxBandwidthMbps, 1, ICLOUD_MAX_BANDWIDTH_MBPS)) {
     problems.push('bandwidth');
   }
+  const startDate = draft.startDate.trim();
+  const endDate = draft.endDate.trim();
+  if (
+    (startDate !== '' && !ISO_DATE_RE.test(startDate)) ||
+    (endDate !== '' && !ISO_DATE_RE.test(endDate)) ||
+    (startDate !== '' && endDate !== '' && startDate > endDate)
+  ) {
+    problems.push('dateRange');
+  }
+  if (draft.maxFileSizeMb.trim() !== '' && !integerIn(draft.maxFileSizeMb, 1, ICLOUD_MAX_FILE_SIZE_MB)) {
+    problems.push('maxFileSize');
+  }
+  if (
+    draft.quietHoursEnabled &&
+    (!integerIn(draft.quietHoursStartHour, 0, 23) ||
+      !integerIn(draft.quietHoursEndHour, 0, 23) ||
+      draft.quietHoursTimezone.trim().length === 0 ||
+      draft.quietHoursTimezone.trim().length > 100 ||
+      (draft.quietHoursMode === ICloudQuietHoursMode.Throttle &&
+        draft.quietHoursThrottleMbps.trim() !== '' &&
+        !integerIn(draft.quietHoursThrottleMbps, 1, ICLOUD_MAX_BANDWIDTH_MBPS)))
+  ) {
+    problems.push('quietHours');
+  }
   return problems;
 };
 
@@ -430,6 +514,21 @@ export const icloudDraftUpdate = (
       ? connection.config.stagingBytes
       : Math.min(MAX_STAGING_BYTES, Math.max(MIN_STAGING_BYTES, Math.round(Number(draft.stagingGb) * GB)));
   const maxBandwidthMbps = draft.maxBandwidthMbps.trim() === '' ? null : Number(draft.maxBandwidthMbps);
+  const startDate = draft.startDate.trim() === '' ? null : draft.startDate.trim();
+  const endDate = draft.endDate.trim() === '' ? null : draft.endDate.trim();
+  const maxFileSizeMb = draft.maxFileSizeMb.trim() === '' ? null : Number(draft.maxFileSizeMb);
+  const quietHoursThrottleMbps =
+    draft.quietHoursThrottleMbps.trim() === '' ? null : Number(draft.quietHoursThrottleMbps);
+  const quietHours = draft.quietHoursEnabled
+    ? {
+        enabled: true,
+        startHour: Number(draft.quietHoursStartHour),
+        endHour: Number(draft.quietHoursEndHour),
+        timezone: draft.quietHoursTimezone.trim() || 'UTC',
+        mode: draft.quietHoursMode,
+        throttleMbps: draft.quietHoursMode === ICloudQuietHoursMode.Throttle ? quietHoursThrottleMbps : null,
+      }
+    : null;
   return {
     label: draft.label.trim(),
     config: {
@@ -441,6 +540,12 @@ export const icloudDraftUpdate = (
       concurrency: Number(draft.concurrency),
       stagingBytes,
       maxBandwidthMbps,
+      syncOrder: draft.syncOrder,
+      mediaTypes: draft.mediaTypes,
+      startDate,
+      endDate,
+      maxFileSizeMb,
+      quietHours,
     },
   };
 };
@@ -566,6 +671,8 @@ const ERROR_KEYS: Record<string, string> = {
   icloud_connection_unavailable: 'connection_unavailable',
   icloud_sync_stalled: 'stalled',
   icloud_uploads_paused: 'uploads_paused',
+  icloud_invalid_date_range: 'invalid_date_range',
+  icloud_invalid_timezone: 'invalid_timezone',
 };
 
 /** A stable server code as a translated message; anything unknown reads as a general failure. */
