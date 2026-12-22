@@ -26,7 +26,11 @@ export type SettingsSearchWords = Readonly<Record<string, readonly SearchWords[]
 
 export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   // Storage & originals
-  'storage-template': named('frameleaf_layout_label', 'frameleaf_layout_how_title'),
+  // FL-2292: the words Immich users and the app's own copy use ("storage template", "machine learning", "MCP").
+  'storage-template': [
+    { words: 'frameleaf_cc_words_storage_template' },
+    ...named('frameleaf_layout_label', 'frameleaf_layout_how_title'),
+  ],
   trash: [
     { name: 'frameleaf_deleted_keep_photos', words: 'frameleaf_cc_words_trash' },
     { name: 'frameleaf_deleted_keep_account' },
@@ -46,7 +50,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   preservation: named('frameleaf_preservation_packages', 'frameleaf_preservation_restore_open'),
   'cloud-backup-choice': named('frameleaf_backup_keeps_mode_label', 'frameleaf_backup_keeps_favorites'),
   // Search & intelligence
-  'smart-search': named('frameleaf_intel_search_describe'),
+  'smart-search': [
+    { name: 'frameleaf_intel_search_describe', words: 'frameleaf_cc_words_smart_search' },
+    { words: 'frameleaf_cc_words_machine_learning' },
+  ],
   faces: named('frameleaf_intel_faces_recognise', 'frameleaf_intel_faces_grouping', 'frameleaf_intel_faces_import'),
   documents: [
     { name: 'frameleaf_intel_text_read', words: 'frameleaf_cc_words_ocr' },
@@ -94,7 +101,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   'location-scan': [{ words: 'frameleaf_cc_words_places' }],
   // Computers & background work
   queues: [{ name: 'frameleaf_bgwork_capacity', words: 'frameleaf_cc_words_jobs' }],
-  computers: named('frameleaf_workruns_who', 'frameleaf_workruns_away_title', 'frameleaf_workruns_quality'),
+  computers: [
+    { words: 'frameleaf_cc_words_machine_learning' },
+    ...named('frameleaf_workruns_who', 'frameleaf_workruns_away_title', 'frameleaf_workruns_quality'),
+  ],
   hardware: [{ words: 'frameleaf_cc_words_gpu' }],
   'nightly-tasks': named('frameleaf_overnight_run', 'frameleaf_overnight_start_at'),
   // Frameleaf Cloud
@@ -114,6 +124,7 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   // Who can sign in
   authentication: [
     { name: 'frameleaf_signin_provider', words: 'frameleaf_cc_words_sso' },
+    { name: 'frameleaf_apps_admin_allow_mcp', words: 'frameleaf_cc_words_mcp' },
     ...named('frameleaf_signin_password', 'frameleaf_signin_require_title'),
   ],
   'frameleaf-signin': named('frameleaf_signin_offer_home', 'frameleaf_signin_who'),
@@ -130,7 +141,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
     { name: 'frameleaf_server_identity_zone', words: 'frameleaf_cc_words_time_zone' },
     { name: 'frameleaf_remote_public_url_title', words: 'frameleaf_cc_words_public_url' },
   ],
-  location: named('frameleaf_server_maps_show', 'frameleaf_server_maps_name'),
+  location: [
+    { name: 'frameleaf_server_maps_name', words: 'frameleaf_cc_words_geocoding' },
+    ...named('frameleaf_server_maps_show'),
+  ],
   logging: named('frameleaf_srvadv_trouble_amount'),
   // FL-893: the log viewer is found by the words people use for it.
   logs: [{ words: 'frameleaf_logs_search_keywords' }],
@@ -171,7 +185,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   ],
   oauth: [{ words: 'frameleaf_cc_words_sso' }],
   'authorized-devices': [{ words: 'frameleaf_cc_words_devices' }],
-  'connected-apps': named('frameleaf_apps_yours', 'frameleaf_apps_setup_title'),
+  'connected-apps': [
+    { name: 'frameleaf_apps_setup_title', words: 'frameleaf_cc_words_mcp' },
+    ...named('frameleaf_apps_yours'),
+  ],
   'account-activity': named('frameleaf_account_activity_what_happened'),
   'legacy-contact': named('frameleaf_legacy_choose', 'frameleaf_legacy_wait'),
   'api-keys': [{ name: 'frameleaf_access_keys_yours', words: 'frameleaf_cc_words_api' }],
