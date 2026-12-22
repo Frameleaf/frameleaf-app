@@ -48,7 +48,7 @@
   // FL-2298: addresses the server would refuse are marked as they are typed, and a refused save marks the
   // settings it names, so nothing waits for Review changes or a message that does not say which field.
   const addressProblems = $derived(oauthAddressProblems(editableConfig.oauth));
-  const refused = $derived(new Set(draftStore.error?.invalidPaths ?? []));
+  const refused = $derived(new Set(draftStore.error?.invalidPaths));
   const addressInvalid = (field: 'issuerUrl' | 'endSessionEndpoint' | 'accountManagementUrl') =>
     addressProblems.includes(field) || refused.has(`oauth.${field}`);
 

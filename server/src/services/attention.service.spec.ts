@@ -551,7 +551,9 @@ describe(AttentionService.name, () => {
     mocks.job.countQueueProblemItems.mockResolvedValue(260);
 
     const { items } = await sut.getAttention(admin);
-    expect(items).toEqual([expect.objectContaining({ id: 'work:failed', work: expect.objectContaining({ count: 260 }) })]);
+    expect(items).toEqual([
+      expect.objectContaining({ id: 'work:failed', work: expect.objectContaining({ count: 260 }) }),
+    ]);
 
     // failures all stopped: nothing is left to look at
     mocks.job.countQueueProblemItems.mockResolvedValue(0);

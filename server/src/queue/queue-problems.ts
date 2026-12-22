@@ -93,9 +93,9 @@ export async function listQueueProblems(db: Kysely<DB>, privacy: RunFailurePriva
  * so the same failures are never one number in one place and another elsewhere.
  */
 export async function countQueueProblemItems(db: Kysely<DB>): Promise<number> {
-  const { rows } = await sql<{ count: number }>`select count(distinct t.root)::int count from (${problemTasks}) t`.execute(
-    db,
-  );
+  const { rows } = await sql<{
+    count: number;
+  }>`select count(distinct t.root)::int count from (${problemTasks}) t`.execute(db);
   return rows[0]?.count ?? 0;
 }
 

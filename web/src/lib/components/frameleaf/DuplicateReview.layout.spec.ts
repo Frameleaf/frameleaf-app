@@ -30,7 +30,9 @@ describe('Duplicate review at phone width', () => {
 
   it('fits two copies side by side in the comparison', () => {
     const css = phone(styles('DuplicateCompare.svelte'));
-    const [, label, copy] = css.match(/grid-template-columns: (\d+)px repeat\(var\(--copies\), minmax\((\d+)px, 1fr\)\)/)!;
+    const [, label, copy] = css.match(
+      /grid-template-columns: (\d+)px repeat\(var\(--copies\), minmax\((\d+)px, 1fr\)\)/,
+    )!;
     // 390 px window less the page's side padding leaves about 350 px.
     expect(Number(label) + 2 * Number(copy) + 2 * 8).toBeLessThanOrEqual(350);
   });

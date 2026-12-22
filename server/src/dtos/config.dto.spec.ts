@@ -272,6 +272,7 @@ describe('oauth.accountManagementUrl (FL-2298)', () => {
   it('keeps an empty value or an http(s) link', () => {
     expect(withAccountUrl('').success).toBe(true);
     expect(withAccountUrl('https://id.example.com/account').success).toBe(true);
+    // eslint-disable-next-line unicorn/prefer-https -- a provider on the local network may only speak plain http
     expect(withAccountUrl('http://id.example.com/account').success).toBe(true);
   });
 

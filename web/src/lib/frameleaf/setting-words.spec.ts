@@ -215,8 +215,16 @@ describe('setting words (FL-368)', () => {
   it('has a string for every label and option in the table', () => {
     const messages = en as Record<string, unknown>;
     // A dotted key ("admin.oauth_auto_register") names a nested message, as svelte-i18n reads it.
-    const message = (key: string) =>
-      key in messages ? messages[key] : key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown>)?.[part], messages);
+    const message = (key: string) => {
+      if (Object.hasOwn(messages, key)) {
+        return messages[key];
+      }
+      let at: unknown = messages;
+      for (const part of key.split('.')) {
+        at = (at as Record<string, unknown> | undefined)?.[part];
+      }
+      return at;
+    };
     for (const words of [...Object.values(SERVER_WORDS), ...Object.values(PREFERENCE_WORDS)]) {
       expect(message(words.label), words.label).toBeTypeOf('string');
       if (words.values && typeof words.values !== 'function') {

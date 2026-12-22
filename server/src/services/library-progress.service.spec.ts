@@ -255,7 +255,10 @@ describe(LibraryProgressService.name, () => {
 
   it('takes back a start over tonight, and only that one (FL-2290)', async () => {
     const { sut, stored } = setup({
-      [SystemMetadataKey.OvernightRedo]: { queues: [QueueName.VideoConversion, QueueName.SmartSearch], bestPhotos: true },
+      [SystemMetadataKey.OvernightRedo]: {
+        queues: [QueueName.VideoConversion, QueueName.SmartSearch],
+        bestPhotos: true,
+      },
     });
 
     await expect(sut.cancelRedo({ queue: QueueName.VideoConversion })).resolves.toEqual({
