@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { addMessages } from 'svelte-i18n';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import PrintsBooks from '$lib/components/frameleaf/prints/PrintsBooks.svelte';
+import { printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+import en from '../../../../../../i18n/en.json';
+
+const app = vi.hoisted(() => ({ page: { url: new URL('http://localhost/prints') } }));
+vi.mock('$app/state', () => ({ page: app.page }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
+vi.mock('$lib/frameleaf/prints/api', async (original) => ({
+  ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
+  printsApi: {
+    catalogue: vi.fn(),
+    projects: vi.fn(() => Promise.resolve({ projects: [] })),
+    orders: vi.fn(() => Promise.resolve({ orders: [] })),
+    createProject: vi.fn(),
+    project: vi.fn(),
+    trashProject: vi.fn(),
+    deleteProject: vi.fn(),
+  },
+}));
+
+const catalogue = {
+  sample: false,
+  cloudLinked: true,
+  currency: 'CAD',
+  countryCode: 'CA',
+  products: [{ id: 'prints', sizes: [{ price: 49 }] }],
+  bookSizes: [{ id: '20x20', softPrice: 2999 }],
+  calendarSizes: [{ id: 'a4', price: 1999 }],
+} as unknown as PrintCatalogue;
+
+const calendar = (revision: number) =>
+  ({ id: 'cal-1', kind: 'calendar', title: 'Calendar', revision, trashedAt: null }) as unknown as PrintProject;
+
+/** FL-2332: Make a calendar saves a draft at once; a visit that changes nothing must not leave it behind. */
+describe('PrintsBooks', () => {
+  beforeAll(() => addMessages('dev', en));
+
+  beforeEach(() => {
+    vi.mocked(printsApi.catalogue).mockResolvedValue(catalogue);
+    vi.mocked(printsApi.createProject).mockResolvedValue(calendar(1));
+    vi.mocked(printsApi.trashProject).mockResolvedValue();
+    vi.mocked(printsApi.deleteProject).mockResolvedValue();
+    sdkMock.searchAssets.mockResolvedValue({ assets: { items: [{ id: 'photo-1' }] } } as never);
+  });
+
+  const startCalendar = async () => {
+    const view = render(PrintsBooks);
+    await fireEvent.click(await screen.findByRole('button', { name: en.frameleaf_prints_make_calendar }));
+    await waitFor(() => expect(printsApi.createProject).toHaveBeenCalled());
+    return view;
+  };
+
+  it('deletes a calendar started and left without a change (FL-2332)', async () => {
+    vi.mocked(printsApi.project).mockResolvedValue(calendar(1));
+    const { unmount } = await startCalendar();
+    unmount();
+    await waitFor(() => expect(printsApi.deleteProject).toHaveBeenCalledWith('cal-1'));
+    expect(printsApi.trashProject).toHaveBeenCalledWith('cal-1');
+  });
+
+  it('keeps a calendar that was changed since it was started', async () => {
+    vi.mocked(printsApi.project).mockResolvedValue(calendar(2));
+    const { unmount } = await startCalendar();
+    unmount();
+    await waitFor(() => expect(printsApi.project).toHaveBeenCalledWith('cal-1'));
+    expect(printsApi.trashProject).not.toHaveBeenCalled();
+    expect(printsApi.deleteProject).not.toHaveBeenCalled();
+  });
+});

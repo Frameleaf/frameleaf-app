@@ -7,7 +7,7 @@
   import PrintsEmpty from '$lib/components/frameleaf/prints/PrintsEmpty.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
   import PrintStoreOrders from '$lib/components/frameleaf/prints/PrintStoreOrders.svelte';
-  import { printStoreApi, type PrintPriceList, type PrintStore } from '$lib/frameleaf/prints/api';
+  import { PrintError, printStoreApi, type PrintPriceList, type PrintStore } from '$lib/frameleaf/prints/api';
   import '$lib/frameleaf/prints/prints.css';
   import { newListSave, replaceList, rowsOn, sampleRow } from '$lib/frameleaf/prints/store';
   import { formatMoney } from '$lib/frameleaf/number-format';
@@ -21,7 +21,12 @@
    * Clients › Print store (FL-1070, approved mock FL-857 `PrintStore`): the store's switch, price lists
    * and which shoots sell with which, the price list editor, and store orders and earnings. Every
    * price, cost and fee is the server's.
+   *
+   * FL-2326: a server whose print store is not offered yet (`printStore` feature, off on a released server until
+   * the print partner is chosen) says so plainly instead of asking and calling the refusal a failed load.
    */
+  let { available = true }: { available?: boolean } = $props();
+
   let store = $state<PrintStore | null>(null);
   let loading = $state(true);
   let failed = $state(false);
@@ -43,6 +48,10 @@
       : $t('frameleaf_clients_print_line_product', { values: { product: row.product, size: row.size } });
   const list = $derived(store?.priceLists.find((entry) => entry.id === listId));
 
+  /** The server refused the store as not offered here (its 404), so there is nothing to try again. */
+  let offered = $state(true);
+  const open = $derived(available && offered);
+
   async function load(quiet = false) {
     if (!quiet) {
       loading = true;
@@ -51,13 +60,21 @@
     try {
       store = await printStoreApi.get();
       enabled = store.enabled;
-    } catch {
-      failed = !store;
+    } catch (error) {
+      if (error instanceof PrintError && error.status === 404) {
+        offered = false;
+      } else {
+        failed = !store;
+      }
     } finally {
       loading = false;
     }
   }
-  onMount(() => void load());
+  onMount(() => {
+    if (available) {
+      void load();
+    }
+  });
 
   async function setEnabled(value: boolean) {
     if (!store) {
@@ -118,7 +135,11 @@
 </script>
 
 <div class="pb-store">
-  {#if view === 'list' && store && list}
+  {#if !open}
+    <PrintsNotice title={$t('frameleaf_clients_print_store_unavailable_title')}
+      >{$t('frameleaf_clients_print_store_unavailable_text')}</PrintsNotice
+    >
+  {:else if view === 'list' && store && list}
     <PrintPriceListEditor
       {list}
       currency={store.currency}

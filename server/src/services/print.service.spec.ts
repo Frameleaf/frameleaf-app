@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -514,6 +515,28 @@ describe(PrintService.name, () => {
       await expect(
         sut.updateProject(auth, ORDER, { revision: 1, title: 'Summer', book: project.book! }),
       ).rejects.toMatchObject({ response: { code: 'revision' } });
+    });
+  });
+
+  describe('deleting a project permanently (FL-2332)', () => {
+    const stored = (trashedAt: Date | null) =>
+      ({ id: ORDER, ownerId: auth.user.id, kind: 'calendar', revision: 1, trashedAt }) as never;
+
+    it('deletes a draft from the trash for good', async () => {
+      prints.getProject.mockResolvedValue(stored(new Date()));
+      prints.deleteTrashedProject.mockResolvedValue(true);
+      await sut.deleteProject(auth, ORDER);
+      expect(prints.deleteTrashedProject).toHaveBeenCalledWith(ORDER);
+    });
+
+    it('refuses a draft that is not in the trash, and anyone else’s', async () => {
+      prints.getProject.mockResolvedValue(stored(null));
+      prints.deleteTrashedProject.mockResolvedValue(false);
+      await expect(sut.deleteProject(auth, ORDER)).rejects.toBeInstanceOf(BadRequestException);
+      prints.getProject.mockResolvedValue({ ...(stored(new Date()) as object), ownerId: 'someone-else' } as never);
+      prints.deleteTrashedProject.mockClear();
+      await expect(sut.deleteProject(auth, ORDER)).rejects.toBeInstanceOf(NotFoundException);
+      expect(prints.deleteTrashedProject).not.toHaveBeenCalled();
     });
   });
 

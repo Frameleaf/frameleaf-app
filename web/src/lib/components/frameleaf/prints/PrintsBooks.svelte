@@ -26,7 +26,7 @@
   import { AssetTypeEnum, getAlbumInfo, getMemory, searchAssets } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiCartOutline } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -98,6 +98,57 @@
     };
   });
 
+  /**
+   * FL-2332: drafts this visit started (Make a calendar, a book laid out from an album), with the revision they
+   * were made at. One left with no change and not in the basket is not kept: an untouched visit makes nothing.
+   */
+  const started = new Map<string, number>();
+  /** Started drafts the person changed: kept, even before their save lands. */
+  const edited = new Set<string>();
+  async function discardIfUntouched(id: string) {
+    const revision = started.get(id);
+    started.delete(id);
+    if (edited.delete(id)) {
+      return;
+    }
+    if (revision === undefined || basket.lines.some((line) => line.projectId === id)) {
+      return;
+    }
+    try {
+      const current = await printsApi.project(id);
+      if (current.revision !== revision || current.trashedAt) {
+        return;
+      }
+      await printsApi.trashProject(id);
+      await printsApi.deleteProject(id);
+    } catch {
+      // It stays in Your projects, where it can be moved to trash.
+    }
+  }
+  function markEdited(id: string | undefined) {
+    if (id && started.has(id)) {
+      edited.add(id);
+    }
+  }
+  function keepTrackOf(project: PrintProject) {
+    started.set(project.id, project.revision);
+  }
+  $effect(() => {
+    const open = route.project;
+    untrack(() => {
+      for (const id of started.keys()) {
+        if (id !== open) {
+          void discardIfUntouched(id);
+        }
+      }
+    });
+  });
+  onDestroy(() => {
+    for (const id of started.keys()) {
+      void discardIfUntouched(id);
+    }
+  });
+
   function addProject(project: PrintProject, quantity: number) {
     basket.add([{ projectId: project.id, productId: project.productId, quantity, name: project.title }]);
     say($t('frameleaf_prints_added_to_basket'));
@@ -119,8 +170,10 @@
             ? { memoryId: source.id }
             : { assetIds: source.assetIds }),
       });
+      keepTrackOf(project);
       if (!starting) {
-        // Left while it was made: it waits in Your projects.
+        // Left while it was made, so it was never looked at: nothing is kept (FL-2332).
+        void discardIfUntouched(project.id);
         return;
       }
       starting = null;
@@ -160,8 +213,10 @@
         throw new Error('no photos');
       }
       const project = await printsApi.createProject({ kind: 'calendar', assetIds });
+      keepTrackOf(project);
       if (!starting) {
-        // Left while it was made: it waits in Your projects.
+        // Left while it was made, so it was never looked at: nothing is kept (FL-2332).
+        void discardIfUntouched(project.id);
         return;
       }
       starting = null;
@@ -287,11 +342,20 @@
           {say}
           onAddToBasket={addProject}
           onChangeSource={() => (picking = 'source')}
+          onEdited={() => markEdited(route.project)}
         />
       {/key}
     {:else if route.view === 'calendar' && route.project}
       {#key route.project}
-        <PrintsCalendarEditor {catalogue} projectId={route.project} {route} {go} {say} onAddToBasket={addProject} />
+        <PrintsCalendarEditor
+          {catalogue}
+          projectId={route.project}
+          {route}
+          {go}
+          {say}
+          onAddToBasket={addProject}
+          onEdited={() => markEdited(route.project)}
+        />
       {/key}
     {:else}
       <PrintsHome

@@ -25354,7 +25354,9 @@ export type ServerFeaturesDto = {
   passwordLogin: boolean;
   /** Whether physical file deduplication is enabled */
   physicalDeduplication: boolean;
-  /** Whether prints, photo books and the Clients print store are available (FL-754) */
+  /** Whether the Clients print store is available (FL-1069, FL-2326) */
+  printStore: boolean;
+  /** Whether prints and photo books are available (FL-754) */
   prints: boolean;
   /** Whether real-time transcoding is enabled */
   realtimeTranscoding: boolean;

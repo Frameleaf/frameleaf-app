@@ -135,4 +135,12 @@ describe('AccountMenu', () => {
     expect(cloud.getAttribute('href')).toContain('area=cloud');
     await waitFor(() => expect(cloud).toHaveTextContent('$18.42'));
   });
+
+  it('says the link ended when Frameleaf Cloud ended it, as the Cloud settings do, not "Not linked"', async () => {
+    sdkMock.getCloudStatus.mockResolvedValue({ state: CloudLinkState.Revoked, account: null } as never);
+    await open(false);
+    const cloud = screen.getByRole('menuitem', { name: /frameleaf_settings_area_cloud/ });
+    await waitFor(() => expect(cloud).toHaveTextContent('frameleaf_cloud_status_revoked'));
+    expect(cloud).not.toHaveTextContent('frameleaf_account_menu_cloud_not_linked');
+  });
 });

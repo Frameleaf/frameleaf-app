@@ -34,6 +34,7 @@
     go,
     say,
     onAddToBasket,
+    onEdited,
   }: {
     catalogue: PrintCatalogue;
     projectId: string;
@@ -41,6 +42,8 @@
     go: (route: PrintsRoute) => void;
     say: (text: string) => void;
     onAddToBasket: (project: PrintProject, quantity: number) => void;
+    /** Called on every change the person makes (FL-2332: a changed draft is kept). */
+    onEdited?: () => void;
   } = $props();
 
   const phone = new MediaQuery('max-width: 719.98px');
@@ -109,6 +112,7 @@
   function change(next: CalendarDocument) {
     calendar = next;
     autosave?.schedule({ title: project?.title ?? '', calendar: $state.snapshot(next) as CalendarDocument });
+    onEdited?.();
   }
 
   async function loadNewer() {

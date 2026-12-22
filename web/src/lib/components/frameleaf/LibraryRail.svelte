@@ -556,10 +556,16 @@
   onMount(() => {
     void savedSearchesStore.load();
 
+    // FL-2323: saving into or taking out of a collection changes its own count in the tree too, not only the
+    // Boards item counts, so the tree (which carries each collection's count) is read again as well.
+    const contentsChanged = () => {
+      refreshBoardsCountsSoon();
+      void refreshAlbums();
+    };
     return eventManager.on({
-      BookmarksChange: refreshBoardsCountsSoon,
-      AlbumAddAssets: refreshBoardsCountsSoon,
-      AlbumRemoveAssets: refreshBoardsCountsSoon,
+      BookmarksChange: contentsChanged,
+      AlbumAddAssets: contentsChanged,
+      AlbumRemoveAssets: contentsChanged,
       AlbumCreate: () => void refreshAlbums(),
       AlbumUpdate: () => void refreshAlbums(),
       AlbumDelete: refreshAccessAlbums,

@@ -49,6 +49,7 @@
   } from '$lib/frameleaf/create';
   import { createPrices, priceKey } from '$lib/frameleaf/create-prices.svelte';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl, getAssetPlaybackUrl } from '$lib/utils';
@@ -686,25 +687,29 @@
         <div class="crt-panel-scroll">
           <div class="crt-status">
             <h3><Icon icon={mdiCloudOutline} size="20" aria-hidden /> {$t('frameleaf_create_not_linked_title')}</h3>
-            <p class="crt-help">{$t('frameleaf_create_not_linked_flow')}</p>
+            <p class="crt-help">
+              {$t(authManager.user.isAdmin ? 'frameleaf_create_not_linked_flow' : 'frameleaf_create_not_linked_member')}
+            </p>
           </div>
           <div class="crt-actions">
-            <button
-              type="button"
-              class="button primary"
-              onclick={() =>
-                getCloudManager.open('processing', {
-                  onDone: () => {
-                    available = null;
-                    createPrices.reset();
-                    void getCloudCreations().then((hub) => {
-                      createPrices.rememberHub(hub);
-                      destinationId = hub.destinationId;
-                      available = hub.available;
-                    });
-                  },
-                })}>{$t('frameleaf_create_set_up_cloud')}</button
-            >
+            {#if authManager.user.isAdmin}
+              <button
+                type="button"
+                class="button primary"
+                onclick={() =>
+                  getCloudManager.open('processing', {
+                    onDone: () => {
+                      available = null;
+                      createPrices.reset();
+                      void getCloudCreations().then((hub) => {
+                        createPrices.rememberHub(hub);
+                        destinationId = hub.destinationId;
+                        available = hub.available;
+                      });
+                    },
+                  })}>{$t('frameleaf_create_set_up_cloud')}</button
+              >
+            {/if}
             <button type="button" class="button" onclick={onClose}>{$t('close')}</button>
           </div>
         </div>

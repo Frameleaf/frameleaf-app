@@ -65,15 +65,18 @@
   /**
    * FL-157 (SystemPanels.jsx:738-761): the Frameleaf Cloud row shows the link state and, for an
    * administrator of a linked server, the AI credit the server last read. Read when the menu opens.
+   * A link Frameleaf Cloud ended reads "Link ended", as the Cloud settings pages do (FL-2230), not "Not linked".
    */
-  let cloud = $state<{ linked: boolean; account: string | null; creditUsd: number | null } | null>(null);
+  let cloud = $state<{ linked: boolean; revoked: boolean; account: string | null; creditUsd: number | null } | null>(
+    null,
+  );
   // Until the first answer the row holds its place with an empty line, so nothing shifts under the pointer.
   let cloudAsked = $state(false);
   const cloudConfigured = $derived(authManager.user.isAdmin || featureFlagsManager.value.frameleafCloud);
 
   const loadCloud = async () => {
     if (!authManager.user.isAdmin) {
-      cloud = { linked: featureFlagsManager.value.frameleafCloud, account: null, creditUsd: null };
+      cloud = { linked: featureFlagsManager.value.frameleafCloud, revoked: false, account: null, creditUsd: null };
       cloudAsked = true;
       return;
     }
@@ -81,7 +84,12 @@
       const status = await getCloudStatus();
       const linked = status.state === 'linked';
       const wallet = linked ? ((await getCloudMlStatus().catch(() => null))?.wallet ?? null) : null;
-      cloud = { linked, account: status.account?.label ?? null, creditUsd: wallet?.availableUsd ?? null };
+      cloud = {
+        linked,
+        revoked: status.state === 'revoked',
+        account: status.account?.label ?? null,
+        creditUsd: wallet?.availableUsd ?? null,
+      };
     } catch {
       cloud = null;
     } finally {
@@ -294,7 +302,9 @@
                   ? cloud.account
                     ? $t('frameleaf_account_menu_cloud_linked_to', { values: { account: cloud.account } })
                     : $t('frameleaf_account_menu_cloud_linked')
-                  : $t('frameleaf_account_menu_cloud_not_linked')}
+                  : cloud?.revoked
+                    ? $t('frameleaf_cloud_status_revoked')
+                    : $t('frameleaf_account_menu_cloud_not_linked')}
               </small>
             {:else}
               <small aria-hidden="true">&nbsp;</small>

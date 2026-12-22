@@ -49,6 +49,7 @@
     say,
     onAddToBasket,
     onChangeSource,
+    onEdited,
   }: {
     catalogue: PrintCatalogue;
     projectId: string;
@@ -57,6 +58,8 @@
     say: (text: string) => void;
     onAddToBasket: (project: PrintProject, quantity: number) => void;
     onChangeSource: (project: PrintProject) => void;
+    /** Called on every change the person makes (FL-2332: a changed draft is kept). */
+    onEdited?: () => void;
   } = $props();
 
   const phone = new MediaQuery('max-width: 719.98px');
@@ -152,6 +155,7 @@
   function change(next: BookDocument) {
     book = next;
     autosave?.schedule({ title: next.title, book: $state.snapshot(next) as BookDocument });
+    onEdited?.();
   }
 
   async function loadNewer() {

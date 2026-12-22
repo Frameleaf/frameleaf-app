@@ -64473,6 +64473,50 @@
         ]
       }
     },
+    "/prints/projects/{id}/permanent": {
+      "delete": {
+        "description": "Only from the trash; it cannot be restored afterwards.",
+        "operationId": "deletePrintProject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Delete a photo book or calendar permanently",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/prints/projects/{id}/render": {
       "post": {
         "description": "A lower-resolution PDF of the draft as it is now.",
@@ -193592,8 +193636,12 @@
             "description": "Whether physical file deduplication is enabled",
             "type": "boolean"
           },
+          "printStore": {
+            "description": "Whether the Clients print store is available (FL-1069, FL-2326)",
+            "type": "boolean"
+          },
           "prints": {
-            "description": "Whether prints, photo books and the Clients print store are available (FL-754)",
+            "description": "Whether prints and photo books are available (FL-754)",
             "type": "boolean"
           },
           "realtimeTranscoding": {
@@ -193654,6 +193702,7 @@
           "ocr",
           "passwordLogin",
           "physicalDeduplication",
+          "printStore",
           "prints",
           "realtimeTranscoding",
           "remoteAccess",

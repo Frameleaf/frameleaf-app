@@ -419,7 +419,8 @@ const ServerFeaturesSchema = z
     cloudMl: featureFlag('Whether the Frameleaf Cloud plan includes cloud processing (FL-156)'),
     cloudBackup: featureFlag('Whether the Frameleaf Cloud plan includes cloud backup (FL-156)'),
     supporter: featureFlag('Whether this server carries a Frameleaf supporter licence (FL-156)'),
-    prints: featureFlag('Whether prints, photo books and the Clients print store are available (FL-754)'),
+    prints: featureFlag('Whether prints and photo books are available (FL-754)'),
+    printStore: featureFlag('Whether the Clients print store is available (FL-1069, FL-2326)'),
     jobCapacity: ServerJobCapacitySchema,
   })
   .meta({ id: 'ServerFeaturesDto' });

@@ -7,7 +7,7 @@ import { UserFactory } from 'test/factories/user.factory.js';
 import * as configRepoMock from 'test/repositories/config.repository.mock.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-const { SystemMetadataKey } = enumMod;
+const { FrameleafEnvironment, SystemMetadataKey } = enumMod;
 const { mockEnvData } = configRepoMock;
 /** A stored licence certificate for specs (FL-156); only the claims matter to the state. */
 const license = (claims: Partial<FrameleafLicenseClaims>, iat: number): FrameleafLicense => ({
@@ -467,6 +467,7 @@ function suiteBlock_1() {
             'nsfwHiding',
             'oauth',
             'oauthAutoLaunch',
+            'printStore',
             'realtimeTranscoding',
             'remoteAccess',
             'supporter',
@@ -480,6 +481,13 @@ function suiteBlock_1() {
       expect(actualFeatures).toEqual(expectedFeatures);
       expect(deps.systemMetadata.get).toHaveBeenCalled();
     }
+
+    it('tells the web the Clients print store is off on a released server while prints are on (FL-2326)', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ environment: FrameleafEnvironment.Production }));
+      await expect(sut.getFeatures()).resolves.toMatchObject({ prints: true, printStore: false });
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ environment: FrameleafEnvironment.Development }));
+      await expect(sut.getFeatures()).resolves.toMatchObject({ prints: true, printStore: true });
+    });
 
     it('says when FRAMELEAF_JOB_CAPACITY sets the job capacity (FL-1265)', async () => {
       mocks.job.getExecutionCapacity.mockReturnValue({ value: 4, source: 'environment' });

@@ -199,7 +199,10 @@
     {:else if tree.length > 0}
       {@render branch(tree, 0)}
     {:else}
-      <p class="empty">{$t('frameleaf_albums_move_no_collections')}</p>
+      <p class="empty">
+        <!-- FL-2324: Boards lists only its own collections, so it never speaks of albums. -->
+        {boards ? $t('frameleaf_boards_no_other_collections') : $t('frameleaf_albums_move_no_collections')}
+      </p>
     {/if}
   </fieldset>
 </div>
