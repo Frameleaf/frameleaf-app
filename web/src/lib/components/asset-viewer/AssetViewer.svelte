@@ -111,7 +111,6 @@
   import SlideshowMemoriesOverlay from './SlideshowMemoriesOverlay.svelte';
   import SlideshowMetadataOverlay from './SlideshowMetadataOverlay.svelte';
   import {
-    arriveFrom,
     captureHoldover,
     fadeAway,
     infoCardIn,
@@ -700,7 +699,6 @@
     }
 
     slideshowDirection = order;
-    arriving = { order, at: Date.now() };
     preloadManager.cancelBeforeNavigation(order);
 
     const isSlideshowPlay = $slideshowState === SlideshowState.PlaySlideshow;
@@ -1512,8 +1510,6 @@
     onCommit: commitSwipe,
   });
 
-  /** Which way the last arrow key, button or swipe was heading, for the incoming item's settle. */
-  let arriving: { order: SwipeOrder; at: number } | undefined;
   let shownAssetId: string | undefined;
   $effect.pre(() => {
     const id = asset.id;
@@ -1528,16 +1524,11 @@
     }
     // Before the page updates: the outgoing photo is still there to take a still of.
     untrack(() => {
-      const heading = arriving;
-      arriving = undefined;
       if (swipeCommit) {
         finishSwipe();
         return;
       }
       holdCurrentPhoto('now');
-      if (heading && Date.now() - heading.at < PENDING_NAVIGATION_TTL_MS && $slideshowState === SlideshowState.None) {
-        arriveFrom(canvasElement, (heading.order === 'next') === languageManager.rtl ? -1 : 1);
-      }
     });
   });
 
