@@ -1087,8 +1087,16 @@ export class ICloudSyncService {
           const quiet = evaluateICloudQuietHours(current.config);
           if (quiet.paused) {
             await drain();
-            await this.wait(claim, connectionId, quiet.resumeAfterMs ?? ICLOUD_IDLE_WAIT_MS, idleWaits);
-            return;
+            const refreshed = (await this.repository.get(connectionId, ownerId)) ?? current;
+            const latestOp = await this.repository.latestOperation(connectionId, ownerId, { activeOnly: true });
+            const latestTrigger = asObject(latestOp?.snapshot).trigger ?? snapshot.trigger;
+            if (latestTrigger === 'schedule' || latestTrigger === 'overnight') {
+              const afterDrain = evaluateICloudQuietHours(refreshed.config);
+              if (afterDrain.paused) {
+                await this.wait(claim, connectionId, afterDrain.resumeAfterMs ?? ICLOUD_IDLE_WAIT_MS, idleWaits);
+                return;
+              }
+            }
           }
         }
 
@@ -1957,11 +1965,15 @@ export class ICloudSyncService {
                 return;
               }
             }
-            const effectiveMbps = evaluateICloudQuietHours(connection.config).effectiveBandwidthMbps;
-            const maxBytesPerSec =
-              typeof effectiveMbps === 'number' && effectiveMbps > 0
+            const dynamicThrottle =
+              connection.config.quietHours?.enabled === true && connection.config.quietHours.mode === 'throttle';
+            const resolveMaxBytesPerSec = (): number | undefined => {
+              const effectiveMbps = evaluateICloudQuietHours(connection.config).effectiveBandwidthMbps;
+              return typeof effectiveMbps === 'number' && effectiveMbps > 0
                 ? Math.floor((effectiveMbps * 1_000_000) / 8)
                 : undefined;
+            };
+            const maxBytesPerSec = dynamicThrottle ? resolveMaxBytesPerSec : resolveMaxBytesPerSec();
             const path =
               maxBytesPerSec !== undefined
                 ? await this.staging.download(connection, resource, undefined, maxBytesPerSec)

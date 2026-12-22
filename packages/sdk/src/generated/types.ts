@@ -15004,7 +15004,14 @@ export type ICloudConnectionResponseDto = {
     /** Optional media type filter; omitted defaults to all */
     mediaTypes?: ICloudMediaTypesFilter;
     /** Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window */
-    quietHours?: ICloudQuietHoursDto | null;
+    quietHours?: {
+      enabled?: boolean;
+      endHour?: number;
+      mode?: ICloudQuietHoursMode;
+      startHour?: number;
+      throttleMbps?: number | null;
+      timezone?: string;
+    } | null;
     recoverExternalAsManaged: boolean;
     stagingBytes: number;
     /** Optional inclusive earliest capture date (YYYY-MM-DD) to sync */
@@ -15032,15 +15039,6 @@ export type ICloudConnectionResponseDto = {
   state: string;
   /** Masked trusted phone numbers returned transiently for SMS two-factor delivery; never persisted */
   twoFactorPhones?: ICloudTwoFactorPhoneDto[];
-};
-
-export type ICloudQuietHoursDto = {
-  enabled?: boolean;
-  endHour?: number;
-  mode?: ICloudQuietHoursMode;
-  startHour?: number;
-  throttleMbps?: number | null;
-  timezone?: string;
 };
 
 export type ICloudSyncRunDto = {
@@ -15099,7 +15097,14 @@ export type ICloudConnectionCreateDto = {
     /** Optional media type filter; omitted defaults to all */
     mediaTypes?: ICloudMediaTypesFilter;
     /** Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window */
-    quietHours?: ICloudQuietHoursDto | null;
+    quietHours?: {
+      enabled?: boolean;
+      endHour?: number;
+      mode?: ICloudQuietHoursMode;
+      startHour?: number;
+      throttleMbps?: number | null;
+      timezone?: string;
+    } | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
     /** Optional inclusive earliest capture date (YYYY-MM-DD) to sync */
@@ -15133,7 +15138,14 @@ export type ICloudConnectionUpdateDto = {
     /** Optional media type filter; omitted defaults to all */
     mediaTypes?: ICloudMediaTypesFilter;
     /** Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window */
-    quietHours?: ICloudQuietHoursDto | null;
+    quietHours?: {
+      enabled?: boolean;
+      endHour?: number;
+      mode?: ICloudQuietHoursMode;
+      startHour?: number;
+      throttleMbps?: number | null;
+      timezone?: string;
+    } | null;
     recoverExternalAsManaged?: boolean;
     stagingBytes?: number;
     /** Optional inclusive earliest capture date (YYYY-MM-DD) to sync */

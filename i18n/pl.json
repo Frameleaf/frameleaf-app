@@ -12173,6 +12173,7 @@
   "frameleaf_icloud_quiet_hours_mode_pause": "Wstrzymaj automatyczne synchronizacje",
   "frameleaf_icloud_quiet_hours_mode_throttle": "Ogranicz prędkość pobierania",
   "frameleaf_icloud_quiet_hours_speed": "Limit prędkości w godzinach ciszy (Mb/s)",
+  "frameleaf_icloud_quiet_hours_speed_placeholder": "Użyj limitu połączenia",
   "frameleaf_icloud_quiet_hours_start": "Godzina początkowa",
   "frameleaf_icloud_quiet_hours_timezone": "Strefa czasowa",
   "frameleaf_icloud_quiet_hours_window": "Godziny (0–23)",

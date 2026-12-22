@@ -1,4 +1,4 @@
-import { DateTime } from 'luxon';
+import { DateTime, IANAZone } from 'luxon';
 import type { ICloudConfig } from 'src/dtos/icloud-sync.dto.js';
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -13,13 +13,13 @@ export const isValidIsoCalendarDate = (value: string): boolean => {
   return parsed.isValid && parsed.toISODate() === value;
 };
 
-/** Validates an IANA timezone name (e.g. `America/Chicago`, `Europe/Paris`, `UTC`). */
+/** Validates an IANA timezone name (e.g. `America/Chicago`, `Europe/Paris`, `UTC`), rejecting Luxon aliases like `system`, `local`, or `UTC+3`. */
 export const isValidIanaTimeZone = (zone: string): boolean => {
   const trimmed = zone.trim();
   if (!trimmed || trimmed.length > 100) {
     return false;
   }
-  return DateTime.now().setZone(trimmed).isValid;
+  return trimmed === 'UTC' || IANAZone.isValidZone(trimmed);
 };
 
 export type ICloudFilterResult =
@@ -108,9 +108,12 @@ export const evaluateICloudQuietHours = (
   }
 
   if (qh.mode === 'pause') {
-    let target = local.set({ hour: end, minute: 0, second: 0, millisecond: 0 });
+    // Select the target calendar date BEFORE setting `endHour` so DST spring-forward transitions
+    // on the current day (e.g. nonexistent 02:00) do not shift the next day's target hour to 03:00.
+    const baseDay = local.hour >= end ? local.plus({ days: 1 }) : local;
+    let target = baseDay.set({ hour: end, minute: 0, second: 0, millisecond: 0 });
     if (target <= local) {
-      target = target.plus({ days: 1 });
+      target = baseDay.plus({ days: 1 }).set({ hour: end, minute: 0, second: 0, millisecond: 0 });
     }
     const diff = target.toMillis() - local.toMillis();
     const resumeAfterMs = Math.min(MAX_QUIET_WAIT_MS, Math.max(MIN_QUIET_WAIT_MS, diff));

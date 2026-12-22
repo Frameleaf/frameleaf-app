@@ -883,7 +883,7 @@
                   class="ic-amount"
                   type="number"
                   aria-label={$t('frameleaf_icloud_quiet_hours_speed')}
-                  placeholder={$t('frameleaf_icloud_bandwidth_limit_placeholder')}
+                  placeholder={$t('frameleaf_icloud_quiet_hours_speed_placeholder')}
                   min={1}
                   max={ICLOUD_MAX_BANDWIDTH_MBPS}
                   step={1}

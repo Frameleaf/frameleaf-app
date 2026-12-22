@@ -13,6 +13,9 @@ describe('icloud-schedule', () => {
     expect(isValidIsoCalendarDate('not-a-date')).toBe(false);
     expect(isValidIanaTimeZone('UTC')).toBe(true);
     expect(isValidIanaTimeZone('America/Chicago')).toBe(true);
+    expect(isValidIanaTimeZone('system')).toBe(false);
+    expect(isValidIanaTimeZone('local')).toBe(false);
+    expect(isValidIanaTimeZone('UTC+3')).toBe(false);
     expect(isValidIanaTimeZone('Mars/Olympus')).toBe(false);
     expect(isValidIanaTimeZone('')).toBe(false);
   });
@@ -108,6 +111,25 @@ describe('icloud-schedule', () => {
       active: false,
       paused: false,
       effectiveBandwidthMbps: 100,
+    });
+
+    // DST spring-forward regression: America/New_York 2026-03-08 23:00 EDT (2026-03-09T03:00:00Z), window 22..02
+    // Next day's 02:00 EDT is 3 hours later (2026-03-09T06:00:00Z), NOT 4 hours later.
+    const dstPause = {
+      maxBandwidthMbps: null,
+      quietHours: {
+        enabled: true,
+        startHour: 22,
+        endHour: 2,
+        timezone: 'America/New_York',
+        mode: 'pause' as const,
+      },
+    };
+    expect(evaluateICloudQuietHours(dstPause, new Date('2026-03-09T03:00:00Z'))).toEqual({
+      active: true,
+      paused: true,
+      effectiveBandwidthMbps: null,
+      resumeAfterMs: 3 * 3_600_000,
     });
   });
 });

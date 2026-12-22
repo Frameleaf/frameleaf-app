@@ -136279,13 +136279,44 @@
                 "description": "Optional media type filter; omitted defaults to all"
               },
               "quietHours": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/ICloudQuietHoursDto"
-                  }
-                ],
+                "additionalProperties": false,
                 "description": "Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window",
-                "nullable": true
+                "nullable": true,
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "endHour": {
+                    "default": 22,
+                    "maximum": 23,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "mode": {
+                    "$ref": "#/components/schemas/ICloudQuietHoursMode",
+                    "default": "throttle"
+                  },
+                  "startHour": {
+                    "default": 8,
+                    "maximum": 23,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "throttleMbps": {
+                    "maximum": 10000,
+                    "minimum": 1,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "timezone": {
+                    "default": "UTC",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               },
               "recoverExternalAsManaged": {
                 "default": false,
@@ -136403,13 +136434,44 @@
                 "description": "Optional media type filter; omitted defaults to all"
               },
               "quietHours": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/ICloudQuietHoursDto"
-                  }
-                ],
+                "additionalProperties": false,
                 "description": "Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window",
-                "nullable": true
+                "nullable": true,
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "endHour": {
+                    "default": 22,
+                    "maximum": 23,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "mode": {
+                    "$ref": "#/components/schemas/ICloudQuietHoursMode",
+                    "default": "throttle"
+                  },
+                  "startHour": {
+                    "default": 8,
+                    "maximum": 23,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "throttleMbps": {
+                    "maximum": 10000,
+                    "minimum": 1,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "timezone": {
+                    "default": "UTC",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               },
               "recoverExternalAsManaged": {
                 "type": "boolean"
@@ -136599,13 +136661,44 @@
                 "description": "Optional media type filter; omitted defaults to all"
               },
               "quietHours": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/ICloudQuietHoursDto"
-                  }
-                ],
+                "additionalProperties": false,
                 "description": "Optional scheduled quiet hours to pause automatic runs or throttle bandwidth during a time window",
-                "nullable": true
+                "nullable": true,
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "endHour": {
+                    "default": 22,
+                    "maximum": 23,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "mode": {
+                    "$ref": "#/components/schemas/ICloudQuietHoursMode",
+                    "default": "throttle"
+                  },
+                  "startHour": {
+                    "default": 8,
+                    "maximum": 23,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "throttleMbps": {
+                    "maximum": 10000,
+                    "minimum": 1,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "timezone": {
+                    "default": "UTC",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               },
               "recoverExternalAsManaged": {
                 "type": "boolean"
@@ -137845,44 +137938,6 @@
           "videos"
         ],
         "type": "string"
-      },
-      "ICloudQuietHoursDto": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "default": false,
-            "type": "boolean"
-          },
-          "endHour": {
-            "default": 22,
-            "maximum": 23,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/ICloudQuietHoursMode",
-            "default": "throttle"
-          },
-          "startHour": {
-            "default": 8,
-            "maximum": 23,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "throttleMbps": {
-            "maximum": 10000,
-            "minimum": 1,
-            "nullable": true,
-            "type": "integer"
-          },
-          "timezone": {
-            "default": "UTC",
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "type": "object"
       },
       "ICloudQuietHoursMode": {
         "enum": [

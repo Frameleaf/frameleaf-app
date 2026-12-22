@@ -18,8 +18,7 @@ export const ICloudQuietHoursSchema = z
     mode: z.enum(['pause', 'throttle']).meta({ id: 'ICloudQuietHoursMode' }).default('throttle'),
     throttleMbps: z.number().int().min(1).max(10_000).nullable().optional(),
   })
-  .strict()
-  .meta({ id: 'ICloudQuietHoursDto' });
+  .strict();
 export type ICloudQuietHours = z.infer<typeof ICloudQuietHoursSchema>;
 
 export const ICloudConfigSchema = z

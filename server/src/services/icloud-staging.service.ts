@@ -462,7 +462,7 @@ export class ICloudStagingService {
     connection: ICloudConnection,
     resource: ICloudResource,
     auditCheck?: () => Promise<boolean>,
-    maxBytesPerSec?: number,
+    maxBytesPerSec?: number | (() => number | undefined),
   ): Promise<string> {
     const root = await this.root();
     const directory = join(root, resource.id);
@@ -479,7 +479,7 @@ export class ICloudStagingService {
     resource: ICloudResource,
     directory: string,
     auditCheck?: () => Promise<boolean>,
-    maxBytesPerSec?: number,
+    maxBytesPerSec?: number | (() => number | undefined),
   ): Promise<string> {
     if (resource.auditRequestId && (!auditCheck || !(await auditCheck()))) {
       throw new Error('audit_authority_changed');
@@ -623,10 +623,19 @@ export class ICloudStagingService {
     const sha1Hash = canStreamHash ? createHash('sha1') : undefined;
     const sha256Hash = canStreamHash ? createHash('sha256') : undefined;
     let hashedBytes = 0;
-    const bandwidthScope =
-      maxBytesPerSec !== undefined && maxBytesPerSec > 0
-        ? { key: connection.id, bytesPerSec: maxBytesPerSec }
-        : undefined;
+    let lastRateCheckAt = 0;
+    let cachedRate: number | undefined = typeof maxBytesPerSec === 'function' ? undefined : maxBytesPerSec;
+    const resolveBandwidthScope = (): { key: string; bytesPerSec: number } | undefined => {
+      if (typeof maxBytesPerSec === 'function') {
+        const now = Date.now();
+        if (lastRateCheckAt === 0 || now - lastRateCheckAt >= 5000) {
+          lastRateCheckAt = now;
+          cachedRate = maxBytesPerSec();
+        }
+        return { key: connection.id, bytesPerSec: cachedRate !== undefined && cachedRate > 0 ? cachedRate : 0 };
+      }
+      return cachedRate !== undefined && cachedRate > 0 ? { key: connection.id, bytesPerSec: cachedRate } : undefined;
+    };
     const rawFileName = resource.source?.originalFileName;
     const activeEntry = {
       connectionId: connection.id,
@@ -711,7 +720,7 @@ export class ICloudStagingService {
                 return;
               }
               const work = (async () => {
-                await bandwidth.acquire(chunk.length, options.signal, bandwidthScope);
+                await bandwidth.acquire(chunk.length, options.signal, resolveBandwidthScope());
                 let offset = 0;
                 while (offset < chunk.length) {
                   const writePos = pos;
