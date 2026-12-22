@@ -485,7 +485,7 @@ describe('coordinator capacity admission', () => {
     const heartbeat = Promise.withResolvers<void>();
     fixture.store.heartbeat.mockImplementation(() => heartbeat.promise);
     try {
-      await vi.advanceTimersByTimeAsync(QUEUE_TIMING.heartbeat * 4 + QUEUE_TIMING.cancelGrace);
+      await vi.advanceTimersByTimeAsync(QUEUE_TIMING.lease);
       // One initial heartbeat and one pending request; timer wakes cannot overlap it.
       expect(fixture.store.heartbeat).toHaveBeenCalledTimes(2);
       expect(coordinatorData.supervisor.postMessage).toHaveBeenCalledWith({ type: 'terminate' });
@@ -494,6 +494,20 @@ describe('coordinator capacity admission', () => {
       heartbeat.resolve();
       await vi.advanceTimersByTimeAsync(0);
     }
+  });
+
+  it('keeps a running backup through renewals that fail for over a minute on slow disks', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.store.claim.mockResolvedValueOnce([{ id: 'backup', queue: 'backupDatabase', deadlineMs: 600_000 }]);
+    await coordinate(coordinatorData);
+    fixture.store.heartbeat.mockRejectedValue(Object.assign(new Error('statement timeout'), { code: '57014' }));
+    await vi.advanceTimersByTimeAsync(90_000);
+    fixture.store.heartbeat.mockResolvedValue(undefined);
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.heartbeat * 2);
+    expect(fixture.port!.postMessage).toHaveBeenCalledWith({ type: 'heartbeatFailing', code: '57014' });
+    expect(fixture.port!.postMessage).not.toHaveBeenCalledWith({ type: 'cancel', id: 'backup' });
+    expect(coordinatorData.supervisor.postMessage).not.toHaveBeenCalledWith({ type: 'terminate' });
   });
 
   it('retains a failed full reconciliation for the next ordinary wake', async () => {

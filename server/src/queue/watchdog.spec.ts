@@ -38,9 +38,10 @@ describe('independent queue watchdog', () => {
   it.each(['PostgreSQL outage', 'pool pressure'])('bounds cancellation during %s before lease can be replayed', () => {
     const watchdog = new QueueWatchdog();
     watchdog.add('job', 0, QUEUE_TIMING.opaqueDeadline);
-    expect(watchdog.inspect(49_999, 0).cancel).toEqual([]);
-    expect(watchdog.inspect(50_000, 0).cancel).toEqual(['job']);
-    expect(watchdog.inspect(60_000, 0).terminate).toBe(true);
+    const cancelAt = QUEUE_TIMING.lease - QUEUE_TIMING.cancelGrace;
+    expect(watchdog.inspect(cancelAt - 1, 0).cancel).toEqual([]);
+    expect(watchdog.inspect(cancelAt, 0).cancel).toEqual(['job']);
+    expect(watchdog.inspect(QUEUE_TIMING.lease, 0).terminate).toBe(true);
   });
 
   it('does not terminate the worker after a cancelled handler acknowledges completion', () => {
