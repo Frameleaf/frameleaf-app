@@ -1591,6 +1591,17 @@ describe(ICloudSyncService.name, () => {
           undefined,
           10_000_000,
         );
+        // Verify record() persists activeTransfers into media_operation.result during 'syncing' phase.
+        expect(operations.setBulkResult).toHaveBeenCalledWith(
+          'run',
+          'token',
+          expect.objectContaining({
+            result: expect.objectContaining({
+              phase: 'syncing',
+              activeTransfers,
+            }),
+          }),
+        );
         repository.list.mockResolvedValueOnce([connection]);
         repository.latestOperation.mockResolvedValueOnce(operation());
         const listed = await sut.list({ user: { id: 'owner' }, session: {} } as never);
@@ -1703,6 +1714,58 @@ describe(ICloudSyncService.name, () => {
       });
       await sut.run(operation(), 'token');
       expect(people.seedBlankPersonNames).not.toHaveBeenCalled();
+    });
+
+    it('updates local trigger once promoted to manual during quiet hours so subsequent steps do not re-check or drain', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
+      try {
+        repository.get.mockResolvedValue({
+          ...connection,
+          config: {
+            ...connection.config,
+            quietHours: {
+              enabled: true,
+              startHour: 8,
+              endHour: 22,
+              timezone: 'UTC',
+              mode: 'pause',
+              throttleMbps: null,
+            },
+          },
+        });
+        repository.latestOperation.mockResolvedValue(
+          operation({ snapshot: { connectionId: 'connection', trigger: 'manual' } }),
+        );
+        const item1 = { ...resource, id: 'r1', sourceAssetId: 'a1' };
+        const item2 = { ...resource, id: 'r2', sourceAssetId: 'a2' };
+        repository.claim
+          .mockReset()
+          .mockResolvedValueOnce(item1)
+          .mockResolvedValueOnce(item2)
+          .mockResolvedValue(undefined);
+        await sut.run(operation({ snapshot: { connectionId: 'connection', trigger: 'schedule' } }), 'token');
+        expect(operations.complete).toHaveBeenCalled();
+        // Once promoted to 'manual' on the first quiet-hours check, subsequent loop iterations must not re-query latestOperation.
+        expect(repository.latestOperation).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('caps effective concurrency when maxBandwidthMbps is very low to avoid tripping bridge idle timeouts', async () => {
+      repository.get.mockResolvedValue({
+        ...connection,
+        config: { ...connection.config, concurrency: 50, maxBandwidthMbps: 1 },
+      });
+      const claimBatch = vi.fn().mockResolvedValue([]);
+      (repository as Record<string, unknown>).claimBatch = claimBatch;
+      try {
+        await sut.run(operation(), 'token');
+        expect(claimBatch).toHaveBeenCalledWith('connection', connection.config.stagingBytes, 1);
+      } finally {
+        delete (repository as Record<string, unknown>).claimBatch;
+      }
     });
 
     it('steps down high concurrency on rate_limited instead of parking the whole run', async () => {
@@ -2394,6 +2457,33 @@ describe(ICloudSyncService.name, () => {
       repository.forgetListing.mockClear();
       await sut.authenticate(auth, 'connection', { action: 'two-factor', code: '123456' }, true);
       expect(repository.forgetListing).not.toHaveBeenCalled();
+    });
+
+    it('passes the auth action to admitAuth and keeps awaiting-2fa with two_factor_required when a code is rejected', async () => {
+      const auth = { user: { id: 'owner' }, session: {} } as never;
+      repository.admitAuth.mockResolvedValue(attempt);
+      transport.authenticate.mockResolvedValue({ state: 'awaiting-2fa', session: { version: 1 } });
+      let savedResult: Record<string, unknown> | undefined;
+      repository.withSession.mockImplementationOnce(async (_id, _ownerId, cb) => {
+        const result = await cb({ ...connection, state: 'authenticating', ...attempt });
+        savedResult = result;
+        return result.value;
+      });
+      repository.get.mockResolvedValue({ ...connection, state: 'awaiting-2fa', lastError: 'two_factor_required' });
+
+      const response = await sut.authenticate(
+        auth,
+        'connection',
+        { action: 'sms-verify', code: '000000', phoneId: 1, mode: 'sms' },
+        true,
+      );
+      expect(repository.admitAuth).toHaveBeenCalledWith('connection', 'owner', 'sms-verify');
+      expect(savedResult).toMatchObject({
+        state: 'awaiting-2fa',
+        fields: expect.objectContaining({ lastError: 'two_factor_required' }),
+      });
+      expect(response.state).toBe('awaiting-2fa');
+      expect(response.lastError).toBe('two_factor_required');
     });
   });
 

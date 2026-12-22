@@ -27,7 +27,7 @@ const createFakeDb = (resolver: (sql: string, parameters: unknown[]) => unknown[
 describe('Frameleaf core plugin identifier migration', () => {
   it('registers 1797800100000-FrameleafCorePluginId in ORDER and migrates plugin, definitions, batches, and hashes', async () => {
     const order = (await readFile(new URL('migrations/ORDER', import.meta.url), 'utf8')).trim().split('\n');
-    expect(order.at(-1)).toBe('1797800100000-FrameleafCorePluginId');
+    expect(order).toContain('1797800100000-FrameleafCorePluginId');
 
     const { fakeDb, executed } = createFakeDb((sql) => {
       if (sql.startsWith('SELECT id, name FROM plugin')) {

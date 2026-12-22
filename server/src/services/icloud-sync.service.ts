@@ -59,6 +59,7 @@ import {
   ICloudPage,
   ICloudTransportError,
   ICloudTransportRepository,
+  resolveBridgeIdleTimeoutMs,
 } from 'src/repositories/icloud-transport.repository.js';
 import { ICloudWeeklyRepository } from 'src/repositories/icloud-weekly.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
@@ -78,6 +79,10 @@ import { ICloudWeeklyService } from 'src/services/icloud-weekly.service.js';
 import { LocalEffectsPendingError, MediaRecoveryService } from 'src/services/media-recovery.service.js';
 import { checkAccess } from 'src/utils/access.js';
 import { executionDelay } from 'src/utils/execution-signal.js';
+import {
+  effectiveBandwidthConcurrencyCap,
+  resolveGlobalBandwidthLimitBytesPerSec,
+} from 'src/utils/icloud-bandwidth.js';
 import { maskAppleAccount } from 'src/utils/icloud-identity.js';
 import {
   type ICloudFaceCropRecord,
@@ -675,7 +680,7 @@ export class ICloudSyncService {
     if (before.lastError === ACCOUNT_LOCKED && !accountUnlocked) {
       throw new BadRequestException(ACCOUNT_LOCKED);
     }
-    const attempt = await this.repository.admitAuth(id, auth.user.id);
+    const attempt = await this.repository.admitAuth(id, auth.user.id, dto.action);
     if (!attempt) {
       throw new BadRequestException('icloud_auth_rate_limited');
     }
@@ -702,8 +707,10 @@ export class ICloudSyncService {
           // the owner disconnected, Apple locked the account or a newer step began meanwhile, and that stands
           return { value: true };
         }
+        const rejectedCode =
+          (dto.action === 'two-factor' || dto.action === 'sms-verify') && result.state === 'awaiting-2fa';
         const fields = {
-          lastError: null,
+          lastError: rejectedCode ? 'two_factor_required' : null,
           nextRunAt: null,
           // FL-296: the account, masked, so the app can show which one a connection syncs
           ...(dto.action === 'login' && dto.appleId && { accountHint: maskAppleAccount(dto.appleId) }),
@@ -1202,6 +1209,7 @@ export class ICloudSyncService {
       at(pool, 'waiting for downloads in flight to stop');
       await Promise.all(pool.running.values());
     };
+    let trigger = snapshot.trigger;
     try {
       for (;;) {
         if (this.stopping) {
@@ -1224,18 +1232,25 @@ export class ICloudSyncService {
           );
           return;
         }
-        if (snapshot.trigger === 'schedule' || snapshot.trigger === 'overnight') {
+        if (trigger === 'schedule' || trigger === 'overnight') {
           const quiet = evaluateICloudQuietHours(current.config);
           if (quiet.paused) {
-            await drain();
-            const refreshed = (await this.repository.get(connectionId, ownerId)) ?? current;
-            const latestOp = await this.repository.latestOperation(connectionId, ownerId, { activeOnly: true });
-            const latestTrigger = asObject(latestOp?.snapshot).trigger ?? snapshot.trigger;
-            if (latestTrigger === 'schedule' || latestTrigger === 'overnight') {
-              const afterDrain = evaluateICloudQuietHours(refreshed.config);
-              if (afterDrain.paused) {
-                await this.wait(claim, connectionId, afterDrain.resumeAfterMs ?? ICLOUD_IDLE_WAIT_MS, idleWaits);
-                return;
+            const beforeDrainOp = await this.repository.latestOperation(connectionId, ownerId, { activeOnly: true });
+            const beforeDrainTrigger = asObject(beforeDrainOp?.snapshot).trigger ?? trigger;
+            if (beforeDrainTrigger !== 'schedule' && beforeDrainTrigger !== 'overnight') {
+              trigger = beforeDrainTrigger;
+            } else {
+              await drain();
+              const refreshed = (await this.repository.get(connectionId, ownerId)) ?? current;
+              const latestOp = await this.repository.latestOperation(connectionId, ownerId, { activeOnly: true });
+              const latestTrigger = asObject(latestOp?.snapshot).trigger ?? trigger;
+              trigger = latestTrigger;
+              if (latestTrigger === 'schedule' || latestTrigger === 'overnight') {
+                const afterDrain = evaluateICloudQuietHours(refreshed.config);
+                if (afterDrain.paused) {
+                  await this.wait(claim, connectionId, afterDrain.resumeAfterMs ?? ICLOUD_IDLE_WAIT_MS, idleWaits);
+                  return;
+                }
               }
             }
           }
@@ -1340,9 +1355,18 @@ export class ICloudSyncService {
     }
   }
 
-  /** Downloads this run may have in flight: the connection's setting, or less while it is slowed down. */
+  /** Downloads this run may have in flight: the connection's setting, or less while slowed down or bandwidth-capped. */
   private downloadCap({ config }: ICloudConnection, pool: TransferPool): number {
-    return Math.min(config.concurrency, pool.throttledConcurrency ?? config.concurrency);
+    const base = Math.min(config.concurrency, pool.throttledConcurrency ?? config.concurrency);
+    const effectiveMbps = evaluateICloudQuietHours(config).effectiveBandwidthMbps;
+    const scopedBytesPerSec =
+      typeof effectiveMbps === 'number' && effectiveMbps > 0 ? Math.floor((effectiveMbps * 1_000_000) / 8) : undefined;
+    const globalBytesPerSec = resolveGlobalBandwidthLimitBytesPerSec();
+    const effectiveBytesPerSec =
+      globalBytesPerSec !== undefined && scopedBytesPerSec !== undefined
+        ? Math.min(globalBytesPerSec, scopedBytesPerSec)
+        : (globalBytesPerSec ?? scopedBytesPerSec);
+    return effectiveBandwidthConcurrencyCap(effectiveBytesPerSec, base, resolveBridgeIdleTimeoutMs());
   }
 
   /** Halves the downloads at once, down to `floor`, and starts no new one for `pauseMs`. */
@@ -1658,7 +1682,8 @@ export class ICloudSyncService {
     const total = counts.resources ?? 0;
     const open = OPEN_RESOURCE_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
     const processed = Math.max(0, total - open);
-    const activeTransfers = phase === 'running' ? (this.staging.activeTransfersFor?.(connectionId) ?? []) : [];
+    const activeTransfers =
+      phase === 'syncing' || phase === 'running' ? (this.staging.activeTransfersFor?.(connectionId) ?? []) : [];
     return this.operations.setBulkResult(claim.operation.id, claim.claimToken, {
       result: { phase, counts, idleWaits, ...(activeTransfers.length > 0 && { activeTransfers }) },
       processedUnits: processed,
