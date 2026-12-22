@@ -107,6 +107,14 @@ describe(JobRepository.name, () => {
     expect(enqueue.mock.calls[1][0][0].options).toBeUndefined();
   });
 
+  it('redraws a person photo the owner just chose ahead of the thumbnail backlog', async () => {
+    const data = { ownerId: 'owner', personGroupId: 'person' };
+    await sut.queue({ name: JobName.PersonGenerateThumbnail, data: { ...data, onDemand: true } });
+    expect(enqueue.mock.calls[0][0][0]).toMatchObject({ front: true });
+    await sut.queue({ name: JobName.PersonGenerateThumbnail, data });
+    expect(enqueue.mock.calls[1][0][0].front).toBeUndefined();
+  });
+
   it('deduplicates plain and facesOnly SidecarWrite jobs separately while preserving releaseDateLock jobs', async () => {
     await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset' } });
     await sut.queue({ name: JobName.SidecarWrite, data: { id: 'asset', facesOnly: true } });

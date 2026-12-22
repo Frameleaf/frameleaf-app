@@ -1468,9 +1468,10 @@ export class PersonService extends BaseService {
     }
 
     if (featureAssetId) {
+      // the owner is waiting to see the photo they chose: ahead of the thumbnail backlog
       await this.jobRepository.queue({
         name: JobName.PersonGenerateThumbnail,
-        data: { ownerId, personGroupId },
+        data: { ownerId, personGroupId, onDemand: true },
       });
     }
 
