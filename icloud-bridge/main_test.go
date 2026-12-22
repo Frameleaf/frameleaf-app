@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/netip"
 	"os"
 	"strconv"
@@ -2112,5 +2113,129 @@ func TestPeopleInventoryPaginationAndCapabilities(t *testing.T) {
 	}
 	if queries[0].recordType != "CPLPerson" || queries[1].marker != "p-page-2" || queries[2].recordType != "CPLFaceCrop" {
 		t.Fatalf("unexpected query sequence: %+v", queries)
+	}
+}
+
+func TestTwoFactorWrongCodePreservesAwaiting2FA(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		action    string
+		extra     map[string]any
+		status    int
+		wantState string
+	}{
+		{name: "two-factor wrong code keeps awaiting-2fa", action: "two-factor", extra: map[string]any{"code": "000000"}, status: http.StatusBadRequest, wantState: "awaiting-2fa"},
+		{name: "sms-verify wrong code keeps awaiting-2fa", action: "sms-verify", extra: map[string]any{"code": "000000", "phoneId": 1, "mode": "sms"}, status: http.StatusBadRequest, wantState: "awaiting-2fa"},
+		{name: "two-factor expired session requires reauth", action: "two-factor", extra: map[string]any{"code": "000000"}, status: http.StatusUnauthorized, wantState: "reauthentication-required"},
+		{name: "sms-verify expired session requires reauth", action: "sms-verify", extra: map[string]any{"code": "000000", "phoneId": 1, "mode": "sms"}, status: http.StatusForbidden, wantState: "reauthentication-required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBridge([]byte(testToken))
+			b.authTransport = transportFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: tc.status,
+					Status:     fmt.Sprintf("%d %s", tc.status, http.StatusText(tc.status)),
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"service_errors":[{"code":"-21669"}]}`)),
+				}, nil
+			})
+			awaiting := &envelope{Version: 1, State: "awaiting-2fa", AppleID: "test@example.com", Upstream: api.NewSession()}
+			rawSession, err := json.Marshal(awaiting)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reqBody := map[string]any{"action": tc.action, "session": json.RawMessage(rawSession)}
+			for k, v := range tc.extra {
+				reqBody[k] = v
+			}
+			w := call(t, b, "/v1/auth", reqBody)
+			if w.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+			var resp struct {
+				State string `json:"state"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp.State != tc.wantState {
+				t.Fatalf("state=%q, want %q", resp.State, tc.wantState)
+			}
+		})
+	}
+}
+
+func TestDownloadClearsWriteDeadlineForKeepAliveReuse(t *testing.T) {
+	prevIdle := downloadIdleTimeout
+	downloadIdleTimeout = 80 * time.Millisecond
+	t.Cleanup(func() { downloadIdleTimeout = prevIdle })
+
+	b := newBridge([]byte(testToken))
+	payload := []byte("keep-alive-payload")
+	fp := resourceFingerprint(map[string]json.RawMessage{
+		"size":         json.RawMessage(strconv.Itoa(len(payload))),
+		"fileChecksum": json.RawMessage(`"ka-checksum"`),
+	})
+	b.http = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/records/lookup") {
+			return response(fmt.Sprintf(`{"records":[{"recordName":"asset-ka","fields":{"resOriginalRes":{"value":{"size":%d,"fileChecksum":"ka-checksum","downloadURL":"https://cvws.icloud-content.com/ka"}}}}]}`, len(payload))), nil
+		}
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Header:        http.Header{"Content-Type": {"application/octet-stream"}},
+			ContentLength: int64(len(payload)),
+			Body:          io.NopCloser(bytes.NewReader(payload)),
+		}, nil
+	})}
+
+	srv := httptest.NewServer(b)
+	defer srv.Close()
+
+	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 1}}
+	defer client.CloseIdleConnections()
+
+	dlBody, _ := json.Marshal(map[string]any{
+		"session":             testSession(t),
+		"library":             map[string]any{"area": "private", "zoneID": map[string]string{"zoneName": "PrimarySync"}},
+		"recordId":            "asset-ka",
+		"resourceKey":         "resOriginalRes",
+		"expectedFingerprint": fp,
+	})
+	dlReq, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/download", bytes.NewReader(dlBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dlReq.Header.Set("Authorization", "Bearer "+testToken)
+	dlResp, err := client.Do(dlReq)
+	if err != nil {
+		t.Fatalf("download failed: %v", err)
+	}
+	got, err := io.ReadAll(dlResp.Body)
+	dlResp.Body.Close()
+	if err != nil || dlResp.StatusCode != http.StatusOK || !bytes.Equal(got, payload) {
+		t.Fatalf("download status=%d body=%q err=%v", dlResp.StatusCode, got, err)
+	}
+
+	// Wait longer than downloadIdleTimeout so an uncleared write deadline would already be expired.
+	time.Sleep(140 * time.Millisecond)
+
+	var reused bool
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused }}
+	nextReq, err := http.NewRequestWithContext(httptrace.WithClientTrace(context.Background(), trace), http.MethodGet, srv.URL+"/v1/capabilities", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextReq.Header.Set("Authorization", "Bearer "+testToken)
+	nextResp, err := client.Do(nextReq)
+	if err != nil {
+		t.Fatalf("keep-alive request after download failed: %v", err)
+	}
+	_, _ = io.ReadAll(nextResp.Body)
+	nextResp.Body.Close()
+	if nextResp.StatusCode != http.StatusOK {
+		t.Fatalf("keep-alive status=%d, want 200", nextResp.StatusCode)
+	}
+	if !reused {
+		t.Fatal("expected HTTP/1.1 keep-alive connection to be reused")
 	}
 }

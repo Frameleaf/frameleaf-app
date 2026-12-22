@@ -1,5 +1,7 @@
-import { AssetType, AssetVisibility } from 'src/enum.js';
+import { createHash } from 'node:crypto';
+import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
 import { ICloudRelationsRepository } from 'src/repositories/icloud-relations.repository.js';
+import { canonicalJson } from 'src/utils/studio-project.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
 
 describe('iCloud Live Photo lock records', () => {
@@ -467,6 +469,272 @@ describe('iCloud Live Photo lock records', () => {
       ).toBe(true);
     } finally {
       await db3.destroy();
+    }
+  });
+
+  it('locks and unlinks editedMotionStillAssetId outside stack members during recognizePublishedPolicy and rejects cross-item edited-motion conflicts', async () => {
+    const ownerId = '00000000-0000-4000-8000-000000000001';
+    const stillId = '00000000-0000-4000-8000-000000000011';
+    const retiredStillId = '00000000-0000-4000-8000-000000000012';
+    const oldEditedMotionId = '00000000-0000-4000-8000-000000000013';
+    const sharedMotionId = '00000000-0000-4000-8000-000000000014';
+    const stackId = '00000000-0000-4000-8000-000000000021';
+    const effectId = '00000000-0000-4000-8000-000000000031';
+    const streamEpoch = '00000000-0000-4000-8000-000000000032';
+    const versionId = '00000000-0000-4000-8000-000000000041';
+    const sessionId = '00000000-0000-4000-8000-000000000051';
+    const shaHex = 'a'.repeat(64);
+    const shaBuf = Buffer.from(shaHex, 'hex');
+    const localPublication = { effectId, streamEpoch, sequence: '1' };
+    const stackReceipt = { stackId, primaryAssetId: stillId, memberAssetIds: [stillId] };
+    const publication = {
+      formatVersion: 1,
+      config: { epoch: 1, digest: shaHex },
+      authority: { generation: 1, holder: ownerId, currentVersionId: versionId, versionId },
+      proofs: [{ assetId: stillId, versionId, sha256: shaHex, isOriginal: true }],
+      stack: stackReceipt,
+      previousStack: null,
+      trashedAssetIds: [],
+      effect: localPublication,
+    };
+    const bundle = {
+      ownerId,
+      effectId,
+      sequence: '1',
+      streamEpoch,
+      origin: { kind: 'publication', decisionId: effectId },
+      stacks: [stackReceipt],
+    };
+    const bundleSha256 = createHash('sha256').update(canonicalJson(bundle)).digest();
+    const baseState = {
+      status: 'applied',
+      localPublication,
+      stackId,
+      appliedPrimaryAssetId: stillId,
+      memberAssetIds: [stillId],
+      events: [],
+      editedMotionAssetId: oldEditedMotionId,
+      editedMotionStillAssetId: retiredStillId,
+    };
+    const buildPolicyDb = (options: { resources: Record<string, unknown>[]; assets: Record<string, unknown>[] }) => {
+      let pending = true;
+      let savedState: Record<string, unknown> | undefined;
+      const original = {
+        id: 'orig-1',
+        sourceAssetId: 'logical',
+        assetId: stillId,
+        signature: 'sig-pub',
+        source: { _sync: { relations: baseState } },
+      };
+      const { db, queries } = scriptedKysely((query) => {
+        if (query.sql.startsWith('SELECT DISTINCT ON')) return { rows: pending ? [original] : [] };
+        if (query.sql.startsWith('SELECT DISTINCT upper')) return { rows: [{ item: 'LOGICAL' }] };
+        if (query.sql.includes('SELECT r.id,r."sourceAssetId"')) return { rows: options.resources };
+        if (query.sql.includes('SELECT id FROM public.icloud_connection')) return { rows: [{ id: 'connection' }] };
+        if (query.sql.includes('from "icloud_edit_decision" as "d"')) {
+          return {
+            rows: [
+              {
+                id: effectId,
+                assetId: stillId,
+                versionId,
+                evidence: { sessionId, publication },
+                bundle,
+                bundleSha256,
+                sequence: '1',
+                streamEpoch,
+              },
+            ],
+          };
+        }
+        if (query.sql.includes('from "icloud_edit_decision"')) {
+          return { rows: [{ evidence: { sessionId } }] };
+        }
+        if (query.sql.includes('from "icloud_edit_authority"')) {
+          return { rows: [{ item: 'LOGICAL', assetId: stillId, currentVersionId: versionId }] };
+        }
+        if (query.sql.includes('from "asset" where "id" in')) {
+          return { rows: options.assets };
+        }
+        if (query.sql.includes('from "stack" where "id" =')) {
+          return { rows: [{ id: stackId, ownerId, primaryAssetId: stillId }] };
+        }
+        if (query.sql.includes('from "asset" where "stackId" =')) {
+          return { rows: [{ id: stillId }] };
+        }
+        if (query.sql.includes('FROM icloud_edit_version v')) {
+          return { rows: [{ id: versionId, item: 'LOGICAL', assetId: stillId, sha256: shaBuf, isOriginal: true }] };
+        }
+        if (query.sql.includes('FROM public.session')) {
+          return { rows: [{ elevated: false }] };
+        }
+        if (query.sql.includes('from "session"')) {
+          return {
+            rows: [
+              {
+                id: sessionId,
+                userId: ownerId,
+                hasElevatedPermission: false,
+                pinExpiresAt: null,
+              },
+            ],
+          };
+        }
+        if (query.sql.includes('from "user"')) {
+          return {
+            rows: [
+              {
+                id: ownerId,
+                email: 'owner@example.com',
+                isAdmin: false,
+                name: 'Owner',
+                quotaSizeInBytes: null,
+                quotaUsageInBytes: 0,
+                storageLabel: null,
+                shouldChangePassword: false,
+                deletedAt: null,
+              },
+            ],
+          };
+        }
+        if (query.sql.includes('asset_integrity_verification')) {
+          return {
+            rows: options.assets.map((a) => ({ id: a.id, sha256: shaHex })),
+          };
+        }
+        if (query.sql.startsWith('UPDATE public.icloud_resource SET source=')) {
+          savedState = query.parameters.find((v) => v && typeof v === 'object' && 'signature' in v) as Record<
+            string,
+            unknown
+          >;
+          pending = false;
+        }
+        return { rows: [] };
+      });
+      return { db, queries, getState: () => savedState };
+    };
+
+    // 1. Retiring edited-motion when editedMotionStillAssetId is no longer in stack.memberAssetIds or readyResources.
+    const retireFixture = buildPolicyDb({
+      resources: [
+        {
+          id: 'orig-1',
+          sourceAssetId: 'logical',
+          assetId: stillId,
+          libraryKey: 'private',
+          role: 'original',
+          status: 'finalized',
+          sha256: shaBuf,
+          source: { _sync: { relations: baseState } },
+        },
+      ],
+      assets: [
+        {
+          id: stillId,
+          ownerId,
+          type: AssetType.Image,
+          status: AssetStatus.Active,
+          stackId,
+          livePhotoVideoId: null,
+          visibility: AssetVisibility.Timeline,
+        },
+        {
+          id: retiredStillId,
+          ownerId,
+          type: AssetType.Image,
+          status: AssetStatus.Active,
+          stackId: null,
+          livePhotoVideoId: oldEditedMotionId,
+          visibility: AssetVisibility.Timeline,
+        },
+      ],
+    });
+    try {
+      await expect(new ICloudRelationsRepository(retireFixture.db).reconcile('connection', ownerId)).resolves.toBe(
+        true,
+      );
+      const lockQuery = retireFixture.queries.find((q) => q.sql.includes('from "asset" where "id" in'));
+      expect(lockQuery?.parameters).toContain(retiredStillId);
+      expect(
+        retireFixture.queries.some(
+          (q) =>
+            q.sql.startsWith('update "asset"') &&
+            q.parameters.includes(null) &&
+            q.parameters.includes(retiredStillId) &&
+            q.parameters.includes(oldEditedMotionId),
+        ),
+      ).toBe(true);
+      expect(retireFixture.getState()?.editedMotionAssetId).toBeUndefined();
+      expect(retireFixture.getState()?.editedMotionStillAssetId).toBeUndefined();
+    } finally {
+      await retireFixture.db.destroy();
+    }
+
+    // 2. Cross-item readyEditedMotions (different libraryKey) sharing one deduplicated video asset must trigger live_photo_identity_conflict.
+    const conflictFixture = buildPolicyDb({
+      resources: [
+        {
+          id: 'orig-1',
+          sourceAssetId: 'logical',
+          assetId: stillId,
+          libraryKey: 'private',
+          role: 'original',
+          status: 'finalized',
+          sha256: shaBuf,
+          source: { _sync: { relations: baseState } },
+        },
+        {
+          id: 'em-1',
+          sourceAssetId: 'logical',
+          assetId: sharedMotionId,
+          libraryKey: 'private',
+          role: 'edited-motion',
+          status: 'finalized',
+          sha256: shaBuf,
+          source: {},
+        },
+        {
+          id: 'em-2',
+          sourceAssetId: 'logical',
+          assetId: sharedMotionId,
+          libraryKey: 'shared',
+          role: 'edited-motion',
+          status: 'finalized',
+          sha256: shaBuf,
+          source: {},
+        },
+      ],
+      assets: [
+        {
+          id: stillId,
+          ownerId,
+          type: AssetType.Image,
+          status: AssetStatus.Active,
+          stackId,
+          livePhotoVideoId: null,
+          visibility: AssetVisibility.Timeline,
+        },
+        {
+          id: sharedMotionId,
+          ownerId,
+          type: AssetType.Video,
+          status: AssetStatus.Active,
+          stackId: null,
+          livePhotoVideoId: null,
+          visibility: AssetVisibility.Timeline,
+        },
+      ],
+    });
+    try {
+      await expect(new ICloudRelationsRepository(conflictFixture.db).reconcile('connection', ownerId)).resolves.toBe(
+        true,
+      );
+      expect(conflictFixture.getState()).toMatchObject({
+        status: 'needs-review',
+        reason: 'live_photo_identity_conflict',
+      });
+    } finally {
+      await conflictFixture.db.destroy();
     }
   });
 });

@@ -472,8 +472,11 @@ export class ICloudRelationsRepository {
       (r) =>
         r.role !== 'edited-motion' || (r.assetId !== null && ['committed', 'finalized', 'reused'].includes(r.status)),
     );
-    const ids = [...new Set([...stack.memberAssetIds, ...readyResources.map((r) => r.assetId!)])].sort();
-    if (ids.length > 100) return refuse('resource_family_too_large');
+    const requiredIds = [...new Set([...stack.memberAssetIds, ...readyResources.map((r) => r.assetId!)])].sort();
+    const ids = [
+      ...new Set([...requiredIds, ...(state.editedMotionStillAssetId ? [state.editedMotionStillAssetId] : [])]),
+    ].sort();
+    if (requiredIds.length > 100) return refuse('resource_family_too_large');
     const assets = await db
       .selectFrom('asset')
       .select(['id', 'ownerId', 'type', 'status', 'stackId', 'livePhotoVideoId', 'visibility'])
@@ -481,9 +484,11 @@ export class ICloudRelationsRepository {
       .orderBy('id')
       .forUpdate()
       .execute();
+    const requiredIdSet = new Set(requiredIds);
+    const requiredAssets = assets.filter((a) => requiredIdSet.has(a.id));
     if (
-      assets.length !== ids.length ||
-      assets.some((a) => a.ownerId !== ownerId || ![AssetStatus.Active, AssetStatus.Trashed].includes(a.status))
+      requiredAssets.length !== requiredIds.length ||
+      requiredAssets.some((a) => a.ownerId !== ownerId || ![AssetStatus.Active, AssetStatus.Trashed].includes(a.status))
     )
       return refuse('resource_owner_or_trash_changed');
     const actualStack = await db
@@ -606,7 +611,12 @@ export class ICloudRelationsRepository {
       ];
       const editedStill = sameItemStills.length === 1 ? assets.find((a) => a.id === sameItemStills[0]) : undefined;
       const editedMotion = editedMotionIds.length === 1 ? assets.find((a) => a.id === editedMotionIds[0]) : undefined;
-      if (editedMotionIds.length !== 1 || !editedStill || !editedMotion) {
+      if (
+        editedMotionIds.length !== 1 ||
+        readyEditedMotions.some((r) => `${r.libraryKey}\0${r.sourceAssetId}` !== itemKey) ||
+        !editedStill ||
+        !editedMotion
+      ) {
         return refuse('live_photo_identity_conflict');
       }
       const alreadyLinked =

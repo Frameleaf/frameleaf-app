@@ -6,6 +6,7 @@ import type { MediaOperation } from 'src/repositories/media-operation.repository
 import {
   ICLOUD_DEFAULT_MAX_STAGING_BYTES,
   ICLOUD_MAX_CONCURRENCY,
+  type ICloudAuthDto,
   type ICloudConfig,
   type ICloudQueueItemStatus,
 } from 'src/dtos/icloud-sync.dto.js';
@@ -44,6 +45,73 @@ import {
   renderSystemNotification,
 } from 'src/utils/notification-locale.js';
 import { getPreferences } from 'src/utils/preferences.js';
+import { canonicalJson } from 'src/utils/studio-project.js';
+
+const normalizedICloudConfigScope = (config: Partial<ICloudConfig> | undefined) => ({
+  libraries: [...(config?.libraries ?? [])],
+  albums: [...(config?.albums ?? [])],
+  includeEdits: config?.includeEdits ?? true,
+  includeHidden: config?.includeHidden ?? false,
+  recoverExternalAsManaged: config?.recoverExternalAsManaged ?? false,
+  startDate: config?.startDate ?? null,
+  endDate: config?.endDate ?? null,
+  mediaTypes: config?.mediaTypes ?? 'all',
+  maxFileSizeMb: config?.maxFileSizeMb ?? null,
+});
+
+/**
+ * Returns true only when inventory/selection-affecting fields change. Runtime transfer/scheduling
+ * knobs (`maxBandwidthMbps`, `quietHours`, `syncOrder`, `concurrency`, `stagingBytes`, `automatic`,
+ * `intervalHours`) do not invalidate checkpoints or active leases.
+ */
+export const icloudConfigScopeChanged = (
+  previous: Partial<ICloudConfig> | undefined,
+  next: Partial<ICloudConfig>,
+): boolean => canonicalJson(normalizedICloudConfigScope(previous)) !== canonicalJson(normalizedICloudConfigScope(next));
+
+/**
+ * Applies edit/capability/content filters to an asset's normalized resources and drops any Live Photo
+ * motion companion whose paired still was filtered out (e.g. by `maxFileSizeMb`).
+ */
+export const filterMaterializableICloudResources = <
+  T extends { expectedSize: number; role: string; source: { type?: unknown; fileCreatedAt?: unknown } },
+>(
+  config: ICloudConfig,
+  normalized: readonly T[],
+  allowEditedMotion: boolean,
+): T[] => {
+  const eligible = normalized.filter((resource) => {
+    // A hidden iCloud photo always comes in, and arrives Locked (owner 2026-11-22).
+    if (!config.includeEdits && resource.role.startsWith('edited-')) {
+      return false;
+    }
+    if (!allowEditedMotion && resource.role === 'edited-motion') {
+      return false;
+    }
+    return matchesICloudFilters(config, resource).allowed;
+  });
+  const hasAllowedOriginal = eligible.some((resource) => resource.role === 'original');
+  const hasAllowedEditedImage = eligible.some((resource) => resource.role === 'edited-image');
+  return eligible.filter((resource) => {
+    if (resource.role === 'motion' && !hasAllowedOriginal) {
+      return false;
+    }
+    if (resource.role === 'edited-motion' && !hasAllowedEditedImage) {
+      return false;
+    }
+    return true;
+  });
+};
+
+export const icloudAuthAttemptLimit = (action: ICloudAuthDto['action'] = 'login'): number => {
+  if (action === 'validate') {
+    return 60;
+  }
+  if (action === 'login') {
+    return 10;
+  }
+  return 30;
+};
 
 /** Resources at or above this size are treated as large transfers and capped to avoid bandwidth contention. */
 export const ICLOUD_LARGE_FILE_BYTES = 1024 ** 3;
@@ -361,6 +429,13 @@ export class ICloudSyncRepository {
       return;
     }
     await this.active(async (db) => {
+      const previous = update.config
+        ? (
+            await sql<{ config: ICloudConfig }>`SELECT config FROM public.icloud_connection
+              WHERE id = ${id}::uuid AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed'
+              FOR NO KEY UPDATE`.execute(db)
+          ).rows[0]
+        : undefined;
       const { rows: changed } =
         await sql`UPDATE public.icloud_connection SET ${sql.join(entries.map(([key, value]) => sql`${sql.id(key)} = ${key === 'config' ? sql`${value}::jsonb` : sql`${value}`}`))}, "updatedAt" = now()
         WHERE id = ${id}::uuid AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed' RETURNING id`.execute(
@@ -391,7 +466,7 @@ export class ICloudSyncRepository {
             WHERE "connectionId"=${id}::uuid AND "ownerId"=${ownerId}::uuid AND enabled`.execute(db);
         }
       }
-      if (update.config) {
+      if (update.config && icloudConfigScopeChanged(previous?.config, update.config)) {
         await sql`UPDATE public.icloud_resource SET source=source || '{"current":false}'::jsonb,
           "leaseToken"=NULL,"leaseExpiresAt"=NULL WHERE "connectionId"=${id}::uuid AND "ownerId"=${ownerId}::uuid AND status<>'committed'
           AND ("auditRequestId" IS NULL OR status<>'finalized')`.execute(db);
@@ -460,9 +535,15 @@ export class ICloudSyncRepository {
   }
   /**
    * Counts one sign-in step and marks the connection "authenticating" in the same statement: marked separately, a
-   * step could clear the lock a newer one had just recorded. Undefined when the window allows no more.
+   * step could clear the lock a newer one had just recorded. Multi-step 2FA/SMS/PCS actions receive a higher
+   * per-window cap than raw password login while still advancing `authAttempts` monotonically for `isLatestAuth`.
    */
-  async admitAuth(id: string, ownerId: string): Promise<ICloudAuthAttempt | undefined> {
+  async admitAuth(
+    id: string,
+    ownerId: string,
+    action: ICloudAuthDto['action'] = 'login',
+  ): Promise<ICloudAuthAttempt | undefined> {
+    const limit = icloudAuthAttemptLimit(action);
     return this.active(
       async (db) =>
         (
@@ -472,7 +553,7 @@ export class ICloudSyncRepository {
         "authRetryAt" = CASE WHEN "authRetryAt" IS NULL OR "authRetryAt" < now() THEN now() + interval '15 minutes' ELSE "authRetryAt" END
       WHERE id = ${id}::uuid AND "ownerId" = ${ownerId}::uuid
         AND "lastError" IS DISTINCT FROM 'owner_removed'
-        AND ("authAttempts" < 5 OR "authRetryAt" < now()) RETURNING "authAttempts", "authRetryAt"`.execute(db)
+        AND ("authAttempts" < ${limit} OR "authRetryAt" < now()) RETURNING "authAttempts", "authRetryAt"`.execute(db)
         ).rows[0],
     );
   }
@@ -709,7 +790,7 @@ export class ICloudSyncRepository {
             AND EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."assetId" AND a."ownerId" = r."ownerId" AND a."deletedAt" IS NULL)
             THEN r."assetId" END AS removed_asset_id,
           (r."auditRequestId" IS NULL
-            AND r.role <> 'motion'
+            AND r.role NOT IN ('motion', 'edited-motion')
             AND coalesce((r.source->>'current')::boolean, true)
             AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
             AND (r.status = 'needs-review' OR r.source#>>'{_sync,metadata,status}' = 'needs-review'
@@ -1191,6 +1272,7 @@ export class ICloudSyncRepository {
 
       const toLease: Array<{ id: string; leaseToken: string }> = [];
       const editLimitIds: string[] = [];
+      const emptyIds: string[] = [];
       const tooLargeIds: string[] = [];
       const retainedEditsCache = new Map<string, Set<string>>();
       let skippedLarge = false;
@@ -1201,7 +1283,7 @@ export class ICloudSyncRepository {
             return true;
           }
           let knownFingerprints: Set<string> | undefined;
-          if (candidate.role.startsWith('edited-')) {
+          if (candidate.role === 'edited-image' || candidate.role === 'edited-video') {
             const familyKey = `${candidate.libraryKey}\n${candidate.sourceAssetId}`;
             knownFingerprints = retainedEditsCache.get(familyKey);
             if (!knownFingerprints) {
@@ -1222,7 +1304,7 @@ export class ICloudSyncRepository {
             }
           }
           if (!Number.isSafeInteger(candidate.expectedSize) || candidate.expectedSize <= 0) {
-            tooLargeIds.push(candidate.id);
+            emptyIds.push(candidate.id);
             continue;
           }
           const isLarge = candidate.expectedSize >= ICLOUD_LARGE_FILE_BYTES;
@@ -1301,6 +1383,10 @@ export class ICloudSyncRepository {
       if (editLimitIds.length > 0) {
         await sql`UPDATE public.icloud_resource SET status='needs-review',"lastError"='retained_edit_limit',"leaseToken"=NULL,"leaseExpiresAt"=NULL,"nextAttemptAt"=NULL,"updatedAt"=now()
           WHERE id = ANY(${editLimitIds}::uuid[])`.execute(db);
+      }
+      if (emptyIds.length > 0) {
+        await sql`UPDATE public.icloud_resource SET status='failed',"lastError"='staging_resource_empty'
+          WHERE id = ANY(${emptyIds}::uuid[])`.execute(db);
       }
       if (tooLargeIds.length > 0) {
         await sql`UPDATE public.icloud_resource SET status='failed',"lastError"='staging_resource_too_large'
@@ -1659,7 +1745,7 @@ export class ICloudSyncRepository {
         CASE WHEN a.id IS NOT NULL AND a."deletedAt" IS NULL THEN a.id END AS "assetId"
       FROM public.icloud_resource r
         LEFT JOIN asset a ON a.id = r."assetId" AND a."ownerId" = r."ownerId"
-      WHERE r."connectionId" = ${connectionId}::uuid AND r."ownerId" = ${ownerId}::uuid AND r.role <> 'motion'
+      WHERE r."connectionId" = ${connectionId}::uuid AND r."ownerId" = ${ownerId}::uuid AND r.role NOT IN ('motion', 'edited-motion')
         AND (
           (coalesce((r.source->>'current')::boolean, true) AND (r.status IN ('needs-review', 'failed', 'unsupported', 'preserve-trashed')
             OR r.source#>>'{_sync,metadata,status}' = 'needs-review' OR r.source#>>'{_sync,relations,status}' = 'needs-review'))
@@ -1683,7 +1769,7 @@ export class ICloudSyncRepository {
             WHEN r.source#>>'{_sync,relations,status}'='needs-review' THEN r.source#>>'{_sync,relations,reason}'
             ELSE r.source#>>'{_sync,metadata,reason}' END, 'unknown') AS reason
         FROM public.icloud_resource r
-        WHERE ${where} AND r."auditRequestId" IS NULL AND r.role <> 'motion'
+        WHERE ${where} AND r."auditRequestId" IS NULL AND r.role NOT IN ('motion', 'edited-motion')
           AND coalesce((r.source->>'current')::boolean, true)
           AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
           AND (r.status='needs-review' OR r.source#>>'{_sync,metadata,status}'='needs-review'
@@ -2246,17 +2332,12 @@ export class ICloudSyncRepository {
       if (allowedAssets && !allowedAssets.has(row.recordName)) {
         continue;
       }
-      for (const resource of normalized) {
-        // A hidden iCloud photo always comes in, and arrives Locked (owner 2026-11-22).
-        if (!connection.config.includeEdits && resource.role.startsWith('edited-')) {
-          continue;
-        }
-        if (this.editedLivePhotoPairingByConnection.get(connection.id) === false && resource.role === 'edited-motion') {
-          continue;
-        }
-        if (!matchesICloudFilters(connection.config, resource).allowed) {
-          continue;
-        }
+      const materializable = filterMaterializableICloudResources(
+        connection.config,
+        normalized,
+        this.editedLivePhotoPairingByConnection.get(connection.id) !== false,
+      );
+      for (const resource of materializable) {
         // the same item twice in one batch: the later copy wins, as it did when each was written in turn
         resources.set(JSON.stringify([resource.sourceAssetId, resource.resourceKey, resource.fingerprint]), {
           sourceAssetId: resource.sourceAssetId,

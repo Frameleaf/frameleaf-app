@@ -650,6 +650,83 @@ describe(ICloudStagingService.name, () => {
     ]);
   });
 
+  it('pre-persists the .ranges.json sidecar before spawning parallel sparse workers', async () => {
+    sut.segmentBytes = 4;
+    sut.parallelSegments = 3;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('0123456789ABCDEF');
+    const checksum = (() => {
+      const hash = appleFingerprintHash();
+      hash.update(content);
+      return hash.digest();
+    })();
+    const item: ICloudResource = {
+      ...resource,
+      id: randomUUID(),
+      expectedSize: content.length,
+      source: { resource: { fileChecksum: checksum } },
+    };
+
+    let sidecarSeenBeforeParallelWrite = false;
+    let peak = 0;
+    let active = 0;
+    transport.download.mockImplementation(async (input: { range?: { start: number; end?: number } }) => {
+      active++;
+      peak = Math.max(peak, active);
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      if (start >= 4) {
+        const files = await readdir(join(root, item.id));
+        if (files.some((name) => name.endsWith('.ranges.json'))) {
+          sidecarSeenBeforeParallelWrite = true;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      active--;
+      return {
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      };
+    });
+
+    const path = await sut.download(connection, item);
+    expect(sidecarSeenBeforeParallelWrite).toBe(true);
+    expect(peak).toBeGreaterThanOrEqual(2);
+    expect(await readFile(path)).toEqual(content);
+  });
+
+  it('stays sequential when bandwidth cap is below 10 Mbps', async () => {
+    sut.segmentBytes = 4;
+    sut.parallelSegments = 3;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('0123456789AB');
+    const item = { ...resource, id: randomUUID(), expectedSize: content.length };
+    let active = 0;
+    let peak = 0;
+    transport.download.mockImplementation(async (input: { range?: { start: number; end?: number } }) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active--;
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return {
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      };
+    });
+
+    const path = await sut.download(connection, item, undefined, 250_000); // 2 Mbps
+    expect(await readFile(path)).toEqual(content);
+    expect(peak).toBe(1);
+  });
+
   it('stays sequential instead of opening parallel segments while the server is strained', async () => {
     sut.segmentBytes = 4;
     sut.parallelSegments = 3;
@@ -724,5 +801,114 @@ describe(ICloudStagingService.name, () => {
     const path = await downloading;
     expect(await readFile(path)).toEqual(content);
     expect(sut.activeTransfersFor(connection.id)).toEqual([]);
+  });
+
+  it('removes stale .ranges.json sidecar once sequential gap-fill makes completedRanges contiguous', async () => {
+    sut.segmentBytes = 4;
+    sut.parallelSegments = 1;
+    sut.resumeBackoffMs = 0;
+    const content = Buffer.from('0123456789ABCDEF');
+    const checksum = (() => {
+      const hash = appleFingerprintHash();
+      hash.update(content);
+      return hash.digest();
+    })();
+    const item: ICloudResource = {
+      ...resource,
+      id: randomUUID(),
+      expectedSize: content.length,
+      source: { resource: { fileChecksum: checksum } },
+    };
+
+    // Seed a sparse partial with [0..4) and [8..12) complete, and gap [4..8) missing (file size = 12).
+    const partialName = `resume-${createHash('sha256').update(`${item.fingerprint}\0${item.expectedSize}`).digest('hex').slice(0, 32)}.partial`;
+    const itemDir = join(root, item.id);
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(itemDir, { recursive: true, mode: 0o700 });
+    const sparseBuffer = Buffer.alloc(12, 0);
+    content.subarray(0, 4).copy(sparseBuffer, 0);
+    content.subarray(8, 12).copy(sparseBuffer, 8);
+    await writeFile(join(itemDir, partialName), sparseBuffer);
+    await writeFile(
+      join(itemDir, `${partialName}.ranges.json`),
+      JSON.stringify({
+        version: 1,
+        fingerprint: item.fingerprint,
+        expectedSize: item.expectedSize,
+        ranges: [
+          [0, 4],
+          [8, 12],
+        ],
+      }),
+    );
+
+    // First retry fills gap [4..7] sequentially (merging to contiguous [0, 12]), then fails on [12..15].
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      if (start === 12) {
+        return Promise.reject(new ICloudTransportError('rate_limited'));
+      }
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      });
+    });
+
+    await expect(sut.download(connection, item)).rejects.toMatchObject({ code: 'rate_limited' });
+    // Stale sidecar must be removed once [0, 12] is contiguous and matches file size.
+    expect(await readdir(itemDir)).toEqual([partialName]);
+
+    // Second retry should fetch ONLY [12..15] instead of re-fetching [4..7] from a stale sidecar.
+    const secondRetryRanges: Array<{ start: number; end?: number }> = [];
+    transport.download.mockImplementation((input: { range?: { start: number; end?: number } }) => {
+      if (input.range) {
+        secondRetryRanges.push(input.range);
+      }
+      const start = input.range?.start ?? 0;
+      const end = input.range?.end ?? content.length - 1;
+      return Promise.resolve({
+        stream: Readable.from([content.subarray(start, end + 1)]),
+        session: { version: 1 },
+        fingerprint: item.fingerprint,
+        size: content.length,
+        upstreamRanges: 'bytes' as const,
+      });
+    });
+
+    const completedPath = await sut.download(connection, { ...item, leaseToken: randomUUID() });
+    expect(secondRetryRanges).toEqual([{ start: 12, end: 15 }]);
+    expect(await readFile(completedPath)).toEqual(content);
+  });
+
+  it('promotes a complete sequential partial without sidecar after verifying Apple checksum, and rejects zero-byte resources', async () => {
+    const content = Buffer.from('already-complete-before-crash');
+    const checksum = (() => {
+      const hash = appleFingerprintHash();
+      hash.update(content);
+      return hash.digest();
+    })();
+    const item: ICloudResource = {
+      ...resource,
+      id: randomUUID(),
+      expectedSize: content.length,
+      source: { resource: { fileChecksum: checksum } },
+    };
+    const partialName = `resume-${createHash('sha256').update(`${item.fingerprint}\0${item.expectedSize}`).digest('hex').slice(0, 32)}.partial`;
+    const itemDir = join(root, item.id);
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(itemDir, { recursive: true, mode: 0o700 });
+    await writeFile(join(itemDir, partialName), content);
+
+    const path = await sut.download(connection, item);
+    expect(transport.download).not.toHaveBeenCalled();
+    expect(await readFile(path)).toEqual(content);
+
+    await expect(sut.download(connection, { ...resource, id: randomUUID(), expectedSize: 0 })).rejects.toThrow(
+      'staging_resource_empty',
+    );
   });
 });

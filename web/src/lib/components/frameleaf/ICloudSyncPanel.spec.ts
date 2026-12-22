@@ -339,4 +339,76 @@ describe('ICloudSyncPanel', () => {
     expect(await screen.findByText(en.frameleaf_icloud_notice_removed)).toBeInTheDocument();
     expect(mocks.disconnectICloudConnection).not.toHaveBeenCalled();
   });
+
+  it('discards stale background poll responses that resolve after a newer mutation', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const running = connection({
+        run: {
+          id: '0195e2a0-0000-7000-8000-000000000001',
+          status: MediaOperationStatus.Rendering,
+          progress: 40,
+          processedUnits: 4,
+          totalUnits: 10,
+          retrying: false,
+          waiting: false,
+          pauseRequested: false,
+          errorCode: null,
+          startedAt: null,
+          finishedAt: null,
+          createdAt: '2026-09-23T10:00:00.000Z',
+        },
+      });
+      const paused = connection({
+        run: {
+          ...running.run!,
+          status: MediaOperationStatus.Paused,
+          pauseRequested: true,
+        },
+      });
+      const stalePoll = Promise.withResolvers<{ enabled: boolean; connections: ICloudConnectionResponseDto[] }>();
+      mocks.listICloudConnections.mockReturnValueOnce(stalePoll.promise);
+      mocks.controlICloudConnection.mockResolvedValueOnce(paused);
+
+      render(ICloudSyncPanel, { initial: { enabled: true, connections: [running] } });
+
+      // Trigger the 5-second background poll so it is in flight.
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mocks.listICloudConnections).toHaveBeenCalledTimes(1);
+
+      // User clicks Pause while the poll is still in flight; control() resolves with Paused state.
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_icloud_pause }));
+      await waitFor(() => expect(screen.getByRole('button', { name: en.frameleaf_icloud_resume })).toBeInTheDocument());
+
+      // Now the stale poll resolves with the old Rendering snapshot; UI must keep Paused state.
+      stalePoll.resolve({ enabled: true, connections: [running] });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(screen.getByRole('button', { name: en.frameleaf_icloud_resume })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renders inline validation messages and visible range labels even when Advanced sections are collapsed', async () => {
+    render(ICloudSyncPanel, { initial: { enabled: true, connections: [connection()] } });
+
+    const startDate = screen.getByLabelText(en.frameleaf_icloud_start_date);
+    const endDate = screen.getByLabelText(en.frameleaf_icloud_end_date);
+    // Visible labels for paired date inputs exist in the DOM.
+    expect(screen.getByText(en.frameleaf_icloud_start_date)).toBeInTheDocument();
+    expect(screen.getByText(en.frameleaf_icloud_end_date)).toBeInTheDocument();
+
+    // Enter an inverted date range while Filters & schedule is collapsed -> Save is disabled and error is shown near Save.
+    await fireEvent.input(startDate, { target: { value: '2026-06-10' } });
+    await fireEvent.input(endDate, { target: { value: '2026-06-01' } });
+    expect(screen.getByRole('button', { name: en.frameleaf_icloud_save })).toBeDisabled();
+    expect(screen.getAllByText(en.frameleaf_icloud_error_invalid_date_range).length).toBeGreaterThanOrEqual(2);
+
+    // Fix date range and clear label -> inline label problem message appears.
+    await fireEvent.input(endDate, { target: { value: '2026-06-20' } });
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_icloud_connection_name), { target: { value: '   ' } });
+    expect(screen.getByText(en.frameleaf_icloud_problem_label)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.frameleaf_icloud_save })).toBeDisabled();
+  });
 });

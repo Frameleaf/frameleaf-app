@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
+import {
+  ICloudTransportRepository,
+  parseBridgeDurationMs,
+  resolveBridgeIdleTimeoutMs,
+  resolveBridgeSilenceMs,
+} from 'src/repositories/icloud-transport.repository.js';
 
 const spawned = vi.hoisted(() => [] as Array<{ kill: ReturnType<typeof vi.fn>; emit: (event: string) => boolean }>);
 vi.mock('node:child_process', async () => {
@@ -301,5 +306,40 @@ describe(ICloudTransportRepository.name, () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('keeps control-plane HTTP agents separate from download agents', () => {
+    const getAgent = (sut as unknown as { getAgent: (protocol: string, pool: 'control' | 'download') => unknown })
+      .getAgent;
+    const controlHttp = getAgent.call(sut, 'http:', 'control');
+    const downloadHttp = getAgent.call(sut, 'http:', 'download');
+    const controlHttps = getAgent.call(sut, 'https:', 'control');
+    const downloadHttps = getAgent.call(sut, 'https:', 'download');
+
+    expect(controlHttp).not.toBe(downloadHttp);
+    expect(controlHttps).not.toBe(downloadHttps);
+    expect(getAgent.call(sut, 'http:', 'control')).toBe(controlHttp);
+    expect(getAgent.call(sut, 'http:', 'download')).toBe(downloadHttp);
+    sut.onModuleDestroy();
+  });
+
+  it('computes client silence timeout dynamically from ICLOUD_BRIDGE_IDLE_TIMEOUT and RESPONSE_HEADER_TIMEOUT', () => {
+    expect(resolveBridgeSilenceMs({})).toBe(240_000);
+    expect(resolveBridgeIdleTimeoutMs({})).toBe(120_000);
+    expect(resolveBridgeIdleTimeoutMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '10s' })).toBe(15_000);
+    expect(resolveBridgeIdleTimeoutMs({ ICLOUD_BRIDGE_IDLE_TIMEOUT: '45m' })).toBe(30 * 60_000);
+    expect(
+      resolveBridgeSilenceMs({
+        ICLOUD_BRIDGE_IDLE_TIMEOUT: '10m',
+        ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT: '2m',
+      }),
+    ).toBe((10 + 2 + 1) * 60_000);
+    expect(
+      resolveBridgeSilenceMs({
+        ICLOUD_BRIDGE_IDLE_TIMEOUT: '300',
+        ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT: '1m30s',
+      }),
+    ).toBe((300 + 90 + 60) * 1000);
+    expect(parseBridgeDurationMs('bogus', 120_000, 15_000, 1_800_000)).toBe(120_000);
   });
 });

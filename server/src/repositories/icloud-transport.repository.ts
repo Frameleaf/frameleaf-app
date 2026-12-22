@@ -83,10 +83,86 @@ export class ICloudTransportError extends Error {
 
 const BUNDLED_BRIDGE = '/usr/local/bin/icloud-bridge';
 /**
- * How long a bridge request may stay silent. Longer than the bridge's own allowances added up (90 seconds for
- * Apple to answer a lookup, then two minutes for the content to start), so the bridge gives up first and says why.
+ * Minimum time a bridge request may stay silent. Longer than the bridge's default allowances added up
+ * (60s response headers + 120s idle + 60s headroom = 240s), so the bridge gives up first and logs why.
  */
 const BRIDGE_SILENCE_MS = 240_000;
+const BRIDGE_DEFAULT_IDLE_MS = 120_000;
+const BRIDGE_MIN_IDLE_MS = 15_000;
+const BRIDGE_MAX_IDLE_MS = 30 * 60_000;
+const BRIDGE_DEFAULT_RESPONSE_HEADER_MS = 60_000;
+const BRIDGE_MIN_RESPONSE_HEADER_MS = 10_000;
+const BRIDGE_MAX_RESPONSE_HEADER_MS = 10 * 60_000;
+const BRIDGE_SILENCE_HEADROOM_MS = 60_000;
+
+const DURATION_UNITS_MS: Record<string, number> = {
+  ns: 1e-6,
+  us: 1e-3,
+  µs: 1e-3,
+  μs: 1e-3,
+  ms: 1,
+  s: 1000,
+  m: 60_000,
+  h: 3_600_000,
+};
+
+/** Parses a Go-style duration string (e.g. `5m`, `1m30s`, `300s`) or bare integer seconds into clamped milliseconds. */
+export const parseBridgeDurationMs = (
+  raw: string | undefined,
+  fallbackMs: number,
+  minMs: number,
+  maxMs: number,
+): number => {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return fallbackMs;
+  }
+  let parsedMs: number | undefined;
+  if (/^\d+$/.test(trimmed)) {
+    parsedMs = Number(trimmed) * 1000;
+  } else {
+    const tokenPattern = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|s|m|h)/g;
+    let total = 0;
+    let consumed = 0;
+    for (const match of trimmed.matchAll(tokenPattern)) {
+      if (match.index !== consumed) {
+        parsedMs = undefined;
+        break;
+      }
+      consumed += match[0].length;
+      total += Number(match[1]) * DURATION_UNITS_MS[match[2]];
+      parsedMs = total;
+    }
+    if (consumed !== trimmed.length) {
+      parsedMs = undefined;
+    }
+  }
+  if (parsedMs === undefined || !Number.isFinite(parsedMs)) {
+    return fallbackMs;
+  }
+  return Math.min(maxMs, Math.max(minMs, Math.round(parsedMs)));
+};
+
+/**
+ * Resolves the bridge idle timeout in milliseconds, matching `icloud-bridge`'s clamping (15s..30m, default 2m).
+ */
+export const resolveBridgeIdleTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number =>
+  parseBridgeDurationMs(env.ICLOUD_BRIDGE_IDLE_TIMEOUT, BRIDGE_DEFAULT_IDLE_MS, BRIDGE_MIN_IDLE_MS, BRIDGE_MAX_IDLE_MS);
+
+/**
+ * Computes Node's client silence timeout dynamically so operators increasing `ICLOUD_BRIDGE_IDLE_TIMEOUT`
+ * or `ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT` beyond 4 minutes do not hit a hardcoded 240s client timeout first.
+ */
+export const resolveBridgeSilenceMs = (env: NodeJS.ProcessEnv = process.env): number => {
+  const idleMs = resolveBridgeIdleTimeoutMs(env);
+  const headerMs = parseBridgeDurationMs(
+    env.ICLOUD_BRIDGE_RESPONSE_HEADER_TIMEOUT,
+    BRIDGE_DEFAULT_RESPONSE_HEADER_MS,
+    BRIDGE_MIN_RESPONSE_HEADER_MS,
+    BRIDGE_MAX_RESPONSE_HEADER_MS,
+  );
+  return Math.max(BRIDGE_SILENCE_MS, idleMs + headerMs + BRIDGE_SILENCE_HEADROOM_MS);
+};
 
 /** Server-owned home for the bundled bridge's secrets and staging; nothing here is user-configured. */
 export const bundledICloudDirectory = () => {
@@ -139,37 +215,52 @@ export class ICloudTransportRepository implements OnModuleDestroy {
   private static switchedOn = true;
   private bundledBridge?: Promise<URL>;
   private bundledChild?: ChildProcess;
-  private httpAgent?: HttpAgent;
-  private httpsAgent?: HttpsAgent;
+  private controlHttpAgent?: HttpAgent;
+  private controlHttpsAgent?: HttpsAgent;
+  private downloadHttpAgent?: HttpAgent;
+  private downloadHttpsAgent?: HttpsAgent;
   /** Bumped when switched off, so a startup already under way cannot leave a bridge running. */
   private bridgeGeneration = 0;
   private readonly sessionCrypto = new AsyncLocalStorage<{ key: Buffer } | { error: unknown }>();
   private readonly logger = new Logger('ICloudBridge');
 
-  private getAgent(protocol: string): HttpAgent | HttpsAgent {
-    if (protocol === 'https:') {
-      this.httpsAgent ??= new HttpsAgent({
-        keepAlive: true,
-        keepAliveMsecs: 30_000,
-        maxSockets: 128,
-        maxFreeSockets: 32,
-      });
-      return this.httpsAgent;
-    }
-    this.httpAgent ??= new HttpAgent({
+  /**
+   * Keeps control-plane traffic (`auth`, `inventory`, `capabilities`, `stats`) on a dedicated agent pool
+   * separate from bulk `download` streams so parallel video segments can never starve metadata or sign-in calls.
+   */
+  private getAgent(protocol: string, pool: 'control' | 'download'): HttpAgent | HttpsAgent {
+    const isDownload = pool === 'download';
+    const options = {
       keepAlive: true,
       keepAliveMsecs: 30_000,
-      maxSockets: 128,
-      maxFreeSockets: 32,
-    });
-    return this.httpAgent;
+      maxSockets: isDownload ? 128 : 32,
+      maxFreeSockets: isDownload ? 32 : 16,
+    };
+    if (protocol === 'https:') {
+      if (isDownload) {
+        this.downloadHttpsAgent ??= new HttpsAgent(options);
+        return this.downloadHttpsAgent;
+      }
+      this.controlHttpsAgent ??= new HttpsAgent(options);
+      return this.controlHttpsAgent;
+    }
+    if (isDownload) {
+      this.downloadHttpAgent ??= new HttpAgent(options);
+      return this.downloadHttpAgent;
+    }
+    this.controlHttpAgent ??= new HttpAgent(options);
+    return this.controlHttpAgent;
   }
 
   private destroyAgents(): void {
-    this.httpAgent?.destroy();
-    this.httpAgent = undefined;
-    this.httpsAgent?.destroy();
-    this.httpsAgent = undefined;
+    this.controlHttpAgent?.destroy();
+    this.controlHttpAgent = undefined;
+    this.controlHttpsAgent?.destroy();
+    this.controlHttpsAgent = undefined;
+    this.downloadHttpAgent?.destroy();
+    this.downloadHttpAgent = undefined;
+    this.downloadHttpsAgent?.destroy();
+    this.downloadHttpsAgent = undefined;
   }
 
   onModuleDestroy(): void {
@@ -370,7 +461,8 @@ export class ICloudTransportRepository implements OnModuleDestroy {
     const { url, token } = configuration;
     const ca = 'ca' in configuration ? configuration.ca : undefined;
     const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
-    const agent = this.getAgent(url.protocol);
+    const agent = this.getAgent(url.protocol, endpoint === 'download' ? 'download' : 'control');
+    const silenceMs = resolveBridgeSilenceMs();
     // capabilities and stats are reads without a request body
     const method = endpoint === 'capabilities' || endpoint === 'stats' ? 'GET' : 'POST';
     const data = Buffer.from(method === 'GET' ? '' : JSON.stringify(body));
@@ -387,7 +479,7 @@ export class ICloudTransportRepository implements OnModuleDestroy {
           ca,
           signal,
           maxHeaderSize: 1024 ** 2,
-          timeout: BRIDGE_SILENCE_MS,
+          timeout: silenceMs,
           headers: {
             authorization: `Bearer ${token}`,
             'content-type': 'application/json',
@@ -396,7 +488,7 @@ export class ICloudTransportRepository implements OnModuleDestroy {
           },
         },
         (res) => {
-          res.setTimeout(BRIDGE_SILENCE_MS, () => res.destroy(new ICloudTransportError('icloud_transport_timeout')));
+          res.setTimeout(silenceMs, () => res.destroy(new ICloudTransportError('icloud_transport_timeout')));
           if (res.statusCode === 200 || (ranged && res.statusCode === 206)) {
             resolve(res);
             return;

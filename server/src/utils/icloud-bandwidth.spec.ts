@@ -1,6 +1,8 @@
 import {
   ICloudBandwidthLimiter,
   TokenBucket,
+  allowsParallelSegmentsForBandwidth,
+  effectiveBandwidthConcurrencyCap,
   parseBandwidthLimitBytesPerSec,
   resolveGlobalBandwidthLimitBytesPerSec,
 } from 'src/utils/icloud-bandwidth.js';
@@ -78,5 +80,40 @@ describe('icloud-bandwidth', () => {
         FRAMELEAF_ICLOUD_MAX_BANDWIDTH_MBPS: '80',
       }),
     ).toBe(10_000_000);
+  });
+
+  it('refunds global tokens when the scoped bucket wait is aborted', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('FRAMELEAF_ICLOUD_MAX_BYTES_PER_SEC', '200000');
+    const limiter = new ICloudBandwidthLimiter(() => Date.now());
+    // Consume the scoped bucket's initial burst capacity (64 KiB) while leaving global tokens plentiful.
+    await limiter.acquire(64 * 1024, undefined, { key: 'conn-1', bytesPerSec: 10_000 });
+    // Now request 64 KiB on conn-1: global passes immediately, scoped sleeps and gets aborted.
+    const controller = new AbortController();
+    const pending = limiter.acquire(64 * 1024, controller.signal, { key: 'conn-1', bytesPerSec: 10_000 });
+    controller.abort(new Error('scoped-aborted'));
+    await expect(pending).rejects.toThrow('scoped-aborted');
+
+    // Sibling connection should still have the full remaining global burst (200_000 - 65_536 = 134_464 bytes)
+    // immediately without waiting, proving the aborted scoped wait refunded global tokens.
+    let siblingDone = false;
+    const sibling = limiter.acquire(130_000, undefined, { key: 'conn-2', bytesPerSec: 200_000 }).then(() => {
+      siblingDone = true;
+    });
+    await Promise.resolve();
+    await sibling;
+    expect(siblingDone).toBe(true);
+  });
+
+  it('caps effective concurrency and disables parallel segments under low bandwidth limits', () => {
+    expect(allowsParallelSegmentsForBandwidth(undefined)).toBe(true);
+    expect(allowsParallelSegmentsForBandwidth(1_250_000)).toBe(true); // 10 Mbps
+    expect(allowsParallelSegmentsForBandwidth(1_000_000)).toBe(false); // 8 Mbps
+    expect(allowsParallelSegmentsForBandwidth(125_000)).toBe(false); // 1 Mbps
+
+    expect(effectiveBandwidthConcurrencyCap(undefined, 100)).toBe(100);
+    expect(effectiveBandwidthConcurrencyCap(125_000, 100)).toBe(1); // 1 Mbps -> 1 stream
+    expect(effectiveBandwidthConcurrencyCap(625_000, 100)).toBe(4); // 5 Mbps -> 4 streams
+    expect(effectiveBandwidthConcurrencyCap(12_500_000, 10)).toBe(10); // respects lower requested concurrency
   });
 });

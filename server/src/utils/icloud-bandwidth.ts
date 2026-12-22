@@ -50,6 +50,36 @@ export const resolveGlobalBandwidthLimitBytesPerSec = (env: NodeJS.ProcessEnv = 
   return rawBytes ?? mbpsBytes;
 };
 
+const MIN_PARALLEL_SEGMENT_BYTES_PER_SEC = Math.floor((10 * 1_000_000) / 8); // 10 Mbps
+const MIN_PER_STREAM_BYTES_PER_SEC = 128 * 1024; // 128 KiB/s (~1 Mbps) keeps chunk pacing well inside bridge idle timeouts
+
+/**
+ * Returns whether parallel Range segment downloads should be enabled for the active bandwidth cap.
+ * Below 10 Mbps, opening multiple concurrent segments per file adds stream sleep debt without improving throughput.
+ */
+export const allowsParallelSegmentsForBandwidth = (bytesPerSec: number | undefined): boolean =>
+  bytesPerSec === undefined || bytesPerSec >= MIN_PARALLEL_SEGMENT_BYTES_PER_SEC;
+
+/**
+ * Caps effective download concurrency under low bandwidth limits so per-stream token-bucket waits stay
+ * safely below the bridge's `downloadIdleTimeout` instead of stalling and aborting in-flight streams.
+ */
+export const effectiveBandwidthConcurrencyCap = (
+  bytesPerSec: number | undefined,
+  requestedConcurrency: number,
+  idleTimeoutMs = 120_000,
+): number => {
+  const safeRequested = Math.max(1, Math.trunc(requestedConcurrency));
+  if (bytesPerSec === undefined || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
+    return safeRequested;
+  }
+  const idleSeconds = Math.max(15, idleTimeoutMs / 1000);
+  // Ensure even a 256 KiB chunk completes within a quarter of the bridge idle timeout.
+  const minPerStream = Math.max(MIN_PER_STREAM_BYTES_PER_SEC, Math.ceil((256 * 1024) / (idleSeconds / 4)));
+  const maxForBandwidth = Math.max(1, Math.floor(bytesPerSec / minPerStream));
+  return Math.min(safeRequested, maxForBandwidth);
+};
+
 const bucketCapacity = (rateBytesPerSec: number): number =>
   Math.max(64 * 1024, Math.min(rateBytesPerSec, 4 * 1024 * 1024));
 
@@ -94,6 +124,14 @@ export class TokenBucket {
     }
   }
 
+  refund(bytes: number): void {
+    if (bytes <= 0) {
+      return;
+    }
+    this.refill();
+    this.tokens = Math.min(this.capacity, this.tokens + bytes);
+  }
+
   async acquire(bytes: number, signal?: AbortSignal): Promise<void> {
     if (bytes <= 0) {
       return;
@@ -111,8 +149,7 @@ export class TokenBucket {
       await sleepWithAbort(waitMs, signal);
     } catch (error) {
       // Refund the unspent reservation on abort so sibling transfers are not penalized.
-      this.refill();
-      this.tokens = Math.min(this.capacity, this.tokens + bytes);
+      this.refund(bytes);
       throw error;
     }
   }
@@ -133,6 +170,7 @@ export class ICloudBandwidthLimiter {
       return;
     }
     const envRate = resolveGlobalBandwidthLimitBytesPerSec();
+    let acquiredGlobal = false;
     if (envRate !== undefined) {
       if (this.globalBucket) {
         this.globalBucket.setRate(envRate);
@@ -140,6 +178,7 @@ export class ICloudBandwidthLimiter {
         this.globalBucket = new TokenBucket(envRate, this.now);
       }
       await this.globalBucket.acquire(bytes, signal);
+      acquiredGlobal = true;
     } else {
       this.globalBucket = undefined;
     }
@@ -159,7 +198,15 @@ export class ICloudBandwidthLimiter {
         bucket = new TokenBucket(scopedRate, this.now);
         this.scopedBuckets.set(scoped.key, bucket);
       }
-      await bucket.acquire(bytes, signal);
+      try {
+        await bucket.acquire(bytes, signal);
+      } catch (error) {
+        // Refund global tokens if the scoped wait is aborted so sibling connections are not penalized.
+        if (acquiredGlobal) {
+          this.globalBucket?.refund(bytes);
+        }
+        throw error;
+      }
     } else if (scoped) {
       this.scopedBuckets.delete(scoped.key);
     }
