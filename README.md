@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://frameleaf.app">
-    <img src="https://frameleaf.app/og.png?v=2026-12-21-3" alt="Frameleaf — Your photos. Your server. Everywhere." width="100%">
+    <img src="https://frameleaf.app/og.png?v=2026-12-22-1" alt="Frameleaf — Your photos. Your server. Everywhere." width="100%">
   </a>
 </p>
 
@@ -34,7 +34,7 @@
 > **Frameleaf is in BETA testing and under heavy development.** Expect bugs, breaking changes and incomplete features. Keep independent backups of your photos and videos, and don't rely on Frameleaf as the only copy of your library.
 
 <p align="center">
-  <img src="https://frameleaf.app/web/library-grid.webp?v=2026-12-21-3" alt="Frameleaf library timeline in the web app" width="100%">
+  <img src="https://frameleaf.app/web/library-grid.webp?v=2026-12-22-1" alt="Frameleaf library timeline in the web app" width="100%">
 </p>
 
 ## What's new in Frameleaf
@@ -50,12 +50,12 @@ Bring the shoebox home. Split a flatbed scan into separate photos, keep the writ
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-split.webp?v=2026-12-21-3" alt="Splitting a flatbed scan into four separate photos"></a><br><sub><b>Split a scan</b> — four prints on the glass, four photos in the library</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-colours-compare.webp?v=2026-12-21-3" alt="Comparing a faded print with suggested colours"></a><br><sub><b>Repair and colourise</b> — before and after, kept as a new version</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-split.webp?v=2026-12-22-1" alt="Splitting a flatbed scan into four separate photos"></a><br><sub><b>Split a scan</b> — four prints on the glass, four photos in the library</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-colours-compare.webp?v=2026-12-22-1" alt="Comparing a faded print with suggested colours"></a><br><sub><b>Repair and colourise</b> — before and after, kept as a new version</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-tree.webp?v=2026-12-21-3" alt="A family tree of grandparents, parents and children"></a><br><sub><b>Family tree</b> — who everyone is, and every photo of them</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-mothers-day.webp?v=2026-12-21-3" alt="A Mother’s Day memory of a grandmother through the years"></a><br><sub><b>Memories for the family</b> — Mother’s Day and the years gone by</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-tree.webp?v=2026-12-22-1" alt="A family tree of grandparents, parents and children"></a><br><sub><b>Family tree</b> — who everyone is, and every photo of them</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/family-archive/"><img src="https://frameleaf.app/web/archive-mothers-day.webp?v=2026-12-22-1" alt="A Mother’s Day memory of a grandmother through the years"></a><br><sub><b>Memories for the family</b> — Mother’s Day and the years gone by</sub></td>
   </tr>
 </table>
 
@@ -65,8 +65,8 @@ Bring the shoebox home. Split a flatbed scan into separate photos, keep the writ
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/workers/"><img src="https://frameleaf.app/web/settings-workers.webp?v=2026-12-21-3" alt="The Computers page, showing this server, a desktop and Frameleaf Cloud"></a><br><sub><b>Computers</b> — this server, the computers at home, then Cloud</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/workers/"><img src="https://frameleaf.app/web/where-work-runs.webp?v=2026-12-21-3" alt="Choosing where each kind of work runs"></a><br><sub><b>Where work runs</b> — you choose the order for each kind of work</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/admin/workers/"><img src="https://frameleaf.app/web/settings-workers.webp?v=2026-12-22-1" alt="The Computers page, showing this server, a desktop and Frameleaf Cloud"></a><br><sub><b>Computers</b> — this server, the computers at home, then Cloud</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/admin/workers/"><img src="https://frameleaf.app/web/where-work-runs.webp?v=2026-12-22-1" alt="Choosing where each kind of work runs"></a><br><sub><b>Where work runs</b> — you choose the order for each kind of work</sub></td>
   </tr>
 </table>
 
@@ -119,16 +119,20 @@ Every photo and video your family has taken, in one place that stays fast at any
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/library/"><img src="https://frameleaf.app/web/timeline-years.webp?v=2026-12-21-3" alt="Years as cover cards in the library"></a><br><sub><b>Timeline</b> — years, months and days as cover cards</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/best-photos/"><img src="https://frameleaf.app/web/best-photos.webp?v=2026-12-21-3" alt="Best photos in the web app"></a><br><sub><b>Best photos</b> — your sharpest shots, picked out privately</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/library/"><img src="https://frameleaf.app/web/timeline-years.webp?v=2026-12-22-1" alt="Years as cover cards in the library"></a><br><sub><b>Timeline</b> — years, months and days as cover cards</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/best-photos/"><img src="https://frameleaf.app/web/best-photos.webp?v=2026-12-22-1" alt="Best photos in the web app"></a><br><sub><b>Best photos</b> — your sharpest shots, picked out privately</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/library/"><img src="https://frameleaf.app/web/viewer-info.webp?v=2026-12-21-3" alt="A photo open with its information panel"></a><br><sub><b>Photo details</b> — date, place, camera, people and description</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/web/folders.webp?v=2026-12-21-3" alt="Folders as they are on disk"><br><sub><b>Folders</b> — your folders, exactly as they are on disk</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/features/library/"><img src="https://frameleaf.app/web/library-comfortable.webp?v=2026-12-22-1" alt="Browse in Comfortable spacing, with each photo at its own proportions"></a><br><sub><b>Comfortable spacing</b> — every photo in its own shape, in rows</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/library/"><img src="https://frameleaf.app/web/timeline-months.webp?v=2026-12-22-1" alt="Months as cover cards in the timeline"></a><br><sub><b>Months</b> — each month as a card with its best photo</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/tags/"><img src="https://frameleaf.app/web/tags.webp?v=2026-12-21-3" alt="Tags as cards"></a><br><sub><b>Tags</b> — nested, coloured and browsable</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/migrate/from-another-library/"><img src="https://frameleaf.app/web/setup-bring-everything.webp?v=2026-12-21-3" alt="Bringing photos in from Google Photos and iCloud Photos during setup"></a><br><sub><b>Bring everything home</b> — Google Photos, iCloud Photos and the folders you already have</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/library/"><img src="https://frameleaf.app/web/viewer-info.webp?v=2026-12-22-1" alt="A photo open with its information panel"></a><br><sub><b>Photo details</b> — date, place, camera, people and description</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/web/folders.webp?v=2026-12-22-1" alt="Folders as they are on disk"><br><sub><b>Folders</b> — your folders, exactly as they are on disk</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/tags/"><img src="https://frameleaf.app/web/tags.webp?v=2026-12-22-1" alt="Tags as cards"></a><br><sub><b>Tags</b> — nested, coloured and browsable</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/migrate/from-another-library/"><img src="https://frameleaf.app/web/setup-bring-everything.webp?v=2026-12-22-1" alt="Bringing photos in from Google Photos and iCloud Photos during setup"></a><br><sub><b>Bring everything home</b> — Google Photos, iCloud Photos and the folders you already have</sub></td>
   </tr>
 </table>
 
@@ -146,28 +150,28 @@ Search the way you remember, and let the library bring old moments back to you.
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/search/"><img src="https://frameleaf.app/web/search-palette-typing.webp?v=2026-12-21-3" alt="Search in plain words"></a><br><sub><b>Search</b> — describe what you remember</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/frameleaf-assistant/"><img src="https://frameleaf.app/web/assistant-search.webp?v=2026-12-21-3" alt="Frameleaf Assistant answering a question about the library"></a><br><sub><b>Frameleaf Assistant</b> — "photos of Mia by the lake last summer"</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/search/"><img src="https://frameleaf.app/web/search-palette-typing.webp?v=2026-12-22-1" alt="Search in plain words"></a><br><sub><b>Search</b> — describe what you remember</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/frameleaf-assistant/"><img src="https://frameleaf.app/web/assistant-search.webp?v=2026-12-22-1" alt="Frameleaf Assistant answering a question about the library"></a><br><sub><b>Frameleaf Assistant</b> — "photos of Mia by the lake last summer"</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/search/"><img src="https://frameleaf.app/web/search-smart-lake.webp?v=2026-12-21-3" alt="Search results that include moments inside videos"></a><br><sub><b>Moments in videos</b> — what was seen and said, played from that moment</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/people/"><img src="https://frameleaf.app/web/people.webp?v=2026-12-21-3" alt="People and pets"></a><br><sub><b>People</b> — recognised on your own hardware</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/search/"><img src="https://frameleaf.app/web/search-smart-lake.webp?v=2026-12-22-1" alt="Search results that include moments inside videos"></a><br><sub><b>Moments in videos</b> — what was seen and said, played from that moment</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/people/"><img src="https://frameleaf.app/web/people.webp?v=2026-12-22-1" alt="People and pets"></a><br><sub><b>People</b> — recognised on your own hardware</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/people/"><img src="https://frameleaf.app/web/pets.webp?v=2026-12-21-3" alt="A pet’s page"></a><br><sub><b>Pets</b> — each cat and dog on its own</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/places/"><img src="https://frameleaf.app/web/places-landmarks.webp?v=2026-12-21-3" alt="Places with landmarks"></a><br><sub><b>Places</b> — countries, cities and landmarks</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/people/"><img src="https://frameleaf.app/web/pets.webp?v=2026-12-22-1" alt="A pet’s page"></a><br><sub><b>Pets</b> — each cat and dog on its own</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/places/"><img src="https://frameleaf.app/web/places-landmarks.webp?v=2026-12-22-1" alt="Places with landmarks"></a><br><sub><b>Places</b> — countries, cities and landmarks</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/places/"><img src="https://frameleaf.app/web/map.webp?v=2026-12-21-3" alt="The map of where photos were taken"></a><br><sub><b>Map</b> — every photo where it was taken</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/memories/"><img src="https://frameleaf.app/web/memories.webp?v=2026-12-21-3" alt="Memories"></a><br><sub><b>Memories</b> — on this day, trips and years gone by</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/places/"><img src="https://frameleaf.app/web/map.webp?v=2026-12-22-1" alt="The map of where photos were taken"></a><br><sub><b>Map</b> — every photo where it was taken</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/memories/"><img src="https://frameleaf.app/web/memories.webp?v=2026-12-22-1" alt="Memories"></a><br><sub><b>Memories</b> — on this day, trips and years gone by</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/memories/"><img src="https://frameleaf.app/web/memory-player.webp?v=2026-12-21-3" alt="Memory player"></a><br><sub><b>Memory player</b> — moments resurfaced, full screen</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/web/explore.webp?v=2026-12-21-3" alt="Explore"><br><sub><b>Explore</b> — what you forgot you had</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/memories/"><img src="https://frameleaf.app/web/memory-player.webp?v=2026-12-22-1" alt="Memory player"></a><br><sub><b>Memory player</b> — moments resurfaced, full screen</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/web/explore.webp?v=2026-12-22-1" alt="Explore"><br><sub><b>Explore</b> — what you forgot you had</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/ai-descriptions/"><img src="https://frameleaf.app/web/ai-descriptions.webp?v=2026-12-21-3" alt="AI descriptions settings"></a><br><sub><b>AI descriptions</b> — a caption and tags for every photo and video</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/albums/"><img src="https://frameleaf.app/web/album-rockies.webp?v=2026-12-21-3" alt="A trip album with its people and photos"></a><br><sub><b>Albums</b> — a trip in one place, shared with the family</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/ai-descriptions/"><img src="https://frameleaf.app/web/ai-descriptions.webp?v=2026-12-22-1" alt="AI descriptions settings"></a><br><sub><b>AI descriptions</b> — a caption and tags for every photo and video</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/albums/"><img src="https://frameleaf.app/web/album-rockies.webp?v=2026-12-22-1" alt="A trip album with its people and photos"></a><br><sub><b>Albums</b> — a trip in one place, shared with the family</sub></td>
   </tr>
 </table>
 
@@ -181,16 +185,16 @@ Light, colour, crop, masks, looks, RAW development, generative edits and Redact,
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-adjust.webp?v=2026-12-21-3" alt="Light and colour adjustments with a histogram"></a><br><sub><b>Adjust</b> — light, colour and detail</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-masks.webp?v=2026-12-21-3" alt="Enhance, upscale and repair in the photo editor"></a><br><sub><b>Enhance and repair</b> — sharper, larger and scratch-free, in one click</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-adjust.webp?v=2026-12-22-1" alt="Light and colour adjustments with a histogram"></a><br><sub><b>Adjust</b> — light, colour and detail</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-masks.webp?v=2026-12-22-1" alt="Enhance, upscale and repair in the photo editor"></a><br><sub><b>Enhance and repair</b> — sharper, larger and scratch-free, in one click</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-describe.webp?v=2026-12-21-3" alt="Describing a change in a few words"></a><br><sub><b>Describe</b> — "make it warmer, like late afternoon"</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-extend.webp?v=2026-12-21-3" alt="Extending a photo to a wider shape"></a><br><sub><b>Extend</b> — a new shape, filled in to match</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-describe.webp?v=2026-12-22-1" alt="Describing a change in a few words"></a><br><sub><b>Describe</b> — "make it warmer, like late afternoon"</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-extend.webp?v=2026-12-22-1" alt="Extending a photo to a wider shape"></a><br><sub><b>Extend</b> — a new shape, filled in to match</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-move.webp?v=2026-12-21-3" alt="Bringing a dog into a photo from another photo"></a><br><sub><b>Move in</b> — bring someone in from another photo</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-split.webp?v=2026-12-21-3" alt="Before and after split view"></a><br><sub><b>Compare</b> — before and after, side by side</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-move.webp?v=2026-12-22-1" alt="Bringing a dog into a photo from another photo"></a><br><sub><b>Move in</b> — bring someone in from another photo</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-split.webp?v=2026-12-22-1" alt="Before and after split view"></a><br><sub><b>Compare</b> — before and after, side by side</sub></td>
   </tr>
 </table>
 
@@ -219,12 +223,12 @@ A free workspace for references, mood boards and design files, on the same serve
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/boards.webp?v=2026-12-21-3" alt="Boards with nested collections"></a><br><sub><b>Collections</b> — as deep as the project</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/boards-colour.webp?v=2026-12-21-3" alt="Boards filtered by colour"></a><br><sub><b>Find by colour</b> — or by type, shape and source</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/boards.webp?v=2026-12-22-1" alt="Boards with nested collections"></a><br><sub><b>Collections</b> — as deep as the project</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/boards-colour.webp?v=2026-12-22-1" alt="Boards filtered by colour"></a><br><sub><b>Find by colour</b> — or by type, shape and source</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/boards-annotate.webp?v=2026-12-21-3" alt="Annotating a design in Boards"></a><br><sub><b>Annotations</b> — drawn over the picture, not into it</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/save-to-frameleaf.webp?v=2026-12-21-3" alt="Saving images from a web page with the Chrome extension"></a><br><sub><b>Save to Frameleaf</b> — save from any web page</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/boards-annotate.webp?v=2026-12-22-1" alt="Annotating a design in Boards"></a><br><sub><b>Annotations</b> — drawn over the picture, not into it</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/boards/"><img src="https://frameleaf.app/web/save-to-frameleaf.webp?v=2026-12-22-1" alt="Saving images from a web page with the Chrome extension"></a><br><sub><b>Save to Frameleaf</b> — save from any web page</sub></td>
   </tr>
 </table>
 
@@ -253,12 +257,12 @@ Give each person their own library, then share exactly as much as you mean to.
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/sharing.webp?v=2026-12-21-3" alt="Sharing an album with family"></a><br><sub><b>Share an album</b> — with people, roles and links</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/shared-space.webp?v=2026-12-21-3" alt="A shared family space"></a><br><sub><b>Shared spaces</b> — one place the whole family adds to</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/sharing.webp?v=2026-12-22-1" alt="Sharing an album with family"></a><br><sub><b>Share an album</b> — with people, roles and links</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/shared-space.webp?v=2026-12-22-1" alt="A shared family space"></a><br><sub><b>Shared spaces</b> — one place the whole family adds to</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/shared-link-public.webp?v=2026-12-21-3" alt="A shared link as a visitor sees it"></a><br><sub><b>Shared links</b> — a gallery for anyone with the link</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/partner-library.webp?v=2026-12-21-3" alt="People and sharing settings with a partner library"></a><br><sub><b>Partner sharing</b> — everything, or only what you choose</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/shared-link-public.webp?v=2026-12-22-1" alt="A shared link as a visitor sees it"></a><br><sub><b>Shared links</b> — a gallery for anyone with the link</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/sharing/"><img src="https://frameleaf.app/web/partner-library.webp?v=2026-12-22-1" alt="People and sharing settings with a partner library"></a><br><sub><b>Partner sharing</b> — everything, or only what you choose</sub></td>
   </tr>
 </table>
 
@@ -277,12 +281,12 @@ Photos are a forty-year project. Frameleaf looks after the files and the people 
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/library-care/"><img src="https://frameleaf.app/web/duplicates-triage.webp?v=2026-12-21-3" alt="Duplicate review"></a><br><sub><b>Duplicate review</b> — side by side, best copy suggested</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/private-content/"><img src="https://frameleaf.app/web/locked-pin-cropped.webp?v=2026-12-21-3" alt="Unlocking locked content with a PIN"></a><br><sub><b>Locked content</b> — behind your PIN</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/library-care/"><img src="https://frameleaf.app/web/duplicates-triage.webp?v=2026-12-22-1" alt="Duplicate review"></a><br><sub><b>Duplicate review</b> — side by side, best copy suggested</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/private-content/"><img src="https://frameleaf.app/web/locked-pin-cropped.webp?v=2026-12-22-1" alt="Unlocking locked content with a PIN"></a><br><sub><b>Locked content</b> — behind your PIN</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/cloud/cloud-backup/"><img src="https://frameleaf.app/web/backup-cloud.webp?v=2026-12-21-3" alt="Cloud backup settings"></a><br><sub><b>Cloud backup</b> — encrypted, off-site, restore by date</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/cloud/buddy-backup/"><img src="https://frameleaf.app/web/backup-buddy.webp?v=2026-12-21-3" alt="Buddy backup to a friend’s server"></a><br><sub><b>Buddy backup</b> — trade backups with a friend’s server</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/cloud/cloud-backup/"><img src="https://frameleaf.app/web/backup-cloud.webp?v=2026-12-22-1" alt="Cloud backup settings"></a><br><sub><b>Cloud backup</b> — encrypted, off-site, restore by date</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/cloud/buddy-backup/"><img src="https://frameleaf.app/web/backup-buddy.webp?v=2026-12-22-1" alt="Buddy backup to a friend’s server"></a><br><sub><b>Buddy backup</b> — trade backups with a friend’s server</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/library-care-2026-12.jpg" alt="The Library care page"><br><sub><b>Library care</b> — file checks, things to fix, tidy up and duplicates in one place</sub></td>
@@ -304,16 +308,16 @@ A server that looks after itself, with settings written for people, not operator
 
 <table>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/command-center/"><img src="https://frameleaf.app/web/command-center.webp?v=2026-12-21-3" alt="Command Center"></a><br><sub><b>Command Center</b> — your server at a glance</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/command-center/"><img src="https://frameleaf.app/web/settings-analytics.webp?v=2026-12-21-3" alt="Library analytics"></a><br><sub><b>Library analytics</b> — how your library has grown, year by year</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/admin/command-center/"><img src="https://frameleaf.app/web/command-center.webp?v=2026-12-22-1" alt="Command Center"></a><br><sub><b>Command Center</b> — your server at a glance</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/admin/command-center/"><img src="https://frameleaf.app/web/settings-analytics.webp?v=2026-12-22-1" alt="Library analytics"></a><br><sub><b>Library analytics</b> — how your library has grown, year by year</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/jobs/"><img src="https://frameleaf.app/web/overnight-schedule.webp?v=2026-12-21-3" alt="The overnight schedule"></a><br><sub><b>Overnight schedule</b> — heavy work while you sleep</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/help/choose-processing/"><img src="https://frameleaf.app/web/settings-hardware.webp?v=2026-12-21-3" alt="The graphics card check"></a><br><sub><b>Graphics card check</b> — what your hardware can run</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/admin/jobs/"><img src="https://frameleaf.app/web/overnight-schedule.webp?v=2026-12-22-1" alt="The overnight schedule"></a><br><sub><b>Overnight schedule</b> — heavy work while you sleep</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/help/choose-processing/"><img src="https://frameleaf.app/web/settings-hardware.webp?v=2026-12-22-1" alt="The graphics card check"></a><br><sub><b>Graphics card check</b> — what your hardware can run</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/workflows/"><img src="https://frameleaf.app/web/workflows.webp?v=2026-12-21-3" alt="Automations"></a><br><sub><b>Automations</b> — when, which photos and what to do</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/admin/connected-apps/"><img src="https://frameleaf.app/web/connected-apps.webp?v=2026-12-21-3" alt="Connected apps"></a><br><sub><b>Connected apps</b> — an assistant or Home Assistant, with limits</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/admin/workflows/"><img src="https://frameleaf.app/web/workflows.webp?v=2026-12-22-1" alt="Automations"></a><br><sub><b>Automations</b> — when, which photos and what to do</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/admin/connected-apps/"><img src="https://frameleaf.app/web/connected-apps.webp?v=2026-12-22-1" alt="Connected apps"></a><br><sub><b>Connected apps</b> — an assistant or Home Assistant, with limits</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/background-work-2026-12.jpg" alt="The Background work page"><br><sub><b>Background work</b> — pace, overnight work and each feature's state</sub></td>
@@ -328,16 +332,16 @@ A server that looks after itself, with settings written for people, not operator
 Back up your camera roll to your own server, check every photo arrived safely, free up space, and carry your whole library with you — at home, away or offline. Sign in with Frameleaf, find servers on your Wi-Fi automatically, or set up a brand-new server straight from your phone.
 
 <p align="center">
-  <img src="https://frameleaf.app/shots/ios-library-months.webp?v=2026-12-21-3" alt="Years and months on iPhone" width="24%">
-  <img src="https://frameleaf.app/shots/ios-search-results.webp?v=2026-12-21-3" alt="Search on iPhone" width="24%">
-  <img src="https://frameleaf.app/shots/ios-editor-masks.webp?v=2026-12-21-3" alt="Editor on iPhone" width="24%">
-  <img src="https://frameleaf.app/shots/ios-backup-center.webp?v=2026-12-21-3" alt="Backup on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/ios-library-months.webp?v=2026-12-22-1" alt="Years and months on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/ios-search-results.webp?v=2026-12-22-1" alt="Search on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/ios-editor-masks.webp?v=2026-12-22-1" alt="Editor on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/ios-backup-center.webp?v=2026-12-22-1" alt="Backup on iPhone" width="24%">
 </p>
 <p align="center">
-  <img src="https://frameleaf.app/shots/and-library-all.webp?v=2026-12-21-3" alt="Library on Android" width="24%">
-  <img src="https://frameleaf.app/shots/and-memories.webp?v=2026-12-21-3" alt="Memories on Android" width="24%">
-  <img src="https://frameleaf.app/shots/and-editor-adjust.webp?v=2026-12-21-3" alt="Editor on Android" width="24%">
-  <img src="https://frameleaf.app/shots/ios-memories.webp?v=2026-12-21-3" alt="Memories on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/and-library-all.webp?v=2026-12-22-1" alt="Library on Android" width="24%">
+  <img src="https://frameleaf.app/shots/and-memories.webp?v=2026-12-22-1" alt="Memories on Android" width="24%">
+  <img src="https://frameleaf.app/shots/and-editor-adjust.webp?v=2026-12-22-1" alt="Editor on Android" width="24%">
+  <img src="https://frameleaf.app/shots/ios-memories.webp?v=2026-12-22-1" alt="Memories on iPhone" width="24%">
 </p>
 
 [iPhone and iPad](https://frameleaf.app/docs/apps/iphone/) (iOS 26+) · [Android](https://frameleaf.app/docs/apps/android/) (Android 11+)
