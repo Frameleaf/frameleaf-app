@@ -9,7 +9,7 @@
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
   import { isForwardKey } from '$lib/frameleaf/reading-direction';
-  import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
+  import { isControlTarget, isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
@@ -17,9 +17,12 @@
   import { placeNames } from '$lib/utils/place-names';
   import { fromISODateTimeUTC } from '$lib/utils/timeline-util';
   import { acquireWakeLock, releaseWakeLock } from '$lib/utils/wakelock.svelte';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiCogOutline, mdiPause, mdiPlay, mdiStop } from '@mdi/js';
+  import { t } from 'svelte-i18n';
 
   interface Props {
-    /** Shared viewer chrome visibility state (header, footer, and side arrows). */
+    /** Shared viewer chrome visibility state (header, slideshow bar and side arrows). */
     chromeHidden?: boolean;
     assetType: AssetTypeEnum;
     /** Active asset for OS media controls and lock screen metadata. */
@@ -127,6 +130,10 @@
     $slideshowState = SlideshowState.PauseSlideshow;
   };
   const togglePlayPause = () => (isPlaying ? setPaused() : setPlaying());
+  /** The viewer ends the run (and leaves its full screen) when the store says Stop. */
+  const endSlideshow = () => {
+    $slideshowState = SlideshowState.StopSlideshow;
+  };
 
   $effect(() => {
     const bar = progressBarRef;
@@ -275,6 +282,8 @@
     },
   });
 
+  let barElement = $state<HTMLElement>();
+
   const keyboardShortcuts = $derived.by((): ShortcutOptions[] => {
     if ($settingsOpen) {
       return [{ shortcut: { key: 'Escape' }, onShortcut: () => void closeSettings() }];
@@ -287,7 +296,19 @@
     ];
 
     if (!isVideoSlide) {
-      list.push({ shortcut: { key: ' ' }, onShortcut: togglePlayPause, preventDefault: true });
+      // Space on one of this bar's buttons (End, Settings) presses it. Elsewhere it plays and pauses,
+      // even on a focused top-bar button: the viewer opens with focus on Close.
+      list.push({
+        shortcut: { key: ' ' },
+        preventDefault: false,
+        onShortcut: (event: KeyboardEvent) => {
+          if (isControlTarget(event.target) && barElement?.contains(event.target as Node)) {
+            return;
+          }
+          event.preventDefault();
+          togglePlayPause();
+        },
+      });
     }
 
     return list;
@@ -301,6 +322,49 @@
   onpointerup={handlePointerUp}
   onpointercancel={handlePointerCancel}
 />
+
+<!--
+  Viewer rewrite (design section 1, prototype `.mv-slideshow-bar`): while a slideshow runs, a small bar
+  under the top bar holds Pause, Settings and End. It hides with the rest of the controls.
+-->
+<div
+  class="fl-slideshow-bar"
+  class:chrome-hidden={chromeHidden}
+  role="toolbar"
+  aria-label={$t('slideshow')}
+  data-theme="dark"
+  data-viewer-chrome
+  data-testid="slideshow-bar"
+  inert={chromeHidden}
+  bind:this={barElement}
+>
+  <button
+    type="button"
+    aria-label={isPlaying ? $t('frameleaf_viewer_pause_slideshow') : $t('frameleaf_viewer_play_slideshow')}
+    title={isPlaying ? $t('frameleaf_viewer_pause_slideshow_title') : $t('frameleaf_viewer_play_slideshow_title')}
+    onclick={togglePlayPause}
+  >
+    <Icon icon={isPlaying ? mdiPause : mdiPlay} size="21" aria-hidden />
+  </button>
+  <button
+    type="button"
+    aria-label={$t('frameleaf_viewer_slideshow_settings')}
+    title={$t('frameleaf_viewer_slideshow_settings')}
+    aria-expanded={$settingsOpen}
+    data-slideshow-settings
+    onclick={(event) => slideshowStore.toggleSettings(event.currentTarget)}
+  >
+    <Icon icon={mdiCogOutline} size="21" aria-hidden />
+  </button>
+  <button
+    type="button"
+    aria-label={$t('frameleaf_viewer_end_slideshow')}
+    title={$t('frameleaf_viewer_end_slideshow')}
+    onclick={endSlideshow}
+  >
+    <Icon icon={mdiStop} size="21" aria-hidden />
+  </button>
+</div>
 
 {#if !isVideoSlide}
   <div
@@ -323,6 +387,69 @@
 {/if}
 
 <style>
+  .fl-slideshow-bar {
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top, 0px) + var(--fl-space-3));
+    left: 50%;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: calc(var(--fl-space-1) / 2);
+    padding: var(--fl-space-1);
+    border: 1px solid var(--fl-viewer-border);
+    border-radius: var(--fl-radius-pill);
+    background: color-mix(in srgb, var(--fl-viewer-panel) 72%, transparent);
+    backdrop-filter: var(--fl-material-blur);
+    color: var(--fl-viewer-text);
+    translate: -50% 0;
+    transition:
+      opacity var(--fl-motion-slow) var(--fl-ease),
+      translate var(--fl-duration-dock) var(--fl-spring);
+  }
+
+  .fl-slideshow-bar.chrome-hidden {
+    opacity: 0;
+    pointer-events: none;
+    translate: -50% -12px;
+  }
+
+  .fl-slideshow-bar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 0;
+    border-radius: var(--fl-radius-pill);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .fl-slideshow-bar button:hover,
+  .fl-slideshow-bar button[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--fl-viewer-text) 12%, transparent);
+  }
+
+  .fl-slideshow-bar button:focus-visible {
+    outline: 2px solid var(--fl-viewer-focus);
+    outline-offset: var(--fl-focus-offset);
+  }
+
+  @media (pointer: coarse) {
+    .fl-slideshow-bar button {
+      width: var(--fl-control-height);
+      height: var(--fl-control-height);
+    }
+  }
+
+  @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+    .fl-slideshow-bar {
+      background: var(--fl-viewer-panel);
+      backdrop-filter: none;
+    }
+  }
+
   /* Thin accent progress rail tucked beneath the 64px viewer header. */
   .slideshow-progress {
     position: fixed;
@@ -348,6 +475,12 @@
   @media (prefers-reduced-motion: reduce) {
     .slideshow-progress {
       transition: none;
+    }
+
+    .fl-slideshow-bar,
+    .fl-slideshow-bar.chrome-hidden {
+      translate: -50% 0;
+      transition: opacity var(--fl-duration-reduced) var(--fl-ease);
     }
   }
 </style>

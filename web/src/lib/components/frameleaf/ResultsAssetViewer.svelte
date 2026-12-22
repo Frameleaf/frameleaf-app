@@ -69,7 +69,7 @@
     emptyRoute?: string;
     album?: AlbumResponseDto;
     isShared?: boolean;
-    activityPanel?: Snippet<[AssetResponseDto]>;
+    activityPanel?: Snippet<[AssetResponseDto, () => void]>;
   } = $props();
 
   const filmstripAssets = $derived(ordered ?? assets.map((asset) => toTimelineAsset(asset)));

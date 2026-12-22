@@ -28,7 +28,6 @@ export const VIEWER_TRANSITION_ATTRIBUTE = 'data-fl-transition';
 export const VIEWER_TRANSITION_KIND = 'viewer';
 
 export const VIEWER_HEADER_TRANSITION_NAME = 'fl-viewer-header';
-export const VIEWER_FOOTER_TRANSITION_NAME = 'fl-viewer-footer';
 export const VIEWER_STRIPS_TRANSITION_NAME = 'fl-viewer-strips';
 
 const VIEWER_SELECTOR = '#frameleaf-asset-viewer';
@@ -112,10 +111,6 @@ export const findViewerChrome = (root: ParentNode = document): TaggedChrome[] =>
     {
       element: viewer.querySelector<HTMLElement>('[data-viewer-chrome="header"]'),
       name: VIEWER_HEADER_TRANSITION_NAME,
-    },
-    {
-      element: viewer.querySelector<HTMLElement>('[data-viewer-footer]'),
-      name: VIEWER_FOOTER_TRANSITION_NAME,
     },
     {
       element: viewer.querySelector<HTMLElement>('.fl-viewer-strips'),

@@ -45,7 +45,10 @@ test.describe('viewer filmstrip', () => {
     await page.goto(`/photos/${asset.id}`);
     await assetViewerUtils.waitForViewerLoad(page, asset);
 
-    await page.getByRole('button', { name: 'Show filmstrip' }).click();
+    // Viewer rewrite: the switch is in More (and on Shift+F); there is no footer.
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Viewer', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Show filmstrip' }).click();
     const strip = page.getByTestId('viewer-filmstrip');
     const current = strip.locator('[aria-current="true"]');
     await expect(current).toBeInViewport({ ratio: 1 });

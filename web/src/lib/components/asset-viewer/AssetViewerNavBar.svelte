@@ -15,17 +15,25 @@
     type ActionItem,
   } from '@frameleaf/ui';
   import {
+    mdiAccountMultipleOutline,
     mdiArrowLeft,
     mdiChevronRight,
     mdiDotsHorizontal,
+    mdiEyeOffOutline,
+    mdiEyeOutline,
     mdiFileAlertOutline,
+    mdiFilmstrip,
+    mdiFullscreen,
+    mdiFullscreenExit,
     mdiHeart,
     mdiImageOffOutline,
     mdiInformationOutline,
+    mdiPause,
     mdiPencilOutline,
+    mdiPlayCircleOutline,
     mdiVideoOutline,
   } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
   import type { OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
   import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
   import RatingAction from '$lib/components/asset-viewer/actions/RatingAction.svelte';
@@ -38,10 +46,13 @@
   import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
+  import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
+  import type { FullscreenControl } from '$lib/frameleaf/viewer/viewer-session.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getGlobalActions } from '$lib/services/app.service';
-  import { getAssetActions } from '$lib/services/asset.service';
+  import { canPlaySlideshow, getAssetActions } from '$lib/services/asset.service';
+  import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
   import { getSharedLink, isEnabled, withoutIcons } from '$lib/utils';
   import type { OnUndoDelete } from '$lib/utils/actions';
 
@@ -61,9 +72,12 @@
     canShowFilmstrip?: boolean;
     /** Current position within the collection ("3 of 19"). */
     position?: ViewerPosition | null;
-    /** Provided when compact phone viewports hide the footer so More exposes Full screen. */
+    /** Full screen, or Hide controls where the page cannot go full screen (top bar; More on phones). */
     onToggleFullscreen?: () => void;
     fullscreen?: boolean;
+    fullscreenControl?: FullscreenControl;
+    /** The Sharing icon: shown to a signed-in person, never to a public-link visitor. */
+    sharing?: { open: boolean; count: number; isNew: boolean; onToggle: () => void } | null;
   }
 
   const {
@@ -81,7 +95,33 @@
     position = null,
     onToggleFullscreen,
     fullscreen = false,
+    fullscreenControl,
+    sharing = null,
   }: NavBarProps = $props();
+
+  const control = $derived<FullscreenControl>(fullscreenControl ?? (fullscreen ? 'exit' : 'enter'));
+
+  const { slideshowState } = slideshowStore;
+  const slideshowPlaying = $derived($slideshowState === SlideshowState.PlaySlideshow);
+  // The footer's Play had these gates: never Locked, and a collection to move through.
+  const canPlay = $derived(canNavigateCollection && canPlaySlideshow(asset));
+  const toggleSlideshow = () => {
+    assetViewerManager.animatedZoom(1);
+    slideshowState.set(slideshowPlaying ? SlideshowState.PauseSlideshow : SlideshowState.PlaySlideshow);
+  };
+
+  const FULLSCREEN_LABEL: Record<FullscreenControl, Translations> = {
+    enter: 'frameleaf_viewer_enter_fullscreen',
+    exit: 'frameleaf_viewer_exit_fullscreen',
+    hide: 'frameleaf_viewer_hide_controls',
+    show: 'frameleaf_viewer_show_controls',
+  };
+  const FULLSCREEN_ICON: Record<FullscreenControl, string> = {
+    enter: mdiFullscreen,
+    exit: mdiFullscreenExit,
+    hide: mdiEyeOffOutline,
+    show: mdiEyeOutline,
+  };
 
   const activeSharedLink = getSharedLink();
   const ownsAsset = $derived(authManager.authenticated && asset.ownerId === authManager.user.id);
@@ -133,37 +173,32 @@
     title: $t('frameleaf_viewer_menu_copy_image'),
   });
 
-  /** Shared-link viewers omit the More menu, so slideshow entry sits directly in the top bar. */
-  const sharedLinkSlideshowAction: ActionItem = $derived({
-    ...assetActions.PlaySlideshow,
-    $if: () => Boolean(activeSharedLink) && canNavigateCollection && (assetActions.PlaySlideshow.$if?.() ?? true),
-  });
-
   const paletteActions = $derived(
     withoutIcons([closeAction, globalActions.Cast, toggleOriginalVideoAction, ...Object.values(assetActions)]),
   );
 
-  const MIN_FOOTER_INSET_PX = 60;
-  let footerProbeEl = $state<HTMLElement>();
-  let footerInset = $state(MIN_FOOTER_INSET_PX);
+  /** The More menu keeps clear of the phone's bottom toolbar (the top bar's actions, moved down). */
+  const MIN_MENU_INSET_PX = 60;
+  let toolbarProbeEl = $state<HTMLElement>();
+  let menuInset = $state(MIN_MENU_INSET_PX);
 
-  const syncFooterInset = () => {
-    footerInset = Math.max(MIN_FOOTER_INSET_PX, footerProbeEl?.offsetHeight ?? 0);
+  const syncMenuInset = () => {
+    menuInset = Math.max(MIN_MENU_INSET_PX, toolbarProbeEl?.offsetHeight ?? 0);
   };
 
   $effect(() => {
-    if (footerProbeEl) {
-      syncFooterInset();
+    if (toolbarProbeEl) {
+      syncMenuInset();
     }
   });
 </script>
 
-<svelte:window onresize={syncFooterInset} />
+<svelte:window onresize={syncMenuInset} />
 
 <CommandPaletteDefaultProvider name={$t('assets')} actions={paletteActions} />
 
 <div class="fl-viewer-header">
-  <div class="fl-viewer-footer-probe" aria-hidden="true" bind:this={footerProbeEl}></div>
+  <div class="fl-viewer-toolbar-probe" aria-hidden="true" bind:this={toolbarProbeEl}></div>
   <div class="flex min-w-0 flex-1 items-center gap-2">
     <div class="dark shrink-0">
       {#if isEnabled(closeAction)}
@@ -221,7 +256,9 @@
           {/snippet}
         </Tooltip>
       {/if}
-      <ActionButton action={assetActions.Share} />
+      {#if !sharing}
+        <ActionButton action={assetActions.Share} />
+      {/if}
       {#if !asset.isTrashed}
         <ActionButton action={globalActions.Cast} />
       {/if}
@@ -231,20 +268,6 @@
       {#if activeSharedLink}
         <ActionButton action={assetActions.SharedLinkDownload} />
         <ActionButton action={assetActions.SendCopy} />
-        <ActionButton action={sharedLinkSlideshowAction} />
-      {/if}
-      {#if isEnabled(assetActions.Info)}
-        <IconButton
-          color="secondary"
-          shape="round"
-          variant="ghost"
-          icon={mdiInformationOutline}
-          aria-label={$t('frameleaf_viewer_information_heading')}
-          title={$t('frameleaf_viewer_information')}
-          aria-pressed={assetViewerManager.isShowDetailPanel}
-          data-viewer-info
-          onclick={() => assetActions.Info.onAction(assetActions.Info)}
-        />
       {/if}
       {#if !asset.isTrashed}
         <ActionButton action={favoriteAction} />
@@ -259,6 +282,87 @@
             onclick={() => unfavoriteAction.onAction(unfavoriteAction)}
           />
         {/if}
+        <!-- Viewer rewrite: Slideshow beside Favourite; on a phone it stays in More (a public link has no More). -->
+        <span class:fl-roomy-only={!activeSharedLink} data-viewer-slideshow-tool>
+          <IconButton
+            color="secondary"
+            shape="round"
+            variant="ghost"
+            icon={slideshowPlaying ? mdiPause : mdiPlayCircleOutline}
+            aria-label={slideshowPlaying
+              ? $t('frameleaf_viewer_pause_slideshow')
+              : $t('frameleaf_viewer_play_slideshow')}
+            title={slideshowPlaying
+              ? $t('frameleaf_viewer_pause_slideshow_title')
+              : $t('frameleaf_viewer_play_slideshow_title')}
+            aria-pressed={slideshowPlaying}
+            disabled={!canPlay && !slideshowPlaying}
+            onclick={toggleSlideshow}
+          />
+        </span>
+      {/if}
+      {#if sharing}
+        <span class="fl-sharing-tool" class:has-new={sharing.isNew} data-has-new={sharing.isNew || undefined}>
+          <IconButton
+            color="secondary"
+            shape="round"
+            variant="ghost"
+            icon={mdiAccountMultipleOutline}
+            aria-label={sharing.count > 0
+              ? $t('frameleaf_viewer_sharing_with_count', { values: { count: sharing.count } })
+              : $t('sharing')}
+            title={$t('sharing')}
+            aria-pressed={sharing.open}
+            data-viewer-sharing
+            onclick={sharing.onToggle}
+          />
+          {#if sharing.count > 0}
+            <span class="fl-sharing-badge" aria-hidden="true" data-testid="viewer-sharing-badge">{sharing.count}</span>
+          {/if}
+        </span>
+      {/if}
+      {#if isEnabled(assetActions.Info)}
+        <IconButton
+          color="secondary"
+          shape="round"
+          variant="ghost"
+          icon={mdiInformationOutline}
+          aria-label={$t('frameleaf_viewer_information_heading')}
+          title={$t('frameleaf_viewer_information')}
+          aria-pressed={assetViewerManager.isShowDetailPanel}
+          data-viewer-info
+          onclick={() => assetActions.Info.onAction(assetActions.Info)}
+        />
+      {/if}
+      {#if onToggleFullscreen}
+        <!-- Desktop and iPad; a phone has it in More (a public link, with no More, keeps it here). -->
+        <span class:fl-roomy-only={!activeSharedLink}>
+          <IconButton
+            color="secondary"
+            shape="round"
+            variant="ghost"
+            icon={FULLSCREEN_ICON[control]}
+            aria-label={$t(FULLSCREEN_LABEL[control])}
+            title={$t(FULLSCREEN_LABEL[control])}
+            data-viewer-fullscreen
+            onclick={onToggleFullscreen}
+          />
+        </span>
+      {/if}
+      {#if activeSharedLink && canShowFilmstrip && canNavigateCollection}
+        <!-- A public link has no More menu, so its filmstrip switch is here. -->
+        <IconButton
+          color="secondary"
+          shape="round"
+          variant="ghost"
+          icon={mdiFilmstrip}
+          aria-label={$showFilmstrip ? $t('frameleaf_viewer_hide_filmstrip') : $t('frameleaf_viewer_show_filmstrip')}
+          title={$showFilmstrip
+            ? $t('frameleaf_viewer_hide_filmstrip_title')
+            : $t('frameleaf_viewer_show_filmstrip_title')}
+          aria-pressed={$showFilmstrip}
+          onclick={() => showFilmstrip.update((value) => !value)}
+        />
       {/if}
 
       {#if ownsAsset && !asset.isTrashed}
@@ -282,8 +386,9 @@
           color="secondary"
           title={$t('frameleaf_viewer_more_actions')}
           icon={mdiDotsHorizontal}
+          data-viewer-more
           menuMaxHeightInset={150}
-          menuBottomInset={footerInset}
+          menuBottomInset={menuInset}
         >
           <ViewerMoreMenu
             {asset}
@@ -295,6 +400,7 @@
             {canShowFilmstrip}
             {onToggleFullscreen}
             {fullscreen}
+            fullscreenControl={control}
           />
         </ButtonContextMenu>
       {/if}
@@ -303,13 +409,13 @@
 </div>
 
 <style>
-  /* Measures the footer's height, safe area included, for the More menu's bottom inset. */
-  .fl-viewer-footer-probe {
+  /* Measures what sits along the bottom edge (the phone toolbar, safe area included), for the More menu. */
+  .fl-viewer-toolbar-probe {
     position: fixed;
     bottom: 0;
     left: 0;
     width: 0;
-    height: var(--fl-viewer-footer-height, calc(60px + env(safe-area-inset-bottom)));
+    height: var(--fl-viewer-toolbar-offset, calc(60px + env(safe-area-inset-bottom)));
     visibility: hidden;
     pointer-events: none;
   }
@@ -449,8 +555,36 @@
     outline-offset: 2px;
   }
 
-  .fl-wide-only {
+  .fl-wide-only,
+  .fl-roomy-only {
     display: contents;
+  }
+
+  /* The Sharing icon's badge: reactions and comments where the viewer was opened from (prototype .mv-sharing-tool). */
+  .fl-sharing-tool {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .fl-sharing-badge {
+    position: absolute;
+    top: 2px;
+    inset-inline-end: 0;
+    min-width: 18px;
+    padding: 1px 5px; /* fl-tokens-allow: count badge, a pill around one or two digits */
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-accent);
+    color: var(--fl-accent-text);
+    font-size: var(--fl-font-micro);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* Something not seen yet: a ring round the badge. */
+  .fl-sharing-tool.has-new .fl-sharing-badge {
+    box-shadow: 0 0 0 2px var(--fl-viewer-panel);
   }
 
   @media (max-width: 760px) {
@@ -467,16 +601,21 @@
 
   /* Phones: the actions become a bottom toolbar, like iPhone Photos (apple-style.css:756-790). */
   @media (max-width: 700px) {
+    /* The toolbar has no room for these: Slideshow and Full screen are in More (design section 1). */
+    .fl-roomy-only {
+      display: none;
+    }
+
     .fl-viewer-toolbar {
       position: fixed;
       inset-inline: 0;
-      /* Above the footer (apple-style.css:760-763): 60px, or taller when a video's zoom row wraps it (FL-801). */
-      bottom: var(--fl-viewer-footer-height, calc(60px + env(safe-area-inset-bottom)));
+      /* The bottom edge: there is no footer under it (viewer rewrite), so it keeps the safe area clear itself. */
+      bottom: 0;
       z-index: 3;
       isolation: isolate;
       display: block;
-      padding: var(--fl-space-1) max(var(--fl-space-2), env(safe-area-inset-right)) var(--fl-space-1)
-        max(var(--fl-space-2), env(safe-area-inset-left));
+      padding: var(--fl-space-2) max(var(--fl-space-2), env(safe-area-inset-right))
+        max(var(--fl-space-2), env(safe-area-inset-bottom)) max(var(--fl-space-2), env(safe-area-inset-left));
       transition: translate 420ms var(--fl-spring);
     }
 
@@ -495,11 +634,6 @@
     :global(.chrome-hidden) .fl-viewer-toolbar {
       translate: 0 12px;
       pointer-events: none;
-    }
-
-    /* FL-1392 (review-1110.css B6): with no footer under it, a photo's toolbar keeps the safe area clear itself. */
-    :global(.phone-one-bar) .fl-viewer-toolbar {
-      padding-block: var(--fl-space-2) max(var(--fl-space-2), env(safe-area-inset-bottom));
     }
   }
 

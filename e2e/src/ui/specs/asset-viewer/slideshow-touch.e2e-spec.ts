@@ -4,7 +4,7 @@ import { assetViewerUtils } from '../timeline/utils';
 import { setupAssetViewerFixture } from './utils';
 
 /**
- * FL-1832: on an iPad a tap on the photo during a slideshow hides the header, footer and arrows, and
+ * FL-1832: on an iPad a tap on the photo during a slideshow hides the header, slideshow bar and arrows, and
  * a second tap or a swipe down brings them back. The `ui` project runs this in Chromium with touch on;
  * `PLAYWRIGHT_IPAD_WEBKIT=1 … --project=ui-ipad-webkit` runs it in WebKit with an iPad profile.
  * Playwright cannot make iPadOS's own gesture handling, so the touches iPadOS ends differently (a
@@ -13,6 +13,9 @@ import { setupAssetViewerFixture } from './utils';
 test.use({ viewport: { width: 834, height: 1194 }, hasTouch: true });
 
 const viewer = (page: Page) => page.locator('#frameleaf-asset-viewer');
+const topBar = (page: Page) => page.getByTestId('asset-viewer-navbar-actions');
+/** Viewer rewrite: Pause, Settings and End sit in a bar under the top bar while a slideshow runs. */
+const slideshowBar = (page: Page) => page.getByTestId('slideshow-bar');
 /** Frosted chrome fades its `::before` backdrop and children so the outer wrapper never creates a Backdrop Root. */
 const expectFrostedChromeHidden = async (page: Page, selector: string) => {
   await expect(page.locator(`${selector} > :not([aria-hidden="true"])`).first()).toHaveCSS('opacity', '0');
@@ -57,8 +60,8 @@ test.describe('slideshow on a touch tablet', () => {
   const startSlideshow = async (page: Page) => {
     await page.goto(`/photos/${fixture.primaryAsset.id}`);
     await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
-    await page.getByTestId('viewer-footer').getByRole('button', { name: 'Play slideshow' }).tap();
-    await expect(page.getByTestId('viewer-footer').getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await topBar(page).getByRole('button', { name: 'Play slideshow' }).tap();
+    await expect(slideshowBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
   };
 
   test('a tap hides the controls, a second tap or a swipe down shows them', async ({ page }) => {
@@ -74,7 +77,7 @@ test.describe('slideshow on a touch tablet', () => {
     // the lane really sends touch input, not mouse events
     await expect(page.locator('body')).toHaveAttribute('data-pointer-type', 'touch');
     await expect(viewer(page)).toHaveClass(/chrome-hidden/);
-    await expectFrostedChromeHidden(page, '[data-viewer-footer] .fl-viewer-foot');
+    await expect(slideshowBar(page)).toHaveCSS('opacity', '0');
     await expectFrostedChromeHidden(page, '[data-viewer-chrome="header"] .fl-viewer-header');
     await expect(page.getByTestId('asset-viewer-navbar-actions')).toHaveCSS('opacity', '0');
 
@@ -95,7 +98,7 @@ test.describe('slideshow on a touch tablet', () => {
     );
     await expect(viewer(page)).not.toHaveClass(/chrome-hidden/);
     // the slideshow keeps playing throughout
-    await expect(page.getByTestId('viewer-footer').getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await expect(slideshowBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
   });
 
   test('a still touch that iPadOS ends with pointercancel is still a tap', async ({ page }) => {
@@ -148,28 +151,35 @@ test.describe('slideshow on a touch tablet', () => {
   });
 
   // FL-1833: a full-screen slideshow, with the browser's Fullscreen API and without it.
-  test('the footer takes a slideshow full screen and back', async ({ page }) => {
+  test('the top bar takes a slideshow full screen and back', async ({ page }) => {
     await startSlideshow(page);
-    const footer = page.getByTestId('viewer-footer');
-    await footer.getByRole('button', { name: 'Enter full screen' }).tap();
-    await expect(footer.getByRole('button', { name: 'Exit full screen' })).toBeAttached();
+    await topBar(page).getByRole('button', { name: 'Enter full screen' }).tap();
+    await expect(topBar(page).getByRole('button', { name: /^(Exit full screen|Show controls)$/ })).toBeAttached();
     // with the browser's own full screen the viewer is the full-screen element; the slideshow plays on
     const native = await page.evaluate(
       () => !!(document.fullscreenElement ?? (document as any).webkitFullscreenElement),
     );
     const { x, y } = middle(page);
     if (!native) {
-      // no Fullscreen API here: the viewer's own full screen tucks the controls away
+      // refused: the viewer's own full screen tucks the controls away, and the control says so from then on
       await expect(viewer(page)).toHaveClass(/chrome-hidden/);
       await page.touchscreen.tap(x, y);
     }
     await expect(viewer(page)).not.toHaveClass(/chrome-hidden/);
-    await footer.getByRole('button', { name: 'Exit full screen' }).tap();
-    await expect(footer.getByRole('button', { name: 'Enter full screen' })).toBeVisible();
-    await expect(footer.getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await topBar(page)
+      .getByRole('button', { name: native ? 'Exit full screen' : 'Show controls' })
+      .tap();
+    await expect(
+      topBar(page).getByRole('button', { name: native ? 'Enter full screen' : 'Hide controls' }),
+    ).toBeVisible();
+    await expect(slideshowBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
   });
 
-  test("a browser without the Fullscreen API gets the viewer's own full screen", async ({ context, page }) => {
+  // Design section 6: where the page cannot go full screen, a photo's control is Hide controls.
+  test("a browser without the Fullscreen API gets the viewer's own full screen, named Hide controls", async ({
+    context,
+    page,
+  }) => {
     // as in a browser built on WebKit's embedded view, which may not offer element full screen
     await context.addInitScript(() => {
       Object.defineProperties(Document.prototype, {
@@ -178,18 +188,17 @@ test.describe('slideshow on a touch tablet', () => {
       });
     });
     await startSlideshow(page);
-    const footer = page.getByTestId('viewer-footer');
-    await footer.getByRole('button', { name: 'Enter full screen' }).tap();
+    await topBar(page).getByRole('button', { name: 'Hide controls' }).tap();
     await expect(viewer(page)).toHaveClass(/chrome-hidden/);
-    await expectFrostedChromeHidden(page, '[data-viewer-footer] .fl-viewer-foot');
+    await expect(slideshowBar(page)).toHaveCSS('opacity', '0');
     expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
 
-    // a tap brings the controls back, with Exit full screen among them
+    // a tap brings the controls back, with Show controls among them
     const { x, y } = middle(page);
     await page.touchscreen.tap(x, y);
     await expect(viewer(page)).not.toHaveClass(/chrome-hidden/);
-    await footer.getByRole('button', { name: 'Exit full screen' }).tap();
-    await expect(footer.getByRole('button', { name: 'Enter full screen' })).toBeVisible();
-    await expect(footer.getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await topBar(page).getByRole('button', { name: 'Show controls' }).tap();
+    await expect(topBar(page).getByRole('button', { name: 'Hide controls' })).toBeVisible();
+    await expect(slideshowBar(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
   });
 });

@@ -31,7 +31,7 @@
     person?: PersonResponseDto;
     removeAction?: AssetAction.UNARCHIVE | AssetAction.ARCHIVE | AssetAction.SET_VISIBILITY_TIMELINE | null;
     /** Optional replacement for the viewer's activity side panel. */
-    activityPanel?: Snippet<[AssetResponseDto]>;
+    activityPanel?: Snippet<[AssetResponseDto, () => void]>;
   }
 
   let {

@@ -209,11 +209,11 @@
 </section>
 
 <style>
-  /* media-viewer.css:822-837: above the footer's left end (and above the phone toolbar). */
+  /* media-viewer.css:822-837: bottom-left, above the phone toolbar (the viewer has no footer now). */
   .slideshow-settings {
     position: fixed;
     z-index: 5;
-    bottom: calc(var(--fl-viewer-toolbar-offset, 60px) + var(--fl-space-2));
+    bottom: calc(var(--fl-viewer-toolbar-offset, 0px) + var(--fl-space-4));
     left: max(18px, env(safe-area-inset-left));
     width: 340px;
     max-width: calc(100% - 36px);

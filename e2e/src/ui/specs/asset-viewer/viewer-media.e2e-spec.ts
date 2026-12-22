@@ -101,18 +101,47 @@ test.describe('viewer media sources', () => {
     await expect(badge).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('a panorama offers Look around and Fit in the footer', async ({ context, page }) => {
+  test('a panorama offers Look around and Fit on the picture', async ({ context, page }) => {
     const dto = {
       ...fixture.primaryAssetDto,
       exifInfo: { ...fixture.primaryAssetDto.exifInfo, projectionType: 'EQUIRECTANGULAR' },
     };
     await serveAsset(context, dto);
     await page.goto(`/photos/${dto.id}`);
-    const footer = page.getByTestId('viewer-footer');
-    await expect(footer.getByRole('button', { name: /panorama/i })).toBeVisible();
+    // Viewer rewrite: there is no footer; the switch sits on the picture, where the Live Photo badge does.
+    await expect(page.locator('[data-viewer-content]').getByRole('button', { name: /panorama/i })).toBeVisible();
   });
 
-  test('a video switches between its original and encoded rendition', async ({ page }) => {
+  // FL-2243: a reactions pill floated over the video's Play button, so a click on Play added a reaction.
+  // The reactions and comments are in the Sharing panel now; nothing of the viewer's own sits over a video.
+  test('nothing from the viewer chrome covers the bottom of a video', async ({ page }) => {
+    const video = selectRandom(
+      fixture.assets.filter((asset) => asset.isVideo),
+      rng,
+    );
+    await page.goto(`/photos/${video.id}`);
+    await assetViewerUtils.waitForViewerLoad(page, video);
+    await expect(page.locator('[data-viewer-content] video')).toBeAttached();
+    const covering = await page.locator('[data-viewer-content]').evaluate((content) => {
+      const box = content.getBoundingClientRect();
+      const hits: string[] = [];
+      for (const share of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+        for (const lift of [12, 32, 56]) {
+          const hit = document.elementFromPoint(box.left + box.width * share, box.bottom - lift);
+          if (!hit || !content.contains(hit) || hit.closest('[data-viewer-chrome]')) {
+            hits.push(`${share}/${lift}: ${hit?.outerHTML.slice(0, 80) ?? 'nothing'}`);
+          }
+        }
+      }
+      return hits;
+    });
+    expect(covering).toEqual([]);
+    await expect(page.getByRole('group', { name: 'Emoji reactions' })).toHaveCount(0);
+  });
+
+  // Viewer rewrite: the Original / Optimized switch left with the footer; the video player's own settings
+  // menu takes it next (slice 5), and these two come back with it.
+  test.fixme('a video switches between its original and encoded rendition', async ({ page }) => {
     const video = selectRandom(
       fixture.assets.filter((asset) => asset.isVideo),
       rng,
@@ -125,7 +154,7 @@ test.describe('viewer media sources', () => {
     await expect(source.getByRole('button', { name: 'Play original' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('an original in a format the browser cannot play says so and offers the encoded rendition', async ({
+  test.fixme('an original in a format the browser cannot play says so and offers the encoded rendition', async ({
     context,
     page,
   }) => {
@@ -236,7 +265,7 @@ test.describe('viewer media sources', () => {
     // section is not focusable, so focus is released to the page (MediaViewer.jsx:789: not a button).
     await page.getByRole('button', { name: 'More actions' }).blur();
     await page.keyboard.press(' ');
-    await expect(page.getByTestId('viewer-footer').getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+    await expect(page.getByTestId('slideshow-bar').getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
   });
 
   test('a video item is never offered as a Live Photo', async ({ page }) => {
@@ -270,17 +299,19 @@ test.describe('viewer media sources', () => {
     test(`a slideshow moves on when its item is ${name}`, async ({ context, page }) => {
       await context.addInitScript(() => localStorage.setItem('slideshow-delay', '60'));
       const socket = await setupSocketMock(context);
-      const index = fixture.assets.indexOf(fixture.primaryAsset);
       await page.goto(`/photos/${fixture.primaryAsset.id}`);
       await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
       await expect.poll(() => socket.connected()).toBe(1);
       await page.locator('#frameleaf-asset-viewer').focus();
       await page.keyboard.press('s');
-      await expect(page.getByTestId('viewer-footer').getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
+      await expect(page.getByTestId('slideshow-bar').getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
 
       send(socket, fixture.primaryAssetDto);
 
-      await assetViewerUtils.waitForViewerLoad(page, fixture.assets[index + 1] ?? fixture.assets[index - 1]);
+      // The neighbour may be a short video the slideshow plays through at once, so check the viewer left
+      // the item and the slideshow is still running, not which item it settled on.
+      await expect(page).not.toHaveURL(new RegExp(`/photos/${fixture.primaryAsset.id}`));
+      await expect(page.getByTestId('slideshow-bar')).toBeVisible();
     });
   }
 });

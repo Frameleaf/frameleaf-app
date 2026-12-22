@@ -36,8 +36,15 @@ test.beforeEach(async ({ context, page }) => {
   );
   await context.route('**/api/item-shares/query', (route) => route.fulfill({ json: [] }));
   await context.route('**/api/shared-spaces/recipient-groups', (route) => route.fulfill({ json: [] }));
+  await context.route('**/api/assets/*/sharing', (route) =>
+    route.fulfill({
+      json: { isOwner: true, places: [], partners: [], directShares: [], sharedLinkCount: 0, own: null },
+    }),
+  );
   await page.goto(`/photos/${fixture.primaryAssetDto.id}`);
-  await page.getByTestId('asset-viewer-navbar-actions').getByRole('button', { name: 'Share', exact: true }).click();
+  // Viewer rewrite: Share is in the Sharing panel, under who can see the item.
+  await page.getByTestId('asset-viewer-navbar-actions').getByRole('button', { name: 'Sharing', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Sharing' }).getByRole('button', { name: 'Share…' }).click();
   await expect(page.getByRole('dialog').getByRole('group', { name: 'People to share with' })).toBeVisible();
   await page.getByRole('dialog').evaluate(async (dialog) => {
     await document.fonts.ready;

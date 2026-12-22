@@ -17,14 +17,14 @@
   let {
     assetId,
     albumId,
-    compact = false,
     disabled = false,
+    onChange,
   }: {
     assetId: string;
     albumId?: string;
-    /** Floating viewer chrome variant (dark pill surface). */
-    compact?: boolean;
     disabled?: boolean;
+    /** A reaction was saved or removed. */
+    onChange?: () => void;
   } = $props();
 
   let reactions = $state<AssetReactionResponseDto[]>([]);
@@ -100,6 +100,7 @@
           assetReactionUpsertDto: { emoji, ...(targetAlbum && { albumId: targetAlbum }) },
         });
       }
+      onChange?.();
     } catch {
       if (opId === requestId) {
         reactions = previous;
@@ -112,7 +113,7 @@
   };
 </script>
 
-<div class="reactions" class:compact role="group" aria-label={$t('frameleaf_reactions_label')}>
+<div class="reactions" role="group" aria-label={$t('frameleaf_reactions_label')}>
   {#each summary as item (item.emoji)}
     <button
       type="button"
@@ -143,13 +144,6 @@
     padding: var(--fl-space-2) var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
   }
-  .reactions.compact {
-    padding: var(--fl-space-1) var(--fl-space-2);
-    border: 1px solid var(--fl-viewer-border);
-    border-radius: var(--fl-radius-pill);
-    background: var(--fl-viewer-panel);
-    backdrop-filter: blur(12px);
-  }
   .chip {
     display: inline-flex;
     align-items: center;
@@ -166,11 +160,6 @@
     transition:
       border-color 0.15s ease,
       background-color 0.15s ease;
-  }
-  .compact .chip {
-    min-height: 1.75rem;
-    border-color: transparent;
-    color: var(--fl-viewer-text);
   }
   .chip:hover:not(:disabled) {
     border-color: var(--fl-accent);

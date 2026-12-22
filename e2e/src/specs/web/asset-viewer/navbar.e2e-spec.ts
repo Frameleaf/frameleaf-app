@@ -61,7 +61,7 @@ test.describe('Viewer navbar and gestures', () => {
       });
     });
 
-    test('exposes only Copy image to anonymous visitors', async ({ page }) => {
+    test('exposes Copy image, Slideshow and Full screen to anonymous visitors', async ({ page }) => {
       const share = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
         assetIds: [currentAsset.id],
@@ -69,10 +69,10 @@ test.describe('Viewer navbar and gestures', () => {
       });
       await page.goto(`/share/${share.key}/photos/${currentAsset.id}`);
       await waitForPreviewDecoded(page);
-      await assertNavbarButtonNames(page, ['Copy image']);
+      await assertNavbarButtonNames(page, ['Copy image', 'Play slideshow', 'Enter full screen']);
     });
 
-    test('exposes only Copy image even when the link owner is signed in', async ({ context, page }) => {
+    test('exposes the same top bar when the link owner is signed in', async ({ context, page }) => {
       const share = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
         assetIds: [currentAsset.id],
@@ -81,7 +81,7 @@ test.describe('Viewer navbar and gestures', () => {
       await utils.setAuthCookies(context, owner.accessToken);
       await page.goto(`/share/${share.key}/photos/${currentAsset.id}`);
       await waitForPreviewDecoded(page);
-      await assertNavbarButtonNames(page, ['Copy image']);
+      await assertNavbarButtonNames(page, ['Copy image', 'Play slideshow', 'Enter full screen']);
     });
   });
 
@@ -123,18 +123,20 @@ test.describe('Viewer navbar and gestures', () => {
     });
   });
 
-  test('zooms in from the footer and resets back to Fit', async ({ context, page }) => {
+  test('zooms in from the zoom pill and resets back to Fit', async ({ context, page }) => {
     await utils.setAuthCookies(context, owner.accessToken);
     await page.goto(`/photos/${currentAsset.id}`);
 
-    const footer = page.getByTestId('viewer-footer');
-    await expect(footer).toBeVisible();
-    await footer.getByRole('button', { name: 'Zoom in' }).click();
+    // Viewer rewrite: the pill shows bottom-right while the pointer is over the picture.
+    await page.locator('[data-viewer-content]').hover();
+    const pill = page.getByRole('group', { name: 'Zoom' });
+    await expect(pill).toBeVisible();
+    await pill.getByRole('button', { name: 'Zoom in' }).click();
 
-    const pctButton = footer.getByRole('button', { name: /% of fit$/ });
+    const pctButton = pill.getByRole('button', { name: /% of fit$/ });
     await expect(pctButton).toBeVisible();
     await pctButton.click();
-    await expect(footer.getByRole('button', { name: 'Fit', exact: true })).toBeVisible();
+    await expect(pill.getByRole('button', { name: 'Fit', exact: true })).toBeVisible();
   });
 
   test.describe('Viewer actions and conformance', () => {
@@ -197,9 +199,9 @@ test.describe('Viewer navbar and gestures', () => {
       await page.goto(`/photos/${sibling.id}`);
       await viewerRoot(page).waitFor();
 
-      const footer = page.getByTestId('viewer-footer');
-      await footer.getByRole('button', { name: 'Play slideshow' }).click();
-      await footer.getByRole('button', { name: 'Pause slideshow' }).click();
+      const topBar = page.getByTestId('asset-viewer-navbar-actions');
+      await topBar.getByRole('button', { name: 'Play slideshow' }).click();
+      await topBar.getByRole('button', { name: 'Pause slideshow' }).click();
       const displayedId = (await viewerRoot(page).getAttribute('data-asset-id'))!;
 
       await deleteAssets({ assetBulkDeleteDto: { ids: [displayedId] } }, { headers: asBearerAuth(owner.accessToken) });
