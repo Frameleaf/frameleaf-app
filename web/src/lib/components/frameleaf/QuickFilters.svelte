@@ -20,6 +20,7 @@
   } from '$lib/components/discovery/query';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
+  import { formatDate } from '$lib/frameleaf/date-format';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
   import {
     buildDateChart,
@@ -172,10 +173,7 @@
   const endLabel = (bar: ChartBar) =>
     chart.year === null || !chart.canGoBack
       ? bar.label
-      : new Date(`${bar.key}-15T00:00:00Z`).toLocaleDateString($locale ?? undefined, {
-          month: 'short',
-          timeZone: 'UTC',
-        });
+      : formatDate(new Date(`${bar.key}-15T00:00:00Z`), { month: 'short', timeZone: 'UTC' }, $locale ?? 'en');
   const pickBar = (bar: ChartBar) => {
     if (bar !== active) {
       setDates({ gte: bar.from, lte: bar.to });
