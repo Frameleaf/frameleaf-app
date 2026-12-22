@@ -9,6 +9,7 @@ import {
   failureCauseName,
   failureCauseRank,
 } from 'src/queue/run-failure-cause.js';
+import { QUEUE_TIMING } from 'src/queue/types.js';
 
 export const RUN_OUTCOMES = [
   'completed',
@@ -289,7 +290,7 @@ const stateOutcome = (state: string): RunOutcome =>
   state === 'needs_attention' ? 'needsAttention' : (state as RunOutcome);
 
 const workerAvailable = sql<boolean>`exists (
-  select 1 from job_worker where state = 'running' and "heartbeatAt" > now() - interval '60 seconds'
+  select 1 from job_worker where state = 'running' and "heartbeatAt" > now() - ${QUEUE_TIMING.lease} * interval '1 millisecond'
 )`;
 
 export async function readSurroundings(db: QueryExecutorProvider): Promise<Surroundings> {
