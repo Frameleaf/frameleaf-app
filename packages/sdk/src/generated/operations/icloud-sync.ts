@@ -10,12 +10,14 @@ import {
   type RequestOpts,
 } from '../../runtime.js';
 import type {
+  ICloudQueueItemStatus,
   ICloudReviewGroup,
 } from '../enums.js';
 import type {
   ICloudAttachDto,
   ICloudAttachResponseDto,
   ICloudAuthDto,
+  ICloudBridgeStatsResponseDto,
   ICloudClaimDto,
   ICloudClaimReleaseDto,
   ICloudClaimReleaseResponseDto,
@@ -38,6 +40,8 @@ import type {
   ICloudInventoryResponseDto,
   ICloudLookupDto,
   ICloudLookupResponseDto,
+  ICloudQueueItemActionResponseDto,
+  ICloudQueueItemsResponseDto,
   ICloudReviewAcceptDto,
   ICloudReviewAcceptResponseDto,
   ICloudReviewPageResponseDto,
@@ -127,6 +131,15 @@ export function getICloudSyncActivity(opts?: RequestOpts) {
   }));
 }
 
+export function getICloudBridgeStats(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: ICloudBridgeStatsResponseDto;
+  }>("/icloud-sync/connections/stats", {
+    ...opts,
+  }));
+}
+
 export function disconnectICloudConnection({
   id,
 }: {
@@ -212,6 +225,56 @@ export function getICloudInventory({
     data: ICloudInventoryResponseDto;
   }>(`/icloud-sync/connections/${encodeURIComponent(id)}/inventory`, {
     ...opts,
+  }));
+}
+
+export function listICloudQueueItems({
+  id, page, size, status,
+}: {
+  id: string;
+  page?: number;
+  size?: number;
+  status?: ICloudQueueItemStatus;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: ICloudQueueItemsResponseDto;
+  }>(`/icloud-sync/connections/${encodeURIComponent(id)}/items${encodeQuery({
+      page,
+      size,
+      status,
+    })}`, {
+    ...opts,
+  }));
+}
+
+export function retryICloudQueueItem({
+  id, itemId,
+}: {
+  id: string;
+  itemId: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: ICloudQueueItemActionResponseDto;
+  }>(`/icloud-sync/connections/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/retry`, {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+export function skipICloudQueueItem({
+  id, itemId,
+}: {
+  id: string;
+  itemId: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: ICloudQueueItemActionResponseDto;
+  }>(`/icloud-sync/connections/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/skip`, {
+    ...opts,
+    method: "POST",
   }));
 }
 

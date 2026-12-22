@@ -717,6 +717,7 @@ describe(ICloudStagingService.name, () => {
         bytesReceived: 8,
         expectedSize: content.length,
         bytesPerSec: expect.any(Number),
+        etaSeconds: null,
       },
     ]);
     gate.resolve();

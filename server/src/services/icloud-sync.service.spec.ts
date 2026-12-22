@@ -1239,9 +1239,9 @@ describe(ICloudSyncService.name, () => {
       expect(staging.download).not.toHaveBeenCalled();
     });
 
-    it('fails with the account reason and leaves the notification to the connection', async () => {
+    it('fails with the account reason and leaves the notification to the connection on manual runs', async () => {
       repository.get.mockResolvedValue({ ...connection, state: 'reauthentication-required' });
-      await sut.run(operation(), 'token');
+      await sut.run(operation({ snapshot: { connectionId: 'connection', trigger: 'manual' } }), 'token');
       expect(operations.fail).toHaveBeenCalledWith('run', 'token', {
         error: 'reauthentication_required',
         errorCode: 'reauthentication_required',
@@ -1566,7 +1566,13 @@ describe(ICloudSyncService.name, () => {
       repository.get.mockResolvedValue({ ...connection, config: { ...connection.config, maxBandwidthMbps: 80 } });
       repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);
       const activeTransfers = [
-        { fileName: 'CLIP_50GB.MOV', bytesReceived: 5_000_000, expectedSize: 50_000_000_000, bytesPerSec: 10_000_000 },
+        {
+          fileName: 'CLIP_50GB.MOV',
+          bytesReceived: 5_000_000,
+          expectedSize: 50_000_000_000,
+          bytesPerSec: 10_000_000,
+          etaSeconds: 5000,
+        },
       ];
       (staging as Record<string, unknown>).activeTransfersFor = vi.fn().mockReturnValue(activeTransfers);
       try {
@@ -1581,9 +1587,47 @@ describe(ICloudSyncService.name, () => {
         repository.latestOperation.mockResolvedValueOnce(operation());
         const listed = await sut.list({ user: { id: 'owner' }, session: {} } as never);
         expect(listed.connections[0].run?.activeTransfers).toEqual(activeTransfers);
+        expect(listed.connections[0].run?.totalBytesPerSec).toBe(10_000_000);
+        expect(listed.connections[0].run?.etaSeconds).toBe(5000);
       } finally {
         delete (staging as Record<string, unknown>).activeTransfersFor;
       }
+    });
+
+    it('emits localized session-expiring warning on scheduled runs when Apple session is 50+ days old', async () => {
+      const oldDate = new Date(Date.now() - 55 * 86_400_000);
+      repository.get.mockResolvedValue({ ...connection, createdAt: oldDate, authRetryAt: null });
+      repository.claim.mockReset().mockResolvedValue(undefined);
+
+      await sut.run(operation({ snapshot: { connectionId: 'connection', trigger: 'schedule' } }), 'token');
+
+      expect(repository.notify).toHaveBeenCalledWith(
+        'owner',
+        NotificationLevel.Warning,
+        'iCloud Photos session expiring soon',
+        expect.stringContaining('55 days old'),
+        expect.objectContaining({
+          template: { version: 1, key: 'icloud-session-expiring', args: { label: 'Photos', days: 55 } },
+          dedupeHours: 24 * 7,
+        }),
+      );
+    });
+
+    it('emits localized reauth-required warning when a scheduled run stops on reauthentication_required', async () => {
+      repository.get.mockResolvedValue({ ...connection, state: 'reauthentication-required' });
+
+      await sut.run(operation({ snapshot: { connectionId: 'connection', trigger: 'schedule' } }), 'token');
+
+      expect(repository.notify).toHaveBeenCalledWith(
+        'owner',
+        NotificationLevel.Warning,
+        'iCloud Photos sign-in required',
+        expect.stringContaining('Photos'),
+        expect.objectContaining({
+          template: { version: 1, key: 'icloud-reauth-required', args: { label: 'Photos' } },
+          dedupeHours: 24,
+        }),
+      );
     });
 
     it('steps down high concurrency on rate_limited instead of parking the whole run', async () => {

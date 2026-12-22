@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GB,
   formatTransferBytes,
+  formatTransferEta,
   formatTransferRate,
   icloudAccountLocked,
   icloudAuthStep,
@@ -327,6 +328,12 @@ describe('sync preferences', () => {
     expect(formatTransferBytes(500)).toBe('500 B');
     expect(formatTransferBytes(12_400_000_000)).toBe('12.4 GB');
     expect(formatTransferRate(85_200_000)).toBe('85.2 MB/s');
+    expect(formatTransferEta(null)).toBe('');
+    expect(formatTransferEta(0)).toBe('');
+    expect(formatTransferEta(25)).toBe('< 1m');
+    expect(formatTransferEta(600)).toBe('10m');
+    expect(formatTransferEta(7500)).toBe('2h 5m');
+    expect(formatTransferEta(97_200)).toBe('1d 3h');
     expect(icloudTransferPercent({ bytesReceived: 25_000, expectedSize: 100_000 })).toBe(25);
     expect(icloudTransferPercent({ bytesReceived: 0, expectedSize: 0 })).toBeNull();
   });

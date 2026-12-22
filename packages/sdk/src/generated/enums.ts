@@ -3528,6 +3528,13 @@ export enum ICloudReviewKind {
   SourceRemoved = "source-removed",
 }
 
+export enum ICloudQueueItemStatus {
+  Failed = "failed",
+  Unsupported = "unsupported",
+  Retry = "retry",
+  Pending = "pending",
+}
+
 export enum ICloudReviewGroup {
   Match = "match",
   LivePhoto = "live-photo",

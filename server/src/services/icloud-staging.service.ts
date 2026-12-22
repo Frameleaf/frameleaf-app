@@ -35,6 +35,7 @@ export type ICloudActiveTransfer = {
   bytesReceived: number;
   expectedSize: number;
   bytesPerSec: number;
+  etaSeconds: number | null;
 };
 
 const ICLOUD_MAX_REPORTED_ACTIVE_TRANSFERS = 5;
@@ -348,11 +349,15 @@ export class ICloudStagingService {
       if (bytesPerSec === 0 && elapsedMs >= 100 && entry.bytesReceived > entry.lastSampleBytes) {
         bytesPerSec = ((entry.bytesReceived - entry.lastSampleBytes) * 1000) / elapsedMs;
       }
+      const roundedRate = Math.max(0, Math.round(bytesPerSec));
+      const remainingBytes = Math.max(0, entry.expectedSize - entry.bytesReceived);
+      const etaSeconds = roundedRate > 0 && remainingBytes > 0 ? Math.ceil(remainingBytes / roundedRate) : null;
       list.push({
         fileName: entry.fileName,
         bytesReceived: entry.bytesReceived,
         expectedSize: entry.expectedSize,
-        bytesPerSec: Math.max(0, Math.round(bytesPerSec)),
+        bytesPerSec: roundedRate,
+        etaSeconds,
       });
     }
     return list

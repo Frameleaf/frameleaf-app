@@ -5,6 +5,7 @@ import type { LoginDetails } from 'src/services/auth.service.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   ICloudAuthDto,
+  ICloudBridgeStatsResponseDto,
   ICloudConnectionCreateDto,
   ICloudConnectionResponseDto,
   ICloudConnectionUpdateDto,
@@ -13,6 +14,10 @@ import {
   ICloudIdentityReuseAuthorityDto,
   ICloudIdentityReuseAuthorityStatusDto,
   ICloudInventoryResponseDto,
+  ICloudQueueItemActionResponseDto,
+  ICloudQueueItemParamsDto,
+  ICloudQueueItemsQueryDto,
+  ICloudQueueItemsResponseDto,
   ICloudReviewAcceptDto,
   ICloudReviewAcceptResponseDto,
   ICloudReviewPageResponseDto,
@@ -51,6 +56,13 @@ export class ICloudSyncController {
   @Endpoint({ history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0') })
   getICloudSyncActivity(): Promise<ICloudSyncActivityResponseDto> {
     return this.service.activity();
+  }
+
+  @Get('stats')
+  @Authenticated({ admin: true })
+  @Endpoint({ history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0') })
+  getICloudBridgeStats(): Promise<ICloudBridgeStatsResponseDto> {
+    return this.service.bridgeStats();
   }
 
   @Post()
@@ -102,6 +114,39 @@ export class ICloudSyncController {
   @Endpoint({ history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0') })
   getICloudInventory(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<ICloudInventoryResponseDto> {
     return this.service.inventory(auth, id);
+  }
+
+  @Get(':id/items')
+  @Authenticated()
+  @Endpoint({ history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0') })
+  listICloudQueueItems(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Query() dto: ICloudQueueItemsQueryDto,
+  ): Promise<ICloudQueueItemsResponseDto> {
+    return this.service.queueItems(auth, id, dto);
+  }
+
+  @Post(':id/items/:itemId/retry')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated()
+  @Endpoint({ history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0') })
+  retryICloudQueueItem(
+    @Auth() auth: AuthDto,
+    @Param() { id, itemId }: ICloudQueueItemParamsDto,
+  ): Promise<ICloudQueueItemActionResponseDto> {
+    return this.service.retryQueueItem(auth, id, itemId);
+  }
+
+  @Post(':id/items/:itemId/skip')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated()
+  @Endpoint({ history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0') })
+  skipICloudQueueItem(
+    @Auth() auth: AuthDto,
+    @Param() { id, itemId }: ICloudQueueItemParamsDto,
+  ): Promise<ICloudQueueItemActionResponseDto> {
+    return this.service.skipQueueItem(auth, id, itemId);
   }
 
   @Get(':id/review')

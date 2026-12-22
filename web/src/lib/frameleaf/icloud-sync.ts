@@ -267,6 +267,29 @@ export const formatTransferBytes = (bytes: number): string => {
 
 export const formatTransferRate = (bytesPerSec: number): string => `${formatTransferBytes(bytesPerSec)}/s`;
 
+/** Compact human-readable duration for live transfer ETA and bridge uptime (e.g. `< 1m`, `14m`, `2h 5m`, `1d 3h`). */
+export const formatTransferEta = (seconds: number | null | undefined): string => {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
+    return '';
+  }
+  const rounded = Math.ceil(seconds);
+  if (rounded < 60) {
+    return '< 1m';
+  }
+  const totalMinutes = Math.ceil(rounded / 60);
+  if (totalMinutes < 60) {
+    return `${totalMinutes}m`;
+  }
+  const totalHours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (totalHours < 24) {
+    return minutes > 0 ? `${totalHours}h ${minutes}m` : `${totalHours}h`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+};
+
 export const icloudTransferPercent = (
   transfer: Pick<ICloudActiveTransferDto, 'bytesReceived' | 'expectedSize'>,
 ): number | null => {
@@ -604,6 +627,7 @@ const REASON_KEYS: Record<string, string> = {
   shared_edit_primary_ambiguous: 'stack',
   source_metadata_conflict: 'metadata',
   source_metadata_family_too_large: 'metadata',
+  owner_skipped: 'owner_skipped',
 };
 
 /** A plain explanation of one finding: by its reason when known, else by what kind of finding it is. */
@@ -673,6 +697,7 @@ const ERROR_KEYS: Record<string, string> = {
   icloud_uploads_paused: 'uploads_paused',
   icloud_invalid_date_range: 'invalid_date_range',
   icloud_invalid_timezone: 'invalid_timezone',
+  icloud_queue_item_not_found: 'queue_item_not_found',
 };
 
 /** A stable server code as a translated message; anything unknown reads as a general failure. */

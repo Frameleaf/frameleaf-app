@@ -33,6 +33,7 @@
     ICLOUD_MAX_CONNECTIONS,
     ICLOUD_MAX_FILE_SIZE_MB,
     formatTransferBytes,
+    formatTransferEta,
     formatTransferRate,
     icloudAccountLocked,
     icloudAuthStep,
@@ -68,6 +69,7 @@
     ICloudQuietHoursMode,
     ICloudSyncOrder,
     ICloudLibraryArea,
+    ICloudQueueItemStatus,
     ICloudReviewKind,
     MediaHealthStatus,
     MediaOperationStatus,
@@ -75,14 +77,20 @@
     controlICloudConnection,
     createICloudConnection,
     disconnectICloudConnection,
+    getICloudBridgeStats,
     getICloudInventory,
     listICloudConnections,
+    listICloudQueueItems,
     removeICloudConnection,
+    retryICloudQueueItem,
+    skipICloudQueueItem,
     updateICloudConnection,
     type ICloudAuthDto,
+    type ICloudBridgeStatsResponseDto,
     type ICloudConnectionResponseDto,
     type ICloudConnectionsResponseDto,
     type ICloudInventoryResponseDto,
+    type ICloudQueueItemsResponseDto,
     type ICloudTwoFactorPhoneDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -122,6 +130,15 @@
   let smsSent = $state(false);
   let smsUnavailable = $state(false);
   const selectedSmsPhone = $derived(smsPhones.find((phone) => phone.id === smsPhoneId) ?? smsPhones[0]);
+  let bridgeStats = $state<ICloudBridgeStatsResponseDto>();
+  let bridgeStatsLoading = $state(false);
+  let bridgeStatsLoaded = $state(false);
+  let diagnosticsOpen = $state(false);
+  let queueItems = $state<ICloudQueueItemsResponseDto>();
+  let queueStatusFilter = $state<ICloudQueueItemStatus | ''>('');
+  let queueLoading = $state(false);
+  let queueLoadedFor = $state('');
+  let queueOpen = $state(false);
 
   const selected = $derived(connections.find(({ id }) => id === selectedId));
   const status = $derived(selected ? icloudStatus(selected) : undefined);
@@ -229,11 +246,98 @@
     }
   };
 
+  const loadBridgeStats = async () => {
+    bridgeStatsLoaded = true;
+    bridgeStatsLoading = true;
+    try {
+      bridgeStats = await getICloudBridgeStats();
+    } catch (error_) {
+      error = failure(error_);
+    } finally {
+      bridgeStatsLoading = false;
+    }
+  };
+
+  const loadQueueItems = async (status: ICloudQueueItemStatus | '' = queueStatusFilter) => {
+    const id = selectedId;
+    if (!id) {
+      return;
+    }
+    queueLoadedFor = id;
+    queueLoading = true;
+    try {
+      const loaded = await listICloudQueueItems({ id, ...(status ? { status } : {}), page: 1, size: 25 });
+      if (id === selectedId) {
+        queueItems = loaded;
+      }
+    } catch (error_) {
+      if (id === selectedId) {
+        error = failure(error_);
+      }
+    } finally {
+      queueLoading = false;
+    }
+  };
+
+  $effect(() => {
+    if (queueOpen && selectedId && queueLoadedFor !== selectedId && !queueLoading) {
+      void loadQueueItems();
+    }
+  });
+
+  $effect(() => {
+    if (diagnosticsOpen && authManager.user.isAdmin && !bridgeStatsLoaded && !bridgeStatsLoading) {
+      void loadBridgeStats();
+    }
+  });
+
+  const queueStatusLabel = (itemStatus: ICloudQueueItemStatus): Translations => {
+    switch (itemStatus) {
+      case ICloudQueueItemStatus.Failed: {
+        return 'frameleaf_icloud_queue_status_failed';
+      }
+      case ICloudQueueItemStatus.Retry: {
+        return 'frameleaf_icloud_queue_status_retry';
+      }
+      case ICloudQueueItemStatus.Unsupported: {
+        return 'frameleaf_icloud_queue_status_skipped';
+      }
+      case ICloudQueueItemStatus.Pending: {
+        return 'frameleaf_icloud_queue_status_pending';
+      }
+      default: {
+        return 'frameleaf_icloud_queue_status_all';
+      }
+    }
+  };
+
+  const retryItem = (itemId: string) =>
+    act(async () => {
+      if (!selected) {
+        return;
+      }
+      await retryICloudQueueItem({ id: selected.id, itemId });
+      await Promise.all([refresh(), loadQueueItems()]);
+    });
+
+  const skipItem = (itemId: string) =>
+    act(async () => {
+      if (!selected) {
+        return;
+      }
+      await skipICloudQueueItem({ id: selected.id, itemId });
+      await Promise.all([refresh(), loadQueueItems()]);
+    });
+
   const select = (id: string) => {
     const connection = connections.find((item) => item.id === id);
     selectedId = connection?.id ?? '';
     draft = connection ? icloudDraft(connection) : icloudBlankDraft();
     inventory = undefined;
+    queueItems = undefined;
+    queueLoadedFor = '';
+    queueStatusFilter = '';
+    queueOpen = false;
     albumSearch = '';
     authOpen = false;
     signInAgain = false;
@@ -580,6 +684,26 @@
             })}
           </p>
         {/if}
+        {#if isActiveRun(run) && ((run.totalBytesPerSec ?? 0) > 0 || (run.etaSeconds ?? 0) > 0)}
+          <p class="ic-run-totals">
+            {#if (run.totalBytesPerSec ?? 0) > 0 && run.etaSeconds}
+              {$t('frameleaf_icloud_run_rate_eta', {
+                values: {
+                  rate: formatTransferRate(run.totalBytesPerSec ?? 0),
+                  eta: formatTransferEta(run.etaSeconds),
+                },
+              })}
+            {:else if (run.totalBytesPerSec ?? 0) > 0}
+              {$t('frameleaf_icloud_run_rate', {
+                values: { rate: formatTransferRate(run.totalBytesPerSec ?? 0) },
+              })}
+            {:else if run.etaSeconds}
+              {$t('frameleaf_icloud_run_eta', {
+                values: { eta: formatTransferEta(run.etaSeconds) },
+              })}
+            {/if}
+          </p>
+        {/if}
         {#if isActiveRun(run) && (run.activeTransfers?.length ?? 0) > 0}
           <div class="ic-transfers" aria-label={$t('frameleaf_icloud_active_transfers')}>
             {#each run.activeTransfers ?? [] as transfer, index (`${transfer.fileName ?? 'file'}-${index}`)}
@@ -588,7 +712,16 @@
                 <div class="ic-transfer-head">
                   <span class="ic-transfer-name">{transfer.fileName ?? $t('frameleaf_icloud_untitled')}</span>
                   <span class="ic-transfer-meta">
-                    {#if transfer.bytesPerSec > 0}
+                    {#if transfer.bytesPerSec > 0 && transfer.etaSeconds}
+                      {$t('frameleaf_icloud_transfer_progress_rate_eta', {
+                        values: {
+                          received: formatTransferBytes(transfer.bytesReceived),
+                          total: formatTransferBytes(transfer.expectedSize),
+                          rate: formatTransferRate(transfer.bytesPerSec),
+                          eta: formatTransferEta(transfer.etaSeconds),
+                        },
+                      })}
+                    {:else if transfer.bytesPerSec > 0}
                       {$t('frameleaf_icloud_transfer_progress_rate', {
                         values: {
                           received: formatTransferBytes(transfer.bytesReceived),
@@ -1031,6 +1164,85 @@
             {$t('frameleaf_icloud_resolved_corrupt')}
           </a>
         </p>
+      {/if}
+      <Advanced summary={$t('frameleaf_icloud_queue_items')} bind:open={queueOpen}>
+        <div class="ic-inline-inputs">
+          <select
+            aria-label={$t('frameleaf_icloud_queue_filter')}
+            value={queueStatusFilter}
+            disabled={busy || queueLoading}
+            onchange={(event) => {
+              queueStatusFilter = event.currentTarget.value as ICloudQueueItemStatus | '';
+              void loadQueueItems(queueStatusFilter);
+            }}
+          >
+            <option value="">{$t('frameleaf_icloud_queue_status_all')}</option>
+            <option value={ICloudQueueItemStatus.Failed}>{$t('frameleaf_icloud_queue_status_failed')}</option>
+            <option value={ICloudQueueItemStatus.Retry}>{$t('frameleaf_icloud_queue_status_retry')}</option>
+            <option value={ICloudQueueItemStatus.Unsupported}>{$t('frameleaf_icloud_queue_status_skipped')}</option>
+            <option value={ICloudQueueItemStatus.Pending}>{$t('frameleaf_icloud_queue_status_pending')}</option>
+          </select>
+          <Button disabled={busy || queueLoading} onclick={() => void loadQueueItems()}>
+            {$t('frameleaf_icloud_queue_refresh')}
+          </Button>
+        </div>
+        {#if queueItems}
+          {#if queueItems.items.length === 0}
+            <p class="ic-hint">{$t('frameleaf_icloud_queue_empty')}</p>
+          {:else}
+            {#each queueItems.items as item (item.id)}
+              <div class="ic-result-row">
+                <span>
+                  {item.fileName ?? $t('frameleaf_icloud_untitled')} · {formatTransferBytes(item.expectedSize)}
+                </span>
+                <span>{item.lastError ?? $t(queueStatusLabel(item.status))}</span>
+                <div class="ic-inline-inputs">
+                  {#if item.status !== ICloudQueueItemStatus.Pending}
+                    <Button disabled={busy} onclick={() => void retryItem(item.id)}>
+                      {$t('frameleaf_icloud_queue_item_retry')}
+                    </Button>
+                  {/if}
+                  {#if item.status !== ICloudQueueItemStatus.Unsupported}
+                    <Button disabled={busy} onclick={() => void skipItem(item.id)}>
+                      {$t('frameleaf_icloud_queue_item_skip')}
+                    </Button>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          {/if}
+        {/if}
+      </Advanced>
+      {#if authManager.user.isAdmin}
+        <Advanced summary={$t('frameleaf_icloud_bridge_diagnostics')} bind:open={diagnosticsOpen}>
+          <div class="ic-inline-inputs">
+            <Button disabled={bridgeStatsLoading} onclick={() => void loadBridgeStats()}>
+              {$t('frameleaf_icloud_bridge_diagnostics_refresh')}
+            </Button>
+          </div>
+          {#if bridgeStats}
+            {#if bridgeStats.available && bridgeStats.stats}
+              {@const stats = bridgeStats.stats}
+              {@const cacheTotal = stats.urlCacheHits + stats.urlCacheMisses}
+              {@const cacheHitPct = cacheTotal > 0 ? Math.round((stats.urlCacheHits / cacheTotal) * 100) : 0}
+              <p class="ic-hint">
+                {$t('frameleaf_icloud_bridge_diagnostics_summary', {
+                  values: {
+                    active: stats.activeDownloads,
+                    completed: stats.completedDownloads,
+                    aborted: stats.abortedDownloads,
+                    streamed: formatTransferBytes(stats.bytesStreamed),
+                    cachePct: cacheHitPct,
+                    rateLimits: stats.rateLimits,
+                    uptime: formatTransferEta(stats.uptimeSeconds) || '< 1m',
+                  },
+                })}
+              </p>
+            {:else}
+              <p class="ic-hint">{$t('frameleaf_icloud_bridge_diagnostics_unavailable')}</p>
+            {/if}
+          {/if}
+        </Advanced>
       {/if}
       <p class="ic-policy">{$t('frameleaf_icloud_policy')}</p>
     </section>
