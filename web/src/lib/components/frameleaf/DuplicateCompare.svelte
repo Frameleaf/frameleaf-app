@@ -376,6 +376,13 @@
     color: var(--fl-text);
     font-weight: 600;
   }
+  /* FL-2310: two copies fit side by side on a phone; more still scroll sideways inside the table. */
+  @media (max-width: 700px) {
+    .fl-dr-table-grid {
+      grid-template-columns: 56px repeat(var(--copies), minmax(128px, 1fr));
+      column-gap: var(--fl-space-2);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .fl-dr-copy img {
       transition: none;

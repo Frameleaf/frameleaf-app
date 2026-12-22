@@ -1129,8 +1129,13 @@
 </Dialog>
 
 <style>
+  /*
+   * FL-2310: one column no wider than the page. An `auto` track grows to its widest child's min-content
+   * (the one-line intro, the decision bar), which kept the desktop width on a phone and clipped the rest.
+   */
   .fl-duplicate-review {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--fl-space-4);
     min-width: 0;
     color: var(--fl-text);
@@ -1586,7 +1591,7 @@
   }
   @media (max-width: 1100px) {
     .fl-dr-workspace {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .fl-dr-queue {
       position: static;
@@ -1616,6 +1621,23 @@
       flex: 1;
       min-width: 0;
       margin: 0;
+    }
+    .fl-dr-progress-block {
+      flex-basis: 100%;
+      min-width: 0;
+      max-width: none;
+    }
+    /* The intro wraps above its button rather than cutting the sentence off. */
+    .fl-dr-intro {
+      flex-wrap: wrap;
+    }
+    .fl-dr-intro p {
+      flex-basis: 100%;
+      white-space: normal;
+    }
+    /* Two rows of two, so Stack, Not duplicates and Skip keep readable labels. */
+    .fl-dr-dock-actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .fl-dr-group {
       height: auto;
