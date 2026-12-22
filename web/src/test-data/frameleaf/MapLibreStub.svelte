@@ -1,17 +1,19 @@
 <script lang="ts">
-  import { getMapLibreStubMap, setMapLibreStubProps } from './map-libre-stub';
+  import type { Snippet } from 'svelte';
+  import { getMapLibreStubMap, getMapLibreStubRenderChildren, setMapLibreStubProps } from './map-libre-stub';
 
   interface Props {
     map?: unknown;
     onload?: (map: unknown) => void;
     onerror?: (event: { error?: unknown; sourceId?: string }) => void;
     onmoveend?: (event: unknown) => void;
+    children?: Snippet;
   }
 
   // A `$bindable` default would throw for the consumer's `bind:map` of an undefined state, so the fake
   // map instance a spec hands in (to move the view) is assigned instead; eslint cannot see bind:map.
   // eslint-disable-next-line no-useless-assignment
-  let { map = $bindable(undefined), onload, onerror, onmoveend }: Props = $props();
+  let { map = $bindable(undefined), onload, onerror, onmoveend, children }: Props = $props();
   // eslint-disable-next-line no-useless-assignment
   map = getMapLibreStubMap();
 
@@ -21,4 +23,8 @@
   setMapLibreStubProps({ onload, onerror, onmoveend });
 </script>
 
-<div aria-label="Map"></div>
+<div aria-label="Map">
+  {#if getMapLibreStubRenderChildren()}
+    {@render children?.()}
+  {/if}
+</div>

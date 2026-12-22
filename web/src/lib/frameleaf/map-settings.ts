@@ -145,3 +145,15 @@ export const parseMapArea = (value: string | null | undefined): MapArea | null =
   }
   return { west, south, east, north };
 };
+
+/**
+ * FL-2312: the view a map link names, `#zoom/lat/lng` (the hash the map keeps up to date), as MapLibre
+ * takes it. Undefined for anything else.
+ */
+export const mapLinkView = (hash: string): { zoom: number; center: [number, number] } | undefined => {
+  const [zoom, lat, lng] = hash.replace(/^#/, '').split('/').slice(0, 3).map(Number);
+  if ([zoom, lat, lng].some((value) => !Number.isFinite(value)) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return undefined;
+  }
+  return { zoom, center: [lng, lat] };
+};
