@@ -15,6 +15,7 @@ describe('queue deadline profiles', () => {
       mlDeadline: 1_800_000,
       noProgressDeadline: 600_000,
       cancelGrace: 10_000,
+      lease: 300_000,
     });
   });
 
@@ -25,8 +26,15 @@ describe('queue deadline profiles', () => {
         FRAMELEAF_ML_DEADLINE_MS: '2400000',
         FRAMELEAF_JOB_IDLE_DEADLINE_MS: '1200000',
         FRAMELEAF_JOB_CANCEL_GRACE_MS: '20000',
+        FRAMELEAF_JOB_LEASE_MS: '900000',
       }),
-    ).toEqual({ opaqueDeadline: 900_000, mlDeadline: 2_400_000, noProgressDeadline: 1_200_000, cancelGrace: 20_000 });
+    ).toEqual({
+      opaqueDeadline: 900_000,
+      mlDeadline: 2_400_000,
+      noProgressDeadline: 1_200_000,
+      cancelGrace: 20_000,
+      lease: 900_000,
+    });
   });
 
   it.each(['', '0', '-1', '999', '1.5', 'Infinity', 'NaN', '1e6', '86400001', ' 1000 '])(
@@ -37,6 +45,10 @@ describe('queue deadline profiles', () => {
       }
     },
   );
+
+  it.each(['59999', '3600001'])('refuses a lease too short to outlast slow renewals or unbounded: %s', (value) => {
+    expect(() => readQueueDeadlineProfiles({ FRAMELEAF_JOB_LEASE_MS: value })).toThrow('FRAMELEAF_JOB_LEASE_MS');
+  });
 
   it('refuses cancellation grace long enough to outlive the claim safety window', () => {
     expect(() => readQueueDeadlineProfiles({ FRAMELEAF_JOB_CANCEL_GRACE_MS: '30001' })).toThrow(

@@ -620,6 +620,11 @@ export class JobRepository {
           );
           break;
         }
+        case 'heartbeatFailing': {
+          const dbCodeSuffix = message.code ? ` (database error ${message.code})` : '';
+          this.logger.warn(`Could not renew running jobs' leases${dbCodeSuffix}`);
+          break;
+        }
         case 'unavailable': {
           break;
         }
@@ -1192,7 +1197,7 @@ export class JobRepository {
   private runFenced<T>(
     context: QueueExecution | undefined,
     work: (tx: Transaction<DB>) => Promise<T>,
-    leaseMs = 60_000,
+    leaseMs = QUEUE_TIMING.lease,
   ): Promise<T> {
     context?.signal.throwIfAborted();
 

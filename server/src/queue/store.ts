@@ -618,7 +618,7 @@ export class SqlQueueStore {
         "progressAt" = now(), "progressUnits" = 0,
         "finishedAt" = case when c."setAside" then now() end,
         error = case when c."setAside" then 'Processing set aside' end,
-        "leaseExpiresAt" = case when not c."setAside" then now() + interval '60 seconds' end,
+        "leaseExpiresAt" = case when not c."setAside" then now() + ${QUEUE_TIMING.lease} * interval '1 millisecond' end,
         "cancelRequestedAt" = null, "cancelReason" = null, "dependencyReason" = null
       from candidates c where j.id = c.id
       returning j.id, queue, name, data, token, "workerId", attempt, "runId", "itemKey",
@@ -669,7 +669,7 @@ export class SqlQueueStore {
         where j.state = 'active' and j."workerId" = ${workerId}::uuid
           and j."leaseExpiresAt" > clock_timestamp()
         for no key update of j skip locked
-      ) update job j set "leaseExpiresAt" = now() + interval '60 seconds'
+      ) update job j set "leaseExpiresAt" = now() + ${QUEUE_TIMING.lease} * interval '1 millisecond'
         from renewable where j.id = renewable.id and j."leaseExpiresAt" > clock_timestamp()`.execute(tx);
     });
   }
@@ -1104,7 +1104,9 @@ export class SqlQueueStore {
       }
     }
     await sql`update job_worker set state = 'lost'
-      where "heartbeatAt" < now() - interval '60 seconds' and state <> 'lost'`.execute(this.db);
+      where "heartbeatAt" < now() - ${QUEUE_TIMING.lease} * interval '1 millisecond' and state <> 'lost'`.execute(
+      this.db,
+    );
     if (failure) throw failure;
   }
 
