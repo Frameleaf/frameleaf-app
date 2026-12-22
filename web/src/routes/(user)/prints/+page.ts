@@ -8,7 +8,9 @@ import type { PageLoad } from './$types';
 export const load = (async ({ url }) => {
   await authenticate(url);
   // FL-754: there are no prints until a print partner is set up; the server refuses every print route too.
-  if (!featureFlagsManager.value.prints) {
+  // FL-2341: this load runs alongside the root layout's, which reads the flags, so wait for them.
+  const features = await featureFlagsManager.ready();
+  if (!features.prints) {
     redirect(307, Route.photos());
   }
   const $t = await getFormatter();

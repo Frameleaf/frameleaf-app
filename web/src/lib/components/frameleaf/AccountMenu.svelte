@@ -8,11 +8,12 @@
   import AvatarEditorDialog from '$lib/components/frameleaf/AvatarEditorDialog.svelte';
   import { Route } from '$lib/route';
   import { formatUsd } from '$lib/frameleaf/cloud';
+  import { readCloudLink } from '$lib/frameleaf/cloud-link-state';
   import { canAnimate, leave } from '$lib/frameleaf/motion';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { openAboutDialog, openSupportDialog } from '$lib/frameleaf/system-dialogs';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { getCloudMlStatus, getCloudStatus } from '@frameleaf/sdk';
+  import { getCloudMlStatus } from '@frameleaf/sdk';
   import { Icon, modalManager, Theme, themeManager } from '@frameleaf/ui';
   import {
     mdiAccountCheckOutline,
@@ -75,19 +76,15 @@
   const cloudConfigured = $derived(authManager.user.isAdmin || featureFlagsManager.value.frameleafCloud);
 
   const loadCloud = async () => {
-    if (!authManager.user.isAdmin) {
-      cloud = { linked: featureFlagsManager.value.frameleafCloud, revoked: false, account: null, creditUsd: null };
-      cloudAsked = true;
-      return;
-    }
     try {
-      const status = await getCloudStatus();
-      const linked = status.state === 'linked';
-      const wallet = linked ? ((await getCloudMlStatus().catch(() => null))?.wallet ?? null) : null;
+      // FL-2342: the same read of the link as Create's
+      const link = await readCloudLink();
+      const wallet =
+        link.linked && authManager.user.isAdmin ? ((await getCloudMlStatus().catch(() => null))?.wallet ?? null) : null;
       cloud = {
-        linked,
-        revoked: status.state === 'revoked',
-        account: status.account?.label ?? null,
+        linked: link.linked,
+        revoked: link.revoked,
+        account: link.account,
         creditUsd: wallet?.availableUsd ?? null,
       };
     } catch {
