@@ -35,10 +35,18 @@
   const preferencesHref = `${Route.userSettings()}?area=preferences&section=download-settings`;
 
   const label = (id: DownloadFormat) => $t(`frameleaf_download_format_${id}` as Translations);
-  const note = (id: DownloadFormat) =>
-    id === DownloadFormat.Original && withEdits
-      ? $t('frameleaf_download_format_original_with_edits_note')
-      : $t(`frameleaf_download_format_${id}_note` as Translations);
+  // Download sends the photo as shown (`withEdits`); Download original sends the file as it was added,
+  // and its JPEG and web size are made from that file, so they leave the edits out (FL-2337).
+  const note = (id: DownloadFormat) => {
+    if (id === DownloadFormat.Original) {
+      return withEdits
+        ? $t('frameleaf_download_format_original_with_edits_note')
+        : $t('frameleaf_download_format_original_note');
+    }
+    return withEdits
+      ? $t(`frameleaf_download_format_${id}_note` as Translations)
+      : $t(`frameleaf_download_format_${id}_without_edits_note` as Translations);
+  };
   const several = $derived(count === undefined ? !!info?.albumId : count > 1);
   const hint = $derived(
     [

@@ -342,6 +342,19 @@ describe('sync preferences', () => {
     expect(icloudDraftProblems({ ...draft, maxBandwidthMbps: '250' })).toEqual([]);
   });
 
+  // FL-2335: the server's default budget is 20 GiB, which is 21.47483648 decimal GB
+  it('shows the staging budget to 0.01 GB, and keeps the exact bytes when it is left alone', () => {
+    const current = connection({ config: { ...connection().config, stagingBytes: 20 * 1024 ** 3 } });
+    const draft = icloudDraft(current);
+    expect(draft.stagingGb).toBe('21.47');
+    expect(icloudDraftProblems(draft)).toEqual([]);
+    expect(icloudDraftUpdate(draft, current).config?.stagingBytes).toBe(20 * 1024 ** 3);
+    expect(icloudDraftUpdate({ ...draft, stagingGb: '21.5' }, current).config?.stagingBytes).toBe(21.5 * GB);
+    expect(icloudDraft(connection({ config: { ...connection().config, stagingBytes: 1024 ** 2 } })).stagingGb).toBe(
+      '0.01',
+    );
+  });
+
   it('formats live byte-level transfer progress and throughput cleanly', () => {
     expect(formatTransferBytes(0)).toBe('0 B');
     expect(formatTransferBytes(500)).toBe('500 B');

@@ -264,6 +264,7 @@ export class DownloadService extends BaseService {
                 maxEdge: conversion.maxEdge,
                 removeLocation: Boolean(auth.sharedLink && !auth.sharedLink.showExif),
                 viewerId,
+                asIs: shownEditedPath ?? asset.originalPath,
               }),
             ),
             entryName,

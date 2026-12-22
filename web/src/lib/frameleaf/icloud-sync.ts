@@ -371,8 +371,12 @@ const defaultBrowserTimeZone = (): string => {
   }
 };
 
-/** Bytes as GB text. An unchanged field is compared as this text, so the stored bytes are kept exactly. */
-export const formatGb = (bytes: number) => String(bytes / GB);
+/**
+ * Bytes as GB text, to the form's 0.01 GB step: the server's default of 20 GiB reads 21.47, not 21.47483648
+ * (FL-2335). An unchanged field is compared as this text, so the stored bytes are kept exactly.
+ */
+export const formatGb = (bytes: number) =>
+  String(bytes > 0 ? Math.max(MIN_STAGING_BYTES / GB, Math.round((bytes / GB) * 100) / 100) : 0);
 
 export const icloudDraft = (connection: Pick<ICloudConnectionResponseDto, 'label' | 'config'>): ICloudDraft => ({
   label: connection.label,

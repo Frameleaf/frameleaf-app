@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -718,6 +718,8 @@ describe('FL-826 download formats', () => {
       { id: 'small', type: AssetType.Image, originalFileName: 'c.jpg', width: 1600, height: 1200, size: 400_000 },
       { id: 'video', type: AssetType.Video, originalFileName: 'd.mov', width: 3840, height: 2160, size: 90_000_000 },
     ].map((item) => ({ ...item, livePhotoVideoId: null, fileSizeInByte: item.size, fullsizeSize: null }));
+    const heicWeb = Math.round(2048 * 1536 * ((2_000_000 / (4000 * 3000)) * 2));
+    const jpegWeb = Math.round(2048 * 1536 * 0.6);
     const info = (auth: typeof authStub.admin, format?: 'original' | 'jpeg' | 'web') => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(items.map(({ id }) => id)));
       mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set(items.map(({ id }) => id)));
@@ -738,9 +740,9 @@ describe('FL-826 download formats', () => {
       } finally {
         items[0].fullsizeSize = null;
       }
-      const web = Math.round(2048 * 1536 * 0.6);
+      // FL-2338: twice the bytes per pixel of each photo's own file, at most 0.6
       await expect(info(authStub.admin, 'web')).resolves.toMatchObject({
-        totalSize: web + web + 400_000 + 90_000_000,
+        totalSize: heicWeb + jpegWeb + 400_000 + 90_000_000,
       });
     });
 
@@ -748,11 +750,10 @@ describe('FL-826 download formats', () => {
       mocks.user.getMetadata.mockResolvedValue([
         { key: UserMetadataKey.Preferences, value: { download: { defaultFormat: 'web' } } },
       ]);
-      const web = Math.round(2048 * 1536 * 0.6);
-      await expect(info(authStub.admin)).resolves.toMatchObject({ totalSize: web * 2 + 90_400_000 });
+      await expect(info(authStub.admin)).resolves.toMatchObject({ totalSize: heicWeb + jpegWeb + 90_400_000 });
       await expect(info(authStub.adminSharedLink)).resolves.toMatchObject({ totalSize: 97_400_000 });
       await expect(info(linkAuth({ webSizeOnly: true }), 'original')).resolves.toMatchObject({
-        totalSize: web * 2 + 90_400_000,
+        totalSize: heicWeb + jpegWeb + 90_400_000,
       });
     });
 
@@ -851,6 +852,35 @@ describe('FL-826 download formats', () => {
       const [[input, name]] = archive.addFile.mock.calls;
       expect(name).toBe('IMG_4.jpg');
       await expect(read(input)).resolves.toBe('jpeg of /thumbs/edited.jpeg at 2048');
+    });
+
+    it('sends a JPEG as it is when its web-size render would be bigger (FL-2338)', async () => {
+      const small = AssetFactory.create({ originalFileName: 'IMG_8.jpg', originalPath: join(folder, 'IMG_8.jpg') });
+      const big = AssetFactory.create({ originalFileName: 'IMG_9.jpg', originalPath: join(folder, 'IMG_9.jpg') });
+      await writeFile(small.originalPath, 'tiny');
+      await writeFile(big.originalPath, 'a large camera JPEG '.repeat(100));
+      const archive = setup(authStub.admin, [small, big]);
+      mocks.downloadRepository.getConversionSources.mockResolvedValue([sourceOf(small), sourceOf(big)]);
+
+      await sut.downloadArchive(authStub.admin, { assetIds: [small.id, big.id], includeSidecar: false, format: 'web' });
+
+      const calls = archive.addFile.mock.calls;
+      expect(calls.map(([, name]) => name)).toEqual(['IMG_8.jpg', 'IMG_9.jpg']);
+      await expect(read(calls[0][0])).resolves.toBe('tiny');
+      await expect(read(calls[1][0])).resolves.toBe(`jpeg of ${big.originalPath} at 2048`);
+      await expect(readFile(small.originalPath, 'utf8')).resolves.toBe('tiny');
+    });
+
+    it('never sends the JPEG as it is when the location must come out (FL-2338)', async () => {
+      const photo = AssetFactory.create({ originalFileName: 'IMG_10.jpg', originalPath: join(folder, 'IMG_10.jpg') });
+      await writeFile(photo.originalPath, 'tiny');
+      const auth = linkAuth({ showExif: false, webSizeOnly: true });
+      const archive = setup(auth, [photo]);
+      mocks.downloadRepository.getConversionSources.mockResolvedValue([sourceOf(photo)]);
+
+      await sut.downloadArchive(auth, { assetIds: [photo.id] });
+
+      await expect(read(archive.addFile.mock.calls[0][0])).resolves.toBe(`jpeg of ${photo.originalPath} at 2048`);
     });
 
     it('leaves the location out of a converted photo for a link that hides metadata, and still refuses originals', async () => {

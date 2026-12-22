@@ -102,4 +102,25 @@ describe('DownloadFormatDialog (FL-826)', () => {
     render(DownloadFormatDialog, { count: 1, initial: DownloadFormat.Original, onClose });
     expect(radio(/^Original/)).toHaveTextContent('The file exactly as it was added');
   });
+
+  // FL-2337: JPEG and web size promise the edits only when the download sends them (Download, not
+  // Download original, whose JPEG and web size are made from the file as it was added).
+  it('promises the edits under JPEG and web size only when the download sends them', () => {
+    const onClose = vi.fn();
+    const { unmount } = render(DownloadFormatDialog, {
+      count: 1,
+      initial: DownloadFormat.Original,
+      withEdits: true,
+      onClose,
+    });
+    expect(radio(/High-quality JPEG/)).toHaveTextContent('Edits are included.');
+    expect(radio(/Web size/)).toHaveTextContent('Edits are included.');
+    unmount();
+
+    render(DownloadFormatDialog, { count: 1, initial: DownloadFormat.Original, onClose });
+    for (const choice of [radio(/High-quality JPEG/), radio(/Web size/)]) {
+      expect(choice).not.toHaveTextContent('Edits are included');
+      expect(choice).toHaveTextContent('without edits.');
+    }
+  });
 });
