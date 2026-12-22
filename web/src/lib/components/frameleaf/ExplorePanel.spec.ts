@@ -174,6 +174,7 @@ describe('ExplorePanel', () => {
           [jamie, alex],
         ),
         cameras: [{ id: 'iPhone 16 Pro', label: 'iPhone 16 Pro', count: 18, href: '/search', coverAssetId: 'cam-1' }],
+        colorCounts: {},
       }),
     );
 
@@ -182,6 +183,33 @@ describe('ExplorePanel', () => {
     expect(screen.getByRole('region', { name: 'Visual themes' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Colors & moods' })).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Shot with' })).getByText('iPhone 16 Pro')).toBeInTheDocument();
+  });
+
+  // FL-2300 and FL-2295: Jamie's Explore offered Favorites, Videos, Hidden gems and colours with nothing behind them
+  it('leaves out the cards whose search would find nothing', () => {
+    render(
+      ExplorePanel,
+      props({
+        shortcutCounts: { favorites: 0, photos: 80, videos: 0, withoutPeople: 4 },
+        hiddenGemsTotal: 0,
+        colorCounts: { 'forest-green': 0, 'rose-blush': 0 },
+      }),
+    );
+    expect(screen.queryByRole('link', { name: /Favorites/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Videos/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Hidden gems/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /^Photos/ })).toBeInTheDocument();
+    const colors = screen.getByRole('region', { name: 'Colors & moods' });
+    expect(within(colors).queryByRole('link', { name: 'Forest green' })).toBeNull();
+    expect(within(colors).getByRole('link', { name: 'Ocean blue' })).toBeInTheDocument();
+  });
+
+  it('opens Hidden gems on four stars or more when it has photos', () => {
+    render(ExplorePanel, props({ hiddenGemsTotal: 16 }));
+    const href = screen.getByRole('link', { name: /Hidden gems/ }).getAttribute('href') ?? '';
+    expect(JSON.parse(new URL(href, 'http://localhost').searchParams.get('query') ?? '{}')).toEqual({
+      filter: { rating: { gte: 4 } },
+    });
   });
 
   it('leaves out a section with nothing in it', () => {

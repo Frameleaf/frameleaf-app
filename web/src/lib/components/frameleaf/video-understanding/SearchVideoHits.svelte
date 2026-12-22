@@ -5,6 +5,9 @@
    * per video opening where they first appear with them chosen (owner decision 11). Other words: "Scenes
    * in your videos", one tile per chapter whose title or caption matches (decision 12). Not shown when
    * nothing is found inside videos.
+   *
+   * FL-2283: the row follows the search's filter. A filter that only matches photos shows no row, and the
+   * videos found are only those the filter keeps (a city, dates, albums, tags …), as in the grid below.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
@@ -13,16 +16,19 @@
   import { resolveEntityName } from '$lib/frameleaf/filter-entity-names';
   import { videoTitle, videoWhere } from '$lib/frameleaf/video-hit-details';
   import { openVideoAt } from '$lib/frameleaf/video-understanding.svelte';
+  import { filterAllowsVideos, videosInFilter } from '$lib/frameleaf/video-hit-scope';
   import { locale } from '$lib/stores/preferences.store';
   import {
     getPersonVideoAppearances,
     searchPerson,
     searchVideoScenes,
     type PersonVideoDto,
+    type SearchFilter,
     type VideoSceneHitDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiPlay, mdiProgressClock } from '@mdi/js';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -30,9 +36,11 @@
     query?: string;
     /** A search narrowed to one person. */
     personId?: string | null;
+    /** The search's structured filter, as the results request sends it; the videos shown must match it. */
+    filter?: SearchFilter;
   };
 
-  let { query = '', personId = null }: Props = $props();
+  let { query = '', personId = null, filter }: Props = $props();
 
   type Found =
     | { kind: 'person'; person: { id: string; name: string; updatedAt?: string }; videos: PersonVideoDto[] }
@@ -45,7 +53,7 @@
   let remaining = $state(0);
   let latest = 0;
 
-  const run = async (text: string, filterId: string | null, request: number) => {
+  const run = async (text: string, filterId: string | null, scope: SearchFilter | undefined, request: number) => {
     const current = () => request === latest;
     try {
       let person: { id: string; name: string; updatedAt?: string } | null = null;
@@ -64,15 +72,23 @@
       if (person) {
         loading = { kind: 'person', name: person.name };
         const result = await getPersonVideoAppearances({ id: person.id, page: 1, size: 24 });
+        const kept = await videosInFilter(
+          scope,
+          result.items.map((video) => video.assetId),
+        );
         if (current()) {
-          found = { kind: 'person', person, videos: result.items };
+          found = { kind: 'person', person, videos: result.items.filter((video) => kept.has(video.assetId)) };
           remaining = result.remaining;
         }
       } else {
         loading = { kind: 'scenes' };
         const result = await searchVideoScenes({ query: text, limit: 24 });
+        const kept = await videosInFilter(
+          scope,
+          result.items.map((scene) => scene.assetId),
+        );
         if (current()) {
-          found = { kind: 'scenes', scenes: result.items };
+          found = { kind: 'scenes', scenes: result.items.filter((scene) => kept.has(scene.assetId)) };
           remaining = result.remaining;
         }
       }
@@ -95,15 +111,19 @@
     failed = false;
     remaining = 0;
     loading = null;
-    if (text || personId) {
-      void run(text, personId, request);
+    if ((text || personId) && filterAllowsVideos(filter)) {
+      void run(text, personId, filter, request);
     }
   };
+
+  // The filter arrives as a new object with every page render; only a change in what it says asks again
+  const filterKey = $derived(JSON.stringify(filter ?? null));
 
   $effect(() => {
     void query;
     void personId;
-    start();
+    void filterKey;
+    untrack(start);
   });
 
   const hits = $derived(

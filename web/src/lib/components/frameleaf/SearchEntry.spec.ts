@@ -19,7 +19,7 @@ const app = vi.hoisted(() => ({
   },
 }));
 vi.mock('$app/state', () => ({ page: app.page }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: { value: { search: true, map: true, trash: true } },
 }));

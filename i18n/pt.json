@@ -21016,7 +21016,7 @@
   "frameleaf_search_example_ocr": "Bem-vindo",
   "frameleaf_search_example_smart": "Bolo de aniversário com velas",
   "frameleaf_search_example_video": "Neve nas montanhas",
-  "frameleaf_search_exclude_word": "Excluir uma palavra",
+  "frameleaf_search_exclude_word": "Excluir uma palavra em nomes de ficheiro, descrições e pastas",
   "frameleaf_search_failed": "Não foi possível pesquisar neste momento",
   "frameleaf_search_failed_hint": "Verifique a sua ligação e tente novamente.",
   "frameleaf_search_field_created_at": "Adicionado",

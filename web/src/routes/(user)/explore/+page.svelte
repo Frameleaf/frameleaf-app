@@ -28,6 +28,7 @@
 
   let resolvedLandmarks = $state<ExploreLandmarkSection>({ cards: [], albumSuggestion: null, failed: false });
   let resolvedFacets = $state<ExploreFacetSection | null>(null);
+  let resolvedColorCounts = $state<Record<string, number | null> | null>(null);
   let isRetrying = $state(false);
 
   function bindDeferredSection<T>(source: () => Promise<T>, assign: (value: T) => void): void {
@@ -55,6 +56,13 @@
     () => data.facetSection,
     (section) => {
       resolvedFacets = section;
+    },
+  );
+
+  bindDeferredSection(
+    () => data.colorCounts,
+    (counts) => {
+      resolvedColorCounts = counts;
     },
   );
 
@@ -223,6 +231,9 @@
     showBestPhotos={authManager.preferences.bestPhotos?.enabled ?? true}
     autoMovies={(authManager.preferences.memories as { autoMovies?: boolean } | undefined)?.autoMovies ?? true}
     shortcutCounts={{ ...data.shortcutCounts, withoutPeople: resolvedFacets?.withoutPeople ?? null }}
+    hiddenGemsTotal={data.hiddenGemsTotal}
+    colorCounts={resolvedColorCounts}
+    togetherCounts={resolvedFacets?.togetherCounts ?? {}}
     failed={{
       ...data.failed,
       people: resolvedFacets?.failed.people ?? false,

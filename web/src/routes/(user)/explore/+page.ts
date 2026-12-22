@@ -13,6 +13,7 @@ import {
   SearchFacetField,
   type AlbumResponseDto,
   type AlbumTreeResponseDto,
+  type SearchFilter,
 } from '@frameleaf/sdk';
 import { withSearchDefaults } from '$lib/components/discovery/query';
 import {
@@ -24,7 +25,11 @@ import {
   buildExplorePets,
   buildExplorePlaces,
   buildExploreThings,
+  EXPLORE_COLORS,
+  EXPLORE_HIDDEN_GEMS_FILTER,
   EXPLORE_RECENT_LIMIT,
+  exploreTogetherCandidates,
+  exploreTogetherFilter,
   exploreFacetsBody,
   exploreThingsFacetsBody,
   exploreThingsNeedMoreTags,
@@ -57,8 +62,22 @@ export type ExploreFacetSection = {
   cameras: ReturnType<typeof buildExploreCameras>;
   libraryTotal: number | null;
   withoutPeople: number | null;
+  /** FL-2293: photos each "Together" pair shares, by pair id; null where the count could not be read. */
+  togetherCounts: Record<string, number | null>;
   failed: { people: boolean; places: boolean };
 };
+
+/** How many items a card's search finds, with the search page's own defaults; null when it cannot be read. */
+const countMatches = (filter: SearchFilter): Promise<number | null> =>
+  searchAssetStatistics({ statisticsSearchDto: { filter: withSearchDefaults(filter) } })
+    .then((result) => result.total)
+    .catch(() => null);
+
+/** FL-2295: the matches each colour card's search finds, by card id. */
+async function fetchColorCounts(): Promise<Record<string, number | null>> {
+  const totals = await Promise.all(EXPLORE_COLORS.map((mood) => countMatches(mood.filter)));
+  return Object.fromEntries(EXPLORE_COLORS.map((mood, index) => [mood.id, totals[index]]));
+}
 
 function selectRecentStandaloneAlbums(tree: AlbumTreeResponseDto): AlbumResponseDto[] {
   return [...tree.albums]
@@ -117,12 +136,19 @@ async function fetchFacetSection(formatterPromise: ReturnType<typeof getFormatte
     }
   }
 
+  const peopleCards = buildExplorePeople(
+    facetCounts(facetsResponse?.facets, SearchFacetField.People),
+    peopleResponse?.people ?? [],
+  );
+  const pairs = exploreTogetherCandidates(peopleCards);
+  const pairTotals = await Promise.all(
+    pairs.map(({ people: [first, second] }) => countMatches(exploreTogetherFilter(first.id, second.id))),
+  );
+
   const translate = await formatterPromise;
   return {
-    peopleCards: buildExplorePeople(
-      facetCounts(facetsResponse?.facets, SearchFacetField.People),
-      peopleResponse?.people ?? [],
-    ),
+    peopleCards,
+    togetherCounts: Object.fromEntries(pairs.map((pair, index) => [pair.id, pairTotals[index]])),
     pets: buildExplorePets(facetCounts(facetsResponse?.facets, SearchFacetField.Pets)),
     places: buildExplorePlaces(facetCounts(facetsResponse?.facets, SearchFacetField.City)),
     things: thingCards,
@@ -150,34 +176,45 @@ export const load = (async (event) => {
     cameras: [],
     libraryTotal: null,
     withoutPeople: null,
+    togetherCounts: {},
     failed: { people: true, places: true },
   }));
 
-  const [translate, albumTree, memoryList, favoritesTotal, imageStatistics, videoStatistics, bestPhotos, recentItems] =
-    await Promise.all([
-      formatterPromise,
-      getAlbumTree({ standaloneLimit: STANDALONE_ALBUM_LIMIT }).catch(() => null),
-      fetchMemoriesSection().catch(() => null),
-      getTimeBuckets({ isFavorite: true, withStacked: true })
-        .then((buckets) => buckets.reduce((sum, bucket) => sum + bucket.count, 0))
-        .catch(() => null),
-      searchAssetStatistics({
-        statisticsSearchDto: { type: AssetTypeEnum.Image, visibility: AssetVisibility.Timeline },
-      }).catch(() => null),
-      searchAssetStatistics({
-        statisticsSearchDto: { type: AssetTypeEnum.Video, visibility: AssetVisibility.Timeline },
-      }).catch(() => null),
-      fetchBestPhotosPreview().catch(() => null),
-      searchAssets({
-        metadataSearchDto: {
-          size: EXPLORE_RECENT_LIMIT,
-          order: AssetOrder.Desc,
-          visibility: AssetVisibility.Timeline,
-        },
-      })
-        .then((result) => result.assets.items)
-        .catch(() => null),
-    ]);
+  const [
+    translate,
+    albumTree,
+    memoryList,
+    favoritesTotal,
+    imageStatistics,
+    videoStatistics,
+    bestPhotos,
+    recentItems,
+    hiddenGemsTotal,
+  ] = await Promise.all([
+    formatterPromise,
+    getAlbumTree({ standaloneLimit: STANDALONE_ALBUM_LIMIT }).catch(() => null),
+    fetchMemoriesSection().catch(() => null),
+    getTimeBuckets({ isFavorite: true, withStacked: true })
+      .then((buckets) => buckets.reduce((sum, bucket) => sum + bucket.count, 0))
+      .catch(() => null),
+    searchAssetStatistics({
+      statisticsSearchDto: { type: AssetTypeEnum.Image, visibility: AssetVisibility.Timeline },
+    }).catch(() => null),
+    searchAssetStatistics({
+      statisticsSearchDto: { type: AssetTypeEnum.Video, visibility: AssetVisibility.Timeline },
+    }).catch(() => null),
+    fetchBestPhotosPreview().catch(() => null),
+    searchAssets({
+      metadataSearchDto: {
+        size: EXPLORE_RECENT_LIMIT,
+        order: AssetOrder.Desc,
+        visibility: AssetVisibility.Timeline,
+      },
+    })
+      .then((result) => result.assets.items)
+      .catch(() => null),
+    countMatches(EXPLORE_HIDDEN_GEMS_FILTER),
+  ]);
 
   const shortcutCounts: Omit<ExploreShortcutCounts, 'withoutPeople'> = {
     favorites: favoritesTotal,
@@ -199,6 +236,8 @@ export const load = (async (event) => {
     albums: albumTree ? selectRecentStandaloneAlbums(albumTree) : [],
     memories: memoryList ?? [],
     shortcutCounts,
+    hiddenGemsTotal,
+    colorCounts: fetchColorCounts(),
     bestPhotosPreview,
     meta: { title: translate('explore') },
   };

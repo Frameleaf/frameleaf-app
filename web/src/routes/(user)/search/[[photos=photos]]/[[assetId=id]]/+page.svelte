@@ -348,6 +348,13 @@
     return [...new Set([...(clause?.any ?? []), ...(clause?.all ?? [])])];
   }
 
+  // FL-2283: "Moments in your videos" keeps to the same filter the grid is searched with
+  const videoHitsFilter = $derived(
+    currentSearchSpec && (currentSearchSpec.kind === 'smart' || currentSearchSpec.kind === 'metadata')
+      ? currentSearchSpec.terms.filter
+      : undefined,
+  );
+
   const singlePersonVideoFilter = $derived.by(() => {
     const ids = extractTargetEntityIds(terms, 'personIds');
     return ids.length === 1 ? ids[0] : null;
@@ -1087,6 +1094,7 @@
         <SearchVideoHits
           query={typeof terms.query === 'string' ? terms.query : ''}
           personId={singlePersonVideoFilter}
+          filter={videoHitsFilter}
         />
       {/if}
 
