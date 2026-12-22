@@ -17,9 +17,18 @@ export const readQueueDeadlineProfiles = (env: NodeJS.ProcessEnv = process.env) 
     opaqueDeadline: finiteMilliseconds('FRAMELEAF_JOB_DEADLINE_MS', 600_000),
     mlDeadline: finiteMilliseconds('FRAMELEAF_ML_DEADLINE_MS', 1_800_000),
     noProgressDeadline: finiteMilliseconds('FRAMELEAF_JOB_IDLE_DEADLINE_MS', 600_000),
-    // Keep cancellation below the fixed lease so fencing precedes possible recovery.
+    // Keep cancellation below the lease so fencing precedes possible recovery.
     cancelGrace: finiteMilliseconds('FRAMELEAF_JOB_CANCEL_GRACE_MS', 10_000, 30_000),
+    // How long a job survives without a successful renewal. A database backup on spinning NAS disks can starve
+    // renewals for over a minute, and that must not abort the backup; a crashed worker's jobs wait this long to rerun.
+    lease: leaseMilliseconds(),
   });
+
+  function leaseMilliseconds() {
+    const lease = finiteMilliseconds('FRAMELEAF_JOB_LEASE_MS', 300_000, 3_600_000);
+    if (lease < 60_000) throw new Error('FRAMELEAF_JOB_LEASE_MS must be at least 60000 milliseconds');
+    return lease;
+  }
 };
 
 export const JOB_CAPACITY_LIMIT = 32;

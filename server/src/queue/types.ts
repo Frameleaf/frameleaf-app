@@ -5,7 +5,6 @@ import { automaticJobCapacity, readJobCapacity, readQueueDeadlineProfiles } from
 
 export const QUEUE_TIMING = {
   heartbeat: 15_000,
-  lease: 60_000,
   sweep: 30_000,
   /** how long one sweep keeps pruning full pages of finished jobs (FL-1213) */
   pruneBudget: 5000,
@@ -107,7 +106,9 @@ export type QueueDispatch =
   | { type: 'execute'; claim: QueueClaim }
   | { type: 'cancel'; id: string }
   /** Run holds failed to reach their jobs this many times in a row (`code` is the database error code, if any). */
-  | { type: 'holdsFailing'; failures: number; code?: string };
+  | { type: 'holdsFailing'; failures: number; code?: string }
+  /** A lease renewal failed; running jobs are cancelled once renewals have failed for nearly the whole lease. */
+  | { type: 'heartbeatFailing'; code?: string };
 export type QueueWorkerMessage =
   | { type: 'settled'; id: string }
   | { type: 'progress'; id: string; units: number }
