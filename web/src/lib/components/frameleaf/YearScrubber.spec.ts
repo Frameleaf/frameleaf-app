@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { readFileSync } from 'node:fs';
 import { tick } from 'svelte';
+import { readFileSync } from 'node:fs';
 import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
 import YearScrubber from './YearScrubber.svelte';
 
