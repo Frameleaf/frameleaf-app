@@ -1,6 +1,6 @@
 {
   "name": "frameleaf-monorepo",
-  "version": "1.4.2",
+  "version": "1.4.4",
   "description": "Monorepo for Frameleaf",
   "type": "module",
   "private": true,
