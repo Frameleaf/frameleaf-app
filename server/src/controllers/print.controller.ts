@@ -212,6 +212,18 @@ export class PrintController {
     return this.service.trashProject(auth, id);
   }
 
+  @Delete('projects/:id/permanent')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated()
+  @Endpoint({
+    summary: 'Delete a photo book or calendar permanently',
+    description: 'Only from the trash; it cannot be restored afterwards.',
+    history: history(),
+  })
+  deletePrintProject(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
+    return this.service.deleteProject(auth, id);
+  }
+
   @Post('projects/:id/restore')
   @Authenticated()
   @Endpoint({

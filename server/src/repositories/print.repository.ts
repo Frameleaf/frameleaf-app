@@ -367,6 +367,13 @@ export class PrintRepository {
     return rows[0];
   }
 
+  /** FL-2332: deletes one draft for good, only from the trash; whether it went. */
+  async deleteTrashedProject(id: string): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      DELETE FROM print_project WHERE id = ${id}::uuid AND "trashedAt" IS NOT NULL RETURNING id`.execute(this.db);
+    return rows.length > 0;
+  }
+
   /** Removes drafts trashed before `before`; the ones that went. */
   async purgeTrashedProjects(before: Date): Promise<{ id: string; ownerId: string }[]> {
     const { rows } = await sql<{ id: string; ownerId: string }>`

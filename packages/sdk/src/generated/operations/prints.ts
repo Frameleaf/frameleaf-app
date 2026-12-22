@@ -335,6 +335,18 @@ export function trashPrintProject({
   }));
 }
 
+/** Delete a photo book or calendar permanently */
+export function deletePrintProject({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/prints/projects/${encodeURIComponent(id)}/permanent`, {
+    ...opts,
+    method: "DELETE",
+  }));
+}
+
 /** Preview a photo book or calendar as a PDF */
 export function renderPrintProject({
   id,

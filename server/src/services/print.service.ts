@@ -1903,6 +1903,19 @@ export class PrintService extends BaseService {
     return this.mapProject((await this.printRepository.setProjectTrashed(id, false))!);
   }
 
+  /**
+   * FL-2332: deletes a draft in the trash for good, with its previews, instead of waiting the 30 days. Only a
+   * trashed draft goes; one still in Your projects is moved to the trash first.
+   */
+  async deleteProject(auth: AuthDto, id: string) {
+    this.requireUser(auth);
+    await this.ownProject(auth, id);
+    if (!(await this.printRepository.deleteTrashedProject(id))) {
+      throw new BadRequestException('Move this project to the trash before deleting it');
+    }
+    await this.removeProjectPreviews(auth.user.id, id);
+  }
+
   /** A preview PDF of the draft as it is now (lower resolution than the lab's file). */
   async renderProject(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     this.requireUser(auth);

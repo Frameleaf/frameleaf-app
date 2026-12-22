@@ -50,7 +50,7 @@ import {
   isSmartSearchEnabled,
   isVideoUnderstandingEnabled,
 } from 'src/utils/misc.js';
-import { arePrintsAvailable } from 'src/utils/print-lab.js';
+import { arePrintStoreAvailable, arePrintsAvailable } from 'src/utils/print-lab.js';
 import { remoteAccessPublication } from 'src/utils/public-url.js';
 import { systemTimeZone } from 'src/utils/server-time-zone.js';
 import { startupSummary } from 'src/utils/startup-summary.js';
@@ -284,6 +284,7 @@ export class ServerService extends BaseService {
       physicalDeduplication: true,
       realtimeTranscoding: config.ffmpeg.realtime.enabled,
       prints: arePrintsAvailable(environment),
+      printStore: arePrintStoreAvailable(environment),
       jobCapacity: { value: capacity.value, fromEnvironment: capacity.source === 'environment' },
     };
   }

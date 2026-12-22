@@ -170,6 +170,22 @@ describe('print store helpers', () => {
 });
 
 describe('PrintStore', () => {
+  it('says plainly the print store is not offered on this server, without a request or a retry (FL-2326)', () => {
+    vi.mocked(printStoreApi.get).mockClear();
+    render(PrintStoreView, { available: false });
+    expect(screen.getByText(copy('frameleaf_clients_print_store_unavailable_title'))).toBeInTheDocument();
+    expect(printStoreApi.get).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: copy('frameleaf_error_retry') })).toBeNull();
+  });
+
+  it('treats the server refusing the store as not offered, not as a failed load (FL-2326)', async () => {
+    vi.mocked(printStoreApi.get).mockRejectedValue(new PrintError('request_failed', 404));
+    render(PrintStoreView);
+    expect(await screen.findByText(copy('frameleaf_clients_print_store_unavailable_title'))).toBeInTheDocument();
+    expect(screen.queryByText(copy('frameleaf_clients_print_lists_failed'))).toBeNull();
+    expect(screen.queryByRole('button', { name: copy('frameleaf_error_retry') })).toBeNull();
+  });
+
   it('lists price lists with the server’s sample price and the shoots that sell with them', async () => {
     vi.mocked(printStoreApi.get).mockResolvedValue(storeView());
     render(PrintStoreView);

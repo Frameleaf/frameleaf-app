@@ -29,10 +29,11 @@ describe(BookmarkService.name, () => {
   const mocks = getMocks();
   const service = new BookmarkService(bookmarks, mocks.access as unknown as AccessRepository);
 
-  it('refuses to read a private address for a link preview', async () => {
-    await expect(service.preview(authStub.user1, { url: 'http://192.168.1.1/' })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+  it('never reads a private address and answers an empty preview instead of an error (FL-2322)', async () => {
+    await expect(service.preview(authStub.user1, { url: 'http://192.168.1.1/' })).resolves.toEqual({
+      title: null,
+      image: null,
+    });
   });
   it('keeps bookmark ratings private when returning shared album items', async () => {
     bookmarks.getForAlbum.mockResolvedValue([row]);

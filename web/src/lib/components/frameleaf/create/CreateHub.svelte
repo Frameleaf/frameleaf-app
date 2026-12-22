@@ -2,7 +2,8 @@
   /**
    * FL-1082: the Create page (prototype `CreateHub`): start an Animate or a Restyle from a photo, follow what is being
    * made, and see recent results with the photo each was made from. When this server is not linked to Frameleaf
-   * Cloud it says so plainly and links to the Cloud settings. Prices are the server's; a start card shows none until
+   * Cloud it says so plainly and links an administrator to the Cloud settings (FL-2318: a member, who cannot link the
+   * server, is told who can instead of being sent to a settings page with nothing to set up). Prices are the server's; a start card shows none until
    * one is known.
    */
   import './create.css';
@@ -13,6 +14,7 @@
   import { timeLeft, type CreateKind } from '$lib/frameleaf/create';
   import { createPrices } from '$lib/frameleaf/create-prices.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -153,6 +155,8 @@
   };
 
   const linked = $derived(hub?.available !== false);
+  /** FL-2318: only an administrator can link this server to Frameleaf Cloud. */
+  const canLink = $derived(authManager.user.isAdmin);
   const results = $derived((hub?.recent ?? []).filter((item) => filter === 'all' || item.kind === filter));
   const kindName = (kind: string) => $t(kind === 'animate' ? 'frameleaf_create_animate' : 'frameleaf_create_restyle');
   const jobLabel = (job: CloudCreationJobDto) => {
@@ -301,12 +305,16 @@
     {:else if !linked}
       <div class="crt-status crt-block">
         <h3><Icon icon={mdiCloudOutline} size="20" aria-hidden /> {$t('frameleaf_create_not_linked_title')}</h3>
-        <p class="crt-help">{$t('frameleaf_create_not_linked_body')}</p>
-        <div class="crt-actions is-row">
-          <a class="button primary" href={commandCenterUrl('cloud', 'cloud-account')}>
-            {$t('frameleaf_create_set_up_cloud')}
-          </a>
-        </div>
+        {#if canLink}
+          <p class="crt-help">{$t('frameleaf_create_not_linked_body')}</p>
+          <div class="crt-actions is-row">
+            <a class="button primary" href={commandCenterUrl('cloud', 'cloud-account')}>
+              {$t('frameleaf_create_set_up_cloud')}
+            </a>
+          </div>
+        {:else}
+          <p class="crt-help">{$t('frameleaf_create_not_linked_member')}</p>
+        {/if}
       </div>
       <section>
         <h2>{$t('frameleaf_create_what_you_can_make')}</h2>

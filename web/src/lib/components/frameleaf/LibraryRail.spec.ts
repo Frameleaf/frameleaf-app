@@ -730,6 +730,16 @@ describe('LibraryRail in Boards', () => {
     boardsCollectionUi.close();
   });
 
+  it('updates a collection count once a link is saved into it, without a reload (FL-2323)', async () => {
+    render(LibraryRail);
+    const brand = await screen.findByRole('link', { name: /^Brand refresh/ });
+    expect(brand).toHaveTextContent('7');
+    const [root] = boardsTree.roots;
+    serve({ roots: [{ ...root, album: { ...root.album, bookmarkCount: 1 } }] } as never);
+    eventManager.emit('BookmarksChange');
+    await waitFor(() => expect(screen.getByRole('link', { name: /^Brand refresh/ })).toHaveTextContent('8'));
+  });
+
   it('lists smart collections saved in Boards, and leaves out searches saved in the Library', async () => {
     sdkMock.getMyPreferences.mockResolvedValue({
       savedSearches: [

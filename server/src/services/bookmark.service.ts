@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   BookmarkCreateDto,
@@ -45,7 +45,10 @@ export class BookmarkService {
         reason instanceof TypeError ||
         (reason as Error)?.name === 'TimeoutError'
       ) {
-        throw new BadRequestException('That page could not be read');
+        // FL-2322: a page that cannot be read (refused private address, unreachable, too slow) is a normal outcome
+        // for Save a link, not a bad request: the link saves without a title or picture. An invalid address is
+        // still refused by the request schema.
+        return { title: null, image: null };
       }
       throw error;
     }

@@ -240,4 +240,10 @@ describe('AlbumCreateDialog colour and icon (Boards, README point 22)', () => {
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     expect(onCreate.mock.calls[0][0]).not.toHaveProperty('color');
   });
+
+  it('tells a Boards user with no other collections so without mentioning their albums (FL-2324)', () => {
+    render(AlbumCreateDialog, { kind: AlbumKind.Album, collections: [], open: true, boards: true, onCreate: vi.fn() });
+    expect(screen.getByText('You have no other collections you can add to.')).toBeInTheDocument();
+    expect(screen.queryByText(/albums or collections/)).toBeNull();
+  });
 });

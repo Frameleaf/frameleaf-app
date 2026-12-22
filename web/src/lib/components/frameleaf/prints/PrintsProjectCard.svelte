@@ -9,13 +9,13 @@
   import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  /** A book or calendar draft (mock `ProjectCard`). */
+  /** A book or calendar draft (mock `ProjectCard`). Without `onOpen` (in the trash) it is not opened. */
   let {
     project,
     catalogue,
     onOpen,
     menu,
-  }: { project: PrintProject; catalogue: PrintCatalogue; onOpen: () => void; menu?: Snippet } = $props();
+  }: { project: PrintProject; catalogue: PrintCatalogue; onOpen?: () => void; menu?: Snippet } = $props();
 
   const coverId = $derived(
     project.book?.coverId ?? project.calendar?.months.find((month) => month.photoId)?.photoId ?? null,
@@ -37,17 +37,25 @@
   });
 </script>
 
+{#snippet cover()}
+  {#if coverId}<img src={getAssetMediaUrl({ id: coverId, size: AssetMediaSize.Thumbnail })} alt="" />{/if}
+  {#if project.kind === 'book'}<b>{project.title}</b>{:else}<i></i>{/if}
+{/snippet}
+
 <article class="pb-project">
-  <button
-    type="button"
-    class="pb-project-cover"
-    class:is-calendar={project.kind === 'calendar'}
-    onclick={onOpen}
-    aria-label={$t('frameleaf_prints_open_project', { values: { title: project.title } })}
-  >
-    {#if coverId}<img src={getAssetMediaUrl({ id: coverId, size: AssetMediaSize.Thumbnail })} alt="" />{/if}
-    {#if project.kind === 'book'}<b>{project.title}</b>{:else}<i></i>{/if}
-  </button>
+  {#if onOpen}
+    <button
+      type="button"
+      class="pb-project-cover"
+      class:is-calendar={project.kind === 'calendar'}
+      onclick={onOpen}
+      aria-label={$t('frameleaf_prints_open_project', { values: { title: project.title } })}
+    >
+      {@render cover()}
+    </button>
+  {:else}
+    <div class="pb-project-cover" class:is-calendar={project.kind === 'calendar'}>{@render cover()}</div>
+  {/if}
   <div class="pb-project-text">
     <strong>{project.title}</strong>
     <small
@@ -62,7 +70,7 @@
     >
   </div>
   <div class="pb-row">
-    <Button onclick={onOpen}>{$t('frameleaf_prints_continue')}</Button>
+    {#if onOpen}<Button onclick={onOpen}>{$t('frameleaf_prints_continue')}</Button>{/if}
     {@render menu?.()}
   </div>
 </article>

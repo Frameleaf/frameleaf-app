@@ -4,6 +4,7 @@ import {
   createPrintPriceList,
   createPrintProject,
   deletePrintPriceList,
+  deletePrintProject,
   getGalleryPrintProducts,
   getPrintCatalogue,
   getPrintOrder,
@@ -264,6 +265,8 @@ export const printsApi = {
   saveProject: (id: string, body: PrintProjectUpdate): Promise<PrintProject> =>
     call(updatePrintProject({ id, printProjectUpdateDto: sdkBody<PrintProjectUpdateDto>(body) })),
   trashProject: (id: string): Promise<void> => call(trashPrintProject({ id })),
+  /** FL-2332: only from the trash; it cannot be restored afterwards. */
+  deleteProject: (id: string): Promise<void> => call(deletePrintProject({ id })),
   restoreProject: (id: string): Promise<PrintProject> => call(restorePrintProject({ id })),
   renderProject: (id: string): Promise<Blob> =>
     call(renderPrintProject({ id }, { headers: { Accept: 'application/pdf' } })) as Promise<Blob>,
