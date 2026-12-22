@@ -719,6 +719,18 @@ export const formatParam = (spec: DevelopParamSpec, value: number) => {
   return `${sign}${Math.round(value)}${spec.unit}`;
 };
 
+/**
+ * Whether a key press goes to a field that takes text (FL-2286, FL-2296). A slider is not one: the
+ * editors' shortcuts (compare, undo and redo, the video editor's I and O) also work while an
+ * adjustment slider or the playhead has focus, as keyboard users move them with the arrow keys.
+ */
+export const isTextEntryTarget = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    (target instanceof HTMLInputElement && target.type !== 'range'));
+
 type CompareKeyEvent = Pick<KeyboardEvent, 'key'> &
   Partial<Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey'>>;
 

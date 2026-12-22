@@ -413,6 +413,13 @@ export class DevelopBatchService {
     await rm(batchStagingFolder(auth.user.id, id), { recursive: true, force: true });
     return this.get(auth, id);
   }
+  /** FL-2307: a cancelled batch leaves the list; the versions it made stay with their photos. */
+  async remove(auth: AuthDto, id: string) {
+    await this.repository.get(auth.user.id, id);
+    await this.repository.cleanupPendingMasters((target) => rm(target, { force: true }), id);
+    await this.repository.remove(auth.user.id, id);
+    await rm(batchStagingFolder(auth.user.id, id), { recursive: true, force: true });
+  }
   private async requireAsset(auth: AuthDto, id: string) {
     await requireAccess(this.access, { auth, permission: Permission.AssetEditCreate, ids: [id] });
     const asset = await this.assets.getById(id, { exifInfo: true });

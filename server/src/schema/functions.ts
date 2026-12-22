@@ -52,6 +52,31 @@ export const session_updated_at = plpgsqlTrigger(
 );
 
 /**
+ * FL-2233: a Studio project's `updatedAt` is its "Edited" time. Taking, renewing or giving back the
+ * writer lease (which also stamps `lastOpenedAt`) is opening the project, not editing it, so a write
+ * that changes only those columns leaves `updatedAt` and `updateId` alone.
+ */
+export const studio_project_updated_at = plpgsqlTrigger(
+  'studio_project_updated_at',
+  `
+    DECLARE
+      old_cmp public.studio_project;
+    BEGIN
+      old_cmp := OLD;
+      old_cmp."leaseHolderId" := NEW."leaseHolderId";
+      old_cmp."leaseClientId" := NEW."leaseClientId";
+      old_cmp."leaseExpiresAt" := NEW."leaseExpiresAt";
+      old_cmp."lastOpenedAt" := NEW."lastOpenedAt";
+      IF NEW IS NOT DISTINCT FROM old_cmp THEN
+        RETURN NEW;
+      END IF;
+      NEW."updatedAt" := clock_timestamp();
+      NEW."updateId" := uuidv7();
+      RETURN NEW;
+    END;`,
+);
+
+/**
  * HOT-friendly `updated_at` variant for high-churn synced tables (`asset`, `asset_exif`): skips touching
  * `"updatedAt"` and indexed `"updateId"` on no-op writes to avoid index write amplification and sync churn.
  * Paired with a `BEFORE UPDATE OF "updatedAt"` touch trigger so explicit touches still advance `"updateId"`.

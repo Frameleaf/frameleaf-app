@@ -2,6 +2,7 @@ import {
   cancelDevelopBatch,
   confirmDevelopBatchReturns,
   createDevelopBatch,
+  deleteDevelopBatch,
   DevelopBatchReturnStatus,
   getDevelopBatch,
   getDevelopBatchCapabilities,
@@ -14,6 +15,7 @@ import {
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { locale } from '$lib/stores/preferences.store';
 import DevelopBatchPanel from './DevelopBatchPanel.svelte';
 
@@ -22,6 +24,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   cancelDevelopBatch: vi.fn(),
   confirmDevelopBatchReturns: vi.fn(),
   createDevelopBatch: vi.fn(),
+  deleteDevelopBatch: vi.fn(),
   getDevelopBatch: vi.fn(),
   getDevelopBatchCapabilities: vi.fn(),
   getDevelopBatches: vi.fn(),
@@ -29,6 +32,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   matchDevelopBatchReturns: vi.fn(),
   prepareDevelopBatchItem: vi.fn(),
 }));
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/workers/hash-file', () => ({
   hashFile: vi.fn(async (file: File) => (file.name.startsWith('other') ? 'b'.repeat(64) : 'a'.repeat(64))),
 }));
@@ -200,6 +204,40 @@ describe('batch external editor review', () => {
     await waitFor(() => expect(cancelDevelopBatch).toHaveBeenCalledWith({ id: 'batch-1' }));
     await waitFor(() => expect(screen.queryByLabelText('Choose returned files')).not.toBeInTheDocument());
   });
+  it('says a photo and photos in the batch counts (FL-2306)', async () => {
+    vi.mocked(getDevelopBatch).mockResolvedValue({ ...batch(), items: [structuredClone(first)] } as never);
+    render(DevelopBatchPanel, { props: { assetIds: ['asset-1'], initialBatchId: 'batch-1' } });
+    expect(await screen.findByRole('button', { name: 'Create batch of 1 photo' })).toBeInTheDocument();
+    expect(await screen.findByText('ZIP includes 1 prepared photo; 0 photos excluded.')).toBeInTheDocument();
+  });
+  it('shows a cancelled batch as cancelled everywhere at once, and removes it on request (FL-2307)', async () => {
+    const value = batch();
+    value.items[1].returns = [];
+    vi.mocked(getDevelopBatch).mockResolvedValue(value);
+    const cancelled = { ...value, status: 'cancelled' } as DevelopBatchResponseDto;
+    vi.mocked(cancelDevelopBatch).mockResolvedValue(cancelled);
+    mount();
+    const option = (await screen.findByLabelText('Resume a batch')).querySelector('option[value="batch-1"]')!;
+    expect(option).toHaveTextContent('In progress');
+    expect(await screen.findByText('Waiting for returned file')).toBeInTheDocument();
+
+    vi.mocked(getDevelopBatch).mockResolvedValue(cancelled);
+    vi.mocked(getDevelopBatches).mockResolvedValue({
+      items: [{ ...cancelled, itemCount: 2 }],
+      nextCursor: null,
+    } as never);
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel unfinished work' }));
+    await waitFor(() => expect(option).toHaveTextContent('Cancelled'));
+    expect(screen.queryByText('Waiting for returned file')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open resumable batch page' })).not.toBeInTheDocument();
+
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+    vi.mocked(deleteDevelopBatch).mockResolvedValue(undefined as never);
+    vi.mocked(getDevelopBatches).mockResolvedValue({ items: [], nextCursor: null } as never);
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove batch' }));
+    await waitFor(() => expect(deleteDevelopBatch).toHaveBeenCalledWith({ id: 'batch-1' }));
+    expect(await screen.findByRole('heading', { name: 'No batches yet' })).toBeInTheDocument();
+  });
   it('explains a revoked confirmation credential on an inactive version', async () => {
     const value = batch();
     value.items[0].returns[0] = {
@@ -273,8 +311,8 @@ describe('batch external editor review', () => {
       items: [{ ...first, preparationStatus: 'pending' }],
     } as never);
     render(DevelopBatchPanel, { props: { assetIds: ['asset-1'] } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create batch of 1 photos' })).not.toBeDisabled());
-    await fireEvent.click(screen.getByRole('button', { name: 'Create batch of 1 photos' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create batch of 1 photo' })).not.toBeDisabled());
+    await fireEvent.click(screen.getByRole('button', { name: 'Create batch of 1 photo' }));
     await screen.findByRole('button', { name: 'Prepare originals' });
     expect(prepareDevelopBatchItem).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Prepare originals' })).not.toBeDisabled());

@@ -48,6 +48,7 @@
     developDefaults,
     fitCropRect,
     isCompareKey,
+    isTextEntryTarget,
     isFullRect,
     rotateAspect,
     rotateRect,
@@ -74,6 +75,7 @@
     pickVideoSettings,
     preciseTime,
     renderedDuration,
+    rulerMarks,
     rulerTime,
     sameVideoEdit,
     speedAt,
@@ -1018,7 +1020,8 @@
   const unsupportedMessage = $derived($t(decodeRefusalMessageKey(source?.decodeRefusal)));
 
   const saveVersion = async () => {
-    if (saving || !source || cannotSave) {
+    // FL-2289: nothing changed since the version on show, so saving would only add an identical version.
+    if (saving || !source || cannotSave || !dirty) {
       return;
     }
     const edits = toVideoEdits(edit, source);
@@ -1083,26 +1086,22 @@
   ]);
 
   /* Keyboard (Editor.jsx:1080-1117), called by the hosting dialog -------------------- */
-  const isEditable = (target: EventTarget | null) =>
-    target instanceof HTMLElement &&
-    (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
-
   export function keyDown(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       event.preventDefault();
       cancel();
       return;
     }
-    // Compare also works while an adjustment slider has focus.
-    const typing = isEditable(event.target) && (event.target as HTMLInputElement).type !== 'range';
-    if (!typing && isCompareKey(event)) {
+    // Compare, undo and redo, and I and O also work while a slider has focus: the playhead scrubber is how
+    // the keyboard moves the playhead before marking it (FL-2296).
+    if (isTextEntryTarget(event.target)) {
+      return;
+    }
+    if (isCompareKey(event)) {
       event.preventDefault();
       if (!event.repeat) {
         before = true;
       }
-      return;
-    }
-    if (isEditable(event.target)) {
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -1286,7 +1285,7 @@
       <button
         type="button"
         class="ed-tool primary labelled"
-        disabled={saving || !source || cannotSave}
+        disabled={saving || !source || cannotSave || !dirty}
         onclick={saveVersion}
         title={cannotSave ? unsupportedMessage : $t('frameleaf_video_editor_save_title')}
       >
@@ -1515,8 +1514,8 @@
           <div class="ed-playhead" style="left:{percent(time)}%"></div>
         </div>
         <div class="ed-ruler" aria-hidden="true">
-          {#each Array.from({ length: 7 }, (_, i) => (duration * i) / 6) as mark (mark)}
-            <span>{rulerTime(mark)}</span>
+          {#each rulerMarks(duration) as mark (mark)}
+            <span style="left:{percent(mark)}%; transform:translateX(-{percent(mark)}%)">{rulerTime(mark)}</span>
           {/each}
         </div>
       </div>

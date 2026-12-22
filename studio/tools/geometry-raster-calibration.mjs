@@ -375,7 +375,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             'b7260140903f8b881c20680d97bcfed90a0da19d85fb0e46baa1ee12692938e2' ||
           // FL-2117 FL-2118 panels, tabs and time read-outs of the editor only; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '57cc9b3929f7b6fdf3abb57e087f3c208b5b6da6a55a942fdec0257862338fa9')),
+            '57cc9b3929f7b6fdf3abb57e087f3c208b5b6da6a55a942fdec0257862338fa9' ||
+          // FL-2297 the Master meter's scale labels only; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'e9b3d5f9eaad735a5034cb29eb4b6c3013a8ffd96f2456ad5e6156a04a1b1d79')),
     'SOURCE_BROWSER',
   )
   check(

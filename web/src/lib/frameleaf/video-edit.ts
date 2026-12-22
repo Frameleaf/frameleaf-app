@@ -334,6 +334,21 @@ export const preciseTime = (seconds: number) => {
 export const rulerTime = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
+/** Whole-second spacings the ruler may use, so every label names the time it sits at. */
+const RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+/**
+ * FL-2288: the ruler's ticks, in seconds from the start: at most `maxMarks`, on whole seconds and evenly spaced,
+ * so a label never names a time it is not at (an 8 s clip reads 00:00 00:02 00:04 00:06 00:08).
+ */
+export const rulerMarks = (duration: number, maxMarks = 7): number[] => {
+  if (!(duration > 0)) {
+    return [0];
+  }
+  const fits = (step: number) => Math.floor(duration / step) + 1 <= maxMarks;
+  const step = RULER_STEPS.find((candidate) => fits(candidate)) ?? Math.ceil(duration / (maxMarks - 1) / 3600) * 3600;
+  return Array.from({ length: Math.floor(duration / step) + 1 }, (_, index) => index * step);
+};
+
 /* Geometry ------------------------------------------------------------ */
 
 const quarterTurns = (rotation: number) => (((rotation / 90) % 4) + 4) % 4;

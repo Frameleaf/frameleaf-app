@@ -321,6 +321,11 @@ export interface StudioProjectSessionOptions {
  * `superseded`: an editor graph older than the host's own latest graph (FL-174); nothing changed.
  */
 export type StudioStageOutcome = 'staged' | 'ignored' | 'superseded';
+/**
+ * What `stageEditor` did. `unchanged` (FL-2233): the editor handed back the document already stored,
+ * so there is nothing to save; the editor's work is kept all the same.
+ */
+export type StudioEditorStageOutcome = StudioStageOutcome | 'unchanged';
 
 export interface StudioProjectSession {
   readonly state: StudioProjectSessionState;
@@ -343,7 +348,7 @@ export interface StudioProjectSession {
     commands: readonly string[],
     baseRevision: number,
     graphVersion: number,
-  ): StudioStageOutcome;
+  ): StudioEditorStageOutcome;
   /** One-shot leased relink save. A refusal never stages or retries the replacement graph. */
   commitEditorDraft(
     graph: unknown,
@@ -435,6 +440,21 @@ function jsonContent(value: unknown): string | undefined {
       : entry,
   );
 }
+
+/**
+ * FL-2233: the same project document. Freecut stamps the project's top-level `updatedAt` on every
+ * write of its project file, including the ones opening a project makes, so that stamp alone is no edit.
+ */
+const sameStudioDocument = (left: unknown, right: unknown): boolean => {
+  const content = (value: unknown) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return jsonContent(value);
+    }
+    const { updatedAt: _stamp, ...rest } = value as Record<string, unknown>;
+    return jsonContent(rest);
+  };
+  return content(left) === content(right);
+};
 
 export const createStudioProjectSession = (options: StudioProjectSessionOptions): StudioProjectSession => {
   const api = options.api ?? studioProjectSdkApi;
@@ -1241,6 +1261,18 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     },
 
     stageEditor(graph, commands, baseRevision, editorGraphVersion) {
+      // FL-2233: opening a project makes the editor hand back the stored document. With nothing
+      // waiting to be saved, that is no edit: no revision, and the project's "Edited" time stays.
+      if (
+        projectId &&
+        !draft &&
+        !committing &&
+        editorGraphVersion === graphVersion &&
+        state.project.graph &&
+        sameStudioDocument(graph, state.project.graph)
+      ) {
+        return 'unchanged';
+      }
       return stageGraph(graph, commands, [], baseRevision, editorGraphVersion, 'editor');
     },
 

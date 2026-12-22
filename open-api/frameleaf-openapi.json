@@ -35583,6 +35583,54 @@
       }
     },
     "/develop-batches/{id}": {
+      "delete": {
+        "description": "Removes a cancelled batch from your list. The versions it made stay with their photos.",
+        "operationId": "deleteDevelopBatch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove a cancelled external editor batch",
+        "tags": [
+          "Assets"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.edit.delete",
+        "x-frameleaf-state": "Alpha"
+      },
       "get": {
         "operationId": "getDevelopBatch",
         "parameters": [

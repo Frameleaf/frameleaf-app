@@ -73,6 +73,7 @@
     developDefaults,
     fitCropRect,
     isCompareKey,
+    isTextEntryTarget,
     presetFor,
     developSourceSize,
     restoredAspect,
@@ -314,7 +315,11 @@
     }
     const last = Math.max(...revisions.map(({ revision }) => revision));
     const newest = revisions.find(({ revision }) => revision === last);
-    return !!newest && !sameRecipe(recipe, normalizeRecipe(newest.recipe));
+    // FL-2285: a rendered version that is not on show was set aside (Show this version), so it takes nothing over.
+    if (!newest || (newest.status === AssetDevelopRevisionStatus.Rendered && !newest.isCurrent)) {
+      return false;
+    }
+    return !sameRecipe(recipe, normalizeRecipe(newest.recipe));
   });
   const currentRevision = $derived(revisions.find((revision) => revision.id === develop?.currentRevisionId));
 
@@ -1165,10 +1170,11 @@
       develop = await revertAssetDevelop({ id: asset.id, assetDevelopRevertDto: { revisionId: revision?.id } });
       baseCurrentRevisionId = develop.currentRevisionId ?? null;
       saveChangedCurrent = true;
-      // a version made by Generate or another app has no settings to load, but the stage goes on from it, as made
-      if (revision?.kind === AssetDevelopRevisionKind.External) {
-        loadRevision(revision);
-      }
+      // FL-2285: the stage follows the version now on show, the original included. A version made by Generate or
+      // another app has no settings to load, but the stage goes on from it, as made. What is on show is the new
+      // starting point, so it is not an unsaved change (the draft before it stays one undo away).
+      loadRevision(revision);
+      opened = draft.recipe;
       toastManager.primary(
         revision
           ? $t('frameleaf_editor_version_made_current', { values: { revision: revision.revision } })
@@ -1201,9 +1207,6 @@
   };
 
   /* Keyboard -------------------------------------------------------------- */
-  const isEditable = (target: EventTarget | null) =>
-    target instanceof HTMLElement &&
-    (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
   const onKeyDown = (event: KeyboardEvent) => {
     if (nativeOpen) {
       return;
@@ -1217,17 +1220,16 @@
       void cancel();
       return;
     }
-    // Compare also works while an adjustment slider has focus, so you can nudge and check
-    // (Editor.jsx:1082-1088).
-    const typing = isEditable(event.target) && (event.target as HTMLInputElement).type !== 'range';
-    if (!typing && isCompareKey(event)) {
+    // Compare, undo and redo also work while an adjustment slider has focus, so you can nudge, check and
+    // take it back (Editor.jsx:1082-1088, FL-2286).
+    if (isTextEntryTarget(event.target)) {
+      return;
+    }
+    if (isCompareKey(event)) {
       event.preventDefault();
       if (!event.repeat) {
         before = true;
       }
-      return;
-    }
-    if (isEditable(event.target)) {
       return;
     }
     const key = event.key.toLowerCase();

@@ -21,6 +21,7 @@ const reasons = new Set([
   'current_revision_changed',
   'batch_cancelled',
   'develop_batch_quota',
+  'develop_batch_busy',
   'transfer_checksum',
   'import_rejected',
   'render_failed',

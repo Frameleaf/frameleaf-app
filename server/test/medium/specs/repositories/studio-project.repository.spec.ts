@@ -666,6 +666,33 @@ describe(StudioProjectRepository.name, () => {
       expect(await sut.releaseLease(project.id, owner.id, 'tab-a')).toBe(true);
       expect((await sut.getById(project.id))?.leaseClientId).toBeNull();
     });
+
+    // FL-2233: the library shows `updatedAt` as "Edited"; opening a project is not an edit.
+    it('keeps the edited time while the lease is taken, renewed and given back, and moves it on a rename', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await sut.create({ ownerId: user.id, name: 'Lake trip' });
+      const edited = async () => {
+        const row = await sut.getById(project.id);
+        return { updatedAt: new Date(row!.updatedAt).getTime(), updateId: row!.updateId };
+      };
+      const before = await edited();
+
+      const opened = await sut.acquireLease(project.id, {
+        userId: user.id,
+        clientId: 'tab-a',
+        leaseMs: LEASE_MS,
+        takeover: false,
+      });
+      expect(opened?.lastOpenedAt).not.toBeNull();
+      await sut.acquireLease(project.id, { userId: user.id, clientId: 'tab-a', leaseMs: LEASE_MS, takeover: false });
+      await sut.acquireLease(project.id, { userId: user.id, clientId: 'tab-b', leaseMs: LEASE_MS, takeover: true });
+      expect(await sut.releaseLease(project.id, user.id, 'tab-b')).toBe(true);
+      expect(await edited()).toEqual(before);
+
+      await sut.update(project.id, { name: 'Lake trip, day two' });
+      expect((await edited()).updatedAt).toBeGreaterThan(before.updatedAt);
+    });
   });
 
   describe('deletePurgeable', () => {
