@@ -60,8 +60,6 @@ const RAW_FETCH = {
   // FL-1420: also every hop of a user's workflow HTTP step (fetchAutomationHop)
   // FL-926: and UnifiedPush messages to a device's push server (sendWebhook, same address checks)
   'utils/public-fetch.ts': 'link preview of a public page, automation messages, workflow HTTP steps and UnifiedPush',
-  // generic OIDC profile pictures
-  'repositories/oauth.repository.ts': 'OIDC profile picture',
   // the public release feed: anonymous on purpose, no instance identity is ever sent (FL-80, FL-192)
   'repositories/server-info.repository.ts': 'public release feed',
   // FL-488: in-app help from the help website (frameleaf.app): the article
