@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "แสดงตัวอย่างสั้นๆ ในคลังโดยไม่ต้องเปิดวิดีโอ",
   "frameleaf_prefs_look_language": "ภาษา",
   "frameleaf_prefs_look_language_help": "เปลี่ยนภาษาบนอุปกรณ์นี้ รวมถึงภาษาของการแจ้งเตือนและอีเมลที่บัญชีนี้ได้รับ แต่ละภาษาจะแสดงในชื่อภาษาของตัวเอง",
+  "frameleaf_prefs_look_language_help_translate": "ช่วยแปล Frameleaf",
   "frameleaf_prefs_look_loop": "เล่นวิดีโอซ้ำ",
   "frameleaf_prefs_look_loop_help": "วิดีโอจะเริ่มเล่นใหม่อีกครั้งเมื่อเล่นจบ",
   "frameleaf_prefs_look_media": "รูปภาพและวิดีโอ",

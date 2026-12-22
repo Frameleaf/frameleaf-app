@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "動画を開かずに、ライブラリ内で短いプレビューを再生します。",
   "frameleaf_prefs_look_language": "言語",
   "frameleaf_prefs_look_language_help": "このデバイス上の言語と、このアカウントに届く通知やメールの言語を変更します。各言語はそれぞれの言語名で表示されています。",
+  "frameleaf_prefs_look_language_help_translate": "Frameleaf の翻訳に協力する",
   "frameleaf_prefs_look_loop": "動画をリピート再生する",
   "frameleaf_prefs_look_loop_help": "動画が最後まで再生されると、最初から繰り返し再生されます。",
   "frameleaf_prefs_look_media": "写真と動画",

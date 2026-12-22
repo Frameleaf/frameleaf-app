@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "Короткий предпросмотр в библиотеке без открытия видео.",
   "frameleaf_prefs_look_language": "Язык",
   "frameleaf_prefs_look_language_help": "Меняет язык на этом устройстве, а также язык уведомлений и писем для этого аккаунта. Каждый язык указан на своём родном языке.",
+  "frameleaf_prefs_look_language_help_translate": "Помочь с переводом Frameleaf",
   "frameleaf_prefs_look_loop": "Повторять видео",
   "frameleaf_prefs_look_loop_help": "Видео начинается заново после окончания.",
   "frameleaf_prefs_look_media": "Фото и видео",

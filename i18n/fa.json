@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "پیش‌نمایش کوتاه در کتابخانه، بدون باز کردن ویدیو.",
   "frameleaf_prefs_look_language": "زبان",
   "frameleaf_prefs_look_language_help": "زبان این دستگاه و همچنین زبان اعلان‌ها و ایمیل‌هایی را که این حساب دریافت می‌کند تغییر می‌دهد. هر زبان با نام خودش فهرست شده است.",
+  "frameleaf_prefs_look_language_help_translate": "به ترجمه Frameleaf کمک کنید",
   "frameleaf_prefs_look_loop": "تکرار ویدیوها",
   "frameleaf_prefs_look_loop_help": "ویدیو پس از رسیدن به پایان، دوباره از ابتدا پخش می‌شود.",
   "frameleaf_prefs_look_media": "عکس‌ها و ویدیوها",

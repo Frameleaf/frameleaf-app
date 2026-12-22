@@ -18859,6 +18859,7 @@
   "frameleaf_prefs_look_hover_help": "동영상을 열지 않고도 라이브러리에서 짧은 미리보기를 재생합니다.",
   "frameleaf_prefs_look_language": "언어",
   "frameleaf_prefs_look_language_help": "이 기기의 언어와 이 계정으로 받는 알림 및 이메일의 언어를 변경합니다. 각 언어는 해당 언어의 고유 이름으로 표시됩니다.",
+  "frameleaf_prefs_look_language_help_translate": "Frameleaf 번역 돕기",
   "frameleaf_prefs_look_loop": "동영상 반복 재생",
   "frameleaf_prefs_look_loop_help": "동영상이 끝나면 처음부터 다시 재생됩니다.",
   "frameleaf_prefs_look_media": "사진 및 동영상",
