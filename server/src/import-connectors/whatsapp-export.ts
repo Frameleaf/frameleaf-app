@@ -230,13 +230,20 @@ const omittedKind = (message: Message): ChatMediaKind | 'media' | undefined => {
  * the longer name is the sender.
  */
 const stripAngleBracketTokens = (text: string): string => {
-  let current = text;
-  let next = current.replaceAll(/<[^<>]*>/gu, '');
-  while (next !== current) {
-    current = next;
-    next = current.replaceAll(/<[^<>]*>/gu, '');
+  const output: string[] = [];
+  const openPositions: number[] = [];
+  for (let index = 0; index < text.length; index++) {
+    const ch = text[index];
+    if (ch === '<') {
+      openPositions.push(output.length);
+      output.push(ch);
+    } else if (ch === '>' && openPositions.length > 0) {
+      output.length = openPositions.pop()!;
+    } else {
+      output.push(ch);
+    }
   }
-  return current;
+  return output.join('');
 };
 
 const sendersOf = (messages: Message[]): Array<string | undefined> => {
