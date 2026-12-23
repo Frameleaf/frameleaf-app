@@ -17,6 +17,8 @@ import {
   CloudTourSeenDto,
 } from 'src/dtos/frameleaf-cloud.dto.js';
 import {
+  LocalHttpsStatusResponseDto,
+  LocalHttpsUpdateDto,
   RemoteAccessStatusResponseDto,
   RemoteAccessUpdateDto,
   RemoteAccessUsageResponseDto,
@@ -303,6 +305,32 @@ export class CloudAdminController {
     @Body() dto: RemoteAccessUpdateDto,
   ): Promise<RemoteAccessStatusResponseDto> {
     return this.remoteAccessService.update(auth, dto);
+  }
+
+  @Get('local-https')
+  @Authenticated({ permission: Permission.AdminCloudRead, admin: true })
+  @Endpoint({
+    operationId: 'getLocalHttps',
+    summary: 'Get the secure home-network address',
+    description:
+      'Whether this server answers on a secure (HTTPS) address on the home network, the addresses, its certificate, and whether it is still waiting for Frameleaf Cloud to issue one. Needs no linked account. Reads local state only; nothing is contacted.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  getLocalHttps(): Promise<LocalHttpsStatusResponseDto> {
+    return this.remoteAccessService.getLocalHttps();
+  }
+
+  @Put('local-https')
+  @Authenticated({ permission: Permission.AdminRemoteAccessUpdate, admin: true })
+  @Endpoint({
+    operationId: 'updateLocalHttps',
+    summary: 'Turn the secure home-network address on or off',
+    description:
+      'Turns the secure (HTTPS) address on the home network on or off. It needs no linked account, licence or plan. Remote access is not changed.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  updateLocalHttps(@Auth() auth: AuthDto, @Body() dto: LocalHttpsUpdateDto): Promise<LocalHttpsStatusResponseDto> {
+    return this.remoteAccessService.updateLocalHttps(auth, dto);
   }
 
   @Post('remote/test')

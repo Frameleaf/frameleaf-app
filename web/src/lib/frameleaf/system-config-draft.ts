@@ -148,6 +148,7 @@ const SECTION_CONFIG_PATHS: Readonly<Record<string, string>> = Object.freeze({
   'frameleafCloud.cloudMl.startWith': 'computers',
   // Frameleaf Cloud's other groups sit on their own pages, not all on Cloud processing.
   'frameleafCloud.signIn': 'frameleaf-signin',
+  'frameleafCloud.localHttps': 'cloud-remote',
   'frameleafCloud.remoteAccess': 'cloud-remote',
   'frameleafCloud.cloudBackup': 'cloud-backup',
   'editing.restoration': 'restoration',

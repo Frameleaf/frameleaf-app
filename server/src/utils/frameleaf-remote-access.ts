@@ -6,6 +6,7 @@ import z from 'zod';
 import type {
   FrameleafEdgeCertificate,
   FrameleafLicenseStore,
+  FrameleafLocalHttps,
   FrameleafRemoteAccess,
   FrameleafRemoteConnection,
   FrameleafRemoteEnrollment,
@@ -224,6 +225,105 @@ export const enrollmentProblem = (instanceId: string, answer: EnrollResponse): s
     return 'the direct domain is not a per-server domain';
   }
   return null;
+};
+
+// ------------------------------------------------------------------ home network (FL-2371)
+
+/**
+ * `POST /v1/local/enroll`: the home-network enrolment every server gets, linked or not. The same label as
+ * remote access, but only the LAN names: no relay, no IPv6 pattern. Unknown fields are ignored.
+ */
+export const localEnrollResponseSchema = z.object({
+  label: z.string().regex(/^[2-7a-z]{16}$/),
+  domain: z.string().min(3).max(200).refine(isDnsName, 'not a DNS name'),
+  status: z.literal('enrolled'),
+  names: z.object({ lanPattern: z.string().max(253) }),
+  caa: z.object({
+    issue: z.string().max(100),
+    validationMethods: z.string().max(100),
+    accountUri: z.url().nullable(),
+  }),
+  certProfile: z.string().min(1).max(40),
+  renewBeforeDays: z.number().int().min(1).max(365),
+});
+export type LocalEnrollResponse = z.infer<typeof localEnrollResponseSchema>;
+
+/** `enrollmentProblem` for the home-network answer: the label is this server's own and the name pattern is exactly its. */
+export const localEnrollmentProblem = (instanceId: string, answer: LocalEnrollResponse): string | null => {
+  if (answer.label !== remoteLabel(instanceId)) {
+    return 'the enrolment is for another server';
+  }
+  // `{ipv4}` is the contract's literal placeholder, not an interpolation
+  // eslint-disable-next-line unicorn/no-incorrect-template-string-interpolation
+  if (answer.names.lanPattern !== `{ipv4}.${answer.label}.${answer.domain}`) {
+    return 'the enrolment names do not match its label';
+  }
+  if (underDomain(answer.domain, 'frameleaf.cloud')) {
+    return 'the direct domain is not a per-server domain';
+  }
+  return null;
+};
+
+/** The home-network endpoints of the cloud API: no access token, a DPoP proof by the instance key only. */
+export const localEndpoints = (document: { api: string }) => {
+  const api = document.api.replace(/\/+$/, '');
+  return {
+    enroll: `${api}/v1/local/enroll`,
+    dnsTxt: `${api}/v1/local/dns/txt`,
+    caa: `${api}/v1/local/caa`,
+    enrollment: `${api}/v1/local/enrollment`,
+  };
+};
+
+/** `429 local-ration`: Frameleaf Cloud has not admitted this server to a new certificate yet. */
+export const LOCAL_RATION_CODE = 'local-ration';
+export const LOCAL_RATION_MIN_WAIT_MS = HOUR_MS;
+export const LOCAL_RATION_MAX_WAIT_MS = DAY_MS;
+
+/** How long to wait after `429 local-ration`: its `Retry-After`, never under an hour or over a day. */
+export const localRationWaitMs = (retryAfterSeconds: number | null | undefined): number => {
+  const asked = Number.isFinite(retryAfterSeconds) ? Number(retryAfterSeconds) * 1000 : LOCAL_RATION_MIN_WAIT_MS;
+  return Math.min(LOCAL_RATION_MAX_WAIT_MS, Math.max(LOCAL_RATION_MIN_WAIT_MS, asked));
+};
+
+/**
+ * Whether a server name is one of this server's names for an IPv4 address on the home network
+ * (`192-168-1-10.<label>.<domain>`): the only names the home-only listener finishes a handshake for.
+ */
+export const isHomeName = (
+  enrollment: Pick<FrameleafRemoteEnrollment, 'label' | 'domain'>,
+  servername: string | null | undefined,
+  trustedLanCidrs: string[],
+): boolean => {
+  const address = addressOfName(enrollment, servername);
+  return !!address && isIP(address) === 4 && isHomeAddress(address, trustedLanCidrs);
+};
+
+/** The secure name for a home address under a suffix: `192.168.1.10` → `192-168-1-10.<suffix>`. */
+export const localHttpsName = (suffix: string, address: string): string | null =>
+  isIP(address) === 4 ? `${address.replaceAll('.', '-')}.${suffix}` : null;
+
+/**
+ * What the sign-in page may switch to: the name suffix and port, only while the administrator left the
+ * secure address on, the edge worker reported recently, its listener is up, it answers for at least one
+ * home address and its certificate has not expired.
+ */
+export const publishedLocalHttps = (
+  state: (Pick<FrameleafRemoteAccess, 'updatedAt'> & { localHttps?: FrameleafLocalHttps }) | null | undefined,
+  enabled: boolean,
+  now = Date.now(),
+): { suffix: string; port: number } | null => {
+  const local = state?.localHttps;
+  if (!enabled || !state || !local || local.status !== 'ready' || !local.suffix || local.addresses.length === 0) {
+    return null;
+  }
+  if (now - Date.parse(state.updatedAt) >= EDGE_STATE_STALE_MS) {
+    return null;
+  }
+  if (!local.certificateExpiresAt || !(Date.parse(local.certificateExpiresAt) > now)) {
+    return null;
+  }
+  return { suffix: local.suffix, port: local.port };
 };
 
 /** `PUT /v1/remote/dns/txt` answer (contract `remote/dns-txt.ts`). */

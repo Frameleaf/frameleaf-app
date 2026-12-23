@@ -370,6 +370,9 @@
       "cloud"
     ]
   },
+  "frameleafCloud.localHttps.enabled": {
+    "type": "boolean"
+  },
   "frameleafCloud.remoteAccess.allowOriginalsOverRelay": {
     "type": "boolean"
   },

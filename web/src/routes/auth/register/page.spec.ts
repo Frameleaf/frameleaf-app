@@ -9,7 +9,10 @@ import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
-  serverConfigManager: { loadServerConfig: vi.fn().mockResolvedValue(undefined) },
+  serverConfigManager: {
+    loadServerConfig: vi.fn().mockResolvedValue(undefined),
+    value: { frameleaf: { localHttps: null } },
+  },
 }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { authenticated: false, load: vi.fn().mockResolvedValue(undefined), captureSession: () => () => true },

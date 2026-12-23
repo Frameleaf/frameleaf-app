@@ -1487,6 +1487,39 @@ export type FrameleafRemoteAccessTest = {
   checks: Array<{ id: string; ok: boolean; detail: string }>;
 };
 
+/** FL-2371: the home-network enrolment (`POST /v1/local/enroll`): the label, its LAN names and CAA parameters only. */
+export type FrameleafLocalEnrollment = {
+  cloudUrl: string;
+  instanceId: string;
+  label: string;
+  domain: string;
+  names: { lanPattern: string };
+  caa: { issue: string; validationMethods: string; accountUri: string | null };
+  certProfile: string;
+  renewBeforeDays: number;
+  enrolledAt: string;
+};
+
+/**
+ * FL-2371: the secure address on the home network (`https://<a-b-c-d>.<label>.<domain>:<port>`), as the
+ * edge worker last saw it. Free for every server; never a key.
+ */
+export type FrameleafLocalHttps = {
+  /** `waiting`: Frameleaf Cloud rations new certificates and has not admitted this server yet. */
+  status: 'off' | 'waiting' | 'issuing' | 'ready' | 'error';
+  reason: string | null;
+  /** `<label>.<domain>`, once enrolled. */
+  suffix: string | null;
+  port: number;
+  certificateExpiresAt: string | null;
+  /** The home addresses the listener answers names for; a name for any other address is refused. */
+  addresses: string[];
+  /** While `waiting`: when Frameleaf Cloud is asked again. */
+  retryAt?: string;
+  /** The home-mode enrolment; absent in remote mode, whose enrolment covers the same names. */
+  enrollment?: FrameleafLocalEnrollment;
+};
+
 /** Live operational snapshot published by the active remote-access edge worker. */
 export type FrameleafRemoteAccess = {
   status: 'off' | 'idle' | 'starting' | 'ready' | 'error';
@@ -1527,6 +1560,8 @@ export type FrameleafRemoteAccess = {
     wan?: { key: string; uri: string | null; verified: boolean; reason: string | null; checkedAt: string } | null;
   };
   candidates: FrameleafRemoteConnection[];
+  /** FL-2371: the secure address on the home network; absent in a state written before it existed. */
+  localHttps?: FrameleafLocalHttps;
 };
 
 /** Home LAN address reported by the container LAN discovery sidecar. */

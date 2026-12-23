@@ -53,7 +53,7 @@ vi.mock('$lib/utils', () => ({
   },
 }));
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
-  serverConfigManager: { value: { isOnboarded: true } },
+  serverConfigManager: { value: { isOnboarded: true, frameleaf: { localHttps: null } } },
 }));
 vi.mock('$lib/managers/event-manager.svelte', () => ({
   eventManager: { emit: vi.fn(), on: vi.fn() },
@@ -101,6 +101,26 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('secure address on the home network (FL-2371)', () => {
+  const config = serverConfigManager.value as unknown as { frameleaf: { localHttps: unknown } };
+
+  afterEach(() => {
+    config.frameleaf.localHttps = null;
+  });
+
+  it('asks nothing and says nothing where the page is not at a plain home address', async () => {
+    // this page is at http://localhost: not a home address, so the secure one is never tried
+    config.frameleaf.localHttps = { suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 };
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    render(Page, { data: data(false) } as never);
+    await tick();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('local-https-unreachable')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(en.frameleaf_auth_password)).toBeInTheDocument();
+  });
 });
 
 describe('login mandatory-change routing', () => {

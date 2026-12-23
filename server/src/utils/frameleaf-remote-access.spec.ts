@@ -22,8 +22,15 @@ import {
   hostnameStatus,
   ipv4Name,
   ipv6Name,
+  isHomeName,
+  localEndpoints,
+  localEnrollResponseSchema,
+  localEnrollmentProblem,
+  localHttpsName,
+  localRationWaitMs,
   nextRenewalCheck,
   normalizeSerial,
+  publishedLocalHttps,
   remoteEndpoints,
   remoteHostnameListSchema,
   remoteLabel,
@@ -173,6 +180,139 @@ describe('frameleaf remote access (FL-165)', () => {
       expect(endpoints.hostname('photos.example.com')).toBe(
         'https://api.frameleaf.cloud.test/v1/remote/hostnames/photos.example.com',
       );
+    });
+  });
+
+  describe('home network (FL-2371)', () => {
+    const answer = () => {
+      const remote = cloudContractFixture('remote/enroll-response.json');
+      return localEnrollResponseSchema.parse({
+        label: remote.label,
+        domain: remote.domain,
+        status: 'enrolled',
+        names: { lanPattern: remote.names.lanPattern },
+        caa: { issue: 'letsencrypt.org', validationMethods: 'dns-01', accountUri: null },
+        certProfile: 'tlsserver',
+        renewBeforeDays: 25,
+      });
+    };
+
+    it('reads the home-network enrolment answer, which has no relay or IPv6 names', () => {
+      expect(answer()).toMatchObject({ label: 'u225vlzhsdlhwh4l', names: { lanPattern: expect.any(String) } });
+      expect(localEnrollResponseSchema.safeParse({ ...answer(), status: 'pending' }).success).toBe(false);
+      expect(localEnrollResponseSchema.safeParse({ ...answer(), label: 'not-a-label' }).success).toBe(false);
+    });
+
+    it('accepts only an answer whose label and name pattern are this server’s own', () => {
+      expect(localEnrollmentProblem(INSTANCE_ID, answer())).toBeNull();
+      expect(localEnrollmentProblem('01930000-0000-7000-8000-000000000000', answer())).toBe(
+        'the enrolment is for another server',
+      );
+      expect(
+        localEnrollmentProblem(INSTANCE_ID, { ...answer(), names: { lanPattern: '{ipv4}.attacker.example.com' } }),
+      ).toBe('the enrolment names do not match its label');
+      expect(
+        localEnrollmentProblem(INSTANCE_ID, {
+          ...answer(),
+          domain: 'frameleaf.cloud',
+          names: { lanPattern: '{ipv4}.u225vlzhsdlhwh4l.frameleaf.cloud' },
+        }),
+      ).toBe('the direct domain is not a per-server domain');
+    });
+
+    it('builds the home-network endpoints from discovery', () => {
+      expect(localEndpoints({ api: 'https://api.frameleaf.cloud.test/' })).toEqual({
+        enroll: 'https://api.frameleaf.cloud.test/v1/local/enroll',
+        dnsTxt: 'https://api.frameleaf.cloud.test/v1/local/dns/txt',
+        caa: 'https://api.frameleaf.cloud.test/v1/local/caa',
+        enrollment: 'https://api.frameleaf.cloud.test/v1/local/enrollment',
+      });
+    });
+
+    it('waits between one hour and one day when rationed', () => {
+      const HOUR = 60 * 60 * 1000;
+      expect(localRationWaitMs(60)).toBe(HOUR);
+      expect(localRationWaitMs(3 * 60 * 60)).toBe(3 * HOUR);
+      expect(localRationWaitMs(30 * 24 * 60 * 60)).toBe(24 * HOUR);
+      expect(localRationWaitMs(null)).toBe(HOUR);
+      expect(localRationWaitMs(undefined)).toBe(HOUR);
+      expect(localRationWaitMs(NaN)).toBe(HOUR);
+      expect(localRationWaitMs(-5)).toBe(HOUR);
+    });
+
+    it('tells this server’s home-network names from every other name', () => {
+      const names = { label: 'u225vlzhsdlhwh4l', domain: 'frameleaf.net' };
+      expect(isHomeName(names, '192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net', [])).toBe(true);
+      expect(isHomeName(names, '10-0-0-7.U225VLZHSDLHWH4L.frameleaf.net.', [])).toBe(true);
+      expect(isHomeName(names, '172-20-0-4.u225vlzhsdlhwh4l.frameleaf.net', [])).toBe(true);
+      // a public address, unless the administrator listed its network
+      expect(isHomeName(names, '203-0-113-7.u225vlzhsdlhwh4l.frameleaf.net', [])).toBe(false);
+      expect(isHomeName(names, '203-0-113-7.u225vlzhsdlhwh4l.frameleaf.net', ['203.0.113.0/24'])).toBe(true);
+      for (const name of [
+        'r.u225vlzhsdlhwh4l.frameleaf.net',
+        'u225vlzhsdlhwh4l.frameleaf.net',
+        '192-168-1-10.aaaaaaaaaaaaaaaa.frameleaf.net',
+        '192-168-1-10.u225vlzhsdlhwh4l.example.com',
+        'a.192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net',
+        '999-168-1-10.u225vlzhsdlhwh4l.frameleaf.net',
+        'fd00--1.u225vlzhsdlhwh4l.frameleaf.net',
+        'photos.example.com',
+        '',
+        null,
+        undefined,
+      ]) {
+        expect(isHomeName(names, name, [])).toBe(false);
+      }
+    });
+
+    it('names the secure address for a home address', () => {
+      expect(localHttpsName('u225vlzhsdlhwh4l.frameleaf.net', '192.168.1.10')).toBe(
+        '192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net',
+      );
+      expect(localHttpsName('u225vlzhsdlhwh4l.frameleaf.net', 'nas.local')).toBeNull();
+      expect(localHttpsName('u225vlzhsdlhwh4l.frameleaf.net', 'fd00::1')).toBeNull();
+    });
+
+    describe('what the sign-in page is told', () => {
+      const now = Date.UTC(2026, 11, 23);
+      const state = (overrides: Record<string, unknown> = {}, updatedAt = now - 5000) => ({
+        updatedAt: new Date(updatedAt).toISOString(),
+        localHttps: {
+          status: 'ready' as const,
+          reason: null,
+          suffix: 'u225vlzhsdlhwh4l.frameleaf.net',
+          port: 2443,
+          certificateExpiresAt: new Date(now + 40 * DAY).toISOString(),
+          addresses: ['192.168.1.10'],
+          ...overrides,
+        },
+      });
+
+      it('publishes the suffix and port while the listener is up and the certificate is valid', () => {
+        expect(publishedLocalHttps(state(), true, now)).toEqual({
+          suffix: 'u225vlzhsdlhwh4l.frameleaf.net',
+          port: 2443,
+        });
+      });
+
+      it.each([
+        ['the administrator turned it off', state(), false],
+        ['no edge worker ever reported', null, true],
+        [
+          'the state has no secure address (written by an older version)',
+          { updatedAt: new Date(now).toISOString() },
+          true,
+        ],
+        ['the edge worker stopped reporting', state({}, now - 61_000), true],
+        ['it is waiting for Frameleaf Cloud', state({ status: 'waiting', suffix: null }), true],
+        ['the certificate is still being issued', state({ status: 'issuing' }), true],
+        ['it failed', state({ status: 'error' }), true],
+        ['the certificate expired', state({ certificateExpiresAt: new Date(now - 1000).toISOString() }), true],
+        ['the certificate has no expiry', state({ certificateExpiresAt: null }), true],
+        ['it answers for no home address', state({ addresses: [] }), true],
+      ])('publishes nothing when %s', (_case, value, enabled) => {
+        expect(publishedLocalHttps(value as never, enabled, now)).toBeNull();
+      });
     });
   });
 
