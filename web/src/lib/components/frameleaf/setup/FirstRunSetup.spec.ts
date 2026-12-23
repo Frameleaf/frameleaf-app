@@ -463,4 +463,120 @@ describe('FirstRunSetup (FL-176)', () => {
     render(FirstRunSetup, { initial: state, authenticated: false });
     expect(screen.queryByRole('link', { name: 'Sign out' })).toBeNull();
   });
+
+  describe('Frameleaf Desktop step (FL-2378)', () => {
+    const at = (flow: 'new' | 'existing', id: string) => flowSteps(flow).findIndex((entry) => entry.id === id);
+    const onStep = (flow: 'new' | 'existing', id: string, choices: object = {}) => {
+      const state = createSetup(flow);
+      const step = at(flow, id);
+      return {
+        ...state,
+        step,
+        reached: step,
+        choices: { ...state.choices, accountCreated: true, signedIn: true, ...choices },
+      };
+    };
+    const studio = {
+      id: 'desktop-1',
+      name: 'Studio Mac',
+      platform: 'macos',
+      ready: false,
+      lastSeenAt: new Date().toISOString(),
+      hardwareProfile: { gpus: [{ name: 'Apple M3 Max' }] },
+    };
+
+    beforeEach(() => {
+      sdkMock.getHardwareCheck.mockReturnValue(new Promise(() => {}) as never);
+      sdkMock.updateFrameleafSetup.mockResolvedValue({} as never);
+    });
+
+    it('comes before Processing, compares the scan, and waits for a Desktop to sign in', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [] } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'desktop'), authenticated: true });
+      expect(screen.getByRole('heading', { level: 1, name: 'Add your computer before the first scan' })).toBeVisible();
+      const compare = screen.getByRole('group', { name: 'The first scan of every 10,000 photos' });
+      expect(within(compare).getByText('This server alone')).toBeInTheDocument();
+      expect(within(compare).getByText('With Frameleaf Desktop')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Download for Mac' })).toHaveAttribute(
+        'href',
+        'https://frameleaf.app/desktop',
+      );
+      expect(screen.getByText(location.origin)).toBeInTheDocument();
+      expect(screen.getByText('Waiting for Frameleaf Desktop to sign in…')).toBeInTheDocument();
+      // the way on without Desktop is a second, explicit choice, not the primary button
+      expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      await waitFor(() => expect(sdkMock.getWorkerInventory).toHaveBeenCalled());
+    });
+
+    it('moves on by itself when a Desktop signs in, and Processing then offers "Your computer"', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [studio] } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'desktop'), authenticated: true });
+      expect(await screen.findByText('Studio Mac is signed in')).toBeInTheDocument();
+      expect(screen.getByText('Apple M3 Max · ready to scan your library')).toBeInTheDocument();
+      expect(screen.queryByText('Waiting for Frameleaf Desktop to sign in…')).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      const computer = await screen.findByRole('radio', { name: /Your computer/ });
+      expect(computer).toBeChecked();
+      expect(screen.getByText('GPU ready on Studio Mac')).toBeInTheDocument();
+      expect(screen.getByText("Studio Mac's GPU does the work. Nothing leaves your network.")).toBeInTheDocument();
+      await waitFor(() =>
+        expect(sdkMock.updateFrameleafSetup).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            frameleafSetupUpdateDto: expect.objectContaining({
+              progress: expect.objectContaining({
+                choices: expect.objectContaining({ desktop: 'connected', processing: 'desktop' }),
+              }),
+            }),
+          }),
+        ),
+      );
+    });
+
+    it('"Use another computer" passes the connected one over and waits again', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [studio] } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'desktop'), authenticated: true });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Use another computer' }));
+      expect(screen.getByText('Waiting for Frameleaf Desktop to sign in…')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Continue without Desktop' })).toBeInTheDocument();
+    });
+
+    it('going on without Desktop holds the scan by default, or scans on this server', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [] } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'desktop'), authenticated: true });
+      await fireEvent.click(screen.getByRole('button', { name: 'Continue without Desktop' }));
+      const hold = screen.getByRole('radio', { name: /Hold the scan until Desktop signs in/ });
+      expect(hold).toBeChecked();
+      // still waiting: a Desktop that signs in now is taken
+      expect(screen.getByText('Waiting for Frameleaf Desktop to sign in…')).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(
+        await screen.findByText(
+          'The first scan waits for Frameleaf Desktop to sign in. Photos you add show up right away.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('radio', { name: /Your computer/ })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await fireEvent.click(await screen.findByRole('radio', { name: /Scan on this server anyway/ }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByRole('radio', { name: /Local only/ });
+      expect(screen.queryByText(/The first scan waits/)).toBeNull();
+    });
+
+    it('says on Ready that a held scan starts when Desktop signs in', async () => {
+      render(FirstRunSetup, { initial: onStep('new', 'ready', { desktop: 'hold' }), authenticated: true });
+      expect(await screen.findByText('Starts when Frameleaf Desktop signs in')).toBeInTheDocument();
+      expect(screen.getByText(/waits for Frameleaf Desktop/)).toBeInTheDocument();
+    });
+
+    it('waits again when the Desktop a saved setup named is gone', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [] } as never);
+      render(FirstRunSetup, {
+        initial: onStep('existing', 'processing', { desktop: 'connected', processing: 'desktop' }),
+        authenticated: true,
+      });
+      await waitFor(() => expect(screen.queryByRole('radio', { name: /Your computer/ })).toBeNull());
+      expect(screen.getByRole('radio', { name: /On this server/ })).toBeChecked();
+    });
+  });
 });

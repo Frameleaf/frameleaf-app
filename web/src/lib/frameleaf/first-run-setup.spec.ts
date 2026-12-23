@@ -30,10 +30,14 @@ import {
   resumeSetup,
   saveAccountTool,
   saveLocalSetup,
+  scanComparison,
+  scanDuration,
+  setDesktop,
   setLinked,
   setupRedirect,
   setupStageTheme,
   showsRequired,
+  signedInDesktop,
   themeAfterSetup,
   toProgress,
   validateFrameleafAccount,
@@ -63,6 +67,7 @@ describe('first-run setup state (FL-176)', () => {
       'account',
       'frameleaf-account',
       'library',
+      'desktop',
       'processing',
       'protection',
       'privacy',
@@ -74,6 +79,7 @@ describe('first-run setup state (FL-176)', () => {
       'welcome',
       'account',
       'library-check',
+      'desktop',
       'processing',
       'protection',
       'privacy',
@@ -634,5 +640,87 @@ describe('Frameleaf account step (FL-708 item 20)', () => {
 
   it('links to the Terms of Use on frameleaf.app', () => {
     expect(FRAMELEAF_TERMS_URL).toBe('https://frameleaf.app/legal');
+  });
+});
+
+describe('Frameleaf Desktop step (FL-2378)', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z');
+  const helper = (id: string, secondsAgo: number | null) => ({
+    id,
+    name: id,
+    lastSeenAt: secondsAgo === null ? null : new Date(now - secondsAgo * 1000).toISOString(),
+  });
+
+  it('starts waiting, and offers "Your computer" only while a Desktop is connected', () => {
+    const state = createSetup('new');
+    expect(state.choices.desktop).toBe('waiting');
+    expect(processingOptions(state)).toEqual(['local']);
+    const connected = setDesktop(state, 'connected');
+    expect(connected.choices).toMatchObject({ desktop: 'connected', processing: 'desktop' });
+    expect(processingOptions(connected)).toEqual(['desktop', 'local']);
+    expect(processingOptions(setDesktop(createSetup('existing'), 'connected'))).toEqual(['desktop', 'local', 'later']);
+  });
+
+  it('falls back to this server when the Desktop is lost, and keeps any other choice', () => {
+    const connected = setDesktop(createSetup('existing'), 'connected');
+    expect(setDesktop(connected, 'waiting').choices).toMatchObject({ desktop: 'waiting', processing: 'local' });
+    expect(setDesktop(connected, 'hold').choices).toMatchObject({ desktop: 'hold', processing: 'local' });
+    const later = { ...connected, choices: { ...connected.choices, processing: 'later' as const } };
+    expect(setDesktop(later, 'skip').choices).toMatchObject({ desktop: 'skip', processing: 'later' });
+  });
+
+  it('saves the Desktop choice and resumes it; "Your computer" does not survive without a Desktop', () => {
+    const held = setDesktop(createSetup('new'), 'hold');
+    expect(toProgress(held).choices).toMatchObject({ desktop: 'hold', processing: 'local' });
+    expect(parseSetup({ ...toProgress(held), flow: 'new' }, 'new')?.choices.desktop).toBe('hold');
+    const connected = toProgress(setDesktop(createSetup('new'), 'connected'));
+    expect(parseSetup(connected, 'new')?.choices).toMatchObject({ desktop: 'connected', processing: 'desktop' });
+    const stale = { ...connected, choices: { ...connected.choices, desktop: 'paired' } };
+    expect(parseSetup(stale, 'new')?.choices).toMatchObject({ desktop: 'waiting', processing: 'local' });
+    // progress saved before the step existed
+    const { desktop: _, ...old } = toProgress(createSetup('existing')).choices as Record<string, unknown>;
+    expect(parseSetup({ version: 1, step: 'processing', reached: 4, choices: old }, 'existing')?.choices.desktop).toBe(
+      'waiting',
+    );
+  });
+
+  it('counts a Desktop as signed in when it checked in within the last few minutes', () => {
+    expect(signedInDesktop([], now)).toBeNull();
+    expect(signedInDesktop([helper('enrolled-only', null), helper('asleep', 600)], now)).toBeNull();
+    expect(signedInDesktop([helper('older', 120), helper('newest', 5), helper('asleep', 600)], now)?.id).toBe('newest');
+    // "Use another computer" passes the connected one over
+    expect(signedInDesktop([helper('older', 120), helper('newest', 5)], now, new Set(['newest']))?.id).toBe('older');
+  });
+
+  it('compares the first scan on this server with a computer that has a GPU', () => {
+    const server = { serverPerHour: 1200, serverTier: 'light' as const };
+    // a new library has no count yet: quoted per 10,000 photos
+    expect(scanComparison('new', { items: 0, ...server })).toEqual({
+      items: 10_000,
+      server: { tier: 'light', hours: 5 },
+      desktop: { tier: 'best', hours: 4 },
+    });
+    const existing = scanComparison('existing', { items: 480_000, ...server });
+    expect(existing.items).toBe(480_000);
+    expect(existing.server.hours).toBe(250);
+    expect(existing.desktop.hours).toBe(178);
+    expect(scanDuration(47)).toEqual({ key: 'frameleaf_setup_desktop_about_hours', values: { count: 47 } });
+    expect(scanDuration(250)).toEqual({ key: 'frameleaf_setup_desktop_about_days', values: { count: 10 } });
+  });
+
+  it('applies the chosen models whether the scan runs here, on the computer or is held', () => {
+    const config = {
+      storageTemplate: { enabled: false, template: '' },
+      machineLearning: { clip: { modelName: 'x' }, facialRecognition: { modelName: 'y' } },
+      backup: { database: { enabled: false } },
+      newVersionCheck: { enabled: false },
+      map: { enabled: false },
+    } as unknown as AdminConfigDto;
+    const best = { ...createSetup('new'), choices: { ...createSetup('new').choices, model: 'best' as const } };
+    for (const desktop of ['connected', 'hold', 'skip'] as const) {
+      expect(applySetupChoices(config, setDesktop(best, desktop)).machineLearning.clip.modelName).toBe(
+        'ViT-SO400M-16-SigLIP2-384__webli',
+      );
+    }
   });
 });

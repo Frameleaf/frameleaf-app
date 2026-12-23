@@ -62,6 +62,26 @@ describe('SystemMetadataController', () => {
       expect(harness.metadataService.updateFrameleafSetup).toHaveBeenCalled();
     });
 
+    it('accepts the Frameleaf Desktop step choices (FL-2378)', async () => {
+      const response = await harness
+        .client()
+        .put('/system-metadata/frameleaf-setup')
+        .send({
+          progress: { ...baseProgress, step: 'desktop', choices: { desktop: 'connected', processing: 'desktop' } },
+        });
+
+      expect(response.status).toBe(200);
+    });
+
+    it('rejects a Frameleaf Desktop state it does not know', async () => {
+      const response = await harness
+        .client()
+        .put('/system-metadata/frameleaf-setup')
+        .send({ progress: { ...baseProgress, choices: { desktop: 'paired' } } });
+
+      expect(response.status).toBe(400);
+    });
+
     it('rejects setup choices containing a password field', async () => {
       const response = await harness
         .client()
