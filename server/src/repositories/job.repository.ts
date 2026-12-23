@@ -217,6 +217,9 @@ const IDEMPOTENT_JOBS = new Set<JobName>([
   JobName.AlbumSuggestionOutfit,
   JobName.IdenticalFilesCheck,
   JobName.PartnerBackfill,
+  JobName.PartnerRemoveCopies,
+  JobName.SharedSpaceSyncBackfill,
+  JobName.SharedSpaceRemoveCopies,
   JobName.DescriptionFillerTagCleanup,
   JobName.LockedSeal,
   JobName.LockedUnseal,
@@ -464,6 +467,25 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
     }
     case JobName.PartnerCopyAlbum: {
       return { deduplication: { id: `partner-album/${item.data.sourceAlbumId}/${item.data.targetOwnerId}` } };
+    }
+    case JobName.PartnerRemoveCopies: {
+      return { deduplication: { id: `partner-remove-copies/${item.data.ownerId}/${item.data.partnerSharedById}` } };
+    }
+    case JobName.SharedSpaceSyncBackfill: {
+      return { deduplication: { id: `space-sync-backfill/${item.data.spaceId}/${item.data.userId}` } };
+    }
+    case JobName.SharedSpaceCopyAsset: {
+      return {
+        deduplication: { id: `space-copy/${item.data.spaceId}/${item.data.sourceAssetId}/${item.data.targetOwnerId}` },
+      };
+    }
+    case JobName.SharedSpaceCopyAlbum: {
+      return {
+        deduplication: { id: `space-album/${item.data.spaceId}/${item.data.sourceAlbumId}/${item.data.targetOwnerId}` },
+      };
+    }
+    case JobName.SharedSpaceRemoveCopies: {
+      return { deduplication: { id: `space-remove-copies/${item.data.ownerId}/${item.data.sharedSpaceId}` } };
     }
     case JobName.LockedSeal:
     case JobName.LockedUnseal:

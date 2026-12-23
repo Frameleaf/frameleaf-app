@@ -742,6 +742,7 @@ select
     where
       origin."albumId" = album.id
       and origin."ownerId" = $5::uuid
+      and origin."partnerSharedById" is not null
   ) as "partnerOriginOwnerId"
 from
   "album"
@@ -1615,6 +1616,7 @@ select
     where
       origin."albumId" = album.id
       and origin."ownerId" = $5::uuid
+      and origin."partnerSharedById" is not null
   ) as "partnerOriginOwnerId",
   to_char(
     album."createdAt" at time zone 'UTC',
@@ -4028,6 +4030,7 @@ select
       public.asset_origin origin
     where
       origin."assetId" = asset.id
+      and origin."partnerSharedById" is not null
   ) as "partnerOriginOwnerId",
   not not exists (
     select
@@ -4180,6 +4183,7 @@ select
       public.asset_origin origin
     where
       origin."assetId" = asset.id
+      and origin."partnerSharedById" is not null
   ) as "partnerOriginOwnerId",
   not not exists (
     select

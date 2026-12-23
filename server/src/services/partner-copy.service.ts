@@ -5,6 +5,11 @@ import type {
   IPartnerCopyAlbumJob,
   IPartnerCopyAssetJob,
   IPartnerPropagateJob,
+  IPartnerRemoveCopiesJob,
+  ISharedSpaceCopyAlbumJob,
+  ISharedSpaceCopyAssetJob,
+  ISharedSpaceRemoveCopiesJob,
+  ISharedSpaceSyncBackfillJob,
   JobItem,
 } from 'src/types.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
@@ -26,6 +31,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import {
   AlbumOriginField,
   AssetOriginField,
+  CopyCleanupState,
   PartnerBackfillState,
   PartnerOriginRepository,
 } from 'src/repositories/partner-origin.repository.js';
@@ -60,6 +66,123 @@ export const stopPartnerSharing = async (
 ) => {
   await partnerOrigin.stopBackfill(sharedById, sharedWithId);
   await partnerOrigin.stopFollowing(sharedById, sharedWithId);
+};
+
+/** Start copying eligible assets (and optionally linked albums) from a shared space into a member's library. */
+export const startSharedSpaceSync = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  spaceId: string,
+  userId: string,
+  syncAlbums: boolean,
+) => {
+  const total = await partnerOrigin.countSpaceEligibleAssets(spaceId, userId);
+  await partnerOrigin.startSpaceSync(spaceId, userId, syncAlbums, total);
+  await job.queue({ name: JobName.SharedSpaceSyncBackfill, data: { spaceId, userId } });
+};
+
+/** Stop syncing a shared space for one member (or every member when `userId` is omitted). Existing copies stay. */
+export const stopSharedSpaceSync = async (
+  { partnerOrigin }: Pick<BackfillRepositories, 'partnerOrigin'>,
+  spaceId: string,
+  userId?: string,
+) => {
+  await partnerOrigin.deleteSpaceSync(spaceId, userId);
+  await partnerOrigin.stopSpaceFollowing(spaceId, userId);
+};
+
+/** New items added to a shared space are copied to every member syncing that space. */
+export const queueSharedSpaceAssetCopies = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  spaceId: string,
+  assetIds: string[],
+) => {
+  if (assetIds.length === 0) {
+    return;
+  }
+  const userIds = await partnerOrigin.getSyncedSpaceUserIds(spaceId);
+  if (userIds.length === 0) {
+    return;
+  }
+  const jobs: JobItem[] = userIds.flatMap((targetOwnerId) =>
+    assetIds.map((sourceAssetId) => ({
+      name: JobName.SharedSpaceCopyAsset as const,
+      data: { spaceId, sourceAssetId, targetOwnerId },
+    })),
+  );
+  if (jobs.length > 0) {
+    await job.queueAll(jobs);
+  }
+};
+
+/** Items removed from a shared space stop following and leave following copies of linked albums. */
+export const onSharedSpaceAssetsRemoved = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  spaceId: string,
+  assetIds: string[],
+) => {
+  if (assetIds.length === 0) {
+    return;
+  }
+  await partnerOrigin.stopSpaceAssetFollowing(spaceId, assetIds);
+  const linkedAlbumIds = await partnerOrigin.getSpaceLinkedAlbumIdsHolding(spaceId, assetIds);
+  if (linkedAlbumIds.length > 0) {
+    await propagateAlbumFields({ partnerOrigin, job }, linkedAlbumIds, [AlbumOriginField.Membership]);
+  }
+};
+
+/** A linked album added to a shared space syncs its eligible assets and copies the album (and sub-albums) to synced members. */
+export const queueSharedSpaceAlbumCopies = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  spaceId: string,
+  albumId: string,
+) => {
+  const syncedUserIds = await partnerOrigin.getSyncedSpaceUserIds(spaceId);
+  if (syncedUserIds.length === 0) {
+    return;
+  }
+  // Re-run backfill for synced members so newly linked FL-2070 album assets and sub-albums are picked up cleanly.
+  for (const userId of syncedUserIds) {
+    const sync = await partnerOrigin.getSpaceSync(spaceId, userId);
+    if (!sync || sync.state === PartnerBackfillState.Stopped) {
+      continue;
+    }
+    const total = await partnerOrigin.countSpaceEligibleAssets(spaceId, userId);
+    await partnerOrigin.startSpaceSync(spaceId, userId, sync.syncAlbums, total);
+    await job.queue({ name: JobName.SharedSpaceSyncBackfill, data: { spaceId, userId } });
+  }
+  const albumUserIds = await partnerOrigin.getSyncedSpaceUserIds(spaceId, { albumsOnly: true });
+  if (albumUserIds.length > 0) {
+    await job.queueAll(
+      albumUserIds.map((targetOwnerId) => ({
+        name: JobName.SharedSpaceCopyAlbum as const,
+        data: { spaceId, sourceAlbumId: albumId, targetOwnerId },
+      })),
+    );
+  }
+};
+
+/** New items added to a space or any FL-2070 album linked into synced spaces are copied to synced members. */
+export const queueSharedSpaceCopiesForAlbumAssets = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  albumId: string,
+  assetIds: string[],
+) => {
+  if (assetIds.length === 0) {
+    return;
+  }
+  const spaceIds = await partnerOrigin.getSyncedSpaceIdsForAlbum(albumId);
+  for (const spaceId of spaceIds) {
+    await queueSharedSpaceAssetCopies({ partnerOrigin, job }, spaceId, assetIds);
+  }
+};
+
+/** A linked album removed from a shared space stops following; members keep copies already made. */
+export const onSharedSpaceAlbumUnlinked = async (
+  { partnerOrigin }: Pick<BackfillRepositories, 'partnerOrigin'>,
+  spaceId: string,
+  albumId: string,
+) => {
+  await partnerOrigin.stopSpaceAlbumFollowing(spaceId, albumId);
 };
 
 const TRACKED_ASSET_FIELDS = new Set<string>(Object.values(AssetOriginField));
@@ -419,13 +542,16 @@ export class PartnerCopyService extends BaseService {
     source: { id: string; ownerId: string; livePhotoVideoId: string | null },
     copyId: string,
     targetOwnerId: string,
-    partnerSharedById: string,
+    partnerSharedById: string | null,
     overriddenFields: string[] = [],
+    sharedSpaceId: string | null = null,
   ) {
     const rootOwnerId =
       (await this.partnerOriginRepository.getOrigin('asset', source.id))?.rootOwnerId ?? source.ownerId;
     const locks = BaseService.create(PartnerLockService, this);
-    const lockReason = await locks.getCopyLockReason({ sourceAssetId: source.id, sourceOwnerId: source.ownerId });
+    const lockReason = partnerSharedById
+      ? await locks.getCopyLockReason({ sourceAssetId: source.id, sourceOwnerId: source.ownerId })
+      : undefined;
     if (source.livePhotoVideoId) {
       const motionId = await this.copyMotionPart(
         source.livePhotoVideoId,
@@ -433,6 +559,7 @@ export class PartnerCopyService extends BaseService {
         rootOwnerId,
         partnerSharedById,
         lockReason,
+        sharedSpaceId,
       );
       if (motionId) {
         await this.assetRepository.update({ id: copyId, livePhotoVideoId: motionId });
@@ -462,14 +589,16 @@ export class PartnerCopyService extends BaseService {
               targetAssetId: copyId,
               targetOwnerId,
               partnerSharedById,
+              sharedSpaceId,
+              sourceOwnerId: source.ownerId,
               maxDistance,
             });
           }
           // a copy whose own owner did not leave the folder out finds its own faces
           detectOwnFaces = excluded.has(source.id) && !excluded.has(copyId);
         }
-        // A recipient's lock/unlock completed after the replay snapshot remains their choice.
-        if (!origin.overriddenFields.includes(AssetOriginField.Visibility)) {
+        // Only partner copies mirror Locked state; shared spaces never share Locked items.
+        if (partnerSharedById && !origin.overriddenFields.includes(AssetOriginField.Visibility)) {
           await locks.mirrorLockedState({
             sourceAssetId: source.id,
             sourceOwnerId: source.ownerId,
@@ -529,8 +658,9 @@ export class PartnerCopyService extends BaseService {
     motionAssetId: string,
     targetOwnerId: string,
     rootOwnerId: string,
-    partnerSharedById: string,
+    partnerSharedById: string | null,
     lockReason?: AssetLockReason,
+    sharedSpaceId: string | null = null,
   ): Promise<string | undefined> {
     const existing = await this.partnerOriginRepository.getCopyId('asset', motionAssetId, targetOwnerId);
     if (existing) {
@@ -547,6 +677,7 @@ export class PartnerCopyService extends BaseService {
       ownerId: targetOwnerId,
       rootOwnerId,
       partnerSharedById,
+      sharedSpaceId,
       original: { id: original.id, path: original.path },
       lockReason,
     });
@@ -697,8 +828,17 @@ export class PartnerCopyService extends BaseService {
   }
 
   /** Bring one album copy's items in line with its source's (only while membership is followed). */
-  private async syncAlbumMembership(sourceAlbumId: string, copyAlbumId: string, ownerId: string) {
-    const desired = new Set(await this.partnerOriginRepository.getAlbumAssetCopyIds(sourceAlbumId, ownerId));
+  private async syncAlbumMembership(
+    sourceAlbumId: string,
+    copyAlbumId: string,
+    ownerId: string,
+    sharedSpaceId: string | null = null,
+  ) {
+    const desired = new Set(
+      sharedSpaceId
+        ? await this.partnerOriginRepository.getSpaceAlbumAssetCopyIds(sharedSpaceId, sourceAlbumId, ownerId)
+        : await this.partnerOriginRepository.getAlbumAssetCopyIds(sourceAlbumId, ownerId),
+    );
     const current = new Set(await this.partnerOriginRepository.getAlbumAssetIds(copyAlbumId));
     const added = [...desired.difference(current)];
     const removed = [...current.difference(desired)];
@@ -795,6 +935,7 @@ export class PartnerCopyService extends BaseService {
     if (kind === 'album') {
       return this.propagateAlbum(sourceId, fields);
     }
+    const sourceAsset = await this.assetRepository.getById(sourceId);
     const followers = await this.partnerOriginRepository.getFollowers('asset', sourceId);
     const maxDistance =
       fields.includes(AssetOriginField.Faces) &&
@@ -804,11 +945,18 @@ export class PartnerCopyService extends BaseService {
     const onward: JobItem[] = [];
     for (const selected of followers) {
       await this.partnerOriginRepository.withFollowingOrigin('asset', sourceId, selected.id, async (follower) => {
+        const isPartnerCopy = Boolean(follower.partnerSharedById);
         let apply = fields.filter((field) => !follower.overriddenFields.includes(field));
+        if (!isPartnerCopy) {
+          // Shared-space copies never mirror Sensitive or Locked state.
+          apply = apply.filter((field) => field !== AssetOriginField.Sensitive);
+        }
         if (apply.length === 0) {
           return;
         }
-        await this.partnerOriginRepository.applyAssetFields(sourceId, follower.id, apply);
+        await this.partnerOriginRepository.applyAssetFields(sourceId, follower.id, apply, {
+          allowLockedVisibility: isPartnerCopy,
+        });
         if (apply.includes(AssetOriginField.Tags)) {
           await this.copyTags(sourceId, follower.id, follower.ownerId);
         }
@@ -829,6 +977,8 @@ export class PartnerCopyService extends BaseService {
                 targetAssetId: follower.id,
                 targetOwnerId: follower.ownerId,
                 partnerSharedById: follower.partnerSharedById,
+                sharedSpaceId: follower.sharedSpaceId,
+                sourceOwnerId: sourceAsset?.ownerId ?? follower.partnerSharedById ?? undefined,
                 maxDistance,
               });
             }, follower.ownerId);
@@ -837,8 +987,10 @@ export class PartnerCopyService extends BaseService {
           }
         }
         // spec §4.9: a lock or unlock carries over while the copy's visibility is followed, including one a
-        // tag or face edit causes by bringing the source under (or out of) the sharer's Locked rules
+        // tag or face edit causes by bringing the source under (or out of) the sharer's Locked rules.
+        // Only partner copies mirror Locked state; shared-space copies never do.
         if (
+          follower.partnerSharedById &&
           !follower.overriddenFields.includes(AssetOriginField.Visibility) &&
           LOCK_RELEVANT_FIELDS.some((field) => apply.includes(field))
         ) {
@@ -880,7 +1032,7 @@ export class PartnerCopyService extends BaseService {
           return;
         }
         if (apply.includes(AlbumOriginField.Membership)) {
-          await this.syncAlbumMembership(sourceId, follower.id, follower.ownerId);
+          await this.syncAlbumMembership(sourceId, follower.id, follower.ownerId, follower.sharedSpaceId);
         }
         // FL-2203: a folder's collection becomes an album once it holds photos, and back
         const kinds = new Set([AlbumKind.Album, AlbumKind.Collection]);
@@ -888,10 +1040,36 @@ export class PartnerCopyService extends BaseService {
           apply.includes(AlbumOriginField.Membership) && kinds.has(source.kind)
             ? (await this.partnerOriginRepository.getAlbumForCopy(follower.id))?.kind
             : undefined;
-        const cover =
-          apply.includes(AlbumOriginField.Cover) && source.albumThumbnailAssetId
-            ? await this.partnerOriginRepository.getCopyId('asset', source.albumThumbnailAssetId, follower.ownerId)
-            : undefined;
+        let cover: string | undefined;
+        if (apply.includes(AlbumOriginField.Cover) && source.albumThumbnailAssetId) {
+          if (follower.sharedSpaceId) {
+            if (
+              await this.partnerOriginRepository.isAssetInSpace(follower.sharedSpaceId, source.albumThumbnailAssetId)
+            ) {
+              const allowed = new Set(
+                await this.partnerOriginRepository.getSpaceAlbumAssetCopyIds(
+                  follower.sharedSpaceId,
+                  sourceId,
+                  follower.ownerId,
+                ),
+              );
+              const candidate = await this.partnerOriginRepository.getCopyId(
+                'asset',
+                source.albumThumbnailAssetId,
+                follower.ownerId,
+              );
+              if (candidate && allowed.has(candidate)) {
+                cover = candidate;
+              }
+            }
+          } else {
+            cover = await this.partnerOriginRepository.getCopyId(
+              'asset',
+              source.albumThumbnailAssetId,
+              follower.ownerId,
+            );
+          }
+        }
         const update = {
           ...(apply.includes(AlbumOriginField.Title) && { albumName: source.albumName }),
           ...(apply.includes(AlbumOriginField.Description) && { description: source.description }),
@@ -905,8 +1083,9 @@ export class PartnerCopyService extends BaseService {
         }
         onward.push({ name: JobName.PartnerPropagate, data: { kind: 'album', sourceId: follower.id, fields: apply } });
       });
-      // on its own: a move takes the album hierarchy lock before the origin row
+      // on its own: a move takes the album hierarchy lock before the origin row (partner albums only)
       if (
+        !selected.sharedSpaceId &&
         fields.includes(AlbumOriginField.Parent) &&
         (await this.placeAlbumCopy(sourceId, selected.id, selected.ownerId))
       ) {
@@ -988,5 +1167,341 @@ export class PartnerCopyService extends BaseService {
       AlbumOriginField.Color,
       AlbumOriginField.Parent,
     ]);
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Partner copy removal (recipient cleanup)                                 */
+  /* ------------------------------------------------------------------------ */
+
+  @OnJob({ name: JobName.PartnerRemoveCopies, queue: QueueName.BackgroundTask })
+  async handleRemovePartnerCopies({ ownerId, partnerSharedById }: IPartnerRemoveCopiesJob): Promise<JobStatus> {
+    const cleanup = await this.partnerOriginRepository.getPartnerCopyCleanup(ownerId, partnerSharedById);
+    if (!cleanup || cleanup.state === CopyCleanupState.Done) {
+      return JobStatus.Skipped;
+    }
+    const ids = await this.partnerOriginRepository.getPartnerCopyAssetBatch(
+      ownerId,
+      partnerSharedById,
+      cleanup.cursor,
+      this.backfillBatchSize,
+    );
+    if (ids.length > 0) {
+      await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });
+      await this.partnerOriginRepository.clearPartnerAssetOrigins(ownerId, partnerSharedById, ids);
+      await this.jobRepository.queueAll(
+        ids.map((id) => ({ name: JobName.AssetDelete as const, data: { id, deleteOnDisk: true } })),
+      );
+    }
+
+    const finished = ids.length < this.backfillBatchSize;
+    if (finished) {
+      // Clear any remaining tombstones (e.g., individually deleted prior copies) so resharing works cleanly.
+      await this.partnerOriginRepository.clearPartnerAssetOrigins(ownerId, partnerSharedById);
+      const albumIds = await this.partnerOriginRepository.getPartnerCopiedAlbumIds(ownerId, partnerSharedById);
+      for (const albumId of albumIds) {
+        await this.albumRepository.delete(albumId);
+      }
+      await this.partnerOriginRepository.clearPartnerAlbumOrigins(ownerId, partnerSharedById);
+      await this.partnerOriginRepository.cleanupPartnerPeople(ownerId, partnerSharedById);
+    }
+
+    await this.partnerOriginRepository.advancePartnerCopyCleanup(ownerId, partnerSharedById, {
+      cursor: ids.at(-1) ?? null,
+      processed: ids.length,
+      state: finished ? CopyCleanupState.Done : CopyCleanupState.Running,
+    });
+    if (!finished) {
+      await this.jobRepository.queue({ name: JobName.PartnerRemoveCopies, data: { ownerId, partnerSharedById } });
+    }
+    return JobStatus.Success;
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Shared Space library sync                                                */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * Copy one eligible asset from `spaceId` into `targetOwnerId`'s library as a native asset row linked
+   * to the same stored file. Strictly excludes Locked, sensitive/NSFW, and rule-hidden items (FL-55).
+   */
+  async copySpaceAsset(spaceId: string, sourceAssetId: string, targetOwnerId: string): Promise<string | undefined> {
+    const sync = await this.partnerOriginRepository.getSpaceSync(spaceId, targetOwnerId);
+    if (!sync || sync.state === PartnerBackfillState.Stopped) {
+      return;
+    }
+    if (!(await this.partnerOriginRepository.isAssetInSpace(spaceId, sourceAssetId))) {
+      return;
+    }
+    const source = await this.assetRepository.getById(sourceAssetId);
+    if (
+      !source ||
+      source.libraryScope === LibraryScope.Design ||
+      source.deletedAt ||
+      source.status !== AssetStatus.Active ||
+      source.ownerId === targetOwnerId ||
+      source.libraryId ||
+      source.isExternal ||
+      source.isOffline ||
+      source.visibility === AssetVisibility.Hidden ||
+      source.visibility === AssetVisibility.Locked ||
+      source.is_nsfw
+    ) {
+      return;
+    }
+
+    const origin = await this.partnerOriginRepository.getOrigin('asset', source.id);
+    const rootOwnerId = origin?.rootOwnerId ?? source.ownerId;
+    if (rootOwnerId === targetOwnerId) {
+      return;
+    }
+
+    // Shared spaces never expose Locked items or items hidden by their owner's Locked rules.
+    const locks = BaseService.create(PartnerLockService, this);
+    if (await locks.getCopyLockReason({ sourceAssetId: source.id, sourceOwnerId: source.ownerId })) {
+      return;
+    }
+
+    if (await this.partnerOriginRepository.libraryHasChecksum(targetOwnerId, source.checksum)) {
+      const copyId = await this.partnerOriginRepository.getCopyId('asset', source.id, targetOwnerId);
+      const copyOrigin = copyId ? await this.partnerOriginRepository.getOrigin('asset', copyId) : undefined;
+      if (!copyId || !copyOrigin?.following) {
+        return;
+      }
+      const copy = await this.assetRepository.getById(copyId);
+      if (!copy || copy.deletedAt || copy.status !== AssetStatus.Active) {
+        return;
+      }
+      await this.completeAssetCopy(
+        source,
+        copyId,
+        targetOwnerId,
+        copyOrigin.partnerSharedById,
+        copyOrigin.overriddenFields,
+        copyOrigin.sharedSpaceId,
+      );
+      return copyId;
+    }
+
+    if (await this.partnerOriginRepository.hasEverCopied(source.id, targetOwnerId)) {
+      return;
+    }
+
+    const original = await this.resolvePhysicalOriginal(source.id);
+    if (!original) {
+      this.logger.warn(`Shared space copy of ${source.id} skipped: its original has no stored file to link`);
+      return;
+    }
+
+    const copyId = await this.partnerOriginRepository.insertAssetCopy({
+      sourceAssetId: source.id,
+      ownerId: targetOwnerId,
+      rootOwnerId,
+      partnerSharedById: null,
+      sharedSpaceId: spaceId,
+      original: { id: original.id, path: original.path },
+    });
+    if (!copyId) {
+      return;
+    }
+
+    await this.completeAssetCopy(source, copyId, targetOwnerId, null, [], spaceId);
+    return copyId;
+  }
+
+  /**
+   * Copy one linked album from `spaceId` into `targetOwnerId`'s library. Only items in BOTH `spaceId`
+   * and `sourceAlbumId` (and visible in the space) are included; the copy follows title, description,
+   * icon, colour, cover (when in-space), and membership until the recipient edits those fields.
+   */
+  async copySpaceAlbum(spaceId: string, sourceAlbumId: string, targetOwnerId: string): Promise<string | undefined> {
+    const sync = await this.partnerOriginRepository.getSpaceSync(spaceId, targetOwnerId);
+    if (!sync || !sync.syncAlbums || sync.state === PartnerBackfillState.Stopped) {
+      return;
+    }
+    if (!(await this.partnerOriginRepository.isAlbumLinkedInSpace(spaceId, sourceAlbumId))) {
+      return;
+    }
+    const album = await this.partnerOriginRepository.getAlbumForCopy(sourceAlbumId);
+    if (!album || album.deletedAt || album.kind !== AlbumKind.Album || album.ownerId === targetOwnerId) {
+      return;
+    }
+    const origin = await this.partnerOriginRepository.getOrigin('album', album.id);
+    const rootOwnerId = origin?.rootOwnerId ?? album.ownerId;
+    if (rootOwnerId === targetOwnerId) {
+      return;
+    }
+    if (await this.partnerOriginRepository.isDirectAlbumMember(album.id, targetOwnerId)) {
+      return;
+    }
+    if (await this.partnerOriginRepository.getCopyId('album', album.id, targetOwnerId)) {
+      return;
+    }
+    if (await this.partnerOriginRepository.hasAlbumCopyOfRoot(album.id, targetOwnerId)) {
+      return;
+    }
+
+    const assetIds = await this.partnerOriginRepository.getSpaceAlbumAssetCopyIds(spaceId, album.id, targetOwnerId);
+    const allowed = new Set(assetIds);
+    let cover: string | undefined;
+    if (
+      album.albumThumbnailAssetId &&
+      (await this.partnerOriginRepository.isAssetInSpace(spaceId, album.albumThumbnailAssetId))
+    ) {
+      const candidate = await this.partnerOriginRepository.getCopyId(
+        'asset',
+        album.albumThumbnailAssetId,
+        targetOwnerId,
+      );
+      if (candidate && allowed.has(candidate)) {
+        cover = candidate;
+      }
+    }
+    return this.partnerOriginRepository.createAlbumCopy(
+      { sourceId: album.id, ownerId: targetOwnerId, rootOwnerId, partnerSharedById: null, sharedSpaceId: spaceId },
+      async (trx) => {
+        return new AlbumRepository(trx).create(
+          {
+            albumName: album.albumName,
+            description: album.description,
+            order: album.order,
+            albumThumbnailAssetId: cover ?? assetIds[0] ?? null,
+            icon: album.icon,
+            color: album.color,
+            kind: AlbumKind.Album,
+          },
+          assetIds,
+          [{ userId: targetOwnerId, role: AlbumUserRole.Owner }],
+          targetOwnerId,
+        );
+      },
+    );
+  }
+
+  @OnJob({ name: JobName.SharedSpaceCopyAsset, queue: QueueName.BackgroundTask })
+  async handleSpaceCopyAsset({ spaceId, sourceAssetId, targetOwnerId }: ISharedSpaceCopyAssetJob): Promise<JobStatus> {
+    const sync = await this.partnerOriginRepository.getSpaceSync(spaceId, targetOwnerId);
+    if (!sync || sync.state === PartnerBackfillState.Stopped) {
+      return JobStatus.Skipped;
+    }
+    const copyId = await this.copySpaceAsset(spaceId, sourceAssetId, targetOwnerId);
+    // Even if the member already owned/held this asset (so no copy was created), keep following linked albums up to date.
+    if (sync.syncAlbums) {
+      const linkedAlbumIds = await this.partnerOriginRepository.getSpaceLinkedAlbumIdsHolding(spaceId, [sourceAssetId]);
+      for (const linkedAlbumId of linkedAlbumIds) {
+        const albumCopyId = await this.partnerOriginRepository.getCopyId('album', linkedAlbumId, targetOwnerId);
+        if (albumCopyId) {
+          await this.partnerOriginRepository.withFollowingOrigin(
+            'album',
+            linkedAlbumId,
+            albumCopyId,
+            async (follower) => {
+              if (
+                follower.sharedSpaceId === spaceId &&
+                !follower.overriddenFields.includes(AlbumOriginField.Membership)
+              ) {
+                await this.syncAlbumMembership(linkedAlbumId, follower.id, follower.ownerId, spaceId);
+              }
+            },
+          );
+        }
+      }
+    }
+    if (!copyId) {
+      return JobStatus.Skipped;
+    }
+    await this.queueOnward(targetOwnerId, [copyId]);
+    return JobStatus.Success;
+  }
+
+  @OnJob({ name: JobName.SharedSpaceCopyAlbum, queue: QueueName.BackgroundTask })
+  async handleSpaceCopyAlbum({ spaceId, sourceAlbumId, targetOwnerId }: ISharedSpaceCopyAlbumJob): Promise<JobStatus> {
+    const sync = await this.partnerOriginRepository.getSpaceSync(spaceId, targetOwnerId);
+    if (!sync || !sync.syncAlbums || sync.state === PartnerBackfillState.Stopped) {
+      return JobStatus.Skipped;
+    }
+    const copyId = await this.copySpaceAlbum(spaceId, sourceAlbumId, targetOwnerId);
+    return copyId ? JobStatus.Success : JobStatus.Skipped;
+  }
+
+  @OnJob({ name: JobName.SharedSpaceSyncBackfill, queue: QueueName.BackgroundTask })
+  async handleSpaceSyncBackfill({ spaceId, userId }: ISharedSpaceSyncBackfillJob): Promise<JobStatus> {
+    const sync = await this.partnerOriginRepository.getSpaceSync(spaceId, userId);
+    if (!sync || sync.state === PartnerBackfillState.Done || sync.state === PartnerBackfillState.Stopped) {
+      return JobStatus.Skipped;
+    }
+
+    const ids = await this.partnerOriginRepository.getSpaceEligibleAssetIdsAfter(
+      spaceId,
+      userId,
+      sync.cursor,
+      this.backfillBatchSize,
+    );
+    const copies: string[] = [];
+    for (const id of ids) {
+      const copyId = await this.copySpaceAsset(spaceId, id, userId);
+      if (copyId) {
+        copies.push(copyId);
+      }
+    }
+    await this.queueOnward(userId, copies);
+
+    const finished = ids.length < this.backfillBatchSize;
+    if (finished && sync.syncAlbums) {
+      const linkedAlbumIds = await this.partnerOriginRepository.getSpaceLinkedAlbumIds(spaceId);
+      for (const linkedAlbumId of linkedAlbumIds) {
+        await this.copySpaceAlbum(spaceId, linkedAlbumId, userId);
+      }
+    }
+    await this.partnerOriginRepository.advanceSpaceSync(spaceId, userId, {
+      cursor: ids.at(-1) ?? null,
+      processed: ids.length,
+      state: finished ? PartnerBackfillState.Done : PartnerBackfillState.Running,
+    });
+    if (!finished) {
+      await this.jobRepository.queue({ name: JobName.SharedSpaceSyncBackfill, data: { spaceId, userId } });
+    }
+    return JobStatus.Success;
+  }
+
+  @OnJob({ name: JobName.SharedSpaceRemoveCopies, queue: QueueName.BackgroundTask })
+  async handleRemoveSpaceCopies({ ownerId, sharedSpaceId }: ISharedSpaceRemoveCopiesJob): Promise<JobStatus> {
+    const cleanup = await this.partnerOriginRepository.getSpaceCopyCleanup(ownerId, sharedSpaceId);
+    if (!cleanup || cleanup.state === CopyCleanupState.Done) {
+      return JobStatus.Skipped;
+    }
+    const ids = await this.partnerOriginRepository.getSpaceCopyAssetBatch(
+      ownerId,
+      sharedSpaceId,
+      cleanup.cursor,
+      this.backfillBatchSize,
+    );
+    if (ids.length > 0) {
+      await this.assetRepository.updateAll(ids, { deletedAt: new Date(), status: AssetStatus.Deleted });
+      await this.partnerOriginRepository.clearSpaceAssetOrigins(ownerId, sharedSpaceId, ids);
+      await this.jobRepository.queueAll(
+        ids.map((id) => ({ name: JobName.AssetDelete as const, data: { id, deleteOnDisk: true } })),
+      );
+    }
+
+    const finished = ids.length < this.backfillBatchSize;
+    if (finished) {
+      await this.partnerOriginRepository.clearSpaceAssetOrigins(ownerId, sharedSpaceId);
+      const albumIds = await this.partnerOriginRepository.getSpaceCopiedAlbumIds(ownerId, sharedSpaceId);
+      for (const albumId of albumIds) {
+        await this.albumRepository.delete(albumId);
+      }
+      await this.partnerOriginRepository.clearSpaceAlbumOrigins(ownerId, sharedSpaceId);
+      await this.partnerOriginRepository.cleanupSpacePeople(ownerId, sharedSpaceId);
+    }
+
+    await this.partnerOriginRepository.advanceSpaceCopyCleanup(ownerId, sharedSpaceId, {
+      cursor: ids.at(-1) ?? null,
+      processed: ids.length,
+      state: finished ? CopyCleanupState.Done : CopyCleanupState.Running,
+    });
+    if (!finished) {
+      await this.jobRepository.queue({ name: JobName.SharedSpaceRemoveCopies, data: { ownerId, sharedSpaceId } });
+    }
+    return JobStatus.Success;
   }
 }

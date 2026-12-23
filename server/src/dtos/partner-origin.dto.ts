@@ -8,6 +8,8 @@ export const PartnerOriginSchema = z
   .object({
     rootOwnerId: z.uuidv4().describe('The account that originally uploaded or created it'),
     rootOwnerName: z.string().describe("That account's name"),
+    sharedSpaceId: z.uuidv4().optional().describe('Shared space this copy came from when synced from a shared space'),
+    sharedSpaceName: z.string().optional().describe("That shared space's name when synced from a shared space"),
   })
   .meta({ id: 'PartnerOriginDto' });
 

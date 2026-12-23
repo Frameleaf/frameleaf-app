@@ -53041,6 +53041,154 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/partners/copies": {
+      "get": {
+        "description": "Former partners whose copied photos or albums still exist in your library, with counts and any active removal progress.",
+        "operationId": "getFormerPartnersWithCopies",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FormerPartnerCopiesResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List former partners with remaining copies",
+        "tags": [
+          "Partners"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "partner.read"
+      }
+    },
+    "/partners/copies/{id}/remove": {
+      "post": {
+        "description": "Stops receiving partner sharing from this user (if still active) and removes all of your copied photos, videos, and copied albums from them in the background. Original files belonging to the partner are never deleted, and cleared copies can be reshared later.",
+        "operationId": "removePartnerCopies",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerCopySummaryResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove all copies received from a partner",
+        "tags": [
+          "Partners"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "partner.delete"
+      }
+    },
+    "/partners/copies/{id}/summary": {
+      "get": {
+        "description": "How many photos, videos and albums in your library are copies received from this partner (active or former), plus any active removal progress.",
+        "operationId": "getPartnerCopySummary",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerCopySummaryResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count copies received from a partner",
+        "tags": [
+          "Partners"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "partner.read"
+      }
+    },
     "/partners/locked-notice": {
       "get": {
         "description": "Whether to show the one-time notice that Locked items arrived from a partner and stay hidden until you set a PIN.",
@@ -53170,6 +53318,51 @@
           }
         ],
         "x-frameleaf-permission": "partner.read"
+      }
+    },
+    "/partners/shared-with/{id}": {
+      "delete": {
+        "description": "Turn off incoming partner sharing from a user who shares their library with you. Copies already received stay in your library and stop following edits.",
+        "operationId": "stopReceivingPartner",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Stop receiving from a partner",
+        "tags": [
+          "Partners"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "partner.delete"
       }
     },
     "/partners/{id}": {
@@ -74155,6 +74348,170 @@
           }
         ],
         "x-frameleaf-permission": "album.update"
+      }
+    },
+    "/shared-spaces/{id}/sync": {
+      "get": {
+        "description": "Whether this shared space is syncing its photos and linked albums into your own library, backfill progress, and how many copies currently live in your library from this space.",
+        "operationId": "getSharedSpaceSync",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpaceSyncResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get shared space library sync status",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "album.read"
+      },
+      "put": {
+        "description": "Any member of a shared space can turn library sync on or off for their own account. When on, eligible photos (never Locked or sensitive) and linked albums copy into your own timeline and albums linked to the same physical files on disk, following source edits until you edit a field yourself.",
+        "operationId": "updateSharedSpaceSync",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSpaceSyncUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpaceSyncResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Enable, update or disable shared space library sync",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "album.read"
+      }
+    },
+    "/shared-spaces/{id}/sync/remove-copies": {
+      "post": {
+        "description": "Turns off library sync for this shared space and removes all of your copied photos, videos, and copied albums synced from it in the background. Original files belonging to other members are never deleted, and cleared copies can be synced again later.",
+        "operationId": "removeSharedSpaceSyncedCopies",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedSpaceSyncResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Stop syncing and remove copies from a shared space",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "asset.delete"
       }
     },
     "/shared-spaces/{id}/visit": {
@@ -131723,6 +132080,68 @@
         },
         "type": "object"
       },
+      "FormerPartnerCopiesResponseDto": {
+        "properties": {
+          "albumCount": {
+            "description": "Albums in your library copied from this partner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "assetCount": {
+            "description": "Photos and videos in your library copied from this partner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cleanup": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartnerCopyCleanupDto"
+              }
+            ],
+            "description": "Current or most recent removal progress, if any",
+            "nullable": true
+          },
+          "editedCount": {
+            "description": "Copies whose metadata you have edited",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "email": {
+            "description": "Former partner email, if the account still exists",
+            "type": "string"
+          },
+          "lockedCount": {
+            "description": "Locked copies received from this partner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Former partner name, if the account still exists",
+            "type": "string"
+          },
+          "partnerId": {
+            "description": "Former partner user ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "albumCount",
+          "assetCount",
+          "cleanup",
+          "editedCount",
+          "email",
+          "lockedCount",
+          "name",
+          "partnerId"
+        ],
+        "type": "object"
+      },
       "FoundFileDecision": {
         "enum": [
           "no-owner",
@@ -141695,6 +142114,11 @@
           "PartnerCopyAsset",
           "PartnerCopyAlbum",
           "PartnerPropagate",
+          "PartnerRemoveCopies",
+          "SharedSpaceSyncBackfill",
+          "SharedSpaceCopyAsset",
+          "SharedSpaceCopyAlbum",
+          "SharedSpaceRemoveCopies",
           "OcrQueueAll",
           "Ocr",
           "ImageDescriptionQueueAll",
@@ -157999,6 +158423,83 @@
         ],
         "type": "object"
       },
+      "PartnerCopyCleanupDto": {
+        "properties": {
+          "done": {
+            "description": "Copied items removed so far",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "Where the copy removal job stands",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "description": "Copied items to remove",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "state",
+          "total"
+        ],
+        "type": "object"
+      },
+      "PartnerCopySummaryResponseDto": {
+        "properties": {
+          "albumCount": {
+            "description": "Albums in your library copied from this partner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "assetCount": {
+            "description": "Photos and videos in your library copied from this partner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cleanup": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartnerCopyCleanupDto"
+              }
+            ],
+            "description": "Current or most recent removal progress, if any",
+            "nullable": true
+          },
+          "editedCount": {
+            "description": "Copies whose metadata you have edited",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lockedCount": {
+            "description": "Locked copies received from this partner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "albumCount",
+          "assetCount",
+          "cleanup",
+          "editedCount",
+          "lockedCount"
+        ],
+        "type": "object"
+      },
       "PartnerCreateDto": {
         "properties": {
           "scope": {
@@ -158082,6 +158583,16 @@
           },
           "rootOwnerName": {
             "description": "That account's name",
+            "type": "string"
+          },
+          "sharedSpaceId": {
+            "description": "Shared space this copy came from when synced from a shared space",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "sharedSpaceName": {
+            "description": "That shared space's name when synced from a shared space",
             "type": "string"
           }
         },
@@ -196735,6 +197246,83 @@
         ],
         "type": "object"
       },
+      "SharedSpaceCopyCleanupDto": {
+        "properties": {
+          "done": {
+            "description": "Copied items removed so far",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "Where copy removal stands",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "description": "Copied items to remove",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "state",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SharedSpaceCopySummaryDto": {
+        "properties": {
+          "albumCount": {
+            "description": "Albums in your library synced from this space",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "assetCount": {
+            "description": "Photos and videos in your library synced from this space",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cleanup": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedSpaceCopyCleanupDto"
+              }
+            ],
+            "description": "Current or most recent removal progress, if any",
+            "nullable": true
+          },
+          "editedCount": {
+            "description": "Synced copies whose metadata you have edited",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lockedCount": {
+            "description": "Locked copies synced from this space",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "albumCount",
+          "assetCount",
+          "cleanup",
+          "editedCount",
+          "lockedCount"
+        ],
+        "type": "object"
+      },
       "SharedSpaceEventResponseDto": {
         "properties": {
           "activityId": {
@@ -197172,6 +197760,86 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SharedSpaceSyncBackfillDto": {
+        "properties": {
+          "done": {
+            "description": "Items copied so far",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "Where the sync backfill stands",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "description": "Items to copy",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "state",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SharedSpaceSyncResponseDto": {
+        "properties": {
+          "backfill": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedSpaceSyncBackfillDto"
+              }
+            ],
+            "description": "Sync backfill progress, if enabled",
+            "nullable": true
+          },
+          "copies": {
+            "$ref": "#/components/schemas/SharedSpaceCopySummaryDto",
+            "description": "Synced copies currently in your library from this space"
+          },
+          "enabled": {
+            "description": "Whether this shared space is currently syncing into your library",
+            "type": "boolean"
+          },
+          "syncAlbums": {
+            "description": "Whether linked albums in this space also sync into your library",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backfill",
+          "copies",
+          "enabled",
+          "syncAlbums"
+        ],
+        "type": "object"
+      },
+      "SharedSpaceSyncUpdateDto": {
+        "properties": {
+          "enabled": {
+            "description": "Whether to sync this shared space into your own library",
+            "type": "boolean"
+          },
+          "syncAlbums": {
+            "description": "Whether to also copy and keep linked albums in this space up to date in your library",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
         "type": "object"
       },
       "SidebarResponse": {

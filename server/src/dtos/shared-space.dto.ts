@@ -551,6 +551,57 @@ const SharedSpaceChangeParamSchema = z.object({
   changeId: z.uuid().describe('The change'),
 });
 
+/* -------------------------------------------------------------------------- */
+/* Per-member library sync for a shared space                                  */
+/* -------------------------------------------------------------------------- */
+
+const SharedSpaceSyncBackfillSchema = z
+  .object({
+    state: z.enum(['pending', 'running', 'done', 'stopped']).describe('Where the sync backfill stands'),
+    total: z.int().min(0).describe('Items to copy'),
+    done: z.int().min(0).describe('Items copied so far'),
+  })
+  .meta({ id: 'SharedSpaceSyncBackfillDto' });
+
+const SharedSpaceCopyCleanupSchema = z
+  .object({
+    state: z.enum(['pending', 'running', 'done', 'failed']).describe('Where copy removal stands'),
+    total: z.int().min(0).describe('Copied items to remove'),
+    done: z.int().min(0).describe('Copied items removed so far'),
+  })
+  .meta({ id: 'SharedSpaceCopyCleanupDto' });
+
+const SharedSpaceCopySummarySchema = z
+  .object({
+    assetCount: z.int().min(0).describe('Photos and videos in your library synced from this space'),
+    albumCount: z.int().min(0).describe('Albums in your library synced from this space'),
+    lockedCount: z.int().min(0).describe('Locked copies synced from this space'),
+    editedCount: z.int().min(0).describe('Synced copies whose metadata you have edited'),
+    cleanup: SharedSpaceCopyCleanupSchema.nullable().describe('Current or most recent removal progress, if any'),
+  })
+  .meta({ id: 'SharedSpaceCopySummaryDto' });
+
+const SharedSpaceSyncUpdateSchema = z
+  .object({
+    enabled: z.boolean().describe('Whether to sync this shared space into your own library'),
+    syncAlbums: z
+      .boolean()
+      .optional()
+      .describe('Whether to also copy and keep linked albums in this space up to date in your library'),
+  })
+  .meta({ id: 'SharedSpaceSyncUpdateDto' });
+
+const SharedSpaceSyncResponseSchema = z
+  .object({
+    enabled: z.boolean().describe('Whether this shared space is currently syncing into your library'),
+    syncAlbums: z.boolean().describe('Whether linked albums in this space also sync into your library'),
+    backfill: SharedSpaceSyncBackfillSchema.nullable().describe('Sync backfill progress, if enabled'),
+    copies: SharedSpaceCopySummarySchema.describe('Synced copies currently in your library from this space'),
+  })
+  .meta({ id: 'SharedSpaceSyncResponseDto' });
+
+export class SharedSpaceSyncUpdateDto extends createZodDto(SharedSpaceSyncUpdateSchema) {}
+export class SharedSpaceSyncResponseDto extends createZodDto(SharedSpaceSyncResponseSchema) {}
 export class SharedSpaceSettingsDto extends createZodDto(SharedSpaceSettingsSchema) {}
 export class SharedSpaceAssetUpdateDto extends createZodDto(SharedSpaceAssetUpdateSchema) {}
 export class SharedSpaceAssetParamDto extends createZodDto(SharedSpaceAssetParamSchema) {}

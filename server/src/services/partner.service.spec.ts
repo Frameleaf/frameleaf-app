@@ -1,6 +1,6 @@
 import * as nestCommon from '@nestjs/common';
-import { PushEventType } from 'src/enum.js';
-import { PartnerBackfillState } from 'src/repositories/partner-origin.repository.js';
+import { JobName, PushEventType } from 'src/enum.js';
+import { CopyCleanupState, PartnerBackfillState } from 'src/repositories/partner-origin.repository.js';
 import * as partnerRepoMod from 'src/repositories/partner.repository.js';
 import { PartnerService } from 'src/services/partner.service.js';
 import * as authFactoryMod from 'test/factories/auth.factory.js';
@@ -9,7 +9,7 @@ import * as userFactoryMod from 'test/factories/user.factory.js';
 import * as mappersMod from 'test/mappers.js';
 import { ServiceMocks, expectNoSecretsInAccountEvents, newTestService } from 'test/utils.js';
 
-const { BadRequestException } = nestCommon;
+const { BadRequestException, ForbiddenException } = nestCommon;
 const { PartnerDirection } = partnerRepoMod;
 const { AuthFactory } = authFactoryMod;
 const { PartnerFactory } = partnerFactoryMod;
@@ -575,4 +575,162 @@ function suiteBlock_1() {
       expect(result).not.toHaveProperty('shareLocation');
     }
   }
+
+  describe('recipient-side disconnect and copy removal', () => {
+    it('stops receiving from a partner, revokes locked encryption, and notifies both sides', async () => {
+      const { owner, peer, inbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.get.mockResolvedValue(getForPartner(inbound));
+
+      await service.stopReceiving(caller, peer.id);
+
+      expect(deps.legacyContact.removePartnership).toHaveBeenCalledWith(peer.id, owner.id);
+      expect(deps.legacyContact.withOwnerLock).toHaveBeenCalledWith(peer.id, expect.any(Function));
+      expect(deps.legacyContact.revokeReleases).toHaveBeenCalledWith(peer.id, owner.id);
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('PartnerRevokeV1', peer.id, {
+        sharedById: peer.id,
+        sharedWithId: owner.id,
+      });
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('PartnerRevokeV1', owner.id, {
+        sharedById: peer.id,
+        sharedWithId: owner.id,
+      });
+      expect(deps.event.emit).toHaveBeenCalledWith(
+        'PushNotify',
+        expect.objectContaining({
+          type: PushEventType.AccessChanged,
+          userIds: [peer.id],
+          data: { partnerId: owner.id, change: 'partner-removed' },
+        }),
+      );
+    });
+
+    it('rejects stopReceiving when no incoming partnership exists', async () => {
+      const peer = UserFactory.create();
+      deps.partner.get.mockResolvedValue(undefined);
+
+      await expect(service.stopReceiving(AuthFactory.create(), peer.id)).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.legacyContact.removePartnership).not.toHaveBeenCalled();
+    });
+
+    it('lists former partners whose copies still live in the caller library', async () => {
+      const { owner, peer } = buildUserPair();
+      deps.partnerOrigin.listFormerPartnersWithCopies.mockResolvedValue([
+        {
+          partnerSharedById: peer.id,
+          name: peer.name,
+          email: peer.email,
+          assetCount: 12,
+          albumCount: 2,
+          lockedCount: 0,
+          editedCount: 1,
+          cleanup: null,
+        },
+      ]);
+
+      const result = await service.getFormerPartnersWithCopies(AuthFactory.create({ id: owner.id }));
+
+      expect(result).toEqual([
+        {
+          partnerId: peer.id,
+          name: peer.name,
+          email: peer.email,
+          assetCount: 12,
+          albumCount: 2,
+          lockedCount: 0,
+          editedCount: 1,
+          cleanup: null,
+        },
+      ]);
+    });
+
+    it('requires PIN elevation when removing partner copies that include Locked items', async () => {
+      const { owner, peer } = buildUserPair();
+      deps.partnerOrigin.getPartnerCopySummary.mockResolvedValue({
+        assetCount: 5,
+        albumCount: 1,
+        lockedCount: 2,
+        editedCount: 0,
+        cleanup: null,
+      });
+      deps.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed-pin', password: null });
+
+      await expect(
+        service.removeCopies(
+          { ...AuthFactory.create({ id: owner.id }), session: { id: 'session-1', hasElevatedPermission: false } },
+          peer.id,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('stops active incoming partnership and queues PartnerRemoveCopies cleanup', async () => {
+      const { owner, peer, inbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.get.mockResolvedValue(getForPartner(inbound));
+      deps.partnerOrigin.getPartnerCopySummary
+        .mockResolvedValueOnce({ assetCount: 10, albumCount: 2, lockedCount: 0, editedCount: 1, cleanup: null })
+        .mockResolvedValueOnce({
+          assetCount: 10,
+          albumCount: 2,
+          lockedCount: 0,
+          editedCount: 1,
+          cleanup: {
+            ownerId: owner.id,
+            targetId: peer.id,
+            state: CopyCleanupState.Pending,
+            cursor: null,
+            total: 10,
+            done: 0,
+          },
+        });
+      deps.partnerOrigin.getPartnerCopyCleanup.mockResolvedValue(undefined);
+      deps.partnerOrigin.countPartnerCopyAssetsTotal.mockResolvedValue(10);
+
+      const summary = await service.removeCopies(caller, peer.id);
+
+      expect(deps.legacyContact.removePartnership).toHaveBeenCalledWith(peer.id, owner.id);
+      expect(deps.partnerOrigin.startPartnerCopyCleanup).toHaveBeenCalledWith(owner.id, peer.id, 10);
+      expect(deps.job.queue).toHaveBeenCalledWith({
+        name: JobName.PartnerRemoveCopies,
+        data: { ownerId: owner.id, partnerSharedById: peer.id },
+      });
+      expect(summary.cleanup).toEqual({ state: CopyCleanupState.Pending, total: 10, done: 0 });
+    });
+
+    it('re-queues an existing in-progress cleanup without resetting progress', async () => {
+      const { owner, peer } = buildUserPair();
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.partnerOrigin.getPartnerCopySummary.mockResolvedValue({
+        assetCount: 5,
+        albumCount: 1,
+        lockedCount: 0,
+        editedCount: 0,
+        cleanup: {
+          ownerId: owner.id,
+          targetId: peer.id,
+          state: CopyCleanupState.Running,
+          cursor: 'c1',
+          total: 10,
+          done: 5,
+        },
+      });
+      deps.partnerOrigin.getPartnerCopyCleanup.mockResolvedValue({
+        ownerId: owner.id,
+        targetId: peer.id,
+        state: CopyCleanupState.Running,
+        cursor: 'c1',
+        total: 10,
+        done: 5,
+      });
+
+      await service.removeCopies(AuthFactory.create({ id: owner.id }), peer.id);
+
+      expect(deps.partnerOrigin.startPartnerCopyCleanup).not.toHaveBeenCalled();
+      expect(deps.job.queue).toHaveBeenCalledWith({
+        name: JobName.PartnerRemoveCopies,
+        data: { ownerId: owner.id, partnerSharedById: peer.id },
+      });
+    });
+  });
 }

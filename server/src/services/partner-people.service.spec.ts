@@ -817,4 +817,60 @@ describe(PartnerPeopleService.name, () => {
       expect(mocks.partnerOrigin.markPersonOverridden).not.toHaveBeenCalled();
     });
   });
+
+  describe('shared-space person name copy', () => {
+    it('copies faces for a shared-space asset using the shared space published name when set and records sharedSpaceId on person_origin', async () => {
+      const spaceId = newUuid();
+      mocks.partnerOrigin.getSpacePersonName.mockResolvedValue('Aunt Emma');
+
+      await sut.copyFaces({
+        sourceAssetId: SOURCE_ASSET,
+        targetAssetId: TARGET_ASSET,
+        targetOwnerId: B,
+        partnerSharedById: null,
+        sharedSpaceId: spaceId,
+        sourceOwnerId: A,
+      });
+
+      expect(mocks.partnerOrigin.createPersonCopy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ownerId: B,
+          sourceOwnerId: A,
+          sourcePersonGroupId: PG_A,
+          rootOwnerId: A,
+          partnerSharedById: null,
+          sharedSpaceId: spaceId,
+          name: 'Aunt Emma',
+        }),
+        undefined,
+      );
+    });
+
+    it('falls back to the source owner person name when no space-published name exists', async () => {
+      const spaceId = newUuid();
+      mocks.partnerOrigin.getSpacePersonName.mockResolvedValue(undefined);
+
+      await sut.copyFaces({
+        sourceAssetId: SOURCE_ASSET,
+        targetAssetId: TARGET_ASSET,
+        targetOwnerId: B,
+        partnerSharedById: null,
+        sharedSpaceId: spaceId,
+        sourceOwnerId: A,
+      });
+
+      expect(mocks.partnerOrigin.createPersonCopy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ownerId: B,
+          sourceOwnerId: A,
+          sourcePersonGroupId: PG_A,
+          rootOwnerId: A,
+          partnerSharedById: null,
+          sharedSpaceId: spaceId,
+          name: 'Emma',
+        }),
+        undefined,
+      );
+    });
+  });
 });

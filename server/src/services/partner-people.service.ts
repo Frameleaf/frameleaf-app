@@ -19,8 +19,12 @@ export type PartnerFaceCopyInput = {
   /** The recipient's new copy. */
   targetAssetId: string;
   targetOwnerId: string;
-  /** The partner whose sharing produced the copy. */
-  partnerSharedById: string;
+  /** The partner whose sharing produced the copy, or null for shared-space sync. */
+  partnerSharedById: string | null;
+  /** The shared space whose sync produced the copy, when not from partner sharing. */
+  sharedSpaceId?: string | null;
+  /** Owner of `sourceAssetId`; defaults to `partnerSharedById` for partner copies. */
+  sourceOwnerId?: string;
   /** Prepared before propagation takes its database transaction. */
   maxDistance?: number;
 };
@@ -88,8 +92,11 @@ export class PartnerPeopleService extends BaseService {
         : undefined);
     const mapped = new Map<string, string>();
     const count = await this.personRepository.withMergeWrite(async () => {
-      // a copy always comes from the sharing partner's library (their own item, or their copy: A to B to C)
-      const sourceOwnerId = input.partnerSharedById;
+      // a copy comes from the sharing partner's library, or the asset's owner in a shared space
+      const sourceOwnerId = input.sourceOwnerId ?? input.partnerSharedById;
+      if (!sourceOwnerId) {
+        return 0;
+      }
       const copies: Array<{ sourceFaceId: string; faceId: string; personGroupId: string | null }> = [];
       for (const face of faces) {
         let personGroupId: string | null = null;
@@ -136,11 +143,16 @@ export class PartnerPeopleService extends BaseService {
         link.sourcePersonGroupId,
         link.personGroupId,
       );
+      const sourceOwnerId = link.sourceOwnerId ?? link.partnerSharedById;
+      if (!sourceOwnerId) {
+        throw conflict('person-gone', 'The partner person this merge came from is no longer linked');
+      }
       return this.createPersonCopy(
         {
           targetOwnerId: auth.user.id,
           partnerSharedById: link.partnerSharedById,
-          sourceOwnerId: link.partnerSharedById,
+          sharedSpaceId: link.sharedSpaceId ?? null,
+          sourceOwnerId,
           sourcePersonGroupId: link.sourcePersonGroupId,
           fallbackName: entry.fromPersonName ?? '',
         },
@@ -346,13 +358,14 @@ export class PartnerPeopleService extends BaseService {
 
   private async resolvePerson(input: {
     targetOwnerId: string;
-    partnerSharedById: string;
+    partnerSharedById: string | null;
+    sharedSpaceId?: string | null;
     sourceOwnerId: string;
     sourcePersonGroupId: string;
     sampleFaceId?: string;
     maxDistance?: number;
   }): Promise<string> {
-    const { targetOwnerId, partnerSharedById, sourceOwnerId, sourcePersonGroupId } = input;
+    const { targetOwnerId, partnerSharedById, sharedSpaceId = null, sourceOwnerId, sourcePersonGroupId } = input;
     const link = await this.personRepository.getPartnerPersonLink(targetOwnerId, sourcePersonGroupId);
     if (link) {
       return link.personGroupId;
@@ -369,6 +382,7 @@ export class PartnerPeopleService extends BaseService {
         personGroupId,
         kind,
         partnerSharedById,
+        ...(sharedSpaceId ? { sharedSpaceId, sourceOwnerId } : {}),
         correctionId,
       });
 
@@ -417,6 +431,7 @@ export class PartnerPeopleService extends BaseService {
     const personGroupId = await this.createPersonCopy({
       targetOwnerId,
       partnerSharedById,
+      sharedSpaceId,
       sourceOwnerId,
       sourcePersonGroupId,
       fallbackName: '',
@@ -486,18 +501,23 @@ export class PartnerPeopleService extends BaseService {
   private async createPersonCopy(
     input: {
       targetOwnerId: string;
-      partnerSharedById: string;
+      partnerSharedById: string | null;
+      sharedSpaceId?: string | null;
       sourceOwnerId: string;
       sourcePersonGroupId: string;
       fallbackName: string;
     },
     undo?: PersonCopyUndo,
   ): Promise<string> {
-    const { targetOwnerId, sourceOwnerId, sourcePersonGroupId } = input;
+    const { targetOwnerId, sourceOwnerId, sourcePersonGroupId, sharedSpaceId = null } = input;
     const source = await this.personRepository.getByGroupId({
       ownerId: sourceOwnerId,
       personGroupId: sourcePersonGroupId,
     });
+    // For shared spaces, prefer a name explicitly published in the space's People panel if present.
+    const spaceName = sharedSpaceId
+      ? await this.partnerOriginRepository.getSpacePersonName(sharedSpaceId, sourceOwnerId, sourcePersonGroupId)
+      : undefined;
     const rootOwnerId =
       (await this.personRepository.getPersonOriginRoot(sourceOwnerId, sourcePersonGroupId)) ?? sourceOwnerId;
     const result = await this.partnerOriginRepository.createPersonCopy(
@@ -507,7 +527,8 @@ export class PartnerPeopleService extends BaseService {
         sourcePersonGroupId,
         rootOwnerId,
         partnerSharedById: input.partnerSharedById,
-        name: source?.name ?? input.fallbackName,
+        ...(sharedSpaceId ? { sharedSpaceId } : {}),
+        name: spaceName || source?.name || input.fallbackName,
         birthDate: source?.birthDate ?? null,
         isHidden: source?.isHidden ?? false,
       },

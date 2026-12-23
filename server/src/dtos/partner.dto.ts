@@ -123,6 +123,30 @@ const PartnerResponseSchema = UserResponseSchema.extend({
   .describe('Partner response')
   .meta({ id: 'PartnerResponseDto' });
 
+const PartnerCopyCleanupSchema = z
+  .object({
+    state: z.enum(['pending', 'running', 'done', 'failed']).describe('Where the copy removal job stands'),
+    total: nonNegativeInt('Copied items to remove'),
+    done: nonNegativeInt('Copied items removed so far'),
+  })
+  .meta({ id: 'PartnerCopyCleanupDto' });
+
+const PartnerCopySummaryResponseSchema = z
+  .object({
+    assetCount: nonNegativeInt('Photos and videos in your library copied from this partner'),
+    albumCount: nonNegativeInt('Albums in your library copied from this partner'),
+    lockedCount: nonNegativeInt('Locked copies received from this partner'),
+    editedCount: nonNegativeInt('Copies whose metadata you have edited'),
+    cleanup: PartnerCopyCleanupSchema.nullable().describe('Current or most recent removal progress, if any'),
+  })
+  .meta({ id: 'PartnerCopySummaryResponseDto' });
+
+const FormerPartnerCopiesResponseSchema = PartnerCopySummaryResponseSchema.extend({
+  partnerId: z.uuidv4().describe('Former partner user ID'),
+  name: z.string().describe('Former partner name, if the account still exists'),
+  email: z.string().describe('Former partner email, if the account still exists'),
+}).meta({ id: 'FormerPartnerCopiesResponseDto' });
+
 // ============================================================================
 // DTO Classes
 // ============================================================================
@@ -135,3 +159,5 @@ export class PartnerScopeUpdateDto extends createZodDto(PartnerScopeUpdateSchema
 export class PartnerScopeDto extends createZodDto(PartnerScopeSchema) {}
 export class PartnerScopeResponseDto extends createZodDto(PartnerScopeResponseSchema) {}
 export class PartnerScopeEstimateResponseDto extends createZodDto(PartnerScopeEstimateSchema) {}
+export class PartnerCopySummaryResponseDto extends createZodDto(PartnerCopySummaryResponseSchema) {}
+export class FormerPartnerCopiesResponseDto extends createZodDto(FormerPartnerCopiesResponseSchema) {}

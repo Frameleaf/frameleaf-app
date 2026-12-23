@@ -1875,6 +1875,11 @@ export enum JobName {
   PartnerCopyAsset = 'PartnerCopyAsset',
   PartnerCopyAlbum = 'PartnerCopyAlbum',
   PartnerPropagate = 'PartnerPropagate',
+  PartnerRemoveCopies = 'PartnerRemoveCopies',
+  SharedSpaceSyncBackfill = 'SharedSpaceSyncBackfill',
+  SharedSpaceCopyAsset = 'SharedSpaceCopyAsset',
+  SharedSpaceCopyAlbum = 'SharedSpaceCopyAlbum',
+  SharedSpaceRemoveCopies = 'SharedSpaceRemoveCopies',
 
   // OCR, enrichment, video understanding, pets, stacking, smart albums & workflows
   OcrQueueAll = 'OcrQueueAll',

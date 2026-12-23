@@ -18,6 +18,7 @@ import { publicationDatabase, publicationTransaction } from 'src/queue/transacti
 import { recordLedgerAdded } from 'src/repositories/asset-ledger.repository.js';
 import { lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
+import { albumContentIds, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { lockAssetRowsForExif } from 'src/utils/database.js';
 import { isInOwnerFolder, ownLibraryPath } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
@@ -61,12 +62,14 @@ export type OriginRow = {
   sourceId: string | null;
   ownerId: string;
   rootOwnerId: string;
-  partnerSharedById: string;
+  partnerSharedById: string | null;
+  sharedSpaceId?: string | null;
   overriddenFields: string[];
   following: boolean;
 };
-export type OriginInput = Omit<OriginRow, 'overriddenFields' | 'following'> & {
+export type OriginInput = Omit<OriginRow, 'overriddenFields' | 'following' | 'sharedSpaceId'> & {
   sourceId: string;
+  sharedSpaceId?: string | null;
 };
 /** A person copy, keyed as a person is (owner + person group). */
 export type PersonOriginRow = {
@@ -75,11 +78,14 @@ export type PersonOriginRow = {
   sourceOwnerId: string;
   sourcePersonGroupId: string;
   rootOwnerId: string;
-  partnerSharedById: string;
+  partnerSharedById: string | null;
+  sharedSpaceId?: string | null;
   overriddenFields: string[];
   following: boolean;
 };
-export type PersonOriginInput = Omit<PersonOriginRow, 'overriddenFields' | 'following'>;
+export type PersonOriginInput = Omit<PersonOriginRow, 'overriddenFields' | 'following' | 'sharedSpaceId'> & {
+  sharedSpaceId?: string | null;
+};
 export type PersonCopyInput = Omit<PersonOriginInput, 'personGroupId'> & {
   name: string;
   birthDate: Date | null;
@@ -89,13 +95,15 @@ export type PersonCopyUndo = { correctionId: string; personGroupId: string; face
 /** `created`: the person was made now, so it starts with the source's details; otherwise it was there already. */
 export type PersonCopyResult =
   { personGroupId: string; created: boolean } | { conflict: 'already-undone' | 'person-gone' };
-/** What a partner copy of one asset is made from (spec §4.3). */
+/** What a partner or shared-space copy of one asset is made from (spec §4.3). */
 export type AssetCopyInput = {
   sourceAssetId: string;
   ownerId: string;
   rootOwnerId: string;
-  /** Null for a standalone copy. */
+  /** Null for a standalone or shared-space copy. */
   partnerSharedById: string | null;
+  /** Set for a shared-space-synced copy. */
+  sharedSpaceId?: string | null;
   /**
    * FL-837: the caller's own copy of an item they can see through a shared album, space or link ("Add to my
    * library"): no partner origin, never followed, never grouped with partner copies.
@@ -111,6 +119,46 @@ export type AssetCopyInput = {
    * for an item the sharer's Locked rules hide), inserted in the same transaction as the copy.
    */
   lockReason?: AssetLockReason;
+};
+export enum CopyCleanupState {
+  Pending = 'pending',
+  Running = 'running',
+  Done = 'done',
+  Failed = 'failed',
+}
+export type CopyCleanupRow = {
+  ownerId: string;
+  targetId: string;
+  state: CopyCleanupState;
+  cursor: string | null;
+  total: number;
+  done: number;
+};
+export type CopySummary = {
+  assetCount: number;
+  albumCount: number;
+  lockedCount: number;
+  editedCount: number;
+  cleanup: CopyCleanupRow | null;
+};
+export type FormerPartnerCopiesRow = {
+  partnerSharedById: string;
+  name: string;
+  email: string;
+  assetCount: number;
+  albumCount: number;
+  lockedCount: number;
+  editedCount: number;
+  cleanup: CopyCleanupRow | null;
+};
+export type SharedSpaceSyncRow = {
+  spaceId: string;
+  userId: string;
+  syncAlbums: boolean;
+  state: PartnerBackfillState;
+  cursor: string | null;
+  total: number;
+  done: number;
 };
 /** Why a source may not be copied yet (Task 13 lifts the Locked and sensitive skip). */
 const GENERATED_FILE_TYPES = [
@@ -143,6 +191,21 @@ const lockPartnership = async (trx: Transaction<DB>, sharedById: string, sharedW
   }>`
     SELECT 1 AS present FROM partner
     WHERE "sharedById" = ${sharedById}::uuid AND "sharedWithId" = ${sharedWithId}::uuid
+    FOR SHARE
+  `.execute(trx);
+  return rows.length > 0;
+};
+/**
+ * Whether `userId` still syncs `spaceId`, holding the `shared_space_sync` row FOR SHARE until the
+ * caller's transaction ends: stopping sync deletes that row before it stops following, so a copy
+ * either commits first (and then stops following with the rest) or sees no active sync and is skipped.
+ */
+const lockSpaceSync = async (trx: Transaction<DB>, spaceId: string, userId: string, requireAlbums = false) => {
+  const { rows } = await sql<{ present: number }>`
+    SELECT 1 AS present FROM public.shared_space_sync
+    WHERE "spaceId" = ${spaceId}::uuid AND "userId" = ${userId}::uuid
+      AND state <> ${PartnerBackfillState.Stopped}
+      ${requireAlbums ? sql`AND "syncAlbums" = true` : sql``}
     FOR SHARE
   `.execute(trx);
   return rows.length > 0;
@@ -193,7 +256,7 @@ const TABLES: Record<
 const selectOrigin = (kind: OriginKind) => {
   const { key, source } = TABLES[kind];
   return sql`origin.${sql.id(key)} AS id, origin.${sql.id(source)} AS "sourceId", origin."ownerId",
-    origin."rootOwnerId", origin."partnerSharedById", origin."overriddenFields", origin.following`;
+    origin."rootOwnerId", origin."partnerSharedById", origin."sharedSpaceId", origin."overriddenFields", origin.following`;
 };
 /**
  * Where a partner's copy came from (FL-326, spec §4.2), in the public origin tables,
@@ -286,19 +349,27 @@ export class PartnerOriginRepository {
   async createOrigin(kind: OriginKind, input: OriginInput, kysely: Kysely<DB> = this.db): Promise<void> {
     const { table, key, source } = TABLES[kind];
     await sql`
-      INSERT INTO ${sql.raw(table)} (${sql.id(key)}, ${sql.id(source)}, "ownerId", "rootOwnerId", "partnerSharedById")
+      INSERT INTO ${sql.raw(table)} (${sql.id(key)}, ${sql.id(source)}, "ownerId", "rootOwnerId", "partnerSharedById", "sharedSpaceId")
       VALUES (${input.id}::uuid, ${input.sourceId}::uuid, ${input.ownerId}::uuid, ${input.rootOwnerId}::uuid,
-        ${input.partnerSharedById}::uuid)
+        ${input.partnerSharedById}::uuid, ${input.sharedSpaceId ?? null}::uuid)
       ON CONFLICT (${sql.id(key)}) DO NOTHING
     `.execute(kysely);
   }
-  /** Album, membership and origin commit together while the partnership is held FOR SHARE. */
+  /** Album, membership and origin commit together while the partnership or shared-space sync is held FOR SHARE. */
   async createAlbumCopy(
     input: Omit<OriginInput, 'id'>,
     create: (trx: Transaction<DB>) => Promise<{ id: string }>,
   ): Promise<string | undefined> {
     return this.db.transaction().execute(async (trx) => {
-      if (!(await lockPartnership(trx, input.partnerSharedById, input.ownerId))) {
+      if (input.partnerSharedById) {
+        if (!(await lockPartnership(trx, input.partnerSharedById, input.ownerId))) {
+          return;
+        }
+      } else if (input.sharedSpaceId) {
+        if (!(await lockSpaceSync(trx, input.sharedSpaceId, input.ownerId, true))) {
+          return;
+        }
+      } else {
         return;
       }
       // ponytail: serial album admission per library; lock by root album if contention matters.
@@ -378,7 +449,12 @@ export class PartnerOriginRepository {
    * Write the source's current values of these followed fields onto one copy (spec §4.6). Tags and
    * faces are written by the copy engine; favorites and trash are never touched.
    */
-  async applyAssetFields(sourceAssetId: string, copyAssetId: string, fields: string[]): Promise<void> {
+  async applyAssetFields(
+    sourceAssetId: string,
+    copyAssetId: string,
+    fields: string[],
+    { allowLockedVisibility = true }: { allowLockedVisibility?: boolean } = {},
+  ): Promise<void> {
     const exifColumns = [
       ...(fields.includes(AssetOriginField.Description) ? ['description'] : []),
       ...(fields.includes(AssetOriginField.Title) ? ['title'] : []),
@@ -419,6 +495,7 @@ export class PartnerOriginRepository {
           FROM asset source
           WHERE source.id = ${sourceAssetId}::uuid AND copy.id = ${copyAssetId}::uuid
             AND source.visibility <> 'hidden'
+            ${!allowLockedVisibility && fields.includes(AssetOriginField.Visibility) ? sql`AND source.visibility <> 'locked'` : sql``}
         `.execute(trx);
       }
     });
@@ -659,11 +736,13 @@ export class PartnerOriginRepository {
         }
       }
       await sql`
-        INSERT INTO public.partner_person_link ("ownerId", "sourcePersonGroupId", "personGroupId", kind, "partnerSharedById", "correctionId")
-        VALUES (${input.ownerId}::uuid, ${input.sourcePersonGroupId}::uuid, ${personGroupId}::uuid, 'created', ${input.partnerSharedById}::uuid, NULL)
+        INSERT INTO public.partner_person_link ("ownerId", "sourcePersonGroupId", "personGroupId", kind, "partnerSharedById", "sharedSpaceId", "sourceOwnerId", "correctionId")
+        VALUES (${input.ownerId}::uuid, ${input.sourcePersonGroupId}::uuid, ${personGroupId}::uuid, 'created',
+          ${input.partnerSharedById}::uuid, ${input.sharedSpaceId ?? null}::uuid, ${input.sourceOwnerId}::uuid, NULL)
         ON CONFLICT ("ownerId", "sourcePersonGroupId") DO UPDATE
         SET "personGroupId" = excluded."personGroupId", kind = excluded.kind,
-          "partnerSharedById" = excluded."partnerSharedById", "correctionId" = excluded."correctionId"
+          "partnerSharedById" = excluded."partnerSharedById", "sharedSpaceId" = excluded."sharedSpaceId",
+          "sourceOwnerId" = excluded."sourceOwnerId", "correctionId" = excluded."correctionId"
       `.execute(tx);
       return { personGroupId, created };
     });
@@ -671,9 +750,10 @@ export class PartnerOriginRepository {
   async createPersonOrigin(input: PersonOriginInput, kysely: Kysely<DB> = this.db): Promise<void> {
     await sql`
       INSERT INTO public.person_origin
-        ("ownerId", "personGroupId", "sourceOwnerId", "sourcePersonGroupId", "rootOwnerId", "partnerSharedById")
+        ("ownerId", "personGroupId", "sourceOwnerId", "sourcePersonGroupId", "rootOwnerId", "partnerSharedById", "sharedSpaceId")
       VALUES (${input.ownerId}::uuid, ${input.personGroupId}::uuid, ${input.sourceOwnerId}::uuid,
-        ${input.sourcePersonGroupId}::uuid, ${input.rootOwnerId}::uuid, ${input.partnerSharedById}::uuid)
+        ${input.sourcePersonGroupId}::uuid, ${input.rootOwnerId}::uuid, ${input.partnerSharedById}::uuid,
+        ${input.sharedSpaceId ?? null}::uuid)
       ON CONFLICT ("ownerId", "personGroupId") DO NOTHING
     `.execute(kysely);
   }
@@ -681,7 +761,7 @@ export class PartnerOriginRepository {
   async getPersonMapping(targetOwnerId: string, sourcePersonGroupId: string): Promise<PersonOriginRow | undefined> {
     const { rows } = await sql<PersonOriginRow>`
       SELECT origin."ownerId", origin."personGroupId", origin."sourceOwnerId", origin."sourcePersonGroupId",
-        origin."rootOwnerId", origin."partnerSharedById", origin."overriddenFields", origin.following
+        origin."rootOwnerId", origin."partnerSharedById", origin."sharedSpaceId", origin."overriddenFields", origin.following
       FROM public.person_origin origin
       JOIN person ON person."ownerId" = origin."ownerId" AND person."personGroupId" = origin."personGroupId"
       WHERE origin."ownerId" = ${targetOwnerId}::uuid AND origin."sourcePersonGroupId" = ${sourcePersonGroupId}::uuid
@@ -692,7 +772,7 @@ export class PartnerOriginRepository {
   async getPersonFollowers(sourceOwnerId: string, sourcePersonGroupId: string): Promise<PersonOriginRow[]> {
     const { rows } = await sql<PersonOriginRow>`
       SELECT origin."ownerId", origin."personGroupId", origin."sourceOwnerId", origin."sourcePersonGroupId",
-        origin."rootOwnerId", origin."partnerSharedById", origin."overriddenFields", origin.following
+        origin."rootOwnerId", origin."partnerSharedById", origin."sharedSpaceId", origin."overriddenFields", origin.following
       FROM public.person_origin origin
       JOIN person ON person."ownerId" = origin."ownerId" AND person."personGroupId" = origin."personGroupId"
       WHERE origin."sourceOwnerId" = ${sourceOwnerId}::uuid
@@ -705,7 +785,7 @@ export class PartnerOriginRepository {
   async getPersonCopies(ownerId: string, sourceOwnerId: string): Promise<PersonOriginRow[]> {
     const { rows } = await sql<PersonOriginRow>`
       SELECT origin."ownerId", origin."personGroupId", origin."sourceOwnerId", origin."sourcePersonGroupId",
-        origin."rootOwnerId", origin."partnerSharedById", origin."overriddenFields", origin.following
+        origin."rootOwnerId", origin."partnerSharedById", origin."sharedSpaceId", origin."overriddenFields", origin.following
       FROM public.person_origin origin
       JOIN person ON person."ownerId" = origin."ownerId" AND person."personGroupId" = origin."personGroupId"
       WHERE origin."ownerId" = ${ownerId}::uuid AND origin."sourceOwnerId" = ${sourceOwnerId}::uuid
@@ -828,7 +908,10 @@ export class PartnerOriginRepository {
       if (input.partnerSharedById && !(await lockPartnership(trx, input.partnerSharedById, input.ownerId))) {
         return;
       }
-      if (!input.standalone && !input.partnerSharedById) {
+      if (input.sharedSpaceId && !(await lockSpaceSync(trx, input.sharedSpaceId, input.ownerId))) {
+        return;
+      }
+      if (!input.standalone && !input.partnerSharedById && !input.sharedSpaceId) {
         return;
       }
       const source = await trx
@@ -948,8 +1031,8 @@ export class PartnerOriginRepository {
       await recordLedgerAdded(
         trx,
         [copy.id],
-        input.standalone ? 'shared-copy' : 'partner-copy',
-        input.standalone ? input.ownerId : null,
+        input.standalone || input.sharedSpaceId ? 'shared-copy' : 'partner-copy',
+        input.standalone || input.sharedSpaceId ? input.ownerId : null,
       );
       // FL-417: the copy shows a path in its owner's own folder, never the partner's
       const recipient = await trx
@@ -1085,7 +1168,7 @@ export class PartnerOriginRepository {
         WHERE checksum."assetId" = ${source.id}::uuid
         ON CONFLICT DO NOTHING
       `.execute(trx);
-      if (input.partnerSharedById) {
+      if (input.partnerSharedById || input.sharedSpaceId) {
         await this.createAssetOrigin(
           {
             id: copy.id,
@@ -1093,6 +1176,7 @@ export class PartnerOriginRepository {
             ownerId: input.ownerId,
             rootOwnerId: input.rootOwnerId,
             partnerSharedById: input.partnerSharedById,
+            sharedSpaceId: input.sharedSpaceId ?? null,
           },
           trx,
         );
@@ -1410,6 +1494,14 @@ export class PartnerOriginRepository {
       JOIN lineage ON lineage.asset_id = membership."assetId"
       WHERE origin."ownerId" = ${ownerId}::uuid AND origin.following
         AND NOT (${AlbumOriginField.Membership} = ANY(origin."overriddenFields"))
+        AND (
+          origin."sharedSpaceId" IS NULL
+          OR EXISTS (
+            SELECT 1 FROM album_asset space_asset
+            WHERE space_asset."albumId" IN ${albumContentIds(sql`origin."sharedSpaceId"`)}
+              AND space_asset."assetId" = lineage.asset_id
+          )
+        )
     `.execute(this.db);
     return rows.map(({ id }) => id);
   }
@@ -1463,12 +1555,12 @@ export class PartnerOriginRepository {
    * FL-326 (spec §5.2, partner-people-locked): the "From {owner}'s library" label of `ownerId`'s own copies
    * among `ids`: the original uploader's id and current name. Copies of other owners are never labelled.
    */
-  /** `ownerId`'s albums copied from a partner, including ones whose original owner's account is gone. */
+  /** `ownerId`'s albums copied from a partner (not shared spaces), including ones whose original owner's account is gone. */
   async getPartnerAlbumIds(ownerId: string): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
       SELECT origin."albumId" AS id
       FROM public.album_origin origin
-      WHERE origin."ownerId" = ${ownerId}::uuid
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" IS NOT NULL
     `.execute(this.db);
     return rows.map(({ id }) => id);
   }
@@ -1482,6 +1574,8 @@ export class PartnerOriginRepository {
       {
         rootOwnerId: string;
         rootOwnerName: string;
+        sharedSpaceId?: string;
+        sharedSpaceName?: string;
       }
     >
   > {
@@ -1493,12 +1587,714 @@ export class PartnerOriginRepository {
       id: string;
       rootOwnerId: string;
       rootOwnerName: string;
+      sharedSpaceId: string | null;
+      sharedSpaceName: string | null;
     }>`
-      SELECT origin.${sql.id(key)} AS id, origin."rootOwnerId", root.name AS "rootOwnerName"
+      SELECT origin.${sql.id(key)} AS id, origin."rootOwnerId", root.name AS "rootOwnerName",
+        origin."sharedSpaceId", space."albumName" AS "sharedSpaceName"
       FROM ${sql.raw(table)} origin
       JOIN public."user" root ON root.id = origin."rootOwnerId"
+      LEFT JOIN public.album space ON space.id = origin."sharedSpaceId" AND space."deletedAt" IS NULL
       WHERE origin.${sql.id(key)} = ANY(${ids}::uuid[]) AND origin."ownerId" = ${ownerId}::uuid
     `.execute(this.db);
-    return new Map(rows.map(({ id, rootOwnerId, rootOwnerName }) => [id, { rootOwnerId, rootOwnerName }]));
+    return new Map(
+      rows.map(({ id, rootOwnerId, rootOwnerName, sharedSpaceId, sharedSpaceName }) => [
+        id,
+        {
+          rootOwnerId,
+          rootOwnerName,
+          ...(sharedSpaceId ? { sharedSpaceId, ...(sharedSpaceName ? { sharedSpaceName } : {}) } : {}),
+        },
+      ]),
+    );
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Partner copy removal (recipient cleanup)                                 */
+  /* ------------------------------------------------------------------------ */
+
+  async getPartnerCopySummary(ownerId: string, partnerSharedById: string): Promise<CopySummary> {
+    const [{ rows: assetRows }, { rows: albumRows }, cleanup] = await Promise.all([
+      sql<{ assetCount: number; lockedCount: number; editedCount: number }>`
+        SELECT
+          count(*) FILTER (WHERE a.visibility <> ${AssetVisibility.Hidden})::int AS "assetCount",
+          count(*) FILTER (
+            WHERE a.visibility <> ${AssetVisibility.Hidden}
+              AND (a.visibility = ${AssetVisibility.Locked} OR EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id))
+          )::int AS "lockedCount",
+          count(*) FILTER (
+            WHERE a.visibility <> ${AssetVisibility.Hidden} AND cardinality(origin."overriddenFields") > 0
+          )::int AS "editedCount"
+        FROM public.asset_origin origin
+        JOIN asset a ON a.id = origin."assetId"
+        WHERE origin."ownerId" = ${ownerId}::uuid
+          AND origin."partnerSharedById" = ${partnerSharedById}::uuid
+          AND a."ownerId" = ${ownerId}::uuid
+          AND a.status <> ${AssetStatus.Deleted}
+      `.execute(this.db),
+      sql<{ albumCount: number }>`
+        SELECT count(*)::int AS "albumCount"
+        FROM public.album_origin origin
+        JOIN album al ON al.id = origin."albumId"
+        WHERE origin."ownerId" = ${ownerId}::uuid
+          AND origin."partnerSharedById" = ${partnerSharedById}::uuid
+          AND al."deletedAt" IS NULL
+      `.execute(this.db),
+      this.getPartnerCopyCleanup(ownerId, partnerSharedById),
+    ]);
+    return {
+      assetCount: assetRows[0]?.assetCount ?? 0,
+      albumCount: albumRows[0]?.albumCount ?? 0,
+      lockedCount: assetRows[0]?.lockedCount ?? 0,
+      editedCount: assetRows[0]?.editedCount ?? 0,
+      cleanup: cleanup ?? null,
+    };
+  }
+
+  async listFormerPartnersWithCopies(ownerId: string): Promise<FormerPartnerCopiesRow[]> {
+    const { rows } = await sql<{ partnerSharedById: string; name: string | null; email: string | null }>`
+      WITH sources AS (
+        SELECT DISTINCT origin."partnerSharedById"
+        FROM public.asset_origin origin
+        JOIN asset a ON a.id = origin."assetId"
+        WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" IS NOT NULL
+          AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+        UNION
+        SELECT DISTINCT origin."partnerSharedById"
+        FROM public.album_origin origin
+        JOIN album al ON al.id = origin."albumId"
+        WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" IS NOT NULL
+          AND al."deletedAt" IS NULL
+        UNION
+        SELECT c."partnerSharedById"
+        FROM public.partner_copy_cleanup c
+        WHERE c."ownerId" = ${ownerId}::uuid AND c.state IN (${CopyCleanupState.Pending}, ${CopyCleanupState.Running})
+      )
+      SELECT s."partnerSharedById", u.name, u.email
+      FROM sources s
+      LEFT JOIN public."user" u ON u.id = s."partnerSharedById"
+      WHERE NOT EXISTS (
+        SELECT 1 FROM partner p
+        WHERE p."sharedById" = s."partnerSharedById" AND p."sharedWithId" = ${ownerId}::uuid
+      )
+      ORDER BY coalesce(u.name, ''), s."partnerSharedById"
+    `.execute(this.db);
+
+    const summaries = await Promise.all(
+      rows.map(async (row) => {
+        const summary = await this.getPartnerCopySummary(ownerId, row.partnerSharedById);
+        return {
+          partnerSharedById: row.partnerSharedById,
+          name: row.name ?? '',
+          email: row.email ?? '',
+          ...summary,
+        };
+      }),
+    );
+    return summaries.filter(
+      (item) =>
+        item.assetCount > 0 ||
+        item.albumCount > 0 ||
+        item.cleanup?.state === CopyCleanupState.Pending ||
+        item.cleanup?.state === CopyCleanupState.Running,
+    );
+  }
+
+  async getPartnerCopyCleanup(ownerId: string, partnerSharedById: string): Promise<CopyCleanupRow | undefined> {
+    const { rows } = await sql<CopyCleanupRow>`
+      SELECT "ownerId", "partnerSharedById" AS "targetId", state, cursor, total, done
+      FROM public.partner_copy_cleanup
+      WHERE "ownerId" = ${ownerId}::uuid AND "partnerSharedById" = ${partnerSharedById}::uuid
+    `.execute(this.db);
+    return rows[0];
+  }
+
+  async startPartnerCopyCleanup(ownerId: string, partnerSharedById: string, total: number): Promise<void> {
+    await sql`
+      INSERT INTO public.partner_copy_cleanup ("ownerId", "partnerSharedById", state, cursor, total, done)
+      VALUES (${ownerId}::uuid, ${partnerSharedById}::uuid, ${CopyCleanupState.Pending}, NULL, ${total}, 0)
+      ON CONFLICT ("ownerId", "partnerSharedById") DO UPDATE
+      SET state = excluded.state, cursor = NULL, total = excluded.total, done = 0, "updatedAt" = clock_timestamp()
+    `.execute(this.db);
+  }
+
+  async advancePartnerCopyCleanup(
+    ownerId: string,
+    partnerSharedById: string,
+    update: { cursor: string | null; processed: number; state: CopyCleanupState },
+  ): Promise<void> {
+    await sql`
+      UPDATE public.partner_copy_cleanup
+      SET cursor = coalesce(${update.cursor}::uuid, cursor),
+        done = done + ${update.processed},
+        total = GREATEST(total, done + ${update.processed}),
+        state = ${update.state},
+        "updatedAt" = clock_timestamp()
+      WHERE "ownerId" = ${ownerId}::uuid AND "partnerSharedById" = ${partnerSharedById}::uuid
+    `.execute(this.db);
+  }
+
+  async countPartnerCopyAssetsTotal(ownerId: string, partnerSharedById: string): Promise<number> {
+    const { rows } = await sql<{ count: number }>`
+      SELECT count(*)::int AS count
+      FROM public.asset_origin origin
+      JOIN asset a ON a.id = origin."assetId"
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" = ${partnerSharedById}::uuid
+        AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+    `.execute(this.db);
+    return rows[0]?.count ?? 0;
+  }
+
+  async getPartnerCopyAssetBatch(
+    ownerId: string,
+    partnerSharedById: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT a.id
+      FROM public.asset_origin origin
+      JOIN asset a ON a.id = origin."assetId"
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" = ${partnerSharedById}::uuid
+        AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+        ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
+      ORDER BY a.id
+      LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async clearPartnerAssetOrigins(ownerId: string, partnerSharedById: string, assetIds?: string[]): Promise<void> {
+    if (assetIds && assetIds.length === 0) {
+      return;
+    }
+    await sql`
+      DELETE FROM public.asset_origin
+      WHERE "ownerId" = ${ownerId}::uuid AND "partnerSharedById" = ${partnerSharedById}::uuid
+        ${assetIds ? sql`AND "assetId" = ANY(${assetIds}::uuid[])` : sql``}
+    `.execute(this.db);
+  }
+
+  async getPartnerCopiedAlbumIds(ownerId: string, partnerSharedById: string): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT origin."albumId" AS id
+      FROM public.album_origin origin
+      JOIN album al ON al.id = origin."albumId"
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" = ${partnerSharedById}::uuid
+        AND al."deletedAt" IS NULL
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async clearPartnerAlbumOrigins(ownerId: string, partnerSharedById: string): Promise<void> {
+    await sql`
+      DELETE FROM public.album_origin
+      WHERE "ownerId" = ${ownerId}::uuid AND "partnerSharedById" = ${partnerSharedById}::uuid
+    `.execute(this.db);
+  }
+
+  async cleanupPartnerPeople(ownerId: string, partnerSharedById: string): Promise<string[]> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`
+        DELETE FROM public.partner_person_link
+        WHERE "ownerId" = ${ownerId}::uuid AND "partnerSharedById" = ${partnerSharedById}::uuid
+      `.execute(trx);
+      const { rows } = await sql<{ personGroupId: string }>`
+        DELETE FROM public.person_origin
+        WHERE "ownerId" = ${ownerId}::uuid AND "partnerSharedById" = ${partnerSharedById}::uuid
+        RETURNING "personGroupId"
+      `.execute(trx);
+      const groupIds = rows.map(({ personGroupId }) => personGroupId);
+      if (groupIds.length === 0) {
+        return [];
+      }
+      const { rows: empty } = await sql<{ personGroupId: string }>`
+        DELETE FROM public.person p
+        WHERE p."ownerId" = ${ownerId}::uuid AND p."personGroupId" = ANY(${groupIds}::uuid[])
+          AND NOT EXISTS (
+            SELECT 1 FROM asset_face f
+            JOIN asset a ON a.id = f."assetId"
+            WHERE f."personGroupId" = p."personGroupId" AND f."deletedAt" IS NULL
+              AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+          )
+        RETURNING "personGroupId"
+      `.execute(trx);
+      return empty.map(({ personGroupId }) => personGroupId);
+    });
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Shared Space library sync & cleanup                                      */
+  /* ------------------------------------------------------------------------ */
+
+  async getSpaceSync(spaceId: string, userId: string): Promise<SharedSpaceSyncRow | undefined> {
+    const { rows } = await sql<SharedSpaceSyncRow>`
+      SELECT "spaceId", "userId", "syncAlbums", state, cursor, total, done
+      FROM public.shared_space_sync
+      WHERE "spaceId" = ${spaceId}::uuid AND "userId" = ${userId}::uuid
+    `.execute(this.db);
+    return rows[0];
+  }
+
+  async startSpaceSync(spaceId: string, userId: string, syncAlbums: boolean, total: number): Promise<void> {
+    await sql`
+      INSERT INTO public.shared_space_sync ("spaceId", "userId", "syncAlbums", state, cursor, total, done)
+      VALUES (${spaceId}::uuid, ${userId}::uuid, ${syncAlbums}, ${PartnerBackfillState.Pending}, NULL, ${total}, 0)
+      ON CONFLICT ("spaceId", "userId") DO UPDATE
+      SET "syncAlbums" = excluded."syncAlbums", state = excluded.state, cursor = NULL,
+        total = excluded.total, done = 0, "updatedAt" = clock_timestamp()
+    `.execute(this.db);
+  }
+
+  async updateSpaceSyncAlbums(spaceId: string, userId: string, syncAlbums: boolean): Promise<void> {
+    await sql`
+      UPDATE public.shared_space_sync
+      SET "syncAlbums" = ${syncAlbums}, "updatedAt" = clock_timestamp()
+      WHERE "spaceId" = ${spaceId}::uuid AND "userId" = ${userId}::uuid
+    `.execute(this.db);
+  }
+
+  async advanceSpaceSync(
+    spaceId: string,
+    userId: string,
+    update: { cursor: string | null; processed: number; state: PartnerBackfillState },
+  ): Promise<void> {
+    await sql`
+      UPDATE public.shared_space_sync
+      SET cursor = coalesce(${update.cursor}::uuid, cursor),
+        done = done + ${update.processed},
+        total = GREATEST(total, done + ${update.processed}),
+        state = ${update.state},
+        "updatedAt" = clock_timestamp()
+      WHERE "spaceId" = ${spaceId}::uuid AND "userId" = ${userId}::uuid
+        AND state <> ${PartnerBackfillState.Stopped}
+        AND (cursor IS NULL OR ${update.cursor}::uuid IS NULL OR ${update.cursor}::uuid > cursor)
+    `.execute(this.db);
+  }
+
+  async deleteSpaceSync(spaceId: string, userId?: string): Promise<void> {
+    await sql`
+      DELETE FROM public.shared_space_sync
+      WHERE "spaceId" = ${spaceId}::uuid ${userId ? sql`AND "userId" = ${userId}::uuid` : sql``}
+    `.execute(this.db);
+  }
+
+  async getSyncedSpaceUserIds(
+    spaceId: string,
+    { albumsOnly = false }: { albumsOnly?: boolean } = {},
+  ): Promise<string[]> {
+    const { rows } = await sql<{ userId: string }>`
+      SELECT "userId" FROM public.shared_space_sync
+      WHERE "spaceId" = ${spaceId}::uuid AND state <> ${PartnerBackfillState.Stopped}
+        ${albumsOnly ? sql`AND "syncAlbums" = true` : sql``}
+      ORDER BY "userId"
+    `.execute(this.db);
+    return rows.map(({ userId }) => userId);
+  }
+
+  async stopSpaceFollowing(spaceId: string, ownerId?: string): Promise<void> {
+    for (const table of [...Object.values(TABLES).map(({ table }) => table), 'public.person_origin']) {
+      await sql`
+        UPDATE ${sql.raw(table)}
+        SET following = false
+        WHERE "sharedSpaceId" = ${spaceId}::uuid AND following
+          ${ownerId ? sql`AND "ownerId" = ${ownerId}::uuid` : sql``}
+      `.execute(this.db);
+    }
+  }
+
+  async stopSpaceAssetFollowing(spaceId: string, sourceAssetIds: string[]): Promise<void> {
+    if (sourceAssetIds.length === 0) {
+      return;
+    }
+    await sql`
+      UPDATE public.asset_origin
+      SET following = false
+      WHERE "sharedSpaceId" = ${spaceId}::uuid AND "sourceAssetId" = ANY(${sourceAssetIds}::uuid[]) AND following
+    `.execute(this.db);
+  }
+
+  async stopSpaceAlbumFollowing(spaceId: string, sourceAlbumId?: string, ownerId?: string): Promise<void> {
+    await sql`
+      UPDATE public.album_origin
+      SET following = false
+      WHERE "sharedSpaceId" = ${spaceId}::uuid AND following
+        ${sourceAlbumId ? sql`AND "sourceAlbumId" = ${sourceAlbumId}::uuid` : sql``}
+        ${ownerId ? sql`AND "ownerId" = ${ownerId}::uuid` : sql``}
+    `.execute(this.db);
+  }
+
+  /** Whether `userId` has direct (non-inherited) membership on `albumId` (owner or direct share). */
+  async isDirectAlbumMember(albumId: string, userId: string): Promise<boolean> {
+    const { rows } = await sql<{ present: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM album_user au
+        WHERE au."albumId" = ${albumId}::uuid AND au."userId" = ${userId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM album_user_inherited inh
+            WHERE inh."albumId" = au."albumId" AND inh."userId" = au."userId"
+          )
+      ) AS present
+    `.execute(this.db);
+    return rows[0]?.present ?? false;
+  }
+
+  /** Shared spaces whose `albumContentIds` include `albumId` (the space itself or an FL-2070 linked album/sub-album). */
+  async getSyncedSpaceIdsForAlbum(albumId: string): Promise<string[]> {
+    const { rows } = await sql<{ spaceId: string }>`
+      SELECT DISTINCT s."spaceId"
+      FROM public.shared_space_sync s
+      WHERE s.state <> ${PartnerBackfillState.Stopped}
+        AND (
+          s."spaceId" = ${albumId}::uuid
+          OR ${albumId}::uuid IN ${albumContentIds(sql`s."spaceId"`)}
+        )
+    `.execute(this.db);
+    return rows.map(({ spaceId }) => spaceId);
+  }
+
+  async countSpaceEligibleAssets(spaceId: string, userId: string): Promise<number> {
+    const { rows } = await sql<{ count: number }>`
+      SELECT count(DISTINCT a.id)::int AS count
+      FROM album_asset aa
+      JOIN asset a ON a.id = aa."assetId"
+      WHERE aa."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+        AND a."ownerId" <> ${userId}::uuid
+        AND a."deletedAt" IS NULL
+        AND a.status = ${AssetStatus.Active}
+        AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
+        AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
+        AND a.visibility <> ${AssetVisibility.Hidden}
+        AND a.visibility <> ${AssetVisibility.Locked}
+        AND NOT a.is_nsfw
+        AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+    `.execute(this.db);
+    return rows[0]?.count ?? 0;
+  }
+
+  async getSpaceEligibleAssetIdsAfter(
+    spaceId: string,
+    userId: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT DISTINCT a.id
+      FROM album_asset aa
+      JOIN asset a ON a.id = aa."assetId"
+      WHERE aa."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+        AND a."ownerId" <> ${userId}::uuid
+        AND a."deletedAt" IS NULL
+        AND a.status = ${AssetStatus.Active}
+        AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
+        AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
+        AND a.visibility <> ${AssetVisibility.Hidden}
+        AND a.visibility <> ${AssetVisibility.Locked}
+        AND NOT a.is_nsfw
+        AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+        ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
+      ORDER BY a.id
+      LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async isAssetInSpace(spaceId: string, assetId: string): Promise<boolean> {
+    const { rows } = await sql<{ present: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM album_asset
+        WHERE "albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)} AND "assetId" = ${assetId}::uuid
+      ) AS present
+    `.execute(this.db);
+    return rows[0]?.present ?? false;
+  }
+
+  async getSpaceLinkedAlbumIds(spaceId: string): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT DISTINCT al.id
+      FROM (
+        SELECT ssa."linkedAlbumId" AS id
+        FROM shared_space_album ssa
+        WHERE ssa."albumId" = ${spaceId}::uuid
+        UNION
+        SELECT linked.id
+        FROM shared_space_album ssa
+        CROSS JOIN LATERAL ${sharedAlbumIds(
+          sql.ref('ssa.linkedAlbumId'),
+          sql.ref('ssa.linkedById'),
+          sql<boolean>`ssa."includeSubAlbums"`,
+        )} linked
+        WHERE ssa."albumId" = ${spaceId}::uuid AND ssa."includeSubAlbums" IS NOT NULL
+      ) candidates
+      JOIN album al ON al.id = candidates.id
+      WHERE al."deletedAt" IS NULL AND NOT al."isLocked" AND al.kind = ${AlbumKind.Album}
+      ORDER BY al.id
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async getSpaceLinkedAlbumIdsHolding(spaceId: string, assetIds: string[]): Promise<string[]> {
+    if (assetIds.length === 0) {
+      return [];
+    }
+    const { rows } = await sql<{ id: string }>`
+      SELECT DISTINCT candidates.id
+      FROM (
+        SELECT ssa."linkedAlbumId" AS id
+        FROM shared_space_album ssa
+        WHERE ssa."albumId" = ${spaceId}::uuid
+        UNION
+        SELECT linked.id
+        FROM shared_space_album ssa
+        CROSS JOIN LATERAL ${sharedAlbumIds(
+          sql.ref('ssa.linkedAlbumId'),
+          sql.ref('ssa.linkedById'),
+          sql<boolean>`ssa."includeSubAlbums"`,
+        )} linked
+        WHERE ssa."albumId" = ${spaceId}::uuid AND ssa."includeSubAlbums" IS NOT NULL
+      ) candidates
+      JOIN album_asset aa ON aa."albumId" = candidates.id
+      WHERE aa."assetId" = ANY(${assetIds}::uuid[])
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async isAlbumLinkedInSpace(spaceId: string, linkedAlbumId: string): Promise<boolean> {
+    const { rows } = await sql<{ present: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM shared_space_album ssa
+        WHERE ssa."albumId" = ${spaceId}::uuid AND ssa."linkedAlbumId" = ${linkedAlbumId}::uuid
+        UNION ALL
+        SELECT 1 FROM shared_space_album ssa
+        CROSS JOIN LATERAL ${sharedAlbumIds(
+          sql.ref('ssa.linkedAlbumId'),
+          sql.ref('ssa.linkedById'),
+          sql<boolean>`ssa."includeSubAlbums"`,
+        )} linked
+        WHERE ssa."albumId" = ${spaceId}::uuid AND ssa."includeSubAlbums" IS NOT NULL AND linked.id = ${linkedAlbumId}::uuid
+      ) AS present
+    `.execute(this.db);
+    return rows[0]?.present ?? false;
+  }
+
+  /** Published space name for a person if a member explicitly named them in the space's People panel. */
+  async getSpacePersonName(spaceId: string, personOwnerId: string, personGroupId: string): Promise<string | undefined> {
+    const { rows } = await sql<{ name: string }>`
+      SELECT name FROM shared_space_person
+      WHERE "albumId" = ${spaceId}::uuid
+        AND "personOwnerId" = ${personOwnerId}::uuid
+        AND "personGroupId" = ${personGroupId}::uuid
+      LIMIT 1
+    `.execute(this.db);
+    const trimmed = rows[0]?.name?.trim();
+    return trimmed || undefined;
+  }
+
+  /**
+   * `ownerId`'s live assets corresponding to eligible items in BOTH `spaceId`'s content and `sourceAlbumId`:
+   * for FL-2070 linked albums all eligible album items are in `albumContentIds(spaceId)`; for pre-FL-2070
+   * reference links only items also added directly to `spaceId` match. Resolves to `ownerId`'s own asset,
+   * lineage copy, or existing checksum match.
+   */
+  async getSpaceAlbumAssetCopyIds(spaceId: string, sourceAlbumId: string, ownerId: string): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      WITH eligible AS (
+        SELECT DISTINCT a.id, a."ownerId", a.checksum
+        FROM album_asset sa
+        JOIN album_asset la ON la."assetId" = sa."assetId" AND la."albumId" = ${sourceAlbumId}::uuid
+        JOIN asset a ON a.id = sa."assetId"
+        WHERE sa."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+          AND a."deletedAt" IS NULL
+          AND a.status = ${AssetStatus.Active}
+          AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
+          AND a.visibility <> ${AssetVisibility.Hidden}
+          AND a.visibility <> ${AssetVisibility.Locked}
+          AND NOT a.is_nsfw
+          AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+      ),
+      lineage(id, depth) AS (
+        SELECT id, 0 FROM eligible
+        UNION
+        SELECT up."sourceAssetId", lineage.depth + 1
+        FROM lineage
+        JOIN public.asset_origin up ON up."assetId" = lineage.id
+        WHERE up."sourceAssetId" IS NOT NULL AND lineage.depth < ${MAX_LINEAGE_DEPTH}
+      )
+      SELECT DISTINCT id FROM (
+        SELECT e.id FROM eligible e WHERE e."ownerId" = ${ownerId}::uuid
+        UNION
+        SELECT origin."assetId" AS id
+        FROM lineage
+        JOIN public.asset_origin origin ON origin."sourceAssetId" = lineage.id AND origin."ownerId" = ${ownerId}::uuid
+        JOIN asset copy ON copy.id = origin."assetId" AND copy."deletedAt" IS NULL AND copy.status = ${AssetStatus.Active}
+        UNION
+        SELECT own.id
+        FROM eligible e
+        JOIN asset own ON own."ownerId" = ${ownerId}::uuid AND own.checksum = e.checksum
+          AND own."deletedAt" IS NULL AND own.status = ${AssetStatus.Active}
+      ) resolved
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async getSpaceCopySummary(ownerId: string, sharedSpaceId: string): Promise<CopySummary> {
+    const [{ rows: assetRows }, { rows: albumRows }, cleanup] = await Promise.all([
+      sql<{ assetCount: number; lockedCount: number; editedCount: number }>`
+        SELECT
+          count(*) FILTER (WHERE a.visibility <> ${AssetVisibility.Hidden})::int AS "assetCount",
+          count(*) FILTER (
+            WHERE a.visibility <> ${AssetVisibility.Hidden}
+              AND (a.visibility = ${AssetVisibility.Locked} OR EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id))
+          )::int AS "lockedCount",
+          count(*) FILTER (
+            WHERE a.visibility <> ${AssetVisibility.Hidden} AND cardinality(origin."overriddenFields") > 0
+          )::int AS "editedCount"
+        FROM public.asset_origin origin
+        JOIN asset a ON a.id = origin."assetId"
+        WHERE origin."ownerId" = ${ownerId}::uuid
+          AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
+          AND a."ownerId" = ${ownerId}::uuid
+          AND a.status <> ${AssetStatus.Deleted}
+      `.execute(this.db),
+      sql<{ albumCount: number }>`
+        SELECT count(*)::int AS "albumCount"
+        FROM public.album_origin origin
+        JOIN album al ON al.id = origin."albumId"
+        WHERE origin."ownerId" = ${ownerId}::uuid
+          AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
+          AND al."deletedAt" IS NULL
+      `.execute(this.db),
+      this.getSpaceCopyCleanup(ownerId, sharedSpaceId),
+    ]);
+    return {
+      assetCount: assetRows[0]?.assetCount ?? 0,
+      albumCount: albumRows[0]?.albumCount ?? 0,
+      lockedCount: assetRows[0]?.lockedCount ?? 0,
+      editedCount: assetRows[0]?.editedCount ?? 0,
+      cleanup: cleanup ?? null,
+    };
+  }
+
+  async getSpaceCopyCleanup(ownerId: string, sharedSpaceId: string): Promise<CopyCleanupRow | undefined> {
+    const { rows } = await sql<CopyCleanupRow>`
+      SELECT "ownerId", "sharedSpaceId" AS "targetId", state, cursor, total, done
+      FROM public.shared_space_copy_cleanup
+      WHERE "ownerId" = ${ownerId}::uuid AND "sharedSpaceId" = ${sharedSpaceId}::uuid
+    `.execute(this.db);
+    return rows[0];
+  }
+
+  async startSpaceCopyCleanup(ownerId: string, sharedSpaceId: string, total: number): Promise<void> {
+    await sql`
+      INSERT INTO public.shared_space_copy_cleanup ("ownerId", "sharedSpaceId", state, cursor, total, done)
+      VALUES (${ownerId}::uuid, ${sharedSpaceId}::uuid, ${CopyCleanupState.Pending}, NULL, ${total}, 0)
+      ON CONFLICT ("ownerId", "sharedSpaceId") DO UPDATE
+      SET state = excluded.state, cursor = NULL, total = excluded.total, done = 0, "updatedAt" = clock_timestamp()
+    `.execute(this.db);
+  }
+
+  async advanceSpaceCopyCleanup(
+    ownerId: string,
+    sharedSpaceId: string,
+    update: { cursor: string | null; processed: number; state: CopyCleanupState },
+  ): Promise<void> {
+    await sql`
+      UPDATE public.shared_space_copy_cleanup
+      SET cursor = coalesce(${update.cursor}::uuid, cursor),
+        done = done + ${update.processed},
+        total = GREATEST(total, done + ${update.processed}),
+        state = ${update.state},
+        "updatedAt" = clock_timestamp()
+      WHERE "ownerId" = ${ownerId}::uuid AND "sharedSpaceId" = ${sharedSpaceId}::uuid
+    `.execute(this.db);
+  }
+
+  async countSpaceCopyAssetsTotal(ownerId: string, sharedSpaceId: string): Promise<number> {
+    const { rows } = await sql<{ count: number }>`
+      SELECT count(*)::int AS count
+      FROM public.asset_origin origin
+      JOIN asset a ON a.id = origin."assetId"
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
+        AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+    `.execute(this.db);
+    return rows[0]?.count ?? 0;
+  }
+
+  async getSpaceCopyAssetBatch(
+    ownerId: string,
+    sharedSpaceId: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT a.id
+      FROM public.asset_origin origin
+      JOIN asset a ON a.id = origin."assetId"
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
+        AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+        ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
+      ORDER BY a.id
+      LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async clearSpaceAssetOrigins(ownerId: string, sharedSpaceId: string, assetIds?: string[]): Promise<void> {
+    if (assetIds && assetIds.length === 0) {
+      return;
+    }
+    await sql`
+      DELETE FROM public.asset_origin
+      WHERE "ownerId" = ${ownerId}::uuid AND "sharedSpaceId" = ${sharedSpaceId}::uuid
+        ${assetIds ? sql`AND "assetId" = ANY(${assetIds}::uuid[])` : sql``}
+    `.execute(this.db);
+  }
+
+  async getSpaceCopiedAlbumIds(ownerId: string, sharedSpaceId: string): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT origin."albumId" AS id
+      FROM public.album_origin origin
+      JOIN album al ON al.id = origin."albumId"
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
+        AND al."deletedAt" IS NULL
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  async clearSpaceAlbumOrigins(ownerId: string, sharedSpaceId: string): Promise<void> {
+    await sql`
+      DELETE FROM public.album_origin
+      WHERE "ownerId" = ${ownerId}::uuid AND "sharedSpaceId" = ${sharedSpaceId}::uuid
+    `.execute(this.db);
+  }
+
+  async cleanupSpacePeople(ownerId: string, sharedSpaceId: string): Promise<string[]> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`
+        DELETE FROM public.partner_person_link
+        WHERE "ownerId" = ${ownerId}::uuid AND "sharedSpaceId" = ${sharedSpaceId}::uuid
+      `.execute(trx);
+      const { rows } = await sql<{ personGroupId: string }>`
+        DELETE FROM public.person_origin
+        WHERE "ownerId" = ${ownerId}::uuid AND "sharedSpaceId" = ${sharedSpaceId}::uuid
+        RETURNING "personGroupId"
+      `.execute(trx);
+      const groupIds = rows.map(({ personGroupId }) => personGroupId);
+      if (groupIds.length === 0) {
+        return [];
+      }
+      const { rows: empty } = await sql<{ personGroupId: string }>`
+        DELETE FROM public.person p
+        WHERE p."ownerId" = ${ownerId}::uuid AND p."personGroupId" = ANY(${groupIds}::uuid[])
+          AND NOT EXISTS (
+            SELECT 1 FROM asset_face f
+            JOIN asset a ON a.id = f."assetId"
+            WHERE f."personGroupId" = p."personGroupId" AND f."deletedAt" IS NULL
+              AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+          )
+        RETURNING "personGroupId"
+      `.execute(trx);
+      return empty.map(({ personGroupId }) => personGroupId);
+    });
   }
 }

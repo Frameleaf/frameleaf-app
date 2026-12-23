@@ -68,10 +68,13 @@ import { mapTextCard } from 'src/services/album-order.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
   getAlbumEditFields,
+  onSharedSpaceAssetsRemoved,
   propagateAlbumFields,
   queueAlbumCopies,
+  queueSharedSpaceCopiesForAlbumAssets,
   recordAlbumEdit,
   recordAssetEdit,
+  stopSharedSpaceSync,
 } from 'src/services/partner-copy.service.js';
 import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
 import {
@@ -1606,7 +1609,10 @@ export class AlbumService extends BaseService {
    */
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AlbumDelete, ids: [id] });
-    await this.findOrFail(id, auth, { withAssets: false });
+    const album = await this.findOrFail(id, auth, { withAssets: false });
+    if (isSharedSpace(album)) {
+      await stopSharedSpaceSync({ partnerOrigin: this.partnerOriginRepository }, id);
+    }
 
     const { access, childIds } = await this.albumRepository.deleteCollection(id);
     await this.announceSubAlbumAccess(auth, access);
@@ -1730,6 +1736,11 @@ export class AlbumService extends BaseService {
       await this.albumRepository.updateNewestCovers([id]);
       await this.eventRepository.emit('AlbumUpdate', this.albumUpdateEvent(album, auth, visibleToMembers.length > 0));
       await this.recordSpaceAssets(album, auth, SharedSpaceEventType.AssetsAdded, addedIds);
+      await queueSharedSpaceCopiesForAlbumAssets(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        id,
+        addedIds,
+      );
       await recordAlbumEdit(
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         [id],
@@ -1869,6 +1880,11 @@ export class AlbumService extends BaseService {
     }
     for (const { album, assetIds } of perAlbumAdds) {
       await this.recordSpaceAssets(album, auth, SharedSpaceEventType.AssetsAdded, assetIds);
+      await queueSharedSpaceCopiesForAlbumAssets(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        album.id,
+        assetIds,
+      );
     }
 
     await recordAlbumEdit(
@@ -1979,6 +1995,13 @@ export class AlbumService extends BaseService {
         recipientIds: [],
       });
       await this.recordSpaceAssets(album, auth, SharedSpaceEventType.AssetsRemoved, removedIds);
+      if (isSharedSpace(album)) {
+        await onSharedSpaceAssetsRemoved(
+          { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+          id,
+          removedIds,
+        );
+      }
       await recordAlbumEdit(
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         [id],
@@ -2109,6 +2132,7 @@ export class AlbumService extends BaseService {
     });
 
     if (space) {
+      await stopSharedSpaceSync({ partnerOrigin: this.partnerOriginRepository }, id, targetUserId);
       const eventType =
         auth.user.id === targetUserId ? SharedSpaceEventType.MemberLeft : SharedSpaceEventType.MemberRemoved;
       await this.albumUserRepository.createSpaceEvent({

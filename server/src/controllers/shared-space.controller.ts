@@ -48,6 +48,8 @@ import {
   SharedSpacePreviewAssetParamDto,
   SharedSpacePreviewResponseDto,
   SharedSpaceSettingsDto,
+  SharedSpaceSyncResponseDto,
+  SharedSpaceSyncUpdateDto,
 } from 'src/dtos/shared-space.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
@@ -347,6 +349,50 @@ export class SharedSpaceController {
     @Body() dto: SharedSpaceSettingsDto,
   ): Promise<SharedSpaceMembersResponseDto> {
     return this.service.updateSettings(auth, id, dto);
+  }
+
+  @Get(':id/sync')
+  @Authenticated({ permission: Permission.AlbumRead })
+  @Endpoint({
+    summary: 'Get shared space library sync status',
+    description:
+      'Whether this shared space is syncing its photos and linked albums into your own library, backfill progress, and how many copies currently live in your library from this space.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getSharedSpaceSync(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SharedSpaceSyncResponseDto> {
+    return this.service.getSync(auth, id);
+  }
+
+  @Put(':id/sync')
+  @Authenticated({ permission: Permission.AlbumRead })
+  @Endpoint({
+    summary: 'Enable, update or disable shared space library sync',
+    description:
+      'Any member of a shared space can turn library sync on or off for their own account. When on, eligible photos (never Locked or sensitive) and linked albums copy into your own timeline and albums linked to the same physical files on disk, following source edits until you edit a field yourself.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  updateSharedSpaceSync(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: SharedSpaceSyncUpdateDto,
+  ): Promise<SharedSpaceSyncResponseDto> {
+    return this.service.updateSync(auth, id, dto);
+  }
+
+  @Post(':id/sync/remove-copies')
+  @Authenticated({ permission: Permission.AssetDelete })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Stop syncing and remove copies from a shared space',
+    description:
+      'Turns off library sync for this shared space and removes all of your copied photos, videos, and copied albums synced from it in the background. Original files belonging to other members are never deleted, and cleared copies can be synced again later.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  removeSharedSpaceSyncedCopies(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+  ): Promise<SharedSpaceSyncResponseDto> {
+    return this.service.removeSyncedCopies(auth, id);
   }
 
   @Put(':id/assets/:assetId')

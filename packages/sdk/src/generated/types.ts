@@ -690,6 +690,9 @@ import type {
   State4,
   State5,
   State6,
+  State7,
+  State8,
+  State9,
   Status,
   Status10,
   Status11,
@@ -7154,6 +7157,10 @@ export type PartnerOriginDto = {
   rootOwnerId: string;
   /** That account's name */
   rootOwnerName: string;
+  /** Shared space this copy came from when synced from a shared space */
+  sharedSpaceId?: string;
+  /** That shared space's name when synced from a shared space */
+  sharedSpaceName?: string;
 };
 
 export type AlbumTextCardResponseDto = {
@@ -18903,6 +18910,47 @@ export type PartnerScopeUpdateDto = {
   sinceDate?: string | null;
 };
 
+export type FormerPartnerCopiesResponseDto = {
+  /** Albums in your library copied from this partner */
+  albumCount: number;
+  /** Photos and videos in your library copied from this partner */
+  assetCount: number;
+  /** Current or most recent removal progress, if any */
+  cleanup: PartnerCopyCleanupDto | null;
+  /** Copies whose metadata you have edited */
+  editedCount: number;
+  /** Former partner email, if the account still exists */
+  email: string;
+  /** Locked copies received from this partner */
+  lockedCount: number;
+  /** Former partner name, if the account still exists */
+  name: string;
+  /** Former partner user ID */
+  partnerId: string;
+};
+
+export type PartnerCopyCleanupDto = {
+  /** Copied items removed so far */
+  done: number;
+  /** Where the copy removal job stands */
+  state: State6;
+  /** Copied items to remove */
+  total: number;
+};
+
+export type PartnerCopySummaryResponseDto = {
+  /** Albums in your library copied from this partner */
+  albumCount: number;
+  /** Photos and videos in your library copied from this partner */
+  assetCount: number;
+  /** Current or most recent removal progress, if any */
+  cleanup: PartnerCopyCleanupDto | null;
+  /** Copies whose metadata you have edited */
+  editedCount: number;
+  /** Locked copies received from this partner */
+  lockedCount: number;
+};
+
 export type PartnerLockedNoticeResponseDto = {
   /** When the first Locked item arrived for an account without a PIN */
   flaggedAt: string | null;
@@ -21793,7 +21841,7 @@ export type PhotographyWorkflowDto = {
     processing: Processing;
     proofRevisionId: string | null;
     rating: number | null;
-    state: State6;
+    state: State7;
     withheld: boolean;
   })[];
   chapters: ({
@@ -22647,7 +22695,7 @@ export type PhotographyInvitationDto = {
       processing: Processing;
       proofRevisionId: string | null;
       rating: number | null;
-      state: State6;
+      state: State7;
       withheld: boolean;
     })[];
     chapters: ({
@@ -26426,6 +26474,55 @@ export type SharedSpaceSettingsDto = {
   editorsCanEditDetails?: boolean;
   /** The caller's own switch: items from this space may appear in their memories. Any member may change it. */
   includeInMemories?: boolean;
+};
+
+export type SharedSpaceSyncResponseDto = {
+  /** Sync backfill progress, if enabled */
+  backfill: SharedSpaceSyncBackfillDto | null;
+  /** Synced copies currently in your library from this space */
+  copies: SharedSpaceCopySummaryDto;
+  /** Whether this shared space is currently syncing into your library */
+  enabled: boolean;
+  /** Whether linked albums in this space also sync into your library */
+  syncAlbums: boolean;
+};
+
+export type SharedSpaceSyncBackfillDto = {
+  /** Items copied so far */
+  done: number;
+  /** Where the sync backfill stands */
+  state: State8;
+  /** Items to copy */
+  total: number;
+};
+
+export type SharedSpaceCopySummaryDto = {
+  /** Albums in your library synced from this space */
+  albumCount: number;
+  /** Photos and videos in your library synced from this space */
+  assetCount: number;
+  /** Current or most recent removal progress, if any */
+  cleanup: SharedSpaceCopyCleanupDto | null;
+  /** Synced copies whose metadata you have edited */
+  editedCount: number;
+  /** Locked copies synced from this space */
+  lockedCount: number;
+};
+
+export type SharedSpaceCopyCleanupDto = {
+  /** Copied items removed so far */
+  done: number;
+  /** Where copy removal stands */
+  state: State9;
+  /** Copied items to remove */
+  total: number;
+};
+
+export type SharedSpaceSyncUpdateDto = {
+  /** Whether to sync this shared space into your own library */
+  enabled: boolean;
+  /** Whether to also copy and keep linked albums in this space up to date in your library */
+  syncAlbums?: boolean;
 };
 
 export type MySmartAlbumsResponseDto = {

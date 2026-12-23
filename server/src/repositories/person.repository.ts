@@ -216,7 +216,9 @@ export type PartnerPersonLink = {
   sourcePersonGroupId: string;
   personGroupId: string;
   kind: 'created' | 'merged';
-  partnerSharedById: string;
+  partnerSharedById: string | null;
+  sharedSpaceId?: string | null;
+  sourceOwnerId?: string | null;
   correctionId: string | null;
 };
 
@@ -2218,7 +2220,7 @@ export class PersonRepository {
   async getPartnerPersonLink(ownerId: string, sourcePersonGroupId: string): Promise<PartnerPersonLink | undefined> {
     const { rows } = await sql<PartnerPersonLink>`
       SELECT link."ownerId", link."sourcePersonGroupId", link."personGroupId", link.kind, link."partnerSharedById",
-        link."correctionId"
+        link."sharedSpaceId", link."sourceOwnerId", link."correctionId"
       FROM public.partner_person_link link
       JOIN public.person person ON person."ownerId" = link."ownerId" AND person."personGroupId" = link."personGroupId"
       WHERE link."ownerId" = ${ownerId}::uuid AND link."sourcePersonGroupId" = ${sourcePersonGroupId}::uuid
@@ -2230,12 +2232,15 @@ export class PersonRepository {
     await this.db.transaction().execute(async (tx) => {
       await sql`
         INSERT INTO public.partner_person_link
-          ("ownerId", "sourcePersonGroupId", "personGroupId", kind, "partnerSharedById", "correctionId")
+          ("ownerId", "sourcePersonGroupId", "personGroupId", kind, "partnerSharedById", "sharedSpaceId",
+            "sourceOwnerId", "correctionId")
         VALUES (${link.ownerId}::uuid, ${link.sourcePersonGroupId}::uuid, ${link.personGroupId}::uuid, ${link.kind},
-          ${link.partnerSharedById}::uuid, ${link.correctionId}::uuid)
+          ${link.partnerSharedById}::uuid, ${link.sharedSpaceId ?? null}::uuid,
+          ${link.sourceOwnerId ?? link.partnerSharedById}::uuid, ${link.correctionId}::uuid)
         ON CONFLICT ("ownerId", "sourcePersonGroupId") DO UPDATE
         SET "personGroupId" = excluded."personGroupId", kind = excluded.kind,
-          "partnerSharedById" = excluded."partnerSharedById", "correctionId" = excluded."correctionId"
+          "partnerSharedById" = excluded."partnerSharedById", "sharedSpaceId" = excluded."sharedSpaceId",
+          "sourceOwnerId" = excluded."sourceOwnerId", "correctionId" = excluded."correctionId"
       `.execute(tx);
     });
   }
@@ -2272,7 +2277,8 @@ export class PersonRepository {
     correctionId: string,
   ): Promise<PartnerPersonLink | undefined> {
     const { rows } = await sql<PartnerPersonLink>`
-      SELECT "ownerId", "sourcePersonGroupId", "personGroupId", kind, "partnerSharedById", "correctionId"
+      SELECT "ownerId", "sourcePersonGroupId", "personGroupId", kind, "partnerSharedById",
+        "sharedSpaceId", "sourceOwnerId", "correctionId"
       FROM public.partner_person_link
       WHERE "ownerId" = ${ownerId}::uuid AND "correctionId" = ${correctionId}::uuid
     `.execute(this.db);

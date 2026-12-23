@@ -178,7 +178,7 @@ const syncLivePhotoVideoId = (options: HiddenContentQueryOptions) => {
 const syncAssetPartnerOrigin = () =>
   sql<
     string | null
-  >`(select origin."rootOwnerId" from public.asset_origin origin where origin."assetId" = asset.id)`.as(
+  >`(select origin."rootOwnerId" from public.asset_origin origin where origin."assetId" = asset.id and origin."partnerSharedById" is not null)`.as(
     'partnerOriginOwnerId',
   );
 
@@ -388,7 +388,7 @@ class AlbumSync extends BaseSync {
           sql<string | null>`case when (${parentGrant}) is not null then album."parentId" else null end`.as('parentId'),
           sql<
             string | null
-          >`(select origin."rootOwnerId" from public.album_origin origin where origin."albumId" = album.id and origin."ownerId" = ${userId}::uuid)`.as(
+          >`(select origin."rootOwnerId" from public.album_origin origin where origin."albumId" = album.id and origin."ownerId" = ${userId}::uuid and origin."partnerSharedById" is not null)`.as(
             'partnerOriginOwnerId',
           ),
         ]),

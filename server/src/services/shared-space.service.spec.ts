@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { SharedSpaceEvent } from 'src/repositories/album-user.repository.js';
-import { AlbumKind, AlbumUserRole, AssetFileType, SharedSpaceEventType, UserMetadataKey } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetFileType, JobName, SharedSpaceEventType, UserMetadataKey } from 'src/enum.js';
+import { CopyCleanupState, PartnerBackfillState } from 'src/repositories/partner-origin.repository.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { SPACE_CONTENT_OPTIONS, SharedSpaceService } from 'src/services/shared-space.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
@@ -1884,6 +1885,142 @@ describe(SharedSpaceService.name, () => {
 
       const forEditor = await sut.getChanges(AuthFactory.create(editor), space.id, {});
       expect(forEditor.changes[0].canUndo).toBe(true);
+    });
+  });
+
+  describe('library sync', () => {
+    const setupSpace = () => {
+      const viewerId = newUuid();
+      const space = AlbumFactory.from({ kind: AlbumKind.Space })
+        .albumUser({ userId: viewerId, role: AlbumUserRole.Viewer })
+        .build();
+      const owner = space.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!.user;
+      const viewer = space.albumUsers.find(({ user }) => user.id === viewerId)!.user;
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set());
+      mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set([space.id]));
+      mocks.album.getById.mockResolvedValue(getForAlbum(space));
+      mocks.partnerOrigin.getSpaceCopySummary.mockResolvedValue({
+        assetCount: 0,
+        albumCount: 0,
+        lockedCount: 0,
+        editedCount: 0,
+        cleanup: null,
+      });
+      return { space, owner, viewer };
+    };
+
+    it('lets any accepted member enable library sync and queues SharedSpaceSyncBackfill', async () => {
+      const { space, viewer } = setupSpace();
+      mocks.partnerOrigin.getSpaceSync.mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+        spaceId: space.id,
+        userId: viewer.id,
+        syncAlbums: true,
+        state: PartnerBackfillState.Pending,
+        cursor: null,
+        total: 4,
+        done: 0,
+      });
+      mocks.partnerOrigin.countSpaceEligibleAssets.mockResolvedValue(4);
+
+      const result = await sut.updateSync(AuthFactory.create(viewer), space.id, { enabled: true, syncAlbums: true });
+
+      expect(mocks.partnerOrigin.startSpaceSync).toHaveBeenCalledWith(space.id, viewer.id, true, 4);
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.SharedSpaceSyncBackfill,
+        data: { spaceId: space.id, userId: viewer.id },
+      });
+      expect(result.enabled).toBe(true);
+      expect(result.syncAlbums).toBe(true);
+      expect(result.backfill).toEqual({ state: PartnerBackfillState.Pending, total: 4, done: 0 });
+    });
+
+    it('queues linked album copies when enabling syncAlbums on an active sync, and stops album following when disabling syncAlbums', async () => {
+      const { space, viewer } = setupSpace();
+      const linkedAlbumId = newUuid();
+      mocks.partnerOrigin.getSpaceSync
+        .mockResolvedValueOnce({
+          spaceId: space.id,
+          userId: viewer.id,
+          syncAlbums: false,
+          state: PartnerBackfillState.Done,
+          cursor: null,
+          total: 2,
+          done: 2,
+        })
+        .mockResolvedValueOnce({
+          spaceId: space.id,
+          userId: viewer.id,
+          syncAlbums: true,
+          state: PartnerBackfillState.Done,
+          cursor: null,
+          total: 2,
+          done: 2,
+        });
+      mocks.partnerOrigin.getSpaceLinkedAlbumIds.mockResolvedValue([linkedAlbumId]);
+
+      await sut.updateSync(AuthFactory.create(viewer), space.id, { enabled: true, syncAlbums: true });
+
+      expect(mocks.partnerOrigin.updateSpaceSyncAlbums).toHaveBeenCalledWith(space.id, viewer.id, true);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAlbum,
+          data: { spaceId: space.id, sourceAlbumId: linkedAlbumId, targetOwnerId: viewer.id },
+        },
+      ]);
+
+      mocks.partnerOrigin.getSpaceSync
+        .mockResolvedValueOnce({
+          spaceId: space.id,
+          userId: viewer.id,
+          syncAlbums: true,
+          state: PartnerBackfillState.Done,
+          cursor: null,
+          total: 2,
+          done: 2,
+        })
+        .mockResolvedValueOnce({
+          spaceId: space.id,
+          userId: viewer.id,
+          syncAlbums: false,
+          state: PartnerBackfillState.Done,
+          cursor: null,
+          total: 2,
+          done: 2,
+        });
+
+      await sut.updateSync(AuthFactory.create(viewer), space.id, { enabled: true, syncAlbums: false });
+      expect(mocks.partnerOrigin.stopSpaceAlbumFollowing).toHaveBeenCalledWith(space.id, undefined, viewer.id);
+    });
+
+    it('stops sync and queues SharedSpaceRemoveCopies when removing synced copies', async () => {
+      const { space, viewer } = setupSpace();
+      mocks.partnerOrigin.getSpaceCopySummary.mockResolvedValue({
+        assetCount: 6,
+        albumCount: 1,
+        lockedCount: 0,
+        editedCount: 0,
+        cleanup: {
+          ownerId: viewer.id,
+          targetId: space.id,
+          state: CopyCleanupState.Pending,
+          cursor: null,
+          total: 6,
+          done: 0,
+        },
+      });
+      mocks.partnerOrigin.getSpaceCopyCleanup.mockResolvedValue(undefined);
+      mocks.partnerOrigin.countSpaceCopyAssetsTotal.mockResolvedValue(6);
+
+      const result = await sut.removeSyncedCopies(AuthFactory.create(viewer), space.id);
+
+      expect(mocks.partnerOrigin.deleteSpaceSync).toHaveBeenCalledWith(space.id, viewer.id);
+      expect(mocks.partnerOrigin.stopSpaceFollowing).toHaveBeenCalledWith(space.id, viewer.id);
+      expect(mocks.partnerOrigin.startSpaceCopyCleanup).toHaveBeenCalledWith(viewer.id, space.id, 6);
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.SharedSpaceRemoveCopies,
+        data: { ownerId: viewer.id, sharedSpaceId: space.id },
+      });
+      expect(result.copies.cleanup).toEqual({ state: CopyCleanupState.Pending, total: 6, done: 0 });
     });
   });
 });
