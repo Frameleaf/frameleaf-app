@@ -505,6 +505,21 @@ export const modelLadders: Readonly<Record<LadderWorkload, readonly ModelPositio
       speed: speeds('OFFFFFFF'),
       cloud: cloud('gpu24', 'small-24', 1, 1.2),
     }),
+    // The default (FL-2375): the worker uses Parakeet for speech in one of its 25 languages and its own
+    // Whisper model for anything else. It runs wherever Whisper small does, and only at home.
+    position('studio', {
+      id: 'parakeet-auto@1',
+      licenceNote: true,
+      name: 'Automatic (Parakeet and Whisper)',
+      short: 'Automatic',
+      params: null,
+      sizeClass: 'cpu',
+      licence: 'CC-BY-4.0 and MIT',
+      cpuFeasible: true,
+      vramGb: { fp16: 5, int8: 4.1 },
+      speed: speeds('OFFFFFFF'),
+      cloud: null,
+    }),
     position('studio', {
       id: 'parakeet-tdt-0.6b-v3@1',
       licenceNote: true,

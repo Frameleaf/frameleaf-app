@@ -360,7 +360,7 @@ const editingDefaults = {
 };
 
 const petRecognitionDefaults = { enabled: false };
-const speechDefaults = { modelName: 'whisper-small' };
+const speechDefaults = { modelName: 'parakeet-auto' };
 const studioAudioDefaults = { translateCaptions: false, voiceCleanup: false, movieMusic: false };
 const helpDefaults = { askEnabled: true };
 const icloudDefaults = { enabled: true };
