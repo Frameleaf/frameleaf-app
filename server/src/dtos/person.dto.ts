@@ -104,9 +104,18 @@ const PeopleUpdateSchema = z
   })
   .meta({ id: 'PeopleUpdateDto' });
 
+const MergeConfirmedSchema = z
+  .boolean()
+  .optional()
+  .describe(
+    'FL-2385: the caller checked that the faces are all one person. Needed once more than 20 people would stand ' +
+      'merged into one person in total; without it such a merge answers 409 with reason `merge-needs-confirmation`',
+  );
+
 const MergePersonSchema = z
   .object({
-    ids: z.array(z.uuidv4()).describe('Person IDs to merge'),
+    ids: z.array(z.uuidv4()).describe('Person IDs to merge; at most 20 in one merge, the person kept included'),
+    confirmed: MergeConfirmedSchema,
   })
   .meta({ id: 'MergePersonDto' });
 
@@ -491,6 +500,7 @@ const PersonMergePairSchema = z.object({
 
 const PersonMergeVerdictCreateSchema = PersonMergePairSchema.extend({
   verdict: PersonMergeVerdictSchema,
+  confirmed: MergeConfirmedSchema,
 }).meta({ id: 'PersonMergeVerdictCreateDto' });
 
 const PersonMergeVerdictDeleteSchema = PersonMergePairSchema.meta({ id: 'PersonMergeVerdictDeleteDto' });

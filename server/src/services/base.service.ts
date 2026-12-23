@@ -76,6 +76,7 @@ import { OAuthRepository } from 'src/repositories/oauth.repository.js';
 import { OcrRepository } from 'src/repositories/ocr.repository.js';
 import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
@@ -219,6 +220,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   ItemShareRepository,
   AlbumSourceRepository,
   AlbumChangeRunRepository,
+  PersonResetRepository,
   AlbumCleanupRepository,
   StackRepository,
   StorageRepository,
@@ -334,6 +336,7 @@ export class BaseService {
     protected itemShareRepository: ItemShareRepository,
     protected albumSourceRepository: AlbumSourceRepository,
     protected albumChangeRunRepository: AlbumChangeRunRepository,
+    protected personResetRepository: PersonResetRepository,
     protected albumCleanupRepository: AlbumCleanupRepository,
     protected stackRepository: StackRepository,
     protected storageRepository: StorageRepository,
@@ -429,6 +432,7 @@ export class BaseService {
       ctx.itemShareRepository,
       ctx.albumSourceRepository,
       ctx.albumChangeRunRepository,
+      ctx.personResetRepository,
       ctx.albumCleanupRepository,
       ctx.stackRepository,
       ctx.storageRepository,

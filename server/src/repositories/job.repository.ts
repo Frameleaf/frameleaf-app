@@ -154,6 +154,7 @@ const IDEMPOTENT_JOBS = new Set<JobName>([
   JobName.PhotographyBulkGallery,
   JobName.DevelopImport,
   JobName.AlbumCleanupScan,
+  JobName.PersonReset,
   JobName.AlbumCleanupApply,
   JobName.LibraryFolderAlbumSync,
   JobName.DateDoctorScan,
@@ -346,6 +347,9 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       return kind === 'asset' && fields.length === 1 && fields[0] === 'faces'
         ? { deduplication: { id: `${JobName.PartnerPropagate}:faces:${sourceId}`, keepLastIfActive: true } }
         : null;
+    }
+    case JobName.PersonReset: {
+      return { deduplication: { id: `${JobName.PersonReset}:${item.data.id}:${item.data.undo ? 'undo' : 'run'}` } };
     }
     case JobName.AlbumCleanupApply: {
       return { deduplication: { id: `${JobName.AlbumCleanupApply}:${item.data.id}` } };

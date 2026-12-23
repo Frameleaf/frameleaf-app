@@ -4,6 +4,7 @@ import { type Insertable, type Kysely, type Updateable, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { validate as isUuid } from 'uuid';
+import type { MergeDetails } from 'src/repositories/person-reset.repository.js';
 import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
 import type { LifeDatePrecision } from 'src/utils/date.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -148,6 +149,9 @@ export interface FaceCorrectionInput {
   toPersonId?: string | null;
   fromPersonName?: string | null;
   toPersonName?: string | null;
+  /** FL-2385, merges only: what undoing the merge restores, and how many people it moved in all */
+  mergeDetails?: MergeDetails;
+  mergedCount?: number;
 }
 
 export interface FaceCorrection {
@@ -2067,8 +2071,10 @@ export class PersonRepository {
             `.execute(tx)
           : await sql<FaceCorrection>`
               INSERT INTO public.face_correction
-                ("ownerId", "actorId", action, "fromPersonId", "toPersonId", "fromPersonName", "toPersonName")
-              SELECT entry.* FROM (SELECT ${values}) entry
+                ("ownerId", "actorId", action, "fromPersonId", "toPersonId", "fromPersonName", "toPersonName",
+                 "mergeDetails", "mergedCount")
+              SELECT entry.*, ${entry.mergeDetails ?? null}::jsonb, ${entry.mergedCount ?? null}::integer
+              FROM (SELECT ${values}) entry
               RETURNING ${FACE_CORRECTION_COLUMNS}
             `.execute(tx);
         recorded.push(...rows);

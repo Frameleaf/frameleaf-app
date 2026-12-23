@@ -33,6 +33,15 @@ import {
   PersonCategoryUpdateDto,
 } from 'src/dtos/person-category.dto.js';
 import {
+  PersonAlikeDto,
+  PersonAlikeResponseDto,
+  PersonMergeDaysQueryDto,
+  PersonMergeDaysResponseDto,
+  PersonResetCreateDto,
+  PersonResetDto,
+  PersonResetOverviewDto,
+} from 'src/dtos/person-reset.dto.js';
+import {
   AssetFaceUpdateDto,
   FamilyTreeResponseDto,
   FamilyTreeSearchDto,
@@ -71,9 +80,10 @@ import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.s
 import { PersonCategoryService } from 'src/services/person-category.service.js';
 import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
+import { PersonResetService } from 'src/services/person-reset.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { sendFile } from 'src/utils/file.js';
-import { UUIDParamDto } from 'src/validation.js';
+import { UUIDParamDto, UUIDv7ParamDto } from 'src/validation.js';
 
 @ApiTags(ApiTag.People)
 @Controller('people')
@@ -85,6 +95,7 @@ export class PersonController {
     private readonly categoryService: PersonCategoryService,
     private readonly relationshipService: PersonRelationshipService,
     private readonly linkService: PersonLinkService,
+    private readonly resetService: PersonResetService,
   ) {
     this.logger.setContext(PersonController.name);
   }
@@ -192,6 +203,59 @@ export class PersonController {
   })
   deleteMergeVerdict(@Auth() auth: AuthDto, @Body() body: PersonMergeVerdictDeleteDto): Promise<void> {
     return this.personService.deleteMergeVerdict(auth, body);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Resets (FL-2385, declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
+
+  @Get('resets')
+  @Authenticated({ permission: Permission.PersonRead })
+  @Endpoint({
+    summary: 'Get merged counts and resets',
+    description:
+      'How many people stand merged into each person, who has gathered more than the merge limit, and the latest reset of each person with its progress.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  getPersonResets(@Auth() auth: AuthDto): Promise<PersonResetOverviewDto> {
+    return this.resetService.getOverview(auth);
+  }
+
+  @Post('resets')
+  @Authenticated({ permission: Permission.PersonMerge })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Endpoint({
+    summary: 'Reset people',
+    description:
+      'Start resetting people in the background: `merges` separates the people merged into them again, `faces` takes the faces off and lets recognition sort them again. Photos are not moved or deleted, and a reset can be undone for 30 days.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  resetPeople(@Auth() auth: AuthDto, @Body() body: PersonResetCreateDto): Promise<PersonResetDto[]> {
+    return this.resetService.reset(auth, body);
+  }
+
+  @Post('resets/:id/undo')
+  @Authenticated({ permission: Permission.PersonMerge })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Endpoint({
+    summary: 'Undo a reset',
+    description: "Take back a person's latest reset, in the background.",
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  undoPersonReset(@Auth() auth: AuthDto, @Param() params: UUIDv7ParamDto): Promise<PersonResetDto> {
+    return this.resetService.undoReset(auth, params.id);
+  }
+
+  @Post('alike')
+  @Authenticated({ permission: Permission.PersonRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Compare people',
+    description: 'Which of these people have faces that look alike, for checking a merge before it is made.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  getAlikePeople(@Auth() auth: AuthDto, @Body() body: PersonAlikeDto): Promise<PersonAlikeResponseDto> {
+    return this.resetService.getAlike(auth, body);
   }
 
   @Get('split-suggestions')
@@ -550,6 +614,33 @@ export class PersonController {
   // ---------------------------------------------------------------------------
   // History, Statistics, Media & Face Actions
   // ---------------------------------------------------------------------------
+
+  @Get(':id/merge-days')
+  @Authenticated({ permission: Permission.PersonRead })
+  @Endpoint({
+    summary: 'Get merges by day',
+    description: 'How many people were merged into this person each day, for merges that still stand.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  getPersonMergeDays(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: PersonMergeDaysQueryDto,
+  ): Promise<PersonMergeDaysResponseDto> {
+    return this.resetService.getMergeDays(auth, params.id, query);
+  }
+
+  @Put(':id/merged-confirmation')
+  @Authenticated({ permission: Permission.PersonUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Confirm merged people',
+    description: 'Say that everyone merged into this person so far is them, so they are no longer listed for a check.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  confirmMergedPeople(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.resetService.confirmMerged(auth, params.id);
+  }
 
   @Get(':id/corrections')
   @Authenticated({ permission: Permission.PersonRead })

@@ -13,7 +13,6 @@ import type {
   PersonId,
   PersonProfile,
   PersonRepository,
-  UpdateFacesData,
 } from 'src/repositories/person.repository.js';
 import type { SearchRepository } from 'src/repositories/search.repository.js';
 import type { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
@@ -174,6 +173,11 @@ type CorrectionConflictReason =
 /** A 409 whose body names why a correction could not be undone (FL-57). */
 const correctionConflict = (reason: CorrectionConflictReason, message: string) =>
   new ConflictException({ statusCode: 409, error: 'Conflict', message, reason });
+
+/** FL-2385: how many people one merge may take, and how many a person may gather before each merge must be confirmed. */
+export const MERGE_LIMIT = 20;
+/** How long a finished reset can still be undone. */
+const PERSON_RESET_UNDO_DAYS = 30;
 
 const isDefinedId = (id: string | null): id is string => !!id;
 
@@ -444,7 +448,12 @@ export class PersonService extends BaseService {
         ? await this.requireIgnoredPerson(auth, dto.personId)
         : await this.requireMergePair(auth, dto);
     if (dto.verdict === 'same') {
-      return this.acceptMergeSuggestion(auth, dto.personId.toLowerCase(), dto.suggestionId.toLowerCase());
+      return this.acceptMergeSuggestion(
+        auth,
+        dto.personId.toLowerCase(),
+        dto.suggestionId.toLowerCase(),
+        dto.confirmed,
+      );
     }
 
     const { verdict, createdAt } = await this.personRepository.setMergeVerdict(
@@ -629,7 +638,7 @@ export class PersonService extends BaseService {
         await this.delete(auth, createdId);
         return 0;
       }
-      const results = await this.mergePeople(auth, { ids: [personId, createdId] });
+      const results = await this.mergePeople(auth, { ids: [personId, createdId] }, { unlimited: true });
       if (results.find(({ id }) => id === createdId)?.success) {
         return 0;
       }
@@ -652,13 +661,17 @@ export class PersonService extends BaseService {
     auth: AuthDto,
     personId: string,
     suggestionId: string,
+    confirmed?: boolean,
   ): Promise<PersonMergeVerdictResponseDto> {
     const [person, suggestion] = await Promise.all([
       this.findOrFail(auth, personId),
       this.findOrFail(auth, suggestionId),
     ]);
     const [survivor, merged] = person.name || !suggestion.name ? [person, suggestion] : [suggestion, person];
-    const results = await this.mergePeople(auth, { ids: [survivor.personGroupId, merged.personGroupId] });
+    const results = await this.mergePeople(auth, {
+      ids: [survivor.personGroupId, merged.personGroupId],
+      confirmed,
+    });
     const result = results.find(({ id }) => id === merged.personGroupId);
     if (!result?.success) {
       throw new BadRequestException('These people could not be merged');
@@ -856,7 +869,7 @@ export class PersonService extends BaseService {
     });
   }
 
-  private async refreshIdentities(
+  async refreshIdentities(
     ownerId: string,
     change: { personGroupIds?: string[]; assetIds?: string[] },
     options?: { deferMergeCandidates?: boolean },
@@ -1579,7 +1592,7 @@ export class PersonService extends BaseService {
     await this.cleanupRemovedPeople(deletedRows, ownerId);
   }
 
-  private async cleanupRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
+  async cleanupRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
     await Promise.all(removed.map((row) => this.storageRepository.unlink(row.thumbnailPath)));
     await this.personRepository.deleteEmptyGroups();
     await this.reanchorMergeVerdicts(ownerId);
@@ -1609,6 +1622,9 @@ export class PersonService extends BaseService {
 
     const staleCutoff = new Date(Date.now() - SUMMARY_ABANDONED_AFTER_MS);
     await this.personRepository.deleteSummariesComputedBefore(staleCutoff);
+    await this.personResetRepository.deleteResetsBefore(
+      new Date(Date.now() - PERSON_RESET_UNDO_DAYS * 24 * 60 * 60 * 1000),
+    );
     await this.refreshPoorMainPhotos();
     await this.refreshMergeCandidates();
     await this.refreshSplitCandidates();
@@ -2655,16 +2671,51 @@ export class PersonService extends BaseService {
 
   async mergePerson(auth: AuthDto, personGroupId: string, dto: MergePersonDto): Promise<BulkIdResponseDto[]> {
     await this.requirePerson(auth, Permission.PersonMerge, personGroupId);
-    return this.mergePeople(auth, { ids: [personGroupId, ...dto.ids] });
+    return this.mergePeople(auth, { ...dto, ids: [personGroupId, ...dto.ids] });
   }
 
-  async mergePeople(auth: AuthDto, dto: MergePersonDto): Promise<BulkIdResponseDto[]> {
+  /**
+   * FL-2385: nobody has 20 pictures of themselves filed as 20 people very often, and a merge of hundreds is always an
+   * accident. More than `MERGE_LIMIT` people in one merge is refused; once that many stand merged into one person in
+   * total, each further merge must say the faces were checked. The total is what counts: people are merged one pair
+   * at a time, so a limit on one request alone would stop nobody.
+   */
+  private async requireReasonableMerge(auth: AuthDto, { ids, confirmed }: MergePersonDto): Promise<void> {
+    if (ids.length > MERGE_LIMIT) {
+      throw new BadRequestException(`You can merge up to ${MERGE_LIMIT} people at a time`);
+    }
+    if (confirmed) {
+      return;
+    }
+    const counts = await this.personResetRepository.getMergedCounts(auth.user.id, ids);
+    const already = counts.get(ids[0]) ?? 0;
+    const total = ids.slice(1).reduce((sum, id) => sum + 1 + (counts.get(id) ?? 0), already);
+    if (total > MERGE_LIMIT) {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        message: `This would make ${total} people merged into one. Check that the faces are all the same person, then confirm the merge.`,
+        reason: 'merge-needs-confirmation',
+        mergedCount: already,
+      });
+    }
+  }
+
+  async mergePeople(
+    auth: AuthDto,
+    dto: MergePersonDto,
+    /** Only for putting back what the app itself just split. */
+    { unlimited = false } = {},
+  ): Promise<BulkIdResponseDto[]> {
     const groupIds = dto.ids;
     if (groupIds.length < 2) {
       throw new BadRequestException('At least two people are required for merging');
     }
     if (new Set(groupIds).size !== groupIds.length) {
       throw new BadRequestException('Cannot merge a person into themselves');
+    }
+    if (!unlimited) {
+      await this.requireReasonableMerge(auth, dto);
     }
 
     const outcomes: BulkIdResponseDto[] = [];
@@ -2716,12 +2767,6 @@ export class PersonService extends BaseService {
 
         const sourceLabel = sourcePerson.name || sourcePerson.personGroupId;
         const survivorLabel = survivorPerson.name || survivorPerson.personGroupId;
-        const reassignment: UpdateFacesData = {
-          oldPersonGroupId: candidateGroupId,
-          newPersonGroupId: survivorPerson.personGroupId,
-          ownerId: survivorPerson.ownerId,
-          corrected: true,
-        };
         this.logger.log(`Merging ${sourceLabel} into ${survivorLabel}`);
 
         try {
@@ -2730,63 +2775,12 @@ export class PersonService extends BaseService {
             survivorPerson.personGroupId,
           ]);
           const relationshipService = BaseService.create(PersonRelationshipService, this);
-          let relationshipsUpdated = false;
-          let refreshedSurvivor: Selectable<PersonTable> | undefined;
-
-          const deletedRows = await this.personRepository.withMergeWrite(async () => {
-            if (Object.keys(inheritedFields).length > 0) {
-              refreshedSurvivor = await this.personRepository.update({
-                ownerId: survivorPerson.ownerId,
-                personGroupId: survivorPerson.personGroupId,
-                ...inheritedFields,
-              });
-            }
-
-            const liveSurvivor = await this.personRepository.getByGroupId({
-              ownerId: survivorPerson.ownerId,
-              personGroupId: survivorPerson.personGroupId,
-            });
-            const liveSource = await this.personRepository.getByGroupId({
-              ownerId: survivorPerson.ownerId,
-              personGroupId: candidateGroupId,
-            });
-            if (!liveSurvivor || !liveSource) {
-              throw new ConflictException('Person changed during merge');
-            }
-
-            const [survivorProf, sourceProf] = await Promise.all([
-              this.personRepository.getProfile(liveSurvivor),
-              this.personRepository.getProfile(liveSource),
-            ]);
-            const mergedProfilePatch = mergeProfiles(
-              liveSurvivor.birthDate,
-              survivorProf,
-              sourceProf,
-              inheritedFields.birthDate !== undefined,
-            );
-            if (mergedProfilePatch) {
-              await this.personRepository.upsertProfile(liveSurvivor, mergedProfilePatch);
-            }
-
-            await this.personRepository.reassignFaces(reassignment);
-            await this.personRepository.repointPartnerPersonLinks(
-              survivorPerson.ownerId,
-              candidateGroupId,
-              survivorPerson.personGroupId,
-            );
-            await this.personRepository.copyCategoryMembers(
-              survivorPerson.ownerId,
-              candidateGroupId,
-              survivorPerson.personGroupId,
-            );
-            relationshipsUpdated = await relationshipService.onMerge(
-              survivorPerson.ownerId,
-              candidateGroupId,
-              survivorPerson.personGroupId,
-            );
-
-            return this.personRepository.delete([candidateGroupId], survivorPerson.ownerId);
-          }, survivorPerson.ownerId);
+          const { deletedRows, refreshedSurvivor, relationshipsUpdated } = await this.mergeOne({
+            survivor: survivorPerson,
+            source: sourcePerson,
+            actorId: auth.user.id,
+            inheritedFields,
+          });
 
           if (refreshedSurvivor) {
             survivorByOwner.set(sourcePerson.ownerId, refreshedSurvivor);
@@ -2826,28 +2820,108 @@ export class PersonService extends BaseService {
         }
 
         try {
-          const currentSurvivor = survivorByOwner.get(sourcePerson.ownerId)!;
-          await this.recordFaceCorrections([
-            {
-              ownerId: survivorPerson.ownerId,
-              actorId: auth.user.id,
-              action: 'merge',
-              fromPersonId: candidateGroupId,
-              toPersonId: survivorPerson.personGroupId,
-              fromPersonName: sourcePerson.name,
-              toPersonName: currentSurvivor.name,
-            },
-          ]);
           await this.refreshIdentities(survivorPerson.ownerId, {
             personGroupIds: [survivorPerson.personGroupId],
           });
         } catch (error: any) {
-          this.logger.error(`Unable to record the merge of ${candidateGroupId}: ${error}`, error?.stack);
+          this.logger.error(
+            `Unable to refresh generated text after merging ${candidateGroupId}: ${error}`,
+            error?.stack,
+          );
         }
       }
     }
 
+    // an answer to "are these all the same person?" holds for everyone merged so far
+    if (dto.confirmed && outcomes.some(({ success }) => success)) {
+      const count = (await this.personResetRepository.getMergedCounts(auth.user.id, [groupIds[0]])).get(groupIds[0]);
+      if (count !== undefined && count > MERGE_LIMIT) {
+        await this.personResetRepository.setChecked(auth.user.id, groupIds[0], count);
+      }
+    }
+
     return outcomes;
+  }
+
+  /**
+   * The database half of merging one person into another, in one transaction with its history entry. The entry keeps
+   * the faces moved and the merged person's details, so the merge can be undone exactly (FL-2385).
+   */
+  async mergeOne({
+    survivor,
+    source,
+    actorId,
+    inheritedFields = {},
+  }: {
+    survivor: PersonId;
+    source: PersonId;
+    actorId: string;
+    inheritedFields?: Updateable<Person>;
+  }) {
+    const { ownerId } = survivor;
+    const survivorId = { ownerId, personGroupId: survivor.personGroupId };
+    const sourceId = { ownerId, personGroupId: source.personGroupId };
+    let refreshedSurvivor: Selectable<PersonTable> | undefined;
+    let relationshipsUpdated = false;
+
+    const deletedRows = await this.personRepository.withMergeWrite(async () => {
+      if (Object.keys(inheritedFields).length > 0) {
+        refreshedSurvivor = await this.personRepository.update({ ...survivorId, ...inheritedFields });
+      }
+
+      const liveSurvivor = await this.personRepository.getByGroupId(survivorId);
+      const liveSource = await this.personRepository.getByGroupId(sourceId);
+      if (!liveSurvivor || !liveSource) {
+        throw new ConflictException('Person changed during merge');
+      }
+
+      const [survivorProf, sourceProf] = await Promise.all([
+        this.personRepository.getProfile(liveSurvivor),
+        this.personRepository.getProfile(liveSource),
+      ]);
+      const mergedProfilePatch = mergeProfiles(
+        liveSurvivor.birthDate,
+        survivorProf,
+        sourceProf,
+        inheritedFields.birthDate !== undefined,
+      );
+      if (mergedProfilePatch) {
+        await this.personRepository.upsertProfile(liveSurvivor, mergedProfilePatch);
+      }
+
+      const mergeDetails = await this.personResetRepository.getMergeDetails(ownerId, source.personGroupId);
+      const counts = await this.personResetRepository.getMergedCounts(ownerId, [source.personGroupId]);
+      await this.personRepository.reassignFaces({
+        oldPersonGroupId: source.personGroupId,
+        newPersonGroupId: survivor.personGroupId,
+        ownerId,
+        corrected: true,
+      });
+      await this.personRepository.repointPartnerPersonLinks(ownerId, source.personGroupId, survivor.personGroupId);
+      await this.personRepository.copyCategoryMembers(ownerId, source.personGroupId, survivor.personGroupId);
+      relationshipsUpdated = await BaseService.create(PersonRelationshipService, this).onMerge(
+        ownerId,
+        source.personGroupId,
+        survivor.personGroupId,
+      );
+      await this.recordFaceCorrections([
+        {
+          ownerId,
+          actorId,
+          action: 'merge',
+          fromPersonId: source.personGroupId,
+          toPersonId: survivor.personGroupId,
+          fromPersonName: liveSource.name,
+          toPersonName: liveSurvivor.name,
+          mergeDetails,
+          mergedCount: 1 + (counts.get(source.personGroupId) ?? 0),
+        },
+      ]);
+
+      return this.personRepository.delete([source.personGroupId], ownerId);
+    }, ownerId);
+
+    return { deletedRows, refreshedSurvivor, relationshipsUpdated };
   }
 
   private async findOrFail(auth: AuthDto, personGroupId: string) {
@@ -3107,7 +3181,7 @@ export class PersonService extends BaseService {
   }
 
   /** Face overrides commit with the edit; dispatch changes to following copies afterward. */
-  private async workflowPersonAssets(ownerId: string, personGroupIds: string[]): Promise<string[]> {
+  async workflowPersonAssets(ownerId: string, personGroupIds: string[]): Promise<string[]> {
     const result: string[] = [];
     let after: string | undefined;
     while (true) {
@@ -3136,7 +3210,7 @@ export class PersonService extends BaseService {
     }
   }
 
-  private async noteFaceEdit(assetIds: string[]) {
+  async noteFaceEdit(assetIds: string[]) {
     if (assetIds.length === 0) {
       return;
     }

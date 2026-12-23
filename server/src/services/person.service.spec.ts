@@ -2453,7 +2453,7 @@ function suiteBlock_1() {
       );
 
       // merging the new person into the one the faces came from is the way back
-      expect(merge).toHaveBeenCalledWith(auth, { ids: [person.personGroupId, 'new-person'] });
+      expect(merge).toHaveBeenCalledWith(auth, { ids: [person.personGroupId, 'new-person'] }, { unlimited: true });
       expect(remove).not.toHaveBeenCalled();
       expect(mocks.person.deleteSplitCandidate).not.toHaveBeenCalled();
     });
@@ -2468,7 +2468,7 @@ function suiteBlock_1() {
         'failed after the write',
       );
 
-      expect(merge).toHaveBeenCalledWith(auth, { ids: [person.personGroupId, 'new-person'] });
+      expect(merge).toHaveBeenCalledWith(auth, { ids: [person.personGroupId, 'new-person'] }, { unlimited: true });
       expect(remove).not.toHaveBeenCalled();
     });
 

@@ -81,6 +81,7 @@ import { OcrRepository } from 'src/repositories/ocr.repository.js';
 import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
@@ -214,6 +215,7 @@ export type ServiceOverrides = {
   itemShare: ItemShareRepository;
   albumSource: AlbumSourceRepository;
   albumChangeRun: AlbumChangeRunRepository;
+  personReset: PersonResetRepository;
   albumCleanup: AlbumCleanupRepository;
   stack: StackRepository;
   storage: StorageRepository;
@@ -486,6 +488,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.classification.recordAlbumAdditions.mockResolvedValue();
 
   mocks.partner.getAll.mockResolvedValue([]);
+  mocks.personReset.getMergedCounts.mockResolvedValue(new Map());
   mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([]);
   mocks.partnerOrigin.getFollowers.mockResolvedValue([]);
   mocks.partnerOrigin.getLiveCopyIds.mockResolvedValue([]);
@@ -613,6 +616,7 @@ export const getMocks = (): ServiceMocks => {
     itemShare: automock(ItemShareRepository, { strict: false }),
     albumSource: automock(AlbumSourceRepository, { strict: false }),
     albumChangeRun: automock(AlbumChangeRunRepository, { strict: false }),
+    personReset: automock(PersonResetRepository, { args: [databaseStub], strict: false }),
     albumCleanup: automock(AlbumCleanupRepository, { strict: false }),
     stack: automock(StackRepository),
     storage: newStorageRepositoryMock(),
@@ -747,6 +751,7 @@ export const newTestService = <T extends BaseService>(
     overrides.itemShare ?? (mocks.itemShare as As<ItemShareRepository>),
     overrides.albumSource ?? (mocks.albumSource as As<AlbumSourceRepository>),
     overrides.albumChangeRun ?? (mocks.albumChangeRun as As<AlbumChangeRunRepository>),
+    overrides.personReset ?? (mocks.personReset as As<PersonResetRepository>),
     overrides.albumCleanup ?? (mocks.albumCleanup as As<AlbumCleanupRepository>),
     overrides.stack ?? (mocks.stack as As<StackRepository>),
     overrides.storage ?? (mocks.storage as As<StorageRepository>),

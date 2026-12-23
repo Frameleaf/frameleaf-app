@@ -1,0 +1,309 @@
+import { Kysely, sql } from 'kysely';
+import { JobName, JobStatus } from 'src/enum.js';
+import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { EventRepository } from 'src/repositories/event.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
+import { StorageRepository } from 'src/repositories/storage.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { DB } from 'src/schema/index.js';
+import { BaseService } from 'src/services/base.service.js';
+import { PersonResetService } from 'src/services/person-reset.service.js';
+import { MERGE_LIMIT, PersonService } from 'src/services/person.service.js';
+import { newMediumService } from 'test/medium.factory.js';
+import { factory, newEmbedding } from 'test/small.factory.js';
+import { getKyselyDB } from 'test/utils.js';
+
+let db: Kysely<DB>;
+
+beforeAll(async () => {
+  db = await getKyselyDB();
+});
+
+const setup = async () => {
+  const { sut, ctx } = newMediumService(PersonResetService, {
+    database: db,
+    real: [
+      AccessRepository,
+      AssetJobRepository,
+      AssetRepository,
+      ConfigRepository,
+      CryptoRepository,
+      DatabaseRepository,
+      PersonRepository,
+      PersonResetRepository,
+      SystemMetadataRepository,
+    ],
+    mock: [EventRepository, JobRepository, LoggingRepository, StorageRepository],
+  });
+  ctx.getMock(EventRepository).emit.mockResolvedValue();
+  ctx.getMock(StorageRepository).unlink.mockResolvedValue();
+  const jobs = ctx.getMock(JobRepository);
+  jobs.queue.mockResolvedValue();
+  jobs.queueAll.mockResolvedValue();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user });
+
+  /** A person with `count` photos, one face in each. */
+  const newPerson = async (name: string, count: number, details = {}) => {
+    const { person } = await ctx.newPerson({ ownerId: user.id, name, ...details });
+    const faces: string[] = [];
+    for (let index = 0; index < count; index++) {
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const { assetFace } = await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+      await db.insertInto('face_search').values({ faceId: assetFace.id!, embedding: newEmbedding() }).execute();
+      faces.push(assetFace.id!);
+    }
+    await db
+      .updateTable('person')
+      .set({ faceAssetId: faces[0] })
+      .where('personGroupId', '=', person.personGroupId)
+      .execute();
+    return { id: person.personGroupId, faces };
+  };
+  const facesOf = async (id: string) => {
+    const rows = await db.selectFrom('asset_face').select('id').where('personGroupId', '=', id).execute();
+    return rows.map((row) => row.id).toSorted();
+  };
+  const personOf = (id: string) =>
+    db.selectFrom('person').selectAll().where('personGroupId', '=', id).executeTakeFirst();
+  /** Runs what the last call queued. */
+  const run = async (id: string, undo?: boolean) => {
+    expect(await sut.handleReset({ id, undo })).toBe(JobStatus.Success);
+  };
+  /** Makes the history look as it did before FL-2385: no list of faces, written after they moved. */
+  const forgetDetails = () =>
+    sql`UPDATE public.face_correction SET "mergeDetails" = NULL, "mergedCount" = NULL, "createdAt" = clock_timestamp()
+      WHERE "ownerId" = ${user.id}::uuid AND "mergeDetails" IS NOT NULL`.execute(db);
+
+  return {
+    sut,
+    ctx,
+    jobs,
+    auth,
+    user,
+    newPerson,
+    facesOf,
+    personOf,
+    run,
+    forgetDetails,
+    people: BaseService.create(PersonService, sut),
+  };
+};
+
+const undoMerges = { mode: 'merges' as const, timeZone: 'UTC', keepTagged: true };
+const sortFaces = { mode: 'faces' as const, timeZone: 'UTC', keepTagged: true };
+const sorted = (ids: string[]) => ids.toSorted();
+
+describe(PersonResetService.name, () => {
+  it('puts merged people back with their faces, name, dates and family, and can be undone', async () => {
+    const { sut, auth, user, newPerson, facesOf, personOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 2);
+    const child = await newPerson('Robin', 1);
+    const merged = await newPerson('Jamie', 3, { birthDate: '1990-05-04', isHidden: true });
+    await sql`INSERT INTO person_profile ("ownerId", "personId", notes) VALUES (${user.id}, ${merged.id}, 'From work')`.execute(
+      db,
+    );
+    await sql`INSERT INTO person_relationship ("ownerId", "personGroupId", "relatedPersonGroupId", kind)
+      VALUES (${user.id}, ${merged.id}, ${child.id}, 'parent')`.execute(db);
+
+    await people.mergePeople(auth, { ids: [kept.id, merged.id] });
+    expect(await personOf(merged.id)).toBeUndefined();
+    expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...merged.faces]));
+
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+    expect(reset).toMatchObject({ total: 1, done: 0, status: 'running' });
+    await run(reset.id);
+
+    expect(await facesOf(kept.id)).toEqual(sorted(kept.faces));
+    expect(await facesOf(merged.id)).toEqual(sorted(merged.faces));
+    expect(await personOf(merged.id)).toMatchObject({ name: 'Jamie', isHidden: true });
+    const { rows } = await sql<{ notes: string; birth: string; family: number }>`
+      SELECT profile.notes, person."birthDate"::text AS birth,
+        (SELECT count(*)::int FROM person_relationship WHERE "personGroupId" = ${merged.id}::uuid
+          AND "relatedPersonGroupId" = ${child.id}::uuid) AS family
+      FROM person JOIN person_profile profile ON profile."personId" = person."personGroupId"
+      WHERE person."personGroupId" = ${merged.id}::uuid`.execute(db);
+    expect(rows).toEqual([{ notes: 'From work', birth: '1990-05-04', family: 1 }]);
+    expect(await sut.getOverview(auth)).toMatchObject({ merged: [], resets: [{ status: 'done', done: 1 }] });
+
+    await sut.undoReset(auth, reset.id);
+    await run(reset.id, true);
+    expect(await personOf(merged.id)).toBeUndefined();
+    expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...merged.faces]));
+    expect(await sut.getOverview(auth)).toMatchObject({
+      merged: [{ personId: kept.id, count: 1 }],
+      resets: [{ status: 'undone' }],
+    });
+  });
+
+  it('puts back 60 people merged before the history kept their faces', async () => {
+    const { sut, auth, newPerson, facesOf, personOf, run, people, forgetDetails } = await setup();
+    const kept = await newPerson('Taylor', 3);
+    const others = [];
+    for (let index = 0; index < 60; index++) {
+      others.push(await newPerson(index % 2 ? `Person ${index}` : '', 1 + (index % 3)));
+    }
+    for (const other of others) {
+      await people.mergePeople(auth, { ids: [kept.id, other.id], confirmed: true });
+      await forgetDetails();
+    }
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 60, needsCheck: false }]);
+
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+    await run(reset.id);
+
+    expect(await facesOf(kept.id)).toEqual(sorted(kept.faces));
+    for (const [index, other] of others.entries()) {
+      expect(await facesOf(other.id)).toEqual(sorted(other.faces));
+      expect((await personOf(other.id))?.name).toBe(index % 2 ? `Person ${index}` : '');
+    }
+  });
+
+  it('leaves faces the owner put on the person by hand after an old merge', async () => {
+    const { sut, auth, newPerson, facesOf, run, people, forgetDetails } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const merged = await newPerson('Jamie', 2);
+    await people.mergePeople(auth, { ids: [kept.id, merged.id] });
+    await forgetDetails();
+    const [hand, other] = merged.faces;
+    await sql`UPDATE asset_face SET "correctedAt" = clock_timestamp() WHERE id = ${hand}`.execute(db);
+    await sql`INSERT INTO public.face_correction ("ownerId", "actorId", action, "faceId", "assetId", "toPersonId", "createdAt")
+      SELECT ${auth.user.id}::uuid, ${auth.user.id}::uuid, 'reassign', id, "assetId", ${kept.id}::uuid, clock_timestamp()
+      FROM asset_face WHERE id = ${hand}`.execute(db);
+
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+    await run(reset.id);
+
+    expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, hand]));
+    expect(await facesOf(merged.id)).toEqual([other]);
+  });
+
+  it('undoes a chain of merges from the outside in', async () => {
+    const { sut, auth, newPerson, facesOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const middle = await newPerson('Jamie', 1);
+    const inner = await newPerson('Robin', 1);
+    await people.mergePeople(auth, { ids: [middle.id, inner.id] });
+    await people.mergePeople(auth, { ids: [kept.id, middle.id] });
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 2, needsCheck: false }]);
+
+    const [first] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+    await run(first.id);
+    expect(await facesOf(middle.id)).toEqual(sorted([...middle.faces, ...inner.faces]));
+
+    const [second] = await sut.reset(auth, { ...undoMerges, ids: [middle.id] });
+    await run(second.id);
+    expect(await facesOf(middle.id)).toEqual(middle.faces);
+    expect(await facesOf(inner.id)).toEqual(inner.faces);
+  });
+
+  it('only undoes the chosen days', async () => {
+    const { sut, auth, newPerson, facesOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const early = await newPerson('Jamie', 1);
+    const late = await newPerson('Robin', 1);
+    await people.mergePeople(auth, { ids: [kept.id, early.id] });
+    await sql`UPDATE public.face_correction SET "createdAt" = '2026-01-02T03:00:00Z' WHERE "fromPersonId" = ${early.id}`.execute(
+      db,
+    );
+    await people.mergePeople(auth, { ids: [kept.id, late.id] });
+    const { days } = await sut.getMergeDays(auth, kept.id, { timeZone: 'America/Edmonton' });
+    expect(days).toEqual([expect.objectContaining({ count: 1 }), { day: '2026-01-01', count: 1 }]);
+
+    const [reset] = await sut.reset(auth, {
+      ...undoMerges,
+      ids: [kept.id],
+      timeZone: 'America/Edmonton',
+      days: ['2026-01-01'],
+    });
+    await run(reset.id);
+    expect(await facesOf(early.id)).toEqual(early.faces);
+    expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...late.faces]));
+  });
+
+  it('limits merges and asks once too many people stand merged into one', async () => {
+    const { sut, auth, newPerson, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const others = [];
+    for (let index = 0; index < MERGE_LIMIT + 2; index++) {
+      others.push(await newPerson('', 1));
+    }
+    const ids = others.map(({ id }) => id);
+    await expect(people.mergePeople(auth, { ids: [kept.id, ...ids.slice(0, 20)], confirmed: true })).rejects.toThrow(
+      'up to 20',
+    );
+    await people.mergePeople(auth, { ids: [kept.id, ...ids.slice(0, 19)] });
+    await people.mergePeople(auth, { ids: [kept.id, ids[19]] });
+
+    const refused = await people.mergePeople(auth, { ids: [kept.id, ids[20]] }).catch((error) => error);
+    expect(refused.getResponse()).toMatchObject({ reason: 'merge-needs-confirmation', mergedCount: 20 });
+    await people.mergePeople(auth, { ids: [kept.id, ids[20]], confirmed: true });
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 21, needsCheck: false }]);
+
+    await sql`UPDATE person_profile SET "mergeCheckedCount" = NULL WHERE "personId" = ${kept.id}`.execute(db);
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 21, needsCheck: true }]);
+    await sut.confirmMerged(auth, kept.id);
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 21, needsCheck: false }]);
+  });
+
+  it('sorts the faces again but keeps the featured and hand-tagged ones, and can be undone', async () => {
+    const { sut, auth, jobs, newPerson, facesOf, run } = await setup();
+    const kept = await newPerson('Taylor', 4);
+    const [featured, hand, ...rest] = kept.faces;
+    await sql`UPDATE asset_face SET "correctedAt" = clock_timestamp() WHERE id = ${rest[0]}`.execute(db);
+    await sql`INSERT INTO public.face_correction ("ownerId", "actorId", action, "faceId", "assetId", "toPersonId")
+      SELECT ${auth.user.id}::uuid, ${auth.user.id}::uuid, 'reassign', id, "assetId", ${kept.id}::uuid
+      FROM asset_face WHERE id = ${hand}`.execute(db);
+
+    const [reset] = await sut.reset(auth, { ...sortFaces, ids: [kept.id] });
+    expect(reset.total).toBe(2);
+    await expect(sut.reset(auth, { ...sortFaces, ids: [kept.id] })).rejects.toThrow('already being reset');
+    await run(reset.id);
+    expect(await facesOf(kept.id)).toEqual(sorted([featured, hand]));
+    const recognized = jobs.queueAll.mock.calls.flatMap(([items]) => items).filter((job) => job.name === JobName.FacialRecognition);
+    expect(recognized.map((job) => (job.data as { id: string }).id).toSorted()).toEqual(sorted(rest));
+
+    await sut.undoReset(auth, reset.id);
+    await run(reset.id, true);
+    expect(await facesOf(kept.id)).toEqual(sorted(kept.faces));
+    const row = await db
+      .selectFrom('asset_face')
+      .select('correctedAt')
+      .where('id', '=', rest[0])
+      .executeTakeFirstOrThrow();
+    expect(row.correctedAt).not.toBeNull();
+  });
+
+  it("refuses another account's person", async () => {
+    const mine = await setup();
+    const theirs = await setup();
+    const person = await theirs.newPerson('Taylor', 1);
+    await expect(mine.sut.reset(mine.auth, { ...undoMerges, ids: [person.id] })).rejects.toThrow();
+    await expect(mine.sut.getMergeDays(mine.auth, person.id, { timeZone: 'UTC' })).rejects.toThrow();
+  });
+
+  it('finds people whose faces look alike', async () => {
+    const { sut, auth, newPerson } = await setup();
+    const a = await newPerson('A', 1);
+    const b = await newPerson('B', 1);
+    const c = await newPerson('C', 1);
+    await sql`UPDATE face_search SET embedding = (SELECT embedding FROM face_search WHERE "faceId" = ${a.faces[0]})
+      WHERE "faceId" = ${b.faces[0]}`.execute(db);
+    // the opposite of someone is as unlike them as a face can be
+    await sql`UPDATE face_search SET embedding = (
+        SELECT array_agg(-value ORDER BY place)::vector FROM face_search other,
+          unnest(other.embedding::real[]) WITH ORDINALITY AS item(value, place) WHERE other."faceId" = ${a.faces[0]})
+      WHERE "faceId" = ${c.faces[0]}`.execute(db);
+    const { pairs } = await sut.getAlike(auth, { ids: [a.id, b.id, c.id] });
+    const [first, second] = [a.id, b.id].toSorted();
+    expect(pairs).toEqual([{ first, second }]);
+  });
+});
