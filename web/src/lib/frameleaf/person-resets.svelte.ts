@@ -177,9 +177,11 @@ class PersonResets {
 
   close(resets: PersonResetDto[]) {
     const oldest = DateTime.now().minus({ days: CLOSED_DAYS }).toMillis();
+    // the server's clean-up can run late, so one it still lists stays closed whatever its age
+    const listed = new Set((this.overview?.resets ?? []).map((reset) => this.closedKey(reset)));
     this.closed = new Map(
       [...this.closed, ...resets.map((reset) => [this.closedKey(reset), reset.createdAt] as const)].filter(
-        ([, createdAt]) => Date.parse(createdAt) > oldest,
+        ([key, createdAt]) => listed.has(key) || Date.parse(createdAt) > oldest,
       ),
     );
     closedResets.set(Object.fromEntries(this.closed));

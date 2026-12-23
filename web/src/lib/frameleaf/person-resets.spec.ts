@@ -82,6 +82,16 @@ describe('person resets (FL-2385)', () => {
     expect(shown()).toHaveLength(0);
   });
 
+  it('keeps an old reset closed for as long as the server lists it', async () => {
+    const old = { ...reset('old'), createdAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString() };
+    sdkMock.getPersonResets.mockResolvedValue({ mergeLimit: 20, merged: [], resets: [old, reset('new')] });
+    await personResets.refresh();
+    personResets.close([old]);
+    personResets.close([reset('new')]);
+    await personResets.refresh();
+    expect(personResets.shown).toHaveLength(0);
+  });
+
   it('drops an answer that comes after this session lost access', async () => {
     const stop = personResets.watch();
     let answer!: (resets: PersonResetDto[]) => void;
