@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "iCloud Photos உடன் இணைத்து, ஆல்பங்களைத் தேர்ந்தெடுத்து, குறிப்பிட்ட கால அட்டவணையில் அவற்றை ஒத்திசைவாக வைத்திருங்கள். Live Photos இணைந்தே இருக்கும்.",
   "frameleaf_setup_import_icloud_tip": "iCloud Photos குறிப்பு",
   "frameleaf_setup_import_icloud_tip_after": "இறக்குமதி முடிந்ததும், உங்கள் ஃபோன் அங்கிருந்து தொடர்ந்து, புதியவற்றை மட்டும் காப்புப் பிரதி எடுக்கும். எதுவும் இரண்டு முறை நகலெடுக்கப்படாது.",
-  "frameleaf_setup_import_icloud_tip_body": "சர்வர் உங்கள் நூலகத்தை iCloud இலிருந்து நேரடியாகப் பெறுகிறது. ஃபோன் ஒவ்வொரு படத்தையும் அனுப்புவதற்கு முன் iCloud இலிருந்து பதிவிறக்க வேண்டும்.",
+  "frameleaf_setup_import_icloud_tip_body": "சர்வர் உங்கள் நூலகத்தை iCloud இலிருந்து நேரடியாகப் பெறுகிறது. அசல் படங்களை iCloud இல் வைத்திருக்கும் ஃபோன், ஒவ்வொரு படத்தையும் அனுப்புவதற்கு முன் பதிவிறக்க வேண்டும்.",
   "frameleaf_setup_import_icloud_tip_phone": "ஃபோன் காப்புப் பிரதி",
   "frameleaf_setup_import_icloud_tip_phone_detail": "ஒவ்வொரு படமும் ஃபோன் வழியாகச் செல்கிறது",
   "frameleaf_setup_import_icloud_tip_server": "சர்வர் இறக்குமதி",

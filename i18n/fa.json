@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "iCloud Photos را متصل کنید، آلبوم‌ها را انتخاب کنید و آن‌ها را طبق زمان‌بندی همگام نگه دارید. عکس‌های Live Photos جفت باقی می‌مانند.",
   "frameleaf_setup_import_icloud_tip": "نکته‌ای درباره iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "وقتی درون‌ریزی تمام شد، تلفن شما از همان‌جا ادامه می‌دهد و فقط موارد جدید را پشتیبان‌گیری می‌کند. هیچ چیز دو بار کپی نمی‌شود.",
-  "frameleaf_setup_import_icloud_tip_body": "سرور کتابخانه شما را مستقیم از iCloud می‌گیرد. تلفن باید هر عکس را پیش از فرستادن، از iCloud بارگیری کند.",
+  "frameleaf_setup_import_icloud_tip_body": "سرور کتابخانه شما را مستقیم از iCloud می‌گیرد. تلفنی که نسخه‌های اصلی را در iCloud نگه می‌دارد باید هر عکس را پیش از فرستادن بارگیری کند.",
   "frameleaf_setup_import_icloud_tip_phone": "پشتیبان‌گیری از تلفن",
   "frameleaf_setup_import_icloud_tip_phone_detail": "هر عکس از تلفن عبور می‌کند",
   "frameleaf_setup_import_icloud_tip_server": "درون‌ریزی روی سرور",

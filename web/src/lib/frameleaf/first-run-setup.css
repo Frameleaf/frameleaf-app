@@ -1306,7 +1306,7 @@
 .frs-icloud-lane {
   display: grid;
   grid-template-columns: 124px minmax(0, 1fr);
-  gap: 2px var(--fl-space-3);
+  gap: var(--fl-space-1) var(--fl-space-3);
   align-items: center;
   font-size: var(--fl-font-small);
 }
@@ -1314,7 +1314,7 @@
   grid-row: span 2;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--fl-space-1);
   color: var(--fl-muted);
 }
 .frs-icloud-lane.fast .frs-icloud-route {

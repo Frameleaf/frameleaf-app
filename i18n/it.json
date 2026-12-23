@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "Collega iCloud Photos, scegli gli album e mantienili sincronizzati in base a una pianificazione. Le Live Photo restano abbinate.",
   "frameleaf_setup_import_icloud_tip": "Consiglio per iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "Al termine dell'importazione, il telefono riprende da lì e salva solo le novità. Niente viene copiato due volte.",
-  "frameleaf_setup_import_icloud_tip_body": "Il server preleva la tua libreria direttamente da iCloud. Un telefono deve scaricare ogni foto da iCloud prima di poterla inviare.",
+  "frameleaf_setup_import_icloud_tip_body": "Il server preleva la tua libreria direttamente da iCloud. Un telefono che conserva gli originali in iCloud deve scaricare ogni foto prima di poterla inviare.",
   "frameleaf_setup_import_icloud_tip_phone": "Backup dal telefono",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Ogni foto passa dal telefono",
   "frameleaf_setup_import_icloud_tip_server": "Importazione sul server",
