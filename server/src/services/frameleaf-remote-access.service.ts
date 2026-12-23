@@ -4,6 +4,8 @@ import z from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { FrameleafCloudLink, FrameleafRemoteAccess, FrameleafRemoteAccessTest } from 'src/types.js';
 import {
+  LocalHttpsStatusResponseDto,
+  LocalHttpsUpdateDto,
   RemoteAccessStatusResponseDto,
   RemoteAccessUpdateDto,
   RemoteAccessUsageResponseDto,
@@ -193,6 +195,45 @@ export class FrameleafRemoteAccessService extends BaseService {
       lastTestOk: lastTest?.ok ?? null,
       lastTestChecks: lastTest?.checks ?? [],
     };
+  }
+
+  /**
+   * `GET admin/cloud/local-https` (FL-2371): the secure address on the home network, which needs no linked
+   * account, licence or plan. Local reads only; the edge worker does the serving.
+   */
+  async getLocalHttps(now = Date.now()): Promise<LocalHttpsStatusResponseDto> {
+    const config = await this.getConfig({ withCache: false });
+    const { enabled } = config.frameleafCloud.localHttps;
+    const env = this.configRepository.getEnv().frameleafCloud;
+    const available = Boolean(env.url);
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafRemoteAccess);
+    const local = edgeStateCurrent(state, now) ? state?.localHttps : undefined;
+    const on = enabled && available;
+    return {
+      available,
+      enabled,
+      // the switch decides: what an edge worker reported before it was turned off no longer counts
+      status: on ? (local?.status ?? 'unknown') : 'off',
+      reason: on ? (local?.reason ?? null) : null,
+      suffix: on ? (local?.suffix ?? null) : null,
+      port: local?.port ?? env.edge.port,
+      addresses: on ? (local?.addresses ?? []) : [],
+      certificateExpiresAt: on ? (local?.certificateExpiresAt ?? null) : null,
+      retryAt: on && local?.status === 'waiting' ? (local.retryAt ?? null) : null,
+    };
+  }
+
+  /** `PUT admin/cloud/local-https`: turn the secure address on the home network on or off. */
+  async updateLocalHttps(auth: AuthDto, dto: LocalHttpsUpdateDto): Promise<LocalHttpsStatusResponseDto> {
+    const { oldConfig, newConfig } = await this.updateConfigExclusively(
+      (config) => {
+        config.frameleafCloud.localHttps = { ...config.frameleafCloud.localHttps, enabled: dto.enabled };
+      },
+      { source: 'frameleaf-cloud', auth },
+    );
+    await this.eventRepository.emit('ConfigUpdate', { oldConfig, newConfig });
+    this.logger.log(`Secure home-network address turned ${dto.enabled ? 'on' : 'off'} by ${auth.user.id}`);
+    return this.getLocalHttps();
   }
 
   /** `PUT admin/cloud/remote`: turn remote access on or off; its mode, direct port and published address. */

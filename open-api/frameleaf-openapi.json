@@ -3890,6 +3890,108 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/admin/cloud/local-https": {
+      "get": {
+        "description": "Whether this server answers on a secure (HTTPS) address on the home network, the addresses, its certificate, and whether it is still waiting for Frameleaf Cloud to issue one. Needs no linked account. Reads local state only; nothing is contacted.",
+        "operationId": "getLocalHttps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalHttpsStatusResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the secure home-network address",
+        "tags": [
+          "Frameleaf Cloud (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "adminCloud.read",
+        "x-frameleaf-state": "Alpha"
+      },
+      "put": {
+        "description": "Turns the secure (HTTPS) address on the home network on or off. It needs no linked account, licence or plan. Remote access is not changed.",
+        "operationId": "updateLocalHttps",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalHttpsUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalHttpsStatusResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Turn the secure home-network address on or off",
+        "tags": [
+          "Frameleaf Cloud (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "adminRemoteAccess.update",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/admin/cloud/ml": {
       "get": {
         "description": "Whether Frameleaf Cloud is configured and linked, the destination once added, the consent version it requires and the AI Wallet. Nothing is contacted unless the server is linked.",
@@ -94427,6 +94529,9 @@
           "cloudMl": {
             "$ref": "#/components/schemas/AdminConfigFrameleafCloudMlDto"
           },
+          "localHttps": {
+            "$ref": "#/components/schemas/AdminConfigFrameleafLocalHttpsDto"
+          },
           "remoteAccess": {
             "$ref": "#/components/schemas/AdminConfigFrameleafRemoteAccessDto"
           },
@@ -94568,6 +94673,18 @@
           "checkedAt",
           "host",
           "status"
+        ],
+        "type": "object"
+      },
+      "AdminConfigFrameleafLocalHttpsDto": {
+        "properties": {
+          "enabled": {
+            "description": "Serve a secure (HTTPS) address on the home network with a certificate this server gets through Frameleaf Cloud; needs no Frameleaf account, licence or plan",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },
@@ -95517,7 +95634,7 @@
           "speech": {
             "$ref": "#/components/schemas/AdminConfigSpeechDto",
             "default": {
-              "modelName": "whisper-small"
+              "modelName": "parakeet-auto"
             }
           },
           "studioAudio": {
@@ -145886,6 +146003,90 @@
         ],
         "type": "object"
       },
+      "LocalHttpsState": {
+        "description": "off: not served; waiting: in line at Frameleaf Cloud for a new certificate; issuing: getting its certificate; ready: answering; error: see reason; unknown: no edge worker reported recently",
+        "enum": [
+          "off",
+          "waiting",
+          "issuing",
+          "ready",
+          "error",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "LocalHttpsStatusResponseDto": {
+        "properties": {
+          "addresses": {
+            "description": "The home addresses of this server that have a secure address (https://<a-b-c-d>.<suffix>:<port>)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "available": {
+            "description": "Whether this server names a Frameleaf Cloud address (FRAMELEAF_CLOUD_URL); without one there is no secure address",
+            "type": "boolean"
+          },
+          "certificateExpiresAt": {
+            "description": "When the certificate expires; it is renewed well before",
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether the secure address on the home network is switched on",
+            "type": "boolean"
+          },
+          "port": {
+            "description": "The port the secure address answers on",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why it is not ready, in plain words",
+            "nullable": true,
+            "type": "string"
+          },
+          "retryAt": {
+            "description": "While waiting: when this server asks Frameleaf Cloud again",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LocalHttpsState"
+          },
+          "suffix": {
+            "description": "The name suffix of the secure addresses, once known",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "addresses",
+          "available",
+          "certificateExpiresAt",
+          "enabled",
+          "port",
+          "reason",
+          "retryAt",
+          "status",
+          "suffix"
+        ],
+        "type": "object"
+      },
+      "LocalHttpsUpdateDto": {
+        "properties": {
+          "enabled": {
+            "description": "Turn the secure address on the home network on or off",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
       "LocationBillingCurrency": {
         "enum": [
           "USD"
@@ -193912,6 +194113,9 @@
             "description": "Whether the deployment names a Frameleaf Cloud address (FRAMELEAF_CLOUD_URL), so setup can offer to link; nothing is contacted",
             "type": "boolean"
           },
+          "localHttps": {
+            "$ref": "#/components/schemas/ServerLocalHttpsDto"
+          },
           "publicUrl": {
             "description": "The address Frameleaf Cloud published for this server, while it is linked",
             "nullable": true,
@@ -193937,6 +194141,7 @@
         },
         "required": [
           "cloudConfigured",
+          "localHttps",
           "publicUrl",
           "signInAvailable",
           "signInRequired",
@@ -194076,6 +194281,27 @@
         "required": [
           "fromEnvironment",
           "value"
+        ],
+        "type": "object"
+      },
+      "ServerLocalHttpsDto": {
+        "description": "The secure (HTTPS) address this server answers on the home network, or null while it has none: only while its certificate is valid and its listener is up",
+        "nullable": true,
+        "properties": {
+          "port": {
+            "description": "The port the secure home-network address answers on",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "suffix": {
+            "description": "The name suffix of this server’s secure home-network addresses: https://<a-b-c-d>.<suffix>:<port> reaches the home address a.b.c.d",
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "suffix"
         ],
         "type": "object"
       },

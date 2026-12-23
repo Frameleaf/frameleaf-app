@@ -293,7 +293,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     },
     videoUnderstanding: { enabled: false },
     petRecognition: { enabled: false },
-    speech: { modelName: 'whisper-small' },
+    speech: { modelName: 'parakeet-auto' },
     studioAudio: { translateCaptions: false, voiceCleanup: false, movieMusic: false },
   },
   map: {
@@ -504,6 +504,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
       publicUrl: 'frameleaf',
       customHostname: { host: '', status: 'pending', checkedAt: null },
     },
+    localHttps: { enabled: true },
     cloudMl: {
       enabled: false,
       routing: {

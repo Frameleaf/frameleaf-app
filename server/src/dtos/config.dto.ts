@@ -299,6 +299,10 @@ const frameleafCloudDefaults = {
       checkedAt: null as string | null,
     },
   },
+  // FL-2371 (owner decision 2026-12-23): the secure address on the home network is free and on by default
+  localHttps: {
+    enabled: true,
+  },
   cloudMl: {
     enabled: false,
     routing: {
@@ -356,7 +360,7 @@ const editingDefaults = {
 };
 
 const petRecognitionDefaults = { enabled: false };
-const speechDefaults = { modelName: 'whisper-small' };
+const speechDefaults = { modelName: 'parakeet-auto' };
 const studioAudioDefaults = { translateCaptions: false, voiceCleanup: false, movieMusic: false };
 const helpDefaults = { askEnabled: true };
 const icloudDefaults = { enabled: true };
@@ -678,6 +682,14 @@ const AdminConfigFrameleafCloudSchema = z
       })
       .default(frameleafCloudDefaults.remoteAccess)
       .meta({ id: 'AdminConfigFrameleafRemoteAccessDto' }),
+    localHttps: z
+      .object({
+        enabled: configBool.describe(
+          'Serve a secure (HTTPS) address on the home network with a certificate this server gets through Frameleaf Cloud; needs no Frameleaf account, licence or plan',
+        ),
+      })
+      .default(frameleafCloudDefaults.localHttps)
+      .meta({ id: 'AdminConfigFrameleafLocalHttpsDto' }),
     cloudMl: z
       .object({
         enabled: configBool.describe(

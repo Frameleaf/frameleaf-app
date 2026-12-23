@@ -55,7 +55,19 @@ describe('iCloud API authorization and input boundaries', () => {
       weekly as never,
       { schedule: vi.fn() } as never,
     );
-    context = await controllerSetup(ICloudSyncController, [{ provide: ICloudSyncService, useValue: service }]);
+    context = await controllerSetup(
+      ICloudSyncController,
+      [{ provide: ICloudSyncService, useValue: service }],
+      [
+        // stands in for the via middleware: the edge worker vouches that this request arrived over https
+        (request, _response, next) => {
+          if (request.headers['x-test-edge-https']) {
+            (request as { frameleafForwarded?: unknown }).frameleafForwarded = { proto: 'https', for: '192.168.1.20' };
+          }
+          next();
+        },
+      ],
+    );
   });
   afterAll(async () => {
     await context.close();
@@ -131,6 +143,24 @@ describe('iCloud API authorization and input boundaries', () => {
       .post(`/icloud-sync/connections/${id}/auth`)
       .send({ action: 'login', appleId: 'owner@example.test', password: 'private-password' })
       .expect(400);
+    expect(transport.authenticate).not.toHaveBeenCalled();
+  });
+  it('takes a sign-in that arrived over https through the edge worker, as on the secure home address (FL-2371)', async () => {
+    const login = { action: 'login', appleId: 'owner@example.test', password: 'private-password' };
+    const plain = await request(context.getHttpServer()).post(`/icloud-sync/connections/${id}/auth`).send(login);
+    expect(plain.status).toBe(400);
+    expect(plain.body.message).toBe('icloud_requires_https');
+
+    // past the https check: the next refusal is the attempt limit, which this repository does not admit
+    const admitAuth = vi.fn().mockResolvedValue(undefined);
+    Object.assign(repository, { admitAuth });
+    const secure = await request(context.getHttpServer())
+      .post(`/icloud-sync/connections/${id}/auth`)
+      .set('x-test-edge-https', '1')
+      .send(login);
+    expect(secure.status).toBe(400);
+    expect(secure.body.message).toBe('icloud_auth_rate_limited');
+    expect(admitAuth).toHaveBeenCalledTimes(1);
     expect(transport.authenticate).not.toHaveBeenCalled();
   });
   it('removes only through the owner-scoped path and never with a malformed ID', async () => {

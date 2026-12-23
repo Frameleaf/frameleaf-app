@@ -210,6 +210,99 @@ describe(EdgeDirectService.name, () => {
     expect(proxy.accept).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ via: 'wan' }));
   });
 
+  describe('home only (FL-2371)', () => {
+    const PUBLIC_NAME = '203-0-113-7.u225vlzhsdlhwh4l.frameleaf.net';
+    const OTHER_SERVER = '192-168-1-10.aaaaaaaaaaaaaaaa.frameleaf.net';
+
+    beforeEach(async () => {
+      sut.configure({
+        contexts: {
+          wildcard: { certificate: await fixture('wildcard.cert.pem'), key: await fixture('wildcard.key.pem') },
+        },
+        enrollment,
+        // home only wins over a caller that asks for outside connections
+        allowWan: true,
+        advertised: ['192.168.1.10'],
+        homeOnly: true,
+      });
+    });
+
+    /** Whether a ClientHello for `servername` got as far as a certificate. */
+    const handshake = (servername: string) =>
+      new Promise<boolean>((resolve) => {
+        const socket = tls.connect({ host: '127.0.0.1', port, servername, rejectUnauthorized: false }, () => {
+          socket.destroy();
+          resolve(true);
+        });
+        socket.on('error', () => resolve(false));
+      });
+
+    it.each([
+      ['the relay name', RELAY_NAME],
+      ['a name for a public address', PUBLIC_NAME],
+      ['another server’s home name', OTHER_SERVER],
+      ['the bare label', 'u225vlzhsdlhwh4l.frameleaf.net'],
+      ['an unrelated name', 'elsewhere.example.org'],
+      ['an IPv6 name', 'fd00--1.u225vlzhsdlhwh4l.frameleaf.net'],
+    ])('fails the TLS handshake for %s: no certificate is presented', async (_case, name) => {
+      await expect(handshake(name)).resolves.toBe(false);
+      expect(proxy.accept).not.toHaveBeenCalled();
+    });
+
+    it('finishes the handshake for a home name, then serves only a home-network arrival', async () => {
+      // this spec's own peer is loopback, which is never `lan`: the handshake completes and it is closed
+      const result = await connect(LAN_NAME);
+      expect(result.serial).toBe(WILDCARD_SERIAL);
+      expect(result.closedByServer).toBe(true);
+      expect(proxy.accept).not.toHaveBeenCalled();
+
+      arrive('192.168.1.20', LAN_NAME);
+      expect(proxy.accept).toHaveBeenCalledWith(expect.anything(), {
+        via: 'lan',
+        clientIp: '192.168.1.20',
+        host: LAN_NAME,
+      });
+    });
+
+    it('closes a connection without a server name', async () => {
+      const result = await connect('');
+      expect(result.closedByServer).toBe(true);
+      expect(arrive('192.168.1.20', '').destroy).toHaveBeenCalled();
+      expect(proxy.accept).not.toHaveBeenCalled();
+    });
+
+    it('never serves a peer outside the home network, whatever name it asks for', () => {
+      expect(arrive('203.0.113.9', LAN_NAME).destroy).toHaveBeenCalled();
+      // and before any handshake: the raw connection is closed as it arrives
+      const raw = { remoteAddress: '203.0.113.9', destroy: vi.fn(), once: vi.fn() };
+      (sut as unknown as { onConnection: (socket: unknown) => void }).onConnection(raw);
+      expect(raw.destroy).toHaveBeenCalled();
+      expect(proxy.accept).not.toHaveBeenCalled();
+    });
+
+    it('never serves a home peer as a remote arrival: another subnet, or a name this server does not answer', () => {
+      // a private peer on another subnet would be `wan`; home only has no remote arrivals
+      expect(arrive('10.0.0.5', LAN_NAME).destroy).toHaveBeenCalled();
+      // a home name for an address this server did not advertise
+      expect(arrive('192.168.1.20', '192-168-1-99.u225vlzhsdlhwh4l.frameleaf.net').destroy).toHaveBeenCalled();
+      expect(proxy.accept).not.toHaveBeenCalled();
+    });
+
+    it('serves outside arrivals again once it is configured for remote access', async () => {
+      sut.configure({
+        contexts: {
+          wildcard: { certificate: await fixture('wildcard.cert.pem'), key: await fixture('wildcard.key.pem') },
+        },
+        enrollment,
+        allowWan: true,
+        advertised: ['192.168.1.10'],
+      });
+      await expect(handshake(RELAY_NAME)).resolves.toBe(true);
+      arrive('203.0.113.9', RELAY_NAME);
+      expect(proxy.accept).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ via: 'wan' }));
+    });
+  });
+
   it('stops listening and closes every connection within 5 seconds', async () => {
     proxy.accept.mockImplementation(() => true);
     const socket = tls.connect({ host: '127.0.0.1', port, servername: LAN_NAME, rejectUnauthorized: false });

@@ -25,6 +25,8 @@ import type {
   HouseholdInvitationPreviewDto,
   HouseholdLinkDto,
   HouseholdLinkUpdateDto,
+  LocalHttpsStatusResponseDto,
+  LocalHttpsUpdateDto,
   RemoteAccessStatusResponseDto,
   RemoteAccessUpdateDto,
   RemoteAccessUsageResponseDto,
@@ -139,6 +141,32 @@ export function cancelCloudLink(opts?: RequestOpts) {
     ...opts,
     method: "DELETE",
   }));
+}
+
+/** Get the secure home-network address */
+export function getLocalHttps(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: LocalHttpsStatusResponseDto;
+  }>("/admin/cloud/local-https", {
+    ...opts,
+  }));
+}
+
+/** Turn the secure home-network address on or off */
+export function updateLocalHttps({
+  localHttpsUpdateDto,
+}: {
+  localHttpsUpdateDto: LocalHttpsUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: LocalHttpsStatusResponseDto;
+  }>("/admin/cloud/local-https", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: localHttpsUpdateDto,
+  })));
 }
 
 /** Choose what Frameleaf Cloud may ask this server to do */

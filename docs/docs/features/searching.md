@@ -1229,11 +1229,19 @@ If leftover embeddings from a prior model cause errors during re-indexing, rever
 
 ## Spoken words in videos
 
-Search spoken dialogue inside your own videos using local Whisper transcription—speech audio is processed exclusively on this server or a home-network transcription worker and never leaves your network for Frameleaf Cloud.
+Search spoken dialogue inside your own videos using local transcription—speech audio is processed exclusively on this server or a home-network transcription worker and never leaves your network for Frameleaf Cloud.
 
 ### Enabling speech indexing
 
-Open **Your preferences → Tools & sidebar → Spoken words**, pick a local server or LAN transcription worker supporting Whisper, and choose whether to index your entire library or specific albums you own. Indexing is off by default; once enabled, it backfills existing videos and automatically indexes newly added videos. Track progress and retry failed jobs in account controls or **Activity** after bringing a worker back online.
+Open **Your preferences → Tools & sidebar → Spoken words**, pick a local server or LAN transcription worker, and choose whether to index your entire library or specific albums you own. Indexing is off by default; once enabled, it backfills existing videos and automatically indexes newly added videos. Track progress and retry failed jobs in account controls or **Activity** after bringing a worker back online.
+
+### Speech model
+
+The default speech model is **Automatic** (`parakeet-auto` in the config file, under `machineLearning.speech.modelName`). The worker first listens for the language of each video. Speech in one of the 25 European languages NVIDIA Parakeet TDT 0.6B v3 supports (Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian) is transcribed by Parakeet. Any other language, and any video whose language the worker is not sure of, is transcribed by the worker's Whisper model (`whisper-large-v3-turbo` on a CUDA graphics card, otherwise `whisper-small`, or the model set in `MACHINE_LEARNING_TRANSCRIPTION_MODEL`). A worker that cannot load Parakeet uses Whisper for everything.
+
+`whisper-small`, `whisper-large-v3-turbo`, `whisper-large-v3` and `parakeet-tdt-0.6b-v3` remain available under **Settings → Editing & playback → Studio & Dolby Vision → Models → Speech to text**. Parakeet on its own cannot tell languages apart, so choose it only when every video is in one of its languages. On a computer running Frameleaf Desktop, Automatic uses Whisper small.
+
+Moving to Automatic changes the model a server or home-network worker reports, so videos indexed with the earlier default are indexed again.
 
 ### Query syntax and results
 
@@ -1248,7 +1256,7 @@ Matches group by video with quoted snippets and timestamps anchored to the origi
 
 ### Scope, privacy, and index lifecycle
 
-Only your own eligible videos are indexed and searchable—Locked items, owner suppression rules, trashed items, and unavailable sources are excluded from both matches and counts, and changing scope or privacy invalidates open result sets. Speech transcripts remain independent of Studio captions and edits. Silent videos complete cleanly with zero matches; long videos process in bounded audio chunks with resumable checkpoints (partial transcripts stay hidden until completion). Changing a source file's checksum, pinned Whisper model, or index version invalidates stale transcripts and schedules re-indexing automatically, with language auto-detected by the worker.
+Only your own eligible videos are indexed and searchable—Locked items, owner suppression rules, trashed items, and unavailable sources are excluded from both matches and counts, and changing scope or privacy invalidates open result sets. Speech transcripts remain independent of Studio captions and edits. Silent videos complete cleanly with zero matches; long videos process in bounded audio chunks with resumable checkpoints (partial transcripts stay hidden until completion). Changing a source file's checksum, pinned speech model, or index version invalidates stale transcripts and schedules re-indexing automatically, with language auto-detected by the worker.
 
 Disabling indexing hides results and cancels pending work while preserving stored transcripts; selecting **Delete speech index** permanently clears completed and partial transcripts without modifying original video files. Re-enabling indexing rebuilds the chosen scope cleanly. Concurrent setting edits from another tab or device are rejected until you refresh.
 

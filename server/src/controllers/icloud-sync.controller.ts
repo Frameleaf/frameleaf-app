@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { LoginDetails } from 'src/services/auth.service.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -26,6 +27,7 @@ import {
 } from 'src/dtos/icloud-sync.dto.js';
 import { Auth, Authenticated, GetLoginDetails } from 'src/middleware/auth.guard.js';
 import { ICloudSyncService } from 'src/services/icloud-sync.service.js';
+import { passkeyDetails } from 'src/utils/passkey.js';
 import { UUIDParamDto } from 'src/validation.js';
 
 @ApiTags('ICloud Sync')
@@ -94,8 +96,10 @@ export class ICloudSyncController {
     @Param() { id }: UUIDParamDto,
     @Body() dto: ICloudAuthDto,
     @GetLoginDetails() details: LoginDetails,
+    @Req() request: Request,
   ): Promise<ICloudConnectionResponseDto> {
-    return this.service.authenticate(auth, id, dto, details.isSecure);
+    // FL-2371: https through the edge worker (the secure home address, remote access) counts, as for passkeys
+    return this.service.authenticate(auth, id, dto, passkeyDetails(request, details).isSecure);
   }
 
   @Post(':id/control')

@@ -399,6 +399,7 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'frameleafCloud.cloudMl.routing.studio': { label: 'frameleaf_workruns_name_studio', values: ROUTES },
   'frameleafCloud.cloudMl.routing.upscale': { label: 'frameleaf_workruns_name_upscale', values: ROUTES },
   'frameleafCloud.cloudMl.startWith': { label: 'frameleaf_workruns_ask_label', values: PLACES },
+  'frameleafCloud.localHttps.enabled': { label: 'frameleaf_local_https_title' },
   'frameleafCloud.remoteAccess.mode': {
     label: 'frameleaf_ra_how',
     values: { relay: 'frameleaf_ra_how_frameleaf', 'relay-and-direct': 'frameleaf_ra_how_direct' },

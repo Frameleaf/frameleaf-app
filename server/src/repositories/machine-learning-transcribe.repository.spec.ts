@@ -101,6 +101,45 @@ describe('MachineLearningRepository.transcribe', () => {
     expect(JSON.parse(form.get('entries') as string).transcribe.audio.options).toEqual({ wordTimestamps: true });
   });
 
+  it('asks only for the automatic model by name (FL-2375)', async () => {
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(streamed(ndjson(info, { type: 'done' }))));
+    vi.stubGlobal('fetch', fetch);
+    const sent = async (modelName?: string) => {
+      await sut.transcribe(selection, wavPath, { language: null, modelName }, new AbortController().signal, vi.fn());
+      return JSON.parse((fetch.mock.lastCall![1].body as FormData).get('entries') as string).transcribe.audio.modelName;
+    };
+    expect(await sent('parakeet-auto')).toBe('parakeet-auto');
+    expect(await sent('whisper-large-v3')).toBe(TRANSCRIBE_MODEL_NAME);
+    expect(await sent()).toBe(TRANSCRIBE_MODEL_NAME);
+  });
+
+  it('asks the worker for the identity of the automatic model, and uses Whisper small on Frameleaf Desktop', async () => {
+    const identity = { model: 'parakeet-auto', fingerprint: 'c'.repeat(64) };
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json(identity)));
+    vi.stubGlobal('fetch', fetch);
+    await expect(sut.transcriptionIdentity(selection, 'parakeet-auto')).resolves.toEqual(identity);
+    expect(String(fetch.mock.lastCall![0])).toBe('https://worker.lan:3003/transcribe/info?model=parakeet-auto');
+    await sut.transcriptionIdentity(selection, 'whisper-large-v3');
+    expect(String(fetch.mock.lastCall![0])).toBe('https://worker.lan:3003/transcribe/info');
+
+    const desktopTask = vi.fn().mockResolvedValue({ info, segments: [] });
+    const desktop = { ...selection, desktopTask };
+    const small = await sut.transcriptionIdentity({ ...desktop }, 'whisper-small');
+    await expect(sut.transcriptionIdentity(desktop, 'parakeet-auto')).resolves.toEqual(small);
+    expect(small.model).toBe('whisper-small');
+    await expect(sut.transcriptionIdentity(desktop, 'parakeet-tdt-0.6b-v3')).resolves.toMatchObject({
+      model: 'parakeet-tdt-0.6b-v3',
+    });
+    await sut.transcribe(
+      desktop,
+      wavPath,
+      { language: null, modelName: 'parakeet-auto' },
+      new AbortController().signal,
+      vi.fn(),
+    );
+    expect(desktopTask).toHaveBeenCalledWith(expect.objectContaining({ modelName: 'whisper-small' }));
+  });
+
   it.each([404, 422, 503])('reports a worker that cannot transcribe (%s) as unavailable', async (status) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('no', { status })));
     await expect(

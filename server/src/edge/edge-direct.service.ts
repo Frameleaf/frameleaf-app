@@ -7,7 +7,8 @@ import { buddyRecoveryHost } from 'src/edge/buddy-recovery.js';
 import { EdgeProxyService } from 'src/edge/edge-proxy.service.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { TEARDOWN_MS, classifyArrival, isLoopbackPeer } from 'src/utils/frameleaf-remote-access.js';
+import { TEARDOWN_MS, classifyArrival, isHomeName, isLoopbackPeer } from 'src/utils/frameleaf-remote-access.js';
+import { isHomeAddress } from 'src/utils/frameleaf-sign-in.js';
 
 /** The certificates the listener serves: the wildcard, and the custom hostname's when there is one. */
 export type EdgeContexts = {
@@ -67,6 +68,12 @@ const HANDSHAKE_TIMEOUT_MS = 10 * 1000;
  * In "Relay only" mode nothing from outside the home network is served here: such connections are
  * closed, and only the LAN names answer. Certificates are swapped in place on renewal; open
  * connections keep the one they started with.
+ *
+ * Home only (FL-2371, a server with no remote access): the listener answers nothing but this server's
+ * names for addresses on the home network, to visitors on the home network. A peer with a public
+ * address is closed as it connects, before its handshake; a ClientHello naming anything else (the relay name, a public
+ * address, another server's label) fails its handshake; and what is left must be a `lan` arrival
+ * (`classifyArrival`), so nothing ever arrives here as remote access.
  */
 @Injectable()
 export class EdgeDirectService {
@@ -77,6 +84,7 @@ export class EdgeDirectService {
   private wildcardPem: WildcardPem | null = null;
   private enrollment: Pick<FrameleafRemoteEnrollment, 'label' | 'domain'> | null = null;
   private allowWan = false;
+  private homeOnly = false;
   private advertised: string[] = [];
   private gateways: string[] = [];
   private raw = new Set<Socket>();
@@ -101,6 +109,8 @@ export class EdgeDirectService {
     allowWan: boolean;
     /** The LAN addresses this edge worker publishes names for; only those can make an arrival `lan`. */
     advertised: string[];
+    /** FL-2371: serve the home-network names to the home network only (see the class comment). */
+    homeOnly?: boolean;
   }) {
     const { contexts } = input;
     this.contexts = loadContexts(contexts);
@@ -110,7 +120,9 @@ export class EdgeDirectService {
     // re-consulted per connection, so the per-name contexts need no equivalent call).
     this.server?.setSecureContext(this.wildcardPem);
     this.enrollment = input.enrollment;
-    this.allowWan = input.allowWan;
+    this.homeOnly = input.homeOnly ?? false;
+    // home only never serves a visitor from outside, whatever the caller passed
+    this.allowWan = input.allowWan && !this.homeOnly;
     this.advertised = input.advertised;
     this.gateways = defaultGateways();
   }
@@ -132,12 +144,16 @@ export class EdgeDirectService {
       handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
       ALPNProtocols: ['http/1.1'],
       minVersion: 'TLSv1.2',
-      SNICallback: (servername, callback) => callback(null, this.contextFor(servername)),
+      SNICallback: (servername, callback) => {
+        if (this.refusesName(servername)) {
+          // the handshake fails here: no certificate is presented for a name that is not a home name
+          callback(new Error('This listener only answers home-network names'));
+          return;
+        }
+        callback(null, this.contextFor(servername));
+      },
     });
-    server.on('connection', (socket: Socket) => {
-      this.raw.add(socket);
-      socket.once('close', () => this.raw.delete(socket));
-    });
+    server.on('connection', (socket: Socket) => this.onConnection(socket));
     server.on('secureConnection', (socket) => this.onSecureConnection(socket));
     server.on('tlsClientError', () => {
       // a visitor that never finished the handshake; nothing to log per connection
@@ -199,10 +215,35 @@ export class EdgeDirectService {
     return contextForName(contexts, name);
   }
 
+  private get trustedLanCidrs() {
+    return this.configRepository.getEnv().frameleafCloud.trustedLanCidrs;
+  }
+
+  /** Home only: whether a ClientHello's name is anything but one of this server's home-network names. */
+  private refusesName(servername: string | null | undefined): boolean {
+    return this.homeOnly && !(this.enrollment && isHomeName(this.enrollment, servername, this.trustedLanCidrs));
+  }
+
+  /** Home only: whether a peer is outside the home network (a public address, or none). */
+  private refusesPeer(address: string | undefined): boolean {
+    return this.homeOnly && !isHomeAddress(address, this.trustedLanCidrs);
+  }
+
   /** A peer at the listener's own bind address: this host (the self-check with a specific bind). */
   private isListenAddress(address: string | undefined) {
     const bind = this.listeningOn?.bind;
     return !!bind && !!address && address.replace(/^::ffff:/i, '') === bind;
+  }
+
+  /** A connection as it arrives, before any TLS. */
+  private onConnection(socket: Socket) {
+    if (this.refusesPeer(socket.remoteAddress)) {
+      // home only: a visitor from outside the home network is closed before its handshake can finish
+      socket.destroy();
+      return;
+    }
+    this.raw.add(socket);
+    socket.once('close', () => this.raw.delete(socket));
   }
 
   private onSecureConnection(socket: TLSSocket) {
@@ -212,18 +253,23 @@ export class EdgeDirectService {
       return;
     }
     const servername = typeof socket.servername === 'string' ? socket.servername : null;
+    // a ClientHello without a name never reaches SNICallback, so home only refuses it (and the peer) here too
+    if (this.refusesName(servername) || this.refusesPeer(socket.remoteAddress)) {
+      socket.destroy();
+      return;
+    }
     const via = classifyArrival({
       peer: socket.remoteAddress,
       servername,
       enrollment,
-      trustedLanCidrs: this.configRepository.getEnv().frameleafCloud.trustedLanCidrs,
+      trustedLanCidrs: this.trustedLanCidrs,
       advertised: this.advertised,
       gateways: this.gateways,
     });
     // "Relay only": direct connections from outside the home are not served. A peer on this host
     // (loopback or the bind address: the self-check) is served, tagged `wan`, so it still signs in.
     const self = isLoopbackPeer(socket.remoteAddress) || this.isListenAddress(socket.remoteAddress);
-    if (via === 'wan' && !this.allowWan && !self) {
+    if (via === 'wan' && (this.homeOnly || (!this.allowWan && !self))) {
       socket.destroy();
       return;
     }
