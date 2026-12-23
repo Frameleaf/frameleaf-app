@@ -8196,7 +8196,7 @@
   "frameleaf_cp_model_row_search": "Visual search and Faces",
   "frameleaf_cp_model_row_search_help": "Each on its own page, because changing them reads the library again.",
   "frameleaf_cp_model_row_search_open": "Open Visual search",
-  "frameleaf_cp_model_row_studio": "Speech to text and voice-over",
+  "frameleaf_cp_model_row_studio": "Speech to text",
   "frameleaf_cp_model_row_studio_help": "Which model Studio starts on.",
   "frameleaf_cp_model_row_studio_open": "Open Studio",
   "frameleaf_cp_models_prices": "Models and prices",

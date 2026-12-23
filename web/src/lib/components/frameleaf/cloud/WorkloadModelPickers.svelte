@@ -2,8 +2,8 @@
   /**
    * The model sliders for one kind of work on its feature page (FL-186, FL-189; prototype
    * WorkloadRouting.jsx `DefaultModelSlider` and `settings-v2/care/ai-models.jsx`). One slider per model
-   * group: restoration has one for faithful and one for creative, and Studio AI one for speech to text
-   * and one for voice-over.
+   * group: restoration has one for faithful and one for creative. Studio AI has one for speech to text
+   * only: its voice-over runs on the device (FL-2358).
    *
    * Descriptions also has this server's model on the same slider (white and green stops), written to
    * `machineLearning.imageDescription.modelName` in the settings draft and saved with the settings

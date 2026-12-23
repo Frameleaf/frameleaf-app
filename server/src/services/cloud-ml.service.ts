@@ -51,6 +51,7 @@ import {
 } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   CLOUD_MODEL_GROUPS,
+  CLOUD_WORKLOADS_NOT_SENT,
   CloudCatalog,
   CloudErrorCode,
   CloudModelGroup,
@@ -479,7 +480,9 @@ export class CloudMlService extends BaseService {
   async getModelChoices(): Promise<CloudMlModelChoicesResponseDto> {
     const rows = await this.mlDestinationRepository.getCloudModelChoices();
     const chosen = new Map(rows.map((row) => [row.modelGroup, row.modelId]));
-    return { choices: CLOUD_MODEL_GROUPS.map((group) => ({ group, modelId: chosen.get(group) ?? null })) };
+    // FL-2358: a group whose work is never sent to the cloud (voice-over) has no choice to make
+    const groups = CLOUD_MODEL_GROUPS.filter((group) => !CLOUD_WORKLOADS_NOT_SENT.has(group));
+    return { choices: groups.map((group) => ({ group, modelId: chosen.get(group) ?? null })) };
   }
 
   /**

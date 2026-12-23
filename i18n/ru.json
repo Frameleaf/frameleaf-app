@@ -8196,7 +8196,7 @@
   "frameleaf_cp_model_row_search": "Визуальный поиск и Лица",
   "frameleaf_cp_model_row_search_help": "Каждая на своей странице, так как их изменение заново считывает библиотеку.",
   "frameleaf_cp_model_row_search_open": "Открыть «Визуальный поиск»",
-  "frameleaf_cp_model_row_studio": "Речь в текст и озвучивание",
+  "frameleaf_cp_model_row_studio": "Преобразование речи в текст",
   "frameleaf_cp_model_row_studio_help": "С какой модели запускается Studio.",
   "frameleaf_cp_model_row_studio_open": "Открыть Studio",
   "frameleaf_cp_models_prices": "Модели и цены",

@@ -1200,7 +1200,7 @@ describe(MlDestinationService.name, () => {
       expect(restoration.routedDestinationId).toBeNull();
     });
 
-    it('counts Frameleaf Cloud for Studio AI only once both its speech to text and speech models are chosen (FL-186)', async () => {
+    it('counts Frameleaf Cloud for Studio AI once its speech to text model is chosen, with no voice-over model (FL-186, FL-2358)', async () => {
       const facts = mlDestinationStub.frameleafCloudConsented.lastProbeCloud!;
       const workloads = [MlWorkload.Enrichment, MlWorkload.StudioAi];
       const cloud = {
@@ -1221,15 +1221,15 @@ describe(MlDestinationService.name, () => {
         (await sut.getCapabilities()).workloads.find((entry) => entry.workload === MlWorkload.Enrichment)!.available;
 
       mocks.mlDestination.getCloudModelChoices.mockResolvedValue([
-        { modelGroup: 'transcription', modelId: 'studio-words', updatedAt: new Date() },
+        { modelGroup: 'tts', modelId: 'studio-voice', updatedAt: new Date() },
       ]);
       expect(await studioOn()).toBe(false);
       // no default for descriptions and none chosen: nothing to send
       expect(await enrichmentOn()).toBe(false);
 
+      // FL-2358: voice-over never runs on Frameleaf Cloud, so speech to text alone turns Studio AI on
       mocks.mlDestination.getCloudModelChoices.mockResolvedValue([
         { modelGroup: 'transcription', modelId: 'studio-words', updatedAt: new Date() },
-        { modelGroup: 'tts', modelId: 'studio-voice', updatedAt: new Date() },
         { modelGroup: 'descriptions', modelId: 'describe-large', updatedAt: new Date() },
       ]);
       expect(await studioOn()).toBe(true);

@@ -1228,7 +1228,7 @@ describe('storedAdmission downstream model mechanics (workload-policy mocked; no
     ).toMatchObject({ admitted: false, refusal: MlAdmissionRefusal.ModelMismatch });
   });
 
-  it('counts Studio AI only when both speech to text and speech have a model, and names the missing one', () => {
+  it('counts Studio AI when speech to text has a model, since voice-over never runs on the cloud', () => {
     const workloads = [MlWorkload.StudioAi];
     const destination = cloudWith(
       {
@@ -1246,9 +1246,8 @@ describe('storedAdmission downstream model mechanics (workload-policy mocked; no
       detail:
         'Frameleaf Cloud: choose a Frameleaf Cloud model for Studio AI speech to text and captions in Where each job runs',
     });
-    expect(studio({ transcription: 'studio-words' })).toMatchObject({
-      detail: 'Frameleaf Cloud: choose a Frameleaf Cloud model for Studio AI speech in Where each job runs',
-    });
+    // FL-2358: no voice-over model is needed, since Studio never sends voice-over to Frameleaf Cloud
+    expect(studio({ transcription: 'studio-words' })).toEqual({ admitted: true });
     expect(studio({ transcription: 'studio-words', tts: 'studio-voice' })).toEqual({ admitted: true });
     // a named feature is judged on its own group only
     expect(

@@ -8196,7 +8196,7 @@
   "frameleaf_cp_model_row_search": "视觉搜索与人脸",
   "frameleaf_cp_model_row_search_help": "各自在独立页面中配置，因为更改它们需要重新读取媒体库。",
   "frameleaf_cp_model_row_search_open": "打开“视觉搜索”",
-  "frameleaf_cp_model_row_studio": "语音转文字与旁白配音",
+  "frameleaf_cp_model_row_studio": "语音转文字",
   "frameleaf_cp_model_row_studio_help": "Studio 默认使用的模型。",
   "frameleaf_cp_model_row_studio_open": "打开Studio",
   "frameleaf_cp_models_prices": "模型与价格",

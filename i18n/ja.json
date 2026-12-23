@@ -8196,7 +8196,7 @@
   "frameleaf_cp_model_row_search": "ビジュアル検索と顔認識",
   "frameleaf_cp_model_row_search_help": "変更するとライブラリを再読み込みするため、それぞれ個別のページで設定します。",
   "frameleaf_cp_model_row_search_open": "ビジュアル検索を開く",
-  "frameleaf_cp_model_row_studio": "音声テキスト変換とボイスオーバー",
+  "frameleaf_cp_model_row_studio": "音声文字起こし",
   "frameleaf_cp_model_row_studio_help": "Studio の開始時に使用するモデルを設定します。",
   "frameleaf_cp_model_row_studio_open": "Studioを開く",
   "frameleaf_cp_models_prices": "モデルと料金",

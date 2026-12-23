@@ -611,11 +611,18 @@ export type CloudCatalog = z.infer<typeof catalogSchema>;
 export const CLOUD_CATALOG_INCLUDE = ['clip', 'face'] as const;
 
 /**
- * The catalogue models this server may offer: every accepted entry. No model is withheld for its
- * licence (FL-451, legal review 2026-10-17, which retired the FL-146 local-only list).
+ * FL-2358: catalogue workloads this server never sends a job for, so it never offers their models. Studio's
+ * voice-over runs on the device only: nothing hands a `tts` job to Frameleaf Cloud yet, so listing or
+ * letting an administrator choose a Cloud voice-over model would sell a model no one can run.
+ */
+export const CLOUD_WORKLOADS_NOT_SENT: ReadonlySet<string> = new Set(['tts']);
+
+/**
+ * The catalogue models this server may offer: every accepted entry of work it sends. No model is
+ * withheld for its licence (FL-451, legal review 2026-10-17, which retired the FL-146 local-only list).
  */
 export const offeredCatalogModels = (catalog: Pick<CloudCatalog, 'models'> | null): CloudCatalogEntry[] =>
-  catalog?.models ?? [];
+  (catalog?.models ?? []).filter((model) => !CLOUD_WORKLOADS_NOT_SENT.has(model.workload));
 
 /**
  * The default model SKU of each catalogue group (`catalogGroupKey`) among `models` (FC-34): only a

@@ -120,7 +120,7 @@ describe(WorkerInventoryService.name, () => {
     ]);
   });
 
-  it('admits Frameleaf Cloud work with the chosen model, and names the Studio AI model still missing (FL-186)', async () => {
+  it('admits Frameleaf Cloud work with the chosen model, and Studio AI with no voice-over model (FL-186, FL-2358)', async () => {
     const facts = mlDestinationStub.frameleafCloudConsented.lastProbeCloud!;
     const workloads = [MlWorkload.Enrichment, MlWorkload.StudioAi];
     const cloud = {
@@ -144,11 +144,12 @@ describe(WorkerInventoryService.name, () => {
 
     const admission = inventory.entries.find((entry) => entry.id === cloud.id)!.admission;
     expect(admission.find(({ workload }) => workload === MlWorkload.Enrichment)).toMatchObject({ admitted: true });
+    // voice-over never runs on Frameleaf Cloud, so speech to text alone admits Studio AI
     expect(admission.find(({ workload }) => workload === MlWorkload.StudioAi)).toEqual({
       workload: MlWorkload.StudioAi,
-      admitted: false,
-      refusal: MlAdmissionRefusal.ModelMismatch,
-      detail: 'Frameleaf Cloud: choose a Frameleaf Cloud model for Studio AI speech in Where each job runs',
+      admitted: true,
+      refusal: null,
+      detail: null,
     });
   });
 

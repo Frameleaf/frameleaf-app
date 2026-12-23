@@ -710,7 +710,7 @@ describe(CloudMlService.name, () => {
       ]);
     });
 
-    it("marks the catalogue's default per group for the model picker, and never one for Studio AI (FL-186)", async () => {
+    it("marks the catalogue's default per group, and never lists a voice-over model Studio can't run (FL-186, FL-2358)", async () => {
       link();
       mocks.frameleafCloudMl.getCatalog.mockResolvedValue(
         catalogSchema.parse({
@@ -728,12 +728,13 @@ describe(CloudMlService.name, () => {
       expect(result.models.map((model) => [model.id, model.workload, model.group, model.isDefault])).toEqual([
         ['ms_K6WT70CS', MlWorkload.Enrichment, 'descriptions', true],
         ['ms_M7QG26PT', MlWorkload.Enrichment, 'descriptions', false],
-        ['ms_TTS00001', MlWorkload.StudioAi, 'tts', false],
       ]);
     });
 
     it('lists the chosen model of every group, null where the catalogue default is used (FL-186)', async () => {
       mocks.mlDestination.getCloudModelChoices.mockResolvedValue([
+        { modelGroup: 'transcription', modelId: 'ms_STT00001', updatedAt: new Date() },
+        // FL-2358: a voice-over choice stored earlier is no longer listed: voice-over never runs on the cloud
         { modelGroup: 'tts', modelId: 'ms_TTS00001', updatedAt: new Date() },
       ]);
 
@@ -744,8 +745,7 @@ describe(CloudMlService.name, () => {
           { group: 'restoration-faithful', modelId: null },
           { group: 'restoration-creative', modelId: null },
           { group: 'interpolation', modelId: null },
-          { group: 'transcription', modelId: null },
-          { group: 'tts', modelId: 'ms_TTS00001' },
+          { group: 'transcription', modelId: 'ms_STT00001' },
         ],
       });
     });
@@ -771,12 +771,16 @@ describe(CloudMlService.name, () => {
       await sut.setModelChoice('transcription', { modelId: 'ms_STT00001' });
       expect(mocks.mlDestination.setCloudModelChoice).toHaveBeenLastCalledWith('transcription', 'ms_STT00001');
 
-      // the other restoration mode, and a speech model for transcription, are refused
+      // the other restoration mode, and a restoration model for transcription, are refused
       await expect(sut.setModelChoice('restoration-creative', { modelId: 'ms_YS60DAXB' })).rejects.toThrow(
         'The model ms_YS60DAXB does not run restoration-creative in the Frameleaf Cloud catalogue',
       );
-      await expect(sut.setModelChoice('transcription', { modelId: 'ms_TTS00001' })).rejects.toThrow(
-        'The model ms_TTS00001 does not run transcription in the Frameleaf Cloud catalogue',
+      await expect(sut.setModelChoice('transcription', { modelId: 'ms_YS60DAXB' })).rejects.toThrow(
+        'The model ms_YS60DAXB does not run transcription in the Frameleaf Cloud catalogue',
+      );
+      // FL-2358: a voice-over model is never offered, so it can't be chosen for any group
+      await expect(sut.setModelChoice('tts', { modelId: 'ms_TTS00001' })).rejects.toThrow(
+        /not in the Frameleaf Cloud catalogue/,
       );
       await expect(sut.setModelChoice('descriptions', { modelId: 'ms_GONE0001' })).rejects.toThrow(
         /not in the Frameleaf Cloud catalogue/,
