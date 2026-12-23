@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MlEndpoint, MlSelection } from 'src/repositories/machine-learning.repository.js';
 import type { MlSelectionRequest } from 'src/utils/ml-destination.js';
 import type { MlRouteCandidate } from 'src/utils/ml-processing-order.js';
-import { MlAdmissionRefusal, MlProcessingSource, MlWorkload } from 'src/enum.js';
+import { MlAdmissionRefusal, MlProcessingSource, MlWorkload, SystemMetadataKey } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { QueueExecution } from 'src/queue/types.js';
 import { BaseService } from 'src/services/base.service.js';
+import { DEFAULT_DESKTOP_AFFINITY_CONFIG, DESKTOP_AFFINITY_METADATA_KEY } from 'src/utils/desktop-gpu-policy.js';
 import { MlDestinationRefusedError } from 'src/utils/ml-destination.js';
 import { mlDestinationStub, mlProbeStub } from 'test/fixtures/ml-destination.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -276,6 +277,65 @@ describe('admission follows the processing order (FL-456)', () => {
       );
       expect(mocks.machineLearning.probe).not.toHaveBeenCalled();
       expect(mocks.job.pinDestination).toHaveBeenCalledWith(MlWorkload.Ocr, local.id);
+    });
+
+    describe('work held for a Frameleaf Desktop (FL-2379, first-run setup)', () => {
+      const none = () =>
+        mocks.machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
+      const desktopOnly = () =>
+        mocks.systemMetadata.get.mockImplementation((key) =>
+          Promise.resolve(
+            key === (DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey)
+              ? { ...DEFAULT_DESKTOP_AFFINITY_CONFIG, workloads: { ocr: 'desktop-gpu-only-wait' } }
+              : null,
+          ),
+        );
+      beforeEach(() => {
+        mocks.user.getList.mockResolvedValue([{ id: 'admin', isAdmin: true, deletedAt: null }] as never);
+        mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved: 0, ready: 0 });
+      });
+
+      it('waits when no Desktop has ever signed in, without running on this server or warning anyone', async () => {
+        none();
+        desktopOnly();
+        order(candidate(local.id, MlProcessingSource.Local), { ...helpers, available: false });
+        const error = await run(() => sut.select({ workload: MlWorkload.Ocr })).catch((error: unknown) => error);
+        expect(error).toBeInstanceOf(MlDestinationRefusedError);
+        expect(context.dependencyReason).toBe('destination-unavailable');
+        expect(mocks.machineLearning.probe).not.toHaveBeenCalled();
+        expect(mocks.notification.create).not.toHaveBeenCalled();
+      });
+
+      it('still waits when this server recorded no route for the work', async () => {
+        none();
+        desktopOnly();
+        mocks.mlDestination.resolveRoute.mockResolvedValue([candidate(local.id, MlProcessingSource.Local)]);
+        await expect(run(() => sut.select({ workload: MlWorkload.Ocr }))).rejects.toBeInstanceOf(
+          MlDestinationRefusedError,
+        );
+        expect(mocks.machineLearning.probe).not.toHaveBeenCalled();
+        expect(context.dependencyReason).toBe('destination-unavailable');
+      });
+
+      it('goes to the Desktop once one is ready', async () => {
+        mocks.machineLearning.selectBackgroundPool.mockImplementation((selection) =>
+          Promise.resolve(desktopSelection(selection)),
+        );
+        desktopOnly();
+        order(candidate(local.id, MlProcessingSource.Local), helpers);
+        const selection = await run(() => sut.select({ workload: MlWorkload.Ocr }));
+        expect(selection.desktopOcr).toBeDefined();
+        expect(mocks.machineLearning.probe).not.toHaveBeenCalled();
+      });
+
+      it('still says so when a Desktop that did sign in is away', async () => {
+        none();
+        desktopOnly();
+        mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved: 1, ready: 0 });
+        order(candidate(local.id, MlProcessingSource.Local), { ...helpers, available: false });
+        await run(() => sut.select({ workload: MlWorkload.Ocr })).catch(() => {});
+        expect(mocks.notification.create).toHaveBeenCalled();
+      });
     });
 
     it('hand the job to the next place when none is ready', async () => {

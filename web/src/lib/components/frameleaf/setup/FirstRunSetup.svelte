@@ -38,9 +38,11 @@
     chapterIndex,
     clearLocalSetup,
     DESKTOP_ITEMS_PER_HOUR,
+    desktopScanAffinity,
     firstInvalidStep,
     flowSteps,
     goToStep,
+    holdsScan,
     itemsPerHour,
     KEEP_LAYOUT,
     KEEP_MODEL,
@@ -104,6 +106,7 @@
     QueueName,
     runQueueCommandLegacy,
     searchUsersAdmin,
+    setDesktopAffinity,
     setUserOnboarding,
     signUpAdmin,
     updateConfig,
@@ -550,6 +553,11 @@
       if (saved) {
         eventManager.emit('SystemConfigUpdate', saved);
       }
+      // FL-2379: saved before anything is queued, so the first scan never starts on this server.
+      const affinity = desktopScanAffinity(choices);
+      if (affinity) {
+        await setDesktopAffinity({ desktopAffinityUpdateDto: { workloads: affinity } });
+      }
       choicesSaved = true;
       finishPhase = 'starting';
       if (needsReindex(current, setup)) {
@@ -685,7 +693,7 @@
           ? $t('frameleaf_setup_summary_where_cloud')
           : choices.processing === 'later'
             ? $t('frameleaf_setup_summary_where_later')
-            : choices.desktop === 'hold'
+            : holdsScan(choices)
               ? $t('frameleaf_setup_summary_where_hold')
               : $t('frameleaf_setup_summary_where_local');
     const rows: [string, string][] = [
@@ -731,7 +739,7 @@
   });
 
   const jobs = $derived.by(() => {
-    const held = choices.desktop === 'hold';
+    const held = holdsScan(choices);
     if (!existing) {
       return [
         {
@@ -1450,7 +1458,7 @@
                     </span>
                   </p>
                 {/if}
-                {#if choices.desktop === 'hold'}
+                {#if holdsScan(choices)}
                   <p class="frs-estimate">
                     <Icon icon={mdiPauseCircleOutline} size="18" aria-hidden={true} />
                     <span>{$t('frameleaf_setup_hold_note')}</span>

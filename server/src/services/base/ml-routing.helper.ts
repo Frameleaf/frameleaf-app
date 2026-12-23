@@ -14,6 +14,7 @@ import type { DesktopModelProfile } from 'src/utils/desktop-model-catalogue.js';
 import type { MlSelectionRequest } from 'src/utils/ml-destination.js';
 import {
   DatabaseLock,
+  MlDestinationKind,
   MlProcessingSource,
   MlWorkload,
   NotificationLevel,
@@ -185,6 +186,14 @@ async function handleDesktopDestinationUnavailable(
   const stored = await deps.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour);
   const whenUnavailable = stored?.whenUnavailable ?? 'wait';
   const destination = await deps.mlDestinationRepository.getById(destinationId);
+  // FL-2379: work held for a Frameleaf Desktop that has never signed in waits on purpose (first-run setup
+  // offers this). No computer is away, so nobody is told one is, and the work is not stopped.
+  if (
+    destination?.kind === MlDestinationKind.Local &&
+    (await deps.mlDestinationRepository.getDesktopCounts()).approved === 0
+  ) {
+    return error;
+  }
   const displayName = destination?.name ?? 'A computer at home';
 
   const recentlyNotified = (state: typeof stored): boolean => {
@@ -296,11 +305,14 @@ export async function resolveRoutedMlDestination(
         ? await homeMlDestinationId(deps.mlDestinationRepository, request.workload)
         : await routedMlDestinationId(deps.mlDestinationRepository, request.workload));
     const [firstCandidate] = candidates;
+    // FL-2379: "Desktop only, wait" with nowhere of its own to wait (this server recorded no route for the
+    // work) still waits for a Desktop. Without this the work ran on this server, which the mode forbids.
+    const desktopOnly = affinityMode === 'desktop-gpu-only-wait' ? ('only' as const) : undefined;
     const desktopPool = firstCandidate
       ? firstCandidate.desktopPool
         ? ('only' as const)
         : ('skip' as const)
-      : undefined;
+      : desktopOnly;
 
     try {
       return await admit({ ...request, destinationId, ...(desktopPool && { desktopPool }) });

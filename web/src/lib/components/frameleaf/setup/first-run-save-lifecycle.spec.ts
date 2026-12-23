@@ -185,6 +185,43 @@ describe('first-run progress save ownership', () => {
     expect(vi.mocked(saveNotificationLanguage).mock.calls.map(([value]) => value)).toEqual(saved);
   });
 
+  // FL-2379: a held scan is saved as "Desktop only, wait" before setup finishes; a scan on this server saves nothing.
+  it.each([
+    ['holds the first scan for Desktop', 'hold', 1],
+    ['leaves a scan on this server alone', 'skip', 0],
+  ] as const)('%s', async (_, desktop, calls) => {
+    sdkMock.getConfig.mockResolvedValue({
+      storageTemplate: { enabled: false, template: '{{y}}/{{MM}}/{{filename}}' },
+      machineLearning: { clip: { enabled: true, modelName: 'ViT-B-16-SigLIP2__webli' } },
+      backup: { database: { enabled: true, cronExpression: '0 02 * * *', keepLastAmount: 14 } },
+      newVersionCheck: { enabled: true },
+      map: { enabled: true },
+    } as never);
+    sdkMock.finishFrameleafSetup.mockResolvedValue({ completed: true, completedAt: null, flow: 'existing' } as never);
+    sdkMock.setUserOnboarding.mockResolvedValue({ isOnboarded: true });
+    const initial = createSetup('existing');
+    render(FirstRunSetup, {
+      initial: { ...initial, step: 10, reached: 10, choices: { ...initial.choices, signedIn: true, desktop } },
+      authenticated: true,
+    });
+    await tick();
+    await vi.advanceTimersByTimeAsync(200);
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Frameleaf' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(goto).toHaveBeenCalledWith('/photos', { invalidateAll: true });
+    expect(sdkMock.setDesktopAffinity).toHaveBeenCalledTimes(calls);
+    if (calls) {
+      expect(sdkMock.setDesktopAffinity).toHaveBeenCalledWith({
+        desktopAffinityUpdateDto: {
+          workloads: { clip: 'desktop-gpu-only-wait', face: 'desktop-gpu-only-wait', ocr: 'desktop-gpu-only-wait' },
+        },
+      });
+      expect(sdkMock.setDesktopAffinity.mock.invocationCallOrder[0]).toBeLessThan(
+        sdkMock.finishFrameleafSetup.mock.invocationCallOrder[0],
+      );
+    }
+  });
+
   describe('finishing on a library with an unlisted search model', () => {
     const config = {
       storageTemplate: { enabled: false, template: '{{y}}/{{MM}}/{{filename}}' },

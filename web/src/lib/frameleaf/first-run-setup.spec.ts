@@ -8,6 +8,7 @@ import {
   chapterCount,
   createSetup,
   defaultTier,
+  desktopScanAffinity,
   firstInvalidStep,
   flowSteps,
   frameleafAccountForm,
@@ -649,6 +650,17 @@ describe('Frameleaf Desktop step (FL-2378)', () => {
     id,
     name: id,
     lastSeenAt: secondsAgo === null ? null : new Date(now - secondsAgo * 1000).toISOString(),
+  });
+
+  it('holds the first scan for Desktop only when it would otherwise run on this server (FL-2379)', () => {
+    const { choices } = createSetup('new');
+    const only = { clip: 'desktop-gpu-only-wait', face: 'desktop-gpu-only-wait', ocr: 'desktop-gpu-only-wait' };
+    expect(desktopScanAffinity(choices)).toBeNull();
+    expect(desktopScanAffinity({ ...choices, desktop: 'skip' })).toBeNull();
+    expect(desktopScanAffinity({ ...choices, desktop: 'hold' })).toEqual(only);
+    expect(desktopScanAffinity({ ...choices, desktop: 'hold', processing: 'cloud' })).toBeNull();
+    expect(desktopScanAffinity({ ...choices, desktop: 'hold', processing: 'later' })).toBeNull();
+    expect(desktopScanAffinity(setDesktop(createSetup('new'), 'connected').choices)).toEqual(only);
   });
 
   it('starts waiting, and offers "Your computer" only while a Desktop is connected', () => {
