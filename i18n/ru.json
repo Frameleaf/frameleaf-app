@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Естественные описания на небольших GPU или процессоре.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Максимально подробные описания; требуется несколько GPU.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Более подробные описания и лучшее распознавание текста.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Подробные описания на GPU или процессоре; модель по умолчанию.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Качество большой модели на скорости малой; требуется GPU с большим объёмом памяти.",
     "frameleaf_model_local_reason_cloud_only": "Для этого типа задач выбрано «Только облако», поэтому они не используют модель этого сервера. Выберите «Только локально» или «Оба варианта» в разделе «Где выполняются задачи».",
     "frameleaf_model_local_reason_image": "{name} не работает в образе {image, select, cpu {для процессора} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} контейнера машинного обучения.",

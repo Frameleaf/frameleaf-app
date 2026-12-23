@@ -54,7 +54,8 @@ Frameleaf ML supports image descriptions/tags and NSFW classification across CUD
 
 | Task | Default model | Runtime backend |
 | --- | --- | --- |
-| Image descriptions & tags | `Qwen/Qwen2.5-VL-3B-Instruct` | OpenVINO GenAI (`llmware/qwen2.5-vl-3b-ov`) on Intel iGPU; Transformers/PyTorch on CUDA |
+| Image descriptions & tags | `Qwen/Qwen3.5-4B` | llama.cpp (`llama-server`, shipped in the x86-64 processor, CUDA, OpenVINO and ROCm images) with the GGUF weights and vision projector of `frameleaf/Qwen3.5-4B`, pinned by SHA-256 in `frameleaf_ml/models/image-description-llama-models.json`; on a GPU llama.cpp reaches, else the processor |
+| Image descriptions, first step down | `Qwen/Qwen2.5-VL-3B-Instruct` | OpenVINO GenAI (`llmware/qwen2.5-vl-3b-ov`) on Intel iGPU; Transformers/PyTorch on CUDA. The server asks for it when the worker cannot run Qwen3.5-4B and a fallback model is set; Qwen2.5-VL-7B, Phi-3/3.5-vision and Florence-2 stay selectable |
 | Image description fallback | `microsoft/Florence-2-base-ft` | Transformers/PyTorch (CPU or CUDA) |
 | NSFW detection | `onnx-community/nsfw_image_detection-ONNX` | ONNX Runtime (CUDA, OpenVINO, or CPU) |
 

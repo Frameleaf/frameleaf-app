@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "小容量の GPU やプロセッサーでも自然な説明を生成します。",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "最も詳細な説明を生成します。複数の GPU が必要です。",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "より詳細な説明と高精度なテキスト読み取りに対応します。",
+    "frameleaf_model_local_note_qwen3_5_4b": "GPU またはプロセッサーで詳細な説明を生成します。既定のモデルです。",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "大型モデル品質を小型モデルの速度で実現します。大容量の GPU が必要です。",
     "frameleaf_model_local_reason_cloud_only": "この処理は「クラウドのみ」に設定されているため、ジョブでこのサーバーのモデルは使用されません。「処理の実行場所」で「ローカルのみ」または「両方」を選択してください。",
     "frameleaf_model_local_reason_image": "{name} は機械学習コンテナーの {image, select, cpu {プロセッサー} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} イメージでは実行できません。",

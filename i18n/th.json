@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "คำอธิบายที่เป็นธรรมชาติ รองรับ GPU ขนาดเล็กหรือโปรเซสเซอร์",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "คำอธิบายละเอียดที่สุด ต้องใช้ GPU หลายตัว",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "คำอธิบายที่ละเอียดขึ้นและการอ่านข้อความที่แม่นยำกว่าเดิม",
+    "frameleaf_model_local_note_qwen3_5_4b": "คำอธิบายโดยละเอียดบน GPU หรือโปรเซสเซอร์ เป็นโมเดลเริ่มต้น",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "คุณภาพระดับโมเดลใหญ่ด้วยความเร็วระดับโมเดลเล็ก ต้องใช้ GPU ขนาดใหญ่",
     "frameleaf_model_local_reason_cloud_only": "งานประเภทนี้ตั้งค่าเป็นบนคลาวด์เท่านั้น จึงไม่ใช้โมเดลของเซิร์ฟเวอร์นี้ โปรดเลือกบนเครื่องเท่านั้นหรือทั้งสองอย่างในตำแหน่งที่ประมวลผลงาน",
     "frameleaf_model_local_reason_image": "{name} ไม่สามารถทำงานในอิมเมจ {image, select, cpu {โปรเซสเซอร์} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} ของคอนเทนเนอร์แมชชีนเลิร์นนิงได้",

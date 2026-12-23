@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "చిన్న GPUలు లేదా ప్రాసెసర్‌పై సహజమైన వివరణలు.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "అత్యంత వివరణాత్మక వర్ణనలు; అనేక GPUలు అవసరం.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "మరింత వివరణాత్మక వర్ణనలు మరియు మెరుగైన వచన పఠనం.",
+    "frameleaf_model_local_note_qwen3_5_4b": "GPU లేదా ప్రాసెసర్‌పై వివరణాత్మక వర్ణనలు; డిఫాల్ట్ మోడల్.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "చిన్న-మోడల్ వేగంతో పెద్ద-మోడల్ నాణ్యత; పెద్ద GPU అవసరం.",
     "frameleaf_model_local_reason_cloud_only": "ఈ పని 'క్లౌడ్ మాత్రమే' అని సెట్ చేయబడింది, కాబట్టి దీని పనులు ఈ సర్వర్ మోడల్‌ను ఉపయోగించవు. 'పని ఎక్కడ నడుస్తుంది' లో 'స్థానికం మాత్రమే' లేదా 'రెండూ' ఎంచుకోండి.",
     "frameleaf_model_local_reason_image": "మెషిన్-లెర్నింగ్ కంటైనర్ యొక్క {image, select, cpu {ప్రాసెసర్} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} ఇమేజ్‌లో {name} నడవదు.",

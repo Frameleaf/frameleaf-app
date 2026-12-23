@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Maelezo ya asili kwenye GPU ndogo au kichakataji.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Maelezo ya kina zaidi; inahitaji GPU kadhaa.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Maelezo ya kina zaidi na usomaji bora wa maandishi.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Maelezo ya kina kwenye GPU au kichakataji; modeli chaguo-msingi.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Ubora wa modeli kubwa kwa kasi ya modeli ndogo; inahitaji GPU kubwa.",
     "frameleaf_model_local_reason_cloud_only": "Kazi hii imewekwa kuwa Wingu pekee, kwa hivyo kazi zake hazitumii modeli ya seva hii. Chagua Ndani pekee au Zote mbili katika Mahali kazi inapofanyika.",
     "frameleaf_model_local_reason_image": "{name} haifanyi kazi katika picha ya {image, select, cpu {kichakataji} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} ya kontena la kujifunza kwa mashine.",

@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Mga natural na paglalarawan sa maliliit na GPU o sa processor.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Pinakadetalyadong mga paglalarawan; nangangailangan ng ilang GPU.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Mas detalyadong mga paglalarawan at mas mahusay na pagbasa ng teksto.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Mga detalyadong paglalarawan sa GPU o sa processor; ang default na modelo.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Kalidad ng malaking modelo sa bilis ng maliit na modelo; nangangailangan ng malaking GPU.",
     "frameleaf_model_local_reason_cloud_only": "Nakatakda sa Cloud lang ang gawaing ito, kaya hindi ginagamit ng mga gawain nito ang modelo ng server na ito. Piliin ang Lokal lang o Pareho sa Kung saan tumatakbo ang gawain.",
     "frameleaf_model_local_reason_image": "Hindi tumatakbo ang {name} sa {image, select, cpu {processor} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} image ng machine-learning container.",

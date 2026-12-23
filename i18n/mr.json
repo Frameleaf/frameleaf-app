@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "लहान GPU वर किंवा प्रोसेसरवर नैसर्गिक वर्णने.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "सर्वाधिक तपशीलवार वर्णने; यासाठी अनेक GPU आवश्यक आहेत.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "अधिक तपशीलवार वर्णने आणि उत्तम मजकूर वाचन.",
+    "frameleaf_model_local_note_qwen3_5_4b": "GPU किंवा प्रोसेसरवर तपशीलवार वर्णने; डीफॉल्ट मॉडेल.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "लहान मॉडेलच्या वेगाने मोठ्या मॉडेलची गुणवत्ता; यासाठी मोठा GPU आवश्यक आहे.",
     "frameleaf_model_local_reason_cloud_only": "हे काम 'फक्त क्लाउड' वर सेट केले आहे, त्यामुळे याची कामे या सर्व्हरचे मॉडेल वापरत नाहीत. 'काम कुठे चालते' मध्ये 'फक्त स्थानिक' किंवा 'दोन्ही' निवडा.",
     "frameleaf_model_local_reason_image": "मशीन-लर्निंग कंटेनरच्या {image, select, cpu {प्रोसेसर} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} इमेजमध्ये {name} चालत नाही.",

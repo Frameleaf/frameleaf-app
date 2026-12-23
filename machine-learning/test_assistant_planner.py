@@ -312,6 +312,7 @@ class TestHardening:
         [
             ("Available devices:\n  Vulkan0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)\n", True),
             ("Available devices:\n  Vulkan0: llvmpipe (LLVM 19.1.7, 256 bits) (8192 MiB, 8192 MiB free)\n", False),
+            ("Available devices:\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n", False),
             ("Available devices:\n  (none)\n", False),
         ],
     )

@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "适用于小显存 GPU 或处理器的自然描述。",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "最详细的描述；需要多块 GPU。",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "更详细的描述以及更准确的文字识别。",
+    "frameleaf_model_local_note_qwen3_5_4b": "在 GPU 或处理器上生成详细描述；默认模型。",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "兼具大模型的质量与小模型的速度；需要大显存 GPU。",
     "frameleaf_model_local_reason_cloud_only": "此任务已设为“仅限云端”，因此不会使用此服务器的模型。请在“任务运行位置”中选择“仅限本地”或“两者皆可”。",
     "frameleaf_model_local_reason_image": "{name}无法在机器学习容器的{image, select, cpu {处理器} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}}镜像中运行。",

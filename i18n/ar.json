@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "أوصاف طبيعية على معالجات الرسومات الصغيرة أو المعالج.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "الأوصاف الأكثر تفصيلًا؛ يتطلب عدة معالجات رسومات.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "أوصاف أكثر تفصيلًا وقراءة أفضل للنصوص.",
+    "frameleaf_model_local_note_qwen3_5_4b": "أوصاف مفصّلة على معالج الرسومات أو المعالج؛ النموذج الافتراضي.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "جودة النماذج الكبيرة بسرعة النماذج الصغيرة؛ يتطلب معالج رسومات كبيرًا.",
     "frameleaf_model_local_reason_cloud_only": "هذا النوع من المهام مضبوط على «السحابة فقط»، لذا لا تستخدم مهامه نموذج هذا الخادم. اختر «محلي فقط» أو «كلاهما» في «مكان تشغيل المهام».",
     "frameleaf_model_local_reason_image": "لا يعمل {name} في صورة {image, select, cpu {المعالج} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} الخاصة بحاوية التعلّم الآلي.",

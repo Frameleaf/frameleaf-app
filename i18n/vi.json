@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Mô tả tự nhiên trên GPU nhỏ hoặc bộ xử lý.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Mô tả chi tiết nhất; cần nhiều GPU.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Mô tả chi tiết hơn và đọc văn bản tốt hơn.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Mô tả chi tiết trên GPU hoặc bộ xử lý; mô hình mặc định.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Chất lượng của mô hình lớn với tốc độ của mô hình nhỏ; cần GPU dung lượng lớn.",
     "frameleaf_model_local_reason_cloud_only": "Tác vụ này được đặt ở chế độ Chỉ đám mây nên các tác vụ con sẽ không dùng mô hình của máy chủ này. Hãy chọn Chỉ cục bộ hoặc Cả hai trong mục Nơi chạy tác vụ.",
     "frameleaf_model_local_reason_image": "{name} không chạy trong image {image, select, cpu {bộ xử lý} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} của container học máy.",

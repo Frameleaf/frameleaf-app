@@ -770,6 +770,95 @@ describe(MachineLearningRepository.name, () => {
       expect(models().at(-1)).toBe(qwenModelName);
     });
 
+    describe('the default model on a worker that cannot run it (FL-2374)', () => {
+      const defaultModelName = 'Qwen/Qwen3.5-4B';
+      const options = {
+        modelName: defaultModelName,
+        fallbackModelName: florenceModelName,
+        acceleration: MachineLearningHardwareAcceleration.Auto,
+        device: 'AUTO',
+      };
+      const runtimeUnavailable = () => jsonResponse({ detail: 'model_runtime_unavailable', reason: 'llama.cpp' }, 422);
+      const models = (fetch: ReturnType<typeof vi.fn>) =>
+        fetch.mock.calls.map(
+          ([, init]) =>
+            JSON.parse(String((init.body as FormData).get('entries')))[ModelTask.IMAGE_DESCRIPTION][ModelType.VISUAL]
+              .modelName,
+        );
+
+      it('steps down to Qwen2.5-VL-3B and stops asking for the default', async () => {
+        const fetch = vi
+          .fn()
+          .mockResolvedValueOnce(runtimeUnavailable())
+          .mockImplementation(() => Promise.resolve(jsonResponse(description)));
+        vi.stubGlobal('fetch', fetch);
+
+        for (let photo = 0; photo < 2; photo++) {
+          const run = await sut.describeImageRun(selection(MlDestinationKind.Local, localUrl), imagePath, options);
+          expect(run.model).toBe(qwenModelName);
+        }
+        expect(models(fetch)).toEqual([defaultModelName, qwenModelName, qwenModelName]);
+      });
+
+      it('goes on to the fallback model when Qwen2.5-VL-3B cannot run either', async () => {
+        const fetch = vi
+          .fn()
+          .mockResolvedValueOnce(runtimeUnavailable())
+          .mockResolvedValueOnce(runtimeUnavailable())
+          .mockImplementation(() => Promise.resolve(jsonResponse(description)));
+        vi.stubGlobal('fetch', fetch);
+
+        for (let photo = 0; photo < 2; photo++) {
+          const run = await sut.describeImageRun(selection(MlDestinationKind.Local, localUrl), imagePath, options);
+          expect(run.model).toBe(florenceModelName);
+        }
+        expect(models(fetch)).toEqual([defaultModelName, qwenModelName, florenceModelName, florenceModelName]);
+      });
+
+      it('still steps down to Qwen2.5-VL-3B when OpenVINO acceleration rules out Florence', async () => {
+        const fetch = vi
+          .fn()
+          .mockResolvedValueOnce(runtimeUnavailable())
+          .mockResolvedValueOnce(jsonResponse(description));
+        vi.stubGlobal('fetch', fetch);
+
+        const run = await sut.describeImageRun(selection(MlDestinationKind.Local, localUrl), imagePath, {
+          ...options,
+          acceleration: MachineLearningHardwareAcceleration.OpenVino,
+        });
+
+        expect(run.model).toBe(qwenModelName);
+        expect(models(fetch)).toEqual([defaultModelName, qwenModelName]);
+      });
+
+      it('asks for the one model only when the request names no fallback', async () => {
+        const fetch = vi.fn().mockImplementation(() => Promise.resolve(runtimeUnavailable()));
+        vi.stubGlobal('fetch', fetch);
+
+        await expect(
+          sut.describeImageRun(selection(MlDestinationKind.Local, localUrl), imagePath, {
+            ...options,
+            fallbackModelName: '',
+          }),
+        ).rejects.toThrow();
+        expect(models(fetch)).toEqual([defaultModelName]);
+      });
+
+      it('never steps down from a model the administrator chose instead', async () => {
+        const fetch = vi
+          .fn()
+          .mockResolvedValueOnce(runtimeUnavailable())
+          .mockResolvedValueOnce(jsonResponse(description));
+        vi.stubGlobal('fetch', fetch);
+
+        await sut.describeImageRun(selection(MlDestinationKind.Local, localUrl), imagePath, {
+          ...options,
+          modelName: 'Qwen/Qwen2.5-VL-7B-Instruct',
+        });
+        expect(models(fetch)).toEqual(['Qwen/Qwen2.5-VL-7B-Instruct', florenceModelName]);
+      });
+    });
+
     it.each([
       [1, 'destination-unavailable'],
       [4, 'destination-unavailable'],

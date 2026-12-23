@@ -1,0 +1,12 @@
+[
+  {
+    "name": "Qwen/Qwen3.5-4B",
+    "repository": "Qwen3.5-4B",
+    "revision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
+    "basis": "Qwen3.5-4B as a GGUF with its vision projector, the files the Frameleaf Desktop catalogue pins (server/resources/desktop/model-catalogue.json). Default description model of the server worker (FL-2374).",
+    "files": {
+      "visual/model.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "visual/mmproj.gguf": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864"
+    }
+  }
+]

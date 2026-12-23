@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Descripciones naturales en GPU pequeñas o en el procesador.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Las descripciones más detalladas; necesita varias GPU.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Descripciones más detalladas y mejor lectura de texto.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Descripciones detalladas en una GPU o en el procesador; es el modelo predeterminado.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Calidad de modelo grande con velocidad de modelo pequeño; necesita una GPU grande.",
     "frameleaf_model_local_reason_cloud_only": "Este trabajo está configurado solo en la nube, así que sus tareas no usan el modelo de este servidor. Elige Solo local o Ambos en Dónde se ejecuta el trabajo.",
     "frameleaf_model_local_reason_image": "{name} no se ejecuta en la imagen {image, select, cpu {de procesador} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} del contenedor de aprendizaje automático.",

@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Natürliche Beschreibungen auf kleinen GPUs oder dem Prozessor.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Die detailliertesten Beschreibungen, benötigt mehrere GPUs.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Detailliertere Beschreibungen und besseres Textlesen.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Detaillierte Beschreibungen auf einer GPU oder dem Prozessor, die Standardeinstellung.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Qualität eines großen Modells bei der Geschwindigkeit eines kleinen, benötigt eine große GPU.",
     "frameleaf_model_local_reason_cloud_only": "Diese Arbeit ist auf „Nur Cloud“ eingestellt, daher verwenden ihre Aufgaben nicht das Modell dieses Servers. Wähle unter „Wo Arbeit ausgeführt wird“ „Nur lokal“ oder „Beides“.",
     "frameleaf_model_local_reason_image": "{name} läuft nicht im {image, select, cpu {Prozessor} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}}-Image des Machine-Learning-Containers.",

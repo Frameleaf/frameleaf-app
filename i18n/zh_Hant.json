@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "在小型 GPU 或處理器上產生自然的描述。",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "最詳盡的描述；需要多張 GPU。",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "更詳盡的描述與更佳的文字讀取能力。",
+    "frameleaf_model_local_note_qwen3_5_4b": "在 GPU 或處理器上產生詳細描述；預設模型。",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "兼具大型模型的品質與小型模型的速度；需要大型 GPU。",
     "frameleaf_model_local_reason_cloud_only": "這項工作已設為「僅限雲端」，因此其工作不會使用此伺服器的模型。請在「工作執行位置」中選擇「僅限本機」或「兩者皆可」。",
     "frameleaf_model_local_reason_image": "{name} 無法在機器學習容器的 {image, select, cpu {處理器} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} 映像檔中執行。",
