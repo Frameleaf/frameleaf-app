@@ -235,6 +235,8 @@ describe('Server metadata and diagnostics (/server)', () => {
           signInAvailable: false,
           signInRequired: false,
           publicUrl: null,
+          // no secure home address in the test stack (FL-2371)
+          localHttps: null,
         },
       });
       expect(promptTemplate).toEqual(anyStr());
