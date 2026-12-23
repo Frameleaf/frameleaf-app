@@ -35,12 +35,36 @@ export const localHttpsOrigin = (localHttps: LocalHttps, hostname: string): stri
     ? `https://${hostname.replaceAll('.', '-')}.${localHttps.suffix}${localHttps.port === 443 ? '' : `:${localHttps.port}`}`
     : null;
 
-type Place = Pick<Location, 'protocol' | 'hostname' | 'pathname' | 'search' | 'hash'>;
+type Place = Pick<Location, 'protocol' | 'hostname' | 'host' | 'pathname' | 'search' | 'hash'>;
+
+/**
+ * Where a sign-in goes next (`continue`) may be a whole address at this origin; the secure origin would
+ * refuse it as another site's and fall back to the photos. It is carried as its path instead. An address
+ * at any other origin is left as it is, to be refused as before.
+ */
+const carriedSearch = (place: Place): string => {
+  const params = new URLSearchParams(place.search);
+  // eslint-disable-next-line no-restricted-syntax -- never navigated to here: rewritten for the next page's Route.continue()
+  const target = params.get('continue');
+  if (!target || !/^https?:\/\//i.test(target)) {
+    return place.search;
+  }
+  try {
+    const url = new URL(target);
+    if (url.origin !== `${place.protocol}//${place.host}`) {
+      return place.search;
+    }
+    params.set('continue', `${url.pathname}${url.search}${url.hash}`);
+    return `?${params.toString()}`;
+  } catch {
+    return place.search;
+  }
+};
 
 /** The page this one is, at the secure address; null when this page is not at a plain home address. */
 export const localHttpsPage = (localHttps: LocalHttps, place: Place): string | null => {
   const origin = place.protocol === 'http:' ? localHttpsOrigin(localHttps, place.hostname) : null;
-  return origin ? `${origin}${place.pathname}${place.search}${place.hash}` : null;
+  return origin ? `${origin}${place.pathname}${carriedSearch(place)}${place.hash}` : null;
 };
 
 /**
@@ -49,6 +73,10 @@ export const localHttpsPage = (localHttps: LocalHttps, place: Place): string | n
  */
 const isReturning = (place: Place) =>
   /[?&](code|error)=/.test(place.search) || place.hash.includes('frameleafHandoff=');
+
+/** The secure origin this page would move to, or null when it stays where it is whatever answers. */
+export const localHttpsTarget = (localHttps: LocalHttps, place: Place = location): string | null =>
+  place.protocol === 'http:' && !isReturning(place) ? localHttpsOrigin(localHttps, place.hostname) : null;
 
 const storage = () => {
   try {
@@ -66,6 +94,8 @@ export type LocalHttpsSwitchOptions = {
   replace?: (url: string) => void;
   session?: Pick<Storage, 'getItem' | 'setItem'> | null;
   base?: string;
+  /** Aborted when the page that asked is gone: the check stops and nothing navigates afterwards. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -81,23 +111,29 @@ export const switchToLocalHttps = async (
     replace = (url) => location.replace(url),
     session = storage(),
     base = apiBase(),
+    signal,
   }: LocalHttpsSwitchOptions = {},
 ): Promise<LocalHttpsSwitch> => {
-  const origin = place.protocol === 'http:' ? localHttpsOrigin(localHttps, place.hostname) : null;
-  if (!origin || isReturning(place)) {
+  const origin = localHttpsTarget(localHttps, place);
+  if (!origin || signal?.aborted) {
     return 'stay';
   }
   if (session?.getItem(UNREACHABLE_KEY) === origin) {
     return 'unreachable';
   }
+  const timeout = AbortSignal.timeout(LOCAL_HTTPS_PROBE_MS);
   try {
     await fetcher(`${origin}${base}/server/ping`, {
       mode: 'no-cors',
       cache: 'no-store',
       credentials: 'omit',
-      signal: AbortSignal.timeout(LOCAL_HTTPS_PROBE_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch {
+    if (signal?.aborted) {
+      // the page went away: nothing was learned about the address
+      return 'stay';
+    }
     try {
       session?.setItem(UNREACHABLE_KEY, origin);
     } catch {
@@ -105,6 +141,9 @@ export const switchToLocalHttps = async (
     }
     return 'unreachable';
   }
-  replace(`${origin}${place.pathname}${place.search}${place.hash}`);
+  if (signal?.aborted) {
+    return 'stay';
+  }
+  replace(`${origin}${place.pathname}${carriedSearch(place)}${place.hash}`);
   return 'switched';
 };

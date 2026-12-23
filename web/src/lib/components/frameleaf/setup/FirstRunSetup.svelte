@@ -158,8 +158,13 @@
     return parts.length > 0 ? parts : [text];
   };
 
-  type Props = { initial: SetupState; authenticated: boolean };
-  const { initial, authenticated }: Props = $props();
+  type Props = {
+    initial: SetupState;
+    authenticated: boolean;
+    /** FL-2371: the page may still move to the secure home address, so no password is typed yet. */
+    credentialsHeld?: boolean;
+  };
+  const { initial, authenticated, credentialsHeld = false }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let setup = $state<SetupState>(initial);
@@ -823,6 +828,7 @@
               label={$t('frameleaf_auth_password')}
               autocomplete="current-password"
               bind:value={secrets.password}
+              disabled={credentialsHeld}
             />
             <button type="submit" class="button primary auth-submit" disabled={busy}>
               {#if busy}
@@ -1121,6 +1127,7 @@
                       id="frs-password"
                       label={$t('frameleaf_auth_password')}
                       bind:value={secrets.password}
+                      disabled={credentialsHeld}
                       invalid={!!errors.password}
                       describedBy={errors.password ? 'frs-password-quality frs-password-error' : 'frs-password-quality'}
                     />
@@ -1132,6 +1139,7 @@
                       id="frs-confirm"
                       label={$t('frameleaf_auth_confirm_password')}
                       bind:value={secrets.confirm}
+                      disabled={credentialsHeld}
                       invalid={!!errors.confirm}
                       describedBy={errors.confirm ? 'frs-confirm-error' : undefined}
                     />

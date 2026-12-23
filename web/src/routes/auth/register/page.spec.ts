@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import FirstRunSetup from '$lib/components/frameleaf/setup/FirstRunSetup.svelte';
 import { createSetup, flowSteps, saveLocalSetup } from '$lib/frameleaf/first-run-setup';
+import { localHttpsTarget, switchToLocalHttps } from '$lib/frameleaf/local-https';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import en from '../../../../../i18n/en.json';
 import Page from './+page.svelte';
@@ -13,6 +15,11 @@ vi.mock('$lib/managers/server-config-manager.svelte', () => ({
     loadServerConfig: vi.fn().mockResolvedValue(undefined),
     value: { frameleaf: { localHttps: null } },
   },
+}));
+vi.mock('$lib/frameleaf/local-https', async (original) => ({
+  ...(await original<typeof import('$lib/frameleaf/local-https')>()),
+  localHttpsTarget: vi.fn(() => null as string | null),
+  switchToLocalHttps: vi.fn(),
 }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { authenticated: false, load: vi.fn().mockResolvedValue(undefined), captureSession: () => () => true },
@@ -82,5 +89,41 @@ describe('new server setup (FL-176)', () => {
     const saved = JSON.stringify(sdkMock.updateFrameleafSetup.mock.calls);
     expect(saved).not.toContain('Correct-Horse-9');
     expect(saved).toContain('"flow":"new"');
+  });
+});
+
+describe('secure address on the home network (FL-2371)', () => {
+  const SECURE = 'https://192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net:2443';
+  const account = flowSteps('new').findIndex((entry) => entry.id === 'account');
+
+  it('moves a setup that is only starting, a first visit or one that left a copy at the welcome', async () => {
+    vi.mocked(localHttpsTarget).mockReturnValue(SECURE);
+    vi.mocked(switchToLocalHttps).mockResolvedValue('switched');
+    render(Page);
+    await waitFor(() => expect(switchToLocalHttps).toHaveBeenCalledTimes(1));
+
+    // every visit saves a copy: one still at the welcome has nothing to lose
+    saveLocalSetup(createSetup('new'));
+    render(Page);
+    await waitFor(() => expect(switchToLocalHttps).toHaveBeenCalledTimes(2));
+  });
+
+  it('stays at this address when a setup under way is saved here: it would start again over there', async () => {
+    vi.mocked(localHttpsTarget).mockReturnValue(SECURE);
+    saveLocalSetup({ ...createSetup('new'), step: account, reached: account });
+    render(Page);
+    expect(await screen.findByLabelText(en.frameleaf_auth_password)).toBeEnabled();
+    expect(localHttpsTarget).not.toHaveBeenCalled();
+    expect(switchToLocalHttps).not.toHaveBeenCalled();
+  });
+
+  it('takes no administrator password while the page may still move', async () => {
+    const initial = { ...createSetup('new'), step: account, reached: account };
+    const { rerender } = render(FirstRunSetup, { initial, authenticated: false, credentialsHeld: true });
+    expect(screen.getByLabelText(en.frameleaf_auth_password)).toBeDisabled();
+    expect(screen.getByLabelText(en.frameleaf_auth_confirm_password)).toBeDisabled();
+    await rerender({ initial, authenticated: false, credentialsHeld: false });
+    expect(screen.getByLabelText(en.frameleaf_auth_password)).toBeEnabled();
+    expect(screen.getByLabelText(en.frameleaf_auth_confirm_password)).toBeEnabled();
   });
 });

@@ -21,6 +21,7 @@ import {
   setOAuthContinue,
   setRememberMePreference,
 } from '$lib/frameleaf/auth-session-preference';
+import { localHttpsTarget, switchToLocalHttps } from '$lib/frameleaf/local-https';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import { oauth } from '$lib/utils';
@@ -55,6 +56,15 @@ vi.mock('$lib/utils', () => ({
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
   serverConfigManager: { value: { isOnboarded: true, frameleaf: { localHttps: null } } },
 }));
+// The real thing unless a test says otherwise: this page is not at a home address, so a test names one.
+vi.mock('$lib/frameleaf/local-https', async (original) => {
+  const actual = await original<typeof import('$lib/frameleaf/local-https')>();
+  return {
+    ...actual,
+    localHttpsTarget: vi.fn(actual.localHttpsTarget),
+    switchToLocalHttps: vi.fn(actual.switchToLocalHttps),
+  };
+});
 vi.mock('$lib/managers/event-manager.svelte', () => ({
   eventManager: { emit: vi.fn(), on: vi.fn() },
 }));
@@ -120,6 +130,38 @@ describe('secure address on the home network (FL-2371)', () => {
     expect(fetcher).not.toHaveBeenCalled();
     expect(screen.queryByTestId('local-https-unreachable')).not.toBeInTheDocument();
     expect(screen.getByLabelText(en.frameleaf_auth_password)).toBeInTheDocument();
+    expect(screen.getByLabelText(en.frameleaf_auth_password)).toBeEnabled();
+  });
+
+  it('takes no email or password while it may still move, then opens the form where it stays', async () => {
+    config.frameleaf.localHttps = { suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 };
+    const answer = deferredPromise<'unreachable'>();
+    vi.mocked(localHttpsTarget).mockReturnValueOnce('https://192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net:2443');
+    vi.mocked(switchToLocalHttps).mockReturnValueOnce(answer.promise);
+    render(Page, { data: data(false) } as never);
+
+    const password = screen.getByLabelText(en.frameleaf_auth_password);
+    const email = document.querySelector('input[name="email"]');
+    await waitFor(() => expect(password).toBeDisabled());
+    expect(email).toBeDisabled();
+    expect(screen.getByRole('button', { name: en.frameleaf_auth_sign_in })).toBeDisabled();
+    // said, not only shown
+    expect(screen.getByRole('status')).toHaveTextContent(en.frameleaf_local_https_checking);
+
+    answer.resolve('unreachable');
+    await waitFor(() => expect(password).toBeEnabled());
+    expect(email).toBeEnabled();
+    expect(screen.getByRole('button', { name: en.frameleaf_auth_sign_in })).toBeEnabled();
+    expect(screen.getByTestId('local-https-unreachable')).toBeInTheDocument();
+  });
+
+  it('opens the form when the check itself breaks', async () => {
+    config.frameleaf.localHttps = { suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 };
+    vi.mocked(localHttpsTarget).mockReturnValueOnce('https://192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net:2443');
+    vi.mocked(switchToLocalHttps).mockRejectedValueOnce(new Error('broken'));
+    render(Page, { data: data(false) } as never);
+    await waitFor(() => expect(switchToLocalHttps).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByLabelText(en.frameleaf_auth_password)).toBeEnabled());
   });
 });
 

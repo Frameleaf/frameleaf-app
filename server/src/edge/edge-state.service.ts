@@ -126,11 +126,19 @@ export type EdgeDesired =
       recoveryOnly?: true;
       buddyOnly?: true;
       /**
+       * FL-2371: ordinary remote access is not served (Buddy-only or recovery-only) and the secure home
+       * address is on: home visitors get ordinary service on the home names; outside arrivals stay restricted.
+       */
+      homeOpen?: true;
+      /**
        * FL-437: a Server licence and no plan: the enrolment, direct names and certificate, but no relay
        * (and so no relay name or custom hostname). Direct connections are the only way in.
        */
       noRelay?: true;
     };
+
+const RECOVERY_NEEDS_ENROLLMENT =
+  'Buddy Backup recovery needs this server to have had remote access set up before, with the same Frameleaf Cloud link.';
 
 /** An enrolment is refreshed (it is idempotent and heals the cloud's records) once a day. */
 const ENROLL_REFRESH_MS = 24 * 60 * 60 * 1000;
@@ -253,6 +261,8 @@ export class EdgeStateService {
   private lock: HeldLock | null = null;
   private readonly bootId = randomUUID();
   private served: string | null = null;
+  /** What the direct listener serves as the home address beside a recovery tunnel (FL-2371). */
+  private servedHome: string | null = null;
   private servingMode: 'ordinary' | 'buddy' | 'recovery' | 'home' = 'ordinary';
   /** FL-2371: when the home-network enrolment is asked for again, and why it waits. */
   private localRetry: { at: number; failures: number; waiting?: true; refused?: string } | null = null;
@@ -399,6 +409,7 @@ export class EdgeStateService {
         buddyRecovery,
         ...(buddyOnly && { buddyOnly: true as const }),
         ...(recoveryOnly && { recoveryOnly: true as const }),
+        ...(!ordinary && localHttps && { homeOpen: true as const }),
         ...(noRelay && !recoveryOnly && { noRelay: true as const }),
       };
     }
@@ -479,6 +490,21 @@ export class EdgeStateService {
     }
     if (desired.serve === 'home') {
       await this.serveHome(desired, previous, now);
+      return;
+    }
+    if (desired.serve && desired.recoveryOnly && desired.homeOpen && !this.recoveryReady(desired, previous)) {
+      // FL-2371: recovery has nothing to serve (it never enrols), so this is the home address alone
+      await this.serveHome(
+        {
+          serve: 'home',
+          cloudUrl: desired.cloudUrl,
+          status: 'idle',
+          reason: RECOVERY_NEEDS_ENROLLMENT,
+          link: desired.link,
+        },
+        previous,
+        now,
+      );
       return;
     }
     if (!desired.serve) {
@@ -1006,6 +1032,7 @@ export class EdgeStateService {
     this.proxy.configureRecovery(
       desired.buddyRecovery ? { ...desired.buddyRecovery, host: buddyRecoveryHost(enrollment) } : null,
       !!desired.buddyOnly,
+      !!desired.homeOpen,
     );
     const identityDir = identityDirectory(this.configRepository);
     const cloud = () => this.cloud(desired);
@@ -1178,8 +1205,24 @@ export class EdgeStateService {
     if (state.status === 'starting' && this.direct.listening && (settings.mode !== 'relay' || state.relay.connected)) {
       state.status = 'ready';
     }
-    state.localHttps = this.remoteLocalHttps(state, enrollment, advertised, previous, now);
+    // Buddy-only with the secure address switched off: the listener answers its Buddy vault and nothing else
+    if (!desired.buddyOnly || desired.homeOpen) {
+      state.localHttps = this.remoteLocalHttps(state, enrollment, advertised, previous, now);
+    }
     await this.writeState(state, now);
+  }
+
+  /** Whether recovery-only can serve: it reuses the enrolment remote access made for this same link. */
+  private recoveryReady(desired: Extract<EdgeDesired, { serve: true }>, previous: FrameleafRemoteAccess | null) {
+    const enrollment = previous?.names;
+    return (
+      !!desired.buddyRecovery &&
+      !!this.configRepository.getEnv().frameleafCloud.edge.secret &&
+      !!enrollment &&
+      enrollment.instanceId === desired.link.instanceId &&
+      enrollment.cloudUrl === desired.cloudUrl &&
+      enrollment.linkedAt === desired.link.linkedAt
+    );
   }
 
   /** Recovery reuses an existing enrollment; it never obtains paid enrollment or enables direct access. */
@@ -1188,9 +1231,10 @@ export class EdgeStateService {
     previous: FrameleafRemoteAccess | null,
     now: number,
   ) {
-    if (this.direct.listening) {
+    if (this.direct.listening && !desired.homeOpen) {
       await this.direct.stop();
       this.served = null;
+      this.servedHome = null;
     }
     await this.portMapping.release();
     const enrollment = previous?.names;
@@ -1208,23 +1252,9 @@ export class EdgeStateService {
       candidates: [],
       localHttps: this.localHttpsOff(previous?.localHttps?.enrollment),
     };
-    if (
-      !recovery ||
-      !this.configRepository.getEnv().frameleafCloud.edge.secret ||
-      !enrollment ||
-      enrollment.instanceId !== desired.link.instanceId ||
-      enrollment.cloudUrl !== desired.cloudUrl ||
-      enrollment.linkedAt !== desired.link.linkedAt
-    ) {
+    if (!recovery || !enrollment || !this.recoveryReady(desired, previous)) {
       await this.stopServing();
-      await this.writeState(
-        {
-          ...state,
-          reason:
-            'Buddy Backup recovery needs this server to have had remote access set up before, with the same Frameleaf Cloud link.',
-        },
-        now,
-      );
+      await this.writeState({ ...state, reason: RECOVERY_NEEDS_ENROLLMENT }, now);
       return;
     }
     this.proxy.configureRecovery({ ...recovery, host: buddyRecoveryHost(enrollment) });
@@ -1269,6 +1299,34 @@ export class EdgeStateService {
         now,
       );
       state.relay = this.relay.status();
+      if (desired.homeOpen) {
+        // FL-2371: beside the restricted recovery tunnel, the home network keeps its secure address. The
+        // listener takes home names from home visitors only; recovery arrives through the tunnel alone.
+        const addresses = await this.homeAddresses();
+        const home = JSON.stringify(['recovery-home', addresses, wildcard.facts?.serial]);
+        if (home !== this.servedHome) {
+          this.direct.configure({
+            contexts: { wildcard: wildcard.pair },
+            enrollment,
+            allowWan: false,
+            advertised: addresses,
+            homeOnly: true,
+          });
+          this.servedHome = home;
+        }
+        try {
+          await this.direct.start();
+        } catch (error) {
+          this.logger.warn(`The secure home address could not start on port ${this.listenPort()}: ${message(error)}`);
+        }
+        state.localHttps = this.remoteLocalHttps(
+          { ...state, direct: { ...state.direct, listening: this.direct.listening } },
+          enrollment,
+          addresses,
+          previous,
+          now,
+        );
+      }
     } else {
       await this.stopServing();
       state.reason = 'Buddy recovery is waiting for a valid remote certificate.';
@@ -1414,6 +1472,7 @@ export class EdgeStateService {
       this.portMapping.release(),
     ]);
     this.served = null;
+    this.servedHome = null;
   }
 
   /** "Relay disconnected": after 15 minutes without a tunnel while serving, once a day at most. */

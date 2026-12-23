@@ -132,14 +132,14 @@
   let authOpen = $state(false);
   let authError = $state('');
   // FL-2371: this page at the server's secure home address, when it is open at the plain one
-  const securePage = (() => {
+  const securePage = $derived.by(() => {
     try {
       return localHttpsPage(serverConfigManager.value.frameleaf.localHttps, location);
     } catch {
       // the server's public settings are not loaded: nothing to offer
       return null;
     }
-  })();
+  });
   /** Start the sign-in again from a verification or approval step. */
   let signInAgain = $state(false);
   /** The owner says they unlocked an account Apple had locked; only then is another sign-in sent. */
@@ -489,6 +489,8 @@
     resetSmsState();
     clearSecrets();
     authOpen = true;
+    // FL-2371: the secure address may have become ready since the page loaded
+    void serverConfigManager.loadServerConfig().catch(() => {});
   };
 
   const authenticate = async (action: ICloudAuthDto['action']) => {

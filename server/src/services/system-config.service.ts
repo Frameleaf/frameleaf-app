@@ -735,6 +735,12 @@ export class SystemConfigService extends BaseService {
       };
     }
 
+    // FL-2371: the secure home-network address has its own switch (`PUT admin/cloud/local-https`). A
+    // settings client that leaves the section out would otherwise save the default and turn it back on.
+    if (draft.frameleafCloud) {
+      draft.frameleafCloud.localHttps = oldConfig.frameleafCloud.localHttps;
+    }
+
     // Preserve server-managed hardware fallback and description bookkeeping timestamps.
     if (draft.ffmpeg) {
       draft.ffmpeg.softwareFallback = oldConfig.ffmpeg.softwareFallback;

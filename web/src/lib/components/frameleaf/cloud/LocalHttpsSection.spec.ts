@@ -4,10 +4,17 @@ import { addMessages } from 'svelte-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { LOCAL_HTTPS_GUIDE } from '$lib/frameleaf/local-https';
+import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
+import { deferredPromise } from '@test-data/deferred';
 import en from '../../../../../../i18n/en.json';
 import LocalHttpsSection from './LocalHttpsSection.svelte';
 
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
+  serverConfigManager: { loadServerConfig: vi.fn().mockResolvedValue(undefined) },
+}));
+
 const SUFFIX = 'u225vlzhsdlhwh4l.frameleaf.net';
+const OFF = { enabled: false, status: LocalHttpsState.Off, suffix: null, addresses: [], certificateExpiresAt: null };
 
 /** `GET admin/cloud/local-https` (FL-2371). */
 const local = (overrides: Partial<LocalHttpsStatusResponseDto> = {}): LocalHttpsStatusResponseDto => ({
@@ -32,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('LocalHttpsSection (FL-2371)', () => {
@@ -129,6 +137,139 @@ describe('LocalHttpsSection (FL-2371)', () => {
     expect(sdkMock.getLocalHttps).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(15_000);
     expect(sdkMock.getLocalHttps).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps what a save answered when a read asked before it lands afterwards', async () => {
+    vi.useFakeTimers();
+    const slow = deferredPromise<LocalHttpsStatusResponseDto>();
+    sdkMock.getLocalHttps
+      .mockResolvedValueOnce(local({ status: LocalHttpsState.Issuing, certificateExpiresAt: null }))
+      .mockReturnValueOnce(slow.promise);
+    sdkMock.updateLocalHttps.mockResolvedValueOnce(local(OFF));
+    render(LocalHttpsSection);
+    await vi.advanceTimersByTimeAsync(0);
+    // the refresh is on its way when the switch is turned off
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sdkMock.getLocalHttps).toHaveBeenCalledTimes(2);
+    await fireEvent.click(toggle());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toggle()).not.toBeChecked();
+
+    // the older read answers "on": it is not used
+    slow.resolve(local());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toggle()).not.toBeChecked();
+    expect(screen.queryByText(en.frameleaf_local_https_status_ready)).not.toBeInTheDocument();
+  });
+
+  it('keeps a refused save on screen when an older read succeeds, and clears a failed read with the next one', async () => {
+    vi.useFakeTimers();
+    const slow = deferredPromise<LocalHttpsStatusResponseDto>();
+    sdkMock.getLocalHttps
+      .mockResolvedValueOnce(local({ status: LocalHttpsState.Issuing, certificateExpiresAt: null }))
+      .mockReturnValueOnce(slow.promise)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(local({ status: LocalHttpsState.Issuing, certificateExpiresAt: null }));
+    sdkMock.updateLocalHttps.mockRejectedValueOnce(new Error('refused'));
+    render(LocalHttpsSection);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    await fireEvent.click(toggle());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    slow.resolve(local({ status: LocalHttpsState.Issuing, certificateExpiresAt: null }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    // the next read fails too, and the one after it succeeds: only then is the message gone
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Off just after it was turned on', { status: LocalHttpsState.Off, suffix: null, certificateExpiresAt: null }],
+    ['waiting in line', { status: LocalHttpsState.Waiting, suffix: null, certificateExpiresAt: null }],
+    ['an error that may clear', { status: LocalHttpsState.Error, reason: 'Not yet.' }],
+  ])('asks again while it is on and not working: %s', async (_case, state) => {
+    vi.useFakeTimers();
+    sdkMock.getLocalHttps.mockResolvedValueOnce(local(state)).mockResolvedValue(local());
+    render(LocalHttpsSection);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sdkMock.getLocalHttps).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(en.frameleaf_local_https_status_ready)).toBeInTheDocument();
+  });
+
+  it('tries the first read again when it fails, and leaves a switched-off server alone', async () => {
+    vi.useFakeTimers();
+    sdkMock.getLocalHttps.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(local(OFF));
+    render(LocalHttpsSection);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sdkMock.getLocalHttps).toHaveBeenCalledTimes(2);
+    expect(toggle()).not.toBeChecked();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(sdkMock.getLocalHttps).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    // [case, where this page is, what the server answers at, the address shown]
+    [
+      'the address this page is at, when the server answers there',
+      '192.168.1.20',
+      ['192.168.1.10', '192.168.1.20'],
+      '192-168-1-20',
+    ],
+    [
+      'an address the server answers at, when this page is at another',
+      '192.168.50.4',
+      ['192.168.1.10'],
+      '192-168-1-10',
+    ],
+    [
+      'https and the reported port, from a secure name opened plainly',
+      `192-168-1-20.${SUFFIX}`,
+      ['192.168.1.10', '192.168.1.20'],
+      '192-168-1-20',
+    ],
+    [
+      'an address the server answers at, from a name it no longer answers',
+      `10-0-0-9.${SUFFIX}`,
+      ['192.168.1.10'],
+      '192-168-1-10',
+    ],
+  ])('shows %s', async (_case, hostname, addresses, name) => {
+    vi.stubGlobal('location', { hostname, origin: `http://${hostname}:2283`, protocol: 'http:' });
+    sdkMock.getLocalHttps.mockResolvedValue(local({ addresses }));
+    render(LocalHttpsSection);
+    expect(await screen.findByText(`https://${name}.${SUFFIX}:2443`)).toBeInTheDocument();
+    expect(screen.queryByText(/^http:/)).not.toBeInTheDocument();
+  });
+
+  it('tells the rest of the app when the address starts or stops working, and not on every read', async () => {
+    vi.useFakeTimers();
+    sdkMock.getLocalHttps
+      .mockResolvedValueOnce(local({ status: LocalHttpsState.Issuing, certificateExpiresAt: null }))
+      .mockResolvedValueOnce(local({ status: LocalHttpsState.Issuing, certificateExpiresAt: null }))
+      .mockResolvedValue(local());
+    sdkMock.updateLocalHttps.mockResolvedValueOnce(local(OFF));
+    render(LocalHttpsSection);
+    await vi.advanceTimersByTimeAsync(0);
+    // the first answer is news; the same answer again is not
+    expect(serverConfigManager.loadServerConfig).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(serverConfigManager.loadServerConfig).toHaveBeenCalledTimes(1);
+    // it became ready
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(serverConfigManager.loadServerConfig).toHaveBeenCalledTimes(2);
+    // it was turned off
+    await fireEvent.click(toggle());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(serverConfigManager.loadServerConfig).toHaveBeenCalledTimes(3);
   });
 
   it('says there is no secure address on a server that names no Frameleaf Cloud', async () => {

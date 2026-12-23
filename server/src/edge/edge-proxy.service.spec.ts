@@ -262,6 +262,39 @@ describe(EdgeProxyService.name, () => {
       expect(seen).toHaveLength(2);
     });
 
+    it('keeps ordinary service for a home visitor in Buddy-only mode while the secure home address is on (FL-2371)', async () => {
+      const vaultId = '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e53';
+      const access = {
+        host: 'recovery.u225vlzhsdlhwh4l.frameleaf.net',
+        vaultId,
+        pairId: '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e54',
+        sourceInstanceId: '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e55',
+        readUntil: null,
+        backupEnabled: true as const,
+      };
+      const home = '192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net';
+      const upgrade = { host: `${home}:2443`, upgrade: 'websocket', connection: 'Upgrade' };
+      sut.configureRecovery(access, true, true);
+
+      // an arrival from outside is as restricted as ever
+      expect((await request({ path: '/api/server/ping', headers: { host: arrival.host! + ':2443' } })).status).toBe(
+        403,
+      );
+      expect(seen).toHaveLength(0);
+
+      // the home network: the ping the sign-in page asks is answered by the server
+      front.removeAllListeners('connection');
+      front.on('connection', (socket) => sut.accept(socket, { via: 'lan', clientIp: '192.168.1.20', host: home }));
+      expect((await request({ path: '/api/server/ping', headers: { host: `${home}:2443` } })).status).toBe(200);
+      expect(seen[0].headers).toMatchObject({ 'x-frameleaf-via': 'lan', 'x-forwarded-for': '192.168.1.20' });
+
+      // switched off, the home visitor is restricted like everyone else
+      sut.configureRecovery(access, true, false);
+      expect((await request({ path: '/api/server/ping', headers: { host: `${home}:2443` } })).status).toBe(403);
+      expect((await request({ path: '/api/socket.io/', headers: upgrade })).status).toBe(403);
+      expect(seen).toHaveLength(1);
+    });
+
     it('does not forward connection-specific response fields to the visitor', async () => {
       upstream.removeAllListeners('request');
       upstream.on('request', (_request, response) => {

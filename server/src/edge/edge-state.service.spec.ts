@@ -327,6 +327,8 @@ describe(EdgeStateService.name, () => {
         JSON.stringify({ version: 1, settings: null, pairing }),
       );
       metadata.delete(SystemMetadataKey.FrameleafLicense);
+      // with the secure home address switched off, recovery is all there is
+      setSettings({ enabled: true }, false);
       calls.length = 0;
       direct.start.mockClear();
       relay.ensure.mockClear();
@@ -352,7 +354,47 @@ describe(EdgeStateService.name, () => {
         status: 'idle',
         candidates: [],
         direct: { listening: false, mapping: null },
+        localHttps: { status: 'off' },
       });
+
+      // FL-2371: with the secure home address on, it is served beside the recovery tunnel, which is no wider
+      setSettings({ enabled: true });
+      relay.ensure.mockClear();
+      direct.configure.mockClear();
+      await sut.tick(now + 11_000);
+      expect(direct.configure).toHaveBeenCalledTimes(1);
+      expect(direct.configure).toHaveBeenLastCalledWith(
+        expect.objectContaining({ homeOnly: true, allowWan: false, advertised: ['192.168.1.10'], enrollment }),
+      );
+      expect(direct.start).toHaveBeenCalled();
+      expect(calls.some(({ url }) => url.endsWith('/enroll'))).toBe(false);
+      expect(relay.ensure).toHaveBeenCalledWith(
+        expect.objectContaining({ recovery: { pairId, vaultId, sourceInstanceId: partner, readUntil: null } }),
+        now + 11_000,
+      );
+      expect(proxy.configureRecovery).toHaveBeenLastCalledWith({
+        pairId,
+        vaultId,
+        sourceInstanceId: partner,
+        readUntil: null,
+        host: `recovery.${enrollment.label}.${enrollment.domain}`,
+      });
+      // nothing is opened on the router for it
+      expect(portMapping.keep).not.toHaveBeenCalled();
+      expect(remoteState()).toMatchObject({
+        status: 'idle',
+        reason: 'Buddy Backup recovery only. Ordinary remote access is unavailable.',
+        candidates: [],
+        direct: { listening: false, mapping: null },
+        localHttps: {
+          status: 'ready',
+          suffix: `${enrollment.label}.${enrollment.domain}`,
+          addresses: ['192.168.1.10'],
+        },
+      });
+      // unchanged, it is not configured again
+      await sut.tick(now + 12_000);
+      expect(direct.configure).toHaveBeenCalledTimes(1);
 
       // A configured Buddy pair gets direct transport without ordinary remote access; a plan adds the relay.
       vi.stubEnv('FRAMELEAF_BUDDY_BACKUP', 'true');
@@ -371,10 +413,24 @@ describe(EdgeStateService.name, () => {
         await sut.tick(now + 15_000);
         expect(direct.configure).toHaveBeenLastCalledWith(expect.objectContaining({ allowWan: true }));
         expect(relay.ensure).toHaveBeenCalledWith(expect.objectContaining({ buddyOnly: true }), now + 15_000);
+        // FL-2371: outside arrivals reach the Buddy vault only; home visitors keep ordinary service
         expect(proxy.configureRecovery).toHaveBeenLastCalledWith(
           expect.objectContaining({ backupEnabled: true, writeAllowed: true }),
           true,
+          true,
         );
+        expect(remoteState()!.localHttps).toMatchObject({ status: 'ready', addresses: ['192.168.1.10'] });
+
+        // with the secure home address switched off, every arrival is restricted and none is reported
+        setSettings({ enabled: false }, false);
+        await sut.tick(now + 15_500);
+        expect(proxy.configureRecovery).toHaveBeenLastCalledWith(
+          expect.objectContaining({ backupEnabled: true, writeAllowed: true }),
+          true,
+          false,
+        );
+        expect(remoteState()!.localHttps).toMatchObject({ status: 'off', suffix: null });
+        setSettings({ enabled: false });
         expect(remoteState()!.candidates.some((candidate) => candidate.kind === 'local')).toBe(true);
         expect(portMapping.keep).toHaveBeenCalled();
 
@@ -392,6 +448,7 @@ describe(EdgeStateService.name, () => {
         expect(direct.configure).toHaveBeenLastCalledWith(expect.objectContaining({ allowWan: true }));
         expect(proxy.configureRecovery).toHaveBeenLastCalledWith(
           expect.objectContaining({ backupEnabled: true }),
+          true,
           true,
         );
         expect(remoteState()!.relay.needsPlan).toBe(true);
@@ -853,6 +910,72 @@ describe(EdgeStateService.name, () => {
         null,
         retryAfterSeconds,
       );
+
+    it('serves the home address when an incoming Buddy pairing has no remote enrolment to recover through', async () => {
+      const partner = '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e54';
+      const key = { kty: 'OKP', crv: 'Ed25519', x: 'a'.repeat(43) };
+      const vault = {
+        sourceInstanceId: partner,
+        destinationInstanceId: INSTANCE_ID,
+        sourceKey: key,
+        destinationKey: key,
+        quotaBytes: 10 * 1024 ** 3,
+        retention: { days: 30, monthly: 12 },
+      };
+      await mkdir(join(identityDir, 'buddy'));
+      await writeFile(
+        join(identityDir, 'buddy', 'state.json'),
+        JSON.stringify({
+          version: 1,
+          settings: null,
+          pairing: {
+            version: 1,
+            pairId: '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e55',
+            state: 'active',
+            readUntil: null,
+            vaults: [
+              { ...vault, vaultId: '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e56' },
+              {
+                ...vault,
+                vaultId: '0192f1a4-7c3e-7b21-9d4e-2a6f8c0b1e57',
+                sourceInstanceId: INSTANCE_ID,
+                destinationInstanceId: partner,
+              },
+            ],
+          },
+        }),
+      );
+      metadata.delete(SystemMetadataKey.FrameleafLicense);
+      // recovery only, and the secure home address is wanted beside it
+      await expect(sut.desired(now)).resolves.toMatchObject({ serve: true, recoveryOnly: true, homeOpen: true });
+      issueWith(wildcard);
+      await sut.tick(now);
+      await sut.tick(now + 10_000);
+
+      // recovery itself never enrols and has nothing to serve; the home address enrols on its own
+      expect(remoteCalls()).toEqual([]);
+      expect(localCalls().map(({ method, url }) => `${method} ${url.replace(API, '')}`)).toContain(
+        'POST /v1/local/enroll',
+      );
+      expect(relay.ensure).not.toHaveBeenCalled();
+      expect(direct.configure).toHaveBeenCalledTimes(1);
+      expect(direct.configure).toHaveBeenLastCalledWith(expect.objectContaining({ homeOnly: true, allowWan: false }));
+      expect(proxy.configureRecovery).toHaveBeenLastCalledWith(null, false);
+      expect(remoteState()).toMatchObject({
+        status: 'idle',
+        reason:
+          'Buddy Backup recovery needs this server to have had remote access set up before, with the same Frameleaf Cloud link.',
+        direct: { listening: false },
+        localHttps: { status: 'ready', suffix: SUFFIX },
+      });
+
+      // switched off, it is recovery alone as before: nothing listens
+      setSettings({ enabled: true }, false);
+      await expect(sut.desired(now)).resolves.not.toHaveProperty('homeOpen');
+      await sut.tick(now + 20_000);
+      expect(remoteState()).toMatchObject({ status: 'idle', localHttps: { status: 'off' } });
+      expect(direct.stop).toHaveBeenCalled();
+    });
 
     describe('desired', () => {
       it('serves the home network when the server is not linked', async () => {

@@ -12,6 +12,7 @@
     autofocus = false,
     invalid = false,
     describedBy,
+    disabled = false,
   }: {
     id: string;
     label: string;
@@ -20,6 +21,8 @@
     autofocus?: boolean;
     invalid?: boolean;
     describedBy?: string;
+    /** Not to be typed in yet (FL-2371: while the page may still move to the secure address). */
+    disabled?: boolean;
   } = $props();
   let visible = $state(false);
 </script>
@@ -34,6 +37,7 @@
       bind:value
       {autocomplete}
       {autofocus}
+      {disabled}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
     />

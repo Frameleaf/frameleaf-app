@@ -76,6 +76,8 @@
   let shakeCard = $state(false);
   let twoFactorChallenge = $state<{ token: string; email: string } | null>(null);
   let showPasswordChangedBanner = $state(false);
+  // FL-2371: while the page may still move to the secure home address, nothing is typed that would be lost
+  let securing = $state(false);
 
   let isFrameleafPending = $state(false);
   let frameleafAuthError = $state('');
@@ -587,6 +589,7 @@
               spellcheck="false"
               autocomplete={browserSupportsPasskeys ? 'username webauthn' : 'username'}
               autofocus
+              disabled={securing}
               bind:value={credential}
               aria-invalid={(Boolean(formError) && (invalidTarget === 'email' || invalidTarget === 'both')) ||
                 undefined}
@@ -600,6 +603,7 @@
             autocomplete="current-password"
             bind:value={secret}
             invalid={Boolean(formError) && (invalidTarget === 'password' || invalidTarget === 'both')}
+            disabled={securing}
           />
 
           <div class="auth-row">
@@ -624,7 +628,11 @@
             </p>
           {/if}
 
-          <button type="submit" class="button primary auth-submit" disabled={isSubmitting || passkeyPending}>
+          <button
+            type="submit"
+            class="button primary auth-submit"
+            disabled={isSubmitting || passkeyPending || securing}
+          >
             {isSubmitting ? $t('frameleaf_auth_signing_in') : $t('frameleaf_auth_sign_in')}
           </button>
 
@@ -711,7 +719,7 @@
     {/if}
 
     <!-- FL-2371: at a plain home address, move to the server's secure address before a password is typed. -->
-    <LocalHttpsSwitch />
+    <LocalHttpsSwitch onPending={(pending) => (securing = pending)} />
 
     {#if config.accountRequests && !isExtensionFlow}
       <p class="auth-row account-request-prompt">

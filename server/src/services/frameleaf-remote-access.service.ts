@@ -209,12 +209,18 @@ export class FrameleafRemoteAccessService extends BaseService {
     const state = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafRemoteAccess);
     const local = edgeStateCurrent(state, now) ? state?.localHttps : undefined;
     const on = enabled && available;
+    // a report can be fresh and still say ready after its certificate ran out: browsers refuse it
+    const expired = local?.status === 'ready' && !(Date.parse(local.certificateExpiresAt ?? '') > now);
     return {
       available,
       enabled,
       // the switch decides: what an edge worker reported before it was turned off no longer counts
-      status: on ? (local?.status ?? 'unknown') : 'off',
-      reason: on ? (local?.reason ?? null) : null,
+      status: on ? (expired ? 'error' : (local?.status ?? 'unknown')) : 'off',
+      reason: on
+        ? expired
+          ? 'The certificate has expired. This server is getting a new one.'
+          : (local?.reason ?? null)
+        : null,
       suffix: on ? (local?.suffix ?? null) : null,
       port: local?.port ?? env.edge.port,
       addresses: on ? (local?.addresses ?? []) : [],

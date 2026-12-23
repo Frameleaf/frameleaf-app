@@ -4,9 +4,12 @@ import { isPrivateIpv4, localHttpsOrigin, localHttpsPage, switchToLocalHttps } f
 const LOCAL = { suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 };
 const SECURE = 'https://192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net:2443';
 
-const place = (overrides: Partial<Record<'protocol' | 'hostname' | 'pathname' | 'search' | 'hash', string>> = {}) => ({
+const place = (
+  overrides: Partial<Record<'protocol' | 'hostname' | 'host' | 'pathname' | 'search' | 'hash', string>> = {},
+) => ({
   protocol: 'http:',
   hostname: '192.168.1.10',
+  host: `${overrides.hostname ?? '192.168.1.10'}:2283`,
   pathname: '/auth/login',
   search: '?continue=%2Falbums',
   hash: '#top',
@@ -113,6 +116,85 @@ describe('secure address on the home network (FL-2371)', () => {
     ).resolves.toBe('stay');
     expect(fetcher).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a whole address at this origin becomes its path, so the secure origin takes it',
+      `?continue=${encodeURIComponent('http://192.168.1.10:2283/albums/1?view=grid#top')}&autoLaunch=0`,
+      `?continue=${encodeURIComponent('/albums/1?view=grid#top')}&autoLaunch=0`,
+    ],
+    [
+      'an address at another origin is left to be refused',
+      `?continue=${encodeURIComponent('http://evil.example/albums')}`,
+      `?continue=${encodeURIComponent('http://evil.example/albums')}`,
+    ],
+    [
+      'the same address on another port is another origin',
+      `?continue=${encodeURIComponent('http://192.168.1.10:9999/albums')}`,
+      `?continue=${encodeURIComponent('http://192.168.1.10:9999/albums')}`,
+    ],
+    ['a path is carried as it is', '?continue=%2Falbums', '?continue=%2Falbums'],
+    ['a protocol-relative target is not touched', '?continue=%2F%2Fevil.example', '?continue=%2F%2Fevil.example'],
+    ['no target', '', ''],
+  ])('carries where the sign-in goes next: %s', async (_case, search, carried) => {
+    const replace = vi.fn();
+    await switchToLocalHttps(LOCAL, {
+      place: place({ search, hash: '' }),
+      fetcher: vi.fn().mockResolvedValue({ type: 'opaque' }),
+      replace,
+      session: session(),
+      base: '/api',
+    });
+    expect(replace).toHaveBeenCalledWith(`${SECURE}/auth/login${carried}`);
+    expect(localHttpsPage(LOCAL, place({ search, hash: '' }))).toBe(`${SECURE}/auth/login${carried}`);
+  });
+
+  it('never moves, and remembers nothing, once the page that asked is gone', async () => {
+    const abort = new AbortController();
+    const replace = vi.fn();
+    const kept = session();
+    // the answer arrives after the page left
+    let answer!: (value: unknown) => void;
+    const late = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    const asked = switchToLocalHttps(LOCAL, {
+      place: place(),
+      fetcher: late as never,
+      replace,
+      session: kept,
+      base: '/api',
+      signal: abort.signal,
+    });
+    abort.abort();
+    answer({ type: 'opaque' });
+    await expect(asked).resolves.toBe('stay');
+    expect(replace).not.toHaveBeenCalled();
+
+    // the check itself is cancelled with the page, and that is not a failure of the address
+    const fetcher = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
+    const second = new AbortController();
+    const cancelled = switchToLocalHttps(LOCAL, {
+      place: place(),
+      fetcher: fetcher as never,
+      replace,
+      session: kept,
+      base: '/api',
+      signal: second.signal,
+    });
+    second.abort();
+    await expect(cancelled).resolves.toBe('stay');
+    expect(kept.values.size).toBe(0);
+    expect(replace).not.toHaveBeenCalled();
+
+    // and a page already gone asks nothing at all
+    const never = vi.fn();
+    await expect(
+      switchToLocalHttps(LOCAL, { place: place(), fetcher: never, replace, session: kept, signal: second.signal }),
+    ).resolves.toBe('stay');
+    expect(never).not.toHaveBeenCalled();
   });
 
   it('still works when the browser gives the page no storage', async () => {

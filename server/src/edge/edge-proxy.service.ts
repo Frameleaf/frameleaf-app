@@ -127,6 +127,8 @@ export class EdgeProxyService {
   private perAddress = new Map<string, number>();
   private recovery: BuddyRecoveryAccess | null = null;
   private buddyOnly = false;
+  /** FL-2371: Buddy-only restricts arrivals from outside; the home network keeps ordinary service on its names. */
+  private homeOpen = false;
 
   constructor(
     private logger: LoggingRepository,
@@ -179,8 +181,12 @@ export class EdgeProxyService {
     return true;
   }
 
-  configureRecovery(access: BuddyRecoveryAccess | null, buddyOnly = false) {
-    if (JSON.stringify(access) !== JSON.stringify(this.recovery) || buddyOnly !== this.buddyOnly) {
+  configureRecovery(access: BuddyRecoveryAccess | null, buddyOnly = false, homeOpen = false) {
+    if (
+      JSON.stringify(access) !== JSON.stringify(this.recovery) ||
+      buddyOnly !== this.buddyOnly ||
+      homeOpen !== this.homeOpen
+    ) {
       for (const socket of this.sockets) {
         const arrival = this.arrivals.get(socket);
         if (buddyOnly || buddyOnly !== this.buddyOnly || arrival?.buddyRecovery) {
@@ -190,6 +196,12 @@ export class EdgeProxyService {
     }
     this.recovery = access;
     this.buddyOnly = buddyOnly;
+    this.homeOpen = homeOpen;
+  }
+
+  /** Whether the Buddy-only restriction applies to this arrival: all of them, but a home visitor while home is open. */
+  private buddyRestricted(arrival: EdgeArrival | undefined) {
+    return this.buddyOnly && !(this.homeOpen && arrival?.via === 'lan');
   }
 
   /**
@@ -285,7 +297,7 @@ export class EdgeProxyService {
       return;
     }
     if (
-      this.buddyOnly &&
+      this.buddyRestricted(arrival) &&
       !arrival.buddyRecovery &&
       (!buddyAuthorityMatches(request.headers.host, arrival.host) ||
         !buddyBackupRequestAllowed(this.recovery, request.method, request.url))
@@ -342,7 +354,7 @@ export class EdgeProxyService {
     const arrival = this.arrivalOf(socket);
     const { host, port, secret } = this.upstream();
     const upgrade = typeof request.headers.upgrade === 'string' ? request.headers.upgrade : undefined;
-    if (arrival?.buddyRecovery || this.buddyOnly) {
+    if (arrival?.buddyRecovery || this.buddyRestricted(arrival)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }

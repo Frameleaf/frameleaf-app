@@ -1,6 +1,7 @@
 import {
   CloudHeartbeatField,
   CloudLinkState,
+  LocalHttpsState,
   RemoteAccessMode,
   RemoteAccessPublicUrl,
   RemoteAccessState,
@@ -21,6 +22,9 @@ import RemoteAccessSection from './RemoteAccessSection.svelte';
 const draftRef = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: { value: { configFile: false } },
+}));
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
+  serverConfigManager: { loadServerConfig: vi.fn().mockResolvedValue(undefined) },
 }));
 vi.mock('$lib/frameleaf/system-config-draft.svelte', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/system-config-draft.svelte')>()),
@@ -127,6 +131,18 @@ const setup = () => {
     sdkMock.getLicenseStatus.mockResolvedValue({} as never);
     sdkMock.getLicenseProducts.mockResolvedValue({} as never);
     sdkMock.getCloudStatus.mockResolvedValue(linked());
+    // FL-2371: the Local HTTPS card above has its own spec; here it is a server with it switched off
+    sdkMock.getLocalHttps.mockResolvedValue({
+      available: true,
+      enabled: false,
+      status: LocalHttpsState.Off,
+      reason: null,
+      suffix: null,
+      port: 2443,
+      addresses: [],
+      certificateExpiresAt: null,
+      retryAt: null,
+    });
   });
 };
 

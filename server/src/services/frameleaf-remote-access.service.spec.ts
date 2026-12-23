@@ -145,7 +145,7 @@ describe(FrameleafRemoteAccessService.name, () => {
       reason: null,
       suffix: SUFFIX,
       port: 2443,
-      certificateExpiresAt: '2027-02-01T00:00:00.000Z',
+      certificateExpiresAt: '2099-02-01T00:00:00.000Z',
       addresses: ['192.168.1.10'],
       ...overrides,
     });
@@ -168,7 +168,7 @@ describe(FrameleafRemoteAccessService.name, () => {
         suffix: SUFFIX,
         port: 2443,
         addresses: ['192.168.1.10'],
-        certificateExpiresAt: '2027-02-01T00:00:00.000Z',
+        certificateExpiresAt: '2099-02-01T00:00:00.000Z',
         retryAt: null,
       });
     });
@@ -202,6 +202,29 @@ describe(FrameleafRemoteAccessService.name, () => {
         edgeState({ updatedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(), localHttps: local() }),
       );
       await expect(sut.getLocalHttps()).resolves.toMatchObject({ status: 'unknown', suffix: null, addresses: [] });
+    });
+
+    it('is not ready once the certificate has run out, even while the edge worker still says so', async () => {
+      const expiresAt = new Date(Date.now() - 60_000).toISOString();
+      metadata.set(
+        SystemMetadataKey.FrameleafRemoteAccess,
+        edgeState({ status: 'off', localHttps: local({ certificateExpiresAt: expiresAt }) }),
+      );
+      await expect(sut.getLocalHttps()).resolves.toMatchObject({
+        status: 'error',
+        reason: 'The certificate has expired. This server is getting a new one.',
+        // the expiry is still told
+        certificateExpiresAt: expiresAt,
+      });
+      // one that is still valid is ready
+      metadata.set(
+        SystemMetadataKey.FrameleafRemoteAccess,
+        edgeState({
+          status: 'off',
+          localHttps: local({ certificateExpiresAt: new Date(Date.now() + 60_000).toISOString() }),
+        }),
+      );
+      await expect(sut.getLocalHttps()).resolves.toMatchObject({ status: 'ready', reason: null });
     });
 
     it('is not available on a server that names no Frameleaf Cloud', async () => {

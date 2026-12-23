@@ -1177,6 +1177,24 @@ function suiteBlock_1() {
       expect(persisted?.frameleafCloud?.remoteAccess).toBeUndefined();
     });
 
+    it('keeps the secure home-network address as it was saved when a settings save leaves it out or sets it (FL-2371)', async () => {
+      // the administrator turned it off with its own switch
+      mocks.systemMetadata.get.mockResolvedValue({ frameleafCloud: { localHttps: { enabled: false } } } as never);
+      // an older client's save has no such section: validation fills the default, which is on
+      await sut.updateAdminConfig(defaults);
+      const persisted = configWrites().at(-1) as { frameleafCloud?: { localHttps?: { enabled?: boolean } } };
+      expect(persisted.frameleafCloud?.localHttps).toEqual({ enabled: false });
+
+      // and stored on, a whole-settings save cannot turn it off either: only its own switch does
+      mocks.systemMetadata.get.mockResolvedValue(null as never);
+      await sut.updateAdminConfig({
+        ...defaults,
+        frameleafCloud: { ...defaults.frameleafCloud, localHttps: { enabled: false } },
+      });
+      const kept = configWrites().at(-1) as { frameleafCloud?: { localHttps?: unknown } } | undefined;
+      expect(kept?.frameleafCloud?.localHttps).toBeUndefined();
+    });
+
     it('refuses to allow originals or passwords over remote access on an unlinked server (FL-161)', async () => {
       mocks.systemMetadata.get.mockResolvedValue(null as never);
       for (const remoteAccess of [

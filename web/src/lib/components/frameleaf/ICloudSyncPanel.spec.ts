@@ -2,6 +2,7 @@ import { ICloudTwoFactorMode, MediaOperationStatus, type ICloudConnectionRespons
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import en from '../../../../../i18n/en.json';
 import ICloudSyncPanel from './ICloudSyncPanel.svelte';
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   disconnectICloudConnection: vi.fn(),
   getAuthStatus: vi.fn(),
   getICloudInventory: vi.fn(),
+  getServerConfig: vi.fn(),
   listICloudConnections: vi.fn(),
   removeICloudConnection: vi.fn(),
   updateICloudConnection: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock('@frameleaf/sdk', async (originalImport) => ({
   disconnectICloudConnection: mocks.disconnectICloudConnection,
   getAuthStatus: mocks.getAuthStatus,
   getICloudInventory: mocks.getICloudInventory,
+  getServerConfig: mocks.getServerConfig,
   listICloudConnections: mocks.listICloudConnections,
   removeICloudConnection: mocks.removeICloudConnection,
   updateICloudConnection: mocks.updateICloudConnection,
@@ -91,6 +94,7 @@ beforeEach(() => {
   addMessages('dev', en);
   authManager.setUser(userAdminFactory.build({ name: 'Taylor', isAdmin: false }));
   mocks.getICloudInventory.mockResolvedValue(inventory);
+  mocks.getServerConfig.mockResolvedValue({ frameleaf: { localHttps: null } });
   mocks.goto.mockResolvedValue(undefined);
 });
 
@@ -139,6 +143,39 @@ describe('ICloudSyncPanel', () => {
     );
     expect(password).toHaveValue('');
     expect(mocks.controlICloudConnection).not.toHaveBeenCalled();
+  });
+
+  it('offers the secure home address once it works, without the page being opened again (FL-2371)', async () => {
+    // a page at the plain home address, on a server whose secure address was not ready when it loaded
+    vi.stubGlobal('location', {
+      protocol: 'http:',
+      hostname: '192.168.1.10',
+      host: '192.168.1.10:2283',
+      origin: 'http://192.168.1.10:2283',
+      pathname: '/user-settings',
+      search: '?area=utilities',
+      hash: '',
+    });
+    await serverConfigManager.loadServerConfig();
+    const unverified = {
+      initial: { enabled: true, connections: [connection({ state: 'paused', authenticated: false })] },
+    };
+    const { unmount } = render(ICloudSyncPanel, unverified);
+    await openConnectionDialog(en.frameleaf_icloud_connect_account);
+    expect(screen.queryByRole('link', { name: en.frameleaf_local_https_open })).not.toBeInTheDocument();
+
+    // it becomes ready: opening the sign-in asks the server again, and the link is there
+    mocks.getServerConfig.mockResolvedValue({
+      frameleaf: { localHttps: { suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 } },
+    });
+    unmount();
+    render(ICloudSyncPanel, unverified);
+    await openConnectionDialog(en.frameleaf_icloud_connect_account);
+    expect(await screen.findByRole('link', { name: en.frameleaf_local_https_open })).toHaveAttribute(
+      'href',
+      'https://192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net:2443/user-settings?area=utilities',
+    );
+    vi.unstubAllGlobals();
   });
 
   it('offers no password form for an account Apple locked until its owner says it is unlocked', async () => {

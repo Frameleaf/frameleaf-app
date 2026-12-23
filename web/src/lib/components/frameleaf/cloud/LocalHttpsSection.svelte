@@ -13,13 +13,14 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import { formatDateTime } from '$lib/frameleaf/cloud-ml';
-  import { LOCAL_HTTPS_GUIDE, isPrivateIpv4, localHttpsOrigin } from '$lib/frameleaf/local-https';
+  import { LOCAL_HTTPS_GUIDE, localHttpsOrigin } from '$lib/frameleaf/local-https';
+  import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import { LocalHttpsState, getLocalHttps, updateLocalHttps, type LocalHttpsStatusResponseDto } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
-  /** While the certificate is on its way, the section asks again this often. */
+  /** Until the address works, the section asks again this often. */
   const REFRESH_MS = 5000;
 
   let local = $state<LocalHttpsStatusResponseDto | null>(null);
@@ -28,19 +29,53 @@
   /** A refused change draws the switch again, so it shows the saved choice rather than the click. */
   let refused = $state(0);
 
+  /**
+   * Each request is numbered. A read is used only while nothing newer was asked for, so one already
+   * on its way when the switch is saved cannot put the old state back; and a failure is cleared
+   * only by a later success, never by an older read.
+   */
+  let generation = 0;
+  let reading = false;
+
+  /** The server's public settings carry the address to the sign-in page and iCloud: told when it changes. */
+  const apply = (next: LocalHttpsStatusResponseDto) => {
+    const before = local;
+    local = next;
+    if (before?.enabled !== next.enabled || before?.status !== next.status) {
+      void serverConfigManager.loadServerConfig().catch(() => {});
+    }
+  };
+
   const load = async () => {
+    if (reading) {
+      return;
+    }
+    reading = true;
+    const mine = ++generation;
     try {
-      local = await getLocalHttps();
+      const next = await getLocalHttps();
+      if (mine === generation) {
+        apply(next);
+        failure = '';
+      }
     } catch (error) {
-      failure = getServerErrorMessage(error) ?? $t('frameleaf_cloud_action_failed');
+      if (mine === generation) {
+        failure = getServerErrorMessage(error) ?? $t('frameleaf_cloud_action_failed');
+      }
+    } finally {
+      reading = false;
     }
   };
 
   const change = async (enabled: boolean) => {
     busy = true;
     failure = '';
+    const mine = ++generation;
     try {
-      local = await updateLocalHttps({ localHttpsUpdateDto: { enabled } });
+      const next = await updateLocalHttps({ localHttpsUpdateDto: { enabled } });
+      if (mine === generation) {
+        apply(next);
+      }
     } catch (error) {
       failure = getServerErrorMessage(error) ?? $t('frameleaf_cloud_action_failed');
       refused += 1;
@@ -52,9 +87,10 @@
   onMount(() => {
     void load();
     const timer = setInterval(() => {
-      const settling =
-        local?.enabled && (local.status === LocalHttpsState.Issuing || local.status === LocalHttpsState.Unknown);
-      if (settling && !busy) {
+      // until it is known and, when on, working: a failed first read, Off just after turning on,
+      // waiting in line, getting its certificate, an error that may clear
+      const settled = local && (!local.enabled || !local.available || local.status === LocalHttpsState.Ready);
+      if (!settled && !busy) {
         void load();
       }
     }, REFRESH_MS);
@@ -84,17 +120,21 @@
     }
   });
 
-  /** The secure address for where this page was opened from, else for the server's first home address. */
+  /**
+   * The secure address for where this page was opened from, when the server answers there; otherwise
+   * for an address it does answer at (it refuses names for any other). Always `https:` and the
+   * reported port, whatever this page itself was opened with.
+   */
   const address = $derived.by(() => {
     if (!local?.suffix || local.status !== LocalHttpsState.Ready) {
       return '';
     }
     const names = { suffix: local.suffix, port: local.port };
     const here = typeof location === 'undefined' ? '' : location.hostname;
-    if (here.endsWith(`.${local.suffix}`)) {
-      return location.origin;
-    }
-    const home = isPrivateIpv4(here) ? here : local.addresses[0];
+    // already at a secure name: a-b-c-d.<suffix>
+    const named = here.endsWith(`.${local.suffix}`) ? here.slice(0, -local.suffix.length - 1).replaceAll('-', '.') : '';
+    const mine = [named, here].find((candidate) => local?.addresses.includes(candidate));
+    const home = mine ?? local.addresses[0];
     return (home && localHttpsOrigin(names, home)) || '';
   });
 
