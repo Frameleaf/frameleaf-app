@@ -18,7 +18,24 @@ type LabelEmbedding = { label: string; embedding: Float32Array };
 // One cache entry per CLIP model name. We memoize the promise so concurrent
 // callers share a single ML round-trip during cold start.
 const QUEUE_VOCABULARY = new Map<string, LabelEmbedding[]>();
+// One encode in flight per queue key, with the signal of the job that started it (FL-2361): without it every
+// smart-search job running after a start sent its own 304 text requests at once and held its queue slot meanwhile.
+const QUEUE_ENCODING = new Map<string, { promise: Promise<LabelEmbedding[]>; owner?: AbortSignal }>();
 const VOCABULARY_CACHE = new Map<string, Promise<LabelEmbedding[]>>();
+
+/** Waits for a shared encode while still answering to this job's own cancellation. */
+const waitOwnSignal = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    promise
+      .then(resolve)
+      .catch(reject)
+      .finally(() => signal.removeEventListener('abort', abort));
+  });
+};
 
 @Injectable()
 export class ZeroShotTaggingService extends BaseService {
@@ -78,16 +95,37 @@ export class ZeroShotTaggingService extends BaseService {
 
   private async getVocabularyEmbeddings(clip: SystemConfig['machineLearning']['clip']): Promise<LabelEmbedding[]> {
     const producer = await this.machineLearningRepository.clipCacheKey(clip.modelName);
-    // Queue requests retain their own destination and cancellation ownership; no shared in-flight request.
-    if (queueExecution.getStore()) {
+    // Queue requests keep their own destination and cancellation: they share one in-flight encode per key, and a
+    // waiter whose encode was cancelled with the job that started it starts its own instead of failing.
+    const execution = queueExecution.getStore();
+    if (execution) {
       const selection = await this.selectClipTextDestination();
       const key = `${selection.destinationId}/${clip.modelName}/${producer}`;
-      const ready = QUEUE_VOCABULARY.get(key);
-      if (ready) return ready;
-      const encoded = await this.encodeVocabulary(clip, selection);
-      if (QUEUE_VOCABULARY.size >= 16) QUEUE_VOCABULARY.clear();
-      QUEUE_VOCABULARY.set(key, encoded);
-      return encoded;
+      for (;;) {
+        const ready = QUEUE_VOCABULARY.get(key);
+        if (ready) return ready;
+        const inflight = QUEUE_ENCODING.get(key);
+        if (!inflight) break;
+        try {
+          return await waitOwnSignal(inflight.promise, execution.signal);
+        } catch (error) {
+          execution.signal.throwIfAborted();
+          if (!inflight.owner?.aborted) throw error;
+          // The owner's job was cancelled, not the encode's ML: try again, sharing whatever replaced it.
+        }
+      }
+      const promise = this.encodeVocabulary(clip, selection).then((encoded) => {
+        if (QUEUE_VOCABULARY.size >= 16) QUEUE_VOCABULARY.clear();
+        QUEUE_VOCABULARY.set(key, encoded);
+        return encoded;
+      });
+      const entry = { promise, owner: execution.signal };
+      QUEUE_ENCODING.set(key, entry);
+      try {
+        return await promise;
+      } finally {
+        if (QUEUE_ENCODING.get(key) === entry) QUEUE_ENCODING.delete(key);
+      }
     }
     const cacheKey = `${clip.modelName}/${producer}`;
     const cached = VOCABULARY_CACHE.get(cacheKey);
