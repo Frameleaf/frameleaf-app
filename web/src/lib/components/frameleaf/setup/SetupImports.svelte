@@ -5,7 +5,15 @@
    */
   import symbolUrl from '$lib/assets/frameleaf/frameleaf-symbol.svg?url';
   import { Icon } from '@frameleaf/ui';
-  import { mdiArrowRightThin, mdiClockOutline, mdiCloudOutline, mdiImageMultipleOutline } from '@mdi/js';
+  import {
+    mdiArrowRightThin,
+    mdiCellphone,
+    mdiCellphoneCheck,
+    mdiClockOutline,
+    mdiCloudOutline,
+    mdiImageMultipleOutline,
+    mdiServerOutline,
+  } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   const sources = [
@@ -51,3 +59,43 @@
     </article>
   {/each}
 </div>
+<!-- FL-2384: why the server importer comes before phone backup for an iCloud library. -->
+<aside class="frs-icloud-tip" aria-labelledby="frs-icloud-tip">
+  <div class="frs-icloud-tip-copy">
+    <span class="frs-eyebrow">{$t('frameleaf_setup_import_icloud_tip')}</span>
+    <h2 id="frs-icloud-tip">{$t('frameleaf_setup_import_icloud_tip_title')}</h2>
+    <p>{$t('frameleaf_setup_import_icloud_tip_body')}</p>
+  </div>
+  <div class="frs-icloud-lanes" aria-hidden="true">
+    <div class="frs-icloud-lane fast">
+      <span class="frs-icloud-route">
+        <Icon icon={mdiCloudOutline} size="20" />
+        <Icon icon={mdiArrowRightThin} size="20" />
+        <Icon icon={mdiServerOutline} size="20" />
+      </span>
+      <span class="frs-icloud-bar"></span>
+      <span class="frs-icloud-label">
+        <strong>{$t('frameleaf_setup_import_icloud_tip_server')}</strong> ·
+        {$t('frameleaf_setup_import_icloud_tip_server_detail')}
+      </span>
+    </div>
+    <div class="frs-icloud-lane slow">
+      <span class="frs-icloud-route">
+        <Icon icon={mdiCloudOutline} size="20" />
+        <Icon icon={mdiArrowRightThin} size="20" />
+        <Icon icon={mdiCellphone} size="20" />
+        <Icon icon={mdiArrowRightThin} size="20" />
+        <Icon icon={mdiServerOutline} size="20" />
+      </span>
+      <span class="frs-icloud-bar"></span>
+      <span class="frs-icloud-label">
+        <strong>{$t('frameleaf_setup_import_icloud_tip_phone')}</strong> ·
+        {$t('frameleaf_setup_import_icloud_tip_phone_detail')}
+      </span>
+    </div>
+  </div>
+  <p class="frs-icloud-after">
+    <Icon icon={mdiCellphoneCheck} size="18" aria-hidden={true} />
+    <span>{$t('frameleaf_setup_import_icloud_tip_after')}</span>
+  </p>
+</aside>
