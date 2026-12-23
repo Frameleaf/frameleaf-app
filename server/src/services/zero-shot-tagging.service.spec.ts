@@ -1,6 +1,7 @@
 import { CLIP_ZERO_SHOT_LABELS } from 'src/constants/clip-zero-shot-labels.js';
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
 import { queueExecution } from 'src/queue/context.js';
+import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { QueueExecution } from 'src/queue/types.js';
 import { ZeroShotTaggingService } from 'src/services/zero-shot-tagging.service.js';
@@ -18,6 +19,28 @@ const mockTagUpserts = (mocks: ServiceMocks) => {
   mocks.tag.upsertValue.mockImplementation(({ value }) => Promise.resolve({ id: `tag-${value}`, value } as never));
   mocks.tag.upsertAssetIds.mockImplementation((items) => Promise.resolve(items as never));
 };
+
+const queueContext = (signal = new AbortController().signal): QueueExecution => ({
+  claim: {
+    id: 'job',
+    token: 'token',
+    queue: 'smart-search',
+    name: 'smart-search-postprocess',
+    data: {},
+    workerId: 'worker',
+    attempt: 1,
+    runId: null,
+    itemKey: null,
+    deadlineMs: 1000,
+    startedAt: new Date(),
+  },
+  signal,
+  progress: vi.fn(),
+  progressUnits: 0,
+  adoptions: [],
+  followups: [],
+  buffering: false,
+});
 
 describe(ZeroShotTaggingService.name, () => {
   it('notifies direct callers only after the guarded database commit', async () => {
@@ -59,27 +82,7 @@ describe(ZeroShotTaggingService.name, () => {
     withConfig(mocks, { clip: { modelName: 'queued-publication-model' } });
     mocks.machineLearning.encodeText.mockResolvedValue(EMBEDDING);
     mockTagUpserts(mocks);
-    const context: QueueExecution = {
-      claim: {
-        id: 'job',
-        token: 'token',
-        queue: 'smart-search',
-        name: 'smart-search-postprocess',
-        data: {},
-        workerId: 'worker',
-        attempt: 1,
-        runId: null,
-        itemKey: null,
-        deadlineMs: 1000,
-        startedAt: new Date(),
-      },
-      signal: new AbortController().signal,
-      progress: vi.fn(),
-      progressUnits: 0,
-      adoptions: [],
-      followups: [],
-      buffering: false,
-    };
+    const context = queueContext();
     await queueExecution.run(context, () => sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING));
     expect(mocks.tag.upsertAssetIds).not.toHaveBeenCalled();
     expect(mocks.event.emit).not.toHaveBeenCalled();
@@ -122,6 +125,92 @@ describe(ZeroShotTaggingService.name, () => {
     mocks.machineLearning.clipCacheKey.mockResolvedValue('admitted:exact-producer');
     await sut.tagAsset('asset-after-admission', OWNER_ID, EMBEDDING);
     expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(2 * CLIP_ZERO_SHOT_LABELS.length);
+  });
+
+  it('shares one in-flight vocabulary encode between queued jobs that start together (FL-2361)', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'shared-queue-model' } });
+    mocks.machineLearning.encodeText.mockResolvedValue(EMBEDDING);
+    mockTagUpserts(mocks);
+
+    await Promise.all(
+      ['asset-a', 'asset-b', 'asset-c'].map((id) =>
+        queueExecution.run(queueContext(), () => sut.tagAsset(id, OWNER_ID, EMBEDDING)),
+      ),
+    );
+
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(CLIP_ZERO_SHOT_LABELS.length);
+  });
+
+  it('starts its own encode when the shared one was cancelled with the job that started it', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'cancelled-owner-model' } });
+    const owner = new AbortController();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    mocks.machineLearning.encodeText.mockImplementation(async () => {
+      calls++;
+      if (calls === 1) {
+        await held;
+        owner.abort(new Error('owner cancelled'));
+        throw new Error('owner cancelled');
+      }
+      return EMBEDDING;
+    });
+    mockTagUpserts(mocks);
+
+    const owned = queueExecution.run(queueContext(owner.signal), () => sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING));
+    const waiter = queueExecution.run(queueContext(), () => sut.tagAsset('asset-2', OWNER_ID, EMBEDDING));
+    await vi.waitFor(() => expect(calls).toBe(1));
+    release();
+
+    await expect(owned).rejects.toThrow('owner cancelled');
+    await expect(waiter).resolves.toBeUndefined();
+    expect(calls).toBe(1 + CLIP_ZERO_SHOT_LABELS.length);
+  });
+
+  it('passes a real ML failure to queued jobs that waited, without each retrying it', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'shared-failure-model' } });
+    mocks.machineLearning.encodeText.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      throw new Error('fetch failed');
+    });
+
+    const results = await Promise.allSettled(
+      ['asset-a', 'asset-b', 'asset-c'].map((id) =>
+        queueExecution.run(queueContext(), () => sut.tagAsset(id, OWNER_ID, EMBEDDING)),
+      ),
+    );
+
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledOnce();
+  });
+
+  it('defers every waiting job, not only the owner, when the shared encode waits on a busy ML worker', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'shared-busy-model' } });
+    mocks.machineLearning.encodeText.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      deferJobUntilDependency('destination-unavailable');
+      return EMBEDDING;
+    });
+    const contexts = [queueContext(), queueContext(), queueContext()];
+
+    const results = await Promise.allSettled(
+      contexts.map((context, index) =>
+        queueExecution.run(context, () => sut.tagAsset(`asset-${index}`, OWNER_ID, EMBEDDING)),
+      ),
+    );
+
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledOnce();
+    expect(contexts.map((context) => context.dependencyReason)).toEqual([
+      'destination-unavailable',
+      'destination-unavailable',
+      'destination-unavailable',
+    ]);
   });
 
   it('memoizes the vocabulary: one ML round-trip per model across calls', async () => {
