@@ -19,11 +19,25 @@ const spaces = parseDesktopClipSpaces(
   catalogue,
 );
 const request = { provider: 'CPUExecutionProvider', runtimeSourceRevision: 'f2c451a6bf71ca3f3aec986e07f0852937268e2f' };
-const setup = () => ({
-  ...request,
-  catalogue,
-  spaces,
-  config: structuredClone(defaults.machineLearning),
+// The protocol 1 inventory offers text reading only under the PP-OCRv5 release keys: the default,
+// PP-OCRv6_small, is qualified for protocol 3 runtimes alone (FL-2373).
+const setup = () => {
+  const config = structuredClone(defaults.machineLearning);
+  config.ocr.modelName = 'PP-OCRv5_mobile';
+  return { ...request, catalogue, spaces, config };
+};
+it('offers the default text-reading model to protocol 3 desktops only', () => {
+  const legacy = selectDesktopModelInventory({ ...setup(), config: structuredClone(defaults.machineLearning) });
+  expect(legacy[1]).toMatchObject({ workload: MlWorkload.Ocr, state: 'unsupported', modelKeys: [] });
+  const v3 = selectDesktopV3ModelInventory({
+    config: structuredClone(defaults),
+    catalogue,
+    spaces,
+    provider: 'CPUExecutionProvider',
+    runtimeSourceRevision: '64eae8b8b2d8ef62db65f75bcc863f36667dd598',
+  }).find((item) => item.workload === 'ocr');
+  expect(v3).toMatchObject({ state: 'eligible', modelNames: [defaults.machineLearning.ocr.modelName] });
+  expect(v3?.modelKeys).toHaveLength(1);
 });
 it.each(['CPUExecutionProvider', 'CoreMLExecutionProvider'])(
   'advertises complete compiled groups for %s from the settings alone',
