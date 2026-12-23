@@ -19,6 +19,7 @@
   import Logo from '$lib/components/frameleaf/Logo.svelte';
   import SetupChange from '$lib/components/frameleaf/setup/SetupChange.svelte';
   import SetupChoiceCard from '$lib/components/frameleaf/setup/SetupChoiceCard.svelte';
+  import SetupDesktop from '$lib/components/frameleaf/setup/SetupDesktop.svelte';
   import SetupFrameleafAccount from '$lib/components/frameleaf/setup/SetupFrameleafAccount.svelte';
   import SetupFrameleafLink from '$lib/components/frameleaf/setup/SetupFrameleafLink.svelte';
   import SetupRestoreBackup from '$lib/components/frameleaf/setup/SetupRestoreBackup.svelte';
@@ -36,6 +37,7 @@
     chapterCount,
     chapterIndex,
     clearLocalSetup,
+    DESKTOP_ITEMS_PER_HOUR,
     firstInvalidStep,
     flowSteps,
     goToStep,
@@ -51,7 +53,10 @@
     recommendedTier,
     reindexHours,
     saveLocalSetup,
+    scanComparison,
+    setDesktop,
     setLinked,
+    signedInDesktop,
     setupChapters,
     SETUP_THEME,
     showsRequired,
@@ -91,6 +96,7 @@
     getFrameleafSetupStorage,
     getHardwareCheck,
     getSummary,
+    getWorkerInventory,
     HardwareBackend,
     login,
     markCloudTourSeen,
@@ -107,6 +113,7 @@
     type FrameleafSetupStorageResponseDto,
     type HardwareCheckResponseDto,
     type UserAdminResponseDto,
+    type WorkerDesktopHelperDto,
     getLicenseProducts,
   } from '@frameleaf/sdk';
   import { Icon, ThemePreference, themeManager } from '@frameleaf/ui';
@@ -132,9 +139,11 @@
     mdiImageBrokenVariant,
     mdiImageMultipleOutline,
     mdiInformationOutline,
+    mdiLaptop,
     mdiLoading,
     mdiMoonWaningCrescent,
     mdiMovieEditOutline,
+    mdiPauseCircleOutline,
     mdiServerOutline,
     mdiShieldCheck,
     mdiShieldCheckOutline,
@@ -193,6 +202,12 @@
   let hardware = $state<HardwareCheckResponseDto | null>(null);
   let users = $state<UserAdminResponseDto[]>([]);
   let backup = $state<FoundCloudBackup | null>(null);
+  /** FL-2378: the Frameleaf Desktop signed in to this server, once one is. */
+  let computer = $state<WorkerDesktopHelperDto | null>(null);
+  /** Computers passed over with "Use another computer"; they don't count as signed in again this visit. */
+  const passedOver = new Set<string>();
+  /** How often the Desktop step asks the server whether a Desktop has signed in. */
+  const DESKTOP_POLL_MS = 5000;
 
   const steps = $derived(flowSteps(setup.flow));
   const current = $derived(steps[setup.step]);
@@ -213,6 +228,11 @@
 
   const loadServerData = async () => {
     serverLoading = true;
+    // A resumed setup that had a Desktop: its name for the later steps, or back to waiting if it is gone.
+    // Not behind the hardware benchmark below, which can take seconds.
+    if (setup.choices.desktop === 'connected') {
+      void checkDesktop();
+    }
     // The welcome figures land on their own: the hardware check runs a live benchmark, which right
     // after an import can take seconds, and the figures must not sit behind it.
     const libraryRequest = (async () => {
@@ -254,6 +274,39 @@
     // library already uses (an existing one), unless the administrator already took that decision.
     setup = settleLoadedTier(setup, { hardware, currentModel: config?.machineLearning.clip.modelName });
     serverLoading = false;
+  };
+
+  /**
+   * FL-2378: whether a Frameleaf Desktop is signed in to this server. On the Desktop step a computer
+   * that checked in within the last few minutes connects it. A connected one stays connected while it
+   * is still enrolled (it may be asleep); once it is removed the step waits again.
+   */
+  const checkDesktop = async () => {
+    let enrolled: WorkerDesktopHelperDto[];
+    try {
+      const inventory = await getWorkerInventory();
+      enrolled = (inventory.desktopHelpers ?? []).filter((helper) => !passedOver.has(helper.id));
+    } catch {
+      // not answered: the next check tries again
+      return;
+    }
+    const found = signedInDesktop(enrolled, Date.now());
+    if (setup.choices.desktop === 'connected') {
+      computer = found ?? enrolled.find((helper) => helper.id === computer?.id) ?? enrolled[0] ?? null;
+      if (!computer) {
+        setup = setDesktop(setup, 'waiting');
+      }
+    } else if (found && current.id === 'desktop') {
+      computer = found;
+      setup = setDesktop(setup, 'connected');
+    }
+  };
+  const anotherComputer = () => {
+    if (computer) {
+      passedOver.add(computer.id);
+    }
+    computer = null;
+    setup = setDesktop(setup, 'waiting');
   };
 
   onMount(() => {
@@ -302,6 +355,17 @@
     if (current.id !== 'admin-sign-in') {
       void tick().then(() => heading?.focus({ preventScroll: true }));
     }
+  });
+
+  // The Desktop step moves on by itself: it asks the server every few seconds while it is on screen.
+  const onDesktopStep = $derived(current.id === 'desktop');
+  $effect(() => {
+    if (!onDesktopStep || !signedIn) {
+      return;
+    }
+    void checkDesktop();
+    const timer = setInterval(() => void checkDesktop(), DESKTOP_POLL_MS);
+    return () => clearInterval(timer);
   });
 
   // "We found a backup" appears only when the Cloud reports one (FL-145 wires the discovery).
@@ -573,8 +637,17 @@
   /** Item 2: the step counter counts the rail's chapters, not the steps inside them. */
   const counter = $derived(chapterCount(current.chapter));
   const fieldErrors = $derived(['name', 'email', 'password', 'confirm'].filter((field) => errors[field]).length);
-  const hours = $derived(reindexHours(items, choices.model, perHour));
   const options = $derived(processingOptions(setup));
+  // FL-2378: the first scan here and on a computer with a GPU, and which of the two is doing it.
+  const onDesktop = $derived(choices.processing === 'desktop');
+  const serverHours = $derived(reindexHours(items, choices.model, perHour));
+  const desktopHours = $derived(reindexHours(items, choices.model, DESKTOP_ITEMS_PER_HOUR));
+  const hours = $derived(onDesktop ? desktopHours : serverHours);
+  const comparison = $derived(
+    scanComparison(setup.flow, { items, serverPerHour: perHour, serverTier: recommendedTierId }),
+  );
+  const computerName = $derived(computer?.name ?? $t('frameleaf_setup_desktop_title'));
+  const computerGpu = $derived(computer?.hardwareProfile?.gpus?.[0]?.name ?? '');
   // FL-544: the Frameleaf Cloud card on Protection names the price, from the bundled prices
   let cloudBundle = $state('');
   let getCloud = $state(false);
@@ -606,11 +679,15 @@
 
   const summaryRows = $derived.by(() => {
     const where =
-      choices.processing === 'cloud'
-        ? $t('frameleaf_setup_summary_where_cloud')
-        : choices.processing === 'later'
-          ? $t('frameleaf_setup_summary_where_later')
-          : $t('frameleaf_setup_summary_where_local');
+      choices.processing === 'desktop'
+        ? computerName
+        : choices.processing === 'cloud'
+          ? $t('frameleaf_setup_summary_where_cloud')
+          : choices.processing === 'later'
+            ? $t('frameleaf_setup_summary_where_later')
+            : choices.desktop === 'hold'
+              ? $t('frameleaf_setup_summary_where_hold')
+              : $t('frameleaf_setup_summary_where_local');
     const rows: [string, string][] = [
       [
         $t('frameleaf_setup_chapter_account'),
@@ -654,8 +731,19 @@
   });
 
   const jobs = $derived.by(() => {
+    const held = choices.desktop === 'hold';
     if (!existing) {
-      return [{ id: 'index', label: $t('frameleaf_setup_job_index'), detail: $t('frameleaf_setup_job_index_detail') }];
+      return [
+        {
+          id: 'index',
+          label: $t('frameleaf_setup_job_index'),
+          detail: held
+            ? $t('frameleaf_setup_job_hold_detail')
+            : onDesktop
+              ? $t('frameleaf_setup_job_index_detail_desktop', { values: { name: computerName } })
+              : $t('frameleaf_setup_job_index_detail'),
+        },
+      ];
     }
     if (choices.processing === 'later') {
       return [];
@@ -673,7 +761,11 @@
       {
         id: 'reindex',
         label: $t('frameleaf_setup_job_reindex', { values: { count: formatCount(items) } }),
-        detail: $t('frameleaf_setup_job_reindex_detail', { values: { hours } }),
+        detail: held
+          ? $t('frameleaf_setup_job_hold_detail')
+          : onDesktop
+            ? $t('frameleaf_setup_job_reindex_detail_desktop', { values: { name: computerName, hours } })
+            : $t('frameleaf_setup_job_reindex_detail', { values: { hours } }),
       },
       health,
     ];
@@ -686,7 +778,9 @@
         ? linked
           ? $t('frameleaf_setup_frameleaf_account_yours')
           : $t('frameleaf_setup_frameleaf_account_add')
-        : $t(current.title),
+        : current.id === 'desktop'
+          ? $t('frameleaf_setup_desktop_heading')
+          : $t(current.title),
   );
   const people = $derived(users.filter((user) => user.id !== (authManager.authenticated ? authManager.user.id : '')));
 </script>
@@ -1247,12 +1341,38 @@
                   </div>
                   {@render layoutChoices(true)}
                 </SetupChange>
+              {:else if current.id === 'desktop'}
+                <SetupDesktop
+                  flow={setup.flow}
+                  status={choices.desktop}
+                  {comparison}
+                  library={existing
+                    ? $t('frameleaf_setup_desktop_library_existing', {
+                        values: { count: formatCount(comparison.items) },
+                      })
+                    : $t('frameleaf_setup_desktop_library_new', { values: { count: formatCount(comparison.items) } })}
+                  serverGpu={gpu ? hardwareName(hardware?.ml) : ''}
+                  address={globalThis.location?.origin ?? ''}
+                  {computer}
+                  onset={(status) => (setup = setDesktop(setup, status))}
+                  onanother={anotherComputer}
+                />
               {:else if current.id === 'processing'}
                 <section class="frs-hardware" aria-label={$t('frameleaf_setup_hardware_label')}>
                   <header>
                     <Icon icon={mdiChip} size="20" aria-hidden={true} />
                     <strong>{$t('frameleaf_setup_hardware_title')}</strong>
-                    {#if gpu}
+                    {#if onDesktop}
+                      <span class="frs-ok"
+                        ><Icon icon={mdiCheckCircle} size="14" aria-hidden={true} />
+                        {$t('frameleaf_setup_gpu_ready_on', { values: { name: computerName } })}</span
+                      >
+                    {:else if hardware?.ml.reachable && !gpu}
+                      <span class="frs-ok warn"
+                        ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+                        {$t('frameleaf_setup_desktop_no_gpu')}</span
+                      >
+                    {:else if gpu}
                       <span class="frs-ok"
                         ><Icon icon={mdiCheckCircle} size="14" aria-hidden={true} />
                         {$t('frameleaf_setup_gpu_ready')}</span
@@ -1269,6 +1389,14 @@
                         $t('frameleaf_setup_hardware_server'),
                         hardwareName(hardware.server) || $t('frameleaf_setup_hardware_cpu'),
                       ],
+                      ...(choices.desktop === 'connected'
+                        ? [
+                            [
+                              $t('frameleaf_setup_desktop_title'),
+                              [computerName, computerGpu].filter(Boolean).join(' · '),
+                            ] as [string, string],
+                          ]
+                        : []),
                     ])}
                   {:else}
                     <p class="frs-quiet">{$t('frameleaf_setup_hardware_unknown')}</p>
@@ -1313,18 +1441,48 @@
                 {#if existing && !keepModel}
                   <p class="frs-estimate">
                     <Icon icon={mdiTimerSandComplete} size="18" aria-hidden={true} />
-                    <span
-                      >{$t('frameleaf_setup_reindex_estimate', { values: { count: formatCount(items), hours } })}</span
-                    >
+                    <span>
+                      {onDesktop
+                        ? $t('frameleaf_setup_reindex_estimate_desktop', {
+                            values: { count: formatCount(items), hours, name: computerName },
+                          })
+                        : $t('frameleaf_setup_reindex_estimate', { values: { count: formatCount(items), hours } })}
+                    </span>
+                  </p>
+                {/if}
+                {#if choices.desktop === 'hold'}
+                  <p class="frs-estimate">
+                    <Icon icon={mdiPauseCircleOutline} size="18" aria-hidden={true} />
+                    <span>{$t('frameleaf_setup_hold_note')}</span>
                   </p>
                 {/if}
                 <div
                   class="frs-choices"
-                  class:three={existing && options.includes('cloud')}
-                  class:two={!existing || !options.includes('cloud')}
+                  class:three={options.length === 3}
+                  class:two={options.length !== 3}
                   role="radiogroup"
                   aria-label={$t('frameleaf_setup_where_label')}
                 >
+                  <!-- Only once a Desktop has signed in; until then the Desktop step is where it's offered. -->
+                  {#if options.includes('desktop')}
+                    <SetupChoiceCard
+                      name="frs-where"
+                      value="desktop"
+                      checked={onDesktop}
+                      onchange={() => choose({ processing: 'desktop' })}
+                      icon={mdiLaptop}
+                      title={$t('frameleaf_setup_where_desktop')}
+                      recommended
+                    >
+                      <span>
+                        {existing && !keepModel
+                          ? $t('frameleaf_setup_where_desktop_body_hours', {
+                              values: { hours: desktopHours, name: computerName },
+                            })
+                          : $t('frameleaf_setup_where_desktop_body', { values: { name: computerName } })}
+                      </span>
+                    </SetupChoiceCard>
+                  {/if}
                   <SetupChoiceCard
                     name="frs-where"
                     value="local"
@@ -1332,11 +1490,10 @@
                     onchange={() => choose({ processing: 'local' })}
                     icon={mdiServerOutline}
                     title={existing ? $t('frameleaf_setup_where_here') : $t('frameleaf_setup_where_local_only')}
-                    recommended
                   >
                     <span>
                       {existing && !keepModel
-                        ? $t('frameleaf_setup_where_here_body', { values: { hours } })
+                        ? $t('frameleaf_setup_where_here_body', { values: { hours: serverHours } })
                         : $t('frameleaf_setup_where_local_only_body')}
                     </span>
                   </SetupChoiceCard>
@@ -1558,6 +1715,16 @@
                 <!-- Item 20: the account form has its own button; here the administrator moves on without one. -->
                 <button type="button" class="button" onclick={() => void next()} disabled={busy}>
                   {$t('frameleaf_setup_skip_for_now')}<Icon icon={mdiArrowRight} size="16" aria-hidden={true} />
+                </button>
+              {:else if current.id === 'desktop' && choices.desktop === 'waiting'}
+                <!-- Not a dead end, but not the easy way on either: it opens the two ways to go without Desktop. -->
+                <button
+                  type="button"
+                  class="button"
+                  onclick={() => (setup = setDesktop(setup, 'hold'))}
+                  disabled={busy}
+                >
+                  {$t('frameleaf_setup_desktop_continue_without')}
                 </button>
               {:else if accountForm}
                 <button

@@ -58,6 +58,7 @@ describe('first-run progress save ownership', () => {
             model: 'balanced',
             modelChosen: false,
             processing: 'local',
+            desktop: 'waiting',
             nightlyBackup: true,
             updates: true,
             map: true,
@@ -99,7 +100,7 @@ describe('first-run progress save ownership', () => {
   });
 
   it('restarts the debounce for an edited choice and sends only the latest snapshot', async () => {
-    const initial = { ...createSetup('existing'), step: 6, reached: 6 };
+    const initial = { ...createSetup('existing'), step: 7, reached: 7 };
     render(FirstRunSetup, { initial, authenticated: true });
     await tick();
     await vi.advanceTimersByTimeAsync(200);
@@ -113,7 +114,7 @@ describe('first-run progress save ownership', () => {
         progress: {
           version: 1,
           step: 'privacy',
-          reached: 6,
+          reached: 7,
           choices: expect.objectContaining({ map: false, updates: true }),
         },
       },
@@ -123,7 +124,7 @@ describe('first-run progress save ownership', () => {
 
   it('keeps failed saves resumable and tries again after another choice changes', async () => {
     sdkMock.updateFrameleafSetup.mockRejectedValueOnce(new Error('offline'));
-    render(FirstRunSetup, { initial: { ...createSetup('existing'), step: 6, reached: 6 }, authenticated: true });
+    render(FirstRunSetup, { initial: { ...createSetup('existing'), step: 7, reached: 7 }, authenticated: true });
     await tick();
     await vi.advanceTimersByTimeAsync(300);
     await fireEvent.click(screen.getByRole('switch', { name: en.frameleaf_setup_privacy_map }));
@@ -144,7 +145,7 @@ describe('first-run progress save ownership', () => {
     sdkMock.setUserOnboarding.mockResolvedValue({ isOnboarded: true });
     const initial = createSetup('existing');
     render(FirstRunSetup, {
-      initial: { ...initial, step: 9, reached: 9, choices: { ...initial.choices, signedIn: true } },
+      initial: { ...initial, step: 10, reached: 10, choices: { ...initial.choices, signedIn: true } },
       authenticated: true,
     });
     await tick();
@@ -173,7 +174,7 @@ describe('first-run progress save ownership', () => {
     sdkMock.setUserOnboarding.mockResolvedValue({ isOnboarded: true });
     const initial = createSetup('existing');
     render(FirstRunSetup, {
-      initial: { ...initial, step: 9, reached: 9, choices: { ...initial.choices, signedIn: true, language } },
+      initial: { ...initial, step: 10, reached: 10, choices: { ...initial.choices, signedIn: true, language } },
       authenticated: true,
     });
     await tick();
@@ -199,7 +200,7 @@ describe('first-run progress save ownership', () => {
     const renderReady = () => {
       const initial = createSetup('existing');
       render(FirstRunSetup, {
-        initial: { ...initial, step: 9, reached: 9, choices: { ...initial.choices, signedIn: true } },
+        initial: { ...initial, step: 10, reached: 10, choices: { ...initial.choices, signedIn: true } },
         authenticated: true,
       });
     };
@@ -237,8 +238,8 @@ describe('first-run progress save ownership', () => {
       render(FirstRunSetup, {
         initial: {
           ...initial,
-          step: 9,
-          reached: 9,
+          step: 10,
+          reached: 10,
           choices: { ...initial.choices, signedIn: true, model: 'keep', modelChosen: true },
         },
         authenticated: true,

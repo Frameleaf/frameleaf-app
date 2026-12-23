@@ -31,6 +31,7 @@ export type SetupStepId =
   | 'admin-sign-in'
   | 'library'
   | 'library-check'
+  | 'desktop'
   | 'processing'
   | 'protection'
   | 'privacy'
@@ -60,6 +61,8 @@ export const setupFlows: Record<SetupFlow, readonly SetupStep[]> = {
     step('account', 'account', 'frameleaf_setup_admin_account_title', true),
     step('frameleaf-account', 'account', 'frameleaf_setup_frameleaf_account_title'),
     step('library', 'library', 'frameleaf_setup_library_title', true),
+    // FL-2378: Desktop comes before Processing, so the first scan can start on a GPU, not on the server.
+    step('desktop', 'library', 'frameleaf_setup_desktop_title'),
     step('processing', 'library', 'frameleaf_setup_processing_title'),
     step('protection', 'protection', 'frameleaf_setup_protection_title'),
     step('privacy', 'protection', 'frameleaf_setup_privacy_title'),
@@ -71,6 +74,8 @@ export const setupFlows: Record<SetupFlow, readonly SetupStep[]> = {
     step('welcome', 'welcome', 'frameleaf_setup_safe_title'),
     step('account', 'account', 'frameleaf_setup_account_title'),
     step('library-check', 'library', 'frameleaf_setup_library_check_title'),
+    // FL-2378: Desktop comes before Processing, so the first scan can start on a GPU, not on the server.
+    step('desktop', 'library', 'frameleaf_setup_desktop_title'),
     step('processing', 'library', 'frameleaf_setup_processing_title'),
     step('protection', 'protection', 'frameleaf_setup_protection_title'),
     step('privacy', 'protection', 'frameleaf_setup_privacy_title'),
@@ -111,7 +116,10 @@ export type ModelTier = 'light' | 'balanced' | 'best';
 /** An existing library's search model outside the tiers, left as it is (owner decision, FL-722). */
 export const KEEP_MODEL = 'keep' as const;
 export type ModelChoice = ModelTier | typeof KEEP_MODEL;
-export type ProcessingChoice = 'local' | 'cloud' | 'later';
+export type ProcessingChoice = 'local' | 'cloud' | 'later' | 'desktop';
+/** FL-2378: where the Desktop step stands: waiting for a sign-in, connected, first scan held for it, or skipped. */
+export const desktopStates = ['waiting', 'connected', 'hold', 'skip'] as const;
+export type DesktopState = (typeof desktopStates)[number];
 
 /**
  * The search (CLIP) and face models each tier uses; a model outside the list reads as the default
@@ -388,6 +396,7 @@ export type SetupChoices = {
   /** The library model "keep current model" named; empty for a tier. */
   keptModel: string;
   processing: ProcessingChoice;
+  desktop: DesktopState;
   nightlyBackup: boolean;
   updates: boolean;
   map: boolean;
@@ -433,6 +442,7 @@ export const createSetup = (flow: SetupFlow = 'new'): SetupState => {
       modelChosen: false,
       keptModel: '',
       processing: 'local',
+      desktop: 'waiting',
       nightlyBackup: true,
       updates: true,
       map: true,
@@ -531,9 +541,83 @@ export const setLinked = (state: SetupState, linked: boolean): SetupState => {
  * applied); cloud processing is turned on from the Get Frameleaf Cloud sheet after setup.
  */
 export const processingOptions = (state: SetupState): ProcessingChoice[] => [
+  // FL-2378: "Your computer" only once a Desktop has signed in; until then the Desktop step offers it.
+  ...(state.choices.desktop === 'connected' ? (['desktop'] as const) : []),
   'local',
   ...(state.flow === 'existing' ? (['later'] as const) : []),
 ];
+
+// ------------------------------------------------------ Frameleaf Desktop
+
+/** FL-2378: a Desktop signing in moves processing to it; losing it falls back to this server. */
+export const setDesktop = (state: SetupState, desktop: DesktopState): SetupState => {
+  const choices = { ...state.choices, desktop };
+  if (desktop === 'connected') {
+    choices.processing = 'desktop';
+  } else if (choices.processing === 'desktop') {
+    choices.processing = 'local';
+  }
+  return { ...state, choices };
+};
+
+/** What setup reads of a Desktop from the worker inventory (`WorkerDesktopHelperDto`). */
+export type SetupDesktop = {
+  id: string;
+  name: string;
+  lastSeenAt: string | null;
+  hardwareProfile?: { gpus?: { name: string }[] } | null;
+};
+
+/** How recently a Desktop must have checked in to count as signed in now (the server's own window). */
+export const DESKTOP_SEEN_MS = 150_000;
+
+/**
+ * The Desktop that is signed in to this server now: the one seen most recently, within the last few
+ * minutes. `ignored` holds the computers the administrator passed over with "Use another computer".
+ */
+export const signedInDesktop = <T extends SetupDesktop>(
+  helpers: readonly T[],
+  now: number,
+  ignored: ReadonlySet<string> = new Set(),
+): T | null => {
+  const seen = (helper: T) => (helper.lastSeenAt ? Date.parse(helper.lastSeenAt) : NaN);
+  return (
+    helpers
+      .filter((helper) => !ignored.has(helper.id) && now - seen(helper) <= DESKTOP_SEEN_MS)
+      .sort((a, b) => seen(b) - seen(a))[0] ?? null
+  );
+};
+
+/**
+ * Typical items an hour on a computer with a GPU at the balanced tier. No Desktop has been measured
+ * before one signs in (and the server records no per-Desktop rate yet, FL-2380), so the comparison
+ * uses the same figure the tier step uses for a GPU.
+ */
+export const DESKTOP_ITEMS_PER_HOUR = 5400;
+/** A new library has no count yet, so the first scan is quoted per this many photos. */
+export const SCAN_SAMPLE_ITEMS = 10_000;
+
+/**
+ * The first scan with and without Frameleaf Desktop: this server at the tier its hardware is
+ * recommended, and a computer with a GPU on the best models.
+ */
+export const scanComparison = (
+  flow: SetupFlow,
+  { items, serverPerHour, serverTier }: { items: number; serverPerHour: number; serverTier: ModelTier },
+) => {
+  const count = flow === 'existing' ? items : SCAN_SAMPLE_ITEMS;
+  return {
+    items: count,
+    server: { tier: serverTier, hours: reindexHours(count, serverTier, serverPerHour) },
+    desktop: { tier: 'best' as ModelTier, hours: reindexHours(count, 'best', DESKTOP_ITEMS_PER_HOUR) },
+  };
+};
+
+/** "11 h" under two days, "5 days" beyond. */
+export const scanDuration = (hours: number): { key: Translations; values: { count: number } } =>
+  hours >= 48
+    ? { key: 'frameleaf_setup_desktop_about_days', values: { count: Math.round(hours / 24) } }
+    : { key: 'frameleaf_setup_desktop_about_hours', values: { count: hours } };
 
 // ---------------------------------------------------------- saved progress
 
@@ -609,7 +693,13 @@ export const parseSetup = (raw: unknown, flow: SetupFlow, context: SetupContext 
           ? typeof choices.model === 'string' && choices.model !== DEFAULT_TIER && reached >= tierStepOf(flow)
           : bool(choices.modelChosen, false),
       keptModel: text(choices.keptModel, 200),
-      processing: oneOf(choices.processing, ['local', 'cloud', 'later'] as const, defaults.processing),
+      desktop: oneOf(choices.desktop, desktopStates, defaults.desktop),
+      // "Your computer" is only a choice while a Desktop is signed in
+      processing: oneOf(
+        choices.processing,
+        ['local', 'cloud', 'later', ...(choices.desktop === 'connected' ? (['desktop'] as const) : [])] as const,
+        defaults.processing,
+      ),
       nightlyBackup: bool(choices.nightlyBackup, true),
       updates: bool(choices.updates, true),
       map: bool(choices.map, true),
