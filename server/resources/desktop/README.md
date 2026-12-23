@@ -125,6 +125,16 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 39: the server's own AI after the Qwen3.5-4B description loader (FL-2374)
+
+Epoch 39 appends 19 processor profiles for runtime source `11d87c62` (`11d87c62a3000b364526207691f9e6b1034c1ed7`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 26 gives each of the eight models' twins a space. Nothing before them changes.
+
+Why: FL-2374 changed `models/image_description.py` and `models/assistant_planner.py` (a llama.cpp loader for Qwen3.5-4B in the description task, and the projector, processor and chat options it needs on `LlamaServer`), so the preprocessing identity became `3fae6458…`. Neither changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`. The nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0); the ten protocol 3 profiles carry placeholder reference outputs and are cloned, as the script does for them.
+
+What this is not: no desktop runtime has been built or factory-signed from `11d87c62`. Like the server-only recuts before it (`5485717d` at epoch 33, `ef88a7d7` at 34, `4bf4c477` at 35, `98f672e6` at 36, `4c79a91b` at 37, `53aab483` at 38), these profiles are there for the server's own AI; Desktop compiles them and never stages them.
+
 ## Epoch 38: the server's own AI after the 1.4.1 Studio and ML hardening fixes (FL-2276)
 
 Epoch 38 appends 19 processor profiles for runtime source `53aab483` (`53aab4832ed3549baf6cf3fdd405b891e5436576`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 25 gives each of the eight models' twins a space. Nothing before them changes.
