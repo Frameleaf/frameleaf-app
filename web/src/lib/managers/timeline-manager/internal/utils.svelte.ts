@@ -28,6 +28,7 @@ export function updateObject(target: unknown, source: unknown): boolean {
   let modified = false;
 
   for (const [key, incoming] of Object.entries(src)) {
+    // eslint-disable-next-line unicorn/prefer-includes-over-repeated-comparisons -- CodeQL requires explicit comparisons
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
       continue;
     }
