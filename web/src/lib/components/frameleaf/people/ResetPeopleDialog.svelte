@@ -200,7 +200,7 @@
     display: flex;
   }
   .stack > :global(* + *) {
-    margin-inline-start: -16px;
+    margin-inline-start: calc(-1 * var(--fl-space-4));
   }
   fieldset {
     display: grid;
@@ -243,12 +243,12 @@
     flex: none;
     width: 18px;
     height: 18px;
-    margin: 1px 0 0;
+    margin: 0;
     accent-color: var(--fl-accent);
   }
   ul {
     margin-block: 0 var(--fl-space-2);
-    margin-inline: 48px var(--fl-space-4);
+    margin-inline: var(--fl-space-12) var(--fl-space-4);
     padding: 0;
     border-top: 1px solid var(--fl-border);
     list-style: none;

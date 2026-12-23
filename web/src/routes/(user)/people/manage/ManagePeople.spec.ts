@@ -127,6 +127,52 @@ describe('Manage people (FL-2385)', () => {
     });
   });
 
+  it('keeps someone hidden when the rest of the list arrives later', async () => {
+    let arrive!: (rest: ReturnType<typeof page>) => void;
+    sdkMock.getAllPeople.mockReset();
+    sdkMock.getAllPeople.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    sdkMock.updatePeople.mockResolvedValue([{ id: 'a', success: true }]);
+    renderPage([alex], true);
+    await userEvent.click(button('frameleaf_people_show_person'));
+    arrive(page([bruno]));
+    await waitFor(() => expect(names()).toEqual(['Alex', 'Bruno']));
+    const [eye] = screen.getAllByRole('button', { name: 'frameleaf_people_show_person' });
+    expect(eye).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('keeps Undo for the people who could not be shown again', async () => {
+    sdkMock.updatePeople.mockResolvedValueOnce([
+      { id: 'a', success: true },
+      { id: 'b', success: true },
+    ]);
+    renderPage([alex, bruno]);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'frameleaf_people_select_everyone' }));
+    await userEvent.click(button('frameleaf_people_hide'));
+    sdkMock.updatePeople.mockResolvedValueOnce([
+      { id: 'a', success: true },
+      { id: 'b', success: false },
+    ]);
+    await userEvent.click(await screen.findByRole('button', { name: 'undo' }));
+    sdkMock.updatePeople.mockResolvedValueOnce([{ id: 'b', success: true }]);
+    await userEvent.click(button('undo'));
+    expect(sdkMock.updatePeople).toHaveBeenLastCalledWith({
+      peopleUpdateDto: { people: [{ id: 'b', isHidden: false }] },
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'undo' })).toBeNull());
+  });
+
+  it('keeps people ticked while others are being hidden', async () => {
+    let save!: (results: Array<{ id: string; success: boolean }>) => void;
+    sdkMock.updatePeople.mockReturnValue(new Promise((resolve) => (save = resolve)));
+    renderPage([alex, bruno]);
+    await userEvent.click(box(0));
+    await userEvent.click(button('frameleaf_people_hide'));
+    await userEvent.click(box(1));
+    save([{ id: 'a', success: true }]);
+    await waitFor(() => expect(box(0)).not.toBeChecked());
+    expect(box(1)).toBeChecked();
+  });
+
   it('starts people who do not look alike unticked, merges the rest, and undoes just that merge', async () => {
     sdkMock.getAlikePeople.mockResolvedValue({ pairs: [{ first: 'c', second: 'a' }] });
     sdkMock.mergePeople.mockResolvedValue([{ id: 'c', success: true }]);
@@ -169,6 +215,12 @@ describe('Manage people (FL-2385)', () => {
     await userEvent.click(button('frameleaf_people_merge_selected'));
     const dialog = await screen.findByRole('dialog');
     const merge = await within(dialog).findByRole('button', { name: 'frameleaf_people_merge_count_into' });
+    const sure = within(dialog).getByRole('checkbox', { name: 'frameleaf_people_merge_check_sure' });
+    expect(merge).toBeDisabled();
+    await userEvent.click(sure);
+    // another choice of people asks again
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Bruno/ }));
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Bruno/ }));
     expect(merge).toBeDisabled();
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'frameleaf_people_merge_check_sure' }));
     await userEvent.click(merge);

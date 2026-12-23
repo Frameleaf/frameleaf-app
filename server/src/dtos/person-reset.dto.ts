@@ -6,6 +6,10 @@ const dateTimeString = () => z.string().meta({ format: 'date-time' });
 const timeZone = z
   .string()
   .refine((value) => {
+    // Postgres reads a bare offset the other way round (+01:00 is west of UTC), so only names are taken
+    if (/^[+-]/.test(value)) {
+      return false;
+    }
     try {
       new Intl.DateTimeFormat('en-US', { timeZone: value });
       return true;

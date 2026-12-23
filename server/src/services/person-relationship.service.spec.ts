@@ -414,7 +414,7 @@ describe(PersonRelationshipService.name, () => {
     const owner = newUuid();
     mocks.person.getRelationships.mockResolvedValue([parent(c, a, 'mother')]);
 
-    await expect(sut.onMerge(owner, a, b)).resolves.toBe(true);
+    await expect(sut.onMerge(owner, a, b)).resolves.toHaveLength(1);
 
     expect(mocks.person.createRelationships).toHaveBeenCalledWith(owner, [parent(c, b, 'mother')]);
     expect(mocks.partnerOrigin.markPersonOverridden).toHaveBeenCalledWith(owner, [b], ['relationships']);

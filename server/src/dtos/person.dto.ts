@@ -116,6 +116,13 @@ const MergePersonSchema = z
   .object({
     ids: z.array(z.uuidv4()).describe('Person IDs to merge; at most 20 in one merge, the person kept included'),
     confirmed: MergeConfirmedSchema,
+    undoSplit: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-2385: puts back a person who was just split off. Never asks for `confirmed`, and says nothing about the ' +
+          'people merged in before',
+      ),
   })
   .meta({ id: 'MergePersonDto' });
 

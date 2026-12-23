@@ -1,5 +1,6 @@
 import {
   getPersonResets,
+  isHttpError,
   PersonResetMode,
   PersonResetStatus,
   resetPeople,
@@ -22,7 +23,9 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 const POLL_MS = 2000;
 /** The most people one request may name. */
 const REQUEST_LIMIT = 1000;
-/** Finished resets the owner has closed. The server forgets a reset after 30 days, so the oldest may drop off. */
+/** ponytail: the server forgets a reset after 30 days, so past this many closed ones the oldest may drop off. */
+const CLOSED_LIMIT = 10_000;
+/** Finished resets the owner has closed. */
 const closedResets = persisted<string[]>('person-resets-closed', []);
 
 export const mergeTimeZone = () => DateTime.local().zoneName || 'UTC';
@@ -36,9 +39,11 @@ export const needsMergeConfirmation = (error: unknown): boolean =>
 
 class PersonResets {
   private overview = $state.raw<PersonResetOverviewDto>();
-  private closed = $state.raw<string[]>(get(closedResets));
+  private closed = $state.raw<ReadonlySet<string>>(new Set(get(closedResets)));
   private watchers = 0;
   private epoch = 0;
+  /** Counts changes in what this session may see; an answer from before one is dropped. */
+  private access = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private listening = false;
 
@@ -47,7 +52,7 @@ class PersonResets {
   /** Resets to tell the owner about: under way, stopped, or finished and not closed yet. */
   readonly shown = $derived(
     (this.overview?.resets ?? []).filter(
-      (reset) => reset.status !== PersonResetStatus.Undone && !this.closed.includes(this.closedKey(reset)),
+      (reset) => reset.status !== PersonResetStatus.Undone && !this.closed.has(this.closedKey(reset)),
     ),
   );
   /** People who gathered more than the limit and were not confirmed, the largest first. */
@@ -106,17 +111,32 @@ class PersonResets {
   }
 
   async start(dto: Omit<PersonResetCreateDto, 'timeZone'>) {
+    const { access } = this;
     const started: PersonResetDto[] = [];
-    for (let index = 0; index < dto.ids.length; index += REQUEST_LIMIT) {
+    let refused: unknown;
+    for (let index = 0; index < dto.ids.length && access === this.access; index += REQUEST_LIMIT) {
       const ids = dto.ids.slice(index, index + REQUEST_LIMIT);
-      started.push(...(await resetPeople({ personResetCreateDto: { ...dto, ids, timeZone: mergeTimeZone() } })));
-      this.track(started);
+      try {
+        const resets = await resetPeople({ personResetCreateDto: { ...dto, ids, timeZone: mergeTimeZone() } });
+        started.push(...resets);
+        this.track(resets, access);
+      } catch (error) {
+        // everyone in this part is being reset already or has nothing to reset; the next part may not be
+        if (!isHttpError(error) || ![400, 409].includes(error.status)) {
+          throw error;
+        }
+        refused = error;
+      }
+    }
+    if (started.length === 0 && refused) {
+      throw refused;
     }
     return started;
   }
 
   /** The Undo of a merge just made. Small and asked for from its own button, so it is not announced when done. */
   async undoMerge(targetId: string, mergedIds: string[]) {
+    const { access } = this;
     const started = await resetPeople({
       personResetCreateDto: {
         ids: [targetId],
@@ -127,18 +147,20 @@ class PersonResets {
       },
     });
     this.close(started);
-    this.track(started);
+    this.track(started, access);
   }
 
   async undo(resets: PersonResetDto[]) {
+    const { access } = this;
     for (const { id } of resets) {
-      this.track([await undoPersonReset({ id })]);
+      this.track([await undoPersonReset({ id })], access);
     }
   }
 
   close(resets: PersonResetDto[]) {
-    this.closed = [...this.closed, ...resets.map((reset) => this.closedKey(reset))].slice(-500);
-    closedResets.set(this.closed);
+    const closed = [...this.closed, ...resets.map((reset) => this.closedKey(reset))].slice(-CLOSED_LIMIT);
+    this.closed = new Set(closed);
+    closedResets.set([...this.closed]);
   }
 
   /** A reset closed when it was done is shown again if it is undone and that stops partway. */
@@ -146,7 +168,10 @@ class PersonResets {
     return status === PersonResetStatus.Failed ? `${id}:failed` : id;
   }
 
-  private track(resets: PersonResetDto[]) {
+  private track(resets: PersonResetDto[], access: number) {
+    if (access !== this.access) {
+      return;
+    }
     const people = new Set(resets.map(({ personId }) => personId));
     const { mergeLimit = this.mergeLimit, merged = [], resets: current = [] } = this.overview ?? {};
     this.overview = {
@@ -179,6 +204,7 @@ class PersonResets {
     }
     this.listening = true;
     onLibraryAccessChange(() => {
+      this.access++;
       this.epoch++;
       clearTimeout(this.timer);
       this.overview = undefined;

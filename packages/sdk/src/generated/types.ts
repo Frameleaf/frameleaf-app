@@ -19214,6 +19214,8 @@ export type MergePersonDto = {
   confirmed?: boolean;
   /** Person IDs to merge; at most 20 in one merge, the person kept included */
   ids: string[];
+  /** FL-2385: puts back a person who was just split off. Never asks for `confirmed`, and says nothing about the people merged in before */
+  undoSplit?: boolean;
 };
 
 export type MergeSuggestionsResponseDto = {

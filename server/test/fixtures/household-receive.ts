@@ -372,7 +372,7 @@ export class ReceiverLibrary {
         if (faceIds.includes(face.id) && !face.personGroupId && !face.correctedAt)
           face.personGroupId = newPersonGroupId;
       }
-      return Promise.resolve(faceIds.length);
+      return Promise.resolve({ faceIds, videoFaceIds: [] });
     }),
     recordFaceCorrections: vi.fn(() => Promise.resolve([])),
     getFaceEmbedding: vi.fn((id: string) => Promise.resolve(`embedding-${id}`)),

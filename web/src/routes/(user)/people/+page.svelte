@@ -732,7 +732,7 @@
         return;
       }
       try {
-        const mergeOutcome = await mergePeople({ mergePersonDto: { ids: [targetId, splitTargetId], confirmed: true } });
+        const mergeOutcome = await mergePeople({ mergePersonDto: { ids: [targetId, splitTargetId], undoSplit: true } });
         if (!mergeOutcome.find(({ id }) => id === splitTargetId)?.success) {
           throw new Error('Could not merge split person back');
         }

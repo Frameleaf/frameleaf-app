@@ -17115,7 +17115,7 @@
   "frameleaf_people_merge_too_many_description": "一次最多可合併 {limit} 位人物。這麼多人幾乎不可能是同一個人，合併會讓所有人的相片混在一起。若要清除您不認識的人物，請將他們隱藏。",
   "frameleaf_people_merge_unlike": "看起來不像 {name}",
   "frameleaf_people_merged_count_status": "已將 {count, plural, other {# 位人物}}合併至 {name}。",
-  "frameleaf_people_merged_in": "{count, plural, other {已併入 # 位人物}}",
+  "frameleaf_people_merged_in": "{count, plural, other {已有 # 位人物併入}}",
   "frameleaf_people_merged_open": "檢視",
   "frameleaf_people_merged_status": "已將 {from} 合併至 {into}。",
   "frameleaf_people_more_actions_for": "{name} 的更多動作",

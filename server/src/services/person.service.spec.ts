@@ -86,7 +86,7 @@ function suiteBlock_1() {
     deps.partnerOrigin.withOriginEdit.mockImplementation(async (_kind, _ids, _fields, write) => write());
     deps.partnerOrigin.withPersonOrigin.mockImplementation(async (_owner, _group, write) => write(undefined));
     deps.person.hasFaces.mockResolvedValue(true);
-    deps.person.reassignFaces.mockResolvedValue(1);
+    deps.person.reassignFaces.mockResolvedValue({ faceIds: ['face'], videoFaceIds: [] });
     deps.person.withMergeWrite.mockImplementation(async (write) => write());
     deps.person.reanchorMergeVerdicts.mockResolvedValue(0);
   };
@@ -4388,7 +4388,7 @@ function suiteBlock_1() {
         { id: 'match', personGroupId: existingPerson.personGroupId, distance: 0.2 },
       ]);
       mocks.person.getByGroupId.mockResolvedValue(existingPerson);
-      mocks.person.reassignFaces.mockResolvedValue(1);
+      mocks.person.reassignFaces.mockResolvedValue({ faceIds: ['face'], videoFaceIds: [] });
       const reads = [getForFacialRecognitionJob(face1, asset), getForFacialRecognitionJob(face2, asset)];
       mocks.person.getFaceForFacialRecognitionJob.mockImplementation((id) =>
         Promise.resolve(reads.find((read) => read.id === id)),
@@ -4448,7 +4448,7 @@ function suiteBlock_1() {
           { id: 'match', personGroupId: existingPerson.personGroupId, distance: 0.2 },
         ]);
         mocks.person.getByGroupId.mockResolvedValue(existingPerson);
-        mocks.person.reassignFaces.mockResolvedValue(1);
+        mocks.person.reassignFaces.mockResolvedValue({ faceIds: ['face'], videoFaceIds: [] });
         mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(face, asset));
         mocks.job.queueOutsideRun
           .mockRejectedValueOnce(new Error('transient db failure'))

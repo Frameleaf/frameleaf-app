@@ -17115,7 +17115,7 @@
   "frameleaf_people_merge_too_many_description": "Bạn có thể gộp tối đa {limit} người mỗi lần. Nhiều người như vậy hầu như không bao giờ là cùng một người, và việc gộp sẽ làm lẫn lộn ảnh của tất cả. Để dọn những người bạn không quen, hãy ẩn họ.",
   "frameleaf_people_merge_unlike": "Trông không giống {name}",
   "frameleaf_people_merged_count_status": "Đã gộp {count, plural, other {# người}} vào {name}.",
-  "frameleaf_people_merged_in": "{count, plural, other {Đã gộp vào # người}}",
+  "frameleaf_people_merged_in": "{count, plural, other {Đã gộp # người vào đây}}",
   "frameleaf_people_merged_open": "Xem",
   "frameleaf_people_merged_status": "Đã hợp nhất {from} vào {into}.",
   "frameleaf_people_more_actions_for": "Thêm thao tác cho {name}",

@@ -230,7 +230,8 @@ export const mergeProfiles = (
     changes.birthDatePrecision = removed.birthDatePrecision;
   }
   const removedNotes = removed?.notes?.trim() ? removed.notes : null;
-  if (removedNotes) {
+  // merged again after a reset was undone: the notes are still there from the first time
+  if (removedNotes && !`\n\n${survivor?.notes ?? ''}\n\n`.includes(`\n\n${removedNotes}\n\n`)) {
     const notes = survivor?.notes?.trim() ? `${survivor.notes}\n\n${removedNotes}` : removedNotes;
     let capped = notes.slice(0, PERSON_NOTES_MAX_LENGTH);
     // never end on half of a character outside the Basic Multilingual Plane
@@ -2621,7 +2622,7 @@ export class PersonService extends BaseService {
           newPersonGroupId: personGroupId,
           onlyUndecided: true,
         });
-        if (assigned === 0) {
+        if (assigned.faceIds.length === 0) {
           this.logger.debug(`Face ${id} was decided meanwhile, keeping that decision`);
           throw new Error('Face decision changed before recognition publication');
         }
@@ -2681,11 +2682,11 @@ export class PersonService extends BaseService {
    * total, each further merge must say the faces were checked. The total is what counts: people are merged one pair
    * at a time, so a limit on one request alone would stop nobody.
    */
-  private async requireReasonableMerge(auth: AuthDto, { ids, confirmed }: MergePersonDto): Promise<void> {
+  private async requireReasonableMerge(auth: AuthDto, { ids, confirmed, undoSplit }: MergePersonDto): Promise<void> {
     if (ids.length > MERGE_LIMIT) {
       throw new BadRequestException(`You can merge up to ${MERGE_LIMIT} people at a time`);
     }
-    if (confirmed) {
+    if (confirmed || undoSplit) {
       return;
     }
     const counts = await this.personResetRepository.getMergedCounts(auth.user.id, ids);
@@ -2890,9 +2891,9 @@ export class PersonService extends BaseService {
         await this.personRepository.upsertProfile(liveSurvivor, mergedProfilePatch);
       }
 
-      const mergeDetails = await this.personResetRepository.getMergeDetails(ownerId, source.personGroupId);
+      const details = await this.personResetRepository.getMergeDetails(ownerId, source.personGroupId);
       const counts = await this.personResetRepository.getMergedCounts(ownerId, [source.personGroupId]);
-      await this.personRepository.reassignFaces({
+      const moved = await this.personRepository.reassignFaces({
         oldPersonGroupId: source.personGroupId,
         newPersonGroupId: survivor.personGroupId,
         ownerId,
@@ -2900,11 +2901,12 @@ export class PersonService extends BaseService {
       });
       await this.personRepository.repointPartnerPersonLinks(ownerId, source.personGroupId, survivor.personGroupId);
       await this.personRepository.copyCategoryMembers(ownerId, source.personGroupId, survivor.personGroupId);
-      relationshipsUpdated = await BaseService.create(PersonRelationshipService, this).onMerge(
+      const gainedRelationships = await BaseService.create(PersonRelationshipService, this).onMerge(
         ownerId,
         source.personGroupId,
         survivor.personGroupId,
       );
+      relationshipsUpdated = gainedRelationships.length > 0;
       await this.recordFaceCorrections([
         {
           ownerId,
@@ -2914,7 +2916,7 @@ export class PersonService extends BaseService {
           toPersonId: survivor.personGroupId,
           fromPersonName: liveSource.name,
           toPersonName: liveSurvivor.name,
-          mergeDetails,
+          mergeDetails: { ...details, ...moved, gainedRelationships },
           mergedCount: 1 + (counts.get(source.personGroupId) ?? 0),
         },
       ]);
@@ -3211,13 +3213,15 @@ export class PersonService extends BaseService {
     }
   }
 
-  async noteFaceEdit(assetIds: string[]) {
-    if (assetIds.length === 0) {
+  async noteFaceEdit(assetIds: string[], videoIds: string[] = []) {
+    const changed = [...new Set([...assetIds, ...videoIds])];
+    if (changed.length === 0) {
       return;
     }
-    await this.emitAssetsChanged(assetIds);
+    await this.emitAssetsChanged(changed);
     await this.queueFaceSidecars(assetIds);
     await this.propagateFaces(assetIds);
+    await this.propagateFaces(videoIds, AssetOriginField.Visibility);
   }
 
   /**

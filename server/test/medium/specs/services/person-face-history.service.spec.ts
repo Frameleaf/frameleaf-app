@@ -14,6 +14,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -43,6 +44,7 @@ const setup = async () => {
       CryptoRepository,
       DatabaseRepository,
       PersonRepository,
+      PersonResetRepository,
       SearchRepository,
       AssetRepository,
       AssetEditRepository,

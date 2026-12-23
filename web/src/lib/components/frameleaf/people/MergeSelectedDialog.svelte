@@ -82,6 +82,7 @@
 
   const toggle = (id: string) => {
     ticked = ticked.includes(id) ? ticked.filter((other) => other !== id) : [...ticked, id];
+    sure = false; // it was said of the others
   };
 
   onMount(async () => {
@@ -101,17 +102,18 @@
       return;
     }
     busy = true;
+    const kept = target;
     try {
       const results = await mergePeople({
-        mergePersonDto: { ids: [keepId, ...ticked], ...(asks && { confirmed: true }) },
+        mergePersonDto: { ids: [kept.id, ...ticked], ...(asks && { confirmed: true }) },
       });
       const mergedIds = results.filter(({ success }) => success).map(({ id }) => id);
       if (mergedIds.length === 0) {
         throw new Error('Nobody was merged');
       }
-      eventManager.emit('PersonFacesChange', { personIds: [keepId, ...mergedIds], removedPersonIds: mergedIds });
+      eventManager.emit('PersonFacesChange', { personIds: [kept.id, ...mergedIds], removedPersonIds: mergedIds });
       open = false;
-      onMerged(target, mergedIds);
+      onMerged(kept, mergedIds);
     } catch (error) {
       if (needsMergeConfirmation(error)) {
         refused = true;
@@ -165,7 +167,7 @@
       <PersonAvatar person={target} size={64} />
       <label>
         <span>{$t('keep')}</span>
-        <select value={keepId} onchange={(event) => keep(event.currentTarget.value)}>
+        <select value={keepId} disabled={busy} onchange={(event) => keep(event.currentTarget.value)}>
           {#each people as person (person.id)}
             <option value={person.id}>{nameOf(person)} · {items(person)}</option>
           {/each}
@@ -190,7 +192,12 @@
             {#each group.list as person (person.id)}
               <li>
                 <label class="row">
-                  <input type="checkbox" checked={ticked.includes(person.id)} onchange={() => toggle(person.id)} />
+                  <input
+                    type="checkbox"
+                    checked={ticked.includes(person.id)}
+                    disabled={busy}
+                    onchange={() => toggle(person.id)}
+                  />
                   <PersonAvatar {person} size={40} />
                   <span class:unnamed={isUnnamedPerson(person)}>{nameOf(person)}</span>
                   <span class="number">{items(person)}</span>

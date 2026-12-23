@@ -48,6 +48,7 @@ const setup = async () => {
   const jobs = ctx.getMock(JobRepository);
   jobs.queue.mockResolvedValue();
   jobs.queueAll.mockResolvedValue();
+  jobs.queueInTransaction.mockResolvedValue();
   const { user } = await ctx.newUser();
   const auth = factory.auth({ user });
 
@@ -142,6 +143,77 @@ describe(PersonResetService.name, () => {
       merged: [{ personId: kept.id, count: 1 }],
       resets: [{ status: 'undone' }],
     });
+  });
+
+  it('gives relatives, notes and the chosen photo back once, however often it is undone', async () => {
+    const { sut, auth, user, newPerson, personOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const mother = await newPerson('Jamie', 2);
+    const father = await newPerson('Sam', 1);
+    const child = await newPerson('Robin', 1);
+    await sql`INSERT INTO person_profile ("ownerId", "personId", notes)
+      VALUES (${user.id}, ${kept.id}, 'A'), (${user.id}, ${mother.id}, 'B')`.execute(db);
+    await sql`INSERT INTO person_relationship ("ownerId", "personGroupId", "relatedPersonGroupId", kind, "parentRole")
+      VALUES (${user.id}, ${mother.id}, ${child.id}, 'parent', 'mother'),
+        (${user.id}, ${father.id}, ${child.id}, 'parent', 'father')`.execute(db);
+    await db
+      .updateTable('person')
+      .set({ faceAssetId: mother.faces[1], isFeaturedFaceManual: true })
+      .where('personGroupId', '=', mother.id)
+      .execute();
+    const parents = async () => {
+      const { rows } = await sql<{ id: string }>`SELECT "personGroupId" AS id FROM person_relationship
+        WHERE "relatedPersonGroupId" = ${child.id}::uuid`.execute(db);
+      return rows.map(({ id }) => id).toSorted();
+    };
+    const notes = async () => {
+      const { rows } = await sql<{ notes: string }>`SELECT notes FROM person_profile
+        WHERE "personId" = ${kept.id}::uuid`.execute(db);
+      return rows[0].notes;
+    };
+
+    await people.mergePeople(auth, { ids: [kept.id, mother.id] });
+    expect(await parents()).toEqual(sorted([kept.id, father.id]));
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+    await run(reset.id);
+    expect(await parents()).toEqual(sorted([mother.id, father.id]));
+    expect(await personOf(mother.id)).toMatchObject({ faceAssetId: mother.faces[1], isFeaturedFaceManual: true });
+
+    await sut.undoReset(auth, reset.id);
+    await run(reset.id, true);
+    expect(await parents()).toEqual(sorted([kept.id, father.id]));
+    expect(await notes()).toBe('A\n\nB');
+  });
+
+  it('tells the rest of the app about every photo when a run is repeated', async () => {
+    const { sut, ctx, auth, newPerson, facesOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const merged = await newPerson('Jamie', 2);
+    await people.mergePeople(auth, { ids: [kept.id, merged.id] });
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+    const emit = ctx.getMock(EventRepository).emit;
+    emit.mockRejectedValueOnce(new Error('interrupted'));
+    await expect(sut.handleReset({ id: reset.id })).rejects.toThrow('interrupted');
+    expect(await facesOf(merged.id)).toEqual(sorted(merged.faces));
+
+    emit.mockClear();
+    await run(reset.id);
+    const told = JSON.stringify(emit.mock.calls);
+    const assets = await db.selectFrom('asset_face').select('assetId').where('id', 'in', merged.faces).execute();
+    for (const { assetId } of assets) {
+      expect(told).toContain(assetId);
+    }
+  });
+
+  it('starts nothing when the job cannot be queued', async () => {
+    const { sut, jobs, auth, newPerson, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const merged = await newPerson('Jamie', 1);
+    await people.mergePeople(auth, { ids: [kept.id, merged.id] });
+    jobs.queueInTransaction.mockRejectedValueOnce(new Error('no queue'));
+    await expect(sut.reset(auth, { ...undoMerges, ids: [kept.id] })).rejects.toThrow('no queue');
+    expect((await sut.getOverview(auth)).resets).toEqual([]);
+    await expect(sut.reset(auth, { ...undoMerges, ids: [kept.id] })).resolves.toHaveLength(1);
   });
 
   it('puts back 60 people merged before the history kept their faces', async () => {
@@ -265,8 +337,11 @@ describe(PersonResetService.name, () => {
 
     await sql`UPDATE person_profile SET "mergeCheckedCount" = NULL WHERE "personId" = ${kept.id}`.execute(db);
     expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 21, needsCheck: true }]);
+    // putting a split back asks for nothing and vouches for nobody
+    await people.mergePeople(auth, { ids: [kept.id, ids[21]], undoSplit: true });
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 22, needsCheck: true }]);
     await sut.confirmMerged(auth, kept.id);
-    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 21, needsCheck: false }]);
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 22, needsCheck: false }]);
   });
 
   it('sorts the faces again but keeps the featured and hand-tagged ones, and can be undone', async () => {
@@ -297,6 +372,16 @@ describe(PersonResetService.name, () => {
       .where('id', '=', rest[0])
       .executeTakeFirstOrThrow();
     expect(row.correctedAt).not.toBeNull();
+  });
+
+  it('leaves faces the owner decided about after asking for the sort', async () => {
+    const { sut, auth, newPerson, facesOf, run } = await setup();
+    const kept = await newPerson('Taylor', 3);
+    const [featured, later] = kept.faces;
+    const [reset] = await sut.reset(auth, { ...sortFaces, ids: [kept.id] });
+    await sql`UPDATE asset_face SET "correctedAt" = clock_timestamp() WHERE id = ${later}`.execute(db);
+    await run(reset.id);
+    expect(await facesOf(kept.id)).toEqual(sorted([featured, later]));
   });
 
   it("refuses another account's person", async () => {

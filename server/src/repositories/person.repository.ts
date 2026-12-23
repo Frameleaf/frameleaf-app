@@ -278,8 +278,8 @@ export class PersonRepository {
     newPersonGroupId,
     corrected,
     onlyUndecided,
-  }: UpdateFacesData): Promise<number> {
-    const result = await this.db
+  }: UpdateFacesData): Promise<{ faceIds: string[]; videoFaceIds: string[] }> {
+    const moved = await this.db
       .updateTable('asset_face')
       .from('asset')
       .whereRef('asset_face.assetId', '=', 'asset.id')
@@ -294,18 +294,22 @@ export class PersonRepository {
       .$if(Boolean(onlyUndecided), (qb) =>
         qb.where('asset_face.personGroupId', 'is', null).where('asset_face.correctedAt', 'is', null),
       )
-      .executeTakeFirst();
+      .returning('asset_face.id')
+      .execute();
 
+    let videoFaceIds: string[] = [];
     if (oldPersonGroupId && !faceIds && !onlyUndecided) {
-      await sql`with noted as (${noteTimelineChange})
+      const { rows } = await sql<{ id: string }>`with noted as (${noteTimelineChange})
         update video_face set "personGroupId" = ${newPersonGroupId}::uuid
         from asset
         where asset.id = video_face."assetId"
           and video_face."personGroupId" = ${oldPersonGroupId}::uuid
-          ${ownerId ? sql`and asset."ownerId" = ${ownerId}::uuid` : sql``}`.execute(this.db);
+          ${ownerId ? sql`and asset."ownerId" = ${ownerId}::uuid` : sql``}
+        returning video_face.id`.execute(this.db);
+      videoFaceIds = rows.map(({ id }) => id);
     }
 
-    return Number(result.numUpdatedRows ?? 0);
+    return { faceIds: moved.map(({ id }) => id), videoFaceIds };
   }
 
   @GenerateSql({ params: [{ sourceType: SourceType.MachineLearning, clusterGroupId: DummyValue.UUID }] })

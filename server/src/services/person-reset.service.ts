@@ -16,6 +16,7 @@ import { OnJob } from 'src/decorators.js';
 import { JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
 import { jobSignal } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
+import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
 import { MERGE_LIMIT, PersonService } from 'src/services/person.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
 import { asDateTimeString } from 'src/utils/date.js';
@@ -37,8 +38,9 @@ const mapReset = ({ ownerId: _, createdAt, ...reset }: PersonResetRow): PersonRe
 /**
  * FL-2385: puts a person right who has gathered faces of many others. "Undo merges" separates the people merged into
  * them again; "Sort the faces again" is for a mix-up merging did not cause. Both run in the background, both can be
- * undone, and neither moves or deletes a photo. A run works through a list fixed when it started and skips what is
- * already done, so it can be repeated after an interruption.
+ * undone, and neither moves or deletes a photo. A run works through a list fixed when it started, a step at a time: a
+ * step counts as done once everything that follows the photos was told, so a repeated run tells them again. That is
+ * why each step reads its photos back instead of noting which ones it changed.
  */
 @Injectable()
 export class PersonResetService extends BaseService {
@@ -114,7 +116,10 @@ export class PersonResetService extends BaseService {
       if (total === 0) {
         continue;
       }
-      const reset = await this.personResetRepository.createReset({ ownerId, personId, mode: dto.mode, total, items });
+      const reset = await this.personResetRepository.createReset(
+        { ownerId, personId, mode: dto.mode, total, items },
+        (tx, id) => this.jobRepository.queueInTransaction(tx, { name: JobName.PersonReset, data: { id } }),
+      );
       if (reset) {
         started.push(reset);
       } else {
@@ -126,7 +131,6 @@ export class PersonResetService extends BaseService {
         ? new ConflictException('This person is already being reset')
         : new BadRequestException('There is nothing to reset');
     }
-    await this.jobRepository.queueAll(started.map(({ id }) => ({ name: JobName.PersonReset, data: { id } })));
     return started.map((reset) => mapReset(reset));
   }
 
@@ -136,10 +140,12 @@ export class PersonResetService extends BaseService {
       throw new NotFoundException('Reset not found');
     }
     await this.requireOwnPeople(auth, Permission.PersonMerge, [reset.personId]);
-    if (!(await this.personResetRepository.startUndo(auth.user.id, id))) {
+    const undoing = await this.personResetRepository.startUndo(auth.user.id, id, (tx) =>
+      this.jobRepository.queueInTransaction(tx, { name: JobName.PersonReset, data: { id, undo: true } }),
+    );
+    if (!undoing) {
       throw new ConflictException('This reset can no longer be undone');
     }
-    await this.jobRepository.queue({ name: JobName.PersonReset, data: { id, undo: true } });
     const { items: _, ...row } = reset;
     return mapReset({ ...row, status: 'undoing', done: 0 });
   }
@@ -150,16 +156,12 @@ export class PersonResetService extends BaseService {
     if (!reset || !(undo ? ['undoing', 'failed'] : ['running', 'failed']).includes(reset.status)) {
       return JobStatus.Skipped;
     }
-    const { ownerId, personId, items } = reset;
+    const { items } = reset;
     try {
       if (items.merges) {
-        await (undo
-          ? this.mergeAgain(id, ownerId, personId, items.merges)
-          : this.undoMerges(id, ownerId, personId, items.merges));
+        await (undo ? this.mergeAgain(reset, items.merges) : this.undoMerges(reset, items.merges));
       } else if (items.faces) {
-        await (undo
-          ? this.returnFaces(id, ownerId, personId, items.faces)
-          : this.sortFaces(id, ownerId, personId, items.faces));
+        await (undo ? this.returnFaces(reset, items.faces) : this.sortFaces(reset, items.faces));
       }
     } catch (error) {
       await this.personResetRepository.updateReset(id, { status: 'failed' });
@@ -169,48 +171,37 @@ export class PersonResetService extends BaseService {
     return JobStatus.Success;
   }
 
-  private async undoMerges(id: string, ownerId: string, personId: string, mergeIds: string[]) {
+  private async undoMerges({ id, ownerId, personId, done, skipped }: PersonResetRow, mergeIds: string[]) {
     const past = await this.personResetRepository.getPastMergeFaces(ownerId, personId);
-    const restored: string[] = [];
-    let skipped = 0;
-    for (const [index, step] of chunk(mergeIds, MERGE_STEP).entries()) {
+    for (const step of chunk(mergeIds.slice(done), MERGE_STEP)) {
       jobSignal()?.throwIfAborted();
-      const changed = new Set<string>();
       for (const mergeId of step) {
         await this.personRepository.withMergeWrite(async () => {
           const entry = await this.personResetRepository.getMerge(ownerId, mergeId);
-          if (!entry) {
+          if (!entry || entry.undoneAt) {
             return;
           }
-          restored.push(entry.fromPersonId);
-          if (entry.undoneAt) {
-            return;
-          }
-          const assetIds = await this.personResetRepository.undoMerge(ownerId, entry, past.get(mergeId) ?? []);
-          if (assetIds === null) {
+          if (!(await this.personResetRepository.undoMerge(ownerId, entry, past.get(mergeId) ?? []))) {
             skipped++;
-          }
-          for (const assetId of assetIds ?? []) {
-            changed.add(assetId);
           }
         }, ownerId);
       }
-      await this.people.noteFaceEdit([...changed]);
-      await this.personResetRepository.updateReset(id, {
-        done: Math.min((index + 1) * MERGE_STEP, mergeIds.length),
-        skipped,
-      });
+      const restored = await this.personResetRepository.getMergedPeople(ownerId, step);
+      const { photos, videos } = await this.personResetRepository.getPeopleAssets(ownerId, restored);
+      await this.people.noteFaceEdit(photos, videos);
+      done += step.length;
+      await this.personResetRepository.updateReset(id, { done, skipped });
     }
+    await this.updateCopiedFamily(ownerId, personId);
+    const restored = await this.personResetRepository.getMergedPeople(ownerId, mergeIds);
     await this.finish(ownerId, [personId, ...restored]);
   }
 
   /** Undoing "Undo merges": the people put back are merged in again, oldest first, unless they are gone by now. */
-  private async mergeAgain(id: string, ownerId: string, personId: string, mergeIds: string[]) {
+  private async mergeAgain({ id, ownerId, personId, done }: PersonResetRow, mergeIds: string[]) {
     const survivor = { ownerId, personGroupId: personId };
-    const oldestFirst = mergeIds.toReversed();
-    for (const [index, step] of chunk(oldestFirst, MERGE_STEP).entries()) {
+    for (const step of chunk(mergeIds.toReversed().slice(done), MERGE_STEP)) {
       jobSignal()?.throwIfAborted();
-      const changed: string[] = [];
       const removed: Array<{ thumbnailPath: string }> = [];
       for (const mergeId of step) {
         const entry = await this.personResetRepository.getMerge(ownerId, mergeId);
@@ -218,33 +209,28 @@ export class PersonResetService extends BaseService {
         if (!source || !(await this.personRepository.getByGroupId(source))) {
           continue;
         }
-        changed.push(...(await this.people.workflowPersonAssets(ownerId, [source.personGroupId])));
         const { deletedRows } = await this.people.mergeOne({ survivor, source, actorId: ownerId });
         removed.push(...deletedRows);
       }
       await this.people.cleanupRemovedPeople(removed, ownerId);
-      await this.people.noteFaceEdit([...new Set(changed)]);
-      await this.personResetRepository.updateReset(id, {
-        done: Math.min((index + 1) * MERGE_STEP, mergeIds.length),
-      });
+      const merged = await this.personResetRepository.getMergedPeople(ownerId, step);
+      const { photos, videos } = await this.personResetRepository.getMergedAssets(ownerId, personId, merged);
+      await this.people.noteFaceEdit(photos, videos);
+      done += step.length;
+      await this.personResetRepository.updateReset(id, { done });
     }
+    await this.updateCopiedFamily(ownerId, personId);
     await this.finish(ownerId, [personId]);
   }
 
   private async sortFaces(
-    id: string,
-    ownerId: string,
-    personId: string,
+    { id, ownerId, personId, done }: PersonResetRow,
     faces: NonNullable<PersonResetItems['faces']>,
   ) {
-    let done = 0;
-    for (const step of chunk(faces, FACE_STEP)) {
+    for (const step of chunk(faces.slice(done), FACE_STEP)) {
       jobSignal()?.throwIfAborted();
-      const changed = await this.personResetRepository.releaseFaces(
-        personId,
-        step.map((face) => face.id),
-      );
-      await this.people.noteFaceEdit(changed);
+      await this.personResetRepository.releaseFaces(ownerId, personId, step);
+      await this.people.noteFaceEdit(await this.personResetRepository.getFaceAssets(step.map((face) => face.id)));
       done += step.length;
       await this.personResetRepository.updateReset(id, { done });
     }
@@ -256,18 +242,16 @@ export class PersonResetService extends BaseService {
   }
 
   private async returnFaces(
-    id: string,
-    ownerId: string,
-    personId: string,
+    { id, ownerId, personId, done }: PersonResetRow,
     faces: NonNullable<PersonResetItems['faces']>,
   ) {
     if (!(await this.personRepository.getByGroupId({ ownerId, personGroupId: personId }))) {
       throw new Error('The person was deleted, so their faces cannot be put back');
     }
-    let done = 0;
-    for (const step of chunk(faces, FACE_STEP)) {
+    for (const step of chunk(faces.slice(done), FACE_STEP)) {
       jobSignal()?.throwIfAborted();
-      await this.people.noteFaceEdit(await this.personResetRepository.returnFaces(personId, step));
+      await this.personResetRepository.returnFaces(personId, step);
+      await this.people.noteFaceEdit(await this.personResetRepository.getFaceAssets(step.map((face) => face.id)));
       done += step.length;
       await this.personResetRepository.updateReset(id, { done });
     }
@@ -276,8 +260,18 @@ export class PersonResetService extends BaseService {
     await this.jobRepository.queue({ name: JobName.PersonCleanup });
   }
 
+  /** The kept person's relatives changed with the merges, so partners' copies of them follow. */
+  private async updateCopiedFamily(ownerId: string, personId: string) {
+    await BaseService.create(PersonRelationshipService, this).afterMerge(ownerId, personId);
+  }
+
   private async finish(ownerId: string, personIds: string[]) {
+    // read first: whoever gets a new featured face below is drawn there
+    const undrawn = await this.personResetRepository.getPeopleWithoutThumbnail(ownerId, personIds);
     await this.replaceMissingFeaturePhotos(ownerId, personIds);
+    await this.jobRepository.queueAll(
+      undrawn.map((personGroupId) => ({ name: JobName.PersonGenerateThumbnail, data: { ownerId, personGroupId } })),
+    );
     for (const personGroupIds of chunk(personIds, 500)) {
       await this.people.refreshIdentities(ownerId, { personGroupIds });
     }

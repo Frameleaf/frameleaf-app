@@ -154277,6 +154277,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "undoSplit": {
+            "description": "FL-2385: puts back a person who was just split off. Never asks for `confirmed`, and says nothing about the people merged in before",
+            "type": "boolean"
           }
         },
         "required": [

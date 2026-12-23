@@ -64,12 +64,14 @@
   const picked = new SvelteSet<string>();
   let anchor: string | undefined;
   let busy = $state(false);
-  /** What the last action did, with how to put it back. */
-  let last = $state.raw<{ message: string; undo?: () => Promise<unknown> }>();
+  /** What the last action did, with how to put it back: true once everything is. */
+  let last = $state.raw<{ message: string; undo?: () => Promise<boolean> }>();
   /** A new object each time, so its dialog starts afresh. */
   let dialog = $state.raw<{ type: 'reset' | 'merge'; people: PeopleListItemDto[] }>();
   let dialogOpen = $state(false);
   let loads: AbortController | undefined;
+  /** Hidden or shown while a load runs, whose pages may be older. */
+  let hiddenSince: Record<string, boolean | undefined> = {};
 
   /** Reads everyone and then shows them, so rows do not vanish and come back while a reload runs. */
   const load = async (known: PeopleListItemDto[], firstPage: number) => {
@@ -78,6 +80,7 @@
     loads = controller;
     loading = true;
     loadFailed = false;
+    hiddenSince = {};
     const everyone = new Map(known.map((person) => [person.id, person]));
     try {
       for (let page = firstPage, more = true; more; page++) {
@@ -90,7 +93,10 @@
         }
         more = result.hasNextPage ?? false;
       }
-      people = [...everyone.values()];
+      people = [...everyone.values()].map((person) => ({
+        ...person,
+        isHidden: hiddenSince[person.id] ?? person.isHidden,
+      }));
     } catch (error) {
       if (!controller.signal.aborted) {
         loadFailed = true;
@@ -207,6 +213,13 @@
     }
   };
 
+  /** Only those an action was about: more may have been ticked while it ran. */
+  const unpick = (ids: string[]) => {
+    for (const id of ids) {
+      picked.delete(id);
+    }
+  };
+
   const openDialog = (type: 'reset' | 'merge', selection: PeopleListItemDto[]) => {
     dialog = { type, people: selection };
     dialogOpen = true;
@@ -234,6 +247,9 @@
     if (accessRevoked) {
       return [];
     }
+    for (const id of saved) {
+      hiddenSince[id] = isHidden;
+    }
     people = people.map((person) => (saved.has(person.id) ? { ...person, isHidden } : person));
     const failed = ids.length - saved.size;
     if (failed > 0) {
@@ -257,14 +273,19 @@
         if (saved.length === 0) {
           return;
         }
-        picked.clear();
+        unpick(selection.map(({ id }) => id));
+        let left = saved;
         const values = { name: nameOf(changing[0]), count: saved.length };
         const single = changing.length === 1;
         last = {
           message: isHidden
             ? $t(single ? 'frameleaf_people_hidden_status' : 'frameleaf_people_bulk_hidden_status', { values })
             : $t(single ? 'frameleaf_people_shown_status' : 'frameleaf_people_bulk_shown_status', { values }),
-          undo: () => saveHidden(saved, !isHidden),
+          undo: async () => {
+            const back = await saveHidden(left, !isHidden);
+            left = left.filter((id) => !back.includes(id));
+            return left.length === 0;
+          },
         };
       },
       $t('errors.unable_to_change_visibility', { values: { count: changing.length } }),
@@ -273,19 +294,22 @@
 
   const merged = (target: PeopleListItemDto, ids: string[]) => {
     people = people.filter(({ id }) => !ids.includes(id));
-    picked.clear();
+    unpick(dialog?.people.map(({ id }) => id) ?? []);
     last = {
       message: $t('frameleaf_people_merged_count_status', { values: { count: ids.length, name: nameOf(target) } }),
-      undo: () => personResets.undoMerge(target.id, ids),
+      undo: async () => {
+        await personResets.undoMerge(target.id, ids);
+        return true;
+      },
     };
     void reload();
   };
 
   const undoLast = () =>
     act(async () => {
-      const undo = last?.undo;
-      await undo?.();
-      last = undefined;
+      if (await last?.undo?.()) {
+        last = undefined;
+      }
     }, $t('errors.something_went_wrong'));
 </script>
 
@@ -515,7 +539,7 @@
             people={dialog.people}
             bind:open={dialogOpen}
             onStarted={() => {
-              picked.clear();
+              unpick(dialog?.people.map(({ id }) => id) ?? []);
               last = undefined;
             }}
           />
@@ -590,7 +614,7 @@
   }
   .pm-filters button {
     min-height: 34px;
-    padding: 0 14px;
+    padding: 0 var(--fl-space-3);
     color: var(--fl-text);
     background: none;
     border: 1px solid var(--fl-border);
@@ -699,8 +723,8 @@
     align-items: center;
     gap: var(--fl-space-2);
     min-height: 34px;
-    margin-inline-start: -10px;
-    padding: 0 10px;
+    margin-inline-start: calc(-1 * var(--fl-space-2));
+    padding: 0 var(--fl-space-2);
     color: var(--fl-text);
     background: none;
     border: 0;
