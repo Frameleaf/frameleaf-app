@@ -42,7 +42,7 @@ const FrameleafSetupChoicesSchema = z
       .enum(['local', 'cloud', 'later', 'desktop'])
       .meta({ id: 'FrameleafSetupProcessing' })
       .optional()
-      .describe('Where processing runs'),
+      .describe('Where processing runs; "desktop" is accepted only while desktop is "connected"'),
     desktop: z
       .enum(['waiting', 'connected', 'hold', 'skip'])
       .meta({ id: 'FrameleafSetupDesktop' })
@@ -56,6 +56,12 @@ const FrameleafSetupChoicesSchema = z
     theme: z.enum(['dark', 'light']).meta({ id: 'FrameleafSetupTheme' }).optional().describe('Theme after setup'),
   })
   .strict()
+  // FL-2378: "Your computer" exists only while a Frameleaf Desktop is connected; web setup would otherwise
+  // quietly change a saved "desktop" back to this server on resume.
+  .refine((choices) => choices.processing !== 'desktop' || choices.desktop === 'connected', {
+    path: ['processing'],
+    message: 'processing "desktop" needs desktop "connected"',
+  })
   .meta({ id: 'FrameleafSetupChoicesDto' });
 
 const FrameleafSetupProgressSchema = z
