@@ -18,6 +18,7 @@ vi.mock('$lib/components/layouts/UserPageLayout.svelte', () => import('@test-dat
 
 const person = (id: string, name: string, assetCount: number, isHidden = false) =>
   peopleListItemFactory.build({ id, name, assetCount, isHidden });
+const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 const page = (people: PeopleListItemDto[], hasNextPage = false) => ({
   people,
   total: people.length,
@@ -36,7 +37,7 @@ const reset = (overrides: Partial<PersonResetDto> = {}): PersonResetDto => ({
   total: 1,
   done: 0,
   skipped: 0,
-  createdAt: '2026-12-23T00:00:00.000Z',
+  createdAt: daysAgo(0),
   ...overrides,
 });
 const overview = (merged: Array<[string, number]> = [], resets: PersonResetDto[] = []) => ({
@@ -301,8 +302,8 @@ describe('Manage people (FL-2385)', () => {
       overview(
         [],
         [
-          reset({ id: 'today', personId: 'b', createdAt: '2026-12-23T09:00:00.000Z', ...done }),
-          reset({ id: 'yesterday', createdAt: '2026-12-22T09:00:00.000Z', ...done }),
+          reset({ id: 'today', personId: 'b', createdAt: daysAgo(0), ...done }),
+          reset({ id: 'yesterday', createdAt: daysAgo(1), ...done }),
         ],
       ),
     );

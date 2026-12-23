@@ -421,7 +421,7 @@ describe(PersonRelationshipService.name, () => {
   it('on a merge, adds the union and stops a copy following', async () => {
     const owner = newUuid();
     mocks.person.getRelationships.mockResolvedValue([parent(c, a, 'mother')]);
-    mocks.person.createRelationships.mockResolvedValue([parent(c, b, 'mother')]);
+    mocks.person.createRelationships.mockResolvedValue([{ ...parent(c, b, 'mother'), id: newUuid() }]);
 
     await expect(sut.onMerge(owner, a, b)).resolves.toHaveLength(1);
 

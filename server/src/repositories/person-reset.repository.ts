@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Kysely, type Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { PersonResetItems, PersonResetMode, PersonResetStatus } from 'src/schema/tables/person-reset.table.js';
-import type { PersonRelationshipEdge } from 'src/utils/person-relationship.js';
+import type { PersonRelationshipEdge, StoredRelationship } from 'src/utils/person-relationship.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { MERGE_CENTRE_FACES } from 'src/repositories/internal/person-helpers.js';
 import { DB } from 'src/schema/index.js';
@@ -28,9 +28,9 @@ export type MergeDetails = {
     deathDatePrecision: string | null;
   } | null;
   categoryIds: string[];
-  relationships: PersonRelationshipEdge[];
+  relationships: StoredRelationship[];
   /** What the person who stayed gained of those */
-  gainedRelationships: PersonRelationshipEdge[];
+  gainedRelationships: StoredRelationship[];
   partnerLinks: Array<{ sourcePersonGroupId: string; kind: string; correctionId: string | null }>;
 };
 
@@ -122,7 +122,7 @@ export class PersonResetRepository {
           SELECT jsonb_agg(member."categoryId") FROM person_category_member member
           WHERE member."ownerId" = person."ownerId" AND member."personId" = person."personGroupId"), '[]'),
         'relationships', COALESCE((
-          SELECT jsonb_agg(jsonb_build_object('personGroupId', edge."personGroupId",
+          SELECT jsonb_agg(jsonb_build_object('id', edge.id, 'personGroupId', edge."personGroupId",
             'relatedPersonGroupId', edge."relatedPersonGroupId", 'kind', edge.kind, 'parentRole', edge."parentRole"))
           FROM person_relationship edge
           WHERE edge."ownerId" = person."ownerId"
@@ -152,16 +152,17 @@ export class PersonResetRepository {
     return new Map(rows.map(({ personId, count }) => [personId, count]));
   }
 
-  /** Whether `personId` began as faces split off `fromId`, a split that stands, and took nobody in since. */
+  /** Whether `personId` began as faces split off `fromId`, a split that stands, and got no faces of anybody else since. */
   async isSplitFrom(ownerId: string, personId: string, fromId: string): Promise<boolean> {
     const { rows } = await sql`
       SELECT 1 FROM public.face_correction split
       WHERE split."ownerId" = ${ownerId}::uuid AND split.action = 'new-person' AND split."undoneAt" IS NULL
         AND split."fromPersonId" = ${fromId}::uuid AND split."toPersonId" = ${personId}::uuid
         AND NOT EXISTS (
-          SELECT 1 FROM public.face_correction merge
-          WHERE merge."ownerId" = ${ownerId}::uuid AND merge.action = 'merge' AND merge."undoneAt" IS NULL
-            AND merge."toPersonId" = ${personId}::uuid)
+          SELECT 1 FROM public.face_correction later
+          WHERE later."ownerId" = ${ownerId}::uuid AND later.action IN ('merge', 'reassign', 'new-person')
+            AND later."undoneAt" IS NULL AND later."toPersonId" = ${personId}::uuid
+            AND later."fromPersonId" IS DISTINCT FROM ${fromId}::uuid)
       LIMIT 1
     `.execute(this.db);
     return rows.length > 0;
@@ -345,20 +346,17 @@ export class PersonResetRepository {
   /**
    * The person who stayed gives back the relatives they gained, unless the owner changed that relationship since, and
    * the merged person gets their own. What the family rules refuse by now (a second mother, a loop) is left out, and
-   * so is anyone who is gone.
+   * so is anyone who is gone. They keep their ids, so an earlier merge into the merged person can be undone next.
    */
   private async restoreRelationships(ownerId: string, { relationships, gainedRelationships }: MergeDetails) {
     if (relationships.length === 0) {
       return;
     }
-    // compared in the DELETE itself: the owner can edit relationships without waiting for this transaction
-    for (const edge of gainedRelationships) {
-      await sql`
-        DELETE FROM person_relationship WHERE "ownerId" = ${ownerId}::uuid
-          AND "personGroupId" = ${edge.personGroupId}::uuid AND "relatedPersonGroupId" = ${edge.relatedPersonGroupId}::uuid
-          AND kind = ${edge.kind} AND "parentRole" IS NOT DISTINCT FROM ${edge.parentRole}::text
-      `.execute(this.db);
-    }
+    // by id: one the owner removed and recorded again is theirs, even if it says the same
+    await sql`
+      DELETE FROM person_relationship WHERE "ownerId" = ${ownerId}::uuid
+        AND id = ANY(${gainedRelationships.map(({ id }) => id)}::uuid[])
+    `.execute(this.db);
     const { rows: edges } = await sql<PersonRelationshipEdge>`
       SELECT "personGroupId", "relatedPersonGroupId", kind, "parentRole" FROM person_relationship
       WHERE "ownerId" = ${ownerId}::uuid
@@ -368,8 +366,8 @@ export class PersonResetRepository {
         continue;
       }
       const { numAffectedRows } = await sql`
-        INSERT INTO person_relationship ("ownerId", "personGroupId", "relatedPersonGroupId", kind, "parentRole")
-        SELECT ${ownerId}::uuid, ${edge.personGroupId}::uuid, ${edge.relatedPersonGroupId}::uuid, ${edge.kind},
+        INSERT INTO person_relationship (id, "ownerId", "personGroupId", "relatedPersonGroupId", kind, "parentRole")
+        SELECT ${edge.id}::uuid, ${ownerId}::uuid, ${edge.personGroupId}::uuid, ${edge.relatedPersonGroupId}::uuid, ${edge.kind},
           ${edge.parentRole}
         WHERE (SELECT count(*) FROM person WHERE "ownerId" = ${ownerId}::uuid
           AND "personGroupId" IN (${edge.personGroupId}::uuid, ${edge.relatedPersonGroupId}::uuid)) = 2

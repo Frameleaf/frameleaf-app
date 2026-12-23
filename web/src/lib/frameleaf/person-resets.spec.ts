@@ -4,6 +4,8 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { personResets } from '$lib/frameleaf/person-resets.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
+// closed ones are remembered for as long as the server may list them
+const createdAt = new Date().toISOString();
 const reset = (id: string): PersonResetDto => ({
   id,
   personId: `person-${id}`,
@@ -12,7 +14,7 @@ const reset = (id: string): PersonResetDto => ({
   total: 1,
   done: 1,
   skipped: 0,
-  createdAt: '2026-12-23T00:00:00.000Z',
+  createdAt,
 });
 const ids = Array.from({ length: 1001 }, (_, index) => `p${index}`);
 const dto = { ids, mode: PersonResetMode.Merges, keepTagged: true };
@@ -44,34 +46,38 @@ describe('person resets (FL-2385)', () => {
     await expect(personResets.start(dto)).resolves.toEqual([reset('second')]);
   });
 
-  it('announces an undo once when its answer comes after it finished', async () => {
-    const overview = (status: PersonResetStatus) => ({
-      mergeLimit: 20,
-      merged: [],
-      resets: [{ ...reset('late'), status }],
-    });
-    const finished = vi.fn();
-    const stop = eventManager.on({ PersonResetFinish: finished });
-    let answer!: (reset: PersonResetDto) => void;
-    sdkMock.undoPersonReset.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    const undone = personResets.undo([reset('late')]);
-    for (const status of [PersonResetStatus.Undoing, PersonResetStatus.Undone]) {
-      sdkMock.getPersonResets.mockResolvedValue(overview(status));
+  it.each([{ seen: [PersonResetStatus.Undoing, PersonResetStatus.Undone] }, { seen: [PersonResetStatus.Undone] }])(
+    'announces an undo once when its answer comes after polls saw $seen',
+    async ({ seen }) => {
+      const overview = (status: PersonResetStatus) => ({
+        mergeLimit: 20,
+        merged: [],
+        resets: [{ ...reset('late'), status }],
+      });
+      const finished = vi.fn();
+      const stop = eventManager.on({ PersonResetFinish: finished });
+      let answer!: (reset: PersonResetDto) => void;
+      sdkMock.undoPersonReset.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const undone = personResets.undo([reset('late')]);
+      for (const status of seen) {
+        sdkMock.getPersonResets.mockResolvedValue(overview(status));
+        await personResets.refresh();
+      }
+      answer({ ...reset('late'), status: PersonResetStatus.Undoing });
+      await undone;
+      expect(personResets.isActive('person-late')).toBe(false);
       await personResets.refresh();
-    }
-    answer({ ...reset('late'), status: PersonResetStatus.Undoing });
-    await undone;
-    await personResets.refresh();
-    expect(finished).toHaveBeenCalledOnce();
-    stop();
-  });
+      expect(finished).toHaveBeenCalledOnce();
+      stop();
+    },
+  );
 
   it('closes every reset of a large group', async () => {
-    const many = Array.from({ length: 600 }, (_, index) => reset(`many-${index}`));
+    const many = Array.from({ length: 12_000 }, (_, index) => reset(`many-${index}`));
     sdkMock.resetPeople.mockResolvedValue(many);
     await personResets.start({ ...dto, ids: ['one'] });
     const shown = () => personResets.shown.filter(({ id }) => id.startsWith('many-'));
-    expect(shown()).toHaveLength(600);
+    expect(shown()).toHaveLength(12_000);
     personResets.close(many);
     expect(shown()).toHaveLength(0);
   });

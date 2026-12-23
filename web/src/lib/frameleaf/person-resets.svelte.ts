@@ -23,10 +23,10 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 const POLL_MS = 2000;
 /** The most people one request may name. */
 const REQUEST_LIMIT = 1000;
-/** ponytail: the server forgets a reset after 30 days, so past this many closed ones the oldest may drop off. */
-const CLOSED_LIMIT = 10_000;
-/** Finished resets the owner has closed. */
-const closedResets = persisted<string[]>('person-resets-closed', []);
+/** The server forgets a reset 30 days after it was made; this leaves room for one that was still running then. */
+const CLOSED_DAYS = 60;
+/** Finished resets the owner has closed, with when each was made. */
+const closedResets = persisted<Record<string, string>>('person-resets-closed', {});
 
 export const mergeTimeZone = () => DateTime.local().zoneName || 'UTC';
 
@@ -44,12 +44,12 @@ const nobodyToReset = (error: unknown): boolean =>
 
 class PersonResets {
   private overview = $state.raw<PersonResetOverviewDto>();
-  private closed = $state.raw<ReadonlySet<string>>(new Set(get(closedResets)));
+  private closed = $state.raw<ReadonlyMap<string, string>>(new Map(Object.entries(get(closedResets))));
   private watchers = 0;
   private epoch = 0;
   /** Counts changes in what this session may see; an answer from before one is dropped. */
   private access = 0;
-  /** Resets whose undo was asked for and not yet seen to have begun. */
+  /** Resets whose undo was asked for and not yet seen to have begun or ended. */
   private readonly undoing = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private listening = false;
@@ -176,9 +176,13 @@ class PersonResets {
   }
 
   close(resets: PersonResetDto[]) {
-    const closed = [...this.closed, ...resets.map((reset) => this.closedKey(reset))].slice(-CLOSED_LIMIT);
-    this.closed = new Set(closed);
-    closedResets.set([...this.closed]);
+    const oldest = DateTime.now().minus({ days: CLOSED_DAYS }).toMillis();
+    this.closed = new Map(
+      [...this.closed, ...resets.map((reset) => [this.closedKey(reset), reset.createdAt] as const)].filter(
+        ([, createdAt]) => Date.parse(createdAt) > oldest,
+      ),
+    );
+    closedResets.set(Object.fromEntries(this.closed));
   }
 
   /** A reset closed when it was done is shown again if it is undone and that stops partway. */
@@ -206,8 +210,9 @@ class PersonResets {
     );
     this.overview = overview;
     for (const { id, status } of overview.resets) {
-      if (status === PersonResetStatus.Undoing) {
-        this.undoing.delete(id);
+      const undone = status === PersonResetStatus.Undone;
+      if ((undone || status === PersonResetStatus.Undoing) && this.undoing.delete(id) && undone) {
+        wasActive.add(id); // it began and ended between two polls
       }
     }
     const finished = overview.resets.filter((reset) => wasActive.has(reset.id) && !isResetActive(reset));

@@ -31,7 +31,7 @@ describe('PersonService face history (FL-57)', () => {
     mocks.person.hasFaces.mockResolvedValue(true);
     mocks.person.reassignFaces.mockResolvedValue({ faceIds: ['face'], videoFaceIds: [] });
     mocks.person.withMergeWrite.mockImplementation(async (write) => write());
-    mocks.person.createRelationships.mockImplementation((_, edges) => Promise.resolve(edges));
+    mocks.person.createRelationships.mockResolvedValue([]);
     mocks.person.reanchorMergeVerdicts.mockResolvedValue(0);
     mocks.person.getVisibleEvidenceAssetIds.mockResolvedValue(new Set());
     mocks.person.getForMergePerson.mockResolvedValue([]);

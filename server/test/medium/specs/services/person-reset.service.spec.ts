@@ -18,7 +18,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { PersonResetService } from 'src/services/person-reset.service.js';
 import { MERGE_LIMIT, PersonService } from 'src/services/person.service.js';
 import { newMediumService } from 'test/medium.factory.js';
-import { factory, newEmbedding } from 'test/small.factory.js';
+import { factory, newEmbedding, newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 let db: Kysely<DB>;
@@ -185,6 +185,41 @@ describe(PersonResetService.name, () => {
     expect(await notes()).toBe('A\n\nB');
   });
 
+  it('keeps a relationship the owner removed and recorded again, and undoes a merge within a merge', async () => {
+    const { sut, auth, user, newPerson, run, people } = await setup();
+    const [outer, middle, inner, child, other] = [
+      await newPerson('Taylor', 1),
+      await newPerson('Alex', 1),
+      await newPerson('Jamie', 1),
+      await newPerson('Robin', 1),
+      await newPerson('Sam', 1),
+    ];
+    const relate = (parentId: string, childId: string) =>
+      sql`INSERT INTO person_relationship ("ownerId", "personGroupId", "relatedPersonGroupId", kind, "parentRole")
+        VALUES (${user.id}, ${parentId}, ${childId}, 'parent', 'mother')`.execute(db);
+    const mothers = async () => {
+      const { rows } = await sql<{ id: string; child: string }>`SELECT "personGroupId" AS id,
+        "relatedPersonGroupId" AS child FROM person_relationship WHERE "ownerId" = ${user.id}`.execute(db);
+      return Object.fromEntries(rows.map((row) => [row.child, row.id]));
+    };
+    await relate(inner.id, child.id);
+    await relate(inner.id, other.id);
+    await people.mergePeople(auth, { ids: [middle.id, inner.id] });
+    await people.mergePeople(auth, { ids: [outer.id, middle.id] });
+    expect(await mothers()).toEqual({ [child.id]: outer.id, [other.id]: outer.id });
+
+    const [first] = await sut.reset(auth, { ...undoMerges, ids: [outer.id] });
+    await run(first.id);
+    expect(await mothers()).toEqual({ [child.id]: middle.id, [other.id]: middle.id });
+    // the owner says again that Alex is Robin's mother
+    await sql`DELETE FROM person_relationship WHERE "relatedPersonGroupId" = ${child.id}`.execute(db);
+    await relate(middle.id, child.id);
+
+    const [second] = await sut.reset(auth, { ...undoMerges, ids: [middle.id] });
+    await run(second.id);
+    expect(await mothers()).toEqual({ [child.id]: middle.id, [other.id]: inner.id });
+  });
+
   it('tells the rest of the app about every photo when a run is repeated', async () => {
     const { sut, ctx, auth, newPerson, facesOf, run, people } = await setup();
     const kept = await newPerson('Taylor', 1);
@@ -343,6 +378,14 @@ describe(PersonResetService.name, () => {
     await sql`INSERT INTO public.face_correction ("ownerId", "actorId", action, "faceId", "assetId", "fromPersonId", "toPersonId")
       SELECT ${auth.user.id}::uuid, ${auth.user.id}::uuid, 'new-person', id, "assetId", ${kept.id}::uuid, ${ids[21]}::uuid
       FROM asset_face WHERE "personGroupId" = ${ids[21]}`.execute(db);
+    // nor is one that was given somebody else's face since
+    const stranger = newUuid();
+    await sql`INSERT INTO public.face_correction ("ownerId", "actorId", action, "faceId", "assetId", "fromPersonId", "toPersonId")
+      SELECT ${auth.user.id}::uuid, ${auth.user.id}::uuid, 'reassign', id, "assetId", ${stranger}::uuid, ${ids[21]}::uuid
+      FROM asset_face WHERE "personGroupId" = ${ids[21]}`.execute(db);
+    await expect(people.mergePeople(auth, undoSplit)).rejects.toMatchObject({ status: 409 });
+    await sql`UPDATE public.face_correction SET "undoneAt" = clock_timestamp()
+      WHERE "fromPersonId" = ${stranger} AND "toPersonId" = ${ids[21]}`.execute(db);
     await people.mergePeople(auth, undoSplit);
     expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 22, needsCheck: true }]);
     await sut.confirmMerged(auth, kept.id);

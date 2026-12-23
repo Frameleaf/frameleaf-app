@@ -8,7 +8,7 @@ import type { MergeDetails } from 'src/repositories/person-reset.repository.js';
 import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
 import type { LifeDatePrecision } from 'src/utils/date.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
-import type { PersonRelationshipEdge } from 'src/utils/person-relationship.js';
+import type { PersonRelationshipEdge, StoredRelationship } from 'src/utils/person-relationship.js';
 import { AssetFace } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, AssetType, AssetVisibility, LibraryScope, SourceType, UserMetadataKey } from 'src/enum.js';
@@ -2542,7 +2542,7 @@ export class PersonRepository {
   }
 
   /** Returns the ones that were not recorded yet. */
-  async createRelationships(ownerId: string, edges: PersonRelationshipEdge[]): Promise<PersonRelationshipEdge[]> {
+  async createRelationships(ownerId: string, edges: PersonRelationshipEdge[]): Promise<StoredRelationship[]> {
     if (edges.length === 0) {
       return [];
     }
@@ -2558,7 +2558,7 @@ export class PersonRepository {
         })),
       )
       .onConflict((oc) => oc.doNothing())
-      .returning(['personGroupId', 'relatedPersonGroupId', 'kind', 'parentRole'])
+      .returning(['id', 'personGroupId', 'relatedPersonGroupId', 'kind', 'parentRole'])
       .execute();
   }
 

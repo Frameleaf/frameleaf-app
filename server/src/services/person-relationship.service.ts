@@ -18,6 +18,7 @@ import { mostRelatedPeople, walkFamilyTree } from 'src/utils/family-tree.js';
 import {
   type PersonRelationshipEdge,
   type PersonRelationshipRefusal,
+  type StoredRelationship,
   groupRelationships,
   mergedRelationships,
   refuseRelationship,
@@ -142,11 +143,7 @@ export class PersonRelationshipService extends BaseService {
    * before that person (and their rows) is deleted. Runs inside the merge's write. Returns what the person who
    * stays gained; as a partner's copy they then stop following, or the next update would take these away.
    */
-  async onMerge(
-    ownerId: string,
-    fromPersonGroupId: string,
-    toPersonGroupId: string,
-  ): Promise<PersonRelationshipEdge[]> {
+  async onMerge(ownerId: string, fromPersonGroupId: string, toPersonGroupId: string): Promise<StoredRelationship[]> {
     const edges = await this.personRepository.getRelationships(ownerId);
     const gained = await this.personRepository.createRelationships(
       ownerId,
