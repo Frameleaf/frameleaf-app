@@ -899,12 +899,13 @@ export class PersonService extends BaseService {
   async getCorrectionHistory(
     auth: AuthDto,
     personGroupId: string,
-    { page, size }: PersonCorrectionSearchDto,
+    { page, size, withMerges }: PersonCorrectionSearchDto,
   ): Promise<PersonCorrectionsResponseDto> {
     await this.requirePerson(auth, Permission.PersonRead, personGroupId);
     const { items, hasNextPage } = await this.personRepository.getFaceCorrections(auth.user.id, personGroupId, {
       take: size,
       skip: (page - 1) * size,
+      withMerges,
     });
     return { corrections: await this.mapCorrections(auth, items), hasNextPage };
   }

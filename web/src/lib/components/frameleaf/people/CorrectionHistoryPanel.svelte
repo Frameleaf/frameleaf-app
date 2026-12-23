@@ -2,7 +2,8 @@
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
-  import { formatLuxon } from '$lib/frameleaf/date-format';
+  import { formatDate, formatLuxon } from '$lib/frameleaf/date-format';
+  import { mergeTimeZone, personResets } from '$lib/frameleaf/person-resets.svelte';
   /**
    * Frameleaf FL-57: the correction history of a person, over `GET /people/:id/corrections`
    * (25 decisions a page, "Show more") with Undo (`POST /people/corrections/:id/undo`). The
@@ -20,6 +21,9 @@
    * moved to Locked, hidden by suppression rules, or not theirs shows "No longer available"
    * instead, never the photo. Undo is offered for moves and removals that were not undone yet;
    * when the face has changed since, the server refuses and the reason is shown on the row.
+   *
+   * FL-2385: merges are gathered by day, above the rest, and a day's merges are undone together. The undo runs in the
+   * background; the notice on the page says how it is going.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
@@ -29,13 +33,16 @@
   import {
     AssetMediaSize,
     getCorrectionHistory,
+    getPersonMergeDays,
     PersonCorrectionAction,
+    PersonResetMode,
     undoCorrection,
     type PersonCorrectionDto,
+    type PersonMergeDayDto,
     type PersonResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiClose, mdiImageOffOutline } from '@mdi/js';
+  import { mdiCallMerge, mdiClose, mdiImageOffOutline } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onDestroy, onMount, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -59,6 +66,7 @@
   const PAGE_SIZE = 25;
 
   let corrections: PersonCorrectionDto[] = $state([]);
+  let mergeDays = $state.raw<PersonMergeDayDto[]>([]);
   let page = $state(0);
   let hasMore = $state(false);
   let loading = $state(false);
@@ -76,7 +84,10 @@
     loadError = false;
     try {
       const next = page + 1;
-      const result = await getCorrectionHistory({ id: person.id, page: next, size: PAGE_SIZE });
+      if (page === 0) {
+        ({ days: mergeDays } = await getPersonMergeDays({ id: person.id, timeZone: mergeTimeZone() }));
+      }
+      const result = await getCorrectionHistory({ id: person.id, page: next, size: PAGE_SIZE, withMerges: false });
       const known = new Set(corrections.map(({ id }) => id));
       corrections = [...corrections, ...result.corrections.filter(({ id }) => !known.has(id))];
       hasMore = result.hasNextPage;
@@ -171,6 +182,21 @@
     }
   };
 
+  const undoDay = async (day: string) => {
+    undoing.set(day, true);
+    try {
+      await personResets.start({ ids: [person.id], mode: PersonResetMode.Merges, days: [day], keepTagged: true });
+      mergeDays = mergeDays.filter((entry) => entry.day !== day);
+      message = $t('frameleaf_people_reset_running_merges');
+    } catch (error) {
+      handleError(error, $t('frameleaf_people_correction_undo_error'));
+    } finally {
+      undoing.delete(day);
+    }
+  };
+  const describeDay = ({ count }: PersonMergeDayDto) =>
+    $t('frameleaf_people_merged_count_status', { values: { count, name: person.name || $t('unnamed_person') } });
+
   const nameOf = (entry: PersonCorrectionDto['fromPerson']) => entry?.name || $t('unnamed_person');
 
   const describe = (correction: PersonCorrectionDto) => {
@@ -219,7 +245,25 @@
     </IconButton>
   </header>
   {@render tabs?.()}
-  <ul class="pd-history-list" class:is-empty={corrections.length === 0}>
+  <ul class="pd-history-list" class:is-empty={corrections.length === 0 && mergeDays.length === 0}>
+    {#each mergeDays as entry (entry.day)}
+      <li class="pd-history-row">
+        <span class="pd-history-thumb is-empty fl-squircle" aria-hidden="true">
+          <Icon icon={mdiCallMerge} size="20" />
+        </span>
+        <div class="pd-history-copy">
+          <strong>{describeDay(entry)}</strong>
+          <span>{formatDate(`${entry.day}T00:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' })}</span>
+        </div>
+        <Button
+          disabled={undoing.get(entry.day) || personResets.isActive(person.id)}
+          onclick={() => void undoDay(entry.day)}
+          label={$t('frameleaf_people_correction_undo_label', { values: { change: describeDay(entry) } })}
+        >
+          {$t('undo')}
+        </Button>
+      </li>
+    {/each}
     {#each corrections as correction (correction.id)}
       <li class="pd-history-row" class:is-undone={!!correction.undoneAt}>
         {#if correction.evidence}
@@ -277,7 +321,7 @@
     <div class="note">
       <InlineError compact message={$t('frameleaf_people_correction_history_error')} onRetry={() => loadPage()} />
     </div>
-  {:else if corrections.length === 0}
+  {:else if corrections.length === 0 && mergeDays.length === 0}
     <div class="note"><EmptyRow title={$t('frameleaf_people_correction_history_empty')} /></div>
   {:else if hasMore}
     <div class="more">

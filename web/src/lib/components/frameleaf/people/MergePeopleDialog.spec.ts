@@ -96,4 +96,24 @@ describe('MergePeopleDialog (PD-4)', () => {
     expect(screen.getAllByText('Outside').length).toBeGreaterThan(0);
     expect(sdkMock.getPerson).toHaveBeenCalledWith({ id: 'outside' });
   });
+
+  it('asks for the faces to be checked when the server says the person holds too many (FL-2385)', async () => {
+    pickerRows(ada, grace);
+    sdkMock.mergePeople
+      .mockRejectedValueOnce(Object.assign(new Error('409'), { data: { reason: 'merge-needs-confirmation' } }))
+      .mockResolvedValueOnce([]);
+    const onMerged = vi.fn();
+    render(MergePeopleDialog, { person: ada, open: true, onMerged });
+    await fireEvent.click(await screen.findByRole('button', { name: /Grace/ }));
+    const merge = screen.getByRole('button', { name: 'Merge' }) as HTMLButtonElement;
+    await fireEvent.click(merge);
+    const sure = await screen.findByRole('checkbox', { name: 'I checked the faces, and they’re all Grace' });
+    expect(merge.disabled).toBe(true);
+    await fireEvent.click(sure);
+    await fireEvent.click(merge);
+    await waitFor(() => expect(onMerged).toHaveBeenCalled());
+    expect(sdkMock.mergePeople).toHaveBeenLastCalledWith({
+      mergePersonDto: { ids: ['grace', 'ada'], confirmed: true },
+    });
+  });
 });

@@ -1,4 +1,4 @@
-import { PersonCorrectionAction, type PersonCorrectionDto } from '@frameleaf/sdk';
+import { PersonCorrectionAction, PersonResetMode, type PersonCorrectionDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,7 @@ describe('CorrectionHistoryPanel', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    sdkMock.getPersonMergeDays.mockResolvedValue({ days: [] });
   });
 
   it('pages through the history with Show more', async () => {
@@ -48,11 +49,11 @@ describe('CorrectionHistoryPanel', () => {
     render(CorrectionHistoryPanel, { person, close: vi.fn() });
 
     expect(await screen.findByText('Moved from Grace to Ada')).toBeTruthy();
-    expect(sdkMock.getCorrectionHistory).toHaveBeenCalledWith({ id: 'ada', page: 1, size: 25 });
+    expect(sdkMock.getCorrectionHistory).toHaveBeenCalledWith({ id: 'ada', page: 1, size: 25, withMerges: false });
 
     await fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
     expect(await screen.findByText('Merged Grace into Ada')).toBeTruthy();
-    expect(sdkMock.getCorrectionHistory).toHaveBeenLastCalledWith({ id: 'ada', page: 2, size: 25 });
+    expect(sdkMock.getCorrectionHistory).toHaveBeenLastCalledWith({ id: 'ada', page: 2, size: 25, withMerges: false });
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
@@ -131,5 +132,24 @@ describe('CorrectionHistoryPanel', () => {
 
     expect(await screen.findByText('Merged Grace into Ada')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
+  });
+
+  it('gathers merges by day and undoes a day together (FL-2385)', async () => {
+    sdkMock.getPersonMergeDays.mockResolvedValue({ days: [{ day: '2026-12-21', count: 2988 }] });
+    sdkMock.getCorrectionHistory.mockResolvedValue({ corrections: [], hasNextPage: false });
+    sdkMock.resetPeople.mockResolvedValue([]);
+    render(CorrectionHistoryPanel, { person, close: vi.fn() });
+
+    expect(await screen.findByText('Merged 2,988 people into Ada.')).toBeTruthy();
+    expect(screen.getByText('Dec 21, 2026')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
+    expect(sdkMock.resetPeople).toHaveBeenCalledWith({
+      personResetCreateDto: expect.objectContaining({
+        ids: ['ada'],
+        mode: PersonResetMode.Merges,
+        days: ['2026-12-21'],
+      }),
+    });
+    await waitFor(() => expect(screen.queryByText('Merged 2,988 people into Ada.')).toBeNull());
   });
 });

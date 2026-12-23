@@ -53,7 +53,7 @@ describe('PersonHero (PD-1, PD-2, PD-7, PD-8)', () => {
     })) as never);
   });
 
-  it('shows four buttons and no … menu; photo and dates each have one way in (FL-1813)', () => {
+  it('shows five buttons and no … menu; photo and dates each have one way in (FL-1813, FL-2385)', () => {
     render(PersonHero, props());
 
     const toolbar = screen.getByRole('toolbar', { name: /Ada/ });
@@ -61,7 +61,7 @@ describe('PersonHero (PD-1, PD-2, PD-7, PD-8)', () => {
       within(toolbar)
         .getAllByRole('button')
         .map((button) => button.textContent?.trim()),
-    ).toEqual(['Merge people', 'Hide', 'Favorite', 'Fix recognition']);
+    ).toEqual(['Merge people', 'Hide', 'Favorite', 'Fix recognition', 'Reset…']);
     expect(screen.queryByRole('button', { name: 'More actions for Ada' })).toBeNull();
     // one way in each: the photo itself, and the line under the name
     expect(screen.getByRole('button', { name: 'Select featured photo for Ada' })).toBeInTheDocument();

@@ -84,6 +84,8 @@ export type Events = {
   PersonAssetDelete: [{ id: string; assetId: string }];
   /** FL-37: face assignments changed across people (merge, reassign, or removal). */
   PersonFacesChange: [{ personIds: string[]; removedPersonIds?: string[] }];
+  /** FL-2385: a reset (or its undo) ended, so people were put back or merged again; lists of people re-read. */
+  PersonResetFinish: [{ personIds: string[]; undone: boolean }];
 
   // Shared links and tags
   SharedLinkCreate: [SharedLinkResponseDto];

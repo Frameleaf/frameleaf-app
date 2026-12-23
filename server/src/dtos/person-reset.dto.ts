@@ -36,6 +36,12 @@ const PersonResetCreateSchema = z
       .max(1000)
       .optional()
       .describe('Only merges made on these days (YYYY-MM-DD), with `merges`; every merge without it'),
+    mergedIds: z
+      .array(z.uuidv4())
+      .min(1)
+      .max(1000)
+      .optional()
+      .describe('Only these merged people, with `merges`: the Undo of a merge just made'),
     timeZone,
     keepTagged: z.boolean().default(true).describe('Keep the faces the owner put on the person by hand, with `faces`'),
   })

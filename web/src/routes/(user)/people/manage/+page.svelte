@@ -1,368 +1,334 @@
 <script lang="ts">
-  import { getAllPeople, updatePeople, type PersonResponseDto } from '@frameleaf/sdk';
+  import { getAllPeople, updatePeople, type PeopleListItemDto } from '@frameleaf/sdk';
   import { Icon, Theme as UiTheme, themeManager, toastManager } from '@frameleaf/ui';
   import {
-    mdiAccountOffOutline,
     mdiAccountOutline,
     mdiAccountSearchOutline,
+    mdiAlertOutline,
     mdiArrowLeft,
-    mdiCheck,
+    mdiCallMerge,
+    mdiDotsVertical,
     mdiEyeOffOutline,
     mdiEyeOutline,
     mdiRestore,
+    mdiUndo,
   } from '@mdi/js';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteSet } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
+  import OnEvents from '$lib/components/OnEvents.svelte';
   import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
-  import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import Menu from '$lib/components/frameleaf/Menu.svelte';
+  import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
+  import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import Theme from '$lib/components/frameleaf/Theme.svelte';
-  import ManagePersonCard from '$lib/components/frameleaf/people/ManagePersonCard.svelte';
+  import MergeSelectedDialog from '$lib/components/frameleaf/people/MergeSelectedDialog.svelte';
+  import ResetNotice from '$lib/components/frameleaf/people/ResetNotice.svelte';
+  import ResetPeopleDialog from '$lib/components/frameleaf/people/ResetPeopleDialog.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
-  import { filterPeopleByName, isUnnamedPerson, sortPeopleForManage } from '$lib/frameleaf/people';
+  import { formatDate } from '$lib/frameleaf/date-format';
+  import { filterPeopleByName, isUnnamedPerson, sortPeopleForGrid, type PeopleGridSort } from '$lib/frameleaf/people';
+  import { personResets } from '$lib/frameleaf/person-resets.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
+  import { locale } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
   import PeopleInfiniteScroll from '../PeopleInfiniteScroll.svelte';
   import type { PageData } from './$types';
 
-  interface ManagePeopleProps {
+  /**
+   * Manage people (FL-2385), one list for bulk work: hide, show, merge and reset, each at once and with Undo in the
+   * bar. It loads everyone, a page at a time, because its counts, filters and "select everyone" have to cover them all.
+   */
+  interface Props {
     data: PageData;
   }
 
-  const { data }: ManagePeopleProps = $props();
+  const { data }: Props = $props();
 
-  const resolvedTheme = $derived(themeManager.value === UiTheme.Dark ? 'dark' : 'light');
+  type Filter = 'all' | 'named' | 'unnamed' | 'hidden' | 'check';
+
+  const theme = $derived(themeManager.value === UiTheme.Dark ? 'dark' : 'light');
   const initialUserId = untrack(() => (authManager.authenticated ? authManager.user.id : undefined));
 
+  let people = $state.raw<PeopleListItemDto[]>(untrack(() => data.people.people));
   let accessRevoked = $state(false);
-  let loadedPeople = $derived(accessRevoked ? [] : data.people.people);
-  let upcomingPage = $state<number | null>(untrack(() => (data.people.hasNextPage ? 2 : null)));
-  const draftVisibility = new SvelteMap<string, boolean>();
+  let loading = $state(false);
+  let loadFailed = $state(false);
+  let search = $state('');
+  let sort = $state<PeopleGridSort>('count');
+  let filter = $state<Filter>('all');
+  const picked = new SvelteSet<string>();
+  let anchor: string | undefined;
+  let busy = $state(false);
+  /** What the last action did, with how to put it back. */
+  let last = $state.raw<{ message: string; undo?: () => Promise<unknown> }>();
+  /** A new object each time, so its dialog starts afresh. */
+  let dialog = $state.raw<{ type: 'reset' | 'merge'; people: PeopleListItemDto[] }>();
+  let dialogOpen = $state(false);
+  let loads: AbortController | undefined;
 
-  let isSaving = $state(false);
-  let isLoadingRemaining = $state(false);
-  let pageLoadFailed = $state(false);
-  let persistedHiddenOffset = $state(0);
-  let unconfirmedErrors = $state(0);
-  let filterText = $state('');
-  let showDiscardDialog = $state(false);
-  let liveAnnouncement = $state('');
+  /** Reads everyone and then shows them, so rows do not vanish and come back while a reload runs. */
+  const load = async (known: PeopleListItemDto[], firstPage: number) => {
+    loads?.abort();
+    const controller = new AbortController();
+    loads = controller;
+    loading = true;
+    loadFailed = false;
+    const everyone = new Map(known.map((person) => [person.id, person]));
+    try {
+      for (let page = firstPage, more = true; more; page++) {
+        const result = await getAllPeople({ withHidden: true, page }, { signal: controller.signal });
+        if (controller.signal.aborted) {
+          return;
+        }
+        for (const person of result.people) {
+          everyone.set(person.id, person);
+        }
+        more = result.hasNextPage ?? false;
+      }
+      people = [...everyone.values()];
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        loadFailed = true;
+        handleError(error, $t('errors.failed_to_load_people'));
+      }
+    } finally {
+      if (loads === controller) {
+        loading = false;
+      }
+    }
+  };
+  const reload = () => load([], 1);
 
-  let destroyed = false;
-  let activePageAbort: AbortController | undefined;
-  let activeSaveAbort: AbortController | undefined;
-  let inFlightPageLoad: Promise<void> | undefined;
-  let inFlightFullLoad: Promise<boolean> | undefined;
-
-  function lockDownView() {
+  const lockDown = () => {
     accessRevoked = true;
-    activePageAbort?.abort();
-    activeSaveAbort?.abort();
-    loadedPeople = [];
-    upcomingPage = null;
-    draftVisibility.clear();
-    unconfirmedErrors = 0;
-    pageLoadFailed = false;
-    isLoadingRemaining = false;
-    showDiscardDialog = false;
-    liveAnnouncement = '';
-  }
+    loads?.abort();
+    people = [];
+    picked.clear();
+    last = undefined;
+    dialog = undefined;
+    dialogOpen = false;
+  };
 
-  const detachAccessListeners = eventManager.on({
-    SessionLocked: lockDownView,
+  const stopListening = eventManager.on({
+    SessionLocked: lockDown,
     SessionAccessChanged: ({ isElevated }) => {
       if (!isElevated) {
-        lockDownView();
+        lockDown();
       }
     },
-    UserPinCodeReset: lockDownView,
-    AuthLogout: lockDownView,
-    SessionDelete: lockDownView,
-    AuthUserLoaded: (account) => {
-      if (account.id !== initialUserId) {
-        lockDownView();
+    UserPinCodeReset: lockDown,
+    AuthLogout: lockDown,
+    SessionDelete: lockDown,
+    AuthUserLoaded: ({ id }) => {
+      if (id !== initialUserId) {
+        lockDown();
       }
     },
   });
 
   $effect(() => {
-    const activeUserId = authManager.authenticated ? authManager.user.id : undefined;
-    if (initialUserId && activeUserId !== initialUserId) {
-      lockDownView();
+    const userId = authManager.authenticated ? authManager.user.id : undefined;
+    if (initialUserId && userId !== initialUserId) {
+      untrack(lockDown);
+    }
+  });
+
+  onMount(() => {
+    if (data.people.hasNextPage) {
+      void load(people, 2);
     }
   });
 
   onDestroy(() => {
-    destroyed = true;
-    lockDownView();
-    detachAccessListeners();
+    lockDown();
+    stopListening();
   });
 
-  const sortedRows = $derived(sortPeopleForManage(filterPeopleByName(loadedPeople, filterText)));
-  const pendingCount = $derived(draftVisibility.size);
-  const isBusy = $derived(isSaving || isLoadingRemaining);
-
-  const pendingHiddenDelta = $derived.by(() => {
-    let shift = 0;
-    for (const hidden of draftVisibility.values()) {
-      shift += hidden ? 1 : -1;
-    }
-    return shift;
-  });
-
-  const totalPeopleCount = $derived(
-    upcomingPage === null ? loadedPeople.length : Math.max(data.people.total, loadedPeople.length),
+  const nameOf = (person: { name: string }) => (isUnnamedPerson(person) ? $t('unnamed_person') : person.name);
+  const FILTERS: Record<Filter, (person: PeopleListItemDto) => boolean> = {
+    all: () => true,
+    named: (person) => !isUnnamedPerson(person),
+    unnamed: (person) => isUnnamedPerson(person),
+    hidden: (person) => person.isHidden,
+    check: (person) => personResets.needsCheck(person.id),
+  };
+  const filters = $derived(
+    (
+      [
+        ['all', $t('all')],
+        ['named', $t('frameleaf_people_filter_named')],
+        ['unnamed', $t('frameleaf_people_filter_unnamed')],
+        ['hidden', $t('frameleaf_people_hidden_badge')],
+        ['check', $t('frameleaf_people_filter_check')],
+      ] as const
+    )
+      .map(([id, label]) => ({ id, label, count: people.filter((person) => FILTERS[id](person)).length }))
+      .filter(({ id, count }) => id !== 'check' || count > 0 || filter === 'check'),
   );
-
-  const hiddenPeopleCount = $derived(
-    upcomingPage === null
-      ? loadedPeople.filter((item) => draftVisibility.get(item.id) ?? item.isHidden).length
-      : Math.min(totalPeopleCount, Math.max(0, data.people.hidden + persistedHiddenOffset + pendingHiddenDelta)),
+  const rows = $derived(
+    sortPeopleForGrid(
+      filterPeopleByName(
+        people.filter((person) => FILTERS[filter](person)),
+        search,
+      ),
+      sort,
+    ),
   );
+  // Only people in the list are acted on, so a filter never hides who a button will change.
+  const chosen = $derived(rows.filter(({ id }) => picked.has(id)));
+  const allPicked = $derived(rows.length > 0 && chosen.length === rows.length);
+  const chosenHidden = $derived(chosen.length > 0 && chosen.every(({ isHidden }) => isHidden));
 
-  function requestExit() {
-    if (isSaving) {
-      return;
+  const pick = (id: string, range: boolean) => {
+    const from = rows.findIndex((row) => row.id === anchor);
+    const to = rows.findIndex((row) => row.id === id);
+    if (range && from !== -1) {
+      for (const row of rows.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+        picked.add(row.id);
+      }
+    } else if (!picked.delete(id)) {
+      picked.add(id);
     }
-    if (pendingCount > 0) {
-      showDiscardDialog = true;
-    } else {
-      void goto(Route.people());
-    }
-  }
+    anchor = id;
+  };
 
-  function applyDraftVisibility(person: PersonResponseDto, nextHidden: boolean) {
-    if (accessRevoked || isBusy) {
-      return;
-    }
-    if (nextHidden === person.isHidden) {
-      draftVisibility.delete(person.id);
-    } else {
-      draftVisibility.set(person.id, nextHidden);
-    }
-  }
-
-  function togglePersonCard(person: PersonResponseDto, currentlyHidden: boolean) {
-    if (accessRevoked || isBusy) {
-      return;
-    }
-    applyDraftVisibility(person, !currentlyHidden);
-    const displayName = isUnnamedPerson(person) ? $t('unnamed_person') : person.name;
-    liveAnnouncement = $t(currentlyHidden ? 'frameleaf_people_will_be_shown' : 'frameleaf_people_will_be_hidden', {
-      values: { name: displayName },
-    });
-  }
-
-  async function applyBulkShortcut(mode: 'hide' | 'unnamed' | 'show') {
-    if (accessRevoked || isBusy) {
-      return;
-    }
-    if (!(await ensureAllPagesLoaded())) {
-      return;
-    }
-    for (const person of loadedPeople) {
-      if (mode !== 'unnamed' || isUnnamedPerson(person)) {
-        applyDraftVisibility(person, mode !== 'show');
+  const togglePickAll = () => {
+    const all = allPicked;
+    picked.clear();
+    if (!all) {
+      for (const { id } of rows) {
+        picked.add(id);
       }
     }
-    liveAnnouncement = $t(
-      mode === 'show'
-        ? 'frameleaf_people_shown_draft'
-        : mode === 'unnamed'
-          ? 'frameleaf_people_unnamed_draft'
-          : 'frameleaf_people_hidden_draft',
+  };
+
+  const openDialog = (type: 'reset' | 'merge', selection: PeopleListItemDto[]) => {
+    dialog = { type, people: selection };
+    dialogOpen = true;
+  };
+
+  const act = async (action: () => Promise<unknown>, message: string) => {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    try {
+      await action();
+    } catch (error) {
+      if (!accessRevoked) {
+        handleError(error, message);
+      }
+    } finally {
+      busy = false;
+    }
+  };
+
+  const saveHidden = async (ids: string[], isHidden: boolean) => {
+    const results = await updatePeople({ peopleUpdateDto: { people: ids.map((id) => ({ id, isHidden })) } });
+    const saved = new Set(results.filter(({ success }) => success).map(({ id }) => id));
+    if (accessRevoked) {
+      return [];
+    }
+    people = people.map((person) => (saved.has(person.id) ? { ...person, isHidden } : person));
+    const failed = ids.length - saved.size;
+    if (failed > 0) {
+      toastManager.warning(
+        $t(isHidden ? 'frameleaf_people_bulk_hide_failed' : 'frameleaf_people_bulk_show_failed', {
+          values: { count: failed },
+        }),
+      );
+    }
+    return [...saved];
+  };
+
+  const setHidden = (selection: PeopleListItemDto[], isHidden: boolean) => {
+    const changing = selection.filter((person) => person.isHidden !== isHidden);
+    return act(
+      async () => {
+        const saved = await saveHidden(
+          changing.map(({ id }) => id),
+          isHidden,
+        );
+        if (saved.length === 0) {
+          return;
+        }
+        picked.clear();
+        const values = { name: nameOf(changing[0]), count: saved.length };
+        const single = changing.length === 1;
+        last = {
+          message: isHidden
+            ? $t(single ? 'frameleaf_people_hidden_status' : 'frameleaf_people_bulk_hidden_status', { values })
+            : $t(single ? 'frameleaf_people_shown_status' : 'frameleaf_people_bulk_shown_status', { values }),
+          undo: () => saveHidden(saved, !isHidden),
+        };
+      },
+      $t('errors.unable_to_change_visibility', { values: { count: changing.length } }),
     );
-  }
+  };
 
-  function clearDrafts() {
-    if (accessRevoked || isBusy) {
-      return;
-    }
-    draftVisibility.clear();
-    unconfirmedErrors = 0;
-    liveAnnouncement = $t('frameleaf_people_changes_reverted');
-  }
+  const merged = (target: PeopleListItemDto, ids: string[]) => {
+    people = people.filter(({ id }) => !ids.includes(id));
+    picked.clear();
+    last = {
+      message: $t('frameleaf_people_merged_count_status', { values: { count: ids.length, name: nameOf(target) } }),
+      undo: () => personResets.undoMerge(target.id, ids),
+    };
+    void reload();
+  };
 
-  async function commitVisibilityChanges() {
-    if (accessRevoked || destroyed || isBusy || pendingCount === 0) {
-      return;
-    }
-
-    isSaving = true;
-    unconfirmedErrors = 0;
-    const controller = new AbortController();
-    activeSaveAbort = controller;
-    const updates = Array.from(draftVisibility, ([id, isHidden]) => ({ id, isHidden }));
-
-    try {
-      const outcomes = await updatePeople({ peopleUpdateDto: { people: updates } }, { signal: controller.signal });
-      if (controller.signal.aborted || destroyed) {
-        return;
-      }
-
-      const succeededIds = new Set(outcomes.filter(({ success }) => success).map(({ id }) => id));
-      const applied = updates.filter(({ id }) => succeededIds.has(id));
-
-      for (const { id, isHidden } of applied) {
-        const match = loadedPeople.find((item) => item.id === id);
-        if (match) {
-          match.isHidden = isHidden;
-        }
-        draftVisibility.delete(id);
-        persistedHiddenOffset += isHidden ? 1 : -1;
-      }
-
-      unconfirmedErrors = updates.length - applied.length;
-      if (applied.length > 0) {
-        toastManager.primary($t('visibility_changed', { values: { count: applied.length } }));
-      }
-      if (unconfirmedErrors === 0) {
-        await goto(Route.people());
-      }
-    } catch (error) {
-      if (!controller.signal.aborted && !destroyed) {
-        unconfirmedErrors = updates.length;
-        handleError(error, $t('errors.unable_to_change_visibility', { values: { count: updates.length } }));
-      }
-    } finally {
-      if (activeSaveAbort === controller) {
-        isSaving = false;
-        activeSaveAbort = undefined;
-      }
-    }
-  }
-
-  async function fetchSinglePage(pageNumber: number) {
-    const controller = new AbortController();
-    activePageAbort = controller;
-    pageLoadFailed = false;
-
-    try {
-      const response = await getAllPeople({ withHidden: true, page: pageNumber }, { signal: controller.signal });
-      if (controller.signal.aborted || destroyed) {
-        return;
-      }
-
-      const knownIds = new Set(loadedPeople.map(({ id }) => id));
-      const newRecords = response.people.filter(({ id }) => {
-        if (knownIds.has(id)) {
-          return false;
-        }
-        knownIds.add(id);
-        return true;
-      });
-
-      loadedPeople = [...loadedPeople, ...newRecords];
-      upcomingPage = response.hasNextPage ? pageNumber + 1 : null;
-    } catch (error) {
-      if (!controller.signal.aborted && !destroyed) {
-        pageLoadFailed = true;
-        handleError(error, $t('errors.failed_to_load_people'));
-      }
-    } finally {
-      if (activePageAbort === controller) {
-        activePageAbort = undefined;
-      }
-    }
-  }
-
-  function loadNextPage(): Promise<void> {
-    if (inFlightPageLoad) {
-      return inFlightPageLoad;
-    }
-    if (!upcomingPage || accessRevoked || destroyed) {
-      return Promise.resolve();
-    }
-    const task = fetchSinglePage(upcomingPage);
-    inFlightPageLoad = task;
-    void task.finally(() => {
-      if (inFlightPageLoad === task) {
-        inFlightPageLoad = undefined;
-      }
-    });
-    return task;
-  }
-
-  function ensureAllPagesLoaded(): Promise<boolean> {
-    if (upcomingPage === null) {
-      return Promise.resolve(!accessRevoked && !destroyed);
-    }
-    inFlightFullLoad ??= (async () => {
-      isLoadingRemaining = true;
-      pageLoadFailed = false;
-      try {
-        while (upcomingPage !== null && !pageLoadFailed && !accessRevoked && !destroyed) {
-          await loadNextPage();
-        }
-        return upcomingPage === null && !pageLoadFailed && !accessRevoked && !destroyed;
-      } finally {
-        isLoadingRemaining = false;
-        inFlightFullLoad = undefined;
-      }
-    })();
-    return inFlightFullLoad;
-  }
-
-  $effect(() => {
-    if (filterText.trim() && upcomingPage !== null && !pageLoadFailed && !accessRevoked) {
-      untrack(() => void ensureAllPagesLoaded());
-    }
-  });
+  const undoLast = () =>
+    act(async () => {
+      const undo = last?.undo;
+      await undo?.();
+      last = undefined;
+    }, $t('errors.something_went_wrong'));
 </script>
 
+<OnEvents
+  onPersonResetFinish={() => {
+    if (!accessRevoked) {
+      void reload();
+    }
+  }}
+/>
+
 <UserPageLayout>
-  <Theme theme={resolvedTheme}>
-    <section class="pm-page" aria-label={$t('frameleaf_people_choose_who_appears')}>
+  <Theme {theme}>
+    <section class="pm-page" class:has-bar={chosen.length > 0 || last} aria-label={$t('frameleaf_people_manage')}>
       <header class="pm-header">
         <div class="pm-title">
-          <FrameleafButton label={$t('frameleaf_people_back')} onclick={requestExit} disabled={isSaving}>
+          <FrameleafButton label={$t('frameleaf_people_back')} onclick={() => void goto(Route.people())}>
             <Icon icon={mdiArrowLeft} size="18" />
           </FrameleafButton>
           <div>
-            <h1>{$t('frameleaf_people_choose_who_appears')}</h1>
-            <p>{$t('frameleaf_people_manage_description')}</p>
+            <h1>{$t('frameleaf_people_manage')}</h1>
+            {#if !accessRevoked}
+              <p>
+                {$t('frameleaf_people_manage_intro', {
+                  values: { count: loading ? Math.max(data.people.total, people.length) : people.length },
+                })}
+              </p>
+            {/if}
           </div>
         </div>
-
         {#if !accessRevoked}
           <div class="pm-toolbar">
             <input
               type="search"
               aria-label={$t('frameleaf_people_find_a_person')}
               placeholder={$t('frameleaf_people_find_a_person')}
-              bind:value={filterText}
+              bind:value={search}
             />
-            <div class="pm-batches" role="group" aria-label={$t('frameleaf_people_visibility_shortcuts')}>
-              <FrameleafButton
-                disabled={isBusy || totalPeopleCount === 0}
-                onclick={() => void applyBulkShortcut('hide')}
-              >
-                <Icon icon={mdiEyeOffOutline} size="18" />{$t('frameleaf_people_hide_all')}
-              </FrameleafButton>
-              <FrameleafButton
-                disabled={isBusy || totalPeopleCount === 0}
-                onclick={() => void applyBulkShortcut('unnamed')}
-              >
-                <Icon icon={mdiAccountOffOutline} size="18" />{$t('frameleaf_people_hide_unnamed')}
-              </FrameleafButton>
-              <FrameleafButton
-                disabled={isBusy || totalPeopleCount === 0}
-                onclick={() => void applyBulkShortcut('show')}
-              >
-                <Icon icon={mdiEyeOutline} size="18" />{$t('frameleaf_people_show_all')}
-              </FrameleafButton>
-              <FrameleafButton
-                disabled={isBusy || pendingCount === 0}
-                label={$t('reset_people_visibility')}
-                onclick={clearDrafts}
-              >
-                <Icon icon={mdiRestore} size="18" />{$t('reset')}
-              </FrameleafButton>
-            </div>
+            <select aria-label={$t('frameleaf_people_sort')} bind:value={sort}>
+              <option value="count">{$t('frameleaf_people_sort_count')}</option>
+              <option value="name">{$t('name')}</option>
+              <option value="recent">{$t('frameleaf_people_sort_recent')}</option>
+            </select>
           </div>
         {/if}
       </header>
@@ -371,104 +337,198 @@
         <p role="status">{$t('frameleaf_people_access_changed')}</p>
         <FrameleafButton onclick={() => location.reload()}>{$t('reload')}</FrameleafButton>
       {:else}
-        <p class="pm-summary">
-          {$t('frameleaf_people_manage_summary', {
-            values: { shown: totalPeopleCount - hiddenPeopleCount, hidden: hiddenPeopleCount },
-          })}
-        </p>
+        <ResetNotice />
 
-        <div class="pm-grid">
-          <PeopleInfiniteScroll
-            people={sortedRows}
-            hasNextPage={upcomingPage !== null && !filterText.trim() && !pageLoadFailed}
-            {loadNextPage}
-            managed
-          >
-            {#snippet children({ person })}
-              {@const isHidden = draftVisibility.get(person.id) ?? person.isHidden}
-              {@const isModified = isHidden !== person.isHidden}
-              <ManagePersonCard
-                {person}
-                hidden={isHidden}
-                changed={isModified}
-                disabled={isBusy}
-                onToggle={() => togglePersonCard(person, isHidden)}
-              />
-            {/snippet}
-          </PeopleInfiniteScroll>
+        <div class="pm-filters" role="group" aria-label={$t('frameleaf_photography_show')}>
+          {#each filters as { id, label, count } (id)}
+            <button type="button" aria-pressed={filter === id} onclick={() => (filter = id)}>
+              {label} <span>{count.toLocaleString($locale)}</span>
+            </button>
+          {/each}
+          {#if loading}<span class="pm-loading" role="status">{$t('frameleaf_people_loading_everyone')}</span>{/if}
         </div>
 
-        {#if sortedRows.length === 0}
+        {#if loadFailed}
+          <div class="pm-error" role="alert">
+            <p>{$t('errors.failed_to_load_people')}</p>
+            <FrameleafButton onclick={() => void reload()}>{$t('retry')}</FrameleafButton>
+          </div>
+        {/if}
+
+        {#if rows.length > 0}
+          <div class="pm-table" role="table" aria-label={$t('people')} aria-rowcount={rows.length + 1}>
+            <div class="pm-row pm-head" role="row" aria-rowindex={1}>
+              <span role="columnheader">
+                <input
+                  type="checkbox"
+                  aria-label={$t('frameleaf_people_select_everyone')}
+                  checked={allPicked}
+                  indeterminate={chosen.length > 0 && !allPicked}
+                  disabled={loading}
+                  onchange={togglePickAll}
+                />
+              </span>
+              <span role="columnheader">{$t('person')}</span>
+              <span role="columnheader" class="pm-items">{$t('frameleaf_libraries_column_items')}</span>
+              <span role="columnheader" class="pm-seen">{$t('frameleaf_people_column_last_seen')}</span>
+              <span role="columnheader" class="pm-shown">{$t('frameleaf_people_column_shown')}</span>
+              <span role="columnheader" class="sr-only">{$t('actions')}</span>
+            </div>
+            <PeopleInfiniteScroll people={rows} rows hasNextPage={false} loadNextPage={() => {}}>
+              {#snippet children({ person, index })}
+                {@const name = nameOf(person)}
+                {@const mergedIn = personResets.merged(person.id)}
+                {@const warns = personResets.needsCheck(person.id)}
+                {@const selected = picked.has(person.id)}
+                <div
+                  class="pm-row"
+                  class:is-selected={selected}
+                  class:is-hidden={person.isHidden}
+                  role="row"
+                  aria-rowindex={index + 2}
+                >
+                  <span role="cell">
+                    <input
+                      type="checkbox"
+                      aria-label={$t('frameleaf_people_select_person', { values: { name } })}
+                      checked={selected}
+                      onclick={(event) => pick(person.id, event.shiftKey)}
+                    />
+                  </span>
+                  <span role="cell">
+                    <a
+                      class="pm-person"
+                      href={Route.viewPerson(person, { previousRoute: '/people/manage' })}
+                      aria-label={$t('frameleaf_people_open_person', { values: { name } })}
+                    >
+                      <PersonAvatar {person} size={44} />
+                      <span>
+                        <span class="pm-name" class:is-unnamed={isUnnamedPerson(person)}>{name}</span>
+                        {#if mergedIn > 0}
+                          <span class="pm-merged" class:is-warning={warns}>
+                            {#if warns}<Icon icon={mdiAlertOutline} size="14" aria-hidden="true" />{/if}
+                            {$t('frameleaf_people_merged_in', { values: { count: mergedIn } })}
+                          </span>
+                        {/if}
+                        <span class="pm-phone-items">
+                          {$t('frameleaf_people_items_count', { values: { count: person.assetCount } })}
+                        </span>
+                      </span>
+                    </a>
+                  </span>
+                  <span role="cell" class="pm-items">{person.assetCount.toLocaleString($locale)}</span>
+                  <span role="cell" class="pm-seen">{person.lastSeenAt ? formatDate(person.lastSeenAt) : ''}</span>
+                  <span role="cell">
+                    <button
+                      type="button"
+                      class="pm-eye"
+                      aria-pressed={!person.isHidden}
+                      aria-label={$t('frameleaf_people_show_person', { values: { name } })}
+                      disabled={busy}
+                      onclick={() => void setHidden([person], !person.isHidden)}
+                    >
+                      <Icon icon={person.isHidden ? mdiEyeOffOutline : mdiEyeOutline} size="18" aria-hidden="true" />
+                      <span>{person.isHidden ? $t('frameleaf_people_hidden_badge') : $t('frameleaf_people_shown')}</span
+                      >
+                    </button>
+                  </span>
+                  <span role="cell">
+                    <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
+                      {#snippet trigger()}
+                        <Icon icon={mdiDotsVertical} size="18" aria-hidden="true" />
+                      {/snippet}
+                      <MenuItem
+                        onSelect={() => void goto(Route.viewPerson(person, { previousRoute: '/people/manage' }))}
+                      >
+                        <Icon icon={mdiAccountOutline} size="16" aria-hidden="true" />
+                        <span>{$t('open')}</span>
+                      </MenuItem>
+                      <MenuItem
+                        disabled={personResets.isActive(person.id)}
+                        onSelect={() => openDialog('reset', [person])}
+                      >
+                        <Icon icon={mdiRestore} size="16" aria-hidden="true" />
+                        <span>{$t('frameleaf_people_reset')}</span>
+                      </MenuItem>
+                    </Menu>
+                  </span>
+                </div>
+              {/snippet}
+            </PeopleInfiniteScroll>
+          </div>
+        {:else if !loading}
           <EmptyState
-            icon={filterText.trim() ? mdiAccountSearchOutline : mdiAccountOutline}
-            message={$t(filterText.trim() ? 'frameleaf_people_no_match' : 'frameleaf_people_none_to_manage')}
+            icon={people.length === 0 ? mdiAccountOutline : mdiAccountSearchOutline}
+            message={$t(
+              people.length === 0
+                ? 'frameleaf_people_none_to_manage'
+                : search.trim()
+                  ? 'frameleaf_people_no_match'
+                  : 'frameleaf_people_filter_empty',
+            )}
           />
         {/if}
 
-        {#if pageLoadFailed}
-          <div role="alert">
-            <p>{$t('errors.failed_to_load_people')}</p>
-            <FrameleafButton onclick={loadNextPage}>{$t('retry')}</FrameleafButton>
-          </div>
-        {/if}
-
-        <footer class="pm-footer">
-          <div>
-            {#if unconfirmedErrors > 0}
-              <p role="alert">
-                {$t('errors.unable_to_change_visibility', { values: { count: unconfirmedErrors } })}
-              </p>
-            {/if}
-            <span class="pm-pending" role="status" aria-live="polite">
-              {(isLoadingRemaining && $t('frameleaf_people_loading_everyone')) ||
-                liveAnnouncement ||
-                $t(pendingCount > 0 ? 'frameleaf_people_pending_changes' : 'frameleaf_people_no_pending_changes', {
-                  values: { count: pendingCount },
-                })}
+        {#if chosen.length > 0 || last}
+          <footer class="pm-bar" aria-label={$t('frameleaf_people_selection_label')}>
+            <span class="pm-status" role="status" aria-live="polite">
+              {chosen.length > 0
+                ? $t('frameleaf_people_selected_count', { values: { count: chosen.length } })
+                : last?.message}
             </span>
-          </div>
-
-          <div class="pm-footer-actions">
-            <FrameleafButton disabled={isSaving} onclick={requestExit}>{$t('cancel')}</FrameleafButton>
-            <FrameleafButton
-              variant="primary"
-              disabled={isBusy || pendingCount === 0}
-              onclick={commitVisibilityChanges}
-            >
-              <Icon icon={mdiCheck} size="18" />
-              {$t(
-                isSaving
-                  ? 'frameleaf_settings_draft_saving'
-                  : unconfirmedErrors > 0
-                    ? 'retry'
-                    : pendingCount > 0
-                      ? 'frameleaf_people_save_changes_count'
-                      : 'frameleaf_settings_draft_save',
-                { values: { count: pendingCount } },
-              )}
-            </FrameleafButton>
-          </div>
-        </footer>
+            <div class="pm-actions">
+              {#if chosen.length > 0}
+                <FrameleafButton onclick={() => picked.clear()}>{$t('clear')}</FrameleafButton>
+                <FrameleafButton disabled={busy} onclick={() => void setHidden(chosen, !chosenHidden)}>
+                  <Icon icon={chosenHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden="true" />
+                  {chosenHidden ? $t('frameleaf_people_unhide') : $t('frameleaf_people_hide')}
+                </FrameleafButton>
+                <FrameleafButton onclick={() => openDialog('reset', chosen)}>
+                  <Icon icon={mdiRestore} size="18" aria-hidden="true" />
+                  {$t('frameleaf_people_reset')}
+                </FrameleafButton>
+                <FrameleafButton
+                  variant="primary"
+                  disabled={chosen.length < 2}
+                  onclick={() => openDialog('merge', chosen)}
+                >
+                  <Icon icon={mdiCallMerge} size="18" aria-hidden="true" />
+                  {$t('frameleaf_people_merge_selected')}
+                </FrameleafButton>
+              {:else if last}
+                <FrameleafButton disabled={busy} onclick={() => void undoLast()}>
+                  <Icon icon={mdiUndo} size="18" aria-hidden="true" />
+                  {$t('undo')}
+                </FrameleafButton>
+                <FrameleafButton variant="primary" onclick={() => (last = undefined)}>{$t('done')}</FrameleafButton>
+              {/if}
+            </div>
+          </footer>
+        {/if}
       {/if}
     </section>
 
-    <Dialog title={$t('frameleaf_people_discard_title')} closeLabel={$t('close')} bind:open={showDiscardDialog}>
-      <p class="pm-dialog-hint">{$t('frameleaf_people_discard_description', { values: { count: pendingCount } })}</p>
-      <div class="pm-footer-actions">
-        <FrameleafButton onclick={() => (showDiscardDialog = false)}>
-          {$t('frameleaf_settings_draft_keep_editing')}
-        </FrameleafButton>
-        <FrameleafButton
-          variant="primary"
-          onclick={() => {
-            showDiscardDialog = false;
-            void goto(Route.people());
-          }}
-        >
-          {$t('frameleaf_settings_draft_discard')}
-        </FrameleafButton>
-      </div>
-    </Dialog>
+    {#if dialog}
+      {#key dialog}
+        {#if dialog.type === 'reset'}
+          <ResetPeopleDialog
+            people={dialog.people}
+            bind:open={dialogOpen}
+            onStarted={() => {
+              picked.clear();
+              last = undefined;
+            }}
+          />
+        {:else}
+          <MergeSelectedDialog
+            people={dialog.people}
+            bind:open={dialogOpen}
+            onMerged={merged}
+            onHide={() => void setHidden(dialog?.people ?? [], true)}
+          />
+        {/if}
+      {/key}
+    {/if}
   </Theme>
 </UserPageLayout>
 
@@ -476,45 +536,44 @@
   .pm-page {
     display: flex;
     flex-direction: column;
+    gap: var(--fl-space-5);
     min-height: calc(100dvh - var(--fl-topbar-height) - var(--fl-space-4));
-    padding: var(--fl-space-6) var(--fl-space-6) 0;
+    padding: var(--fl-space-6);
   }
-
+  .pm-page.has-bar {
+    padding-bottom: 0;
+  }
   .pm-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-5);
-    flex-wrap: wrap;
-    padding-bottom: var(--fl-space-8);
+    padding-bottom: var(--fl-space-6);
     border-bottom: 1px solid var(--fl-border);
   }
-
   .pm-title {
     display: flex;
     align-items: flex-start;
     gap: var(--fl-space-4);
   }
-
   h1 {
     margin: 0;
     font-size: 24px;
     font-weight: 600;
   }
-
   .pm-title p {
     margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
   }
-
   .pm-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-3);
   }
-
-  .pm-toolbar input {
+  .pm-toolbar input,
+  .pm-toolbar select {
     min-width: 0;
     min-height: var(--fl-control-height);
     padding: var(--fl-space-2) var(--fl-space-3);
@@ -523,93 +582,235 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
   }
-
-  .pm-batches {
+  .pm-filters {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--fl-space-3) var(--fl-space-2);
+    align-items: center;
+    gap: var(--fl-space-2);
   }
-
-  .pm-summary {
-    margin: var(--fl-space-5) 0 0;
+  .pm-filters button {
+    min-height: 34px;
+    padding: 0 14px;
+    color: var(--fl-text);
+    background: none;
+    border: 1px solid var(--fl-border);
+    border-radius: 999px;
+  }
+  .pm-filters button span {
+    margin-inline-start: var(--fl-space-1);
+    color: var(--fl-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .pm-filters button[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--fl-accent), transparent 80%);
+    border-color: var(--fl-accent);
+  }
+  .pm-loading {
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
-
-  .pm-dialog-hint {
+  .pm-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-3);
+  }
+  .pm-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) 90px 130px 130px 40px;
+    align-items: center;
+    gap: var(--fl-space-4);
+    min-height: 64px;
+    padding: 0 var(--fl-space-3);
+    border-bottom: 1px solid var(--fl-border);
+  }
+  .pm-row:not(.pm-head):hover {
+    background: var(--fl-panel);
+  }
+  .pm-row.is-selected,
+  .pm-row.is-selected:hover {
+    background: color-mix(in srgb, var(--fl-accent), transparent 86%);
+  }
+  .pm-head {
+    min-height: 40px;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .pm-row input {
+    display: block;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--fl-accent);
+  }
+  .pm-items {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .pm-seen {
     color: var(--fl-muted);
   }
-
-  .pm-grid {
-    padding: var(--fl-space-5) 0 110px; /* fl-tokens-allow: layout offset larger than the spacing scale */
+  .pm-person {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    max-width: 100%;
+    padding: var(--fl-space-1) 0;
+    color: var(--fl-text);
   }
-
-  .pm-footer {
+  .pm-person > span:last-child {
+    display: grid;
+    gap: var(--fl-space-half);
+    min-width: 0;
+  }
+  .pm-name {
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pm-person:hover .pm-name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .pm-name.is-unnamed {
+    color: var(--fl-muted);
+    font-weight: 400;
+  }
+  .pm-merged,
+  .pm-phone-items {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .pm-merged.is-warning {
+    color: var(--fl-warning);
+  }
+  .pm-phone-items {
+    display: none;
+  }
+  .pm-row.is-hidden .pm-person > :global(:first-child) {
+    opacity: 0.45;
+  }
+  .pm-eye {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: 34px;
+    margin-inline-start: -10px;
+    padding: 0 10px;
+    color: var(--fl-text);
+    background: none;
+    border: 0;
+    border-radius: var(--fl-radius-control);
+  }
+  .pm-eye[aria-pressed='false'] {
+    color: var(--fl-muted);
+  }
+  .pm-eye:hover {
+    background: var(--fl-raised);
+  }
+  .pm-bar {
     position: sticky;
     bottom: -8px;
+    z-index: 5;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3);
     margin: auto calc(-1 * var(--fl-space-6)) 0;
     padding: var(--fl-space-4) var(--fl-space-6);
     background: color-mix(in srgb, var(--fl-canvas), transparent 8%);
-    backdrop-filter: blur(12px);
     border-top: 1px solid var(--fl-border);
-    z-index: 5;
+    backdrop-filter: blur(12px);
   }
-
-  .pm-pending {
+  .pm-status {
     color: var(--fl-muted);
   }
-
-  .pm-footer-actions {
+  .pm-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--fl-space-2);
   }
 
   @media (max-width: 700px) {
     .pm-page {
-      padding: var(--fl-space-6) var(--fl-space-2) 0;
+      gap: var(--fl-space-4);
+      padding: var(--fl-space-6) var(--fl-space-2);
     }
-
     .pm-header {
-      gap: var(--fl-space-5);
       padding-bottom: var(--fl-space-5);
     }
-
     .pm-title {
       gap: var(--fl-space-3);
     }
-
-    .pm-toolbar,
-    .pm-batches {
+    .pm-toolbar {
       width: 100%;
     }
-
     .pm-toolbar input {
       flex: 1 1 100%;
-    }
-
-    .pm-batches :global(button) {
-      flex: 1 1 calc(50% - 4px);
       min-height: 44px;
     }
-
-    .pm-grid {
-      padding-bottom: 120px; /* fl-tokens-allow: layout offset larger than the spacing scale */
+    .pm-toolbar select {
+      min-height: 44px;
     }
-
-    .pm-footer {
-      flex-direction: column;
-      align-items: stretch;
+    .pm-filters {
+      flex-wrap: nowrap;
+      margin-inline: calc(-1 * var(--fl-space-2));
+      padding-inline: var(--fl-space-2);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .pm-filters button,
+    .pm-loading {
+      flex: none;
+      min-height: 44px;
+    }
+    .pm-loading {
+      align-content: center;
+    }
+    .pm-row {
+      grid-template-columns: 24px minmax(0, 1fr) 44px 48px;
+      gap: var(--fl-space-3);
+      min-height: 72px;
+      padding: 0;
+    }
+    .pm-head {
+      min-height: 44px;
+    }
+    .pm-items,
+    .pm-seen,
+    .pm-shown,
+    .pm-eye > span {
+      display: none;
+    }
+    .pm-phone-items {
+      display: block;
+    }
+    .pm-eye {
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      margin: 0;
+      padding: 0;
+    }
+    .pm-bar {
       margin-inline: calc(-1 * var(--fl-space-2));
       padding: var(--fl-space-3) var(--fl-space-2);
     }
-
-    .pm-footer-actions :global(button) {
-      flex: 1;
+    .pm-actions {
+      width: 100%;
+    }
+    .pm-actions :global(button) {
+      flex: 1 1 auto;
       min-height: 44px;
+    }
+    /* four words fit across a phone; four words with icons do not */
+    .pm-actions :global(svg) {
+      display: none;
     }
   }
 </style>

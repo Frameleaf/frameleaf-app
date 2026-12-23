@@ -108,7 +108,7 @@ export class PersonResetService extends BaseService {
     for (const personId of ids) {
       const items: PersonResetItems =
         dto.mode === 'merges'
-          ? { merges: await this.personResetRepository.getMergeIds(ownerId, personId, dto.timeZone, dto.days) }
+          ? { merges: await this.personResetRepository.getMergeIds(ownerId, personId, dto) }
           : { faces: await this.personResetRepository.getSortableFaces(ownerId, personId, dto.keepTagged) };
       const total = (items.merges ?? items.faces ?? []).length;
       if (total === 0) {

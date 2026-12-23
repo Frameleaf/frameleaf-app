@@ -229,6 +229,21 @@ describe(PersonResetService.name, () => {
     expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...late.faces]));
   });
 
+  it('undoes just the merge that was made, for its Undo button', async () => {
+    const { sut, auth, newPerson, facesOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const before = await newPerson('Jamie', 1);
+    const justNow = await newPerson('Robin', 1);
+    await people.mergePeople(auth, { ids: [kept.id, before.id] });
+    await people.mergePeople(auth, { ids: [kept.id, justNow.id] });
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id], mergedIds: [justNow.id] });
+    await run(reset.id);
+    expect(await facesOf(justNow.id)).toEqual(justNow.faces);
+    expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...before.faces]));
+    const history = await people.getCorrectionHistory(auth, kept.id, { page: 1, size: 25, withMerges: false });
+    expect(history.corrections).toEqual([]);
+  });
+
   it('limits merges and asks once too many people stand merged into one', async () => {
     const { sut, auth, newPerson, people } = await setup();
     const kept = await newPerson('Taylor', 1);
@@ -268,7 +283,9 @@ describe(PersonResetService.name, () => {
     await expect(sut.reset(auth, { ...sortFaces, ids: [kept.id] })).rejects.toThrow('already being reset');
     await run(reset.id);
     expect(await facesOf(kept.id)).toEqual(sorted([featured, hand]));
-    const recognized = jobs.queueAll.mock.calls.flatMap(([items]) => items).filter((job) => job.name === JobName.FacialRecognition);
+    const recognized = jobs.queueAll.mock.calls
+      .flatMap(([items]) => items)
+      .filter((job) => job.name === JobName.FacialRecognition);
     expect(recognized.map((job) => (job.data as { id: string }).id).toSorted()).toEqual(sorted(rest));
 
     await sut.undoReset(auth, reset.id);

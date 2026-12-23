@@ -2083,11 +2083,16 @@ export class PersonRepository {
     });
   }
 
-  async getFaceCorrections(ownerId: string, personGroupId: string, pagination: PaginationOptions) {
+  async getFaceCorrections(
+    ownerId: string,
+    personGroupId: string,
+    { withMerges = true, ...pagination }: PaginationOptions & { withMerges?: boolean },
+  ) {
     const { rows } = await sql<FaceCorrection>`
       SELECT ${FACE_CORRECTION_COLUMNS} FROM public.face_correction
       WHERE "ownerId" = ${ownerId}::uuid
         AND ("toPersonId" = ${personGroupId}::uuid OR "fromPersonId" = ${personGroupId}::uuid)
+        ${withMerges ? sql`` : sql`AND action <> 'merge'`}
       ORDER BY "createdAt" DESC, id DESC
       OFFSET ${pagination.skip ?? 0} LIMIT ${pagination.take + 1}
     `.execute(this.db);

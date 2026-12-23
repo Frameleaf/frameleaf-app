@@ -103,6 +103,9 @@ test.describe('face history', () => {
       if (pathname === `/api/people/${personId}/statistics`) {
         return route.fulfill({ json: { assets: 2, photos: 2, videos: 0 } });
       }
+      if (pathname === `/api/people/${personId}/merge-days`) {
+        return route.fulfill({ json: { days: [] } });
+      }
       if (pathname === `/api/people/${personId}/corrections`) {
         const page = Number(url.searchParams.get('page') ?? '1');
         const size = Number(url.searchParams.get('size') ?? '25');

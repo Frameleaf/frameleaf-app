@@ -193,7 +193,9 @@ it('says so when Undo of a split could not merge the new person back', async () 
   undo();
 
   await waitFor(() =>
-    expect(sdkMock.mergePeople).toHaveBeenCalledWith({ mergePersonDto: { ids: [person.id, 'someone-new'] } }),
+    expect(sdkMock.mergePeople).toHaveBeenCalledWith({
+      mergePersonDto: { ids: [person.id, 'someone-new'], confirmed: true },
+    }),
   );
   await waitFor(() => expect(handleError).toHaveBeenCalledOnce());
 });

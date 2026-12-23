@@ -175,12 +175,17 @@ export class PersonResetRepository {
   }
 
   /** The merges a reset undoes, newest first: a later merge may have moved a person merged before it. */
-  async getMergeIds(ownerId: string, personId: string, timeZone: string, days?: string[]): Promise<string[]> {
+  async getMergeIds(
+    ownerId: string,
+    personId: string,
+    { timeZone, days, mergedIds }: { timeZone: string; days?: string[]; mergedIds?: string[] },
+  ): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
       SELECT entry.id FROM public.face_correction entry
       WHERE entry."ownerId" = ${ownerId}::uuid AND entry."toPersonId" = ${personId}::uuid
         AND entry.action = 'merge' AND entry."undoneAt" IS NULL
         ${days ? sql`AND to_char(entry."createdAt" AT TIME ZONE ${timeZone}::text, 'YYYY-MM-DD') = ANY(${days}::text[])` : sql``}
+        ${mergedIds ? sql`AND entry."fromPersonId" = ANY(${mergedIds}::uuid[])` : sql``}
       ORDER BY entry."createdAt" DESC, entry.id DESC
     `.execute(this.db);
     return rows.map(({ id }) => id);

@@ -604,6 +604,11 @@ const PersonCorrectionSearchSchema = z
   .object({
     page: z.coerce.number().int().min(1).default(1).describe('Page number'),
     size: z.coerce.number().int().min(1).max(100).default(25).describe('Number of decisions per page'),
+    withMerges: stringToBool
+      .optional()
+      .describe(
+        'False leaves out merges (FL-2385), for a client that shows them by day with GET /people/:id/merge-days',
+      ),
   })
   .meta({ id: 'PersonCorrectionSearchDto' });
 

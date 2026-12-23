@@ -4483,6 +4483,21 @@ export enum PersonMergeVerdict {
   Ignore = "ignore",
 }
 
+/** `merges` puts back the people merged in; `faces` takes the faces off and lets recognition sort them again */
+export enum PersonResetMode {
+  Merges = "merges",
+  Faces = "faces",
+}
+
+/** How far a reset is */
+export enum PersonResetStatus {
+  Running = "running",
+  Done = "done",
+  Failed = "failed",
+  Undoing = "undoing",
+  Undone = "undone",
+}
+
 /** "split": move the faces that look like someone else to a new, unnamed person now; "same": it is all one person, never ask again; "later": skip it for 30 days */
 export enum PersonSplitVerdict {
   Split = "split",
