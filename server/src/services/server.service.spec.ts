@@ -140,6 +140,84 @@ function suiteBlock_1() {
       });
     });
 
+    describe('secure home-network address (FL-2371)', () => {
+      const localHttps = {
+        status: 'ready',
+        reason: null,
+        suffix: 'u225vlzhsdlhwh4l.frameleaf.net',
+        port: 2443,
+        certificateExpiresAt: new Date(Date.now() + 40 * 86_400_000).toISOString(),
+        addresses: ['192.168.1.10'],
+      };
+      const serve = (
+        state: Record<string, unknown> | null,
+        config: Record<string, unknown> = {},
+        link: Record<string, unknown> | null = null,
+      ) => {
+        const env = mockEnvData({});
+        mocks.config.getEnv.mockReturnValue({ ...env, frameleafCloud: { ...env.frameleafCloud, url: CLOUD } });
+        const metadata = new Map<string, unknown>([
+          [SystemMetadataKey.FrameleafCloudLink, link],
+          [SystemMetadataKey.SystemConfig, { frameleafCloud: config }],
+          [SystemMetadataKey.FrameleafRemoteAccess, state],
+        ]);
+        mocks.systemMetadata.get.mockImplementation((key) => Promise.resolve((metadata.get(key) ?? null) as never));
+      };
+      const home = (overrides: Record<string, unknown> = {}, updatedAt = new Date().toISOString()) => ({
+        status: 'off',
+        updatedAt,
+        relay: { connected: false },
+        candidates: [],
+        localHttps: { ...localHttps, ...overrides },
+      });
+
+      it('tells the sign-in page the suffix and port on a server that never linked', async () => {
+        serve(home());
+        await expect(sut.getSystemConfig()).resolves.toMatchObject({
+          frameleaf: {
+            signInAvailable: false,
+            publicUrl: null,
+            localHttps: { suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 },
+          },
+        });
+      });
+
+      it('tells it in remote mode too, where the same names are served', async () => {
+        serve(
+          {
+            status: 'ready',
+            updatedAt: new Date().toISOString(),
+            names,
+            candidates,
+            relay: RELAY_CONNECTED,
+            localHttps,
+          },
+          { remoteAccess: { enabled: true } },
+          { status: 'linked', cloudUrl: CLOUD, instanceId: 'instance-1' },
+        );
+        await expect(sut.getSystemConfig()).resolves.toMatchObject({
+          frameleaf: { localHttps: { suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 } },
+        });
+      });
+
+      it.each([
+        ['no edge worker reported', null, {}],
+        ['the edge worker stopped reporting', home({}, new Date(Date.now() - 5 * 60_000).toISOString()), {}],
+        ['it is waiting for a certificate', home({ status: 'waiting', suffix: null }), {}],
+        ['the certificate expired', home({ certificateExpiresAt: new Date(Date.now() - 1000).toISOString() }), {}],
+        ['the administrator turned it off', home(), { localHttps: { enabled: false } }],
+      ])('tells it nothing when %s', async (_case, state, config) => {
+        serve(state, config);
+        await expect(sut.getSystemConfig()).resolves.toMatchObject({ frameleaf: { localHttps: null } });
+      });
+
+      it('never publishes a key, the enrolment or the addresses', async () => {
+        serve(home({ enrollment: { instanceId: 'instance-1', label: 'u225vlzhsdlhwh4l' } }));
+        const { frameleaf } = await sut.getSystemConfig();
+        expect(frameleaf.localHttps).toEqual({ suffix: 'u225vlzhsdlhwh4l.frameleaf.net', port: 2443 });
+      });
+    });
+
     it('publishes the verified custom hostname when Use my domain is chosen', async () => {
       setup({
         enabled: true,
@@ -651,6 +729,7 @@ function suiteBlock_1() {
           signInAvailable: false,
           signInRequired: false,
           publicUrl: null,
+          localHttps: null,
         },
         isInitialized: false,
         isNewServerSetup: false,

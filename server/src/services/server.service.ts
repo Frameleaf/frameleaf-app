@@ -36,6 +36,7 @@ import {
   reportedHomeAddress,
 } from 'src/utils/frameleaf-lan-discovery.js';
 import { entitlementFlags, isLicensed } from 'src/utils/frameleaf-license.js';
+import { publishedLocalHttps } from 'src/utils/frameleaf-remote-access.js';
 import { assertIdentityNonce, signLanIdentity } from 'src/utils/frameleaf-server-identity-proof.js';
 import { serverIdentity } from 'src/utils/frameleaf-server-identity.js';
 import { type FrameleafVia, isRemoteVia, signInClient } from 'src/utils/frameleaf-sign-in.js';
@@ -296,6 +297,10 @@ export class ServerService extends BaseService {
     const geocodingState = await this.systemMetadataRepository.get(SystemMetadataKey.ReverseGeocodingState);
     const { link, linked } = await readCloudLink(this.cloudContext);
     const { publicUrl } = await remoteAccessPublication(config.frameleafCloud.remoteAccess, this.cloudContext);
+    // FL-2371: the secure home-network address the sign-in page may switch to, while the edge worker serves it
+    const localHttps = config.frameleafCloud.localHttps.enabled
+      ? publishedLocalHttps(await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafRemoteAccess), true)
+      : null;
 
     const env = this.configRepository.getEnv();
     const userVisibility = effectiveUserVisibility(config.server);
@@ -330,6 +335,7 @@ export class ServerService extends BaseService {
         signInAvailable: Boolean(signInClient(link, linked)),
         signInRequired: isRemoteVia(via) && !config.frameleafCloud.remoteAccess.allowPasswordOverRelay,
         publicUrl,
+        localHttps,
       },
     };
   }

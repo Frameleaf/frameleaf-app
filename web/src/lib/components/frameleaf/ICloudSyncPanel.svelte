@@ -61,7 +61,9 @@
     type ICloudDraft,
     type ICloudDraftProblem,
   } from '$lib/frameleaf/icloud-sync';
+  import { localHttpsPage } from '$lib/frameleaf/local-https';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
@@ -129,6 +131,15 @@
   let code = $state('');
   let authOpen = $state(false);
   let authError = $state('');
+  // FL-2371: this page at the server's secure home address, when it is open at the plain one
+  const securePage = (() => {
+    try {
+      return localHttpsPage(serverConfigManager.value.frameleaf.localHttps, location);
+    } catch {
+      // the server's public settings are not loaded: nothing to offer
+      return null;
+    }
+  })();
   /** Start the sign-in again from a verification or approval step. */
   let signInAgain = $state(false);
   /** The owner says they unlocked an account Apple had locked; only then is another sign-in sent. */
@@ -1388,6 +1399,10 @@
       <p>{selected.label}{status ? ` · ${$t(icloudStatusKey(status))}` : ''}</p>
       {#if authError}
         <p role="alert" class="ic-message error">{authError}</p>
+      {/if}
+      {#if securePage}
+        <!-- FL-2371: Apple sign-in is refused over plain http; the same page at the secure home address works. -->
+        <p class="ic-message"><a href={securePage}>{$t('frameleaf_local_https_open')}</a></p>
       {/if}
       {#if step === 'code'}
         <form

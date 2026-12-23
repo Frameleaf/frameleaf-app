@@ -511,6 +511,16 @@ export enum CloudAccountLinkRefusal {
   Unavailable = "unavailable",
 }
 
+/** off: not served; waiting: in line at Frameleaf Cloud for a new certificate; issuing: getting its certificate; ready: answering; error: see reason; unknown: no edge worker reported recently */
+export enum LocalHttpsState {
+  Off = "off",
+  Waiting = "waiting",
+  Issuing = "issuing",
+  Ready = "ready",
+  Error = "error",
+  Unknown = "unknown",
+}
+
 /** not-configured: FRAMELEAF_CLOUD_URL is unset; not-linked: the server is not linked to a Frameleaf account; ready: the regional gateway answered; unavailable: linked but the cloud did not answer */
 export enum CloudMlConnection {
   NotConfigured = "not-configured",

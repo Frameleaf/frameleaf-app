@@ -14,6 +14,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import FrameleafName from '$lib/components/frameleaf/cloud/FrameleafName.svelte';
+  import LocalHttpsSection from '$lib/components/frameleaf/cloud/LocalHttpsSection.svelte';
   import QrCode from '$lib/components/frameleaf/QrCode.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Choice from '$lib/components/frameleaf/settings/kit/Choice.svelte';
@@ -545,6 +546,9 @@
         </div>
       {/if}
     </Hero>
+
+    <!-- FL-2371: free for every server, linked or not, so it sits outside everything a plan decides. -->
+    <LocalHttpsSection />
 
     {#if blocked}
       <!-- Without a plan: what one adds here, as the prototype's Remote access (settings-v2/cloud/Remote.jsx). -->

@@ -407,6 +407,7 @@ import type {
   LicenseLinkCodeKind,
   LicenseState,
   LivePhotoMatchConfidence,
+  LocalHttpsState,
   LocationBillingCurrency,
   LocationBillingState,
   LocationBillingUnitPriceMicros,
@@ -2084,6 +2085,31 @@ export type CloudAccountLinkVerifyDto = {
   code: string;
 };
 
+export type LocalHttpsStatusResponseDto = {
+  /** The home addresses of this server that have a secure address (https://<a-b-c-d>.<suffix>:<port>) */
+  addresses: string[];
+  /** Whether this server names a Frameleaf Cloud address (FRAMELEAF_CLOUD_URL); without one there is no secure address */
+  available: boolean;
+  /** When the certificate expires; it is renewed well before */
+  certificateExpiresAt: string | null;
+  /** Whether the secure address on the home network is switched on */
+  enabled: boolean;
+  /** The port the secure address answers on */
+  port: number;
+  /** Why it is not ready, in plain words */
+  reason: string | null;
+  /** While waiting: when this server asks Frameleaf Cloud again */
+  retryAt: string | null;
+  status: LocalHttpsState;
+  /** The name suffix of the secure addresses, once known */
+  suffix: string | null;
+};
+
+export type LocalHttpsUpdateDto = {
+  /** Turn the secure address on the home network on or off */
+  enabled: boolean;
+};
+
 export type CloudMlStatusResponseDto = {
   checkedAt: string;
   connection: CloudMlConnection;
@@ -2815,6 +2841,7 @@ export type AdminConfigFFmpegRealtimeDto = {
 export type AdminConfigFrameleafCloudDto = {
   cloudBackup?: AdminConfigFrameleafCloudBackupDto;
   cloudMl: AdminConfigFrameleafCloudMlDto;
+  localHttps?: AdminConfigFrameleafLocalHttpsDto;
   remoteAccess?: AdminConfigFrameleafRemoteAccessDto;
   signIn?: AdminConfigFrameleafSignInDto;
 };
@@ -2926,6 +2953,11 @@ export type AdminConfigFrameleafCloudSpenderDto = {
   monthlyCapUsd: number | null;
   /** A person allowed to confirm Frameleaf Cloud jobs */
   userId: string;
+};
+
+export type AdminConfigFrameleafLocalHttpsDto = {
+  /** Serve a secure (HTTPS) address on the home network with a certificate this server gets through Frameleaf Cloud; needs no Frameleaf account, licence or plan */
+  enabled: boolean;
 };
 
 export type AdminConfigFrameleafRemoteAccessDto = {
@@ -25303,6 +25335,7 @@ export type ServerConfigDto = {
 export type ServerFrameleafConfigDto = {
   /** Whether the deployment names a Frameleaf Cloud address (FRAMELEAF_CLOUD_URL), so setup can offer to link; nothing is contacted */
   cloudConfigured: boolean;
+  localHttps: ServerLocalHttpsDto;
   /** The address Frameleaf Cloud published for this server, while it is linked */
   publicUrl: string | null;
   /** Whether Sign in with Frameleaf is available (the server is linked) */
@@ -25312,6 +25345,14 @@ export type ServerFrameleafConfigDto = {
   /** How the request arrived; null when the edge worker did not vouch for it */
   via: FrameleafVia | null;
 };
+
+/** The secure (HTTPS) address this server answers on the home network, or null while it has none: only while its certificate is valid and its listener is up */
+export type ServerLocalHttpsDto = {
+  /** The port the secure home-network address answers on */
+  port: number;
+  /** The name suffix of this server’s secure home-network addresses: https://<a-b-c-d>.<suffix>:<port> reaches the home address a.b.c.d */
+  suffix: string;
+} | null;
 
 export type RemoteConnectionsResponseDto = {
   /** Ordered local, wan, ipv6, custom hostname, relay */

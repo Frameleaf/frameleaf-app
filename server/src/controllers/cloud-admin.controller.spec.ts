@@ -42,6 +42,8 @@ describe(CloudAdminController.name, () => {
       ['get', '/admin/cloud/remote'],
       ['put', '/admin/cloud/remote'],
       ['post', '/admin/cloud/remote/test'],
+      ['get', '/admin/cloud/local-https'],
+      ['put', '/admin/cloud/local-https'],
       ['put', '/admin/cloud/remote/hostname'],
       ['post', '/admin/cloud/remote/hostname/check'],
       ['delete', '/admin/cloud/remote/hostname'],
