@@ -2873,6 +2873,7 @@ export class PersonService extends BaseService {
     actorId,
     inheritedFields = {},
     check,
+    mergedAt,
   }: {
     survivor: PersonId;
     source: PersonId;
@@ -2880,6 +2881,8 @@ export class PersonService extends BaseService {
     inheritedFields?: Updateable<Person>;
     /** Throws to refuse the merge; runs once no other merge of this owner can. */
     check?: () => Promise<void>;
+    /** When the merge was first made, for one that undoing a reset makes again. */
+    mergedAt?: Date;
   }) {
     const { ownerId } = survivor;
     const survivorId = { ownerId, personGroupId: survivor.personGroupId };
@@ -2938,7 +2941,12 @@ export class PersonService extends BaseService {
           toPersonId: survivor.personGroupId,
           fromPersonName: liveSource.name,
           toPersonName: liveSurvivor.name,
-          mergeDetails: { ...details, ...moved, gainedRelationships },
+          mergeDetails: {
+            ...details,
+            ...moved,
+            gainedRelationships,
+            ...(mergedAt && { mergedAt: mergedAt.toISOString() }),
+          },
           mergedCount: 1 + (counts.get(source.personGroupId) ?? 0),
         },
       ]);
