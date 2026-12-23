@@ -414,9 +414,13 @@ export async function resolveClipTextDestination(
           return fallbackSelection.desktopClip(payload, profile);
         }
         if ('text' in payload) {
-          return deps.machineLearningRepository.encodeText(fallbackSelection, payload.text, {
-            modelName: profile.modelName,
-          });
+          // FL-2362: callers decode this as the desktop's own raw result (`parseBoundClipResult`), so the local
+          // vector goes back in that shape; a bare vector failed every fallback and lost whole vocabulary encodes.
+          return {
+            clip: await deps.machineLearningRepository.encodeText(fallbackSelection, payload.text, {
+              modelName: profile.modelName,
+            }),
+          };
         }
         throw new Error('desktop_clip_text_sla_exceeded');
       } finally {
