@@ -6676,6 +6676,13 @@ export enum FrameleafSetupFlow {
   Existing = "existing",
 }
 
+export enum FrameleafSetupDesktop {
+  Waiting = "waiting",
+  Connected = "connected",
+  Hold = "hold",
+  Skip = "skip",
+}
+
 export enum FrameleafSetupModelTier {
   Light = "light",
   Balanced = "balanced",
@@ -6686,6 +6693,7 @@ export enum FrameleafSetupProcessing {
   Local = "local",
   Cloud = "cloud",
   Later = "later",
+  Desktop = "desktop",
 }
 
 export enum FrameleafSetupRestore {

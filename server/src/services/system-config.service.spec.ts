@@ -214,7 +214,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     },
     ocr: {
       enabled: true,
-      modelName: 'PP-OCRv5_mobile',
+      modelName: 'PP-OCRv6_small',
       minDetectionScore: 0.5,
       minRecognitionScore: 0.8,
       maxResolution: 736,
@@ -223,7 +223,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     imageDescription: {
       enabled: true,
       acceleration: MachineLearningHardwareAcceleration.Auto,
-      modelName: 'Qwen/Qwen2.5-VL-3B-Instruct',
+      modelName: 'Qwen/Qwen3.5-4B',
       fallbackModelName: 'microsoft/Florence-2-base-ft',
       device: 'AUTO',
       videoMomentCaptions: false,
@@ -293,7 +293,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     },
     videoUnderstanding: { enabled: false },
     petRecognition: { enabled: false },
-    speech: { modelName: 'whisper-small' },
+    speech: { modelName: 'parakeet-auto' },
     studioAudio: { translateCaptions: false, voiceCleanup: false, movieMusic: false },
   },
   map: {

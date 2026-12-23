@@ -383,7 +383,7 @@ describe(ImageEnrichmentService.name, () => {
     expect(mocks.machineLearning.describeImage).toHaveBeenCalledWith(
       expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
       previewFile,
-      expect.objectContaining({ modelName: 'Qwen/Qwen2.5-VL-3B-Instruct' }),
+      expect.objectContaining({ modelName: 'Qwen/Qwen3.5-4B' }),
       nsfw,
       expect.stringMatching(/searchable image record[\s\S]*dedicated NSFW classifier flagged/i),
       expect.objectContaining({ promptKind: 'photo' }),

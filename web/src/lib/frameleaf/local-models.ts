@@ -48,8 +48,10 @@ export type LocalModel = {
 };
 
 // Florence runs on torch: the processor image's on the CPU, the CUDA image's on the GPU (or the CPU
-// when CUDA is unavailable). Qwen runs on CUDA through torch, or as a converted OpenVINO build.
+// when CUDA is unavailable). Qwen2.5-VL runs on CUDA through torch, or as a converted OpenVINO build.
+// Qwen3.5 4B runs through the llama.cpp server these three images ship, on a GPU it reaches or the processor.
 const FLORENCE = Object.freeze({ cpu: 'cpu', cuda: 'any' } as const);
+const LLAMA = Object.freeze({ cpu: 'cpu', cuda: 'any', openvino: 'any' } as const);
 const QWEN_CONVERTED = Object.freeze({ cuda: 'gpu', openvino: 'any' } as const);
 const CUDA_ONLY = Object.freeze({ cuda: 'gpu' } as const);
 
@@ -81,6 +83,14 @@ export const LOCAL_DESCRIPTION_MODELS: readonly LocalModel[] = Object.freeze([
     vramGb: 6,
     images: QWEN_CONVERTED,
     noteKey: 'admin.frameleaf_model_local_note_qwen2_5_vl_3b',
+  },
+  {
+    value: 'Qwen/Qwen3.5-4B',
+    name: 'Qwen3.5 4B',
+    short: 'Qwen3.5 4B',
+    vramGb: 6,
+    images: LLAMA,
+    noteKey: 'admin.frameleaf_model_local_note_qwen3_5_4b',
   },
   {
     value: 'Qwen/Qwen2.5-VL-7B-Instruct',

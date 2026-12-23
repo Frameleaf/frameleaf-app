@@ -39,10 +39,17 @@ const FrameleafSetupChoicesSchema = z
       .optional()
       .describe('The search model "keep current model" named, saved with that choice (no tier)'),
     processing: z
-      .enum(['local', 'cloud', 'later'])
+      .enum(['local', 'cloud', 'later', 'desktop'])
       .meta({ id: 'FrameleafSetupProcessing' })
       .optional()
       .describe('Where processing runs'),
+    desktop: z
+      .enum(['waiting', 'connected', 'hold', 'skip'])
+      .meta({ id: 'FrameleafSetupDesktop' })
+      .optional()
+      .describe(
+        'FL-2378: the Frameleaf Desktop step. Waiting for a sign-in, connected, first scan held for it, or skipped',
+      ),
     nightlyBackup: z.boolean().optional().describe('Nightly database backups'),
     updates: z.boolean().optional().describe('Check for Frameleaf updates'),
     map: z.boolean().optional().describe('Map tiles'),

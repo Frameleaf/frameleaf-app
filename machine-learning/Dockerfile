@@ -38,7 +38,7 @@ COPY --from=frameleaf licenses/texts/ofl-1.1.txt /opt/frameleaf-studio/fonts/OFL
 
 FROM ${NODE_RUNTIME_IMAGE} AS node-runtime
 
-# --- llama.cpp Vulkan server (x86_64) for Library Assistant planning ---
+# --- llama.cpp Vulkan server (x86_64) for Library Assistant planning and Qwen3.5-4B image descriptions ---
 
 FROM ${CPU_IMAGE} AS llama-server
 ADD --checksum=sha256:b6f9e4dbdebaa1d196111fc01b19f9f2447ba991004908f65c5f1431cfa0426d \
@@ -70,6 +70,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # --- Per-device runtime bases ---
 
 FROM ${CPU_IMAGE} AS prod-cpu
+# no GPU here: llama-server lists no device and Qwen3.5-4B descriptions run on the processor
+COPY --from=llama-server /opt/llama.cpp /opt/llama.cpp
 ENV MACHINE_LEARNING_MODEL_ARENA=false
 
 FROM python:3.13.16-slim-trixie@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS prod-openvino

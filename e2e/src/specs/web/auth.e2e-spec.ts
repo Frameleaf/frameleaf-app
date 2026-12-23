@@ -46,6 +46,13 @@ test.describe('First-run setup and account registration', () => {
     await expect(page.getByRole('heading', { name: 'Where your library lives' })).toBeVisible();
     await expect(page.getByText(/^Writable, .* free$/)).toBeVisible();
 
+    // FL-2378: Frameleaf Desktop comes before Processing; going on without one is a second, explicit choice.
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { name: 'Add your computer before the first scan' })).toBeVisible();
+    await expect(page.getByText('Waiting for Frameleaf Desktop to sign in…')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue without Desktop' }).click();
+    await expect(page.getByRole('radio', { name: /Hold the scan until Desktop signs in/ })).toBeChecked();
+
     const wizardSteps = ['Processing', 'Protection', 'Privacy', 'Bring everything together', "You're ready"];
     for (const heading of wizardSteps) {
       await page.getByRole('button', { name: 'Continue' }).click();

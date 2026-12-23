@@ -95884,7 +95884,7 @@
               "enabled": true,
               "fallbackModelName": "microsoft/Florence-2-base-ft",
               "lastConfigChangeAt": null,
-              "modelName": "Qwen/Qwen2.5-VL-3B-Instruct",
+              "modelName": "Qwen/Qwen3.5-4B",
               "pendingRequeueAt": null,
               "prompt": {
                 "advanced": {
@@ -95976,7 +95976,7 @@
           "speech": {
             "$ref": "#/components/schemas/AdminConfigSpeechDto",
             "default": {
-              "modelName": "whisper-small"
+              "modelName": "parakeet-auto"
             }
           },
           "studioAudio": {
@@ -133261,6 +133261,10 @@
             "maxLength": 120,
             "type": "string"
           },
+          "desktop": {
+            "$ref": "#/components/schemas/FrameleafSetupDesktop",
+            "description": "FL-2378: the Frameleaf Desktop step. Waiting for a sign-in, connected, first scan held for it, or skipped"
+          },
           "keptModel": {
             "description": "The search model \"keep current model\" named, saved with that choice (no tier)",
             "maxLength": 200,
@@ -133322,6 +133326,15 @@
           }
         },
         "type": "object"
+      },
+      "FrameleafSetupDesktop": {
+        "enum": [
+          "waiting",
+          "connected",
+          "hold",
+          "skip"
+        ],
+        "type": "string"
       },
       "FrameleafSetupErrorCode": {
         "description": "Why setting up this server was refused",
@@ -133461,7 +133474,8 @@
         "enum": [
           "local",
           "cloud",
-          "later"
+          "later",
+          "desktop"
         ],
         "type": "string"
       },
