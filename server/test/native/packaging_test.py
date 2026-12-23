@@ -25,7 +25,7 @@ class PackagingContract(unittest.TestCase):
         deps = project['project']['optional-dependencies']['cpu']
         self.assertIn('torch==2.14.1', deps)
         self.assertIn('torchvision==0.29.1', deps)
-        self.assertIn('transformers==5.19.0', deps)
+        self.assertIn('transformers==5.27.1', deps)
         lock = tomllib.loads((ROOT/'machine-learning/uv.lock').read_text())
         torch = [p for p in lock['package'] if p['name']=='torch' and p['version']=='2.14.1+cpu']
         self.assertEqual(len(torch), 1)
