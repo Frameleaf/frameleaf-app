@@ -632,6 +632,27 @@ describe('PostgreSQL queue', () => {
     expect(await store.claim(queue, workerA)).toHaveLength(1);
   });
 
+  it('releases the jobs of a stopped worker before their lease expires, leaving live workers alone (FL-2364)', async () => {
+    const other = `test-${randomUUID()}`;
+    await store.initialize([other], workerB);
+    await store.enqueue([intent(), intent({ queue: other })]);
+    const [stopped] = await store.claim(queue, workerA);
+    const [live] = await store.claim(other, workerB);
+    await sql`insert into system_metadata(key,value) values (${'frameleaf-worker-stopped:' + workerA},
+      ${JSON.stringify({ workerId: workerA, stoppedAt: Date.now() })}::text::jsonb)`.execute(db);
+    await store.recoverExpired();
+    const { rows } = await sql`select id, state from job where id in (${stopped.id}::uuid, ${live.id}::uuid)`.execute(
+      db,
+    );
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { id: stopped.id, state: 'pending' },
+        { id: live.id, state: 'active' },
+      ]),
+    );
+    expect(await store.complete(stopped, [], vi.fn())).toBe(false);
+  });
+
   it('retries a confirmed stopped safe attempt once and fences its late output and follow-up intents', async () => {
     await store.enqueue([intent()]);
     const [first] = await store.claim(queue, workerA);

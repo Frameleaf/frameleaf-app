@@ -77,6 +77,12 @@ const isRepeatingJob = ({ name, data, rootItemKey }: Pick<QueueClaim, 'name' | '
       ([key, value]) => BOOKKEEPING_KEYS.includes(key) || (typeof value !== 'string' && typeof value !== 'object'),
     ));
 
+// FL-2364: the supervisor writes this once a worker's process is gone, so its active jobs are released at once
+// instead of holding their queue's slots for the whole lease (five minutes since FL-2339) after every restart.
+const workerStopped = sql`exists (select 1 from system_metadata m
+  where m.key = 'frameleaf-worker-stopped:' || "workerId"::text
+    and m.value->>'workerId' = "workerId"::text and m.value ? 'stoppedAt')`;
+
 // An unclaimed row no longer carries its token. Retained attempts, not its state, prove it stopped.
 const stoppedJobAttempts = sql`((j.attempt = 0 or exists (
   select 1 from job_attempt a where a."jobId" = j.id and a.attempt = j.attempt))
@@ -892,7 +898,7 @@ export class SqlQueueStore {
         ? sql`queue = ${claim.queue} and state in ('pending','waiting') and token is null and "cancelRequestedAt" is not null
               and "cancelReason" is distinct from 'deadline'`
         : sql`token = ${claim.token}::uuid and state = 'active'
-              and (${!options.expiredRecovery} or "leaseExpiresAt" <= clock_timestamp())`;
+              and (${!options.expiredRecovery} or "leaseExpiresAt" <= clock_timestamp() or ${workerStopped})`;
       // Unknown/legacy causes are explicit requests: ambiguity must never authorize a replay.
       const {
         rows: [job],
@@ -1089,9 +1095,8 @@ export class SqlQueueStore {
 
   async recoverExpired() {
     const { rows } = await sql<QueueClaim>`select id, queue, token from job
-      where state = 'active' and "leaseExpiresAt" < now() order by "leaseExpiresAt" limit ${QUEUE_BATCH}`.execute(
-      this.db,
-    );
+      where state = 'active' and ("leaseExpiresAt" < now() or ${workerStopped})
+      order by "leaseExpiresAt" limit ${QUEUE_BATCH}`.execute(this.db);
     // Each row on its own: the oldest expiry comes first every sweep, so one that cannot settle must not stop the rest.
     let failure: unknown;
     for (const claim of rows) {
