@@ -42,6 +42,7 @@ import {
   cloudLibraryDestination,
   nextCloudLibraryBatchAt,
 } from 'src/utils/cloud-library-batch.js';
+import { CloudMlJobSnapshotSchema, parseCloudMlJobResult } from 'src/utils/cloud-ml-job.js';
 import { CLOUD_IDENTITY_WORKLOADS, isCloudIdentityWorkload, matchLocalModels } from 'src/utils/cloud-model-identity.js';
 import {
   CloudConnectionState,
@@ -72,6 +73,7 @@ import {
   stepUpUrl,
   workloadForCatalogEntry,
 } from 'src/utils/frameleaf-cloud.js';
+import { TERMINAL_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 import { isCustomClipModelName } from 'src/utils/misc.js';
 import { mapMlDestination } from 'src/utils/ml-destination-dto.js';
 import { ML_BUDGET_WINDOW_DAYS, cloudRouteAllows, workloadPolicyProblem } from 'src/utils/ml-destination.js';
@@ -540,18 +542,26 @@ export class CloudMlService extends BaseService {
     };
   }
 
-  /** The settled charges recorded for the Frameleaf Cloud destination, newest first (FL-159). */
+  /**
+   * Recent cloud work, newest first (FL-159): every cloud job this server sent once it ended, and every other
+   * settled charge. FL-2360: a job is listed from its own record, so it says how it really ended and when,
+   * with the model and estimate it was sent with, including a cancelled one; its settlement adds the cost.
+   * An accounting row alone only knows when the job was admitted, and that it was.
+   */
   async getSettlements(): Promise<CloudMlSettlementsResponseDto> {
     const destination = await this.findDestination();
     if (!destination) {
       return { items: [] };
     }
-    const rows = await this.mlDestinationRepository.getSettlements(destination.id, CLOUD_ML_SETTLEMENT_LIMIT);
+    const [rows, jobs] = await Promise.all([
+      this.mlDestinationRepository.getSettlements(destination.id, CLOUD_ML_SETTLEMENT_LIMIT),
+      this.mediaOperationRepository.listRecentCloudMlJobs(CLOUD_ML_SETTLEMENT_LIMIT),
+    ]);
     // What each charge is made of (model, GPU time, workers, the estimate shown) comes from the cloud's
     // usage record when it answers; the local rows stand on their own when it does not.
     const details = new Map<string, CloudUsage['items'][number]>();
     const resolution = await resolveCloudGateway(this.gatewayDeps());
-    if (resolution.state === CloudConnectionState.Ready && rows.length > 0) {
+    if (resolution.state === CloudConnectionState.Ready && rows.length + jobs.length > 0) {
       const since = new Date(Date.now() - CLOUD_ML_USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
       const usage = await this.frameleafCloudMlRepository.getUsage(resolution.gateway, since).catch(() => null);
       this.warnRefusedUsage(usage);
@@ -559,24 +569,81 @@ export class CloudMlService extends BaseService {
         details.set(item.jobId, item);
       }
     }
-    return {
-      items: rows.map((row) => {
+    const settledRows = new Map(rows.map((row) => [row.cloudJobId!, row]));
+    const usageOf = (cloudJobId: string) => {
+      const detail = details.get(cloudJobId);
+      return {
+        computeSku: detail?.computeSku ?? null,
+        gpuSeconds: detail?.gpuSeconds ?? null,
+        workers: detail?.workers ?? null,
+      };
+    };
+    const cloudJobIdOf = (job: (typeof jobs)[number]) =>
+      parseCloudMlJobResult(job.result).job?.jobId ?? job.remoteJobId;
+    // A job still running is listed once it ends, even when Frameleaf Cloud already reported a charge for it.
+    const running = new Set(
+      jobs.filter((job) => !TERMINAL_MEDIA_OPERATION_STATUSES.includes(job.status)).map((job) => cloudJobIdOf(job)),
+    );
+    const fromJobs = jobs.flatMap((job) => {
+      const snapshot = CloudMlJobSnapshotSchema.safeParse(job.snapshot);
+      const result = parseCloudMlJobResult(job.result);
+      const cloudJobId = cloudJobIdOf(job);
+      if (!snapshot.success || !cloudJobId || running.has(cloudJobId)) {
+        return [];
+      }
+      const row = settledRows.get(cloudJobId);
+      const detail = details.get(cloudJobId);
+      const outcome =
+        job.status === MediaOperationStatus.Completed
+          ? ('succeeded' as const)
+          : job.status === MediaOperationStatus.Cancelled
+            ? ('cancelled' as const)
+            : ('failed' as const);
+      const costUsd = row ? Number(row.costUsd) : (result.cost?.totalUsd ?? null);
+      return [
+        {
+          cloudJobId,
+          workload: snapshot.data.appWorkload,
+          jobName: row?.jobName ?? MediaOperationKind.CloudMlJob,
+          succeeded: outcome === 'succeeded',
+          outcome,
+          settled: costUsd !== null,
+          costUsd: costUsd ?? 0,
+          credits: row?.credits === null || row?.credits === undefined ? null : Number(row.credits),
+          finishedAt: new Date(job.finishedAt ?? row?.finishedAt ?? job.createdAt).toISOString(),
+          modelSku: detail?.modelSku ?? snapshot.data.model.sku,
+          modelName: snapshot.data.model.label,
+          ...usageOf(cloudJobId),
+          estimateUsd: detail?.estimateUsd ?? snapshot.data.approved.p50Usd,
+        },
+      ];
+    });
+    const listed = new Set(fromJobs.map((item) => item.cloudJobId));
+    const others = rows
+      .filter((row) => !listed.has(row.cloudJobId!) && !running.has(row.cloudJobId!))
+      .map((row) => {
         const detail = details.get(row.cloudJobId!);
+        const succeeded = row.outcome === 'success';
         return {
           cloudJobId: row.cloudJobId!,
           workload: row.workload,
           jobName: row.jobName,
-          succeeded: row.outcome === 'success',
+          succeeded,
+          outcome: succeeded ? ('succeeded' as const) : ('failed' as const),
+          settled: true,
           costUsd: Number(row.costUsd),
           credits: row.credits === null ? null : Number(row.credits),
           finishedAt: new Date(row.finishedAt).toISOString(),
           modelSku: detail?.modelSku ?? null,
-          computeSku: detail?.computeSku ?? null,
-          gpuSeconds: detail?.gpuSeconds ?? null,
-          workers: detail?.workers ?? null,
+          modelName: null,
+          ...usageOf(row.cloudJobId!),
           estimateUsd: detail?.estimateUsd ?? null,
         };
-      }),
+      });
+    return {
+      items: [...fromJobs, ...others]
+        .toSorted((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
+        .slice(0, CLOUD_ML_SETTLEMENT_LIMIT),
     };
   }
 

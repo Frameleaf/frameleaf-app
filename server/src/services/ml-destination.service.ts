@@ -470,10 +470,17 @@ export class MlDestinationService extends BaseService {
       acceptedBy: auth.user.id,
       cloudRecordedVersion: recordedVersion,
     });
+    // FL-2356: agreeing to smart search or faces on Frameleaf Cloud is what lets that work go there, so the
+    // destination takes it on now; otherwise nothing can route it there and every page says Cloud can't do it.
+    const agreed = [
+      ...(features.smartSearch ? [MlWorkload.Clip] : []),
+      ...(features.faceRecognition ? [MlWorkload.Face] : []),
+    ].filter((workload) => !current.workloads.includes(workload));
     return this.mlDestinationRepository.update(current.id, {
       consentAcknowledgedAt: new Date(),
       consentAcknowledgedBy: auth.user.id,
       consentVersion: dto.version,
+      ...(agreed.length > 0 && { workloads: [...current.workloads, ...agreed] }),
     });
   }
 

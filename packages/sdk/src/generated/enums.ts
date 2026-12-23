@@ -377,6 +377,12 @@ export enum CloudBackupLicenceScope {
   Users = "users",
 }
 
+/** Why the scope is unknown when Frameleaf Cloud answered: not-set-up, it has no backup storage for this server yet; no-plan, the account has no Cloud Backup plan */
+export enum CloudBackupLicenceUnknownReason {
+  NotSetUp = "not-set-up",
+  NoPlan = "no-plan",
+}
+
 export enum CloudBackupManifestStatus {
   Complete = "complete",
   Degraded = "degraded",
@@ -589,6 +595,13 @@ export enum CloudMlModelGroup {
   Interpolation = "interpolation",
   Transcription = "transcription",
   Tts = "tts",
+}
+
+/** How the job ended on this server */
+export enum CloudMlSettlementOutcome {
+  Succeeded = "succeeded",
+  Failed = "failed",
+  Cancelled = "cancelled",
 }
 
 /** local, wan (a custom hostname too), ipv6 or relay */

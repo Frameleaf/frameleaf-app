@@ -474,6 +474,15 @@
 
   const ai = $derived(aiState(inventory));
   const here = (kind: WorkKind) => runsHere(kind, { check: hardware, compatibility });
+  /**
+   * FL-2356: search and faces can run on Frameleaf Cloud, after their own agreement, which picking a Frameleaf
+   * Cloud model on their page asks for. They run in one place only, so they are never "ask each time".
+   */
+  const indexCloudNote = (kind: Routed, option: RouteChoice) =>
+    option === ASK
+      ? $t('frameleaf_index_one_place')
+      : $t(kind === 'faces' ? 'frameleaf_workruns_cloud_faces_consent' : 'frameleaf_workruns_cloud_search_consent');
+
   /** The plain reason beside a row: why it is fixed, or what the choice means. */
   const reason = (kind: Routed, current: RouteChoice, fixed: boolean) => {
     if (current === NONE) {
@@ -836,7 +845,9 @@
                             })
                           : option === CLOUD && !cloudOn
                             ? $t('frameleaf_workruns_cloud_not_set_up')
-                            : $t('frameleaf_workruns_cannot_here')}
+                            : isIndexWork(kind) && (option === CLOUD || option === ASK)
+                              ? indexCloudNote(kind, option)
+                              : $t('frameleaf_workruns_cannot_here')}
                       onclick={() => {
                         if (kind === 'locked') {
                           work.lockedAffinity =

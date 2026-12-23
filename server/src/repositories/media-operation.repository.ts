@@ -2276,6 +2276,22 @@ export class MediaOperationRepository {
       .execute() as unknown as Promise<MediaOperation[]>;
   }
   /**
+   * FL-2360: the newest cloud ML jobs that reached Frameleaf Cloud, ended or not, for Recent cloud work: their own
+   * record holds the model, the estimate shown, and whether and when they really ended.
+   */
+  listRecentCloudMlJobs(limit: number): Promise<MediaOperation[]> {
+    return this.db
+      .selectFrom('media_operation')
+      .selectAll()
+      .where('kind', '=', MediaOperationKind.CloudMlJob)
+      .where((eb) =>
+        eb.or([eb('remoteJobId', 'is not', null), eb(sql<string>`"result" -> 'job' ->> 'jobId'`, 'is not', null)]),
+      )
+      .orderBy(sql`coalesce("finishedAt", "createdAt")`, 'desc')
+      .limit(limit)
+      .execute() as unknown as Promise<MediaOperation[]>;
+  }
+  /**
    * FL-162: finished cloud ML jobs whose cloud job was never acknowledged. A job is acknowledged only
    * after its result is published, so a crash or a failed `DELETE` between the two leaves it here for
    * the cleanup pass, which acknowledges it; nothing is cancelled.

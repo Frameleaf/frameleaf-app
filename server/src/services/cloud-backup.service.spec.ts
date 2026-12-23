@@ -2892,10 +2892,27 @@ describe(CloudBackupService.name, () => {
         },
       );
 
-      it('reports unknown before a grant exists and when Cloud cannot be reached', async () => {
-        cloudBackup.metadata.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('offline'));
-        expect(await sut.getLicenceCoverage()).toEqual({ scope: 'unknown', accounts: [] });
-        expect(await sut.getLicenceCoverage()).toEqual({ scope: 'unknown', accounts: [] });
+      it('reports unknown, with no reason, when Cloud cannot be reached', async () => {
+        cloudBackup.metadata.mockRejectedValueOnce(new Error('offline'));
+        expect(await sut.getLicenceCoverage()).toStrictEqual({ scope: 'unknown', accounts: [] });
+      });
+
+      // FL-2355: a linked, reachable server must say why, not "not checked".
+      it('reports not-set-up when Cloud answers that there is no backup storage yet', async () => {
+        cloudBackup.metadata.mockResolvedValueOnce(null);
+        expect(await sut.getLicenceCoverage()).toEqual({ scope: 'unknown', accounts: [], unknownReason: 'not-set-up' });
+      });
+
+      it('reports no-plan when Cloud answers that the account has no Cloud Backup plan', async () => {
+        cloudBackup.metadata.mockRejectedValueOnce(
+          new FrameleafCloudError(
+            MlAdmissionRefusal.CloudUnavailable,
+            403,
+            'no plan',
+            errorEnvelopeSchema.parse({ code: 'entitlement-missing' }),
+          ),
+        );
+        expect(await sut.getLicenceCoverage()).toEqual({ scope: 'unknown', accounts: [], unknownReason: 'no-plan' });
       });
 
       it('reports unknown without asking Cloud for an unlinked or clone-suspected server', async () => {

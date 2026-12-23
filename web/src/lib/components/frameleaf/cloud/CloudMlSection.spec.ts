@@ -1,5 +1,6 @@
 import {
   CloudMlConnection,
+  CloudMlSettlementOutcome,
   MlWorkload,
   type AdminConfigDto,
   type CloudMlStatusResponseDto,
@@ -122,6 +123,7 @@ describe('CloudMlSection (FL-159, prototype Processing)', () => {
     vi.clearAllMocks();
     sdkMock.getCloudMlStatus.mockResolvedValue(status());
     sdkMock.getCloudMlSettlements.mockResolvedValue({ items: [] });
+    sdkMock.getMlWorkloadRoutes.mockResolvedValue({ routes: [] });
     sdkMock.getHardwareCheck.mockRejectedValue(new Error('not checked'));
     sdkMock.searchUsersAdmin.mockResolvedValue([]);
     // FC-62: the terms for the features chosen, read from Frameleaf Cloud when the dialog opens
@@ -177,6 +179,7 @@ describe('CloudMlSection (FL-159, prototype Processing)', () => {
 
   it('shows the terms before turning on, and records the required version only once they are read', async () => {
     const store = useDraft();
+    vi.spyOn(store, 'refresh').mockResolvedValue(true);
     sdkMock.createCloudMlDestination.mockResolvedValue({ id: 'cloud-1' } as never);
     sdkMock.grantMlDestinationConsent.mockResolvedValue({} as never);
     sdkMock.getAdminConfigWithRevision.mockResolvedValue({ config: cloudConfig(false), revision: 'r1' });
@@ -213,6 +216,52 @@ describe('CloudMlSection (FL-159, prototype Processing)', () => {
     // saved at once, with no settings bar
     await vi.waitFor(() => expect(sdkMock.updateAdminConfigWithRevision).toHaveBeenCalled());
     expect(savedTurnedOn().enabled).toBe(true);
+    // FL-2354: it is on now, so the notice says so and asks for no Save
+    expect(await screen.findByText('Terms 2026-10-01 accepted. Cloud processing is on.')).toBeInTheDocument();
+  });
+
+  it('says cloud processing is on only once turning it on was saved (FL-2354)', async () => {
+    useDraft();
+    sdkMock.createCloudMlDestination.mockResolvedValue({ id: 'cloud-1' } as never);
+    sdkMock.grantMlDestinationConsent.mockResolvedValue({} as never);
+    sdkMock.getAdminConfigWithRevision.mockResolvedValue({ config: cloudConfig(false), revision: 'r1' });
+    sdkMock.updateAdminConfigWithRevision.mockRejectedValue(new Error('refused'));
+    render(CloudMlSection);
+
+    const toggle = await screen.findByRole('switch', { name: 'Use Frameleaf Cloud for chosen jobs' });
+    await vi.waitFor(() => expect(toggle).toBeEnabled());
+    await fireEvent.click(toggle);
+    const dialog = await screen.findByRole('dialog', { name: 'Cloud processing terms · version 2026-10-01' });
+    await fireEvent.click(within(dialog).getByRole('checkbox'));
+    const accept = within(dialog).getByRole('button', { name: 'Accept and turn on' });
+    await vi.waitFor(() => expect(accept).toBeEnabled());
+    await fireEvent.click(accept);
+
+    await vi.waitFor(() => expect(handleError).toHaveBeenCalled());
+    expect(screen.queryByText(/accepted\. Cloud processing is on\./)).not.toBeInTheDocument();
+  });
+
+  it('counts search and faces with the work that may use Frameleaf Cloud, and keeps only text in photos home (FL-2356)', async () => {
+    useDraft(true);
+    sdkMock.getCloudMlStatus.mockResolvedValue(
+      status({ enabled: true, consent: consent('2026-10-01'), destination: { id: 'cloud-1' } as never }),
+    );
+    sdkMock.reconcileCloudMlUsage.mockResolvedValue({} as never);
+    sdkMock.getMlWorkloadRoutes.mockResolvedValue({
+      routes: [
+        { workload: MlWorkload.Clip, destinationId: 'cloud-1', followsOrder: false, origin: null, revisionId: null },
+        { workload: MlWorkload.Face, destinationId: 'local-1', followsOrder: true, origin: null, revisionId: null },
+      ],
+    });
+    render(CloudMlSection);
+
+    const always = (await screen.findByText('Always on this server')).closest('div')!;
+    await vi.waitFor(() => expect(within(always).getByText('1 kind of work')).toBeInTheDocument());
+    expect(within(always).getByText('Text in photos')).toBeInTheDocument();
+    const cloud = screen.getByText('May use Frameleaf’s computers').closest('div')!;
+    expect(within(cloud).getByText(/Smart search/)).toBeInTheDocument();
+    const home = screen.getByText('Stays on your own computers').closest('div')!;
+    expect(within(home).getByText(/Face recognition/)).toBeInTheDocument();
   });
 
   it('saves Turn on at once when the terms are already agreed, and leaves routes alone', async () => {
@@ -534,8 +583,11 @@ describe('CloudMlSection (FL-159, prototype Processing)', () => {
           cloudJobId: 'job-1',
           workload: MlWorkload.RestorationFaithful,
           modelSku: 'realbasicvsr@1',
+          modelName: null,
           computeSku: null,
           succeeded: true,
+          outcome: CloudMlSettlementOutcome.Succeeded,
+          settled: true,
           costUsd: 2.21,
           estimateUsd: 2.26,
           gpuSeconds: 540,
@@ -553,6 +605,39 @@ describe('CloudMlSection (FL-159, prototype Processing)', () => {
     expect(within(row).getByText(/estimated \$2\.26/)).toBeInTheDocument();
     expect(within(row).getByText(/9 min GPU time · 5 computers/)).toBeInTheDocument();
     expect(within(row).getByText('$2.21')).toBeInTheDocument();
+  });
+
+  it('says a cancelled job was not charged, lists one still to settle, and opens Activity (FL-2360)', async () => {
+    useDraft(true);
+    const job = {
+      workload: MlWorkload.Upscale,
+      modelSku: 'ms_enhance',
+      modelName: 'Enhance · Standard',
+      computeSku: null,
+      succeeded: false,
+      outcome: CloudMlSettlementOutcome.Cancelled,
+      costUsd: 0,
+      estimateUsd: 0.12,
+      gpuSeconds: null,
+      workers: null,
+      credits: null,
+      jobName: 'cloud_ml_job',
+    };
+    sdkMock.getCloudMlSettlements.mockResolvedValue({
+      items: [
+        { ...job, cloudJobId: 'job-2', settled: false, finishedAt: '2026-12-23T03:36:00.000Z' },
+        { ...job, cloudJobId: 'job-1', settled: true, finishedAt: '2026-12-23T03:29:00.000Z' },
+      ],
+    });
+    render(CloudMlSection);
+
+    const recent = await screen.findByRole('region', { name: 'Recent cloud work' });
+    const [unsettled, settled] = within(recent).getAllByRole('listitem');
+    expect(within(unsettled).getByText('Cancelled')).toBeInTheDocument();
+    expect(within(settled).getByText('Not charged')).toBeInTheDocument();
+    expect(within(settled).queryByText('$0.00')).not.toBeInTheDocument();
+    expect(within(settled).getByText(/Enhance · Standard · estimated \$0\.12/)).toBeInTheDocument();
+    expect(within(recent).getByRole('link', { name: 'Open Activity' })).toHaveAttribute('href', '/activity');
   });
 
   it('applies settled charges with the explicit usage refresh before listing them', async () => {

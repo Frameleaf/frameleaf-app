@@ -496,6 +496,51 @@ describe(MlDestinationService.name, () => {
       expect(result.consent.acknowledgedBy).toBe(authStub.admin.user.id);
     });
 
+    it('lets smart search and faces go to Frameleaf Cloud once their own consent is recorded (FL-2356)', async () => {
+      linkCloud();
+      mocks.mlDestination.getById.mockResolvedValue(mlDestinationStub.frameleafCloud);
+      expect(mlDestinationStub.frameleafCloud.workloads).not.toContain(MlWorkload.Clip);
+
+      await sut.grantConsent(authStub.admin, mlDestinationStub.frameleafCloud.id, {
+        acknowledgeMediaLeavesNetwork: true,
+        version: '2026-09-25',
+        features: {
+          identityNames: false,
+          medicalSignals: false,
+          ocrAddon: false,
+          smartSearch: true,
+          faceRecognition: false,
+        },
+      });
+
+      expect(mocks.mlDestination.update).toHaveBeenCalledWith(
+        mlDestinationStub.frameleafCloud.id,
+        expect.objectContaining({ workloads: [...mlDestinationStub.frameleafCloud.workloads, MlWorkload.Clip] }),
+      );
+
+      // already listed: the destination's work stays as it is
+      mocks.mlDestination.update.mockClear();
+      mocks.mlDestination.getById.mockResolvedValue({
+        ...mlDestinationStub.frameleafCloud,
+        workloads: [...mlDestinationStub.frameleafCloud.workloads, MlWorkload.Clip, MlWorkload.Face],
+      });
+      await sut.grantConsent(authStub.admin, mlDestinationStub.frameleafCloud.id, {
+        acknowledgeMediaLeavesNetwork: true,
+        version: '2026-09-25',
+        features: {
+          identityNames: false,
+          medicalSignals: false,
+          ocrAddon: false,
+          smartSearch: false,
+          faceRecognition: true,
+        },
+      });
+      expect(mocks.mlDestination.update).toHaveBeenCalledWith(
+        mlDestinationStub.frameleafCloud.id,
+        expect.not.objectContaining({ workloads: expect.anything() }),
+      );
+    });
+
     it('refuses Frameleaf Cloud consent to an outdated version and records nothing (FL-159)', async () => {
       linkCloud();
       mocks.mlDestination.getById.mockResolvedValue(mlDestinationStub.frameleafCloud);

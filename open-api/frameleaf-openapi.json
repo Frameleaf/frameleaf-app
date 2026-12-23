@@ -117421,6 +117421,9 @@
           },
           "scope": {
             "$ref": "#/components/schemas/CloudBackupLicenceScope"
+          },
+          "unknownReason": {
+            "$ref": "#/components/schemas/CloudBackupLicenceUnknownReason"
           }
         },
         "required": [
@@ -117435,6 +117438,14 @@
           "none",
           "all",
           "users"
+        ],
+        "type": "string"
+      },
+      "CloudBackupLicenceUnknownReason": {
+        "description": "Why the scope is unknown when Frameleaf Cloud answered: not-set-up, it has no backup storage for this server yet; no-plan, the account has no Cloud Backup plan",
+        "enum": [
+          "not-set-up",
+          "no-plan"
         ],
         "type": "string"
       },
@@ -120503,10 +120514,22 @@
             "nullable": true,
             "type": "string"
           },
+          "modelName": {
+            "description": "The name of the model the job used, when this server sent it",
+            "nullable": true,
+            "type": "string"
+          },
           "modelSku": {
             "description": "The catalogue model SKU the job used, when reported",
             "nullable": true,
             "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CloudMlSettlementOutcome"
+          },
+          "settled": {
+            "description": "Frameleaf Cloud has settled the charge; costUsd is 0 until then",
+            "type": "boolean"
           },
           "succeeded": {
             "description": "The request finished successfully",
@@ -120532,12 +120555,24 @@
           "finishedAt",
           "gpuSeconds",
           "jobName",
+          "modelName",
           "modelSku",
+          "outcome",
+          "settled",
           "succeeded",
           "workers",
           "workload"
         ],
         "type": "object"
+      },
+      "CloudMlSettlementOutcome": {
+        "description": "How the job ended on this server",
+        "enum": [
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
       },
       "CloudMlSettlementsResponseDto": {
         "properties": {

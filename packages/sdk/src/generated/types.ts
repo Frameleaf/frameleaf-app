@@ -135,6 +135,7 @@ import type {
   CloudBackupKeyMode,
   CloudBackupLastRunStatus,
   CloudBackupLicenceScope,
+  CloudBackupLicenceUnknownReason,
   CloudBackupManifestStatus,
   CloudBackupOwnerSetupEntitlement,
   CloudBackupOwnerSetupFirstRun,
@@ -163,6 +164,7 @@ import type {
   CloudMlJobPurpose,
   CloudMlJobStage,
   CloudMlModelGroup,
+  CloudMlSettlementOutcome,
   CloudRouteMode,
   CloudTourEnding,
   Code,
@@ -1730,6 +1732,7 @@ export type CloudBackupUnlockDto = {
 export type CloudBackupLicenceCoverageResponseDto = {
   accounts: CloudBackupLicensedAccountDto[];
   scope: CloudBackupLicenceScope;
+  unknownReason?: CloudBackupLicenceUnknownReason;
 };
 
 export type CloudBackupLicensedAccountDto = {
@@ -2412,8 +2415,13 @@ export type CloudMlSettlementDto = {
   gpuSeconds: number | null;
   /** The server job that sent the work, when recorded */
   jobName: string | null;
+  /** The name of the model the job used, when this server sent it */
+  modelName: string | null;
   /** The catalogue model SKU the job used, when reported */
   modelSku: string | null;
+  outcome: CloudMlSettlementOutcome;
+  /** Frameleaf Cloud has settled the charge; costUsd is 0 until then */
+  settled: boolean;
   /** The request finished successfully */
   succeeded: boolean;
   /** Workers the job ran on (each paid a start fee), when reported */

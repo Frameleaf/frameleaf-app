@@ -988,6 +988,7 @@ describe(CloudMlService.name, () => {
 
     it("lists the destination's settled charges without contacting the cloud", async () => {
       mocks.mlDestination.getAll.mockResolvedValue([mlDestinationStub.local, mlDestinationStub.frameleafCloud]);
+      mocks.mediaOperation.listRecentCloudMlJobs.mockResolvedValue([]);
       mocks.mlDestination.getSettlements.mockResolvedValue([
         {
           cloudJobId: 'job-1',
@@ -1008,10 +1009,13 @@ describe(CloudMlService.name, () => {
             workload: MlWorkload.Enrichment,
             jobName: 'ImageDescription',
             succeeded: true,
+            outcome: 'succeeded',
+            settled: true,
             costUsd: 0.42,
             credits: 42,
             finishedAt: '2026-09-25T10:00:00.000Z',
             modelSku: null,
+            modelName: null,
             computeSku: null,
             gpuSeconds: null,
             workers: null,
@@ -1052,6 +1056,116 @@ describe(CloudMlService.name, () => {
             estimateUsd: 0.5,
           },
         ],
+      });
+    });
+    describe('a cloud job this server sent (FL-2360)', () => {
+      const snapshot = {
+        version: 1,
+        purpose: 'restoration',
+        stage: 'preview',
+        restorationId: 'restoration-1',
+        assetId: 'asset-1',
+        ownerId: 'owner-1',
+        sourceChecksumHex: 'a'.repeat(64),
+        sourceType: 'image',
+        destinationId: mlDestinationStub.frameleafCloud.id,
+        workload: 'upscale',
+        appWorkload: MlWorkload.Upscale,
+        model: { sku: 'ms_enhance_standard', rev: '1', label: 'Enhance · Standard' },
+        request: {},
+        inputs: [{ inputId: 'source', contentType: 'image/jpeg', bytes: 1, sha256: 'b'.repeat(64), path: '/tmp/in' }],
+        workDir: '/tmp/work',
+        beforePath: null,
+        output: { width: 10, height: 10 },
+        durationSeconds: null,
+        approved: {
+          estimateId: 'estimate-1',
+          p50Usd: 0.12,
+          p90Usd: 0.2,
+          holdUsd: 0.3,
+          startupUsd: 0,
+          minimumUsd: 0,
+          startFeeUsd: 0,
+          perSecondUsd: 0,
+          plannedWorkers: 1,
+          coldStartSeconds: 0,
+          runSeconds: 1,
+          basis: 'modelled',
+        },
+        consent: {
+          version: '2026-09-26.1',
+          textSha256: null,
+          acknowledgeDataLeaves: true,
+          acceptedBy: 'owner-1',
+          acceptedAt: '2026-12-22T00:00:00.000Z',
+        },
+      };
+      const job = (id: string, status: MediaOperationStatus, finishedAt: string | null) =>
+        ({
+          id,
+          kind: MediaOperationKind.CloudMlJob,
+          status,
+          snapshot,
+          result: {},
+          remoteJobId: `cloud-${id}`,
+          createdAt: new Date('2026-12-23T03:00:11Z'),
+          finishedAt: finishedAt ? new Date(finishedAt) : null,
+        }) as never;
+
+      it('says how each job ended and when, with its model and estimate, cancelled ones included', async () => {
+        mocks.mlDestination.getAll.mockResolvedValue([mlDestinationStub.frameleafCloud]);
+        mocks.mediaOperation.listRecentCloudMlJobs.mockResolvedValue([
+          job('enhance', MediaOperationStatus.Cancelled, '2026-12-23T03:29:00Z'),
+          job('restore', MediaOperationStatus.Cancelled, '2026-12-23T03:36:00Z'),
+          job('running', MediaOperationStatus.Rendering, null),
+        ]);
+        // the accounting row of the first is written when Cloud admits it, and settled at nothing
+        mocks.mlDestination.getSettlements.mockResolvedValue([
+          {
+            cloudJobId: 'cloud-enhance',
+            workload: MlWorkload.Upscale,
+            jobName: MediaOperationKind.CloudMlJob,
+            outcome: 'success',
+            costUsd: 0,
+            credits: null,
+            startedAt: new Date('2026-12-23T03:00:16Z'),
+            finishedAt: new Date('2026-12-23T03:00:16Z'),
+          },
+          // a job still running is not listed as a $0 success when Frameleaf Cloud reports it early
+          {
+            cloudJobId: 'cloud-running',
+            workload: MlWorkload.Upscale,
+            jobName: MediaOperationKind.CloudMlJob,
+            outcome: 'success',
+            costUsd: 0,
+            credits: null,
+            startedAt: new Date('2026-12-23T03:39:00Z'),
+            finishedAt: new Date('2026-12-23T03:39:00Z'),
+          },
+        ] as never);
+
+        const { items } = await sut.getSettlements();
+
+        expect(items).toHaveLength(2);
+        expect(items[0]).toMatchObject({
+          cloudJobId: 'cloud-restore',
+          outcome: 'cancelled',
+          succeeded: false,
+          settled: false,
+          finishedAt: '2026-12-23T03:36:00.000Z',
+        });
+        expect(items[1]).toMatchObject({
+          cloudJobId: 'cloud-enhance',
+          workload: MlWorkload.Upscale,
+          outcome: 'cancelled',
+          succeeded: false,
+          settled: true,
+          costUsd: 0,
+          finishedAt: '2026-12-23T03:29:00.000Z',
+          modelSku: 'ms_enhance_standard',
+          modelName: 'Enhance · Standard',
+          estimateUsd: 0.12,
+        });
       });
     });
   });
