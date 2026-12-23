@@ -21640,7 +21640,7 @@
   "frameleaf_setup_cloud_unreachable_title": "يتعذّر الوصول إلى Frameleaf Cloud حاليًا",
   "frameleaf_setup_continue_setup": "متابعة الإعداد",
   "frameleaf_setup_creating_account": "جارٍ إنشاء حسابك…",
-  "frameleaf_setup_desktop_about_days": "حوالي {count} يوم",
+  "frameleaf_setup_desktop_about_days": "حوالي {count, plural, one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}",
   "frameleaf_setup_desktop_about_hours": "حوالي {count} س",
   "frameleaf_setup_desktop_another": "استخدام حاسوب آخر",
   "frameleaf_setup_desktop_compare_label": "الفحص الأول: {library}",

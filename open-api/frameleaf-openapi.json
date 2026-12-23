@@ -133302,7 +133302,7 @@
           },
           "processing": {
             "$ref": "#/components/schemas/FrameleafSetupProcessing",
-            "description": "Where processing runs"
+            "description": "Where processing runs; \"desktop\" is accepted only while desktop is \"connected\""
           },
           "restore": {
             "$ref": "#/components/schemas/FrameleafSetupRestore",

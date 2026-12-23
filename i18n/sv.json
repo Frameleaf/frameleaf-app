@@ -21657,7 +21657,7 @@
   "frameleaf_setup_desktop_lead": "Frameleaf läser varje foto med AI-modeller för att hitta personer, platser och saker. Den här servern har ingen GPU, så den första skanningen går långsamt här och begränsas till de lättaste modellerna. En Mac eller PC med GPU klarar den på några timmar, med de bästa.",
   "frameleaf_setup_desktop_lead_gpu": "Frameleaf läser varje foto med AI-modeller för att hitta personer, platser och saker. En Mac eller PC med GPU kan göra den första skanningen åt den här servern, med de bästa modellerna.",
   "frameleaf_setup_desktop_library_existing": "dina {count} objekt",
-  "frameleaf_setup_desktop_library_new": "var {count}:e foto",
+  "frameleaf_setup_desktop_library_new": "per {count} foton",
   "frameleaf_setup_desktop_no_gpu": "Ingen GPU",
   "frameleaf_setup_desktop_ready": "Redo att skanna ditt bibliotek",
   "frameleaf_setup_desktop_ready_gpu": "{gpu} · redo att skanna ditt bibliotek",

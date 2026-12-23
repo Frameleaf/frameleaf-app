@@ -512,10 +512,7 @@ describe('FirstRunSetup (FL-176)', () => {
     it('moves on by itself when a Desktop signs in, and Processing then offers "Your computer"', async () => {
       sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [studio] } as never);
       render(FirstRunSetup, { initial: onStep('new', 'desktop'), authenticated: true });
-      expect(await screen.findByText('Studio Mac is signed in')).toBeInTheDocument();
-      expect(screen.getByText('Apple M3 Max · ready to scan your library')).toBeInTheDocument();
-      expect(screen.queryByText('Waiting for Frameleaf Desktop to sign in…')).toBeNull();
-      await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      // no Continue: the waiting page goes to Processing as soon as the Desktop is seen
       const computer = await screen.findByRole('radio', { name: /Your computer/ });
       expect(computer).toBeChecked();
       expect(screen.getByText('GPU ready on Studio Mac')).toBeInTheDocument();
@@ -533,9 +530,43 @@ describe('FirstRunSetup (FL-176)', () => {
       );
     });
 
+    const connected = { desktop: 'connected', processing: 'desktop' } as const;
+
+    it('going back shows the computer that signed in, without moving on again', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [studio] } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'desktop', connected), authenticated: true });
+      expect(await screen.findByText('Studio Mac is signed in')).toBeInTheDocument();
+      expect(screen.getByText('Apple M3 Max · ready to scan your library')).toBeInTheDocument();
+      expect(screen.queryByText('Waiting for Frameleaf Desktop to sign in…')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    });
+
+    it('does not claim a GPU the Desktop has not reported', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({
+        desktopHelpers: [{ ...studio, hardwareProfile: null }],
+      } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'processing', connected), authenticated: true });
+      expect(await screen.findByText('Studio Mac is signed in')).toBeInTheDocument();
+      expect(screen.queryByText('GPU ready on Studio Mac')).toBeNull();
+    });
+
+    it('ignores an older answer that arrives after a newer one', async () => {
+      // a connected setup on this step checks twice at once: on load and when the step shows
+      let answerOlder!: (value: never) => void;
+      sdkMock.getWorkerInventory
+        .mockReturnValueOnce(new Promise((resolve) => (answerOlder = resolve)) as never)
+        .mockResolvedValue({ desktopHelpers: [studio] } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'desktop', connected), authenticated: true });
+      expect(await screen.findByText('Studio Mac is signed in')).toBeInTheDocument();
+      answerOlder({ desktopHelpers: [] } as never);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.getByText('Studio Mac is signed in')).toBeInTheDocument();
+      expect(screen.queryByText('Waiting for Frameleaf Desktop to sign in…')).toBeNull();
+    });
+
     it('"Use another computer" passes the connected one over and waits again', async () => {
       sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [studio] } as never);
-      render(FirstRunSetup, { initial: onStep('new', 'desktop'), authenticated: true });
+      render(FirstRunSetup, { initial: onStep('new', 'desktop', connected), authenticated: true });
       await fireEvent.click(await screen.findByRole('button', { name: 'Use another computer' }));
       expect(screen.getByText('Waiting for Frameleaf Desktop to sign in…')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Continue without Desktop' })).toBeInTheDocument();

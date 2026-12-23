@@ -28482,7 +28482,7 @@ export type FrameleafSetupChoicesDto = {
   modelChosen?: boolean;
   /** Nightly database backups */
   nightlyBackup?: boolean;
-  /** Where processing runs */
+  /** Where processing runs; "desktop" is accepted only while desktop is "connected" */
   processing?: FrameleafSetupProcessing;
   /** Choice for a found cloud backup */
   restore?: FrameleafSetupRestore;

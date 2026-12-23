@@ -9,7 +9,7 @@
  * they travel as `secrets` and only reach the sign-up and login calls.
  */
 import type { FrameleafSetupProgressDto, AdminConfigDto } from '@frameleaf/sdk';
-import { CloudAccountLinkRefusal } from '@frameleaf/sdk';
+import { CloudAccountLinkRefusal, DesktopAffinityMode } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
 import { passwordStrength } from '$lib/frameleaf/auth-password';
 import { appPath, withBase } from '$lib/utils/base-path';
@@ -559,6 +559,23 @@ export const setDesktop = (state: SetupState, desktop: DesktopState): SetupState
   }
   return { ...state, choices };
 };
+
+/** FL-2379: the first scan is held for a Desktop: chosen on the Desktop step and left on this server after it. */
+export const holdsScan = ({ desktop, processing }: SetupChoices) => desktop === 'hold' && processing === 'local';
+
+/**
+ * FL-2379: what finishing saves so the first scan waits for Frameleaf Desktop and runs only there: search,
+ * faces and text in photos get the "Desktop only, wait" mode. Null leaves the saved modes alone.
+ * ponytail: the three kinds of work that make up the first scan; add pets and descriptions if they should wait too.
+ */
+export const desktopScanAffinity = (choices: SetupChoices) =>
+  choices.processing === 'desktop' || holdsScan(choices)
+    ? {
+        clip: DesktopAffinityMode.DesktopGpuOnlyWait,
+        face: DesktopAffinityMode.DesktopGpuOnlyWait,
+        ocr: DesktopAffinityMode.DesktopGpuOnlyWait,
+      }
+    : null;
 
 /** What setup reads of a Desktop from the worker inventory (`WorkerDesktopHelperDto`). */
 export type SetupDesktop = {
