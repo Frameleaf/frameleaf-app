@@ -216,7 +216,14 @@ class TranscribeModelFile(NamedTuple):
 
 
 TRANSCRIBE_MODEL_ALIAS = "frameleaf-transcribe"
-_PARAKEET_SHORT_NAMES: frozenset[str] = frozenset({"parakeet-tdt-0.6b-v3", "parakeet-tdt-06b-v3"})
+# Parakeet for audio in one of its languages, Whisper for everything else (FL-2375). It has no files of its own.
+TRANSCRIBE_AUTO_MODEL = "parakeet-auto"
+PARAKEET_MODEL = "parakeet-tdt-0.6b-v3"
+_PARAKEET_SHORT_NAMES: frozenset[str] = frozenset({PARAKEET_MODEL, "parakeet-tdt-06b-v3"})
+# Parakeet TDT 0.6B v3 supports 25 European languages and cannot tell which one it hears.
+PARAKEET_LANGUAGES: frozenset[str] = frozenset(
+    "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro ru sk sl es sv uk".split()
+)
 
 _TRANSCRIBE_MODELS: dict[str, TranscribeModelFile] = {
     "whisper-large-v3-turbo": TranscribeModelFile(

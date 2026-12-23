@@ -505,6 +505,21 @@ export const modelLadders: Readonly<Record<LadderWorkload, readonly ModelPositio
       speed: speeds('OFFFFFFF'),
       cloud: cloud('gpu24', 'small-24', 1, 1.2),
     }),
+    // The default (FL-2375): the worker uses Parakeet for speech in one of its 25 languages and its own
+    // Whisper model for anything else. It runs wherever Whisper small does, and only at home.
+    position('studio', {
+      id: 'parakeet-auto@1',
+      licenceNote: true,
+      name: 'Automatic (Parakeet and Whisper)',
+      short: 'Automatic',
+      params: null,
+      sizeClass: 'cpu',
+      licence: 'CC-BY-4.0 and MIT',
+      cpuFeasible: true,
+      vramGb: { fp16: 5, int8: 4.1 },
+      speed: speeds('OFFFFFFF'),
+      cloud: null,
+    }),
     position('studio', {
       id: 'parakeet-tdt-0.6b-v3@1',
       licenceNote: true,
@@ -726,7 +741,7 @@ export const localOnlyModels = Object.freeze({
   // The release default (`machineLearning.clip.modelName` in config.dto.ts), as the cloud stop above names it.
   search: Object.freeze([{ id: 'siglip-vit-b-16-384', name: 'SigLIP ViT-B/16-384', licence: 'Apache-2.0' }]),
   faces: Object.freeze([{ id: 'insightface-buffalo_l', name: 'InsightFace buffalo_l', licence: 'commercial' }]),
-  ocr: Object.freeze([{ id: 'pp-ocrv5-mobile', name: 'PP-OCRv5 mobile', licence: 'Apache-2.0' }]),
+  ocr: Object.freeze([{ id: 'pp-ocrv6-small', name: 'PP-OCRv6 small', licence: 'Apache-2.0' }]),
 });
 
 export const ladderFor = (workload: SliderWorkload): readonly ModelPosition[] =>

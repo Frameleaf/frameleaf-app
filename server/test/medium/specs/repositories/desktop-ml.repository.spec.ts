@@ -1558,6 +1558,8 @@ it.each([
     });
     const config = structuredClone(defaults);
     if (workload === MlWorkload.Clip) config.machineLearning.clip.modelName = profile.modelName;
+    // the profile picked above is a PP-OCRv5 one, not the default text-reading model (FL-2373)
+    if (workload === MlWorkload.Ocr) config.machineLearning.ocr.modelName = profile.modelName;
     config.machineLearning.urls = ['https://disclosure-fixture.invalid'];
     const writeConfig = (enabled: boolean) =>
       metadata.withConfigTransaction((metadataRepo) =>

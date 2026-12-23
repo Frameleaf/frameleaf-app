@@ -622,3 +622,179 @@ def test_parakeet_load_uses_model_default_threads_when_intra_op_setting_is_zero(
     assert all(
         call.kwargs["threads"] == model.threads and call.kwargs["threads"] > 0 for call in ort_mock.call_args_list
     )
+
+
+class FakeDetector(FakeWhisper):
+    """A Whisper that also answers `detect_language`, as faster-whisper does."""
+
+    def __init__(self, language: str, probability: float) -> None:
+        super().__init__([(0.0, 1.0, "from whisper")], language)
+        self.probability = probability
+        self.detections = 0
+
+    def detect_language(self, audio: np.ndarray, **kwargs: Any) -> tuple[str, float, list[tuple[str, float]]]:
+        self.detections += 1
+        assert kwargs == {"vad_filter": True}
+        return self.language, self.probability, [(self.language, self.probability)]
+
+
+def auto_model(
+    tmp_path: Path, mocker: MockerFixture, language: str, probability: float, with_parakeet: bool = True
+) -> tuple[TranscribeModel, FakeDetector, Any]:
+    """`parakeet-auto` over a fake Whisper and a Parakeet half that answers one fixed segment."""
+    mocker.patch.object(settings, "transcription_model", "whisper-small")
+    whisper = TranscribeModel("whisper-small", cache_dir=tmp_path)
+    detector = FakeDetector(language, probability)
+    detector.supported_languages = ["en", "de", "ja"]
+    whisper.session = detector  # type: ignore[assignment]
+    whisper.loaded = True
+    parakeet = TranscribeModel("parakeet-tdt-0.6b-v3", cache_dir=tmp_path)
+    parakeet.session = {"kind": "parakeet"}  # type: ignore[assignment]
+    parakeet.loaded = True
+    mocker.patch.object(
+        TranscribeModel,
+        "_stream_parakeet",
+        autospec=True,
+        side_effect=lambda self, audio, language=None, wordTimestamps=True: iter(
+            [
+                {
+                    "type": "info",
+                    "model": "parakeet-tdt-0.6b-v3",
+                    "fingerprint": "0" * 64,
+                    "language": language or "en",
+                    "languageProbability": 1.0,
+                    "duration": 1.0,
+                },
+                {"type": "segment", "start": 0.0, "end": 1.0, "text": "from parakeet", "words": []},
+            ]
+        ),
+    )
+    model = TranscribeModel("parakeet-auto", cache_dir=tmp_path)
+    model.session = {"kind": "auto", "whisper": whisper, "parakeet": parakeet if with_parakeet else None}  # type: ignore[assignment]
+    model.loaded = True
+    return model, detector, TranscribeModel._stream_parakeet
+
+
+class TestParakeetAuto:
+    """FL-2375: Parakeet only for its own languages, Whisper otherwise, one identity either way."""
+
+    audio = np.zeros(16000, dtype=np.float32)
+
+    def identity(self) -> dict[str, str]:
+        from frameleaf_ml.models.transcribe import transcription_identity
+
+        return transcription_identity("parakeet-auto")
+
+    def test_identity_names_the_composite_and_follows_both_pins(self, mocker: MockerFixture) -> None:
+        from frameleaf_ml.models.transcribe import transcription_identity
+
+        mocker.patch.object(settings, "transcription_model", "whisper-small")
+        small = self.identity()
+        assert small["model"] == "parakeet-auto" and len(small["fingerprint"]) == 64
+        assert small["fingerprint"] not in {
+            transcription_identity("whisper-small")["fingerprint"],
+            transcription_identity("parakeet-tdt-0.6b-v3")["fingerprint"],
+        }
+        mocker.patch.object(settings, "transcription_model", "whisper-large-v3-turbo")
+        assert self.identity()["fingerprint"] != small["fingerprint"]
+        # A worker told to use Parakeet (or the composite itself) still needs a Whisper half.
+        mocker.patch("frameleaf_ml.models.transcribe.cuda_device_count", return_value=0)
+        for configured in ("parakeet-tdt-0.6b-v3", "parakeet-auto"):
+            mocker.patch.object(settings, "transcription_model", configured)
+            assert self.identity() == small
+
+    def test_a_supported_language_goes_to_parakeet(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        model, detector, parakeet = auto_model(tmp_path, mocker, "de", 0.93)
+        items = list(model.stream(self.audio, language=None))
+        assert items[0] == {
+            "type": "info",
+            **self.identity(),
+            "language": "de",
+            "languageProbability": 0.93,
+            "duration": 1.0,
+        }
+        assert [item["text"] for item in items[1:]] == ["from parakeet"]
+        assert detector.detections == 1 and detector.calls == []
+        assert parakeet.call_args.kwargs["language"] == "de"  # type: ignore[attr-defined]
+
+    def test_an_unsupported_language_goes_to_whisper(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        model, detector, parakeet = auto_model(tmp_path, mocker, "ja", 0.97)
+        items = list(model.stream(self.audio, language=None))
+        assert {k: items[0][k] for k in ("model", "fingerprint", "language")} == {**self.identity(), "language": "ja"}
+        assert [item["text"] for item in items[1:]] == ["from whisper"]
+        assert detector.calls[0]["language"] == "ja"
+        parakeet.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_an_unsure_detection_goes_to_whisper_undecided(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        model, detector, parakeet = auto_model(tmp_path, mocker, "en", 0.41)
+        items = list(model.stream(self.audio, language=None))
+        assert {k: items[0][k] for k in ("model", "fingerprint")} == self.identity()
+        assert [item["text"] for item in items[1:]] == ["from whisper"]
+        assert detector.calls[0]["language"] is None
+        parakeet.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_a_failed_detection_goes_to_whisper(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        model, detector, parakeet = auto_model(tmp_path, mocker, "en", 0.99)
+        mocker.patch.object(detector, "detect_language", side_effect=ValueError("no speech"))
+        assert [item["text"] for item in list(model.stream(self.audio))[1:]] == ["from whisper"]
+        parakeet.assert_not_called()  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(("language", "engine"), [("fr", "from parakeet"), ("ja", "from whisper")])
+    def test_a_named_language_is_routed_without_detection(
+        self, tmp_path: Path, mocker: MockerFixture, language: str, engine: str
+    ) -> None:
+        model, detector, _ = auto_model(tmp_path, mocker, "en", 0.99)
+        items = list(model.stream(self.audio, language=language))
+        assert {k: items[0][k] for k in ("model", "fingerprint", "language")} == {
+            **self.identity(),
+            "language": language,
+        }
+        assert [item["text"] for item in items[1:]] == [engine]
+        assert detector.detections == 0
+
+    def test_without_parakeet_everything_goes_to_whisper(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        model, detector, parakeet = auto_model(tmp_path, mocker, "de", 0.93, with_parakeet=False)
+        for language in (None, "de"):
+            items = list(model.stream(self.audio, language=language))
+            assert {k: items[0][k] for k in ("model", "fingerprint")} == self.identity()
+            assert [item["text"] for item in items[1:]] == ["from whisper"]
+        assert detector.detections == 0
+        assert model.languages == {"en", "de", "ja"}
+        parakeet.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_loads_whisper_alone_when_parakeet_cannot_load(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        mocker.patch.object(settings, "transcription_model", "whisper-small")
+        loaded: list[str] = []
+
+        def load(self: TranscribeModel, **_: Any) -> None:
+            if self.model_name != "whisper-small":
+                raise ModelUnavailableError("Parakeet is not staged")
+            loaded.append(self.model_name)
+
+        model = TranscribeModel("parakeet-auto", cache_dir=tmp_path)
+        mocker.patch.object(TranscribeModel, "load", autospec=True, side_effect=load)
+        session = model._load()
+        assert loaded == ["whisper-small"] and session["parakeet"] is None
+        assert session["whisper"].model_name == "whisper-small"
+
+    def test_is_staged_when_its_whisper_half_is(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        from frameleaf_ml.main import app
+
+        mocker.patch.object(settings, "transcription_model", "whisper-small")
+        mocker.patch.object(settings, "model_downloads", False)
+        mocker.patch.object(settings, "cache_folder", tmp_path)
+        client = TestClient(app)
+        assert client.get("/transcribe/info", params={"model": "parakeet-auto"}).status_code == 503
+        source = get_transcribe_model_file("whisper-small")
+        assert source is not None
+        mocker.patch(
+            "frameleaf_ml.models.transcribe.file_sha256",
+            side_effect=lambda file: dict(source.files)[f"audio/{file.name}"],
+        )
+        (tmp_path / "transcribe" / "whisper-small" / "audio").mkdir(parents=True)
+        for path, _ in source.files:
+            (tmp_path / "transcribe" / "whisper-small" / path).write_bytes(b"x")
+        response = client.get("/transcribe/info", params={"model": "parakeet-auto"})
+        assert response.status_code == 200 and response.json() == self.identity()
+        assert client.get("/transcribe/info", params={"model": "nope"}).status_code == 503
+        assert client.get("/transcribe/info").json()["model"] == "whisper-small"

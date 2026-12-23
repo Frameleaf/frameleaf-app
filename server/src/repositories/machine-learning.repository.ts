@@ -86,6 +86,7 @@ import {
   restorationAdmissionOf,
   workloadForMode,
 } from 'src/utils/restoration.js';
+import { SPEECH_AUTO_MODEL, desktopSpeechModel } from 'src/utils/speech.js';
 
 export interface BoundingBox {
   x1: number;
@@ -699,6 +700,15 @@ const splitDescriptionRun = (
 const isFlorenceModel = (modelName: string): boolean => {
   const leaf = modelName.trim().toLowerCase().split('/').at(-1) ?? '';
   return leaf.startsWith('florence-2-');
+};
+
+/**
+ * FL-2374: the model tried between a description model and the configured fallback, when the worker
+ * cannot run the first: Qwen3.5-4B needs the worker's llama.cpp runtime, which the arm64 images lack.
+ * A request that names no fallback asks for one model only and never steps down.
+ */
+const DESCRIPTION_STEP_DOWN_MODELS: Record<string, string> = {
+  'Qwen/Qwen3.5-4B': 'Qwen/Qwen2.5-VL-3B-Instruct',
 };
 
 const isMlWorkload = (value: unknown): value is MlWorkload =>
@@ -1331,7 +1341,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       throw new TranscriptionUnavailableError('Speech requires a local or LAN worker');
     }
     if (selection.desktopTask) {
-      const resolvedModel = modelName || 'whisper-small';
+      const resolvedModel = desktopSpeechModel(modelName);
       return {
         model: resolvedModel,
         fingerprint: createHash('sha256').update(`desktop-v3:${resolvedModel}`).digest('hex'),
@@ -1339,7 +1349,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
 
     await this.authorize(selection.endpoint);
-    const response = await fetch(new URL('transcribe/info', selection.endpoint.url), {
+    // A worker from before FL-2375 ignores the question and answers with its own model, which is then used.
+    const info = modelName === SPEECH_AUTO_MODEL ? `transcribe/info?model=${SPEECH_AUTO_MODEL}` : 'transcribe/info';
+    const response = await fetch(new URL(info, selection.endpoint.url), {
       headers: this.buildAuthHeaders(selection.endpoint),
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
@@ -1372,7 +1384,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     if (selection.desktopTask) {
       let outcome: MlUsage['outcome'] = 'failure';
-      const desktopModel = options.modelName ?? 'whisper-small';
+      const desktopModel = desktopSpeechModel(options.modelName);
       try {
         const raw = await selection.desktopTask({
           workload: 'speech-transcribe',
@@ -1424,10 +1436,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     const form = new FormData();
     const entryOptions = { wordTimestamps: true, ...(options.language && { language: options.language }) };
-    form.append(
-      'entries',
-      JSON.stringify({ transcribe: { audio: { modelName: TRANSCRIBE_MODEL_NAME, options: entryOptions } } }),
-    );
+    // Only the automatic model is asked for by name; every other choice is the worker's own model, as before.
+    const modelName = options.modelName === SPEECH_AUTO_MODEL ? SPEECH_AUTO_MODEL : TRANSCRIBE_MODEL_NAME;
+    form.append('entries', JSON.stringify({ transcribe: { audio: { modelName, options: entryOptions } } }));
     form.append('audio', await openAsBlob(wavPath, { type: 'audio/wav' }), 'audio.wav');
 
     let info: TranscriptInfo | undefined;
@@ -4224,23 +4235,30 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       !!fallbackModelName &&
       isFlorenceModel(fallbackModelName);
 
-    const candidates: string[] = [modelName];
-    if (fallbackModelName && fallbackModelName !== modelName && !skipFlorence) {
-      candidates.push(fallbackModelName);
+    const configured: string[] = [modelName];
+    if (fallbackModelName) {
+      const stepDown = DESCRIPTION_STEP_DOWN_MODELS[modelName];
+      if (stepDown) {
+        configured.push(stepDown);
+      }
+      if (!skipFlorence) {
+        configured.push(fallbackModelName);
+      }
     }
 
     const runtimeCacheKey = (model: string) => `${selection.endpoint.url}\n${acceleration}\n${model}`;
     const isRuntimeMissing = (model: string) =>
       (this.unavailableRuntimeUntil.get(runtimeCacheKey(model)) ?? 0) > Date.now();
-    const skippedPrimary = candidates.length > 1 && isRuntimeMissing(modelName);
-    if (skippedPrimary) {
-      candidates.shift();
-    }
+    // A model the worker said it cannot run is not asked for again for a while, unless it is the last one left.
+    const candidates = [...new Set(configured)].filter(
+      (model, index, all) => index === all.length - 1 || !isRuntimeMissing(model),
+    );
+    const skippedPrimary = candidates[0] !== modelName;
 
     let lastError: unknown;
     let transportFailure: MachineLearningTransportError | undefined;
 
-    for (const candidate of candidates) {
+    for (const [index, candidate] of candidates.entries()) {
       try {
         const response = await this.predict<ImageDescriptionResponse>(
           selection,
@@ -4266,8 +4284,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
         if (error instanceof MachineLearningModelRuntimeUnavailableError) {
           this.unavailableRuntimeUntil.set(runtimeCacheKey(candidate), Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
-          const fallbackNote =
-            candidate === modelName && candidates.length > 1 ? `; using '${candidates.at(-1)}' there instead` : '';
+          const next = candidates[index + 1];
+          const fallbackNote = next ? `; using '${next}' there instead` : '';
           this.logger.warn(
             `Image description model '${candidate}' can't run on destination ${selection.destinationId} (its runtime isn't installed there)${fallbackNote}`,
           );

@@ -40,7 +40,12 @@ from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRu
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
 from frameleaf_ml.models.clip.textual import BaseCLIPTextualEncoder
 from frameleaf_ml.models.clip.visual import BaseCLIPVisualEncoder
-from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
+from frameleaf_ml.models.constants import (
+    SUPPORTED_PROVIDERS,
+    TRANSCRIBE_MODEL_ALIAS,
+    get_model_source,
+    is_custom_clip_model,
+)
 from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO, FaceLandmarker, eye_scores, grey_image
 from frameleaf_ml.models.musicgen import MusicGenModel
 from frameleaf_ml.models.subject_matte import MAX_FRAME_BYTES as SUBJECT_MATTE_MAX_FRAME_BYTES
@@ -966,9 +971,9 @@ async def predict_text_batch(
 
 
 @app.get("/transcribe/info")
-def transcribe_info() -> ORJSONResponse:
+def transcribe_info(model: str = TRANSCRIBE_MODEL_ALIAS) -> ORJSONResponse:
     try:
-        identity = transcription_identity()
+        identity = transcription_identity(model)
         # Without downloads the identity is only real once its verified files are staged; otherwise the server
         # would advance its index to a model /transcribe cannot load.
         if not settings.model_downloads and not TranscribeModel(identity["model"]).cached:

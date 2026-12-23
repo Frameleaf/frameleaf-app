@@ -533,7 +533,10 @@ it('accepts an explicit protocol 1 on the inventory and answers it as protocol 1
 });
 
 it('challenges only the keys the inventory lists: a face or OCR key no task will use is refused', async () => {
-  vi.mocked(getConfig).mockResolvedValue(structuredClone(defaults));
+  // PP-OCRv5_mobile is the text-reading model with earlier runtimes' keys; the default has protocol 3 profiles only
+  const config = structuredClone(defaults);
+  config.machineLearning.ocr.modelName = 'PP-OCRv5_mobile';
+  vi.mocked(getConfig).mockResolvedValue(config);
   const catalogue = parseDesktopModelCatalogue(
     JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8')),
   );
@@ -560,7 +563,7 @@ it('challenges only the keys the inventory lists: a face or OCR key no task will
     );
   for (const [workload, entries, released] of [
     ['face', faceEntries(defaults.machineLearning.facialRecognition), desktopImageModelKey('face', 'buffalo_l')],
-    ['ocr', ocrEntries(defaults.machineLearning.ocr), desktopImageModelKey('ocr', 'PP-OCRv5_mobile')],
+    ['ocr', ocrEntries(config.machineLearning.ocr), desktopImageModelKey('ocr', 'PP-OCRv5_mobile')],
   ] as const) {
     const configured = catalogue.profiles.filter(
       (item) => item.workload === workload && canonicalJson(item.spec.entries) === canonicalJson(entries),

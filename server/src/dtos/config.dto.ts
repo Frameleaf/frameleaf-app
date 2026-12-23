@@ -249,7 +249,9 @@ const DEFAULT_FORBIDDEN_INFERENCES = ['diagnoses', 'medication names', 'procedur
 const imageDescriptionDefaults = {
   enabled: true,
   acceleration: MachineLearningHardwareAcceleration.Auto,
-  modelName: 'Qwen/Qwen2.5-VL-3B-Instruct',
+  // FL-2374: a worker that cannot run it steps down to Qwen2.5-VL-3B, then to the fallback model
+  // (DESCRIPTION_STEP_DOWN_MODELS in the machine learning repository).
+  modelName: 'Qwen/Qwen3.5-4B',
   fallbackModelName: 'microsoft/Florence-2-base-ft',
   device: 'AUTO',
   videoMomentCaptions: false,
@@ -360,7 +362,7 @@ const editingDefaults = {
 };
 
 const petRecognitionDefaults = { enabled: false };
-const speechDefaults = { modelName: 'whisper-small' };
+const speechDefaults = { modelName: 'parakeet-auto' };
 const studioAudioDefaults = { translateCaptions: false, voiceCleanup: false, movieMusic: false };
 const helpDefaults = { askEnabled: true };
 const icloudDefaults = { enabled: true };
@@ -1909,7 +1911,7 @@ export const defaults = Object.freeze<SystemConfig>({
     },
     ocr: {
       enabled: true,
-      modelName: 'PP-OCRv5_mobile',
+      modelName: 'PP-OCRv6_small',
       minDetectionScore: 0.5,
       minRecognitionScore: 0.8,
       maxResolution: 736,

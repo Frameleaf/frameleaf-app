@@ -95542,7 +95542,7 @@
               "enabled": true,
               "fallbackModelName": "microsoft/Florence-2-base-ft",
               "lastConfigChangeAt": null,
-              "modelName": "Qwen/Qwen2.5-VL-3B-Instruct",
+              "modelName": "Qwen/Qwen3.5-4B",
               "pendingRequeueAt": null,
               "prompt": {
                 "advanced": {
@@ -95634,7 +95634,7 @@
           "speech": {
             "$ref": "#/components/schemas/AdminConfigSpeechDto",
             "default": {
-              "modelName": "whisper-small"
+              "modelName": "parakeet-auto"
             }
           },
           "studioAudio": {

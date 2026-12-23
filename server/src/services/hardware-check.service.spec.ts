@@ -553,7 +553,7 @@ describe(HardwareCheckService.name, () => {
       .mockResolvedValue(selection);
     mocks.machineLearning.describeImageRun.mockResolvedValue({
       result: {} as never,
-      model: 'Qwen/Qwen2.5-VL-3B-Instruct',
+      model: 'Qwen/Qwen3.5-4B',
       device: 'cuda:0',
     });
     mocks.renderWorker.getSessionCapabilities.mockResolvedValue({ codecs: ['webcodecs-avc'], formats: ['mp4'] });
@@ -588,7 +588,7 @@ describe(HardwareCheckService.name, () => {
       unit: 'photo',
       runsOn: 'gpu',
       worker: 'This server',
-      model: 'Qwen/Qwen2.5-VL-3B-Instruct',
+      model: 'Qwen/Qwen3.5-4B',
       fallbackFrom: null,
     });
     expect(benchmark!.workloads[2]).toMatchObject({ unit: 'frame', perHour: 14_400, worker: 'Workshop GPU' });
@@ -653,7 +653,7 @@ describe(HardwareCheckService.name, () => {
       workload: 'descriptions',
       runsOn: 'cpu',
       model: 'microsoft/Florence-2-base-ft',
-      fallbackFrom: 'Qwen/Qwen2.5-VL-3B-Instruct',
+      fallbackFrom: 'Qwen/Qwen3.5-4B',
     });
   });
 

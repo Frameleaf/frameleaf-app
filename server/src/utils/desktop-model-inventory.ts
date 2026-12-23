@@ -26,6 +26,7 @@ import {
 import { desktopImageModelKey } from 'src/utils/desktop-model-catalogue.js';
 import { ocrEntries } from 'src/utils/desktop-ocr.js';
 import { canonicalJson } from 'src/utils/object.js';
+import { desktopSpeechModel } from 'src/utils/speech.js';
 
 /**
  * What each enabled task asks of a desktop: the catalogue profile for the configured model,
@@ -249,7 +250,7 @@ const matchingProfilesForV3Workload = (
       };
     }
     case 'speech-transcribe': {
-      const configured = ml.speech?.modelName ?? 'whisper-small';
+      const configured = desktopSpeechModel(ml.speech?.modelName);
       const profiles = pickSingleProfile(byWorkload(), configured);
       return {
         enabled: ml.enabled,

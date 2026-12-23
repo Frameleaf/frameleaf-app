@@ -155,6 +155,61 @@ it('resumes completed chunks and retains original media timestamps', async () =>
     'en',
   );
 });
+describe('the automatic speech model (FL-2375)', () => {
+  const auto = { model: 'parakeet-auto', fingerprint: 'a'.repeat(64) };
+  const heard = (language: string, languageProbability: number) => ({
+    info: { ...auto, language, languageProbability },
+    segments: [],
+  });
+  const asked = (f: Awaited<ReturnType<typeof setup>>) => f.ml.transcribe.mock.calls.map((call) => call[2]);
+
+  it('is the default and names the language it is sure of on the chunks after it', async () => {
+    const f = await setup(true, 601);
+    f.ml.transcriptionIdentity.mockResolvedValue(auto);
+    f.ml.transcribe.mockResolvedValue(heard('de', 0.93));
+    await f.service.run(f.operation, f.claimToken);
+    expect(f.ml.transcriptionIdentity).toHaveBeenCalledWith(expect.anything(), 'parakeet-auto');
+    expect(asked(f)).toEqual([
+      { language: null, modelName: 'parakeet-auto' },
+      { language: 'de', modelName: 'parakeet-auto' },
+      { language: 'de', modelName: 'parakeet-auto' },
+    ]);
+    expect(f.repository.publish).toHaveBeenCalledWith(f.operation, f.claimToken, 'parakeet-auto', 'de');
+    expect(f.operations.fail).not.toHaveBeenCalled();
+  });
+
+  it('keeps listening until a chunk is sure of its language, and listens again after a resume', async () => {
+    const f = await setup(true, 901);
+    f.ml.transcriptionIdentity.mockResolvedValue(auto);
+    f.repository.checkpoint.mockResolvedValue({ nextChunk: 1, language: 'en' });
+    f.ml.transcribe.mockResolvedValueOnce(heard('en', 0.41)).mockResolvedValue(heard('ja', 0.97));
+    await f.service.run(f.operation, f.claimToken);
+    expect(asked(f).map((options) => options.language)).toEqual([null, null, 'ja']);
+    expect(f.repository.publish).toHaveBeenCalledWith(f.operation, f.claimToken, 'parakeet-auto', 'en');
+  });
+
+  it('leaves a worker that answers with its own model, and Frameleaf Desktop, as they were', async () => {
+    const worker = await setup(true, 601);
+    worker.ml.transcribe.mockResolvedValue({
+      info: { model: 'whisper-small', fingerprint: 'a'.repeat(64), language: 'de', languageProbability: 0.93 },
+      segments: [],
+    });
+    await worker.service.run(worker.operation, worker.claimToken);
+    expect(asked(worker)).toEqual(Array.from({ length: 3 }, () => ({ language: null, modelName: undefined })));
+
+    const desktop = await setup(true, 601);
+    desktop.ml.selectV3DesktopPool.mockImplementation((selection) =>
+      Promise.resolve({ ...selection, desktopTask: vi.fn() }),
+    );
+    desktop.ml.transcribe.mockResolvedValue(worker.ml.transcribe.mock.results[0].value);
+    await desktop.service.run(desktop.operation, desktop.claimToken);
+    expect(desktop.ml.selectV3DesktopPool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ workloadKey: 'speech-transcribe', modelName: 'whisper-small' }),
+    );
+    expect(asked(desktop)).toEqual(Array.from({ length: 3 }, () => ({ language: null, modelName: 'parakeet-auto' })));
+  });
+});
 it('rechecks source authority after extraction and never sends revoked audio to the worker', async () => {
   const f = await setup();
   f.extractor.extractAudio.mockImplementation(() => {

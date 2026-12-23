@@ -181,7 +181,7 @@ function suiteBlock_1() {
       await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Success);
 
       const expectedModelParams = {
-        modelName: 'PP-OCRv5_mobile',
+        modelName: 'PP-OCRv6_small',
         minDetectionScore: 0.5,
         minRecognitionScore: 0.8,
         maxResolution: 736,

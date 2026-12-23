@@ -27,7 +27,7 @@ NSFW caches also use the full repository name, so two repositories with the same
 | --------------------------- | -------------------------- | ------------------------------------------ |
 | `clip`                      | `visual`, `textual`        | `ViT-B-16-SigLIP-384__webli`               |
 | `facial-recognition`        | `detection`, `recognition` | `buffalo_l`                                |
-| `ocr`                       | `detection`, `recognition` | `PP-OCRv5_mobile`                          |
+| `ocr`                       | `detection`, `recognition` | `PP-OCRv6_small`                           |
 | `image-description-tagging` | `visual`                   | `microsoft/Florence-2-base-ft`             |
 | `nsfw-detection`            | `classification`           | `onnx-community/nsfw_image_detection-ONNX` |
 | `inpaint`                   | `visual`                   | `frameleaf-inpaint`                        |

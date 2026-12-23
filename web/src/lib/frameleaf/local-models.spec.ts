@@ -91,7 +91,8 @@ describe('local model stops (FL-189)', () => {
     }
     const memory = LOCAL_DESCRIPTION_MODELS.map((model) => model.vramGb);
     expect(memory).toEqual([...memory].sort((a, b) => a - b));
-    // the default the server ships with is a stop
+    // the default the server ships with is a stop, and so is the model it replaced (FL-2374)
+    expect(LOCAL_DESCRIPTION_MODELS.map((model) => model.value)).toContain('Qwen/Qwen3.5-4B');
     expect(LOCAL_DESCRIPTION_MODELS.map((model) => model.value)).toContain('Qwen/Qwen2.5-VL-3B-Instruct');
   });
 
@@ -121,6 +122,7 @@ describe('local model stops (FL-189)', () => {
       'Florence-2 base': { band: 'gpu', reason: null },
       'Florence-2 large': { band: 'gpu', reason: null },
       'Qwen2.5-VL 3B': { band: 'gpu', reason: null },
+      'Qwen3.5 4B': { band: 'gpu', reason: null },
       // the CUDA image has no OpenVINO, so a Qwen model that does not fit the GPU has nowhere to run
       'Qwen2.5-VL 7B': { band: 'none', reason: 'memory' },
       'Qwen3-VL 30B-A3B': { band: 'none', reason: 'memory' },
@@ -129,13 +131,14 @@ describe('local model stops (FL-189)', () => {
     });
   });
 
-  it('runs only Florence, on the processor, in the processor image (FL-427)', () => {
+  it('runs only Florence and Qwen3.5 4B, on the processor, in the processor image (FL-427, FL-2374)', () => {
     const hardware = localHardware(check({ model: null, vramGb: null, backend: HardwareBackend.Cpu }, 'cpu'));
     expect(hardware).toEqual({ known: true, gpu: null, image: 'cpu' });
     expect(byName(localStops(LOCAL_DESCRIPTION_MODELS, hardware, 'local'))).toEqual({
       'Florence-2 base': { band: 'cpu', reason: null },
       'Florence-2 large': { band: 'cpu', reason: null },
       'Qwen2.5-VL 3B': { band: 'none', reason: 'image' },
+      'Qwen3.5 4B': { band: 'cpu', reason: null },
       'Qwen2.5-VL 7B': { band: 'none', reason: 'image' },
       'Qwen3-VL 30B-A3B': { band: 'none', reason: 'image' },
       'Qwen2.5-VL 32B': { band: 'none', reason: 'image' },
@@ -153,6 +156,7 @@ describe('local model stops (FL-189)', () => {
     );
     expect(arc['Florence-2 base']).toEqual({ band: 'none', reason: 'image' });
     expect(arc['Qwen2.5-VL 3B']).toEqual({ band: 'gpu', reason: null });
+    expect(arc['Qwen3.5 4B']).toEqual({ band: 'gpu', reason: null });
     expect(arc['Qwen2.5-VL 7B']).toEqual({ band: 'gpu', reason: null });
     expect(arc['Qwen3-VL 30B-A3B']).toEqual({ band: 'none', reason: 'image' });
 
@@ -177,6 +181,7 @@ describe('local model stops (FL-189)', () => {
     );
     expect(stops['Florence-2 base']).toEqual({ band: 'cpu', reason: null });
     expect(stops['Qwen2.5-VL 3B']).toEqual({ band: 'none', reason: 'memory-no-gpu' });
+    expect(stops['Qwen3.5 4B']).toEqual({ band: 'cpu', reason: null });
   });
 
   it('runs no description model in the ROCm image', () => {
