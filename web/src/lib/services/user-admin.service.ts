@@ -51,7 +51,7 @@ const computeScheduledRemovalDate = (deletedAt: string): Date =>
 
 const generateTemporaryPassword = (length = DEFAULT_PASSWORD_LENGTH): string => {
   const charsetLength = PASSWORD_CHARSET.length;
-  const maxUnbiased = Math.floor(0x1_0000_0000 / charsetLength) * charsetLength;
+  const maxUnbiased = Math.floor(2 ** 32 / charsetLength) * charsetLength;
   const sample = new Uint32Array(1);
   let output = '';
 

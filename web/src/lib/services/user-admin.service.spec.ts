@@ -39,12 +39,16 @@ describe('admin password reset', () => {
   it('uses unbiased rejection sampling and sends the generated password only to the reset endpoint', async () => {
     const user = userAdminFactory.build();
     const charsetLength = 77;
-    const maxValidSample = Math.floor(0x1_0000_0000 / charsetLength) * charsetLength - 1;
+    const maxValidSample = Math.floor(2 ** 32 / charsetLength) * charsetLength - 1;
     const sequence = [0xff_ff_ff_ff, 0, maxValidSample];
     let calls = 0;
     vi.spyOn(crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(buffer: T): T => {
       const sample = buffer as Uint32Array;
-      sample[0] = calls === 0 ? sequence[0] : calls % 2 === 1 ? sequence[1] : sequence[2];
+      if (calls === 0) {
+        sample[0] = sequence[0];
+      } else {
+        sample[0] = calls % 2 === 1 ? sequence[1] : sequence[2];
+      }
       calls += 1;
       return buffer;
     });
