@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatLuxon } from '$lib/frameleaf/date-format';
+  import OnEvents from '$lib/components/OnEvents.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
@@ -8,9 +9,12 @@
   import FeaturedPhotoDialog from '$lib/components/frameleaf/people/FeaturedPhotoDialog.svelte';
   import FixMatchPanel from '$lib/components/frameleaf/people/FixMatchPanel.svelte';
   import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
+  import ResetNotice from '$lib/components/frameleaf/people/ResetNotice.svelte';
+  import ResetPeopleDialog from '$lib/components/frameleaf/people/ResetPeopleDialog.svelte';
   import PersonAccountLink from '$lib/components/frameleaf/people/PersonAccountLink.svelte';
   import PersonNameField from '$lib/components/frameleaf/people/PersonNameField.svelte';
   import { ageInYears, isUnnamedPerson, lifespan } from '$lib/frameleaf/people';
+  import { personResets } from '$lib/frameleaf/person-resets.svelte';
   import { toastUndo } from '$lib/frameleaf/toast';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -33,6 +37,7 @@
     mdiHeartOutline,
     mdiImageMultipleOutline,
     mdiPencilOutline,
+    mdiRestore,
   } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { t } from 'svelte-i18n';
@@ -53,6 +58,9 @@
    * clicking the photo, and dates from the line under the name. Fix recognition opens one side panel
    * with two tabs, "Wrong faces" (FixMatchPanel) and "Changes made" (CorrectionHistoryPanel), and a
    * "How faces are grouped" link beside Done.
+   *
+   * FL-2385: Reset puts back the people merged into this one, or sorts their faces again; the notice under the hero
+   * says when a person gathered too many others and how a reset is going.
    *
    * The buttons are one row (DISCOVERY-P6): the hero spans the page, edge to edge as the prototype's
    * does, so they fit on a desktop; on a phone the row scrolls sideways (people.css:1081-1087). What
@@ -88,6 +96,10 @@
   let mergeOpen = $state(false);
   let mergeChoice: string | null = $state(null);
   let birthdayOpen = $state(false);
+  /** Mounts the reset dialog; a new object each time, so it starts afresh. */
+  let resetting = $state.raw<(PersonResponseDto & { assetCount: number })[]>();
+  let resetOpen = $state(false);
+  const mergedIn = $derived(personResets.merged(person.id));
   /** Which tab of the "Fix recognition" panel is open, if it is. */
   let recognition = $state<'faces' | 'history'>();
   const RECOGNITION_TABS = [
@@ -258,6 +270,12 @@
               ? $t('frameleaf_people_items_count', { values: { count: assetCount } })
               : $t('frameleaf_people_no_photos_yet'))}
         </span>
+        {#if mergedIn > 0}
+          <span class="pd-fact">
+            <Icon icon={mdiCallMerge} size="15" aria-hidden="true" />
+            {$t('frameleaf_people_merged_in', { values: { count: mergedIn } })}
+          </span>
+        {/if}
         <button type="button" class="pd-fact pd-fact-link" onclick={() => (birthdayOpen = true)}>
           <Icon icon={span ? mdiFlowerTulipOutline : mdiCakeVariantOutline} size="15" aria-hidden="true" />
           {#if span}
@@ -299,9 +317,33 @@
         <Icon icon={mdiFaceRecognition} size={ICON_SIZE.lg} aria-hidden="true" />
         {$t('frameleaf_people_fix_recognition')}
       </Button>
+      <Button
+        disabled={(assetCount === 0 && mergedIn === 0) || personResets.isActive(person.id)}
+        onclick={() => {
+          resetting = [{ ...person, assetCount }];
+          resetOpen = true;
+        }}
+      >
+        <Icon icon={mdiRestore} size={ICON_SIZE.lg} aria-hidden="true" />
+        {$t('frameleaf_people_reset')}
+      </Button>
     </div>
   </div>
 </section>
+
+<OnEvents
+  onPersonResetFinish={({ personIds }) => {
+    if (personIds.includes(person.id)) {
+      onFacesChanged();
+    }
+  }}
+/>
+<div class="pd-notice"><ResetNotice {person} /></div>
+{#if resetting}
+  {#key resetting}
+    <ResetPeopleDialog people={resetting} bind:open={resetOpen} />
+  {/key}
+{/if}
 
 <FeaturedPhotoDialog
   {person}
@@ -373,6 +415,12 @@
        a hairline, an empty 28px band and a second hairline. */
     margin-bottom: calc(-1 * var(--fl-space-3));
     background: var(--fl-panel);
+  }
+  .pd-notice {
+    padding: var(--fl-space-5) var(--fl-space-2) 0;
+  }
+  .pd-notice:not(:has(section)) {
+    display: none;
   }
   .pd-backdrop {
     position: absolute;

@@ -8,6 +8,7 @@ import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -40,6 +41,7 @@ const setup = async () => {
       DatabaseRepository,
       PartnerOriginRepository,
       PersonRepository,
+      PersonResetRepository,
       SearchRepository,
       SystemMetadataRepository,
     ],

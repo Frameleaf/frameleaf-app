@@ -11,7 +11,7 @@ export const load: PageLoad = async ({ url }) => {
   return {
     people,
     meta: {
-      title: translate('frameleaf_people_choose_who_appears'),
+      title: translate('frameleaf_people_manage'),
     },
   };
 };

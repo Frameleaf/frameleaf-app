@@ -18,6 +18,7 @@ import { mostRelatedPeople, walkFamilyTree } from 'src/utils/family-tree.js';
 import {
   type PersonRelationshipEdge,
   type PersonRelationshipRefusal,
+  type StoredRelationship,
   groupRelationships,
   mergedRelationships,
   refuseRelationship,
@@ -139,18 +140,19 @@ export class PersonRelationshipService extends BaseService {
 
   /**
    * A merge keeps the union of both people's relationships: the person who stays gains the merged-away person's,
-   * before that person (and their rows) is deleted. Runs inside the merge's write. Returns whether the person who
-   * stays gained any; as a partner's copy they then stop following, or the next update would take these away.
+   * before that person (and their rows) is deleted. Runs inside the merge's write. Returns what the person who
+   * stays gained; as a partner's copy they then stop following, or the next update would take these away.
    */
-  async onMerge(ownerId: string, fromPersonGroupId: string, toPersonGroupId: string): Promise<boolean> {
+  async onMerge(ownerId: string, fromPersonGroupId: string, toPersonGroupId: string): Promise<StoredRelationship[]> {
     const edges = await this.personRepository.getRelationships(ownerId);
-    const gained = mergedRelationships(edges, fromPersonGroupId, toPersonGroupId);
-    if (gained.length === 0) {
-      return false;
+    const gained = await this.personRepository.createRelationships(
+      ownerId,
+      mergedRelationships(edges, fromPersonGroupId, toPersonGroupId),
+    );
+    if (gained.length > 0) {
+      await BaseService.create(PartnerPeopleService, this).noteRelationshipEdit(ownerId, [toPersonGroupId]);
     }
-    await this.personRepository.createRelationships(ownerId, gained);
-    await BaseService.create(PartnerPeopleService, this).noteRelationshipEdit(ownerId, [toPersonGroupId]);
-    return true;
+    return gained;
   }
 
   /** After a merge has committed: the copies of the person who stays follow what they gained. */

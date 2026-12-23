@@ -2,8 +2,10 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
+  import MergeConfirm from '$lib/components/frameleaf/people/MergeConfirm.svelte';
   import PersonPicker from '$lib/components/frameleaf/people/PersonPicker.svelte';
   import { isUnnamedPerson } from '$lib/frameleaf/people';
+  import { needsMergeConfirmation, personResets } from '$lib/frameleaf/person-resets.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { getPerson, mergePeople, type PersonResponseDto } from '@frameleaf/sdk';
@@ -19,6 +21,8 @@
    *
    * The list is the one person picker (FL-1814): it searches everyone on the server by name and
    * shows more on request, so nobody past the first page is out of reach.
+   *
+   * FL-2385: past the limit of people merged into one, it asks whether the faces were checked.
    */
   type Candidate = Pick<PersonResponseDto, 'id' | 'name' | 'updatedAt'> & { assetCount?: number };
   interface Props {
@@ -31,8 +35,17 @@
 
   let { person, initialChoice = null, open = $bindable(false), onMerged }: Props = $props();
 
-  let target: Candidate | null = $state(null);
+  let target = $state<Candidate | null>(null);
   let busy = $state(false);
+  let sure = $state(false);
+  /** Whom the server refused to merge into without a confirmation (the counts here were out of date). */
+  let refusedFor = $state<string>();
+  const asks = $derived(!!target && (refusedFor === target.id || personResets.asksBeforeMerge(target.id, [person.id])));
+
+  const choose = (candidate: Candidate) => {
+    target = candidate;
+    sure = false;
+  };
 
   const nameOf = (candidate: { name: string }) => (isUnnamedPerson(candidate) ? $t('unnamed_person') : candidate.name);
   const itemCount = (count: number | undefined) =>
@@ -43,13 +56,16 @@
       return;
     }
     target = null;
+    sure = false;
+    refusedFor = undefined;
+    void personResets.refresh();
     if (initialChoice) {
       const id = initialChoice;
       getPerson({ id })
         .then((found) => {
           // a reopen with another preselection, or a pick, since this was asked: this answer is stale
           if (open && !target && initialChoice === id) {
-            target = found;
+            choose(found);
           }
         })
         .catch((error: unknown) => handleError(error, $t('errors.failed_to_load_people')));
@@ -57,19 +73,25 @@
   });
 
   const merge = async () => {
-    if (!target || busy) {
+    if (!target || busy || (asks && !sure)) {
       return;
     }
     busy = true;
     try {
-      await mergePeople({ mergePersonDto: { ids: [target.id, person.id] } });
+      await mergePeople({ mergePersonDto: { ids: [target.id, person.id], ...(asks && { confirmed: true }) } });
       // FL-37: every face of `person` now belongs to `target`; open face chips, search chips and
       // person pages re-read them
       eventManager.emit('PersonFacesChange', { personIds: [target.id, person.id], removedPersonIds: [person.id] });
       open = false;
       await onMerged(target);
     } catch (error) {
-      handleError(error, $t('errors.unable_to_merge_people'));
+      if (needsMergeConfirmation(error)) {
+        refusedFor = target.id;
+        sure = false;
+        void personResets.refresh();
+      } else {
+        handleError(error, $t('errors.unable_to_merge_people'));
+      }
     } finally {
       busy = false;
     }
@@ -97,17 +119,20 @@
     </div>
   </div>
   <p class="hint">{$t('frameleaf_people_merge_description', { values: { name: nameOf(person) } })}</p>
+  {#if target && asks}
+    <MergeConfirm {target} name={nameOf(target)} bind:sure />
+  {/if}
   {#if open}
     <PersonPicker
       excludeId={person.id}
       label={$t('frameleaf_people_merge_find')}
       selectedId={target?.id ?? ''}
-      onPick={(picked) => (target = picked)}
+      onPick={choose}
     />
   {/if}
   {#snippet actions()}
     <Button onclick={() => (open = false)}>{$t('cancel')}</Button>
-    <Button variant="primary" disabled={!target || busy} onclick={merge}>
+    <Button variant="primary" disabled={!target || busy || (asks && !sure)} onclick={merge}>
       <Icon icon={mdiCallMerge} size="18" aria-hidden="true" />
       {$t('frameleaf_people_merge')}
     </Button>

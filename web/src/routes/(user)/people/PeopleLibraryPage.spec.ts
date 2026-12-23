@@ -308,15 +308,13 @@ describe('People library header', () => {
 
     const header = container.querySelector('.pl-header');
     expect(header?.querySelector('h1')?.textContent).toBe('people');
-    const toggle = screen.getByRole('button', { name: 'frameleaf_people_show_hidden' });
-    expect(header?.contains(toggle)).toBe(true);
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    const menu = screen.getByRole('button', { name: 'frameleaf_people_more_label' });
+    expect(header?.contains(menu)).toBe(true);
 
-    await fireEvent.click(toggle);
-    expect(screen.getByRole('button', { name: 'frameleaf_people_hide_hidden' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await fireEvent.click(menu);
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'frameleaf_people_show_hidden' }));
+    await fireEvent.click(menu);
+    expect(screen.getByRole('menuitem', { name: 'frameleaf_people_hide_hidden' })).toBeInTheDocument();
   });
 });
 
@@ -698,8 +696,8 @@ describe('People library with nobody found', () => {
     // Nobody to find, sort, show or hide.
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'frameleaf_people_show_hidden' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'frameleaf_people_choose_who_appears' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'frameleaf_people_show_hidden' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'frameleaf_people_manage' })).toBeNull();
   });
 
   it('keeps the people it has when face recognition is turned off later', () => {
@@ -785,7 +783,8 @@ describe('People library bulk hide', () => {
   it('offers nothing to hide when everyone selected is hidden already', async () => {
     const hidden = peopleListItemFactory.build({ id: 'gone', name: 'Gone', isHidden: true });
     const { container } = render(PeoplePage, { data: data([...crowd(), hidden], false) });
-    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_show_hidden' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_people_more_label' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'frameleaf_people_show_hidden' }));
     await fireEvent.click(screen.getByRole('button', { name: 'select' }));
 
     await fireEvent.click(container.querySelector('.is-hidden')!.querySelector<HTMLButtonElement>('.pl-select')!);

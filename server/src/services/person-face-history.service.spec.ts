@@ -29,8 +29,9 @@ describe('PersonService face history (FL-57)', () => {
     // person edits run inside the person-origin admission (no origin row here), as in person.service.spec.ts
     mocks.partnerOrigin.withPersonOrigin.mockImplementation(async (_owner, _group, write) => write(undefined));
     mocks.person.hasFaces.mockResolvedValue(true);
-    mocks.person.reassignFaces.mockResolvedValue(1);
+    mocks.person.reassignFaces.mockResolvedValue({ faceIds: ['face'], videoFaceIds: [] });
     mocks.person.withMergeWrite.mockImplementation(async (write) => write());
+    mocks.person.createRelationships.mockResolvedValue([]);
     mocks.person.reanchorMergeVerdicts.mockResolvedValue(0);
     mocks.person.getVisibleEvidenceAssetIds.mockResolvedValue(new Set());
     mocks.person.getForMergePerson.mockResolvedValue([]);
@@ -589,7 +590,7 @@ describe('PersonService face history (FL-57)', () => {
         { id: newUuid(), personGroupId: person.personGroupId, distance: 0.2 },
       ]);
       mocks.person.getByGroupId.mockResolvedValue(person);
-      mocks.person.reassignFaces.mockResolvedValue(0);
+      mocks.person.reassignFaces.mockResolvedValue({ faceIds: [], videoFaceIds: [] });
 
       await expect(sut.handleRecognizeFaces({ id: face.id })).rejects.toThrow(
         'Face decision changed before recognition publication',

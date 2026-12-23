@@ -53701,6 +53701,62 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/people/alike": {
+      "post": {
+        "description": "Which of these people have faces that look alike, for checking a merge before it is made.",
+        "operationId": "getAlikePeople",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonAlikeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonAlikeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Compare people",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/people/categories": {
       "get": {
         "description": "Retrieve the caller's categories for their people, such as Family, Friends and Work, in their order. An account starts with Family, Friends and Work, made the first time its categories are read; once deleted, they are not made again. Categories are per account: a partner never sees them.",
@@ -54572,6 +54628,166 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/people/resets": {
+      "get": {
+        "description": "How many people stand merged into each person, who has gathered more than the merge limit, and the latest reset of each person with its progress.",
+        "operationId": "getPersonResets",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonResetOverviewDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get merged counts and resets",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.read",
+        "x-frameleaf-state": "Alpha"
+      },
+      "post": {
+        "description": "Start resetting people in the background: `merges` separates the people merged into them again, `faces` takes the faces off and lets recognition sort them again. Photos are not moved or deleted, and a reset can be undone for 30 days.",
+        "operationId": "resetPeople",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonResetCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonResetDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Reset people",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.merge",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/people/resets/{id}/undo": {
+      "post": {
+        "description": "Take back a person's latest reset, in the background.",
+        "operationId": "undoPersonReset",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonResetDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo a reset",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.merge",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/people/split-suggestions": {
       "get": {
         "description": "Retrieve people who may hold the faces of two different people, with a few faces from each side, for the guided review flow.",
@@ -55015,6 +55231,15 @@
               "default": 25,
               "type": "integer"
             }
+          },
+          {
+            "name": "withMerges",
+            "required": false,
+            "in": "query",
+            "description": "False leaves out merges (FL-2385), for a client that shows them by day with GET /people/:id/merge-days",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -55055,6 +55280,123 @@
           }
         ],
         "x-frameleaf-permission": "person.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/people/{id}/merge-days": {
+      "get": {
+        "description": "How many people were merged into this person each day, for merges that still stand.",
+        "operationId": "getPersonMergeDays",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone the days are counted in",
+            "schema": {
+              "default": "UTC",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonMergeDaysResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get merges by day",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/people/{id}/merged-confirmation": {
+      "put": {
+        "description": "Say that everyone merged into this person so far is them, so they are no longer listed for a check.",
+        "operationId": "confirmMergedPeople",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Confirm merged people",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.update",
         "x-frameleaf-state": "Alpha"
       }
     },
@@ -153923,14 +154265,22 @@
       },
       "MergePersonDto": {
         "properties": {
+          "confirmed": {
+            "description": "FL-2385: the caller checked that the faces are all one person. Needed once more than 20 people would stand merged into one person in total; without it such a merge answers 409 with reason `merge-needs-confirmation`",
+            "type": "boolean"
+          },
           "ids": {
-            "description": "Person IDs to merge",
+            "description": "Person IDs to merge; at most 20 in one merge, the person kept included",
             "items": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
             },
             "type": "array"
+          },
+          "undoSplit": {
+            "description": "FL-2385: puts back a person who was split off the first one. Does not ask for `confirmed` then, and says nothing about the people merged in before; for anybody else it changes nothing",
+            "type": "boolean"
           }
         },
         "required": [
@@ -158954,6 +159304,59 @@
         ],
         "type": "string"
       },
+      "PersonAlikeDto": {
+        "properties": {
+          "ids": {
+            "description": "People to compare",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "PersonAlikePairDto": {
+        "properties": {
+          "first": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "second": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first",
+          "second"
+        ],
+        "type": "object"
+      },
+      "PersonAlikeResponseDto": {
+        "properties": {
+          "pairs": {
+            "description": "Pairs whose faces look alike, by the measure merge suggestions use",
+            "items": {
+              "$ref": "#/components/schemas/PersonAlikePairDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pairs"
+        ],
+        "type": "object"
+      },
       "PersonCategoriesResponseDto": {
         "properties": {
           "categoryIds": {
@@ -159199,6 +159602,10 @@
             "maximum": 100,
             "minimum": 1,
             "type": "integer"
+          },
+          "withMerges": {
+            "description": "False leaves out merges (FL-2385), for a client that shows them by day with GET /people/:id/merge-days",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -159286,6 +159693,50 @@
         ],
         "type": "object"
       },
+      "PersonMergeDayDto": {
+        "properties": {
+          "count": {
+            "description": "People merged in that day",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "day": {
+            "description": "The day, YYYY-MM-DD",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "day"
+        ],
+        "type": "object"
+      },
+      "PersonMergeDaysQueryDto": {
+        "properties": {
+          "timeZone": {
+            "default": "UTC",
+            "description": "IANA time zone the days are counted in",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PersonMergeDaysResponseDto": {
+        "properties": {
+          "days": {
+            "description": "Days with merges that still stand, newest first",
+            "items": {
+              "$ref": "#/components/schemas/PersonMergeDayDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "type": "object"
+      },
       "PersonMergeSuggestionDto": {
         "properties": {
           "distance": {
@@ -159342,6 +159793,10 @@
       },
       "PersonMergeVerdictCreateDto": {
         "properties": {
+          "confirmed": {
+            "description": "FL-2385: the caller checked that the faces are all one person. Needed once more than 20 people would stand merged into one person in total; without it such a merge answers 409 with reason `merge-needs-confirmation`",
+            "type": "boolean"
+          },
           "personId": {
             "description": "One person of the suggested pair (the reviewed person, for \"ignore\")",
             "format": "uuid",
@@ -159414,6 +159869,32 @@
           "personId",
           "suggestionId",
           "verdict"
+        ],
+        "type": "object"
+      },
+      "PersonMergedCountDto": {
+        "properties": {
+          "count": {
+            "description": "People merged into this person that still stand",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "needsCheck": {
+            "description": "More were merged in than the limit, and the owner has not said they are all this person",
+            "type": "boolean"
+          },
+          "personId": {
+            "description": "Person ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "needsCheck",
+          "personId"
         ],
         "type": "object"
       },
@@ -159602,6 +160083,165 @@
           "thumbnailPath"
         ],
         "type": "object"
+      },
+      "PersonResetCreateDto": {
+        "properties": {
+          "days": {
+            "description": "Only merges made on these days (YYYY-MM-DD), with `merges`; every merge without it",
+            "items": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "ids": {
+            "description": "People to reset",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "keepTagged": {
+            "default": true,
+            "description": "Keep the faces the owner put on the person by hand, with `faces`",
+            "type": "boolean"
+          },
+          "mergedIds": {
+            "description": "Only these merged people, with `merges`: the Undo of a merge just made",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PersonResetMode"
+          },
+          "timeZone": {
+            "default": "UTC",
+            "description": "IANA time zone the days are counted in",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "PersonResetDto": {
+        "properties": {
+          "createdAt": {
+            "description": "When the reset was asked for",
+            "format": "date-time",
+            "type": "string"
+          },
+          "done": {
+            "description": "How many of them are done",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Reset ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PersonResetMode"
+          },
+          "personId": {
+            "description": "Person ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Merged people who had no faces left to put back",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PersonResetStatus"
+          },
+          "total": {
+            "description": "Merges to undo, or faces to sort again",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "createdAt",
+          "done",
+          "id",
+          "mode",
+          "personId",
+          "skipped",
+          "status",
+          "total"
+        ],
+        "type": "object"
+      },
+      "PersonResetMode": {
+        "description": "`merges` puts back the people merged in; `faces` takes the faces off and lets recognition sort them again",
+        "enum": [
+          "merges",
+          "faces"
+        ],
+        "type": "string"
+      },
+      "PersonResetOverviewDto": {
+        "properties": {
+          "mergeLimit": {
+            "description": "How many people may be merged before a merge has to be confirmed",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "merged": {
+            "description": "Everyone with people merged into them",
+            "items": {
+              "$ref": "#/components/schemas/PersonMergedCountDto"
+            },
+            "type": "array"
+          },
+          "resets": {
+            "description": "Each person's latest reset, newest first",
+            "items": {
+              "$ref": "#/components/schemas/PersonResetDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mergeLimit",
+          "merged",
+          "resets"
+        ],
+        "type": "object"
+      },
+      "PersonResetStatus": {
+        "description": "How far a reset is",
+        "enum": [
+          "running",
+          "done",
+          "failed",
+          "undoing",
+          "undone"
+        ],
+        "type": "string"
       },
       "PersonResponseDto": {
         "properties": {

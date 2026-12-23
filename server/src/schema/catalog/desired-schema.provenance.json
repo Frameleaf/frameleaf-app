@@ -1,14 +1,14 @@
 {
-  "sourceCommit": "ff370df5d7c7bf5f3f45a5a47b50063ed70d776a",
+  "sourceCommit": "c0e1579469eb9bf3dbd98fba3701dbcec3b9f9c1",
   "sourceHashes": {
-    "src/enum.ts": "baad20a9eac174a237fd792ac2fae9878ba0643a6759057b8a3988b32f408b71",
+    "src/enum.ts": "a927606c13efee0faef2f90edd2e4ce38abd8dde542f2b02db697b08765df515",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "81e2bc3e189cf18d9bc9791929b576a1458e5547e2c0432b476acbe8f2e75562",
     "src/schema/enums.ts": "ff31c21517fdf8f86856d8522dfe3e702d59fe14991c3e387fafd696dc6c9d22",
     "src/schema/frameleaf-feature-schema.ts": "a342777a035454d90e5e4601776ccab207a22aa268acb9b88b49c94ab266decb",
     "src/schema/functions.ts": "83eadeb99ea2d19f2998c4a52332ce39b02a58ee61613019f1497b9013f7cac1",
-    "src/schema/index.ts": "d3eaaff771b47bb5bf72ab6225635653004042dfc733cee1fb3997b579f3a198",
+    "src/schema/index.ts": "220a411c95963efcc884082a1bad3513c9681bd09a901bfd5e2c8ada3311b03d",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/account-request.table.ts": "e9d501d74377b81b215b2d0023919056e771e1e7940e4e99f1ba221e2f3e2772",
@@ -148,8 +148,9 @@
     "src/schema/tables/person-group-audit.table.ts": "8c701205f01f89bce19f33a6b26aa1189d7dffc5dc779635248b1669b1aa7ae6",
     "src/schema/tables/person-group.table.ts": "5210ec94f26112e2be9b8fea50da9804929e141ac5b549c5ed5a0451563a1e86",
     "src/schema/tables/person-merge-candidate.table.ts": "9437449b380d13540219f8128eaaf987cd603141f90efb42fdd1a426d9005538",
-    "src/schema/tables/person-profile.table.ts": "a96415d81784ef573c6e13898bd8f797672d0ba7c5eff9570c41aee4b3abcf06",
+    "src/schema/tables/person-profile.table.ts": "5e5aafa12db3a1f7b8beb9719e0acb97456dc7f940a5bad92423ad0969f9af11",
     "src/schema/tables/person-relationship.table.ts": "8ccb7f5bd8c34f02980fef1f2ffda16e8e8f06d9ddfec503f50e279309e91c4e",
+    "src/schema/tables/person-reset.table.ts": "f4b85fe009ee47b176e81a18bdf642ca3bbb36ba6316069d18545771accbf432",
     "src/schema/tables/person-split-candidate.table.ts": "8b83192e0ec5b8b4e24cea748075ebc9ff61c5a0d1422d9678d6cd3445093a74",
     "src/schema/tables/person-summary-state.table.ts": "d46fabc09a3e788e3c3f806bfa98ae03963d77bf0d1874356430c72b5583ef1d",
     "src/schema/tables/person-summary.table.ts": "defb47cb2a5752e466296b429474ee4ba29f75785b42f1122a13c33eef55416c",
@@ -237,6 +238,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "133aa7b9a9df4c5bbe36dfbc017058059783926383a1e75e02cb553dfe37a5bb",
-  "rawMetadataSha256": "a9467c9f83a6baa348afb73df57d5d5f62e8aacd00adb819be9024442cabd8d1"
+  "dumpSha256": "316345d2415a1c356a004854fa1a2b3c6f8ec931e72cbe500537a557487d68fd",
+  "rawMetadataSha256": "9f2ac44abc6dbe701fd1a3893d4dec6f8ac5ef8a0a216af733aa6e26b4539922"
 }

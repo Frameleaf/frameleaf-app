@@ -1022,14 +1022,14 @@ describe(PersonRepository.name, () => {
           newPersonGroupId: secondary.personGroupId,
           onlyUndecided: true,
         }),
-      ).resolves.toBe(0);
+      ).resolves.toEqual({ faceIds: [], videoFaceIds: [] });
       await expect(
         repo.reassignFaces({
           faceIds: [undecidedFace.id],
           newPersonGroupId: secondary.personGroupId,
           onlyUndecided: true,
         }),
-      ).resolves.toBe(1);
+      ).resolves.toEqual({ faceIds: [undecidedFace.id], videoFaceIds: [] });
     });
 
     it('limits visible evidence assets to own, unlocked, non-trashed media', async () => {

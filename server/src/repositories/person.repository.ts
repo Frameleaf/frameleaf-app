@@ -4,10 +4,11 @@ import { type Insertable, type Kysely, type Updateable, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { validate as isUuid } from 'uuid';
+import type { MergeDetails } from 'src/repositories/person-reset.repository.js';
 import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
 import type { LifeDatePrecision } from 'src/utils/date.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
-import type { PersonRelationshipEdge } from 'src/utils/person-relationship.js';
+import type { PersonRelationshipEdge, StoredRelationship } from 'src/utils/person-relationship.js';
 import { AssetFace } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, AssetType, AssetVisibility, LibraryScope, SourceType, UserMetadataKey } from 'src/enum.js';
@@ -148,6 +149,9 @@ export interface FaceCorrectionInput {
   toPersonId?: string | null;
   fromPersonName?: string | null;
   toPersonName?: string | null;
+  /** FL-2385, merges only: what undoing the merge restores, and how many people it moved in all */
+  mergeDetails?: MergeDetails;
+  mergedCount?: number;
 }
 
 export interface FaceCorrection {
@@ -274,8 +278,8 @@ export class PersonRepository {
     newPersonGroupId,
     corrected,
     onlyUndecided,
-  }: UpdateFacesData): Promise<number> {
-    const result = await this.db
+  }: UpdateFacesData): Promise<{ faceIds: string[]; videoFaceIds: string[] }> {
+    const moved = await this.db
       .updateTable('asset_face')
       .from('asset')
       .whereRef('asset_face.assetId', '=', 'asset.id')
@@ -290,18 +294,22 @@ export class PersonRepository {
       .$if(Boolean(onlyUndecided), (qb) =>
         qb.where('asset_face.personGroupId', 'is', null).where('asset_face.correctedAt', 'is', null),
       )
-      .executeTakeFirst();
+      .returning('asset_face.id')
+      .execute();
 
+    let videoFaceIds: string[] = [];
     if (oldPersonGroupId && !faceIds && !onlyUndecided) {
-      await sql`with noted as (${noteTimelineChange})
+      const { rows } = await sql<{ id: string }>`with noted as (${noteTimelineChange})
         update video_face set "personGroupId" = ${newPersonGroupId}::uuid
         from asset
         where asset.id = video_face."assetId"
           and video_face."personGroupId" = ${oldPersonGroupId}::uuid
-          ${ownerId ? sql`and asset."ownerId" = ${ownerId}::uuid` : sql``}`.execute(this.db);
+          ${ownerId ? sql`and asset."ownerId" = ${ownerId}::uuid` : sql``}
+        returning video_face.id`.execute(this.db);
+      videoFaceIds = rows.map(({ id }) => id);
     }
 
-    return Number(result.numUpdatedRows ?? 0);
+    return { faceIds: moved.map(({ id }) => id), videoFaceIds };
   }
 
   @GenerateSql({ params: [{ sourceType: SourceType.MachineLearning, clusterGroupId: DummyValue.UUID }] })
@@ -2067,8 +2075,10 @@ export class PersonRepository {
             `.execute(tx)
           : await sql<FaceCorrection>`
               INSERT INTO public.face_correction
-                ("ownerId", "actorId", action, "fromPersonId", "toPersonId", "fromPersonName", "toPersonName")
-              SELECT entry.* FROM (SELECT ${values}) entry
+                ("ownerId", "actorId", action, "fromPersonId", "toPersonId", "fromPersonName", "toPersonName",
+                 "mergeDetails", "mergedCount")
+              SELECT entry.*, ${entry.mergeDetails ?? null}::jsonb, ${entry.mergedCount ?? null}::integer
+              FROM (SELECT ${values}) entry
               RETURNING ${FACE_CORRECTION_COLUMNS}
             `.execute(tx);
         recorded.push(...rows);
@@ -2077,11 +2087,16 @@ export class PersonRepository {
     });
   }
 
-  async getFaceCorrections(ownerId: string, personGroupId: string, pagination: PaginationOptions) {
+  async getFaceCorrections(
+    ownerId: string,
+    personGroupId: string,
+    { withMerges = true, ...pagination }: PaginationOptions & { withMerges?: boolean },
+  ) {
     const { rows } = await sql<FaceCorrection>`
       SELECT ${FACE_CORRECTION_COLUMNS} FROM public.face_correction
       WHERE "ownerId" = ${ownerId}::uuid
         AND ("toPersonId" = ${personGroupId}::uuid OR "fromPersonId" = ${personGroupId}::uuid)
+        ${withMerges ? sql`` : sql`AND action <> 'merge'`}
       ORDER BY "createdAt" DESC, id DESC
       OFFSET ${pagination.skip ?? 0} LIMIT ${pagination.take + 1}
     `.execute(this.db);
@@ -2526,11 +2541,12 @@ export class PersonRepository {
       .execute();
   }
 
-  async createRelationships(ownerId: string, edges: PersonRelationshipEdge[]): Promise<void> {
+  /** Returns the ones that were not recorded yet. */
+  async createRelationships(ownerId: string, edges: PersonRelationshipEdge[]): Promise<StoredRelationship[]> {
     if (edges.length === 0) {
-      return;
+      return [];
     }
-    await this.db
+    return this.db
       .insertInto('person_relationship')
       .values(
         edges.map(({ personGroupId, relatedPersonGroupId, kind, parentRole }) => ({
@@ -2542,6 +2558,7 @@ export class PersonRepository {
         })),
       )
       .onConflict((oc) => oc.doNothing())
+      .returning(['id', 'personGroupId', 'relatedPersonGroupId', 'kind', 'parentRole'])
       .execute();
   }
 

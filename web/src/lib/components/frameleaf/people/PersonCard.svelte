@@ -18,6 +18,7 @@
     mdiHeartOutline,
     mdiPencilOutline,
     mdiPlus,
+    mdiRestore,
   } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
@@ -41,6 +42,9 @@
     onToggleFavorite: () => void;
     onToggleHide: () => void;
     onMerge: () => void;
+    onReset: () => void;
+    /** A reset of this person is under way. */
+    resetting?: boolean;
     onSetBirthday: () => void;
     /** The page is selecting people to hide: the card ticks instead of opening. */
     selecting?: boolean;
@@ -59,6 +63,8 @@
     onToggleFavorite,
     onToggleHide,
     onMerge,
+    onReset,
+    resetting = false,
     onSetBirthday,
     selecting = false,
     selected = false,
@@ -164,6 +170,10 @@
         <MenuItem onSelect={onMerge}>
           <Icon icon={mdiCallMerge} size="16" aria-hidden="true" />
           <span>{$t('frameleaf_people_merge_into')}</span>
+        </MenuItem>
+        <MenuItem disabled={resetting} onSelect={onReset}>
+          <Icon icon={mdiRestore} size="16" aria-hidden="true" />
+          <span>{$t('frameleaf_people_reset')}</span>
         </MenuItem>
         <MenuItem onSelect={onSetBirthday}>
           <Icon icon={mdiCakeVariantOutline} size="16" aria-hidden="true" />

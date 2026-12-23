@@ -104,9 +104,25 @@ const PeopleUpdateSchema = z
   })
   .meta({ id: 'PeopleUpdateDto' });
 
+const MergeConfirmedSchema = z
+  .boolean()
+  .optional()
+  .describe(
+    'FL-2385: the caller checked that the faces are all one person. Needed once more than 20 people would stand ' +
+      'merged into one person in total; without it such a merge answers 409 with reason `merge-needs-confirmation`',
+  );
+
 const MergePersonSchema = z
   .object({
-    ids: z.array(z.uuidv4()).describe('Person IDs to merge'),
+    ids: z.array(z.uuidv4()).describe('Person IDs to merge; at most 20 in one merge, the person kept included'),
+    confirmed: MergeConfirmedSchema,
+    undoSplit: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-2385: puts back a person who was split off the first one. Does not ask for `confirmed` then, and says ' +
+          'nothing about the people merged in before; for anybody else it changes nothing',
+      ),
   })
   .meta({ id: 'MergePersonDto' });
 
@@ -491,6 +507,7 @@ const PersonMergePairSchema = z.object({
 
 const PersonMergeVerdictCreateSchema = PersonMergePairSchema.extend({
   verdict: PersonMergeVerdictSchema,
+  confirmed: MergeConfirmedSchema,
 }).meta({ id: 'PersonMergeVerdictCreateDto' });
 
 const PersonMergeVerdictDeleteSchema = PersonMergePairSchema.meta({ id: 'PersonMergeVerdictDeleteDto' });
@@ -594,6 +611,11 @@ const PersonCorrectionSearchSchema = z
   .object({
     page: z.coerce.number().int().min(1).default(1).describe('Page number'),
     size: z.coerce.number().int().min(1).max(100).default(25).describe('Number of decisions per page'),
+    withMerges: stringToBool
+      .optional()
+      .describe(
+        'False leaves out merges (FL-2385), for a client that shows them by day with GET /people/:id/merge-days',
+      ),
   })
   .meta({ id: 'PersonCorrectionSearchDto' });
 

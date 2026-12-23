@@ -15,7 +15,8 @@
 
   interface PeopleInfiniteScrollProps {
     people: T[];
-    managed?: boolean;
+    /** One full-width row for each person (Manage people) instead of the card grid. */
+    rows?: boolean;
     hasNextPage?: boolean;
     loadNextPage: () => void;
     children?: Snippet<[{ person: T; index: number }]>;
@@ -24,13 +25,7 @@
   const ROW_OVERSCAN = 3;
   const INITIAL_UNMEASURED_COUNT = 60;
 
-  let {
-    people,
-    managed = false,
-    hasNextPage = undefined,
-    loadNextPage,
-    children,
-  }: PeopleInfiniteScrollProps = $props();
+  let { people, rows = false, hasNextPage = undefined, loadNextPage, children }: PeopleInfiniteScrollProps = $props();
 
   let containerEl = $state<HTMLElement | undefined>();
   let metrics = $state<GridMetrics | null | false>(null);
@@ -186,7 +181,7 @@
 </script>
 
 <div
-  class={managed ? 'managed-grid' : 'library-grid'}
+  class={rows ? 'row-list' : 'library-grid'}
   class:windowed={windowSlice.totalHeight > 0}
   style:padding-top={windowSlice.padTop > 0 ? `${windowSlice.padTop}px` : undefined}
   style:min-height={windowSlice.totalHeight > 0 ? `${windowSlice.totalHeight}px` : undefined}
@@ -206,10 +201,9 @@
     gap: var(--fl-space-5);
   }
 
-  .managed-grid {
+  .row-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: var(--fl-space-4);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .windowed {
@@ -224,11 +218,6 @@
   @media (max-width: 700px) {
     .library-grid {
       grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-      gap: var(--fl-space-2);
-    }
-
-    .managed-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--fl-space-2);
     }
   }

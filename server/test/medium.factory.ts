@@ -76,6 +76,7 @@ import { OcrRepository } from 'src/repositories/ocr.repository.js';
 import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
@@ -157,6 +158,7 @@ const DB_ONLY_REAL_REPOSITORIES = new Set<MediumRepositoryKey>([
   ActivityRepository,
   AdminAuditRepository,
   AlbumChangeRunRepository,
+  PersonResetRepository,
   AlbumCleanupRepository,
   AlbumRepository,
   AlbumSourceRepository,

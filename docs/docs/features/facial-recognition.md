@@ -19,6 +19,22 @@ From an individual person's page you can:
 - **Set date of birth** so Frameleaf displays their age at the time each photo was taken
 - **Merge people** when the same individual appears under multiple clusters
 - **Favorite** the person to pin them to the top of the **People** view
+- **Reset** the person when other people's faces ended up on them
+
+To change many people at once, open **People → Manage people**. Tick the people you want, then hide, merge or reset them together.
+
+### Undoing a merge
+
+**Undo** appears right after a merge made in **Manage people**. To undo older merges, choose **Reset** on the person:
+
+- **Undo merges** separates the people who were merged in, with the names they had. You can undo every merge or only the days you tick.
+- **Sort the faces again** takes the faces off the person and groups them by how alike they look. Use it when merging wasn't the cause.
+
+No photos are moved or deleted, and a reset can itself be undone for 30 days. People merged before Frameleaf kept a full merge history come back with their name and photos, but not their dates or notes, and faces found in videos stay where they are.
+
+### Merge limits
+
+You can merge up to 20 people at a time. Once more than 20 people have been merged into one person, Frameleaf asks you to confirm that you checked the faces before each further merge.
 
 ## Detection pipeline
 

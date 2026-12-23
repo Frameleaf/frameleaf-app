@@ -24,12 +24,15 @@
     mdiAccountOffOutline,
     mdiAccountOutline,
     mdiAccountSearchOutline,
+    mdiCallMerge,
     mdiCheckboxMultipleMarkedOutline,
+    mdiDotsHorizontal,
     mdiEyeOffOutline,
     mdiEyeOutline,
     mdiFamilyTree,
     mdiPawOutline,
     mdiPencilOutline,
+    mdiRestore,
     mdiTagMultipleOutline,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -41,12 +44,17 @@
   import OnEvents from '$lib/components/OnEvents.svelte';
   import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import Menu from '$lib/components/frameleaf/Menu.svelte';
+  import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import BirthdayDialog from '$lib/components/frameleaf/people/BirthdayDialog.svelte';
   import ManageCategoriesDialog from '$lib/components/frameleaf/people/ManageCategoriesDialog.svelte';
   import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
+  import MergeSelectedDialog from '$lib/components/frameleaf/people/MergeSelectedDialog.svelte';
   import MergeSuggestionBanner from '$lib/components/frameleaf/people/MergeSuggestionBanner.svelte';
   import MixedPersonBanner from '$lib/components/frameleaf/people/MixedPersonBanner.svelte';
   import PersonCard from '$lib/components/frameleaf/people/PersonCard.svelte';
+  import ResetNotice from '$lib/components/frameleaf/people/ResetNotice.svelte';
+  import ResetPeopleDialog from '$lib/components/frameleaf/people/ResetPeopleDialog.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import { QueryParameter } from '$lib/constants';
   import { faceRecognitionWork, tonightLabel } from '$lib/frameleaf/background-work';
@@ -57,6 +65,7 @@
     sortPeopleForGrid,
     type PeopleGridSort,
   } from '$lib/frameleaf/people';
+  import { needsMergeConfirmation, personResets } from '$lib/frameleaf/person-resets.svelte';
   import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -81,7 +90,9 @@
 
   type ActivePersonModal = {
     type: 'merge' | 'birthday';
-    person: PeopleListItemDto;
+    person: PersonResponseDto & { assetCount?: number };
+    /** The person already chosen to merge into. */
+    into?: string;
   };
 
   const DEBOUNCE_DELAY_MS = 250;
@@ -114,6 +125,9 @@
   let renamingPersonId = $state<string | undefined>();
   let activeModal = $state<ActivePersonModal | undefined>();
   let modalOpen = $state(false);
+  /** FL-2385: what to do with the people selected; a new object each time, so its dialog starts afresh. */
+  let bulkModal = $state.raw<{ type: 'merge' | 'reset'; people: PeopleListItemDto[] }>();
+  let bulkModalOpen = $state(false);
 
   let selectedCategoryIds = $state<string[]>([]);
   let categoriesDialogOpen = $state(false);
@@ -520,6 +534,19 @@
     });
   }
 
+  /** FL-2385: past the limit a suggestion is not one tap; the merge dialog asks whether the faces were checked. */
+  function confirmMergeSuggestion({ person, suggestion }: PersonMergeSuggestionDto) {
+    const [kept, removed] =
+      isUnnamedPerson(person) && !isUnnamedPerson(suggestion) ? [suggestion, person] : [person, suggestion];
+    activeModal = { type: 'merge', person: removed, into: kept.id };
+    modalOpen = true;
+  }
+
+  function forgetSuggestionsAbout(removedId: string) {
+    mergeQueue = mergeQueue.filter((item) => item.person.id !== removedId && item.suggestion.id !== removedId);
+    splitQueue = splitQueue.filter((item) => item.person.id !== removedId);
+  }
+
   async function acceptMergeSuggestion(entry: PersonMergeSuggestionDto) {
     if (!sessionGuard()) {
       return;
@@ -540,13 +567,17 @@
       const [kept, removed] =
         keptId === entry.person.id ? [entry.person, entry.suggestion] : [entry.suggestion, entry.person];
 
-      mergeQueue = mergeQueue.filter((item) => item.person.id !== removedId && item.suggestion.id !== removedId);
-      splitQueue = splitQueue.filter((item) => item.person.id !== removedId);
+      forgetSuggestionsAbout(removedId);
       eventManager.emit('PersonFacesChange', { personIds: [keptId, removedId], removedPersonIds: [removedId] });
       showMergedToast(removed, kept);
       void refreshPeople();
     } catch (error) {
-      if (sessionGuard()) {
+      if (!sessionGuard()) {
+        return;
+      }
+      if (needsMergeConfirmation(error)) {
+        confirmMergeSuggestion(entry);
+      } else {
         handleError(error, $t('errors.unable_to_merge_people'));
       }
     } finally {
@@ -701,7 +732,7 @@
         return;
       }
       try {
-        const mergeOutcome = await mergePeople({ mergePersonDto: { ids: [targetId, splitTargetId] } });
+        const mergeOutcome = await mergePeople({ mergePersonDto: { ids: [targetId, splitTargetId], undoSplit: true } });
         if (!mergeOutcome.find(({ id }) => id === splitTargetId)?.success) {
           throw new Error('Could not merge split person back');
         }
@@ -848,6 +879,25 @@
     }
   }
 
+  function showBulkModal(type: 'merge' | 'reset', people: PeopleListItemDto[]) {
+    bulkModal = { type, people };
+    bulkModalOpen = true;
+  }
+
+  async function finishBulkMerge(target: PeopleListItemDto, mergedIds: string[]) {
+    exitSelectionMode();
+    for (const id of mergedIds) {
+      forgetSuggestionsAbout(id);
+    }
+    notifyUser(
+      $t('frameleaf_people_merged_count_status', { values: { count: mergedIds.length, name: displayNameFor(target) } }),
+      () =>
+        personResets
+          .undoMerge(target.id, mergedIds)
+          .catch((error: unknown) => handleError(error, $t('frameleaf_people_correction_undo_error'))),
+    );
+    await refreshPeople();
+  }
   function showPersonModal(type: 'merge' | 'birthday', person: PeopleListItemDto) {
     activeModal = { type, person };
     modalOpen = true;
@@ -889,7 +939,7 @@
   }
 </script>
 
-<OnEvents onPersonUpdate={applyPersonPatch} />
+<OnEvents onPersonUpdate={applyPersonPatch} onPersonResetFinish={() => void refreshPeople()} />
 
 <UserPageLayout use={[[scrollMemory, { routeStartsWith: Route.people() }]]}>
   <section class="pl-page" aria-label={$t('frameleaf_people_library_label')}>
@@ -915,11 +965,6 @@
             <option value="recent">{$t('frameleaf_people_sort_recent')}</option>
           </select>
 
-          <FrameleafButton pressed={revealHidden} onclick={() => (revealHidden = !revealHidden)}>
-            <Icon icon={revealHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-            {revealHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
-          </FrameleafButton>
-
           <FrameleafButton
             pressed={selectionMode}
             disabled={bulkHiding}
@@ -936,21 +981,31 @@
             {$t('select')}
           </FrameleafButton>
 
-          <FrameleafButton onclick={() => goto(Route.familyTree())}>
-            <Icon icon={mdiFamilyTree} size={ICON_SIZE.lg} aria-hidden="true" />
-            {$t('frameleaf_family_tree')}
-          </FrameleafButton>
-
           <FrameleafButton onclick={() => goto(withBase('/people/manage'))}>
             <Icon icon={mdiAccountMultipleOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-            {$t('frameleaf_people_choose_who_appears')}
+            {$t('frameleaf_people_manage')}
           </FrameleafButton>
         {/if}
 
-        <FrameleafButton onclick={() => goto(Route.pets())}>
-          <Icon icon={mdiPawOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-          {$t('frameleaf_pets_title')}
-        </FrameleafButton>
+        <Menu label={$t('frameleaf_people_more_label')} align="end">
+          {#snippet trigger()}
+            <Icon icon={mdiDotsHorizontal} size={ICON_SIZE.lg} aria-hidden="true" />
+          {/snippet}
+          {#if !libraryIsEmpty}
+            <MenuItem onSelect={() => (revealHidden = !revealHidden)}>
+              <Icon icon={revealHidden ? mdiEyeOffOutline : mdiEyeOutline} size="16" aria-hidden="true" />
+              <span>{revealHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}</span>
+            </MenuItem>
+            <MenuItem onSelect={() => void goto(Route.familyTree())}>
+              <Icon icon={mdiFamilyTree} size="16" aria-hidden="true" />
+              <span>{$t('frameleaf_family_tree')}</span>
+            </MenuItem>
+          {/if}
+          <MenuItem onSelect={() => void goto(Route.pets())}>
+            <Icon icon={mdiPawOutline} size="16" aria-hidden="true" />
+            <span>{$t('frameleaf_pets_title')}</span>
+          </MenuItem>
+        </Menu>
       </div>
     </header>
 
@@ -979,7 +1034,12 @@
       </div>
     {/if}
 
-    {#if !recognitionDisabled && mergeQueue.length > 0}
+    <ResetNotice />
+
+    <!-- One question at a time: suggestions wait while a person needs a look or a reset is being shown. -->
+    {#if recognitionDisabled || personResets.shown.length > 0 || personResets.toCheck.length > 0}
+      <!-- nothing to ask -->
+    {:else if mergeQueue.length > 0}
       <MergeSuggestionBanner
         suggestion={mergeQueue[0]}
         remaining={mergeQueue.length - 1}
@@ -989,7 +1049,7 @@
         onSkip={() => submitMergeVerdict(mergeQueue[0], PersonMergeVerdict.Later)}
         onIgnore={() => submitMergeVerdict(mergeQueue[0], PersonMergeVerdict.Ignore)}
       />
-    {:else if !recognitionDisabled && splitQueue.length > 0}
+    {:else if splitQueue.length > 0}
       <MixedPersonBanner
         suggestion={splitQueue[0]}
         remaining={splitQueue.length - 1}
@@ -1020,6 +1080,8 @@
             onToggleFavorite={() => updatePersonFavorite(person, !person.isFavorite)}
             onToggleHide={() => updatePersonHidden(person, !person.isHidden)}
             onMerge={() => showPersonModal('merge', person)}
+            onReset={() => showBulkModal('reset', [person])}
+            resetting={personResets.isActive(person.id)}
             onSetBirthday={() => showPersonModal('birthday', person)}
             selecting={selectionMode}
             selected={selectionMode && checkedIds.includes(person.id)}
@@ -1085,6 +1147,21 @@
           <FrameleafButton disabled={bulkHiding} onclick={exitSelectionMode}>{$t('cancel')}</FrameleafButton>
 
           <FrameleafButton
+            disabled={selectedCards.length < 2 || bulkHiding}
+            onclick={() => showBulkModal('merge', selectedCards)}
+          >
+            <Icon icon={mdiCallMerge} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_people_merge_selected')}
+          </FrameleafButton>
+          <FrameleafButton
+            disabled={selectedCards.length === 0 || bulkHiding}
+            onclick={() => showBulkModal('reset', selectedCards)}
+          >
+            <Icon icon={mdiRestore} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_people_reset')}
+          </FrameleafButton>
+
+          <FrameleafButton
             variant="primary"
             disabled={cardsEligibleToHide.length === 0 || bulkHiding}
             onclick={() => void hideSelectedPeople()}
@@ -1108,11 +1185,28 @@
   onPartlySaved={removeDeletedCategoryIds}
 />
 
+{#if bulkModal}
+  {#key bulkModal}
+    {#if bulkModal.type === 'reset'}
+      <ResetPeopleDialog people={bulkModal.people} bind:open={bulkModalOpen} onStarted={exitSelectionMode} />
+    {:else}
+      <MergeSelectedDialog
+        people={bulkModal.people}
+        bind:open={bulkModalOpen}
+        onMerged={(target, mergedIds) => void finishBulkMerge(target, mergedIds)}
+        onHide={() => void hideSelectedPeople()}
+      />
+    {/if}
+  {/key}
+{/if}
+
 {#if activeModal?.type === 'merge'}
   <MergePeopleDialog
     person={activeModal.person}
+    initialChoice={activeModal.into}
     bind:open={modalOpen}
     onMerged={async (survivor) => {
+      forgetSuggestionsAbout(activeModal!.person.id);
       showMergedToast(activeModal!.person, survivor);
       await refreshPeople();
     }}

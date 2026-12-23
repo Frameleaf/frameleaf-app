@@ -522,6 +522,8 @@ import type {
   PersonCorrectionAction,
   PersonMergeVerdict,
   PersonRelationshipRelation,
+  PersonResetMode,
+  PersonResetStatus,
   PersonSplitVerdict,
   PetObservationSource,
   PetObservationState,
@@ -19029,6 +19031,21 @@ export type PersonCreateDto = {
   name?: string;
 };
 
+export type PersonAlikeDto = {
+  /** People to compare */
+  ids: string[];
+};
+
+export type PersonAlikeResponseDto = {
+  /** Pairs whose faces look alike, by the measure merge suggestions use */
+  pairs: PersonAlikePairDto[];
+};
+
+export type PersonAlikePairDto = {
+  first: string;
+  second: string;
+};
+
 export type PersonCategoryResponseDto = {
   /** Category color (hex) */
   color: string | null;
@@ -19193,8 +19210,12 @@ export type FamilyTreeNodeDto = {
 };
 
 export type MergePersonDto = {
-  /** Person IDs to merge */
+  /** FL-2385: the caller checked that the faces are all one person. Needed once more than 20 people would stand merged into one person in total; without it such a merge answers 409 with reason `merge-needs-confirmation` */
+  confirmed?: boolean;
+  /** Person IDs to merge; at most 20 in one merge, the person kept included */
   ids: string[];
+  /** FL-2385: puts back a person who was split off the first one. Does not ask for `confirmed` then, and says nothing about the people merged in before; for anybody else it changes nothing */
+  undoSplit?: boolean;
 };
 
 export type MergeSuggestionsResponseDto = {
@@ -19216,6 +19237,8 @@ export type PersonMergeSuggestionDto = {
 };
 
 export type PersonMergeVerdictCreateDto = {
+  /** FL-2385: the caller checked that the faces are all one person. Needed once more than 20 people would stand merged into one person in total; without it such a merge answers 409 with reason `merge-needs-confirmation` */
+  confirmed?: boolean;
   /** One person of the suggested pair (the reviewed person, for "ignore") */
   personId: string;
   /** The other person of the suggested pair */
@@ -19255,6 +19278,55 @@ export type PeoplePickerItemDto = {
   name: string;
   /** Last update date; the version of the thumbnail URL */
   updatedAt: string;
+};
+
+export type PersonResetOverviewDto = {
+  /** How many people may be merged before a merge has to be confirmed */
+  mergeLimit: number;
+  /** Everyone with people merged into them */
+  merged: PersonMergedCountDto[];
+  /** Each person's latest reset, newest first */
+  resets: PersonResetDto[];
+};
+
+export type PersonMergedCountDto = {
+  /** People merged into this person that still stand */
+  count: number;
+  /** More were merged in than the limit, and the owner has not said they are all this person */
+  needsCheck: boolean;
+  /** Person ID */
+  personId: string;
+};
+
+export type PersonResetDto = {
+  /** When the reset was asked for */
+  createdAt: string;
+  /** How many of them are done */
+  done: number;
+  /** Reset ID */
+  id: string;
+  mode: PersonResetMode;
+  /** Person ID */
+  personId: string;
+  /** Merged people who had no faces left to put back */
+  skipped: number;
+  status: PersonResetStatus;
+  /** Merges to undo, or faces to sort again */
+  total: number;
+};
+
+export type PersonResetCreateDto = {
+  /** Only merges made on these days (YYYY-MM-DD), with `merges`; every merge without it */
+  days?: string[];
+  /** People to reset */
+  ids: string[];
+  /** Keep the faces the owner put on the person by hand, with `faces` */
+  keepTagged?: boolean;
+  /** Only these merged people, with `merges`: the Undo of a merge just made */
+  mergedIds?: string[];
+  mode: PersonResetMode;
+  /** IANA time zone the days are counted in */
+  timeZone?: string;
 };
 
 export type SplitSuggestionsResponseDto = {
@@ -19340,6 +19412,18 @@ export type PersonCorrectionsResponseDto = {
   corrections: PersonCorrectionDto[];
   /** Whether there are more pages */
   hasNextPage: boolean;
+};
+
+export type PersonMergeDaysResponseDto = {
+  /** Days with merges that still stand, newest first */
+  days: PersonMergeDayDto[];
+};
+
+export type PersonMergeDayDto = {
+  /** People merged in that day */
+  count: number;
+  /** The day, YYYY-MM-DD */
+  day: string;
 };
 
 export type AssetFaceUpdateDto = {
@@ -31520,6 +31604,13 @@ export type PersonCorrectionSearchDto = {
   page?: number;
   /** Number of decisions per page */
   size?: number;
+  /** False leaves out merges (FL-2385), for a client that shows them by day with GET /people/:id/merge-days */
+  withMerges?: boolean;
+};
+
+export type PersonMergeDaysQueryDto = {
+  /** IANA time zone the days are counted in */
+  timeZone?: string;
 };
 
 export type PersonSearchDto = {

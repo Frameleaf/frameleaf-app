@@ -12,6 +12,8 @@ export type PersonRelationshipEdge = {
   parentRole: string | null;
 };
 
+export type StoredRelationship = PersonRelationshipEdge & { id: string };
+
 /** How the related person is related to the person asked about: "the related person is their mother". */
 export const PERSON_RELATIONS = ['mother', 'father', 'parent', 'child', 'partner', 'sibling'] as const;
 export type PersonRelation = (typeof PERSON_RELATIONS)[number];

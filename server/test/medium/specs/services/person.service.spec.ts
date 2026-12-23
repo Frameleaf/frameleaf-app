@@ -31,6 +31,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
@@ -60,6 +61,7 @@ const createPersonServiceHarness = (database?: Kysely<DB>) => {
       CryptoRepository,
       DatabaseRepository,
       PersonRepository,
+      PersonResetRepository,
       AssetRepository,
       AssetEditRepository,
       SystemMetadataRepository,

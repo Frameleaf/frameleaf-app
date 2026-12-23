@@ -27,6 +27,8 @@ import type {
   PeoplePickerResponseDto,
   PeopleResponseDto,
   PeopleUpdateDto,
+  PersonAlikeDto,
+  PersonAlikeResponseDto,
   PersonCategoriesResponseDto,
   PersonCategoriesSetDto,
   PersonCategoryCreateDto,
@@ -35,11 +37,15 @@ import type {
   PersonCorrectionDto,
   PersonCorrectionsResponseDto,
   PersonCreateDto,
+  PersonMergeDaysResponseDto,
   PersonMergeVerdictCreateDto,
   PersonMergeVerdictDeleteDto,
   PersonMergeVerdictResponseDto,
   PersonRelationshipCreateDto,
   PersonRelationshipsResponseDto,
+  PersonResetCreateDto,
+  PersonResetDto,
+  PersonResetOverviewDto,
   PersonResponseDto,
   PersonShareResponseDto,
   PersonSplitVerdictCreateDto,
@@ -120,6 +126,22 @@ export function deletePeople({
     ...opts,
     method: "DELETE",
     body: bulkIdsDto,
+  })));
+}
+
+/** Compare people */
+export function getAlikePeople({
+  personAlikeDto,
+}: {
+  personAlikeDto: PersonAlikeDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PersonAlikeResponseDto;
+  }>("/people/alike", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: personAlikeDto,
   })));
 }
 
@@ -346,6 +368,47 @@ export function getPeoplePicker({
   }));
 }
 
+/** Get merged counts and resets */
+export function getPersonResets(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PersonResetOverviewDto;
+  }>("/people/resets", {
+    ...opts,
+  }));
+}
+
+/** Reset people */
+export function resetPeople({
+  personResetCreateDto,
+}: {
+  personResetCreateDto: PersonResetCreateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 202;
+    data: PersonResetDto[];
+  }>("/people/resets", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: personResetCreateDto,
+  })));
+}
+
+/** Undo a reset */
+export function undoPersonReset({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 202;
+    data: PersonResetDto;
+  }>(`/people/resets/${encodeURIComponent(id)}/undo`, {
+    ...opts,
+    method: "POST",
+  }));
+}
+
 /** Get split suggestions */
 export function getSplitSuggestions(opts?: RequestOpts) {
   return unwrap(fetchJson<{
@@ -447,11 +510,12 @@ export function setPersonCategories({
 
 /** Get correction history */
 export function getCorrectionHistory({
-  id, page, size,
+  id, page, size, withMerges,
 }: {
   id: string;
   page?: number;
   size?: number;
+  withMerges?: boolean;
 }, opts?: RequestOpts) {
   return unwrap(fetchJson<{
     status: 200;
@@ -459,8 +523,38 @@ export function getCorrectionHistory({
   }>(`/people/${encodeURIComponent(id)}/corrections${encodeQuery({
       page,
       size,
+      withMerges,
     })}`, {
     ...opts,
+  }));
+}
+
+/** Get merges by day */
+export function getPersonMergeDays({
+  id, timeZone,
+}: {
+  id: string;
+  timeZone?: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PersonMergeDaysResponseDto;
+  }>(`/people/${encodeURIComponent(id)}/merge-days${encodeQuery({
+      timeZone,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Confirm merged people */
+export function confirmMergedPeople({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/people/${encodeURIComponent(id)}/merged-confirmation`, {
+    ...opts,
+    method: "PUT",
   }));
 }
 

@@ -41,6 +41,10 @@ export class PersonProfileTable {
   @Column({ type: 'text', nullable: true })
   deathDatePrecision!: LifeDatePrecision | null;
 
+  /** FL-2385: how many people were merged into this one when the owner last said they are all them. */
+  @Column({ type: 'integer', nullable: true })
+  mergeCheckedCount!: number | null;
+
   @Column({ type: 'timestamp with time zone', default: () => 'now()' })
   updatedAt!: Generated<Timestamp>;
 }

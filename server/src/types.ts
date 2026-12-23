@@ -872,6 +872,7 @@ type PeopleAndEnrichmentJobItem =
   | JobEntry<JobName.ProfileImageRepair, Record<string, never>>
   | JobEntry<JobName.PersonGenerateThumbnail, IPersonJob & { onDemand?: boolean }>
   | JobEntry<JobName.PersonIdentityRefresh, IPersonIdentityRefreshJob>
+  | JobEntry<JobName.PersonReset, { id: string; undo?: boolean }>
   | OptionalJobEntry<JobName.PersonCleanup, IBaseJob & { mergeCandidatesOwnerId?: string }>
   | JobEntry<JobName.SmartSearchQueueAll, IBaseJob>
   | JobEntry<JobName.SmartSearch, IEntityJob & { onThisServer?: boolean }>
