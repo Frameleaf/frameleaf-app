@@ -36,10 +36,19 @@ const common = (profile: DesktopModelProfile) =>
     artifacts: profile.spec.models[0].artifacts,
   });
 
+const parsedCatalogues = new WeakMap<DesktopModelCatalogue, DesktopModelCatalogue>();
+
 /** Release-owned pairs declare semantic compatibility; parsing client data never grants index authority. */
 export const parseDesktopClipSpaces = (value: unknown, catalogue: DesktopModelCatalogue): DesktopClipSpaces => {
   const spaces = schema.parse(value);
-  const models = parseDesktopModelCatalogue(catalogue);
+  // FL-2365: a catalogue object is parsed once. Re-validating the whole catalogue on every call (getActive runs it
+  // several times per photo and per label) held the worker's event loop for seconds at a time.
+  // ponytail: keyed by identity; a caller that edits a catalogue after parsing it must pass a copy.
+  let models = parsedCatalogues.get(catalogue);
+  if (!models) {
+    models = parseDesktopModelCatalogue(catalogue);
+    parsedCatalogues.set(catalogue, models);
+  }
   const used = new Set<string>();
   for (const space of spaces.spaces) {
     const invalid = (): never => {
