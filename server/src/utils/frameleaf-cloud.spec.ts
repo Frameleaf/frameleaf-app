@@ -966,6 +966,17 @@ describe('Frameleaf Cloud ml contract fixtures (FC-34, FL-181, FL-183)', () => {
       expect(offeredCatalogModels(null)).toEqual([]);
     });
 
+    it('never offers a voice-over (tts) model, which Studio has no way to run on the cloud (FL-2358)', () => {
+      const catalog = catalogSchema.parse(cloudContractFixture('ml/catalog.json'));
+      const [entry] = catalog.models;
+      const kokoro = { ...entry, sku: 'ms_2MV9A89S', workload: 'tts' };
+      expect(offeredCatalogModels({ models: [...catalog.models, kokoro] }).map((model) => model.sku)).toEqual([
+        'ms_K6WT70CS',
+        'ms_M7QG26PT',
+        'ms_54S55W7C',
+      ]);
+    });
+
     /**
      * FC-34 (cloud decision 2026-09-26): a catalogue entry may carry `default: true`, at most one per
      * group (workload; for restoration, workload and mode). The cloud's fixtures for this

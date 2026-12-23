@@ -528,9 +528,8 @@ export const readCloudModelChoices = async (
  * exactly as a job would name it. Enrichment plans, restoration options, the worker inventory and the
  * capability flags all use it, so they agree with what admission answers.
  *
- * Studio AI without a named feature is available on Frameleaf Cloud only when both of its groups,
- * speech to text and captions (`transcription`) and speech (`tts`), have a model; the refusal names the
- * one still missing. A stored check from before FL-186 cannot place a model in a group and is not
+ * Studio AI without a named feature is available on Frameleaf Cloud when speech to text and captions
+ * (`transcription`) has a model; voice-over is never sent to the cloud (FL-2358). A stored check from before FL-186 cannot place a model in a group and is not
  * held against the destination: it counts as unknown until the next check.
  */
 export const storedAdmission = ({
@@ -573,13 +572,9 @@ export const storedAdmission = ({
   if (!isCloud || workload !== MlWorkload.StudioAi || studioFeature) {
     return verdictFor(studioFeature);
   }
-  for (const feature of ['speech-to-text', 'speech'] as const) {
-    const verdict = verdictFor(feature);
-    if (!verdict.admitted) {
-      return verdict;
-    }
-  }
-  return { admitted: true };
+  // FL-2358: Studio's voice-over never runs on Frameleaf Cloud (no `tts` model is offered), so the
+  // route is judged by speech to text and captions alone
+  return verdictFor('speech-to-text');
 };
 
 /**

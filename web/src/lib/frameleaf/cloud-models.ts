@@ -34,8 +34,9 @@ export type CloudModelGroupRow = {
 
 /**
  * The model groups a routed kind of work in Where each job runs covers: faithful and creative
- * restoration each have their own, and Studio AI has one for speech to text and captions and one for
- * speech.
+ * restoration each have their own, and Studio AI has one for speech to text and captions. Studio's
+ * voice-over runs on the device only (FL-2358): nothing sends it to Frameleaf Cloud, so its `tts` group
+ * is never offered.
  */
 export const cloudModelGroupsFor = (row: RoutedWorkload): CloudModelGroupRow[] => {
   switch (row) {
@@ -52,10 +53,7 @@ export const cloudModelGroupsFor = (row: RoutedWorkload): CloudModelGroupRow[] =
       ];
     }
     case 'studio': {
-      return [
-        { group: CloudMlModelGroup.Transcription, workload: MlWorkload.StudioAi },
-        { group: CloudMlModelGroup.Tts, workload: MlWorkload.StudioAi },
-      ];
+      return [{ group: CloudMlModelGroup.Transcription, workload: MlWorkload.StudioAi }];
     }
     case 'interpolation': {
       return [{ group: CloudMlModelGroup.Interpolation, workload: MlWorkload.Interpolation }];

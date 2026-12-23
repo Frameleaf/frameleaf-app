@@ -47,14 +47,14 @@ describe('Frameleaf Cloud model choice (FL-186)', () => {
     vi.clearAllMocks();
   });
 
-  it('gives restoration a group per mode, Studio AI one per feature, and other work one group', () => {
+  it('gives restoration a group per mode, Studio AI speech to text only, and other work one group', () => {
     expect(cloudModelGroupsFor('restoration').map(({ group }) => group)).toEqual([
       CloudMlModelGroup.RestorationFaithful,
       CloudMlModelGroup.RestorationCreative,
     ]);
     expect(cloudModelGroupsFor('studio')).toEqual([
+      // FL-2358: Studio's voice-over runs on the device only, so it has no Frameleaf Cloud model to choose
       { group: CloudMlModelGroup.Transcription, workload: MlWorkload.StudioAi },
-      { group: CloudMlModelGroup.Tts, workload: MlWorkload.StudioAi },
     ]);
     expect(cloudModelGroupsFor('descriptions')).toEqual([
       { group: CloudMlModelGroup.Descriptions, workload: MlWorkload.Enrichment },

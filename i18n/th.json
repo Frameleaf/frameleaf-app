@@ -8196,7 +8196,7 @@
   "frameleaf_cp_model_row_search": "การค้นหาด้วยภาพและใบหน้า",
   "frameleaf_cp_model_row_search_help": "แยกอยู่คนละหน้า เนื่องจากการเปลี่ยนแปลงค่าเหล่านี้จะต้องอ่านข้อมูลคลังใหม่อีกครั้ง",
   "frameleaf_cp_model_row_search_open": "เปิดการค้นหาด้วยภาพ",
-  "frameleaf_cp_model_row_studio": "แปลงเสียงเป็นข้อความและเสียงพากย์",
+  "frameleaf_cp_model_row_studio": "แปลงเสียงพูดเป็นข้อความ",
   "frameleaf_cp_model_row_studio_help": "โมเดลเริ่มต้นที่ Studio ใช้งาน",
   "frameleaf_cp_model_row_studio_open": "เปิด Studio",
   "frameleaf_cp_models_prices": "โมเดลและราคา",

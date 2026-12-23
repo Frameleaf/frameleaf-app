@@ -8196,7 +8196,7 @@
   "frameleaf_cp_model_row_search": "視覺搜尋與人臉",
   "frameleaf_cp_model_row_search_help": "各自位於獨立頁面，因為變更設定會重新讀取媒體庫。",
   "frameleaf_cp_model_row_search_open": "開啟「視覺搜尋」",
-  "frameleaf_cp_model_row_studio": "語音轉文字與旁白",
+  "frameleaf_cp_model_row_studio": "語音轉文字",
   "frameleaf_cp_model_row_studio_help": "Studio 預設使用的模型。",
   "frameleaf_cp_model_row_studio_open": "開啟 Studio",
   "frameleaf_cp_models_prices": "模型與價格",
