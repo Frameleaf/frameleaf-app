@@ -167,3 +167,18 @@ it('epoch 7 gives each newly qualified model and runtime its own space and keeps
       expect(findDesktopClipSpace(spaces, profile.modelKey)).toEqual(spaces.spaces[7 + index]);
   }
 });
+
+it('parses one catalogue object once, however many spaces are checked against it (FL-2365)', () => {
+  let reads = 0;
+  const counted = new Proxy(structuredClone(models()), {
+    get(target, property, receiver) {
+      reads++;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const first = parseDesktopClipSpaces(raw(), counted);
+  const afterFirst = reads;
+  expect(afterFirst).toBeGreaterThan(0);
+  expect(parseDesktopClipSpaces(raw(), counted)).toEqual(first);
+  expect(reads).toBe(afterFirst);
+});
