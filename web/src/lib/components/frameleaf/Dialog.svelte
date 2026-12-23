@@ -301,6 +301,8 @@
   }
   .dialog-actions {
     display: flex;
+    /* FL-2357: buttons that do not fit on one line wrap, never pushed out of the sheet where they can't be pressed */
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--fl-space-3);
     padding-top: var(--fl-space-5);

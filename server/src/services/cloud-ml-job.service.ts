@@ -227,9 +227,9 @@ import { photoColourRefusal } from 'src/utils/photo-monochrome.js';
 import {
   RESTORATION_PREVIEW_EDGE,
   STAGE_STATUSES,
+  assertPreviewStartInside,
   cappedOutputSize,
   isFullRegion,
-  parseDurationSeconds,
   photoOperationLabel,
   photoOperationOf,
   previewExpiryAfterDecision,
@@ -237,6 +237,7 @@ import {
   previewRegionPixels,
   restorationOutputPaths,
   resultExpiryAfterAbandon,
+  storedDurationSeconds,
   toPhotoOperation,
 } from 'src/utils/restoration.js';
 import { mapTranscript, segmentsOfVtt } from 'src/utils/studio-transcription.js';
@@ -374,6 +375,13 @@ const pastCancel = (run: JobRun) => !!run.snapshot.create && run.result.job?.sta
 /** FL-955: a batch photo an earlier confirmation already queued. */
 const BATCH_ITEM_QUEUED = 'batch-item-queued';
 const CLOUD_PHOTO_UNAVAILABLE = "Frameleaf Cloud isn't available for this yet";
+
+/**
+ * FL-2353: a refusal with a machine-readable `code` (an admission refusal or the Cloud link's state), so
+ * the job dialog offers to set Frameleaf Cloud up only when that is what stands in the way.
+ */
+const setUpRefusal = (message: string, code: string) =>
+  new BadRequestException({ message, error: 'Bad Request', statusCode: HttpStatus.BAD_REQUEST, code });
 
 @Injectable()
 export class CloudMlJobService {
@@ -581,6 +589,9 @@ export class CloudMlJobService {
         };
     if (smooth !== (settings.mode === AssetRestorationMode.SmoothMotion)) {
       throw new BadRequestException('Estimate a Smooth motion version as Smooth motion, and a restoration as one');
+    }
+    if (video) {
+      assertPreviewStartInside(dto.region?.startSeconds, durationSeconds, CLOUD_ML_JOB_PREVIEW_SECONDS);
     }
 
     const workload = cloudMlJobWorkload(dto.purpose, sourceType);
@@ -5040,7 +5051,7 @@ export class CloudMlJobService {
   }
 
   private durationOf(source: Source): number {
-    const seconds = parseDurationSeconds(source.format?.duration ?? null);
+    const seconds = storedDurationSeconds(source.format?.duration);
     if (seconds === null) {
       throw new BadRequestException('The length of this video is not known yet; run metadata extraction first');
     }
@@ -5129,15 +5140,16 @@ export class CloudMlJobService {
   private async allowedCloudDestination(destinationId: string, workload: MlWorkload): Promise<MlDestinationRow> {
     const destination = await this.mlDestinationRepository.getById(destinationId);
     if (destination?.kind !== MlDestinationKind.FrameleafCloud) {
-      throw new BadRequestException('Choose the Frameleaf Cloud destination for this work');
+      throw setUpRefusal('Choose the Frameleaf Cloud destination for this work', MlAdmissionRefusal.DestinationMissing);
     }
     const settings = await this.cloudMlSettings();
     if (!settings.enabled) {
-      throw new BadRequestException('Frameleaf Cloud processing is turned off');
+      throw setUpRefusal('Frameleaf Cloud processing is turned off', MlAdmissionRefusal.DestinationDisabled);
     }
     if (!cloudRouteAllows(settings, workload)) {
-      throw new BadRequestException(
+      throw setUpRefusal(
         'Where each job runs keeps this work on this server; nothing is sent to Frameleaf Cloud',
+        MlAdmissionRefusal.WorkloadNotRouted,
       );
     }
     await assertLocallyAllowed(this.mlDestinationRepository, destination, workload);
@@ -5470,7 +5482,7 @@ export class CloudMlJobService {
       }
       default: {
         // FC-62: new jobs are paused in this region; the dialog shows Frameleaf Cloud's own words
-        return pausedException(error) ?? new BadRequestException(error.message);
+        return pausedException(error) ?? setUpRefusal(error.message, error.refusal);
       }
     }
   }
@@ -5478,7 +5490,7 @@ export class CloudMlJobService {
   private async requireGateway(): Promise<CloudMlGateway> {
     const resolution = await resolveCloudGateway(this.gatewayDeps());
     if (resolution.state !== CloudConnectionState.Ready) {
-      throw new BadRequestException(resolution.detail);
+      throw setUpRefusal(resolution.detail, resolution.state);
     }
     return resolution.gateway;
   }

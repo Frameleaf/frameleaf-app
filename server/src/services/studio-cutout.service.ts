@@ -464,9 +464,10 @@ export class StudioCutoutService {
     if (authorized.project.archivedAt) {
       throw new BadRequestException('Bring the project back from the archive first');
     }
+    const imports = await this.projects.listImportDeclarations(projectId);
     let clip: TranscriptionClip;
     try {
-      clip = transcriptionClipOf(authorized.envelope.graph, clipId);
+      clip = transcriptionClipOf(authorized.envelope.graph, clipId, new Set(imports.map((item) => item.id)));
     } catch (error) {
       throw new BadRequestException(
         `${(error as Error).message}. New clips are saved a moment after they are placed; try again shortly.`,
@@ -481,7 +482,7 @@ export class StudioCutoutService {
       ownerId: auth.user.id,
       revision: authorized.revision.revision,
       graph: authorized.envelope.graph,
-      imports: await this.projects.listImportDeclarations(projectId),
+      imports,
       generated: await this.projects.listGeneratedResources(projectId),
       destination: StudioDestination.Local,
       backgroundRunner: false,

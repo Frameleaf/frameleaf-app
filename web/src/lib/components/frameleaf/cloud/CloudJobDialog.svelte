@@ -30,7 +30,9 @@
     billingValues,
     upscaleFact,
     cloudCostFacts,
+    cloudJobNeedsSetUp,
     cloudJobRefusal,
+    cloudJobRequestReason,
     estimateLive,
     estimateRange,
     isEndedStage,
@@ -126,6 +128,10 @@
   let modelSku = $state<string | null>(null);
   let estimating = $state(false);
   let estimateError = $state(false);
+  /** FL-2353: the estimate was refused for want of Frameleaf Cloud (not linked, off, no consent): set it up. */
+  let needsSetUp = $state(false);
+  /** FL-2357: why the server could not take the request (400), shown under the error. */
+  let errorReason = $state<string | null>(null);
   /** FC-62: Frameleaf Cloud paused new jobs in this region; its own message is shown in place of the error. */
   let pausedMessage = $state<string | null>(null);
   let submitting = $state(false);
@@ -146,6 +152,8 @@
     clearTimeout(retryTimer);
     estimating = true;
     estimateError = false;
+    needsSetUp = false;
+    errorReason = null;
     pausedMessage = null;
     try {
       const next = estimateWith
@@ -179,6 +187,8 @@
       }
       preparing = false;
       estimateError = true;
+      needsSetUp = cloudJobNeedsSetUp(error);
+      errorReason = cloudJobRequestReason(error);
       pausedMessage = pausedRefusalMessage(error);
       if (!pausedMessage) {
         handleError(error, $t('frameleaf_cloud_job_estimate_error'));
@@ -203,6 +213,8 @@
     notice = '';
     preparing = false;
     estimateError = false;
+    needsSetUp = false;
+    errorReason = null;
     estimating = false;
   };
 
@@ -384,6 +396,9 @@
             <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
             <span>{pausedMessage ?? $t('frameleaf_cloud_job_estimate_error')}</span>
           </p>
+          {#if errorReason && !pausedMessage}
+            <p class="fcj-note" data-testid="cloud-job-error-reason">{errorReason}</p>
+          {/if}
         {:else if estimate}
           <dl class="fcj-facts" aria-busy={estimating} data-testid="cloud-job-fixed-price">
             <dt>{$t('frameleaf_cloud_job_fixed_price')}</dt>
@@ -457,6 +472,9 @@
           <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
           <span>{pausedMessage ?? $t('frameleaf_cloud_job_estimate_error')}</span>
         </p>
+        {#if errorReason && !pausedMessage}
+          <p class="fcj-note" data-testid="cloud-job-error-reason">{errorReason}</p>
+        {/if}
       {:else if estimate}
         <dl class="fcj-facts" aria-busy={estimating}>
           {#if estimate.models.length <= 1}
@@ -652,7 +670,7 @@
         <Button variant="primary" disabled={estimating} onclick={() => void runEstimate(modelSku)}>
           {$t('frameleaf_cloud_job_check_again')}
         </Button>
-      {:else if estimateError && !pausedMessage}
+      {:else if estimateError && needsSetUp && !pausedMessage}
         <Button
           variant="primary"
           onclick={() =>
@@ -660,8 +678,14 @@
         >
           {$t('frameleaf_model_cloud_set_up')}
         </Button>
+      {:else if estimateError && !pausedMessage}
+        <!-- FL-2353: Cloud is set up and the estimate itself failed, so it is asked for again -->
+        <Button variant="primary" disabled={estimating} onclick={() => void runEstimate(modelSku ?? initialModelSku)}>
+          {$t('frameleaf_cloud_job_check_again')}
+        </Button>
       {/if}
-      {#if !estimate?.refusal && estimate?.permission.canConfirm !== false}
+      <!-- nothing to confirm once the estimate failed: its retry or set-up button is the way on -->
+      {#if !(estimateError && !estimate) && !estimate?.refusal && estimate?.permission.canConfirm !== false}
         <Button
           variant="primary"
           disabled={!estimate || estimating || submitting || canSubmit?.() === false}

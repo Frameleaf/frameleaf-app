@@ -558,14 +558,19 @@ export class StudioTranscriptionService {
     if (authorized.project.archivedAt) {
       throw new BadRequestException('Bring the project back from the archive first');
     }
-    const clip: TranscriptionClip = transcriptionClipOf(authorized.envelope.graph, input.clipId);
+    const imports = await this.projects.listImportDeclarations(input.projectId);
+    const clip: TranscriptionClip = transcriptionClipOf(
+      authorized.envelope.graph,
+      input.clipId,
+      new Set(imports.map((item) => item.id)),
+    );
     // Fresh access to the clip's source for where its audio goes; a manifest cached at submit is not reused.
     const resolution = await this.resources.resolveProjectResources(auth, {
       projectId: input.projectId,
       ownerId: auth.user.id,
       revision: authorized.revision.revision,
       graph: authorized.envelope.graph,
-      imports: await this.projects.listImportDeclarations(input.projectId),
+      imports,
       generated: await this.projects.listGeneratedResources(input.projectId),
       destination: studioDestinationOf(input.destination),
       // Asks only whether this source may leave: nothing does until the estimate is confirmed with consent.

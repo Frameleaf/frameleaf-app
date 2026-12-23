@@ -154,6 +154,7 @@ const setup = (kind = MlDestinationKind.Local) => {
     operation,
     operations,
     studio,
+    projects,
     resources,
     media,
     storage,
@@ -250,6 +251,42 @@ describe(StudioTranscriptionService.name, () => {
         }),
       );
       expect(operations.create).not.toHaveBeenCalled();
+    });
+
+    // FL-2357: an audio file imported in Studio is placed by its media id; it is priced as that import
+    it('prices a clip that plays a file imported into the project', async () => {
+      const { sut, resources, projects, media, cloudMlJobs } = setup(MlDestinationKind.FrameleafCloud);
+      projects.listImportDeclarations.mockResolvedValue([
+        { id: assetId, contentType: 'audio/mp4', checksum: 'sum', sizeBytes: 10, path: '/project/voice.m4a' },
+      ]);
+      resources.resolveProjectResources.mockResolvedValue({
+        manifest: {
+          complete: true,
+          entries: [
+            {
+              key: `project-import:${assetId}`,
+              kind: StudioResourceKind.ProjectImport,
+              id: assetId,
+              path: '/project/voice.m4a',
+              grant: 'render',
+            },
+          ],
+        },
+      });
+      media.probe.mockResolvedValue({ audioStreams: [{ index: 0 }], videoStreams: [], format: { duration: 4 } });
+
+      await expect(
+        sut.estimateCloud(owner, projectId, { clipId: 'clip', language: 'en-GB', destinationId }),
+      ).resolves.toEqual({ estimateId: 'estimate' });
+      expect(cloudMlJobs.estimateCaptions).toHaveBeenCalledWith(
+        owner,
+        expect.objectContaining({
+          assetId: null,
+          studio: expect.objectContaining({
+            clip: expect.objectContaining({ sourceKey: `project-import:${assetId}` }),
+          }),
+        }),
+      );
     });
 
     it('removes the extracted audio when the estimate is refused', async () => {

@@ -17,7 +17,7 @@ import { FileDownloadResponse } from 'src/utils/file.js';
 import { parseSourcePixelLayout } from 'src/utils/media-decode.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { rational } from 'src/utils/rational-time.js';
-import { parseDurationSeconds } from 'src/utils/restoration.js';
+import { parseDurationSeconds, storedDurationSeconds } from 'src/utils/restoration.js';
 import {
   STUDIO_FONT_MEDIA_TYPES,
   findStudioBundledFont,
@@ -199,7 +199,7 @@ export class StudioCatalogService {
         mimeType,
         width: storedWidth,
         height: storedHeight,
-        durationSeconds: parseDurationSeconds(asset.duration),
+        durationSeconds: storedDurationSeconds(asset.duration),
         frameRate,
         fps: frameRate ? frameRate.num / frameRate.den : (exif?.fps ?? 0),
         frameCount: null,
@@ -223,7 +223,7 @@ export class StudioCatalogService {
       mimeType,
       width: (turned ? video.height : video.width) || storedWidth,
       height: (turned ? video.width : video.height) || storedHeight,
-      durationSeconds: parseDurationSeconds(probe.format.duration) ?? parseDurationSeconds(asset.duration),
+      durationSeconds: parseDurationSeconds(probe.format.duration) ?? storedDurationSeconds(asset.duration),
       frameRate,
       fps: frameRate ? frameRate.num / frameRate.den : (video.frameRate ?? 0),
       frameCount: video.frameCount > 0 ? video.frameCount : null,

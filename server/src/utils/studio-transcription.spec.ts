@@ -32,6 +32,14 @@ const graph = (clip: Record<string, unknown>, metadata?: Record<string, unknown>
 });
 
 describe('transcriptionClipOf', () => {
+  // FL-2357: the editor places a file kept with the project by its media id, which the resolver reads as
+  // that import; read as a library asset, the source was "not available" and nothing could be transcribed
+  it('reads a clip whose media id is a project import as that import', () => {
+    const clip = transcriptionClipOf(graph({ type: 'audio' }), 'clip', new Set([assetId]));
+    expect(clip.sourceKey).toBe(`project-import:${assetId}`);
+    expect(transcriptionClipOf(graph({ type: 'audio' }), 'clip').sourceKey).toBe(`library-asset:${assetId}`);
+  });
+
   it('reads a main-timeline video clip with its source window and speed', () => {
     expect(transcriptionClipOf(graph({ speed: 2 }), 'clip')).toEqual({
       clipId: 'clip',

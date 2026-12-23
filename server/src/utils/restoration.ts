@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import z from 'zod';
@@ -788,6 +789,35 @@ export interface RestorationInference {
     options: RestorationInferenceOptions,
   ): Promise<RestorationInferenceResult>;
 }
+
+/**
+ * FL-2353: an asset's stored duration in seconds. `asset.duration` (and the video format read with it)
+ * holds whole milliseconds since upstream #28003, so it is never read as seconds; null when unknown or
+ * not positive.
+ */
+export const storedDurationSeconds = (milliseconds: unknown): number | null =>
+  typeof milliseconds === 'number' && Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds / 1000 : null;
+
+/**
+ * FL-2353: a video preview starts where a whole preview clip still fits inside the video. A start past
+ * that is refused as a bad request, never cut into an empty clip that fails later on this server.
+ */
+export const assertPreviewStartInside = (
+  startSeconds: number | undefined,
+  durationSeconds: number | null,
+  previewSeconds: number,
+): void => {
+  if (startSeconds === undefined || durationSeconds === null) {
+    return;
+  }
+  const latest = Math.max(0, durationSeconds - Math.min(previewSeconds, durationSeconds));
+  // a millisecond of slack for a start rounded by the client
+  if (startSeconds > latest + 0.001) {
+    throw new BadRequestException(
+      `The preview must start between 0 and ${Math.floor(latest * 10) / 10} seconds into this video`,
+    );
+  }
+};
 
 /** A duration in seconds from a number or an `H:MM:SS.sss` string; null when unknown or not positive. */
 export const parseDurationSeconds = (value: unknown): number | null => {

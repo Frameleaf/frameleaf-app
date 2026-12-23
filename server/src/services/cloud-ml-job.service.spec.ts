@@ -140,7 +140,8 @@ const source = {
   originalPath: '/library/owner-1/Holiday.mp4',
   checksum: Buffer.alloc(20, 7),
   exifInfo: { exifImageWidth: 1920, exifImageHeight: 1080, orientation: null },
-  format: { formatName: 'mp4', formatLongName: 'mp4', duration: '00:01:00.000', bitrate: 0 },
+  // the stored format carries asset.duration: whole milliseconds (FL-2353)
+  format: { formatName: 'mp4', formatLongName: 'mp4', duration: 60_000, bitrate: 0 },
   files: [],
 };
 
@@ -666,6 +667,38 @@ describe(CloudMlJobService.name, () => {
       expect(record.inputs[0].path).toBe(second[1]);
       expect(record.inputs[0].path).not.toBe(source.originalPath);
       expect(record.beforePath).toBe(first[1]);
+    });
+
+    // FL-2353: the stored duration is in milliseconds; read as seconds, a 15 s video seemed 15000 s long
+    it('takes a 15 s video as 15 s: the default preview starts inside it and a start past it is refused', async () => {
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+        ...source,
+        format: { ...source.format, duration: 15_000 },
+      } as never);
+
+      await sut.estimate(owner, preview(), now);
+      const [first] = mocks.media.transcode.mock.calls;
+      expect(first[2].inputOptions).toEqual(['-ss', '5.000', '-t', '5.000']);
+
+      mocks.media.transcode.mockClear();
+      await expect(
+        sut.estimate(owner, preview({ region: { x: 0, y: 0, w: 1, h: 1, startSeconds: 7497.5 } }), now),
+      ).rejects.toThrow(new BadRequestException('The preview must start between 0 and 10 seconds into this video'));
+      await expect(
+        sut.estimate(
+          owner,
+          preview({ purpose: 'smooth-motion', factor: 2, region: { x: 0, y: 0, w: 1, h: 1, startSeconds: 10.5 } }),
+          now,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(mocks.media.transcode).not.toHaveBeenCalled();
+    });
+
+    it('marks a refusal that setting Frameleaf Cloud up answers with its code', async () => {
+      configure({ enabled: false });
+      await expect(sut.estimate(owner, preview(), now)).rejects.toMatchObject({
+        response: { code: 'destination-disabled', message: 'Frameleaf Cloud processing is turned off' },
+      });
     });
 
     it('crops a whole-frame preview clip to even sides, so an odd-sized video can be encoded', async () => {
