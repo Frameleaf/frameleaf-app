@@ -322,6 +322,21 @@ describe(AssetRestorationService.name, () => {
       expect(mocks.machineLearning.probe).not.toHaveBeenCalled();
     });
 
+    // FL-2353: asset.duration is stored in milliseconds; read as seconds, a 15 s clip offered a start of 7497.5 s
+    it('reads a video stored as 15000 ms as 15 seconds long', async () => {
+      const video = AssetFactory.from({ ownerId: authStub.user1.user.id, type: AssetType.Video, duration: 15_000 })
+        .exif({ exifImageWidth: 1920, exifImageHeight: 1080, orientation: '1', fileSizeInByte: 50_000_000 })
+        .build();
+      mocks.asset.getById.mockResolvedValue(video as never);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([video.id]));
+
+      const options = await sut.getOptions(authStub.user1, video.id, {
+        mode: AssetRestorationMode.Faithful,
+        upscale: 2,
+      });
+      expect(options).toMatchObject({ durationSeconds: 15, previewSeconds: 5 });
+    });
+
     it('never offers an endpoint library analysis is routed to (FL-72)', async () => {
       const sameUrl = { ...mlDestinationStub.lan, url: mlDestinationStub.local.url };
       mocks.mlDestination.getAll.mockResolvedValue([mlDestinationStub.local, sameUrl]);
@@ -437,6 +452,22 @@ describe(AssetRestorationService.name, () => {
       expect((error as MlDestinationRefusedError).refusal).toBe(MlAdmissionRefusal.RoleConflict);
       expect(restorations.create).not.toHaveBeenCalled();
       expect(mocks.machineLearning.probe).not.toHaveBeenCalled();
+    });
+
+    it('refuses a video preview that would start past the end of the clip, before anything is queued (FL-2353)', async () => {
+      const video = AssetFactory.from({ ownerId: authStub.user1.user.id, type: AssetType.Video, duration: 15_000 })
+        .exif({ exifImageWidth: 1920, exifImageHeight: 1080, orientation: '1', fileSizeInByte: 50_000_000 })
+        .build();
+      mocks.asset.getById.mockResolvedValue(video as never);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([video.id]));
+
+      await expect(
+        sut.requestPreview(authStub.user1, video.id, {
+          ...request,
+          region: { ...DEFAULT_RESTORATION_REGION, startSeconds: 7497.5 },
+        }),
+      ).rejects.toThrow(new BadRequestException('The preview must start between 0 and 10 seconds into this video'));
+      expect(restorations.create).not.toHaveBeenCalled();
     });
 
     it('never sends anything to Frameleaf Cloud from here: cloud work is estimated and confirmed first (FL-162)', async () => {

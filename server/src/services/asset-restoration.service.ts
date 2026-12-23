@@ -78,6 +78,7 @@ import {
   RESTORATION_PREVIEW_SECONDS,
   RestorationSnapshot,
   type SmoothMotionFactor,
+  assertPreviewStartInside,
   canAcceptRestoration,
   canDiscardRestoration,
   canRejectRestoration,
@@ -86,7 +87,6 @@ import {
   isActiveRestoration,
   isSmoothMotionFactor,
   mediaOperationDestinationOf,
-  parseDurationSeconds,
   photoOperationLabel,
   photoOperationOf,
   previewExpiryAfterDecision,
@@ -94,6 +94,7 @@ import {
   restorationEstimate,
   restorationModeLabel,
   restorationWorkDir,
+  storedDurationSeconds,
   toPhotoOperation,
   workloadForMode,
 } from 'src/utils/restoration.js';
@@ -502,6 +503,13 @@ export class AssetRestorationService {
     }
     const workload = workloadForMode(dto.mode);
     const region = dto.region ?? DEFAULT_RESTORATION_REGION;
+    if (source.sourceType === AssetRestorationSourceType.Video) {
+      assertPreviewStartInside(
+        region.startSeconds,
+        source.durationSeconds,
+        smooth ? INTERPOLATION_PREVIEW_SECONDS : RESTORATION_PREVIEW_SECONDS,
+      );
+    }
 
     // Consent, allow-list, budget, health and the worker's role are all decided here, before a row exists.
     await this.admitRestoration(workload, dto.destinationId, MediaOperationKind.RestorationPreview, photoOperation);
@@ -1311,7 +1319,7 @@ export class AssetRestorationService {
     const sourceType =
       asset.type === AssetType.Video ? AssetRestorationSourceType.Video : AssetRestorationSourceType.Image;
     const durationSeconds =
-      sourceType === AssetRestorationSourceType.Video ? parseDurationSeconds(asset.duration) : null;
+      sourceType === AssetRestorationSourceType.Video ? storedDurationSeconds(asset.duration) : null;
     if (sourceType === AssetRestorationSourceType.Video && durationSeconds === null) {
       throw new BadRequestException('The length of this video is not known yet; run metadata extraction first');
     }

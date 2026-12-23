@@ -62,7 +62,12 @@ export type TranscriptionClip = {
  * forwards from library media, a restored version, a project import or a generated intermediate.
  * Anything else is refused with a reason a client can show.
  */
-export const transcriptionClipOf = (graph: unknown, clipId: string): TranscriptionClip => {
+export const transcriptionClipOf = (
+  graph: unknown,
+  clipId: string,
+  /** The ids of the files kept with the project: the editor places one by its media id (FL-103 / FL-105). */
+  importIds: ReadonlySet<string> = new Set(),
+): TranscriptionClip => {
   const root = record(graph);
   const cadence = projectCadenceOf(root.metadata);
   if (!cadence) {
@@ -91,7 +96,7 @@ export const transcriptionClipOf = (graph: unknown, clipId: string): Transcripti
   if (!sourceCadence) {
     throw new BadRequestException("The clip's source frame rate has no exact reading");
   }
-  const sourceKey = sourceKeyOf(clip);
+  const sourceKey = sourceKeyOf(clip, importIds);
   if (!sourceKey) {
     throw new BadRequestException('The clip does not play media this server holds');
   }
@@ -107,7 +112,7 @@ export const transcriptionClipOf = (graph: unknown, clipId: string): Transcripti
   };
 };
 
-const sourceKeyOf = (clip: RecordValue): string | null => {
+const sourceKeyOf = (clip: RecordValue, importIds: ReadonlySet<string>): string | null => {
   const key = (kind: StudioResourceKind, id: string) => studioReferenceKey({ kind, id });
   if (typeof clip.generatedId === 'string' && isStudioIdentifier(clip.generatedId)) {
     return key(StudioResourceKind.GeneratedIntermediate, clip.generatedId);
@@ -117,6 +122,10 @@ const sourceKeyOf = (clip: RecordValue): string | null => {
     const restoration = parseStudioRestoredMediaId(media);
     if (restoration) {
       return key(StudioResourceKind.RestoredVersion, restoration);
+    }
+    // FL-2357: a media id the project declares as an import is that import, as the resolver reads it
+    if (importIds.has(media) && isStudioIdentifier(media)) {
+      return key(StudioResourceKind.ProjectImport, media);
     }
     if (isStudioUuid(media)) {
       return key(StudioResourceKind.LibraryAsset, media);

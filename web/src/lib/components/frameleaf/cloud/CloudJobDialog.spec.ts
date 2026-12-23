@@ -448,3 +448,68 @@ describe('CloudJobDialog: a set price per result (FL-1082)', () => {
     expect(await screen.findByRole('button', { name: 'frameleaf_create_add_credit' })).toBeInTheDocument();
   });
 });
+
+describe('CloudJobDialog: an estimate that fails (FL-2353, FL-2357)', () => {
+  beforeEach(() => {
+    getCloudManager.close();
+    vi.clearAllMocks();
+    sdkMock.isHttpError.mockImplementation(
+      (error: unknown) => typeof error === 'object' && error !== null && 'status' in error,
+    );
+  });
+
+  it('asks again, not to set Cloud up, when Cloud is set up and the estimate itself failed', async () => {
+    sdkMock.estimateCloudMlJob.mockRejectedValueOnce({ status: 500, data: { message: 'Internal' } });
+    sdkMock.estimateCloudMlJob.mockResolvedValue(estimate(null));
+    open();
+
+    const again = await screen.findByRole('button', { name: 'frameleaf_cloud_job_check_again' });
+    expect(screen.queryByRole('button', { name: 'frameleaf_model_cloud_set_up' })).toBeNull();
+    // nothing to confirm while there is no estimate
+    expect(screen.queryByRole('button', { name: /frameleaf_cloud_job_submit/ })).toBeNull();
+
+    await fireEvent.click(again);
+    const submit = await screen.findByRole('button', { name: /frameleaf_cloud_job_submit/ });
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(sdkMock.estimateCloudMlJob).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the server's reason for a request it could not take", async () => {
+    sdkMock.estimateCloudMlJob.mockRejectedValue({
+      status: 400,
+      data: { message: 'The preview must start between 0 and 10 seconds into this video' },
+    });
+    open();
+
+    expect(await screen.findByTestId('cloud-job-error-reason')).toHaveTextContent(
+      'The preview must start between 0 and 10 seconds into this video',
+    );
+    expect(screen.queryByRole('button', { name: 'frameleaf_model_cloud_set_up' })).toBeNull();
+  });
+
+  it('offers to set Cloud up when that is what refused the estimate', async () => {
+    sdkMock.estimateCloudMlJob.mockRejectedValue({
+      status: 400,
+      data: { message: 'Frameleaf Cloud processing is turned off', code: 'destination-disabled' },
+    });
+    open();
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_model_cloud_set_up' }));
+    expect(getCloudManager.request).toMatchObject({ feature: 'processing' });
+    expect(screen.queryByTestId('cloud-job-error-reason')).toBeNull();
+  });
+
+  it('closes from Cancel after a failed estimate', async () => {
+    sdkMock.estimateCloudMlJob.mockRejectedValue({ status: 500, data: {} });
+    const onDismissed = vi.fn();
+    render(CloudJobDialog, {
+      open: true,
+      title: 'Restore on Frameleaf Cloud',
+      request: { assetId: 'asset-1', purpose: CloudMlJobPurpose.Restoration, destinationId: 'cloud-1' },
+      onDismissed,
+    });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'cancel' }));
+    await waitFor(() => expect(onDismissed).toHaveBeenCalled());
+  });
+});

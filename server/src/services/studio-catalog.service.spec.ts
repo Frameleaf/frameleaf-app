@@ -19,7 +19,8 @@ describe(StudioCatalogService.name, () => {
     type: AssetType.Video,
     originalPath: '/data/upload/clip.mov',
     originalFileName: 'clip.mov',
-    duration: '0:00:10.010000',
+    // asset.duration is whole milliseconds (FL-2353)
+    duration: 10_010,
     width: 1920,
     height: 1080,
     exifInfo: { fps: 29.97, exifImageWidth: 1920, exifImageHeight: 1080 },

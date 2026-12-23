@@ -102,6 +102,42 @@ export const cloudJobRefusal = (error: unknown): CloudJobRefusal => {
   return 'other';
 };
 
+/**
+ * FL-2353 / FL-2357: the refusals that setting Frameleaf Cloud up answers: the server is not linked, Cloud
+ * processing is off or not chosen for this work, or consent or the account's entitlement is missing. Any
+ * other estimate error (a bad request, a failure on the server) is not solved by setting Cloud up again.
+ */
+const SET_UP_CODES = new Set([
+  'not-configured',
+  'not-linked',
+  'destination-missing',
+  'destination-disabled',
+  'workload-not-routed',
+  'workload-not-allowed',
+  'consent-missing',
+  'consent-version-outdated',
+  'disclosure-pending',
+  'entitlement-missing',
+]);
+
+/** Whether an estimate error is one that setting Frameleaf Cloud up fixes. */
+export const cloudJobNeedsSetUp = (error: unknown): boolean => {
+  if (!isHttpError(error) || (error.status !== 400 && error.status !== 404)) {
+    return false;
+  }
+  const code = (error.data as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' && SET_UP_CODES.has(code);
+};
+
+/** The server's reason for refusing a request it could not take (400), to show in place of a bare error. */
+export const cloudJobRequestReason = (error: unknown): string | null => {
+  if (!isHttpError(error) || error.status !== 400 || cloudJobNeedsSetUp(error)) {
+    return null;
+  }
+  const message = (error.data as { message?: unknown } | undefined)?.message;
+  return typeof message === 'string' && message.trim() ? message : null;
+};
+
 /** Whether an estimate's sealed price still holds: after `expiresAt` it is estimated again. */
 export const estimateLive = (estimate: Pick<CloudMlJobEstimateResponseDto, 'expiresAt'>, now = Date.now()) =>
   Date.parse(estimate.expiresAt) > now;

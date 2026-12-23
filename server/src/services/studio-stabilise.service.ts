@@ -327,14 +327,15 @@ export class StudioStabiliseService {
     if (authorized.project.archivedAt) {
       throw new BadRequestException('Bring the project back from the archive first');
     }
-    const clip = stabiliseClipOf(authorized.envelope.graph, input.clipId);
+    const imports = await this.projects.listImportDeclarations(input.projectId);
+    const clip = stabiliseClipOf(authorized.envelope.graph, input.clipId, new Set(imports.map((item) => item.id)));
     // Fresh access to the clip's source on this server; a manifest cached at submit is not reused.
     const resolution = await this.resources.resolveProjectResources(auth, {
       projectId: input.projectId,
       ownerId: auth.user.id,
       revision: authorized.revision.revision,
       graph: authorized.envelope.graph,
-      imports: await this.projects.listImportDeclarations(input.projectId),
+      imports,
       generated: await this.projects.listGeneratedResources(input.projectId),
       destination: StudioDestination.Local,
       backgroundRunner: input.backgroundRunner ?? false,

@@ -24,6 +24,7 @@ import {
   RESTORATION_PREVIEW_EDGE,
   RESTORATION_PREVIEW_UNREVIEWED_DAYS,
   RestorationSnapshot,
+  assertPreviewStartInside,
   canAcceptRestoration,
   canDiscardRestoration,
   canRunStage,
@@ -47,6 +48,7 @@ import {
   rifeChunkWindow,
   selectRestorationDestination,
   stageOfKind,
+  storedDurationSeconds,
   workloadForMode,
 } from 'src/utils/restoration.js';
 import { mlDestinationStub, mlProbeStub } from 'test/fixtures/ml-destination.stub.js';
@@ -544,5 +546,24 @@ describe('selectRestorationDestination (FL-114)', () => {
 
     expect(await refusalOf(selectRestorationDestination(d, request))).toBe(MlAdmissionRefusal.RoleConflict);
     expect(d.machineLearningRepository.probe).not.toHaveBeenCalled();
+  });
+});
+
+describe('stored video durations and preview starts (FL-2353)', () => {
+  it('reads the stored duration as milliseconds', () => {
+    expect(storedDurationSeconds(15_000)).toBe(15);
+    expect(storedDurationSeconds(0)).toBeNull();
+    expect(storedDurationSeconds(null)).toBeNull();
+    expect(storedDurationSeconds(NaN)).toBeNull();
+  });
+
+  it('allows a preview start that leaves a whole preview inside the video and refuses one past it', () => {
+    expect(() => assertPreviewStartInside(10, 15, 5)).not.toThrow();
+    expect(() => assertPreviewStartInside(undefined, 15, 5)).not.toThrow();
+    expect(() => assertPreviewStartInside(0, 3, 5)).not.toThrow();
+    expect(() => assertPreviewStartInside(10.5, 15, 5)).toThrow(
+      'The preview must start between 0 and 10 seconds into this video',
+    );
+    expect(() => assertPreviewStartInside(7497.5, 15, 5)).toThrow();
   });
 });

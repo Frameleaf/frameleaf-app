@@ -26,10 +26,14 @@ export const STABILISE_METHOD = 'block-similarity-v1';
 export type StabiliseClip = TranscriptionClip & { type: 'video' };
 
 /** The clip a stabilise request names: one main-timeline video clip of the stored graph. */
-export const stabiliseClipOf = (graph: unknown, clipId: string): StabiliseClip => {
+export const stabiliseClipOf = (
+  graph: unknown,
+  clipId: string,
+  importIds: ReadonlySet<string> = new Set(),
+): StabiliseClip => {
   let clip: TranscriptionClip;
   try {
-    clip = transcriptionClipOf(withoutReverse(graph, clipId), clipId);
+    clip = transcriptionClipOf(withoutReverse(graph, clipId), clipId, importIds);
   } catch (error) {
     if (error instanceof BadRequestException) {
       // The shared reader names transcription; keep its reason but say what this job does.
