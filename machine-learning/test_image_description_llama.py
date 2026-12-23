@@ -103,7 +103,7 @@ class TestManifest:
 
 class TestRuntime:
     def test_without_llama_server_the_runtime_is_unavailable(self, mocker: MockerFixture, tmp_path: Path) -> None:
-        # the arm64 image has no llama-server: refuse before downloading, so the server steps down
+        # the processor and arm64 images have no llama-server: refuse before downloading, so the server steps down
         mocker.patch.object(image_description.shutil, "which", return_value=None)
         model = ImageDescriptionModel(NAME, cache_dir=tmp_path)
         download = mocker.patch.object(model, "_download_from_source")
@@ -144,7 +144,7 @@ class TestDownload:
 
         model._download()
 
-        download.assert_called_once_with("Qwen3.5-4B", allow_patterns=list(FILES))
+        download.assert_called_once_with("Qwen3.5-4B", revision=pinned["revision"], allow_patterns=list(FILES))
         assert model.cached
 
     def test_a_file_that_fails_its_checksum_is_removed(

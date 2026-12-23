@@ -69,7 +69,8 @@ _ALLOWED_WHITESPACE = {" ", "\n", "\t"}
 LLAMA_CONTEXT_TOKENS = 4096
 LLAMA_START_SECONDS = 180
 LLAMA_REQUEST_SECONDS = 30
-_SOFTWARE_GPU = re.compile(r"llvmpipe|lavapipe|softpipe|swiftshader", re.IGNORECASE)
+# a BLAS backend is listed as a device too, and is the processor
+_SOFTWARE_GPU = re.compile(r"llvmpipe|lavapipe|softpipe|swiftshader|^BLAS\b", re.IGNORECASE)
 # Holds llama-server to this worker's life: when the worker dies, however it dies, its end of the stdin pipe closes.
 _LLAMA_WATCHDOG = '"$@" </dev/null & child=$!; cat >/dev/null; kill "$child" 2>/dev/null; wait "$child"'
 

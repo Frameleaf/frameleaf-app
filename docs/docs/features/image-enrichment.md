@@ -61,7 +61,7 @@ When description and tag generation is enabled, Frameleaf sends the asset previe
 - Tags are plain searchable tags, deduplicated against existing tags.
 - Sidecar write jobs are queued after visible description or tag changes.
 
-The default description model setting is `Qwen/Qwen3.5-4B`. It runs through llama.cpp in the machine-learning container, on a GPU the container reaches or on the processor, whichever **Kind of graphics card** is chosen. A container that cannot run it (the arm64 image has no llama.cpp) describes with `Qwen/Qwen2.5-VL-3B-Instruct` instead; on the OpenVINO path that model is mapped internally to the OpenVINO-converted `llmware/qwen2.5-vl-3b-ov` model. The lower-resource fallback setting is `microsoft/Florence-2-base-ft`. See [Hardware and Model Notes](#hardware-and-model-notes) below for the full curated model dropdown, VRAM estimates per model, and local fallback behavior.
+The default description model setting is `Qwen/Qwen3.5-4B`. It runs through llama.cpp in the machine-learning container, on a GPU the container reaches or on the processor (which needs a container memory limit of at least 6 GiB), whichever **Kind of graphics card** is chosen. A container that cannot run it (the processor-only and arm64 images have no llama.cpp) describes with `Qwen/Qwen2.5-VL-3B-Instruct` instead, as long as a **Backup model** is set; on the OpenVINO path that model is mapped internally to the OpenVINO-converted `llmware/qwen2.5-vl-3b-ov` model. The lower-resource fallback setting is `microsoft/Florence-2-base-ft`. See [Hardware and Model Notes](#hardware-and-model-notes) below for the full curated model dropdown, VRAM estimates per model, and local fallback behavior.
 
 ## NSFW Detection
 
@@ -114,18 +114,18 @@ Description and tag generation has two hardware profiles (**Kind of graphics car
 
 The **Caption model** setting provides a **curated dropdown** of image-description models. Each entry lists an estimated VRAM footprint so you can match it to your hardware. The dropdown also offers **Another model, by its Hugging Face name…**, which reveals a free-text input for any Hugging Face model ID (use with caution — only the families listed below are loadable).
 
-| Model (admin dropdown label)       | VRAM (FP16) | Recommended hardware                           | Notes                                                                                                           |
-| ---------------------------------- | ----------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Qwen3.5 4B (default)               | ~6 GB       | 6 GB+ GPU, or the processor (slower)           | The default. Runs through llama.cpp, not the hardware profile; the arm64 image steps down to Qwen2.5-VL 3B.     |
-| Qwen2.5-VL 3B (lightweight)        | ~6 GB       | 24 GB GPU (RTX A4000/A5000) or Intel iGPU      | Solid for object/scene recognition. Resolves to `llmware/qwen2.5-vl-3b-ov` on OpenVINO.                         |
-| Qwen2.5-VL 7B (balanced)           | ~16 GB      | 24 GB GPU                                      | Better at composition, text in images, and nuanced scenes. Resolves to `llmware/qwen2.5-vl-7b-ov` on OpenVINO.  |
-| Qwen2.5-VL 32B (quality)           | ~64 GB      | 80 GB GPU (A100 / L40S)                        | Excellent at complex scenes, fine details, cultural context. CUDA only (no OpenVINO alias).                     |
-| Qwen2.5-VL 72B (top tier)          | ~144 GB     | Multi-GPU (2× A100 80 GB or 1× H100 80 GB AWQ) | Best quality in the 2.5 family. CUDA only.                                                                      |
-| Qwen3-VL 30B-A3B (MoE)             | ~60 GB      | 80 GB GPU                                      | Mixture-of-experts; only ~3B params active per token, so it runs near 7B speed. CUDA only.                      |
-| _(legacy)_ Phi-3.5-vision-instruct | ~5 GB       | Intel iGPU                                     | Smaller alternative on OpenVINO; resolves to `OpenVINO/Phi-3.5-vision-instruct-int4-ov`.                        |
-| _(legacy)_ Phi-3-vision-128k       | ~5 GB       | Intel iGPU                                     | Older Phi build, smaller still.                                                                                 |
-| Florence-2-base-ft _(fallback)_    | ~1 GB       | Any CUDA box (local fallback only)             | Caption-only; not a chat-style VLM. Used only as fallback for local URLs — see "Fallback model behavior" below. |
-| Florence-2-large-ft _(fallback)_   | ~3 GB       | Any CUDA box (local fallback only)             | Same caveat as base-ft.                                                                                         |
+| Model (admin dropdown label)       | VRAM (FP16) | Recommended hardware                           | Notes                                                                                                                          |
+| ---------------------------------- | ----------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Qwen3.5 4B (default)               | ~6 GB       | 6 GB+ GPU, or the processor (slower)           | The default. Runs through llama.cpp, not the hardware profile; the processor-only and arm64 images step down to Qwen2.5-VL 3B. |
+| Qwen2.5-VL 3B (lightweight)        | ~6 GB       | 24 GB GPU (RTX A4000/A5000) or Intel iGPU      | Solid for object/scene recognition. Resolves to `llmware/qwen2.5-vl-3b-ov` on OpenVINO.                                        |
+| Qwen2.5-VL 7B (balanced)           | ~16 GB      | 24 GB GPU                                      | Better at composition, text in images, and nuanced scenes. Resolves to `llmware/qwen2.5-vl-7b-ov` on OpenVINO.                 |
+| Qwen2.5-VL 32B (quality)           | ~64 GB      | 80 GB GPU (A100 / L40S)                        | Excellent at complex scenes, fine details, cultural context. CUDA only (no OpenVINO alias).                                    |
+| Qwen2.5-VL 72B (top tier)          | ~144 GB     | Multi-GPU (2× A100 80 GB or 1× H100 80 GB AWQ) | Best quality in the 2.5 family. CUDA only.                                                                                     |
+| Qwen3-VL 30B-A3B (MoE)             | ~60 GB      | 80 GB GPU                                      | Mixture-of-experts; only ~3B params active per token, so it runs near 7B speed. CUDA only.                                     |
+| _(legacy)_ Phi-3.5-vision-instruct | ~5 GB       | Intel iGPU                                     | Smaller alternative on OpenVINO; resolves to `OpenVINO/Phi-3.5-vision-instruct-int4-ov`.                                       |
+| _(legacy)_ Phi-3-vision-128k       | ~5 GB       | Intel iGPU                                     | Older Phi build, smaller still.                                                                                                |
+| Florence-2-base-ft _(fallback)_    | ~1 GB       | Any CUDA box (local fallback only)             | Caption-only; not a chat-style VLM. Used only as fallback for local URLs — see "Fallback model behavior" below.                |
+| Florence-2-large-ft _(fallback)_   | ~3 GB       | Any CUDA box (local fallback only)             | Same caveat as base-ft.                                                                                                        |
 
 Only the **Qwen2.5-VL**, **Qwen3-VL**, **Phi-3/3.5-vision**, and **Florence-2** families are loadable on the CUDA path; `Qwen/Qwen3.5-4B` loads through llama.cpp instead, from pinned files. Other Hugging Face model IDs pasted into that field will fail at load time with `Failed to load model 'X'` in the worker logs.
 
@@ -137,7 +137,7 @@ The same description models, with Florence-2 base and large, are the white and g
 
 Descriptions & tags also has a **Backup model** setting (the fallback model). Florence-2 is the typical choice for local CUDA setups, since it's small enough to fit alongside other models on the same GPU.
 
-For local URLs, if the primary model fails (HTTP 5xx), Frameleaf retries the same request with the fallback model name. Local Florence-2 then takes the call. With the default `Qwen/Qwen3.5-4B`, Frameleaf first retries with `Qwen/Qwen2.5-VL-3B-Instruct` and only then with the fallback model.
+For local URLs, if the primary model fails (HTTP 5xx), Frameleaf retries the same request with the fallback model name. Local Florence-2 then takes the call. With the default `Qwen/Qwen3.5-4B`, Frameleaf first retries with `Qwen/Qwen2.5-VL-3B-Instruct` and only then with the fallback model. With no **Backup model** set, only the chosen model is tried. With **Kind of graphics card** set to Intel (OpenVINO), a Florence-2 backup is not tried.
 
 For Intel iGPU deployments, use the OpenVINO machine-learning image/extra and keep the description device at `AUTO` unless you need to pin it. `AUTO` lets OpenVINO choose the best available device and fall back when the GPU is unavailable.
 

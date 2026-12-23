@@ -495,7 +495,7 @@ class ImageDescriptionModel(InferenceModel):
         repo_id = f"{MODEL_SOURCE_ORG}/{manifest['repository']}"
         files: dict[str, str] = manifest["files"]
         # only the pinned files, each checked before anything loads it
-        self._download_from_source(manifest["repository"], allow_patterns=list(files))
+        self._download_from_source(manifest["repository"], revision=manifest["revision"], allow_patterns=list(files))
         for path, expected in files.items():
             file = self.cache_dir / path
             if not file.is_file():
