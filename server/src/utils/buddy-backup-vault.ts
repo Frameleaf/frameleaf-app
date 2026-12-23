@@ -2,7 +2,7 @@
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { BUDDY_BLOCK_BYTES, BUDDY_ID, BUDDY_SEALED_OVERHEAD, BUDDY_UUID } from './buddy-backup-crypto.ts';
 
 export type BuddyReceipt = { id: string; bytes: number; digest: string };
@@ -407,7 +407,11 @@ export class BuddyVault {
     return JSON.stringify({ summary, digest: buddyDigest(Buffer.from(JSON.stringify(summary))) });
   }
   private async saveSummary(summary: BuddySnapshotSummary) {
-    await writeBuddyFile(join(this.directory, 'summaries', summary.id), this.summaryBytes(summary));
+    if (!BUDDY_UUID.test(summary.id)) throw new Error('Invalid Buddy snapshot identifier');
+    const summariesRoot = resolve(this.directory, 'summaries');
+    const target = resolve(summariesRoot, summary.id);
+    if (!target.startsWith(`${summariesRoot}${sep}`)) throw new Error('Invalid Buddy snapshot path');
+    await writeBuddyFile(target, this.summaryBytes(summary));
   }
 
   /** Host housekeeping only: no peer operation accepts a deletion or a shorter retention deadline. */
@@ -512,7 +516,12 @@ export class BuddyVault {
     const usage = await this.usage();
     this.capacity(usage, metadataBytes, capacity);
     await this.dirty();
-    await writeBuddyFile(join(this.directory, 'snapshots', snapshot.id), encoded, true, authorize);
+    const snapshotsRoot = resolve(this.directory, 'snapshots');
+    const snapshotTarget = resolve(snapshotsRoot, snapshot.id);
+    if (!BUDDY_UUID.test(snapshot.id) || !snapshotTarget.startsWith(`${snapshotsRoot}${sep}`)) {
+      throw new Error('Invalid Buddy snapshot path');
+    }
+    await writeBuddyFile(snapshotTarget, encoded, true, authorize);
     await this.saveSummary(summary);
     await this.account({ ...usage, committedBytes: usage.committedBytes + metadataBytes });
   }

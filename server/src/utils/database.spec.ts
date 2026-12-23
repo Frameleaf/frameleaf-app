@@ -8,7 +8,7 @@ import {
 } from 'kysely';
 import postgres from 'postgres';
 import { DB } from 'src/schema/index.js';
-import { boundPoolClose, getKyselyConfig, withTagId } from 'src/utils/database.js';
+import { boundPoolClose, getKyselyConfig, tokenizeForSearch, withTagId } from 'src/utils/database.js';
 import { DATABASE_CLOSE_TIMEOUT_SECONDS, RESTART_BUDGET } from 'src/utils/shutdown.js';
 
 describe(withTagId.name, () => {
@@ -139,4 +139,8 @@ it('keeps ordinary database failures diagnosable', async () => {
     log.mockRestore();
     await database.destroy();
   }
+});
+
+it('returns empty tokens when tokenizeForSearch receives a non-string input', () => {
+  expect(tokenizeForSearch({ length: 1_000_000 } as unknown as string)).toEqual([]);
 });

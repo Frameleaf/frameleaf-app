@@ -260,23 +260,25 @@ export class DesktopWorkerController {
     @Req() req: Request,
   ): Promise<DesktopArtifactUploadResponseDto> {
     const MAX_ARTIFACT_CHUNK_BYTES = 512 * 1024 * 1024;
-    if (query.bytes > MAX_ARTIFACT_CHUNK_BYTES) {
+    const expectedBytes = Number(query.bytes);
+    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > MAX_ARTIFACT_CHUNK_BYTES) {
       req.destroy();
       throw new PayloadTooLargeException('desktop_artifact_too_large');
     }
     let body: Buffer;
     if (Buffer.isBuffer(req.body)) {
-      if (req.body.length > MAX_ARTIFACT_CHUNK_BYTES || req.body.length > query.bytes) {
+      const buffered = Buffer.from(req.body);
+      if (buffered.byteLength > MAX_ARTIFACT_CHUNK_BYTES || buffered.byteLength > expectedBytes) {
         throw new PayloadTooLargeException('desktop_artifact_too_large');
       }
-      body = req.body;
+      body = buffered;
     } else {
       const chunks: Buffer[] = [];
       let totalBytes = 0;
       for await (const chunk of req) {
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
-        totalBytes += buf.length;
-        if (totalBytes > MAX_ARTIFACT_CHUNK_BYTES || totalBytes > query.bytes) {
+        totalBytes += buf.byteLength;
+        if (totalBytes > MAX_ARTIFACT_CHUNK_BYTES || totalBytes > expectedBytes) {
           req.destroy();
           throw new PayloadTooLargeException('desktop_artifact_too_large');
         }

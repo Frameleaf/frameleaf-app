@@ -11,7 +11,7 @@ import { type Transaction, sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Readable } from 'node:stream';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -106,7 +106,12 @@ export class AssetUploadResourceService {
   }
 
   private folder(id: string) {
-    return join(StorageCore.getBaseFolder(StorageFolder.Upload), '.resumable', id);
+    const base = resolve(StorageCore.getBaseFolder(StorageFolder.Upload), '.resumable');
+    const target = resolve(base, id);
+    if (!target.startsWith(`${base}${sep}`)) {
+      throw new BadRequestException('Invalid upload identifier');
+    }
+    return target;
   }
 
   private async owner(auth: AuthDto) {
@@ -272,9 +277,18 @@ export class AssetUploadResourceService {
             const name = this.companionName(file.kind, file.originalname);
             // a second attach replaces the first, whatever extension it had
             for (const old of existing) {
-              if (old !== name && this.isCompanionName(file.kind, old)) await rm(join(directory, old), { force: true });
+              if (old !== name && this.isCompanionName(file.kind, old)) {
+                const oldPath = resolve(directory, old);
+                if (oldPath.startsWith(`${directory}${sep}`)) {
+                  await rm(oldPath, { force: true });
+                }
+              }
             }
-            await rename(file.path, join(directory, name));
+            const destination = resolve(directory, name);
+            if (!destination.startsWith(`${directory}${sep}`)) {
+              throw new BadRequestException('Invalid companion file name');
+            }
+            await rename(file.path, destination);
           }
         });
       });
@@ -321,7 +335,8 @@ export class AssetUploadResourceService {
     for (const kind of ASSET_COMPANION_KINDS) {
       const name = names.find((entry) => this.isCompanionName(kind, entry));
       if (!name) continue;
-      const path = join(folder, name);
+      const path = resolve(folder, name);
+      if (!path.startsWith(`${folder}${sep}`)) continue;
       const hash = createHash('sha256');
       let size = 0;
       for await (const chunk of createReadStream(path)) {
