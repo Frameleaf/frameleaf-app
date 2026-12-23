@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "เชื่อมต่อ iCloud Photos เลือกอัลบั้ม และซิงค์ข้อมูลตามกำหนดเวลา Live Photos จะยังคงจับคู่กันไว้",
   "frameleaf_setup_import_icloud_tip": "เคล็ดลับ iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "เมื่อนำเข้าเสร็จแล้ว โทรศัพท์ของคุณจะทำต่อจากจุดนั้นและสำรองเฉพาะรายการใหม่ ไม่มีอะไรถูกคัดลอกซ้ำ",
-  "frameleaf_setup_import_icloud_tip_body": "เซิร์ฟเวอร์ดึงคลังภาพของคุณจาก iCloud โดยตรง ส่วนโทรศัพท์ที่เก็บไฟล์ต้นฉบับไว้ใน iCloud ต้องดาวน์โหลดรูปแต่ละรูปก่อนจึงจะส่งต่อได้",
+  "frameleaf_setup_import_icloud_tip_body": "เซิร์ฟเวอร์ดึงคลังภาพของคุณจาก iCloud โดยตรง ส่วนโทรศัพท์ต้องดาวน์โหลดไฟล์ต้นฉบับทุกไฟล์ที่ยังไม่มีอยู่ในเครื่องก่อนจึงจะส่งต่อได้",
   "frameleaf_setup_import_icloud_tip_phone": "สำรองจากโทรศัพท์",
   "frameleaf_setup_import_icloud_tip_phone_detail": "ทุกรูปต้องผ่านโทรศัพท์",
   "frameleaf_setup_import_icloud_tip_server": "นำเข้าบนเซิร์ฟเวอร์",

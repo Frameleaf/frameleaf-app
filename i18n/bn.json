@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "iCloud Photos সংযুক্ত করুন, অ্যালবামগুলো বেছে নিন এবং নির্ধারিত সময়সূচি অনুযায়ী সেগুলো সিঙ্ক রাখুন। Live Photos একসাথে জোড়া হিসেবে থাকবে।",
   "frameleaf_setup_import_icloud_tip": "iCloud Photos পরামর্শ",
   "frameleaf_setup_import_icloud_tip_after": "ইমপোর্ট শেষ হলে আপনার ফোন সেখান থেকেই চালিয়ে যায় এবং শুধু নতুনগুলোর ব্যাকআপ নেয়। কিছুই দুবার কপি হয় না।",
-  "frameleaf_setup_import_icloud_tip_body": "সার্ভার আপনার লাইব্রেরি সরাসরি iCloud থেকে নিয়ে আসে। যে ফোন আসল ছবিগুলো iCloud-এ রাখে, তাকে প্রতিটি ছবি পাঠানোর আগে ডাউনলোড করতে হয়।",
+  "frameleaf_setup_import_icloud_tip_body": "সার্ভার আপনার লাইব্রেরি সরাসরি iCloud থেকে নিয়ে আসে। ফোনে যে আসল ছবিগুলো আগে থেকে নেই, পাঠানোর আগে ফোনকে সেগুলোর প্রতিটি ডাউনলোড করতে হয়।",
   "frameleaf_setup_import_icloud_tip_phone": "ফোন ব্যাকআপ",
   "frameleaf_setup_import_icloud_tip_phone_detail": "প্রতিটি ছবি ফোনের মধ্য দিয়ে যায়",
   "frameleaf_setup_import_icloud_tip_server": "সার্ভার ইমপোর্ট",

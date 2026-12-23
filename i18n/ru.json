@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "Подключите iCloud Photos, выберите альбомы и синхронизируйте их по расписанию. Live Photos останутся в паре.",
   "frameleaf_setup_import_icloud_tip": "Совет по iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "Когда импорт завершится, телефон продолжит с этого места и будет сохранять только новое. Ничто не копируется дважды.",
-  "frameleaf_setup_import_icloud_tip_body": "Сервер забирает медиатеку прямо из iCloud. Телефону, который хранит оригиналы в iCloud, приходится сначала загрузить каждое фото, и только потом он может его отправить.",
+  "frameleaf_setup_import_icloud_tip_body": "Сервер забирает медиатеку прямо из iCloud. Телефону приходится сначала загрузить каждый оригинал, которого на нём ещё нет, и только потом он может его отправить.",
   "frameleaf_setup_import_icloud_tip_phone": "Резервная копия с телефона",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Каждое фото проходит через телефон",
   "frameleaf_setup_import_icloud_tip_server": "Импорт на сервере",

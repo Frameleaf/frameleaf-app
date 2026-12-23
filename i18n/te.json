@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "iCloud Photos ను కనెక్ట్ చేయండి, ఆల్బమ్‌లను ఎంచుకోండి మరియు షెడ్యూల్ ప్రకారం వాటిని సింక్‌లో ఉంచండి. Live Photos జతగానే ఉంటాయి.",
   "frameleaf_setup_import_icloud_tip": "iCloud Photos చిట్కా",
   "frameleaf_setup_import_icloud_tip_after": "దిగుమతి పూర్తయ్యాక, మీ ఫోన్ అక్కడి నుండి కొనసాగించి కొత్తవాటిని మాత్రమే బ్యాకప్ చేస్తుంది. ఏదీ రెండుసార్లు కాపీ కాదు.",
-  "frameleaf_setup_import_icloud_tip_body": "సర్వర్ మీ లైబ్రరీని నేరుగా iCloud నుండి తెచ్చుకుంటుంది. అసలు ఫోటోలను iCloud లో ఉంచే ఫోన్, ప్రతి ఫోటోను పంపే ముందు దాన్ని డౌన్‌లోడ్ చేయాలి.",
+  "frameleaf_setup_import_icloud_tip_body": "సర్వర్ మీ లైబ్రరీని నేరుగా iCloud నుండి తెచ్చుకుంటుంది. ఫోన్‌లో ఇప్పటికే లేని ప్రతి అసలు ఫోటోను పంపే ముందు ఫోన్ దాన్ని డౌన్‌లోడ్ చేయాలి.",
   "frameleaf_setup_import_icloud_tip_phone": "ఫోన్ బ్యాకప్",
   "frameleaf_setup_import_icloud_tip_phone_detail": "ప్రతి ఫోటో ఫోన్ ద్వారా వెళుతుంది",
   "frameleaf_setup_import_icloud_tip_server": "సర్వర్ దిగుమతి",

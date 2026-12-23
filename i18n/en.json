@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "Connect iCloud Photos, choose the albums, and keep them in sync on a schedule. Live Photos stay paired.",
   "frameleaf_setup_import_icloud_tip": "iCloud Photos tip",
   "frameleaf_setup_import_icloud_tip_after": "When the import is done, your phone picks up from there and only backs up what's new. Nothing is copied twice.",
-  "frameleaf_setup_import_icloud_tip_body": "The server pulls your library straight from iCloud. A phone that keeps its originals in iCloud has to download each photo before it can send it on.",
+  "frameleaf_setup_import_icloud_tip_body": "The server pulls your library straight from iCloud. A phone has to download every original it doesn't already hold before it can send it on.",
   "frameleaf_setup_import_icloud_tip_phone": "Phone backup",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Every photo passes through the phone",
   "frameleaf_setup_import_icloud_tip_server": "Server import",

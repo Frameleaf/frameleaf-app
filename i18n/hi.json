@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "iCloud Photos कनेक्ट करें, एल्बम चुनें, और उन्हें तय समय पर सिंक में रखें। Live Photos पेयर में बने रहते हैं।",
   "frameleaf_setup_import_icloud_tip": "iCloud Photos सुझाव",
   "frameleaf_setup_import_icloud_tip_after": "इंपोर्ट पूरा होने पर आपका फ़ोन वहीं से आगे बढ़ता है और केवल नई चीज़ों का बैकअप लेता है। कुछ भी दो बार कॉपी नहीं होता।",
-  "frameleaf_setup_import_icloud_tip_body": "सर्वर आपकी लाइब्रेरी सीधे iCloud से लाता है। जो फ़ोन मूल फ़ोटो iCloud में रखता है, उसे हर फ़ोटो भेजने से पहले डाउनलोड करनी पड़ती है।",
+  "frameleaf_setup_import_icloud_tip_body": "सर्वर आपकी लाइब्रेरी सीधे iCloud से लाता है। फ़ोन को हर वह मूल फ़ोटो, जो उसमें पहले से नहीं है, भेजने से पहले डाउनलोड करनी पड़ती है।",
   "frameleaf_setup_import_icloud_tip_phone": "फ़ोन बैकअप",
   "frameleaf_setup_import_icloud_tip_phone_detail": "हर फ़ोटो फ़ोन से होकर जाती है",
   "frameleaf_setup_import_icloud_tip_server": "सर्वर इंपोर्ट",

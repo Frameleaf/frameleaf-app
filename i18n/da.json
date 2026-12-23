@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "Forbind iCloud Photos, vælg albummerne, og hold dem synkroniseret efter en tidsplan. Live Photos forbliver parret.",
   "frameleaf_setup_import_icloud_tip": "Tip om iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "Når importen er færdig, fortsætter din telefon derfra og sikkerhedskopierer kun det nye. Intet kopieres to gange.",
-  "frameleaf_setup_import_icloud_tip_body": "Serveren henter dit bibliotek direkte fra iCloud. En telefon, der gemmer originalerne i iCloud, skal hente hvert billede, før den kan sende det videre.",
+  "frameleaf_setup_import_icloud_tip_body": "Serveren henter dit bibliotek direkte fra iCloud. En telefon skal hente hver original, den ikke allerede har liggende, før den kan sende den videre.",
   "frameleaf_setup_import_icloud_tip_phone": "Sikkerhedskopi fra telefon",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Hvert billede går gennem telefonen",
   "frameleaf_setup_import_icloud_tip_server": "Import på serveren",

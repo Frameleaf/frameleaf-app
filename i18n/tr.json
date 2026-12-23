@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "iCloud Photos'u bağlayın, albümleri seçin ve zamanlanmış olarak senkronize tutun. Live Photos eşleşmeleri korunur.",
   "frameleaf_setup_import_icloud_tip": "iCloud Photos ipucu",
   "frameleaf_setup_import_icloud_tip_after": "İçe aktarma bittiğinde telefonunuz kaldığı yerden devam eder ve yalnızca yeni olanları yedekler. Hiçbir şey iki kez kopyalanmaz.",
-  "frameleaf_setup_import_icloud_tip_body": "Sunucu arşivinizi doğrudan iCloud'dan çeker. Özgün dosyaları iCloud'da tutan bir telefonun ise her fotoğrafı göndermeden önce indirmesi gerekir.",
+  "frameleaf_setup_import_icloud_tip_body": "Sunucu arşivinizi doğrudan iCloud'dan çeker. Telefonun ise üzerinde bulunmayan her özgün dosyayı göndermeden önce indirmesi gerekir.",
   "frameleaf_setup_import_icloud_tip_phone": "Telefondan yedekleme",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Her fotoğraf telefondan geçer",
   "frameleaf_setup_import_icloud_tip_server": "Sunucuda içe aktarma",

@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "Ikonekta ang iCloud Photos, piliin ang mga album, at panatilihing naka-sync ang mga ito ayon sa iskedyul. Mananatiling magkapares ang mga Live Photo.",
   "frameleaf_setup_import_icloud_tip": "Tip sa iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "Kapag tapos na ang pag-import, magpapatuloy ang phone mo mula roon at ang bago lang ang iba-back up. Walang nakokopya nang dalawang beses.",
-  "frameleaf_setup_import_icloud_tip_body": "Direktang kinukuha ng server ang library mo mula sa iCloud. Ang phone na nag-iimbak ng mga orihinal sa iCloud ay kailangan munang i-download ang bawat larawan bago ito maipadala.",
+  "frameleaf_setup_import_icloud_tip_body": "Direktang kinukuha ng server ang library mo mula sa iCloud. Kailangan munang i-download ng phone ang bawat orihinal na wala pa rito bago ito maipadala.",
   "frameleaf_setup_import_icloud_tip_phone": "Backup mula sa phone",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Dumadaan sa phone ang bawat larawan",
   "frameleaf_setup_import_icloud_tip_server": "Pag-import sa server",

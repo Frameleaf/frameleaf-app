@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "Ligue o iCloud Photos, escolha os álbuns e mantenha-os sincronizados de forma agendada. As Live Photos permanecem emparelhadas.",
   "frameleaf_setup_import_icloud_tip": "Dica para o iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "Quando a importação terminar, o seu telemóvel continua a partir daí e só faz cópia do que é novo. Nada é copiado duas vezes.",
-  "frameleaf_setup_import_icloud_tip_body": "O servidor vai buscar a sua biblioteca diretamente ao iCloud. Um telemóvel que guarda os originais no iCloud tem de descarregar cada foto antes de a poder enviar.",
+  "frameleaf_setup_import_icloud_tip_body": "O servidor vai buscar a sua biblioteca diretamente ao iCloud. Um telemóvel tem de descarregar cada original que ainda não tem guardado antes de o poder enviar.",
   "frameleaf_setup_import_icloud_tip_phone": "Cópia a partir do telemóvel",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Cada foto passa pelo telemóvel",
   "frameleaf_setup_import_icloud_tip_server": "Importação no servidor",

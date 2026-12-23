@@ -21768,7 +21768,7 @@
   "frameleaf_setup_import_icloud_body": "Verbind iCloud Photos, kies de albums en houd ze volgens een schema gesynchroniseerd. Live Photos blijven gekoppeld.",
   "frameleaf_setup_import_icloud_tip": "Tip voor iCloud Photos",
   "frameleaf_setup_import_icloud_tip_after": "Als het importeren klaar is, gaat je telefoon vanaf daar verder en maakt alleen een back-up van wat nieuw is. Niets wordt twee keer gekopieerd.",
-  "frameleaf_setup_import_icloud_tip_body": "De server haalt je bibliotheek rechtstreeks uit iCloud. Een telefoon die de originelen in iCloud bewaart, moet elke foto eerst downloaden voordat hij die kan doorsturen.",
+  "frameleaf_setup_import_icloud_tip_body": "De server haalt je bibliotheek rechtstreeks uit iCloud. Een telefoon moet elk origineel dat er nog niet op staat eerst downloaden voordat hij het kan doorsturen.",
   "frameleaf_setup_import_icloud_tip_phone": "Back-up vanaf telefoon",
   "frameleaf_setup_import_icloud_tip_phone_detail": "Elke foto gaat via de telefoon",
   "frameleaf_setup_import_icloud_tip_server": "Importeren op de server",
