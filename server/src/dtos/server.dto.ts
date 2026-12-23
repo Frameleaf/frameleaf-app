@@ -294,6 +294,20 @@ const ServerFrameleafConfigSchema = z
       .string()
       .nullable()
       .describe('The address Frameleaf Cloud published for this server, while it is linked'),
+    localHttps: z
+      .object({
+        suffix: z
+          .string()
+          .describe(
+            'The name suffix of this server’s secure home-network addresses: https://<a-b-c-d>.<suffix>:<port> reaches the home address a.b.c.d',
+          ),
+        port: z.int().describe('The port the secure home-network address answers on'),
+      })
+      .nullable()
+      .describe(
+        'The secure (HTTPS) address this server answers on the home network, or null while it has none: only while its certificate is valid and its listener is up',
+      )
+      .meta({ id: 'ServerLocalHttpsDto' }),
   })
   .describe('Frameleaf remote access and sign-in, for this request')
   .meta({ id: 'ServerFrameleafConfigDto' });

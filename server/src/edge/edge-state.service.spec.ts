@@ -61,7 +61,9 @@ describe(EdgeStateService.name, () => {
   let portMapping: { keep: any; release: any; result: Record<string, unknown> };
   let wanProbe: Record<string, unknown>;
   let env: { url: string | null; secret: string | null };
-  let calls: Array<{ method: string; url: string; body: unknown }>;
+  let calls: Array<{ method: string; url: string; body: unknown; dpop?: { accessToken?: string } }>;
+  /** FL-2371: what the stand-in Frameleaf Cloud answers `POST /v1/local/enroll` with (a value, or an error to throw). */
+  let localEnroll: unknown;
   let lockHeld: boolean;
   let wildcard: { certificate: string; key: string };
   let custom: { certificate: string; key: string };
@@ -70,13 +72,26 @@ describe(EdgeStateService.name, () => {
 
   const remoteState = () => metadata.get(SystemMetadataKey.FrameleafRemoteAccess) as FrameleafRemoteAccess | undefined;
 
-  const setSettings = (remoteAccess: Record<string, unknown>) =>
-    metadata.set(SystemMetadataKey.SystemConfig, { frameleafCloud: { remoteAccess } });
+  /** `localHttps` is on unless a case turns it off, as on a real server (FL-2371). */
+  const setSettings = (remoteAccess: Record<string, unknown>, localHttps = true) =>
+    metadata.set(SystemMetadataKey.SystemConfig, {
+      frameleafCloud: { remoteAccess, localHttps: { enabled: localHttps } },
+    });
 
   beforeEach(async () => {
     mocks = getMocks();
     metadata = new Map();
     calls = [];
+    const remoteEnroll = cloudContractFixture('remote/enroll-response.json');
+    localEnroll = {
+      label: remoteEnroll.label,
+      domain: remoteEnroll.domain,
+      status: 'enrolled',
+      names: { lanPattern: remoteEnroll.names.lanPattern },
+      caa: { ...remoteEnroll.caa, accountUri: null },
+      certProfile: 'tlsserver',
+      renewBeforeDays: 25,
+    };
     env = { url: CLOUD, secret: SECRET };
     identityDir = await mkdtemp(join(tmpdir(), 'frameleaf-edge-state-'));
     wildcard = { certificate: await fixture('wildcard.cert.pem'), key: await fixture('wildcard.key.pem') };
@@ -120,7 +135,14 @@ describe(EdgeStateService.name, () => {
     });
     mocks.frameleafCloud.accessToken.mockResolvedValue({ accessToken: 'token', signer: { kid: 'kid-1' } } as never);
     mocks.frameleafCloud.requestJson.mockImplementation((schema: any, request: any) => {
-      calls.push({ method: request.method, url: request.url, body: request.body });
+      calls.push({ method: request.method, url: request.url, body: request.body, dpop: request.dpop });
+      // FL-2371: the home-network routes, as the contract gives them
+      if (request.url === `${API}/v1/local/enroll`) {
+        return localEnroll instanceof Error ? Promise.reject(localEnroll) : Promise.resolve(schema.parse(localEnroll));
+      }
+      if (request.url === `${API}/v1/local/dns/txt` && request.method === 'PUT') {
+        return Promise.resolve(schema.parse(cloudContractFixture('remote/dns-txt-put-response.json')));
+      }
       if (request.url === `${API}/v1/remote/enroll`) {
         return Promise.resolve(schema.parse(cloudContractFixture('remote/enroll-response.json')));
       }
@@ -209,7 +231,8 @@ describe(EdgeStateService.name, () => {
     });
 
   describe('idle', () => {
-    it('makes no network call and serves nothing without a link', async () => {
+    it('makes no network call and serves nothing without a link, with the secure home address off', async () => {
+      setSettings({ enabled: true }, false);
       metadata.delete(SystemMetadataKey.FrameleafCloudLink);
       await sut.tick(now);
       expect(mocks.frameleafCloud.discovery).not.toHaveBeenCalled();
@@ -222,22 +245,23 @@ describe(EdgeStateService.name, () => {
       });
     });
 
-    it('makes no network call without a remote access entitlement', async () => {
+    it('makes no network call without a remote access entitlement, with the secure home address off', async () => {
+      setSettings({ enabled: true }, false);
       metadata.set(SystemMetadataKey.FrameleafLicense, { key: null, plan: license(['CLOUD'], now) });
       await sut.tick(now);
       expect(mocks.frameleafCloud.requestJson).not.toHaveBeenCalled();
       expect(remoteState()).toMatchObject({ status: 'idle' });
     });
 
-    it('makes no network call while remote access is off', async () => {
-      setSettings({ enabled: false });
+    it('makes no network call while remote access and the secure home address are off', async () => {
+      setSettings({ enabled: false }, false);
       await sut.tick(now);
       expect(mocks.frameleafCloud.requestJson).not.toHaveBeenCalled();
       expect(remoteState()).toMatchObject({ status: 'off', reason: 'Remote access is off.' });
     });
 
     it('reads nothing until the migrations have run, waiting for a boot that is migrating', async () => {
-      setSettings({ enabled: false });
+      setSettings({ enabled: false }, false);
       mocks.database.isSchemaReady.mockResolvedValue(false);
       await sut.tick(now);
       expect(mocks.database.withLock).toHaveBeenCalledWith(DatabaseLock.Migrations, expect.any(Function));
@@ -386,10 +410,17 @@ describe(EdgeStateService.name, () => {
         JSON.stringify({ version: 1, pairing: { ...pairing, state: 'blocked' } }),
       );
       relay.ensure.mockClear();
+      proxy.configureRecovery.mockClear();
+      direct.configure.mockClear();
       await sut.tick(now + 20_000);
-      expect(proxy.configureRecovery).toHaveBeenLastCalledWith(null, true);
+      // every arrival is denied while the old listener and tunnel close; no recovery scope is left
+      expect(proxy.configureRecovery).toHaveBeenCalledWith(null, true);
       expect(relay.ensure).not.toHaveBeenCalled();
       expect(relay.stop).toHaveBeenCalled();
+      // FL-2371: what serves afterwards is the home-only listener, which never takes a remote arrival
+      expect(proxy.configureRecovery).toHaveBeenLastCalledWith(null, false);
+      expect(direct.configure).toHaveBeenCalledTimes(1);
+      expect(direct.configure).toHaveBeenLastCalledWith(expect.objectContaining({ homeOnly: true, allowWan: false }));
     });
 
     it('enrols, issues the wildcard certificate through the TXT API, reports it and listens', async () => {
@@ -548,9 +579,11 @@ describe(EdgeStateService.name, () => {
         await sut.tick(now + 10_000);
         expect(portMapping.release).toHaveBeenCalledTimes(1);
         expect(remoteState()!.direct.mapping).toBeNull();
+        // with the secure home address on or off: home mode never keeps a mapping
         setSettings({ enabled: false, mode: 'relay-and-direct' });
         await sut.tick(now + 20_000);
         expect(portMapping.release).toHaveBeenCalledTimes(2);
+        expect(portMapping.keep).toHaveBeenCalledTimes(1);
       });
 
       it('is ready in relay-only mode only while the relay is connected (FL-1769)', async () => {
@@ -805,20 +838,480 @@ describe(EdgeStateService.name, () => {
     });
   });
 
+  describe('home network (FL-2371)', () => {
+    const LABEL = 'u225vlzhsdlhwh4l';
+    const SUFFIX = `${LABEL}.frameleaf.net`;
+    const unlink = () => metadata.delete(SystemMetadataKey.FrameleafCloudLink);
+    const localCalls = () => calls.filter(({ url }) => url.startsWith(`${API}/v1/local/`));
+    const remoteCalls = () => calls.filter(({ url }) => url.startsWith(`${API}/v1/remote/`));
+    const rationed = (retryAfterSeconds: number | null) =>
+      new FrameleafCloudError(
+        'other' as never,
+        429,
+        'local-ration',
+        { code: 'local-ration', message: 'local-ration' } as never,
+        null,
+        retryAfterSeconds,
+      );
+
+    describe('desired', () => {
+      it('serves the home network when the server is not linked', async () => {
+        unlink();
+        await expect(sut.desired(now)).resolves.toEqual({
+          serve: 'home',
+          cloudUrl: CLOUD,
+          status: 'off',
+          reason: 'Link this server to a Frameleaf account first.',
+          link: null,
+        });
+      });
+
+      it('serves the home network when the link was revoked or is for another Frameleaf Cloud', async () => {
+        metadata.set(SystemMetadataKey.FrameleafCloudLink, {
+          status: 'revoked',
+          cloudUrl: CLOUD,
+          instanceId: INSTANCE_ID,
+        });
+        await expect(sut.desired(now)).resolves.toMatchObject({ serve: 'home', status: 'off', link: null });
+        metadata.set(SystemMetadataKey.FrameleafCloudLink, {
+          status: 'linked',
+          cloudUrl: 'https://other.cloud.test',
+          instanceId: INSTANCE_ID,
+        });
+        await expect(sut.desired(now)).resolves.toMatchObject({ serve: 'home', status: 'off', link: null });
+      });
+
+      it('serves the home network when the linked server has no licence or plan', async () => {
+        metadata.set(SystemMetadataKey.FrameleafLicense, { key: null, plan: license(['CLOUD'], now) });
+        await expect(sut.desired(now)).resolves.toMatchObject({
+          serve: 'home',
+          status: 'idle',
+          link: { instanceId: INSTANCE_ID },
+        });
+        metadata.delete(SystemMetadataKey.FrameleafLicense);
+        await expect(sut.desired(now)).resolves.toMatchObject({ serve: 'home', status: 'idle' });
+      });
+
+      it('serves the home network when remote access is off', async () => {
+        setSettings({ enabled: false });
+        await expect(sut.desired(now)).resolves.toMatchObject({
+          serve: 'home',
+          status: 'off',
+          reason: 'Remote access is off.',
+          link: { instanceId: INSTANCE_ID },
+        });
+      });
+
+      it('leaves an entitled server with remote access on in remote mode', async () => {
+        await expect(sut.desired(now)).resolves.toMatchObject({ serve: true });
+      });
+
+      it('serves nothing in each of those cases once the secure home address is turned off', async () => {
+        setSettings({ enabled: false }, false);
+        await expect(sut.desired(now)).resolves.toMatchObject({
+          serve: false,
+          status: 'off',
+          removeCertificates: true,
+        });
+        setSettings({ enabled: true }, false);
+        metadata.delete(SystemMetadataKey.FrameleafLicense);
+        await expect(sut.desired(now)).resolves.toMatchObject({
+          serve: false,
+          status: 'idle',
+          removeCertificates: false,
+        });
+        unlink();
+        await expect(sut.desired(now)).resolves.toMatchObject({
+          serve: false,
+          status: 'off',
+          removeCertificates: true,
+        });
+      });
+
+      it('serves nothing without FRAMELEAF_CLOUD_URL, whatever the setting', async () => {
+        env.url = null;
+        unlink();
+        await expect(sut.desired(now)).resolves.toMatchObject({ serve: false, status: 'off' });
+        await sut.tick(now);
+        expect(mocks.frameleafCloud.discovery).not.toHaveBeenCalled();
+        expect(remoteState()!.localHttps).toMatchObject({ status: 'off' });
+      });
+    });
+
+    it('enrols without an account, gets only the wildcard certificate and serves home only', async () => {
+      unlink();
+      const issue = issueWith(wildcard);
+      await sut.tick(now);
+
+      // the instance identity exists before any link: it is created here
+      expect(mocks.instanceIdentity.loadOrCreate).toHaveBeenCalled();
+      // no instance token is ever asked for: each call carries the proof's key and nothing else
+      expect(mocks.frameleafCloud.accessToken).not.toHaveBeenCalled();
+      expect(remoteCalls()).toEqual([]);
+      expect(localCalls().map(({ method, url, body }) => ({ method, path: url.slice(API.length), body }))).toEqual([
+        { method: 'POST', path: '/v1/local/enroll', body: { instanceId: INSTANCE_ID } },
+        {
+          method: 'PUT',
+          path: '/v1/local/caa',
+          body: { instanceId: INSTANCE_ID, accountUri: 'https://acme.test/acme/acct/2' },
+        },
+        {
+          method: 'PUT',
+          path: '/v1/local/dns/txt',
+          body: {
+            instanceId: INSTANCE_ID,
+            name: `_acme-challenge.${LABEL}`,
+            value: 'LoqXcYV8q5ONbJQxbmR7SCTNo3tiAXDfowyjxAjEuX0',
+          },
+        },
+        {
+          method: 'DELETE',
+          path: '/v1/local/dns/txt',
+          body: {
+            instanceId: INSTANCE_ID,
+            name: `_acme-challenge.${LABEL}`,
+            value: 'LoqXcYV8q5ONbJQxbmR7SCTNo3tiAXDfowyjxAjEuX0',
+          },
+        },
+      ]);
+      for (const call of localCalls()) {
+        expect(call.dpop).toEqual({ signer: { kid: 'kid-1' } });
+      }
+      expect(issue).toHaveBeenCalledTimes(1);
+      expect(issue.mock.calls[0][1]).toMatchObject({ names: [`*.${SUFFIX}`, SUFFIX], profile: 'tlsserver' });
+
+      // home only: no relay, no router mapping, and the listener refuses everything but home names
+      expect(relay.configure).not.toHaveBeenCalled();
+      expect(relay.ensure).not.toHaveBeenCalled();
+      expect(portMapping.keep).not.toHaveBeenCalled();
+      expect(direct.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          homeOnly: true,
+          allowWan: false,
+          advertised: ['192.168.1.10'],
+          enrollment: expect.objectContaining({ label: LABEL, domain: 'frameleaf.net' }),
+          contexts: { wildcard },
+        }),
+      );
+      expect(direct.start).toHaveBeenCalled();
+      expect(proxy.configureRecovery).toHaveBeenLastCalledWith(null, false);
+
+      // remote access itself reports what it always did; the secure address is reported beside it
+      const state = remoteState()!;
+      expect(state).toMatchObject({
+        status: 'off',
+        reason: 'Link this server to a Frameleaf account first.',
+        relay: { connected: false },
+        direct: { listening: false, mapping: null },
+        candidates: [],
+        localHttps: {
+          status: 'ready',
+          reason: null,
+          suffix: SUFFIX,
+          port: 2443,
+          addresses: ['192.168.1.10'],
+          certificateExpiresAt: '2036-09-24T01:52:50.000Z',
+          enrollment: { instanceId: INSTANCE_ID, label: LABEL, caa: { accountUri: 'https://acme.test/acme/acct/2' } },
+        },
+      });
+      expect(state.names).toBeUndefined();
+      expect(state.certificate).toMatchObject({ reported: false });
+      expect(JSON.stringify(state)).not.toContain('PRIVATE KEY');
+      expect(mocks.notification.create).not.toHaveBeenCalled();
+    });
+
+    it('enrols once a day, not on every pass', async () => {
+      unlink();
+      issueWith(wildcard);
+      await sut.tick(now);
+      await sut.tick(now + 10_000);
+      await sut.tick(now + 23 * HOUR);
+      expect(localCalls().filter(({ url }) => url.endsWith('/enroll'))).toHaveLength(1);
+      await sut.tick(now + 25 * HOUR);
+      expect(localCalls().filter(({ url }) => url.endsWith('/enroll'))).toHaveLength(2);
+    });
+
+    it('answers for the home address the LAN discovery companion reported, in a container without FRAMELEAF_LOCAL_URL', async () => {
+      unlink();
+      issueWith(wildcard);
+      const base = mocks.config.getEnv();
+      mocks.config.getEnv.mockImplementation(() => ({
+        ...base,
+        frameleafCloud: { ...base.frameleafCloud, localUrl: null },
+      }));
+      await sut.tick(now);
+      expect(remoteState()!.localHttps).toMatchObject({ status: 'error', addresses: [] });
+      expect(remoteState()!.localHttps!.reason).toContain('FRAMELEAF_LOCAL_URL');
+
+      metadata.set('frameleaf-home-address', { updatedAt: new Date().toISOString(), url: 'http://192.168.1.77:2283' });
+      await sut.tick(now + 10_000);
+      expect(direct.configure).toHaveBeenLastCalledWith(
+        expect.objectContaining({ homeOnly: true, advertised: ['192.168.1.77'] }),
+      );
+      expect(remoteState()!.localHttps).toMatchObject({ status: 'ready', addresses: ['192.168.1.77'] });
+    });
+
+    describe('rationing', () => {
+      it('waits as Retry-After says, tells nobody and asks again on its own', async () => {
+        unlink();
+        const issue = issueWith(wildcard);
+        localEnroll = rationed(6 * 60 * 60);
+        await sut.tick(now);
+        expect(remoteState()!.localHttps).toMatchObject({
+          status: 'waiting',
+          reason: null,
+          suffix: null,
+          retryAt: new Date(now + 6 * HOUR).toISOString(),
+        });
+        expect(issue).not.toHaveBeenCalled();
+        expect(direct.start).not.toHaveBeenCalled();
+        expect(mocks.notification.create).not.toHaveBeenCalled();
+
+        // not asked again before then, even after a restart of the edge worker
+        await sut.tick(now + 5 * HOUR);
+        expect(localCalls()).toHaveLength(1);
+
+        const admitted = cloudContractFixture('remote/enroll-response.json');
+        localEnroll = {
+          label: admitted.label,
+          domain: admitted.domain,
+          status: 'enrolled',
+          names: { lanPattern: admitted.names.lanPattern },
+          caa: admitted.caa,
+          certProfile: 'tlsserver',
+          renewBeforeDays: 25,
+        };
+        await sut.tick(now + 6 * HOUR + 1000);
+        expect(localCalls().filter(({ url }) => url.endsWith('/enroll'))).toHaveLength(2);
+        expect(issue).toHaveBeenCalledTimes(1);
+        expect(remoteState()!.localHttps).toMatchObject({ status: 'ready', suffix: SUFFIX });
+        expect(remoteState()!.localHttps!.retryAt).toBeUndefined();
+      });
+
+      it.each([
+        { retryAfter: 60, wait: HOUR, case: 'under an hour' },
+        { retryAfter: 7 * 24 * 60 * 60, wait: 24 * HOUR, case: 'over a day' },
+        { retryAfter: null, wait: HOUR, case: 'missing' },
+      ])('clamps a Retry-After that is $case to between 1 and 24 hours', async ({ retryAfter, wait }) => {
+        unlink();
+        localEnroll = rationed(retryAfter);
+        await sut.tick(now);
+        expect(remoteState()!.localHttps).toMatchObject({
+          status: 'waiting',
+          retryAt: new Date(now + wait).toISOString(),
+        });
+      });
+
+      it('keeps the wait Frameleaf Cloud asked for across a restart', async () => {
+        unlink();
+        localEnroll = rationed(6 * 60 * 60);
+        await sut.tick(now);
+        (sut as unknown as { localRetry: unknown; lastWritten: unknown }).localRetry = null;
+        (sut as unknown as { lastWritten: unknown }).lastWritten = null;
+        await sut.tick(now + HOUR);
+        expect(localCalls()).toHaveLength(1);
+        expect(remoteState()!.localHttps).toMatchObject({
+          status: 'waiting',
+          retryAt: new Date(now + 6 * HOUR).toISOString(),
+        });
+      });
+    });
+
+    it.each([
+      { code: 'enrollment-suspended', says: 'suspended' },
+      { code: 'key-mismatch', says: 'identity key' },
+    ])('serves nothing when Frameleaf Cloud refuses the enrolment ($code)', async ({ code, says }) => {
+      unlink();
+      issueWith(wildcard);
+      await sut.tick(now);
+      expect(direct.listening).toBe(true);
+      localEnroll = new FrameleafCloudError('other' as never, 403, code, { code, message: code } as never);
+      await sut.tick(now + 25 * HOUR);
+      expect(direct.listening).toBe(false);
+      expect(remoteState()!.localHttps).toMatchObject({ status: 'error' });
+      expect(remoteState()!.localHttps!.reason).toContain(says);
+    });
+
+    it('keeps serving on the enrolment it has while Frameleaf Cloud is unavailable (503), and retries', async () => {
+      unlink();
+      issueWith(wildcard);
+      await sut.tick(now);
+      localEnroll = new FrameleafCloudError('other' as never, 503, 'remote-unavailable', {
+        code: 'remote-unavailable',
+        message: 'remote-unavailable',
+      } as never);
+      await sut.tick(now + 25 * HOUR);
+      expect(direct.listening).toBe(true);
+      expect(remoteState()!.localHttps).toMatchObject({ status: 'ready' });
+      // the existing backoff: five minutes after the first failure
+      await sut.tick(now + 25 * HOUR + 4 * 60 * 1000);
+      expect(localCalls().filter(({ url }) => url.endsWith('/enroll'))).toHaveLength(2);
+      await sut.tick(now + 25 * HOUR + 6 * 60 * 1000);
+      expect(localCalls().filter(({ url }) => url.endsWith('/enroll'))).toHaveLength(3);
+    });
+
+    it('refuses an enrolment answer for another server or with other names', async () => {
+      unlink();
+      localEnroll = { ...(localEnroll as object), names: { lanPattern: '{ipv4}.aaaaaaaaaaaaaaaa.frameleaf.net' } };
+      await sut.tick(now);
+      expect(direct.start).not.toHaveBeenCalled();
+      expect(remoteState()!.localHttps).toMatchObject({ status: 'error' });
+      expect(remoteState()!.localHttps!.reason).toContain('do not match');
+    });
+
+    it('fails closed without the edge secret', async () => {
+      unlink();
+      env.secret = null;
+      await sut.tick(now);
+      expect(mocks.frameleafCloud.requestJson).not.toHaveBeenCalled();
+      expect(direct.start).not.toHaveBeenCalled();
+      expect(remoteState()!.localHttps).toMatchObject({ status: 'error' });
+    });
+
+    describe('moving between home mode and remote mode', () => {
+      it('keeps the certificate when a licence lapses and when it comes back: the same files serve both', async () => {
+        const issue = issueWith(wildcard);
+        await sut.tick(now);
+        expect(issue).toHaveBeenCalledTimes(1);
+        expect(remoteState()).toMatchObject({ status: 'starting', localHttps: { status: 'ready', suffix: SUFFIX } });
+        expect(direct.configure).toHaveBeenLastCalledWith(expect.not.objectContaining({ homeOnly: true }));
+        const serial = remoteState()!.certificate!.serial;
+
+        // the plan ends: remote access idles, the home address goes on from the same certificate
+        metadata.delete(SystemMetadataKey.FrameleafLicense);
+        relay.ensure.mockClear();
+        await sut.tick(now + 10_000);
+        expect(direct.stop).toHaveBeenCalled();
+        expect(relay.stop).toHaveBeenCalled();
+        expect(relay.ensure).not.toHaveBeenCalled();
+        expect(issue).toHaveBeenCalledTimes(1);
+        await expect(certificates.read(identityDir, 'wildcard')).resolves.toEqual(wildcard);
+        expect(direct.configure).toHaveBeenLastCalledWith(
+          expect.objectContaining({ homeOnly: true, allowWan: false, contexts: { wildcard } }),
+        );
+        expect(direct.listening).toBe(true);
+        expect(remoteState()).toMatchObject({
+          status: 'idle',
+          candidates: [],
+          certificate: { serial },
+          localHttps: { status: 'ready', suffix: SUFFIX },
+        });
+        expect(localCalls().map(({ url }) => url)).toEqual([`${API}/v1/local/enroll`]);
+
+        // the plan is back: remote mode again, still the same certificate
+        metadata.set(SystemMetadataKey.FrameleafLicense, { key: null, plan: license(['CLOUD', 'REMOTE_ACCESS'], now) });
+        await sut.tick(now + 20_000);
+        expect(issue).toHaveBeenCalledTimes(1);
+        expect(direct.configure).toHaveBeenLastCalledWith(expect.not.objectContaining({ homeOnly: true }));
+        expect(relay.ensure).toHaveBeenCalled();
+        expect(remoteState()).toMatchObject({ certificate: { serial }, localHttps: { status: 'ready' } });
+      });
+
+      it('keeps the certificate when remote access is turned off, and removes it only once both are off', async () => {
+        const issue = issueWith(wildcard);
+        await sut.tick(now);
+        setSettings({ enabled: false });
+        await sut.tick(now + 10_000);
+        expect(issue).toHaveBeenCalledTimes(1);
+        await expect(certificates.read(identityDir, 'wildcard')).resolves.toEqual(wildcard);
+        expect(remoteState()).toMatchObject({ status: 'off', localHttps: { status: 'ready' } });
+
+        setSettings({ enabled: false }, false);
+        await sut.tick(now + 20_000);
+        expect(direct.listening).toBe(false);
+        await expect(certificates.read(identityDir, 'wildcard')).resolves.toBeNull();
+        expect(remoteState()).toMatchObject({ status: 'off', localHttps: { status: 'off', suffix: null } });
+      });
+
+      it('keeps the certificate when the server is unlinked', async () => {
+        const issue = issueWith(wildcard);
+        await sut.tick(now);
+        metadata.set(SystemMetadataKey.FrameleafCloudLink, { status: 'unlinked', cloudUrl: CLOUD });
+        await sut.tick(now + 10_000);
+        expect(issue).toHaveBeenCalledTimes(1);
+        await expect(certificates.read(identityDir, 'wildcard')).resolves.toEqual(wildcard);
+        // the remote enrolment belonged to the link; the home one is this server's own
+        expect(remoteState()!.names).toBeUndefined();
+        expect(remoteState()!.localHttps).toMatchObject({ status: 'ready', enrollment: { instanceId: INSTANCE_ID } });
+      });
+    });
+
+    describe('turned off', () => {
+      it('tells Frameleaf Cloud once, stops the listener and removes the certificate', async () => {
+        unlink();
+        issueWith(wildcard);
+        await sut.tick(now);
+        calls.length = 0;
+
+        setSettings({ enabled: true }, false);
+        await sut.tick(now + 10_000);
+        expect(direct.listening).toBe(false);
+        expect(localCalls()).toEqual([
+          expect.objectContaining({
+            method: 'DELETE',
+            url: `${API}/v1/local/enrollment`,
+            body: { instanceId: INSTANCE_ID },
+            dpop: { signer: { kid: 'kid-1' } },
+          }),
+        ]);
+        await expect(certificates.read(identityDir, 'wildcard')).resolves.toBeNull();
+        expect(remoteState()!.localHttps).toEqual({
+          status: 'off',
+          reason: null,
+          suffix: null,
+          port: 2443,
+          certificateExpiresAt: null,
+          addresses: [],
+        });
+
+        await sut.tick(now + 20_000);
+        expect(localCalls()).toHaveLength(1);
+      });
+
+      it('tries again later when Frameleaf Cloud could not be told', async () => {
+        unlink();
+        issueWith(wildcard);
+        await sut.tick(now);
+        calls.length = 0;
+        const answer = mocks.frameleafCloud.requestJson.getMockImplementation()!;
+        let down = true;
+        mocks.frameleafCloud.requestJson.mockImplementation((schema: any, request: any) => {
+          if (down && request.url === `${API}/v1/local/enrollment`) {
+            calls.push({ method: request.method, url: request.url, body: request.body });
+            return Promise.reject(new FrameleafCloudError('other' as never, 503, 'down'));
+          }
+          return answer(schema, request);
+        });
+        setSettings({ enabled: true }, false);
+        await sut.tick(now + 10_000);
+        expect(remoteState()!.localHttps).toMatchObject({ status: 'off', enrollment: { instanceId: INSTANCE_ID } });
+        await sut.tick(now + 20_000);
+        expect(localCalls()).toHaveLength(1);
+
+        down = false;
+        await sut.tick(now + 10 * 60 * 1000);
+        expect(localCalls()).toHaveLength(2);
+        expect(remoteState()!.localHttps!.enrollment).toBeUndefined();
+      });
+    });
+  });
+
   describe('teardown', () => {
-    it('closes the listener and removes the certificates when remote access is turned off', async () => {
+    it('closes the listener and removes the certificates when remote access and the secure home address are off', async () => {
+      setSettings({ enabled: true }, false);
       issueWith(wildcard);
       await sut.tick(now);
       expect(direct.listening).toBe(true);
 
-      setSettings({ enabled: false });
+      setSettings({ enabled: false }, false);
       await sut.tick(now + 10_000);
       expect(direct.stop).toHaveBeenCalled();
       await expect(certificates.read(identityDir, 'wildcard')).resolves.toBeNull();
       expect(remoteState()).toMatchObject({ status: 'off', candidates: [], direct: { listening: false } });
     });
 
-    it('closes the listener and removes the certificates when the server is unlinked', async () => {
+    it('closes the listener and removes the certificates when the server is unlinked, with the secure home address off', async () => {
+      setSettings({ enabled: true }, false);
       issueWith(wildcard);
       await sut.tick(now);
       metadata.set(SystemMetadataKey.FrameleafCloudLink, { status: 'unlinked', cloudUrl: CLOUD });

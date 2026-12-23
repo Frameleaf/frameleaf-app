@@ -171,6 +171,35 @@ const RemoteAccessUpdateSchema = z
   })
   .meta({ id: 'RemoteAccessUpdateDto' });
 
+const LocalHttpsStatusResponseSchema = z
+  .object({
+    available: z
+      .boolean()
+      .describe(
+        'Whether this server names a Frameleaf Cloud address (FRAMELEAF_CLOUD_URL); without one there is no secure address',
+      ),
+    enabled: z.boolean().describe('Whether the secure address on the home network is switched on'),
+    status: z
+      .enum(['off', 'waiting', 'issuing', 'ready', 'error', 'unknown'])
+      .describe(
+        'off: not served; waiting: in line at Frameleaf Cloud for a new certificate; issuing: getting its certificate; ready: answering; error: see reason; unknown: no edge worker reported recently',
+      )
+      .meta({ id: 'LocalHttpsState' }),
+    reason: z.string().nullable().describe('Why it is not ready, in plain words'),
+    suffix: z.string().nullable().describe('The name suffix of the secure addresses, once known'),
+    port: z.int().describe('The port the secure address answers on'),
+    addresses: z
+      .array(z.string())
+      .describe('The home addresses of this server that have a secure address (https://<a-b-c-d>.<suffix>:<port>)'),
+    certificateExpiresAt: z.string().nullable().describe('When the certificate expires; it is renewed well before'),
+    retryAt: z.string().nullable().describe('While waiting: when this server asks Frameleaf Cloud again'),
+  })
+  .meta({ id: 'LocalHttpsStatusResponseDto' });
+
+const LocalHttpsUpdateSchema = z
+  .object({ enabled: z.boolean().describe('Turn the secure address on the home network on or off') })
+  .meta({ id: 'LocalHttpsUpdateDto' });
+
 const RemoteHostnameUpdateSchema = z
   .object({
     hostname: z.string().min(1).max(254).describe('A subdomain of a domain you own, such as photos.example.com'),
@@ -268,6 +297,8 @@ export class RemoteConnectionsResponseDto extends createZodDto(RemoteConnections
 export class RemoteAccessUsageResponseDto extends createZodDto(RemoteAccessUsageResponseSchema) {}
 export class RemoteAccessStatusResponseDto extends createZodDto(RemoteAccessStatusResponseSchema) {}
 export class RemoteAccessUpdateDto extends createZodDto(RemoteAccessUpdateSchema) {}
+export class LocalHttpsStatusResponseDto extends createZodDto(LocalHttpsStatusResponseSchema) {}
+export class LocalHttpsUpdateDto extends createZodDto(LocalHttpsUpdateSchema) {}
 export class RemoteHostnameUpdateDto extends createZodDto(RemoteHostnameUpdateSchema) {}
 export class RemoteNameStateResponseDto extends createZodDto(RemoteNameStateSchema) {}
 export class RemoteNameUpdateDto extends createZodDto(RemoteNameUpdateSchema) {}
