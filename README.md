@@ -65,6 +65,10 @@ Bring the shoebox home. Split a flatbed scan into separate photos, keep the writ
 
 <table>
   <tr>
+    <td width="50%"><a href="https://frameleaf.app/docs/apps/desktop-ai-processing/"><img src="https://frameleaf.app/desktop/ai-mac-2026-12.webp" alt="Frameleaf Desktop on a Mac: AI processing running 552 tasks a minute on Apple graphics, with a card for each kind of work"></a><br><sub><b>AI processing</b> — hundreds of tasks a minute on this Mac's graphics</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/apps/desktop/"><img src="https://frameleaf.app/desktop/overview-mac-2026-12.webp" alt="Frameleaf Desktop on a Mac: Overview with the connected library, live AI throughput, items that need attention and library drive storage"></a><br><sub><b>Overview</b> — AI throughput, server health and storage in one window</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><a href="https://frameleaf.app/docs/admin/workers/"><img src="https://frameleaf.app/web/settings-workers.webp?v=2026-12-22-1" alt="The Computers page, showing this server, a desktop and Frameleaf Cloud"></a><br><sub><b>Computers</b> — this server, the computers at home, then Cloud</sub></td>
     <td width="50%"><a href="https://frameleaf.app/docs/admin/workers/"><img src="https://frameleaf.app/web/where-work-runs.webp?v=2026-12-22-1" alt="Choosing where each kind of work runs"></a><br><sub><b>Where work runs</b> — you choose the order for each kind of work</sub></td>
   </tr>
