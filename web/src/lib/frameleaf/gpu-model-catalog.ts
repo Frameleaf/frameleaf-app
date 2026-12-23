@@ -741,7 +741,7 @@ export const localOnlyModels = Object.freeze({
   // The release default (`machineLearning.clip.modelName` in config.dto.ts), as the cloud stop above names it.
   search: Object.freeze([{ id: 'siglip-vit-b-16-384', name: 'SigLIP ViT-B/16-384', licence: 'Apache-2.0' }]),
   faces: Object.freeze([{ id: 'insightface-buffalo_l', name: 'InsightFace buffalo_l', licence: 'commercial' }]),
-  ocr: Object.freeze([{ id: 'pp-ocrv5-mobile', name: 'PP-OCRv5 mobile', licence: 'Apache-2.0' }]),
+  ocr: Object.freeze([{ id: 'pp-ocrv6-small', name: 'PP-OCRv6 small', licence: 'Apache-2.0' }]),
 });
 
 export const ladderFor = (workload: SliderWorkload): readonly ModelPosition[] =>

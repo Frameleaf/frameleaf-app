@@ -7,9 +7,14 @@ import { desktopOcrProfile } from 'src/utils/desktop-ocr.js';
 const catalogue = parseDesktopModelCatalogue(
   JSON.parse(readFileSync('resources/desktop/model-catalogue.json', 'utf8')),
 );
+// The released text-reading identity is PP-OCRv5_mobile: the default, PP-OCRv6_small, has protocol 3 profiles only.
+const releasedOcr = { ...defaults.machineLearning.ocr, modelName: 'PP-OCRv5_mobile' };
+it('selects the protocol 3 profile of the default text-reading model', () => {
+  const profile = desktopOcrProfile(defaults.machineLearning.ocr);
+  expect([profile.modelName, profile.spec.protocolVersion]).toEqual([defaults.machineLearning.ocr.modelName, 3]);
+});
 it.each(['ocr', 'face'] as const)('selects the released %s identity and revalidates exact legacy tasks', (workload) => {
-  const modelName =
-    workload === 'ocr' ? defaults.machineLearning.ocr.modelName : defaults.machineLearning.facialRecognition.modelName;
+  const modelName = workload === 'ocr' ? releasedOcr.modelName : defaults.machineLearning.facialRecognition.modelName;
   const profiles = catalogue.profiles.filter(
     (profile) => profile.workload === workload && profile.modelName === modelName,
   );
@@ -18,7 +23,7 @@ it.each(['ocr', 'face'] as const)('selects the released %s identity and revalida
   )!;
   const select = (key?: string) =>
     workload === 'ocr'
-      ? desktopOcrProfile(defaults.machineLearning.ocr, key)
+      ? desktopOcrProfile(releasedOcr, key)
       : desktopFaceProfile(defaults.machineLearning.facialRecognition, key);
   const currentVariants = profiles.filter((profile) => profile.modelKey === current.modelKey);
   // once for runtime f2c451a6 and once for its epoch 14 twin source: the same key on every provider; and
@@ -44,10 +49,8 @@ it.each(['ocr', 'face'] as const)('selects the released %s identity and revalida
   expect(new Set(currentVariants.map((profile) => profile.runtimeSourceRevision)).size).toBe(8);
   expect(select().modelKey).toBe(current.modelKey);
   if (workload === 'ocr') {
-    expect(desktopOcrProfile({ ...defaults.machineLearning.ocr, minDetectionScore: 0.6 }).modelName).toBe(
-      defaults.machineLearning.ocr.modelName,
-    );
-    expect(() => desktopOcrProfile({ ...defaults.machineLearning.ocr, modelName: 'unknown-ocr-model' })).toThrow(
+    expect(desktopOcrProfile({ ...releasedOcr, minDetectionScore: 0.6 }).modelName).toBe(releasedOcr.modelName);
+    expect(() => desktopOcrProfile({ ...releasedOcr, modelName: 'unknown-ocr-model' })).toThrow(
       'desktop_pool_model_unavailable',
     );
   } else {
