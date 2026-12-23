@@ -1,5 +1,8 @@
 """Studio captions: Whisper speech to text through faster-whisper (CTranslate2), owner decision 2026-10-09.
 
+Speech indexing asks for `parakeet-auto` by default (FL-2375): Parakeet TDT for a clip in one of its 25
+languages, this worker's Whisper model for anything else, reported under one model name and fingerprint.
+
 The server sends one clip's audio as a 16 kHz mono 16-bit PCM WAV and asks for `frameleaf-transcribe`.
 That name stands for the worker's own choice of model: `MACHINE_LEARNING_TRANSCRIPTION_MODEL` when an
 administrator set one, otherwise whisper-large-v3-turbo on a CUDA GPU and whisper-small on a CPU. The
@@ -26,6 +29,9 @@ from numpy.typing import NDArray
 from frameleaf_ml.config import log, model_source_url, settings
 from frameleaf_ml.models.base import MODEL_SOURCE_ORG, InferenceModel, ModelUnavailableError
 from frameleaf_ml.models.constants import (
+    PARAKEET_LANGUAGES,
+    PARAKEET_MODEL,
+    TRANSCRIBE_AUTO_MODEL,
     TRANSCRIBE_MODEL_ALIAS,
     default_transcribe_model,
     get_transcribe_model_file,
@@ -42,6 +48,8 @@ PARAKEET_CHUNK_SECONDS = 30
 PARAKEET_SEARCH_TAIL_SECONDS = 5
 PARAKEET_MAX_SEGMENT_WORDS = 512
 PARAKEET_MAX_SEGMENT_CHARS = 3000
+# `parakeet-auto` hands a clip to Parakeet only when Whisper is at least this sure of a Parakeet language.
+AUTO_LANGUAGE_CONFIDENCE = 0.6
 
 
 class AudioFormatError(ValueError):
@@ -127,8 +135,20 @@ def resolve_transcribe_model(model_name: str) -> str:
     return default_transcribe_model(gpu=cuda_device_count() > 0)
 
 
+def auto_whisper_model() -> str:
+    """The Whisper half of `parakeet-auto`: this worker's own model when that is a pinned Whisper model."""
+    chosen = resolve_transcribe_model(TRANSCRIBE_MODEL_ALIAS)
+    if get_transcribe_model_file(chosen) is None or is_parakeet_model(chosen):
+        return default_transcribe_model(gpu=cuda_device_count() > 0)
+    return chosen
+
+
 def transcription_identity(model_name: str = TRANSCRIBE_MODEL_ALIAS) -> dict[str, str]:
     model = resolve_transcribe_model(model_name)
+    if model == TRANSCRIBE_AUTO_MODEL:
+        # One identity for both halves, whichever of them transcribes a clip and whether or not Parakeet loads.
+        halves = [transcription_identity(name)["fingerprint"] for name in (PARAKEET_MODEL, auto_whisper_model())]
+        return {"model": model, "fingerprint": hashlib.sha256("\n".join(halves).encode()).hexdigest()}
     source = get_transcribe_model_file(model)
     if source is None:
         raise ModelUnavailableError("No pinned transcription model is configured")
@@ -174,6 +194,9 @@ class TranscribeModel(InferenceModel):
     def cached(self) -> bool:
         """Every pinned file is present and matches its pin; a stale file from an older pin is removed as a miss,
         so the reported fingerprint always describes the files that load."""
+        if self.model_name == TRANSCRIBE_AUTO_MODEL:
+            # Whisper alone is enough; Parakeet is used when it is there.
+            return TranscribeModel(auto_whisper_model()).cached
         source = get_transcribe_model_file(self.model_name)
         if source is None:
             return False
@@ -185,6 +208,11 @@ class TranscribeModel(InferenceModel):
                 file.unlink()
                 return False
         return True
+
+    def download(self) -> None:
+        # `parakeet-auto` has no files of its own; its two halves fetch and verify theirs as they load.
+        if self.model_name != TRANSCRIBE_AUTO_MODEL:
+            super().download()
 
     def _download(self) -> None:
         source = get_transcribe_model_file(self.model_name)
@@ -207,6 +235,8 @@ class TranscribeModel(InferenceModel):
                 raise self._unavailable(repo_id, model_source_url(), reason=f"failed the checksum of {path}")
 
     def _load(self) -> Any:
+        if self.model_name == TRANSCRIBE_AUTO_MODEL:
+            return self._load_auto()
         if is_parakeet_model(self.model_name):
             return self._load_parakeet()
         try:
@@ -225,6 +255,18 @@ class TranscribeModel(InferenceModel):
             cpu_threads=settings.model_intra_op_threads,
             local_files_only=True,
         )
+
+    def _load_auto(self) -> Any:
+        whisper = TranscribeModel(auto_whisper_model())
+        whisper.load()
+        parakeet = TranscribeModel(PARAKEET_MODEL)
+        try:
+            parakeet.load()
+        except Exception as error:
+            # Missing files or runtime: the same identity keeps working on Whisper alone until the next load.
+            log.warning(f"Parakeet is unavailable, '{self.model_name}' is using Whisper alone: {error}")
+            return {"kind": "auto", "whisper": whisper, "parakeet": None}
+        return {"kind": "auto", "whisper": whisper, "parakeet": parakeet}
 
     def _load_parakeet(self) -> Any:
         from frameleaf_ml.sessions.ort import OrtSession
@@ -254,35 +296,11 @@ class TranscribeModel(InferenceModel):
     @property
     def languages(self) -> set[str]:
         self.load()
+        if isinstance(self.session, dict) and self.session.get("kind") == "auto":
+            whisper: TranscribeModel = self.session["whisper"]
+            return whisper.languages | (set(PARAKEET_LANGUAGES) if self.session["parakeet"] else set())
         if isinstance(self.session, dict) and self.session.get("kind") == "parakeet":
-            # Parakeet TDT 0.6B v3 supports 25 European languages.
-            return {
-                "bg",
-                "hr",
-                "cs",
-                "da",
-                "nl",
-                "en",
-                "et",
-                "fi",
-                "fr",
-                "de",
-                "el",
-                "hu",
-                "it",
-                "lv",
-                "lt",
-                "mt",
-                "pl",
-                "pt",
-                "ro",
-                "ru",
-                "sk",
-                "sl",
-                "es",
-                "sv",
-                "uk",
-            }
+            return set(PARAKEET_LANGUAGES)
         return set(getattr(self.session, "supported_languages", None) or [])
 
     def _stream_parakeet(
@@ -377,12 +395,42 @@ class TranscribeModel(InferenceModel):
                     words[-1]["end"] = round(start_t + frame_seconds, 3)
             yield from _split_parakeet_segments(words, duration, wordTimestamps)
 
+    def _stream_auto(
+        self, audio: NDArray[np.float32], language: str | None = None, wordTimestamps: bool = True
+    ) -> Generator[dict[str, Any], None, None]:
+        """Parakeet when the language is one of its own, Whisper otherwise; a named language is not detected again."""
+        session: dict[str, Any] = self.session  # type: ignore[assignment]
+        engine: TranscribeModel = session["whisper"]
+        parakeet: TranscribeModel | None = session["parakeet"]
+        probability: float | None = None
+        if parakeet is not None and language is None:
+            try:
+                # Judged on the speech in the clip, so a quiet or musical opening does not decide it.
+                detected, score, _ = engine.session.detect_language(audio, vad_filter=True)  # type: ignore[attr-defined]
+            except Exception as error:
+                log.warning(f"Language detection failed, '{self.model_name}' is using Whisper: {error}")
+            else:
+                if float(score) >= AUTO_LANGUAGE_CONFIDENCE:
+                    language, probability = detected, float(score)
+        if parakeet is not None and language in PARAKEET_LANGUAGES:
+            engine = parakeet
+        identity = transcription_identity(self.model_name)
+        for item in engine.stream(audio, language=language, wordTimestamps=wordTimestamps):
+            if item["type"] == "info":
+                item = {**item, **identity}
+                if engine is parakeet and probability is not None:
+                    item["languageProbability"] = round(probability, 4)
+            yield item
+
     def stream(
         self, audio: NDArray[np.float32], language: str | None = None, wordTimestamps: bool = True, **_: Any
     ) -> Generator[dict[str, Any], None, None]:
         """`info` first (language, duration, model), then one `segment` at a time. Lazy: no decoding
         happens until the first item is taken, and none after the consumer stops taking them."""
         self.load()
+        if isinstance(self.session, dict) and self.session.get("kind") == "auto":
+            yield from self._stream_auto(audio, language=language, wordTimestamps=wordTimestamps)
+            return
         if isinstance(self.session, dict) and self.session.get("kind") == "parakeet":
             yield from self._stream_parakeet(audio, language=language, wordTimestamps=wordTimestamps)
             return

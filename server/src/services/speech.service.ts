@@ -37,7 +37,14 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { readConfig } from 'src/utils/config.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
-import { speechChunks, speechQuery, speechWords } from 'src/utils/speech.js';
+import {
+  SPEECH_AUTO_MODEL,
+  SPEECH_LANGUAGE_CONFIDENCE,
+  desktopSpeechModel,
+  speechChunks,
+  speechQuery,
+  speechWords,
+} from 'src/utils/speech.js';
 
 const LEASE_MS = 120_000;
 /** At most one index wake and change notice per owner in this long (see `ownerChanged`). */
@@ -214,12 +221,12 @@ export class SpeechService {
           metadataRepo: this.systemMetadataRepository,
           logger: this.logger,
         });
-        return config.machineLearning.speech?.modelName || 'whisper-small';
+        return config.machineLearning.speech?.modelName || SPEECH_AUTO_MODEL;
       } catch {
-        return 'whisper-small';
+        return SPEECH_AUTO_MODEL;
       }
     }
-    return 'whisper-small';
+    return SPEECH_AUTO_MODEL;
   }
 
   private async admit(destinationId: string, jobId: string | null = null, ownerId?: string, sourceAssetId?: string) {
@@ -238,7 +245,7 @@ export class SpeechService {
       },
     );
     if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
-      const modelName = await this.speechModelName();
+      const modelName = desktopSpeechModel(await this.speechModelName());
       return this.machineLearning.selectV3DesktopPool(selection, {
         workloadKey: 'speech-transcribe',
         modelName,
@@ -449,6 +456,11 @@ export class SpeechService {
       let index = checkpoint?.nextChunk ?? 0;
       const chunks = info.audioStreams.length > 0 ? speechChunks(durationMs, index) : [];
       let language = checkpoint?.language ?? null;
+      // Only a worker that answered as the automatic model is asked for it; it picks Parakeet or Whisper by
+      // language. The language it is sure of is named on the chunks after it, so one file stays with one of
+      // them. A resumed file listens again: the stored language does not say how sure the worker was.
+      const auto = identity.model === SPEECH_AUTO_MODEL;
+      let spoken: string | null = null;
       this.storage.mkdirSync(folder);
       // A reclaimed operation owns a new claim directory; old claims cannot publish or resume it.
       const parent = join(speechFolder(operation.ownerId), operation.id);
@@ -473,7 +485,7 @@ export class SpeechService {
         const transcript = await this.machineLearning.transcribe(
           selection,
           wav,
-          { language: null, modelName: speechModel },
+          { language: spoken, modelName: auto || selection.desktopTask ? speechModel : undefined },
           controller.signal,
           (segment) => {
             const processed = Math.min(durationMs, chunk.startMs + segment.end * 1000);
@@ -494,6 +506,8 @@ export class SpeechService {
         if (transcript.info.fingerprint !== identity.fingerprint || transcript.info.model !== identity.model)
           throw new Error('Speech model changed during transcription');
         language ??= transcript.info.language;
+        if (auto && transcript.info.languageProbability >= SPEECH_LANGUAGE_CONFIDENCE)
+          spoken ??= transcript.info.language;
         const words = speechWords(transcript.segments, chunk);
         if (!(await this.repository.saveChunk(operation, claimToken, index, words, identity.model, language)))
           throw new Error('Speech scope changed');
