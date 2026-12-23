@@ -22,7 +22,8 @@
   interface Props {
     people: PeopleListItemDto[];
     open?: boolean;
-    onMerged: (target: PeopleListItemDto, mergedIds: string[]) => void;
+    /** `asked` is everyone this dialog was about; the page may have opened another one by then. */
+    onMerged: (target: PeopleListItemDto, mergedIds: string[], asked: PeopleListItemDto[]) => void;
     onHide: () => void;
   }
 
@@ -103,6 +104,7 @@
     }
     busy = true;
     const kept = target;
+    const asked = people;
     try {
       const results = await mergePeople({
         mergePersonDto: { ids: [kept.id, ...ticked], ...(asks && { confirmed: true }) },
@@ -112,8 +114,10 @@
         throw new Error('Nobody was merged');
       }
       eventManager.emit('PersonFacesChange', { personIds: [kept.id, ...mergedIds], removedPersonIds: mergedIds });
-      open = false;
-      onMerged(kept, mergedIds);
+      if (people === asked) {
+        open = false;
+      }
+      onMerged(kept, mergedIds, asked);
     } catch (error) {
       if (needsMergeConfirmation(error)) {
         refused = true;

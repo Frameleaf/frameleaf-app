@@ -176,6 +176,9 @@ const correctionConflict = (reason: CorrectionConflictReason, message: string) =
 
 /** FL-2385: how many people one merge may take, and how many a person may gather before each merge must be confirmed. */
 export const MERGE_LIMIT = 20;
+
+/** Past the limit, until the owner says they checked the faces. */
+class MergeNeedsConfirmation extends ConflictException {}
 /** How long a finished reset can still be undone. */
 const PERSON_RESET_UNDO_DAYS = 30;
 
@@ -2682,18 +2685,18 @@ export class PersonService extends BaseService {
    * total, each further merge must say the faces were checked. The total is what counts: people are merged one pair
    * at a time, so a limit on one request alone would stop nobody.
    */
-  private async requireReasonableMerge(auth: AuthDto, { ids, confirmed, undoSplit }: MergePersonDto): Promise<void> {
-    if (ids.length > MERGE_LIMIT) {
-      throw new BadRequestException(`You can merge up to ${MERGE_LIMIT} people at a time`);
-    }
-    if (confirmed || undoSplit) {
+  private async requireConfirmedMerge(ownerId: string, { ids, confirmed, undoSplit }: MergePersonDto): Promise<void> {
+    if (
+      confirmed ||
+      (undoSplit && ids.length === 2 && (await this.personResetRepository.isSplitFrom(ownerId, ids[1], ids[0])))
+    ) {
       return;
     }
-    const counts = await this.personResetRepository.getMergedCounts(auth.user.id, ids);
+    const counts = await this.personResetRepository.getMergedCounts(ownerId, ids);
     const already = counts.get(ids[0]) ?? 0;
     const total = ids.slice(1).reduce((sum, id) => sum + 1 + (counts.get(id) ?? 0), already);
     if (total > MERGE_LIMIT) {
-      throw new ConflictException({
+      throw new MergeNeedsConfirmation({
         statusCode: 409,
         error: 'Conflict',
         message: `This would make ${total} people merged into one. Check that the faces are all the same person, then confirm the merge.`,
@@ -2717,7 +2720,10 @@ export class PersonService extends BaseService {
       throw new BadRequestException('Cannot merge a person into themselves');
     }
     if (!unlimited) {
-      await this.requireReasonableMerge(auth, dto);
+      if (groupIds.length > MERGE_LIMIT) {
+        throw new BadRequestException(`You can merge up to ${MERGE_LIMIT} people at a time`);
+      }
+      await this.requireConfirmedMerge(auth.user.id, dto);
     }
 
     const outcomes: BulkIdResponseDto[] = [];
@@ -2782,6 +2788,15 @@ export class PersonService extends BaseService {
             source: sourcePerson,
             actorId: auth.user.id,
             inheritedFields,
+            // again now that nobody else can merge: another request may have added people since the first check
+            check:
+              unlimited || sourcePerson.ownerId !== auth.user.id
+                ? undefined
+                : () =>
+                    this.requireConfirmedMerge(auth.user.id, {
+                      ...dto,
+                      ids: [survivorPerson.personGroupId, candidateGroupId],
+                    }),
           });
 
           if (refreshedSurvivor) {
@@ -2803,6 +2818,9 @@ export class PersonService extends BaseService {
           this.logger.log(`Merged ${sourceLabel} into ${survivorLabel}`);
           outcomes.push({ id: candidateGroupId, success: true });
         } catch (error: any) {
+          if (error instanceof MergeNeedsConfirmation && outcomes.every(({ success }) => !success)) {
+            throw error;
+          }
           this.logger.error(
             `Unable to merge ${candidateGroupId} into ${survivorPerson.personGroupId}: ${error}`,
             error?.stack,
@@ -2854,11 +2872,14 @@ export class PersonService extends BaseService {
     source,
     actorId,
     inheritedFields = {},
+    check,
   }: {
     survivor: PersonId;
     source: PersonId;
     actorId: string;
     inheritedFields?: Updateable<Person>;
+    /** Throws to refuse the merge; runs once no other merge of this owner can. */
+    check?: () => Promise<void>;
   }) {
     const { ownerId } = survivor;
     const survivorId = { ownerId, personGroupId: survivor.personGroupId };
@@ -2867,6 +2888,7 @@ export class PersonService extends BaseService {
     let relationshipsUpdated = false;
 
     const deletedRows = await this.personRepository.withMergeWrite(async () => {
+      await check?.();
       if (Object.keys(inheritedFields).length > 0) {
         refreshedSurvivor = await this.personRepository.update({ ...survivorId, ...inheritedFields });
       }

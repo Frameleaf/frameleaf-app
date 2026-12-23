@@ -337,11 +337,51 @@ describe(PersonResetService.name, () => {
 
     await sql`UPDATE person_profile SET "mergeCheckedCount" = NULL WHERE "personId" = ${kept.id}`.execute(db);
     expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 21, needsCheck: true }]);
-    // putting a split back asks for nothing and vouches for nobody
-    await people.mergePeople(auth, { ids: [kept.id, ids[21]], undoSplit: true });
+    // putting a split back asks for nothing and vouches for nobody; anybody else is not a split
+    const undoSplit = { ids: [kept.id, ids[21]], undoSplit: true };
+    await expect(people.mergePeople(auth, undoSplit)).rejects.toMatchObject({ status: 409 });
+    await sql`INSERT INTO public.face_correction ("ownerId", "actorId", action, "faceId", "assetId", "fromPersonId", "toPersonId")
+      SELECT ${auth.user.id}::uuid, ${auth.user.id}::uuid, 'new-person', id, "assetId", ${kept.id}::uuid, ${ids[21]}::uuid
+      FROM asset_face WHERE "personGroupId" = ${ids[21]}`.execute(db);
+    await people.mergePeople(auth, undoSplit);
     expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 22, needsCheck: true }]);
     await sut.confirmMerged(auth, kept.id);
     expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 22, needsCheck: false }]);
+  });
+
+  it("counts again once it is a merge's turn, so two at the same time cannot pass the limit together", async () => {
+    const { auth, sut, newPerson, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const ids: string[] = [];
+    for (let index = 0; index < 21; index++) {
+      ids.push((await newPerson('', 1)).id);
+    }
+    await people.mergePeople(auth, { ids: [kept.id, ...ids.slice(0, 19)] });
+    const results = await Promise.allSettled(
+      ids.slice(19).map((id) => people.mergePeople(auth, { ids: [kept.id, id] })),
+    );
+    expect(results.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected']);
+    expect((await sut.getOverview(auth)).merged).toEqual([{ personId: kept.id, count: 20, needsCheck: false }]);
+  });
+
+  it('leaves the photo chosen since for a person who is back already', async () => {
+    const { sut, ctx, auth, user, newPerson, personOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const merged = await newPerson('Jamie', 2);
+    await sql`UPDATE person SET "isFeaturedFaceManual" = true WHERE "personGroupId" = ${merged.id}`.execute(db);
+    await people.mergePeople(auth, { ids: [kept.id, merged.id] });
+
+    await sql`INSERT INTO person_group (id, "clusterGroupId")
+      SELECT ${merged.id}::uuid, "clusterGroupId" FROM "user" WHERE id = ${user.id}
+      ON CONFLICT DO NOTHING`.execute(db);
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { assetFace } = await ctx.newAssetFace({ assetId: asset.id, personGroupId: merged.id });
+    await sql`INSERT INTO person ("ownerId", "personGroupId", name, "faceAssetId", "isFeaturedFaceManual")
+      VALUES (${user.id}, ${merged.id}, 'Jamie', ${assetFace.id}, true)`.execute(db);
+
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+    await run(reset.id);
+    expect(await personOf(merged.id)).toMatchObject({ faceAssetId: assetFace.id });
   });
 
   it('sorts the faces again but keeps the featured and hand-tagged ones, and can be undone', async () => {

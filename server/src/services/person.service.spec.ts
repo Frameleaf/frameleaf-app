@@ -88,6 +88,7 @@ function suiteBlock_1() {
     deps.person.hasFaces.mockResolvedValue(true);
     deps.person.reassignFaces.mockResolvedValue({ faceIds: ['face'], videoFaceIds: [] });
     deps.person.withMergeWrite.mockImplementation(async (write) => write());
+    deps.person.createRelationships.mockImplementation((_, edges) => Promise.resolve(edges));
     deps.person.reanchorMergeVerdicts.mockResolvedValue(0);
   };
 

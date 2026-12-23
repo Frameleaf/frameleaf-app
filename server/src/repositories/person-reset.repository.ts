@@ -6,7 +6,7 @@ import type { PersonRelationshipEdge } from 'src/utils/person-relationship.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { MERGE_CENTRE_FACES } from 'src/repositories/internal/person-helpers.js';
 import { DB } from 'src/schema/index.js';
-import { refuseRelationship, sameRelationship } from 'src/utils/person-relationship.js';
+import { refuseRelationship } from 'src/utils/person-relationship.js';
 
 /** FL-2385: everything a merge takes away with the merged person, kept on its history entry so undo can restore it. */
 export type MergeDetails = {
@@ -152,6 +152,21 @@ export class PersonResetRepository {
     return new Map(rows.map(({ personId, count }) => [personId, count]));
   }
 
+  /** Whether `personId` began as faces split off `fromId`, a split that stands, and took nobody in since. */
+  async isSplitFrom(ownerId: string, personId: string, fromId: string): Promise<boolean> {
+    const { rows } = await sql`
+      SELECT 1 FROM public.face_correction split
+      WHERE split."ownerId" = ${ownerId}::uuid AND split.action = 'new-person' AND split."undoneAt" IS NULL
+        AND split."fromPersonId" = ${fromId}::uuid AND split."toPersonId" = ${personId}::uuid
+        AND NOT EXISTS (
+          SELECT 1 FROM public.face_correction merge
+          WHERE merge."ownerId" = ${ownerId}::uuid AND merge.action = 'merge' AND merge."undoneAt" IS NULL
+            AND merge."toPersonId" = ${personId}::uuid)
+      LIMIT 1
+    `.execute(this.db);
+    return rows.length > 0;
+  }
+
   async getCheckedCounts(ownerId: string): Promise<Map<string, number>> {
     const { rows } = await sql<{ personId: string; count: number }>`
       SELECT "personId", "mergeCheckedCount" AS count FROM person_profile
@@ -294,6 +309,8 @@ export class PersonResetRepository {
         WHERE person."ownerId" = ${ownerId}::uuid AND person."personGroupId" = ${personId}::uuid
           AND face.id = ${person.featuredFaceId}::uuid AND face."personGroupId" = ${personId}::uuid
           AND face."deletedAt" IS NULL AND face."isVisible" IS TRUE AND asset."deletedAt" IS NULL
+          -- the person may be back already, with a photo the owner chose since
+          AND person."isFeaturedFaceManual" IS NOT TRUE
       `.execute(this.db);
     }
     await sql`
@@ -334,18 +351,18 @@ export class PersonResetRepository {
     if (relationships.length === 0) {
       return;
     }
-    const { rows: current } = await sql<PersonRelationshipEdge>`
-      SELECT "personGroupId", "relatedPersonGroupId", kind, "parentRole" FROM person_relationship
-      WHERE "ownerId" = ${ownerId}::uuid
-    `.execute(this.db);
-    const gained = current.filter((edge) => gainedRelationships.some((other) => sameRelationship(edge, other)));
-    for (const edge of gained) {
+    // compared in the DELETE itself: the owner can edit relationships without waiting for this transaction
+    for (const edge of gainedRelationships) {
       await sql`
         DELETE FROM person_relationship WHERE "ownerId" = ${ownerId}::uuid
           AND "personGroupId" = ${edge.personGroupId}::uuid AND "relatedPersonGroupId" = ${edge.relatedPersonGroupId}::uuid
+          AND kind = ${edge.kind} AND "parentRole" IS NOT DISTINCT FROM ${edge.parentRole}::text
       `.execute(this.db);
     }
-    const edges = current.filter((edge) => !gained.includes(edge));
+    const { rows: edges } = await sql<PersonRelationshipEdge>`
+      SELECT "personGroupId", "relatedPersonGroupId", kind, "parentRole" FROM person_relationship
+      WHERE "ownerId" = ${ownerId}::uuid
+    `.execute(this.db);
     for (const edge of relationships) {
       if (refuseRelationship(edges, edge)) {
         continue;

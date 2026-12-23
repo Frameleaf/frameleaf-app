@@ -17,10 +17,13 @@
    * FL-2385: resets one person or several. "Undo merges" puts back the people merged in (for one person, only the days
    * ticked); "Sort the faces again" regroups the faces from scratch. Mount it anew for each selection.
    */
+  type ResettablePerson = Pick<PersonResponseDto, 'id' | 'name' | 'updatedAt'> & { assetCount?: number };
+
   interface Props {
-    people: Array<Pick<PersonResponseDto, 'id' | 'name' | 'updatedAt'> & { assetCount?: number }>;
+    people: ResettablePerson[];
     open?: boolean;
-    onStarted?: () => void;
+    /** With everyone this dialog was about; the page may have opened another one by then. */
+    onStarted?: (asked: ResettablePerson[]) => void;
   }
 
   let { people, open = $bindable(false), onStarted }: Props = $props();
@@ -63,6 +66,7 @@
       return;
     }
     busy = true;
+    const asked = people;
     try {
       const merges = mode === PersonResetMode.Merges;
       await personResets.start({
@@ -71,8 +75,10 @@
         keepTagged,
         ...(merges && skippedDays.length > 0 && { days: pickedDays.map(({ day }) => day) }),
       });
-      open = false;
-      onStarted?.();
+      if (people === asked) {
+        open = false;
+      }
+      onStarted?.(asked);
     } catch (error) {
       handleError(error, $t('frameleaf_people_reset_error'));
     } finally {

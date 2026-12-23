@@ -191,6 +191,34 @@ describe('Manage people (FL-2385)', () => {
     });
   });
 
+  it('leaves a newer selection and its dialog alone when an earlier merge finishes', async () => {
+    let finish!: (results: Array<{ id: string; success: boolean }>) => void;
+    sdkMock.getAlikePeople.mockResolvedValue({ pairs: [{ first: 'a', second: 'b' }] });
+    sdkMock.mergePeople.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const dana = person('d', 'Dana', 2);
+    const eli = person('e', 'Eli', 1);
+    sdkMock.getAllPeople.mockResolvedValue(page([alex, dana, eli]));
+    renderPage([alex, bruno, dana, eli]);
+    const tick = (name: string) => userEvent.click(box(names().indexOf(name)));
+    await tick('Alex');
+    await tick('Bruno');
+    await userEvent.click(button('frameleaf_people_merge_selected'));
+    const first = await screen.findByRole('dialog');
+    await userEvent.click(await within(first).findByRole('button', { name: 'frameleaf_people_merge_count_into' }));
+    await userEvent.click(within(first).getByRole('button', { name: 'cancel' }));
+    await tick('Alex');
+    await tick('Bruno');
+    await tick('Dana');
+    await tick('Eli');
+    await userEvent.click(button('frameleaf_people_merge_selected'));
+    await screen.findByRole('dialog');
+    finish([{ id: 'b', success: true }]);
+    await waitFor(() => expect(names()).not.toContain('Bruno'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(box(names().indexOf('Dana'))).toBeChecked();
+    expect(box(names().indexOf('Eli'))).toBeChecked();
+  });
+
   it('refuses to merge more than the limit, and hides them instead', async () => {
     const many = Array.from({ length: 21 }, (_, index) => person(`p${index}`, `P${index}`, 100 - index));
     sdkMock.updatePeople.mockResolvedValue(many.map(({ id }) => ({ id, success: true })));

@@ -2541,11 +2541,12 @@ export class PersonRepository {
       .execute();
   }
 
-  async createRelationships(ownerId: string, edges: PersonRelationshipEdge[]): Promise<void> {
+  /** Returns the ones that were not recorded yet. */
+  async createRelationships(ownerId: string, edges: PersonRelationshipEdge[]): Promise<PersonRelationshipEdge[]> {
     if (edges.length === 0) {
-      return;
+      return [];
     }
-    await this.db
+    return this.db
       .insertInto('person_relationship')
       .values(
         edges.map(({ personGroupId, relatedPersonGroupId, kind, parentRole }) => ({
@@ -2557,6 +2558,7 @@ export class PersonRepository {
         })),
       )
       .onConflict((oc) => oc.doNothing())
+      .returning(['personGroupId', 'relatedPersonGroupId', 'kind', 'parentRole'])
       .execute();
   }
 

@@ -292,9 +292,9 @@
     );
   };
 
-  const merged = (target: PeopleListItemDto, ids: string[]) => {
+  const merged = (target: PeopleListItemDto, ids: string[], asked: PeopleListItemDto[]) => {
     people = people.filter(({ id }) => !ids.includes(id));
-    unpick(dialog?.people.map(({ id }) => id) ?? []);
+    unpick(asked.map(({ id }) => id));
     last = {
       message: $t('frameleaf_people_merged_count_status', { values: { count: ids.length, name: nameOf(target) } }),
       undo: async () => {
@@ -538,8 +538,8 @@
           <ResetPeopleDialog
             people={dialog.people}
             bind:open={dialogOpen}
-            onStarted={() => {
-              unpick(dialog?.people.map(({ id }) => id) ?? []);
+            onStarted={(asked) => {
+              unpick(asked.map(({ id }) => id));
               last = undefined;
             }}
           />

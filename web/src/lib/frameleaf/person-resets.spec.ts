@@ -33,6 +33,39 @@ describe('person resets (FL-2385)', () => {
     await expect(personResets.start(dto)).rejects.toThrow('busy');
   });
 
+  it('reports what stopped a later part, and keeps the part that started', async () => {
+    const off = Object.assign(new Error('recognition is off'), { status: 400 });
+    sdkMock.resetPeople.mockResolvedValueOnce([reset('first')]).mockRejectedValueOnce(off);
+    await expect(personResets.start(dto)).rejects.toThrow('recognition is off');
+    expect(personResets.shown.map(({ id }) => id)).toContain('first');
+
+    const nothing = Object.assign(new Error('nothing'), { status: 400, data: { reason: 'nothing-to-reset' } });
+    sdkMock.resetPeople.mockRejectedValueOnce(nothing).mockResolvedValueOnce([reset('second')]);
+    await expect(personResets.start(dto)).resolves.toEqual([reset('second')]);
+  });
+
+  it('announces an undo once when its answer comes after it finished', async () => {
+    const overview = (status: PersonResetStatus) => ({
+      mergeLimit: 20,
+      merged: [],
+      resets: [{ ...reset('late'), status }],
+    });
+    const finished = vi.fn();
+    const stop = eventManager.on({ PersonResetFinish: finished });
+    let answer!: (reset: PersonResetDto) => void;
+    sdkMock.undoPersonReset.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const undone = personResets.undo([reset('late')]);
+    for (const status of [PersonResetStatus.Undoing, PersonResetStatus.Undone]) {
+      sdkMock.getPersonResets.mockResolvedValue(overview(status));
+      await personResets.refresh();
+    }
+    answer({ ...reset('late'), status: PersonResetStatus.Undoing });
+    await undone;
+    await personResets.refresh();
+    expect(finished).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it('closes every reset of a large group', async () => {
     const many = Array.from({ length: 600 }, (_, index) => reset(`many-${index}`));
     sdkMock.resetPeople.mockResolvedValue(many);

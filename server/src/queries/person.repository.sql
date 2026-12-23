@@ -9,6 +9,8 @@ from
 where
   "asset_face"."assetId" = "asset"."id"
   and "asset_face"."personGroupId" = $2
+returning
+  "asset_face"."id"
 with
   noted as (
     insert into
@@ -25,6 +27,8 @@ from
 where
   asset.id = video_face."assetId"
   and video_face."personGroupId" = $2::uuid
+returning
+  video_face.id
 
 -- PersonRepository.unassignFaces
 update "asset_face"

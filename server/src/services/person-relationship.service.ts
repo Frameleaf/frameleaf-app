@@ -148,9 +148,11 @@ export class PersonRelationshipService extends BaseService {
     toPersonGroupId: string,
   ): Promise<PersonRelationshipEdge[]> {
     const edges = await this.personRepository.getRelationships(ownerId);
-    const gained = mergedRelationships(edges, fromPersonGroupId, toPersonGroupId);
+    const gained = await this.personRepository.createRelationships(
+      ownerId,
+      mergedRelationships(edges, fromPersonGroupId, toPersonGroupId),
+    );
     if (gained.length > 0) {
-      await this.personRepository.createRelationships(ownerId, gained);
       await BaseService.create(PartnerPeopleService, this).noteRelationshipEdit(ownerId, [toPersonGroupId]);
     }
     return gained;

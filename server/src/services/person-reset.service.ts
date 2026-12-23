@@ -129,7 +129,12 @@ export class PersonResetService extends BaseService {
     if (started.length === 0) {
       throw busy
         ? new ConflictException('This person is already being reset')
-        : new BadRequestException('There is nothing to reset');
+        : new BadRequestException({
+            statusCode: 400,
+            error: 'Bad Request',
+            message: 'There is nothing to reset',
+            reason: 'nothing-to-reset',
+          });
     }
     return started.map((reset) => mapReset(reset));
   }

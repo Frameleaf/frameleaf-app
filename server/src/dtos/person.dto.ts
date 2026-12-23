@@ -120,8 +120,8 @@ const MergePersonSchema = z
       .boolean()
       .optional()
       .describe(
-        'FL-2385: puts back a person who was just split off. Never asks for `confirmed`, and says nothing about the ' +
-          'people merged in before',
+        'FL-2385: puts back a person who was split off the first one. Does not ask for `confirmed` then, and says ' +
+          'nothing about the people merged in before; for anybody else it changes nothing',
       ),
   })
   .meta({ id: 'MergePersonDto' });

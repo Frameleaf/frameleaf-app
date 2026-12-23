@@ -37,6 +37,11 @@ export const isResetActive = ({ status }: Pick<PersonResetDto, 'status'>) =>
 export const needsMergeConfirmation = (error: unknown): boolean =>
   (error as { data?: { reason?: string } } | undefined)?.data?.reason === 'merge-needs-confirmation';
 
+/** Everyone asked for is being reset already, or has nothing to reset. */
+const nobodyToReset = (error: unknown): boolean =>
+  isHttpError(error) &&
+  (error.status === 409 || (error as { data?: { reason?: string } }).data?.reason === 'nothing-to-reset');
+
 class PersonResets {
   private overview = $state.raw<PersonResetOverviewDto>();
   private closed = $state.raw<ReadonlySet<string>>(new Set(get(closedResets)));
@@ -44,6 +49,8 @@ class PersonResets {
   private epoch = 0;
   /** Counts changes in what this session may see; an answer from before one is dropped. */
   private access = 0;
+  /** Resets whose undo was asked for and not yet seen to have begun. */
+  private readonly undoing = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private listening = false;
 
@@ -121,8 +128,8 @@ class PersonResets {
         started.push(...resets);
         this.track(resets, access);
       } catch (error) {
-        // everyone in this part is being reset already or has nothing to reset; the next part may not be
-        if (!isHttpError(error) || ![400, 409].includes(error.status)) {
+        // the people in the next part may have something to reset
+        if (!nobodyToReset(error)) {
           throw error;
         }
         refused = error;
@@ -146,14 +153,25 @@ class PersonResets {
         timeZone: mergeTimeZone(),
       },
     });
-    this.close(started);
-    this.track(started, access);
+    if (access === this.access) {
+      this.close(started);
+      this.track(started, access);
+    }
   }
 
   async undo(resets: PersonResetDto[]) {
     const { access } = this;
     for (const { id } of resets) {
-      this.track([await undoPersonReset({ id })], access);
+      this.undoing.add(id);
+      try {
+        const reset = await undoPersonReset({ id });
+        // a poll may have seen it begin, or even end, before this answer came
+        if (this.undoing.has(id)) {
+          this.track([reset], access);
+        }
+      } finally {
+        this.undoing.delete(id);
+      }
     }
   }
 
@@ -187,6 +205,11 @@ class PersonResets {
       (this.overview?.resets ?? []).filter((reset) => isResetActive(reset)).map(({ id }) => id),
     );
     this.overview = overview;
+    for (const { id, status } of overview.resets) {
+      if (status === PersonResetStatus.Undoing) {
+        this.undoing.delete(id);
+      }
+    }
     const finished = overview.resets.filter((reset) => wasActive.has(reset.id) && !isResetActive(reset));
     if (finished.length > 0) {
       const personIds = finished.map(({ personId }) => personId);
