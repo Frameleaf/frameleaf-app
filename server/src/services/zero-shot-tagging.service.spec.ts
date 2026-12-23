@@ -1,6 +1,7 @@
 import { CLIP_ZERO_SHOT_LABELS } from 'src/constants/clip-zero-shot-labels.js';
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
 import { queueExecution } from 'src/queue/context.js';
+import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { QueueExecution } from 'src/queue/types.js';
 import { ZeroShotTaggingService } from 'src/services/zero-shot-tagging.service.js';
@@ -185,6 +186,31 @@ describe(ZeroShotTaggingService.name, () => {
 
     expect(results.every((result) => result.status === 'rejected')).toBe(true);
     expect(mocks.machineLearning.encodeText).toHaveBeenCalledOnce();
+  });
+
+  it('defers every waiting job, not only the owner, when the shared encode waits on a busy ML worker', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'shared-busy-model' } });
+    mocks.machineLearning.encodeText.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      deferJobUntilDependency('destination-unavailable');
+      return EMBEDDING;
+    });
+    const contexts = [queueContext(), queueContext(), queueContext()];
+
+    const results = await Promise.allSettled(
+      contexts.map((context, index) =>
+        queueExecution.run(context, () => sut.tagAsset(`asset-${index}`, OWNER_ID, EMBEDDING)),
+      ),
+    );
+
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledOnce();
+    expect(contexts.map((context) => context.dependencyReason)).toEqual([
+      'destination-unavailable',
+      'destination-unavailable',
+      'destination-unavailable',
+    ]);
   });
 
   it('memoizes the vocabulary: one ML round-trip per model across calls', async () => {

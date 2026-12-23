@@ -6,6 +6,7 @@ import { SystemConfig } from 'src/config.js';
 import { CLIP_ZERO_SHOT_LABELS, CLIP_ZERO_SHOT_PROMPT } from 'src/constants/clip-zero-shot-labels.js';
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
 import { afterJobCommit, publishJobResult, queueExecution } from 'src/queue/context.js';
+import { JobDependencyUnavailable, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
 import { dot, l2Normalize, parseEmbedding } from 'src/utils/embedding.js';
@@ -110,7 +111,11 @@ export class ZeroShotTaggingService extends BaseService {
           return await waitOwnSignal(inflight.promise, execution.signal);
         } catch (error) {
           execution.signal.throwIfAborted();
-          if (!inflight.owner?.aborted) throw error;
+          if (!inflight.owner?.aborted) {
+            // The owner's ML call deferred its own job; each waiter defers too instead of spending a retry.
+            if (error instanceof JobDependencyUnavailable) deferJobUntilDependency(error.reason);
+            throw error;
+          }
           // The owner's job was cancelled, not the encode's ML: try again, sharing whatever replaced it.
         }
       }
