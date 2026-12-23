@@ -43,7 +43,7 @@
     disabled = false,
     save,
     openPage,
-  } = $props<{
+  }: {
     api: (path: string, body?: unknown) => Promise<any>;
     installation: { ml: boolean; mounts: { source: string; target: string }[]; databasePath: string };
     host: { processors?: number; memory?: number; acceleration?: string } | undefined;
@@ -51,7 +51,7 @@
     disabled?: boolean;
     save: (services: Record<ContainerId, ApiOverride>) => Promise<void>;
     openPage: (page: 'storage' | 'updates' | 'settings') => void;
-  }>();
+  } = $props();
 
   const empty = (): Record<ContainerId, Draft> => ({
     'frameleaf-server': fromApi(undefined),

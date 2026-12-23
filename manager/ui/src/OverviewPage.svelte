@@ -22,7 +22,7 @@
   import { formatBytes, libraryCheckSummary } from './presentation';
   import { CONTAINERS, fromApi, hostOf, suggestionsFor, summary, type ApiOverride, type ContainerId } from './container-catalog';
 
-  let { dashboard, installation, storage, snapshots, updates, running, healthy, api, go } = $props<{
+  let { dashboard, installation, storage, snapshots, updates, running, healthy, api, go }: {
     dashboard: any;
     installation: any;
     storage: { path: string; uses: string[]; totalBytes: number | null; availableBytes: number | null; lowOnSpace: boolean | null }[];
@@ -32,7 +32,7 @@
     healthy: boolean;
     api: (path: string, body?: unknown) => Promise<any>;
     go: (screen: string, tab?: ContainerId) => void;
-  }>();
+  } = $props();
 
   let containers = $state<{ services: Record<string, ApiOverride>; outside?: Record<string, ApiOverride> } | null>(null);
   let copied = $state(false);

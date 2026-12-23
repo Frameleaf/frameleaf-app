@@ -13,6 +13,7 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["chrome", "vitest/globals", "node", "vite/client"]
   },
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*", "test/**/*"] }],
   "include": [
     "src/**/*.ts",
     "src/**/*.svelte",

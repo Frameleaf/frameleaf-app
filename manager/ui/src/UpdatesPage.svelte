@@ -5,7 +5,7 @@
   import { libraryCheckSummary, releaseNotesText, type LibraryCheckFinding } from './presentation';
   import { when } from './OverviewPage.svelte';
 
-  let { current, available, checkedAt, autoUpdate, autoUpdateFailure, disabled, check, review, setAuto, rollback = null, goBack } = $props<{
+  let { current, available, checkedAt, autoUpdate, autoUpdateFailure, disabled, check, review, setAuto, rollback = null, goBack }: {
     current: string;
     available: { tag: string; publishedAt: string; notes?: string }[];
     checkedAt: number | null;
@@ -25,7 +25,7 @@
       check?: { state: 'ok' | 'attention'; findings: LibraryCheckFinding[] } | null;
     } | null;
     goBack?: () => void;
-  }>();
+  } = $props();
   const day = (time: number) => new Date(time).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
   const version = (tag: string) => tag.replace(/^frameleaf-v?/, '');

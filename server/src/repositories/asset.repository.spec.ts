@@ -30,15 +30,15 @@ describe('Live Photo asset-edit transaction', () => {
     changed = missing = contended = rolledBack = committed = false;
     let connections = 0;
     class Driver extends DummyDriver {
-      commitTransaction() {
+      override commitTransaction() {
         committed = true;
         return Promise.resolve();
       }
-      rollbackTransaction() {
+      override rollbackTransaction() {
         rolledBack = true;
         return Promise.resolve();
       }
-      acquireConnection() {
+      override acquireConnection() {
         const connection = ++connections;
         return Promise.resolve({
           executeQuery: (query: { sql: string; parameters: readonly unknown[] }) =>

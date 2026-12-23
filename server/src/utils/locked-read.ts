@@ -53,7 +53,7 @@ export type LockedPartnerReason = 'not-ready' | 'owner-passphrase';
 
 /** No loaded key that this viewer may use opens the file. `ownerIds` are the recipients' people, when known. */
 export class LockedKeyUnavailableError extends Error {
-  name = 'LockedKeyUnavailableError';
+  override name = 'LockedKeyUnavailableError';
   readonly code = 'locked_key_unavailable';
   /** Set when the viewer reads another person's file as their partner (spec §6.2). */
   reason?: LockedPartnerReason;
@@ -100,7 +100,7 @@ export const setLockedPartnerPolicy = (policy: LockedPartnerPolicy | undefined) 
 
 /** `FRAMELEAF_LOCKED_TMP` is not RAM-backed, so no plain copy is made; the job waits like a missing key. */
 export class LockedTmpUnavailableError extends LockedKeyUnavailableError {
-  name = 'LockedTmpUnavailableError';
+  override name = 'LockedTmpUnavailableError';
   constructor(message: string) {
     super([], message);
   }
@@ -112,7 +112,7 @@ export class LockedTmpUnavailableError extends LockedKeyUnavailableError {
  * `FRAMELEAF_LOCKED_TMP_ALLOW_DISK=true` puts the folder there at all).
  */
 export class LockedTmpTooSmallError extends Error {
-  name = 'LockedTmpTooSmallError';
+  override name = 'LockedTmpTooSmallError';
   constructor(folder: string, free: number | null, needed: number) {
     super(
       `The Locked temporary folder ${folder} (FRAMELEAF_LOCKED_TMP) ${free === null ? 'ran out of space' : `has ${formatBytes(free)} free`}; this file needs ${formatBytes(needed)}. Give the server container more shared memory (shm_size, 2gb by default) or set FRAMELEAF_LOCKED_TMP to a larger tmpfs.`,
@@ -143,7 +143,7 @@ const freeBytes = async (folder: string): Promise<number | null> => {
 
 /** The requested byte range lies outside the decrypted file. */
 export class RangeNotSatisfiableError extends Error {
-  name = 'RangeNotSatisfiableError';
+  override name = 'RangeNotSatisfiableError';
   constructor(public plaintextLength: number) {
     super(`The range is outside 0-${plaintextLength - 1}`);
   }

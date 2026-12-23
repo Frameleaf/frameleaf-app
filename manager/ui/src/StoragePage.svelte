@@ -98,7 +98,7 @@
     goTo = () => {},
     freshRetry = null,
     retried = () => {},
-  } = $props<{
+  }: {
     api: (path: string, body?: unknown) => Promise<any>;
     /** Where Manager's own folders are, when folders are chosen by browsing (dashboard.folderSetup). */
     folders?: { media: string; database: string; backups: string; manager: string } | null;
@@ -107,7 +107,7 @@
     /** Without browsing: the folders mounted into Manager to choose from. */
     roots?: string[];
     /** GET /manager-api/storage (FL-1324 StorageSpace): a place's drive is nearly full when its folder says so. */
-    storage?: { path: string; uses?: string[]; lowOnSpace?: boolean | null; measurable?: boolean }[];
+    storage?: { path: string; uses?: string[]; lowOnSpace?: boolean | null; measurable?: boolean; totalBytes?: number | null }[];
     disabled?: boolean;
     started: (id: string) => void;
     /** FL-1476: where backups go, and a way to the pages that change the other things kept on this server. */
@@ -117,7 +117,7 @@
     freshRetry?: { root: string; exact: boolean; from?: string } | null;
     /** Called once a fresh retry is open, so leaving and coming back doesn't open it again. */
     retried?: () => void;
-  }>();
+  } = $props();
 
   let usage = $state<Usage | null>(null),
     loadError = $state(''),

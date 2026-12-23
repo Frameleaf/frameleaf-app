@@ -36,31 +36,31 @@ class DesktopHardwareConfig extends BaseConfig {
     }
   }
 
-  getVideoCodec() {
+  override getVideoCodec() {
     return this.encoder;
   }
 
-  eligibleForTwoPass() {
+  override eligibleForTwoPass() {
     return false;
   }
 
-  getBFrames() {
+  override getBFrames() {
     return this.own?.getBFrames() ?? super.getBFrames();
   }
 
-  getRefs() {
+  override getRefs() {
     return this.own?.getRefs() ?? super.getRefs();
   }
 
-  getGopSize() {
+  override getGopSize() {
     return this.config.gopSize > 0 ? this.config.gopSize : 256;
   }
 
-  getBaseInputOptions() {
+  override getBaseInputOptions() {
     return this.family === 'vaapi' ? ['-vaapi_device', `/dev/dri/${VAAPI_DEVICE}`] : [];
   }
 
-  getFilterOptions(video: VideoStreamInfo) {
+  override getFilterOptions(video: VideoStreamInfo) {
     const filters = super.getFilterOptions(video);
     // VAAPI encodes only frames that are already on the card, and takes them as nv12
     return this.family === 'vaapi'
@@ -68,7 +68,7 @@ class DesktopHardwareConfig extends BaseConfig {
       : filters;
   }
 
-  getPresetOptions() {
+  override getPresetOptions() {
     const index = this.getPresetIndex();
     if (index < 0) {
       return [];
@@ -90,7 +90,7 @@ class DesktopHardwareConfig extends BaseConfig {
     }
   }
 
-  getEncoderOptions(): string[] {
+  override getEncoderOptions(): string[] {
     switch (this.family) {
       case 'nvenc': {
         return ['-tune', 'hq', ...(this.config.temporalAQ ? ['-temporal-aq', '1'] : [])];
@@ -105,7 +105,7 @@ class DesktopHardwareConfig extends BaseConfig {
     }
   }
 
-  getBitrateOptions() {
+  override getBitrateOptions() {
     const { crf } = this.config;
     const cap = this.capKbps();
     const limit = cap > 0 ? ['-maxrate', `${cap}k`, '-bufsize', `${cap * 2}k`] : [];

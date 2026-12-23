@@ -108,7 +108,7 @@ async function fixture(disposedCopy = false) {
   }
   const writes: string[] = [];
   class Driver extends DummyDriver {
-    acquireConnection() {
+    override acquireConnection() {
       return Promise.resolve({
         executeQuery: (query: { sql: string; parameters: readonly unknown[] }) => {
           if (query.sql.startsWith('UPDATE')) {

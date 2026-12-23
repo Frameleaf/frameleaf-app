@@ -32,14 +32,15 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@sveltejs/ts-content-mapper": "0.2.2",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@types/express": "5.0.6",
     "@types/js-yaml": "4.0.9",
     "@types/node": "26.6.5",
-    "@typescript/native": "npm:typescript@7.1.0-beta",
+    "@typescript/native": "npm:typescript@7.1.2",
     "playwright": "1.64.0",
     "svelte": "5.57.2",
-    "svelte-check": "4.7.6",
+    "svelte-check": "4.8.2",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "vite": "8.3.4"

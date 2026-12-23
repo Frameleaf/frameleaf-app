@@ -9,14 +9,14 @@
     action,
     disabled = false,
     use,
-  } = $props<{
+  }: {
     suggestion: Suggestion | null | undefined;
     applied?: boolean;
     /** The button's words, e.g. "Use Cache pool". */
     action: string;
     disabled?: boolean;
     use: () => void;
-  }>();
+  } = $props();
 </script>
 
 {#if suggestion?.status === 'found'}

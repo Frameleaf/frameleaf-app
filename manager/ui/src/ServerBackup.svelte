@@ -19,7 +19,7 @@
   };
   type Entry = { name: string; type: 'folder' | 'file'; bytes: number; modified: number };
 
-  let { data, page, go, openPhotos, api, run, busy, change, refresh, photos, photosPath } = $props<{
+  let { data, page, go, openPhotos, api, run, busy, change, refresh, photos, photosPath }: {
     data: any;
     page: string;
     go: (page: string) => void;
@@ -31,7 +31,7 @@
     refresh: () => Promise<void>;
     photos: { name: string; running: boolean } | null;
     photosPath: string | null;
-  }>();
+  } = $props();
 
   const clone = (settings: Settings): Settings => JSON.parse(JSON.stringify(settings));
   /** The schedule's times are this browser's wall clock: Manager runs it in this time zone, not the NAS container's. */
@@ -163,7 +163,13 @@
   let answered = $state('');
   $effect(() => {
     if (step !== 'server' || cloud?.takeover || machines !== null) return;
-    untrack(() => void run(async () => ((machines = (await api('server-backup-cloud-machines', {})).machines), (from = machines![0]?.instanceId ?? ''))));
+    untrack(
+      () =>
+        void run(async () => {
+          machines = (await api('server-backup-cloud-machines', {})).machines;
+          from = machines![0]?.instanceId ?? '';
+        }),
+    );
   });
   const askTakeover = () =>
     run(async () => {

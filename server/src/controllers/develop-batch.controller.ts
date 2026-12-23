@@ -86,7 +86,7 @@ class DevelopBatchUploadInterceptor extends FileInterceptor('file', {
   storage,
   limits: { files: 1, fileSize: DEVELOP_IMPORT_MAX_BYTES },
 }) {
-  async intercept(context: ExecutionContext, next: CallHandler) {
+  override async intercept(context: ExecutionContext, next: CallHandler) {
     const request = context.switchToHttp().getRequest<AuthRequest & { file?: Express.Multer.File }>();
     try {
       return of(await lastValueFrom(await super.intercept(context, next)));

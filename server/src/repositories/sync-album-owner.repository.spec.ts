@@ -7,7 +7,7 @@ import { SyncRepository } from 'src/repositories/sync.repository.js';
 
 const queries: { sql: string; parameters: readonly unknown[] }[] = [];
 class Driver extends DummyDriver {
-  acquireConnection() {
+  override acquireConnection() {
     return Promise.resolve({
       executeQuery: () => Promise.resolve({ rows: [] }),
       async *streamQuery(query: { sql: string; parameters: readonly unknown[] }) {

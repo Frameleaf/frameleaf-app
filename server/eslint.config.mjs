@@ -1,7 +1,7 @@
 import js from '@eslint/js';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { importX } from 'eslint-plugin-import-x';
-import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
+import eslintConfigPrettier from 'eslint-config-prettier';
 import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import { defineConfig } from 'eslint/config';
 import globals from 'globals';
@@ -154,7 +154,7 @@ export default defineConfig([
     files: ['test/runtime/emails.test.mjs'],
     rules: { 'import-x/no-unresolved': 'off' },
   },
-  eslintPluginPrettierRecommended,
+  eslintConfigPrettier,
   {
     files: ['src/utils/media.ts'],
     rules: {

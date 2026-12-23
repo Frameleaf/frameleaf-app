@@ -47,8 +47,8 @@ import { UUIDv7ParamDto } from 'src/validation.js';
 /** Direct imports share the owner reservation and body timeout used by bundle uploads. */
 @Injectable()
 export class StudioProjectImportUploadInterceptor extends StudioBundleUploadInterceptor {
-  protected readonly maxBytes = STUDIO_IMPORT_MAX_BYTES;
-  protected readonly importUpload = true;
+  protected override readonly maxBytes = STUDIO_IMPORT_MAX_BYTES;
+  protected override readonly importUpload = true;
 
   constructor(service: StudioBundleService) {
     super(service);

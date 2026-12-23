@@ -127,10 +127,10 @@ export function exhaustive(value: 'yes' | 'no') {
 test('lint forwards fix and preserves configuration failures', (t) => {
   const cwd = fixture(t);
   const file = path.join(cwd, 'src', 'fixed.ts');
-  writeFileSync(file, 'export const value = "fixed";\n');
+  writeFileSync(file, 'const name = 1;\nexport const value = { name: name };\n');
   const fixed = run(cwd, '--fix');
   assert.equal(fixed.status, 0, fixed.stderr + fixed.stdout);
-  assert.equal(readFileSync(file, 'utf8'), "export const value = 'fixed';\n");
+  assert.equal(readFileSync(file, 'utf8'), 'const name = 1;\nexport const value = { name };\n');
   writeFileSync(path.join(cwd, 'eslint.config.mjs'), 'throw new Error("fixture configuration rejected");');
   const rejected = run(cwd);
   assert.equal(rejected.status, 2);

@@ -13,7 +13,7 @@ export const BUDDY_OFFLINE_USAGE =
 
 /** FL-509: a failure whose message names no path, key or vault content, so the owner may see it. */
 export class BuddyOfflineError extends Error {
-  name = 'BuddyOfflineError';
+  override name = 'BuddyOfflineError';
 }
 
 const FILE_ERRORS: Record<string, string> = {

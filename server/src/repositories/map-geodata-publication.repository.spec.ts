@@ -13,7 +13,7 @@ function setup(execute: (sql: string) => Promise<void> = () => Promise.resolve()
   const queries: string[] = [];
   const events: string[] = [];
   class Driver extends DummyDriver {
-    acquireConnection() {
+    override acquireConnection() {
       return Promise.resolve({
         executeQuery(query: { sql: string }) {
           queries.push(query.sql);
@@ -25,15 +25,15 @@ function setup(execute: (sql: string) => Promise<void> = () => Promise.resolve()
         },
       });
     }
-    beginTransaction() {
+    override beginTransaction() {
       events.push('tx:begin');
       return Promise.resolve();
     }
-    commitTransaction() {
+    override commitTransaction() {
       events.push('tx:commit');
       return Promise.resolve();
     }
-    rollbackTransaction() {
+    override rollbackTransaction() {
       events.push('tx:rollback');
       return Promise.resolve();
     }

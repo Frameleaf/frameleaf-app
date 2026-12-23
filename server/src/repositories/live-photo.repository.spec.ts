@@ -19,11 +19,11 @@ describe('Live Photo relink transaction', () => {
     failure = undefined;
     rolledBack = false;
     class Driver extends DummyDriver {
-      rollbackTransaction() {
+      override rollbackTransaction() {
         rolledBack = true;
         return Promise.resolve();
       }
-      acquireConnection() {
+      override acquireConnection() {
         return Promise.resolve({
           executeQuery: (query: { sql: string; parameters: readonly unknown[] }) =>
             tryPromise(() => {

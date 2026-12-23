@@ -822,7 +822,7 @@ class NdjsonBufferStream extends Writable {
   private readonly chunks: string[] = [];
 
   // eslint-disable-next-line unicorn/prefer-private-class-fields
-  _write(chunk: any, _encoding: string, callback: () => void) {
+  override _write(chunk: any, _encoding: string, callback: () => void) {
     this.chunks.push(String(chunk));
     callback();
   }

@@ -31,5 +31,5 @@ export declare const isNonceChallenge: (status: number, code: string | null | un
 export declare const boundTokenProblem: (response: {
     access_token: string;
     token_type?: string;
-}, signer: Pick<FrameleafKeySigner, "kid">) => string | null;
+}, signer: Pick<FrameleafKeySigner, 'kid'>) => string | null;
 export declare const jwsSigningInput: (header: Record<string, unknown>, payload: Record<string, unknown>) => string;

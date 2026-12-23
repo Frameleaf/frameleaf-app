@@ -10,7 +10,7 @@
     note = () => null,
     use,
     close,
-  } = $props<{
+  }: {
     title: string;
     start: string;
     api: (path: string, body?: unknown) => Promise<any>;
@@ -20,7 +20,7 @@
     note?: (path: string) => string | null;
     use: (path: string) => void;
     close: () => void;
-  }>();
+  } = $props();
   let dialog = $state<HTMLDialogElement>(),
     field = $state<HTMLInputElement>(),
     // The path as typed or pasted; Enter opens it. Otherwise it follows the open folder.

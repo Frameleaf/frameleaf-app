@@ -1,12 +1,11 @@
 import js from '@eslint/js';
-import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
+import eslintConfigPrettier from 'eslint-config-prettier';
 import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import globals from 'globals';
 import typescriptEslint from 'typescript-eslint';
 
 export default typescriptEslint.config([
   eslintPluginUnicorn.configs.recommended,
-  eslintPluginPrettierRecommended,
   js.configs.recommended,
   typescriptEslint.configs.recommended,
   {
@@ -34,7 +33,6 @@ export default typescriptEslint.config([
       '@typescript-eslint/require-array-sort-compare': 'error',
       curly: 'error',
       'object-shorthand': ['error', 'always'],
-      'prettier/prettier': 'off',
       'unicorn/consistent-class-member-order': 'off',
       'unicorn/import-style': 'off',
       'unicorn/name-replacements': 'off',
@@ -61,4 +59,5 @@ export default typescriptEslint.config([
       'unicorn/no-null': 'off',
     },
   },
+  eslintConfigPrettier,
 ]);
