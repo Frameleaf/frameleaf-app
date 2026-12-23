@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import AuthPasswordField from '$lib/components/frameleaf/AuthPasswordField.svelte';
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
+  import LocalHttpsSwitch from '$lib/components/frameleaf/LocalHttpsSwitch.svelte';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
   import PasskeySignIn from '$lib/components/frameleaf/PasskeySignIn.svelte';
   import TwoStepCodeStep from '$lib/components/frameleaf/TwoStepCodeStep.svelte';
@@ -708,6 +709,9 @@
         <code>{data.serverUrl}</code>
       </div>
     {/if}
+
+    <!-- FL-2371: at a plain home address, move to the server's secure address before a password is typed. -->
+    <LocalHttpsSwitch />
 
     {#if config.accountRequests && !isExtensionFlow}
       <p class="auth-row account-request-prompt">

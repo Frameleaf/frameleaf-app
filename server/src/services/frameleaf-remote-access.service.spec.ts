@@ -138,6 +138,102 @@ describe(FrameleafRemoteAccessService.name, () => {
     });
   });
 
+  describe('secure home-network address (FL-2371)', () => {
+    const SUFFIX = 'u225vlzhsdlhwh4l.frameleaf.net';
+    const local = (overrides: Record<string, unknown> = {}) => ({
+      status: 'ready' as const,
+      reason: null,
+      suffix: SUFFIX,
+      port: 2443,
+      certificateExpiresAt: '2027-02-01T00:00:00.000Z',
+      addresses: ['192.168.1.10'],
+      ...overrides,
+    });
+    const unlinked = () => {
+      metadata.delete(SystemMetadataKey.FrameleafCloudLink);
+      metadata.delete(SystemMetadataKey.FrameleafLicense);
+    };
+
+    it('is on by default and needs no link, licence or plan', async () => {
+      unlinked();
+      metadata.set(
+        SystemMetadataKey.FrameleafRemoteAccess,
+        edgeState({ status: 'off', names: undefined, localHttps: local() }),
+      );
+      await expect(sut.getLocalHttps()).resolves.toEqual({
+        available: true,
+        enabled: true,
+        status: 'ready',
+        reason: null,
+        suffix: SUFFIX,
+        port: 2443,
+        addresses: ['192.168.1.10'],
+        certificateExpiresAt: '2027-02-01T00:00:00.000Z',
+        retryAt: null,
+      });
+    });
+
+    it('says when this server asks Frameleaf Cloud again while it waits for a certificate', async () => {
+      unlinked();
+      metadata.set(
+        SystemMetadataKey.FrameleafRemoteAccess,
+        edgeState({
+          status: 'off',
+          localHttps: local({
+            status: 'waiting',
+            suffix: null,
+            addresses: [],
+            certificateExpiresAt: null,
+            retryAt: '2026-12-24T00:00:00.000Z',
+          }),
+        }),
+      );
+      await expect(sut.getLocalHttps()).resolves.toMatchObject({
+        status: 'waiting',
+        suffix: null,
+        retryAt: '2026-12-24T00:00:00.000Z',
+      });
+    });
+
+    it('is unknown until an edge worker reports, and when it stopped reporting', async () => {
+      await expect(sut.getLocalHttps()).resolves.toMatchObject({ enabled: true, status: 'unknown', suffix: null });
+      metadata.set(
+        SystemMetadataKey.FrameleafRemoteAccess,
+        edgeState({ updatedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(), localHttps: local() }),
+      );
+      await expect(sut.getLocalHttps()).resolves.toMatchObject({ status: 'unknown', suffix: null, addresses: [] });
+    });
+
+    it('is not available on a server that names no Frameleaf Cloud', async () => {
+      const env = mockEnvData({});
+      mocks.config.getEnv.mockReturnValue({ ...env, frameleafCloud: { ...env.frameleafCloud, url: null } });
+      await expect(sut.getLocalHttps()).resolves.toMatchObject({ available: false, status: 'off', suffix: null });
+    });
+
+    it('turns off and on without a link, and shows off at once whatever the edge worker last reported', async () => {
+      unlinked();
+      metadata.set(SystemMetadataKey.FrameleafRemoteAccess, edgeState({ status: 'off', localHttps: local() }));
+      await expect(sut.updateLocalHttps(authStub.admin, { enabled: false })).resolves.toMatchObject({
+        enabled: false,
+        status: 'off',
+        suffix: null,
+        addresses: [],
+      });
+      expect(
+        (metadata.get(SystemMetadataKey.SystemConfig) as { frameleafCloud: { localHttps: { enabled: boolean } } })
+          .frameleafCloud.localHttps,
+      ).toEqual({ enabled: false });
+      // remote access is not touched
+      expect(remoteSettings().enabled ?? false).toBe(false);
+
+      await expect(sut.updateLocalHttps(authStub.admin, { enabled: true })).resolves.toMatchObject({
+        enabled: true,
+        status: 'ready',
+        suffix: SUFFIX,
+      });
+    });
+  });
+
   describe('a Server licence without a plan (FL-437)', () => {
     const WAN = 'https://203-0-113-7.u225vlzhsdlhwh4l.frameleaf.net:2443';
     const serverLicence = (): FrameleafLicense => ({ ...license(['SUPPORTER_SERVER']), kind: 'server', source: 'key' });

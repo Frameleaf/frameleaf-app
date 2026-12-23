@@ -10,9 +10,13 @@ import type {
   FrameleafCloudLink,
   FrameleafEdgeCertificate,
   FrameleafEdgeIssuance,
+  FrameleafHomeAddress,
+  FrameleafLocalEnrollment,
+  FrameleafLocalHttps,
   FrameleafRemoteAccess,
   FrameleafRemoteEnrollment,
 } from 'src/types.js';
+import type { FrameleafKeySigner } from 'src/utils/frameleaf-dpop.js';
 import type { SystemNotificationTemplate } from 'src/utils/notification-locale.js';
 import { type BuddyRecoveryScope, buddyRecoveryHost, readBuddyRecovery } from 'src/edge/buddy-recovery.js';
 import { type EdgeCertificateKind, EdgeCertificateRepository } from 'src/edge/edge-certificate.repository.js';
@@ -30,15 +34,18 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { NotificationRepository } from 'src/repositories/notification.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { FRAMELEAF_HOME_ADDRESS_KEY } from 'src/types.js';
 import { getConfig } from 'src/utils/config.js';
 import { identityDirectory, loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { FrameleafCloudError, cloudErrorCode } from 'src/utils/frameleaf-cloud.js';
+import { HOME_ADDRESS_FRESH_MS } from 'src/utils/frameleaf-lan-discovery.js';
 import { RELAY_NOTICE_AFTER_MS, wanProbeResponseSchema } from 'src/utils/frameleaf-relay.js';
 import {
   ACME_ACCOUNT_URI,
   DNS_TXT_TIMEOUT_MS,
   EDGE_POLL_MS,
   LETS_ENCRYPT_DIRECTORY,
+  LOCAL_RATION_CODE,
   RELAY_NEEDS_PLAN,
   REMOTE_NEEDS_LICENCE,
   TEARDOWN_MS,
@@ -53,6 +60,10 @@ import {
   enrollmentProblem,
   hostAddresses,
   inContainer,
+  localEndpoints,
+  localEnrollResponseSchema,
+  localEnrollmentProblem,
+  localRationWaitMs,
   nextRenewalCheck,
   remoteEndpoints,
   remoteEntitlement,
@@ -69,8 +80,36 @@ type RemoteSettings = SystemConfig['frameleafCloud']['remoteAccess'];
 
 type CloudSession = EdgeCloudSession;
 
+/**
+ * How a certificate's calls reach Frameleaf Cloud: discovery and the proof's key, with an instance
+ * token (remote access) or without one (FL-2371: the home-network routes take the proof alone).
+ */
+type CertificateSession = {
+  document: { api: string };
+  token: { signer: FrameleafKeySigner; accessToken?: string };
+};
+
+/** What issuing and renewing a certificate needs of an enrolment, remote or home. */
+type CertificateEnrollment = Pick<
+  FrameleafRemoteEnrollment,
+  'label' | 'domain' | 'caa' | 'certProfile' | 'renewBeforeDays'
+>;
+
+/**
+ * FL-2371: remote access serves nothing (`status` and `reason` say why, as they always did), but the
+ * secure address on the home network is on: the wildcard certificate and a home-only listener.
+ */
+export type EdgeHomeDesired = {
+  serve: 'home';
+  cloudUrl: string;
+  status: 'off' | 'idle';
+  reason: string;
+  link: FrameleafCloudLink | null;
+};
+
 /** What remote access should be doing right now, decided without any network call. */
 export type EdgeDesired =
+  | EdgeHomeDesired
   | {
       serve: false;
       status: 'off' | 'idle';
@@ -116,6 +155,34 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** Frameleaf Cloud refused the enrolment itself: the enrolment held so far is not served any more. */
 class EnrollmentRefused extends Error {}
+
+/** FL-2371: `429 local-ration`. Frameleaf Cloud has not admitted this server to a new certificate yet. */
+class LocalRationed extends Error {
+  constructor(readonly retryAt: number) {
+    super('Frameleaf Cloud has not admitted this server to a new certificate yet');
+  }
+}
+
+/** FL-2371: `POST /v1/local/enroll` answers 403 for a suspended server, or one it knows under another key. */
+const localEnrollmentRefusal = (error: unknown): string | null => {
+  if (!(error instanceof FrameleafCloudError) || error.status !== 403) {
+    return null;
+  }
+  switch (cloudErrorCode(error)) {
+    case 'enrollment-suspended': {
+      return 'Frameleaf Cloud suspended the secure address for this server.';
+    }
+    case 'key-mismatch': {
+      return 'Frameleaf Cloud knows this server under a different identity key, so it cannot give it a secure address.';
+    }
+    default: {
+      return null;
+    }
+  }
+};
+
+const isLocalRationed = (error: unknown): error is FrameleafCloudError =>
+  error instanceof FrameleafCloudError && error.status === 429 && cloudErrorCode(error) === LOCAL_RATION_CODE;
 
 /**
  * FL-437 (FC-147): `POST /v1/remote/enroll` answers 403 `enrollment-suspended` for a suspended or
@@ -169,6 +236,12 @@ export const carrierGradeNat = (routerIp: string | null, observedIp: string | nu
  *   the direct listener.
  * - It keeps the blind relay tunnel up (FL-166, `EdgeRelayService`) and tells administrators when there
  *   has been no tunnel for 15 minutes (once a day at most).
+ * - FL-2371: whenever the answer above is "serve nothing" on a server that names a Frameleaf Cloud, and
+ *   `frameleafCloud.localHttps.enabled` (on by default), it serves the home network instead: it enrols
+ *   without an account (`POST /v1/local/enroll`, a DPoP proof by the instance key and no token), keeps
+ *   only the wildcard certificate, and runs the listener home-only. No relay, port mapping, WAN probe,
+ *   custom hostname, frameleaf.net name, meter or certificate report. The wildcard's files are shared
+ *   with remote access (the same label), so they are removed only when both are off.
  * - It writes what it is doing to `SystemMetadataKey.FrameleafRemoteAccess` for the API: never a key.
  * - On shutdown every socket closes within 5 seconds.
  */
@@ -180,7 +253,11 @@ export class EdgeStateService {
   private lock: HeldLock | null = null;
   private readonly bootId = randomUUID();
   private served: string | null = null;
-  private servingMode: 'ordinary' | 'buddy' | 'recovery' = 'ordinary';
+  private servingMode: 'ordinary' | 'buddy' | 'recovery' | 'home' = 'ordinary';
+  /** FL-2371: when the home-network enrolment is asked for again, and why it waits. */
+  private localRetry: { at: number; failures: number; waiting?: true; refused?: string } | null = null;
+  /** FL-2371: when telling Frameleaf Cloud the secure address was turned off is tried again. */
+  private releaseRetry: { at: number; failures: number } | null = null;
   private lastWritten: { state: Omit<FrameleafRemoteAccess, 'updatedAt'>; at: number } | null = null;
   private enrollRetry: { at: number; failures: number; refused?: string } | null = null;
   /**
@@ -287,16 +364,22 @@ export class EdgeStateService {
         link: null,
       };
     }
-    if (!linked || !link?.instanceId) {
-      return {
-        serve: false,
-        status: 'off',
-        reason: 'Link this server to a Frameleaf account first.',
-        removeCertificates: true,
-        link: null,
-      };
-    }
     const config = await this.settings();
+    // FL-2371: where remote access serves nothing, the home network still gets its secure address
+    const home = (status: 'off' | 'idle', reason: string, homeLink: FrameleafCloudLink | null): EdgeHomeDesired => ({
+      serve: 'home',
+      cloudUrl,
+      status,
+      reason,
+      link: homeLink,
+    });
+    const localHttps = config.frameleafCloud.localHttps.enabled;
+    if (!linked || !link?.instanceId) {
+      const reason = 'Link this server to a Frameleaf account first.';
+      return localHttps
+        ? home('off', reason, null)
+        : { serve: false, status: 'off', reason, removeCertificates: true, link: null };
+    }
     const settings = config.frameleafCloud.remoteAccess;
     const buddyRecovery = await readBuddyRecovery(identityDirectory(this.configRepository), link.instanceId, now);
     const licenses = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLicense);
@@ -320,9 +403,15 @@ export class EdgeStateService {
       };
     }
     if (!settings.enabled) {
-      return { serve: false, status: 'off', reason: 'Remote access is off.', removeCertificates: true, link };
+      const reason = 'Remote access is off.';
+      return localHttps
+        ? home('off', reason, link)
+        : { serve: false, status: 'off', reason, removeCertificates: true, link };
     }
     if (!ordinary) {
+      if (localHttps) {
+        return home('idle', REMOTE_NEEDS_LICENCE, link);
+      }
       return {
         serve: false,
         status: 'idle',
@@ -384,9 +473,13 @@ export class EdgeStateService {
 
     const previous = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafRemoteAccess);
     const desired = await this.desired(now);
-    if (!desired.serve && desired.reason === REMOTE_NEEDS_LICENCE) {
+    if (desired.serve !== true && desired.reason === REMOTE_NEEDS_LICENCE) {
       // neither a licence nor a plan: Frameleaf Cloud removes the enrolment, so enrol afresh once one is back
       this.enrolledAs = 'none';
+    }
+    if (desired.serve === 'home') {
+      await this.serveHome(desired, previous, now);
+      return;
     }
     if (!desired.serve) {
       await this.idle(desired, previous, now);
@@ -403,10 +496,13 @@ export class EdgeStateService {
     now: number,
   ) {
     await this.stopServing();
+    this.localRetry = null;
     if (desired.removeCertificates) {
       // every pass: removing files that are already gone costs nothing, and a pair left by a crash goes too
       await this.certificates.remove(identityDirectory(this.configRepository));
     }
+    // FL-2371: the secure address is off too; Frameleaf Cloud is told once, so it stops serving the names
+    const localEnrollment = await this.releaseLocalEnrollment(previous?.localHttps?.enrollment, now);
     // an enrolment belongs to the link it was made for
     const names =
       previous?.names && desired.link && previous.names.instanceId === desired.link.instanceId
@@ -425,9 +521,397 @@ export class EdgeStateService {
         relay: { connected: false },
         direct: { listening: false, port: this.listenPort(), mapping: null, cgnatSuspected: false },
         candidates: [],
+        localHttps: this.localHttpsOff(localEnrollment),
       },
       now,
     );
+  }
+
+  // ------------------------------------------------------------------ home network (FL-2371)
+
+  /** The secure address while nothing serves it; a home-mode enrolment still held is carried along. */
+  private localHttpsOff(enrollment: FrameleafLocalEnrollment | undefined): FrameleafLocalHttps {
+    return {
+      status: 'off',
+      reason: null,
+      suffix: null,
+      port: this.listenPort(),
+      certificateExpiresAt: null,
+      addresses: [],
+      ...(enrollment && { enrollment }),
+    };
+  }
+
+  /** Discovery and this server's key: the home-network routes take a DPoP proof and no token. */
+  private async localSession(cloudUrl: string): Promise<CertificateSession> {
+    const document = await this.frameleafCloudRepository.discovery(cloudUrl);
+    await loadInstanceIdentity(this.gatewayDeps);
+    return { document, token: { signer: this.instanceIdentityRepository.currentSigner() } };
+  }
+
+  /**
+   * This server's instance id. Every server has one, linked or not: the identity (id and key) is created
+   * the first time anything asks for it, which on a server that never linked is here.
+   */
+  private async instanceId(): Promise<string> {
+    const stored = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafInstance);
+    return stored?.instanceId ?? (await loadInstanceIdentity(this.gatewayDeps)).instanceId;
+  }
+
+  /**
+   * The home addresses the home-only listener answers names for: `FRAMELEAF_LOCAL_URL`'s, else this
+   * host's own (bare metal), else, in a container, the one the LAN discovery companion reported.
+   */
+  private async homeAddresses(): Promise<string[]> {
+    const { localUrl, trustedLanCidrs } = this.configRepository.getEnv().frameleafCloud;
+    let addresses = this.addresses().lanAddresses;
+    if (addresses.length === 0 && !localUrl) {
+      const reported = (await this.systemMetadataRepository.get(
+        FRAMELEAF_HOME_ADDRESS_KEY,
+      )) as FrameleafHomeAddress | null;
+      if (reported && Date.now() - Date.parse(reported.updatedAt) < HOME_ADDRESS_FRESH_MS) {
+        addresses = [new URL(reported.url).hostname];
+      }
+    }
+    return addresses.filter((address) => isIP(address) === 4 && isHomeAddress(address, trustedLanCidrs));
+  }
+
+  /**
+   * `DELETE /v1/local/enrollment`, once the administrator turned the secure address off: Frameleaf Cloud
+   * stops serving the names. Returns the enrolment while it could not be told yet (it is tried again).
+   */
+  private async releaseLocalEnrollment(
+    enrollment: FrameleafLocalEnrollment | undefined,
+    now: number,
+  ): Promise<FrameleafLocalEnrollment | undefined> {
+    const cloudUrl = this.configRepository.getEnv().frameleafCloud.url;
+    if (!enrollment || !cloudUrl || enrollment.cloudUrl !== cloudUrl) {
+      // nothing to tell, or it was made at a Frameleaf Cloud this server no longer names
+      this.releaseRetry = null;
+      return undefined;
+    }
+    if (this.releaseRetry && this.releaseRetry.at > now) {
+      return enrollment;
+    }
+    try {
+      const { document, token } = await this.localSession(cloudUrl);
+      await this.frameleafCloudRepository.requestJson(z.unknown(), {
+        method: 'DELETE',
+        url: localEndpoints(document).enrollment,
+        dpop: token,
+        body: { instanceId: enrollment.instanceId },
+      });
+    } catch (error) {
+      if (!(error instanceof FrameleafCloudError && error.status === 404)) {
+        const failures = (this.releaseRetry?.failures ?? 0) + 1;
+        this.releaseRetry = {
+          failures,
+          at: now + Math.min(ENROLL_RETRY_MAX_MS, ENROLL_RETRY_FIRST_MS * 2 ** (failures - 1)),
+        };
+        this.logger.warn(`Frameleaf Cloud could not be told the secure address is off yet: ${message(error)}`);
+        return enrollment;
+      }
+    }
+    this.releaseRetry = null;
+    return undefined;
+  }
+
+  /**
+   * The home-network enrolment, refreshed once a day like the remote one. `429 local-ration` waits for
+   * its `Retry-After` (an hour to a day) without a notice; a refusal stops serving; anything else backs off.
+   */
+  private async ensureLocalEnrollment(
+    input: {
+      cloudUrl: string;
+      instanceId: string;
+      current: FrameleafLocalEnrollment | undefined;
+      waitingUntil?: string;
+    },
+    now: number,
+  ): Promise<FrameleafLocalEnrollment> {
+    const { cloudUrl, instanceId } = input;
+    const current =
+      input.current && input.current.instanceId === instanceId && input.current.cloudUrl === cloudUrl
+        ? input.current
+        : null;
+    if (current && now - Date.parse(current.enrolledAt) < ENROLL_REFRESH_MS) {
+      return current;
+    }
+    // a wait Frameleaf Cloud asked for outlives a restart
+    const waitingUntil = input.waitingUntil ? Date.parse(input.waitingUntil) : NaN;
+    if (!this.localRetry && waitingUntil > now) {
+      this.localRetry = { failures: 1, at: waitingUntil, waiting: true };
+    }
+    if (this.localRetry && this.localRetry.at > now) {
+      if (this.localRetry.refused) {
+        throw new EnrollmentRefused(this.localRetry.refused);
+      }
+      if (current) {
+        // a refresh that failed keeps the enrolment it had
+        return current;
+      }
+      if (this.localRetry.waiting) {
+        throw new LocalRationed(this.localRetry.at);
+      }
+      throw new Error('enrolment failed; it is retried shortly');
+    }
+    try {
+      const { document, token } = await this.localSession(cloudUrl);
+      const answer = await this.frameleafCloudRepository.requestJson(localEnrollResponseSchema, {
+        method: 'POST',
+        url: localEndpoints(document).enroll,
+        dpop: token,
+        body: { instanceId },
+      });
+      const problem = localEnrollmentProblem(instanceId, answer);
+      if (problem) {
+        throw new Error(problem);
+      }
+      this.localRetry = null;
+      return {
+        cloudUrl,
+        instanceId,
+        label: answer.label,
+        domain: answer.domain,
+        names: { lanPattern: answer.names.lanPattern },
+        caa: answer.caa,
+        certProfile: answer.certProfile,
+        renewBeforeDays: answer.renewBeforeDays,
+        enrolledAt: new Date(now).toISOString(),
+      };
+    } catch (error) {
+      const failures = (this.localRetry?.failures ?? 0) + 1;
+      if (isLocalRationed(error)) {
+        // not admitted yet: wait as long as Frameleaf Cloud says, and tell nobody
+        const at = now + localRationWaitMs(error.retryAfterSeconds);
+        this.localRetry = { failures, at, waiting: true };
+        this.logger.log(
+          `Frameleaf Cloud has this server in line for a certificate; asking again at ${new Date(at).toISOString()}`,
+        );
+        if (current) {
+          return current;
+        }
+        throw new LocalRationed(at);
+      }
+      const refused = localEnrollmentRefusal(error);
+      this.localRetry = {
+        failures,
+        at: now + Math.min(ENROLL_RETRY_MAX_MS, ENROLL_RETRY_FIRST_MS * 2 ** (failures - 1)),
+        ...(refused && { refused }),
+      };
+      if (refused) {
+        this.logger.warn(`Frameleaf Cloud refused the secure address enrolment: ${message(error)}`);
+        throw new EnrollmentRefused(refused);
+      }
+      this.logger.warn(`The secure address enrolment failed: ${message(error)}`);
+      if (current) {
+        return current;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Home mode: remote access stays as `desired` says (off, or waiting for a licence), and the home
+   * network gets `https://<a-b-c-d>.<label>.<domain>:<port>` from the wildcard certificate alone.
+   */
+  private async serveHome(desired: EdgeHomeDesired, previous: FrameleafRemoteAccess | null, now: number) {
+    if (this.servingMode !== 'home') {
+      // whatever served before (the relay, WAN arrivals, a port mapping) closes first
+      await this.stopServing();
+      this.servingMode = 'home';
+    }
+    const identityDir = identityDirectory(this.configRepository);
+    if (desired.status === 'off') {
+      // remote access is off: its own certificates go as before; the wildcard stays for the home address
+      await this.certificates.remove(identityDir, ['custom', 'name']);
+    }
+    // an enrolment belongs to the link it was made for
+    const names =
+      previous?.names && desired.link && previous.names.instanceId === desired.link.instanceId
+        ? previous.names
+        : undefined;
+    const state: Omit<FrameleafRemoteAccess, 'updatedAt'> = {
+      status: desired.status,
+      bootId: this.bootId,
+      reason: desired.reason,
+      ...(names && { names }),
+      acmeAccountUri: previous?.acmeAccountUri,
+      // the wildcard's facts: the same files remote access uses, so they carry over both ways
+      certificate: previous?.certificate ?? null,
+      certificateIssuance: previous?.certificateIssuance,
+      ...(desired.status === 'idle' && {
+        customCertificate: previous?.customCertificate ?? null,
+        nameCertificate: previous?.nameCertificate ?? null,
+      }),
+      relay: { connected: false },
+      // remote access's own direct connections: none; the home-only listener is reported under localHttps
+      direct: { listening: false, port: this.listenPort(), mapping: null, cgnatSuspected: false },
+      candidates: [],
+    };
+    let local: FrameleafLocalHttps = {
+      ...this.localHttpsOff(previous?.localHttps?.enrollment),
+      status: 'issuing',
+      certificateExpiresAt: state.certificate?.notAfter ?? null,
+    };
+    const write = () => this.writeState({ ...state, localHttps: local }, now);
+
+    if (!this.configRepository.getEnv().frameleafCloud.edge.secret) {
+      // fail closed: without the secret the API refuses every proxied request
+      await this.stopServing();
+      local = {
+        ...local,
+        status: 'error',
+        reason: 'FRAMELEAF_EDGE_SECRET is missing, so the secure address stays closed.',
+      };
+      await write();
+      return;
+    }
+
+    let enrollment: FrameleafLocalEnrollment;
+    let instanceId: string;
+    try {
+      instanceId = await this.instanceId();
+      enrollment = await this.ensureLocalEnrollment(
+        {
+          cloudUrl: desired.cloudUrl,
+          instanceId,
+          current: local.enrollment,
+          waitingUntil: previous?.localHttps?.status === 'waiting' ? previous.localHttps.retryAt : undefined,
+        },
+        now,
+      );
+    } catch (error) {
+      // nothing is served without an enrolment: Frameleaf Cloud does not answer for the names
+      await this.stopServing();
+      local =
+        error instanceof LocalRationed
+          ? { ...local, status: 'waiting', reason: null, retryAt: new Date(error.retryAt).toISOString() }
+          : {
+              ...local,
+              status: 'error',
+              reason:
+                error instanceof EnrollmentRefused
+                  ? error.message
+                  : `Frameleaf Cloud could not set up the secure address: ${message(error)}`,
+            };
+      await write();
+      return;
+    }
+    local = { ...local, enrollment, suffix: `${enrollment.label}.${enrollment.domain}` };
+    // home mode has no Buddy vault, no frameleaf.net name: every request the listener lets in is proxied
+    this.proxy.configureRecovery(null, false);
+    this.proxy.configureNames(null, []);
+
+    if (!(await this.certificates.read(identityDir, 'wildcard'))) {
+      // an order can take a minute: say so before it starts
+      await write();
+    }
+    const wildcard = await this.keepCertificate({
+      kind: 'wildcard',
+      names: wildcardNames(enrollment),
+      identityDir,
+      enrollment,
+      facts: state.certificate ?? null,
+      issuance: state.certificateIssuance,
+      cloud: () => this.localSession(desired.cloudUrl),
+      now,
+      onAccount: (accountUri) => {
+        state.acmeAccountUri = accountUri;
+      },
+      local: { instanceId },
+    });
+    state.certificate = wildcard.facts;
+    state.certificateIssuance = wildcard.issuance;
+    if (wildcard.accountPinned) {
+      enrollment = { ...enrollment, caa: { ...enrollment.caa, accountUri: wildcard.accountPinned } };
+    }
+    const addresses = await this.homeAddresses();
+    local = { ...local, enrollment, addresses, certificateExpiresAt: wildcard.facts?.notAfter ?? null };
+    if (this.stopped) {
+      return;
+    }
+    if (wildcard.pair && Date.parse(wildcard.facts?.notAfter ?? '') > now) {
+      const signature = JSON.stringify([
+        'home',
+        addresses,
+        wildcard.facts?.serial,
+        enrollment.label,
+        enrollment.domain,
+      ]);
+      if (signature !== this.served) {
+        this.direct.configure({
+          contexts: { wildcard: wildcard.pair },
+          enrollment,
+          allowWan: false,
+          advertised: addresses,
+          homeOnly: true,
+        });
+        this.served = signature;
+      }
+      try {
+        await this.direct.start();
+        local =
+          addresses.length > 0
+            ? { ...local, status: 'ready', reason: null }
+            : {
+                ...local,
+                status: 'error',
+                reason:
+                  'This server does not know its address on the home network. Set FRAMELEAF_LOCAL_URL to the address you open it at.',
+              };
+      } catch (error) {
+        local = {
+          ...local,
+          status: 'error',
+          reason: `The secure address could not start on port ${this.listenPort()}: ${message(error)}`,
+        };
+      }
+    } else {
+      await this.stopServing();
+      local = wildcard.issuance.lastError
+        ? { ...local, status: 'error', reason: `The certificate could not be issued: ${wildcard.issuance.lastError}` }
+        : { ...local, status: 'issuing', reason: null };
+    }
+    await write();
+  }
+
+  /**
+   * Remote mode serves the same home-network names from the same certificate, so the secure address is
+   * reported there too (the enrolment is remote access's own; a home-mode one still held is carried).
+   */
+  private remoteLocalHttps(
+    state: Omit<FrameleafRemoteAccess, 'updatedAt'>,
+    enrollment: Pick<FrameleafRemoteEnrollment, 'label' | 'domain'>,
+    addresses: string[],
+    previous: FrameleafRemoteAccess | null,
+    now: number,
+  ): FrameleafLocalHttps {
+    const expiresAt = state.certificate?.notAfter ?? null;
+    const valid = !!expiresAt && Date.parse(expiresAt) > now;
+    const base = {
+      ...this.localHttpsOff(previous?.localHttps?.enrollment),
+      suffix: `${enrollment.label}.${enrollment.domain}`,
+      certificateExpiresAt: expiresAt,
+      addresses,
+    };
+    if (state.direct.listening && valid) {
+      return addresses.length > 0
+        ? { ...base, status: 'ready' }
+        : {
+            ...base,
+            status: 'error',
+            reason:
+              'This server does not know its address on the home network. Set FRAMELEAF_LOCAL_URL to the address you open it at.',
+          };
+    }
+    return state.certificateIssuance?.lastError
+      ? {
+          ...base,
+          status: 'error',
+          reason: `The certificate could not be issued: ${state.certificateIssuance.lastError}`,
+        }
+      : { ...base, status: 'issuing' };
   }
 
   // ------------------------------------------------------------------ serve
@@ -460,6 +944,7 @@ export class EdgeStateService {
         allowWan: settings.mode === 'relay-and-direct',
       },
       candidates: [],
+      localHttps: this.localHttpsOff(previous?.localHttps?.enrollment),
     };
 
     if (!this.configRepository.getEnv().frameleafCloud.edge.secret) {
@@ -693,6 +1178,7 @@ export class EdgeStateService {
     if (state.status === 'starting' && this.direct.listening && (settings.mode !== 'relay' || state.relay.connected)) {
       state.status = 'ready';
     }
+    state.localHttps = this.remoteLocalHttps(state, enrollment, advertised, previous, now);
     await this.writeState(state, now);
   }
 
@@ -720,6 +1206,7 @@ export class EdgeStateService {
       relay: { connected: false },
       direct: { listening: false, port: this.listenPort(), mapping: null, cgnatSuspected: false },
       candidates: [],
+      localHttps: this.localHttpsOff(previous?.localHttps?.enrollment),
     };
     if (
       !recovery ||
@@ -1078,12 +1565,17 @@ export class EdgeStateService {
     kind: EdgeCertificateKind;
     names: string[];
     identityDir: string;
-    enrollment: FrameleafRemoteEnrollment;
+    enrollment: CertificateEnrollment;
     facts: FrameleafEdgeCertificate | null;
     issuance: FrameleafEdgeIssuance | undefined;
-    cloud: () => Promise<CloudSession>;
+    cloud: () => Promise<CertificateSession>;
     now: number;
     onAccount: (accountUri: string) => void;
+    /**
+     * FL-2371: home mode. The order goes through the `/v1/local/*` routes (each body names the
+     * instance), the certificate is not reported, and a failure is shown in settings, not sent as a notice.
+     */
+    local?: { instanceId: string };
   }): Promise<{
     pair: { certificate: string; key: string } | null;
     facts: FrameleafEdgeCertificate | null;
@@ -1153,13 +1645,15 @@ export class EdgeStateService {
         this.logger.warn(
           `The ${kind} remote access certificate could not be issued (attempt ${failures}): ${message(error)}`,
         );
-        await this.notifyCertificateProblem(kind, facts, issuance);
+        if (!input.local) {
+          await this.notifyCertificateProblem(kind, facts, issuance);
+        }
       }
     }
 
     // the Certificate Transparency baseline: every certificate obtained is reported, once
     const lastReport = this.reportAttempts.get(kind);
-    if (facts && !facts.reported && (lastReport === undefined || now - lastReport >= REPORT_RETRY_MS)) {
+    if (!input.local && facts && !facts.reported && (lastReport === undefined || now - lastReport >= REPORT_RETRY_MS)) {
       this.reportAttempts.set(kind, now);
       try {
         const { document, token } = await input.cloud();
@@ -1182,13 +1676,16 @@ export class EdgeStateService {
   private async issue(input: {
     names: string[];
     identityDir: string;
-    enrollment: FrameleafRemoteEnrollment;
-    cloud: () => Promise<CloudSession>;
+    enrollment: CertificateEnrollment;
+    cloud: () => Promise<CertificateSession>;
     onAccount: (accountUri: string) => void;
+    local?: { instanceId: string };
   }) {
     const { enrollment } = input;
     const { document, token } = await input.cloud();
-    const endpoints = remoteEndpoints(document);
+    const endpoints = input.local ? localEndpoints(document) : remoteEndpoints(document);
+    // the home-network routes carry no token, so every body names the instance the proof's key belongs to
+    const instance = input.local ? { instanceId: input.local.instanceId } : {};
     const name = challengeRecordName(enrollment);
     let accountPinned: string | null = null;
     const directoryUrl = this.configRepository.getEnv().frameleafCloud.edge.acmeDirectoryUrl ?? LETS_ENCRYPT_DIRECTORY;
@@ -1207,7 +1704,7 @@ export class EdgeStateService {
           method: 'PUT',
           url: endpoints.caa,
           dpop: token,
-          body: { accountUri },
+          body: { ...instance, accountUri },
         });
         accountPinned = accountUri;
       },
@@ -1216,7 +1713,7 @@ export class EdgeStateService {
           method: 'PUT',
           url: endpoints.dnsTxt,
           dpop: token,
-          body: { name, value },
+          body: { ...instance, name, value },
           timeoutMs: DNS_TXT_TIMEOUT_MS,
         });
         if (!answer.propagated) {
@@ -1228,7 +1725,7 @@ export class EdgeStateService {
           method: 'DELETE',
           url: endpoints.dnsTxt,
           dpop: token,
-          body: { name, value },
+          body: { ...instance, name, value },
         });
       },
     });

@@ -504,6 +504,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
       publicUrl: 'frameleaf',
       customHostname: { host: '', status: 'pending', checkedAt: null },
     },
+    localHttps: { enabled: true },
     cloudMl: {
       enabled: false,
       routing: {

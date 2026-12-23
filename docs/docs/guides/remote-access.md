@@ -2,6 +2,19 @@
 
 Choose from Frameleaf's built-in remote access or self-managed networking approaches to reach your server safely outside your home LAN.
 
+## Secure address on your home network (free)
+
+Every Frameleaf server gets a secure `https://` address for use at home. It needs no licence, no Cloud plan and no linked Frameleaf account, and it is on by default.
+
+The address looks like `https://192-168-1-10.<your-server>.frameleaf.net:2443`, where the first part is your server's address on your home network. It points straight at your server: your photos and your sign-in never pass through Frameleaf Cloud. When you open the sign-in page at the plain `http://` address, Frameleaf checks that the secure address works from your device and switches to it before you type a password. The browser extension and the iCloud bridge use it too.
+
+- **What it needs** — your server must be able to reach Frameleaf Cloud (outbound only), and port `2443` must be published, as it is in the standard Compose files. Nothing is opened on your router.
+- **Home only** — this address answers devices on your home network and nothing else. To reach your server from elsewhere, use one of the options below.
+- **Certificate** — your server asks Let's Encrypt for the certificate itself and keeps the private key. Frameleaf Cloud only publishes the DNS records that prove the name is yours.
+- **A short wait is normal** — Frameleaf issues a limited number of new certificates each week. A new server may be put in line; it tries again on its own, and **Settings → Frameleaf Cloud → Remote access → Local HTTPS** shows where it stands.
+- **Routers that block it** — some routers refuse to resolve a public name to a home address (often called DNS rebinding protection). The sign-in page then stays on the `http://` address and says so. Allow `frameleaf.net` in the router's rebinding settings, or use a different DNS server on the device.
+- **Turning it off** — switch off **Settings → Frameleaf Cloud → Remote access → Local HTTPS**. Your server stops answering on the address and tells Frameleaf Cloud to remove the name. If you also use managed remote access, that keeps working.
+
 ## Managed remote access with Frameleaf Cloud
 
 Link your server to a Frameleaf account, then open **Settings → Frameleaf Cloud → Remote access**:

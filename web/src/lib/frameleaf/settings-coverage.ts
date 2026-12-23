@@ -233,6 +233,12 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'cloudMl.startWith = work.suggest',
   },
   {
+    pattern: 'frameleafCloud.localHttps.enabled',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/cloud/LocalHttpsSection.svelte',
+    evidence: 'updateLocalHttps({ localHttpsUpdateDto: { enabled } })',
+  },
+  {
     pattern: 'frameleafCloud.remoteAccess.allowOriginalsOverRelay',
     kind: 'control',
     file: 'src/lib/components/frameleaf/cloud/RemoteAccessSection.svelte',
