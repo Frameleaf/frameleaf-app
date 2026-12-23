@@ -8,6 +8,7 @@ import {
   getSharedSpaceNew,
   getSharedSpacePeople,
   getSharedSpacePreview,
+  getSharedSpaceSync,
   type SharedSpacePreviewResponseDto,
 } from '@frameleaf/sdk';
 import { albumFactory } from '@test-data/factories/album-factory';
@@ -25,6 +26,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   getSharedSpaceNew: vi.fn(),
   getSharedSpacePeople: vi.fn(),
   getSharedSpacePreview: vi.fn(),
+  getSharedSpaceSync: vi.fn(),
 }));
 
 const preview = (accepted: boolean) =>
@@ -50,6 +52,7 @@ it('knows the collections too, so their owner can share one that is only listed 
   vi.mocked(getSharedSpacePeople).mockResolvedValue([] as never);
   vi.mocked(getSharedSpaceNew).mockResolvedValue({} as never);
   vi.mocked(getSharedSpaceActivity).mockResolvedValue({} as never);
+  vi.mocked(getSharedSpaceSync).mockResolvedValue(null as never);
 
   const data = await load({
     params: { spaceId: 'space' },
@@ -78,6 +81,7 @@ it('shows someone invited the invitation, and asks nothing a member would (FL-23
     getSharedSpacePeople,
     getSharedSpaceNew,
     getSharedSpaceActivity,
+    getSharedSpaceSync,
   ]) {
     expect(read).not.toHaveBeenCalled();
   }

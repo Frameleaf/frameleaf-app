@@ -101,6 +101,7 @@
         canEditDetails={data.canEditDetails}
         editorsCanEditDetails={data.editorsCanEditDetails}
         includeInMemories={data.includeInMemories}
+        sync={data.sync}
         onRefresh={refresh}
       />
     {/if}

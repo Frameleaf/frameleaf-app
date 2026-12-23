@@ -1,4 +1,9 @@
-import { backfillProgress, originOwnerName, PARTNER_SHARED_ITEMS } from '$lib/frameleaf/partner-sharing';
+import {
+  backfillProgress,
+  originOwnerName,
+  originSpaceName,
+  PARTNER_SHARED_ITEMS,
+} from '$lib/frameleaf/partner-sharing';
 
 describe('partner sharing (prototype SharingAccess.jsx partner card)', () => {
   it('lists what a partner receives in prototype order', () => {
@@ -39,5 +44,16 @@ describe('partner sharing (prototype SharingAccess.jsx partner card)', () => {
     expect(originOwnerName({ rootOwnerId: 'u1', rootOwnerName: '' })).toBeUndefined();
     expect(originOwnerName(null)).toBeUndefined();
     expect(originOwnerName(undefined)).toBeUndefined();
+  });
+
+  it('names the shared space an item was synced from, when present', () => {
+    expect(
+      originSpaceName({
+        sharedSpaceId: 'sp1',
+        sharedSpaceName: ' Family Space ',
+      }),
+    ).toBe('Family Space');
+    expect(originSpaceName({ sharedSpaceId: null, sharedSpaceName: null })).toBeUndefined();
+    expect(originSpaceName(null)).toBeUndefined();
   });
 });

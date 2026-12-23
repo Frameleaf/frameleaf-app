@@ -23,22 +23,27 @@
   import {
     addUsersToAlbum,
     getRecipientGroups,
+    getSharedSpaceSync,
     removeSharedSpaceInvitation,
+    removeSharedSpaceSyncedCopies,
     removeUserFromAlbum,
     searchUsers,
     updateAlbumUser,
+    updateSharedSpaceSync,
     AlbumUserRole,
     type AlbumResponseDto,
     type RecipientGroupResponseDto,
     type SharedSpaceMemberResponseDto,
+    type SharedSpaceSyncResponseDto,
     type UserResponseDto,
     updateSharedSpaceSettings,
   } from '@frameleaf/sdk';
+  import { backfillProgress } from '$lib/frameleaf/partner-sharing';
   import { findUserByAddress, withAddressMatch } from '$lib/utils/user-address-search';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountGroupOutline, mdiAccountPlusOutline, mdiClockOutline, mdiClose } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { locale, t } from 'svelte-i18n';
   import HouseholdMemberRows from '$lib/components/frameleaf/households/HouseholdMemberRows.svelte';
   import HouseholdSharePicker from '$lib/components/frameleaf/households/HouseholdSharePicker.svelte';
   import { HouseholdShareState } from '$lib/components/frameleaf/households/household-share.svelte';
@@ -79,11 +84,20 @@
     editorsCanEditDetails?: boolean;
     /** FL-829: the signed-in member's own switch: whether this space's items appear in their memories. */
     includeInMemories?: boolean;
+    /** Per-member library sync state for this shared space. */
+    sync?: SharedSpaceSyncResponseDto | null;
     /** Re-fetch after a change; the route owns the loader. */
     onChanged: () => Promise<void> | void;
   }
 
-  let { space, members, editorsCanEditDetails = true, includeInMemories = true, onChanged }: Props = $props();
+  let {
+    space,
+    members,
+    editorsCanEditDetails = true,
+    includeInMemories = true,
+    sync = null,
+    onChanged,
+  }: Props = $props();
 
   const currentUserId = $derived(authManager.user.id);
   const owner = $derived(canManageMembers(space, currentUserId));
@@ -148,6 +162,80 @@
       await onChanged();
     } catch (error) {
       handleError(error, $t('frameleaf_spaces_memories_error'));
+    } finally {
+      busy = false;
+    }
+  };
+
+  let localSync = $state<SharedSpaceSyncResponseDto | null>(null);
+  let lastSpaceId = '';
+  $effect(() => {
+    if (space.id !== lastSpaceId) {
+      lastSpaceId = space.id;
+      localSync = sync;
+    } else if (sync && !localSync) {
+      localSync = sync;
+    }
+  });
+  const effectiveSync = $derived<SharedSpaceSyncResponseDto>(
+    localSync ??
+      sync ?? {
+        enabled: false,
+        syncAlbums: true,
+        backfill: null,
+        copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
+      },
+  );
+  const syncProgress = $derived(effectiveSync.enabled ? backfillProgress(effectiveSync.backfill) : undefined);
+  const cleanupActive = $derived(
+    effectiveSync.copies.cleanup?.state === 'pending' || effectiveSync.copies.cleanup?.state === 'running',
+  );
+  const syncPolling = $derived(syncProgress?.state === 'queued' || syncProgress?.state === 'running' || cleanupActive);
+  let removeCopiesOpen = $state(false);
+
+  $effect(() => {
+    if (!syncPolling) {
+      return;
+    }
+    const spaceId = space.id;
+    const timer = setInterval(() => {
+      void getSharedSpaceSync({ id: spaceId })
+        .then((next) => {
+          if (space.id === spaceId) {
+            localSync = next;
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  });
+
+  const formatNum = (value: number) => value.toLocaleString($locale ?? 'en-US');
+
+  const setLibrarySync = async (enabled: boolean, syncAlbums?: boolean) => {
+    busy = true;
+    try {
+      localSync = await updateSharedSpaceSync({
+        id: space.id,
+        sharedSpaceSyncUpdateDto: { enabled, ...(syncAlbums !== undefined && { syncAlbums }) },
+      });
+      status = $t(enabled ? 'frameleaf_spaces_sync_enabled_status' : 'frameleaf_spaces_sync_disabled_status', {
+        values: { name: space.albumName },
+      });
+    } catch (error) {
+      handleError(error, $t('frameleaf_spaces_sync_error'));
+    } finally {
+      busy = false;
+    }
+  };
+
+  const confirmRemoveSyncedCopies = async () => {
+    busy = true;
+    try {
+      localSync = await removeSharedSpaceSyncedCopies({ id: space.id });
+      status = $t('frameleaf_spaces_sync_remove_started', { values: { name: space.albumName } });
+    } catch (error) {
+      handleError(error, $t('frameleaf_spaces_sync_error'));
     } finally {
       busy = false;
     }
@@ -463,6 +551,106 @@
     />
   </div>
 
+  <div class="editor-rights">
+    <span class="editor-rights-text">
+      <strong>{$t('frameleaf_spaces_sync_to_library')}</strong>
+      <span id="frameleaf-space-library-sync">
+        {effectiveSync.enabled
+          ? $t('frameleaf_spaces_sync_to_library_on', { values: { name: space.albumName } })
+          : $t('frameleaf_spaces_sync_to_library_off', { values: { name: space.albumName } })}
+      </span>
+      {#if syncProgress}
+        <small class="sync-progress">
+          {syncProgress.state === 'running'
+            ? $t('frameleaf_partner_sharing.progress_running', {
+                values: {
+                  done: formatNum(Math.min(syncProgress.done, syncProgress.total)),
+                  total: formatNum(syncProgress.total),
+                },
+              })
+            : syncProgress.state === 'done'
+              ? $t('frameleaf_partner_sharing.progress_done', { values: { total: formatNum(syncProgress.total) } })
+              : $t('frameleaf_partner_sharing.progress_queued')}
+        </small>
+      {/if}
+      {#if cleanupActive && effectiveSync.copies.cleanup}
+        <small class="sync-progress">
+          {effectiveSync.copies.cleanup.state === 'running'
+            ? $t('frameleaf_sharing_cleanup_running', {
+                values: {
+                  done: formatNum(Math.min(effectiveSync.copies.cleanup.done, effectiveSync.copies.cleanup.total)),
+                  total: formatNum(effectiveSync.copies.cleanup.total),
+                },
+              })
+            : $t('frameleaf_sharing_cleanup_queued')}
+        </small>
+      {:else if effectiveSync.copies.assetCount > 0 || effectiveSync.copies.albumCount > 0}
+        <small class="sync-progress">
+          {$t('frameleaf_spaces_sync_counts', {
+            values: {
+              assets: formatNum(effectiveSync.copies.assetCount),
+              albums: formatNum(effectiveSync.copies.albumCount),
+            },
+          })}
+        </small>
+      {/if}
+    </span>
+    <Toggle
+      label={$t('frameleaf_spaces_sync_to_library')}
+      checked={effectiveSync.enabled}
+      onLabel={$t('frameleaf_boards_on')}
+      offLabel={$t('frameleaf_boards_off')}
+      disabled={busy || cleanupActive}
+      describedBy="frameleaf-space-library-sync"
+      onChange={(value) => void setLibrarySync(value)}
+    />
+  </div>
+
+  {#if effectiveSync.enabled}
+    <div class="editor-rights">
+      <span class="editor-rights-text">
+        <strong>{$t('frameleaf_spaces_sync_albums')}</strong>
+        <span id="frameleaf-space-album-sync">
+          {effectiveSync.syncAlbums
+            ? $t('frameleaf_spaces_sync_albums_on', { values: { name: space.albumName } })
+            : $t('frameleaf_spaces_sync_albums_off', { values: { name: space.albumName } })}
+        </span>
+      </span>
+      <Toggle
+        label={$t('frameleaf_spaces_sync_albums')}
+        checked={effectiveSync.syncAlbums}
+        onLabel={$t('frameleaf_boards_on')}
+        offLabel={$t('frameleaf_boards_off')}
+        disabled={busy || cleanupActive}
+        describedBy="frameleaf-space-album-sync"
+        onChange={(value) => void setLibrarySync(true, value)}
+      />
+    </div>
+  {/if}
+
+  {#if !cleanupActive && (effectiveSync.copies.assetCount > 0 || effectiveSync.copies.albumCount > 0)}
+    <div class="sync-cleanup-row">
+      <Button variant="danger" disabled={busy} onclick={() => (removeCopiesOpen = true)}>
+        {$t('frameleaf_spaces_sync_remove_copies')}
+      </Button>
+    </div>
+  {/if}
+
+  <ConfirmDialog
+    title={$t('frameleaf_spaces_sync_remove_title', { values: { name: space.albumName } })}
+    prompt={$t('frameleaf_spaces_sync_remove_body', {
+      values: {
+        name: space.albumName,
+        assets: formatNum(effectiveSync.copies.assetCount),
+        albums: formatNum(effectiveSync.copies.albumCount),
+      },
+    })}
+    confirmText={$t('frameleaf_spaces_sync_remove_copies')}
+    danger
+    bind:open={removeCopiesOpen}
+    onConfirm={confirmRemoveSyncedCopies}
+  />
+
   {#if owner && inviting}
     <div class="cl-invite" role="group" aria-label={$t('frameleaf_spaces_invite')}>
       <div class="shortcuts">
@@ -636,6 +824,15 @@
   .editor-rights-text span {
     color: var(--fl-muted);
     font-size: 0.8125rem;
+  }
+  .sync-progress {
+    color: var(--fl-muted);
+    font-size: 0.75rem;
+  }
+  .sync-cleanup-row {
+    display: flex;
+    justify-content: flex-start;
+    padding: 0.25rem 0 0.75rem;
   }
   /* SharingPhase2.jsx .sp2-settings-heading: "Just for you" */
   .settings-heading {

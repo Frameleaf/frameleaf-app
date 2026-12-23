@@ -8,6 +8,7 @@ import {
   getSharedSpaceNew,
   getSharedSpacePeople,
   getSharedSpacePreview,
+  getSharedSpaceSync,
   isHttpError,
 } from '@frameleaf/sdk';
 import { error } from '@sveltejs/kit';
@@ -75,6 +76,7 @@ export const load = (async ({ params, url, depends }) => {
     people,
     newSince,
     activity,
+    sync,
   ] = await Promise.all([
     getAlbumInfo({ id: params.spaceId }),
     getSharedSpaceMembers({ id: params.spaceId }),
@@ -83,6 +85,7 @@ export const load = (async ({ params, url, depends }) => {
     getSharedSpacePeople({ id: params.spaceId }),
     getSharedSpaceNew({ id: params.spaceId }),
     getSharedSpaceActivity({ id: params.spaceId }),
+    getSharedSpaceSync({ id: params.spaceId }).catch(() => null),
   ]).catch(unavailable);
 
   if (space.kind !== AlbumKind.Space) {
@@ -105,6 +108,7 @@ export const load = (async ({ params, url, depends }) => {
     people,
     newSince,
     activity,
+    sync,
     meta: {
       title: space.albumName || $t('frameleaf_spaces_title'),
     },

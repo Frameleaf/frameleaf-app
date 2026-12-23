@@ -26,6 +26,24 @@ describe('AlbumTile', () => {
     expect(mark.getAttribute('aria-label')).toBe("From Jamie's library");
   });
 
+  it('marks an album synced from a shared space with the space name', () => {
+    const album = albumFactory.build({
+      albumName: 'Summer 2026',
+      albumThumbnailAssetId: null,
+      origin: {
+        rootOwnerId: 'jamie',
+        rootOwnerName: 'Jamie',
+        sharedSpaceId: 'space-1',
+        sharedSpaceName: 'Family Space',
+      },
+    });
+    render(AlbumTile, { album, currentUserId: 'me' });
+
+    const mark = screen.getByTestId('album-origin-mark');
+    expect(mark.getAttribute('title')).toBe('From Family Space');
+    expect(mark.getAttribute('aria-label')).toBe('From Family Space');
+  });
+
   it('shows its name and cover but no count while its numbers are being worked out (FL-1297)', () => {
     const album = albumFactory.build({
       albumName: 'Hikes',
