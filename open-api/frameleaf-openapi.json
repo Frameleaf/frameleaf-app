@@ -95634,7 +95634,7 @@
           "speech": {
             "$ref": "#/components/schemas/AdminConfigSpeechDto",
             "default": {
-              "modelName": "whisper-small"
+              "modelName": "parakeet-auto"
             }
           },
           "studioAudio": {

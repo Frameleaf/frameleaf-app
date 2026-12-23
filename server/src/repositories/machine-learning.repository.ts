@@ -86,6 +86,7 @@ import {
   restorationAdmissionOf,
   workloadForMode,
 } from 'src/utils/restoration.js';
+import { SPEECH_AUTO_MODEL, desktopSpeechModel } from 'src/utils/speech.js';
 
 export interface BoundingBox {
   x1: number;
@@ -1340,7 +1341,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       throw new TranscriptionUnavailableError('Speech requires a local or LAN worker');
     }
     if (selection.desktopTask) {
-      const resolvedModel = modelName || 'whisper-small';
+      const resolvedModel = desktopSpeechModel(modelName);
       return {
         model: resolvedModel,
         fingerprint: createHash('sha256').update(`desktop-v3:${resolvedModel}`).digest('hex'),
@@ -1348,7 +1349,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
 
     await this.authorize(selection.endpoint);
-    const response = await fetch(new URL('transcribe/info', selection.endpoint.url), {
+    // A worker from before FL-2375 ignores the question and answers with its own model, which is then used.
+    const info = modelName === SPEECH_AUTO_MODEL ? `transcribe/info?model=${SPEECH_AUTO_MODEL}` : 'transcribe/info';
+    const response = await fetch(new URL(info, selection.endpoint.url), {
       headers: this.buildAuthHeaders(selection.endpoint),
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
@@ -1381,7 +1384,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     if (selection.desktopTask) {
       let outcome: MlUsage['outcome'] = 'failure';
-      const desktopModel = options.modelName ?? 'whisper-small';
+      const desktopModel = desktopSpeechModel(options.modelName);
       try {
         const raw = await selection.desktopTask({
           workload: 'speech-transcribe',
@@ -1433,10 +1436,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     const form = new FormData();
     const entryOptions = { wordTimestamps: true, ...(options.language && { language: options.language }) };
-    form.append(
-      'entries',
-      JSON.stringify({ transcribe: { audio: { modelName: TRANSCRIBE_MODEL_NAME, options: entryOptions } } }),
-    );
+    // Only the automatic model is asked for by name; every other choice is the worker's own model, as before.
+    const modelName = options.modelName === SPEECH_AUTO_MODEL ? SPEECH_AUTO_MODEL : TRANSCRIBE_MODEL_NAME;
+    form.append('entries', JSON.stringify({ transcribe: { audio: { modelName, options: entryOptions } } }));
     form.append('audio', await openAsBlob(wavPath, { type: 'audio/wav' }), 'audio.wav');
 
     let info: TranscriptInfo | undefined;

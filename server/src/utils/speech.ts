@@ -1,6 +1,22 @@
 import type { TranscriptSegment } from 'src/repositories/machine-learning.repository.js';
 
 export const SPEECH_INDEX_VERSION = 1;
+/**
+ * The default speech model (FL-2375): the worker uses Parakeet for audio in one of its 25 languages and
+ * its own Whisper model for anything else, and reports both under this one name.
+ */
+export const SPEECH_AUTO_MODEL = 'parakeet-auto';
+/**
+ * The worker's own threshold. A chunk whose language the worker is this sure of names it for the chunks
+ * after it, so one file is not split between Parakeet and Whisper.
+ */
+export const SPEECH_LANGUAGE_CONFIDENCE = 0.6;
+/**
+ * Frameleaf Desktop has no language detection to keep Parakeet to its own languages, so the automatic
+ * model is Whisper small there, as it was before FL-2375. Every other name is passed through.
+ */
+export const desktopSpeechModel = (modelName?: string | null) =>
+  !modelName || modelName === SPEECH_AUTO_MODEL ? 'whisper-small' : modelName;
 export type SpeechWord = { text: string; startMs: number; endMs: number };
 export type SpeechChunk = { startMs: number; endMs: number; coreStartMs: number; coreEndMs: number };
 export type SpeechWindow = { tokens: string[]; words: SpeechWord[]; vector: string; startMs: number; endMs: number };

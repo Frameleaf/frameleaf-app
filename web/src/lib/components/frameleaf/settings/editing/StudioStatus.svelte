@@ -73,7 +73,7 @@
   );
   const cloudRouting = $derived(settingsDraft?.draft.frameleafCloud?.cloudMl?.routing);
 
-  const speechModelName = $derived(mlDraft?.speech?.modelName ?? 'whisper-small');
+  const speechModelName = $derived(mlDraft?.speech?.modelName ?? 'parakeet-auto');
   const setSpeechModel = (id: string) => {
     if (!mlDraft) {
       return;

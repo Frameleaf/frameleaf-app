@@ -42,6 +42,7 @@ import { CloudMlJobSnapshotSchema, parseCloudMlJobResult } from 'src/utils/cloud
 import { readConfig } from 'src/utils/config.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { toApproximateNumber } from 'src/utils/rational-time.js';
+import { desktopSpeechModel } from 'src/utils/speech.js';
 import { StudioDestination, isStudioUuid } from 'src/utils/studio-resources.js';
 import {
   TranscriptionClip,
@@ -528,7 +529,7 @@ export class StudioTranscriptionService {
     if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
       return this.machineLearning.selectV3DesktopPool(selection, {
         workloadKey: 'speech-transcribe',
-        modelName: await this.speechModelName(),
+        modelName: desktopSpeechModel(await this.speechModelName()),
         jobId,
         ownerId,
         sourceAssetId,
