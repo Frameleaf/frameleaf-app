@@ -297,6 +297,42 @@ describe('Where work runs (FL-364)', () => {
     expect(store.saveKeys).not.toHaveBeenCalled();
   });
 
+  it('says search and faces can use Frameleaf Cloud after their own agreement, not that it cannot (FL-2356)', async () => {
+    const fc = {
+      id: 'fc',
+      name: 'Frameleaf Cloud',
+      kind: MlDestinationKind.FrameleafCloud,
+      enabled: true,
+      workloads: [MlWorkload.Enrichment],
+      consent: { required: true, acknowledgedAt: '2026-10-01T00:00:00Z', version: '1', requiredVersion: '1' },
+    };
+    const saved = cloudMl({ descriptions: CloudRouteMode.Both });
+    draft.store = {
+      baseline: { frameleafCloud: { cloudMl: saved } },
+      draft: { frameleafCloud: { cloudMl: structuredClone(saved) } },
+      saveKeys: vi.fn().mockResolvedValue(true),
+    };
+    sdkMock.listMlDestinations.mockResolvedValue([server, fc] as never);
+    sdkMock.getCloudMlStatus.mockResolvedValue({ connection: CloudMlConnection.Ready } as never);
+    render(WhereWorkRuns);
+
+    const search = await choices(en.frameleaf_workruns_name_search);
+    const cloud = within(search).getByRole('radio', { name: 'Frameleaf Cloud' });
+    expect(cloud).toBeDisabled();
+    expect(cloud).toHaveAttribute('title', en.frameleaf_workruns_cloud_search_consent);
+    const faces = await choices('Faces & identity');
+    expect(within(faces).getByRole('radio', { name: 'Frameleaf Cloud' })).toHaveAttribute(
+      'title',
+      en.frameleaf_workruns_cloud_faces_consent,
+    );
+    // Text in photos never goes to Frameleaf Cloud, and still says so.
+    const ocr = await choices(en.frameleaf_workruns_name_ocr);
+    expect(within(ocr).getByRole('radio', { name: 'Frameleaf Cloud' })).toHaveAttribute(
+      'title',
+      en.frameleaf_workruns_cannot_here,
+    );
+  });
+
   it('says a helper is not answering, and that its work waits', async () => {
     sdkMock.listMlDestinations.mockResolvedValue([server, office] as never);
     sdkMock.getMlWorkloadRoutes.mockResolvedValue(routes({ ...HOME, [MlWorkload.Enrichment]: 'office' }) as never);

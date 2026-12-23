@@ -370,11 +370,14 @@ export enum Algorithm {
   Ed25519 = "Ed25519",
 }
 
+/** unknown: Frameleaf Cloud could not be asked; not-set-up: Cloud has no backup storage for this server yet; no-plan: the account has no Cloud Backup plan */
 export enum CloudBackupLicenceScope {
   Unknown = "unknown",
   None = "none",
   All = "all",
   Users = "users",
+  NotSetUp = "not-set-up",
+  NoPlan = "no-plan",
 }
 
 export enum CloudBackupManifestStatus {
@@ -589,6 +592,13 @@ export enum CloudMlModelGroup {
   Interpolation = "interpolation",
   Transcription = "transcription",
   Tts = "tts",
+}
+
+/** How the job ended on this server */
+export enum CloudMlSettlementOutcome {
+  Succeeded = "succeeded",
+  Failed = "failed",
+  Cancelled = "cancelled",
 }
 
 /** local, wan (a custom hostname too), ipv6 or relay */

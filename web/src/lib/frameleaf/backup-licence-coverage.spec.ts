@@ -36,6 +36,21 @@ describe('Cloud Backup account cover', () => {
       });
     }
   });
+  // FL-2355: a linked server that Cloud answered gives the real reason, not "not checked".
+  it('says a plan is needed when Cloud answers that the account has none', () => {
+    expect(backupLicenceCoverage({ scope: CloudBackupLicenceScope.NoPlan, accounts: [] }, 'en')).toMatchObject({
+      known: true,
+      key: 'frameleaf_cloud_landing_needs_plan',
+      body: 'frameleaf_lic_cover_no_plan_body',
+    });
+  });
+  it('says Cloud Backup is not set up when Cloud has no storage for this server', () => {
+    expect(backupLicenceCoverage({ scope: CloudBackupLicenceScope.NotSetUp, accounts: [] }, 'en')).toMatchObject({
+      known: true,
+      key: 'frameleaf_cc_cloud_not_set_up',
+      body: 'frameleaf_lic_cover_not_set_up_body',
+    });
+  });
   it('asks for the link, not another check, on a server that is not linked', () => {
     expect(backupLicenceCoverage(null, 'en', false)).toMatchObject({
       known: false,

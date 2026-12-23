@@ -74,11 +74,15 @@
   import { handleError } from '$lib/utils/handle-error';
   import {
     CloudMlConnection,
+    CloudMlSettlementOutcome,
     getCloudMlSettlements,
     getCloudMlStatus,
+    getMlWorkloadRoutes,
+    MlWorkload,
     reconcileCloudMlUsage,
     type CloudMlSettlementDto,
     type CloudMlStatusResponseDto,
+    type MlWorkloadRouteDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -94,6 +98,8 @@
 
   let status = $state<CloudMlStatusResponseDto | null>(null);
   let settlements = $state<CloudMlSettlementDto[]>([]);
+  /** FL-2356: where search and faces run now; they go to Frameleaf Cloud through their own route. */
+  let routes = $state<MlWorkloadRouteDto[]>([]);
   let loadError = $state(false);
   let notice = $state('');
   let consentOpen = $state(false);
@@ -111,9 +117,13 @@
       if (nextStatus.connection === CloudMlConnection.Ready && nextStatus.destination) {
         await reconcileCloudMlUsage().catch(() => {});
       }
-      const nextSettlements = await getCloudMlSettlements();
+      const [nextSettlements, nextRoutes] = await Promise.all([
+        getCloudMlSettlements(),
+        getMlWorkloadRoutes().catch(() => null),
+      ]);
       status = nextStatus;
       settlements = nextSettlements.items;
+      routes = nextRoutes?.routes ?? [];
       loadError = false;
     } catch (error) {
       loadError = true;
@@ -160,14 +170,16 @@
       baseline.routing.descriptions !== 'local',
   );
 
-  /** Saved at once, then this page's settings follow what was saved. */
+  /** Saved at once, then this page's settings follow what was saved. True once it is on. */
   const turnOn = async () => {
     try {
       await turnOnCloudProcessing({ firstTime: isFirstCloudTurnOn(status) });
       await settingsDraft?.refresh();
       await load();
+      return true;
     } catch (error) {
       handleError(error, $t('admin.frameleaf_cloud_ml_error_turn_on'));
+      return false;
     }
   };
 
@@ -192,6 +204,26 @@
     if (cloudMl.autoDescribe.enabled) {
       cloudMl.autoDescribe.enabled = false;
     }
+  };
+
+  /**
+   * FL-2360: what a recent job cost, as it ended. A job that didn't finish and was settled at nothing says it
+   * wasn't charged; one Frameleaf Cloud hasn't settled yet says how it ended, or that its cost is still to come.
+   */
+  const jobCharge = (job: CloudMlSettlementDto): { tone: 'good' | 'warn' | 'off'; label: string } => {
+    const succeeded = job.outcome === CloudMlSettlementOutcome.Succeeded;
+    if (job.settled) {
+      if (!succeeded && job.costUsd === 0) {
+        return { tone: 'off', label: $t('frameleaf_cp_recent_not_charged') };
+      }
+      return { tone: succeeded ? 'good' : 'warn', label: formatUsd(job.costUsd) };
+    }
+    if (job.outcome === CloudMlSettlementOutcome.Cancelled) {
+      return { tone: 'off', label: $t('frameleaf_activity_status_cancelled') };
+    }
+    return succeeded
+      ? { tone: 'off', label: $t('frameleaf_cp_recent_unsettled') }
+      : { tone: 'warn', label: $t('admin.frameleaf_cloud_ml_jobs_failed') };
   };
 
   /* Waiting for Frameleaf Cloud: work that hasn't started yet, and why. Rows appear only when non-zero. */
@@ -342,11 +374,28 @@
     return wallet.autoTopUp ? `${daily}${auto}` : `${daily}${auto} ${$t('frameleaf_cp_limits_never_automatic')}`;
   });
 
-  /** "What may use the cloud": the routes chosen on Computers & background work, said back. */
+  /**
+   * "What may use the cloud": the routes chosen on Computers & background work, said back. Search and faces
+   * go to Frameleaf Cloud through their own route once their own consent is given (FL-455, FL-2356); only
+   * text in photos always stays on this server.
+   */
   const mayUse = $derived.by((): Fact[] => {
     const names = (ids: readonly string[]) => ids.map((id) => $t(workloadNameKey(id as never))).join(', ');
-    const inCloud = ROUTED_WORKLOADS.filter((id) => workloadRoute(cloudMl?.routing, id) !== 'local');
-    const atHome = ROUTED_WORKLOADS.filter((id) => workloadRoute(cloudMl?.routing, id) === 'local');
+    const indexWork = [
+      { id: 'search', workload: MlWorkload.Clip },
+      { id: 'faces', workload: MlWorkload.Face },
+    ] as const;
+    const cloudId = status?.destination?.id;
+    const indexOnCloud = (workload: MlWorkload) =>
+      !!cloudId && routes.some((route) => route.workload === workload && route.destinationId === cloudId);
+    const inCloud = [
+      ...indexWork.filter(({ workload }) => indexOnCloud(workload)).map(({ id }) => id),
+      ...ROUTED_WORKLOADS.filter((id) => workloadRoute(cloudMl?.routing, id) !== 'local'),
+    ];
+    const atHome = [
+      ...indexWork.filter(({ workload }) => !indexOnCloud(workload)).map(({ id }) => id),
+      ...ROUTED_WORKLOADS.filter((id) => workloadRoute(cloudMl?.routing, id) === 'local'),
+    ];
     return [
       {
         label: $t('frameleaf_cp_may_use_cloud'),
@@ -360,8 +409,8 @@
       },
       {
         label: $t('frameleaf_cp_may_use_always'),
-        value: $t('frameleaf_cp_kinds', { values: { count: 3 } }),
-        detail: $t('frameleaf_cp_may_use_always_detail'),
+        value: $t('frameleaf_cp_kinds', { values: { count: 1 } }),
+        detail: $t(workloadNameKey('ocr')),
       },
     ];
   });
@@ -734,8 +783,9 @@
     {#if linked}
       <Section title={$t('frameleaf_cp_recent')} description={$t('admin.frameleaf_cloud_ml_jobs_description')}>
         {#snippet action()}
-          <a class="fl-control button" href={Route.queues()}
-            >{$t('admin.frameleaf_cloud_ml_open_jobs')}<Icon icon={mdiChevronRight} size="16" aria-hidden /></a
+          <!-- FL-2360: cloud jobs are listed in Activity, not in Background work -->
+          <a class="fl-control button" href={Route.activity()}
+            >{$t('frameleaf_activity_open')}<Icon icon={mdiChevronRight} size="16" aria-hidden /></a
           >
         {/snippet}
         {#if settlements.length === 0}
@@ -743,12 +793,13 @@
         {:else}
           <HistoryList>
             {#each settlements as job (job.cloudJobId)}
+              {@const charge = jobCharge(job)}
               <HistoryRow
                 when={formatDateTime(job.finishedAt, $locale)}
                 datetime={job.finishedAt}
                 what={$t(mlWorkloadLabelKey(job.workload))}
                 detail={[
-                  positionById(job.modelSku)?.name ?? job.modelSku,
+                  job.modelName ?? positionById(job.modelSku)?.name ?? job.modelSku,
                   $t('frameleaf_cp_recent_estimate', { values: { amount: formatUsd(job.estimateUsd) } }),
                   job.gpuSeconds === null
                     ? ''
@@ -762,9 +813,7 @@
                   .filter(Boolean)
                   .join(' · ')}
               >
-                <Pill tone={job.succeeded ? 'good' : 'warn'}
-                  >{job.succeeded ? formatUsd(job.costUsd) : $t('admin.frameleaf_cloud_ml_jobs_failed')}</Pill
-                >
+                <Pill tone={charge.tone}>{charge.label}</Pill>
               </HistoryRow>
             {/each}
           </HistoryList>
@@ -786,11 +835,12 @@
     consent={status.consent}
     region={status.region}
     matchedWorkloads={status.matchedModelWorkloads ?? []}
-    onRecorded={() => {
-      notice = $t('admin.frameleaf_cloud_ml_consent_recorded', {
-        values: { version: status?.consent?.requiredVersion ?? '' },
-      });
-      void turnOn();
+    onRecorded={async () => {
+      const version = status?.consent?.requiredVersion ?? '';
+      // FL-2354: turning on is saved straight away, so the notice says so once it has been
+      if (await turnOn()) {
+        notice = $t('admin.frameleaf_cloud_ml_consent_recorded', { values: { version } });
+      }
     }}
   />
 {/if}

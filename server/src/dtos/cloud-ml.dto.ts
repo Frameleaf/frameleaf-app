@@ -235,10 +235,16 @@ const CloudMlSettlementSchema = z
     workload: MlWorkloadSchema,
     jobName: z.string().nullable().describe('The server job that sent the work, when recorded'),
     succeeded: z.boolean().describe('The request finished successfully'),
+    outcome: z
+      .enum(['succeeded', 'failed', 'cancelled'])
+      .describe('How the job ended on this server')
+      .meta({ id: 'CloudMlSettlementOutcome' }),
+    settled: z.boolean().describe('Frameleaf Cloud has settled the charge; costUsd is 0 until then'),
     costUsd: z.number().meta({ format: 'double' }).describe('The settled charge, USD'),
     credits: z.number().meta({ format: 'double' }).nullable().describe('Credits the charge used, when reported'),
     finishedAt: z.string(),
     modelSku: z.string().nullable().describe('The catalogue model SKU the job used, when reported'),
+    modelName: z.string().nullable().describe('The name of the model the job used, when this server sent it'),
     computeSku: z.string().nullable().describe('The compute SKU the job ran on, when reported'),
     gpuSeconds: z.number().meta({ format: 'double' }).nullable().describe('Metered GPU time, seconds, when reported'),
     workers: z.number().int().nullable().describe('Workers the job ran on (each paid a start fee), when reported'),

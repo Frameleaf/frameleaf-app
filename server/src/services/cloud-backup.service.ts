@@ -4340,9 +4340,11 @@ export class CloudBackupService {
         );
       };
       const grant = await this.cloudBackup.metadata(await this.managedApi());
-      if (!grant) return unknown;
       // The instance identity survives relinking: bind the answer to the Cloud account and link too.
       if (!(await stillCurrent())) return unknown;
+      // FL-2355: Cloud answered that this server has no backup storage yet, which is a step to take,
+      // not a check that could not be made.
+      if (!grant) return { scope: 'not-set-up', accounts: [] };
       if (grant.coverage.scope !== 'users') return { scope: grant.coverage.scope, accounts: [] };
       const fingerprints = new Set(grant.coverage.userFingerprints);
       const accounts = await this.selection.listAccounts();
@@ -4353,7 +4355,9 @@ export class CloudBackupService {
           .filter((account) => !account.deletedAt && fingerprints.has(backupUserFingerprint(instanceId, account.id)))
           .map((account) => ({ userId: account.id, name: account.name })),
       };
-    } catch {
+    } catch (error) {
+      // FL-2355: Cloud answered that the account has no Cloud Backup plan; say so, as Remote access does.
+      if (cloudErrorCode(error) === 'entitlement-missing') return { scope: 'no-plan', accounts: [] };
       // Offline, revoked, unsupported and malformed responses must not look like all/none coverage.
       return unknown;
     }
