@@ -703,7 +703,7 @@ const isFlorenceModel = (modelName: string): boolean => {
 
 /**
  * FL-2374: the model tried between a description model and the configured fallback, when the worker
- * cannot run the first: Qwen3.5-4B needs the worker's llama.cpp runtime, which the processor and arm64 images lack.
+ * cannot run the first: Qwen3.5-4B needs the worker's llama.cpp runtime, which the arm64 images lack.
  * A request that names no fallback asks for one model only and never steps down.
  */
 const DESCRIPTION_STEP_DOWN_MODELS: Record<string, string> = {

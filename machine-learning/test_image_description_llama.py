@@ -103,7 +103,7 @@ class TestManifest:
 
 class TestRuntime:
     def test_without_llama_server_the_runtime_is_unavailable(self, mocker: MockerFixture, tmp_path: Path) -> None:
-        # the processor and arm64 images have no llama-server: refuse before downloading, so the server steps down
+        # the arm64 images have no llama-server: refuse before downloading, so the server steps down
         mocker.patch.object(image_description.shutil, "which", return_value=None)
         model = ImageDescriptionModel(NAME, cache_dir=tmp_path)
         download = mocker.patch.object(model, "_download_from_source")

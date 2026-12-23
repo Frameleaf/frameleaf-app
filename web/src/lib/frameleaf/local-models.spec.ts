@@ -131,14 +131,14 @@ describe('local model stops (FL-189)', () => {
     });
   });
 
-  it('runs only Florence, on the processor, in the processor image (FL-427, FL-2374)', () => {
+  it('runs only Florence and Qwen3.5 4B, on the processor, in the processor image (FL-427, FL-2374)', () => {
     const hardware = localHardware(check({ model: null, vramGb: null, backend: HardwareBackend.Cpu }, 'cpu'));
     expect(hardware).toEqual({ known: true, gpu: null, image: 'cpu' });
     expect(byName(localStops(LOCAL_DESCRIPTION_MODELS, hardware, 'local'))).toEqual({
       'Florence-2 base': { band: 'cpu', reason: null },
       'Florence-2 large': { band: 'cpu', reason: null },
       'Qwen2.5-VL 3B': { band: 'none', reason: 'image' },
-      'Qwen3.5 4B': { band: 'none', reason: 'image' },
+      'Qwen3.5 4B': { band: 'cpu', reason: null },
       'Qwen2.5-VL 7B': { band: 'none', reason: 'image' },
       'Qwen3-VL 30B-A3B': { band: 'none', reason: 'image' },
       'Qwen2.5-VL 32B': { band: 'none', reason: 'image' },
