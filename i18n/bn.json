@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "ছোট GPU বা প্রসেসরে স্বাভাবিক বিবরণ।",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "সবচেয়ে বিস্তারিত বিবরণ; একাধিক GPU প্রয়োজন।",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "আরও বিস্তারিত বিবরণ এবং আরও ভালো লেখা পাঠ।",
+    "frameleaf_model_local_note_qwen3_5_4b": "GPU বা প্রসেসরে বিস্তারিত বিবরণ; ডিফল্ট মডেল।",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "ছোট মডেলের গতিতে বড় মডেলের মান; একটি বড় GPU প্রয়োজন।",
     "frameleaf_model_local_reason_cloud_only": "এই কাজটি “শুধুমাত্র ক্লাউড” হিসেবে নির্ধারিত আছে, তাই এর কাজগুলোতে এই সার্ভারের মডেল ব্যবহৃত হয় না। “কাজ কোথায় চলবে” অংশে “শুধুমাত্র স্থানীয়” অথবা “উভয়” বেছে নিন।",
     "frameleaf_model_local_reason_image": "মেশিন-লার্নিং কনটেইনারের {image, select, cpu {প্রসেসর} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} ইমেজে {name} চলে না।",

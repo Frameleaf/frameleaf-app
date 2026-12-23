@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Küçük GPU'larda veya işlemcide doğal açıklamalar.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "En ayrıntılı açıklamalar; birden fazla GPU gerektirir.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Daha ayrıntılı açıklamalar ve daha iyi metin okuma.",
+    "frameleaf_model_local_note_qwen3_5_4b": "GPU'da veya işlemcide ayrıntılı açıklamalar; varsayılan model.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Küçük model hızında büyük model kalitesi; büyük bir GPU gerektirir.",
     "frameleaf_model_local_reason_cloud_only": "Bu iş Yalnızca bulut olarak ayarlandı; bu nedenle işleri bu sunucunun modelini kullanmaz. Çalışma konumu bölümünde Yalnızca yerel veya Her ikisi seçeneğini seçin.",
     "frameleaf_model_local_reason_image": "{name}, makine öğrenimi kapsayıcısının {image, select, cpu {işlemci} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} görüntüsünde çalışmaz.",

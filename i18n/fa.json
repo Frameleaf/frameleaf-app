@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "توضیحات طبیعی روی GPUهای کوچک یا پردازنده.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "دقیق‌ترین توضیحات؛ به چندین GPU نیاز دارد.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "توضیحات دقیق‌تر و خواندن بهتر متن.",
+    "frameleaf_model_local_note_qwen3_5_4b": "توضیحات دقیق روی GPU یا پردازنده؛ مدل پیش‌فرض.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "کیفیت مدل بزرگ با سرعت مدل کوچک؛ به یک GPU بزرگ نیاز دارد.",
     "frameleaf_model_local_reason_cloud_only": "این کار روی «فقط ابری» تنظیم شده است، بنابراین کارهای آن از مدل این سرور استفاده نمی‌کنند. در بخش «محل اجرای کارها» گزینه «فقط محلی» یا «هر دو» را انتخاب کنید.",
     "frameleaf_model_local_reason_image": "{name} در ایمیج {image, select, cpu {پردازنده} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} کانتینر یادگیری ماشین اجرا نمی‌شود.",

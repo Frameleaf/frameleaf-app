@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "சிறிய GPU-கள் அல்லது செயலியில் இயல்பான விளக்கங்கள்.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "மிகவும் விரிவான விளக்கங்கள்; பல GPU-கள் தேவை.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "மேலும் விரிவான விளக்கங்கள் மற்றும் சிறந்த உரை வாசிப்பு.",
+    "frameleaf_model_local_note_qwen3_5_4b": "GPU அல்லது செயலியில் விரிவான விளக்கங்கள்; இயல்புநிலை மாதிரி.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "சிறிய மாதிரியின் வேகத்தில் பெரிய மாதிரியின் தரம்; பெரிய GPU தேவை.",
     "frameleaf_model_local_reason_cloud_only": "இந்தப் பணி மேகக்கணி மட்டும் என அமைக்கப்பட்டுள்ளது, எனவே இதன் பணிகள் இந்தச் சேவையகத்தின் மாதிரியைப் பயன்படுத்தாது. பணி இயங்கும் இடம் என்பதில் உள்ளூர் மட்டும் அல்லது இரண்டும் என்பதைத் தேர்ந்தெடுக்கவும்.",
     "frameleaf_model_local_reason_image": "இயந்திரக் கற்றல் கொள்கலனின் {image, select, cpu {செயலி} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} படத்தொகுப்பில் {name} இயங்காது.",

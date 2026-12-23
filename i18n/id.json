@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Deskripsi alami pada GPU kecil atau prosesor.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Deskripsi paling mendetail; memerlukan beberapa GPU.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Deskripsi lebih mendetail dan pembacaan teks lebih baik.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Deskripsi terperinci pada GPU atau prosesor; model bawaan.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Kualitas model besar dengan kecepatan model kecil; memerlukan GPU besar.",
     "frameleaf_model_local_reason_cloud_only": "Pekerjaan ini diatur ke Cloud saja, sehingga tugasnya tidak menggunakan model server ini. Pilih Lokal saja atau Keduanya di Tempat pekerjaan berjalan.",
     "frameleaf_model_local_reason_image": "{name} tidak berjalan di image {image, select, cpu {prosesor} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} pada kontainer pembelajaran mesin.",

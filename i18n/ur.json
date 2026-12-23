@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "چھوٹے GPUs یا پروسیسر پر فطری تفصیلات۔",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "سب سے زیادہ مفصل تفصیلات؛ متعدد GPUs درکار ہیں۔",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "زیادہ مفصل تفصیلات اور بہتر متن خواندگی۔",
+    "frameleaf_model_local_note_qwen3_5_4b": "GPU یا پروسیسر پر تفصیلی وضاحتیں؛ ڈیفالٹ ماڈل۔",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "چھوٹے ماڈل کی رفتار میں بڑے ماڈل کا معیار؛ بڑا GPU درکار ہے۔",
     "frameleaf_model_local_reason_cloud_only": "یہ کام «صرف کلاؤڈ» پر سیٹ ہے، اس لیے اس کے کام اس سرور کا ماڈل استعمال نہیں کرتے۔ «کام کہاں چلتا ہے» میں «صرف مقامی» یا «دونوں» منتخب کریں۔",
     "frameleaf_model_local_reason_image": "{name} مشین لرننگ کنٹینر کے {image, select, cpu {پروسیسر} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} امیج میں نہیں چلتا۔",

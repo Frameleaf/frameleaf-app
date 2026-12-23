@@ -574,6 +574,7 @@
     "frameleaf_model_local_note_qwen2_5_vl_3b": "Penerangan semula jadi pada GPU kecil atau pemproses.",
     "frameleaf_model_local_note_qwen2_5_vl_72b": "Penerangan paling terperinci; memerlukan beberapa GPU.",
     "frameleaf_model_local_note_qwen2_5_vl_7b": "Penerangan lebih terperinci dan pembacaan teks yang lebih baik.",
+    "frameleaf_model_local_note_qwen3_5_4b": "Penerangan terperinci pada GPU atau pemproses; model lalai.",
     "frameleaf_model_local_note_qwen3_vl_30b_a3b": "Kualiti model besar pada kelajuan model kecil; memerlukan GPU besar.",
     "frameleaf_model_local_reason_cloud_only": "Kerja ini ditetapkan kepada Awan sahaja, jadi tugasnya tidak menggunakan model pelayan ini. Pilih Setempat sahaja atau Kedua-duanya dalam Tempat kerja dijalankan.",
     "frameleaf_model_local_reason_image": "{name} tidak berjalan dalam imej {image, select, cpu {pemproses} cuda {CUDA} openvino {OpenVINO} rocm {ROCm} armnn {Arm NN} rknn {RKNN} other {{image}}} bagi bekas pembelajaran mesin.",
