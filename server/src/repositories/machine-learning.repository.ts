@@ -701,6 +701,15 @@ const isFlorenceModel = (modelName: string): boolean => {
   return leaf.startsWith('florence-2-');
 };
 
+/**
+ * FL-2374: the model tried between a description model and the configured fallback, when the worker
+ * cannot run the first: Qwen3.5-4B needs the worker's llama.cpp runtime, which the arm64 image lacks.
+ * A request that names no fallback asks for one model only and never steps down.
+ */
+const DESCRIPTION_STEP_DOWN_MODELS: Record<string, string> = {
+  'Qwen/Qwen3.5-4B': 'Qwen/Qwen2.5-VL-3B-Instruct',
+};
+
 const isMlWorkload = (value: unknown): value is MlWorkload =>
   typeof value === 'string' && (Object.values(MlWorkload) as string[]).includes(value);
 
@@ -4224,23 +4233,30 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       !!fallbackModelName &&
       isFlorenceModel(fallbackModelName);
 
-    const candidates: string[] = [modelName];
-    if (fallbackModelName && fallbackModelName !== modelName && !skipFlorence) {
-      candidates.push(fallbackModelName);
+    const configured: string[] = [modelName];
+    if (fallbackModelName) {
+      const stepDown = DESCRIPTION_STEP_DOWN_MODELS[modelName];
+      if (stepDown) {
+        configured.push(stepDown);
+      }
+      if (!skipFlorence) {
+        configured.push(fallbackModelName);
+      }
     }
 
     const runtimeCacheKey = (model: string) => `${selection.endpoint.url}\n${acceleration}\n${model}`;
     const isRuntimeMissing = (model: string) =>
       (this.unavailableRuntimeUntil.get(runtimeCacheKey(model)) ?? 0) > Date.now();
-    const skippedPrimary = candidates.length > 1 && isRuntimeMissing(modelName);
-    if (skippedPrimary) {
-      candidates.shift();
-    }
+    // A model the worker said it cannot run is not asked for again for a while, unless it is the last one left.
+    const candidates = [...new Set(configured)].filter(
+      (model, index, all) => index === all.length - 1 || !isRuntimeMissing(model),
+    );
+    const skippedPrimary = candidates[0] !== modelName;
 
     let lastError: unknown;
     let transportFailure: MachineLearningTransportError | undefined;
 
-    for (const candidate of candidates) {
+    for (const [index, candidate] of candidates.entries()) {
       try {
         const response = await this.predict<ImageDescriptionResponse>(
           selection,
@@ -4266,8 +4282,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
         if (error instanceof MachineLearningModelRuntimeUnavailableError) {
           this.unavailableRuntimeUntil.set(runtimeCacheKey(candidate), Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
-          const fallbackNote =
-            candidate === modelName && candidates.length > 1 ? `; using '${candidates.at(-1)}' there instead` : '';
+          const next = candidates[index + 1];
+          const fallbackNote = next ? `; using '${next}' there instead` : '';
           this.logger.warn(
             `Image description model '${candidate}' can't run on destination ${selection.destinationId} (its runtime isn't installed there)${fallbackNote}`,
           );

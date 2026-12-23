@@ -249,7 +249,9 @@ const DEFAULT_FORBIDDEN_INFERENCES = ['diagnoses', 'medication names', 'procedur
 const imageDescriptionDefaults = {
   enabled: true,
   acceleration: MachineLearningHardwareAcceleration.Auto,
-  modelName: 'Qwen/Qwen2.5-VL-3B-Instruct',
+  // FL-2374: a worker that cannot run it steps down to Qwen2.5-VL-3B, then to the fallback model
+  // (DESCRIPTION_STEP_DOWN_MODELS in the machine learning repository).
+  modelName: 'Qwen/Qwen3.5-4B',
   fallbackModelName: 'microsoft/Florence-2-base-ft',
   device: 'AUTO',
   videoMomentCaptions: false,

@@ -14,7 +14,7 @@ All features are admin-only and run on the processing destination you choose for
 > The settings page uses plain names for these controls. This page gives the on-screen name first; where it says _caption_, the settings mean the generated description.
 
 > [!IMPORTANT]
-> Only the **Qwen2.5-VL** and **Phi-3.5-vision / Phi-3-vision** models honor the configurable prompt. Florence-2 is a caption-only fallback that ignores prompt customization, identity injection, and vocabulary controls. Florence can still be chosen as the description model (for example on the **Where work runs** slider) or as the **Backup model**.
+> Only the **Qwen3.5**, **Qwen2.5-VL** and **Phi-3.5-vision / Phi-3-vision** models honor the configurable prompt. Florence-2 is a caption-only fallback that ignores prompt customization, identity injection, and vocabulary controls. Florence can still be chosen as the description model (for example on the **Where work runs** slider) or as the **Backup model**.
 
 ---
 
@@ -24,7 +24,7 @@ Before you start:
 
 - [Image Enrichment](./image-enrichment.md) is enabled and at least the description pipeline is working end-to-end for new uploads.
 - Machine-learning hardware is configured — see [ML Hardware Acceleration](./ml-hardware-acceleration.md).
-- The selected description model is a Qwen2.5-VL or Phi-3.5-vision build (not Florence).
+- The selected description model is a Qwen3.5, Qwen2.5-VL or Phi-3.5-vision build (not Florence).
 - For identity injection: [Facial Recognition](./facial-recognition.md) is enabled and you have named at least some recognized faces.
 - For video descriptions: nothing extra. Each video's reusable moment frames are cut the first time it is described; duplicate detection is not required.
 
@@ -36,7 +36,7 @@ The features interact. Doing them in the order below gets the best output the fi
 
 | #   | Step                                                                                          | Why this order                                                                                                                                           |
 | --- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Pick the right model** (Qwen2.5-VL or Phi-3.5-vision).                                      | Florence-2 ignores _every other_ control on this page. Get the model right before you tune anything.                                                     |
+| 1   | **Pick the right model** (Qwen3.5, Qwen2.5-VL or Phi-3.5-vision).                             | Florence-2 ignores _every other_ control on this page. Get the model right before you tune anything.                                                     |
 | 2   | **Run [Facial Recognition](./facial-recognition.md) and name your most-photographed people.** | Identity injection only mentions names you've curated. Doing this first means your very first description run already says "Kelly" instead of "Someone". |
 | 3   | **Try it on a few photos** (and videos).                                                      | "Try an enrichment change" runs the draft model and prompt on samples and writes nothing, so you see the result before paying for a library-wide run.    |
 | 4   | **Tune the description prompt** (style, look-for, custom vocabulary, custom instructions).    | Tuning before the first big re-queue means you don't pay to re-describe everything twice.                                                                |
@@ -58,7 +58,7 @@ The defaults are tuned to be useful out of the box. The minimum-clicks path is:
 Navigate to **Settings → Search & intelligence → Descriptions & tags**.
 
 - **Write captions for photos** — confirm it is on.
-- **Caption model** (under **Advanced: caption model and hardware**) — pick from the curated list. Defaults to `Qwen/Qwen2.5-VL-3B-Instruct`, with Qwen 7B and Phi-3.5-vision available for stronger hardware. If you see Florence-2 listed as the **Backup model** that's fine — just don't pick it as the primary unless you accept the trade-offs described in [Model selection guidance](#model-selection-guidance).
+- **Caption model** (under **Advanced: caption model and hardware**) — pick from the curated list. Defaults to `Qwen/Qwen3.5-4B`, with Qwen2.5-VL 3B and 7B and Phi-3.5-vision still available. A machine-learning container that cannot run the default (the arm64 image) describes with `Qwen/Qwen2.5-VL-3B-Instruct` instead, and with the **Backup model** when it cannot run that either. If you see Florence-2 listed as the **Backup model** that's fine — just don't pick it as the primary unless you accept the trade-offs described in [Model selection guidance](#model-selection-guidance).
 - **Kind of graphics card** — leave at **Automatic** unless you need to pin a device.
 
 Save your changes.
@@ -636,7 +636,8 @@ The validator does not currently support a free-form personal allow-list. This i
 | Hardware              | Recommended model                      | Notes                                                                                           |
 | --------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | 16 GB+ VRAM NVIDIA    | `Qwen/Qwen2.5-VL-7B-Instruct`          | Best quality                                                                                    |
-| 6–12 GB NVIDIA        | `Qwen/Qwen2.5-VL-3B-Instruct`          | Default; good balance                                                                           |
+| 6 GB+ GPU, or the CPU | `Qwen/Qwen3.5-4B`                      | Default; runs through llama.cpp on a GPU the container reaches, or on the processor (slower)    |
+| 6–12 GB NVIDIA        | `Qwen/Qwen2.5-VL-3B-Instruct`          | The earlier default; good balance                                                               |
 | Intel iGPU (OpenVINO) | `Qwen/Qwen2.5-VL-3B-Instruct`          | Resolves internally to `llmware/qwen2.5-vl-3b-ov`                                               |
 | CPU or small iGPU     | `microsoft/Phi-3.5-vision-instruct`    | Lighter, still honors the prompt                                                                |
 | Older Phi build       | `microsoft/Phi-3-vision-128k-instruct` | Smaller, slightly lower quality                                                                 |

@@ -497,7 +497,7 @@ def _reap_llama_server(process: subprocess.Popen[bytes]) -> None:
 class LlamaServer:
     """One `llama-server` on loopback for one loaded model; it stops when the model is unloaded."""
 
-    def __init__(self, binary: str, weights: Path) -> None:
+    def __init__(self, binary: str, weights: Path, *, projector: Path | None = None, gpu: bool = True) -> None:
         self.key = secrets.token_urlsafe(32)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -507,8 +507,11 @@ class LlamaServer:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         # fixed arguments and the key in the environment, so no other process reads it from the command line
         command = [binary, "-m", str(weights), "--host", "127.0.0.1", "--port", str(port)]
-        command += ["-c", str(LLAMA_CONTEXT_TOKENS), "-np", "1", "-ngl", "99", "--jinja", "--reasoning-budget", "0"]
-        command += ["--offline", "--no-webui"]
+        command += ["-c", str(LLAMA_CONTEXT_TOKENS), "-np", "1", "-ngl", "99" if gpu else "0"]
+        command += ["--jinja", "--reasoning-budget", "0", "--offline", "--no-webui"]
+        if projector is not None:
+            # a vision model: its projector runs where the weights do
+            command += ["--mmproj", str(projector)] + ([] if gpu else ["--no-mmproj-offload"])
         self.process = subprocess.Popen(
             ["sh", "-c", _LLAMA_WATCHDOG, "llama-watchdog", *command],
             stdin=subprocess.PIPE,
@@ -548,12 +551,16 @@ class LlamaServer:
                 "json_schema": {"name": "plan", "strict": True, "schema": answer_schema(tool_schema)},
             },
         }
+        return self.chat(body)
+
+    def chat(self, body: dict[str, Any], timeout: float = LLAMA_REQUEST_SECONDS) -> str:
+        """The model's answer to one chat completion request."""
         request = urllib.request.Request(
             f"{self.url}/v1/chat/completions",
             json.dumps(body).encode(),
             {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"},
         )
-        with self.opener.open(request, timeout=LLAMA_REQUEST_SECONDS) as response:
+        with self.opener.open(request, timeout=timeout) as response:
             return str(json.load(response)["choices"][0]["message"]["content"] or "")
 
 

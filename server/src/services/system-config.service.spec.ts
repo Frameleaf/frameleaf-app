@@ -223,7 +223,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     imageDescription: {
       enabled: true,
       acceleration: MachineLearningHardwareAcceleration.Auto,
-      modelName: 'Qwen/Qwen2.5-VL-3B-Instruct',
+      modelName: 'Qwen/Qwen3.5-4B',
       fallbackModelName: 'microsoft/Florence-2-base-ft',
       device: 'AUTO',
       videoMomentCaptions: false,

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
+import shutil
 import threading
 import time
 import unicodedata
@@ -10,6 +13,7 @@ from functools import cache
 from hashlib import sha256
 from importlib import import_module
 from importlib.util import find_spec
+from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
@@ -19,8 +23,17 @@ import orjson
 from huggingface_hub import snapshot_download
 from PIL import Image
 
-from frameleaf_ml.config import HUGGING_FACE_HOST, log, model_repository_url, model_source, model_source_token, settings
-from frameleaf_ml.models.base import InferenceModel, ModelRuntimeUnavailable, ModelUnavailableError
+from frameleaf_ml.config import (
+    HUGGING_FACE_HOST,
+    log,
+    model_repository_url,
+    model_source,
+    model_source_token,
+    model_source_url,
+    settings,
+)
+from frameleaf_ml.models.assistant_planner import LlamaServer, _llama_gpu_devices
+from frameleaf_ml.models.base import MODEL_SOURCE_ORG, InferenceModel, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.florence_manifest import florence_manifest, verify_florence_snapshot
 from frameleaf_ml.models.hub_trust import check_repository_trust
 from frameleaf_ml.schemas import ImageDescriptionAcceleration, ModelTask, ModelType
@@ -94,7 +107,8 @@ uncertain around NSFW content, use conservative tags such as nsfw_review rather 
 # - CUDA installs use the HF model name directly (left column).
 #
 # Supported families (loader compatibility): Qwen2.5-VL, Phi-3-vision,
-# Phi-3.5-vision, Florence-2. Models outside these families will not load.
+# Phi-3.5-vision, Florence-2, and the llama.cpp models of LLAMA_MODELS below
+# (Qwen3.5-4B). Models outside these families will not load.
 OPENVINO_MODEL_ALIASES = {
     # Phi family
     "microsoft/Phi-3-vision-128k-instruct": "OpenVINO/Phi-3-vision-128k-instruct-int4-ov",
@@ -104,6 +118,19 @@ OPENVINO_MODEL_ALIASES = {
     "Qwen/Qwen2.5-VL-7B-Instruct": "llmware/qwen2.5-vl-7b-ov",
 }
 OPENVINO_GENAI_MISSING = "openvino-genai is required for image description models"
+# Models that run as a GGUF with a vision projector through the image's llama-server, on the GPU it can
+# use or else on the processor (FL-2374). Files come from `frameleaf/<repository>` on the model source,
+# each pinned by SHA-256; no acceleration setting applies to them.
+LLAMA_MODELS: dict[str, dict[str, Any]] = {
+    entry["name"]: entry
+    for entry in json.loads(Path(__file__).with_name("image-description-llama-models.json").read_text())
+}
+LLAMA_MISSING = "This worker has no llama.cpp runtime"
+# One image, with a whole structured record to write: seconds on a GPU, minutes on a processor.
+LLAMA_GPU_SECONDS = 60
+LLAMA_CPU_SECONDS = 240
+LLAMA_MAX_IMAGE_EDGE = 512
+LLAMA_MAX_OUTPUT_TOKENS = 768
 # Hub owners whose repositories this task downloads without further consent: the curated families
 # above. Any other repository must be listed in TRUSTED_CUSTOM_MODELS_SETTING (models/hub_trust.py).
 TRUSTED_MODEL_OWNERS = frozenset({"microsoft", "Qwen", "OpenVINO", "llmware"})
@@ -311,6 +338,33 @@ def _strip_dangerous_control_chars(text: str) -> str:
     return "".join(out)
 
 
+def llama_manifest(model_name: str) -> dict[str, Any] | None:
+    """The pinned llama.cpp build of a description model, when it has one."""
+    return LLAMA_MODELS.get(model_name)
+
+
+def _file_sha256(file: Path) -> str:
+    with file.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _signal_schema(boolean_key: str) -> dict[str, Any]:
+    from frameleaf_ml.native_qwen import SAFE_STRING_PATTERN
+
+    text = {"type": "string", "pattern": SAFE_STRING_PATTERN}
+    return {
+        "type": "object",
+        "properties": {
+            boolean_key: {"type": "boolean"},
+            "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+            "indicators": {"type": "array", "items": {**text, "maxLength": 100}},
+            "reason": {**text, "maxLength": 300},
+        },
+        "required": [boolean_key, "confidence", "indicators", "reason"],
+        "additionalProperties": False,
+    }
+
+
 class ImageDescriptionModel(InferenceModel):
     depends = []
     identity = (ModelType.VISUAL, ModelTask.IMAGE_DESCRIPTION)
@@ -333,6 +387,8 @@ class ImageDescriptionModel(InferenceModel):
         # RuntimeErrors and silent caption swaps between requests. Single-flight
         # per-model instance is the right default for GPU-bound work.
         self._cuda_lock = threading.Lock()
+        # llama-server answers one request at a time; waiting here keeps the wait out of the request's timeout.
+        self._llama_lock = threading.Lock()
         super().__init__(model_name, **model_kwargs)
 
     @property
@@ -340,7 +396,7 @@ class ImageDescriptionModel(InferenceModel):
         # Keep exact repository identity: clean_name drops owners and dots, allowing cache poisoning.
         root = settings.cache_folder / self.model_task.value
         base = root / "repositories" / sha256(self.hf_model_name.encode()).hexdigest()
-        scoped = base / str(self.acceleration)
+        scoped = base / ("llamacpp" if llama_manifest(self.hf_model_name) else str(self.acceleration))
         legacy = root / self.model_name
         if legacy.exists():
             with _legacy_cache_warned_lock:
@@ -376,6 +432,11 @@ class ImageDescriptionModel(InferenceModel):
         # OpenVINO GenAI unless CUDA was chosen, and only the OpenVINO image installs it (FL-676).
         if florence_manifest(self.hf_model_name):
             return None
+        if llama_manifest(self.hf_model_name):
+            # Only the x86-64 images ship llama-server. Refuse before the download, so the server steps down.
+            if shutil.which("llama-server") is None:
+                return LLAMA_MISSING
+            return None if self._llama_uses_gpu() else self._low_cpu_memory()
         if self.acceleration == ImageDescriptionAcceleration.OPENVINO:
             if find_spec("openvino_genai") is None or not openvino_genai_importable():
                 return OPENVINO_GENAI_MISSING
@@ -409,7 +470,91 @@ class ImageDescriptionModel(InferenceModel):
             if device != self.device:
                 log.warning("Ignoring image description device change until the model is reloaded.")
 
+    def _low_cpu_memory(self) -> str | None:
+        from frameleaf_ml.container_resources import container_resources
+
+        memory = container_resources()["memoryBytes"]
+        if (
+            memory["status"] == "limited"
+            and memory["value"] is not None
+            and int(memory["value"]) < MIN_CPU_LARGE_VLM_MEMORY_BYTES
+        ):
+            return (
+                f"Container memory limit ({int(memory['value']) // (1024**2)} MiB) is too low to load "
+                f"'{self.hf_model_name}' on CPU without risking OOM."
+            )
+        return None
+
+    def _llama_uses_gpu(self) -> bool:
+        cpu_requested = self.device.strip().lower().split(":", 1)[0] == "cpu"
+        return not cpu_requested and bool(_llama_gpu_devices())
+
+    def _download_llama(self, manifest: dict[str, Any]) -> None:
+        if reason := self.missing_runtime():
+            raise ModelRuntimeUnavailable(reason)
+        repo_id = f"{MODEL_SOURCE_ORG}/{manifest['repository']}"
+        files: dict[str, str] = manifest["files"]
+        # only the pinned files, each checked before anything loads it
+        self._download_from_source(manifest["repository"], allow_patterns=list(files))
+        for path, expected in files.items():
+            file = self.cache_dir / path
+            if not file.is_file():
+                raise self._unavailable(repo_id, model_source_url(), reason=f"has no {path}")
+            if _file_sha256(file) != expected:
+                file.unlink()
+                raise self._unavailable(repo_id, model_source_url(), reason=f"failed the checksum of {path}")
+
+    def _load_llama(self, manifest: dict[str, Any]) -> dict[str, Any]:
+        if reason := self.missing_runtime():
+            raise ModelRuntimeUnavailable(reason)
+        # llama-server is handed these two files by path and reads nothing else in the cache (the download
+        # leaves its own bookkeeping beside them), so they are what must match the pins.
+        try:
+            for path, expected in manifest["files"].items():
+                file = self.cache_dir / path
+                if any(part.is_symlink() for part in (self.cache_dir, file.parent, file)):
+                    raise ModelUnavailableError("Image description cache does not match the pinned files")
+                if _file_sha256(file) != expected:
+                    raise ModelUnavailableError("Image description cache does not match the pinned files")
+        except OSError as error:
+            raise ModelUnavailableError("Could not read the image description cache") from error
+        gpu = self._llama_uses_gpu()
+        binary = cast(str, shutil.which("llama-server"))
+        log.info(f"Loading image description model '{self.hf_model_name}' with llama.cpp on {'GPU' if gpu else 'CPU'}")
+        server = LlamaServer(
+            binary, self.cache_dir / "visual/model.gguf", projector=self.cache_dir / "visual/mmproj.gguf", gpu=gpu
+        )
+        return {"server": server, "device": "GPU" if gpu else "CPU"}
+
+    def _predict_llama(
+        self, image: Image.Image, nsfw: Any = None, external_prompt: str | None = None
+    ) -> dict[str, Any]:
+        # The request Frameleaf Desktop sends this model, so both write the same record.
+        from frameleaf_ml.native_qwen import request_body
+
+        rgb = image.convert("RGB")
+        if max(rgb.size) > LLAMA_MAX_IMAGE_EDGE:
+            rgb.thumbnail((LLAMA_MAX_IMAGE_EDGE, LLAMA_MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
+        jpeg = BytesIO()
+        rgb.save(jpeg, "JPEG", quality=90)
+        prompt = self._make_prompt(nsfw, external_prompt) or IMAGE_DESCRIPTION_PROMPT
+        body = request_body(jpeg.getvalue(), {"external_prompt": prompt})
+        # Desktop's record has no safety or medical signal; the prompt here asks for both.
+        schema = body["response_format"]["json_schema"]["schema"]
+        schema["properties"]["safety"] = _signal_schema("is_nsfw_likely")
+        schema["properties"]["medical"] = _signal_schema("is_medical_likely")
+        schema["required"] = [*schema["required"], "safety", "medical"]
+        body["max_tokens"] = LLAMA_MAX_OUTPUT_TOKENS
+        session = cast(dict[str, Any], self.session)
+        seconds = LLAMA_GPU_SECONDS if session["device"] == "GPU" else LLAMA_CPU_SECONDS
+        with self._llama_lock:
+            text = session["server"].chat(body, timeout=seconds)
+        return self._normalize_response(text)
+
     def _download(self) -> None:
+        if manifest := llama_manifest(self.hf_model_name):
+            self._download_llama(manifest)
+            return
         if manifest := florence_manifest(self.hf_model_name):
             endpoint, source = model_source()
             # Preserve this path's public Hub source until an administrator selects a mirror.
@@ -453,6 +598,8 @@ class ImageDescriptionModel(InferenceModel):
         )
 
     def _load(self) -> Any:
+        if manifest := llama_manifest(self.hf_model_name):
+            return self._load_llama(manifest)
         if self.acceleration == ImageDescriptionAcceleration.CUDA or florence_manifest(self.hf_model_name):
             return self._load_cuda()
 
@@ -469,6 +616,8 @@ class ImageDescriptionModel(InferenceModel):
     def _predict(self, image: Image.Image, **model_kwargs: Any) -> dict[str, Any]:
         nsfw = model_kwargs.get("nsfw")
         external_prompt = model_kwargs.get("external_prompt")
+        if llama_manifest(self.hf_model_name):
+            return self._predict_llama(image, nsfw, external_prompt)
         if self.acceleration == ImageDescriptionAcceleration.CUDA or florence_manifest(self.hf_model_name):
             return self._predict_cuda(image, nsfw, external_prompt)
 
@@ -1060,6 +1209,8 @@ class ImageDescriptionModel(InferenceModel):
 
     @property
     def cached(self) -> bool:
+        if manifest := llama_manifest(self.hf_model_name):
+            return all((self.cache_dir / path).is_file() for path in manifest["files"])
         if manifest := florence_manifest(self.hf_model_name):
             # Existing revision directories must verify, never silently repair corruption on the inference path.
             # Files an interrupted download never wrote are fetched, as for any other model.

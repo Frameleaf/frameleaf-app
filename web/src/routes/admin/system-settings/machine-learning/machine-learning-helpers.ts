@@ -64,11 +64,11 @@ export type DescriptionModelProfile = {
 };
 
 export const DESCRIPTION_MODEL_PROFILES: readonly DescriptionModelProfile[] = [
-  // FD-31: runs only on Frameleaf Desktop; this server's own AI describes with the fallback model.
+  // FL-2374: the default. Runs on this server's own AI through llama.cpp, and on Frameleaf Desktop (FD-31).
   {
     value: 'Qwen/Qwen3.5-4B',
-    label: 'Qwen3.5 4B (Frameleaf Desktop)',
-    vramHint: '~5 GB memory on the computer',
+    label: 'Qwen3.5 4B (default)',
+    vramHint: '~6 GB VRAM, or the processor',
   },
   {
     value: 'Qwen/Qwen2.5-VL-3B-Instruct',
