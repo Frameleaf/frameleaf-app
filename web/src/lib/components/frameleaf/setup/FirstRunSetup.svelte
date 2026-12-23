@@ -284,13 +284,19 @@
    * that checked in within the last few minutes connects it. A connected one stays connected while it
    * is still enrolled (it may be asleep); once it is removed the step waits again.
    */
+  let desktopCheck = 0;
   const checkDesktop = async () => {
+    // Only the newest check counts: a slow, older answer must not undo what a newer one found.
+    const check = ++desktopCheck;
     let enrolled: WorkerDesktopHelperDto[];
     try {
       const inventory = await getWorkerInventory();
       enrolled = (inventory.desktopHelpers ?? []).filter((helper) => !passedOver.has(helper.id));
     } catch {
       // not answered: the next check tries again
+      return;
+    }
+    if (check !== desktopCheck) {
       return;
     }
     const found = signedInDesktop(enrolled, Date.now());
@@ -300,11 +306,18 @@
         setup = setDesktop(setup, 'waiting');
       }
     } else if (found && current.id === 'desktop') {
+      // The waiting page says it moves on by itself. Someone already choosing how to go on without
+      // Desktop stays on the step and sees the computer that signed in.
+      const waiting = setup.choices.desktop === 'waiting';
       computer = found;
       setup = setDesktop(setup, 'connected');
+      if (waiting) {
+        void next();
+      }
     }
   };
   const anotherComputer = () => {
+    desktopCheck++;
     if (computer) {
       passedOver.add(computer.id);
     }
@@ -1373,7 +1386,9 @@
                     {#if onDesktop}
                       <span class="frs-ok"
                         ><Icon icon={mdiCheckCircle} size="14" aria-hidden={true} />
-                        {$t('frameleaf_setup_gpu_ready_on', { values: { name: computerName } })}</span
+                        {computerGpu
+                          ? $t('frameleaf_setup_gpu_ready_on', { values: { name: computerName } })
+                          : $t('frameleaf_setup_desktop_signed_in', { values: { name: computerName } })}</span
                       >
                     {:else if hardware?.ml.reachable && !gpu}
                       <span class="frs-ok warn"

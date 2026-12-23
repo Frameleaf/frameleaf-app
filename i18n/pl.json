@@ -21606,7 +21606,7 @@
   "frameleaf_setup_desktop_hold": "Wstrzymaj skanowanie do zalogowania Desktop",
   "frameleaf_setup_desktop_hold_body": "Dokończ konfigurację i zacznij już dodawać zdjęcia. Pojawiają się od razu; wyszukiwanie, twarze i opisy ruszą, gdy komputer się zaloguje.",
   "frameleaf_setup_desktop_install": "Zainstaluj Frameleaf Desktop",
-  "frameleaf_setup_desktop_install_body": "Na Macu lub PC z GPU. To nie ten komputer? Otwórz na nim {address}.",
+  "frameleaf_setup_desktop_install_body": "Na komputerze Mac lub PC z GPU. To nie ten komputer? Otwórz na nim {address}.",
   "frameleaf_setup_desktop_lead": "Frameleaf analizuje każde zdjęcie modelami AI, aby znaleźć na nim osoby, miejsca i rzeczy. Ten serwer nie ma GPU, więc pierwsze skanowanie jest tu wolne i ograniczone do najlżejszych modeli. Mac lub PC z GPU zrobi to w kilka godzin, z najlepszymi modelami.",
   "frameleaf_setup_desktop_lead_gpu": "Frameleaf analizuje każde zdjęcie modelami AI, aby znaleźć na nim osoby, miejsca i rzeczy. Mac lub PC z GPU może wykonać pierwsze skanowanie dla tego serwera, z najlepszymi modelami.",
   "frameleaf_setup_desktop_library_existing": "Twoich elementów ({count})",

@@ -82,6 +82,15 @@ describe('SystemMetadataController', () => {
       expect(response.status).toBe(400);
     });
 
+    it.each([{}, { desktop: 'hold' }])('rejects "Your computer" without a connected Desktop (%o)', async (choices) => {
+      const response = await harness
+        .client()
+        .put('/system-metadata/frameleaf-setup')
+        .send({ progress: { ...baseProgress, choices: { ...choices, processing: 'desktop' } } });
+
+      expect(response.status).toBe(400);
+    });
+
     it('rejects setup choices containing a password field', async () => {
       const response = await harness
         .client()
