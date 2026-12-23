@@ -51,6 +51,7 @@ import { StudioCaptionTranslationService } from 'src/services/studio-caption-tra
 import { StudioMovieService } from 'src/services/studio-movie.service.js';
 import { StudioTranscriptionService } from 'src/services/studio-transcription.service.js';
 import { VideoMomentIndexService } from 'src/services/video-moment-index.service.js';
+import { parseBoundClipResult } from 'src/utils/clip-embedding.js';
 import { desktopDescriptionProfile } from 'src/utils/desktop-description.js';
 import { desktopFaceProfile } from 'src/utils/desktop-face.js';
 import {
@@ -582,8 +583,20 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
       });
 
       const clipSel = await sut.pickClipText();
-      const vec = await clipSel.desktopClip!({ text: 'golden hour beach' }, { modelName: 'ViT-B-32__openai' } as never);
-      expect(vec).toBe('[0.1,0.2]');
+      const textProfile = {
+        modelName: 'ViT-B-32__openai',
+        modelKey: `clip:${'a'.repeat(64)}`,
+        workload: 'clip',
+        embeddingDimensions: 2,
+        spec: { fixtureKind: 'text' },
+      };
+      const vec = await clipSel.desktopClip!({ text: 'golden hour beach' }, textProfile as never);
+      // FL-2362: the fallback answers in the desktop's raw result shape, which the bound CLIP caller decodes.
+      expect(vec).toEqual({ clip: '[0.1,0.2]' });
+      expect(parseBoundClipResult(vec, textProfile as never)).toEqual({
+        embedding: '[0.1,0.2]',
+        modelKey: textProfile.modelKey,
+      });
       expect(mocks.machineLearning.encodeText).toHaveBeenCalledWith(
         expect.objectContaining({ destinationId: mlDestinationStub.local.id }),
         'golden hour beach',
