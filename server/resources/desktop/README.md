@@ -125,6 +125,16 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 40: the server's own AI after the Qwen3.5-4B description loader (FL-2374)
+
+Epoch 40 appends 19 processor profiles for runtime source `13be975a` (`13be975a95ae220a92cd5792340b2d27b3db7252`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 27 gives each of the eight models' twins a space. Nothing before them changes.
+
+Why: FL-2374 changed `models/image_description.py` and `models/assistant_planner.py` (a llama.cpp loader for Qwen3.5-4B in the description task, and the projector, processor and chat options it needs on `LlamaServer`, with BLAS no longer counted as a GPU), on top of the FL-2375 speech sources of epoch 39, so the preprocessing identity became `9a9974ec…`. Neither changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`. The nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0); the ten protocol 3 profiles carry placeholder reference outputs and are cloned, as the script does for them.
+
+What this is not: no desktop runtime has been built or factory-signed from `13be975a`. Like the server-only recuts before it (`5485717d` at epoch 33, `ef88a7d7` at 34, `4bf4c477` at 35, `98f672e6` at 36, `4c79a91b` at 37, `53aab483` at 38, `ae95e1bc` at 39), these profiles are there for the server's own AI; Desktop compiles them and never stages them.
+
 ## Epoch 39: the server's own AI after the Parakeet and Whisper combined speech model (FL-2375)
 
 Epoch 39 appends 19 processor profiles for runtime source `ae95e1bc` (`ae95e1bcd8ef5d3d2edafb3670be9b6a6f5a842e`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 26 gives each of the eight models' twins a space. Nothing before them changes.
