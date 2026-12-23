@@ -1,4 +1,4 @@
-import type { CloudBackupLicenceCoverageResponseDto } from '@frameleaf/sdk';
+import { CloudBackupLicenceUnknownReason, type CloudBackupLicenceCoverageResponseDto } from '@frameleaf/sdk';
 
 const CONFIRMED = 'frameleaf_lic_cover_confirmed_body' as const;
 
@@ -50,21 +50,21 @@ export const backupLicenceCoverage = (
     };
   }
   // FL-2355: Cloud answered, so say what to do next rather than "not checked".
-  if (linked && coverage?.scope === 'no-plan') {
+  if (linked && coverage?.unknownReason === CloudBackupLicenceUnknownReason.NoPlan) {
     return {
       key: 'frameleaf_cloud_landing_needs_plan' as const,
       tone: 'off' as const,
       body: 'frameleaf_lic_cover_no_plan_body' as const,
-      known: true,
+      known: false,
       values: undefined,
     };
   }
-  if (linked && coverage?.scope === 'not-set-up') {
+  if (linked && coverage?.unknownReason === CloudBackupLicenceUnknownReason.NotSetUp) {
     return {
       key: 'frameleaf_cc_cloud_not_set_up' as const,
       tone: 'off' as const,
       body: 'frameleaf_lic_cover_not_set_up_body' as const,
-      known: true,
+      known: false,
       values: undefined,
     };
   }

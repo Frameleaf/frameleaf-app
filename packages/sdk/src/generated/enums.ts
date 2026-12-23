@@ -370,12 +370,15 @@ export enum Algorithm {
   Ed25519 = "Ed25519",
 }
 
-/** unknown: Frameleaf Cloud could not be asked; not-set-up: Cloud has no backup storage for this server yet; no-plan: the account has no Cloud Backup plan */
 export enum CloudBackupLicenceScope {
   Unknown = "unknown",
   None = "none",
   All = "all",
   Users = "users",
+}
+
+/** Why the scope is unknown when Frameleaf Cloud answered: not-set-up, it has no backup storage for this server yet; no-plan, the account has no Cloud Backup plan */
+export enum CloudBackupLicenceUnknownReason {
   NotSetUp = "not-set-up",
   NoPlan = "no-plan",
 }

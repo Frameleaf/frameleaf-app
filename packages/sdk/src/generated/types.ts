@@ -135,6 +135,7 @@ import type {
   CloudBackupKeyMode,
   CloudBackupLastRunStatus,
   CloudBackupLicenceScope,
+  CloudBackupLicenceUnknownReason,
   CloudBackupManifestStatus,
   CloudBackupOwnerSetupEntitlement,
   CloudBackupOwnerSetupFirstRun,
@@ -1731,6 +1732,7 @@ export type CloudBackupUnlockDto = {
 export type CloudBackupLicenceCoverageResponseDto = {
   accounts: CloudBackupLicensedAccountDto[];
   scope: CloudBackupLicenceScope;
+  unknownReason?: CloudBackupLicenceUnknownReason;
 };
 
 export type CloudBackupLicensedAccountDto = {

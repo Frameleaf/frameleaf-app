@@ -117421,6 +117421,9 @@
           },
           "scope": {
             "$ref": "#/components/schemas/CloudBackupLicenceScope"
+          },
+          "unknownReason": {
+            "$ref": "#/components/schemas/CloudBackupLicenceUnknownReason"
           }
         },
         "required": [
@@ -117430,12 +117433,17 @@
         "type": "object"
       },
       "CloudBackupLicenceScope": {
-        "description": "unknown: Frameleaf Cloud could not be asked; not-set-up: Cloud has no backup storage for this server yet; no-plan: the account has no Cloud Backup plan",
         "enum": [
           "unknown",
           "none",
           "all",
-          "users",
+          "users"
+        ],
+        "type": "string"
+      },
+      "CloudBackupLicenceUnknownReason": {
+        "description": "Why the scope is unknown when Frameleaf Cloud answered: not-set-up, it has no backup storage for this server yet; no-plan, the account has no Cloud Backup plan",
+        "enum": [
           "not-set-up",
           "no-plan"
         ],

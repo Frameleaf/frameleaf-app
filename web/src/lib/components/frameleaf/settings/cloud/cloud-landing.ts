@@ -4,10 +4,7 @@
  *
  * Cloud Backup uses the live grant's account scope; unknown never becomes "have" from a key kind.
  */
-import { LicenseKind, type CloudBackupLicenceScope } from '@frameleaf/sdk';
-
-/** Cloud answered that nobody is backed up: no accounts chosen, no plan, or no backup storage yet (FL-2355). */
-const NOT_COVERED: ReadonlySet<string> = new Set(['none', 'no-plan', 'not-set-up']);
+import { LicenseKind } from '@frameleaf/sdk';
 
 export type NeedState = 'have' | 'not' | 'always' | 'partly' | 'unknown';
 export type NeedId = 'apps' | 'remote' | 'cloud_backup' | 'buddy_backup' | 'processing' | 'everything';
@@ -23,7 +20,7 @@ export const cloudNeeds = ({
   linked: boolean;
   hasPlan: boolean;
   licence: LicenseKind | null;
-  backupScope?: `${CloudBackupLicenceScope}`;
+  backupScope?: 'unknown' | 'none' | 'all' | 'users';
 }): { id: NeedId; state: NeedState }[] => {
   const on = (have: boolean): NeedState => (!off && have ? 'have' : 'not');
   return [
@@ -38,7 +35,7 @@ export const cloudNeeds = ({
             ? 'have'
             : backupScope === 'users'
               ? 'partly'
-              : backupScope && NOT_COVERED.has(backupScope)
+              : backupScope === 'none'
                 ? 'not'
                 : 'unknown',
     },

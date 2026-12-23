@@ -86,12 +86,14 @@ export class CloudBackupCoverageResponseDto extends createZodDto(
 export class CloudBackupLicenceCoverageResponseDto extends createZodDto(
   z
     .object({
-      scope: z
-        .enum(['unknown', 'none', 'all', 'users', 'not-set-up', 'no-plan'])
+      scope: z.enum(['unknown', 'none', 'all', 'users']).meta({ id: 'CloudBackupLicenceScope' }),
+      unknownReason: z
+        .enum(['not-set-up', 'no-plan'])
+        .optional()
         .describe(
-          'unknown: Frameleaf Cloud could not be asked; not-set-up: Cloud has no backup storage for this server yet; no-plan: the account has no Cloud Backup plan',
+          'Why the scope is unknown when Frameleaf Cloud answered: not-set-up, it has no backup storage for this server yet; no-plan, the account has no Cloud Backup plan',
         )
-        .meta({ id: 'CloudBackupLicenceScope' }),
+        .meta({ id: 'CloudBackupLicenceUnknownReason' }),
       accounts: z.array(z.object({ userId: z.uuid(), name: z.string() }).meta({ id: 'CloudBackupLicensedAccountDto' })),
     })
     .meta({ id: 'CloudBackupLicenceCoverageResponseDto' }),
