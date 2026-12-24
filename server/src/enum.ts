@@ -1964,6 +1964,11 @@ export const JobNameSchema = z
     JobName.VideoUnderstandingQueueAll,
     JobName.VideoUnderstanding,
     JobName.VideoUnderstandingRematch,
+    JobName.PartnerRemoveCopies,
+    JobName.SharedSpaceSyncBackfill,
+    JobName.SharedSpaceCopyAsset,
+    JobName.SharedSpaceCopyAlbum,
+    JobName.SharedSpaceRemoveCopies,
     'MediaImport',
   ])
   .describe('Job name')
