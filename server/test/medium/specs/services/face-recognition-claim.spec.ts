@@ -179,4 +179,30 @@ describe('face recognition inside a queue claim', () => {
     const people = await db.selectFrom('person').select('personGroupId').where('ownerId', '=', user.id).execute();
     expect(people).toEqual([{ personGroupId: a }]);
   });
+
+  // A merge leaves the merged person's empty group for a later job, so a search from before the merge still names it.
+  it('gives a face the person its match was merged into while it was searched', async () => {
+    const { start, personOf, faces, user } = await setup(true);
+    const addPerson = async () => {
+      const { id } = await db
+        .insertInto('person_group')
+        .values({ clusterGroupId: user.clusterGroupId })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db.insertInto('person').values({ ownerId: user.id, personGroupId: id }).execute();
+      return id;
+    };
+    const [kept, merged] = [await addPerson(), await addPerson()];
+    const others = faces.slice(1);
+    await db.updateTable('asset_face').set({ personGroupId: merged }).where('id', 'in', others).execute();
+
+    const complete = await start(faces[0]);
+    await db.updateTable('asset_face').set({ personGroupId: kept }).where('id', 'in', others).execute();
+    await db.deleteFrom('person').where('personGroupId', '=', merged).execute();
+    expect(await complete()).toBe(true);
+
+    expect(await personOf(faces[0])).toBe(kept);
+    const people = await db.selectFrom('person').select('personGroupId').where('ownerId', '=', user.id).execute();
+    expect(people).toEqual([{ personGroupId: kept }]);
+  });
 });

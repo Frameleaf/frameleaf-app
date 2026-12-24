@@ -2592,7 +2592,8 @@ export class PersonService extends BaseService {
       }
 
       const { ownerId, clusterGroupId } = face.asset;
-      let personGroupId = matches.find((match) => match.personGroupId)?.personGroupId;
+      const match = matches.find(({ personGroupId }) => personGroupId);
+      let personGroupId = match?.personGroupId;
       let person = personGroupId ? await this.personRepository.getByGroupId({ ownerId, personGroupId }) : undefined;
       if (!person) {
         // Several faces are recognised at once. Joining an existing person needs no lock; anything that might create
@@ -2600,6 +2601,9 @@ export class PersonService extends BaseService {
         // before it created (committed once that face's transaction ends) instead of starting a second.
         // A face that can do neither (no group, not core) does not wait (FL-2202).
         if (isCore || personGroupId) await this.personRepository.lockPersonCreation(clusterGroupId);
+        // The match may have been merged into someone else since the search, which leaves its old group empty for a
+        // while: creating a person there would bring the merged one back.
+        if (match) personGroupId = await this.personRepository.lockFaceGroup(match.id);
         if (!personGroupId) {
           const [matchWithPerson] = await this.searchRepository.searchFaces({
             clusterGroupId,
@@ -2752,6 +2756,7 @@ export class PersonService extends BaseService {
       await this.requireConfirmedMerge(auth.user.id, dto);
     }
 
+    // one answer per person, about the caller's own: what happens to another owner's copy is only logged
     const outcomes: BulkIdResponseDto[] = [];
     const permittedGroupIds = await this.checkAccess({
       auth,
@@ -2833,7 +2838,9 @@ export class PersonService extends BaseService {
             `Unable to merge ${candidateGroupId} into ${survivorPerson.personGroupId}: ${error}`,
             error?.stack,
           );
-          outcomes.push({ id: candidateGroupId, success: false, error: BulkIdErrorReason.UNKNOWN });
+          if (sourcePerson.ownerId === auth.user.id) {
+            outcomes.push({ id: candidateGroupId, success: false, error: BulkIdErrorReason.UNKNOWN });
+          }
           continue;
         }
 
@@ -2844,7 +2851,9 @@ export class PersonService extends BaseService {
           survivorByOwner.set(ownerId, refreshedSurvivor);
         }
         this.logger.log(`Merged ${sourceLabel} into ${survivorLabel}`);
-        outcomes.push({ id: candidateGroupId, success: true });
+        if (ownerId === auth.user.id) {
+          outcomes.push({ id: candidateGroupId, success: true });
+        }
 
         const followUp = async (what: string, action: () => Promise<unknown>) => {
           try {

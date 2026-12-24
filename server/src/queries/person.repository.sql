@@ -2654,6 +2654,15 @@ set
   "changeToken" = $8
 rollback
 
+-- PersonRepository.lockFaceGroup
+select
+  "personGroupId"
+from
+  "asset_face"
+where
+  "id" = $1
+for share
+
 -- PersonRepository.createGroup
 insert into
   "person_group" ("clusterGroupId")

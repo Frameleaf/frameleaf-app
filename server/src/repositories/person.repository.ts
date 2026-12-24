@@ -68,7 +68,9 @@ import { personViewerKey } from 'src/utils/person-summary.js';
 // Exported Domain Types
 // ============================================================================
 
-const FOREIGN_KEY_VIOLATION = '23503';
+/** A person counted in a summary was removed before the count was saved. */
+const isCountedPersonGone = (error: unknown) =>
+  (error as { constraint_name?: unknown }).constraint_name === 'person_summary_personGroupId_fkey';
 
 export type PeopleSort = 'name' | 'count' | 'recent';
 
@@ -560,7 +562,7 @@ export class PersonRepository {
         undefined,
         () => rebuildPersonSummaries(this.db, userId, viewerKey, options, startedAt),
         undefined,
-        (error) => isLockContention(error) || (error as { code?: unknown }).code === FOREIGN_KEY_VIOLATION,
+        (error) => isLockContention(error) || isCountedPersonGone(error),
       ),
     );
     return viewerKey;
@@ -1119,6 +1121,18 @@ export class PersonRepository {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${'face-recognition-create:' + clusterGroupId}, 0))`.execute(
       this.db,
     );
+  }
+
+  /** The person group a face is in now. A merge of that person waits until this transaction ends, or is waited for. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async lockFaceGroup(faceId: string): Promise<string | undefined> {
+    const face = await this.db
+      .selectFrom('asset_face')
+      .select('personGroupId')
+      .where('id', '=', faceId)
+      .forShare()
+      .executeTakeFirst();
+    return face?.personGroupId ?? undefined;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
