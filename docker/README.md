@@ -16,7 +16,7 @@ Compose and release bundles use the `latest` tag, which follows stable releases;
 
 The release includes `docker-compose.yml`, `docker-compose.rootless.yml`, `docker-compose.ml-isolated.yml`, `example.env`, `hwaccel.ml.yml` and `hwaccel.transcoding.yml`. Use the regular **or** rootless Compose file; `docker-compose.ml-isolated.yml` is an optional overlay. Copy `example.env` to `.env` only for a new installation. Read the [installation steps](../docs/docs/install/docker-compose.mdx) and review the release notes before starting or upgrading.
 
-The server publishes host ports 2283 and 2443. To use others, set `FRAMELEAF_HOST_PORT` and `FRAMELEAF_HOST_HTTPS_PORT` in `.env`; if you change the HTTPS port, set the same port in the app's Remote access settings. Put other local changes in a `docker-compose.override.yml` beside the bundle, which Compose merges automatically. The container names stay `frameleaf_server`, `frameleaf_machine_learning` and `frameleaf_postgres`, so only one bundle stack can run per Docker host.
+The server publishes host ports 2283 and 2443. To use others, set `FRAMELEAF_HOST_PORT` and `FRAMELEAF_HOST_HTTPS_PORT` in `.env`; the secure home address follows the HTTPS port, and for access from outside your network, set the same port in the app's Remote access settings. Put other local changes in a `docker-compose.override.yml` beside the bundle, which Compose merges automatically. The container names stay `frameleaf_server`, `frameleaf_machine_learning` and `frameleaf_postgres`, so only one bundle stack can run per Docker host.
 
 ## Existing installations
 

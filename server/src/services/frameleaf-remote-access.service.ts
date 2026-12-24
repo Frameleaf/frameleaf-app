@@ -216,7 +216,7 @@ export class FrameleafRemoteAccessService extends BaseService {
       status: on ? (local?.status ?? 'unknown') : 'off',
       reason: on ? (local?.reason ?? null) : null,
       suffix: on ? (local?.suffix ?? null) : null,
-      port: local?.port ?? env.edge.port,
+      port: local?.port ?? env.edge.publishedPort ?? env.edge.port,
       addresses: on ? (local?.addresses ?? []) : [],
       certificateExpiresAt: on ? (local?.certificateExpiresAt ?? null) : null,
       retryAt: on && local?.status === 'waiting' ? (local.retryAt ?? null) : null,

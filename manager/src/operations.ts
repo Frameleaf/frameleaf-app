@@ -25,6 +25,7 @@ import { atomicJson, atomicSecret, copyVerified, fileHash } from './files.js';
 import { originPort } from './security.js';
 import { PostgresStorage } from './postgres-storage.js';
 import { toHost } from './host-paths.js';
+import { HOST_NETWORK_SCRIPT, REPORT_SCRIPT, homeAddressOf, type HostNetwork } from './home-address.js';
 import { hostRealpaths, type HostRealpaths } from './host-realpath.js';
 import { LibraryMove, isMoveOperation, type ServerPauseStatus } from './library-move.js';
 import { folderSize, type FolderSize } from './folder-size.js';
@@ -476,6 +477,26 @@ export class Operations {
     );
     if (!server?.State.Running) throw new Refusal('application_unavailable');
     return server;
+  }
+  /**
+   * Tells the running server its address on the home network, which it cannot see from Docker's bridge: Local
+   * HTTPS and the apps need it. Reported live rather than set as FRAMELEAF_LOCAL_URL, so a new address from the
+   * router needs no new container, and the administrator's own FRAMELEAF_LOCAL_URL still wins.
+   */
+  async reportHomeAddress(): Promise<void> {
+    const server = await this.runningServer();
+    const installation = this.installation()!;
+    const companion = (await this.docker.inventory()).find(
+      (c) =>
+        c.State.Running &&
+        c.Config.Labels?.['app.frameleaf.manager'] === installation.id &&
+        c.Config.Labels?.['com.docker.compose.service'] === 'frameleaf-lan-discovery',
+    );
+    const host = companion
+      ? await this.docker.node(companion.Id, HOST_NETWORK_SCRIPT).then((out) => JSON.parse(out) as HostNetwork).catch(() => null)
+      : null;
+    const address = homeAddressOf(process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1', host, this.store.get<string>('opened-address'));
+    if (address) await this.docker.node(server.Id, REPORT_SCRIPT, [`http://${address}:${installation.port}`]);
   }
   /** A move never lands in a folder given to a container as an external folder: a later Containers save would refuse it. */
   private checkMoveDestination(root: string): void {
@@ -1431,7 +1452,7 @@ export class Operations {
       await storagePath(this.store.directory, [this.store.directory], databaseBytes);
       return { outcome: { facts: { path: this.store.directory, free: await freeBytes(this.store.directory) } } };
     });
-    await this.portCheck(checks, input.port, null, common?.fence ?? source, managerPort, true);
+    await this.portCheck(checks, input.port, null, common?.fence ?? source, managerPort, true, input.services);
     if (Object.keys(input.services ?? {}).length)
       await checks.run('containers', async () => {
         // The same conflict check the stack generator runs, against the mounts this installation will have.
@@ -1500,11 +1521,12 @@ export class Operations {
     source: Source | SourceFence | null | undefined,
     managerPort: number | undefined,
     offerFree: boolean,
+    services: ServiceOverrides = this.application().services,
   ): Promise<void> {
     await checks.run(
       'port',
       async () => {
-        const httpsPort = resolveDirectHttpsPort(installation);
+        const httpsPort = resolveDirectHttpsPort(installation, services);
         await this.checkPort(port, installation, source, managerPort);
         if (httpsPort !== null) {
           if (httpsPort === port) throw new Refusal('port_in_use');

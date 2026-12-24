@@ -1043,12 +1043,32 @@ describe(EdgeStateService.name, () => {
       expect(remoteState()!.localHttps).toMatchObject({ status: 'error', addresses: [] });
       expect(remoteState()!.localHttps!.reason).toContain('FRAMELEAF_LOCAL_URL');
 
+      // Frameleaf Manager reports the address itself: nobody is asked for a variable
+      vi.stubEnv('FRAMELEAF_MANAGER_INSTALLATION', 'a'.repeat(12));
+      await sut.tick(now + 5000);
+      expect(remoteState()!.localHttps!.reason).toContain('Frameleaf Manager');
+      expect(remoteState()!.localHttps!.reason).not.toContain('FRAMELEAF_LOCAL_URL');
+      vi.unstubAllEnvs();
+
       metadata.set('frameleaf-home-address', { updatedAt: new Date().toISOString(), url: 'http://192.168.1.77:2283' });
       await sut.tick(now + 10_000);
       expect(direct.configure).toHaveBeenLastCalledWith(
         expect.objectContaining({ homeOnly: true, advertised: ['192.168.1.77'] }),
       );
       expect(remoteState()!.localHttps).toMatchObject({ status: 'ready', addresses: ['192.168.1.77'] });
+    });
+
+    it('names the port the host publishes, not the one it listens on', async () => {
+      unlink();
+      issueWith(wildcard);
+      const base = mocks.config.getEnv();
+      mocks.config.getEnv.mockImplementation(() => ({
+        ...base,
+        frameleafCloud: { ...base.frameleafCloud, edge: { ...base.frameleafCloud.edge, publishedPort: 8443 } },
+      }));
+      await sut.tick(now);
+      expect(remoteState()!.localHttps).toMatchObject({ status: 'ready', port: 8443 });
+      expect(remoteState()!.direct.port).toBe(2443);
     });
 
     describe('rationing', () => {

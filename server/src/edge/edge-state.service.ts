@@ -151,6 +151,12 @@ const CERTIFICATE_NOTICE_KEY = 'frameleaf-remote:certificate';
 /** The notice administrators get when the relay tunnel is down for 15 minutes (FL-166). */
 const RELAY_NOTICE_KEY = 'frameleaf-remote:relay';
 
+/** No home address is known: Frameleaf Manager reports it on its own, so only other installs are asked to set it. */
+const homeAddressUnknown = () =>
+  process.env.FRAMELEAF_MANAGER_INSTALLATION
+    ? 'Frameleaf Manager has not reported this server’s address on the home network yet. It does so every few minutes while it runs. If this stays, open Manager at the server’s home address, such as 192.168.1.10.'
+    : 'This server does not know its address on the home network. Set FRAMELEAF_LOCAL_URL to the address you open it at.';
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Frameleaf Cloud refused the enrolment itself: the enrolment held so far is not served any more. */
@@ -535,7 +541,7 @@ export class EdgeStateService {
       status: 'off',
       reason: null,
       suffix: null,
-      port: this.listenPort(),
+      port: this.publishedPort(),
       certificateExpiresAt: null,
       addresses: [],
       ...(enrollment && { enrollment }),
@@ -857,8 +863,7 @@ export class EdgeStateService {
             : {
                 ...local,
                 status: 'error',
-                reason:
-                  'This server does not know its address on the home network. Set FRAMELEAF_LOCAL_URL to the address you open it at.',
+                reason: homeAddressUnknown(),
               };
       } catch (error) {
         local = {
@@ -901,8 +906,7 @@ export class EdgeStateService {
         : {
             ...base,
             status: 'error',
-            reason:
-              'This server does not know its address on the home network. Set FRAMELEAF_LOCAL_URL to the address you open it at.',
+            reason: homeAddressUnknown(),
           };
     }
     return state.certificateIssuance?.lastError
@@ -1169,7 +1173,7 @@ export class EdgeStateService {
       wanVerifiedUri: wan.verifiedUri,
       enrollment,
       settings,
-      listenPort: this.listenPort(),
+      listenPort: this.publishedPort(),
       ...addresses,
       ipv6Listening: this.ipv6Listening(),
       trustedLanCidrs,
@@ -1313,7 +1317,7 @@ export class EdgeStateService {
       const mapped = internalHost
         ? await this.portMapping.keep({
             internalHost,
-            internalPort: this.listenPort(),
+            internalPort: this.publishedPort(),
             externalPort: settings.directPort,
             now,
           })
@@ -1810,6 +1814,12 @@ export class EdgeStateService {
 
   private listenPort() {
     return this.configRepository.getEnv().frameleafCloud.edge.port;
+  }
+
+  /** The port the home network (and the router) reaches the listener on: the host's, behind a container port mapping. */
+  private publishedPort() {
+    const { port, publishedPort } = this.configRepository.getEnv().frameleafCloud.edge;
+    return publishedPort ?? port;
   }
 
   /**

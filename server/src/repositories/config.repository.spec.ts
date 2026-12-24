@@ -7,6 +7,7 @@ const EXTRA_FRAMELEAF_VARS = [
   'FRAMELEAF_LOG_RETENTION_DAYS',
   'FRAMELEAF_BASE_PATH',
   'FRAMELEAF_CLOUD_PUSH_REQUIRES_PLAN',
+  'FRAMELEAF_HOST_HTTPS_PORT',
   'FRAMELEAF_IMPORTS_HOST_PATH',
   'FRAMELEAF_METRICS_ENABLED',
   'FRAMELEAF_METRICS_PORT',
@@ -340,6 +341,16 @@ describe('ConfigRepository.getEnv', () => {
         licenseExtraJwksFile: '/run/secrets/frameleaf-dev-keys.json',
         pushRequiresPlan: false,
       }));
+
+    it('reads the published HTTPS port, and ignores a value that is not a port', () => {
+      expect(readEnv({ FRAMELEAF_HOST_HTTPS_PORT: '8443' }).frameleafCloud.edge).toMatchObject({
+        port: 2443,
+        publishedPort: 8443,
+      });
+      for (const value of ['', '0', 'off', '70000', '127.0.0.1:8443']) {
+        expect(readEnv({ FRAMELEAF_HOST_HTTPS_PORT: value }).frameleafCloud.edge.publishedPort).toBeUndefined();
+      }
+    });
 
     it('normalizes an empty FRAMELEAF_LINK_TOKEN string to null', () =>
       expect(readEnv({ FRAMELEAF_LINK_TOKEN: '' }).frameleafCloud.linkToken).toBeNull());
