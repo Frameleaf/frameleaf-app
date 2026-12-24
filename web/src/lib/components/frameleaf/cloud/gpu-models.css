@@ -325,6 +325,15 @@
 .ms-side + .ms-side .ms-stop:first-child .ms-band {
   border-radius: 0;
 }
+/* Which side a stop is on: the same model may be offered at home and in Frameleaf Cloud (FL-2397). */
+.ms-side-name {
+  grid-column: 1 / -1;
+  padding-bottom: var(--fl-space-1);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-micro);
+  font-weight: 600;
+  text-align: center;
+}
 .ms-note {
   margin: 0;
   color: var(--fl-muted);

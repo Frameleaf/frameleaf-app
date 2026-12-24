@@ -57,6 +57,40 @@ describe('ModelGroupPicker', () => {
     expect(within(group).getByText('Faster')).toBeInTheDocument();
   });
 
+  it('names each side when a model is offered both at home and in Frameleaf Cloud (FL-2397)', () => {
+    const local = {
+      stops: [
+        {
+          model: {
+            value: 'Qwen/Qwen3.5-4B',
+            name: 'Qwen3.5 4B',
+            short: 'Qwen3.5 4B',
+            vramGb: 6,
+            images: {},
+            noteKey: '',
+          },
+          band: 'gpu' as const,
+          reason: null,
+        },
+      ],
+      value: 'Qwen/Qwen3.5-4B',
+      saved: 'Qwen/Qwen3.5-4B',
+      hardware: { known: true, gpu: null, image: 'cuda' },
+      disabled: false,
+      onChoose: vi.fn(),
+    };
+    const cloud = [entry('m1', 'Qwen3.5 4B', 1, true), entry('m2', 'Qwen3.5 9B', 2)];
+    const { unmount } = render(ModelGroupPicker, props(cloud, { local }));
+
+    const names = () => [...document.querySelectorAll('.ms-side-name')].map((name) => name.textContent);
+    expect(names()).toEqual([en.frameleaf_model_route_at_home, en.frameleaf_model_route_cloud]);
+
+    // one side alone has nothing to tell apart
+    unmount();
+    render(ModelGroupPicker, props(cloud));
+    expect(names()).toEqual([]);
+  });
+
   it('shows a single published model as a plain row saying where it runs', () => {
     render(ModelGroupPicker, props([entry('m1', 'RIFE', 1, true)]));
 
