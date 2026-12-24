@@ -17,7 +17,7 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { RunOrigin } from 'src/queue/types.js';
 import type { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import type { DB } from 'src/schema/index.js';
-import type { UploadFile, UploadRequest } from 'src/types.js';
+import type { JobItem, UploadFile, UploadRequest } from 'src/types.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
 import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -60,7 +60,7 @@ import { AssetRepository, getStagedMovePath } from 'src/repositories/asset.repos
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { recordAssetEdit } from 'src/services/partner-copy.service.js';
+import { recordAssetEdit, spaceCopyJobs } from 'src/services/partner-copy.service.js';
 import { SHARED_LINK_FULL_MESSAGE, isGranted, requireUploadAccess, requireUploadsNotPaused } from 'src/utils/access.js';
 import { asUploadRequest, getAssetFiles } from 'src/utils/asset.util.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
@@ -1994,6 +1994,17 @@ export class AssetMediaService extends BaseService {
     };
   }
 
+  /**
+   * An upload went straight into an album: the copies owed to members syncing a space that holds it. None for a
+   * new file: those are queued once its metadata is read (`PartnerCopyService.onAssetMetadataExtracted`).
+   */
+  async uploadSpaceCopyJobs(assetId: string): Promise<JobItem[]> {
+    if (!(await this.assetRepository.isMetadataExtracted(assetId))) {
+      return [];
+    }
+    return spaceCopyJobs(this.partnerOriginRepository, assetId);
+  }
+
   private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string, uploaderName?: string): Promise<void> {
     const normalizedUploader = (sharedLink.askUploaderName && uploaderName?.trim()) || null;
     if (sharedLink.uploadLimit !== null && sharedLink.uploadLimit !== undefined) {
@@ -2027,6 +2038,10 @@ export class AssetMediaService extends BaseService {
 
     await this.albumRepository.addAssetIds(targetAlbum.id, [assetId]);
     await this.albumRepository.updateThumbnails([targetAlbum.id]);
+    const copies = await this.uploadSpaceCopyJobs(assetId);
+    if (copies.length > 0) {
+      await this.jobRepository.queueAll(copies);
+    }
     const memberIds = targetAlbum.albumUsers.map((entry) => entry.user.id);
     await this.eventRepository.emit('AlbumUpdate', {
       id: targetAlbum.id,

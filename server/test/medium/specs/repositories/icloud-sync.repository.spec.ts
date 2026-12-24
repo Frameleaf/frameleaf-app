@@ -1,6 +1,8 @@
 import { CompiledQuery, Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { ICloudConfigSchema } from 'src/dtos/icloud-sync.dto.js';
+import { NotificationLevel } from 'src/enum.js';
+import { ICloudPeopleRepository } from 'src/repositories/icloud-people.repository.js';
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
 import {
   ICloudConnection,
@@ -9,11 +11,17 @@ import {
   UNSUPPORTED_PAGE,
 } from 'src/repositories/icloud-sync.repository.js';
 import { ICloudTransportError, ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { DB } from 'src/schema/index.js';
 import { ICloudSyncService } from 'src/services/icloud-sync.service.js';
 import { getKyselyConfig } from 'src/utils/database.js';
 import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
-import { canonicalDatabaseUrl, seedCanonicalAsset, seedCanonicalUser } from 'test/fixtures/canonical-database.js';
+import {
+  canonicalDatabaseUrl,
+  canonicalTestContext,
+  seedCanonicalAsset,
+  seedCanonicalUser,
+} from 'test/fixtures/canonical-database.js';
 import { SCALE_ITEMS } from 'test/medium/scale.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -91,6 +99,78 @@ describe(ICloudSyncRepository.name, () => {
       expect(finished!.status).toBe(status);
     },
   );
+
+  it('leaves an item its owner skipped alone on retry and rescan', async () => {
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+    await repository.materialize(connection, 'library', library);
+    const resource = (await repository.claim(connection.id, 1000))!;
+    const { id } = resource;
+    await repository.finish(resource, 'failed');
+    await expect(repository.skipQueueItem(connection.id, connection.ownerId, id)).resolves.toBe(true);
+    await repository.retryFailures(connection.id);
+    await repository.resetInventory(connection.id);
+    expect((await repository.resource(id))!.status).toBe('unsupported');
+    await sql`UPDATE public.icloud_resource SET "lastError"='something_else' WHERE id=${id}::uuid`.execute(db);
+    await repository.retryFailures(connection.id);
+    expect((await repository.resource(id))!.status).toBe('pending');
+  });
+
+  it('sends one keyed notification in its window, however its text changes', async () => {
+    const send = (days: number, dedupeKey: string) =>
+      repository.notify(connection.ownerId, NotificationLevel.Warning, 'Expiring', `${days} days old`, {
+        dedupeHours: 24 * 7,
+        dedupeKey,
+      });
+    await send(50, 'one');
+    await send(51, 'one');
+    await send(51, 'two');
+    const { rows } = await sql<{ description: string }>`SELECT description FROM notification
+      WHERE "userId"=${connection.ownerId}::uuid ORDER BY "createdAt"`.execute(db);
+    expect(rows.map(({ description }) => description)).toEqual(['50 days old', '51 days old']);
+  });
+
+  it('names a blank person copied from a partner as the owner’s own edit', async () => {
+    const ctx = canonicalTestContext(db);
+    const { ownerId } = connection;
+    const partner = await seedCanonicalUser(db);
+    await repository.update(connection.id, ownerId, {
+      config: { ...connection.config, importPeopleNames: true },
+    });
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+    await repository.materialize(connection, 'library', library);
+    const photo = await seedCanonicalAsset(db, { ownerId });
+    await sql`UPDATE public.icloud_resource SET status='finalized',"assetId"=${photo.id}::uuid
+      WHERE "connectionId"=${connection.id}::uuid`.execute(db);
+    const { person } = await ctx.newPerson({ ownerId, name: '' });
+    const { person: source } = await ctx.newPerson({ ownerId: partner.id, name: '' });
+    await ctx.newAssetFace({
+      assetId: photo.id,
+      personGroupId: person.personGroupId,
+      imageWidth: 100,
+      imageHeight: 100,
+      boundingBoxX1: 25,
+      boundingBoxY1: 25,
+      boundingBoxX2: 75,
+      boundingBoxY2: 75,
+    });
+    await sql`INSERT INTO public.person_origin ("ownerId","personGroupId","sourceOwnerId","sourcePersonGroupId","rootOwnerId","partnerSharedById")
+      VALUES (${ownerId}::uuid,${person.personGroupId}::uuid,${partner.id}::uuid,${source.personGroupId}::uuid,${partner.id}::uuid,${partner.id}::uuid)`.execute(
+      db,
+    );
+
+    const result = await new ICloudPeopleRepository(db).seedBlankPersonNames(
+      connection.id,
+      ownerId,
+      'library',
+      [{ personId: 'p1', fullName: 'Grandma', deleted: false }],
+      [{ faceCropId: 'c1', personId: 'p1', sourceAssetId: 'asset', x: 0.5, y: 0.5, size: 0.5, deleted: false }],
+    );
+    expect(result).toEqual({ matchedCrops: 1, namedPersonGroupIds: [person.personGroupId] });
+    await new PartnerOriginRepository(db).withPersonOrigin(ownerId, person.personGroupId, (origin) => {
+      expect(origin!.overriddenFields).toEqual(['name']);
+      return Promise.resolve();
+    });
+  });
 
   describe('removing a connection (FL-2305)', () => {
     it('removes a connection that never signed in, as Add connection left it', async () => {

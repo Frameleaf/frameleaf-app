@@ -1953,7 +1953,8 @@ export class ICloudSyncRepository {
     level: NotificationLevel,
     title: string,
     description: string,
-    options?: { template?: SystemNotificationTemplate; dedupeHours?: number },
+    /** `dedupeKey`: what makes two notifications the same, when their text is not (it counts days). */
+    options?: { template?: SystemNotificationTemplate; dedupeHours?: number; dedupeKey?: string },
   ): Promise<void> {
     let renderedTitle = title;
     let renderedBody = description;
@@ -1975,8 +1976,11 @@ export class ICloudSyncRepository {
       const existing = await sql`
         SELECT 1 FROM notification
         WHERE "userId" = ${ownerId}::uuid
-          AND title = ${renderedTitle}
-          AND description = ${renderedBody}
+          AND ${
+            options.dedupeKey
+              ? sql`data->>'dedupeKey' = ${options.dedupeKey}`
+              : sql`title = ${renderedTitle} AND description = ${renderedBody}`
+          }
           AND "createdAt" > now() - make_interval(hours => ${options.dedupeHours}::int)
         LIMIT 1`.execute(this.db);
       if (existing.rows.length > 0) {
@@ -1991,6 +1995,7 @@ export class ICloudSyncRepository {
         level,
         title: renderedTitle,
         description: renderedBody,
+        ...(options?.dedupeKey && { data: { dedupeKey: options.dedupeKey } }),
       })
       .execute();
   }
@@ -2604,9 +2609,8 @@ export class ICloudSyncRepository {
         db,
       );
       await sql`UPDATE public.icloud_resource SET status=CASE WHEN status='committed' THEN 'committed' ELSE 'pending' END,attempts=0,"nextAttemptAt"=NULL
-      WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND status IN ('failed','retry','needs-review','unsupported','committed') AND "leaseToken" IS NULL`.execute(
-        db,
-      );
+      WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND status IN ('failed','retry','needs-review','unsupported','committed') AND "leaseToken" IS NULL
+        AND "lastError" IS DISTINCT FROM 'owner_skipped'`.execute(db);
     }, transaction);
   }
   async clearOutbox(resource: ICloudResource): Promise<void> {

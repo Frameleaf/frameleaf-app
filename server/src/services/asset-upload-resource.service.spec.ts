@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import type { AddressInfo } from 'node:net';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { AssetUploadResource } from 'src/repositories/asset-upload-resource.repository.js';
+import type { JobItem } from 'src/types.js';
 import { AssetUploadResourceController } from 'src/controllers/asset-upload-resource.controller.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
@@ -118,6 +119,7 @@ describe('resumable asset byte commit boundaries', () => {
       canUploadFile: vi.fn(),
       refuseDeletedByOwner: vi.fn((_auth: AuthDto, _checksums: (Buffer | null | undefined)[]) => Promise.resolve()),
       prepareUploadAsset: vi.fn(() => Promise.resolve({})),
+      uploadSpaceCopyJobs: vi.fn((_assetId: string): Promise<JobItem[]> => Promise.resolve([])),
       restoreLostOriginal: vi.fn((): Promise<{ id: string; visible: boolean } | undefined> =>
         Promise.resolve(undefined),
       ),
@@ -165,7 +167,10 @@ describe('resumable asset byte commit boundaries', () => {
       }),
       electNextCanonical: vi.fn((): Promise<{ assetId: string } | undefined> => Promise.resolve(undefined)),
     };
-    const jobs = { queueInTransaction: vi.fn().mockResolvedValue(undefined) };
+    const jobs = {
+      queueInTransaction: vi.fn().mockResolvedValue(undefined),
+      queueAllInTransaction: vi.fn().mockResolvedValue(undefined),
+    };
     const sources = { assertUpload: vi.fn().mockResolvedValue(undefined) };
     const captures = {
       assertActor: vi.fn().mockResolvedValue('key:capture-key'),
@@ -524,6 +529,13 @@ describe('resumable asset byte commit boundaries', () => {
 
   it('does not restore or overwrite an original when explicitly committing Connect bytes', async () => {
     const h = setup();
+    const copies: JobItem[] = [
+      {
+        name: JobName.SharedSpaceCopyAsset,
+        data: { spaceId: 'space', sourceAssetId: 'asset', targetOwnerId: 'member' },
+      },
+    ];
+    h.media.uploadSpaceCopyJobs.mockResolvedValue(copies);
     h.mutate({
       state: 'verified',
       contentType: 'image/jpeg',
@@ -542,6 +554,8 @@ describe('resumable asset byte commit boundaries', () => {
         sha256: h.row().expectedChecksum.toString('hex'),
       }),
     ).resolves.toMatchObject({ assetId: 'asset' });
+    expect(h.media.uploadSpaceCopyJobs).toHaveBeenCalledWith('asset');
+    expect(h.jobs.queueAllInTransaction).toHaveBeenCalledWith(expect.anything(), copies);
     expect(h.media.restoreLostOriginal).not.toHaveBeenCalled();
     expect(h.uploads.publishRestored).not.toHaveBeenCalled();
     expect(h.uploads.publish).toHaveBeenCalledOnce();

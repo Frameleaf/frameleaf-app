@@ -77,6 +77,7 @@ import { ICloudRelationsService } from 'src/services/icloud-relations.service.js
 import { type ICloudActiveTransfer, ICloudStagingService } from 'src/services/icloud-staging.service.js';
 import { ICloudWeeklyService } from 'src/services/icloud-weekly.service.js';
 import { LocalEffectsPendingError, MediaRecoveryService } from 'src/services/media-recovery.service.js';
+import { PersonService } from 'src/services/person.service.js';
 import { checkAccess } from 'src/utils/access.js';
 import { executionDelay } from 'src/utils/execution-signal.js';
 import {
@@ -425,6 +426,7 @@ export class ICloudSyncService {
     private weekly: ICloudWeeklyRepository,
     private weeklySchedule: ICloudWeeklyService,
     @Optional() private people?: ICloudPeopleRepository,
+    @Optional() private persons?: PersonService,
   ) {
     this.logger.setContext(ICloudSyncService.name);
   }
@@ -1157,6 +1159,8 @@ export class ICloudSyncService {
                 args: { label: connection.label, days: ageDays },
               },
               dedupeHours: 24 * 7,
+              // the text counts the days, so it is new every day
+              dedupeKey: `icloud-session-expiring:${connection.id}`,
             },
           )
           .catch(() => {});
@@ -1627,9 +1631,10 @@ export class ICloudSyncService {
           batch.people,
           batch.crops,
         );
-        if (result.namedPeople > 0) {
+        if (result.namedPersonGroupIds.length > 0) {
+          await this.persons?.onPeopleNamed(connection.ownerId, result.namedPersonGroupIds);
           this.logger.log(
-            `iCloud connection ${connection.id}: seeded ${result.namedPeople} unnamed people in ${batch.libraryKey} from ${result.matchedCrops} matched face crops`,
+            `iCloud connection ${connection.id}: seeded ${result.namedPersonGroupIds.length} unnamed people in ${batch.libraryKey} from ${result.matchedCrops} matched face crops`,
           );
         }
       }

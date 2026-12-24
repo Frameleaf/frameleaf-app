@@ -95,6 +95,24 @@ function suiteBlock_1() {
   beforeEach(initHarness);
 
   it('constructs the service instance', specCase_2);
+
+  it('finishes naming the other people when one fails (names from iCloud)', async () => {
+    mocks.partnerOrigin.getPersonFollowers.mockResolvedValue([]);
+    mocks.person.getAssetIdsForPeople.mockResolvedValue(['photo']);
+    mocks.event.emit.mockRejectedValueOnce(new Error('database away'));
+
+    await sut.onPeopleNamed('owner', ['one', 'two']);
+
+    expect(mocks.event.emit).toHaveBeenCalledWith('PersonNamed', { ownerId: 'owner', personGroupId: 'two' });
+    expect(mocks.partnerOrigin.getPersonFollowers).toHaveBeenCalledWith('owner', 'two');
+    expect(mocks.job.queueAll).toHaveBeenCalledWith([
+      { name: JobName.SidecarWrite, data: { id: 'photo', facesOnly: true } },
+    ]);
+    expect(mocks.job.queue).toHaveBeenCalledWith({
+      name: JobName.PersonIdentityRefresh,
+      data: { ownerId: 'owner', personGroupIds: ['one', 'two'] },
+    });
+  });
   function specCase_2() {
     expect(service).toBeDefined();
   }

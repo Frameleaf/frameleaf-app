@@ -276,6 +276,28 @@ function runOuterServiceSuite() {
       expect(mocks.sharedLink.countUploads).not.toHaveBeenCalled();
     });
 
+    it('copies an upload to members syncing a space that holds the link’s album', async () => {
+      const asset = AssetFactory.create();
+      mocks.album.getById.mockResolvedValue({ id: 'album-1', albumUsers: [] } as never);
+      mocks.partnerOrigin.getSpaceSyncsForAsset.mockResolvedValue([{ spaceId: 'space-1', userId: 'member-1' }]);
+      const finish = () =>
+        sut.finishUploadAsset(visitor({ albumId: 'album-1' }), dto, upload, asset, undefined, { preparedFile: true });
+
+      // a new file is copied once its metadata is read
+      mocks.asset.isMetadataExtracted.mockResolvedValue(false);
+      await finish();
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+
+      mocks.asset.isMetadataExtracted.mockResolvedValue(true);
+      await finish();
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: 'space-1', sourceAssetId: asset.id, targetOwnerId: 'member-1' },
+        },
+      ]);
+    });
+
     it('records each item with the name the visitor gave, only when the link asks for one', async () => {
       const asset = AssetFactory.create();
       mocks.sharedLink.addAssets.mockResolvedValue([]);

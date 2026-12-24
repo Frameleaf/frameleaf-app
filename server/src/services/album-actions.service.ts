@@ -8,7 +8,11 @@ import { AlbumKind, AlbumUserRole, Permission, PushEventType, SharedSpaceEventTy
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { BaseService } from 'src/services/base.service.js';
-import { recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import {
+  onAlbumAssetsRemoved,
+  queueSharedSpaceCopiesForAlbumAssets,
+  recordAlbumEdit,
+} from 'src/services/partner-copy.service.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { spaceOwnerId } from 'src/utils/shared-space.js';
 
@@ -158,6 +162,10 @@ export class AlbumActionsService extends BaseService {
       recipientIds: [],
     });
     await albums.recordSpaceAssets(source, auth, SharedSpaceEventType.AssetsRemoved, moved);
+
+    const copies = { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository };
+    await queueSharedSpaceCopiesForAlbumAssets(copies, targetAlbumId, added);
+    await onAlbumAssetsRemoved(copies, id, moved);
 
     // FL-326 (spec §4.4): membership changed by hand stops a copy following; copies of these albums follow
     await recordAlbumEdit(
