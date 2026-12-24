@@ -850,15 +850,17 @@
     display: flex;
     gap: var(--fl-space-6);
     overflow: auto;
+    scrollbar-width: none;
     padding: var(--fl-space-1) var(--fl-space-1) var(--fl-space-3);
   }
   .el-person {
     display: flex;
-    flex: 0 0 92px;
+    /* FL-2423: twelve at 92px are 24px too wide for the full page; down to the avatar's width they fit. */
+    flex: 0 1 92px;
     flex-direction: column;
     align-items: center;
     gap: var(--fl-space-2);
-    min-width: 0;
+    min-width: 88px;
     text-align: center;
   }
   .el-person strong {
@@ -1114,6 +1116,7 @@
     grid-auto-flow: column;
     gap: var(--fl-space-3);
     overflow-x: auto;
+    scrollbar-width: none;
     padding-bottom: var(--fl-space-2);
   }
   .el-memory {
