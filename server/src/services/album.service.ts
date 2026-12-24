@@ -167,7 +167,7 @@ const builtInKind = (kind: string | undefined): SmartAlbumBuiltInKind | null =>
 @Injectable()
 export class AlbumService extends BaseService {
   @Inject(LockedEncryptionService)
-  private lockedEncryption!: LockedEncryptionService;
+  private lockedEncryption?: LockedEncryptionService;
 
   private static isSharedCollection(album: {
     kind?: unknown;
@@ -1625,7 +1625,7 @@ export class AlbumService extends BaseService {
       for (const ownerId of lockedOwners) {
         for (const recipientId of syncedUsers) {
           if (ownerId !== recipientId) {
-            await this.lockedEncryption.onPartnershipEnded(ownerId, recipientId);
+            await this.lockedEncryption?.onPartnershipEnded(ownerId, recipientId);
           }
         }
       }
@@ -2160,14 +2160,14 @@ export class AlbumService extends BaseService {
       if (wasSyncing) {
         for (const ownerId of lockedOwners) {
           if (ownerId !== targetUserId) {
-            await this.lockedEncryption.onPartnershipEnded(ownerId, targetUserId);
+            await this.lockedEncryption?.onPartnershipEnded(ownerId, targetUserId);
           }
         }
       }
       if (wasLockedOwner) {
         for (const recipientId of syncedUsers) {
           if (recipientId !== targetUserId) {
-            await this.lockedEncryption.onPartnershipEnded(targetUserId, recipientId);
+            await this.lockedEncryption?.onPartnershipEnded(targetUserId, recipientId);
           }
         }
       }
@@ -2245,7 +2245,7 @@ export class AlbumService extends BaseService {
         const syncedUsers = await this.partnerOriginRepository.getSyncedSpaceUserIds(id);
         for (const recipientId of syncedUsers) {
           if (recipientId !== userId) {
-            await this.lockedEncryption.onPartnershipEnded(userId, recipientId);
+            await this.lockedEncryption?.onPartnershipEnded(userId, recipientId);
           }
         }
       }
