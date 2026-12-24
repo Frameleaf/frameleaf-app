@@ -5,6 +5,7 @@ import type { QueueResponseLegacyDto, QueuesResponseLegacyDto } from 'src/dtos/q
 import type {
   QueueCommandDto,
   QueueDeleteDto,
+  QueueInternalJobResponseDto,
   QueueJobResponseDto,
   QueueJobSearchDto,
   QueueOverviewResponseDto,
@@ -472,6 +473,23 @@ export class QueueService extends BaseService {
         worker,
       };
     });
+  }
+
+  /**
+   * The jobs `searchJobs` leaves out but the counts include, so an administrator can see what a queue is doing.
+   * Their payloads and accounts stay private (FL-283).
+   */
+  async searchInternalJobs(
+    _auth: AuthDto,
+    queueName: QueueName,
+    dto: QueueJobSearchDto,
+  ): Promise<QueueInternalJobResponseDto[]> {
+    const jobs = await this.jobRepository.searchJobs(queueName, dto, undefined, false);
+    if (jobs.length === 0) {
+      return [];
+    }
+    const { defaultWorker } = await this.resolveQueueWorkers(queueName, [], []);
+    return jobs.map(({ status: _status, data: _data, ...job }) => ({ ...job, worker: defaultWorker }));
   }
 
   /** FL-71: exact per-state job counts for a single account in a queue. */

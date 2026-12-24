@@ -105,6 +105,7 @@
     getAssetInfo,
     getImageDescriptionRequeueEstimate,
     getAnalyticsScopes,
+    getQueueInternalJobs,
     getQueueJobs,
     getQueueOverview,
     retryQueueJob,
@@ -116,7 +117,6 @@
     ManualJobName,
     QueueName,
     runQueueCommandLegacy,
-    type JobName,
     type QueueJobResponseDto,
     QueueJobStatus,
     type QueueOwnerStatisticsResponseDto,
@@ -154,7 +154,7 @@
     mdiTuneVariant,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { json, t, type Translations } from 'svelte-i18n';
 
   onMount(() => queueManager.listen());
 
@@ -906,7 +906,13 @@
 
   // ---- one queue's jobs ---------------------------------------------------------------------------
 
-  type JobRow = QueueJobResponseDto & { status: QueueJobStatus; key: string };
+  /** `internal`: a job outside the public job names; the server gives neither its data nor its account. */
+  type JobRow = Omit<QueueJobResponseDto, 'name'> & {
+    name: string;
+    status: QueueJobStatus;
+    key: string;
+    internal?: boolean;
+  };
   const PAGE_SIZE = 12;
   let jobs = $state<JobRow[]>([]);
   let jobsLoaded = $state(false);
@@ -1043,11 +1049,21 @@
       lastLoad = Date.now();
       const request = ++jobsRequest;
       void Promise.all(
-        statuses.map((status) =>
+        // The counts include internal jobs, so the list shows them too.
+        statuses.flatMap((status): Promise<JobRow[]>[] => [
           getQueueJobs({ name, status: [status], ownerId }).then((list) =>
             list.map((job, index) => ({ ...job, status, key: `${status}:${job.id ?? index}` })),
           ),
-        ),
+          getQueueInternalJobs({ name, status: [status], ownerId }).then((list) =>
+            list.map((job, index) => ({
+              ...job,
+              data: {},
+              internal: true,
+              status,
+              key: `${status}:internal:${job.id ?? index}`,
+            })),
+          ),
+        ]),
       )
         .then((lists) => {
           if (key !== jobsKey || request < jobsApplied) {
@@ -1071,28 +1087,36 @@
   });
 
   const SUBJECT_KEYS = ['id', 'assetId', 'personId', 'libraryId', 'ownerId', 'userId'];
-  const jobTitle = (name: JobName) => $t(jobNameKey(name) as Translations);
+  const hasJobTitle = (name: string) => !!$json(jobNameKey(name));
+  const jobTitle = (name: string) =>
+    $t(hasJobTitle(name) ? (jobNameKey(name) as Translations) : 'frameleaf_running_kind_queue');
   /** The template's `ownerName` / `destinationName` (`JobsManager.jsx` 37-40), from the server's job data. */
   /**
    * A job with no account either covers the whole server (a "find items…" pass, a backup) or names an item
    * no single account owns any more. The template calls the first "Server" (`jobs-data.mjs` JOB_OWNERS).
    * The keys are the ones the server resolves an owner from (`queue.service.ts` `subjectIdsOf`).
    */
-  const accountName = (job: QueueJobResponseDto) =>
-    job.account?.name ??
-    $t(
-      SUBJECT_KEYS.some((key) => Object.hasOwn(job.data, key))
-        ? 'frameleaf_jobs_account_none'
-        : 'frameleaf_jobs_account_server',
-    );
+  const accountName = (job: JobRow) =>
+    job.internal
+      ? '—'
+      : (job.account?.name ??
+        $t(
+          SUBJECT_KEYS.some((key) => Object.hasOwn(job.data, key))
+            ? 'frameleaf_jobs_account_none'
+            : 'frameleaf_jobs_account_server',
+        ));
   const WORKER_LABEL: Record<QueueJobWorkerKind, Translations> = {
     [QueueJobWorkerKind.Server]: 'frameleaf_jobs_worker_server',
     [QueueJobWorkerKind.Local]: 'frameleaf_jobs_worker_local',
     [QueueJobWorkerKind.Lan]: 'frameleaf_jobs_worker_local',
     [QueueJobWorkerKind.FrameleafCloud]: 'frameleaf_jobs_worker_frameleaf_cloud',
   };
-  const workerLabel = (job: QueueJobResponseDto) => $t(WORKER_LABEL[job.worker.kind]);
-  const subject = (job: QueueJobResponseDto) => {
+  const workerLabel = (job: JobRow) => $t(WORKER_LABEL[job.worker.kind]);
+  /** The line under a job's title: the item it works on, or the technical name of a job without a title. */
+  const subject = (job: JobRow) => {
+    if (!hasJobTitle(job.name)) {
+      return job.name;
+    }
     const id = job.data?.id;
     return typeof id === 'string' ? id : '';
   };
@@ -1715,7 +1739,7 @@
   </div>
 {/snippet}
 
-{#snippet worker(job: QueueJobResponseDto)}
+{#snippet worker(job: JobRow)}
   <span class="jm-destination" title={job.worker.name ?? undefined}>
     <Icon
       icon={job.worker.kind === QueueJobWorkerKind.FrameleafCloud ? mdiCloudOutline : mdiDesktopTowerMonitor}

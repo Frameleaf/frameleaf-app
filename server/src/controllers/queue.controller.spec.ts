@@ -88,6 +88,26 @@ describe(QueueController.name, () => {
     });
   });
 
+  describe('GET /queues/:name/internal-jobs', () => {
+    it('lists internal jobs for an administrator with queueJob.read', async () => {
+      service.searchInternalJobs.mockResolvedValue([]);
+
+      const { status } = await request(ctx.getHttpServer())
+        .get(`/queues/${QueueName.BackgroundTask}/internal-jobs`)
+        .query({ status: 'active' });
+
+      expect(status).toBe(200);
+      expect(service.searchInternalJobs).toHaveBeenCalledWith(undefined, QueueName.BackgroundTask, {
+        status: ['active'],
+      });
+      expect(ctx.authenticate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ adminRoute: true, permission: Permission.QueueJobRead }),
+        }),
+      );
+    });
+  });
+
   describe('GET /queues/:name/statistics (FL-71 J-1)', () => {
     it("counts one account's jobs, for an administrator with queueJob.read", async () => {
       const ownerId = 'af1d7c6e-2b0f-4c55-9b0e-6b8f2c1c1a03';
