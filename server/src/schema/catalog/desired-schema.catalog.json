@@ -67542,6 +67542,85 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "shared_space_locked_sync",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "spaceId",
+          "tableName": "shared_space_locked_sync",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "shared_space_locked_sync",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "shared_space_locked_sync",
+          "nullable": false,
+          "isArray": false,
+          "default": "clock_timestamp()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "shared_space_locked_sync_user_idx",
+          "definition": "CREATE INDEX shared_space_locked_sync_user_idx ON public.shared_space_locked_sync USING btree (\"userId\")",
+          "tableName": "shared_space_locked_sync",
+          "columnNames": [
+            "userId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "shared_space_locked_sync_pkey",
+          "definition": "PRIMARY KEY (\"spaceId\", \"userId\")",
+          "tableName": "shared_space_locked_sync",
+          "columnNames": [
+            "spaceId",
+            "userId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "shared_space_locked_sync_spaceId_userId_fkey",
+          "definition": "FOREIGN KEY (\"spaceId\", \"userId\") REFERENCES album_user(\"albumId\", \"userId\") ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "shared_space_locked_sync",
+          "columnNames": [
+            "spaceId",
+            "userId"
+          ],
+          "referenceTableName": "album_user",
+          "referenceColumnNames": [
+            "albumId",
+            "userId"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [
