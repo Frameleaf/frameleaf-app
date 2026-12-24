@@ -1,10 +1,10 @@
 {
-  "sourceCommit": "7a75647d733a7224afc325146db403a9266a3c48",
+  "sourceCommit": "c17ed9f12d9ea1121ef5731a1634a2a0140cadf1",
   "sourceHashes": {
     "src/enum.ts": "5eaab4600f4bdd718eeae4f62e93a9e4bf20d0b11a3302d51b72d96492e32c6e",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
-    "src/queue/schema.ts": "81e2bc3e189cf18d9bc9791929b576a1458e5547e2c0432b476acbe8f2e75562",
+    "src/queue/schema.ts": "1dfa48bb7b9103a44699afe3add76f0187b17307dac6c41bba55281772c00963",
     "src/schema/enums.ts": "ff31c21517fdf8f86856d8522dfe3e702d59fe14991c3e387fafd696dc6c9d22",
     "src/schema/frameleaf-feature-schema.ts": "a342777a035454d90e5e4601776ccab207a22aa268acb9b88b49c94ab266decb",
     "src/schema/functions.ts": "83eadeb99ea2d19f2998c4a52332ce39b02a58ee61613019f1497b9013f7cac1",
@@ -242,6 +242,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "3eaabbf61fb8e32c8c3855c215ddc93fbfca3dfdbd1e2bce4dfb72e304401907",
+  "dumpSha256": "3aa655648618146d5bca25b9a747875ab8415868095163db314c25f2977f9f3a",
   "rawMetadataSha256": "ccf7a5e184cafdff6a46d6ddd849c209f19c718c0551a016cbb012a55d1ec7da"
 }

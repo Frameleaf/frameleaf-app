@@ -59076,6 +59076,21 @@
           "synchronize": true
         },
         {
+          "name": "job_claim_search",
+          "definition": "CREATE INDEX job_claim_search ON public.job USING btree ((\nCASE\n    WHEN (name = 'SmartSearchPostprocess'::text) THEN 1\n    ELSE 0\nEND), \"availableAt\", \"createdAt\", id) WHERE ((queue = 'smartSearch'::text) AND (state = ANY (ARRAY['pending'::text, 'waiting'::text])))",
+          "tableName": "job",
+          "columnNames": [
+            "availableAt",
+            "createdAt",
+            "id"
+          ],
+          "expression": "\nCASE\n    WHEN (name = 'SmartSearchPostprocess'::text) THEN 1\n    ELSE 0\nEND",
+          "using": "btree",
+          "where": "((queue = 'smartSearch'::text) AND (state = ANY (ARRAY['pending'::text, 'waiting'::text])))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "job_cancel_pending",
           "definition": "CREATE INDEX job_cancel_pending ON public.job USING btree (queue, \"createdAt\", id) WHERE ((state = ANY (ARRAY['pending'::text, 'waiting'::text])) AND (\"cancelRequestedAt\" IS NOT NULL) AND (\"cancelReason\" IS DISTINCT FROM 'deadline'::text))",
           "tableName": "job",
