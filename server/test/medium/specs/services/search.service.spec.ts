@@ -1450,5 +1450,79 @@ describe(SearchService.name, () => {
         filterIds({ or: [{ albumCount: { eq: 0 }, isFavorite: { eq: true } }, { albumCount: { gte: 2 } }] }),
       ).resolves.toEqual([twoOwnedAlbums.id, ownedPlusShared.id, zeroAlbumsFav.id].toSorted());
     });
+
+    it('answers the photo picker: named, filed or described that way, in any December, newest first (FL-2428)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const add = async (localDateTime: string, more: object = {}) => {
+        const { asset } = await ctx.newAsset({
+          ownerId: user.id,
+          localDateTime: new Date(localDateTime),
+          fileCreatedAt: new Date(localDateTime),
+          ...more,
+        });
+        return asset.id;
+      };
+      const tagged = await add('2021-12-25T09:00:00Z');
+      const filed = await add('2024-12-31T23:30:00Z', { originalFileName: 'Christmas-01.jpg' });
+      const described = await add('2023-07-01T09:00:00Z', { originalFileName: 'IMG_1.jpg' });
+      const pictured = await add('2022-12-24T09:00:00Z', { originalFileName: 'IMG_2.jpg', isFavorite: true });
+      const unrelated = await add('2025-01-01T00:30:00Z', { originalFileName: 'IMG_3.jpg' });
+      const trashed = await add('2020-12-25T09:00:00Z', {
+        originalFileName: 'Christmas-02.jpg',
+        deletedAt: new Date(),
+      });
+      await ctx.newExif({ assetId: described, description: 'Our Christmas in July' });
+      const [tag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['Christmas'] });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [tagged] });
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Jamie' });
+      const { person: other } = await ctx.newPerson({ ownerId: user.id, name: 'Zoë' });
+      await ctx.newAssetFace({ assetId: pictured, personGroupId: person.personGroupId });
+      await ctx.newAssetFace({ assetId: pictured, personGroupId: other.personGroupId });
+      await ctx.newAssetFace({ assetId: filed, personGroupId: other.personGroupId });
+
+      const auth = factory.auth({ user: { id: user.id } });
+      const base = {
+        type: { eq: AssetType.Image },
+        visibility: { eq: AssetVisibility.Timeline },
+        trashedAt: { eq: null },
+      };
+      const find = async (filter: object) => {
+        const { assets } = await sut.searchMetadata(auth, {
+          filter: { ...base, ...filter },
+          size: 100,
+          withExif: true,
+        });
+        return assets.items.map(({ id }) => id);
+      };
+      const words = [
+        { tagIds: { any: [tag.id] } },
+        { originalFileName: { like: 'christmas' } },
+        { description: { like: 'christmas' } },
+      ];
+      const decembers = (branches: object[]) => ({
+        or: Array.from({ length: Math.floor(64 / branches.length) }, (_, index) => 2026 - index).flatMap((year) =>
+          branches.map((branch) => ({
+            ...branch,
+            localDateTime: { gte: new Date(Date.UTC(year, 11)), lt: new Date(Date.UTC(year + 1, 0)) },
+          })),
+        ),
+      });
+
+      await expect(find({})).resolves.toEqual([unrelated, filed, described, pictured, tagged]);
+      await expect(find({ or: words })).resolves.toEqual([filed, described, tagged]);
+      await expect(find(decembers([{}]))).resolves.toEqual([filed, pictured, tagged]);
+      await expect(find(decembers(words))).resolves.toEqual([filed, tagged]);
+      const { facets } = await sut.searchFacets(auth, {
+        filter: base,
+        facets: [SearchFacetField.People],
+        facetLimit: 8,
+      });
+      expect(facets[0].counts.map(({ label }) => label)).toEqual(['Zoë', 'Jamie']);
+      const [zoe, jamie] = facets[0].counts.map(({ value }) => value);
+      await expect(find({ isFavorite: { eq: true }, personIds: { all: [zoe] } })).resolves.toEqual([pictured]);
+      await expect(find({ personIds: { any: [zoe], all: [jamie] } })).resolves.toEqual([pictured]);
+      await expect(find({ trashedAt: { ne: null } })).resolves.toEqual([trashed]);
+    });
   });
 });

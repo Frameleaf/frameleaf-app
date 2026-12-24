@@ -1494,6 +1494,25 @@
   outline: none;
   box-shadow: none;
 }
+.pb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-2);
+}
+.pb-chips button {
+  min-height: 44px;
+  padding: 0 var(--fl-space-4);
+  border: 1px solid var(--fl-border);
+  border-radius: 999px;
+  background: var(--fl-raised);
+  color: var(--fl-text);
+  font: inherit;
+  cursor: pointer;
+}
+.pb-chips button[aria-pressed='true'] {
+  border-color: var(--fl-accent);
+  background: var(--fl-accent-soft);
+}
 .pb-picker-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
