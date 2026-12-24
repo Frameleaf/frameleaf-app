@@ -26,6 +26,7 @@ import { Store } from './store.js';
 import { DesktopGrants } from './desktop-grants.js';
 import { desktopApi } from './desktop-api.js';
 import { Docker, command } from './docker.js';
+import { HOME_ADDRESS_REPORT_MS, homeIpv4 } from './home-address.js';
 import { adoptOwnMounts, folderDetail, tidyLocations, toHost } from './host-paths.js';
 import { findDrives, suggestFolders } from './drives.js';
 import { storageSuggestions } from './storage-suggestions.js';
@@ -355,6 +356,8 @@ class Api {
   }
   @Get('dashboard') async dashboard(@Req() request: Request) {
     const installation = operations.installation();
+    const opened = new URL(security.requestOrigin(request)).hostname;
+    if (homeIpv4(opened) && store.get('opened-address') !== opened) store.set('opened-address', opened);
     // Without an installation the switcher is optional; with one, an unreachable Docker still fails as before.
     const inventory = await docker.inventory().catch((error) => {
       if (installation) throw error;
@@ -1044,6 +1047,12 @@ async function main() {
   else {
     setInterval(() => serverBackup.tick().catch((error) => console.error(`manager: scheduled server backup skipped: ${error?.code ?? error}`)), 60_000).unref();
     setInterval(() => operations.autoUpdate().catch((error) => console.error(`manager: automatic update skipped: ${error?.code ?? error}`)), 6 * 3_600_000).unref();
+    // A stopped or missing server is no error: it is told on a later pass.
+    const reportHomeAddress = () => void operations.reportHomeAddress().catch((error) => {
+      if (!(error instanceof Refusal)) console.error(`manager: home address not reported: ${error?.code ?? error}`);
+    });
+    reportHomeAddress();
+    setInterval(reportHomeAddress, HOME_ADDRESS_REPORT_MS).unref();
   }
 }
 main().catch(() => {

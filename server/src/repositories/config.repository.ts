@@ -139,7 +139,14 @@ export interface EnvData {
     pushUrl: string | null;
     identityDir: string | null;
     linkToken: string | null;
-    edge: { port: number; bind: string; secret: string | null; acmeDirectoryUrl: string | null };
+    /** `publishedPort`: the host port home devices reach `port` on, when the container publishes it on another. */
+    edge: {
+      port: number;
+      publishedPort?: number;
+      bind: string;
+      secret: string | null;
+      acmeDirectoryUrl: string | null;
+    };
     localUrl: string | null;
     trustedLanCidrs: string[];
     licenseExtraJwksFile: string | null;
@@ -152,6 +159,11 @@ export interface EnvData {
 
 const FALSY_FLAG = /^(?:false|0|no|off)$/i;
 const TRUTHY_FLAG = /^(?:true|1|yes|on)$/i;
+
+const hostPort = (value: string | undefined): number | undefined => {
+  const port = /^\d+$/.test(value?.trim() ?? '') ? Number(value) : 0;
+  return port >= 1 && port <= 65_535 ? port : undefined;
+};
 
 const loadHelmetOptions = (setting: 'true' | 'false' | string | undefined): HelmetOptions | undefined => {
   if (setting === 'false') {
@@ -336,6 +348,8 @@ const buildEnvSnapshot = (): EnvData => {
       linkToken: values.FRAMELEAF_LINK_TOKEN ?? null,
       edge: {
         port: values.FRAMELEAF_EDGE_PORT ?? 2443,
+        // the Compose files' own variable (Manager passes it too); "off" or an address:port form is not a port
+        publishedPort: hostPort(process.env.FRAMELEAF_HOST_HTTPS_PORT),
         bind: values.FRAMELEAF_EDGE_BIND ?? '0.0.0.0',
         secret: values.FRAMELEAF_EDGE_SECRET ?? null,
         acmeDirectoryUrl: values.FRAMELEAF_ACME_DIRECTORY_URL ?? null,

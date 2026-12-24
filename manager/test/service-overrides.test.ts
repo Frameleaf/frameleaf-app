@@ -93,6 +93,15 @@ test('the rendered stack carries the overrides and nothing else changes', async 
       customHttps.services['frameleaf-server'].ports.map((p: any) => [p.published, p.target]),
       [['2284', 2283], ['3443', 2443]],
     );
+    // The server puts the port home devices use in its secure address.
+    assert.equal(customHttps.services['frameleaf-server'].environment.FRAMELEAF_HOST_HTTPS_PORT, '3443');
+    assert.equal(compose.services['frameleaf-server'].environment.FRAMELEAF_HOST_HTTPS_PORT, undefined);
+    // A port set on the server container itself is published as it is.
+    const onServer = ApplicationConfig.parse({ environment: {}, settings: null, services: { 'frameleaf-server': { environment: { FRAMELEAF_EDGE_PORT: '8443' } } } });
+    await renderCompose(release, installation, 'pw', stack, onServer, 'cpu');
+    const edge = JSON.parse(await readFile(join(stack, 'compose.json'), 'utf8')).services['frameleaf-server'];
+    assert.deepEqual(edge.ports.map((p: any) => [p.published, p.target]), [['2283', 2283], ['8443', 8443]]);
+    assert.equal(edge.environment.FRAMELEAF_HOST_HTTPS_PORT, '8443');
     // FRAMELEAF_HOST_HTTPS_PORT overrides installation.httpsPort when set, and 0 disables it.
     const previousEnv = process.env.FRAMELEAF_HOST_HTTPS_PORT;
     try {

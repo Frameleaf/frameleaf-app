@@ -570,7 +570,13 @@ export function suggestedPort(containers: Container[], reserved: number[] = []):
   while (used.has(port)) port++;
   return port;
 }
-export function resolveDirectHttpsPort(installation?: Pick<Installation, 'httpsPort'> | null): number | null {
+/** The HTTPS port the administrator gave the server container itself, in its settings. */
+const serverHttpsPort = (services?: ServiceOverrides): number | null => {
+  const value = services?.['frameleaf-server']?.environment.FRAMELEAF_EDGE_PORT?.trim() ?? '';
+  return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535 ? Number(value) : null;
+};
+/** The host port for direct HTTPS: Manager's own setting, else the library's, else the one set on the server container. */
+export function resolveDirectHttpsPort(installation?: Pick<Installation, 'httpsPort'> | null, services?: ServiceOverrides): number | null {
   const rawHttpsPort = process.env.FRAMELEAF_HOST_HTTPS_PORT?.trim();
   if (rawHttpsPort) {
     if (/^(?:0|false|off|none)$/i.test(rawHttpsPort)) return null;
@@ -578,7 +584,7 @@ export function resolveDirectHttpsPort(installation?: Pick<Installation, 'httpsP
       return Number(rawHttpsPort);
     }
   }
-  return installation?.httpsPort ?? null;
+  return installation?.httpsPort ?? serverHttpsPort(services);
 }
 
 export async function renderCompose(
@@ -687,7 +693,9 @@ export async function renderCompose(
     environment.FRAMELEAF_MANAGER_ML_ENABLED = String(installation.ml);
   }
   const bindAddress = process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1';
-  const httpsPort = resolveDirectHttpsPort(installation);
+  const httpsPort = resolveDirectHttpsPort(installation, application.services);
+  // The server puts this port in its secure home address.
+  if (httpsPort) environment.FRAMELEAF_HOST_HTTPS_PORT = String(httpsPort);
   const services: Record<string, unknown> = {
     database: {
       image: postgres,
@@ -730,7 +738,7 @@ export async function renderCompose(
         ...(httpsPort
           ? [
               {
-                target: 2443,
+                target: serverHttpsPort(application.services) ?? 2443,
                 published: String(httpsPort),
                 host_ip: bindAddress,
               },
