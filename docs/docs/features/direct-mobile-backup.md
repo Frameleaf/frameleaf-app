@@ -17,10 +17,9 @@ section. HTTPS authenticates the answer fingerprint. No TURN credentials, relay
 ICE candidate, arbitrary URL, HTTP proxy or filesystem operation is accepted.
 
 Both peers gather complete candidates before exchanging descriptions. The default
-STUN endpoints are `stun:us1.relays.frameleaf.cloud:3478` and
-`stun:ca1.relays.frameleaf.cloud:3478`. They perform binding only; backup bytes
-travel over the direct DTLS channel. STUN unavailability can leave host candidates
-usable locally; an unsuccessful direct path retains HTTPS fallback.
+STUN endpoint is `stun:ca1.relays.frameleaf.cloud:3478`. It performs binding only;
+backup bytes travel over the direct DTLS channel. STUN unavailability can leave host
+candidates usable locally; an unsuccessful direct path retains HTTPS fallback.
 
 Use one reliable ordered `frameleaf-upload-v1` data channel. Each text control
 frame is at most 1024 bytes:
