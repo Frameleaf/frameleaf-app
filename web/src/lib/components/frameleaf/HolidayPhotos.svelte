@@ -159,7 +159,8 @@
   {@const tile = picking}
   <PrintsPhotoPicker
     title={tile.name}
-    only={{ type: AssetTypeEnum.Image, visibility: AssetVisibility.Timeline }}
+    only={{ type: { eq: AssetTypeEnum.Image }, visibility: { eq: AssetVisibility.Timeline } }}
+    month={11}
     current={tile.photo?.id}
     onPick={([photo]) => void swap(tile, photo.id)}
     onClose={() => (picking = undefined)}

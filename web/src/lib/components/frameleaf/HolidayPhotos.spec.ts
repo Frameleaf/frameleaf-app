@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
 import HolidayPhotos from './HolidayPhotos.svelte';
 
 // The drawings are made as the module loads, and jsdom cannot draw.
@@ -44,8 +45,10 @@ describe('HolidayPhotos', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.spyOn(featureFlagsManager, 'value', 'get').mockReturnValue({ smartSearch: false } as never);
     const beach = { id: 'mine', originalFileName: 'beach.jpg', type: 'IMAGE', width: 4000, height: 3000 };
-    sdkMock.searchAssets.mockResolvedValue({ assets: { items: [beach] } } as never);
+    sdkMock.searchAssets.mockResolvedValue({ assets: { items: [beach], nextCursor: null } } as never);
+    sdkMock.searchFacets.mockResolvedValue({ facets: [], total: 1 } as never);
   });
 
   it('shows what each line has, or the photo that stands in for it', () => {
@@ -63,7 +66,9 @@ describe('HolidayPhotos', () => {
     render(HolidayPhotos, props);
     await swap('Dad');
     expect(sdkMock.searchAssets).toHaveBeenCalledWith({
-      metadataSearchDto: expect.objectContaining({ type: 'IMAGE', visibility: 'timeline' }),
+      metadataSearchDto: expect.objectContaining({
+        filter: { type: { eq: 'IMAGE' }, visibility: { eq: 'timeline' }, trashedAt: { eq: null } },
+      }),
     });
     expect(sdkMock.changeHolidayPhoto).toHaveBeenCalledWith({
       holidayPhotoChangeDto: { place: 'dad', assetId: 'mine' },
