@@ -7207,6 +7207,7 @@ export enum UserMetadataKey {
   Onboarding = "onboarding",
   FrameleafCloudTour = "frameleaf-cloud-tour",
   PartnerLockedNotice = "partner-locked-notice",
+  HolidayMessage = "holiday-message",
 }
 
 export enum Sort {

@@ -2029,4 +2029,5 @@ export interface UserMetadata extends Record<UserMetadataKey, Record<string, any
     ending: 'finished' | 'skipped' | 'opened-settings' | 'setup';
   };
   [UserMetadataKey.PartnerLockedNotice]: { flaggedAt: string; dismissedAt: string | null };
+  [UserMetadataKey.HolidayMessage]: { year: number; playAgain: boolean };
 }

@@ -715,6 +715,8 @@ export enum UserMetadataKey {
   FrameleafCloudTour = 'frameleaf-cloud-tour',
   /** One-time notice recorded when locked partner items arrive for an account without a PIN. */
   PartnerLockedNotice = 'partner-locked-notice',
+  /** FL-2415: the last holiday the account saw the holiday message, and whether it asked to see it again. */
+  HolidayMessage = 'holiday-message',
 }
 
 export const UserMetadataKeySchema = defineEnumSchema(UserMetadataKey, 'UserMetadataKey', 'User metadata key');

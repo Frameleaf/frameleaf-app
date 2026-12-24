@@ -33,6 +33,8 @@ import type {
   FramePairStartResponseDto,
   FrameSettingsDto,
   FrameSettingsLookDto,
+  HolidayMessageResponseDto,
+  HolidayMessageUpdateDto,
   MemoryCreateDto,
   MemoryExportCreateDto,
   MemoryExportResponseDto,
@@ -273,6 +275,35 @@ export function startFramePairing({
     ...opts,
     method: "POST",
     body: framePairStartDto,
+  })));
+}
+
+/** Get the holiday message */
+export function getHolidayMessage({
+  year,
+}: {
+  year: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: HolidayMessageResponseDto;
+  }>(`/holiday-message${encodeQuery({
+      year,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Mark the holiday message as seen */
+export function updateHolidayMessage({
+  holidayMessageUpdateDto,
+}: {
+  holidayMessageUpdateDto: HolidayMessageUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText("/holiday-message", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: holidayMessageUpdateDto,
   })));
 }
 

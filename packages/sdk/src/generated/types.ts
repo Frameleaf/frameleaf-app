@@ -14959,6 +14959,29 @@ export type HelpAskStatusDto = {
   hardware: string | null;
 };
 
+export type HolidayMessageResponseDto = {
+  /** The viewer's best photos of past holidays, oldest first; empty when there are too few */
+  photos: HolidayPhotoDto[];
+  /** Whether the viewer asked to see it each time the library opens */
+  playAgain: boolean;
+  /** Whether to play the message now */
+  show: boolean;
+};
+
+export type HolidayPhotoDto = {
+  /** Photo ID */
+  id: string;
+  /** The day the photo was taken, where it was taken */
+  takenOn: string;
+};
+
+export type HolidayMessageUpdateDto = {
+  /** Whether to play the message each time the library opens this holiday */
+  playAgain: boolean;
+  /** The holiday year whose message was seen */
+  year: number;
+};
+
 export type HouseholdInboundShareDto = {
   /** The local space, once accepted */
   albumId: string | null;
@@ -31271,6 +31294,11 @@ export type HdrAssetDevelopRecipeV6 = {
   vignette?: number;
   /** White point */
   whites?: number;
+};
+
+export type HolidayMessageQueryDto = {
+  /** The holiday year being celebrated, by the viewer's own calendar */
+  year: number;
 };
 
 export type ICloudEditEvidenceQueryDto = {

@@ -126,6 +126,7 @@ import {
 } from 'src/controllers/oauth-app.controller.js';
 import { OAuthController } from 'src/controllers/oauth.controller.js';
 import { OvernightController } from 'src/controllers/overnight.controller.js';
+import { HolidayMessageController } from 'src/controllers/holiday-message.controller.js';
 import { PartnerController } from 'src/controllers/partner.controller.js';
 import { PasskeyController } from 'src/controllers/passkey.controller.js';
 import { PersonController } from 'src/controllers/person.controller.js';
@@ -233,6 +234,7 @@ export const controllers = [
   AccountEventController,
   AccountRequestAdminController,
   AccountRequestController,
+  HolidayMessageController,
   PartnerController,
   LegacyContactController,
   LockedEncryptionController,

@@ -39904,6 +39904,101 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/holiday-message": {
+      "get": {
+        "description": "Whether to play the holiday message over the library, and the photos of past holidays to play it with. It is shown once each holiday unless the viewer asks to see it again.",
+        "operationId": "getHolidayMessage",
+        "parameters": [
+          {
+            "name": "year",
+            "required": true,
+            "in": "query",
+            "description": "The holiday year being celebrated, by the viewer's own calendar",
+            "schema": {
+              "minimum": 2026,
+              "maximum": 2100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HolidayMessageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the holiday message",
+        "tags": [
+          "Memories"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "memory.read"
+      },
+      "put": {
+        "description": "Records that the message was seen this holiday, and whether to play it again on the next visit.",
+        "operationId": "updateHolidayMessage",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HolidayMessageUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Mark the holiday message as seen",
+        "tags": [
+          "Memories"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "memory.update"
+      }
+    },
     "/household-shares": {
       "get": {
         "operationId": "getHouseholdShares",
@@ -136761,6 +136856,84 @@
         ],
         "type": "integer"
       },
+      "HolidayMessageQueryDto": {
+        "properties": {
+          "year": {
+            "description": "The holiday year being celebrated, by the viewer's own calendar",
+            "maximum": 2100,
+            "minimum": 2026,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year"
+        ],
+        "type": "object"
+      },
+      "HolidayMessageResponseDto": {
+        "properties": {
+          "photos": {
+            "description": "The viewer's best photos of past holidays, oldest first; empty when there are too few",
+            "items": {
+              "$ref": "#/components/schemas/HolidayPhotoDto"
+            },
+            "type": "array"
+          },
+          "playAgain": {
+            "description": "Whether the viewer asked to see it each time the library opens",
+            "type": "boolean"
+          },
+          "show": {
+            "description": "Whether to play the message now",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "photos",
+          "playAgain",
+          "show"
+        ],
+        "type": "object"
+      },
+      "HolidayMessageUpdateDto": {
+        "properties": {
+          "playAgain": {
+            "description": "Whether to play the message each time the library opens this holiday",
+            "type": "boolean"
+          },
+          "year": {
+            "description": "The holiday year whose message was seen",
+            "maximum": 2100,
+            "minimum": 2026,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "playAgain",
+          "year"
+        ],
+        "type": "object"
+      },
+      "HolidayPhotoDto": {
+        "properties": {
+          "id": {
+            "description": "Photo ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "takenOn": {
+            "description": "The day the photo was taken, where it was taken",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "takenOn"
+        ],
+        "type": "object"
+      },
       "HouseholdDirectoryEntryDto": {
         "properties": {
           "hasAvatar": {
@@ -217148,7 +217321,8 @@
           "license",
           "onboarding",
           "frameleaf-cloud-tour",
-          "partner-locked-notice"
+          "partner-locked-notice",
+          "holiday-message"
         ],
         "type": "string"
       },
