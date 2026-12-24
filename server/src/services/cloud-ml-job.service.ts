@@ -2555,7 +2555,7 @@ export class CloudMlJobService {
       return false;
     }
     const retryAfter = limited
-      ? (limited.retryAfterSeconds || CLOUD_RATE_LIMIT_DEFAULT_SECONDS)
+      ? limited.retryAfterSeconds || CLOUD_RATE_LIMIT_DEFAULT_SECONDS
       : error instanceof FrameleafCloudError
         ? error.retryAfterSeconds
         : null;
