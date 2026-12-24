@@ -214,7 +214,12 @@ export class PersonResetService extends BaseService {
         if (!source || !(await this.personRepository.getByGroupId(source))) {
           continue;
         }
-        const { deletedRows } = await this.people.mergeOne({ survivor, source, actorId: ownerId });
+        const { deletedRows } = await this.people.mergeOne({
+          survivor,
+          source,
+          actorId: ownerId,
+          mergedAt: entry.mergedAt,
+        });
         removed.push(...deletedRows);
       }
       await this.people.cleanupRemovedPeople(removed, ownerId);

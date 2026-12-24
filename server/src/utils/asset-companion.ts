@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, unlink } from 'node:fs';
-import { dirname, extname, join, parse } from 'node:path';
+import { dirname, extname, join, parse, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import type { AssetRepository } from 'src/repositories/asset.repository.js';
 import type { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -23,44 +23,51 @@ export const MAX_UNADJUSTED_ORIGINAL_BYTES = 512 * 1024 * 1024;
  * own cap as it arrives (multer's `fileSize` limit is one for every field). The folder's sweep clears what a stopped
  * request leaves.
  */
-export const companionUploadStorage = (folder: string) => ({
-  _handleFile(
-    _request: unknown,
-    file: Express.Multer.File,
-    callback: (error: Error | null, info?: Partial<Express.Multer.File>) => void,
-  ) {
-    const limit = file.fieldname === 'adjustmentData' ? MAX_ADJUSTMENT_DATA_BYTES : MAX_UNADJUSTED_ORIGINAL_BYTES;
-    const path = join(folder, `${randomUUID()}.partial`);
-    let size = 0;
-    const output = createWriteStream(path, { flags: 'wx', mode: 0o600, flush: true });
-    pipeline(
-      file.stream,
-      async function* (source: AsyncIterable<Buffer>) {
-        for await (const chunk of source) {
-          size += chunk.length;
-          if (size > limit) {
-            throw new BadRequestException(`${file.fieldname} is larger than ${limit / 1024 / 1024} MB`);
+export const companionUploadStorage = (folder: string) => {
+  const safeRoot = resolve(folder);
+  return {
+    _handleFile(
+      _request: unknown,
+      file: Express.Multer.File,
+      callback: (error: Error | null, info?: Partial<Express.Multer.File>) => void,
+    ) {
+      const limit = file.fieldname === 'adjustmentData' ? MAX_ADJUSTMENT_DATA_BYTES : MAX_UNADJUSTED_ORIGINAL_BYTES;
+      const path = resolve(safeRoot, `${randomUUID()}.partial`);
+      if (!path.startsWith(`${safeRoot}${sep}`)) {
+        callback(new BadRequestException('Invalid upload folder'));
+        return;
+      }
+      let size = 0;
+      const output = createWriteStream(path, { flags: 'wx', mode: 0o600, flush: true });
+      pipeline(
+        file.stream,
+        async function* (source: AsyncIterable<Buffer>) {
+          for await (const chunk of source) {
+            size += chunk.length;
+            if (size > limit) {
+              throw new BadRequestException(`${file.fieldname} is larger than ${limit / 1024 / 1024} MB`);
+            }
+            yield chunk;
           }
-          yield chunk;
-        }
-      },
-      output,
-      (error) => {
-        if (error) {
-          // a file still opening when the cap is hit is created after this: remove it once the stream has closed
-          const remove = () => unlink(path, () => callback(error));
-          if (output.closed) remove();
-          else output.once('close', remove);
-        } else {
-          callback(null, { path, size });
-        }
-      },
-    );
-  },
-  _removeFile(_request: unknown, file: Express.Multer.File, callback: (error: Error | null) => void) {
-    unlink(file.path, (error) => callback(error?.code === 'ENOENT' ? null : error));
-  },
-});
+        },
+        output,
+        (error) => {
+          if (error) {
+            // a file still opening when the cap is hit is created after this: remove it once the stream has closed
+            const remove = () => unlink(path, () => callback(error));
+            if (output.closed) remove();
+            else output.once('close', remove);
+          } else {
+            callback(null, { path, size });
+          }
+        },
+      );
+    },
+    _removeFile(_request: unknown, file: Express.Multer.File, callback: (error: Error | null) => void) {
+      unlink(file.path, (error) => callback(error?.code === 'ENOENT' ? null : error));
+    },
+  };
+};
 
 /** One companion as received: a scratch file the upload takes over or removes. */
 export type ReceivedCompanion = { path: string; size: number; originalname?: string };

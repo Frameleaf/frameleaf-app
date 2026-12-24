@@ -32,7 +32,7 @@ export class AssetUploadDirectService {
 
   private createPeer() {
     return new RTCPeerConnection({
-      iceServers: [{ urls: ['stun:us1.relays.frameleaf.cloud:3478', 'stun:ca1.relays.frameleaf.cloud:3478'] }],
+      iceServers: [{ urls: ['stun:ca1.relays.frameleaf.cloud:3478'] }],
       maxMessageSize: DIRECT_UPLOAD_LIMITS.frameBytes,
     });
   }

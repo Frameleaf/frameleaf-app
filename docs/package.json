@@ -3,7 +3,7 @@
   "name": "documentation",
   "version": "0.0.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "build": "pnpm run copy:openapi && docusaurus build",

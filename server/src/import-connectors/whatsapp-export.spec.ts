@@ -267,6 +267,19 @@ describe('WhatsApp chat export', () => {
       expect(performance.now() - started).toBeLessThan(2000);
     });
 
+    it('strips deeply nested angle-bracket tokens in linear time without confusing sender colons', () => {
+      const started = performance.now();
+      const nested = `${'<'.repeat(32_000)}nested: value${'>'.repeat(32_000)}`;
+      const chat = parseWhatsAppChat(
+        lines(
+          `[31/01/2024, 21:05:00] Alice: ${nested}`,
+          `[31/01/2024, 21:06:00] Alice: ${LRM}<attached: 00000001-PHOTO-2024-01-31-21-06-00.jpg>`,
+        ),
+      );
+      expect(chat.media['00000001-PHOTO-2024-01-31-21-06-00.jpg'].sender).toBe('Alice');
+      expect(performance.now() - started).toBeLessThan(2000);
+    });
+
     it('keeps a caption no longer than 2000 characters', () => {
       const chat = parseWhatsAppChat(
         lines('31/01/2024, 21:05 - Anna: IMG-20240131-WA0001.jpg (file attached)', 'a'.repeat(2500)),

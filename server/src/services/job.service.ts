@@ -68,51 +68,75 @@ const RETIRED_MANUAL_JOBS = new Set<ManualJobName>([
   ManualJobName.PhysicalDeduplicationApply,
 ]);
 
-const MANUAL_JOB_MAP: Partial<Record<ManualJobName, () => JobItem>> = {
-  [ManualJobName.TagCleanup]: () => ({ name: JobName.TagCleanup }),
-  [ManualJobName.PersonCleanup]: () => ({ name: JobName.PersonCleanup }),
-  [ManualJobName.UserCleanup]: () => ({ name: JobName.UserDeleteCheck }),
-  [ManualJobName.MemoryCleanup]: () => ({ name: JobName.MemoryCleanup }),
-  [ManualJobName.MemoryCreate]: () => ({ name: JobName.MemoryGenerate }),
-  [ManualJobName.BackupDatabase]: () => ({ name: JobName.DatabaseBackup }),
-  [ManualJobName.AnalyticsCollect]: () => ({ name: JobName.AnalyticsCollect }),
-  [ManualJobName.BestPhotosBackfill]: () => ({ name: JobName.BestPhotosScoreQueueAll, data: { force: true } }),
-  [ManualJobName.IdenticalFilesCheck]: () => ({ name: JobName.IdenticalFilesCheck }),
-  [ManualJobName.IntegrityMissingFiles]: () => ({ name: JobName.IntegrityMissingFilesQueueAll }),
+const MANUAL_JOB_MAP = new Map<ManualJobName, () => JobItem>([
+  [ManualJobName.TagCleanup, () => ({ name: JobName.TagCleanup })],
+  [ManualJobName.PersonCleanup, () => ({ name: JobName.PersonCleanup })],
+  [ManualJobName.UserCleanup, () => ({ name: JobName.UserDeleteCheck })],
+  [ManualJobName.MemoryCleanup, () => ({ name: JobName.MemoryCleanup })],
+  [ManualJobName.MemoryCreate, () => ({ name: JobName.MemoryGenerate })],
+  [ManualJobName.BackupDatabase, () => ({ name: JobName.DatabaseBackup })],
+  [ManualJobName.AnalyticsCollect, () => ({ name: JobName.AnalyticsCollect })],
+  [ManualJobName.BestPhotosBackfill, () => ({ name: JobName.BestPhotosScoreQueueAll, data: { force: true } })],
+  [ManualJobName.IdenticalFilesCheck, () => ({ name: JobName.IdenticalFilesCheck })],
+  [ManualJobName.IntegrityMissingFiles, () => ({ name: JobName.IntegrityMissingFilesQueueAll })],
   // FL-2054: manual checks mark their findings as user-initiated.
-  [ManualJobName.IntegrityUntrackedFiles]: () => ({
-    name: JobName.IntegrityUntrackedFilesQueueAll,
-    data: { manual: true },
-  }),
-  [ManualJobName.IntegrityChecksumFiles]: () => ({
-    name: JobName.IntegrityChecksumFiles,
-    data: { manual: true },
-  }),
-  [ManualJobName.IntegrityMissingFilesRefresh]: () => ({
-    name: JobName.IntegrityMissingFilesQueueAll,
-    data: { refreshOnly: true },
-  }),
-  [ManualJobName.IntegrityUntrackedFilesRefresh]: () => ({
-    name: JobName.IntegrityUntrackedFilesQueueAll,
-    data: { refreshOnly: true },
-  }),
-  [ManualJobName.IntegrityChecksumFilesRefresh]: () => ({
-    name: JobName.IntegrityChecksumFiles,
-    data: { refreshOnly: true },
-  }),
-  [ManualJobName.IntegrityMissingFilesDeleteAll]: () => ({
-    name: JobName.IntegrityDeleteReportType,
-    data: { type: IntegrityReport.MissingFile },
-  }),
-  [ManualJobName.IntegrityUntrackedFilesDeleteAll]: () => ({
-    name: JobName.IntegrityDeleteReportType,
-    data: { type: IntegrityReport.UntrackedFile },
-  }),
-  [ManualJobName.IntegrityChecksumFilesDeleteAll]: () => ({
-    name: JobName.IntegrityDeleteReportType,
-    data: { type: IntegrityReport.ChecksumFail },
-  }),
-};
+  [
+    ManualJobName.IntegrityUntrackedFiles,
+    () => ({
+      name: JobName.IntegrityUntrackedFilesQueueAll,
+      data: { manual: true },
+    }),
+  ],
+  [
+    ManualJobName.IntegrityChecksumFiles,
+    () => ({
+      name: JobName.IntegrityChecksumFiles,
+      data: { manual: true },
+    }),
+  ],
+  [
+    ManualJobName.IntegrityMissingFilesRefresh,
+    () => ({
+      name: JobName.IntegrityMissingFilesQueueAll,
+      data: { refreshOnly: true },
+    }),
+  ],
+  [
+    ManualJobName.IntegrityUntrackedFilesRefresh,
+    () => ({
+      name: JobName.IntegrityUntrackedFilesQueueAll,
+      data: { refreshOnly: true },
+    }),
+  ],
+  [
+    ManualJobName.IntegrityChecksumFilesRefresh,
+    () => ({
+      name: JobName.IntegrityChecksumFiles,
+      data: { refreshOnly: true },
+    }),
+  ],
+  [
+    ManualJobName.IntegrityMissingFilesDeleteAll,
+    () => ({
+      name: JobName.IntegrityDeleteReportType,
+      data: { type: IntegrityReport.MissingFile },
+    }),
+  ],
+  [
+    ManualJobName.IntegrityUntrackedFilesDeleteAll,
+    () => ({
+      name: JobName.IntegrityDeleteReportType,
+      data: { type: IntegrityReport.UntrackedFile },
+    }),
+  ],
+  [
+    ManualJobName.IntegrityChecksumFilesDeleteAll,
+    () => ({
+      name: JobName.IntegrityDeleteReportType,
+      data: { type: IntegrityReport.ChecksumFail },
+    }),
+  ],
+]);
 
 const resolveManualJob = (dto: JobCreateDto): JobItem => {
   if (RETIRED_MANUAL_JOBS.has(dto.name)) {
@@ -120,7 +144,7 @@ const resolveManualJob = (dto: JobCreateDto): JobItem => {
     throw new BadRequestException('Replaced by identical-files-check');
   }
 
-  const factory = MANUAL_JOB_MAP[dto.name];
+  const factory = MANUAL_JOB_MAP.get(dto.name);
   if (!factory) {
     throw new BadRequestException('Invalid job name');
   }

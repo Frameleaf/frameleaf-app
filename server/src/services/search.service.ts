@@ -634,34 +634,41 @@ export class SearchService extends BaseService {
   ): Promise<Array<string | null>> {
     const hiddenOpts = getHiddenContentQueryOptions(auth);
 
-    const lookupByType: Partial<Record<SearchSuggestionType, () => Promise<Array<string | null>>>> = {
-      [SearchSuggestionType.COUNTRY]: () => this.searchRepository.getCountries(userIds, hiddenOpts),
-      [SearchSuggestionType.STATE]: () =>
-        this.searchRepository.getStates(userIds, { country: dto.country, ...hiddenOpts }),
-      [SearchSuggestionType.CITY]: () =>
-        this.searchRepository.getCities(userIds, { country: dto.country, state: dto.state, ...hiddenOpts }),
-      [SearchSuggestionType.CAMERA_MAKE]: () =>
-        this.searchRepository.getCameraMakes(userIds, {
+    switch (dto.type) {
+      case SearchSuggestionType.COUNTRY: {
+        return this.searchRepository.getCountries(userIds, hiddenOpts);
+      }
+      case SearchSuggestionType.STATE: {
+        return this.searchRepository.getStates(userIds, { country: dto.country, ...hiddenOpts });
+      }
+      case SearchSuggestionType.CITY: {
+        return this.searchRepository.getCities(userIds, { country: dto.country, state: dto.state, ...hiddenOpts });
+      }
+      case SearchSuggestionType.CAMERA_MAKE: {
+        return this.searchRepository.getCameraMakes(userIds, {
           model: dto.model,
           lensModel: dto.lensModel,
           ...hiddenOpts,
-        }),
-      [SearchSuggestionType.CAMERA_MODEL]: () =>
-        this.searchRepository.getCameraModels(userIds, {
+        });
+      }
+      case SearchSuggestionType.CAMERA_MODEL: {
+        return this.searchRepository.getCameraModels(userIds, {
           make: dto.make,
           lensModel: dto.lensModel,
           ...hiddenOpts,
-        }),
-      [SearchSuggestionType.CAMERA_LENS_MODEL]: () =>
-        this.searchRepository.getCameraLensModels(userIds, {
+        });
+      }
+      case SearchSuggestionType.CAMERA_LENS_MODEL: {
+        return this.searchRepository.getCameraLensModels(userIds, {
           make: dto.make,
           model: dto.model,
           ...hiddenOpts,
-        }),
-    };
-
-    const resolver = lookupByType[dto.type];
-    return resolver ? resolver() : Promise.resolve([]);
+        });
+      }
+      default: {
+        return Promise.resolve([]);
+      }
+    }
   }
 
   private async searchMetadataV3(auth: AuthDto, dto: MetadataSearchDto, withTotal = false): Promise<SearchResponseDto> {

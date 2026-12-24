@@ -50,12 +50,17 @@ const computeScheduledRemovalDate = (deletedAt: string): Date =>
   DateTime.fromISO(deletedAt).plus({ days: serverConfigManager.value.userDeleteDelay }).toJSDate();
 
 const generateTemporaryPassword = (length = DEFAULT_PASSWORD_LENGTH): string => {
+  const charsetLength = PASSWORD_CHARSET.length;
+  const maxUnbiased = Math.floor(2 ** 32 / charsetLength) * charsetLength;
   const sample = new Uint32Array(1);
   let output = '';
 
   for (let index = 0; index < length; index += 1) {
-    const unitFraction = crypto.getRandomValues(sample)[0] / 2 ** 32;
-    output += PASSWORD_CHARSET[Math.floor(unitFraction * PASSWORD_CHARSET.length)];
+    let value: number;
+    do {
+      value = crypto.getRandomValues(sample)[0];
+    } while (value >= maxUnbiased);
+    output += PASSWORD_CHARSET[value % charsetLength];
   }
 
   return output;

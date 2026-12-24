@@ -634,6 +634,9 @@ const isCjkCodeUnit = (code: number): boolean =>
 /** Splits text into whitespace-delimited words and overlapping CJK bigrams for trigram search. */
 export const tokenizeForSearch = (input: string): string[] => {
   /* eslint-disable unicorn/prefer-code-point */
+  if (typeof input !== 'string') {
+    return [];
+  }
   const out: string[] = [];
   let cursor = 0;
 
