@@ -12,6 +12,7 @@ import type { PersonRelationshipEdge, StoredRelationship } from 'src/utils/perso
 import { AssetFace } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, AssetType, AssetVisibility, LibraryScope, SourceType, UserMetadataKey } from 'src/enum.js';
+import { isLockContention, retryLockContention } from 'src/queue/catalogue.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
 import { uuidV7Floor } from 'src/repositories/album-summary.repository.js';
 import {
@@ -66,6 +67,10 @@ import { personViewerKey } from 'src/utils/person-summary.js';
 // ============================================================================
 // Exported Domain Types
 // ============================================================================
+
+/** A person counted in a summary was removed before the count was saved. */
+const isCountedPersonGone = (error: unknown) =>
+  (error as { constraint_name?: unknown }).constraint_name === 'person_summary_personGroupId_fkey';
 
 export type PeopleSort = 'name' | 'count' | 'recent';
 
@@ -368,18 +373,21 @@ export class PersonRepository {
 
   @GenerateSql()
   async deleteEmptyGroups(): Promise<number> {
-    const result = await this.db
-      .deleteFrom('person_group')
-      .where(({ not, exists, selectFrom }) =>
-        not(
-          exists(
-            selectFrom('person')
-              .whereRef('person.personGroupId', '=', 'person_group.id')
-              .select('person.personGroupId'),
+    // takes each person's counts and suggestions along, which a count or a comparison may be holding
+    const result = await retryLockContention(undefined, () =>
+      this.db
+        .deleteFrom('person_group')
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom('person')
+                .whereRef('person.personGroupId', '=', 'person_group.id')
+                .select('person.personGroupId'),
+            ),
           ),
-        ),
-      )
-      .executeTakeFirst();
+        )
+        .executeTakeFirst(),
+    );
     return Number(result.numDeletedRows);
   }
 
@@ -548,8 +556,14 @@ export class PersonRepository {
       }
     }
 
+    // a person removed during the count takes their rows away under it: a lost lock, or a row for nobody
     await this.summaryLock.acquire(`${userId}:${viewerKey}`, () =>
-      rebuildPersonSummaries(this.db, userId, viewerKey, options, startedAt),
+      retryLockContention(
+        undefined,
+        () => rebuildPersonSummaries(this.db, userId, viewerKey, options, startedAt),
+        undefined,
+        (error) => isLockContention(error) || isCountedPersonGone(error),
+      ),
     );
     return viewerKey;
   }
@@ -902,13 +916,23 @@ export class PersonRepository {
       .execute();
   }
 
-  @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }] })
-  getByGroupId({ ownerId, personGroupId }: PersonId) {
+  /**
+   * `lock` holds until the transaction ends: 'keep' for giving the person a face (they cannot be merged away
+   * meanwhile), 'merge' for merging them away (waits for the faces being given to them).
+   */
+  @GenerateSql(
+    { params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }] },
+    { name: 'keep', params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }, 'keep'] },
+    { name: 'merge', params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }, 'merge'] },
+  )
+  getByGroupId({ ownerId, personGroupId }: PersonId, lock?: 'keep' | 'merge') {
     return this.db
       .selectFrom('person')
       .selectAll('person')
       .where('person.personGroupId', '=', personGroupId)
       .where('person.ownerId', '=', ownerId)
+      .$if(lock === 'keep', (qb) => qb.forKeyShare())
+      .$if(lock === 'merge', (qb) => qb.forUpdate())
       .executeTakeFirst();
   }
 
@@ -1107,6 +1131,16 @@ export class PersonRepository {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${'face-recognition-create:' + clusterGroupId}, 0))`.execute(
       this.db,
     );
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getFaceGroup(faceId: string): Promise<string | undefined> {
+    const face = await this.db
+      .selectFrom('asset_face')
+      .select('personGroupId')
+      .where('id', '=', faceId)
+      .executeTakeFirst();
+    return face?.personGroupId ?? undefined;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

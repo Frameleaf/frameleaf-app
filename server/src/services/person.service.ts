@@ -1618,8 +1618,12 @@ export class PersonService extends BaseService {
   }
 
   async cleanupRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
-    await Promise.all(removed.map((row) => this.storageRepository.unlink(row.thumbnailPath)));
+    await this.forgetRemovedPeople(removed, ownerId);
     await this.personRepository.deleteEmptyGroups();
+  }
+
+  private async forgetRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
+    await Promise.all(removed.map((row) => this.storageRepository.unlink(row.thumbnailPath)));
     await this.reanchorMergeVerdicts(ownerId);
     this.logger.debug(`Deleted ${removed.length} people`);
   }
@@ -1628,6 +1632,8 @@ export class PersonService extends BaseService {
   async handlePersonCleanup(job: JobOf<JobName.PersonCleanup> = {}): Promise<JobStatus> {
     if (job.mergeCandidatesOwnerId) {
       const ownerId = job.mergeCandidatesOwnerId;
+      // merges leave the group of whoever was merged away to this
+      await this.personRepository.deleteEmptyGroups();
       await this.reanchorMergeVerdicts(ownerId);
       const { machineLearning } = await this.getConfig({ withCache: true });
       await this.duringForkWrites('work out merge suggestions', () =>
@@ -2586,14 +2592,31 @@ export class PersonService extends BaseService {
       }
 
       const { ownerId, clusterGroupId } = face.asset;
-      let personGroupId = matches.find((match) => match.personGroupId)?.personGroupId;
-      let person = personGroupId ? await this.personRepository.getByGroupId({ ownerId, personGroupId }) : undefined;
+      const match = matches.find(({ personGroupId }) => personGroupId);
+      let personGroupId = match?.personGroupId;
+      let person = personGroupId
+        ? await this.personRepository.getByGroupId({ ownerId, personGroupId }, 'keep')
+        : undefined;
+      // The match may have been merged into someone else since its search, which leaves its old group empty for a
+      // while: creating a person there would bring the merged one back. A group that is still the match's own without
+      // this owner's person is another owner's.
+      const followMatch = async (faceId: string) => {
+        for (;;) {
+          const current = await this.personRepository.getFaceGroup(faceId);
+          const unchanged = current === personGroupId;
+          personGroupId = current;
+          if (!current) return;
+          person = await this.personRepository.getByGroupId({ ownerId, personGroupId: current }, 'keep');
+          if (person || unchanged) return;
+        }
+      };
       if (!person) {
         // Several faces are recognised at once. Joining an existing person needs no lock; anything that might create
         // a person or group waits its turn in this cluster group and looks again, so it finds the one a face just
         // before it created (committed once that face's transaction ends) instead of starting a second.
         // A face that can do neither (no group, not core) does not wait (FL-2202).
         if (isCore || personGroupId) await this.personRepository.lockPersonCreation(clusterGroupId);
+        if (match) await followMatch(match.id);
         if (!personGroupId) {
           const [matchWithPerson] = await this.searchRepository.searchFaces({
             clusterGroupId,
@@ -2604,15 +2627,13 @@ export class PersonService extends BaseService {
             minBirthDate: new Date(face.asset.fileCreatedAt),
           });
 
-          personGroupId = matchWithPerson?.personGroupId ?? undefined;
+          if (matchWithPerson) await followMatch(matchWithPerson.id);
         }
 
         if (!personGroupId && isCore) {
           const group = await this.personRepository.createGroup(ownerId);
           personGroupId = group.id;
           this.logger.log(`Created person group ${personGroupId} for face ${id}`);
-        } else if (personGroupId) {
-          person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
         }
       }
 
@@ -2746,6 +2767,7 @@ export class PersonService extends BaseService {
       await this.requireConfirmedMerge(auth.user.id, dto);
     }
 
+    // one answer per person, about the caller's own: what happens to another owner's copy is only logged
     const outcomes: BulkIdResponseDto[] = [];
     const permittedGroupIds = await this.checkAccess({
       auth,
@@ -2797,13 +2819,14 @@ export class PersonService extends BaseService {
         const survivorLabel = survivorPerson.name || survivorPerson.personGroupId;
         this.logger.log(`Merging ${sourceLabel} into ${survivorLabel}`);
 
+        let impactedAssets: string[];
+        let merged: Awaited<ReturnType<PersonService['mergeOne']>>;
         try {
-          const impactedAssets = await this.workflowPersonAssets(survivorPerson.ownerId, [
+          impactedAssets = await this.workflowPersonAssets(survivorPerson.ownerId, [
             candidateGroupId,
             survivorPerson.personGroupId,
           ]);
-          const relationshipService = BaseService.create(PersonRelationshipService, this);
-          const { deletedRows, refreshedSurvivor, relationshipsUpdated } = await this.mergeOne({
+          merged = await this.mergeOne({
             survivor: survivorPerson,
             source: sourcePerson,
             actorId: auth.user.id,
@@ -2818,25 +2841,6 @@ export class PersonService extends BaseService {
                       ids: [survivorPerson.personGroupId, candidateGroupId],
                     }),
           });
-
-          if (refreshedSurvivor) {
-            survivorByOwner.set(sourcePerson.ownerId, refreshedSurvivor);
-          }
-
-          await this.emitAssetsChanged(impactedAssets);
-          await this.queueFaceSidecars(impactedAssets);
-          await this.cleanupRemovedPeople(deletedRows, survivorPerson.ownerId);
-
-          if (relationshipsUpdated) {
-            await relationshipService
-              .afterMerge(survivorPerson.ownerId, survivorPerson.personGroupId)
-              .catch((error: any) => {
-                this.logger.error(`Unable to update copied relationships after a merge: ${error}`, error?.stack);
-              });
-          }
-
-          this.logger.log(`Merged ${sourceLabel} into ${survivorLabel}`);
-          outcomes.push({ id: candidateGroupId, success: true });
         } catch (error: any) {
           if (error instanceof MergeNeedsConfirmation && outcomes.every(({ success }) => !success)) {
             throw error;
@@ -2845,30 +2849,47 @@ export class PersonService extends BaseService {
             `Unable to merge ${candidateGroupId} into ${survivorPerson.personGroupId}: ${error}`,
             error?.stack,
           );
-          outcomes.push({ id: candidateGroupId, success: false, error: BulkIdErrorReason.UNKNOWN });
+          if (sourcePerson.ownerId === auth.user.id) {
+            outcomes.push({ id: candidateGroupId, success: false, error: BulkIdErrorReason.UNKNOWN });
+          }
           continue;
         }
 
-        try {
-          const videoIds = await this.personRepository.getVideoIdsForPerson(
-            survivorPerson.ownerId,
-            survivorPerson.personGroupId,
-          );
-          await this.propagateFaces(videoIds, AssetOriginField.Visibility);
-        } catch (error: any) {
-          this.logger.error(`Unable to update video copies after merging ${candidateGroupId}: ${error}`, error?.stack);
+        // the merge is saved: nothing below may report it as failed, or keep the rest from running
+        const { deletedRows, refreshedSurvivor, relationshipsUpdated } = merged;
+        const { ownerId, personGroupId } = survivorPerson;
+        if (refreshedSurvivor) {
+          survivorByOwner.set(ownerId, refreshedSurvivor);
+        }
+        this.logger.log(`Merged ${sourceLabel} into ${survivorLabel}`);
+        if (ownerId === auth.user.id) {
+          outcomes.push({ id: candidateGroupId, success: true });
         }
 
-        try {
-          await this.refreshIdentities(survivorPerson.ownerId, {
-            personGroupIds: [survivorPerson.personGroupId],
-          });
-        } catch (error: any) {
-          this.logger.error(
-            `Unable to refresh generated text after merging ${candidateGroupId}: ${error}`,
-            error?.stack,
+        const followUp = async (what: string, action: () => Promise<unknown>) => {
+          try {
+            await action();
+          } catch (error: any) {
+            this.logger.error(`Unable to ${what} after merging ${candidateGroupId}: ${error}`, error?.stack);
+          }
+        };
+        await followUp('announce the changed photos', () => this.emitAssetsChanged(impactedAssets));
+        await this.queueFaceSidecars(impactedAssets);
+        // The empty group goes with the job `refreshIdentities` queues. Deleting it here waits for whoever is counting
+        // people, and the People page counts again after every merge.
+        await followUp('clean up', () => this.forgetRemovedPeople(deletedRows, ownerId));
+        if (relationshipsUpdated) {
+          await followUp('update copied relationships', () =>
+            BaseService.create(PersonRelationshipService, this).afterMerge(ownerId, personGroupId),
           );
         }
+        await followUp('update video copies', async () => {
+          const videoIds = await this.personRepository.getVideoIdsForPerson(ownerId, personGroupId);
+          await this.propagateFaces(videoIds, AssetOriginField.Visibility);
+        });
+        await followUp('refresh generated text', () =>
+          this.refreshIdentities(ownerId, { personGroupIds: [personGroupId] }),
+        );
       }
     }
 
@@ -2917,7 +2938,8 @@ export class PersonService extends BaseService {
       }
 
       const liveSurvivor = await this.personRepository.getByGroupId(survivorId);
-      const liveSource = await this.personRepository.getByGroupId(sourceId);
+      // recognition may be giving this person a face: wait for it, so the face moves along below
+      const liveSource = await this.personRepository.getByGroupId(sourceId, 'merge');
       if (!liveSurvivor || !liveSource) {
         throw new ConflictException('Person changed during merge');
       }
