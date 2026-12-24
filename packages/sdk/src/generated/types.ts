@@ -14960,19 +14960,35 @@ export type HelpAskStatusDto = {
 };
 
 export type HolidayMessageResponseDto = {
-  /** The viewer's best photos of past holidays, oldest first; empty when there are too few */
+  /** Photos that show what a line of the message names, where there is a clear one */
+  lines: HolidayLinesDto;
+  /** The viewer's best photos of past holidays, best first; empty when there are too few */
   photos: HolidayPhotoDto[];
   /** Whether the viewer asked to see it each time the library opens */
   playAgain: boolean;
+  /** Whether it would play now, but its photos are still being prepared */
+  preparing: boolean;
   /** Whether to play the message now */
   show: boolean;
+  /** When its photos were prepared, in milliseconds; pass it when loading them */
+  version: number;
+};
+
+export type HolidayLinesDto = {
+  cookies?: HolidayPhotoDto;
+  grandma?: HolidayPhotoDto;
+  pajamas?: HolidayPhotoDto;
+  sleigh?: HolidayPhotoDto;
+  snowman?: HolidayPhotoDto;
 };
 
 export type HolidayPhotoDto = {
   /** Photo ID */
   id: string;
-  /** The day the photo was taken, where it was taken */
-  takenOn: string;
+  /** What to keep in view when the photo is cropped, from 0 at its left edge to 1 at its right */
+  x: number;
+  /** What to keep in view when the photo is cropped, from 0 at its top edge to 1 at its bottom */
+  y: number;
 };
 
 export type HolidayMessageUpdateDto = {
@@ -31297,8 +31313,15 @@ export type HdrAssetDevelopRecipeV6 = {
 };
 
 export type HolidayMessageQueryDto = {
+  /** Play it even if it was seen: the viewer opened the link that replays it */
+  replay?: boolean;
   /** The holiday year being celebrated, by the viewer's own calendar */
   year: number;
+};
+
+export type HolidayPhotoQueryDto = {
+  /** The version of the message, so that a newer photo is not mistaken for this one */
+  version?: string;
 };
 
 export type ICloudEditEvidenceQueryDto = {

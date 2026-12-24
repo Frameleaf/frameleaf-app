@@ -8,30 +8,27 @@
 
 <script lang="ts">
   /**
-   * FL-2415 (prototype): the holiday message over the library. The server
-   * remembers per account that it was seen, and picks the photos; the animation itself is loaded only
-   * when it is about to play.
+   * FL-2415 (prototype): the holiday message over the library. The server remembers per account that it was
+   * seen, and picks the photos; the story itself is loaded only when it is about to play.
+   *
+   * `/photos?holiday` plays it on any day, seen or not.
    */
-  import { formatDate } from '$lib/frameleaf/date-format';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { getAssetMediaUrl } from '$lib/utils';
-  import { AssetMediaSize, getHolidayMessage, updateHolidayMessage } from '@frameleaf/sdk';
+  import { getBaseUrl, getHolidayMessage, updateHolidayMessage, type HolidayPhotoDto } from '@frameleaf/sdk';
+  import { toastManager } from '@frameleaf/ui';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
-  /** When the photo was taken: the holiday and year, or the month for one from another time of year. */
-  const labelOf = (takenOn: string) => {
-    const [year, month, day] = takenOn.split('-').map(Number);
-    if (month === 12 && (day === 24 || day === 25)) {
-      return $t('frameleaf_holiday_photo_label', { values: { year: String(year) } });
-    }
-    return formatDate(new Date(takenOn), { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  };
+  const LINES = 18;
+  /** How often the replay link asks whether the photos are ready, and for how long. */
+  const ASK_AGAIN_MS = 3000;
+  const PATIENCE = 200;
 
   onMount(() => {
     const viewer = authManager.authenticated ? authManager.user.id : '';
+    const replay = new URLSearchParams(location.search).has('holiday');
     // Browser tests run in December too, and would find it in front of the library.
-    if (visit.playedFor === viewer || !isHoliday() || navigator.webdriver) {
+    if (visit.playedFor === viewer || (!replay && (!isHoliday() || navigator.webdriver))) {
       return;
     }
     let remove: (() => void) | undefined;
@@ -39,43 +36,83 @@
     const year = new Date().getFullYear();
 
     const play = async () => {
-      const { show, playAgain, photos } = await getHolidayMessage({ year });
+      const ask = () => getHolidayMessage(replay ? { year, replay } : { year });
+      let message = await ask();
+      if (message.preparing && replay && !unmounted) {
+        toastManager.primary($t('frameleaf_holiday_preparing'));
+        for (let tries = 0; message.preparing && tries < PATIENCE && !unmounted; tries++) {
+          await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
+          // The server may be restarting; ask again.
+          message = await ask().catch(() => message);
+        }
+        if (message.preparing && !unmounted) {
+          toastManager.danger($t('errors.something_went_wrong'));
+        }
+      }
+      const { show, preparing, version, playAgain, photos, lines } = message;
       if (!show) {
-        visit.playedFor = viewer;
+        // Unprepared, it is not shown at all rather than half finished; the library asks again when it is next opened.
+        if (!preparing) {
+          visit.playedFor = viewer;
+        }
         return;
       }
-      const [{ playHoliday }] = await Promise.all([
-        import('$lib/frameleaf/holiday-moment'),
-        import('$lib/frameleaf/holiday-moment.css'),
+      const toPicture = ({ id, x, y }: HolidayPhotoDto) => ({
+        src: `${getBaseUrl()}/holiday-message/photos/${id}?version=${version}`,
+        focus: { x, y },
+      });
+      const toPictures = (chosen: (HolidayPhotoDto | undefined)[]) => chosen.map((photo) => photo && toPicture(photo));
+      const [{ playStory }] = await Promise.all([
+        import('$lib/frameleaf/holiday-story'),
+        import('$lib/frameleaf/holiday-story.css'),
       ]);
       // Never on top of something the viewer has already opened.
       if (unmounted || document.querySelector('dialog[open], [role="dialog"]')) {
         return;
       }
       visit.playedFor = viewer;
-      ({ remove } = playHoliday({
+      ({ remove } = playStory({
         art: '/frameleaf/holiday-card.webp',
-        photos: photos.map(({ id, takenOn }) => ({
-          src: getAssetMediaUrl({ id, size: AssetMediaSize.Preview }),
-          label: labelOf(takenOn),
-        })),
+        audio: '/frameleaf/holiday-story.mp3',
+        sound: '/frameleaf/holiday-story.m4a',
+        photos: photos.map((photo) => toPicture(photo)),
+        lights: toPictures([lines.snowman, lines.sleigh, lines.cookies, lines.pajamas]),
+        frames: toPictures([lines.grandma]),
         again: playAgain,
         labels: {
-          title: $t('frameleaf_holiday_title'),
-          picture: $t('frameleaf_holiday_picture'),
+          heading: $t('frameleaf_holiday_heading'),
+          length: $t('frameleaf_holiday_length'),
+          open: $t('frameleaf_holiday_open'),
+          notNow: $t('frameleaf_holiday_not_now'),
+          pause: $t('frameleaf_holiday_pause'),
+          resume: $t('frameleaf_holiday_resume'),
+          mute: $t('frameleaf_holiday_mute'),
+          unmute: $t('frameleaf_holiday_unmute'),
           skip: $t('frameleaf_holiday_skip'),
+          picture: $t('frameleaf_holiday_picture'),
           replay: $t('frameleaf_holiday_replay'),
           close: $t('frameleaf_holiday_close'),
           again: $t('frameleaf_holiday_again'),
+          save: $t('frameleaf_holiday_save'),
+          saving: $t('frameleaf_holiday_saving'),
+          saved: $t('frameleaf_holiday_saved'),
+          unsaved: $t('frameleaf_holiday_unsaved'),
+          cancel: $t('cancel'),
+          file: `Frameleaf ${year}`,
+          lines: Array.from({ length: LINES }, (_, index) =>
+            $t(`frameleaf_holiday_line_${String(index + 1).padStart(2, '0')}` as Translations),
+          ),
         },
-        // If this fails, the worst that happens is that it plays once more.
-        onSeen: (playAgain) =>
-          void updateHolidayMessage({ holidayMessageUpdateDto: { year, playAgain } }).catch(() => {}),
+        // Out of season there is nothing to remember: next year's message is still to come.
+        // If saving fails, the worst that happens is that it plays once more.
+        onSeen: isHoliday()
+          ? (playAgain) => void updateHolidayMessage({ holidayMessageUpdateDto: { year, playAgain } }).catch(() => {})
+          : undefined,
       }));
     };
 
     // A greeting is never worth an error message.
-    play().catch(() => {});
+    play().catch(() => document.querySelector('dialog.xmas')?.remove());
 
     return () => {
       unmounted = true;

@@ -280,14 +280,16 @@ export function startFramePairing({
 
 /** Get the holiday message */
 export function getHolidayMessage({
-  year,
+  replay, year,
 }: {
+  replay?: boolean;
   year: number;
 }, opts?: RequestOpts) {
   return unwrap(fetchJson<{
     status: 200;
     data: HolidayMessageResponseDto;
   }>(`/holiday-message${encodeQuery({
+      replay,
       year,
     })}`, {
     ...opts,
@@ -305,6 +307,23 @@ export function updateHolidayMessage({
     method: "PUT",
     body: holidayMessageUpdateDto,
   })));
+}
+
+/** Get a photo of the holiday message */
+export function getHolidayPhoto({
+  id, version,
+}: {
+  id: string;
+  version?: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>(`/holiday-message/photos/${encodeURIComponent(id)}${encodeQuery({
+      version,
+    })}`, {
+    ...opts,
+  }));
 }
 
 /** Retrieve memories */

@@ -16,6 +16,7 @@ export const SHARP_OPERATIONS = [
   'writeStrippedStill',
   'renderDownloadJpeg',
   'renderScanCrop',
+  'renderShowPhoto',
   'repairJpeg',
   'pictureSaved',
   'composeImageGrid',

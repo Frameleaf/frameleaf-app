@@ -1,0 +1,417 @@
+/* The holiday message (holiday-story.ts). It is always night here, so it does not follow the theme. */
+@font-face {
+  font-family: 'Story Title';
+  src: url('/fonts/holiday-title.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Story Serif';
+  src: url('/fonts/holiday-serif.woff2') format('woff2');
+  font-style: italic;
+  font-weight: 400 900;
+  font-display: swap;
+}
+dialog.xmas {
+  /* The card is as tall as the window allows once the buttons have their room. */
+  --card: min(560px, calc(100vw - 40px), calc((100dvh - 172px) * 0.8));
+  --tooth: calc(var(--card) / 36);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  color: #fff;
+  user-select: none;
+  animation: none;
+}
+dialog.xmas::backdrop {
+  background: none;
+}
+.xmas-dim,
+.xmas-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.xmas-dim {
+  background: radial-gradient(ellipse at 50% 45%, #14305cc7, #071229f0 78%);
+  animation: xmas-fade 900ms ease-out both;
+}
+.xmas-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: max(16px, env(safe-area-inset-top)) 20px max(16px, env(safe-area-inset-bottom));
+  perspective: 1500px;
+}
+.xmas-drop {
+  width: var(--card);
+  aspect-ratio: 4 / 5;
+  flex: none;
+  transform-style: preserve-3d;
+}
+.xmas-tilt {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 260ms ease-out;
+}
+/* The card is one of the picture's own photo stamps, grown large. */
+.xmas-card,
+.xmas-back {
+  position: absolute;
+  inset: 0;
+  padding: calc(var(--tooth) * 0.95);
+  background: #fbf3df;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  --hole: radial-gradient(circle at center, #0000 32%, #000 34%);
+  mask:
+    linear-gradient(#000 0 0) center / calc(100% - var(--tooth)) calc(100% - var(--tooth)) no-repeat,
+    var(--hole) calc(var(--tooth) / -2) calc(var(--tooth) / -2) / var(--tooth) var(--tooth) round;
+}
+.xmas-card img,
+.xmas-card canvas {
+  position: absolute;
+  inset: calc(var(--tooth) * 0.95);
+  width: calc(100% - var(--tooth) * 1.9);
+  height: calc(100% - var(--tooth) * 1.9);
+  object-fit: cover;
+}
+.xmas-back {
+  transform: rotateY(180deg);
+  background: repeating-linear-gradient(45deg, #b3202a 0 22px, #fbf3df 22px 32px, #14683c 32px 54px, #fbf3df 54px 64px);
+}
+.xmas-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 600ms ease-out;
+}
+.xmas-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.xmas .xmas-skip,
+.xmas .xmas-again,
+.xmas .xmas-close {
+  min-height: 46px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 999px;
+  background: #22c55e;
+  color: #052e16;
+  font: 600 16px/1 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.xmas .xmas-skip,
+.xmas .xmas-again {
+  background: #ffffff24;
+  color: #fff;
+}
+.xmas .xmas-skip:hover,
+.xmas .xmas-again:hover:not(:disabled) {
+  background: #ffffff3d;
+}
+.xmas .xmas-skip {
+  position: absolute;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  min-height: 44px;
+  font-size: 14px;
+}
+.xmas .xmas-skip[hidden] {
+  display: none;
+}
+.xmas .xmas-close:hover:not(:disabled) {
+  background: #4ade80;
+}
+.xmas-actions label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 10px;
+  color: #e6eefb;
+  font-size: 14px;
+  cursor: pointer;
+}
+.xmas-actions input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: #22c55e;
+}
+dialog.xmas:focus {
+  outline: none;
+}
+.xmas :focus-visible {
+  outline: 3px solid #ffd978;
+  outline-offset: 3px;
+}
+
+@keyframes xmas-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.story .xmas-actions.ready {
+  opacity: 1;
+}
+/* Legible over the snow. */
+.story .xmas-actions label,
+.story .story-replay,
+.story .story-save {
+  border-radius: 999px;
+  background: #0a1530b3;
+}
+.story .xmas-actions label {
+  padding: 0 18px;
+}
+.story [hidden] {
+  display: none !important;
+}
+
+/* The envelope that asks first, because a page may only make sound after a click. */
+.story-envelope {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  text-align: center;
+  transition:
+    opacity 500ms 350ms,
+    visibility 0s 850ms;
+}
+.story-envelope h2 {
+  margin: 22px 0 0;
+  color: #ffe9b8;
+  font:
+    700 clamp(34px, 6vw, 54px) / 1.15 'Story Title',
+    cursive;
+}
+.story-envelope p {
+  margin: 0 0 16px;
+  color: #cfdcf0;
+  font-size: 16px;
+}
+.story-paper {
+  position: relative;
+  width: min(330px, 74vw);
+  aspect-ratio: 3 / 2;
+  border-radius: 8px;
+  background:
+    linear-gradient(33.7deg, #e9dcbc 49.8%, #0000 50.2%) left / 50.2% 100% no-repeat,
+    linear-gradient(-33.7deg, #e9dcbc 49.8%, #0000 50.2%) right / 50.2% 100% no-repeat,
+    #f6ecd2;
+  box-shadow: 0 22px 50px #0009;
+  animation: story-float 4s ease-in-out infinite alternate;
+  perspective: 800px;
+}
+.story-paper i {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 8px;
+  background: linear-gradient(#fff6de, #efe0ba);
+  clip-path: polygon(0 0, 100% 0, 50% 62%);
+  transform-origin: top;
+  transition: transform 500ms ease-in;
+}
+/* The flap's shadow. */
+.story-paper b {
+  position: absolute;
+  inset: 3px 0 0;
+  background: #7a5c2a47;
+  clip-path: polygon(0 0, 100% 0, 50% 64%);
+}
+.story-paper span {
+  position: absolute;
+  left: 50%;
+  top: 60%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  margin: -34px 0 0 -34px;
+  border-radius: 47% 53% 50% 50% / 52% 48% 53% 47%;
+  background: radial-gradient(circle at 38% 32%, #dd3a45, #9c1622 70%);
+  box-shadow:
+    0 3px 8px #0006,
+    inset 0 0 0 6px #b01d2a,
+    inset 0 0 0 8px #84101b;
+  transition:
+    transform 350ms,
+    opacity 350ms;
+}
+.story.opened .story-envelope {
+  opacity: 0;
+  visibility: hidden;
+}
+.story.opened .story-paper i {
+  transform: rotateX(170deg);
+}
+.story.opened .story-paper span {
+  opacity: 0;
+  transform: scale(1.7);
+}
+
+/* While the video is made: what is being filmed, and how far it is. */
+.story-film {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  background: #071022;
+}
+.story-film canvas {
+  max-width: min(860px, 100%);
+  max-height: calc(100dvh - 220px);
+  border-radius: 10px;
+}
+.story-film p {
+  margin: 0;
+  color: #fffaf0;
+  font-size: 17px;
+  text-align: center;
+}
+.story-film progress {
+  width: min(360px, 100%);
+  height: 8px;
+  accent-color: #ffcf73;
+}
+
+/* What Santa is saying. */
+.story-words {
+  position: absolute;
+  inset: auto 0 calc(max(18px, env(safe-area-inset-bottom)) + 62px);
+  margin: 0 auto;
+  padding: 0 22px;
+  max-width: 960px;
+  color: #fffaf0;
+  font:
+    italic 500 clamp(21px, 2.5vw, 32px) / 1.35 'Story Serif',
+    Georgia,
+    serif;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow:
+    0 1px 3px #000c,
+    0 0 20px #000c,
+    0 0 46px #000a;
+  pointer-events: none;
+}
+.story-words span {
+  opacity: 0;
+  transition: opacity 260ms;
+}
+.story-words .said {
+  opacity: 1;
+}
+.story-tools {
+  position: absolute;
+  inset: auto 0 max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.story .story-tools .xmas-skip {
+  position: static;
+  transform: none;
+  padding: 0 18px;
+  background: #0a1530a6;
+}
+.story .story-tools .xmas-skip:hover {
+  background: #1c3160d9;
+}
+.story.leaving {
+  opacity: 0;
+  transition: opacity 900ms ease-in;
+}
+@keyframes story-float {
+  from {
+    transform: translateY(-6px) rotate(-2.5deg);
+  }
+  to {
+    transform: translateY(6px) rotate(1.5deg);
+  }
+}
+
+.story.still .story-paper,
+.story.still .story-words span {
+  animation: none;
+  transition: none;
+}
+.story.still {
+  --card: min(560px, calc(100vw - 40px), calc((100dvh - 268px) * 0.8));
+}
+.story.still .xmas-stage {
+  padding-top: 112px;
+}
+.story.still .story-words {
+  inset: 22px 0 auto;
+}
+.story.still .xmas-actions {
+  opacity: 1;
+}
+@media (max-height: 460px) {
+  .story-paper {
+    width: 170px;
+  }
+  .story-envelope h2 {
+    margin-top: 6px;
+  }
+  .story-words {
+    font-size: 18px;
+  }
+}
+
+/* Reduced motion: the finished card, with the recording and its words. */
+.xmas.still .xmas-layer,
+.xmas.still .xmas-card canvas {
+  display: none;
+}
+.xmas.still .xmas-dim {
+  animation: xmas-fade 200ms both;
+}
+@media (max-height: 460px) {
+  dialog.xmas {
+    --card: min(46vw, calc((100dvh - 32px) * 0.8));
+  }
+  .xmas-stage {
+    flex-direction: row;
+  }
+}

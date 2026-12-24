@@ -51,6 +51,7 @@ import type { DuplicateKeepRule } from 'src/utils/duplicate-keep-rules.js';
 import type { BackupRunReport } from 'src/utils/frameleaf-cloud-backup.js';
 import type { PushNotice } from 'src/utils/frameleaf-push.js';
 import type { SuppressionPreferences } from 'src/utils/hidden-content.js';
+import type { HolidayShow } from 'src/utils/holiday-photos.js';
 import type { NotificationLocalePreferences } from 'src/utils/notification-locale.js';
 import type { OvernightState } from 'src/utils/overnight.js';
 import type { Rational } from 'src/utils/rational-time.js';
@@ -991,6 +992,7 @@ type MaintenanceAndIntegrityJobItem =
 type CloudAndNotificationsJobItem =
   | OptionalJobEntry<JobName.MemoryCleanup>
   | OptionalJobEntry<JobName.MemoryGenerate>
+  | JobEntry<JobName.HolidayMessagePrepare, { id?: string; force?: boolean }>
   | OptionalJobEntry<JobName.LandmarkMatchAll>
   | OptionalJobEntry<JobName.LandmarkInfer, IBaseJob & { id?: string; trigger?: 'metadata' | 'embedding' }>
   | OptionalJobEntry<JobName.PlaceNameBackfill>
@@ -2030,4 +2032,5 @@ export interface UserMetadata extends Record<UserMetadataKey, Record<string, any
   };
   [UserMetadataKey.PartnerLockedNotice]: { flaggedAt: string; dismissedAt: string | null };
   [UserMetadataKey.HolidayMessage]: { year: number; playAgain: boolean };
+  [UserMetadataKey.HolidayShow]: HolidayShow;
 }

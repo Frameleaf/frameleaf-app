@@ -39906,9 +39906,18 @@
     },
     "/holiday-message": {
       "get": {
-        "description": "Whether to play the holiday message over the library, and the photos of past holidays to play it with. It is shown once each holiday unless the viewer asks to see it again.",
+        "description": "Whether to play the holiday message over the library, and the photos of past holidays to play it with. It is shown once each holiday unless the viewer asks to see it again or replays it.",
         "operationId": "getHolidayMessage",
         "parameters": [
+          {
+            "name": "replay",
+            "required": false,
+            "in": "query",
+            "description": "Play it even if it was seen: the viewer opened the link that replays it",
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "name": "year",
             "required": true,
@@ -39997,6 +40006,68 @@
           }
         ],
         "x-frameleaf-permission": "memory.update"
+      }
+    },
+    "/holiday-message/photos/{id}": {
+      "get": {
+        "description": "A photo of the holiday message, enhanced for it.",
+        "operationId": "getHolidayPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": false,
+            "in": "query",
+            "description": "The version of the message, so that a newer photo is not mistaken for this one",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get a photo of the holiday message",
+        "tags": [
+          "Memories"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "memory.read"
       }
     },
     "/household-shares": {
@@ -136856,8 +136927,32 @@
         ],
         "type": "integer"
       },
+      "HolidayLinesDto": {
+        "properties": {
+          "cookies": {
+            "$ref": "#/components/schemas/HolidayPhotoDto"
+          },
+          "grandma": {
+            "$ref": "#/components/schemas/HolidayPhotoDto"
+          },
+          "pajamas": {
+            "$ref": "#/components/schemas/HolidayPhotoDto"
+          },
+          "sleigh": {
+            "$ref": "#/components/schemas/HolidayPhotoDto"
+          },
+          "snowman": {
+            "$ref": "#/components/schemas/HolidayPhotoDto"
+          }
+        },
+        "type": "object"
+      },
       "HolidayMessageQueryDto": {
         "properties": {
+          "replay": {
+            "description": "Play it even if it was seen: the viewer opened the link that replays it",
+            "type": "boolean"
+          },
           "year": {
             "description": "The holiday year being celebrated, by the viewer's own calendar",
             "maximum": 2100,
@@ -136872,8 +136967,12 @@
       },
       "HolidayMessageResponseDto": {
         "properties": {
+          "lines": {
+            "$ref": "#/components/schemas/HolidayLinesDto",
+            "description": "Photos that show what a line of the message names, where there is a clear one"
+          },
           "photos": {
-            "description": "The viewer's best photos of past holidays, oldest first; empty when there are too few",
+            "description": "The viewer's best photos of past holidays, best first; empty when there are too few",
             "items": {
               "$ref": "#/components/schemas/HolidayPhotoDto"
             },
@@ -136883,15 +136982,28 @@
             "description": "Whether the viewer asked to see it each time the library opens",
             "type": "boolean"
           },
+          "preparing": {
+            "description": "Whether it would play now, but its photos are still being prepared",
+            "type": "boolean"
+          },
           "show": {
             "description": "Whether to play the message now",
             "type": "boolean"
+          },
+          "version": {
+            "description": "When its photos were prepared, in milliseconds; pass it when loading them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           }
         },
         "required": [
+          "lines",
           "photos",
           "playAgain",
-          "show"
+          "preparing",
+          "show",
+          "version"
         ],
         "type": "object"
       },
@@ -136922,16 +137034,31 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
-          "takenOn": {
-            "description": "The day the photo was taken, where it was taken",
-            "format": "date",
-            "type": "string"
+          "x": {
+            "description": "What to keep in view when the photo is cropped, from 0 at its left edge to 1 at its right",
+            "format": "double",
+            "type": "number"
+          },
+          "y": {
+            "description": "What to keep in view when the photo is cropped, from 0 at its top edge to 1 at its bottom",
+            "format": "double",
+            "type": "number"
           }
         },
         "required": [
           "id",
-          "takenOn"
+          "x",
+          "y"
         ],
+        "type": "object"
+      },
+      "HolidayPhotoQueryDto": {
+        "properties": {
+          "version": {
+            "description": "The version of the message, so that a newer photo is not mistaken for this one",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "HouseholdDirectoryEntryDto": {
@@ -148920,6 +149047,7 @@
           "memory-create",
           "backup-database",
           "best-photos-backfill",
+          "holiday-message-prepare",
           "physical-deduplication-dry-run",
           "physical-deduplication-apply",
           "identical-files-check",
@@ -217322,7 +217450,8 @@
           "onboarding",
           "frameleaf-cloud-tour",
           "partner-locked-notice",
-          "holiday-message"
+          "holiday-message",
+          "holiday-show"
         ],
         "type": "string"
       },

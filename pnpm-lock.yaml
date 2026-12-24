@@ -1420,6 +1420,9 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+      mediabunny:
+        specifier: 1.61.3
+        version: 1.61.3
       oxlint:
         specifier: 1.99.0
         version: 1.99.0(oxlint-tsgolint@7.1.2000)
