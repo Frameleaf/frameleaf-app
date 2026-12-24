@@ -5,6 +5,7 @@ import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MapRepository } from 'src/repositories/map.repository.js';
+import { PartnerBackfillState, PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -78,7 +79,24 @@ const setup = async () => {
 
   const preview = async () => (await albums.getSpacePreviewAssetIds(space, 12)).sort();
 
-  return { albums, owner, space, trip, day, own, inTrip, inDay, link, search, markers, download, preview };
+  return {
+    ctx,
+    members,
+    friend,
+    albums,
+    owner,
+    space,
+    trip,
+    day,
+    own,
+    inTrip,
+    inDay,
+    link,
+    search,
+    markers,
+    download,
+    preview,
+  };
 };
 
 describe('what a shared space holds (FL-2279)', () => {
@@ -120,6 +138,87 @@ describe('what a shared space holds (FL-2279)', () => {
     await locked.link(locked.trip, true);
     await locked.albums.update(locked.trip, { isLocked: true }, locked.owner.id);
     await expect(locked.search()).resolves.toEqual([locked.own]);
+  });
+});
+
+describe('syncing a shared space', () => {
+  it('stops exactly the copies whose original the space no longer holds', async () => {
+    const { ctx, members, friend, owner, space, trip, own, inTrip, link } = await setup();
+    await link(trip, false);
+    const origins = ctx.get(PartnerOriginRepository);
+    const copy = async (sourceId: string) => {
+      const { asset } = await ctx.newAsset({ ownerId: friend.id });
+      await origins.createAssetOrigin({
+        id: asset.id,
+        sourceId,
+        ownerId: friend.id,
+        rootOwnerId: owner.id,
+        partnerSharedById: null,
+        sharedSpaceId: space,
+      });
+      return async () => (await origins.getOrigin('asset', asset.id))!.following;
+    };
+    const ownFollows = await copy(own);
+    const tripFollows = await copy(inTrip);
+
+    // still held through the link
+    await origins.stopSpaceAssetFollowing(space, [own, inTrip]);
+    await expect(Promise.all([ownFollows(), tripFollows()])).resolves.toEqual([true, true]);
+
+    await members.deleteLinkedAlbum(space, trip);
+    await origins.stopSpaceAssetFollowing(space);
+    await expect(Promise.all([ownFollows(), tripFollows()])).resolves.toEqual([true, false]);
+  });
+
+  it('lists the members syncing a space that holds an item, itself or through a link', async () => {
+    const { ctx, friend, space, trip, own, inTrip, inDay, link } = await setup();
+    const origins = ctx.get(PartnerOriginRepository);
+    await link(trip, false);
+    await expect(origins.getSpaceSyncsForAsset(own)).resolves.toEqual([]);
+    await origins.startSpaceSync(space, friend.id, true, 1);
+    const synced = [{ spaceId: space, userId: friend.id }];
+    await expect(origins.getSpaceSyncsForAsset(own)).resolves.toEqual(synced);
+    await expect(origins.getSpaceSyncsForAsset(inTrip)).resolves.toEqual(synced);
+    await expect(origins.getSpaceSyncsForAsset(inDay)).resolves.toEqual([]);
+  });
+
+  it('ends a sync with the membership, but not one started after joining again', async () => {
+    const { ctx, members, friend, owner, space, own } = await setup();
+    const origins = ctx.get(PartnerOriginRepository);
+    const { asset } = await ctx.newAsset({ ownerId: friend.id });
+    await origins.createAssetOrigin({
+      id: asset.id,
+      sourceId: own,
+      ownerId: friend.id,
+      rootOwnerId: owner.id,
+      partnerSharedById: null,
+      sharedSpaceId: space,
+    });
+    const follows = async () => (await origins.getOrigin('asset', asset.id))!.following;
+
+    await origins.startSpaceSync(space, friend.id, true, 1);
+    await origins.stopSpaceFollowing(space, friend.id);
+    await expect(follows()).resolves.toBe(true);
+
+    await members.delete({ albumId: space, userId: friend.id });
+    await expect(origins.getSpaceSync(space, friend.id)).resolves.toBeUndefined();
+    await origins.stopSpaceFollowing(space, friend.id);
+    await expect(follows()).resolves.toBe(false);
+  });
+
+  it('refuses a batch that finishes after the sync was restarted, the first batch included', async () => {
+    const { ctx, friend, space, own } = await setup();
+    const origins = ctx.get(PartnerOriginRepository);
+    const batch = { cursor: own, processed: 1, state: PartnerBackfillState.Done };
+    await origins.startSpaceSync(space, friend.id, true, 1);
+    const { version: stale } = (await origins.getSpaceSync(space, friend.id))!;
+    await origins.startSpaceSync(space, friend.id, true, 2);
+    await expect(origins.advanceSpaceSync(space, friend.id, { ...batch, version: stale })).resolves.toBe(false);
+
+    const { version, cursor } = (await origins.getSpaceSync(space, friend.id))!;
+    expect(cursor).toBeNull();
+    await expect(origins.advanceSpaceSync(space, friend.id, { ...batch, version })).resolves.toBe(true);
+    await expect(origins.getSpaceSync(space, friend.id)).resolves.toMatchObject({ cursor: own, state: 'done' });
   });
 });
 

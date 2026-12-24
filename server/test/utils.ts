@@ -503,6 +503,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.partnerOrigin.withOwnerTagEdit.mockImplementation(async (_owner, write) => write());
   mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([]);
   mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue([]);
+  mocks.partnerOrigin.getSpaceSyncsForAsset.mockResolvedValue([]);
   mocks.partnerOrigin.getSpaceLinkedAlbumIds.mockResolvedValue([]);
   mocks.partnerOrigin.getSpaceLinkedAlbumIdsHolding.mockResolvedValue([]);
   mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValue(false);

@@ -188,11 +188,17 @@ export class ConnectService extends BaseService {
   }
 
   async createAssetComment(auth: AuthDto, id: string, dto: ConnectCreateCommentDto) {
-    return this.connectRepository.withGrantWrite(auth, async (current) => {
+    const created = await this.connectRepository.withGrantWrite(auth, async (current) => {
       requireConnectScope(current, 'albums:write');
       await this.connectRepository.requireWritableAlbum(current, dto.albumId);
       await this.connectRepository.requireReadableAssets(current, [id], true);
       return this.connectRepository.createAssetComment(current, id, dto);
     });
+    await this.eventRepository.emit('HouseholdFeedComments', {
+      albumId: dto.albumId,
+      activityIds: [created.id],
+      deleted: false,
+    });
+    return created;
   }
 }

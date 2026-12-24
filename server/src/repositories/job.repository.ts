@@ -484,7 +484,10 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       return { deduplication: { id: `partner-remove-copies/${item.data.ownerId}/${item.data.partnerSharedById}` } };
     }
     case JobName.SharedSpaceSyncBackfill: {
-      return { deduplication: { id: `space-sync-backfill/${item.data.spaceId}/${item.data.userId}` } };
+      // a restart while a batch runs (an album was linked) must not be dropped
+      return {
+        deduplication: { id: `space-sync-backfill/${item.data.spaceId}/${item.data.userId}`, keepLastIfActive: true },
+      };
     }
     case JobName.SharedSpaceCopyAsset: {
       return {

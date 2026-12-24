@@ -69,8 +69,10 @@ import { mapTextCard } from 'src/services/album-order.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import {
+  endSpaceMemberSync,
   getAlbumEditFields,
-  onSharedSpaceAssetsRemoved,
+  getSpaceSyncMembers,
+  onAlbumAssetsRemoved,
   propagateAlbumFields,
   queueAlbumCopies,
   queueSharedSpaceCopiesForAlbumAssets,
@@ -2012,13 +2014,11 @@ export class AlbumService extends BaseService {
         recipientIds: [],
       });
       await this.recordSpaceAssets(album, auth, SharedSpaceEventType.AssetsRemoved, removedIds);
-      if (isSharedSpace(album)) {
-        await onSharedSpaceAssetsRemoved(
-          { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-          id,
-          removedIds,
-        );
-      }
+      await onAlbumAssetsRemoved(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        id,
+        removedIds,
+      );
       await recordAlbumEdit(
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         [id],
@@ -2133,6 +2133,7 @@ export class AlbumService extends BaseService {
       requireSpaceOwner(album, auth.user.id);
     }
 
+    const syncMembers = await getSpaceSyncMembers(this.partnerOriginRepository, id);
     const affectedSubAlbums = await this.albumUserRepository.delete({ albumId: id, userId: targetUserId });
     await this.announceSubAlbumAccess(auth, affectedSubAlbums);
 
@@ -2149,28 +2150,12 @@ export class AlbumService extends BaseService {
     });
 
     if (space) {
-      const [lockedOwners, syncedUsers] = await Promise.all([
-        this.partnerOriginRepository.getSpaceLockedSyncUserIds(id),
-        this.partnerOriginRepository.getSyncedSpaceUserIds(id),
-      ]);
-      const wasLockedOwner = lockedOwners.includes(targetUserId);
-      const wasSyncing = syncedUsers.includes(targetUserId);
-      await stopSharedSpaceSync({ partnerOrigin: this.partnerOriginRepository }, id, targetUserId);
-      await this.partnerOriginRepository.deleteSpaceLockedSync(id, targetUserId);
-      if (wasSyncing) {
-        for (const ownerId of lockedOwners) {
-          if (ownerId !== targetUserId) {
-            await this.lockedEncryption?.onPartnershipEnded(ownerId, targetUserId);
-          }
-        }
-      }
-      if (wasLockedOwner) {
-        for (const recipientId of syncedUsers) {
-          if (recipientId !== targetUserId) {
-            await this.lockedEncryption?.onPartnershipEnded(targetUserId, recipientId);
-          }
-        }
-      }
+      await endSpaceMemberSync(
+        { partnerOrigin: this.partnerOriginRepository, lockedEncryption: this.lockedEncryption },
+        id,
+        targetUserId,
+        syncMembers,
+      );
       const eventType =
         auth.user.id === targetUserId ? SharedSpaceEventType.MemberLeft : SharedSpaceEventType.MemberRemoved;
       await this.albumUserRepository.createSpaceEvent({

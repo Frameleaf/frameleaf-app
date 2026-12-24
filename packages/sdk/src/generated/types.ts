@@ -10095,6 +10095,8 @@ export type CloudMlJobEstimateResponseDto = {
   startupUsd: number;
   /** Photo upscales only (FC-46): the factor each photo really gets under the 64 MP output cap; null otherwise */
   upscale: CloudMlJobUpscaleDto | null;
+  /** FL-2419, video restorations only: the size of the finished version, for a preview too */
+  versionSize?: CloudMlJobVersionSizeDto;
   workload: MlWorkload;
 };
 
@@ -10176,6 +10178,17 @@ export type CloudMlJobUpscaleDto = {
   outputWidth: number;
   /** The upscale factor that was asked for (2 or 4) */
   requestedScale: number;
+};
+
+export type CloudMlJobVersionSizeDto = {
+  /** The height the finished version will have, in pixels */
+  height: number;
+  /** Whether the version is smaller than the original; shown before confirming */
+  smaller: boolean;
+  sourceHeight: number;
+  sourceWidth: number;
+  /** The width the finished version will have, in pixels */
+  width: number;
 };
 
 export type AssetGenerativeSubjectDto = {
@@ -10852,6 +10865,8 @@ export type AssetRestorationDestinationDto = {
   /** FL-423: the models a home restoration worker can choose from for this kind of work (Faithful and Creative for a restoration, Smooth motion for Smooth motion), in the order the worker lists them. Empty for Frameleaf Cloud, whose model is chosen with its estimate, and for a worker that reported none. */
   models: AssetRestorationModelDto[];
   name: string;
+  /** FL-2419: Frameleaf Cloud, when its model for this mode makes less than 4K: the only upscales to offer for this video, smallest first, with the size of the version each makes. Absent when every upscale can be asked for */
+  outputSizes?: AssetRestorationOutputSizeDto[];
   /** Why the destination cannot be chosen, or null */
   refusal: MlAdmissionRefusal | null;
   refusalDetail: string | null;
@@ -10867,6 +10882,12 @@ export type AssetRestorationModelDto = {
   mode: AssetRestorationMode;
   /** The model’s display name */
   name: string;
+};
+
+export type AssetRestorationOutputSizeDto = {
+  height: number;
+  upscale: number;
+  width: number;
 };
 
 export type ScanSplitInfoResponseDto = {
@@ -12590,8 +12611,8 @@ export type CloudMlJobEstimateRequestDto = {
   /** For the full stage: the reviewed preview it renders in full, with the same model and settings. Omitted, a full-stage estimate is a quote for the whole file from the source alone (quoteOnly), priced with the given settings; it cannot be confirmed */
   restorationId?: string;
   stage: CloudMlJobStage;
-  /** Restoration preview: 2× or 4×, capped at 4K */
-  upscale?: 2 | 4;
+  /** Restoration preview: 2× or 4×, capped at 4K; a video also takes 1×, its own size. A video is made smaller when the model’s output limit needs it */
+  upscale?: 1 | 2 | 4;
 };
 
 export type CloudMlJobUpgradeDto = {

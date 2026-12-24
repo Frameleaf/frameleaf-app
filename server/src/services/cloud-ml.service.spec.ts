@@ -355,6 +355,26 @@ describe(CloudMlService.name, () => {
       });
     });
 
+    it('keeps the largest video each restoration model makes, from its catalogue limits (FL-2419)', async () => {
+      link();
+      const restoration = catalogSchema.parse(restorationFixture);
+      mocks.frameleafCloudMl.getCatalog.mockResolvedValue({
+        ...restoration,
+        models: restoration.models.map((model) =>
+          model.mode === 'creative'
+            ? { ...model, limits: { ...model.limits, maxOutputWidth: 1920, maxOutputHeight: 1080 } }
+            : { ...model, limits: { ...model.limits, maxOutputWidth: 3840, maxOutputHeight: 2160 } },
+        ),
+      });
+
+      const probe = await sut.probe();
+
+      expect(probe.cloud?.restorationOutputs).toEqual({
+        ms_YS60DAXB: { width: 3840, height: 2160 },
+        ms_F1SSRED6: { width: 1920, height: 1080 },
+      });
+    });
+
     it('never offers a restoration mode the catalogue does not confirm, even if capabilities offers restoration (FL-181 P1)', async () => {
       link();
       const restoration = catalogSchema.parse(restorationFixture);

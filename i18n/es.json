@@ -20816,6 +20816,7 @@
   "frameleaf_restoration_output_capped": "limitado a 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Salida {width} × {height}",
+  "frameleaf_restoration_output_smaller": "El resultado será más pequeño que el original ({width} × {height}). Se guarda como una versión nueva y el original se conserva.",
   "frameleaf_restoration_partial_kept_until": "Las partes terminadas se conservan hasta el {date} para que Reintentar pueda continuar donde se detuvo.",
   "frameleaf_restoration_pick_destination": "Elige un equipo. No se procesa nada hasta que lo hagas.",
   "frameleaf_restoration_playing_this": "Usado para la reproducción",

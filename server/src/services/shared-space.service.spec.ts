@@ -1919,6 +1919,7 @@ describe(SharedSpaceService.name, () => {
         cursor: null,
         total: 4,
         done: 0,
+        version: 'v1',
       });
       mocks.partnerOrigin.countSpaceEligibleAssets.mockResolvedValue(4);
 
@@ -1946,6 +1947,7 @@ describe(SharedSpaceService.name, () => {
           cursor: null,
           total: 2,
           done: 2,
+          version: 'v1',
         })
         .mockResolvedValueOnce({
           spaceId: space.id,
@@ -1955,6 +1957,7 @@ describe(SharedSpaceService.name, () => {
           cursor: null,
           total: 2,
           done: 2,
+          version: 'v1',
         });
       mocks.partnerOrigin.getSpaceLinkedAlbumIds.mockResolvedValue([linkedAlbumId]);
 
@@ -1977,6 +1980,7 @@ describe(SharedSpaceService.name, () => {
           cursor: null,
           total: 2,
           done: 2,
+          version: 'v1',
         })
         .mockResolvedValueOnce({
           spaceId: space.id,
@@ -1986,6 +1990,7 @@ describe(SharedSpaceService.name, () => {
           cursor: null,
           total: 2,
           done: 2,
+          version: 'v1',
         });
 
       await sut.updateSync(AuthFactory.create(viewer), space.id, { enabled: true, syncAlbums: false });

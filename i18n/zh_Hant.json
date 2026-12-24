@@ -20816,6 +20816,7 @@
   "frameleaf_restoration_output_capped": "上限為 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "輸出 {width} × {height}",
+  "frameleaf_restoration_output_smaller": "結果的尺寸會小於原始檔案（{width} × {height}）。結果會儲存為新版本，並保留原始檔案。",
   "frameleaf_restoration_partial_kept_until": "已完成的部分會保留至 {date}，以便「重試」時從中斷處繼續。",
   "frameleaf_restoration_pick_destination": "請選擇一台電腦。在您選擇之前，不會進行任何處理。",
   "frameleaf_restoration_playing_this": "用於播放",

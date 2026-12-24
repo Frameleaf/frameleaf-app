@@ -236,7 +236,23 @@
   const cropUsable = $derived(!!crop && !isFullCropRect(crop));
   const destinations = $derived(orderedDestinations(options?.destinations ?? []));
   const selected = $derived(destinations.find((item) => item.id === destinationId) ?? null);
-  const capped = $derived(options ? isOutputCapped(options) : false);
+  /**
+   * FL-2419: the sizes the chosen destination's model can make of this video, when it makes less than 4K; null
+   * leaves every upscale. A size it cannot make gives way to the largest it can, and comes back with the destination.
+   */
+  const outputSizes = $derived(selected?.outputSizes ?? null);
+  const outputSize = $derived(outputSizes?.find((size) => size.upscale === upscale) ?? outputSizes?.at(-1) ?? null);
+  const chosenUpscale = $derived((outputSize?.upscale ?? upscale) as RestorationUpscale);
+  const offeredUpscales = $derived(
+    RESTORATION_UPSCALES.filter((factor) => !outputSizes || outputSizes.some((size) => size.upscale === factor)),
+  );
+  /** The size of the finished version. */
+  const output = $derived(
+    outputSize ?? (options ? { width: options.outputWidth, height: options.outputHeight } : null),
+  );
+  const isSmaller = (size: { width: number } | null | undefined, sourceWidth: number | undefined) =>
+    !!size && !!sourceWidth && size.width < sourceWidth - 1;
+  const capped = $derived(options && !outputSize ? isOutputCapped(options) : false);
   /** Frameleaf Cloud, for a Smooth motion or restoration job confirmed in CloudJobDialog. */
   const cloudDestinationId = $derived(
     destinations.find((candidate) => candidate.kind === MlDestinationKind.FrameleafCloud)?.id ?? null,
@@ -312,8 +328,11 @@
 
   /** On the Enhance card the slider decides; a blue stop stays one even before Cloud is set up. */
   const onCloud = $derived(enhance ? enhanceRunsOn === 'cloud' : selected?.kind === MlDestinationKind.FrameleafCloud);
-  /** Frameleaf Cloud restores at 2× or 4×; the same size is a job for this server or the network. */
-  const cloudUpscale = $derived(upscale === 1 ? null : upscale);
+  /**
+   * Frameleaf Cloud restores at 2× or 4×; the same size is a job for this server or the network, unless its model
+   * makes less than 4K (FL-2419).
+   */
+  const cloudUpscale = $derived(chosenUpscale === 1 && !outputSizes ? null : chosenUpscale);
   const canRequest = $derived(
     !!options &&
       !submitting &&
@@ -593,10 +612,14 @@
     schedulePoll();
   };
 
-  const openRestorationJob = (cloudDestination: string, factor: 2 | 4) =>
+  const openRestorationJob = (cloudDestination: string, factor: RestorationUpscale) =>
     openCloudJob({
       title: $t('frameleaf_cloud_job_title_restoration_preview'),
-      summary: [$t(restorationModeKey(mode)), upscaleLabel(factor), $t('frameleaf_cloud_job_preview')].join(' · '),
+      summary: [
+        $t(restorationModeKey(mode)),
+        upscaleLabel(factor, outputSize, options?.sourceWidth),
+        $t('frameleaf_cloud_job_preview'),
+      ].join(' · '),
       request: {
         assetId: asset.id,
         destinationId: cloudDestination,
@@ -746,7 +769,7 @@
   /*
    * A reviewed Cloud preview shows the price of the whole job on its Accept button's row; pressing Accept
    * at that price is the one confirmation. A price that went up since asks again, and so does an upscale
-   * the 64 MP output cap lowered, which the row doesn't say.
+   * the 64 MP output cap lowered or a version smaller than the original, which the row doesn't say.
    */
   let fullQuotes = $state<Record<string, CloudMlJobEstimateResponseDto>>({});
   const quotesAsked = new Set<string>();
@@ -782,7 +805,13 @@
         const quote = estimateLive(seen)
           ? seen
           : await estimateCloudMlJob({ cloudMlJobEstimateRequestDto: fullJobRequest(item) });
-        if (quote.refusal || !quote.permission.canConfirm || quote.p90Usd > seen.p90Usd || quote.upscale?.lowered) {
+        if (
+          quote.refusal ||
+          !quote.permission.canConfirm ||
+          quote.p90Usd > seen.p90Usd ||
+          quote.upscale?.lowered ||
+          quote.versionSize?.smaller
+        ) {
           openFullJob(item);
           return;
         }
@@ -975,10 +1004,17 @@
     announce = $t('frameleaf_restoration_clip_from_frame', { values: { seconds: startSeconds } });
   };
 
-  const upscaleLabel = (factor: RestorationUpscale) =>
-    factor === 1
-      ? $t('frameleaf_restoration_upscale_same')
-      : $t('frameleaf_restoration_upscale_times', { values: { factor } });
+  /** "2×" or "Same size"; a version made smaller than its original is named by its own size. */
+  const upscaleLabel = (
+    factor: RestorationUpscale,
+    size?: { width: number; height: number } | null,
+    sourceWidth?: number,
+  ) =>
+    size && isSmaller(size, sourceWidth)
+      ? $t('frameleaf_restoration_output_dimensions', { values: { width: size.width, height: size.height } })
+      : factor === 1
+        ? $t('frameleaf_restoration_upscale_same')
+        : $t('frameleaf_restoration_upscale_times', { values: { factor } });
 
   /** FL-955: "Repaired" or "Suggested colours", numbered from the second one on. */
   const photoVersionName = (item: AssetRestorationResponseDto) => {
@@ -1004,7 +1040,13 @@
           values: {
             revision: item.revision,
             mode: $t(restorationModeKey(item.mode)),
-            upscale: upscaleLabel(item.upscale as RestorationUpscale),
+            upscale: upscaleLabel(
+              item.upscale as RestorationUpscale,
+              isCloudItem(item) && item.outputWidth && item.outputHeight
+                ? { width: item.outputWidth, height: item.outputHeight }
+                : null,
+              item.sourceWidth,
+            ),
           },
         });
 
@@ -1142,27 +1184,36 @@
 
     <h3>{$t('frameleaf_restoration_upscale')}</h3>
     <div class="ed-row" role="radiogroup" use:rovingFocus aria-label={$t('frameleaf_restoration_upscale')}>
-      {#each RESTORATION_UPSCALES as factor (factor)}
+      {#each offeredUpscales as factor (factor)}
         <button
           type="button"
           role="radio"
           class="ed-chip"
-          aria-checked={upscale === factor}
+          aria-checked={chosenUpscale === factor}
           onclick={() => (upscale = factor)}
         >
-          {upscaleLabel(factor)}
+          {upscaleLabel(
+            factor,
+            outputSizes?.find((size) => size.upscale === factor),
+            options?.sourceWidth,
+          )}
         </button>
       {/each}
     </div>
-    {#if options}
+    {#if options && output}
       <p class="rs-help">
-        {$t('frameleaf_restoration_output_size', {
-          values: { width: options.outputWidth, height: options.outputHeight },
-        })}
+        {$t('frameleaf_restoration_output_size', { values: { width: output.width, height: output.height } })}
         {#if capped}
           · {$t('frameleaf_restoration_output_capped')}
         {/if}
       </p>
+      {#if isSmaller(outputSize, options.sourceWidth)}
+        <p class="rs-warning" role="status" data-testid="restoration-output-smaller">
+          {$t('frameleaf_restoration_output_smaller', {
+            values: { width: options.sourceWidth, height: options.sourceHeight },
+          })}
+        </p>
+      {/if}
     {/if}
     <label class="rs-check">
       <input type="checkbox" bind:checked={keepGrain} />
@@ -1304,11 +1355,11 @@
           </dd>
           <!-- Prototype Estimate (Studio.jsx:1619-1629): Output and Cloud cost. The output is the capped
              size the server will render; no charge is invented for a destination that leaves the network. -->
-          {#if options}
+          {#if output}
             <dt>{$t('frameleaf_restoration_estimate_output')}</dt>
             <dd>
               {$t('frameleaf_restoration_output_dimensions', {
-                values: { width: options.outputWidth, height: options.outputHeight },
+                values: { width: output.width, height: output.height },
               })}
             </dd>
           {/if}

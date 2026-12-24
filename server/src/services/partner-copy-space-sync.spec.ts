@@ -119,6 +119,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       cursor: null,
       total: 1,
       done: 0,
+      version: 'v1',
     };
 
     const mockEligibleSource = (overrides: Record<string, unknown> = {}) => {
@@ -283,6 +284,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         cursor: null,
         total: 1,
         done: 1,
+        version: 'v1',
       });
       mocks.partnerOrigin.isAlbumLinkedInSpace.mockResolvedValue(true);
       mocks.partnerOrigin.getAlbumForCopy.mockResolvedValue({
@@ -333,6 +335,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         cursor: null,
         total: 1,
         done: 1,
+        version: 'v1',
       });
       expect(await sut.copySpaceAlbum(SPACE_ID, ALBUM_1, MEMBER_ID)).toBeUndefined();
 
@@ -344,6 +347,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         cursor: null,
         total: 1,
         done: 1,
+        version: 'v1',
       });
       mocks.partnerOrigin.isAlbumLinkedInSpace.mockResolvedValue(true);
       mocks.partnerOrigin.getAlbumForCopy.mockResolvedValue({
@@ -369,6 +373,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         cursor: null,
         total: 1,
         done: 1,
+        version: 'v1',
       });
       mocks.partnerOrigin.isAssetInSpace.mockResolvedValue(true);
       mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: ASSET_1, ownerId: MEMBER_ID })));
@@ -408,9 +413,11 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         cursor: null,
         total: 1,
         done: 0,
+        version: 'v1',
       });
       mocks.partnerOrigin.getSpaceEligibleAssetIdsAfter.mockResolvedValue([ASSET_1]);
       mocks.partnerOrigin.getSpaceLinkedAlbumIds.mockResolvedValue([ALBUM_1]);
+      mocks.partnerOrigin.advanceSpaceSync.mockResolvedValue(true);
       const copyAssetSpy = vi.spyOn(sut, 'copySpaceAsset').mockResolvedValue(COPY_1);
       const copyAlbumSpy = vi.spyOn(sut, 'copySpaceAlbum').mockResolvedValue(ALBUM_COPY_1);
 
@@ -420,11 +427,34 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       expect(copyAssetSpy).toHaveBeenCalledWith(SPACE_ID, ASSET_1, MEMBER_ID);
       expect(copyAlbumSpy).toHaveBeenCalledWith(SPACE_ID, ALBUM_1, MEMBER_ID);
       expect(mocks.partnerOrigin.advanceSpaceSync).toHaveBeenCalledWith(SPACE_ID, MEMBER_ID, {
+        version: 'v1',
         cursor: ASSET_1,
         processed: 1,
         state: PartnerBackfillState.Done,
       });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+
+      // an album linked while the batch ran restarted the sync: another batch starts from the beginning
+      mocks.partnerOrigin.advanceSpaceSync.mockResolvedValue(false);
+      await sut.handleSpaceSyncBackfill({ spaceId: SPACE_ID, userId: MEMBER_ID });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.SharedSpaceSyncBackfill,
+        data: { spaceId: SPACE_ID, userId: MEMBER_ID },
+      });
     });
+  });
+
+  it('copies a new item to members syncing a space that holds it, once its metadata is first read', async () => {
+    mocks.partnerOrigin.getSpaceSyncsForAsset.mockResolvedValue([{ spaceId: SPACE_ID, userId: MEMBER_ID }]);
+    await sut.onAssetMetadataExtracted({ assetId: ASSET_1, userId: SHARER_ID, firstExtraction: false });
+    expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    await sut.onAssetMetadataExtracted({ assetId: ASSET_1, userId: SHARER_ID, firstExtraction: true });
+    expect(mocks.job.queueAll).toHaveBeenCalledWith([
+      {
+        name: JobName.SharedSpaceCopyAsset,
+        data: { spaceId: SPACE_ID, sourceAssetId: ASSET_1, targetOwnerId: MEMBER_ID },
+      },
+    ]);
   });
 
   describe('handlePropagate for shared space copies', () => {

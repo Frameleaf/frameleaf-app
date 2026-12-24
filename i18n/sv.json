@@ -20816,6 +20816,7 @@
   "frameleaf_restoration_output_capped": "begränsad till 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Utdata {width} × {height}",
+  "frameleaf_restoration_output_smaller": "Resultatet blir mindre än originalet ({width} × {height}). Det sparas som en ny version och originalet behålls.",
   "frameleaf_restoration_partial_kept_until": "Färdiga delar sparas till {date} så att Försök igen kan fortsätta där den slutade.",
   "frameleaf_restoration_pick_destination": "Välj en dator. Inget bearbetas förrän du gör det.",
   "frameleaf_restoration_playing_this": "Används för uppspelning",

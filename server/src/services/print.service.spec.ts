@@ -1225,6 +1225,44 @@ describe(PrintService.name, () => {
       expect(printCloudRefresh.submitFiles).toHaveBeenCalledWith(ME, cloudOrderId, ['fresh-file-1']);
     });
 
+    it('makes an order Cloud says is paid after this server had marked it failed', async () => {
+      const cloudOrderId = '11111111-1111-4111-8111-111111111111';
+      const printCloud = {
+        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+        pullEvents: vi.fn().mockResolvedValue([
+          {
+            id: 'ev-paid',
+            type: 'payment.paid',
+            cloudOrderId,
+            serverOrderId: ORDER,
+            createdAt: '2026-12-21T15:00:00.000Z',
+            status: 'received',
+            paymentStatus: 'paid',
+            labOrderId: null,
+            pickupCode: null,
+            tracking: null,
+            reprint: null,
+            failureReason: null,
+            events: {},
+          },
+        ]),
+        ackEvents: vi.fn().mockResolvedValue(undefined),
+      };
+      Object.assign(sut, { printCloud });
+      prints.getOrder.mockResolvedValue(orderRow({ payment: 'failed', paymentId: null, cloudOrderId: null }));
+      prints.setPayment.mockResolvedValue(orderRow({ payment: 'paid', cloudOrderId }));
+      prints.getPreparingOrderIds.mockResolvedValue([]);
+      prints.getOpenOrderIds.mockResolvedValue([]);
+      prints.purgeUnpaidOrders.mockResolvedValue(undefined);
+      prints.purgeTrashedProjects.mockResolvedValue([]);
+
+      await sut.handleOrderSync();
+
+      expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, { cloudOrderId });
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'paid', cloudOrderId);
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+    });
+
     it('handles failed/cancelled payment events and optimistic concurrency guard in pullCloudEvents', async () => {
       const printCloud = {
         link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),

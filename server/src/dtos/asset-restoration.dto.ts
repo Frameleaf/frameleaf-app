@@ -290,6 +290,14 @@ const AssetRestorationDestinationSchema = z
       .describe(
         'The GPU a home restoration worker reported at its last check, for the model slider (FL-159); null otherwise',
       ),
+    outputSizes: z
+      .array(
+        z.object({ upscale: z.int(), width: z.int(), height: z.int() }).meta({ id: 'AssetRestorationOutputSizeDto' }),
+      )
+      .optional()
+      .describe(
+        'FL-2419: Frameleaf Cloud, when its model for this mode makes less than 4K: the only upscales to offer for this video, smallest first, with the size of the version each makes. Absent when every upscale can be asked for',
+      ),
     models: z
       .array(AssetRestorationModelSchema)
       .describe(

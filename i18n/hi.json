@@ -20816,6 +20816,7 @@
   "frameleaf_restoration_output_capped": "4K पर सीमित",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "आउटपुट {width} × {height}",
+  "frameleaf_restoration_output_smaller": "नतीजा मूल ({width} × {height}) से छोटा होगा। इसे नए संस्करण के रूप में सहेजा जाता है और मूल बना रहता है।",
   "frameleaf_restoration_partial_kept_until": "पूर्ण किए गए हिस्से {date} तक रखे जाते हैं ताकि 'पुनः प्रयास करें' वहीं से जारी रख सके जहाँ यह रुका था।",
   "frameleaf_restoration_pick_destination": "एक कंप्यूटर चुनें। जब तक आप नहीं चुनते, तब तक कुछ भी प्रोसेस नहीं होता।",
   "frameleaf_restoration_playing_this": "प्लेबैक के लिए प्रयुक्त",

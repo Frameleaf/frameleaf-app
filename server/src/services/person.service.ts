@@ -1509,6 +1509,26 @@ export class PersonService extends BaseService {
     return this.mapOwnPerson(auth, saved, latestProfile ?? { deathDate: null, notes: null });
   }
 
+  /** What `update` does after a rename, for people whose first name was saved another way (names from iCloud). */
+  async onPeopleNamed(ownerId: string, personGroupIds: string[]): Promise<void> {
+    if (personGroupIds.length === 0) {
+      return;
+    }
+    const partnerPeople = BaseService.create(PartnerPeopleService, this);
+    for (const personGroupId of personGroupIds) {
+      try {
+        await this.eventRepository.emit('PersonChanged', { ownerId, personGroupId });
+        await this.eventRepository.emit('PersonNamed', { ownerId, personGroupId });
+        await partnerPeople.propagatePerson(ownerId, personGroupId);
+      } catch (error) {
+        // the name is saved: the other people still get theirs
+        this.logger.warn(`Could not finish naming person ${personGroupId}: ${error}`);
+      }
+    }
+    await this.queueFaceSidecars(await this.workflowPersonAssets(ownerId, personGroupIds));
+    await this.refreshIdentities(ownerId, { personGroupIds });
+  }
+
   /**
    * FL-1814: the precision stored with a date that is being set: null (the exact day) when none is sent, the one
    * sent when it fits the date, and nothing to change when the date is not being set. Refuses a precision sent

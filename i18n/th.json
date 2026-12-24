@@ -20816,6 +20816,7 @@
   "frameleaf_restoration_output_capped": "จำกัดสูงสุดที่ 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "ผลลัพธ์ {width} × {height}",
+  "frameleaf_restoration_output_smaller": "ผลลัพธ์จะมีขนาดเล็กกว่าต้นฉบับ ({width} × {height}) โดยจะบันทึกเป็นเวอร์ชันใหม่ และเก็บต้นฉบับไว้",
   "frameleaf_restoration_partial_kept_until": "ส่วนที่ทำเสร็จแล้วจะถูกเก็บไว้จนถึง {date} เพื่อให้การลองใหม่ทำต่อจากจุดที่ค้างไว้ได้",
   "frameleaf_restoration_pick_destination": "เลือกคอมพิวเตอร์ ระบบจะยังไม่ประมวลผลจนกว่าคุณจะเลือก",
   "frameleaf_restoration_playing_this": "ใช้อยู่สำหรับการเล่น",

@@ -174,7 +174,7 @@ describe('ConnectService additive writes', () => {
     expect(repo.updateAlbum).toHaveBeenCalledWith(auth, albumId, { parentAlbumId: null });
   });
   it('reads and creates comments within authorized album and asset boundaries', async () => {
-    const { sut, repo } = setup();
+    const { sut, repo, mocks } = setup();
     await expect(sut.assetComments(auth, assetId)).resolves.toEqual({ items: [] });
     expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId]);
     await expect(sut.createAssetComment(auth, assetId, { albumId, comment: 'Nice shot' })).resolves.toMatchObject({
@@ -184,5 +184,10 @@ describe('ConnectService additive writes', () => {
     });
     expect(repo.requireWritableAlbum).toHaveBeenCalledWith(auth, albumId);
     expect(repo.requireReadableAssets).toHaveBeenCalledWith(auth, [assetId], true);
+    expect(mocks.event.emit).toHaveBeenCalledWith('HouseholdFeedComments', {
+      albumId,
+      activityIds: [expect.any(String)],
+      deleted: false,
+    });
   });
 });

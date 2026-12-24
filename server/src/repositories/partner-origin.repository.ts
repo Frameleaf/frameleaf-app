@@ -159,6 +159,8 @@ export type SharedSpaceSyncRow = {
   cursor: string | null;
   total: number;
   done: number;
+  /** Changes with every write to the row, a restart that leaves the cursor empty included. */
+  version: string;
 };
 /** Why a source may not be copied yet (Task 13 lifts the Locked and sensitive skip). */
 const GENERATED_FILE_TYPES = [
@@ -1829,7 +1831,7 @@ export class PartnerOriginRepository {
 
   async getSpaceSync(spaceId: string, userId: string): Promise<SharedSpaceSyncRow | undefined> {
     const { rows } = await sql<SharedSpaceSyncRow>`
-      SELECT "spaceId", "userId", "syncAlbums", state, cursor, total, done
+      SELECT "spaceId", "userId", "syncAlbums", state, cursor, total, done, "updatedAt"::text AS version
       FROM public.shared_space_sync
       WHERE "spaceId" = ${spaceId}::uuid AND "userId" = ${userId}::uuid
     `.execute(this.db);
@@ -1854,12 +1856,13 @@ export class PartnerOriginRepository {
     `.execute(this.db);
   }
 
+  /** Records a finished batch; false when the row changed since `version` was read, and nothing is written. */
   async advanceSpaceSync(
     spaceId: string,
     userId: string,
-    update: { cursor: string | null; processed: number; state: PartnerBackfillState },
-  ): Promise<void> {
-    await sql`
+    update: { version: string; cursor: string | null; processed: number; state: PartnerBackfillState },
+  ): Promise<boolean> {
+    const { rows } = await sql`
       UPDATE public.shared_space_sync
       SET cursor = coalesce(${update.cursor}::uuid, cursor),
         done = done + ${update.processed},
@@ -1868,8 +1871,10 @@ export class PartnerOriginRepository {
         "updatedAt" = clock_timestamp()
       WHERE "spaceId" = ${spaceId}::uuid AND "userId" = ${userId}::uuid
         AND state <> ${PartnerBackfillState.Stopped}
-        AND (cursor IS NULL OR ${update.cursor}::uuid IS NULL OR ${update.cursor}::uuid > cursor)
+        AND "updatedAt"::text = ${update.version}
+      RETURNING "spaceId"
     `.execute(this.db);
+    return rows.length > 0;
   }
 
   async deleteSpaceSync(spaceId: string, userId?: string): Promise<void> {
@@ -1970,23 +1975,36 @@ export class PartnerOriginRepository {
 
   async stopSpaceFollowing(spaceId: string, ownerId?: string): Promise<void> {
     for (const table of [...Object.values(TABLES).map(({ table }) => table), 'public.person_origin']) {
+      // somebody who came back and turned the sync on again meanwhile keeps following
       await sql`
-        UPDATE ${sql.raw(table)}
+        UPDATE ${sql.raw(table)} copy
         SET following = false
         WHERE "sharedSpaceId" = ${spaceId}::uuid AND following
           ${ownerId ? sql`AND "ownerId" = ${ownerId}::uuid` : sql``}
+          AND NOT EXISTS (
+            SELECT 1 FROM public.shared_space_sync s
+            WHERE s."spaceId" = copy."sharedSpaceId" AND s."userId" = copy."ownerId"
+              AND s.state <> ${PartnerBackfillState.Stopped}
+          )
       `.execute(this.db);
     }
   }
 
-  async stopSpaceAssetFollowing(spaceId: string, sourceAssetIds: string[]): Promise<void> {
-    if (sourceAssetIds.length === 0) {
+  /** Copies of these items, or of any item, stop following once the space no longer holds the original. */
+  async stopSpaceAssetFollowing(spaceId: string, sourceAssetIds?: string[]): Promise<void> {
+    if (sourceAssetIds?.length === 0) {
       return;
     }
     await sql`
       UPDATE public.asset_origin
       SET following = false
-      WHERE "sharedSpaceId" = ${spaceId}::uuid AND "sourceAssetId" = ANY(${sourceAssetIds}::uuid[]) AND following
+      WHERE "sharedSpaceId" = ${spaceId}::uuid AND following
+        ${sourceAssetIds ? sql`AND "sourceAssetId" = ANY(${sourceAssetIds}::uuid[])` : sql``}
+        AND NOT EXISTS (
+          SELECT 1 FROM album_asset held
+          WHERE held."assetId" = asset_origin."sourceAssetId"
+            AND held."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+        )
     `.execute(this.db);
   }
 
@@ -2027,6 +2045,21 @@ export class PartnerOriginRepository {
         )
     `.execute(this.db);
     return rows.map(({ spaceId }) => spaceId);
+  }
+
+  /** Every member syncing a space that holds this item, in the space itself or through a linked album. */
+  async getSpaceSyncsForAsset(assetId: string): Promise<{ spaceId: string; userId: string }[]> {
+    const { rows } = await sql<{ spaceId: string; userId: string }>`
+      SELECT s."spaceId", s."userId"
+      FROM public.shared_space_sync s
+      WHERE s.state <> ${PartnerBackfillState.Stopped}
+        AND EXISTS (
+          SELECT 1 FROM album_asset aa
+          WHERE aa."assetId" = ${assetId}::uuid AND aa."albumId" IN ${albumContentIds(sql`s."spaceId"`)}
+        )
+      ORDER BY s."spaceId", s."userId"
+    `.execute(this.db);
+    return rows;
   }
 
   async countSpaceEligibleAssets(spaceId: string, userId: string): Promise<number> {

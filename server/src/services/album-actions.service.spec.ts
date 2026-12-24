@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
-import { AlbumKind, AlbumUserRole, PushEventType } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, JobName, PushEventType } from 'src/enum.js';
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { AlbumActionsService } from 'src/services/album-actions.service.js';
 import { factory, newUuid } from 'test/small.factory.js';
@@ -95,6 +95,26 @@ describe(AlbumActionsService.name, () => {
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumUpdate', expect.objectContaining({ id: targetId }));
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumUpdate', expect.objectContaining({ id: sourceId }));
       expect(mocks.classification.recordAlbumAdditions).toHaveBeenCalledWith(targetId, [assetA, assetB], auth.user.id);
+    });
+
+    it('copies moved photos to members syncing the target’s space, and stops those that left the source’s', async () => {
+      memberships({ [sourceId]: [assetA] });
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetA]));
+      const member = newUuid();
+      mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockImplementation((id) =>
+        Promise.resolve([id === targetId ? 'target-space' : 'source-space']),
+      );
+      mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([member]);
+
+      await sut.moveAssets(auth, sourceId, { targetAlbumId: targetId, assetIds: [assetA] });
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: 'target-space', sourceAssetId: assetA, targetOwnerId: member },
+        },
+      ]);
+      expect(mocks.partnerOrigin.stopSpaceAssetFollowing.mock.calls).toEqual([['source-space', [assetA]]]);
     });
 
     it('reports a photo not in the album and moves nothing', async () => {
