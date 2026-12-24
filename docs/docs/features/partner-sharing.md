@@ -24,7 +24,7 @@ Once a recipient moves a copied album to another location, Frameleaf respects th
 
 Locked photos and videos—along with anything matched by the sender's Locked rules (people, pets, and tags)—arrive locked in the recipient's library. Recipients unlock them with their **own** PIN; a sender's PIN never unlocks another user's Locked view.
 
-Partner sharing is the sole mechanism that shares media hidden by Locked rules: shared albums, spaces, public links, and direct item shares never expose them (see [Locked](/features/locked#locked-rules-and-what-you-shared)).
+Partner sharing—and Shared Space library sync when a contributor explicitly opts in—are the only mechanisms that share media hidden by Locked rules: regular shared albums, spaces, public links, and direct item shares never expose them unlocked (see [Locked](/features/locked#locked-rules-and-what-you-shared)).
 
 ## Enabling partner sharing
 
@@ -45,7 +45,7 @@ Permanently deleting an individual received photo/video or deleting a received a
 
 Any member of a Shared Space can enable **Sync to my library** (under **Members → Just for you** in the space) to replicate partner-sharing semantics for only the items and albums in that space:
 
-- Eligible photos and videos in the space (excluding Locked, sensitive, and rule-hidden items) copy into your own timeline as native items linked to the same physical files on disk—without duplicating storage or re-running ML analysis.
+- Eligible photos and videos in the space copy into your own timeline as native items linked to the same physical files on disk—without duplicating storage or re-running ML analysis. Locked, sensitive, and rule-hidden items are excluded by default, unless a contributor explicitly enables **Share my Locked items when syncing** for their own items (which requires an unlocked session and delivers those copies already Locked behind each receiving member's own PIN).
 - With **Sync albums** enabled, albums linked in the space are copied into your Albums and kept up to date automatically as items or album details change.
 - Metadata, tags, album details, and person names follow source edits until you edit a field yourself; your edits stay private to your copy without affecting the sharer.
 - Turning off sync leaves existing copies in your library detached from future updates, and **Remove synced copies** removes only your copies from that space so it can be re-synced cleanly later.

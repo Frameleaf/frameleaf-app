@@ -2022,5 +2022,46 @@ describe(SharedSpaceService.name, () => {
       });
       expect(result.copies.cleanup).toEqual({ state: CopyCleanupState.Pending, total: 6, done: 0 });
     });
+
+    it('allows a contributor with an unlocked session to opt into syncing their Locked items and queues uncopied items for syncing members', async () => {
+      const { space, owner, viewer } = setupSpace();
+      const lockedAssetId = newUuid();
+      mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([owner.id, viewer.id]);
+      mocks.partnerOrigin.getSpaceUncopiedAssetIdsForOwner.mockResolvedValue([lockedAssetId]);
+
+      const result = await sut.updateSync(
+        { ...AuthFactory.create(owner), session: { id: 'sess-1', hasElevatedPermission: true } },
+        space.id,
+        { shareLockedItems: true },
+      );
+
+      expect(mocks.partnerOrigin.setSpaceLockedSync).toHaveBeenCalledWith(space.id, owner.id, true);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: space.id, sourceAssetId: lockedAssetId, targetOwnerId: viewer.id },
+        },
+      ]);
+      expect(result.shareLockedItems).toBe(true);
+    });
+
+    it('refuses shareLockedItems for a Viewer or when the contributor has a PIN and the session is not unlocked', async () => {
+      const { space, owner, viewer } = setupSpace();
+      await expect(sut.updateSync(AuthFactory.create(viewer), space.id, { shareLockedItems: true })).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed-pin', password: null });
+      mocks.asset.getStatistics.mockResolvedValue({ IMAGE: 0, VIDEO: 0, AUDIO: 0, OTHER: 0 } as never);
+      await expect(
+        sut.updateSync(
+          { ...AuthFactory.create(owner), session: { id: 'sess-1', hasElevatedPermission: false } },
+          space.id,
+          { shareLockedItems: true },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mocks.partnerOrigin.setSpaceLockedSync).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1098,6 +1098,21 @@ describe(LockedEncryptionService.name, () => {
       await expect(readAs(partnerId)).rejects.toBeInstanceOf(LockedKeyUnavailableError);
     }, 30_000);
 
+    it('ending one channel skips revoking grants and rewrapping while another channel still shares', async () => {
+      await enablePin();
+      await sut.onPinVerified(partnerId, PIN);
+      await seal(true);
+
+      // Simulate another active channel (e.g. a shared space with Locked sync) remaining open
+      sharing = true;
+      mocks.job.queueAll.mockClear();
+      await sut.onPartnershipEnded(userId, partnerId);
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+
+      await sut.lock(auth);
+      expect((await readAs(partnerId)).equals(plain)).toBe(true);
+    }, 30_000);
+
     it('starting a partnership queues LockedRewrap for the owner’s encrypted set', async () => {
       await enablePin();
       mocks.job.queueAll.mockClear();

@@ -217,6 +217,52 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       createSpy.mockRestore();
     });
 
+    it('copies Locked and rule-locked items already Locked when the source owner opted into space Locked sync', async () => {
+      mockEligibleSource({ visibility: AssetVisibility.Locked });
+      mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValue(true);
+      mocks.user.isGuardian.mockResolvedValue(false);
+      const copyLockReason = vi.fn().mockResolvedValue(AssetLockReason.Marked);
+      const noteLockedCopy = vi.fn().mockResolvedValue(undefined);
+      const mirrorLockedState = vi.fn().mockResolvedValue('unchanged');
+      const copyFaces = vi.fn().mockResolvedValue(undefined);
+      const createSpy = vi.spyOn(BaseService, 'create').mockImplementation((cls: unknown) => {
+        if (cls === PartnerLockService) {
+          return { getCopyLockReason: copyLockReason, noteLockedCopy, mirrorLockedState } as never;
+        }
+        if (cls === PartnerPeopleService) {
+          return { copyFaces } as never;
+        }
+        throw new Error(`Unexpected BaseService.create: ${String(cls)}`);
+      });
+
+      const copyId = await sut.copySpaceAsset(SPACE_ID, ASSET_1, MEMBER_ID);
+
+      expect(copyId).toBe(COPY_1);
+      expect(mocks.partnerOrigin.insertAssetCopy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceAssetId: ASSET_1,
+          ownerId: MEMBER_ID,
+          sharedSpaceId: SPACE_ID,
+          lockReason: AssetLockReason.Marked,
+        }),
+      );
+      expect(noteLockedCopy).toHaveBeenCalledWith(MEMBER_ID);
+      createSpy.mockRestore();
+    });
+
+    it('refuses to sync a child account Locked item to a guardian even when opted in', async () => {
+      mockEligibleSource({ visibility: AssetVisibility.Locked });
+      mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValue(true);
+      mocks.user.isGuardian.mockResolvedValue(true);
+      const createSpy = vi.spyOn(BaseService, 'create').mockReturnValue({
+        getCopyLockReason: vi.fn().mockResolvedValue(AssetLockReason.Marked),
+      } as never);
+
+      expect(await sut.copySpaceAsset(SPACE_ID, ASSET_1, MEMBER_ID)).toBeUndefined();
+      expect(mocks.partnerOrigin.insertAssetCopy).not.toHaveBeenCalled();
+      createSpy.mockRestore();
+    });
+
     it('skips when sync is stopped or asset belongs to the target member', async () => {
       mockEligibleSource({ ownerId: MEMBER_ID });
       expect(await sut.copySpaceAsset(SPACE_ID, ASSET_1, MEMBER_ID)).toBeUndefined();
@@ -428,6 +474,57 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         { allowLockedVisibility: false },
       );
       expect(createSpy).not.toHaveBeenCalled();
+      createSpy.mockRestore();
+    });
+
+    it('mirrors Sensitive and Locked visibility onto shared-space copies when the source owner opted into space Locked sync', async () => {
+      mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: ASSET_1, ownerId: SHARER_ID })));
+      mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValue(true);
+      mocks.partnerOrigin.getFollowers.mockResolvedValue([
+        {
+          id: COPY_1,
+          sourceId: ASSET_1,
+          ownerId: MEMBER_ID,
+          rootOwnerId: SHARER_ID,
+          partnerSharedById: null,
+          sharedSpaceId: SPACE_ID,
+          following: true,
+          overriddenFields: [],
+        },
+      ]);
+      mocks.partnerOrigin.withFollowingOrigin.mockImplementation(async (_kind, _src, _id, fn) => {
+        await fn({
+          id: COPY_1,
+          sourceId: ASSET_1,
+          ownerId: MEMBER_ID,
+          rootOwnerId: SHARER_ID,
+          partnerSharedById: null,
+          sharedSpaceId: SPACE_ID,
+          following: true,
+          overriddenFields: [],
+        });
+      });
+      const mirrorLockedState = vi.fn().mockResolvedValue('locked');
+      const createSpy = vi.spyOn(BaseService, 'create').mockReturnValue({ mirrorLockedState } as never);
+
+      await sut.handlePropagate({
+        kind: 'asset',
+        sourceId: ASSET_1,
+        fields: [AssetOriginField.Sensitive, AssetOriginField.Visibility],
+      });
+
+      expect(mocks.partnerOrigin.applyAssetFields).toHaveBeenCalledWith(
+        ASSET_1,
+        COPY_1,
+        [AssetOriginField.Sensitive, AssetOriginField.Visibility],
+        { allowLockedVisibility: true },
+      );
+      expect(mirrorLockedState).toHaveBeenCalledWith({
+        sourceAssetId: ASSET_1,
+        sourceOwnerId: SHARER_ID,
+        targetAssetId: COPY_1,
+        targetOwnerId: MEMBER_ID,
+      });
       createSpy.mockRestore();
     });
 

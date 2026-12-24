@@ -662,7 +662,6 @@ describe('validation input SQL disposal concurrency', () => {
       const disposal = contender((connection) => stagingOn(connection, f).disposeValidationInput(f.input, settled));
       // Attach rejection immediately, before awaiting the barrier; all operations are settled in finally.
       // Preserve direct success/rejection normalization before observing the held transaction.
-      // eslint-disable-next-line unicorn/prefer-then-catch
       const disposalResult = disposal.done.then(
         (value) => ({ value, error: undefined }),
         (error: unknown) => ({ value: undefined, error }),

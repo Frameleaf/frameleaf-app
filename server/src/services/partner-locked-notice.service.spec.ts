@@ -99,6 +99,6 @@ describe(PartnerLockedNoticeService.name, () => {
       sut.noteLockedCopy(authStub.user1.user.id),
       sut.noteLockedCopy(authStub.user1.user.id),
     ]);
-    expect(results.sort()).toEqual([false, true]);
+    expect(results.sort((a, b) => Number(a) - Number(b))).toEqual([false, true]);
   });
 });

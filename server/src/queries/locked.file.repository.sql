@@ -261,25 +261,44 @@ where
   "asset"."id" = $1::uuid
 
 -- LockedFileRepository.getPartnerIds
-select
-  "partner"."sharedWithId"
-from
-  "partner"
-  inner join "user" on "user"."id" = "partner"."sharedWithId"
-where
-  "partner"."sharedById" = $1::uuid
-  and "user"."deletedAt" is null
-  and not exists (
-    select
+SELECT DISTINCT
+  recipient_id AS "sharedWithId"
+FROM
+  (
+    SELECT
+      p."sharedWithId" AS recipient_id
+    FROM
+      public.partner p
+      JOIN public."user" u ON u.id = p."sharedWithId"
+    WHERE
+      p."sharedById" = $1::uuid
+      AND u."deletedAt" IS NULL
+    UNION
+    SELECT
+      s."userId" AS recipient_id
+    FROM
+      public.shared_space_locked_sync ssls
+      JOIN public.shared_space_sync s ON s."spaceId" = ssls."spaceId"
+      AND s.state <> 'stopped'
+      AND s."userId" <> ssls."userId"
+      JOIN public."user" u ON u.id = s."userId"
+    WHERE
+      ssls."userId" = $2::uuid
+      AND u."deletedAt" IS NULL
+  ) recipients
+  -- FL-2023: a child's guardians never get the child's Locked items, so no key entry for them
+WHERE
+  NOT EXISTS (
+    SELECT
       1
-    from
-      "user_guardian"
-    where
-      "user_guardian"."childId" = "partner"."sharedById"
-      and "user_guardian"."guardianId" = "partner"."sharedWithId"
+    FROM
+      public.user_guardian ug
+    WHERE
+      ug."childId" = $3::uuid
+      AND ug."guardianId" = recipients.recipient_id
   )
-order by
-  "partner"."sharedWithId"
+ORDER BY
+  recipient_id
 
 -- LockedFileRepository.isReadOnlySource
 select

@@ -465,19 +465,30 @@ export class LockedFileRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async getPartnerIds(ownerId: string): Promise<string[]> {
-    const rows = await this.db
-      .selectFrom('partner')
-      .innerJoin('user', 'user.id', 'partner.sharedWithId')
-      .select('partner.sharedWithId')
-      .where('partner.sharedById', '=', asUuid(ownerId))
-      .where('user.deletedAt', 'is', null)
-      // FL-2023: a child's guardians never get the child's Locked items, so no key entry for them
-      // ponytail: also leaves out a guardian whose partnership came from a legacy release of a then-adult account
-      .where(
-        sql<boolean>`not exists (select 1 from "user_guardian" where "user_guardian"."childId" = "partner"."sharedById" and "user_guardian"."guardianId" = "partner"."sharedWithId")`,
+    const { rows } = await sql<{ sharedWithId: string }>`
+      SELECT DISTINCT recipient_id AS "sharedWithId"
+      FROM (
+        SELECT p."sharedWithId" AS recipient_id
+        FROM public.partner p
+        JOIN public."user" u ON u.id = p."sharedWithId"
+        WHERE p."sharedById" = ${asUuid(ownerId)} AND u."deletedAt" IS NULL
+        UNION
+        SELECT s."userId" AS recipient_id
+        FROM public.shared_space_locked_sync ssls
+        JOIN public.shared_space_sync s
+          ON s."spaceId" = ssls."spaceId"
+          AND s.state <> 'stopped'
+          AND s."userId" <> ssls."userId"
+        JOIN public."user" u ON u.id = s."userId"
+        WHERE ssls."userId" = ${asUuid(ownerId)} AND u."deletedAt" IS NULL
+      ) recipients
+      -- FL-2023: a child's guardians never get the child's Locked items, so no key entry for them
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.user_guardian ug
+        WHERE ug."childId" = ${asUuid(ownerId)} AND ug."guardianId" = recipients.recipient_id
       )
-      .orderBy('partner.sharedWithId')
-      .execute();
+      ORDER BY recipient_id
+    `.execute(this.db);
     return rows.map(({ sharedWithId }) => sharedWithId);
   }
 

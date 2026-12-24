@@ -3470,7 +3470,7 @@ describe(CloudBackupService.name, () => {
         beforeEach(() => {
           delays = [];
           vi.spyOn(sut as never as { reportRetryDelay: (ms: number) => Promise<void> }, 'reportRetryDelay')
-            // eslint-disable-next-line @typescript-eslint/require-await
+            // oxlint-disable-next-line typescript/require-await
             .mockImplementation(async (ms: number) => {
               delays.push(ms);
             });
