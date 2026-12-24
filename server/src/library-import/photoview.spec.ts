@@ -31,7 +31,7 @@ describe('Photoview pinned SQLite extraction', () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'frameleaf-photoview-'));
     path = join(root, 'snapshot.sqlite');
-    database = new DatabaseSync(path);
+    database = new DatabaseSync(path, { defensive: false });
     database.exec('PRAGMA foreign_keys=OFF');
     for (const type of ['table', 'index', 'trigger', 'view'])
       for (const object of fixture.objects) {

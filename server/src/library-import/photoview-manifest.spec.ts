@@ -123,7 +123,7 @@ describe('Photoview common manifest mapping', () => {
     directory = await mkdtemp(join(tmpdir(), 'frameleaf-photoview-manifest-'));
     path = join(directory, 'source.sqlite');
     await copyFile(templatePath, path);
-    database = new DatabaseSync(path);
+    database = new DatabaseSync(path, { defensive: false });
     database.exec('PRAGMA foreign_keys=OFF');
   });
   afterEach(async () => {

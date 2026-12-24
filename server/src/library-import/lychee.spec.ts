@@ -159,6 +159,7 @@ describe('Lychee pinned SQLite extraction', () => {
   it('reads integer-safe bounded batches under one stable read transaction', () => {
     database.exec('BEGIN');
     const insert = database.prepare('INSERT INTO tags(id,name) VALUES(?,?)');
+    insert.setReadBigInts(true);
     for (let i = 0; i < 2001; i++) insert.run(9_007_199_254_740_993n + BigInt(i), `tag-${i}`);
     database.exec('COMMIT');
     const source = openLycheeSnapshot(path, 'v7.12.0');

@@ -136,7 +136,7 @@ ARG DEVICE
 # Preload mimalloc for inference workers only via /etc/frameleaf-mimalloc-preload (never into Studio Chromium).
 RUN MIMALLOC=$(case "$DEVICE:$(uname -m)" in cuda:*) echo "libmimalloc2.0";; cpu:aarch64|openvino:*|rocm:*);; *) echo "libmimalloc3";; esac); \
     apt-get update && \
-    apt-get install -y --no-install-recommends tini ccache libgl1 libglib2.0-0 libgomp1 $MIMALLOC && \
+    apt-get install -y --no-install-recommends tini ccache libatomic1 libgl1 libglib2.0-0 libgomp1 $MIMALLOC && \
     apt-get autoremove -yqq && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \

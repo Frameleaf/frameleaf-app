@@ -39,7 +39,7 @@ before(async () => {
     await symlink(source, join(root, 'library-import', target));
   await writeFile(
     join(root, 'main.js'),
-    stripTypeScriptTypes(await readFile(new URL('../../src/main.ts', import.meta.url), 'utf8'), { mode: 'transform' }),
+    stripTypeScriptTypes(await readFile(new URL('../../src/main.ts', import.meta.url), 'utf8')),
   );
   await writeFile(
     join(root, 'supervisor.js'),
@@ -72,9 +72,7 @@ before(async () => {
   ])
     await writeFile(
       join(root, target),
-      stripTypeScriptTypes(await readFile(new URL('../../src/library-import/' + source, import.meta.url), 'utf8'), {
-        mode: 'transform',
-      }),
+      stripTypeScriptTypes(await readFile(new URL('../../src/library-import/' + source, import.meta.url), 'utf8')),
     );
   runner = join(root, 'runner.mjs');
   await writeFile(

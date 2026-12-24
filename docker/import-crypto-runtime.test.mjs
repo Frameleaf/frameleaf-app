@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -16,14 +17,23 @@ test("the pruned Server retains its native imported-password verifier without re
     const target = resolve(root, "node_modules/@node-rs/argon2");
     await mkdir(dirname(target), { recursive: true });
     await cp(wrapper, target, { recursive: true });
-    const targetRequire = createRequire(resolve(root, "package.json"));
-    assert.throws(
-      () => targetRequire("@node-rs/argon2"),
-      /Cannot find native binding/,
+    // Verify pre-restore failure in an isolated process so Node 26's negative CJS resolution cache
+    // does not carry over into the post-restore load check below.
+    const beforeRestore = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        'require("node:module").createRequire(process.argv[1])("@node-rs/argon2")',
+        resolve(root, "package.json"),
+      ],
+      { encoding: "utf8" },
     );
+    assert.notEqual(beforeRestore.status, 0);
+    assert.match(beforeRestore.stderr, /Cannot find native binding/);
     const { preserveImportCryptoRuntime } =
       await import("./scripts/preserve-import-crypto-runtime.mjs");
     await preserveImportCryptoRuntime(source, root);
+    const targetRequire = createRequire(resolve(root, "package.json"));
     const { hashRaw } = targetRequire("@node-rs/argon2");
     assert.equal(
       (
