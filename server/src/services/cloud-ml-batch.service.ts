@@ -90,6 +90,7 @@ import {
 import {
   CLOUD_DESCRIPTION_FAILURE_WARNINGS,
   CLOUD_DESCRIPTION_RESULT_MAX_BYTES,
+  CLOUD_RATE_LIMIT_DEFAULT_SECONDS,
   CloudCatalogEntry,
   CloudConsentFeatures,
   CloudDescriptionWarning,
@@ -102,6 +103,7 @@ import {
   catalogGroupKey,
   cloudCustomerCost,
   cloudErrorCode,
+  cloudRateLimitOf,
   descriptionsResultSchema,
   estimateUsable,
   isFinalCloudJobStatus,
@@ -1966,8 +1968,11 @@ export class CloudMlBatchService extends BaseService {
       const attempted = !!run.result.submission?.attemptedAt && !run.result.job;
       run.result = {
         ...run.result,
-        phase: attempted ? CloudDescriptionPhase.Estimated : CloudDescriptionPhase.Queued,
-        submission: attempted ? run.result.submission : null,
+        // an admitted job is kept, and its upload carries on from the photos already sent
+        ...(!run.result.job && {
+          phase: attempted ? CloudDescriptionPhase.Estimated : CloudDescriptionPhase.Queued,
+          submission: attempted ? run.result.submission : null,
+        }),
         waiting: { refusal: 'cloud_description_waiting', detail: refusal.message, at: run.now.toISOString() },
       };
       if (await this.save(run)) {
@@ -2340,9 +2345,16 @@ export class CloudMlBatchService extends BaseService {
   /**
    * FC-62: a batch not yet admitted, refused because the region takes no new jobs for now (or because the
    * AI Wallet's short-term spending limit was reached, 429 `velocity-limit`), waits as the cloud asked (`Retry-After`, five minutes when it names none) instead of failing; once admitted it is
-   * never paused. The cloud's own message is what Activity shows while it waits.
+   * never paused. A rate limit (429 `rate-limited`) waits at any step. The cloud's own message is what
+   * Activity shows while it waits.
    */
   private pausedWait(run: BatchRun, error: unknown): WaitUntil | null {
+    // FL-2414: too many requests in a minute. Without a job, `quota-exceeded` is the account's cap on running jobs
+    const limited = cloudRateLimitOf(error);
+    if (limited && (run.result.job || !limited.envelope?.refusal)) {
+      const seconds = limited.retryAfterSeconds || CLOUD_RATE_LIMIT_DEFAULT_SECONDS;
+      return new WaitUntil(new Date(run.now.getTime() + seconds * 1000), limited.message);
+    }
     const paused = pausedMessageOf(error) ?? velocityLimitMessageOf(error);
     if (!paused || run.result.job) {
       return null;

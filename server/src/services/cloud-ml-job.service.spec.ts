@@ -2336,6 +2336,44 @@ describe(CloudMlJobService.name, () => {
       });
     });
 
+    it('waits out a rate limited upload check without counting it as a failure (FL-2414)', async () => {
+      const error = new FrameleafCloudError(
+        MlAdmissionRefusal.QuotaExceeded,
+        429,
+        'This server is sending too many requests. Try again in a minute.',
+        errorEnvelopeSchema.parse({ code: 'rate-limited', retryable: true }),
+        null,
+        37,
+      );
+      const probe = await mocks.machineLearning.probe({ url: 'frameleaf-cloud:gateway' });
+      mocks.machineLearning.probe.mockResolvedValueOnce({
+        ...probe,
+        cloud: { ...probe.cloud!, refusal: { refusal: error.refusal, detail: error.message } },
+        cloudError: error,
+      });
+
+      await sut.step(
+        claimed({
+          phase: CloudMlJobPhase.Uploading,
+          submission: { ...confirmed().submission!, idempotencyKey: OPERATION_ID, attemptedAt: now.toISOString() },
+          job: { ...runningRecord(), status: 'awaiting_upload' },
+          transientFailures: 8,
+        }),
+        'claim',
+        now,
+      );
+
+      expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+      expect(mocks.frameleafCloudMl.uploadInput).not.toHaveBeenCalled();
+      expect(mocks.frameleafCloudMl.cancelJob).not.toHaveBeenCalled();
+      expect(mocks.mediaOperation.requeue).toHaveBeenCalledWith(
+        OPERATION_ID,
+        'claim',
+        expect.objectContaining({ returnAttempt: true }),
+      );
+      expect(written()).toMatchObject({ phase: CloudMlJobPhase.Uploading, transientFailures: 8 });
+    });
+
     it('refuses a video stopped at its hold before every part was done, publishing nothing', async () => {
       mocks.frameleafCloudMl.getJobView.mockResolvedValue({
         notModified: false,

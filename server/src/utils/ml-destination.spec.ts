@@ -676,7 +676,10 @@ describe('selectMlDestination', () => {
       } else {
         await expect(selection).resolves.toMatchObject({ destinationId: destination.id });
       }
-      expect(d.machineLearningRepository.probe).toHaveBeenCalledWith(expect.anything(), { maxAgeMs: 0 });
+      expect(d.machineLearningRepository.probe).toHaveBeenCalledWith(expect.anything(), {
+        maxAgeMs: 0,
+        includeHardware: false,
+      });
       expect(d.mlDestinationRepository.getSpend).not.toHaveBeenCalled();
     },
   );
@@ -787,6 +790,7 @@ describe('selectMlDestination', () => {
     expect(selection.endpoint).toMatchObject(FRAMELEAF_CLOUD_ENDPOINT);
     expect(d.machineLearningRepository.probe).toHaveBeenCalledWith(expect.objectContaining(FRAMELEAF_CLOUD_ENDPOINT), {
       maxAgeMs: expect.any(Number),
+      includeHardware: false,
     });
     expect(d.mlDestinationRepository.recordProbe).toHaveBeenCalledWith(
       mlDestinationStub.frameleafCloudConsented.id,
