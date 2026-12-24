@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "بحد أقصى 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "المخرجات {width} × {height}",
+  "frameleaf_restoration_output_smaller": "ستكون النتيجة أصغر من الأصل ({width} × {height}). تُحفظ كإصدار جديد، ويبقى الأصل محفوظًا.",
   "frameleaf_restoration_partial_kept_until": "يتم الاحتفاظ بالأجزاء المكتملة حتى {date} حتى تتمكن «إعادة المحاولة» من المتابعة من حيث توقّفت.",
   "frameleaf_restoration_pick_destination": "اختر جهاز كمبيوتر. لن تتم معالجة أي شيء حتى تقوم بذلك.",
   "frameleaf_restoration_playing_this": "مستخدم للتشغيل",

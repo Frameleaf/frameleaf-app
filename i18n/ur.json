@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "4K تک محدود",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "آؤٹ پٹ {width} × {height}",
+  "frameleaf_restoration_output_smaller": "نتیجہ اصل ({width} × {height}) سے چھوٹا ہوگا۔ اسے نئے ورژن کے طور پر محفوظ کیا جاتا ہے، اور اصل برقرار رہتا ہے۔",
   "frameleaf_restoration_partial_kept_until": "مکمل شدہ حصے {date} تک محفوظ رکھے جائیں گے تاکہ دوبارہ کوشش کرنے پر کام وہیں سے شروع ہو سکے جہاں رکا تھا۔",
   "frameleaf_restoration_pick_destination": "ایک کمپیوٹر منتخب کریں۔ جب تک آپ انتخاب نہیں کرتے، کچھ بھی پروسیس نہیں ہوگا۔",
   "frameleaf_restoration_playing_this": "پلے بیک کے لیے مستعمل",

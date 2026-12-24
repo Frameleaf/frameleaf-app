@@ -240,6 +240,46 @@ describe(AssetRestorationService.name, () => {
       vi.restoreAllMocks();
     });
 
+    it.each([
+      ['a 1080p video only at its own size', 1920, 1080, [{ upscale: 1, width: 1920, height: 1080 }]],
+      ['a 4K video only at what the model makes', 3840, 2160, [{ upscale: 1, width: 1920, height: 1080 }]],
+      [
+        'a small video at both sizes',
+        960,
+        540,
+        [
+          { upscale: 1, width: 960, height: 540 },
+          { upscale: 2, width: 1920, height: 1080 },
+        ],
+      ],
+    ])('offers %s when the creative model makes 1080p (FL-2419)', async (_, width, height, sizes) => {
+      const video = AssetFactory.from({ ownerId: authStub.user1.user.id, type: AssetType.Video, duration: 30 })
+        .exif({ exifImageWidth: width, exifImageHeight: height, orientation: '1', fileSizeInByte: 50_000_000 })
+        .build();
+      mocks.asset.getById.mockResolvedValue(video as never);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([video.id]));
+      const facts = mlDestinationStub.frameleafCloudConsented.lastProbeCloud!;
+      const restorationOutputs = {
+        'restore-creative': { width: 1920, height: 1080 },
+        'restore-faithful': { width: 3840, height: 2160 },
+      };
+      mocks.mlDestination.getAll.mockResolvedValue([
+        mlDestinationStub.local,
+        { ...mlDestinationStub.frameleafCloudConsented, lastProbeCloud: { ...facts, restorationOutputs } },
+      ]);
+      mocks.mlDestination.getSpend.mockResolvedValue(0);
+      mocks.mlDestination.getCloudModelChoices.mockResolvedValue([
+        { modelGroup: 'restoration-creative', modelId: 'restore-creative', updatedAt: new Date() },
+        { modelGroup: 'restoration-faithful', modelId: 'restore-faithful', updatedAt: new Date() },
+      ]);
+
+      const creative = await sut.getOptions(authStub.user1, video.id, { mode: AssetRestorationMode.Creative });
+      expect(creative.destinations.map((destination) => destination.outputSizes)).toEqual([undefined, sizes]);
+      // Faithful makes 4K: every size stays on offer, as before
+      const faithful = await sut.getOptions(authStub.user1, video.id, { mode: AssetRestorationMode.Faithful });
+      expect(faithful.destinations.map((destination) => destination.outputSizes)).toEqual([undefined, undefined]);
+    });
+
     it('judges Frameleaf Cloud for a photo as upscaling, the only way it restores photos (FL-162)', async () => {
       const facts = mlDestinationStub.frameleafCloudConsented.lastProbeCloud!;
       mocks.mlDestination.getAll.mockResolvedValue([

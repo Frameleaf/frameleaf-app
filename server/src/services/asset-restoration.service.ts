@@ -55,11 +55,14 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
 import { requireAccess } from 'src/utils/access.js';
+import { CLOUD_VIDEO_RESTORATION_MAX_SCALE, cloudRestorationSize } from 'src/utils/cloud-ml-job.js';
 import { getConfig } from 'src/utils/config.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
+import { cloudModelFor, cloudModelGroupFor, normalizeCloudProbeFacts } from 'src/utils/frameleaf-cloud.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import {
+  CloudModelChoices,
   ML_BUDGET_WINDOW_DAYS,
   MlDestinationRefusedError,
   hasRequiredConsent,
@@ -75,6 +78,7 @@ import { KIND_SOURCE, sourcesFor } from 'src/utils/ml-processing-order.js';
 import { HAND_TINTED, colourRefusalReason, photoColourRefusal } from 'src/utils/photo-monochrome.js';
 import {
   INTERPOLATION_PREVIEW_SECONDS,
+  RESTORATION_OUTPUT_CAP,
   RESTORATION_PREVIEW_SECONDS,
   RestorationSnapshot,
   type SmoothMotionFactor,
@@ -159,6 +163,34 @@ const offeredModels = (row: MlDestinationRow, mode: AssetRestorationMode): Asset
     : storedRestorationModels(row.lastProbeHardware)
         .filter((model) => isSmoothMode(model.mode) === isSmoothMode(mode))
         .map(({ id, name, family, mode, available }) => ({ id, name, family, mode, available }));
+
+/**
+ * FL-2419: the sizes Frameleaf Cloud's model for this work can make of a video, when it makes less than the
+ * 4K everything else is capped at. The video's own size (or the largest the model makes) is always one; a
+ * larger one is offered only when the model makes it in full. Nothing leaves every upscale to choose from.
+ */
+const cloudOutputSizes = (
+  row: MlDestinationRow,
+  workload: MlWorkload,
+  choices: CloudModelChoices,
+  source: { width: number; height: number },
+) => {
+  if (row.kind !== MlDestinationKind.FrameleafCloud) {
+    return {};
+  }
+  const facts = normalizeCloudProbeFacts(row.lastProbeCloud);
+  const group = cloudModelGroupFor(workload);
+  const model = cloudModelFor(workload, group && choices[group], facts);
+  const max = model ? facts?.restorationOutputs?.[model] : undefined;
+  if (!max || max.width * max.height >= RESTORATION_OUTPUT_CAP.long * RESTORATION_OUTPUT_CAP.short) {
+    return {};
+  }
+  const outputSizes = Array.from({ length: CLOUD_VIDEO_RESTORATION_MAX_SCALE }, (_, index) => index + 1)
+    .map((upscale) => ({ upscale, ...cloudRestorationSize(source, upscale, max) }))
+    .filter(({ upscale, outputMax }) => upscale === 1 || !outputMax)
+    .map(({ upscale, width, height }) => ({ upscale, width, height }));
+  return { outputSizes };
+};
 
 /**
  * FL-423: a chosen model must be one the destination reported it can run for the requested mode. It is
@@ -351,6 +383,9 @@ export class AssetRestorationService {
         gpu: row.lastProbeHardware?.gpus?.[0] ?? null,
         // The worker picks its one qualified model for a photo operation.
         models: photoOperation ? [] : offeredModels(row, mode),
+        ...(source.sourceType === AssetRestorationSourceType.Video &&
+          !smooth &&
+          cloudOutputSizes(row, workload, choices, source)),
       });
     }
 

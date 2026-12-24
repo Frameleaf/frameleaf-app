@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "auf 4K begrenzt",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Ausgabe {width} × {height}",
+  "frameleaf_restoration_output_smaller": "Das Ergebnis wird kleiner als das Original ({width} × {height}). Es wird als neue Version gespeichert, und das Original bleibt erhalten.",
   "frameleaf_restoration_partial_kept_until": "Fertige Teile bleiben bis {date} erhalten, damit „Erneut versuchen“ dort weitermachen kann, wo es gestoppt hat.",
   "frameleaf_restoration_pick_destination": "Wähle einen Computer. Es wird nichts verarbeitet, bis du das tust.",
   "frameleaf_restoration_playing_this": "Wird zur Wiedergabe verwendet",

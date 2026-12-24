@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "4K पर्यंत मर्यादित",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "आउटपुट {width} × {height}",
+  "frameleaf_restoration_output_smaller": "निकाल मूळपेक्षा ({width} × {height}) लहान असेल. तो नवीन आवृत्ती म्हणून सेव्ह केला जातो आणि मूळ तसेच ठेवले जाते.",
   "frameleaf_restoration_partial_kept_until": "पूर्ण झालेले भाग {date} पर्यंत ठेवले जातात जेणेकरून 'पुन्हा प्रयत्न करा' जिथे थांबले तिथून पुढे सुरू करू शकेल.",
   "frameleaf_restoration_pick_destination": "संगणक निवडा. तुम्ही निवडत नाही तोपर्यंत कशावरही प्रक्रिया केली जात नाही.",
   "frameleaf_restoration_playing_this": "प्लेबॅकसाठी वापरलेले",

@@ -145,6 +145,8 @@ import {
   cloudMlJobSpentUsd,
   cloudMlJobWorkload,
   cloudPhotoOperationRequest,
+  cloudRestorationLimit,
+  cloudRestorationSize,
   cloudSmoothMotionRefusal,
   cloudVideoClip,
   cloudVideoClipRefusal,
@@ -173,6 +175,7 @@ import {
   CLOUD_RESULT_OUTPUT_ID,
   CLOUD_TRANSCRIPTION_RESULT_MAX_BYTES,
   CLOUD_UPSCALE_RESULT_MAX_BYTES,
+  CLOUD_VIDEO_MIN_SIDE,
   CloudCatalogEntry,
   CloudEstimate,
   CloudJobView,
@@ -598,6 +601,9 @@ export class CloudMlJobService {
     if (workload === 'upscale' && settings.mode === AssetRestorationMode.Creative) {
       throw new BadRequestException('Frameleaf Cloud restores photos by upscaling them; choose Faithful for a photo');
     }
+    if (workload === 'upscale' && !photoOperation && settings.upscale === 1) {
+      throw new BadRequestException('Frameleaf Cloud enlarges a photo 2× or 4×. Choose one of those.');
+    }
     const appWorkload = this.appWorkloadOf(workload, settings.mode);
     const destination = await this.requireCloudDestination(dto.destinationId, appWorkload);
     const gateway = await this.requireGateway();
@@ -671,6 +677,22 @@ export class CloudMlJobService {
       throw error instanceof CloudMlJobFailure ? new BadRequestException(error.message) : error;
     }
 
+    // FL-2419: a model that makes less than was asked for is told how large, and a preview is made at the
+    // scale the finished version will have, so it shows what the version will look like
+    let version: CloudMlJobEstimateRecord['version'];
+    let outputMax: { width: number; height: number } | undefined;
+    if (clip && workload === 'restoration') {
+      const whole = dto.stage === 'full' ? { width: clip.width, height: clip.height } : sizes;
+      const size = cloudRestorationSize(whole, settings.upscale, cloudRestorationLimit(model.limits));
+      version = { width: size.width, height: size.height, limited: !!size.outputMax, source: whole };
+      outputMax = size.outputMax;
+      if (outputMax && dto.stage === 'preview') {
+        const scale = outputMax.width / whole.width;
+        const side = (value: number) => Math.max(CLOUD_VIDEO_MIN_SIDE, Math.round(value * scale));
+        outputMax = { width: side(clip.width), height: side(clip.height) };
+      }
+    }
+
     return this.quote(
       auth,
       gateway,
@@ -689,12 +711,13 @@ export class CloudMlJobService {
         settings,
         request: photoOperation
           ? cloudPhotoOperationRequest(photoOperation, prepared.size, allowHandTinted)
-          : this.requestOf(workload, settings, prepared.size, clip),
+          : this.requestOf(workload, { ...settings, outputMax }, prepared.size, clip),
         inputs: [prepared.input],
         workDir,
         beforePath: prepared.beforePath,
         // a photo operation answers at exactly the size it was sent, above 4K included
-        output: photoOperation ? prepared.size : prepared.output,
+        output: photoOperation ? prepared.size : (outputMax ?? prepared.output),
+        ...(version && { version }),
         durationSeconds: prepared.durationSeconds,
         ...(photoOperation && { photoOperation }),
         ...(batch && { batchId: batch.batchId }),
@@ -1374,6 +1397,16 @@ export class CloudMlJobService {
             outputHeight: output.height,
           }
         : null,
+      ...(draft.version && {
+        versionSize: {
+          width: draft.version.width,
+          height: draft.version.height,
+          sourceWidth: draft.version.source.width,
+          sourceHeight: draft.version.source.height,
+          // an odd side is rounded down to an even one: that is not a smaller video
+          smaller: draft.version.width < draft.version.source.width - 1,
+        },
+      }),
       quoteOnly,
       ...(fixed && { perResult: fixed }),
     };
@@ -2310,6 +2343,8 @@ export class CloudMlJobService {
         sourceWidth: sizes.width,
         sourceHeight: sizes.height,
         sourceDurationSeconds: record.sourceType === 'video' ? this.durationOf(source) : null,
+        // FL-2419: the size the finished version will have, when the model's limit decides it
+        ...(record.version?.limited && { outputWidth: record.version.width, outputHeight: record.version.height }),
         previewRegion: record.settings.region as unknown as Record<string, unknown>,
         estimate: null,
         provenance: { requestedBy: auth.user.id, sessionElevated: !!auth.session?.hasElevatedPermission, ...photo },
@@ -4926,7 +4961,12 @@ export class CloudMlJobService {
 
   private requestOf(
     workload: CloudMlJobWorkload,
-    settings: { mode: AssetRestorationMode; upscale: number; factor: number | null },
+    settings: {
+      mode: AssetRestorationMode;
+      upscale: number;
+      factor: number | null;
+      outputMax?: { width: number; height: number };
+    },
     size?: { width: number; height: number },
     clip?: CloudVideoClip | null,
   ): Record<string, unknown> {
@@ -4941,6 +4981,7 @@ export class CloudMlJobService {
           creative: settings.mode === AssetRestorationMode.Creative,
           upscale: settings.upscale,
           factor: settings.factor,
+          outputMax: settings.outputMax,
         });
       }
       case 'upscale': {
@@ -5481,8 +5522,12 @@ export class CloudMlJobService {
         return this.modelMismatch(error.message);
       }
       default: {
-        // FC-62: new jobs are paused in this region; the dialog shows Frameleaf Cloud's own words
-        return pausedException(error) ?? setUpRefusal(error.message, error.refusal);
+        // FC-62: new jobs are paused in this region; the dialog shows Frameleaf Cloud's own words, and
+        // (FL-2419) those of a job over the model's limits
+        return (
+          pausedException(error) ??
+          setUpRefusal(error.message, error.envelope?.detail === 'limits' ? 'limits' : error.refusal)
+        );
       }
     }
   }

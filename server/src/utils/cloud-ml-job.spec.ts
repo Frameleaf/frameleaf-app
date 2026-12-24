@@ -1,5 +1,7 @@
 import {
   cloudDeclaredFps,
+  cloudRestorationLimit,
+  cloudRestorationSize,
   cloudSmoothMotionFactor,
   cloudVideoClip,
   cloudVideoClipRefusal,
@@ -410,6 +412,16 @@ describe('the request of a Frameleaf Cloud video job (FL-1725)', () => {
     });
   });
 
+  it('asks for less than the scale would make only when told to (FL-2419)', () => {
+    const outputMax = { width: 1920, height: 1080 };
+    expect(cloudVideoRequest('restoration', clip, { creative: true, upscale: 2, factor: null, outputMax })).toEqual({
+      mode: 'creative',
+      targetScale: 2,
+      outputMax,
+      items: [clip],
+    });
+  });
+
   it('sends the factor and the clip for Smooth motion', () => {
     expect(cloudVideoRequest('interpolation', clip, { creative: false, upscale: 1, factor: 4 })).toEqual({
       factor: 4,
@@ -418,5 +430,34 @@ describe('the request of a Frameleaf Cloud video job (FL-1725)', () => {
     expect(cloudVideoRequest('interpolation', clip, { creative: false, upscale: 1, factor: null })).toMatchObject({
       factor: 2,
     });
+  });
+});
+
+describe('the size a restoration makes of a video (FL-2419)', () => {
+  const creative = { width: 1920, height: 1080 };
+  const faithful = { width: 3840, height: 2160 };
+
+  it.each([
+    // [source, upscale, limit, version, outputMax asked for]
+    [[1920, 1080], 1, creative, [1920, 1080], undefined],
+    [[1920, 1080], 2, creative, [1920, 1080], [1920, 1080]],
+    [[1080, 1920], 1, creative, [1080, 1920], undefined],
+    [[960, 540], 2, creative, [1920, 1080], undefined],
+    [[1280, 720], 2, creative, [1920, 1080], [1920, 1080]],
+    [[3840, 2160], 1, creative, [1920, 1080], [1920, 1080]],
+    [[2160, 3840], 1, creative, [1080, 1920], [1080, 1920]],
+    [[2880, 2160], 1, creative, [1662, 1246], [1662, 1247]],
+    [[1920, 1080], 2, faithful, [3840, 2160], undefined],
+    [[3840, 2160], 2, faithful, [3840, 2160], undefined],
+    [[3840, 2160], 2, null, [3840, 2160], undefined],
+  ] as const)('%j at %i under %j', ([width, height], upscale, max, version, asked) => {
+    const size = cloudRestorationSize({ width, height }, upscale, max);
+    expect([size.width, size.height]).toEqual(version);
+    expect(size.outputMax && [size.outputMax.width, size.outputMax.height]).toEqual(asked);
+  });
+
+  it("reads the limit from the model's catalogue entry, and none where it names none", () => {
+    expect(cloudRestorationLimit({ maxScale: 2, maxOutputWidth: 1920, maxOutputHeight: 1080 })).toEqual(creative);
+    expect(cloudRestorationLimit({ maxScale: 2 })).toBeNull();
   });
 });

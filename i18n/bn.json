@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "4K-তে সীমাবদ্ধ",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "আউটপুট {width} × {height}",
+  "frameleaf_restoration_output_smaller": "ফলাফলটি আসলটির ({width} × {height}) চেয়ে ছোট হবে। এটি নতুন সংস্করণ হিসেবে সংরক্ষিত হয় এবং আসলটি রেখে দেওয়া হয়।",
   "frameleaf_restoration_partial_kept_until": "সম্পন্ন অংশগুলো {date} পর্যন্ত রাখা হয়, যাতে 'আবার চেষ্টা করুন' যেখানে থেমেছিল সেখান থেকে শুরু করতে পারে।",
   "frameleaf_restoration_pick_destination": "একটি কম্পিউটার বেছে নিন। আপনি বেছে না নেওয়া পর্যন্ত কোনো কিছু প্রসেস করা হবে না।",
   "frameleaf_restoration_playing_this": "প্লেব্যাকের জন্য ব্যবহৃত",

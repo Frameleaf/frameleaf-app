@@ -518,3 +518,45 @@ describe('CloudJobDialog: an estimate that fails (FL-2353, FL-2357)', () => {
     await waitFor(() => expect(onDismissed).toHaveBeenCalled());
   });
 });
+
+describe('CloudJobDialog: the size a video restoration makes (FL-2419)', () => {
+  const sized = (versionSize: CloudMlJobEstimateResponseDto['versionSize']) =>
+    sdkMock.estimateCloudMlJob.mockResolvedValue({ ...estimate(null), versionSize });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('says a 4K video comes back smaller, before the job is confirmed', async () => {
+    sized({ width: 1920, height: 1080, sourceWidth: 3840, sourceHeight: 2160, smaller: true });
+    open();
+
+    const fact = await screen.findByTestId('cloud-job-version-size');
+    expect(fact).toHaveTextContent('frameleaf_restoration_output_dimensions');
+    expect(fact).toHaveTextContent('frameleaf_restoration_output_smaller');
+    expect(messages.frameleaf_restoration_output_smaller).toBe(
+      'The result will be smaller than the original ({width} × {height}). It is saved as a new version, and the original is kept.',
+    );
+    expect(sdkMock.createCloudMlJob).not.toHaveBeenCalled();
+  });
+
+  it('shows only the size when nothing is lost', async () => {
+    sized({ width: 1920, height: 1080, sourceWidth: 1920, sourceHeight: 1080, smaller: false });
+    open();
+
+    const fact = await screen.findByTestId('cloud-job-version-size');
+    expect(fact).not.toHaveTextContent('frameleaf_restoration_output_smaller');
+  });
+
+  it("shows Frameleaf Cloud's own reason when the job is over the model's limits, not a general failure", async () => {
+    const message = 'This model restores video up to 1920×1080. Ask for a smaller output.';
+    sdkMock.isHttpError.mockImplementation((error) => typeof (error as { status?: unknown }).status === 'number');
+    sdkMock.estimateCloudMlJob.mockRejectedValue({ status: 400, data: { code: 'limits', message } });
+    open();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('frameleaf_cloud_job_estimate_error');
+    // the same job would be refused again
+    expect(screen.queryByRole('button', { name: 'frameleaf_cloud_job_check_again' })).toBeNull();
+  });
+});

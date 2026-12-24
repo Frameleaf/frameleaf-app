@@ -623,6 +623,141 @@ describe(CloudMlJobService.name, () => {
       expect(mocks.frameleafCloudMl.createJob).not.toHaveBeenCalled();
     });
 
+    describe('under the output limit of the creative model (FL-2419)', () => {
+      /** The video as stored, and the clip as it is uploaded (a preview is the middle half of the frame). */
+      const video = (width: number, height: number, uploaded?: { width: number; height: number }) => {
+        const clip = uploaded ?? { width: width / 2, height: height / 2 };
+        mocks.frameleafCloudMl.getCatalog.mockResolvedValue({
+          ...catalog,
+          models: catalog.models.map((model) =>
+            model.mode === 'creative'
+              ? { ...model, limits: { ...model.limits, maxOutputWidth: 1920, maxOutputHeight: 1080 } }
+              : model,
+          ),
+        });
+        const creative = catalog.models.find((model) => model.mode === 'creative')!;
+        mocks.frameleafCloudMl.createEstimate.mockResolvedValue({
+          ...sealed,
+          modelSku: creative.sku,
+          modelRev: creative.rev,
+        });
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+          ...source,
+          exifInfo: { ...source.exifInfo, exifImageWidth: width, exifImageHeight: height },
+        } as never);
+        mocks.media.probe.mockResolvedValue({
+          format: { formatName: 'mp4', formatLongName: 'mp4', duration: 5, bitrate: 0 },
+          videoStreams: [{ ...clip, codecName: 'h264', frameCount: 150, frameRate: 30 }],
+          audioStreams: [],
+        } as never);
+      };
+      const creative = AssetRestorationMode.Creative;
+      const asked = () => mocks.frameleafCloudMl.createEstimate.mock.calls[0][1].request;
+
+      it('restores a 1080p video at its own size, with nothing to scale down', async () => {
+        video(1920, 1080);
+        const estimate = await sut.estimate(owner, preview({ mode: creative, upscale: 1 }), now);
+        expect(asked()).toEqual({ mode: 'creative', targetScale: 1, items: [expect.anything()] });
+        expect(estimate.versionSize).toEqual({
+          width: 1920,
+          height: 1080,
+          sourceWidth: 1920,
+          sourceHeight: 1080,
+          smaller: false,
+        });
+      });
+
+      it('asks for the size the model makes when a caller asks a 1080p video for 2×', async () => {
+        video(1920, 1080);
+        const estimate = await sut.estimate(owner, preview({ mode: creative, upscale: 2 }), now);
+        // the preview is half of the frame, at the scale the whole video will have
+        expect(asked()).toMatchObject({ targetScale: 2, outputMax: { width: 960, height: 540 } });
+        expect(estimate.versionSize).toMatchObject({ width: 1920, height: 1080, smaller: false });
+      });
+
+      it('scales a 4K video down and says the version is smaller, before anything is confirmed', async () => {
+        video(3840, 2160);
+        const estimate = await sut.estimate(owner, preview({ mode: creative, upscale: 1 }), now);
+        expect(asked()).toMatchObject({ targetScale: 1, outputMax: { width: 960, height: 540 } });
+        expect(estimate.versionSize).toEqual({
+          width: 1920,
+          height: 1080,
+          sourceWidth: 3840,
+          sourceHeight: 2160,
+          smaller: true,
+        });
+
+        await sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        );
+        // a new version beside the original, listed at the size it will have
+        expect(rows.get(RESTORATION_ID)).toMatchObject({
+          sourceWidth: 3840,
+          sourceHeight: 2160,
+          outputWidth: 1920,
+          outputHeight: 1080,
+        });
+      });
+
+      it('asks for the whole version of a portrait 4K video within the limit', async () => {
+        video(2160, 3840, { width: 2160, height: 3840 });
+        const quote = preview({ stage: 'full', mode: creative, upscale: 1 });
+        await expect(sut.estimate(owner, quote, now)).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'input-preparing' }),
+        });
+        const files = new Map<string, Buffer>();
+        mocks.storage.createOrOverwriteFile.mockImplementation((file: string, buffer: Buffer) => {
+          files.set(file, buffer);
+          return Promise.resolve();
+        });
+        mocks.storage.readJsonFile.mockImplementation((file: string) =>
+          files.has(file)
+            ? Promise.resolve(JSON.parse(files.get(file)!.toString()))
+            : Promise.reject(new Error('ENOENT')),
+        );
+        await Promise.all((sut as unknown as { preparing: Map<string, Promise<void>> }).preparing.values());
+
+        const estimate = await sut.estimate(owner, quote, now);
+        expect(asked()).toMatchObject({ targetScale: 1, outputMax: { width: 1080, height: 1920 } });
+        expect(estimate.versionSize).toMatchObject({ width: 1080, height: 1920, smaller: true });
+        expect(estimates()[0].output).toEqual({ width: 1080, height: 1920 });
+      });
+
+      it('leaves Faithful as it was: no output size is sent', async () => {
+        video(3840, 2160);
+        mocks.frameleafCloudMl.createEstimate.mockResolvedValue(sealed);
+        const estimate = await sut.estimate(owner, preview({ upscale: 2 }), now);
+        expect(asked()).toEqual({ mode: 'faithful', targetScale: 2, items: [expect.anything()] });
+        expect(estimate.versionSize).toMatchObject({ width: 3840, height: 2160, smaller: false });
+      });
+
+      it("answers a size Frameleaf Cloud still refuses with the cloud's own reason", async () => {
+        const message = 'This model restores video up to 1920×1080. Ask for a smaller output.';
+        mocks.frameleafCloudMl.createEstimate.mockRejectedValue(
+          new FrameleafCloudError(MlAdmissionRefusal.RequestInvalid, 422, message, {
+            code: 'request-invalid',
+            message,
+            retryable: false,
+            refusal: 'request-invalid',
+            detail: 'limits',
+            data: null,
+            requestId: null,
+          }),
+        );
+        await expect(sut.estimate(owner, preview(), now)).rejects.toMatchObject({
+          response: { statusCode: 400, code: 'limits', message },
+        });
+      });
+    });
+
+    it('refuses to enlarge a photo by nothing on Frameleaf Cloud (FL-2419)', async () => {
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({ ...source, type: AssetType.Image } as never);
+      await expect(sut.estimate(owner, preview({ upscale: 1 }), now)).rejects.toThrow('2× or 4×');
+      expect(mocks.frameleafCloudMl.createEstimate).not.toHaveBeenCalled();
+    });
+
     it('shows the routed retail rate consistently in the selected model and approval', async () => {
       mocks.frameleafCloudMl.createEstimate.mockResolvedValue({
         ...sealed,

@@ -343,15 +343,66 @@ export const isUnevenCadence = (times: readonly number[]): boolean => {
   return sorted.some((time, index) => Math.abs(time - (sorted[0] + index * step)) > step / 2);
 };
 
+type PixelSize = { width: number; height: number };
+
+/** The largest video FC-47 returns from any restoration model (`RESTORATION_MAX_OUTPUT_*`). */
+const CLOUD_VIDEO_RESTORATION_MAX_OUTPUT: PixelSize = { width: 3840, height: 2160 };
+
+/**
+ * The size FC-47 makes of a clip: the source at `scale`, fitted inside `box` with its shape kept and its sides
+ * rounded down to even. The same integer arithmetic as the cloud's `restorationOutputSize`, so both agree.
+ */
+const cloudRestorationFit = (source: PixelSize, scale: number, box: PixelSize): PixelSize => {
+  const even = (value: number) => Math.max(CLOUD_VIDEO_MIN_SIDE, value - (value % 2));
+  let width = Math.floor(source.width * scale);
+  let height = Math.floor(source.height * scale);
+  if (width > box.width || height > box.height) {
+    const widthBound = source.width * box.height > source.height * box.width;
+    width = widthBound ? box.width : Math.floor((source.width * box.height) / source.height);
+    height = widthBound ? Math.floor((source.height * box.width) / source.width) : box.height;
+  }
+  return { width: even(width), height: even(height) };
+};
+
+/**
+ * FL-2419: the version a restoration makes of a whole video. `max` is the chosen model's catalogue output
+ * limit, compared by pixel count so either orientation fits. A version over it is made at most that many
+ * pixels, which the request has to ask for: `outputMax` is set exactly then.
+ */
+export const cloudRestorationSize = (
+  source: PixelSize,
+  upscale: number,
+  max: PixelSize | null,
+): PixelSize & { outputMax?: PixelSize } => {
+  const size = cloudRestorationFit(source, upscale, CLOUD_VIDEO_RESTORATION_MAX_OUTPUT);
+  if (!max || size.width * size.height <= max.width * max.height) {
+    return size;
+  }
+  const scale = Math.sqrt((max.width * max.height) / (source.width * source.height));
+  const outputMax = { width: Math.floor(source.width * scale), height: Math.floor(source.height * scale) };
+  return { ...cloudRestorationFit(source, upscale, outputMax), outputMax };
+};
+
+/** The output limit a restoration model publishes in the catalogue, or null when it names none. */
+export const cloudRestorationLimit = (limits: Record<string, number> | undefined): PixelSize | null =>
+  limits?.maxOutputWidth && limits.maxOutputHeight
+    ? { width: limits.maxOutputWidth, height: limits.maxOutputHeight }
+    : null;
+
 /** The `request` of a restoration or Smooth motion estimate and job (FC-47, FC-48). */
 export const cloudVideoRequest = (
   workload: 'restoration' | 'interpolation',
   clip: CloudVideoClip,
-  settings: { creative: boolean; upscale: number; factor: number | null },
+  settings: { creative: boolean; upscale: number; factor: number | null; outputMax?: PixelSize },
 ): Record<string, unknown> =>
   workload === 'interpolation'
     ? { factor: settings.factor ?? 2, items: [clip] }
-    : { mode: settings.creative ? 'creative' : 'faithful', targetScale: settings.upscale, items: [clip] };
+    : {
+        mode: settings.creative ? 'creative' : 'faithful',
+        targetScale: settings.upscale,
+        ...(settings.outputMax && { outputMax: settings.outputMax }),
+        items: [clip],
+      };
 
 /** The cloud workloads a job of this kind is sent as. */
 export type CloudMlJobWorkload =
@@ -638,6 +689,8 @@ export type CloudMlJobEstimateRecord = {
   operationId: string | null;
   /** FC-46: a photo upscale's quoted factor; absent on video work. */
   upscale?: CloudMlJobUpscale;
+  /** FL-2419: the size of the finished version of a video restoration, whichever stage this is. */
+  version?: { width: number; height: number; limited: boolean; source: { width: number; height: number } };
   /** FL-1304: set on an estimate of Studio captions. */
   studio?: CloudMlJobStudioCaptions;
   /** FL-955: a repair or colourise estimate. */

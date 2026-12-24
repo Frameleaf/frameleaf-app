@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "4K వద్ద పరిమితం చేయబడింది",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "అవుట్‌పుట్ {width} × {height}",
+  "frameleaf_restoration_output_smaller": "ఫలితం అసలు దానికంటే ({width} × {height}) చిన్నదిగా ఉంటుంది. ఇది కొత్త వెర్షన్‌గా సేవ్ చేయబడుతుంది, అసలుది అలాగే ఉంటుంది.",
   "frameleaf_restoration_partial_kept_until": "ఆగిన చోటు నుండి మళ్లీ ప్రయత్నించు కొనసాగించడానికి పూర్తయిన భాగాలు {date} వరకు ఉంచబడతాయి.",
   "frameleaf_restoration_pick_destination": "కంప్యూటర్‌ను ఎంచుకోండి. మీరు ఎంచుకునే వరకు ఏదీ ప్రాసెస్ చేయబడదు.",
   "frameleaf_restoration_playing_this": "ప్లేబ్యాక్ కోసం ఉపయోగించబడింది",

@@ -42,7 +42,7 @@ import {
   cloudLibraryDestination,
   nextCloudLibraryBatchAt,
 } from 'src/utils/cloud-library-batch.js';
-import { CloudMlJobSnapshotSchema, parseCloudMlJobResult } from 'src/utils/cloud-ml-job.js';
+import { CloudMlJobSnapshotSchema, cloudRestorationLimit, parseCloudMlJobResult } from 'src/utils/cloud-ml-job.js';
 import { CLOUD_IDENTITY_WORKLOADS, isCloudIdentityWorkload, matchLocalModels } from 'src/utils/cloud-model-identity.js';
 import {
   CloudConnectionState,
@@ -754,6 +754,12 @@ export class CloudMlService extends BaseService {
         catalogDefaults(usableModels),
         modelGroups,
         localModels,
+        Object.fromEntries(
+          usableModels.flatMap((model) => {
+            const limit = model.workload === 'restoration' ? cloudRestorationLimit(model.limits) : null;
+            return limit ? [[model.sku, limit]] : [];
+          }),
+        ),
       );
       // FL-181 (P1): `restoration` is one wire workload for both modes, so the capability alone
       // cannot tell faithful and creative apart; a mode is only offered once the catalogue itself

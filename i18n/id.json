@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "dibatasi hingga 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Keluaran {width} × {height}",
+  "frameleaf_restoration_output_smaller": "Hasilnya akan lebih kecil daripada aslinya ({width} × {height}). Hasil disimpan sebagai versi baru, dan file asli tetap disimpan.",
   "frameleaf_restoration_partial_kept_until": "Bagian yang sudah selesai disimpan hingga {date} agar Coba lagi dapat melanjutkan dari titik berhentinya.",
   "frameleaf_restoration_pick_destination": "Pilih komputer. Tidak ada yang diproses sampai Anda memilihnya.",
   "frameleaf_restoration_playing_this": "Digunakan untuk pemutaran",

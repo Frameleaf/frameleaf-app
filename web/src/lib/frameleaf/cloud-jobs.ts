@@ -138,6 +138,15 @@ export const cloudJobRequestReason = (error: unknown): string | null => {
   return typeof message === 'string' && message.trim() ? message : null;
 };
 
+/**
+ * FL-2419: Frameleaf Cloud's own words when the job is over what the model takes or makes (`limits`), shown in
+ * place of a general error. Asking again for the same job answers the same.
+ */
+export const cloudJobLimitReason = (error: unknown): string | null =>
+  isHttpError(error) && (error.data as { code?: unknown } | undefined)?.code === 'limits'
+    ? cloudJobRequestReason(error)
+    : null;
+
 /** Whether an estimate's sealed price still holds: after `expiresAt` it is estimated again. */
 export const estimateLive = (estimate: Pick<CloudMlJobEstimateResponseDto, 'expiresAt'>, now = Date.now()) =>
   Date.parse(estimate.expiresAt) > now;
