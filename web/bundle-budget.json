@@ -1060,11 +1060,11 @@
       }
     },
     {
-      "date": "2026-12-24",
-      "reason": "FL-2426: holiday enhancement strings in the core messages",
-      "raised": 1,
-      "bytes": 5267,
       "added": 0,
+      "bytes": 5267,
+      "date": "2026-12-24",
+      "raised": 1,
+      "reason": "FL-2426: holiday enhancement strings in the core messages",
       "removed": 0,
       "routes": {
         "messages/core": 5267
