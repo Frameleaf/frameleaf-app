@@ -1400,6 +1400,16 @@ describe(LockedEncryptionService.name, () => {
           expect(lockedKeys.has(userId)).toBe(false);
         }, 30_000);
 
+        it('ending the partnership ends the handover even while a shared space still shares Locked items', async () => {
+          await wrapAndRelease();
+          await sut.onPinVerified(partnerId, PIN);
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(true);
+
+          // `sharing` stays true: the space sync still links them
+          await sut.removePartnership(userId, partnerId, () => Promise.resolve());
+          expect(lockedKeys.canRead(partnerId, userId)).toBe(false);
+        }, 30_000);
+
         it('a later ordinary partnership never revives a revoked handover: no new wrap, nothing opened', async () => {
           await wrapAndRelease();
           await sut.removePartnership(userId, partnerId, () => {

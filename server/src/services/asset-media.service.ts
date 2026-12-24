@@ -60,7 +60,7 @@ import { AssetRepository, getStagedMovePath } from 'src/repositories/asset.repos
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { recordAssetEdit } from 'src/services/partner-copy.service.js';
+import { queueSharedSpaceCopiesForAlbumAssets, recordAssetEdit } from 'src/services/partner-copy.service.js';
 import { SHARED_LINK_FULL_MESSAGE, isGranted, requireUploadAccess, requireUploadsNotPaused } from 'src/utils/access.js';
 import { asUploadRequest, getAssetFiles } from 'src/utils/asset.util.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
@@ -1994,6 +1994,15 @@ export class AssetMediaService extends BaseService {
     };
   }
 
+  /** An upload went straight into this album: members syncing a space that holds the album get their copy. */
+  async queueSpaceCopies(albumId: string, assetId: string): Promise<void> {
+    await queueSharedSpaceCopiesForAlbumAssets(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      albumId,
+      [assetId],
+    );
+  }
+
   private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string, uploaderName?: string): Promise<void> {
     const normalizedUploader = (sharedLink.askUploaderName && uploaderName?.trim()) || null;
     if (sharedLink.uploadLimit !== null && sharedLink.uploadLimit !== undefined) {
@@ -2027,6 +2036,7 @@ export class AssetMediaService extends BaseService {
 
     await this.albumRepository.addAssetIds(targetAlbum.id, [assetId]);
     await this.albumRepository.updateThumbnails([targetAlbum.id]);
+    await this.queueSpaceCopies(targetAlbum.id, assetId);
     const memberIds = targetAlbum.albumUsers.map((entry) => entry.user.id);
     await this.eventRepository.emit('AlbumUpdate', {
       id: targetAlbum.id,

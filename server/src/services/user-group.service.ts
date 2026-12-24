@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   UserGroupAlbumDto,
@@ -10,6 +10,8 @@ import {
 import { AlbumUserRole, Permission } from 'src/enum.js';
 import { UserGroup } from 'src/repositories/album-user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
+import { endSpaceMemberSync, getSpaceSyncMembers } from 'src/services/partner-copy.service.js';
 import { isSharedSpace } from 'src/utils/shared-space.js';
 
 /**
@@ -19,6 +21,9 @@ import { isSharedSpace } from 'src/utils/shared-space.js';
  */
 @Injectable()
 export class UserGroupService extends BaseService {
+  @Inject(LockedEncryptionService)
+  private lockedEncryption?: LockedEncryptionService;
+
   /* administrators */
 
   async getAllAdmin(): Promise<UserGroupResponseDto[]> {
@@ -145,6 +150,7 @@ export class UserGroupService extends BaseService {
   /** Bring each album in line with its group grants, then tell the people whose access changed. */
   private async reconcile(auth: AuthDto, albumIds: string[], removeGroupId?: string) {
     for (const albumId of albumIds) {
+      const syncMembers = await getSpaceSyncMembers(this.partnerOriginRepository, albumId);
       const { added, removed, changed } = await this.albumUserRepository.reconcileGroupAccess(
         albumId,
         auth.user.id,
@@ -174,6 +180,16 @@ export class UserGroupService extends BaseService {
         }
         this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, null);
         await this.eventRepository.emit('AlbumUserRemove', { albumId, userId, removedById: auth.user.id });
+        // whatever kind of album it is, as the read above may have failed: outside a space there is nothing to end
+        await endSpaceMemberSync(
+          { partnerOrigin: this.partnerOriginRepository, lockedEncryption: this.lockedEncryption },
+          albumId,
+          userId,
+          syncMembers,
+        ).catch((error: unknown) => {
+          // the others removed still need their events
+          this.logger.error(`Could not end the space sync of ${userId} in ${albumId}: ${error}`);
+        });
       }
     }
   }

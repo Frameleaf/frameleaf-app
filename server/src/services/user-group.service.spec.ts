@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AlbumUserRole } from 'src/enum.js';
+import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { UserGroupService } from 'src/services/user-group.service.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -64,6 +65,30 @@ describe(UserGroupService.name, () => {
       userId: removed,
       removedById: auth.user.id,
     });
+  });
+
+  it('stops the space sync and ends the Locked access of somebody who loses a space through a group', async () => {
+    const auth = AuthFactory.create({ isAdmin: true });
+    const [spaceId, removed, sharer] = [newUuid(), newUuid(), newUuid()];
+    const onPartnershipEnded = vi.fn().mockResolvedValue(undefined);
+    Object.assign(sut, { lockedEncryption: { onPartnershipEnded } as Partial<LockedEncryptionService> });
+    mocks.albumUser.getGroupGrants.mockResolvedValue([
+      { albumId: spaceId, groupId: group.id, groupName: group.name, groupColor: null, role: AlbumUserRole.Viewer },
+    ]);
+    mocks.partnerOrigin.getSpaceLockedSyncUserIds.mockResolvedValue([sharer]);
+    mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([removed]);
+    mocks.albumUser.reconcileGroupAccess.mockImplementationOnce(() => {
+      // the sync rows go with the membership
+      mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([]);
+      return Promise.resolve({ added: [], removed: [removed], changed: [] });
+    });
+    mocks.album.getById.mockRejectedValueOnce(new Error('database away'));
+
+    await sut.removeMembers(auth, group.id, { userIds: [removed] });
+
+    expect(mocks.partnerOrigin.stopSpaceFollowing).toHaveBeenCalledWith(spaceId, removed);
+    expect(mocks.partnerOrigin.deleteSpaceLockedSync).toHaveBeenCalledWith(spaceId, removed);
+    expect(onPartnershipEnded.mock.calls).toEqual([[sharer, removed]]);
   });
 
   it('tells a member whose group-given role changed, without inviting them again', async () => {

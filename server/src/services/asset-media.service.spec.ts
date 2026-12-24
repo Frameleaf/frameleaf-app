@@ -276,6 +276,22 @@ function runOuterServiceSuite() {
       expect(mocks.sharedLink.countUploads).not.toHaveBeenCalled();
     });
 
+    it('copies an upload to members syncing a space that holds the link’s album', async () => {
+      const asset = AssetFactory.create();
+      mocks.album.getById.mockResolvedValue({ id: 'album-1', albumUsers: [] } as never);
+      mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue(['space-1']);
+      mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue(['member-1']);
+      await sut.finishUploadAsset(visitor({ albumId: 'album-1' }), dto, upload, asset, undefined, {
+        preparedFile: true,
+      });
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: 'space-1', sourceAssetId: asset.id, targetOwnerId: 'member-1' },
+        },
+      ]);
+    });
+
     it('records each item with the name the visitor gave, only when the link asks for one', async () => {
       const asset = AssetFactory.create();
       mocks.sharedLink.addAssets.mockResolvedValue([]);

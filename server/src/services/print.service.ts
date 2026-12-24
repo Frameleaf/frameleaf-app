@@ -1325,11 +1325,10 @@ export class PrintService extends BaseService {
       this.logger.warn(`Cloud sync failed for print order ${order.id}: ${error}`);
       return order;
     }
+    if (order.payment !== 'paid' && cloud.paymentStatus === 'paid') {
+      return this.markPaid(order.id, order.cloudOrderId);
+    }
     if (order.payment === 'pending') {
-      if (cloud.paymentStatus === 'paid') {
-        const paid = await this.markPaid(order.id, order.cloudOrderId);
-        return paid;
-      }
       if (cloud.paymentStatus === 'failed' || cloud.status === 'cancelled') {
         const failed = await this.printRepository.setPayment(order.id, 'failed');
         return failed ?? order;
@@ -1711,14 +1710,16 @@ export class PrintService extends BaseService {
         ackIds.push(event.id);
         continue;
       }
-      if (order.payment === 'pending') {
-        if (event.paymentStatus === 'paid') {
-          order = await this.markPaid(order.id, event.cloudOrderId);
-        } else if (event.paymentStatus === 'failed' || event.status === 'cancelled') {
-          await this.printRepository.setPayment(order.id, 'failed');
-          ackIds.push(event.id);
-          continue;
+      if (order.payment !== 'paid' && event.paymentStatus === 'paid') {
+        // no answer came when the order was made there, so its Cloud id was never saved; its files are sent to it
+        if (!order.cloudOrderId) {
+          await this.printRepository.updateOrder(order.id, { cloudOrderId: event.cloudOrderId });
         }
+        order = await this.markPaid(order.id, event.cloudOrderId);
+      } else if (order.payment === 'pending' && (event.paymentStatus === 'failed' || event.status === 'cancelled')) {
+        await this.printRepository.setPayment(order.id, 'failed');
+        ackIds.push(event.id);
+        continue;
       }
       const nextStatus = mapCloudStatus(event.status);
       const nextEvents: Record<string, string> = {

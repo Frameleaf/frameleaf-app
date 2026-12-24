@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import type {
   IPartnerBackfillJob,
   IPartnerCopyAlbumJob,
@@ -90,6 +91,43 @@ export const stopSharedSpaceSync = async (
   await partnerOrigin.stopSpaceFollowing(spaceId, userId);
 };
 
+/** Who syncs a space and who shares Locked items in it. Read it before a membership goes: these rows go with it. */
+export const getSpaceSyncMembers = async (partnerOrigin: PartnerOriginRepository, spaceId: string) => {
+  const [lockedOwners, syncedUsers] = await Promise.all([
+    partnerOrigin.getSpaceLockedSyncUserIds(spaceId),
+    partnerOrigin.getSyncedSpaceUserIds(spaceId),
+  ]);
+  return { lockedOwners, syncedUsers };
+};
+
+/** Somebody left a space, by hand or through a group: their sync stops and Locked access given through it ends. */
+export const endSpaceMemberSync = async (
+  {
+    partnerOrigin,
+    lockedEncryption,
+  }: { partnerOrigin: PartnerOriginRepository; lockedEncryption?: LockedEncryptionService },
+  spaceId: string,
+  userId: string,
+  before: { lockedOwners: string[]; syncedUsers: string[] },
+) => {
+  await stopSharedSpaceSync({ partnerOrigin }, spaceId, userId);
+  await partnerOrigin.deleteSpaceLockedSync(spaceId, userId);
+  if (before.syncedUsers.includes(userId)) {
+    for (const ownerId of before.lockedOwners) {
+      if (ownerId !== userId) {
+        await lockedEncryption?.onPartnershipEnded(ownerId, userId);
+      }
+    }
+  }
+  if (before.lockedOwners.includes(userId)) {
+    for (const recipientId of before.syncedUsers) {
+      if (recipientId !== userId) {
+        await lockedEncryption?.onPartnershipEnded(userId, recipientId);
+      }
+    }
+  }
+};
+
 /** New items added to a shared space are copied to every member syncing that space. */
 export const queueSharedSpaceAssetCopies = async (
   { partnerOrigin, job }: BackfillRepositories,
@@ -127,6 +165,20 @@ export const onSharedSpaceAssetsRemoved = async (
   const linkedAlbumIds = await partnerOrigin.getSpaceLinkedAlbumIdsHolding(spaceId, assetIds);
   if (linkedAlbumIds.length > 0) {
     await propagateAlbumFields({ partnerOrigin, job }, linkedAlbumIds, [AlbumOriginField.Membership]);
+  }
+};
+
+/** Items taken out of a space, or out of an album linked into synced spaces, leave each of those spaces. */
+export const onAlbumAssetsRemoved = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  albumId: string,
+  assetIds: string[],
+) => {
+  if (assetIds.length === 0) {
+    return;
+  }
+  for (const spaceId of await partnerOrigin.getSyncedSpaceIdsForAlbum(albumId)) {
+    await onSharedSpaceAssetsRemoved({ partnerOrigin, job }, spaceId, assetIds);
   }
 };
 
@@ -183,6 +235,7 @@ export const onSharedSpaceAlbumUnlinked = async (
   albumId: string,
 ) => {
   await partnerOrigin.stopSpaceAlbumFollowing(spaceId, albumId);
+  await partnerOrigin.stopSpaceAssetFollowing(spaceId);
 };
 
 const TRACKED_ASSET_FIELDS = new Set<string>(Object.values(AssetOriginField));
@@ -1501,12 +1554,14 @@ export class PartnerCopyService extends BaseService {
         await this.copySpaceAlbum(spaceId, linkedAlbumId, userId);
       }
     }
-    await this.partnerOriginRepository.advanceSpaceSync(spaceId, userId, {
+    const advanced = await this.partnerOriginRepository.advanceSpaceSync(spaceId, userId, {
+      version: sync.version,
       cursor: ids.at(-1) ?? null,
       processed: ids.length,
       state: finished ? PartnerBackfillState.Done : PartnerBackfillState.Running,
     });
-    if (!finished) {
+    // not advanced: the sync was restarted while this batch ran (an album was linked), so it goes on from there
+    if (!finished || !advanced) {
       await this.jobRepository.queue({ name: JobName.SharedSpaceSyncBackfill, data: { spaceId, userId } });
     }
     return JobStatus.Success;

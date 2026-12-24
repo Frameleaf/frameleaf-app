@@ -152,6 +152,7 @@ describe(ICloudSyncService.name, () => {
   };
   const logger = { setContext: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const people = { seedBlankPersonNames: vi.fn() };
+  const persons = { onPeopleNamed: vi.fn() };
   const working = { status: MediaOperationStatus.Rendering, cancelRequestedAt: null, pauseRequestedAt: null };
   let sut: ICloudSyncService;
 
@@ -174,7 +175,7 @@ describe(ICloudSyncService.name, () => {
       const result = await callback(connection);
       return result.value;
     });
-    people.seedBlankPersonNames.mockResolvedValue({ matchedCrops: 0, namedPeople: 0 });
+    people.seedBlankPersonNames.mockResolvedValue({ matchedCrops: 1, namedPersonGroupIds: ['group-1'] });
     // every listing page is done; the inventory counts as listed once the run's listing saves it (run start clears it)
     let listed = false;
     repository.savePage.mockImplementation((_id: string, scope: string) => {
@@ -250,6 +251,7 @@ describe(ICloudSyncService.name, () => {
       } as never,
       weeklySchedule as never,
       people as never,
+      persons as never,
     );
   });
 
@@ -1628,6 +1630,7 @@ describe(ICloudSyncService.name, () => {
         expect.objectContaining({
           template: { version: 1, key: 'icloud-session-expiring', args: { label: 'Photos', days: 55 } },
           dedupeHours: 24 * 7,
+          dedupeKey: 'icloud-session-expiring:connection',
         }),
       );
     });
@@ -1696,6 +1699,7 @@ describe(ICloudSyncService.name, () => {
         [expect.objectContaining({ personId: 'p1', fullName: 'Ada' })],
         [expect.objectContaining({ faceCropId: 'fc1', personId: 'p1', sourceAssetId: 'asset-1' })],
       );
+      expect(persons.onPeopleNamed).toHaveBeenCalledWith('owner', ['group-1']);
 
       // Incomplete People inventory (complete: false): never seeds partial results.
       people.seedBlankPersonNames.mockClear();

@@ -414,4 +414,15 @@ describe('Connect query privacy', () => {
     await database.insertInto('album_asset').values({ albumId: outside.id, assetId: asset.id }).execute();
     await expect(sut.requireReadableAssets(auth, [asset.id], true)).resolves.toBeUndefined();
   });
+
+  it('refuses a comment on a photo that is not in the named album', async () => {
+    const { sut, auth, album, outside, add } = await setup();
+    const asset = await add(album.id);
+    await expect(sut.createAssetComment(auth, asset.id, { albumId: outside.id, comment: 'Hi' })).rejects.toThrow(
+      'Asset is not in the album',
+    );
+    await expect(sut.createAssetComment(auth, asset.id, { albumId: album.id, comment: 'Hi' })).resolves.toMatchObject({
+      comment: 'Hi',
+    });
+  });
 });

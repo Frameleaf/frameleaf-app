@@ -310,6 +310,13 @@ export class ConnectRepository {
   }
 
   async createAssetComment(auth: AuthDto, id: string, dto: ConnectCreateCommentDto) {
+    const held = await this.db
+      .selectFrom('album_asset')
+      .select('assetId')
+      .where('albumId', '=', dto.albumId)
+      .where('assetId', '=', id)
+      .executeTakeFirst();
+    if (!held) throw new BadRequestException('Asset is not in the album');
     const row = await this.db
       .insertInto('activity')
       .values({

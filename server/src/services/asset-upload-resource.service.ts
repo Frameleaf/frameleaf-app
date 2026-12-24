@@ -455,6 +455,7 @@ export class AssetUploadResourceService {
           (original) => this.trashDisplacedOriginal(tx, original),
         );
       });
+      await this.media.queueSpaceCopies(row.metadata.connect.albumId, result.assetId);
       await this.finalize(auth, id, check);
       return result;
     });

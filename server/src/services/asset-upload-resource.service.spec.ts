@@ -118,6 +118,7 @@ describe('resumable asset byte commit boundaries', () => {
       canUploadFile: vi.fn(),
       refuseDeletedByOwner: vi.fn((_auth: AuthDto, _checksums: (Buffer | null | undefined)[]) => Promise.resolve()),
       prepareUploadAsset: vi.fn(() => Promise.resolve({})),
+      queueSpaceCopies: vi.fn((_albumId: string, _assetId: string) => Promise.resolve()),
       restoreLostOriginal: vi.fn((): Promise<{ id: string; visible: boolean } | undefined> =>
         Promise.resolve(undefined),
       ),
@@ -542,6 +543,7 @@ describe('resumable asset byte commit boundaries', () => {
         sha256: h.row().expectedChecksum.toString('hex'),
       }),
     ).resolves.toMatchObject({ assetId: 'asset' });
+    expect(h.media.queueSpaceCopies).toHaveBeenCalledWith('album', 'asset');
     expect(h.media.restoreLostOriginal).not.toHaveBeenCalled();
     expect(h.uploads.publishRestored).not.toHaveBeenCalled();
     expect(h.uploads.publish).toHaveBeenCalledOnce();

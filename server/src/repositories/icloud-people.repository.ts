@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { DB } from 'src/schema/index.js';
 import { type ICloudFaceCropRecord, type ICloudPersonRecord, faceBoxIoU } from 'src/utils/icloud-records.js';
 import { isNotLocked } from 'src/utils/locked.js';
@@ -124,11 +125,11 @@ export class ICloudPeopleRepository {
     libraryKey: string,
     people: readonly ICloudPersonRecord[],
     crops: readonly ICloudFaceCropRecord[],
-  ): Promise<{ matchedCrops: number; namedPeople: number }> {
+  ): Promise<{ matchedCrops: number; namedPersonGroupIds: string[] }> {
     const hasNamedPerson = people.some((person) => !person.deleted && person.fullName.trim().length > 0);
     const activeCrops = crops.filter((crop) => !crop.deleted);
     if (!hasNamedPerson || activeCrops.length === 0) {
-      return { matchedCrops: 0, namedPeople: 0 };
+      return { matchedCrops: 0, namedPersonGroupIds: [] };
     }
 
     const sourceAssetIds = [...new Set(activeCrops.map((crop) => crop.sourceAssetId))];
@@ -152,7 +153,7 @@ export class ICloudPeopleRepository {
     `.execute(this.db);
 
     if (mapped.length === 0) {
-      return { matchedCrops: 0, namedPeople: 0 };
+      return { matchedCrops: 0, namedPersonGroupIds: [] };
     }
 
     const assetIdBySource = new Map<string, string>();
@@ -189,10 +190,10 @@ export class ICloudPeopleRepository {
     );
 
     if (assignments.size === 0) {
-      return { matchedCrops, namedPeople: 0 };
+      return { matchedCrops, namedPersonGroupIds: [] };
     }
 
-    let namedPeople = 0;
+    const namedPersonGroupIds: string[] = [];
     await this.db.transaction().execute(async (tx) => {
       // Bind the write to the live connection opt-in so a mid-run opt-out stops any late name write.
       const optedIn = await sql`
@@ -207,6 +208,12 @@ export class ICloudPeopleRepository {
         return;
       }
 
+      // a copy's origin row before its person row, the order every other person edit takes them in
+      await sql`
+        SELECT 1 FROM public.person_origin
+        WHERE "ownerId" = ${ownerId}::uuid AND "personGroupId" = ANY(${assignments.keys().toArray()}::uuid[])
+        ORDER BY "personGroupId" FOR UPDATE
+      `.execute(tx);
       for (const [personGroupId, name] of assignments) {
         const result = await sql`
           UPDATE person
@@ -216,11 +223,13 @@ export class ICloudPeopleRepository {
             AND btrim(name) = ''
         `.execute(tx);
         if ((result.numAffectedRows ?? 0n) > 0n) {
-          namedPeople++;
+          namedPersonGroupIds.push(personGroupId);
         }
       }
+      // the name is this owner's own now, so a person copied from a partner no longer follows theirs
+      await new PartnerOriginRepository(tx).markPersonOverridden(ownerId, namedPersonGroupIds, ['name']);
     });
 
-    return { matchedCrops, namedPeople };
+    return { matchedCrops, namedPersonGroupIds };
   }
 }

@@ -709,6 +709,8 @@ export class LockedEncryptionService {
     try {
       await stopCopies();
     } finally {
+      // the releases were revoked above, so the handover ends even while a shared space still shares Locked items
+      await this.onLegacyReleasesRevoked(ownerId, [partnerId]);
       await this.onPartnershipEnded(ownerId, partnerId);
     }
   }
