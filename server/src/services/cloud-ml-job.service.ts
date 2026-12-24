@@ -170,6 +170,7 @@ import { CloudConnectionState, CloudMlGatewayDeps, resolveCloudGateway } from 's
 import { CloudJobInputError, FrameleafCloudJobClient } from 'src/utils/frameleaf-cloud-job-client.js';
 import {
   CLOUD_GENERATIVE_RESULT_MAX_BYTES,
+  CLOUD_RATE_LIMIT_DEFAULT_SECONDS,
   CLOUD_RESULT_OUTPUT_ID,
   CLOUD_TRANSCRIPTION_RESULT_MAX_BYTES,
   CLOUD_UPSCALE_RESULT_MAX_BYTES,
@@ -181,6 +182,7 @@ import {
   catalogGroupKey,
   cloudCustomerCost,
   cloudErrorCode,
+  cloudRateLimitOf,
   cloudUpscaleAppliedScale,
   createResultSchema,
   estimateUsable,
@@ -2540,7 +2542,9 @@ export class CloudMlJobService {
     if (status !== null && status >= 400 && status < 500 && ![401, 408, 429].includes(status)) {
       return false;
     }
-    const failures = run.result.transientFailures + 1;
+    // FL-2414: a rate limit is this server's own pace, not a failure of the job, so it is never counted
+    const limited = cloudRateLimitOf(error);
+    const failures = run.result.transientFailures + (limited ? 0 : 1);
     // FL-1080: the results of a completed Create job are paid for; collecting them is tried again however often it
     // fails (with the usual backoff), a refused access token included
     if (counted && failures > CLOUD_ML_JOB_MAX_TRANSIENT_FAILURES && !pastCancel(run)) {
@@ -2550,7 +2554,11 @@ export class CloudMlJobService {
     if (status === 401 && failures > CLOUD_ML_JOB_MAX_UNAUTHORIZED_READS && !pastCancel(run)) {
       return false;
     }
-    const retryAfter = error instanceof FrameleafCloudError ? error.retryAfterSeconds : null;
+    const retryAfter = limited
+      ? limited.retryAfterSeconds || CLOUD_RATE_LIMIT_DEFAULT_SECONDS
+      : error instanceof FrameleafCloudError
+        ? error.retryAfterSeconds
+        : null;
     run.result = {
       ...run.result,
       transientFailures: failures,

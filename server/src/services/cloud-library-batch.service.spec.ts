@@ -17,7 +17,7 @@ import {
   emptyCloudLibraryResult,
 } from 'src/utils/cloud-library-batch.js';
 import { localPinnedIdentity, localPinnedProfile } from 'src/utils/cloud-model-identity.js';
-import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
+import { FrameleafCloudError, errorEnvelopeSchema } from 'src/utils/frameleaf-cloud.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -334,6 +334,31 @@ describe(CloudLibraryBatchService.name, () => {
       const wait = (sut as unknown as { pausedWait: PausedWait }).pausedWait.bind(sut)(run(), velocity);
 
       expect(wait).toMatchObject({ until: new Date(now.getTime() + 600_000), message: 'Try again later.' });
+    });
+
+    it('waits out a rate limit in the middle of an upload, keeping its cloud job and what is uploaded (FL-2414)', async () => {
+      type PausedWait = (run: unknown, error: unknown) => Error | null;
+      const limited = new FrameleafCloudError(
+        MlAdmissionRefusal.QuotaExceeded,
+        429,
+        'Try again in a minute.',
+        errorEnvelopeSchema.parse({ code: 'rate-limited', retryable: true }),
+        null,
+        37,
+      );
+      const uploading = run() as { result: object };
+      const uploads = { p1: { done: true, parts: [] } };
+      uploading.result = { ...uploading.result, phase: 'submitted', job: { jobId: 'job-1' }, uploads };
+
+      const wait = (sut as unknown as { pausedWait: PausedWait }).pausedWait.bind(sut)(uploading, limited);
+      await refuse()(uploading, wait!);
+
+      expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+      expect(mocks.mediaOperation.requeue).toHaveBeenCalledWith('batch-1', 'claim-1', {
+        delayMs: 37_000,
+        returnAttempt: true,
+      });
+      expect(uploading.result).toMatchObject({ phase: 'submitted', job: { jobId: 'job-1' }, uploads });
     });
 
     it('cancels a running cloud job and releases it only once it ended, leaving it to the cleanup pass', async () => {

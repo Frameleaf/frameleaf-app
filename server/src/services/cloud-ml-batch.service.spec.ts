@@ -1844,6 +1844,87 @@ describe(CloudMlBatchService.name, () => {
       );
     });
 
+    describe('when Frameleaf Cloud answers 429 (FL-2414)', () => {
+      const tooMany = (retryAfterSeconds: number | null, refusal: string | null = null) =>
+        new FrameleafCloudError(
+          MlAdmissionRefusal.QuotaExceeded,
+          429,
+          'This server is sending too many requests. Try again in a minute.',
+          errorEnvelopeSchema.parse({ code: 'rate-limited', retryable: true, refusal }),
+          null,
+          retryAfterSeconds,
+        );
+      const uploading = () => submitted({ status: 'admitted', started: false, etag: null });
+
+      it('waits for Retry-After in the middle of an upload, then sends only the photos left and starts the job', async () => {
+        const error = tooMany(37);
+        mocks.frameleafCloudMl.uploadInput.mockImplementationOnce(() => {
+          // the check after the first photo is refused
+          mocks.machineLearning.probe.mockResolvedValueOnce({
+            ...mlProbeStub.frameleafCloud,
+            workloads: [],
+            error: error.message,
+            cloud: { ...facts, refusal: { refusal: error.refusal, detail: error.message } },
+            cloudError: error,
+          });
+          return Promise.resolve();
+        });
+
+        await sut.step(uploading(), 'claim-1', now);
+
+        expect(mocks.frameleafCloudMl.uploadInput).toHaveBeenCalledTimes(1);
+        expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+        expect(mocks.frameleafCloudMl.cancelJob).not.toHaveBeenCalled();
+        expect(mocks.frameleafCloudMl.deleteJob).not.toHaveBeenCalled();
+        expect(mocks.mediaOperation.requeue).toHaveBeenCalledExactlyOnceWith(BATCH_ID, 'claim-1', {
+          delayMs: 37_000,
+          returnAttempt: true,
+        });
+        expect(written()).toMatchObject({
+          phase: CloudDescriptionPhase.Submitted,
+          job: { jobId: admitted.jobId },
+          uploads: { p1: { done: true } },
+          waiting: { refusal: 'cloud_description_waiting' },
+        });
+
+        const resumed = operation({ row: { remoteJobId: admitted.jobId }, result: structuredClone(written()) });
+        await sut.step(resumed, 'claim-2', now);
+
+        expect(mocks.frameleafCloudMl.uploadInput.mock.calls.map((call) => call[1].inputId)).toEqual(['p1', 'p2']);
+        expect(mocks.frameleafCloudMl.createJob).not.toHaveBeenCalled();
+        expect(mocks.frameleafCloudMl.startJob).toHaveBeenCalledExactlyOnceWith(expect.anything(), admitted.jobId);
+        expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+        expect(written()).toMatchObject({ job: { started: true }, waiting: null });
+      });
+
+      it('waits a minute when the start is refused without a Retry-After', async () => {
+        mocks.frameleafCloudMl.startJob.mockRejectedValue(tooMany(null));
+
+        await sut.step(uploading(), 'claim-1', now);
+
+        expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+        expect(mocks.mediaOperation.requeue).toHaveBeenCalledWith(BATCH_ID, 'claim-1', {
+          delayMs: 60_000,
+          returnAttempt: true,
+        });
+        expect(written()).toMatchObject({ phase: CloudDescriptionPhase.Submitted, job: { started: false } });
+      });
+
+      it("still takes its one retry when the account's cap on running jobs refuses the job", async () => {
+        mocks.frameleafCloudMl.createJob.mockRejectedValue(tooMany(30, 'quota-exceeded'));
+
+        await sut.step(estimated(), 'claim-1', now);
+
+        expect(mocks.mediaOperation.requeue).not.toHaveBeenCalled();
+        expect(mocks.mediaOperation.fail).toHaveBeenCalledWith(
+          BATCH_ID,
+          'claim-1',
+          expect.objectContaining({ errorCode: 'cloud_description_quota_exceeded' }),
+          { retry: true, resumable: true },
+        );
+      });
+    });
+
     it('refuses to upload a photo that no longer matches what the job was admitted with', async () => {
       mocks.crypto.hashFileDigests.mockResolvedValue({
         sha1: Buffer.alloc(20, 1),

@@ -63,6 +63,15 @@ export const isTransientTransfer = (error: unknown): boolean =>
   (error.failure === 'storage-unreachable' ||
     (error.failure === 'storage-refused' && error.status !== null && (error.status === 429 || error.status >= 500)));
 
+/**
+ * FL-2414: `record` checks consent with Frameleaf Cloud, two requests each time (`/capabilities` and the
+ * catalogue), and the cloud takes 300 a minute from one server for all its work. Past a short burst, uploads
+ * check at most once per interval: 150 requests a minute, across every upload of this process.
+ */
+export const CLOUD_UPLOAD_CHECK_INTERVAL_MS = 800;
+export const CLOUD_UPLOAD_CHECK_BURST = 10;
+const nextUploadCheckAt = new WeakMap<FrameleafCloudMlRepository, number>();
+
 export type FrameleafCloudJobClientOptions = {
   /** Aborting stops an upload or download in flight with `stopped` (a lost claim, a cancel, shutdown). */
   signal?: AbortSignal;
@@ -103,6 +112,17 @@ export class FrameleafCloudJobClient {
     }
   }
 
+  /** Wait for this upload's turn to check consent; the check itself runs right after, so it is never stale. */
+  private async waitForCheck() {
+    const now = Date.now();
+    const burst = CLOUD_UPLOAD_CHECK_BURST * CLOUD_UPLOAD_CHECK_INTERVAL_MS;
+    const due = Math.max(nextUploadCheckAt.get(this.repository) ?? 0, now - burst);
+    nextUploadCheckAt.set(this.repository, due + CLOUD_UPLOAD_CHECK_INTERVAL_MS);
+    if (due > now) {
+      await this.sleep(due - now);
+    }
+  }
+
   /**
    * Upload every input that is not up yet. `given` are the targets an admission answered with (else
    * they are read). A target close to expiring, or one storage refuses as expired, is signed again.
@@ -130,6 +150,10 @@ export class FrameleafCloudJobClient {
       throw error;
     }
     const now = options.now ?? new Date();
+    const record = async () => {
+      await this.waitForCheck();
+      return options.record(state);
+    };
     for (const input of inputs) {
       const current = state[input.inputId] ?? { done: false, parts: [] };
       let target = targets.find((entry) => entry.inputId === input.inputId);
@@ -149,18 +173,11 @@ export class FrameleafCloudJobClient {
       const onPart = (part: CloudUploadedPart) => {
         current.parts = [...current.parts.filter((entry) => entry.partNumber !== part.partNumber), part];
         state[input.inputId] = { ...current };
-        return options.record(state);
+        return record();
       };
       try {
         // the parts are read afresh on every attempt, so a retry never sends a finished part again
-        await this.send(
-          jobId,
-          input,
-          target,
-          () => current.parts,
-          onPart,
-          () => options.record(state),
-        );
+        await this.send(jobId, input, target, () => current.parts, onPart, record);
       } catch (error) {
         if (error instanceof CloudTransferError && error.failure === 'stopped') {
           return 'stopped';
@@ -171,7 +188,7 @@ export class FrameleafCloudJobClient {
         throw error;
       }
       state[input.inputId] = { ...current, done: true };
-      if (!(await options.record(state))) {
+      if (!(await record())) {
         return 'stopped';
       }
     }

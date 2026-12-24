@@ -85,6 +85,7 @@ import {
 } from 'src/utils/frameleaf-cloud-job-client.js';
 import {
   CLOUD_LIBRARY_RESULT_MAX_BYTES,
+  CLOUD_RATE_LIMIT_DEFAULT_SECONDS,
   CloudClipResult,
   CloudFaceResult,
   CloudJobAdmitted,
@@ -94,6 +95,7 @@ import {
   clipResultSchema,
   cloudCustomerCost,
   cloudErrorCode,
+  cloudRateLimitOf,
   estimateUsable,
   faceResultSchema,
   isFinalCloudJobStatus,
@@ -1563,8 +1565,11 @@ export class CloudLibraryBatchService extends BaseService {
       const attempted = !!run.result.submission?.attemptedAt && !run.result.job;
       run.result = {
         ...run.result,
-        phase: attempted ? CloudLibraryPhase.Estimated : CloudLibraryPhase.Queued,
-        submission: attempted ? run.result.submission : null,
+        // an admitted job is kept, and its upload carries on from the photos already sent
+        ...(!run.result.job && {
+          phase: attempted ? CloudLibraryPhase.Estimated : CloudLibraryPhase.Queued,
+          submission: attempted ? run.result.submission : null,
+        }),
         waiting: { refusal: 'cloud_library_waiting', detail: refusal.message, at: run.now.toISOString() },
       };
       if (await this.save(run)) {
@@ -1660,9 +1665,15 @@ export class CloudLibraryBatchService extends BaseService {
 
   /**
    * A batch not yet admitted, refused because the region takes no new jobs or the AI Wallet's short-term
-   * spending limit was reached, waits as the cloud asked.
+   * spending limit was reached, waits as the cloud asked. A rate limit (429 `rate-limited`) waits at any step.
    */
   private pausedWait(run: BatchRun, error: unknown): WaitUntil | null {
+    // FL-2414: too many requests in a minute. Without a job, `quota-exceeded` is the account's cap on running jobs
+    const limited = cloudRateLimitOf(error);
+    if (limited && (run.result.job || !limited.envelope?.refusal)) {
+      const seconds = limited.retryAfterSeconds || CLOUD_RATE_LIMIT_DEFAULT_SECONDS;
+      return new WaitUntil(new Date(run.now.getTime() + seconds * 1000), limited.message);
+    }
     const paused = pausedMessageOf(error) ?? velocityLimitMessageOf(error);
     if (!paused || run.result.job) {
       return null;
