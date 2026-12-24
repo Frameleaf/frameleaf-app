@@ -194,7 +194,7 @@ export class HolidayMessageService extends BaseService {
   async getPhoto(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     const show = valueOf(await this.userRepository.getMetadata(auth.user.id), UserMetadataKey.HolidayShow);
     const places = show ? await this.stillShown(auth, show) : new Map<string, HolidayPhotoDto>();
-    if (![...places.values()].some((photo) => photo.id === id)) {
+    if (!places.values().some((photo) => photo.id === id)) {
       throw new NotFoundException('Photo not found');
     }
     return new FileDownloadResponse({
@@ -232,20 +232,20 @@ export class HolidayMessageService extends BaseService {
    */
   private async stillShown(auth: AuthDto, show: HolidayShow): Promise<Map<string, HolidayPhotoDto>> {
     const picks = show.picks ?? {};
-    const chosen: Partial<Record<string, ShownPhoto>> = { ...show.photos, ...show.lines };
+    const chosen: Partial<Record<string, ShownPhoto>> = {
+      ...Object.fromEntries(show.photos.entries()),
+      ...show.lines,
+    };
     const idsOf = (photos: Partial<Record<string, ShownPhoto>>) =>
       Object.values(photos).flatMap((photo) => (photo ? [photo.id] : []));
+    const exclude = await this.getExclusions(auth.user.id);
     const [shown, picked] = await Promise.all([
-      this.memoryRepository.getHolidayShown(
-        auth.user.id,
-        this.hiddenFor(auth),
-        await this.getExclusions(auth.user.id),
-        idsOf(chosen),
-      ),
+      this.memoryRepository.getHolidayShown(auth.user.id, this.hiddenFor(auth), exclude, idsOf(chosen)),
       this.allowedPicks(auth.user.id, this.hiddenFor(auth), idsOf(picks)),
     ]);
     const places = new Map<string, HolidayPhotoDto>();
-    for (const place of [...show.photos.keys(), ...HOLIDAY_LINE_PLACES].map(String)) {
+    const numbers = Array.from(show.photos, (_, index) => String(index));
+    for (const place of [...numbers, ...HOLIDAY_LINE_PLACES]) {
       const [pick, own] = [picks[place], chosen[place]];
       if (pick && picked.has(pick.id)) {
         places.set(place, { ...pick, place });
