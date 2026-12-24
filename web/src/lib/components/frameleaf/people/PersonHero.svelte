@@ -416,8 +416,10 @@
     margin-bottom: calc(-1 * var(--fl-space-3));
     background: var(--fl-panel);
   }
+  /* The same edges as the cards of PersonAbout below. */
   .pd-notice {
-    padding: var(--fl-space-5) var(--fl-space-2) 0;
+    max-width: calc(1200px + 2 * (var(--fl-space-2) + var(--fl-page-inline)));
+    padding: var(--fl-space-10) calc(var(--fl-space-2) + var(--fl-page-inline)) 0;
   }
   .pd-notice:not(:has(section)) {
     display: none;

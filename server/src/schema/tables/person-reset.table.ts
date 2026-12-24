@@ -5,8 +5,15 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 
 export type PersonResetMode = 'merges' | 'faces';
 export type PersonResetStatus = 'running' | 'done' | 'failed' | 'undoing' | 'undone';
-/** What a reset acts on: the merges it undoes, or the faces it takes off with the decision time each one had. */
-export type PersonResetItems = { merges?: string[]; faces?: Array<{ id: string; correctedAt: string | null }> };
+/**
+ * What a reset acts on: the merges it undoes, or the faces it takes off with the decision time each one had.
+ * `checked` is how many merged people the owner had confirmed before a sort, for its undo.
+ */
+export type PersonResetItems = {
+  merges?: string[];
+  faces?: Array<{ id: string; correctedAt: string | null }>;
+  checked?: number;
+};
 
 /**
  * FL-2385: one reset of one person. `items` is fixed when it starts, so a run that was interrupted carries on

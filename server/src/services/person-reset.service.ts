@@ -105,13 +105,17 @@ export class PersonResetService extends BaseService {
       await this.replaceMissingFeaturePhotos(ownerId, ids);
     }
 
+    const checked = await this.personResetRepository.getCheckedCounts(ownerId);
     const started: PersonResetRow[] = [];
     let busy = false;
     for (const personId of ids) {
       const items: PersonResetItems =
         dto.mode === 'merges'
           ? { merges: await this.personResetRepository.getMergeIds(ownerId, personId, dto) }
-          : { faces: await this.personResetRepository.getSortableFaces(ownerId, personId, dto.keepTagged) };
+          : {
+              faces: await this.personResetRepository.getSortableFaces(ownerId, personId, dto.keepTagged),
+              checked: checked.get(personId) ?? 0,
+            };
       const total = (items.merges ?? items.faces ?? []).length;
       if (total === 0) {
         continue;
@@ -166,7 +170,7 @@ export class PersonResetService extends BaseService {
       if (items.merges) {
         await (undo ? this.mergeAgain(reset, items.merges) : this.undoMerges(reset, items.merges));
       } else if (items.faces) {
-        await (undo ? this.returnFaces(reset, items.faces) : this.sortFaces(reset, items.faces));
+        await (undo ? this.returnFaces(reset, items.faces, items.checked) : this.sortFaces(reset, items.faces));
       }
     } catch (error) {
       await this.personResetRepository.updateReset(id, { status: 'failed' });
@@ -248,12 +252,16 @@ export class PersonResetService extends BaseService {
     await this.jobRepository.queueAll(
       faces.map((face) => ({ name: JobName.FacialRecognition as const, data: { id: face.id } })),
     );
+    // the merges stay in the history, but their faces are sorted now: they are no reason to warn anymore
+    const counts = await this.personResetRepository.getMergedCounts(ownerId, [personId]);
+    await this.personResetRepository.setChecked(ownerId, personId, counts.get(personId) ?? 0);
     await this.finish(ownerId, [personId]);
   }
 
   private async returnFaces(
     { id, ownerId, personId, done }: PersonResetRow,
     faces: NonNullable<PersonResetItems['faces']>,
+    checked = 0,
   ) {
     if (!(await this.personRepository.getByGroupId({ ownerId, personGroupId: personId }))) {
       throw new Error('The person was deleted, so their faces cannot be put back');
@@ -265,6 +273,7 @@ export class PersonResetService extends BaseService {
       done += step.length;
       await this.personResetRepository.updateReset(id, { done });
     }
+    await this.personResetRepository.setChecked(ownerId, personId, checked);
     await this.finish(ownerId, [personId]);
     // the people recognition made from these faces have none left
     await this.jobRepository.queue({ name: JobName.PersonCleanup });
