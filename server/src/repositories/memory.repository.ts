@@ -782,22 +782,27 @@ export class MemoryRepository implements IBulkAsset {
     return new Set(rows.map(({ id }) => id));
   }
 
-  /** FL-2415: what makes one of the owner's photos fit for the holiday message, whatever its date. */
+  /** FL-2415: which photos the owner may choose for the holiday message: never Locked, sensitive or hidden ones. */
+  private holidayAllowed(ownerId: string, options: Pick<HiddenContentQueryOptions, 'hiddenContent'>) {
+    return sql`asset."ownerId" = ${ownerId}::uuid
+        and asset.type = ${AssetType.Image}
+        and asset.status = ${AssetStatus.Active}
+        and asset."deletedAt" is null
+        and ${isTimelineVisible('asset')}
+        and ${isNotLocked('asset')}
+        and asset.is_nsfw is not true
+        and not ${hiddenFromSession({ hiddenContent: options.hiddenContent }, 'asset')}
+        and ${libraryScopePredicate(LibraryScope.Personal)}`;
+  }
+
+  /** What makes one of those fit to be chosen for them, whatever its date. */
   private holidayPhoto(
     ownerId: string,
     options: Pick<HiddenContentQueryOptions, 'hiddenContent'>,
     exclude: HolidayExclusions,
   ) {
-    return sql`asset."ownerId" = ${ownerId}::uuid
-        and asset.type = ${AssetType.Image}
-        and asset.status = ${AssetStatus.Active}
-        and asset."deletedAt" is null
+    return sql`${this.holidayAllowed(ownerId, options)}
         and asset."localDateTime" <= now() + interval '14 hours'
-        and ${isTimelineVisible('asset')}
-        and ${isNotLocked('asset')}
-        and asset.is_nsfw is not true
-        and not ${hiddenFromSession({ hiddenContent: options.hiddenContent }, 'asset')}
-        and ${libraryScopePredicate(LibraryScope.Personal)}
         and ${hasGoodDate('asset')}
         and asset."dateAccuracy" is null
         and (asset."stackId" is null or stack."primaryAssetId" = asset.id)
@@ -968,6 +973,27 @@ export class MemoryRepository implements IBulkAsset {
       where asset.id = any(${ids}::uuid[]) and ${this.holidayPhoto(ownerId, options, exclude)}
     `.execute(this.db);
     return new Set(rows.map(({ id }) => id));
+  }
+
+  /** Which of these photos the owner may choose for the holiday message, and where the faces in them are. */
+  async getHolidayPicks(
+    ownerId: string,
+    options: Pick<HiddenContentQueryOptions, 'hiddenContent'>,
+    ids: string[],
+  ): Promise<HolidayPhoto[]> {
+    const { rows } = await sql<HolidayPhoto>`
+      with dated as (
+        select asset.id, asset."ownerId", asset."localDateTime"
+        from public.asset
+        where asset.id = any(${ids}::uuid[]) and ${this.holidayAllowed(ownerId, options)}
+      )
+      select dated.id, people.x, people.y
+      from dated
+      cross join lateral (
+        ${this.holidayPeople}
+      ) people
+    `.execute(this.db);
+    return rows;
   }
 
   async createExport(entry: Insertable<MemoryExportTable>) {

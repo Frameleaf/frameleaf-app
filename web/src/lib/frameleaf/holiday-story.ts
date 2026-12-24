@@ -962,6 +962,7 @@ export type HolidayLabels = {
   replay: string;
   close: string;
   again: string;
+  change: string;
   save: string;
   saving: string;
   saved: string;
@@ -972,24 +973,30 @@ export type HolidayLabels = {
   /** Santa's words, one for each of WORDS. */
   lines: string[];
 };
-export type HolidayStory = {
+export type HolidayPictures = {
+  /** Twenty or so, best first. The first is the "best gift". */
+  photos?: Picture[];
+  /** Photos chosen for a line: four on the lights, three in frames; any left out are filled from `photos`. */
+  lights?: (Picture | undefined)[];
+  frames?: (Picture | undefined)[];
+};
+export type HolidayStory = HolidayPictures & {
   parent?: HTMLElement;
   /** Address of the card's picture. */
   art: string;
   /** Address of the recording, and of the same recording as the video needs it. */
   audio: string;
   sound: string;
-  /** Twenty or so, best first. The first is the "best gift". */
-  photos?: Picture[];
-  /** Photos chosen for a line: four on the lights, three in frames; any left out are filled from `photos`. */
-  lights?: (Picture | undefined)[];
-  frames?: (Picture | undefined)[];
   /** Whether "Play this again" starts ticked. */
   again?: boolean;
   labels: HolidayLabels;
   /** An opened story was closed, or "Play this again" was changed. Without it, "Play this again" is not offered. */
   onSeen?: (again: boolean) => void;
+  /** "Change photos" was pressed on the finished card. Without it, it is not offered. */
+  onChange?: () => void;
 };
+/** Which of `count` photos fills a line without one of its own: the four on the lights, then the three in frames. */
+export const standIn = (line: number, count: number) => ((9 + line) % Math.max(14, count)) % Math.max(1, count);
 
 /** A light added over the finished picture: x, y, strength. */
 type Light = [number, number, number];
@@ -1004,12 +1011,13 @@ export function playStory({
   art,
   audio,
   sound,
-  photos = [],
-  lights: onLights = [],
-  frames: inFrames = [],
+  photos,
+  lights: onLights,
+  frames: inFrames,
   again = false,
   labels,
   onSeen,
+  onChange,
 }: HolidayStory) {
   const LINES = labels.lines.map((text, index) => (index || text !== TITLE ? timeWords(text, WORDS[index]) : []));
   const still = prefersReducedMotion();
@@ -1040,6 +1048,7 @@ export function playStory({
       <div class="xmas-actions" inert>
         <div class="xmas-buttons">
           <button type="button" class="xmas-again story-replay"></button>
+          <button type="button" class="xmas-again story-change"></button>
           <button type="button" class="xmas-again story-save"></button>
           <button type="button" class="xmas-close story-close"></button>
         </div>
@@ -1082,6 +1091,7 @@ export function playStory({
     ['.story-skip', labels.skip],
     ['.story-replay', labels.replay],
     ['.story-close', labels.close],
+    ['.story-change', labels.change],
     ['.story-save', labels.save],
     ['.story-share', labels.save],
     ['.story-cancel', labels.cancel],
@@ -1095,6 +1105,8 @@ export function playStory({
   picture.src = art;
   tick.checked = again;
   tick.closest('label')!.hidden = !onSeen;
+  // Reduced motion shows only the card, which has none of the photos.
+  find('.story-change').hidden = still || !onChange;
   find('.story-save').hidden = still || !canMakeVideo();
   tick.addEventListener('change', () => onSeen?.(tick.checked));
   const voice = new Audio(audio);
@@ -1130,16 +1142,27 @@ export function playStory({
   const tree = paintTree();
 
   /* ---- Photos ---- */
-  // Without photos, pieces of the card's picture stand in; with only a few, they come round again.
-  const wanted: Picture[] = photos.length > 0 ? photos.slice(0, 20) : CROPS.map((crop) => ({ src: art, crop }));
-  // Large enough for the screen and for the video; the best one is shown largest.
-  const loaded = wanted.map((picture, index) => load(picture, index === 0 ? 1440 : 960));
-  const prints = Array.from({ length: Math.max(14, loaded.length) }, (_, index) => loaded[index % loaded.length]);
-  const chosen = (list: (Picture | undefined)[], count: number, from: number) =>
-    Array.from({ length: count }, (_, index) => {
-      const picture = list.at(index);
-      return picture ? load(picture, 1280) : prints[(from + index) % prints.length];
-    });
+  let prints: Entry[] = [];
+  let home: Entry[] = [];
+  let pegged: Entry[] = [];
+  let framed: Entry[] = [];
+  let swirl = swirlPaths(14);
+  const usePictures = ({ photos = [], lights = [], frames = [] }: HolidayPictures) => {
+    // Without photos, pieces of the card's picture stand in; with only a few, they come round again.
+    const wanted: Picture[] = photos.length > 0 ? photos.slice(0, 20) : CROPS.map((crop) => ({ src: art, crop }));
+    // Large enough for the screen and for the video; the best one is shown largest.
+    const loaded = wanted.map((picture, index) => load(picture, index === 0 ? 1440 : 960));
+    prints = Array.from({ length: Math.max(14, loaded.length) }, (_, index) => loaded[index % loaded.length]);
+    home = [4, 5, 6, 7, 8, 9].map((index) => prints[index % prints.length]);
+    const chosen = (list: (Picture | undefined)[], count: number, from: number) =>
+      Array.from({ length: count }, (_, index) => {
+        const picture = list.at(index);
+        return picture ? load(picture, 1280) : loaded[standIn(from + index, loaded.length)];
+      });
+    pegged = chosen(lights, 4, 0);
+    framed = chosen(frames, 3, 4);
+    swirl = swirlPaths(prints.length);
+  };
   /** The print, its round ornament, and a guess at its shape until it has loaded. */
   function load(picture: Picture, size: number) {
     const entry: Entry = { print: null, ball: null };
@@ -1193,11 +1216,7 @@ export function playStory({
     context.restore();
     return canvas;
   }
-  const home = [4, 5, 6, 7, 8, 9].map((index) => prints[index % prints.length]);
-  const pegged = chosen(onLights, 4, 9);
-  const framed = chosen(inFrames, 3, 13);
-  const gift = prints[0];
-  const swirl = swirlPaths(prints.length);
+  usePictures({ photos, lights: onLights, frames: inFrames });
 
   /** Draws a print so that its longer side is `size` units. */
   const put = (
@@ -1887,7 +1906,7 @@ export function playStory({
     if (rise > 0) {
       put(
         back,
-        gift,
+        prints[0],
         Math.sin(time * 0.9) * 5 + away * 260,
         mix(180, -28, rise) - away * 420,
         mix(40, 400, rise) * (1 - away * 0.92),
@@ -2377,8 +2396,7 @@ export function playStory({
     dust.clear();
     scene.clear();
     clock = STORY_LENGTH + 1;
-    last = performance.now();
-    frame = requestAnimationFrame(draw);
+    draw((last = performance.now()));
     if (task.signal.aborted) {
       hideFilm();
     } else if (!video) {
@@ -2516,11 +2534,13 @@ export function playStory({
   find('.story-open').addEventListener('click', open);
   find('.story-later').addEventListener('click', () => leave());
   find('.story-close').addEventListener('click', () => leave(() => onSeen?.(tick.checked)));
-  find('.story-replay').addEventListener('click', () => {
+  const replay = () => {
     seek(0);
     dialog.focus();
     start();
-  });
+  };
+  find('.story-replay').addEventListener('click', replay);
+  find('.story-change').addEventListener('click', () => onChange?.());
   const closeFilm = () => {
     if (saving) {
       saving.abort();
@@ -2577,5 +2597,13 @@ export function playStory({
     .then(() => (title = null))
     .catch(() => {});
   frame = requestAnimationFrame(draw);
-  return { remove };
+  return {
+    remove,
+    replay,
+    /** Shows other photos from now on, in the story and in its video. */
+    change: (pictures: HolidayPictures) => {
+      video = undefined;
+      usePictures(pictures);
+    },
+  };
 }

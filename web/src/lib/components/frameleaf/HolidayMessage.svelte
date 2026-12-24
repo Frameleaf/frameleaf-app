@@ -14,9 +14,15 @@
    * `/photos?holiday` plays it on any day, seen or not.
    */
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { getBaseUrl, getHolidayMessage, updateHolidayMessage, type HolidayPhotoDto } from '@frameleaf/sdk';
+  import {
+    getBaseUrl,
+    getHolidayMessage,
+    updateHolidayMessage,
+    type HolidayMessageResponseDto,
+    type HolidayPhotoDto,
+  } from '@frameleaf/sdk';
   import { toastManager } from '@frameleaf/ui';
-  import { onMount } from 'svelte';
+  import { mount, onMount, unmount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
 
   const LINES = 18;
@@ -32,6 +38,7 @@
       return;
     }
     let remove: (() => void) | undefined;
+    let closePhotos: (() => void) | undefined;
     let unmounted = false;
     const year = new Date().getFullYear();
 
@@ -49,7 +56,7 @@
           toastManager.danger($t('errors.something_went_wrong'));
         }
       }
-      const { show, preparing, version, playAgain, photos, lines } = message;
+      const { show, preparing, version, playAgain } = message;
       if (!show) {
         // Unprepared, it is not shown at all rather than half finished; the library asks again when it is next opened.
         if (!preparing) {
@@ -62,8 +69,14 @@
         focus: { x, y },
       });
       const toPictures = (chosen: (HolidayPhotoDto | undefined)[]) => chosen.map((photo) => photo && toPicture(photo));
-      const [{ playStory }] = await Promise.all([
+      const picturesOf = ({ photos, lines }: HolidayMessageResponseDto) => ({
+        photos: photos.map((photo) => toPicture(photo)),
+        lights: toPictures([lines.snowman, lines.sleigh, lines.cookies, lines.pajamas]),
+        frames: toPictures([lines.grandma, lines.dad, lines.moments]),
+      });
+      const [{ playStory }, { default: HolidayPhotos }] = await Promise.all([
         import('$lib/frameleaf/holiday-story'),
+        import('./HolidayPhotos.svelte'),
         import('$lib/frameleaf/holiday-story.css'),
       ]);
       // Never on top of something the viewer has already opened.
@@ -71,13 +84,11 @@
         return;
       }
       visit.playedFor = viewer;
-      ({ remove } = playStory({
+      const story = playStory({
         art: '/frameleaf/holiday-card.webp',
         audio: '/frameleaf/holiday-story.mp3',
         sound: '/frameleaf/holiday-story.m4a',
-        photos: photos.map((photo) => toPicture(photo)),
-        lights: toPictures([lines.snowman, lines.sleigh, lines.cookies, lines.pajamas]),
-        frames: toPictures([lines.grandma]),
+        ...picturesOf(message),
         again: playAgain,
         labels: {
           heading: $t('frameleaf_holiday_heading'),
@@ -93,6 +104,7 @@
           replay: $t('frameleaf_holiday_replay'),
           close: $t('frameleaf_holiday_close'),
           again: $t('frameleaf_holiday_again'),
+          change: $t('frameleaf_holiday_change'),
           save: $t('frameleaf_holiday_save'),
           saving: $t('frameleaf_holiday_saving'),
           saved: $t('frameleaf_holiday_saved'),
@@ -108,7 +120,30 @@
         onSeen: isHoliday()
           ? (playAgain) => void updateHolidayMessage({ holidayMessageUpdateDto: { year, playAgain } }).catch(() => {})
           : undefined,
-      }));
+        onChange: () => {
+          if (closePhotos) {
+            return;
+          }
+          const photos = mount(HolidayPhotos, {
+            target: document.body,
+            props: {
+              message,
+              srcOf: (photo: HolidayPhotoDto) => toPicture(photo).src,
+              onChange: (changed: HolidayMessageResponseDto) => {
+                message = changed;
+                story.change(picturesOf(changed));
+              },
+              onPlay: story.replay,
+              onClosed: () => closePhotos?.(),
+            },
+          });
+          closePhotos = () => {
+            closePhotos = undefined;
+            void unmount(photos);
+          };
+        },
+      });
+      ({ remove } = story);
     };
 
     // A greeting is never worth an error message.
@@ -116,6 +151,7 @@
 
     return () => {
       unmounted = true;
+      closePhotos?.();
       remove?.();
     };
   });

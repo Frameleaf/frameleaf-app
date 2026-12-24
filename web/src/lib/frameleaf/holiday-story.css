@@ -226,6 +226,7 @@ dialog.xmas:focus {
 /* Legible over the snow. */
 .story .xmas-actions label,
 .story .story-replay,
+.story .story-change,
 .story .story-save {
   border-radius: 999px;
   background: var(--xmas-veil);

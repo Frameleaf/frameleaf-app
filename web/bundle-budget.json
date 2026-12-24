@@ -111,7 +111,7 @@
     "messages/automations": 16734,
     "messages/boards": 5449,
     "messages/clients": 30324,
-    "messages/core": 250536,
+    "messages/core": 255803,
     "messages/prints": 9781,
     "messages/rest": 45509,
     "messages/settings": 334734,
@@ -1057,6 +1057,17 @@
         "messages/prints": 1737,
         "messages/settings": 43867,
         "messages/studio": 2490
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 5267,
+      "date": "2026-12-24",
+      "raised": 1,
+      "reason": "FL-2426: holiday enhancement strings in the core messages",
+      "removed": 0,
+      "routes": {
+        "messages/core": 5267
       }
     }
   ]

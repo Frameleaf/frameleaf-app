@@ -18,6 +18,8 @@ export type HolidayShow = {
   /** Best first; empty when there are too few. */
   photos: ShownPhoto[];
   lines: Partial<Record<HolidayLine, ShownPhoto>>;
+  /** Photos the owner chose instead, by place. They outlast a new preparation in the same season. */
+  picks?: Partial<Record<string, ShownPhoto>>;
   /** Visual search did not answer, so photos for the lines are still to be found: the next start tries again. */
   unfinished?: boolean;
 };
@@ -95,3 +97,11 @@ export const HOLIDAY_LINES = {
   grandma: { phrase: 'a photo of a grandmother laughing', leastMerit: 3 },
 } as const;
 export type HolidayLine = keyof typeof HOLIDAY_LINES;
+
+/** Every line with a photo of its own. The last two are never looked for, but the owner may choose them. */
+export const HOLIDAY_LINE_PLACES = ['snowman', 'sleigh', 'cookies', 'pajamas', 'grandma', 'dad', 'moments'] as const;
+/** Where a photo appears: on one of the lines, or its number among `photos`. */
+export const HOLIDAY_PLACES = [
+  ...HOLIDAY_LINE_PLACES,
+  ...Array.from({ length: HOLIDAY_PHOTO_COUNT }, (_, index) => String(index)),
+];

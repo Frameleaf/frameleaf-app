@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { AssetFileType, JobName, JobStatus, MemoryShowLessKind, UserMetadataKey } from 'src/enum.js';
@@ -30,6 +30,9 @@ describe(HolidayMessageService.name, () => {
     mocks.storage.checkFileExists.mockResolvedValue(true);
     mocks.storage.readdir.mockResolvedValue([]);
     mocks.memory.getHolidayShown.mockImplementation((_, __, ___, ids) => Promise.resolve(new Set(ids)));
+    mocks.memory.getHolidayPicks.mockImplementation((_, __, ids) =>
+      Promise.resolve(ids.map((id) => ({ id, x: 0.3, y: null }))),
+    );
     mocks.assetJob.getForGenerateThumbnailJob.mockImplementation((id) =>
       Promise.resolve({ id, originalPath: `/original/${id}.jpg`, files: [] } as never),
     );
@@ -248,7 +251,7 @@ describe(HolidayMessageService.name, () => {
       preparing: false,
       version: 7,
       playAgain: false,
-      photos: ['a', 'b', 'c'].map((id) => toDto(id)),
+      photos: ['a', 'b', 'c'].map((id, index) => ({ ...toDto(id), place: String(index) })),
       lines: {},
     });
     expect(mocks.job.queue).not.toHaveBeenCalled();
@@ -307,6 +310,61 @@ describe(HolidayMessageService.name, () => {
   it('serves only photos of the message', async () => {
     ready();
     await expect(sut.getPhoto(authStub.user1, 'another')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe('changing a photo', () => {
+    it('shows the chosen photo in its place, enhanced like the others', async () => {
+      ready();
+      const change = { place: '1', assetId: 'mine' };
+      await expect(sut.changePhoto(authStub.user1, change)).resolves.toEqual({ ...toDto('mine'), place: '1' });
+      expect(mocks.media.renderShowPhoto).toHaveBeenCalledTimes(1);
+      expect(prepared().photos.map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+
+      ready({ picks: { ...prepared().picks, dad: toDto('dad') } });
+      const message = await sut.get(authStub.user1, { year: 2026 });
+      expect(message.photos.map(({ id }) => id)).toEqual(['a', 'mine', 'c']);
+      expect(message.lines.dad?.id).toBe('dad');
+      await expect(sut.getPhoto(authStub.user1, 'mine')).resolves.toBeDefined();
+    });
+
+    it('keeps the changes made before', async () => {
+      ready({ picks: { dad: toDto('dad') } });
+      await sut.changePhoto(authStub.user1, { place: 'grandma', assetId: 'mine' });
+      expect(prepared().picks).toEqual({ dad: toDto('dad'), grandma: toDto('mine') });
+    });
+
+    it('goes back to the first photo when the chosen one is hidden or Locked', async () => {
+      ready({ picks: { 1: toDto('mine') } });
+      mocks.memory.getHolidayPicks.mockResolvedValue([]);
+      const message = await sut.get(authStub.user1, { year: 2026 });
+      expect(message.photos.map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+      await expect(sut.getPhoto(authStub.user1, 'mine')).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('refuses a photo that may not be shown, one that cannot be read, and a place without a photo', async () => {
+      ready();
+      const refused = (place: string) =>
+        expect(sut.changePhoto(authStub.user1, { place, assetId: 'mine' })).rejects.toBeInstanceOf(BadRequestException);
+      await refused('7');
+      mocks.media.decodeImage.mockRejectedValue(new Error('unreadable'));
+      await refused('1');
+      mocks.media.decodeImage.mockResolvedValue({ data: Buffer.from(''), info: {} } as never);
+      mocks.memory.getHolidayPicks.mockResolvedValueOnce([{ id: 'mine', x: null, y: null }]).mockResolvedValue([]);
+      await refused('1');
+      expect(mocks.storage.unlinkDir).toHaveBeenCalledTimes(1); // Locked while it was enhanced: its copy goes
+      await refused('1');
+      expect(mocks.user.upsertMetadata).not.toHaveBeenCalled();
+    });
+
+    it('outlasts a new preparation this season, with its file, but not the next season', async () => {
+      ready({ picks: { dad: toDto('mine') } });
+      mocks.storage.readdir.mockResolvedValue(['mine.jpg', 'other.jpg']);
+      expect((await prepare(true)).picks).toEqual({ dad: toDto('mine') });
+      expect(mocks.storage.unlinkDir.mock.calls.map(([path]) => basename(path))).toEqual(['other.jpg']);
+
+      vi.setSystemTime(new Date(2027, 11, 15, 12));
+      expect((await prepare()).picks).toBeUndefined();
+    });
   });
 
   it('remembers that it was seen', async () => {

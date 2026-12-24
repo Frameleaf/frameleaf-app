@@ -1467,6 +1467,7 @@
 }
 .pb-picker .pb-search,
 .pb-store .pb-search {
+  display: flex;
   flex-direction: row;
   align-items: center;
   gap: var(--fl-space-2);

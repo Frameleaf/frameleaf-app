@@ -35,6 +35,8 @@ import type {
   FrameSettingsLookDto,
   HolidayMessageResponseDto,
   HolidayMessageUpdateDto,
+  HolidayPhotoChangeDto,
+  HolidayPhotoDto,
   MemoryCreateDto,
   MemoryExportCreateDto,
   MemoryExportResponseDto,
@@ -306,6 +308,22 @@ export function updateHolidayMessage({
     ...opts,
     method: "PUT",
     body: holidayMessageUpdateDto,
+  })));
+}
+
+/** Change a photo of the holiday message */
+export function changeHolidayPhoto({
+  holidayPhotoChangeDto,
+}: {
+  holidayPhotoChangeDto: HolidayPhotoChangeDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: HolidayPhotoDto;
+  }>("/holiday-message/photos", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: holidayPhotoChangeDto,
   })));
 }
 
