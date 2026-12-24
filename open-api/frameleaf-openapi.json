@@ -66437,6 +66437,88 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/queues/{name}/internal-jobs": {
+      "get": {
+        "description": "Retrieves the jobs of the specified queue that its statistics count but the queue jobs list leaves out, because their names are not part of the public job names.",
+        "operationId": "getQueueInternalJobs",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/QueueName"
+            }
+          },
+          {
+            "name": "ownerId",
+            "required": false,
+            "in": "query",
+            "description": "Only jobs whose item belongs to this account (FL-71 account filter)",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Filter jobs by status",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/QueueJobStatus"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QueueInternalJobResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve internal queue jobs",
+        "tags": [
+          "Queues"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "queueJob.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/queues/{name}/jobs": {
       "delete": {
         "description": "Removes all jobs from the specified queue.",
@@ -187059,6 +187141,48 @@
           "featureOff"
         ],
         "type": "string"
+      },
+      "QueueInternalJobResponseDto": {
+        "properties": {
+          "attemptsMade": {
+            "description": "How many times the job has been attempted",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "cause": {
+            "$ref": "#/components/schemas/QueueProblemCause",
+            "description": "What went wrong, for a failed job (FL-1785)"
+          },
+          "failedReason": {
+            "description": "Why the last attempt failed, for a failed job",
+            "type": "string"
+          },
+          "id": {
+            "description": "Job ID",
+            "type": "string"
+          },
+          "name": {
+            "description": "Internal job name; new names can appear in any release",
+            "type": "string"
+          },
+          "timestamp": {
+            "description": "Job creation timestamp",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/QueueJobWorkerDto",
+            "description": "Where the job runs or ran"
+          }
+        },
+        "required": [
+          "name",
+          "timestamp",
+          "worker"
+        ],
+        "type": "object"
       },
       "QueueJobAccountDto": {
         "properties": {

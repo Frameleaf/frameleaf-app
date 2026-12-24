@@ -1,6 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
-import { JobName, QueueName } from 'src/enum.js';
+import { JobName, QueueJobStatus, QueueName } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { SqlQueueStore } from 'src/queue/store.js';
 import { QueueExecution, QueueIntent } from 'src/queue/types.js';
@@ -98,6 +98,16 @@ describe('durable queue observation', () => {
       expect.objectContaining({ name: JobName.LandmarkMatchAll }),
     ]);
     expect(await repository.searchJobs(queue, {}, 1001)).toHaveLength(1001);
+  });
+
+  it('lists every job the counts include, across the public and internal lists', async () => {
+    await store.enqueue([intent({ name: JobName.LandmarkMatchAll }), intent({ name: JobName.LandmarkInfer })]);
+
+    const { statistics } = await snapshot();
+    const filter = { status: [QueueJobStatus.Waiting] };
+    const internal = await repository.searchJobs(queue, filter, 1000, false);
+    expect(internal).toEqual([expect.objectContaining({ name: JobName.LandmarkInfer })]);
+    expect((await repository.searchJobs(queue, filter, 1000, true)).length + internal.length).toBe(statistics.waiting);
   });
 
   it('does not turn delayed or paused execution into a completed queue', async () => {

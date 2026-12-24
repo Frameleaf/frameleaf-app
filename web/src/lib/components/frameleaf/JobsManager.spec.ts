@@ -7,6 +7,7 @@ import {
   getImageDescriptionRequeueEstimate,
   getMachineLearningHardware,
   MachineLearningHardwareAcceleration,
+  getQueueInternalJobs,
   getQueueJobs,
   getQueueOverview,
   QueueIdleReason,
@@ -55,6 +56,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   listDurableJobRuns: vi.fn().mockResolvedValue({ items: [], hasNextPage: false }),
   listDurableJobRunItems: vi.fn().mockResolvedValue({ items: [], hasNextPage: false }),
+  getQueueInternalJobs: vi.fn(),
   getQueueJobs: vi.fn(),
   getQueueOverview: vi.fn(),
   actOnQueueProblem: vi.fn(),
@@ -157,6 +159,7 @@ beforeEach(() => {
     queue(QueueName.BackgroundTask, { active: 1 }),
   ];
   vi.mocked(getQueueJobs).mockResolvedValue([]);
+  vi.mocked(getQueueInternalJobs).mockResolvedValue([]);
   vi.mocked(getQueueOverview).mockResolvedValue({ problems: [], tasks: [] });
   vi.mocked(getMachineLearningHardware).mockResolvedValue({
     preferredAcceleration: MachineLearningHardwareAcceleration.Auto,
@@ -455,6 +458,28 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     expect(screen.getByRole('dialog', { name: 'Stop trying these' })).toBeInTheDocument();
     expect(runQueueCommandLegacy).not.toHaveBeenCalled();
     expect(emptyQueue).not.toHaveBeenCalled();
+  });
+
+  it('lists the internal jobs its counts include', async () => {
+    at('&queue=background-task&tab=active');
+    vi.mocked(getQueueInternalJobs).mockResolvedValue([
+      {
+        id: 'job-1',
+        name: 'SharedSpaceSyncBackfill',
+        timestamp: Date.UTC(2026, 8, 23, 10),
+        attemptsMade: 1,
+        worker: { kind: QueueJobWorkerKind.Server, name: null },
+      },
+    ]);
+    render(JobsManager);
+
+    expect(await screen.findByText('SharedSpaceSyncBackfill')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Background work/ })).toBeInTheDocument();
+    expect(screen.queryByText('No active jobs here')).not.toBeInTheDocument();
+    expect(getQueueInternalJobs).toHaveBeenCalledWith({
+      name: QueueName.BackgroundTask,
+      status: [QueueJobStatus.Active],
+    });
   });
 
   it("names each job's account and worker, as the template's jobs table does", async () => {

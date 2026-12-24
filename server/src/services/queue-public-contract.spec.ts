@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import z from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { QueueJobRow } from 'src/repositories/job.repository.js';
-import { QueueJobResponseDto } from 'src/dtos/queue.dto.js';
+import { QueueInternalJobResponseDto, QueueJobResponseDto } from 'src/dtos/queue.dto.js';
 import { JobName, QueueJobStatus, QueueJobWorkerKind, QueueName } from 'src/enum.js';
 import { QueueService } from 'src/services/queue.service.js';
 
@@ -131,6 +131,33 @@ describe('public queue job compatibility (FL-283)', () => {
       expect(internal.data).toEqual({ id: workflowId });
     },
   );
+
+  it('lists internal jobs separately, without their payload or account', async () => {
+    const { service, searchJobs, getJobSubjectOwners } = setup([
+      {
+        id: 'internal-job',
+        name: JobName.PhotographyWorkflowRender,
+        status: QueueJobStatus.Active,
+        timestamp: 123,
+        data: { id: workflowId },
+      },
+    ]);
+    const query = { status: [QueueJobStatus.Active] };
+
+    const result = await service.searchInternalJobs({} as AuthDto, QueueName.ThumbnailGeneration, query);
+
+    expect(searchJobs).toHaveBeenCalledWith(QueueName.ThumbnailGeneration, query, undefined, false);
+    expect(getJobSubjectOwners).not.toHaveBeenCalled();
+    expect(result).toEqual([
+      {
+        id: 'internal-job',
+        name: JobName.PhotographyWorkflowRender,
+        timestamp: 123,
+        worker: { kind: QueueJobWorkerKind.Server, name: null },
+      },
+    ]);
+    expect(QueueInternalJobResponseDto.schema.array().parse(result)).toEqual(result);
+  });
 
   it.each(Object.values(QueueJobStatus))(
     'excludes an internal-only %s queue without looking up private subjects',

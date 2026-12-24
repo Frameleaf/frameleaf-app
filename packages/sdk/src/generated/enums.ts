@@ -5711,6 +5711,14 @@ export enum QueueJobStatus {
   Paused = "paused",
 }
 
+/** Where a queue job runs */
+export enum QueueJobWorkerKind {
+  Server = "server",
+  Local = "local",
+  Lan = "lan",
+  FrameleafCloud = "frameleaf-cloud",
+}
+
 /** Job name */
 export enum JobName {
   ICloudSync = "ICloudSync",
@@ -5831,14 +5839,6 @@ export enum JobName {
   IntegrityChecksumFilesRefresh = "IntegrityChecksumFilesRefresh",
   IntegrityDeleteReportType = "IntegrityDeleteReportType",
   IntegrityDeleteReports = "IntegrityDeleteReports",
-}
-
-/** Where a queue job runs */
-export enum QueueJobWorkerKind {
-  Server = "server",
-  Local = "local",
-  Lan = "lan",
-  FrameleafCloud = "frameleaf-cloud",
 }
 
 export enum Status11 {

@@ -66,6 +66,7 @@ const NON_PREFIXED_ADMIN_ROUTES = new Set([
   'GET ml-destinations/routes',
   'GET queues',
   'GET queues/:name',
+  'GET queues/:name/internal-jobs',
   'GET queues/:name/jobs',
   'GET queues/:name/statistics',
   'GET queues/overview',

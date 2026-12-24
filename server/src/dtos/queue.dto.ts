@@ -122,6 +122,11 @@ const QueueJobResponseSchema = z
   })
   .meta({ id: 'QueueJobResponseDto' });
 
+/** Jobs left out of `QueueJobResponseDto`: the name is a plain string, and neither data nor account is given. */
+const QueueInternalJobResponseSchema = QueueJobResponseSchema.omit({ data: true, account: true })
+  .extend({ name: z.string().describe('Internal job name; new names can appear in any release') })
+  .meta({ id: 'QueueInternalJobResponseDto' });
+
 const QueueRetryFailedResponseSchema = z
   .object({
     count: z.int().nonnegative().describe('How many failed jobs were put back in the queue'),
@@ -255,6 +260,7 @@ export class QueueUpdateDto extends createZodDto(QueueUpdateSchema) {}
 export class QueueDeleteDto extends createZodDto(QueueDeleteSchema) {}
 export class QueueJobSearchDto extends createZodDto(QueueJobSearchSchema) {}
 export class QueueJobResponseDto extends createZodDto(QueueJobResponseSchema) {}
+export class QueueInternalJobResponseDto extends createZodDto(QueueInternalJobResponseSchema) {}
 export class QueueRetryFailedResponseDto extends createZodDto(QueueRetryFailedResponseSchema) {}
 export class QueueOwnerStatisticsSearchDto extends createZodDto(QueueOwnerStatisticsSearchSchema) {}
 export class QueueOwnerStatisticsResponseDto extends createZodDto(QueueOwnerStatisticsResponseSchema) {}

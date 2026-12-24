@@ -89,6 +89,7 @@ const setupQueueMocks = async (context: BrowserContext) => {
         : [],
     });
   });
+  await context.route('**/api/queues/*/internal-jobs*', (route) => route.fulfill({ json: [] }));
   // FL-71 (J-1): the accounts, and one account's counts for the Viewing scope.
   await context.route('**/api/admin/users*', (route) =>
     route.fulfill({ json: [{ id: 'a0000000-0000-4000-8000-000000000001', name: 'Grace Hopper', email: 'g@x.test' }] }),

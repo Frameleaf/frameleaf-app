@@ -4,6 +4,7 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   QueueDeleteDto,
+  QueueInternalJobResponseDto,
   QueueJobParamDto,
   QueueJobResponseDto,
   QueueJobSearchDto,
@@ -134,6 +135,22 @@ export class QueueController {
     @Query() query: QueueJobSearchDto,
   ): Promise<QueueJobResponseDto[]> {
     return this.queueService.searchJobs(auth, params.name, query);
+  }
+
+  @Get(':name/internal-jobs')
+  @Authenticated({ permission: Permission.QueueJobRead, admin: true })
+  @Endpoint({
+    summary: 'Retrieve internal queue jobs',
+    description:
+      'Retrieves the jobs of the specified queue that its statistics count but the queue jobs list leaves out, because their names are not part of the public job names.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  getQueueInternalJobs(
+    @Auth() auth: AuthDto,
+    @Param() params: QueueNameParamDto,
+    @Query() query: QueueJobSearchDto,
+  ): Promise<QueueInternalJobResponseDto[]> {
+    return this.queueService.searchInternalJobs(auth, params.name, query);
   }
 
   @Post(':name/jobs/retry-failed')

@@ -9,7 +9,6 @@
  * with `force: true` (reprocess everything) and "refresh" with no force (face detection only).
  */
 import {
-  JobName,
   ManualJobName,
   QueueJobStatus,
   QueueName,
@@ -443,7 +442,7 @@ const snake = (value: string) =>
 export const manualJobKey = (name: ManualJobName) => `frameleaf_jobs_manual_${snake(name)}`;
 
 /** The i18n key of a job handler's customer-facing name (`frameleaf_jobs_name_<name>`). */
-export const jobNameKey = (name: JobName) => `frameleaf_jobs_name_${snake(name)}`;
+export const jobNameKey = (name: string) => `frameleaf_jobs_name_${snake(name)}`;
 
 /**
  * FL-1785: the i18n key stem of what went wrong (`frameleaf_jobs_adv_cause_<key>`, with `_body`, `_safe` for many

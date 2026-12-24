@@ -15,6 +15,7 @@ import type {
 } from '../enums.js';
 import type {
   QueueDeleteDto,
+  QueueInternalJobResponseDto,
   QueueJobResponseDto,
   QueueOverviewResponseDto,
   QueueOwnerStatisticsResponseDto,
@@ -115,6 +116,25 @@ export function updateQueue({
     method: "PUT",
     body: queueUpdateDto,
   })));
+}
+
+/** Retrieve internal queue jobs */
+export function getQueueInternalJobs({
+  name, ownerId, status,
+}: {
+  name: QueueName;
+  ownerId?: string;
+  status?: QueueJobStatus[];
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: QueueInternalJobResponseDto[];
+  }>(`/queues/${encodeURIComponent(name)}/internal-jobs${encodeQuery({
+      ownerId,
+      status,
+    })}`, {
+    ...opts,
+  }));
 }
 
 /** Retrieve queue jobs */

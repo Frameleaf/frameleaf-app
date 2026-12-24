@@ -1998,7 +1998,8 @@ export class JobRepository {
     }
   }
 
-  async searchJobs(name: QueueName, dto: QueueJobSearchDto, limit = 1000, publicOnly = false): Promise<QueueJobRow[]> {
+  /** `isPublic` keeps only the jobs with a public name (true) or only the internal ones (false); omit it for both. */
+  async searchJobs(name: QueueName, dto: QueueJobSearchDto, limit = 1000, isPublic?: boolean): Promise<QueueJobRow[]> {
     const statuses = dto.status ?? Object.values(QueueJobStatus);
     const { rows } = await sql<QueueJobRow>`
       select * from (
@@ -2024,7 +2025,7 @@ export class JobRepository {
         ${dto.ownerId ? ownerJobs(dto.ownerId) : sql``}
       ) jobs
       where status = any(${statuses}::text[])
-        and (${!publicOnly} or name = any(${JobNameSchema.options}::text[]))
+        ${isPublic === undefined ? sql`` : sql`and (name = any(${JobNameSchema.options}::text[])) = ${isPublic}::boolean`}
       order by timestamp desc, id
       limit ${limit}
     `.execute(this.store.db);

@@ -24374,6 +24374,29 @@ export type QueueUpdateDto = {
   isPaused?: boolean;
 };
 
+export type QueueInternalJobResponseDto = {
+  /** How many times the job has been attempted */
+  attemptsMade?: number;
+  /** What went wrong, for a failed job (FL-1785) */
+  cause?: QueueProblemCause;
+  /** Why the last attempt failed, for a failed job */
+  failedReason?: string;
+  /** Job ID */
+  id?: string;
+  /** Internal job name; new names can appear in any release */
+  name: string;
+  /** Job creation timestamp */
+  timestamp: number;
+  /** Where the job runs or ran */
+  worker: QueueJobWorkerDto;
+};
+
+export type QueueJobWorkerDto = {
+  kind: QueueJobWorkerKind;
+  /** The processing destination name, for a machine-learning worker */
+  name: string | null;
+};
+
 export type QueueJobResponseDto = {
   /** The account whose item the job works on, when the job names an asset, person, library or account */
   account?: QueueJobAccountDto;
@@ -24401,12 +24424,6 @@ export type QueueJobAccountDto = {
   id: string;
   /** Account name */
   name: string;
-};
-
-export type QueueJobWorkerDto = {
-  kind: QueueJobWorkerKind;
-  /** The processing destination name, for a machine-learning worker */
-  name: string | null;
 };
 
 export type QueueDeleteDto = {
