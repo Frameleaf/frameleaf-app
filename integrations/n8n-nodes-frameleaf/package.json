@@ -38,9 +38,9 @@
 		"strict": true
 	},
 	"devDependencies": {
-		"@n8n/node-cli": "0.56.3",
+		"@n8n/node-cli": "1.7.4",
 		"@types/node": "22.19.15",
-		"n8n-workflow": "2.47.1",
+		"n8n-workflow": "3.7.3",
 		"typescript": "5.9.3"
 	},
 	"peerDependencies": {

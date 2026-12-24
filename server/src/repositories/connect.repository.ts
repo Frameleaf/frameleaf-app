@@ -240,8 +240,9 @@ export class ConnectRepository {
       }
       await reconcileSubAlbumAccess(this.db, id);
     }
-    if (dto.assetOrder && dto.assetOrder.length > 0) {
-      for (let i = 0; i < dto.assetOrder.length; i++) {
+    if (Array.isArray(dto.assetOrder) && dto.assetOrder.length > 0) {
+      const orderLimit = Math.min(dto.assetOrder.length, 5000);
+      for (let i = 0; i < orderLimit; i++) {
         await this.db
           .updateTable('album_asset')
           .set({ position: (i + 1) * 1000 })

@@ -11,7 +11,7 @@ import { type Transaction, sql } from 'kysely';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import z from 'zod';
 import type { DB } from 'src/schema/index.js';
@@ -636,7 +636,16 @@ export class DesktopWorkerService {
         throw new UnauthorizedException('desktop_lease_invalid');
       }
       note(attemptInfo.label);
-      if (!Number.isSafeInteger(sequence) || sequence < 0 || body.length !== query.bytes) {
+      const artifactBytes = Buffer.isBuffer(body) ? body.byteLength : -1;
+      if (
+        !Number.isSafeInteger(sequence) ||
+        sequence < 0 ||
+        artifactBytes < 0 ||
+        artifactBytes !== Number(query.bytes)
+      ) {
+        throw new BadRequestException('desktop_artifact_invalid');
+      }
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
         throw new BadRequestException('desktop_artifact_invalid');
       }
       const actualSha256 = createHash('sha256').update(body).digest('hex');
@@ -644,13 +653,20 @@ export class DesktopWorkerService {
         throw new BadRequestException('desktop_artifact_digest_mismatch');
       }
       const artifactId = query.artifactId ?? randomUUID();
-      const folder = join(tmpdir(), 'frameleaf-desktop-artifacts', id);
+      const artifactsRoot = resolve(tmpdir(), 'frameleaf-desktop-artifacts');
+      const folder = resolve(artifactsRoot, id);
+      if (!folder.startsWith(`${artifactsRoot}${sep}`)) {
+        throw new BadRequestException('desktop_artifact_invalid');
+      }
       await mkdir(folder, { recursive: true });
-      const filePath = join(folder, `${String(sequence).padStart(6, '0')}.bin`);
+      const filePath = resolve(folder, `${String(sequence).padStart(6, '0')}.bin`);
+      if (!filePath.startsWith(`${folder}${sep}`)) {
+        throw new BadRequestException('desktop_artifact_invalid');
+      }
       // Idempotent on (attemptId, sequence): if chunk already written with identical size/hash, skip rewrite.
       const existingStat = await stat(filePath).catch(() => null);
       let chunkAlreadyMatches = false;
-      if (existingStat && existingStat.size === body.length) {
+      if (existingStat && existingStat.size === artifactBytes) {
         const existingBytes = await readFile(filePath).catch(() => null);
         if (existingBytes && createHash('sha256').update(existingBytes).digest('hex') === actualSha256) {
           chunkAlreadyMatches = true;
@@ -668,7 +684,7 @@ export class DesktopWorkerService {
             artifactId,
             sequence,
             sha256: actualSha256,
-            bytes: body.length,
+            bytes: artifactBytes,
             path: filePath,
             deviceId: grant.deviceId,
             attemptId: id,
@@ -683,7 +699,7 @@ export class DesktopWorkerService {
         artifactId,
         sequence,
         sha256: actualSha256,
-        bytes: body.length,
+        bytes: artifactBytes,
       };
     });
   }

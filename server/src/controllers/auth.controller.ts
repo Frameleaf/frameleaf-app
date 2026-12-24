@@ -44,7 +44,7 @@ import { respondWithCookie, respondWithoutCookie } from 'src/utils/response.js';
 
 const SESSION_COOKIE_KEYS: AuthCookie[] = [AuthCookie.AccessToken, AuthCookie.AuthType, AuthCookie.IsAuthenticated];
 
-const buildPasswordSessionCookies = (accessToken: string, trustToken?: string) => [
+const buildSessionCookies = (accessToken: string, trustToken?: string) => [
   { key: AuthCookie.AccessToken, value: accessToken },
   { key: AuthCookie.AuthType, value: AuthType.Password },
   { key: AuthCookie.IsAuthenticated, value: 'true' },
@@ -87,7 +87,7 @@ export class AuthController {
     return respondWithCookie(response, outcome, {
       isSecure: loginDetails.isSecure,
       rememberMe: credentials.rememberMe,
-      values: buildPasswordSessionCookies(outcome.accessToken),
+      values: buildSessionCookies(outcome.accessToken),
     });
   }
 
@@ -115,7 +115,7 @@ export class AuthController {
     return respondWithCookie(response, loginResponse, {
       isSecure: loginDetails.isSecure,
       rememberMe,
-      values: buildPasswordSessionCookies(loginResponse.accessToken, trustToken),
+      values: buildSessionCookies(loginResponse.accessToken, trustToken),
     });
   }
 

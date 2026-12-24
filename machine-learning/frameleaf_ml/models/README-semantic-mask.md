@@ -34,7 +34,7 @@ box/hash tests are stdlib tests that can run without loading the ML runtime.
 ## Standard CPU image and explicit provisioning
 
 The standard `DEVICE=cpu` image includes frozen Torch 2.14.1, Torchvision 0.29.1 and Transformers
-5.19.0. Both Linux amd64 and arm64 use the explicit [official CPU wheel index](https://download.pytorch.org/whl/cpu).
+5.27.1. Both Linux amd64 and arm64 use the explicit [official CPU wheel index](https://download.pytorch.org/whl/cpu).
 CPU/CUDA extras conflict explicitly, following [uv's accelerator selection](https://docs.astral.sh/uv/guides/integration/pytorch/).
 CPU builder/runtime use the digest-pinned Python 3.12 slim image. OpenVINO retains Python 3.13
 bases; ROCm retains its existing base. Digest-pinned uv 0.13.4 consumes the refreshed frozen lock.

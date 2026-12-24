@@ -229,10 +229,27 @@ const omittedKind = (message: Message): ChatMediaKind | 'media' | undefined => {
  * message that starts `Mum: ` goes on `Mum: Home: `, and each such longer name appears more than once,
  * the longer name is the sender.
  */
+const stripAngleBracketTokens = (text: string): string => {
+  const output: string[] = [];
+  const openPositions: number[] = [];
+  for (let index = 0; index < text.length; index++) {
+    const ch = text[index];
+    if (ch === '<') {
+      openPositions.push(output.length);
+      output.push(ch);
+    } else if (ch === '>' && openPositions.length > 0) {
+      output.length = openPositions.pop()!;
+    } else {
+      output.push(ch);
+    }
+  }
+  return output.join('');
+};
+
 const sendersOf = (messages: Message[]): Array<string | undefined> => {
   const split = messages.map((message) => {
     // `<attached: file>` holds a colon of its own, which is never part of a name.
-    const head = message.head.replaceAll(/<[^<>]*>/gu, '');
+    const head = stripAngleBracketTokens(message.head);
     const first = head.indexOf(': ');
     if (first === -1) {
       return;

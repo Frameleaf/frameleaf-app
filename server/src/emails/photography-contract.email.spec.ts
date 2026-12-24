@@ -8,11 +8,20 @@ import { GalleryInviteEmailProps } from 'src/repositories/email.repository.js';
 
 // FL-2059: a client's private token may sit inside a link's address, never in text the reader can see.
 const token = 'f0'.repeat(32);
-const visible = (html: string) =>
-  html
-    .replaceAll(/<(style|head)[\s\S]*?<\/\1>/g, '')
-    .replaceAll(/<[^>]*>/g, ' ')
-    .replaceAll(/&[^;]+;/g, ' ');
+const visible = (html: string) => {
+  let stripped = html;
+  let previous = '';
+  while (stripped !== previous) {
+    previous = stripped;
+    stripped = stripped.replaceAll(/<(style|head)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  }
+  previous = '';
+  while (stripped !== previous) {
+    previous = stripped;
+    stripped = stripped.replaceAll(/<[^>]*>/g, ' ');
+  }
+  return stripped.replaceAll(/&[^;]+;/g, ' ');
+};
 
 it.each([
   [

@@ -600,9 +600,17 @@ export class AssetMediaService extends BaseService {
     };
     check(await this.assetRepository.getById(id));
     validateXmp(data);
-    const directory = StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, id);
-    const next = path.join(directory, `${id}-${randomUUID()}.xmp`);
+    const uploadRoot = path.resolve(StorageCore.getFolderLocation(StorageFolder.Upload, auth.user.id));
+    const directory = path.resolve(StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, id));
+    const next = path.resolve(directory, `${id}-${randomUUID()}.xmp`);
     const backup = `${next}.bak`;
+    if (
+      !directory.startsWith(`${uploadRoot}${path.sep}`) ||
+      !next.startsWith(`${directory}${path.sep}`) ||
+      !backup.startsWith(`${directory}${path.sep}`)
+    ) {
+      throw new BadRequestException('Invalid sidecar upload path');
+    }
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await writeFile(next, data, { flag: 'wx' });
     let staged: string | null = null;
