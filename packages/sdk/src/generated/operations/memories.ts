@@ -33,6 +33,8 @@ import type {
   FramePairStartResponseDto,
   FrameSettingsDto,
   FrameSettingsLookDto,
+  HolidayMessageResponseDto,
+  HolidayMessageUpdateDto,
   MemoryCreateDto,
   MemoryExportCreateDto,
   MemoryExportResponseDto,
@@ -274,6 +276,54 @@ export function startFramePairing({
     method: "POST",
     body: framePairStartDto,
   })));
+}
+
+/** Get the holiday message */
+export function getHolidayMessage({
+  replay, year,
+}: {
+  replay?: boolean;
+  year: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: HolidayMessageResponseDto;
+  }>(`/holiday-message${encodeQuery({
+      replay,
+      year,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Mark the holiday message as seen */
+export function updateHolidayMessage({
+  holidayMessageUpdateDto,
+}: {
+  holidayMessageUpdateDto: HolidayMessageUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText("/holiday-message", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: holidayMessageUpdateDto,
+  })));
+}
+
+/** Get a photo of the holiday message */
+export function getHolidayPhoto({
+  id, version,
+}: {
+  id: string;
+  version?: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>(`/holiday-message/photos/${encodeURIComponent(id)}${encodeQuery({
+      version,
+    })}`, {
+    ...opts,
+  }));
 }
 
 /** Retrieve memories */

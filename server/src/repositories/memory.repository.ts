@@ -13,6 +13,7 @@ import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
 import type { IBulkAsset } from 'src/types.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import type { HolidayCandidate, HolidayExclusions, HolidayPhoto } from 'src/utils/holiday-photos.js';
 import { Chunked, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { MemorySearchDto } from 'src/dtos/memory.dto.js';
 import {
@@ -27,6 +28,7 @@ import {
   MemoryType,
   PetObservationState,
 } from 'src/enum.js';
+import { configureHnswSession } from 'src/repositories/internal/search-queries.js';
 import { DB } from 'src/schema/index.js';
 import { MemoryExportTable } from 'src/schema/tables/memory-export.table.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
@@ -34,6 +36,7 @@ import {
   asUuid,
   getHiddenContentFilter,
   hiddenFromSession,
+  isScreenshotAsset,
   memoryHasNoHiddenItem,
   memoryInCurrentSpace,
   memoryItemStillInSpace,
@@ -776,6 +779,194 @@ export class MemoryRepository implements IBulkAsset {
       .where('asset.id', 'in', validIds)
       .where(hiddenFromSession(options, 'asset'))
       .execute();
+    return new Set(rows.map(({ id }) => id));
+  }
+
+  /** FL-2415: what makes one of the owner's photos fit for the holiday message, whatever its date. */
+  private holidayPhoto(
+    ownerId: string,
+    options: Pick<HiddenContentQueryOptions, 'hiddenContent'>,
+    exclude: HolidayExclusions,
+  ) {
+    return sql`asset."ownerId" = ${ownerId}::uuid
+        and asset.type = ${AssetType.Image}
+        and asset.status = ${AssetStatus.Active}
+        and asset."deletedAt" is null
+        and asset."localDateTime" <= now() + interval '14 hours'
+        and ${isTimelineVisible('asset')}
+        and ${isNotLocked('asset')}
+        and asset.is_nsfw is not true
+        and not ${hiddenFromSession({ hiddenContent: options.hiddenContent }, 'asset')}
+        and ${libraryScopePredicate(LibraryScope.Personal)}
+        and ${hasGoodDate('asset')}
+        and asset."dateAccuracy" is null
+        and (asset."stackId" is null or stack."primaryAssetId" = asset.id)
+        and not coalesce(${isScreenshotAsset}, false)
+        and coalesce(asset_exif.rating, 0) not in (-1, 1, 2)
+        and to_char(asset."localDateTime" at time zone 'UTC', 'MM-DD') <> all(${exclude.dates}::text[])
+        and exists (
+          select from public.asset_file
+          where asset_file."assetId" = asset.id and asset_file.type = ${AssetFileType.Preview}
+        )
+        and not exists (
+          select from public.asset_face
+          inner join public.person
+            on person."personGroupId" = asset_face."personGroupId" and person."ownerId" = asset."ownerId"
+          where asset_face."assetId" = asset.id and asset_face."deletedAt" is null
+            and (person."isHidden" or person."personGroupId" = any(${exclude.personIds}::uuid[]))
+        )
+        and not exists (
+          select from public.pet_observation
+          inner join public.pet on pet.id = pet_observation."petId" and pet."ownerId" = asset."ownerId"
+          where pet_observation."assetId" = asset.id
+            and pet_observation.state = ${PetObservationState.Confirmed}
+            and (pet."isHidden" or pet.id = any(${exclude.petIds}::uuid[]))
+        )`;
+  }
+
+  /** Favorite, star rating, children, people and the Best Photos score, added up. */
+  /** What the owner thinks of it, who is in it, and how good a picture it is: eyes open and sharp, not blurred or tiny. */
+  private holidayMerit = sql`(case when dated."isFavorite" then 3 else 0 end
+            + case when asset_exif.rating >= 4 then asset_exif.rating - 2 else 0 end
+            + case when people.child then 3 else 0 end
+            + case when people.anyone then 1 else 0 end
+            + case when people.eyes < 0.35 then -2 else 0 end
+            + case when people.sharpness < 0.25 then -1.5 when people.sharpness > 0.5 then 1 else 0 end
+            + case when asset_best_photo_score."technicalScore" < 0.35 then -2.5 else 0 end
+            + case
+                when asset_exif."exifImageWidth"::float8 * asset_exif."exifImageHeight" < 1000000 then -3
+                when asset_exif."exifImageWidth"::float8 * asset_exif."exifImageHeight" < 2000000 then -1
+                else 0
+              end
+            + coalesce(asset_best_photo_score.score, 0) * 2)::float8`;
+
+  /** Who is in the photo, the middle of their faces as a part of its width and height, and how their eyes came out. */
+  private holidayPeople = sql`select count(*) > 0 as anyone,
+            coalesce(bool_or(
+              dated."localDateTime" >= person."birthDate"
+              and dated."localDateTime" < person."birthDate" + interval '13 years'
+            ), false) as child,
+            avg(asset_face."eyesOpen") as eyes,
+            avg(asset_face."eyeSharpness") as sharpness,
+            avg((asset_face."boundingBoxX1" + asset_face."boundingBoxX2") / 2.0 / nullif(asset_face."imageWidth", 0))::float8 as x,
+            avg((asset_face."boundingBoxY1" + asset_face."boundingBoxY2") / 2.0 / nullif(asset_face."imageHeight", 0))::float8 as y
+          from public.asset_face
+          left join public.person
+            on person."personGroupId" = asset_face."personGroupId" and person."ownerId" = dated."ownerId"
+          where asset_face."assetId" = dated.id and asset_face."deletedAt" is null and asset_face."isVisible" = true`;
+
+  /**
+   * FL-2415: the owner's photos worth showing in the holiday message, at most twenty from each year and tier.
+   * Locked and hidden items never qualify, whatever the session, nor does anything the owner asked memories to
+   * show less of: `exclude` holds those people, pets and `MM-DD` dates. `from` is December 20 to 31 of every year,
+   * or the rest of the past year.
+   */
+  async getHolidayCandidates(
+    ownerId: string,
+    options: Pick<HiddenContentQueryOptions, 'hiddenContent'>,
+    exclude: HolidayExclusions,
+    from: 'holidays' | 'past-year',
+  ): Promise<HolidayCandidate[]> {
+    const takenAt = sql`(asset."localDateTime" at time zone 'UTC')`;
+    // Written as the index on the date has it, so a large library is not read from end to end.
+    const inSeason =
+      from === 'holidays'
+        ? sql`${takenAt}::date = any(array(
+            select make_date(year, 12, day)
+            from generate_series(1900, extract(year from now())::int) year, generate_series(20, 31) day
+          ))`
+        : sql`${takenAt}::date > (now() - interval '1 year')::date
+            and not (extract(month from ${takenAt}) = 12 and extract(day from ${takenAt}) >= 20)`;
+    const { rows } = await sql<HolidayCandidate>`
+      with dated as (
+        select asset.id, asset."ownerId", asset."localDateTime", asset."isFavorite",
+          extract(year from ${takenAt}) as year,
+          case
+            when extract(month from ${takenAt}) = 12 and extract(day from ${takenAt}) = 25 then 0
+            when extract(month from ${takenAt}) = 12 and extract(day from ${takenAt}) = 24 then 1
+            when extract(month from ${takenAt}) = 12 and extract(day from ${takenAt}) >= 20 then 2
+            else 3
+          end as tier
+        from public.asset
+        left join public.asset_exif on asset_exif."assetId" = asset.id
+        left join public.stack on stack.id = asset."stackId"
+        where ${this.holidayPhoto(ownerId, options, exclude)}
+          and ${inSeason}
+      ),
+      judged as (
+        select dated.id, dated."localDateTime", dated.year, dated.tier, people.x, people.y,
+          ${this.holidayMerit} as merit
+        from dated
+        left join public.asset_exif on asset_exif."assetId" = dated.id
+        left join public.asset_best_photo_score on asset_best_photo_score."assetId" = dated.id
+        cross join lateral (
+          ${this.holidayPeople}
+        ) people
+      ),
+      ranked as (
+        select *, row_number() over (partition by tier, year order by merit desc, id) as place
+        from judged
+        where merit >= case when tier = 3 then 4 else 3 end
+      )
+      select id, "localDateTime", tier, merit, x, y from ranked where place <= 20
+      order by tier, merit desc, id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /**
+   * FL-2415: the owner's photos that show what `embedding` describes, closest first; none further than `maxDistance`,
+   * and none with less merit than `leastMerit`.
+   */
+  getHolidayMatches(
+    ownerId: string,
+    options: Pick<HiddenContentQueryOptions, 'hiddenContent'>,
+    exclude: HolidayExclusions,
+    { embedding, maxDistance, leastMerit }: { embedding: string; maxDistance: number; leastMerit: number },
+  ): Promise<HolidayPhoto[]> {
+    return this.db.transaction().execute(async (trx) => {
+      await configureHnswSession(trx);
+      const { rows } = await sql<HolidayPhoto>`
+        with dated as materialized (
+          select asset.id, asset."ownerId", asset."localDateTime", asset."isFavorite",
+            smart_search.embedding <=> ${embedding}::vector as distance
+          from public.asset
+          inner join public.smart_search on smart_search."assetId" = asset.id
+          left join public.asset_exif on asset_exif."assetId" = asset.id
+          left join public.stack on stack.id = asset."stackId"
+          where ${this.holidayPhoto(ownerId, options, exclude)}
+          order by smart_search.embedding <=> ${embedding}::vector
+          limit 40
+        )
+        select dated.id, people.x, people.y
+        from dated
+        left join public.asset_exif on asset_exif."assetId" = dated.id
+        left join public.asset_best_photo_score on asset_best_photo_score."assetId" = dated.id
+        cross join lateral (
+          ${this.holidayPeople}
+        ) people
+        where dated.distance <= ${maxDistance} and ${this.holidayMerit} >= ${leastMerit}
+        order by dated.distance, dated.id
+        limit 10
+      `.execute(trx);
+      return rows;
+    });
+  }
+
+  /** FL-2415: which of these photos may still be shown in the holiday message. */
+  async getHolidayShown(
+    ownerId: string,
+    options: Pick<HiddenContentQueryOptions, 'hiddenContent'>,
+    exclude: HolidayExclusions,
+    ids: string[],
+  ): Promise<Set<string>> {
+    const { rows } = await sql<{ id: string }>`
+      select asset.id
+      from public.asset
+      left join public.asset_exif on asset_exif."assetId" = asset.id
+      left join public.stack on stack.id = asset."stackId"
+      where asset.id = any(${ids}::uuid[]) and ${this.holidayPhoto(ownerId, options, exclude)}
+    `.execute(this.db);
     return new Set(rows.map(({ id }) => id));
   }
 

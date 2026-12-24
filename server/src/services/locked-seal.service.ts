@@ -39,6 +39,7 @@ import {
 import { LockedKeyRepository } from 'src/repositories/locked-key.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
+import { holidayPhotoPath } from 'src/utils/holiday-photos.js';
 import { LOCKED_TEMP_NAME, matchLockedEncryptionRow } from 'src/utils/locked-backup.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import {
@@ -375,6 +376,8 @@ export class LockedSealService {
     }
 
     try {
+      // FL-2415: a copy made for the holiday message while the photo was not Locked
+      await fs.rm(holidayPhotoPath(state.ownerId, id), { force: true });
       // spec §6.1: never encrypt a file another asset reads in plain form
       await this.lockedFileRepository.unshareOriginal(id);
       let files = await this.lockedFileRepository.filesOf(id);

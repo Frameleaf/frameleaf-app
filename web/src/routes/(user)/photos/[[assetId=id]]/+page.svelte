@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import AutoStackQuestion from '$lib/components/frameleaf/AutoStackQuestion.svelte';
+  import HolidayMessage from '$lib/components/frameleaf/HolidayMessage.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import LibraryNextSteps from '$lib/components/frameleaf/LibraryNextSteps.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
@@ -89,6 +90,9 @@
         </IconButton>
       </div>
     {:else}
+      {#if !addToAlbumTarget.current && !assetViewerManager.isViewing}
+        <HolidayMessage />
+      {/if}
       <LibraryNextSteps />
       <AutoStackQuestion />
     {/if}

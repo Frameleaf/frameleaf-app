@@ -159,6 +159,7 @@ const IDEMPOTENT_JOBS = new Set<JobName>([
   JobName.LibraryFolderAlbumSync,
   JobName.DateDoctorScan,
   JobName.DateDoctorScanQueueAll,
+  JobName.HolidayMessagePrepare,
   JobName.LocationHistoryImport,
   JobName.LocationFillPropose,
   JobName.LocationFillApply,
@@ -350,6 +351,17 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       return kind === 'asset' && fields.length === 1 && fields[0] === 'faces'
         ? { deduplication: { id: `${JobName.PartnerPropagate}:faces:${sourceId}`, keepLastIfActive: true } }
         : null;
+    }
+    case JobName.HolidayMessagePrepare: {
+      // Ready before its owner opens the library: ahead of everything that waits, quiet hours or not. One at a time
+      // for each account; only a preparation an administrator asked for again runs after one that is under way.
+      return {
+        deduplication: {
+          id: `${JobName.HolidayMessagePrepare}:${item.data.id ?? 'all'}`,
+          keepLastIfActive: item.data.force,
+        },
+        startedByHand: true,
+      };
     }
     case JobName.PersonReset: {
       return { deduplication: { id: `${JobName.PersonReset}:${item.data.id}:${item.data.undo ? 'undo' : 'run'}` } };

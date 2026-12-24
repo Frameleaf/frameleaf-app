@@ -64,6 +64,8 @@ export enum CronJob {
   NightlyJobs = 'NightlyJobs',
   /** Scheduled Frameleaf release check. */
   VersionCheck = 'VersionCheck',
+  /** FL-2415: prepares the holiday message for the season that begins. */
+  HolidayMessage = 'HolidayMessage',
 }
 
 /** PostgreSQL extensions required or inspected by Frameleaf. */
@@ -715,6 +717,10 @@ export enum UserMetadataKey {
   FrameleafCloudTour = 'frameleaf-cloud-tour',
   /** One-time notice recorded when locked partner items arrive for an account without a PIN. */
   PartnerLockedNotice = 'partner-locked-notice',
+  /** FL-2415: the last holiday the account saw the holiday message, and whether it asked to see it again. */
+  HolidayMessage = 'holiday-message',
+  /** FL-2415: the photos prepared for this account's holiday message. */
+  HolidayShow = 'holiday-show',
 }
 
 export const UserMetadataKeySchema = defineEnumSchema(UserMetadataKey, 'UserMetadataKey', 'User metadata key');
@@ -1692,6 +1698,7 @@ export enum ManualJobName {
   MemoryCreate = 'memory-create',
   BackupDatabase = 'backup-database',
   BestPhotosBackfill = 'best-photos-backfill',
+  HolidayMessagePrepare = 'holiday-message-prepare',
 
   // Deduplication & identical-file scans
   /** @deprecated Retired; use `identical-files-check`. */
@@ -1821,6 +1828,7 @@ export enum JobName {
   LocationFillApply = 'LocationFillApply',
   LocationFillUndo = 'LocationFillUndo',
   MemoryExport = 'MemoryExport',
+  HolidayMessagePrepare = 'HolidayMessagePrepare',
 
   // Notifications, accounts, people, sessions & sidecars
   NotificationsCleanup = 'NotificationsCleanup',
@@ -1944,6 +1952,7 @@ export const JobNameSchema = z
     JobName.AlbumCleanupApply,
     JobName.DateDoctorScan,
     JobName.DateDoctorScanQueueAll,
+    JobName.HolidayMessagePrepare,
     JobName.LocationHistoryImport,
     JobName.LocationFillPropose,
     JobName.LocationFillApply,

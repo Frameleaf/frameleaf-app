@@ -132,6 +132,7 @@ describe('Job manager queue catalogue (FL-71)', () => {
       ManualJobName.MemoryCreate,
       ManualJobName.BackupDatabase,
       ManualJobName.BestPhotosBackfill,
+      ManualJobName.HolidayMessagePrepare,
       ManualJobName.AnalyticsCollect,
       ManualJobName.IntegrityMissingFiles,
       ManualJobName.IntegrityUntrackedFiles,

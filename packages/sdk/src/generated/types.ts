@@ -14980,6 +14980,45 @@ export type HelpAskStatusDto = {
   hardware: string | null;
 };
 
+export type HolidayMessageResponseDto = {
+  /** Photos that show what a line of the message names, where there is a clear one */
+  lines: HolidayLinesDto;
+  /** The viewer's best photos of past holidays, best first; empty when there are too few */
+  photos: HolidayPhotoDto[];
+  /** Whether the viewer asked to see it each time the library opens */
+  playAgain: boolean;
+  /** Whether it would play now, but its photos are still being prepared */
+  preparing: boolean;
+  /** Whether to play the message now */
+  show: boolean;
+  /** When its photos were prepared, in milliseconds; pass it when loading them */
+  version: number;
+};
+
+export type HolidayLinesDto = {
+  cookies?: HolidayPhotoDto;
+  grandma?: HolidayPhotoDto;
+  pajamas?: HolidayPhotoDto;
+  sleigh?: HolidayPhotoDto;
+  snowman?: HolidayPhotoDto;
+};
+
+export type HolidayPhotoDto = {
+  /** Photo ID */
+  id: string;
+  /** What to keep in view when the photo is cropped, from 0 at its left edge to 1 at its right */
+  x: number;
+  /** What to keep in view when the photo is cropped, from 0 at its top edge to 1 at its bottom */
+  y: number;
+};
+
+export type HolidayMessageUpdateDto = {
+  /** Whether to play the message each time the library opens this holiday */
+  playAgain: boolean;
+  /** The holiday year whose message was seen */
+  year: number;
+};
+
 export type HouseholdInboundShareDto = {
   /** The local space, once accepted */
   albumId: string | null;
@@ -31292,6 +31331,18 @@ export type HdrAssetDevelopRecipeV6 = {
   vignette?: number;
   /** White point */
   whites?: number;
+};
+
+export type HolidayMessageQueryDto = {
+  /** Play it even if it was seen: the viewer opened the link that replays it */
+  replay?: boolean;
+  /** The holiday year being celebrated, by the viewer's own calendar */
+  year: number;
+};
+
+export type HolidayPhotoQueryDto = {
+  /** The version of the message, so that a newer photo is not mistaken for this one */
+  version?: string;
 };
 
 export type ICloudEditEvidenceQueryDto = {

@@ -3760,6 +3760,7 @@ export enum ManualJobName {
   MemoryCreate = "memory-create",
   BackupDatabase = "backup-database",
   BestPhotosBackfill = "best-photos-backfill",
+  HolidayMessagePrepare = "holiday-message-prepare",
   PhysicalDeduplicationDryRun = "physical-deduplication-dry-run",
   PhysicalDeduplicationApply = "physical-deduplication-apply",
   IdenticalFilesCheck = "identical-files-check",
@@ -7207,6 +7208,8 @@ export enum UserMetadataKey {
   Onboarding = "onboarding",
   FrameleafCloudTour = "frameleaf-cloud-tour",
   PartnerLockedNotice = "partner-locked-notice",
+  HolidayMessage = "holiday-message",
+  HolidayShow = "holiday-show",
 }
 
 export enum Sort {

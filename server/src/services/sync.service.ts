@@ -94,6 +94,9 @@ const LEGACY_ALBUM_ASSET_CHECKPOINTS: readonly SyncEntityType[] = [
 const EXCLUDED_USER_METADATA_KEYS = new Set<UserMetadataKey>([
   UserMetadataKey.PinnedCollections,
   UserMetadataKey.PhotographyWorkspace,
+  // Only the web app plays the holiday message.
+  UserMetadataKey.HolidayMessage,
+  UserMetadataKey.HolidayShow,
 ]);
 
 const VALID_SYNC_ENTITY_TYPES = new Set<string>(Object.values(SyncEntityType));

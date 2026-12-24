@@ -418,6 +418,7 @@ export const MANUAL_JOBS: readonly ManualJobDefinition[] = Object.freeze([
   { name: ManualJobName.MemoryCreate, queue: QueueName.BackgroundTask },
   { name: ManualJobName.BackupDatabase, queue: QueueName.BackupDatabase },
   { name: ManualJobName.BestPhotosBackfill, queue: QueueName.BackgroundTask },
+  { name: ManualJobName.HolidayMessagePrepare, queue: QueueName.BackgroundTask },
   { name: ManualJobName.AnalyticsCollect, queue: QueueName.BackgroundTask },
   { name: ManualJobName.IdenticalFilesCheck, queue: QueueName.StorageTemplateMigration },
   { name: ManualJobName.IntegrityMissingFiles, queue: QueueName.IntegrityCheck },

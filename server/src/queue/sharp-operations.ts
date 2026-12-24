@@ -853,6 +853,40 @@ export class SharpOperations {
   }
 
   /**
+   * FL-2415: decoded sRGB pixels as a photo at its best for a slide show. Flat ones get their full range of light
+   * back and dark ones are lifted a little, both only part of the way, so candlelight stays candlelight; colours gain
+   * a touch and edges are sharpened, not the noise in smooth areas.
+   */
+  async renderShowPhoto(input: Buffer, raw: RawImageInfo, output: string): Promise<void> {
+    const { data: pixels, info } = await sharp(input, { raw, limitInputPixels: this.maxPixels })
+      .flatten({ background: '#ffffff' })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const { data: small } = await sharp(pixels, { raw: info, limitInputPixels: this.maxPixels })
+      .resize(256, 256, { fit: 'inside' })
+      .toColourspace('b-w')
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    small.sort();
+    const level = (part: number) => small[Math.floor(part * (small.length - 1))];
+    const [darkest, middle, brightest] = [level(0.004), level(0.5), level(0.996)];
+    const gain = 1 + (Math.min(1.5, 255 / Math.max(brightest - darkest, 1)) - 1) * 0.6;
+    const stretch = (value: number) => Math.min(255, Math.max(0, (value - darkest * 0.6) * gain));
+    const centre = Math.min(254, Math.max(1, stretch(middle))) / 255;
+    const curve = centre < 0.35 ? Math.max(0.8, Math.log(0.35) / Math.log(centre)) : 1;
+    const levels = Uint8Array.from({ length: 256 }, (_, value) => Math.round(255 * (stretch(value) / 255) ** curve));
+    for (let index = 0; index < pixels.length; index++) {
+      pixels[index] = levels[pixels[index]];
+    }
+    await sharp(pixels, { raw: info, limitInputPixels: this.maxPixels })
+      .modulate({ saturation: 1.06 })
+      .sharpen({ sigma: 0.9, m1: 0, m2: 1.6 })
+      .withIccProfile('srgb')
+      .jpeg({ quality: 88 })
+      .toFile(output);
+  }
+
+  /**
    * FL-923: one print cut out of a flatbed scan at the scan's full resolution: the box around the turned
    * print is taken from the upright scan, turned straight (and by `rotation` quarter turns) with white where
    * the turn reaches past the scan, and its middle written as a JPEG (quality 95, no chroma subsampling) with

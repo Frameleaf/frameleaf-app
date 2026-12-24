@@ -100,6 +100,7 @@ import { FrameleafServerSetupService } from 'src/services/frameleaf-server-setup
 import { HardwareCheckService } from 'src/services/hardware-check.service.js';
 import { HelpService } from 'src/services/help.service.js';
 import { HlsService } from 'src/services/hls.service.js';
+import { HolidayMessageService } from 'src/services/holiday-message.service.js';
 import { HouseholdLinkService } from 'src/services/household-link.service.js';
 import { HouseholdPeerService } from 'src/services/household-peer.service.js';
 import { HouseholdReceiveService } from 'src/services/household-receive.service.js';
@@ -314,6 +315,7 @@ const albumAndSharingServices = [
   ItemShareService,
   PartnerCopyService,
   PartnerLockService,
+  HolidayMessageService,
   PartnerLockedNoticeService,
   PartnerPeopleService,
   PartnerService,

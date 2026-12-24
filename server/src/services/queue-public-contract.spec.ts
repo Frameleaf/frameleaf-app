@@ -51,6 +51,7 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.AlbumCleanupApply,
       JobName.DateDoctorScan,
       JobName.DateDoctorScanQueueAll,
+      JobName.HolidayMessagePrepare,
       JobName.LocationHistoryImport,
       JobName.LocationFillPropose,
       JobName.LocationFillApply,

@@ -77,6 +77,7 @@ const MANUAL_JOB_MAP = new Map<ManualJobName, () => JobItem>([
   [ManualJobName.BackupDatabase, () => ({ name: JobName.DatabaseBackup })],
   [ManualJobName.AnalyticsCollect, () => ({ name: JobName.AnalyticsCollect })],
   [ManualJobName.BestPhotosBackfill, () => ({ name: JobName.BestPhotosScoreQueueAll, data: { force: true } })],
+  [ManualJobName.HolidayMessagePrepare, () => ({ name: JobName.HolidayMessagePrepare, data: { force: true } })],
   [ManualJobName.IdenticalFilesCheck, () => ({ name: JobName.IdenticalFilesCheck })],
   [ManualJobName.IntegrityMissingFiles, () => ({ name: JobName.IntegrityMissingFilesQueueAll })],
   // FL-2054: manual checks mark their findings as user-initiated.

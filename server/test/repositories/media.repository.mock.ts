@@ -35,6 +35,7 @@ export function newMediaRepositoryMock(): Mocked<RepositoryInterface<MediaReposi
       isTransparent: false,
     }),
     generatePersonThumbnail: vi.fn().mockResolvedValue({}),
+    renderShowPhoto: resolvedVoid(),
     generateThumbhash: vi.fn().mockResolvedValue(Buffer.from('')),
     extractAssetPalette: vi.fn().mockResolvedValue({ swatches: [], hasTransparency: false }),
     getImageMetadata: vi.fn(),

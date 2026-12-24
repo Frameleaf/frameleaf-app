@@ -308,6 +308,10 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
     return sharpProcessPool.run('writeStrippedStill', [input, output, format, colorspace], signal);
   }
 
+  renderShowPhoto(...args: SharpArguments<'renderShowPhoto'>): Promise<void> {
+    return sharpProcessPool.run('renderShowPhoto', args);
+  }
+
   renderDownloadJpeg(input: string, output: string, maxEdge: number | null, signal?: AbortSignal): Promise<void> {
     return sharpProcessPool.run('renderDownloadJpeg', [input, output, maxEdge], signal);
   }
