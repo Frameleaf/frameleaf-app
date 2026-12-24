@@ -40008,6 +40008,57 @@
         "x-frameleaf-permission": "memory.update"
       }
     },
+    "/holiday-message/photos": {
+      "put": {
+        "description": "Shows another of the viewer's own photos in one place of the message, this season.",
+        "operationId": "changeHolidayPhoto",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HolidayPhotoChangeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HolidayPhotoDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Change a photo of the holiday message",
+        "tags": [
+          "Memories"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "memory.update"
+      }
+    },
     "/holiday-message/photos/{id}": {
       "get": {
         "description": "A photo of the holiday message, enhanced for it.",
@@ -137095,7 +137146,13 @@
           "cookies": {
             "$ref": "#/components/schemas/HolidayPhotoDto"
           },
+          "dad": {
+            "$ref": "#/components/schemas/HolidayPhotoDto"
+          },
           "grandma": {
+            "$ref": "#/components/schemas/HolidayPhotoDto"
+          },
+          "moments": {
             "$ref": "#/components/schemas/HolidayPhotoDto"
           },
           "pajamas": {
@@ -137189,12 +137246,35 @@
         ],
         "type": "object"
       },
+      "HolidayPhotoChangeDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo to show there",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "place": {
+            "description": "Where the photo appears: a line of the message, or a photo's place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "place"
+        ],
+        "type": "object"
+      },
       "HolidayPhotoDto": {
         "properties": {
           "id": {
             "description": "Photo ID",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "place": {
+            "description": "Where in the message it appears; pass it to change the photo",
             "type": "string"
           },
           "x": {
@@ -137210,6 +137290,7 @@
         },
         "required": [
           "id",
+          "place",
           "x",
           "y"
         ],

@@ -7,6 +7,8 @@ import {
   HolidayMessageQueryDto,
   HolidayMessageResponseDto,
   HolidayMessageUpdateDto,
+  HolidayPhotoChangeDto,
+  HolidayPhotoDto,
   HolidayPhotoQueryDto,
 } from 'src/dtos/holiday-message.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
@@ -40,6 +42,17 @@ export class HolidayMessageController {
     @Next() next: NextFunction,
   ): Promise<void> {
     await sendFile(response, next, () => this.service.getPhoto(auth, id), this.logger);
+  }
+
+  @Put('photos')
+  @Authenticated({ permission: Permission.MemoryUpdate })
+  @Endpoint({
+    summary: 'Change a photo of the holiday message',
+    description: "Shows another of the viewer's own photos in one place of the message, this season.",
+    history: new HistoryBuilder().added('v3'),
+  })
+  changeHolidayPhoto(@Auth() auth: AuthDto, @Body() dto: HolidayPhotoChangeDto): Promise<HolidayPhotoDto> {
+    return this.service.changePhoto(auth, dto);
   }
 
   @Get()

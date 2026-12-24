@@ -168,3 +168,42 @@ it('prefers open eyes and a sharp, large picture, and knows what may still be sh
     new Set([good]),
   );
 });
+
+it('lets the owner choose a photo it would not choose itself, but never a locked or hidden one', async () => {
+  const { ctx, user, add } = await setup();
+  const { person } = await ctx.newPerson({ ownerId: user.id });
+  const day = '2010-07-01T09:00:00';
+  const screenshot = await add(day, { originalFileName: 'Screenshot 1.png', isFavorite: false }, { rating: 1 });
+  await ctx.newAssetFace({
+    assetId: screenshot,
+    imageWidth: 1000,
+    imageHeight: 500,
+    boundingBoxX1: 100,
+    boundingBoxX2: 300,
+    boundingBoxY1: 100,
+    boundingBoxY2: 200,
+  });
+  const suppressed = await add(day);
+  await ctx.newAssetFace({ assetId: suppressed, personGroupId: person.personGroupId });
+  const { user: other } = await ctx.newUser();
+  const ids = [
+    screenshot,
+    suppressed,
+    await add(day, { visibility: AssetVisibility.Locked }),
+    await add(day, { deletedAt: new Date() }),
+    await add(day, { type: AssetType.Video }),
+    await add(day, { ownerId: other.id }),
+  ];
+  const personIds = [person.personGroupId];
+  const hiddenContent = {
+    userId: user.id,
+    includeNsfw: false,
+    tagIds: [],
+    personIds,
+    petIds: [],
+    scope: 'owned' as const,
+  };
+  await expect(ctx.get(MemoryRepository).getHolidayPicks(user.id, { hiddenContent }, ids)).resolves.toEqual([
+    { id: screenshot, x: 0.2, y: 0.3 },
+  ]);
+});

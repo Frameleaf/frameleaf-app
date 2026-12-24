@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { basename } from 'node:path';
 
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -9,6 +9,8 @@ import {
   HolidayMessageQueryDto,
   HolidayMessageResponseDto,
   HolidayMessageUpdateDto,
+  HolidayPhotoChangeDto,
+  HolidayPhotoDto,
 } from 'src/dtos/holiday-message.dto.js';
 import {
   AssetFileType,
@@ -26,6 +28,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import {
   HOLIDAY_LINES,
+  HOLIDAY_LINE_PLACES,
   HOLIDAY_PHOTO_COUNT,
   HOLIDAY_PHOTO_MINIMUM,
   type HolidayExclusions,
@@ -140,22 +143,58 @@ export class HolidayMessageService extends BaseService {
       return { ...quiet, preparing: true };
     }
 
-    const shown = await this.stillShown(auth, show);
-    const photos = show.photos.filter(({ id }) => shown.has(id));
+    const places = await this.stillShown(auth, show);
+    const photos = show.photos.map((_, index) => places.get(String(index))).filter((photo) => photo !== undefined);
     return {
       show: true,
       preparing: false,
       version: show.version,
       playAgain,
       photos: photos.length < HOLIDAY_PHOTO_MINIMUM ? [] : photos,
-      lines: Object.fromEntries(Object.entries(show.lines).filter(([, { id }]) => shown.has(id))),
+      lines: Object.fromEntries(HOLIDAY_LINE_PLACES.map((line) => [line, places.get(line)])),
     };
+  }
+
+  /** Shows another photo in one place. The one chosen for the owner stays behind it, for if theirs can't be shown. */
+  async changePhoto(auth: AuthDto, { place, assetId }: HolidayPhotoChangeDto): Promise<HolidayPhotoDto> {
+    const ownerId = auth.user.id;
+    const read = async () => {
+      const show = valueOf(await this.userRepository.getMetadata(ownerId), UserMetadataKey.HolidayShow);
+      // A line always has a place; a number only when there is a photo to change.
+      const exists = !/^\d/.test(place) || !!show?.photos[Number(place)];
+      if (show?.season !== holidaySeason() || !exists) {
+        throw new BadRequestException('There is no such photo to change');
+      }
+      return show;
+    };
+    const find = async () => {
+      const [found] = await this.memoryRepository.getHolidayPicks(ownerId, this.hiddenFor(auth), [assetId]);
+      return found;
+    };
+    await read();
+    if (!(await find()) || !(await this.enhance(ownerId, assetId))) {
+      throw new BadRequestException('This photo cannot be used');
+    }
+    // Locked, hidden or deleted while its copy was made.
+    const found = await find();
+    if (!found) {
+      await this.storageRepository.unlinkDir(holidayPhotoPath(ownerId, assetId), { force: true });
+      throw new BadRequestException('This photo cannot be used');
+    }
+    const photo = toPhoto(found);
+    // Read again: enhancing takes a moment, and another photo may have been changed meanwhile.
+    const show = await read();
+    await this.userRepository.upsertMetadata(ownerId, {
+      key: UserMetadataKey.HolidayShow,
+      value: { ...show, picks: { ...show.picks, [place]: photo } },
+    });
+    return { ...photo, place };
   }
 
   async getPhoto(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     const show = valueOf(await this.userRepository.getMetadata(auth.user.id), UserMetadataKey.HolidayShow);
-    const isPrepared = !!show && [...show.photos, ...Object.values(show.lines)].some((photo) => photo.id === id);
-    if (!isPrepared || !(await this.stillShown(auth, show, [id])).has(id)) {
+    const places = show ? await this.stillShown(auth, show) : new Map<string, HolidayPhotoDto>();
+    if (![...places.values()].some((photo) => photo.id === id)) {
       throw new NotFoundException('Photo not found');
     }
     return new FileDownloadResponse({
@@ -183,14 +222,43 @@ export class HolidayMessageService extends BaseService {
     return photos.length === 0 || files.some(Boolean);
   }
 
-  /** Never Locked or hidden photos, even while the viewer has Locked open: others may be watching. */
-  private async stillShown(auth: AuthDto, show: HolidayShow, ids?: string[]) {
-    return this.memoryRepository.getHolidayShown(
-      auth.user.id,
-      { hiddenContent: auth.suppressedContent },
-      await this.getExclusions(auth.user.id),
-      ids ?? [...show.photos, ...Object.values(show.lines)].map(({ id }) => id),
-    );
+  private hiddenFor(auth: AuthDto): HiddenContent {
+    return { hiddenContent: auth.suppressedContent };
+  }
+
+  /**
+   * The photo to show in each place: the owner's own choice, or else the one chosen for them. Never Locked or hidden
+   * photos, even while the viewer has Locked open: others may be watching.
+   */
+  private async stillShown(auth: AuthDto, show: HolidayShow): Promise<Map<string, HolidayPhotoDto>> {
+    const picks = show.picks ?? {};
+    const chosen: Partial<Record<string, ShownPhoto>> = { ...show.photos, ...show.lines };
+    const idsOf = (photos: Partial<Record<string, ShownPhoto>>) =>
+      Object.values(photos).flatMap((photo) => (photo ? [photo.id] : []));
+    const [shown, picked] = await Promise.all([
+      this.memoryRepository.getHolidayShown(
+        auth.user.id,
+        this.hiddenFor(auth),
+        await this.getExclusions(auth.user.id),
+        idsOf(chosen),
+      ),
+      this.allowedPicks(auth.user.id, this.hiddenFor(auth), idsOf(picks)),
+    ]);
+    const places = new Map<string, HolidayPhotoDto>();
+    for (const place of [...show.photos.keys(), ...HOLIDAY_LINE_PLACES].map(String)) {
+      const [pick, own] = [picks[place], chosen[place]];
+      if (pick && picked.has(pick.id)) {
+        places.set(place, { ...pick, place });
+      } else if (own && shown.has(own.id)) {
+        places.set(place, { ...own, place });
+      }
+    }
+    return places;
+  }
+
+  private async allowedPicks(ownerId: string, hidden: HiddenContent, ids: string[]): Promise<Set<string>> {
+    const found = ids.length > 0 ? await this.memoryRepository.getHolidayPicks(ownerId, hidden, ids) : [];
+    return new Set(found.map(({ id }) => id));
   }
 
   private async getExclusions(ownerId: string): Promise<HolidayExclusions> {
@@ -224,7 +292,13 @@ export class HolidayMessageService extends BaseService {
       }),
     ]);
 
-    const wanted = new Set([...chosen, ...Object.values(found)].map(({ id }) => id));
+    // What the owner chose this season stays, whoever asked for a new preparation.
+    const picksOf = (show?: HolidayShow) =>
+      Object.entries((show?.season === season && show.picks) || {}).flatMap(([place, photo]) =>
+        photo ? [[place, photo] as const] : [],
+      );
+    const picked = picksOf(before).map(([, { id }]) => id);
+    const wanted = new Set([...[...chosen, ...Object.values(found)].map(({ id }) => id), ...picked]);
     const enhanced = new Set<string>();
     const left = [...wanted];
     const work = async () => {
@@ -239,6 +313,14 @@ export class HolidayMessageService extends BaseService {
     // Locked, hidden or deleted while its copy was made.
     const kept = await this.memoryRepository.getHolidayShown(ownerId, hidden, exclude, [...enhanced]);
     const photos = chosen.filter(({ id }) => kept.has(id)).map((photo) => toPhoto(photo));
+    // Including any photo changed while this ran, which made its own copy.
+    const latest = picksOf(valueOf(await this.userRepository.getMetadata(ownerId), UserMetadataKey.HolidayShow));
+    const allowed = await this.allowedPicks(
+      ownerId,
+      hidden,
+      latest.map(([, { id }]) => id),
+    );
+    const picks = latest.filter(([, { id }]) => allowed.has(id) && (enhanced.has(id) || !wanted.has(id)));
     await this.userRepository.upsertMetadata(ownerId, {
       key: UserMetadataKey.HolidayShow,
       value: {
@@ -246,10 +328,11 @@ export class HolidayMessageService extends BaseService {
         version: Date.now(),
         photos: photos.length < HOLIDAY_PHOTO_MINIMUM ? [] : photos,
         lines: Object.fromEntries(Object.entries(found).filter(([, { id }]) => kept.has(id))),
+        ...(picks.length > 0 && { picks: Object.fromEntries(picks) }),
         unfinished,
       },
     });
-    await this.removeOthers(ownerId, kept);
+    await this.removeOthers(ownerId, new Set([...kept, ...picks.map(([, { id }]) => id)]));
     return JobStatus.Success;
   }
 

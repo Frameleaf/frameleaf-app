@@ -14997,7 +14997,9 @@ export type HolidayMessageResponseDto = {
 
 export type HolidayLinesDto = {
   cookies?: HolidayPhotoDto;
+  dad?: HolidayPhotoDto;
   grandma?: HolidayPhotoDto;
+  moments?: HolidayPhotoDto;
   pajamas?: HolidayPhotoDto;
   sleigh?: HolidayPhotoDto;
   snowman?: HolidayPhotoDto;
@@ -15006,6 +15008,8 @@ export type HolidayLinesDto = {
 export type HolidayPhotoDto = {
   /** Photo ID */
   id: string;
+  /** Where in the message it appears; pass it to change the photo */
+  place: string;
   /** What to keep in view when the photo is cropped, from 0 at its left edge to 1 at its right */
   x: number;
   /** What to keep in view when the photo is cropped, from 0 at its top edge to 1 at its bottom */
@@ -15017,6 +15021,13 @@ export type HolidayMessageUpdateDto = {
   playAgain: boolean;
   /** The holiday year whose message was seen */
   year: number;
+};
+
+export type HolidayPhotoChangeDto = {
+  /** The photo to show there */
+  assetId: string;
+  /** Where the photo appears: a line of the message, or a photo's place */
+  place: string;
 };
 
 export type HouseholdInboundShareDto = {

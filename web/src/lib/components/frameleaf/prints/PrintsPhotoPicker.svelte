@@ -4,7 +4,7 @@
   import { matchesPhoto, printPhoto, type PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { monthNames, tooSmallToPrint } from '$lib/frameleaf/prints/prints';
   import { locale } from '$lib/stores/preferences.store';
-  import { AssetOrder, searchAssets, searchSmart } from '@frameleaf/sdk';
+  import { AssetOrder, searchAssets, searchSmart, type MetadataSearchDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck, mdiMagnify } from '@mdi/js';
   import { onDestroy } from 'svelte';
@@ -19,6 +19,7 @@
     title,
     multiple = false,
     pool,
+    only,
     current,
     hint,
     printable,
@@ -29,6 +30,8 @@
     title: string;
     multiple?: boolean;
     pool?: PrintPhoto[];
+    /** What to look for in the library; anything when left out. */
+    only?: Pick<MetadataSearchDto, 'type' | 'visibility'>;
     current?: string | null;
     hint?: string;
     /** The catalogue's products and quality threshold, to tell which photos can't be printed at all. */
@@ -56,8 +59,8 @@
     failed = false;
     try {
       const response = words.trim()
-        ? await searchSmart({ smartSearchDto: { query: words.trim(), size: 120, withExif: true } })
-        : await searchAssets({ metadataSearchDto: { size: 120, withExif: true, order: AssetOrder.Desc } });
+        ? await searchSmart({ smartSearchDto: { ...only, query: words.trim(), size: 120, withExif: true } })
+        : await searchAssets({ metadataSearchDto: { ...only, size: 120, withExif: true, order: AssetOrder.Desc } });
       if (ticket === request) {
         found = response.assets.items.map((asset) => printPhoto(asset));
       }
