@@ -1975,11 +1975,17 @@ export class PartnerOriginRepository {
 
   async stopSpaceFollowing(spaceId: string, ownerId?: string): Promise<void> {
     for (const table of [...Object.values(TABLES).map(({ table }) => table), 'public.person_origin']) {
+      // somebody who came back and turned the sync on again meanwhile keeps following
       await sql`
-        UPDATE ${sql.raw(table)}
+        UPDATE ${sql.raw(table)} copy
         SET following = false
         WHERE "sharedSpaceId" = ${spaceId}::uuid AND following
           ${ownerId ? sql`AND "ownerId" = ${ownerId}::uuid` : sql``}
+          AND NOT EXISTS (
+            SELECT 1 FROM public.shared_space_sync s
+            WHERE s."spaceId" = copy."sharedSpaceId" AND s."userId" = copy."ownerId"
+              AND s.state <> ${PartnerBackfillState.Stopped}
+          )
       `.execute(this.db);
     }
   }
@@ -2039,6 +2045,21 @@ export class PartnerOriginRepository {
         )
     `.execute(this.db);
     return rows.map(({ spaceId }) => spaceId);
+  }
+
+  /** Every member syncing a space that holds this item, in the space itself or through a linked album. */
+  async getSpaceSyncsForAsset(assetId: string): Promise<{ spaceId: string; userId: string }[]> {
+    const { rows } = await sql<{ spaceId: string; userId: string }>`
+      SELECT s."spaceId", s."userId"
+      FROM public.shared_space_sync s
+      WHERE s.state <> ${PartnerBackfillState.Stopped}
+        AND EXISTS (
+          SELECT 1 FROM album_asset aa
+          WHERE aa."assetId" = ${assetId}::uuid AND aa."albumId" IN ${albumContentIds(sql`s."spaceId"`)}
+        )
+      ORDER BY s."spaceId", s."userId"
+    `.execute(this.db);
+    return rows;
   }
 
   async countSpaceEligibleAssets(spaceId: string, userId: string): Promise<number> {

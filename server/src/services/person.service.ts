@@ -1516,9 +1516,14 @@ export class PersonService extends BaseService {
     }
     const partnerPeople = BaseService.create(PartnerPeopleService, this);
     for (const personGroupId of personGroupIds) {
-      await this.eventRepository.emit('PersonChanged', { ownerId, personGroupId });
-      await this.eventRepository.emit('PersonNamed', { ownerId, personGroupId });
-      await partnerPeople.propagatePerson(ownerId, personGroupId);
+      try {
+        await this.eventRepository.emit('PersonChanged', { ownerId, personGroupId });
+        await this.eventRepository.emit('PersonNamed', { ownerId, personGroupId });
+        await partnerPeople.propagatePerson(ownerId, personGroupId);
+      } catch (error) {
+        // the name is saved: the other people still get theirs
+        this.logger.warn(`Could not finish naming person ${personGroupId}: ${error}`);
+      }
     }
     await this.queueFaceSidecars(await this.workflowPersonAssets(ownerId, personGroupIds));
     await this.refreshIdentities(ownerId, { personGroupIds });

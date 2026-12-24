@@ -444,6 +444,19 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
     });
   });
 
+  it('copies a new item to members syncing a space that holds it, once its metadata is first read', async () => {
+    mocks.partnerOrigin.getSpaceSyncsForAsset.mockResolvedValue([{ spaceId: SPACE_ID, userId: MEMBER_ID }]);
+    await sut.onAssetMetadataExtracted({ assetId: ASSET_1, userId: SHARER_ID, firstExtraction: false });
+    expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    await sut.onAssetMetadataExtracted({ assetId: ASSET_1, userId: SHARER_ID, firstExtraction: true });
+    expect(mocks.job.queueAll).toHaveBeenCalledWith([
+      {
+        name: JobName.SharedSpaceCopyAsset,
+        data: { spaceId: SPACE_ID, sourceAssetId: ASSET_1, targetOwnerId: MEMBER_ID },
+      },
+    ]);
+  });
+
   describe('handlePropagate for shared space copies', () => {
     it('never mirrors Sensitive or Locked state onto shared-space copies and respects overriddenFields', async () => {
       mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: ASSET_1, ownerId: SHARER_ID })));

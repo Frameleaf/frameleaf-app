@@ -170,6 +170,42 @@ describe('syncing a shared space', () => {
     await expect(Promise.all([ownFollows(), tripFollows()])).resolves.toEqual([true, false]);
   });
 
+  it('lists the members syncing a space that holds an item, itself or through a link', async () => {
+    const { ctx, friend, space, trip, own, inTrip, inDay, link } = await setup();
+    const origins = ctx.get(PartnerOriginRepository);
+    await link(trip, false);
+    await expect(origins.getSpaceSyncsForAsset(own)).resolves.toEqual([]);
+    await origins.startSpaceSync(space, friend.id, true, 1);
+    const synced = [{ spaceId: space, userId: friend.id }];
+    await expect(origins.getSpaceSyncsForAsset(own)).resolves.toEqual(synced);
+    await expect(origins.getSpaceSyncsForAsset(inTrip)).resolves.toEqual(synced);
+    await expect(origins.getSpaceSyncsForAsset(inDay)).resolves.toEqual([]);
+  });
+
+  it('ends a sync with the membership, but not one started after joining again', async () => {
+    const { ctx, members, friend, owner, space, own } = await setup();
+    const origins = ctx.get(PartnerOriginRepository);
+    const { asset } = await ctx.newAsset({ ownerId: friend.id });
+    await origins.createAssetOrigin({
+      id: asset.id,
+      sourceId: own,
+      ownerId: friend.id,
+      rootOwnerId: owner.id,
+      partnerSharedById: null,
+      sharedSpaceId: space,
+    });
+    const follows = async () => (await origins.getOrigin('asset', asset.id))!.following;
+
+    await origins.startSpaceSync(space, friend.id, true, 1);
+    await origins.stopSpaceFollowing(space, friend.id);
+    await expect(follows()).resolves.toBe(true);
+
+    await members.delete({ albumId: space, userId: friend.id });
+    await expect(origins.getSpaceSync(space, friend.id)).resolves.toBeUndefined();
+    await origins.stopSpaceFollowing(space, friend.id);
+    await expect(follows()).resolves.toBe(false);
+  });
+
   it('refuses a batch that finishes after the sync was restarted, the first batch included', async () => {
     const { ctx, friend, space, own } = await setup();
     const origins = ctx.get(PartnerOriginRepository);

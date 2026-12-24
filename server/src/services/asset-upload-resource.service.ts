@@ -443,7 +443,7 @@ export class AssetUploadResourceService {
       }
       const result = await this.uploads.locked(id, auth.user.id, async (tx, resource) => {
         await check(tx);
-        return this.connectMedia.commit(
+        const receipt = await this.connectMedia.commit(
           tx,
           auth,
           resource,
@@ -454,8 +454,11 @@ export class AssetUploadResourceService {
           },
           (original) => this.trashDisplacedOriginal(tx, original),
         );
+        // saved with the receipt: a retry that finds the receipt never comes back here
+        const copies = await publicationTransaction.run(tx, () => this.media.uploadSpaceCopyJobs(receipt.assetId));
+        await this.jobs.queueAllInTransaction(tx, copies);
+        return receipt;
       });
-      await this.media.queueSpaceCopies(row.metadata.connect.albumId, result.assetId);
       await this.finalize(auth, id, check);
       return result;
     });

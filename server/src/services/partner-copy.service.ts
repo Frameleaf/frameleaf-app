@@ -110,8 +110,8 @@ export const endSpaceMemberSync = async (
   userId: string,
   before: { lockedOwners: string[]; syncedUsers: string[] },
 ) => {
-  await stopSharedSpaceSync({ partnerOrigin }, spaceId, userId);
-  await partnerOrigin.deleteSpaceLockedSync(spaceId, userId);
+  // their sync and Locked choice went with the membership; rows found now are from joining again, and stay
+  await partnerOrigin.stopSpaceFollowing(spaceId, userId);
   if (before.syncedUsers.includes(userId)) {
     for (const ownerId of before.lockedOwners) {
       if (ownerId !== userId) {
@@ -127,6 +127,16 @@ export const endSpaceMemberSync = async (
     }
   }
 };
+
+/** The copies of one item owed to members syncing a space that holds it. */
+export const spaceCopyJobs = async (
+  partnerOrigin: PartnerOriginRepository,
+  sourceAssetId: string,
+): Promise<JobItem[]> =>
+  (await partnerOrigin.getSpaceSyncsForAsset(sourceAssetId)).map(({ spaceId, userId }) => ({
+    name: JobName.SharedSpaceCopyAsset as const,
+    data: { spaceId, sourceAssetId, targetOwnerId: userId },
+  }));
 
 /** New items added to a shared space are copied to every member syncing that space. */
 export const queueSharedSpaceAssetCopies = async (
@@ -987,10 +997,19 @@ export class PartnerCopyService extends BaseService {
     await queueScopedCopies({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, [assetId]);
   }
 
-  /** Spec §4.6: a new item of a sharing user's is copied to every partner, once its metadata is read. */
+  /**
+   * Spec §4.6: a new item of a sharing user's is copied to every partner, once its metadata is read. So is one
+   * uploaded straight into an album of a synced space.
+   */
   @OnEvent({ name: 'AssetMetadataExtracted', workers: [FrameleafWorker.Microservices] })
-  async onAssetMetadataExtracted({ assetId, userId }: ArgOf<'AssetMetadataExtracted'>) {
+  async onAssetMetadataExtracted({ assetId, userId, firstExtraction }: ArgOf<'AssetMetadataExtracted'>) {
     await this.queueOnward(userId, [assetId]);
+    if (firstExtraction) {
+      const jobs = await spaceCopyJobs(this.partnerOriginRepository, assetId);
+      if (jobs.length > 0) {
+        await this.jobRepository.queueAll(jobs);
+      }
+    }
   }
 
   /**

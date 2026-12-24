@@ -87,7 +87,9 @@ describe(UserGroupService.name, () => {
     await sut.removeMembers(auth, group.id, { userIds: [removed] });
 
     expect(mocks.partnerOrigin.stopSpaceFollowing).toHaveBeenCalledWith(spaceId, removed);
-    expect(mocks.partnerOrigin.deleteSpaceLockedSync).toHaveBeenCalledWith(spaceId, removed);
+    // the choices went with the membership; deleting them here could end those of somebody who came straight back
+    expect(mocks.partnerOrigin.deleteSpaceSync).not.toHaveBeenCalled();
+    expect(mocks.partnerOrigin.deleteSpaceLockedSync).not.toHaveBeenCalled();
     expect(onPartnershipEnded.mock.calls).toEqual([[sharer, removed]]);
   });
 
