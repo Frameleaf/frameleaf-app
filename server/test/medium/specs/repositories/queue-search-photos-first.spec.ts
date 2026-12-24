@@ -46,7 +46,7 @@ describe('smart search claims photos before their follow-ups', () => {
   const works = (claims: { name: string; data: any }[], name: JobName) =>
     claims
       .filter((claim) => claim.name === name)
-      .map(({ data }) => data.id)
+      .map(({ data }) => data.id as string)
       .toSorted();
   const { SmartSearch: photo, SmartSearchPostprocess: followUp } = JobName;
 
