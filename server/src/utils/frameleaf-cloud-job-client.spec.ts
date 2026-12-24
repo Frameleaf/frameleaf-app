@@ -1,7 +1,12 @@
 import { type Mock, describe, expect, it, vi } from 'vitest';
 import { MlAdmissionRefusal } from 'src/enum.js';
 import { CloudTransferError, FrameleafCloudMlRepository } from 'src/repositories/frameleaf-cloud-ml.repository.js';
-import { CloudJobInputError, FrameleafCloudJobClient } from 'src/utils/frameleaf-cloud-job-client.js';
+import {
+  CLOUD_UPLOAD_CHECK_BURST,
+  CLOUD_UPLOAD_CHECK_INTERVAL_MS,
+  CloudJobInputError,
+  FrameleafCloudJobClient,
+} from 'src/utils/frameleaf-cloud-job-client.js';
 import {
   CloudUploadTarget,
   FrameleafCloudError,
@@ -66,6 +71,33 @@ describe(FrameleafCloudJobClient.name, () => {
 
     expect(repo.refreshUpload).toHaveBeenCalledTimes(2);
     expect(repo.uploadInput).toHaveBeenCalledTimes(2);
+  });
+
+  it('paces the checks of a large upload after a short burst, every check right before its transfer (FL-2414)', async () => {
+    vi.useFakeTimers({ now });
+    try {
+      const repo = repository();
+      const sleep = vi.fn((ms: number) => {
+        vi.setSystemTime(Date.now() + ms);
+        return Promise.resolve();
+      });
+      const inputs = Array.from({ length: 100 }, (_, index) => ({ ...input, inputId: `p${index}` }));
+      repo.getUploads.mockResolvedValue(inputs.map(({ inputId }) => target({ inputId })));
+      const record = vi.fn().mockResolvedValue(true);
+      // two clients of one server share the pace
+      for (const half of [inputs.slice(0, 50), inputs.slice(50)]) {
+        const client = new FrameleafCloudJobClient(repo as unknown as FrameleafCloudMlRepository, gateway, { sleep });
+        await client.upload('job-1', half, {}, { now, record });
+      }
+
+      expect(repo.uploadInput).toHaveBeenCalledTimes(100);
+      // still one check before and one after every photo
+      expect(record).toHaveBeenCalledTimes(200);
+      const paced = 200 - 1 - CLOUD_UPLOAD_CHECK_BURST;
+      expect(Date.now() - now.getTime()).toBe(paced * CLOUD_UPLOAD_CHECK_INTERVAL_MS);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses to upload a file the job was not admitted with', async () => {

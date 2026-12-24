@@ -33,6 +33,7 @@ import {
 } from 'src/repositories/machine-learning.repository.js';
 import { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import {
+  type FrameleafCloudError,
   type StudioAiCloudFeature,
   cloudModelFor,
   cloudModelGroupFor,
@@ -148,15 +149,20 @@ export class MlDestinationRefusedError extends BadRequestException {
      * check). Such a refusal says nothing about whether consent is in force.
      */
     readonly consentUnconfirmed = false,
+    /** The failed Frameleaf Cloud call behind the refusal, if there was one. */
+    cloudError?: FrameleafCloudError,
   ) {
     // FL-201: the refusal is also a machine-readable `code` (e.g. consent-version-outdated,
     // consent-missing), so every client can tell a stale or missing consent from other refusals
-    super({
-      message: `Machine learning destination refused (${refusal}) for ${workload}: ${detail}`,
-      error: 'Bad Request',
-      statusCode: 400,
-      code: refusal,
-    });
+    super(
+      {
+        message: `Machine learning destination refused (${refusal}) for ${workload}: ${detail}`,
+        error: 'Bad Request',
+        statusCode: 400,
+        code: refusal,
+      },
+      { cause: cloudError },
+    );
     noteAdmissionDependency(refusal);
   }
 }
@@ -1213,7 +1219,7 @@ export const selectMlDestination = async (
   // another file, part, retry or start. Local destination health keeps its existing freshness bound.
   const probe = await machineLearningRepository.probe(endpoint as MlEndpoint, {
     maxAgeMs: destination.kind === MlDestinationKind.FrameleafCloud ? 0 : ML_PROBE_FRESHNESS_MS,
-    ...(destination.kind !== MlDestinationKind.FrameleafCloud && { includeHardware: false }),
+    includeHardware: false,
   });
   // Local admissions share a cached observation. Its timestamp is already in the row we read,
   // so avoid another database round trip until the worker is actually probed again.
@@ -1267,6 +1273,7 @@ export const selectMlDestination = async (
       destination.id,
       verdict.detail,
       !!verdict.consentUnconfirmed,
+      probe.cloudError,
     );
   }
 

@@ -20,6 +20,7 @@ import {
   capabilitiesSchema,
   catalogSchema,
   consentCurrentSchema,
+  errorEnvelopeSchema,
   usageSchema,
 } from 'src/utils/frameleaf-cloud.js';
 import { NOTIFICATION_CATALOGS, type NotificationCatalogs } from 'src/utils/notification-locale.js';
@@ -171,6 +172,35 @@ describe(CloudMlService.name, () => {
       expect(probe.reachable).toBe(false);
       expect(probe.cloud?.refusal?.refusal).toBe(MlAdmissionRefusal.CloudUnavailable);
       expect(mocks.frameleafCloud.discovery).not.toHaveBeenCalled();
+    });
+
+    it('checks an admission with two gateway requests, leaving the hardware report out (FL-2414)', async () => {
+      link();
+
+      const probe = await sut.probe(0, false);
+
+      expect(probe).toMatchObject({ reachable: true, error: null, hardware: { cudaDeviceCount: 1 } });
+      expect(mocks.frameleafCloudMl.getCapabilities).toHaveBeenCalledTimes(1);
+      expect(mocks.frameleafCloudMl.getCatalog).toHaveBeenCalledTimes(1);
+      expect(mocks.frameleafCloudMl.getHardware).not.toHaveBeenCalled();
+    });
+
+    it.each(['getCapabilities', 'getCatalog'] as const)('keeps the rate limit %s answered (FL-2414)', async (call) => {
+      link();
+      const error = new FrameleafCloudError(
+        MlAdmissionRefusal.QuotaExceeded,
+        429,
+        'Too many requests',
+        errorEnvelopeSchema.parse({ code: 'rate-limited', retryable: true }),
+        null,
+        37,
+      );
+      mocks.frameleafCloudMl[call].mockRejectedValue(error);
+
+      const probe = await sut.probe();
+
+      expect(probe.cloudError).toBe(error);
+      expect(probe.cloud?.refusal?.refusal).toBe(MlAdmissionRefusal.QuotaExceeded);
     });
 
     it('refuses without contacting anything while the server is not linked', async () => {

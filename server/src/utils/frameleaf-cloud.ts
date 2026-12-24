@@ -2241,6 +2241,11 @@ export enum CloudErrorCode {
    * the envelope labels it `budget-exceeded` like the daily cap, but it passes within minutes.
    */
   VelocityLimit = 'velocity-limit',
+  /**
+   * 429: this server sent more requests in a minute than the cloud allows. `POST /v2/jobs` also answers it,
+   * with `refusal: quota-exceeded`, when the account already runs as many jobs as it can.
+   */
+  RateLimited = 'rate-limited',
   RequestInvalid = 'request-invalid',
   /** 409: the sealed estimate does not match the job, or was already spent (`detail: "used"`). */
   EstimateMismatch = 'estimate-mismatch',
@@ -2457,6 +2462,22 @@ export const pausedException = (error: unknown): HttpException | null => {
 /** The error code of a failed cloud call: the envelope's `code`, else the OAuth `error`. */
 export const cloudErrorCode = (error: unknown): string | null =>
   error instanceof FrameleafCloudError ? (error.envelope?.code ?? error.oauth?.error ?? null) : null;
+
+/** How long a rate limited request waits when the cloud names no `Retry-After`: its limits count per minute. */
+export const CLOUD_RATE_LIMIT_DEFAULT_SECONDS = 60;
+
+/**
+ * FL-2414: the 429 `rate-limited` behind a failed call, or behind an admission refused because its own
+ * status check was rate limited (the refusal's `cause`); null for anything else, other quotas included.
+ */
+export const cloudRateLimitOf = (error: unknown): FrameleafCloudError | null => {
+  const answer = error instanceof Error && !(error instanceof FrameleafCloudError) ? error.cause : error;
+  return answer instanceof FrameleafCloudError &&
+    answer.status === 429 &&
+    answer.envelope?.code === CloudErrorCode.RateLimited
+    ? answer
+    : null;
+};
 
 /** FC-43: `POST /v2/jobs` answered 409 `idempotency-in-flight`: send the same request after `Retry-After`. */
 export const isIdempotencyInFlight = (error: unknown): boolean =>

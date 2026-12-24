@@ -66,6 +66,7 @@ import {
   cloudDefaultGroupFor,
   cloudErrorCode,
   cloudFactsFromCapabilities,
+  cloudRateLimitOf,
   compareConsentVersions,
   isCloudModelGroup,
   knownWorkloads,
@@ -169,7 +170,9 @@ export class CloudMlService extends BaseService {
 
   @OnEvent({ name: 'AppBootstrap' })
   async onBootstrap() {
-    this.machineLearningRepository.setCloudProber(({ maxAgeMs }) => this.probe(maxAgeMs));
+    this.machineLearningRepository.setCloudProber(({ maxAgeMs, includeHardware }) =>
+      this.probe(maxAgeMs, includeHardware),
+    );
     if (this.configRepository.getWorker() === FrameleafWorker.Api) {
       await this.deliverMigrationNotice();
     }
@@ -676,19 +679,19 @@ export class CloudMlService extends BaseService {
    * The Frameleaf Cloud check `MachineLearningRepository.probe` delegates to. A result younger than
    * `maxAgeMs` is reused so a burst of jobs does not become a burst of calls.
    */
-  async probe(maxAgeMs = 0): Promise<MlEndpointProbe> {
+  async probe(maxAgeMs = 0, includeHardware = true): Promise<MlEndpointProbe> {
     if (this.lastProbe && maxAgeMs > 0 && Date.now() - this.lastProbe.at < maxAgeMs) {
       return this.lastProbe.probe;
     }
     const started = Date.now();
-    const probe = await this.runProbe(started);
+    const probe = await this.runProbe(started, includeHardware);
     this.lastProbe = { at: started, probe };
     return probe;
   }
 
-  private async runProbe(started: number): Promise<MlEndpointProbe> {
+  private async runProbe(started: number, includeHardware: boolean): Promise<MlEndpointProbe> {
     const probedAt = new Date(started);
-    const unreachable = (facts: CloudProbeFacts, error: string): MlEndpointProbe => ({
+    const unreachable = (facts: CloudProbeFacts, error: string, cloudError?: FrameleafCloudError): MlEndpointProbe => ({
       reachable: false,
       workloads: [],
       hardware: null,
@@ -696,6 +699,7 @@ export class CloudMlService extends BaseService {
       probedAt,
       error,
       cloud: facts,
+      cloudError,
     });
 
     const config = await this.getConfig({ withCache: true });
@@ -718,14 +722,20 @@ export class CloudMlService extends BaseService {
       if (!(error instanceof FrameleafCloudError)) {
         throw error;
       }
-      return unreachable(refusedFacts(error.refusal, error.message, region), error.message);
+      return unreachable(refusedFacts(error.refusal, error.message, region), error.message, error);
     }
 
     try {
       const capabilities = await this.frameleafCloudMlRepository.getCapabilities(gateway);
       const [hardware, catalog] = await Promise.all([
-        this.frameleafCloudMlRepository.getHardware(gateway).catch(() => null),
-        this.frameleafCloudMlRepository.getCatalog(gateway).catch(() => null),
+        includeHardware ? this.frameleafCloudMlRepository.getHardware(gateway).catch(() => null) : null,
+        this.frameleafCloudMlRepository.getCatalog(gateway).catch((error) => {
+          // a rate limit says nothing about the models offered: it refuses the check, never the model
+          if (cloudRateLimitOf(error)) {
+            throw error;
+          }
+          return null;
+        }),
       ]);
       this.warnRefusedEntries(catalog);
       // Every accepted catalogue model counts as offered (FL-451). The model SKU is the cloud's model
@@ -815,6 +825,7 @@ export class CloudMlService extends BaseService {
         probedAt,
         error: error.message,
         cloud: refusedFacts(error.refusal, error.message, region),
+        cloudError: error,
       };
     }
   }

@@ -11,7 +11,7 @@ import type { Transaction } from 'kysely';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { DB } from 'src/schema/index.js';
 import type { DesktopModelProfile } from 'src/utils/desktop-model-catalogue.js';
-import type { CloudProbeFacts } from 'src/utils/frameleaf-cloud.js';
+import type { CloudProbeFacts, FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import type { MlContainerReport } from 'src/utils/hardware-check.js';
 import { CUSTOM_CLIP_DIM_SIZE } from 'src/constants.js';
 import { MachineLearningConfig } from 'src/dtos/config.dto.js';
@@ -276,7 +276,7 @@ export type MlEndpoint = { url: string; authToken?: string; cloud?: true; assert
 
 export const FRAMELEAF_CLOUD_ENDPOINT: MlEndpoint = Object.freeze({ url: 'frameleaf-cloud:gateway', cloud: true });
 
-export type CloudMlProber = (options: { maxAgeMs: number }) => Promise<MlEndpointProbe>;
+export type CloudMlProber = (options: { maxAgeMs: number; includeHardware: boolean }) => Promise<MlEndpointProbe>;
 
 export class CloudJobsUnavailableError extends Error {
   constructor(what: string) {
@@ -346,6 +346,8 @@ export type MlEndpointProbe = {
   probedAt: Date;
   error: string | null;
   cloud?: CloudProbeFacts | null;
+  /** The failed Frameleaf Cloud call behind `error`, for its `Retry-After`; never stored. */
+  cloudError?: FrameleafCloudError;
   photoOperations?: RestorationPhotoOperation[];
 };
 
@@ -2424,7 +2426,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           cloud: null,
         };
       }
-      const cloudProbe = await this.cloudProber({ maxAgeMs });
+      const cloudProbe = await this.cloudProber({ maxAgeMs, includeHardware });
       await this.authorize(endpoint);
       return cloudProbe;
     }
