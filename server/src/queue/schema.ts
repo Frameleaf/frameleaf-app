@@ -47,6 +47,9 @@ export async function createQueueSchema(db: Kysely<any>) {
     create index job_run_live on job("runId") where "runId" is not null and state in ('pending','waiting','active');
     -- FL-1265: held jobs wait at availableAt 'infinity', the end of the claim order
     create index job_claim on job(queue, "availableAt", "createdAt", id) where state in ('pending','waiting');
+    -- FL-2427: photos and their follow-ups are claimed apart, each in claim order
+    create index job_claim_search on job((case when name = 'SmartSearchPostprocess' then 1 else 0 end), "availableAt", "createdAt", id)
+      where queue = 'smartSearch' and state in ('pending','waiting');
     -- FL-1479: waiting jobs that go back to the front of the line once their wait is over
     create index job_resume on job(queue, "availableAt") where "resumeAt" is not null and state in ('pending','waiting');
     create index job_run_progress on job("runId", "rootItemKey", name, state) where "runId" is not null;
