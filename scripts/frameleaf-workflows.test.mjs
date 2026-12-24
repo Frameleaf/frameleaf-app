@@ -357,7 +357,7 @@ const admission = (
 // FL-1442: the web lint runs in two halves (web-lint-shards) that together cover every file; Lint Web
 // (web-lint) is green only when both are.
 const WEB_LINT_COMMAND = `. ../scripts/web-lint-half.sh
-pnpm exec eslint "$@" --max-warnings 0 --concurrency 2 --cache --cache-strategy content --cache-location .eslintcache
+pnpm exec eslint "$@" --max-warnings 0 --concurrency 2
 `;
 const assertPrimaryWebLint = (job) => {
   assert.deepEqual(job.strategy?.matrix, { half: ["components", "rest"] });

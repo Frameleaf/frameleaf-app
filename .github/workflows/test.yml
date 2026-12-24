@@ -354,24 +354,11 @@ jobs: # Frameleaf CI jobs
         run: mise run //:sdk:install && mise run //:sdk:build # SDK build
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile # frozen lockfile
-      - name: Restore web ESLint cache from main
-        if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: web/.eslintcache
-          key: web-eslint-${{ matrix.half }}-${{ hashFiles('pnpm-lock.yaml', 'web/eslint.config.js', 'web/tsconfig*.json', 'web/.browserslistrc') }}-${{ github.sha }}
-          restore-keys: web-eslint-${{ matrix.half }}-${{ hashFiles('pnpm-lock.yaml', 'web/eslint.config.js', 'web/tsconfig*.json', 'web/.browserslistrc') }}-
       - name: Run linter # primary web lint gate
         run: |
           . ../scripts/web-lint-half.sh
-          pnpm exec eslint "$@" --max-warnings 0 --concurrency 2 --cache --cache-strategy content --cache-location .eslintcache
+          pnpm exec eslint "$@" --max-warnings 0 --concurrency 2
         if: ${{ !cancelled() }} # execute unless cancelled
-      - name: Save web ESLint cache for PRs
-        if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: web/.eslintcache
-          key: web-eslint-${{ matrix.half }}-${{ hashFiles('pnpm-lock.yaml', 'web/eslint.config.js', 'web/tsconfig*.json', 'web/.browserslistrc') }}-${{ github.sha }}
       - name: Capture automatic lint fixes
         if: failure()
         run: |
