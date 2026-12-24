@@ -1,5 +1,5 @@
-<!-- eslint-disable @typescript-eslint/no-explicit-any -- Svelte's Component generic requires any for contravariant props and arbitrary exports/bindings -->
 <script lang="ts">
+  /* eslint-disable @typescript-eslint/no-explicit-any -- Svelte's Component generic requires any for contravariant props and arbitrary exports/bindings */
   import { TooltipProvider } from '@frameleaf/ui';
   import type { Component } from 'svelte';
 
