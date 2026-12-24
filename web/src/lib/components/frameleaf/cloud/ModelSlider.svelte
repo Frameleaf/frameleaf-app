@@ -141,6 +141,22 @@
     const tier = tiers.at(index);
     return tier ? $t(tierKey(tier)) : '';
   };
+  /**
+   * FL-2397: where the work can run at home or on Frameleaf Cloud, each gets a slider of its own, named,
+   * so a model offered in both places is not read as a duplicate. They are still one choice (one radio
+   * group): picking a stop on one slider leaves the other with none.
+   */
+  const sliders = $derived.by(() => {
+    const indexed = stops.map((entry, index) => ({ entry, index }));
+    const cloud = indexed.filter(({ entry }) => entry.runsOn === 'cloud');
+    const home = indexed.filter(({ entry }) => entry.runsOn !== 'cloud');
+    return home.length > 0 && cloud.length > 0
+      ? [
+          { name: $t('frameleaf_model_route_at_home'), stops: home },
+          { name: $t('frameleaf_model_route_cloud'), stops: cloud },
+        ]
+      : [{ name: '', stops: indexed }];
+  });
   const selectedIndex = $derived(stops.findIndex((entry) => entry.item.id === value));
   const selected = $derived(selectedIndex === -1 ? null : stops[selectedIndex]);
   const reasons = $derived([...new Set(stops.filter((entry) => entry.disabled).map((entry) => entry.reasonText))]);
@@ -301,59 +317,64 @@
       </div>
     </div>
   {/if}
-  <div class="ms-track" style:--ms-count={stops.length}>
-    {#each stops as entry, index (entry.item.id)}
-      {@const checked = entry.item.id === value}
-      {@const stopIcon = bandIconFor(entry.band, entry.desktop)}
-      <label
-        class="ms-stop"
-        class:is-cpu={entry.band === 'cpu'}
-        class:is-gpu={entry.band === 'gpu'}
-        class:is-desktop-gpu={!!entry.desktop}
-        class:is-sleeping={!!entry.desktop?.sleeping}
-        class:is-cloud={entry.band === 'cloud'}
-        class:is-none={entry.band === 'none'}
-        class:is-placeholder={entry.item.id === GENERIC_CLOUD_STOP}
-        class:is-selected={checked}
-        class:is-disabled={entry.disabled}
-        title={entry.disabled
-          ? entry.reasonText
-          : `${tiered ? `${tierOf(index)} · ` : ''}${modelName(entry)} · ${stopLabel(entry)}`}
-      >
-        <input
-          type="radio"
-          class="sr-only"
-          name="{id}-model"
-          value={entry.item.id}
-          {checked}
-          disabled={entry.disabled}
-          aria-describedby={entry.disabled ? `${id}-reasons` : undefined}
-          onchange={(event) => choose(event, entry)}
-        />
-        {#if tiered}
-          <span class="ms-tier" aria-hidden="true">{tierOf(index)}</span>
-        {/if}
-        <span class="ms-rail" aria-hidden="true">
-          <span class="ms-band"></span>
-          <span class="ms-knob"></span>
-        </span>
-        <!-- FL-1870: a tiered slider (Visual search, Faces) is read by its quality word. The model's own
+  {#each sliders as slider (slider.name)}
+    {#if slider.name}
+      <span class="ms-slider-name" aria-hidden="true">{slider.name}</span>
+    {/if}
+    <div class="ms-track" style:--ms-count={slider.stops.length}>
+      {#each slider.stops as { entry, index } (entry.item.id)}
+        {@const checked = entry.item.id === value}
+        {@const stopIcon = bandIconFor(entry.band, entry.desktop)}
+        <label
+          class="ms-stop"
+          class:is-cpu={entry.band === 'cpu'}
+          class:is-gpu={entry.band === 'gpu'}
+          class:is-desktop-gpu={!!entry.desktop}
+          class:is-sleeping={!!entry.desktop?.sleeping}
+          class:is-cloud={entry.band === 'cloud'}
+          class:is-none={entry.band === 'none'}
+          class:is-placeholder={entry.item.id === GENERIC_CLOUD_STOP}
+          class:is-selected={checked}
+          class:is-disabled={entry.disabled}
+          title={entry.disabled
+            ? entry.reasonText
+            : `${tiered ? `${tierOf(index)} · ` : ''}${modelName(entry)} · ${stopLabel(entry)}`}
+        >
+          <input
+            type="radio"
+            class="sr-only"
+            name="{id}-model"
+            value={entry.item.id}
+            {checked}
+            disabled={entry.disabled}
+            aria-describedby={entry.disabled ? `${id}-reasons` : undefined}
+            onchange={(event) => choose(event, entry)}
+          />
+          {#if tiered}
+            <span class="ms-tier" aria-hidden="true">{tierOf(index)}</span>
+          {/if}
+          <span class="ms-rail" aria-hidden="true">
+            <span class="ms-band"></span>
+            <span class="ms-knob"></span>
+          </span>
+          <!-- FL-1870: a tiered slider (Visual search, Faces) is read by its quality word. The model's own
              name is for whoever looks after the server: it stays in the stop's tooltip and its spoken
              label, and the Frameleaf Cloud stop keeps its name. -->
-        <span class="ms-stop-name" aria-hidden="true">
-          <Icon icon={stopIcon} size="14" />
-          {#if !tiered || entry.item.id === GENERIC_CLOUD_STOP}
-            <span>{modelName(entry, true)}</span>
-          {/if}
-        </span>
-        <span class="sr-only">
-          {tiered ? `${tierOf(index)}, ` : ''}{modelName(entry)}: {stopLabel(entry)}{entry.disabled
-            ? `. ${$t('frameleaf_model_unavailable_prefix')} ${entry.reasonText}`
-            : ''}
-        </span>
-      </label>
-    {/each}
-  </div>
+          <span class="ms-stop-name" aria-hidden="true">
+            <Icon icon={stopIcon} size="14" />
+            {#if !tiered || entry.item.id === GENERIC_CLOUD_STOP}
+              <span>{modelName(entry, true)}</span>
+            {/if}
+          </span>
+          <span class="sr-only">
+            {tiered ? `${tierOf(index)}, ` : ''}{modelName(entry)}: {stopLabel(entry)}{entry.disabled
+              ? `. ${$t('frameleaf_model_unavailable_prefix')} ${entry.reasonText}`
+              : ''}
+          </span>
+        </label>
+      {/each}
+    </div>
+  {/each}
   <div class="ms-scale" aria-hidden="true">
     <span>{$t(tiered ? 'frameleaf_model_scale_faster' : 'frameleaf_model_scale_lighter')}</span>
     <span>{$t(tiered ? 'frameleaf_model_scale_better_results' : 'frameleaf_model_scale_heavier')}</span>

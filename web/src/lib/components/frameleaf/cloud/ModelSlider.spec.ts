@@ -103,6 +103,15 @@ describe('ModelSlider (FL-159 §3.3)', () => {
     expect(blue[0].querySelector('input')?.value).toBe('buffalo_l@cloud');
     expect(within(group).getByRole('radio', { name: /^InsightFace buffalo_l: Frameleaf Cloud$/ })).toBeEnabled();
     expect(within(group).getByText(/Frameleaf Cloud only/)).toBeInTheDocument();
+    // FL-2397: home and Frameleaf Cloud have a named slider each, so the same model is not shown twice on one
+    expect([...group.querySelectorAll('.ms-slider-name')].map((name) => name.textContent)).toEqual([
+      'At home',
+      'Frameleaf Cloud',
+    ]);
+    const tracks = [...group.querySelectorAll('.ms-track')];
+    expect(tracks).toHaveLength(2);
+    expect(tracks[0].querySelector('.ms-stop.is-cloud')).toBeNull();
+    expect(tracks[1].querySelectorAll('.ms-stop:not(.is-cloud)')).toHaveLength(0);
   });
 
   it.each([
@@ -157,6 +166,8 @@ describe('ModelSlider (FL-159 §3.3)', () => {
       'Good',
       'Better',
       'Great',
+      'Excellent',
+      'Excellent',
       'Excellent',
       'Excellent',
       'Best',

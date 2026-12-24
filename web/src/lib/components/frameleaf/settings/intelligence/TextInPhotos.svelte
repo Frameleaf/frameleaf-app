@@ -17,6 +17,7 @@
   import Amount from '$lib/components/frameleaf/settings/kit/Amount.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
+  import ModelSlider from '$lib/components/frameleaf/cloud/ModelSlider.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
@@ -39,7 +40,8 @@
     workWaiting,
     type TextReading,
   } from '$lib/components/frameleaf/settings/intelligence/presets';
-  import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
+  import { desktopFleetFromHardware, workerFromHardware } from '$lib/frameleaf/cloud-ml';
+  import { textLadder } from '$lib/frameleaf/gpu-model-catalog';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -51,6 +53,7 @@
 
   let hardware = $state<HardwareCheckResponseDto | null>(null);
   const desktopFleet = $derived(desktopFleetFromHardware(hardware));
+  const worker = $derived(workerFromHardware(hardware));
 
   onMount(() => {
     queueManager.listen();
@@ -188,6 +191,24 @@
           }}
         />
       </Row>
+      <!-- A model picked under Advanced that is none of these sizes is on no stop: it is said back instead. -->
+      <div class="model-row">
+        <ModelSlider
+          workload="text"
+          value={ocr.modelName}
+          label={$t('frameleaf_intel_text_quality')}
+          {disabled}
+          customNote={textLadder.some((item) => item.id === ocr.modelName)
+            ? undefined
+            : $t('frameleaf_intel_text_quality_custom', { values: { model: ocr.modelName } })}
+          tiered
+          gpu={worker.gpu}
+          desktopFleet={worker.desktopFleet ?? []}
+          cpuProfile={worker.cpuProfile}
+          route="local"
+          onChange={(id) => (settingsDraft.draft.machineLearning.ocr.modelName = id)}
+        />
+      </div>
       <Row label={$t('frameleaf_intel_text_small_print')} help={$t('frameleaf_intel_text_small_print_help')}>
         <Switch
           label={$t('frameleaf_intel_text_small_print')}
@@ -283,3 +304,11 @@
     </Advanced>
   </Section>
 </KitPage>
+
+<style>
+  /* Sits among the page's kit rows, so it takes their rule and padding. */
+  .model-row {
+    padding: var(--fl-space-4) 0;
+    border-top: 1px solid var(--fl-border);
+  }
+</style>

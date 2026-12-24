@@ -119,7 +119,7 @@ describe('ServerModelSlider', () => {
     setup();
     await renderSlider('ViT-B-32__openai');
 
-    expect(screen.getAllByRole('radio', { name: /Frameleaf Cloud/ })).toHaveLength(5);
+    expect(screen.getAllByRole('radio', { name: /Frameleaf Cloud/ })).toHaveLength(7);
   });
 
   it('picking a blue stop sets the local model it runs and routes the work to Frameleaf Cloud', async () => {

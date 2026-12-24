@@ -97,8 +97,10 @@ export type LadderWorkload = 'descriptions' | 'upscale' | 'restoration' | 'studi
  * from `LadderWorkload`, so routing, the benchmark and Hardware & GPU stay as they were.
  */
 export type MatchedWorkload = 'search' | 'faces';
+/** Work that only ever runs at home: reading text in photos (FL-2397). Its slider has no blue stops. */
+export type HomeWorkload = 'text';
 /** Every kind of work with a model slider. */
-export type SliderWorkload = LadderWorkload | MatchedWorkload;
+export type SliderWorkload = LadderWorkload | MatchedWorkload | HomeWorkload;
 /** The Frameleaf Cloud workload (the server's `MlWorkload` value) a search or faces cloud stop runs under. */
 export type CloudMatch = 'clip' | 'face';
 
@@ -115,6 +117,7 @@ export const workloadUnits: Readonly<
   // Search and faces cost fractions of a cent per photo, so prices are quoted per 1,000 photos.
   search: { per: 1000, container: 'ml' },
   faces: { per: 1000, container: 'ml' },
+  text: { per: 1000, container: 'ml' },
 });
 
 export const LADDER_WORKLOADS: readonly LadderWorkload[] = Object.freeze([
@@ -189,6 +192,8 @@ const classSeconds: Readonly<Record<SliderWorkload, Record<'fast' | 'ok' | 'slow
   // One photo through the search model, and finding and reading the faces in one photo (estimates).
   search: { fast: 0.02, ok: 0.1, slow: 0.5 },
   faces: { fast: 0.05, ok: 0.25, slow: 1 },
+  // Reading the text in one photo (estimate).
+  text: { fast: 0.05, ok: 0.3, slow: 1.5 },
 });
 type SizeClass = 'cpu' | 'tiny' | 'small' | 'medium' | 'large' | 'xl';
 const sizeFactor: Readonly<Record<SizeClass, number>> = Object.freeze({
@@ -643,6 +648,32 @@ export const matchedLadders: Readonly<Record<MatchedWorkload, readonly ModelPosi
       speed: speeds('NFFFFFFN'),
       cloud: null,
     }),
+    // The two multilingual models the server can load besides SigLIP 2 (FL-2397). Memory and speed are
+    // estimates from their size, next to SO400M; the benchmark replaces them.
+    position('search', {
+      id: 'XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k',
+      name: 'XLM-RoBERTa ViT-H-14',
+      short: 'XLM-R ViT-H',
+      params: null,
+      sizeClass: 'medium',
+      licence: 'MIT',
+      cpuFeasible: false,
+      vramGb: { fp16: 6 },
+      speed: speeds('NSFFFFFS'),
+      cloud: null,
+    }),
+    position('search', {
+      id: 'nllb-clip-large-siglip__v1',
+      name: 'NLLB-CLIP Large SigLIP',
+      short: 'NLLB-CLIP',
+      params: null,
+      sizeClass: 'medium',
+      licence: 'CC-BY-NC-4.0',
+      cpuFeasible: false,
+      vramGb: { fp16: 6 },
+      speed: speeds('NSFFFFFS'),
+      cloud: null,
+    }),
     position('search', {
       id: 'ViT-SO400M-16-SigLIP2-384__webli',
       name: 'SigLIP 2 SO400M-384',
@@ -744,14 +775,43 @@ export const localOnlyModels = Object.freeze({
   ocr: Object.freeze([{ id: 'pp-ocrv6-small', name: 'PP-OCRv6 small', licence: 'Apache-2.0' }]),
 });
 
+/**
+ * The multilingual PP-OCRv6 text-reading model in its three sizes, light → heavy. The language-specific
+ * PP-OCRv5 models are picked under Advanced and are on no stop. Memory and speed are estimates.
+ */
+export const textLadder: readonly ModelPosition[] = Object.freeze(
+  (
+    [
+      ['PP-OCRv6_tiny', 'PP-OCRv6 tiny', 'tiny', 0.5, 'FFFFFFFF'],
+      ['PP-OCRv6_small', 'PP-OCRv6 small', 'small', 1, 'OFFFFFFO'],
+      ['PP-OCRv6_medium', 'PP-OCRv6 medium', 'medium', 2, 'SOFFFFFS'],
+    ] as const
+  ).map(([id, name, sizeClass, fp16, speed]) =>
+    position('text', {
+      id,
+      name,
+      short: name,
+      params: null,
+      sizeClass,
+      licence: 'Apache-2.0',
+      cpuFeasible: true,
+      vramGb: { fp16 },
+      speed: speeds(speed),
+      cloud: null,
+    }),
+  ),
+);
+
 export const ladderFor = (workload: SliderWorkload): readonly ModelPosition[] =>
-  (isMatchedWorkload(workload) ? matchedLadders[workload] : modelLadders[workload]) ?? [];
+  workload === 'text'
+    ? textLadder
+    : ((isMatchedWorkload(workload) ? matchedLadders[workload] : modelLadders[workload]) ?? []);
 
 export const positionById = (id: string | null | undefined): ModelPosition | null => {
   if (!id) {
     return null;
   }
-  for (const ladder of [...Object.values(modelLadders), ...Object.values(matchedLadders)]) {
+  for (const ladder of [...Object.values(modelLadders), ...Object.values(matchedLadders), textLadder]) {
     const found = ladder.find((item) => item.id === id);
     if (found) {
       return found;
