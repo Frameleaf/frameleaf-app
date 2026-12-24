@@ -9,7 +9,7 @@ import { DB } from 'src/schema/index.js';
 function fixture(rows: (query: string) => object[]) {
   const queries: string[] = [];
   class Driver extends DummyDriver {
-    acquireConnection() {
+    override acquireConnection() {
       return Promise.resolve({
         executeQuery: (query: { sql: string }) => {
           queries.push(query.sql);

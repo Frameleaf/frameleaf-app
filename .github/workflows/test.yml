@@ -68,6 +68,16 @@ jobs: # Frameleaf CI jobs
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store cache from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-linux-
       - name: Install script test dependencies
         run: pnpm --filter @frameleaf/scripts --filter 'frameleaf...' --filter 'frameleaf-e2e...' install --frozen-lockfile
       - name: Execute workspace script unit tests
@@ -123,6 +133,12 @@ jobs: # Frameleaf CI jobs
         run: node --test studio/tools/graph-protocol.test.mjs
       - name: Validate the Studio render spec and goldens
         run: node --test studio/tools/render-goldens.test.mjs
+      - name: Save pnpm store cache for PRs
+        if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
     timeout-minutes: 60
   # FL-1264: the server checks used to run one after another in a single 31-minute job (eslint alone
   # took 14.5 minutes). Each lane now runs on its own runner; Test & Lint Server is the protected
@@ -160,6 +176,16 @@ jobs: # Frameleaf CI jobs
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store cache from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-linux-
       - name: Install server dependencies and plugins
         run: |
           mise run //server:install
@@ -242,6 +268,16 @@ jobs: # Frameleaf CI jobs
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store cache from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-linux-
       - name: Execute ci-unit suite
         run: mise run ci-unit # package ci-unit task
     timeout-minutes: 60
@@ -302,6 +338,18 @@ jobs: # Frameleaf CI jobs
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store cache from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-web-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-linux-web-
+            pnpm-store-linux-
       - name: Build @frameleaf/sdk dependency
         run: mise run //:sdk:install && mise run //:sdk:build # SDK build
       - name: Install locked workspace dependencies
@@ -370,6 +418,16 @@ jobs: # Frameleaf CI jobs
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store cache from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-web-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-linux-web-
       - name: Install web dependencies and SDK
         run: |
           mise run //:sdk:install
@@ -409,6 +467,12 @@ jobs: # Frameleaf CI jobs
             ${{ runner.temp }}/web-format.patch
             ${{ runner.temp }}/web-bundle-measured.json
           retention-days: 7
+      - name: Save web pnpm store cache for PRs
+        if: success() && matrix.lane == 'format-build' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-web-${{ hashFiles('pnpm-lock.yaml') }}
     timeout-minutes: 60
   web-unit-tests:
     # The required check: green only when every web lane is.
@@ -478,6 +542,16 @@ jobs: # Frameleaf CI jobs
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store cache from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-linux-
       - name: Execute ci-unit suite
         run: mise run ci-unit # package ci-unit task
         if: ${{ !cancelled() }} # execute unless cancelled

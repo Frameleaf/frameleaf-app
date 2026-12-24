@@ -2,6 +2,8 @@
   "compilerOptions": {
     "module": "nodenext",
     "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
     "declaration": true,
     "removeComments": true,
     "emitDecoratorMetadata": true,

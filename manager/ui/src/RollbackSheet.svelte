@@ -4,12 +4,12 @@
   import Icon from './Icon.svelte';
 
   type Since = { uploads: number; libraryFiles: number; albums: number; names: number } | null;
-  let { review, busy, confirm, cancel } = $props<{
+  let { review, busy, confirm, cancel }: {
     review: { from: string; to: string; updatedAt: number; since: Since };
     busy: boolean;
     confirm: () => void;
     cancel: () => void;
-  }>();
+  } = $props();
 
   const CONFIRM = 'go back';
   const version = (tag: string) => tag.replace(/^frameleaf-v?/, '');

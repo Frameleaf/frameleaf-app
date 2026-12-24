@@ -193,24 +193,6 @@
   );
   const backupSection = $derived(serverBackup?.state === 'on' ? sbPage : 'overview');
   const workspaceName = $derived(workspace === 'backup' ? 'Server Backup' : 'Photos');
-  const pageLabel = $derived(
-    workspace !== 'backup' || !serverBackup ? labels[screen] : serverBackup.state === 'on' ? (backupLabels[sbPage] ?? 'Overview') : 'Get started',
-  );
-  function sbGo(value: string) {
-    sbPage = value;
-    menu = false;
-    page?.scrollTo({ top: 0 });
-  }
-  function openWorkspace(value: 'photos' | 'backup', target = 'overview') {
-    workspace = value;
-    if (value === 'backup') sbGo(target);
-    menu = false;
-  }
-  async function loadServerBackup() {
-    // A Manager with nowhere to back up to answers 'unavailable': the workspace switch then stays hidden.
-    const view = await api('server-backup').catch(() => null);
-    serverBackup = view && view.state !== 'unavailable' ? view : null;
-  }
   const labels: Record<string, string> = {
     welcome: 'Setup',
     import: 'Library import',
@@ -233,6 +215,24 @@
     activity: 'Activity',
     settings: 'Manager settings',
   };
+  const pageLabel = $derived(
+    workspace !== 'backup' || !serverBackup ? labels[screen] : serverBackup.state === 'on' ? (backupLabels[sbPage] ?? 'Overview') : 'Get started',
+  );
+  function sbGo(value: string) {
+    sbPage = value;
+    menu = false;
+    page?.scrollTo({ top: 0 });
+  }
+  function openWorkspace(value: 'photos' | 'backup', target = 'overview') {
+    workspace = value;
+    if (value === 'backup') sbGo(target);
+    menu = false;
+  }
+  async function loadServerBackup() {
+    // A Manager with nowhere to back up to answers 'unavailable': the workspace switch then stays hidden.
+    const view = await api('server-backup').catch(() => null);
+    serverBackup = view && view.state !== 'unavailable' ? view : null;
+  }
   const phases: Record<string, string> = {
     'awaiting-account': 'Finish your photo account setup',
     rescanning: 'Rescanning your library',

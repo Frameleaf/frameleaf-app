@@ -5,7 +5,7 @@
   import { formatBytes } from './presentation';
   import { ageDays, when } from './OverviewPage.svelte';
 
-  let { snapshots, status, backupRoot, storage, disabled, backUp, restore, remove, exportKey, unlock, refresh } = $props<{
+  let { snapshots, status, backupRoot, storage, disabled, backUp, restore, remove, exportKey, unlock, refresh }: {
     snapshots: { id: string; time: string }[];
     /** FL-1732: `protected` points are kept to undo the last update or finish an operation, and can't be deleted. */
     status: { unlocked: boolean; keyAvailable: boolean; protected?: string[] };
@@ -18,7 +18,7 @@
     exportKey: () => void;
     unlock: () => void;
     refresh: () => void;
-  }>();
+  } = $props();
 
   let showAll = $state(false);
   const latest = $derived(snapshots[0]);

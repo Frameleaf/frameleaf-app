@@ -30,6 +30,7 @@
     "target": "es2022",
     "types": ["vitest/globals", "$app/types"]
   },
+  "contentMappers": [{ "include": ["src/**/*", "tests/**/*"], "package": "@sveltejs/ts-content-mapper" }],
   "exclude": ["vite.config.ts", "src/service-worker"],
   "extends": "$app/tsconfig",
   "include": ["src", "tests"]

@@ -113,7 +113,7 @@ export const createBuddyKeyring = (vaultId: string): BuddyKeyring =>
 export type BuddyEscrow = { version: 1; vaultId: string; blob: string };
 /** FL-507: the owner's input is wrong (malformed package, weak or wrong passphrase); safe to show as-is. */
 export class BuddyEscrowError extends Error {
-  name = 'BuddyEscrowError';
+  override name = 'BuddyEscrowError';
 }
 export const BUDDY_ESCROW_WRONG_PASSPHRASE = 'That passphrase doesn’t unlock this recovery package';
 // Format 1 fixes scrypt N=32768/r=8/p=1 and AES-GCM: salt(16), nonce(12), ciphertext, tag(16).

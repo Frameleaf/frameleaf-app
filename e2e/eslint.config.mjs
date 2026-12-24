@@ -1,5 +1,5 @@
 import js from '@eslint/js';
-import prettierRecommended from 'eslint-plugin-prettier/recommended';
+import eslintConfigPrettier from 'eslint-config-prettier';
 import unicorn from 'eslint-plugin-unicorn';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -44,12 +44,10 @@ const e2eRules = {
   'unicorn/single-line-block-comment-style': ['error', 'single-line'],
   curly: 2,
   'object-shorthand': ['error', 'always'],
-  'prettier/prettier': 0,
 };
 
 export default tseslint.config([
   unicorn.configs.recommended,
-  prettierRecommended,
   js.configs.recommended,
   tseslint.configs.recommended,
   { ignores: ['eslint.config.mjs'] },
@@ -66,4 +64,5 @@ export default tseslint.config([
     },
     rules: e2eRules,
   },
+  eslintConfigPrettier,
 ]);

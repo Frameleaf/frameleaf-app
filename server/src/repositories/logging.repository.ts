@@ -54,11 +54,11 @@ export class MyConsoleLogger extends ConsoleLogger {
     return { ...super.getJsonLogObject(...args), ...currentLogContext() };
   }
 
-  isLevelEnabled(level: LogLevel): boolean {
+  override isLevelEnabled(level: LogLevel): boolean {
     return isLogLevelEnabled(level, activeLevels);
   }
 
-  formatContext(context: string): string {
+  override formatContext(context: string): string {
     let label = processLabel ?? '';
     if (context) {
       label = label ? `${label}:${context}` : context;

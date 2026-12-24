@@ -31,6 +31,7 @@ describe('forced password change', () => {
     location.protocol = 'http:';
     render(Page, {
       data: { local: false, statusUnavailable: false, destination: '/photos', meta: { title: 'Change password' } },
+      params: {},
     });
     await fireEvent.input(screen.getByLabelText(en.frameleaf_auth_new_password), {
       target: { value: 'new-password' },
@@ -51,6 +52,7 @@ describe('forced password change', () => {
   it('keeps the page the person came for through the sign-out (FL-2100)', async () => {
     render(Page, {
       data: { local: false, statusUnavailable: false, destination: '/albums/1', meta: { title: 'Change password' } },
+      params: {},
     });
     for (const label of [en.frameleaf_auth_new_password, en.frameleaf_auth_confirm_new_password]) {
       await fireEvent.input(screen.getByLabelText(label), { target: { value: 'new-password' } });
@@ -62,6 +64,7 @@ describe('forced password change', () => {
   it('waits for a matching confirmation', async () => {
     render(Page, {
       data: { local: false, statusUnavailable: false, destination: '/photos', meta: { title: 'Change password' } },
+      params: {},
     });
     await fireEvent.input(screen.getByLabelText(en.frameleaf_auth_new_password), { target: { value: 'abc' } });
     await fireEvent.input(screen.getByLabelText(en.frameleaf_auth_confirm_new_password), { target: { value: 'abd' } });
@@ -74,6 +77,7 @@ it.each(['http:', 'https:'])('sets the paired owner’s first password over %s a
   location.protocol = protocol;
   render(Page, {
     data: { local: true, statusUnavailable: false, destination: '/albums', meta: { title: 'Set a local password' } },
+    params: {},
   });
   const passwordField = screen.getByLabelText(en.frameleaf_auth_new_password);
   const save = screen.getByRole('button', { name: en.frameleaf_auth_local_password_continue });
@@ -110,6 +114,7 @@ it('lets the signed-in owner retry an unavailable setup check', async () => {
       destination: '/albums',
       meta: { title: 'Set a local password' },
     },
+    params: {},
   });
   expect(screen.getByRole('alert')).toHaveTextContent(en.frameleaf_auth_local_password_status_unavailable);
   expect(screen.queryByLabelText(en.frameleaf_auth_new_password)).toBeNull();

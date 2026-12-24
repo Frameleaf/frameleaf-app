@@ -1,4 +1,4 @@
-import { Inference, LocationInsightConfidence } from '@frameleaf/sdk';
+import { Inference, LocationInsightConfidence, LocationInsightProvider, LocationInsightRelation } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -16,12 +16,12 @@ vi.mock('@frameleaf/sdk', async (original) => ({
 }));
 
 const insight = () => ({
-  provider: 'google' as const,
+  provider: LocationInsightProvider.Google,
   placeId: 'place-1',
   name: 'Example Café',
   address: '10 Main Street',
   mapsUrl: 'https://www.google.com/maps/search/?api=1&query_place_id=place-1',
-  relation: 'near' as 'at' | 'near',
+  relation: LocationInsightRelation.Near as LocationInsightRelation,
   confidence: LocationInsightConfidence.Medium,
   distanceM: 18,
   matchedAt: '2026-10-30T10:00:00Z',
@@ -41,29 +41,34 @@ describe('suggested photo location', () => {
     api.dismiss.mockResolvedValue(undefined);
   });
 
-  it.each(['at', 'near'] as const)('separates an inferred %s suggestion from geography and landmarks', (relation) => {
-    const asset = located();
-    asset.locationInsight.relation = relation;
-    render(DetailPanelLocation, { asset, isOwner: true });
-    const row = screen.getByRole('region', { name: 'Suggested location' });
+  it.each([LocationInsightRelation.At, LocationInsightRelation.Near] as const)(
+    'separates an inferred %s suggestion from geography and landmarks',
+    (relation) => {
+      const asset = located();
+      asset.locationInsight.relation = relation;
+      render(DetailPanelLocation, { asset, isOwner: true });
+      const row = screen.getByRole('region', { name: 'Suggested location' });
 
-    expect(screen.getByText('Example City')).toBeInTheDocument();
-    expect(row).toHaveTextContent(relation === 'at' ? 'Taken at Example Café' : 'Near Example Café');
-    expect(row).toHaveTextContent('10 Main Street');
-    // The explanation is visible text beside the Inferred pill, not a tooltip.
-    expect(within(row).getByText('Inferred')).toBeVisible();
-    expect(within(row).getByText(/current map data.*historical visit/i)).toBeVisible();
-    expect(within(row).getByRole('link', { name: 'Open in Google Maps' })).toHaveAttribute(
-      'href',
-      asset.locationInsight.mapsUrl,
-    );
-    expect(row).toHaveTextContent('From Google Maps');
-    expect(within(row).getByRole('link', { name: 'Maps contributor' })).toHaveAttribute(
-      'href',
-      'https://maps.google.com/contributor/example',
-    );
-    expect(screen.queryByTestId('frameleaf-info-landmark')).not.toBeInTheDocument();
-  });
+      expect(screen.getByText('Example City')).toBeInTheDocument();
+      expect(row).toHaveTextContent(
+        relation === LocationInsightRelation.At ? 'Taken at Example Café' : 'Near Example Café',
+      );
+      expect(row).toHaveTextContent('10 Main Street');
+      // The explanation is visible text beside the Inferred pill, not a tooltip.
+      expect(within(row).getByText('Inferred')).toBeVisible();
+      expect(within(row).getByText(/current map data.*historical visit/i)).toBeVisible();
+      expect(within(row).getByRole('link', { name: 'Open in Google Maps' })).toHaveAttribute(
+        'href',
+        asset.locationInsight.mapsUrl,
+      );
+      expect(row).toHaveTextContent('From Google Maps');
+      expect(within(row).getByRole('link', { name: 'Maps contributor' })).toHaveAttribute(
+        'href',
+        'https://maps.google.com/contributor/example',
+      );
+      expect(screen.queryByTestId('frameleaf-info-landmark')).not.toBeInTheDocument();
+    },
+  );
 
   it('uses plain text and refuses executable map and attribution links', () => {
     const asset = located();

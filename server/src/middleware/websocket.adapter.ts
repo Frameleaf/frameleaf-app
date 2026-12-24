@@ -275,7 +275,7 @@ export class WebSocketAdapter extends IoAdapter {
     super(app);
   }
 
-  createIOServer(port: number, options?: ServerOptions): Server {
+  override createIOServer(port: number, options?: ServerOptions): Server {
     const server: Server = super.createIOServer(port, options);
     const transport = new PostgresSocketTransport(this.app.get(ConfigRepository));
     this.activeTransports.set(server, transport);
@@ -283,7 +283,7 @@ export class WebSocketAdapter extends IoAdapter {
     return server;
   }
 
-  async close(server: Server): Promise<void> {
+  override async close(server: Server): Promise<void> {
     try {
       await super.close(server);
     } finally {

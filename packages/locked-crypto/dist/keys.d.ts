@@ -49,6 +49,6 @@ export declare function wrapKey(file: Omit<LockedKeyFile, 'wraps'> & {
     wraps?: KeyWrap[];
 }, privateKey: Buffer, kind: WrapKind, secret: string, options?: WrapOptions): Promise<LockedKeyFile>;
 export declare function unwrapKey(file: LockedKeyFile, kind: WrapKind, secret: string, options?: WrapOptions): Promise<Buffer>;
-export declare const hasUnpepperedPinWrap: (file: Pick<LockedKeyFile, "wraps">) => boolean;
+export declare const hasUnpepperedPinWrap: (file: Pick<LockedKeyFile, 'wraps'>) => boolean;
 export declare function removeWrap(file: LockedKeyFile, kind: WrapKind): LockedKeyFile;
 export {};

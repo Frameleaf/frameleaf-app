@@ -505,7 +505,12 @@ describe('CloudJobDialog: an estimate that fails (FL-2353, FL-2357)', () => {
     render(CloudJobDialog, {
       open: true,
       title: 'Restore on Frameleaf Cloud',
-      request: { assetId: 'asset-1', purpose: CloudMlJobPurpose.Restoration, destinationId: 'cloud-1' },
+      request: {
+        assetId: 'asset-1',
+        purpose: CloudMlJobPurpose.Restoration,
+        stage: CloudMlJobStage.Full,
+        destinationId: 'cloud-1',
+      },
       onDismissed,
     });
 

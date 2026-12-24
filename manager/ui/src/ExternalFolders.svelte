@@ -8,7 +8,7 @@
     api,
     saving = null,
     later = false,
-  } = $props<{
+  }: {
     /** The Frameleaf server's "Extra folders" text: this is a friendlier view of the same setting. */
     mounts: string;
     occupied: string[];
@@ -16,7 +16,7 @@
     saving?: { dirty: boolean; disabled: boolean; save: () => void; discard: () => void } | null;
     /** FL-1321: during setup, say folders can be added later too. */
     later?: boolean;
-  }>();
+  } = $props();
   let browsing = $state(false);
   const folders = $derived(externalFolders(mounts));
   const write = (next: { path: string; readOnly: boolean }[]) => (mounts = setExternalFolders(mounts, next));

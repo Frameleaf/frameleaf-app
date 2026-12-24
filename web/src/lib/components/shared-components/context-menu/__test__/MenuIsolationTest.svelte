@@ -9,12 +9,12 @@
     onFirst = () => {},
     onSecond = () => {},
     onStandalone = () => {},
-  } = $props<{
+  }: {
     hideContent?: boolean;
     onFirst?: () => void;
     onSecond?: () => void;
     onStandalone?: () => void;
-  }>();
+  } = $props();
 </script>
 
 <TooltipProvider>

@@ -9,6 +9,7 @@ describe('VideoSlider', () => {
     value: 30,
     max: 100,
     label: 'Seek',
+    valuetext: '0:30',
     step: 5,
     oninput: vi.fn(),
     oncommit: vi.fn(),
