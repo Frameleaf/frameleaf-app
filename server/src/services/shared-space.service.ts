@@ -47,6 +47,7 @@ import {
   AlbumKind,
   AlbumUserRole,
   AssetFileType,
+  AssetVisibility,
   CacheControl,
   JobName,
   Permission,
@@ -610,38 +611,100 @@ export class SharedSpaceService extends BaseService {
   }
 
   async updateSync(auth: AuthDto, id: string, dto: SharedSpaceSyncUpdateDto): Promise<SharedSpaceSyncResponseDto> {
-    await this.requireSpaceMembership(auth, id);
-    const existing = await this.partnerOriginRepository.getSpaceSync(id, auth.user.id);
-    if (!dto.enabled) {
-      await stopSharedSpaceSync({ partnerOrigin: this.partnerOriginRepository }, id, auth.user.id);
-      return this.buildSyncResponse(auth.user.id, id);
-    }
+    const space = await this.requireSpaceMembership(auth, id);
 
-    const syncAlbums = dto.syncAlbums ?? existing?.syncAlbums ?? true;
-    if (!existing || existing.state === PartnerBackfillState.Stopped) {
-      await startSharedSpaceSync(
-        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-        id,
-        auth.user.id,
-        syncAlbums,
-      );
-    } else if (existing.syncAlbums !== syncAlbums) {
-      await this.partnerOriginRepository.updateSpaceSyncAlbums(id, auth.user.id, syncAlbums);
-      if (syncAlbums) {
-        const linkedAlbumIds = await this.partnerOriginRepository.getSpaceLinkedAlbumIds(id);
-        if (linkedAlbumIds.length > 0) {
-          await this.jobRepository.queueAll(
-            linkedAlbumIds.map((sourceAlbumId) => ({
-              name: JobName.SharedSpaceCopyAlbum as const,
-              data: { spaceId: id, sourceAlbumId, targetOwnerId: auth.user.id },
-            })),
-          );
+    if (dto.shareLockedItems !== undefined) {
+      requireSpaceContributor(space, auth.user.id);
+      if (dto.shareLockedItems) {
+        await this.assertSessionUnlockedForLockedSharing(auth);
+      }
+      const wasEnabled = await this.partnerOriginRepository.isSpaceLockedSyncEnabled(id, auth.user.id);
+      if (wasEnabled !== dto.shareLockedItems) {
+        await this.partnerOriginRepository.setSpaceLockedSync(id, auth.user.id, dto.shareLockedItems);
+        const syncedRecipients = (await this.partnerOriginRepository.getSyncedSpaceUserIds(id)).filter(
+          (recipientId) => recipientId !== auth.user.id,
+        );
+        if (dto.shareLockedItems) {
+          for (const recipientId of syncedRecipients) {
+            await this.lockedEncryption.onPartnershipStarted(auth.user.id, recipientId);
+            const uncopied = await this.partnerOriginRepository.getSpaceUncopiedAssetIdsForOwner(
+              id,
+              auth.user.id,
+              recipientId,
+            );
+            if (uncopied.length > 0) {
+              await this.jobRepository.queueAll(
+                uncopied.map((sourceAssetId) => ({
+                  name: JobName.SharedSpaceCopyAsset as const,
+                  data: { spaceId: id, sourceAssetId, targetOwnerId: recipientId },
+                })),
+              );
+            }
+          }
+        } else {
+          for (const recipientId of syncedRecipients) {
+            await this.lockedEncryption.onPartnershipEnded(auth.user.id, recipientId);
+          }
         }
-      } else {
-        await this.partnerOriginRepository.stopSpaceAlbumFollowing(id, undefined, auth.user.id);
       }
     }
+
+    if (dto.enabled !== undefined) {
+      const existing = await this.partnerOriginRepository.getSpaceSync(id, auth.user.id);
+      const lockedOwners = (await this.partnerOriginRepository.getSpaceLockedSyncUserIds(id)).filter(
+        (ownerId) => ownerId !== auth.user.id,
+      );
+      if (!dto.enabled) {
+        await stopSharedSpaceSync({ partnerOrigin: this.partnerOriginRepository }, id, auth.user.id);
+        for (const ownerId of lockedOwners) {
+          await this.lockedEncryption.onPartnershipEnded(ownerId, auth.user.id);
+        }
+      } else {
+        const syncAlbums = dto.syncAlbums ?? existing?.syncAlbums ?? true;
+        if (!existing || existing.state === PartnerBackfillState.Stopped) {
+          await startSharedSpaceSync(
+            { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+            id,
+            auth.user.id,
+            syncAlbums,
+          );
+          for (const ownerId of lockedOwners) {
+            await this.lockedEncryption.onPartnershipStarted(ownerId, auth.user.id);
+          }
+        } else if (existing.syncAlbums !== syncAlbums) {
+          await this.partnerOriginRepository.updateSpaceSyncAlbums(id, auth.user.id, syncAlbums);
+          if (syncAlbums) {
+            const linkedAlbumIds = await this.partnerOriginRepository.getSpaceLinkedAlbumIds(id);
+            if (linkedAlbumIds.length > 0) {
+              await this.jobRepository.queueAll(
+                linkedAlbumIds.map((sourceAlbumId) => ({
+                  name: JobName.SharedSpaceCopyAlbum as const,
+                  data: { spaceId: id, sourceAlbumId, targetOwnerId: auth.user.id },
+                })),
+              );
+            }
+          } else {
+            await this.partnerOriginRepository.stopSpaceAlbumFollowing(id, undefined, auth.user.id);
+          }
+        }
+      }
+    }
+
     return this.buildSyncResponse(auth.user.id, id);
+  }
+
+  private async assertSessionUnlockedForLockedSharing(auth: AuthDto): Promise<void> {
+    if (auth.session?.hasElevatedPermission) {
+      return;
+    }
+    const pinRecord = await this.userRepository.getForPinCode(auth.user.id);
+    const lockedStats = await this.assetRepository.getStatistics(auth.user.id, {
+      visibility: AssetVisibility.Locked,
+    });
+    const hasLockedItems = Object.values(lockedStats).some((total) => Number(total) > 0);
+    if (pinRecord.pinCode || hasLockedItems) {
+      throw new ForbiddenException('Unlock your session before sharing Locked items');
+    }
   }
 
   async removeSyncedCopies(auth: AuthDto, id: string): Promise<SharedSpaceSyncResponseDto> {
@@ -655,6 +718,12 @@ export class SharedSpaceService extends BaseService {
     }
 
     await stopSharedSpaceSync({ partnerOrigin: this.partnerOriginRepository }, id, auth.user.id);
+    const lockedOwners = (await this.partnerOriginRepository.getSpaceLockedSyncUserIds(id)).filter(
+      (ownerId) => ownerId !== auth.user.id,
+    );
+    for (const ownerId of lockedOwners) {
+      await this.lockedEncryption.onPartnershipEnded(ownerId, auth.user.id);
+    }
 
     const existingCleanup = await this.partnerOriginRepository.getSpaceCopyCleanup(auth.user.id, id);
     if (
@@ -678,14 +747,16 @@ export class SharedSpaceService extends BaseService {
   }
 
   private async buildSyncResponse(userId: string, spaceId: string): Promise<SharedSpaceSyncResponseDto> {
-    const [sync, copies] = await Promise.all([
+    const [sync, copies, shareLockedItems] = await Promise.all([
       this.partnerOriginRepository.getSpaceSync(spaceId, userId),
       this.partnerOriginRepository.getSpaceCopySummary(userId, spaceId),
+      this.partnerOriginRepository.isSpaceLockedSyncEnabled(spaceId, userId),
     ]);
     const enabled = Boolean(sync && sync.state !== PartnerBackfillState.Stopped);
     return {
       enabled,
       syncAlbums: sync ? sync.syncAlbums : true,
+      shareLockedItems,
       backfill: enabled && sync ? { state: sync.state, total: sync.total, done: sync.done } : null,
       copies: {
         assetCount: copies.assetCount,

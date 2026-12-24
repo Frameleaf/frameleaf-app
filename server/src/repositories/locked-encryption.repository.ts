@@ -66,19 +66,33 @@ export class LockedEncryptionRepository {
    */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getOwnersSharingWith(partnerId: string): Promise<string[]> {
-    const rows = await this.db
-      .selectFrom('locked_encryption')
-      .innerJoin('partner', 'partner.sharedById', 'locked_encryption.userId')
-      .innerJoin('user', 'user.id', 'locked_encryption.userId')
-      .select('locked_encryption.userId')
-      .where('partner.sharedWithId', '=', asUuid(partnerId))
-      .where('user.deletedAt', 'is', null)
-      // FL-2023: a guardian is never a partner for the child's Locked items
-      .where(
-        sql<boolean>`not exists (select 1 from "user_guardian" where "user_guardian"."childId" = "partner"."sharedById" and "user_guardian"."guardianId" = "partner"."sharedWithId")`,
+    const { rows } = await sql<{ userId: string }>`
+      SELECT DISTINCT owner_id AS "userId"
+      FROM (
+        SELECT le."userId" AS owner_id
+        FROM public.locked_encryption le
+        JOIN public.partner p ON p."sharedById" = le."userId"
+        JOIN public."user" u ON u.id = le."userId"
+        WHERE p."sharedWithId" = ${asUuid(partnerId)} AND u."deletedAt" IS NULL
+        UNION
+        SELECT le."userId" AS owner_id
+        FROM public.locked_encryption le
+        JOIN public.shared_space_locked_sync ssls ON ssls."userId" = le."userId"
+        JOIN public.shared_space_sync s
+          ON s."spaceId" = ssls."spaceId"
+          AND s."userId" = ${asUuid(partnerId)}
+          AND s.state <> 'stopped'
+          AND s."userId" <> le."userId"
+        JOIN public."user" u ON u.id = le."userId"
+        WHERE u."deletedAt" IS NULL
+      ) owners
+      -- FL-2023: a guardian is never a partner for the child's Locked items
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.user_guardian ug
+        WHERE ug."childId" = owners.owner_id AND ug."guardianId" = ${asUuid(partnerId)}
       )
-      .orderBy('locked_encryption.userId')
-      .execute();
+      ORDER BY owner_id
+    `.execute(this.db);
     return rows.map(({ userId }) => userId);
   }
 

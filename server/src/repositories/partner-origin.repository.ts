@@ -1892,6 +1892,82 @@ export class PartnerOriginRepository {
     return rows.map(({ userId }) => userId);
   }
 
+  async isSpaceLockedSyncEnabled(spaceId: string, userId: string): Promise<boolean> {
+    const { rows } = await sql<{ present: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM public.shared_space_locked_sync
+        WHERE "spaceId" = ${spaceId}::uuid AND "userId" = ${userId}::uuid
+      ) AS present
+    `.execute(this.db);
+    return rows[0]?.present ?? false;
+  }
+
+  async getSpaceLockedSyncUserIds(spaceId: string): Promise<string[]> {
+    const { rows } = await sql<{ userId: string }>`
+      SELECT "userId" FROM public.shared_space_locked_sync
+      WHERE "spaceId" = ${spaceId}::uuid
+      ORDER BY "userId"
+    `.execute(this.db);
+    return rows.map(({ userId }) => userId);
+  }
+
+  async setSpaceLockedSync(spaceId: string, userId: string, enabled: boolean): Promise<void> {
+    if (enabled) {
+      await sql`
+        INSERT INTO public.shared_space_locked_sync ("spaceId", "userId")
+        VALUES (${spaceId}::uuid, ${userId}::uuid)
+        ON CONFLICT ("spaceId", "userId") DO NOTHING
+      `.execute(this.db);
+      return;
+    }
+    await this.deleteSpaceLockedSync(spaceId, userId);
+  }
+
+  async deleteSpaceLockedSync(spaceId: string, userId?: string): Promise<void> {
+    await sql`
+      DELETE FROM public.shared_space_locked_sync
+      WHERE "spaceId" = ${spaceId}::uuid ${userId ? sql`AND "userId" = ${userId}::uuid` : sql``}
+    `.execute(this.db);
+  }
+
+  /**
+   * Active personal assets owned by `sourceOwnerId` in `spaceId` (including Locked, sensitive, and
+   * rule-hidden items) that `targetOwnerId` does not yet hold as a live copy or checksum match.
+   * Used when a contributor opts into syncing their Locked items so existing items copy immediately.
+   */
+  async getSpaceUncopiedAssetIdsForOwner(
+    spaceId: string,
+    sourceOwnerId: string,
+    targetOwnerId: string,
+  ): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT DISTINCT a.id
+      FROM album_asset aa
+      JOIN asset a ON a.id = aa."assetId"
+      WHERE aa."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+        AND a."ownerId" = ${sourceOwnerId}::uuid
+        AND a."ownerId" <> ${targetOwnerId}::uuid
+        AND a."deletedAt" IS NULL
+        AND a.status = ${AssetStatus.Active}
+        AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
+        AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
+        AND a.visibility <> ${AssetVisibility.Hidden}
+        AND NOT EXISTS (
+          SELECT 1 FROM asset existing
+          WHERE existing."ownerId" = ${targetOwnerId}::uuid
+            AND existing.checksum = a.checksum
+            AND existing."deletedAt" IS NULL
+            AND existing.status = ${AssetStatus.Active}
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM public.asset_origin origin
+          WHERE origin."sourceAssetId" = a.id AND origin."ownerId" = ${targetOwnerId}::uuid
+        )
+      ORDER BY a.id
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
   async stopSpaceFollowing(spaceId: string, ownerId?: string): Promise<void> {
     for (const table of [...Object.values(TABLES).map(({ table }) => table), 'public.person_origin']) {
       await sql`
@@ -1965,9 +2041,17 @@ export class PartnerOriginRepository {
         AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
         AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
         AND a.visibility <> ${AssetVisibility.Hidden}
-        AND a.visibility <> ${AssetVisibility.Locked}
-        AND NOT a.is_nsfw
-        AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+        AND (
+          (
+            a.visibility <> ${AssetVisibility.Locked}
+            AND NOT a.is_nsfw
+            AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.shared_space_locked_sync ssls
+            WHERE ssls."spaceId" = ${spaceId}::uuid AND ssls."userId" = a."ownerId"
+          )
+        )
     `.execute(this.db);
     return rows[0]?.count ?? 0;
   }
@@ -1989,9 +2073,17 @@ export class PartnerOriginRepository {
         AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
         AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
         AND a.visibility <> ${AssetVisibility.Hidden}
-        AND a.visibility <> ${AssetVisibility.Locked}
-        AND NOT a.is_nsfw
-        AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+        AND (
+          (
+            a.visibility <> ${AssetVisibility.Locked}
+            AND NOT a.is_nsfw
+            AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.shared_space_locked_sync ssls
+            WHERE ssls."spaceId" = ${spaceId}::uuid AND ssls."userId" = a."ownerId"
+          )
+        )
         ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
       ORDER BY a.id
       LIMIT ${limit}
@@ -2108,9 +2200,17 @@ export class PartnerOriginRepository {
           AND a.status = ${AssetStatus.Active}
           AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
           AND a.visibility <> ${AssetVisibility.Hidden}
-          AND a.visibility <> ${AssetVisibility.Locked}
-          AND NOT a.is_nsfw
-          AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+          AND (
+            (
+              a.visibility <> ${AssetVisibility.Locked}
+              AND NOT a.is_nsfw
+              AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+            )
+            OR EXISTS (
+              SELECT 1 FROM public.shared_space_locked_sync ssls
+              WHERE ssls."spaceId" = ${spaceId}::uuid AND ssls."userId" = a."ownerId"
+            )
+          )
       ),
       lineage(id, depth) AS (
         SELECT id, 0 FROM eligible

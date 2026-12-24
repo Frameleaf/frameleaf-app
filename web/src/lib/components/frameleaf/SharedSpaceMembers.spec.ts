@@ -106,6 +106,7 @@ beforeEach(() => {
   vi.mocked(getSharedSpaceSync).mockResolvedValue({
     enabled: false,
     syncAlbums: true,
+    shareLockedItems: false,
     backfill: null,
     copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
   });
@@ -462,6 +463,7 @@ describe('SharedSpaceMembers', () => {
       vi.mocked(updateSharedSpaceSync).mockResolvedValue({
         enabled: true,
         syncAlbums: true,
+        shareLockedItems: false,
         backfill: { state: 'done' as never, total: 5, done: 5 },
         copies: { assetCount: 5, albumCount: 2, lockedCount: 0, editedCount: 0, cleanup: null },
       });
@@ -487,6 +489,7 @@ describe('SharedSpaceMembers', () => {
       vi.mocked(updateSharedSpaceSync).mockResolvedValue({
         enabled: true,
         syncAlbums: false,
+        shareLockedItems: false,
         backfill: { state: 'done' as never, total: 5, done: 5 },
         copies: { assetCount: 5, albumCount: 2, lockedCount: 0, editedCount: 0, cleanup: null },
       });
@@ -505,6 +508,7 @@ describe('SharedSpaceMembers', () => {
       vi.mocked(removeSharedSpaceSyncedCopies).mockResolvedValue({
         enabled: false,
         syncAlbums: true,
+        shareLockedItems: false,
         backfill: null,
         copies: {
           assetCount: 4,
@@ -520,6 +524,7 @@ describe('SharedSpaceMembers', () => {
         sync: {
           enabled: true,
           syncAlbums: true,
+          shareLockedItems: false,
           backfill: { state: 'done' as never, total: 4, done: 4 },
           copies: { assetCount: 4, albumCount: 1, lockedCount: 0, editedCount: 0, cleanup: null },
         },
@@ -531,6 +536,38 @@ describe('SharedSpaceMembers', () => {
       await fireEvent.click(within(dialog).getByRole('button', { name: en.frameleaf_spaces_sync_remove_copies }));
 
       await waitFor(() => expect(removeSharedSpaceSyncedCopies).toHaveBeenCalledWith({ id: 'space-1' }));
+    });
+
+    it('shows the Share my Locked items toggle to contributors and hides it from viewers', async () => {
+      signedInId = 'bo'; // Editor
+      vi.mocked(updateSharedSpaceSync).mockResolvedValue({
+        enabled: false,
+        syncAlbums: true,
+        shareLockedItems: true,
+        backfill: null,
+        copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
+      });
+      const { unmount } = render(SharedSpaceMembers, { space, members, onChanged: vi.fn() });
+
+      const lockedSwitch = screen.getByRole('switch', { name: en.frameleaf_spaces_sync_share_locked });
+      expect(lockedSwitch).toHaveAttribute('aria-checked', 'false');
+      await fireEvent.click(lockedSwitch);
+      await waitFor(() =>
+        expect(updateSharedSpaceSync).toHaveBeenCalledWith({
+          id: 'space-1',
+          sharedSpaceSyncUpdateDto: { shareLockedItems: true },
+        }),
+      );
+      unmount();
+
+      // Viewer does not see the contributor Locked-sync toggle.
+      signedInId = 'viewer-1';
+      render(SharedSpaceMembers, {
+        space,
+        members: [...members, { user: user('viewer-1', 'Val'), role: AlbumUserRole.Viewer, pending: false }],
+        onChanged: vi.fn(),
+      });
+      expect(screen.queryByRole('switch', { name: en.frameleaf_spaces_sync_share_locked })).toBeNull();
     });
   });
 });
