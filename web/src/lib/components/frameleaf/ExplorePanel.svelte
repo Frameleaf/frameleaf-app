@@ -850,7 +850,7 @@
     display: flex;
     gap: var(--fl-space-6);
     overflow: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
     padding: var(--fl-space-1) var(--fl-space-1) var(--fl-space-3);
   }
   .el-person {
@@ -1116,7 +1116,7 @@
     grid-auto-flow: column;
     gap: var(--fl-space-3);
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
     padding-bottom: var(--fl-space-2);
   }
   .el-memory {
