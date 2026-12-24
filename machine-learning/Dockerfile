@@ -2,7 +2,7 @@ ARG CPU_IMAGE=python:3.12.15-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8
 ARG CUDA_IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu22.04@sha256:4a801ef9232d2b05e69df4eb8aa054dbbe2824e5499e1e6e857320bb01ac41a9
 ARG DEVICE=cpu
 ARG STUDIO_NODE_IMAGE=node:22.23.4-bookworm@sha256:2bd396628eceb5c999a6e43731fab69d5fb98b94ba9d9d90b5f64575c5178765
-ARG NODE_RUNTIME_IMAGE=node:22.23.4-trixie-slim@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf
+ARG NODE_RUNTIME_IMAGE=node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 # --- Per-device builder bases ---
 
@@ -136,7 +136,7 @@ ARG DEVICE
 # Preload mimalloc for inference workers only via /etc/frameleaf-mimalloc-preload (never into Studio Chromium).
 RUN MIMALLOC=$(case "$DEVICE:$(uname -m)" in cuda:*) echo "libmimalloc2.0";; cpu:aarch64|openvino:*|rocm:*);; *) echo "libmimalloc3";; esac); \
     apt-get update && \
-    apt-get install -y --no-install-recommends tini ccache libgl1 libglib2.0-0 libgomp1 $MIMALLOC && \
+    apt-get install -y --no-install-recommends tini ccache libatomic1 libgl1 libglib2.0-0 libgomp1 $MIMALLOC && \
     apt-get autoremove -yqq && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \

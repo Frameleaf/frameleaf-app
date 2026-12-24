@@ -14,7 +14,7 @@ const read = (name) => readFileSync(path.join(root, name), "utf8");
 const workflow = (name) => load(read(`.github/workflows/${name}.yml`));
 // Independent fixed oracles from the frozen publisher/mirror manifest audit; no live resolution.
 const images = {
-  node: "mirror.gcr.io/library/node@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf",
+  node: "mirror.gcr.io/library/node@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e",
   studio:
     "mirror.gcr.io/library/node@sha256:2bd396628eceb5c999a6e43731fab69d5fb98b94ba9d9d90b5f64575c5178765",
   postgres:
@@ -29,7 +29,7 @@ const images = {
     "mirror.gcr.io/tufin/oasdiff@sha256:6263a96dd2ef0726c54e21fea9b8e1607eac4841add0079324b424c1f52b819c",
 };
 const defaults = {
-  node: "node:22.23.4-trixie-slim@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf",
+  node: "node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e",
   studio:
     "node:22.23.4-bookworm@sha256:2bd396628eceb5c999a6e43731fab69d5fb98b94ba9d9d90b5f64575c5178765",
   postgres:

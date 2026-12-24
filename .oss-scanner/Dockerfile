@@ -6,7 +6,7 @@
 # server/Dockerfile) and the Studio engine are not rebuilt here; the unit suites mock them.
 FROM ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b AS uv
 
-FROM node:22.23.4-trixie
+FROM node:26.15.1-trixie
 ENV DEBIAN_FRONTEND=noninteractive \
     CI=1 \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \

@@ -167,6 +167,7 @@ describe('Nextcloud Photos / Memories pinned SQLite extraction', () => {
     const insert = database.prepare(
       'INSERT INTO oc_filecache(fileid,storage,path,path_hash,parent,name,mimetype,mimepart,size,mtime,storage_mtime,encrypted,unencrypted_size,etag,permissions,checksum) VALUES(?,3,?,?,0,?,1,1,0,0,0,0,0,?,31,?)',
     );
+    insert.setReadBigInts(true);
     database.exec('BEGIN');
     for (let index = 0; index < 2001; index++)
       insert.run(9_007_199_254_740_993n + BigInt(index), `files/${index}`, `hash-${index}`, String(index), '', '');

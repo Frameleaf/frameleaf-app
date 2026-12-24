@@ -3330,7 +3330,7 @@ describe(CloudBackupService.name, () => {
       const decision = {
         runId: RUN_1,
         manifestKey: RUN_1_BACKUP,
-        inventoryAt: new Date('2026-09-26T03:00:01.000Z'),
+        inventoryAt: new Date(Date.now() - 60_000),
         licenceScope: 'all',
       };
       let reports: Map<string, Record<string, unknown>>;

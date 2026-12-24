@@ -63,6 +63,7 @@ describe('PiGallery2 pinned SQLite extraction', () => {
   });
   it('validates each page before returning it without scanning later pages', () => {
     const insert = database.prepare('INSERT INTO user_entity(id,name,password,role) VALUES(?,?,?,3)');
+    insert.setReadBigInts(true);
     database.exec('BEGIN');
     for (let index = 0; index < 1001; index++)
       insert.run(10_000 + index, index === 1000 ? 'public\0private' : `user-${index}`, 'excluded-hash');
@@ -164,6 +165,7 @@ describe('PiGallery2 pinned SQLite extraction', () => {
 
   it('keeps all pages and integer identities exact', () => {
     const insert = database.prepare('INSERT INTO user_entity(id,name,password,role) VALUES(?,?,?,3)');
+    insert.setReadBigInts(true);
     database.exec('BEGIN');
     for (let index = 0; index < 2001; index++)
       insert.run(9_007_199_254_740_993n + BigInt(index), `user-${index}`, 'excluded-hash');

@@ -28,12 +28,22 @@ export type ImportExecutionPhase = z.infer<typeof phaseSchema>;
 
 /** The execution lock protects this journal across complete commands, not just individual SQLite intents. */
 export class LocalLibraryImportState {
+  readonly db: DatabaseSync;
+  private root: FileHandle;
+  readonly identity: { database: { device: string; inode: string }; lock: { device: string; inode: string } };
+  private readOnly: boolean;
+
   private constructor(
-    readonly db: DatabaseSync,
-    private root: FileHandle,
-    readonly identity: { database: { device: string; inode: string }; lock: { device: string; inode: string } },
-    private readOnly: boolean,
-  ) {}
+    db: DatabaseSync,
+    root: FileHandle,
+    identity: { database: { device: string; inode: string }; lock: { device: string; inode: string } },
+    readOnly: boolean,
+  ) {
+    this.db = db;
+    this.root = root;
+    this.identity = identity;
+    this.readOnly = readOnly;
+  }
 
   static async open(directory: string, options: { create: boolean; readOnly?: boolean }) {
     if (options.create && options.readOnly) return refuse();

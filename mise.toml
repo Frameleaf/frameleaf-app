@@ -9,7 +9,7 @@ pin = true
 config_roots = [".github", "docs", "e2e", "machine-learning", "packages/cli", "packages/plugin-core", "server", "web"]
 
 [tools] # pinned workspace runtimes
-node = "22.23.4" # pinned Node.js runtime
+node = "26.15.1" # pinned Node.js runtime
 pnpm = "12.11.2" # pinned package manager
 "github:extism/cli" = "1.6.3" # Extism plugin CLI
 "github:extism/js-pdk" = "v1.7.0" # Extism JS PDK
