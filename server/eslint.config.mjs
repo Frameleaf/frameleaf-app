@@ -2,9 +2,11 @@ import js from '@eslint/js';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { importX } from 'eslint-plugin-import-x';
 import eslintConfigPrettier from 'eslint-config-prettier';
+import oxlint from 'eslint-plugin-oxlint';
 import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import { defineConfig } from 'eslint/config';
 import globals from 'globals';
+import { fileURLToPath } from 'node:url';
 import typescriptEslint from 'typescript-eslint';
 
 export default defineConfig([
@@ -26,11 +28,6 @@ export default defineConfig([
       parser: typescriptEslint.parser,
       ecmaVersion: 'latest',
       sourceType: 'module',
-
-      parserOptions: {
-        project: 'tsconfig.eslint.json',
-        tsconfigRootDir: import.meta.dirname,
-      },
     },
 
     rules: {
@@ -38,7 +35,24 @@ export default defineConfig([
       '@typescript-eslint/explicit-function-return-type': 'off',
       '@typescript-eslint/explicit-module-boundary-types': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-floating-promises': 'error',
+      // Type-aware rules run in oxlint --type-aware (.oxlintrc.json) via native tsgo.
+      // Intentionally disable the 12 unicorn@78 rules whose shared helpers (isKnownNonString,
+      // isKnownNonArray, isKnownNonBoolean, isKnownNonPromise via rules/utils/types.js) rely on
+      // parserServices.program to skip non-builtin receivers (e.g. repositories.assetEdit.replaceAll,
+      // Kysely/Buffer methods, boolean === comparisons); without parserOptions.project they emit
+      // 117 false positives across server/src.
+      'unicorn/no-array-callback-reference': 'off',
+      'unicorn/no-array-method-this-argument': 'off',
+      'unicorn/no-array-reverse': 'off',
+      'unicorn/no-chained-comparison': 'off',
+      'unicorn/no-negated-array-predicate': 'off',
+      'unicorn/no-unsafe-string-replacement': 'off',
+      'unicorn/no-useless-length-check': 'off',
+      'unicorn/no-useless-spread': 'off',
+      'unicorn/prefer-array-flat': 'off',
+      'unicorn/prefer-includes': 'off',
+      'unicorn/prefer-then-catch': 'off',
+      'unicorn/no-useless-boolean-cast': 'off',
       // Keep the pre-upgrade documentation and parameter style policy.
       'unicorn/no-asterisk-prefix-in-documentation-comments': 'off',
       'unicorn/no-unnecessary-parameters': 'off',
@@ -89,14 +103,9 @@ export default defineConfig([
       'unicorn/no-computed-property-existence-check': 'off',
       'unicorn/no-non-function-verb-prefix': 'off',
       'unicorn/prefer-simple-condition-first': 'off',
-      // prefer the typescript-eslint type-aware version
+      // Type-aware rules run in oxlint --type-aware (.oxlintrc.json).
       'unicorn/require-array-sort-compare': 'off',
-      '@typescript-eslint/require-array-sort-compare': 'error',
-      '@typescript-eslint/await-thenable': 'error',
-      '@typescript-eslint/no-misused-promises': 'error',
-      '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
       'require-await': 'off',
-      '@typescript-eslint/require-await': 'error',
       curly: 2,
       'object-shorthand': ['error', 'always'],
       eqeqeq: 'error',
@@ -155,6 +164,9 @@ export default defineConfig([
     rules: { 'import-x/no-unresolved': 'off' },
   },
   eslintConfigPrettier,
+  ...oxlint
+    .buildFromOxlintConfigFile(fileURLToPath(new URL('.oxlintrc.json', import.meta.url)))
+    .filter((config) => config.name !== 'oxlint/oxlint-config-ignore-patterns'),
   {
     files: ['src/utils/media.ts'],
     rules: {

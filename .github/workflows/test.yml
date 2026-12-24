@@ -154,17 +154,7 @@ jobs: # Frameleaf CI jobs
     strategy: # parallel matrix execution
       fail-fast: false
       matrix: # lane axes
-        lane:
-          [
-            format-types,
-            lint-1,
-            lint-2,
-            lint-3,
-            unit-1,
-            unit-2,
-            unit-3,
-            runtime,
-          ]
+        lane: [format-types, lint, unit-1, unit-2, unit-3, runtime]
     steps: # job steps
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -190,15 +180,6 @@ jobs: # Frameleaf CI jobs
         run: |
           mise run //server:install
           mise run //:plugins
-      # PRs reuse main's ESLint results, so only changed files are linted. Main never restores: its
-      # full lint also catches type-aware findings in files a PR did not touch.
-      - name: Restore server ESLint cache from main
-        if: startsWith(matrix.lane, 'lint-') && github.event_name == 'pull_request'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: server/.eslintcache
-          key: server-eslint-${{ matrix.lane }}-${{ hashFiles('pnpm-lock.yaml', 'server/eslint.config.mjs', 'server/tsconfig*.json') }}-${{ github.sha }}
-          restore-keys: server-eslint-${{ matrix.lane }}-${{ hashFiles('pnpm-lock.yaml', 'server/eslint.config.mjs', 'server/tsconfig*.json') }}-
       - name: Run ${{ matrix.lane }}
         env:
           LANE: ${{ matrix.lane }}
@@ -208,8 +189,8 @@ jobs: # Frameleaf CI jobs
               mise run //server:format
               mise run //server:check
               ;;
-            lint-*)
-              SERVER_LINT_SHARD="${LANE#lint-}/3" SERVER_LINT_CACHE=.eslintcache mise run //server:lint
+            lint)
+              mise run //server:lint
               ;;
             unit-*)
               export FL285_VOLUME_FOLDER="$RUNNER_TEMP/fl285-volume"
@@ -229,12 +210,6 @@ jobs: # Frameleaf CI jobs
               ;;
             *) echo "::error::Unknown server lane $LANE"; exit 1 ;;
           esac
-      - name: Save server ESLint cache for PRs
-        if: success() && startsWith(matrix.lane, 'lint-') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: server/.eslintcache
-          key: server-eslint-${{ matrix.lane }}-${{ hashFiles('pnpm-lock.yaml', 'server/eslint.config.mjs', 'server/tsconfig*.json') }}-${{ github.sha }}
     timeout-minutes: 60
   server-unit-tests:
     name: Test & Lint Server
@@ -354,6 +329,9 @@ jobs: # Frameleaf CI jobs
         run: mise run //:sdk:install && mise run //:sdk:build # SDK build
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile # frozen lockfile
+      - name: Run type-aware oxlint on web TypeScript files
+        if: ${{ !cancelled() && matrix.half == 'rest' }}
+        run: pnpm exec oxlint --type-aware --deny-warnings src tests
       - name: Run linter # primary web lint gate
         run: |
           . ../scripts/web-lint-half.sh
@@ -361,7 +339,12 @@ jobs: # Frameleaf CI jobs
         if: ${{ !cancelled() }} # execute unless cancelled
       - name: Capture automatic lint fixes
         if: failure()
+        env:
+          HALF: ${{ matrix.half }}
         run: |
+          if [ "$HALF" = "rest" ]; then
+            timeout 5m pnpm exec oxlint --type-aware --fix src tests || true
+          fi
           . ../scripts/web-lint-half.sh
           timeout 15m pnpm exec eslint "$@" --max-warnings 0 --concurrency 2 --fix || true
           git diff --binary > "$RUNNER_TEMP/web-lint.patch"

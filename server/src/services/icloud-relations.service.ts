@@ -29,7 +29,7 @@ export class ICloudRelationsService {
       name: 'icloud-local-relations',
       expression: '* * * * *',
       // Cron's legacy adapter types callbacks as void; enqueue tracks the promise and shutdown awaits it.
-      // eslint-disable-next-line @typescript-eslint/no-misused-promises
+      // oxlint-disable-next-line typescript/no-misused-promises
       onTick: async () => {
         try {
           await this.enqueue();

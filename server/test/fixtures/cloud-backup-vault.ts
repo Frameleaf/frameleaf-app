@@ -24,7 +24,7 @@ export const testKeyring = (): VaultKeyring => ({ current: 1, keys: { 1: Buffer.
 
 /** A source made of tree keys and their bytes: every folder on the way is made up. */
 const treeSource = (files: Record<string, Buffer>): Source => ({
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // oxlint-disable-next-line typescript/require-await
   list: async (path) => {
     const prefix = path.length === 0 ? '' : `${path.join('/')}/`;
     const names = new Map<string, SourceEntry>();
@@ -43,7 +43,7 @@ const treeSource = (files: Record<string, Buffer>): Source => ({
     }
     return names.values().toArray();
   },
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // oxlint-disable-next-line typescript/require-await
   async *read(path) {
     yield files[path.join('/')];
   },

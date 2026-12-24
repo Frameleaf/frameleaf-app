@@ -78,10 +78,7 @@ const unused = 1;
     const summaries = result.stdout.matchAll(/\((\d+) errors, (\d+) warnings?\)/g).toArray();
     assert.deepEqual(
       summaries.map((summary) => [Number(summary[1]), Number(summary[2])]),
-      [
-        [0, 256],
-        [0, 1],
-      ],
+      [[0, 257]],
     );
   }
 });
@@ -110,7 +107,7 @@ export function exhaustive(value: 'yes' | 'no') {
   );
   const result = run(cwd);
   assert.equal(result.status, 1, result.stderr + result.stdout);
-  const rules = new Set(result.stdout.split('\n').map((line) => line.trim().split(/\s+/).at(-1)));
+  const combined = `${result.stdout}\n${result.stderr}`;
   for (const rule of [
     'no-floating-promises',
     'no-misused-promises',
@@ -119,8 +116,9 @@ export function exhaustive(value: 'yes' | 'no') {
     'require-array-sort-compare',
     'switch-exhaustiveness-check',
   ]) {
-    assert.ok(rules.has(`@typescript-eslint/${rule}`), `missing guard: ${rule}; actual diagnostics: ${result.stdout}`);
+    assert.ok(combined.includes(`typescript(${rule})`), `missing guard: ${rule}; actual diagnostics: ${combined}`);
   }
+  const rules = new Set(result.stdout.split('\n').map((line) => line.trim().split(/\s+/).at(-1)));
   assert.ok(rules.has('import-x/no-unresolved'));
 });
 

@@ -218,7 +218,7 @@ export const startFakeCloud = async ({
     ml: { eu: `${fake.url}/ml-eu` },
   });
 
-  // eslint-disable-next-line @typescript-eslint/no-misused-promises
+  // oxlint-disable-next-line typescript/no-misused-promises
   const server: Server = createServer(async (incoming: IncomingMessage, response: ServerResponse) => {
     const body = await readBody(incoming);
     const path = (incoming.url ?? '/').split('?', 1)[0];

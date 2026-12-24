@@ -174,7 +174,6 @@ export class PostgresSocketTransport {
         const result = Reflect.apply(target, receiver, args);
         if (args[0] === 'SELECT pg_notify($1, $2)' && result instanceof Promise) {
           this.inflightPublications.add(result);
-          // eslint-disable-next-line unicorn/prefer-then-catch
           void result.then(
             () => {
               this.inflightPublications.delete(result);
