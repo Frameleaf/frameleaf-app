@@ -385,7 +385,21 @@ describe(StudioMediaService.name, () => {
     });
 
     it('shares one generation between concurrent requests', async () => {
-      mocks.media.probe.mockResolvedValue(videoInfo(false));
+      // The first request may not finish before the second has asked: this cache stays empty, so a late one starts again.
+      const { promise: bothAsked, resolve: asked } = Promise.withResolvers<void>();
+      const shared = sut as unknown as { once: (key: string, generate: () => Promise<unknown>) => Promise<unknown> };
+      const once = shared.once.bind(sut);
+      const spy = vi.spyOn(shared, 'once').mockImplementation((key, generate) => {
+        const result = once(key, generate);
+        if (spy.mock.calls.length === 2) {
+          asked();
+        }
+        return result;
+      });
+      mocks.media.probe.mockImplementation(async () => {
+        await bothAsked;
+        return videoInfo(false);
+      });
       await Promise.all([
         sut.getFilmstrip(authStub.admin, assetId, { count: 2 }),
         sut.getFilmstrip(authStub.admin, assetId, { count: 2 }),
