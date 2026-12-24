@@ -1,6 +1,6 @@
 {
   "name": "frameleaf-e2e",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "description": "",
   "type": "module",
   "main": "index.js",
