@@ -2,12 +2,15 @@ import {
   addUsersToAlbum,
   getMyUserGroups,
   getRecipientGroups,
+  getSharedSpaceSync,
+  removeSharedSpaceSyncedCopies,
   shareAlbumWithUserGroup,
   removeSharedSpaceInvitation,
   removeUserFromAlbum,
   searchUsers,
   updateAlbumUser,
   updateSharedSpaceSettings,
+  updateSharedSpaceSync,
   AlbumKind,
   AlbumUserRole,
   type SharedSpaceMemberResponseDto,
@@ -35,6 +38,9 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   updateAlbumUser: vi.fn(),
   updateSharedSpaceSettings: vi.fn(),
   getMyUserGroups: vi.fn(),
+  getSharedSpaceSync: vi.fn(),
+  updateSharedSpaceSync: vi.fn(),
+  removeSharedSpaceSyncedCopies: vi.fn(),
   shareAlbumWithUserGroup: vi.fn(),
   unshareAlbumWithUserGroup: vi.fn(),
 }));
@@ -97,6 +103,12 @@ beforeEach(() => {
   vi.mocked(getMyUserGroups).mockResolvedValue([]);
   vi.mocked(removeSharedSpaceInvitation).mockResolvedValue(undefined as never);
   vi.mocked(removeUserFromAlbum).mockResolvedValue(undefined as never);
+  vi.mocked(getSharedSpaceSync).mockResolvedValue({
+    enabled: false,
+    syncAlbums: true,
+    backfill: null,
+    copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
+  });
 });
 
 describe('SharedSpaceMembers', () => {
@@ -441,6 +453,84 @@ describe('SharedSpaceMembers', () => {
         }),
       );
       await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    });
+  });
+
+  describe('Sync to my library', () => {
+    it('lets any accepted member enable library sync and toggle album sync', async () => {
+      signedInId = 'bo';
+      vi.mocked(updateSharedSpaceSync).mockResolvedValue({
+        enabled: true,
+        syncAlbums: true,
+        backfill: { state: 'done' as never, total: 5, done: 5 },
+        copies: { assetCount: 5, albumCount: 2, lockedCount: 0, editedCount: 0, cleanup: null },
+      });
+
+      render(SharedSpaceMembers, { space, members, onChanged: vi.fn() });
+
+      const syncSwitch = screen.getByRole('switch', { name: en.frameleaf_spaces_sync_to_library });
+      expect(syncSwitch).toHaveAttribute('aria-checked', 'false');
+
+      await fireEvent.click(syncSwitch);
+
+      await waitFor(() =>
+        expect(updateSharedSpaceSync).toHaveBeenCalledWith({
+          id: 'space-1',
+          sharedSpaceSyncUpdateDto: { enabled: true },
+        }),
+      );
+
+      const albumsSwitch = await screen.findByRole('switch', { name: en.frameleaf_spaces_sync_albums });
+      expect(albumsSwitch).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByText('5 synced items · 2 synced albums in your library')).toBeInTheDocument();
+
+      vi.mocked(updateSharedSpaceSync).mockResolvedValue({
+        enabled: true,
+        syncAlbums: false,
+        backfill: { state: 'done' as never, total: 5, done: 5 },
+        copies: { assetCount: 5, albumCount: 2, lockedCount: 0, editedCount: 0, cleanup: null },
+      });
+
+      await fireEvent.click(albumsSwitch);
+      await waitFor(() =>
+        expect(updateSharedSpaceSync).toHaveBeenCalledWith({
+          id: 'space-1',
+          sharedSpaceSyncUpdateDto: { enabled: true, syncAlbums: false },
+        }),
+      );
+    });
+
+    it('opens the remove synced copies confirmation dialog and triggers cleanup', async () => {
+      signedInId = 'bo';
+      vi.mocked(removeSharedSpaceSyncedCopies).mockResolvedValue({
+        enabled: false,
+        syncAlbums: true,
+        backfill: null,
+        copies: {
+          assetCount: 4,
+          albumCount: 1,
+          lockedCount: 0,
+          editedCount: 0,
+          cleanup: { state: 'done' as never, total: 4, done: 4 },
+        },
+      });
+      render(SharedSpaceMembers, {
+        space,
+        members,
+        sync: {
+          enabled: true,
+          syncAlbums: true,
+          backfill: { state: 'done' as never, total: 4, done: 4 },
+          copies: { assetCount: 4, albumCount: 1, lockedCount: 0, editedCount: 0, cleanup: null },
+        },
+        onChanged: vi.fn(),
+      });
+
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_spaces_sync_remove_copies }));
+      const dialog = await screen.findByRole('dialog');
+      await fireEvent.click(within(dialog).getByRole('button', { name: en.frameleaf_spaces_sync_remove_copies }));
+
+      await waitFor(() => expect(removeSharedSpaceSyncedCopies).toHaveBeenCalledWith({ id: 'space-1' }));
     });
   });
 });

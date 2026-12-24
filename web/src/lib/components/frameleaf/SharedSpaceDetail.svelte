@@ -73,6 +73,7 @@
     type SharedSpaceMemberResponseDto,
     type SharedSpaceNewResponseDto,
     type SharedSpacePeopleResponseDto,
+    type SharedSpaceSyncResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
@@ -135,6 +136,8 @@
     editorsCanEditDetails?: boolean;
     /** FL-829: the signed-in member's own switch for this space's items in their memories. */
     includeInMemories?: boolean;
+    /** Per-member library sync status for this shared space. */
+    sync?: SharedSpaceSyncResponseDto | null;
     /** Re-fetch after a change; the route owns the loader. */
     onRefresh: () => Promise<void> | void;
   }
@@ -150,6 +153,7 @@
     canEditDetails = false,
     editorsCanEditDetails = true,
     includeInMemories = true,
+    sync = null,
     onRefresh,
   }: Props = $props();
 
@@ -846,7 +850,14 @@
           onMarked={(next) => (activityFeed = next)}
         />
       {:else}
-        <SharedSpaceMembers {space} {members} {editorsCanEditDetails} {includeInMemories} onChanged={onRefresh} />
+        <SharedSpaceMembers
+          {space}
+          {members}
+          {editorsCanEditDetails}
+          {includeInMemories}
+          {sync}
+          onChanged={onRefresh}
+        />
       {/if}
     </div>
   {/key}

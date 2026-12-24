@@ -4,7 +4,7 @@
   import AlbumIcon from '$lib/components/frameleaf/AlbumIcon.svelte';
   import { defaultIconFor, monthSpan, othersOf, spaceContents } from '$lib/frameleaf/album-directory';
   import { icloudSharedKey } from '$lib/frameleaf/icloud-sync';
-  import { originOwnerName } from '$lib/frameleaf/partner-sharing';
+  import { originOwnerName, originSpaceName } from '$lib/frameleaf/partner-sharing';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -92,11 +92,16 @@
       : null,
   );
   const others = $derived(othersOf(album, currentUserId));
-  // FL-326: an album partner sharing copied into this library names the library it came from
+  // FL-326: an album copied via partner sharing or shared space sync names where it came from
+  const originSpace = $derived(originSpaceName(album.origin));
   const originName = $derived(originOwnerName(album.origin));
   const sharedKey = $derived(icloudSharedKey(album.icloudSharedAlbum));
   const originLabel = $derived(
-    originName ? $t('frameleaf_partner_origin', { values: { name: originName } }) : undefined,
+    originSpace
+      ? $t('frameleaf_space_origin', { values: { name: originSpace } })
+      : originName
+        ? $t('frameleaf_partner_origin', { values: { name: originName } })
+        : undefined,
   );
   // FL-416: a Recovered Media album (files Immich had lost track of, brought back after an Immich import)
   // carries a small mark of its own and says so under its name, as the approved prototype does.

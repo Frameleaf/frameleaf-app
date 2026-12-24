@@ -230,9 +230,9 @@ const widensToSharedAlbums = (options: TimeBucketOptions) =>
   !options.isTrashed &&
   !(options.isFavorite === true && options.withSharedFavorites === false);
 
-const isHiddenPartnerCopy = sql<boolean>`(exists (select 1 from public.asset_origin origin where origin."assetId" = asset.id)
+const isHiddenPartnerCopy = sql<boolean>`(exists (select 1 from public.asset_origin origin where origin."assetId" = asset.id and origin."partnerSharedById" is not null)
   and not exists (select 1 from album_asset join public.album_origin album_origin on album_origin."albumId" = album_asset."albumId"
-    where album_asset."assetId" = asset.id))`;
+    where album_asset."assetId" = asset.id and album_origin."partnerSharedById" is not null))`;
 
 const isBestPhotoOf = (eb: ExpressionBuilder<DB, 'asset'>, { ownerId, minScore }: TimelineBestPhotos) =>
   eb.and([

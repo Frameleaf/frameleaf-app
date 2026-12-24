@@ -1875,6 +1875,11 @@ export enum JobName {
   PartnerCopyAsset = 'PartnerCopyAsset',
   PartnerCopyAlbum = 'PartnerCopyAlbum',
   PartnerPropagate = 'PartnerPropagate',
+  PartnerRemoveCopies = 'PartnerRemoveCopies',
+  SharedSpaceSyncBackfill = 'SharedSpaceSyncBackfill',
+  SharedSpaceCopyAsset = 'SharedSpaceCopyAsset',
+  SharedSpaceCopyAlbum = 'SharedSpaceCopyAlbum',
+  SharedSpaceRemoveCopies = 'SharedSpaceRemoveCopies',
 
   // OCR, enrichment, video understanding, pets, stacking, smart albums & workflows
   OcrQueueAll = 'OcrQueueAll',
@@ -1959,6 +1964,11 @@ export const JobNameSchema = z
     JobName.VideoUnderstandingQueueAll,
     JobName.VideoUnderstanding,
     JobName.VideoUnderstandingRematch,
+    JobName.PartnerRemoveCopies,
+    JobName.SharedSpaceSyncBackfill,
+    JobName.SharedSpaceCopyAsset,
+    JobName.SharedSpaceCopyAlbum,
+    JobName.SharedSpaceRemoveCopies,
     'MediaImport',
   ])
   .describe('Job name')

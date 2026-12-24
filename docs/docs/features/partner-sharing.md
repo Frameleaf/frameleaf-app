@@ -36,6 +36,16 @@ Interrupted syncs resume cleanly without creating duplicate records, finishing L
 
 ## Ending a partnership
 
-Select **Stop sharing** beside a partner and confirm. All copies already delivered remain in the recipient's library but detach from future source updates; any reverse sharing they granted you stays active.
+- **From the sharer's side:** Select **Stop sharing** beside a partner and confirm. All copies already delivered remain in the recipient's library but detach from future source updates; any reverse sharing they granted you stays active.
+- **From the recipient's side:** Select **Stop receiving** beside a partner who shares with you. You can choose to keep existing copies in your library (detached from future updates) or check **Also remove all copies** to delete your copies and copied albums from that partner in the background. You can also remove copies left over from former partners at any time under **Copies from former partners**. Removing copies never deletes the sharer's original files and clears copy history so those items can be reshared later (for example, through a Shared Space).
 
-Permanently deleting a received photo/video or deleting a received album is remembered—later retries, backfills, scope edits, or re-establishing the partnership never resurrect deleted copies. Deleting a copy never touches the sender's library, deleting a copied album preserves its assets and child albums, and trashing a copy uses standard library trash recovery.
+Permanently deleting an individual received photo/video or deleting a received album is remembered—later retries, backfills, scope edits, or re-establishing the partnership never resurrect deleted copies. Deleting a copy never touches the sender's library, deleting a copied album preserves its assets and child albums, and trashing a copy uses standard library trash recovery.
+
+## Syncing a Shared Space to your library
+
+Any member of a Shared Space can enable **Sync to my library** (under **Members → Just for you** in the space) to replicate partner-sharing semantics for only the items and albums in that space:
+
+- Eligible photos and videos in the space (excluding Locked, sensitive, and rule-hidden items) copy into your own timeline as native items linked to the same physical files on disk—without duplicating storage or re-running ML analysis.
+- With **Sync albums** enabled, albums linked in the space are copied into your Albums and kept up to date automatically as items or album details change.
+- Metadata, tags, album details, and person names follow source edits until you edit a field yourself; your edits stay private to your copy without affecting the sharer.
+- Turning off sync leaves existing copies in your library detached from future updates, and **Remove synced copies** removes only your copies from that space so it can be re-synced cleanly later.

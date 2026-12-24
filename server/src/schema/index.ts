@@ -244,6 +244,7 @@ import {
 import { OcrSearchTable } from 'src/schema/tables/ocr-search.table.js';
 import { OperationalMetricSampleTable } from 'src/schema/tables/operational-metric-sample.table.js';
 import { PartnerAuditTable } from 'src/schema/tables/partner-audit.table.js';
+import { PartnerCopyCleanupTable } from 'src/schema/tables/partner-copy-cleanup.table.js';
 import { PartnerScopeTable } from 'src/schema/tables/partner-scope.table.js';
 import { PartnerTable } from 'src/schema/tables/partner.table.js';
 import { PersonAuditTable } from 'src/schema/tables/person-audit.table.js';
@@ -329,10 +330,12 @@ import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
 import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
 import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-comment-thread.table.js';
+import { SharedSpaceCopyCleanupTable } from 'src/schema/tables/shared-space-copy-cleanup.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
 import { SharedSpaceInviteTable } from 'src/schema/tables/shared-space-invite.table.js';
 import { SharedSpaceMentionTable } from 'src/schema/tables/shared-space-mention.table.js';
 import { SharedSpacePersonTable } from 'src/schema/tables/shared-space-person.table.js';
+import { SharedSpaceSyncTable } from 'src/schema/tables/shared-space-sync.table.js';
 import { SharedSpaceVisitTable } from 'src/schema/tables/shared-space-visit.table.js';
 import { SmartAlbumAssetTable } from 'src/schema/tables/smart-album-asset.table.js';
 import { SmartAlbumExclusionTable } from 'src/schema/tables/smart-album-exclusion.table.js';
@@ -655,6 +658,7 @@ export class ImmichDatabase {
     OcrSearchTable,
     OperationalMetricSampleTable,
     PartnerAuditTable,
+    PartnerCopyCleanupTable,
     PartnerScopeTable,
     PartnerTable,
     PersonTable,
@@ -699,6 +703,8 @@ export class ImmichDatabase {
     SharedSpaceInviteTable,
     SharedSpaceMentionTable,
     SharedSpacePersonTable,
+    SharedSpaceCopyCleanupTable,
+    SharedSpaceSyncTable,
     SharedSpaceVisitTable,
     AlbumSuggestionDismissalTable,
     AlbumSuggestionAutoAddTable,

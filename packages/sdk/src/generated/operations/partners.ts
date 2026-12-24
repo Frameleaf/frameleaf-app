@@ -13,6 +13,8 @@ import type {
   PartnerDirection,
 } from '../enums.js';
 import type {
+  FormerPartnerCopiesResponseDto,
+  PartnerCopySummaryResponseDto,
   PartnerCreateDto,
   PartnerLockedNoticeResponseDto,
   PartnerResponseDto,
@@ -56,6 +58,45 @@ export function createPartner({
   })));
 }
 
+/** List former partners with remaining copies */
+export function getFormerPartnersWithCopies(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: FormerPartnerCopiesResponseDto[];
+  }>("/partners/copies", {
+    ...opts,
+  }));
+}
+
+/** Remove all copies received from a partner */
+export function removePartnerCopies({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PartnerCopySummaryResponseDto;
+  }>(`/partners/copies/${encodeURIComponent(id)}/remove`, {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Count copies received from a partner */
+export function getPartnerCopySummary({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PartnerCopySummaryResponseDto;
+  }>(`/partners/copies/${encodeURIComponent(id)}/summary`, {
+    ...opts,
+  }));
+}
+
 /** Get the Locked partner items notice */
 export function getPartnerLockedNotice(opts?: RequestOpts) {
   return unwrap(fetchJson<{
@@ -91,6 +132,18 @@ export function estimatePartnerScope({
     method: "POST",
     body: partnerScopeUpdateDto,
   })));
+}
+
+/** Stop receiving from a partner */
+export function stopReceivingPartner({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/partners/shared-with/${encodeURIComponent(id)}`, {
+    ...opts,
+    method: "DELETE",
+  }));
 }
 
 /** Update a partner */

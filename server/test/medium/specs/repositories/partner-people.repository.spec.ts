@@ -117,6 +117,8 @@ describe('PersonRepository partner people', () => {
       personGroupId: copyOfEmma.personGroupId,
       kind: 'created' as const,
       partnerSharedById: alice.id,
+      sharedSpaceId: null,
+      sourceOwnerId: alice.id,
       correctionId: null,
     };
 

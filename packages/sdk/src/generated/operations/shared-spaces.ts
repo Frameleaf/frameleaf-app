@@ -37,6 +37,8 @@ import type {
   SharedSpacePersonRenameDto,
   SharedSpacePreviewResponseDto,
   SharedSpaceSettingsDto,
+  SharedSpaceSyncResponseDto,
+  SharedSpaceSyncUpdateDto,
 } from '../types.js';
 
 /** List spaces offered by linked households, with their state */
@@ -556,6 +558,52 @@ export function updateSharedSpaceSettings({
     method: "PUT",
     body: sharedSpaceSettingsDto,
   })));
+}
+
+/** Get shared space library sync status */
+export function getSharedSpaceSync({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SharedSpaceSyncResponseDto;
+  }>(`/shared-spaces/${encodeURIComponent(id)}/sync`, {
+    ...opts,
+  }));
+}
+
+/** Enable, update or disable shared space library sync */
+export function updateSharedSpaceSync({
+  id, sharedSpaceSyncUpdateDto,
+}: {
+  id: string;
+  sharedSpaceSyncUpdateDto: SharedSpaceSyncUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SharedSpaceSyncResponseDto;
+  }>(`/shared-spaces/${encodeURIComponent(id)}/sync`, jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: sharedSpaceSyncUpdateDto,
+  })));
+}
+
+/** Stop syncing and remove copies from a shared space */
+export function removeSharedSpaceSyncedCopies({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SharedSpaceSyncResponseDto;
+  }>(`/shared-spaces/${encodeURIComponent(id)}/sync/remove-copies`, {
+    ...opts,
+    method: "POST",
+  }));
 }
 
 /** Mark a shared space seen */

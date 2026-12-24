@@ -53,3 +53,8 @@ export const backfillProgress = (backfill: BackfillInput): BackfillProgress | un
 /** The original owner's name for "From {name}'s library", or undefined for the viewer's own items. */
 export const originOwnerName = (origin: { rootOwnerId?: string; rootOwnerName?: string | null } | null | undefined) =>
   origin?.rootOwnerName?.trim() || undefined;
+
+/** The shared space's name for "From {name}", when a copy was synced from a shared space. */
+export const originSpaceName = (
+  origin: { sharedSpaceId?: string | null; sharedSpaceName?: string | null } | null | undefined,
+) => origin?.sharedSpaceName?.trim() || undefined;

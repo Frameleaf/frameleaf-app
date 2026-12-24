@@ -13,7 +13,7 @@
   import VideoUnderstandingInfo from '$lib/components/frameleaf/video-understanding/VideoUnderstandingInfo.svelte';
   import { timeToLoadTheMap } from '$lib/constants';
   import { coordinatesOf, ownerLine, type DescriptionReview } from '$lib/frameleaf/info-panel';
-  import { originOwnerName } from '$lib/frameleaf/partner-sharing';
+  import { originOwnerName, originSpaceName } from '$lib/frameleaf/partner-sharing';
   import { canEditAssetDetails, spaceDetails } from '$lib/frameleaf/space-details.svelte';
   import { isRead, videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -78,7 +78,8 @@
     }),
   );
 
-  // FL-326: name the source library for items copied via partner sharing.
+  // FL-326: name the source library or shared space for synced/copied items.
+  const spaceOriginName = $derived(originSpaceName(asset.origin));
   const partnerOriginName = $derived(originOwnerName(asset.origin));
 
   const mapCoords = $derived.by(() => {
@@ -408,10 +409,12 @@
     </p>
   {/if}
 
-  {#if partnerOriginName}
+  {#if spaceOriginName || partnerOriginName}
     <p class="fl-owner" data-testid="detail-panel-origin">
       <Icon icon={mdiAccountArrowLeftOutline} size="16" aria-hidden />
-      {$t('frameleaf_partner_origin', { values: { name: partnerOriginName } })}
+      {spaceOriginName
+        ? $t('frameleaf_space_origin', { values: { name: spaceOriginName } })
+        : $t('frameleaf_partner_origin', { values: { name: partnerOriginName ?? '' } })}
     </p>
   {/if}
 </div>

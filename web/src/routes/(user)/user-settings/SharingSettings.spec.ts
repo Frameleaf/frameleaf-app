@@ -103,6 +103,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     sdkMock.getClusterGroupRequests.mockResolvedValue([]);
     sdkMock.searchUsers.mockResolvedValue([user('me', 'Taylor'), user('sam', 'Sam')]);
     sdkMock.getPartners.mockResolvedValue([]);
+    sdkMock.getFormerPartnersWithCopies.mockResolvedValue([]);
     sdkMock.getRecipientGroups.mockResolvedValue([]);
     sdkMock.createPartner.mockResolvedValue({} as never);
     sdkMock.clusterGroupRegeneratePeople.mockResolvedValue(undefined as never);
@@ -609,5 +610,81 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     await pending.promise.catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(handleError).not.toHaveBeenCalled();
+  });
+
+  it('lets a recipient stop receiving from a partner and optionally remove all partner copies', async () => {
+    sdkMock.getPartners.mockImplementation(({ direction }) =>
+      Promise.resolve(
+        direction === 'shared-with' ? [{ ...(user('sam', 'Sam') as object), receivedCount: 14 } as never] : [],
+      ),
+    );
+    sdkMock.getPartnerCopySummary.mockResolvedValue({
+      assetCount: 14,
+      albumCount: 3,
+      lockedCount: 0,
+      editedCount: 1,
+      cleanup: null,
+    });
+    sdkMock.removePartnerCopies.mockResolvedValue({
+      assetCount: 14,
+      albumCount: 3,
+      lockedCount: 0,
+      editedCount: 1,
+      cleanup: { state: 'pending' as never, total: 14, done: 0 },
+    });
+
+    render(SharingSettings);
+
+    const stopBtn = await screen.findByRole('button', { name: "Stop receiving Sam's library" });
+    await fireEvent.click(stopBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(sdkMock.getPartnerCopySummary).toHaveBeenCalledWith({ id: 'sam' }));
+
+    const checkbox = within(dialog).getByRole('checkbox');
+    await fireEvent.click(checkbox);
+    await fireEvent.click(within(dialog).getByRole('button', { name: en.frameleaf_sharing_remove_copies_action }));
+
+    await waitFor(() => expect(sdkMock.removePartnerCopies).toHaveBeenCalledWith({ id: 'sam' }));
+    expect(sdkMock.stopReceivingPartner).not.toHaveBeenCalled();
+  });
+
+  it('shows copies from former partners and lets the recipient remove them', async () => {
+    sdkMock.getFormerPartnersWithCopies.mockResolvedValue([
+      {
+        partnerId: 'sam',
+        name: 'Sam',
+        email: 'sam@example.test',
+        assetCount: 8,
+        albumCount: 2,
+        lockedCount: 0,
+        editedCount: 0,
+        cleanup: null,
+      },
+    ]);
+    sdkMock.getPartnerCopySummary.mockResolvedValue({
+      assetCount: 8,
+      albumCount: 2,
+      lockedCount: 0,
+      editedCount: 0,
+      cleanup: null,
+    });
+    sdkMock.removePartnerCopies.mockResolvedValue({
+      assetCount: 8,
+      albumCount: 2,
+      lockedCount: 0,
+      editedCount: 0,
+      cleanup: { state: 'done' as never, total: 8, done: 8 },
+    });
+
+    render(SharingSettings);
+
+    expect(await screen.findByText(en.frameleaf_sharing_former_partners_title)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_sharing_remove_copies_action }));
+
+    const dialog = await screen.findByRole('dialog');
+    await fireEvent.click(within(dialog).getByRole('button', { name: en.frameleaf_sharing_remove_copies_action }));
+
+    await waitFor(() => expect(sdkMock.removePartnerCopies).toHaveBeenCalledWith({ id: 'sam' }));
   });
 });

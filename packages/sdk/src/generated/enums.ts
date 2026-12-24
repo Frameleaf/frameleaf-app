@@ -4446,6 +4446,13 @@ export enum PartnerScopeMode {
   Chosen = "chosen",
 }
 
+export enum State6 {
+  Pending = "pending",
+  Running = "running",
+  Done = "done",
+  Failed = "failed",
+}
+
 export enum PeopleSort {
   Name = "name",
   Count = "count",
@@ -5134,7 +5141,7 @@ export enum StudioSiteDomainStatus {
   NeedsPlan = "needs_plan",
 }
 
-export enum State6 {
+export enum State7 {
   Imported = "imported",
   Selected = "selected",
   ApprovalRequested = "approval-requested",
@@ -5995,6 +6002,20 @@ export enum SharedSpaceEventType {
   Comment = "Comment",
   Reply = "Reply",
   Like = "Like",
+}
+
+export enum State8 {
+  Pending = "pending",
+  Running = "running",
+  Done = "done",
+  Stopped = "stopped",
+}
+
+export enum State9 {
+  Pending = "pending",
+  Running = "running",
+  Done = "done",
+  Failed = "failed",
 }
 
 export enum SourceResourceScope {

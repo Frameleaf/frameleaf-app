@@ -654,6 +654,38 @@ export interface IPartnerPropagateJob {
   kind: 'asset' | 'album';
 }
 
+/** Removes all copies owned by `ownerId` that came from `partnerSharedById`. */
+export interface IPartnerRemoveCopiesJob {
+  ownerId: string;
+  partnerSharedById: string;
+}
+
+/** Resumable backfill of eligible assets (and linked albums) from a shared space into a member's library. */
+export interface ISharedSpaceSyncBackfillJob {
+  spaceId: string;
+  userId: string;
+}
+
+/** Copies one eligible asset from a shared space into a synced member's library. */
+export interface ISharedSpaceCopyAssetJob {
+  spaceId: string;
+  sourceAssetId: string;
+  targetOwnerId: string;
+}
+
+/** Copies one linked album from a shared space into a synced member's library. */
+export interface ISharedSpaceCopyAlbumJob {
+  spaceId: string;
+  sourceAlbumId: string;
+  targetOwnerId: string;
+}
+
+/** Removes all copies owned by `ownerId` that came from `sharedSpaceId`. */
+export interface ISharedSpaceRemoveCopiesJob {
+  ownerId: string;
+  sharedSpaceId: string;
+}
+
 /** Media Health missing or corrupt scan job payload. */
 export interface IMediaHealthScanJob extends IBaseJob {
   runId?: string;
@@ -991,7 +1023,12 @@ type CloudAndNotificationsJobItem =
   | JobEntry<JobName.PartnerBackfill, IPartnerBackfillJob>
   | JobEntry<JobName.PartnerCopyAsset, IPartnerCopyAssetJob>
   | JobEntry<JobName.PartnerCopyAlbum, IPartnerCopyAlbumJob>
-  | JobEntry<JobName.PartnerPropagate, IPartnerPropagateJob>;
+  | JobEntry<JobName.PartnerPropagate, IPartnerPropagateJob>
+  | JobEntry<JobName.PartnerRemoveCopies, IPartnerRemoveCopiesJob>
+  | JobEntry<JobName.SharedSpaceSyncBackfill, ISharedSpaceSyncBackfillJob>
+  | JobEntry<JobName.SharedSpaceCopyAsset, ISharedSpaceCopyAssetJob>
+  | JobEntry<JobName.SharedSpaceCopyAlbum, ISharedSpaceCopyAlbumJob>
+  | JobEntry<JobName.SharedSpaceRemoveCopies, ISharedSpaceRemoveCopiesJob>;
 
 type WorkflowAndEditorJobItem =
   | JobEntry<

@@ -500,6 +500,11 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.partnerOrigin.getPersonCopies.mockResolvedValue([]);
   mocks.partnerOrigin.getPersonFollowers.mockResolvedValue([]);
   mocks.partnerOrigin.withOwnerTagEdit.mockImplementation(async (_owner, write) => write());
+  mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([]);
+  mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue([]);
+  mocks.partnerOrigin.getSpaceLinkedAlbumIds.mockResolvedValue([]);
+  mocks.partnerOrigin.getSpaceLinkedAlbumIdsHolding.mockResolvedValue([]);
+  mocks.partnerOrigin.listFormerPartnersWithCopies.mockResolvedValue([]);
 
   mocks.asset.getSharedFavoriteIds.mockResolvedValue(new Set());
   mocks.asset.getICloudContributors.mockResolvedValue(void 0);

@@ -8,7 +8,9 @@
     getClusterGroupRequests,
     getClusterGroupRequestsForGroup,
     getClusterGroupUsers,
+    getFormerPartnersWithCopies,
     getMyUser,
+    getPartnerCopySummary,
     getPartners,
     getRecipientGroups,
     isHttpError,
@@ -16,10 +18,14 @@
     PartnerDirection,
     PartnerScopeMode,
     removePartner,
+    removePartnerCopies,
     searchUsers,
+    stopReceivingPartner,
     updatePartnerScope,
     UserVisibility,
     type ClusterGroupRequestResponseDto,
+    type FormerPartnerCopiesResponseDto,
+    type PartnerCopySummaryResponseDto,
     type PartnerResponseDto,
     type PartnerScopeUpdateDto,
     type RecipientGroupResponseDto,
@@ -97,7 +103,15 @@
     | { kind: 'invite'; userId: string }
     | { kind: 'partner-add'; userId: string }
     | { kind: 'erase'; sure: boolean }
-    | { kind: 'review'; request: ClusterGroupRequestResponseDto; members?: UserResponseDto[] };
+    | { kind: 'review'; request: ClusterGroupRequestResponseDto; members?: UserResponseDto[] }
+    | {
+        kind: 'stop-receiving';
+        partnerId: string;
+        partnerName: string;
+        active: boolean;
+        removeCopies: boolean;
+        summary?: PartnerCopySummaryResponseDto;
+      };
 
   let mounted = true;
   const sessionActive = authManager.captureSession();
@@ -132,6 +146,7 @@
   let directoryUsers = $state<UserResponseDto[]>([]);
   let directoryState = $state<'loading' | 'loaded' | 'error'>('loading');
   let partnerLinks = $state<PartnerLink[]>([]);
+  let formerPartnerCopies = $state<FormerPartnerCopiesResponseDto[]>([]);
   let bannerNotice = $state('');
 
   let recipientGroups = $state<RecipientGroupResponseDto[] | null>(null);
@@ -351,10 +366,14 @@
 
     let outbound: PartnerResponseDto[];
     let inbound: PartnerResponseDto[];
+    let former: FormerPartnerCopiesResponseDto[];
     try {
-      [outbound, inbound] = await Promise.all([
+      [outbound, inbound, former] = await Promise.all([
         getPartners({ direction: PartnerDirection.SharedBy }),
         getPartners({ direction: PartnerDirection.SharedWith, withReceivedCount: true }),
+        Promise.resolve(getFormerPartnersWithCopies())
+          .then((list) => list ?? [])
+          .catch(() => []),
       ]);
     } catch (error) {
       if (stillCurrent()) {
@@ -366,6 +385,7 @@
     if (!stillCurrent()) {
       return;
     }
+    formerPartnerCopies = former;
 
     const merged: PartnerLink[] = outbound.map((entry) => ({
       user: entry,
@@ -465,6 +485,26 @@
         );
         break;
       }
+      case 'stop-receiving': {
+        if (snapshot.removeCopies || !snapshot.active) {
+          succeeded = await executeMutation(
+            () => removePartnerCopies({ id: snapshot.partnerId }),
+            $t('frameleaf_sharing_remove_copies_started', { values: { name: snapshot.partnerName } }),
+            'errors.unable_to_remove_partner',
+          );
+        } else {
+          succeeded = await executeMutation(
+            () => stopReceivingPartner({ id: snapshot.partnerId }),
+            $t('frameleaf_sharing_stop_receiving_done', { values: { name: snapshot.partnerName } }),
+            'errors.unable_to_remove_partner',
+          );
+        }
+        if (succeeded && snapshot.active) {
+          eventManager.emit('PartnerRevoke', { sharedById: snapshot.partnerId, sharedWithId: currentUserId });
+        }
+        await fetchPartnerLinks();
+        break;
+      }
       default: {
         succeeded = await executeMutation(
           () => acceptClusterGroupRequest({ id: snapshot.request.id }),
@@ -552,6 +592,54 @@
       await fetchClusterState();
     }
   }
+
+  async function openStopReceiving(partnerId: string, partnerName: string, active: boolean) {
+    openModal({
+      kind: 'stop-receiving',
+      partnerId,
+      partnerName,
+      active,
+      removeCopies: !active,
+    });
+    const epoch = modalEpoch;
+    if (!isViewCurrent()) {
+      return;
+    }
+    try {
+      const summary = await getPartnerCopySummary({ id: partnerId });
+      if (
+        isViewCurrent() &&
+        epoch === modalEpoch &&
+        activeModal?.kind === 'stop-receiving' &&
+        activeModal.partnerId === partnerId
+      ) {
+        activeModal = { ...activeModal, summary };
+      }
+    } catch (error) {
+      if (isViewCurrent() && epoch === modalEpoch) {
+        handleError(error, $t('frameleaf_people_sharing.partners_error'));
+      }
+    }
+  }
+
+  $effect(() => {
+    const polling = formerPartnerCopies.some(
+      (item) => item.cleanup?.state === 'pending' || item.cleanup?.state === 'running',
+    );
+    if (!polling) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void getFormerPartnersWithCopies()
+        .then((next) => {
+          if (isViewCurrent()) {
+            formerPartnerCopies = next;
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  });
 
   async function handleRevokePartner(link: PartnerLink) {
     const ownerId = currentUserId;
@@ -653,7 +741,11 @@
         ? $t('frameleaf_sharing_partner_add_title')
         : activeModal?.kind === 'erase'
           ? $t('frameleaf_sharing_erase_title')
-          : $t('frameleaf_sharing_review_title'),
+          : activeModal?.kind === 'stop-receiving'
+            ? activeModal.active
+              ? $t('frameleaf_sharing_stop_receiving_title', { values: { name: activeModal.partnerName } })
+              : $t('frameleaf_sharing_remove_copies_title', { values: { name: activeModal.partnerName } })
+            : $t('frameleaf_sharing_review_title'),
   );
 
   const affectedPeopleLabel = $derived(
@@ -806,24 +898,35 @@
             {/snippet}
 
             {#snippet action()}
-              {#if link.sharedByMe}
-                <Button
-                  disabled={actionInFlight}
-                  label={$t('frameleaf_sharing_partner_stop_label', { values: { name: partnerName } })}
-                  onclick={() => handleRevokePartner(link)}
-                >
-                  {$t('frameleaf_people_sharing.stop_action')}
-                </Button>
-              {:else}
-                <Button
-                  variant="primary"
-                  disabled={actionInFlight}
-                  label={$t('frameleaf_sharing_partner_share_label', { values: { name: partnerName } })}
-                  onclick={() => openModal({ kind: 'partner-add', userId: link.user.id })}
-                >
-                  {$t('frameleaf_sharing_partner_share')}
-                </Button>
-              {/if}
+              <div class="partner-actions">
+                {#if link.sharedByMe}
+                  <Button
+                    disabled={actionInFlight}
+                    label={$t('frameleaf_sharing_partner_stop_label', { values: { name: partnerName } })}
+                    onclick={() => handleRevokePartner(link)}
+                  >
+                    {$t('frameleaf_people_sharing.stop_action')}
+                  </Button>
+                {:else}
+                  <Button
+                    variant="primary"
+                    disabled={actionInFlight}
+                    label={$t('frameleaf_sharing_partner_share_label', { values: { name: partnerName } })}
+                    onclick={() => openModal({ kind: 'partner-add', userId: link.user.id })}
+                  >
+                    {$t('frameleaf_sharing_partner_share')}
+                  </Button>
+                {/if}
+                {#if link.sharedWithMe}
+                  <Button
+                    disabled={actionInFlight}
+                    label={$t('frameleaf_sharing_stop_receiving_label', { values: { name: partnerName } })}
+                    onclick={() => openStopReceiving(link.user.id, partnerName, true)}
+                  >
+                    {$t('frameleaf_sharing_stop_receiving_action')}
+                  </Button>
+                {/if}
+              </div>
             {/snippet}
           </Item>
         {/each}
@@ -834,6 +937,44 @@
 
     {#if inboundNames.length > 0}
       <p class="hint">{$t('frameleaf_sharing_partner_copies_note')}</p>
+    {/if}
+
+    {#if formerPartnerCopies.length > 0}
+      <p class="former-heading">{$t('frameleaf_sharing_former_partners_title')}</p>
+      <ItemList>
+        {#each formerPartnerCopies as item (item.partnerId)}
+          {@const displayName = item.name || item.email || item.partnerId}
+          {@const cleaning = item.cleanup?.state === 'pending' || item.cleanup?.state === 'running'}
+          <Item
+            icon={mdiAccountMultipleOutline}
+            quiet
+            name={displayName}
+            detail={item.email}
+            status={cleaning && item.cleanup
+              ? item.cleanup.state === 'running'
+                ? $t('frameleaf_sharing_cleanup_running', {
+                    values: {
+                      done: formatNum(Math.min(item.cleanup.done, item.cleanup.total)),
+                      total: formatNum(item.cleanup.total),
+                    },
+                  })
+                : $t('frameleaf_sharing_cleanup_queued')
+              : $t('frameleaf_sharing_former_partners_counts', {
+                  values: { assets: formatNum(item.assetCount), albums: formatNum(item.albumCount) },
+                })}
+          >
+            {#snippet action()}
+              <Button
+                variant="danger"
+                disabled={actionInFlight || cleaning}
+                onclick={() => openStopReceiving(item.partnerId, displayName, false)}
+              >
+                {$t('frameleaf_sharing_remove_copies_action')}
+              </Button>
+            {/snippet}
+          </Item>
+        {/each}
+      </ItemList>
     {/if}
 
     <Row label={$t('frameleaf_sharing_partner_albums')} help={$t('frameleaf_sharing_partner_albums_help')}>
@@ -1150,6 +1291,62 @@
           <small>{$t('frameleaf_sharing_erase_sure_note')}</small>
         </span>
       </label>
+    {:else if activeModal.kind === 'stop-receiving'}
+      {#if activeModal.active}
+        <p class="hint">
+          {$t('frameleaf_sharing_stop_receiving_body', { values: { name: activeModal.partnerName } })}
+        </p>
+      {/if}
+      {#if activeModal.summary}
+        {#if activeModal.active}
+          <label class="pick">
+            <input type="checkbox" bind:checked={activeModal.removeCopies} />
+            <span>
+              <strong>
+                {$t('frameleaf_sharing_stop_receiving_remove_option', { values: { name: activeModal.partnerName } })}
+              </strong>
+              <small>
+                {$t('frameleaf_sharing_stop_receiving_remove_note', {
+                  values: {
+                    name: activeModal.partnerName,
+                    assets: formatNum(activeModal.summary.assetCount),
+                    albums: formatNum(activeModal.summary.albumCount),
+                  },
+                })}
+              </small>
+            </span>
+          </label>
+        {:else}
+          <p class="hint">
+            {$t('frameleaf_sharing_stop_receiving_remove_note', {
+              values: {
+                name: activeModal.partnerName,
+                assets: formatNum(activeModal.summary.assetCount),
+                albums: formatNum(activeModal.summary.albumCount),
+              },
+            })}
+          </p>
+        {/if}
+        {#if (activeModal.removeCopies || !activeModal.active) && activeModal.summary.editedCount > 0}
+          <p class="hint">
+            {$t('frameleaf_sharing_stop_receiving_edited_note', {
+              values: { count: formatNum(activeModal.summary.editedCount) },
+            })}
+          </p>
+        {/if}
+        {#if (activeModal.removeCopies || !activeModal.active) && activeModal.summary.lockedCount > 0}
+          <p class="hint">
+            {$t('frameleaf_sharing_stop_receiving_locked_note', {
+              values: { count: formatNum(activeModal.summary.lockedCount) },
+            })}
+          </p>
+        {/if}
+      {:else}
+        <div role="status" aria-busy="true">
+          <span class="sr-only">{$t('loading')}</span>
+          <Skeleton lines={2} />
+        </div>
+      {/if}
     {:else if activeModal.kind === 'review'}
       {#if activeModal.members}
         <p class="hint">
@@ -1170,6 +1367,17 @@
         <Button initialFocus onclick={() => (modalVisible = false)}>{$t('frameleaf_sharing_erase_keep')}</Button>
         <Button variant="danger" disabled={actionInFlight || !activeModal.sure} onclick={submitModalAction}>
           {$t('frameleaf_sharing_erase_confirm')}
+        </Button>
+      {:else if activeModal?.kind === 'stop-receiving'}
+        <Button onclick={() => (modalVisible = false)}>{$t('cancel')}</Button>
+        <Button
+          variant={activeModal.removeCopies || !activeModal.active ? 'danger' : 'primary'}
+          disabled={actionInFlight || !activeModal.summary}
+          onclick={submitModalAction}
+        >
+          {activeModal.removeCopies || !activeModal.active
+            ? $t('frameleaf_sharing_remove_copies_action')
+            : $t('frameleaf_sharing_stop_receiving_action')}
         </Button>
       {:else}
         <Button onclick={() => (modalVisible = false)}>{$t('cancel')}</Button>
@@ -1201,6 +1409,22 @@
 
   .pad {
     padding-bottom: var(--fl-space-4);
+  }
+
+  .partner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+    justify-content: flex-end;
+  }
+
+  .former-heading {
+    margin: var(--fl-space-4) 0 var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
 
   .held-action :global(button:disabled) {

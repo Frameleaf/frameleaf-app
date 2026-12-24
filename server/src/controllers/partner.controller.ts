@@ -4,6 +4,8 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { PartnerLockedNoticeResponseDto } from 'src/dtos/partner-locked-notice.dto.js';
 import {
+  FormerPartnerCopiesResponseDto,
+  PartnerCopySummaryResponseDto,
   PartnerCreateDto,
   PartnerResponseDto,
   PartnerScopeEstimateResponseDto,
@@ -51,6 +53,60 @@ export class PartnerController {
   })
   dismissPartnerLockedNotice(@Auth() auth: AuthDto): Promise<PartnerLockedNoticeResponseDto> {
     return this.lockedNoticeService.dismiss(auth);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Recipient-Side Disconnect & Partner Copy Removal (declared ahead of `:id`)
+  // ---------------------------------------------------------------------------
+
+  @Get('copies')
+  @Authenticated({ permission: Permission.PartnerRead })
+  @Endpoint({
+    summary: 'List former partners with remaining copies',
+    description:
+      'Former partners whose copied photos or albums still exist in your library, with counts and any active removal progress.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getFormerPartnersWithCopies(@Auth() auth: AuthDto): Promise<FormerPartnerCopiesResponseDto[]> {
+    return this.partnerService.getFormerPartnersWithCopies(auth);
+  }
+
+  @Get('copies/:id/summary')
+  @Authenticated({ permission: Permission.PartnerRead })
+  @Endpoint({
+    summary: 'Count copies received from a partner',
+    description:
+      'How many photos, videos and albums in your library are copies received from this partner (active or former), plus any active removal progress.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getPartnerCopySummary(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PartnerCopySummaryResponseDto> {
+    return this.partnerService.getCopySummary(auth, params.id);
+  }
+
+  @Post('copies/:id/remove')
+  @Authenticated({ permission: Permission.PartnerDelete })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Remove all copies received from a partner',
+    description:
+      'Stops receiving partner sharing from this user (if still active) and removes all of your copied photos, videos, and copied albums from them in the background. Original files belonging to the partner are never deleted, and cleared copies can be reshared later.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  removePartnerCopies(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PartnerCopySummaryResponseDto> {
+    return this.partnerService.removeCopies(auth, params.id);
+  }
+
+  @Delete('shared-with/:id')
+  @Authenticated({ permission: Permission.PartnerDelete })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Stop receiving from a partner',
+    description:
+      'Turn off incoming partner sharing from a user who shares their library with you. Copies already received stay in your library and stop following edits.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  stopReceivingPartner(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.partnerService.stopReceiving(auth, params.id);
   }
 
   // ---------------------------------------------------------------------------

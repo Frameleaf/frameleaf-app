@@ -2,6 +2,8 @@ import { BadRequestException, ForbiddenException, Inject, Injectable } from '@ne
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Partner } from 'src/database.js';
 import {
+  FormerPartnerCopiesResponseDto,
+  PartnerCopySummaryResponseDto,
   PartnerCreateDto,
   PartnerResponseDto,
   PartnerScopeDto,
@@ -12,8 +14,12 @@ import {
   PartnerUpdateDto,
 } from 'src/dtos/partner.dto.js';
 import { mapUser } from 'src/dtos/user.dto.js';
-import { AccountEventAction, AssetVisibility, Permission, PushEventType } from 'src/enum.js';
-import { PartnerBackfillState, type PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { AccountEventAction, AssetVisibility, JobName, Permission, PushEventType } from 'src/enum.js';
+import {
+  CopyCleanupState,
+  PartnerBackfillState,
+  type PartnerOriginRepository,
+} from 'src/repositories/partner-origin.repository.js';
 import { PartnerDirection, PartnerIds } from 'src/repositories/partner.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
@@ -166,6 +172,107 @@ export class PartnerService extends BaseService {
       systemTemplate: { version: 1, key: 'partner-removed', args: { senderName: auth.user.name } },
       data: { partnerId: auth.user.id, change: 'partner-removed' },
     });
+  }
+
+  /** Recipient-side disconnect: stop receiving partner sharing from `sharedById`. Existing copies stay unless removed. */
+  async stopReceiving(auth: AuthDto, sharedById: string): Promise<void> {
+    const partnership: PartnerIds = { sharedById, sharedWithId: auth.user.id };
+    const record = await this.partnerRepository.get(partnership);
+    if (!record) {
+      throw new BadRequestException('Partner not found');
+    }
+
+    await this.lockedEncryption.removePartnership(sharedById, auth.user.id, () =>
+      stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, sharedById, auth.user.id),
+    );
+
+    await this.recordAccountEvent({
+      userId: auth.user.id,
+      sessionId: auth.session?.id ?? null,
+      action: AccountEventAction.PartnerRemoved,
+      subject: record.sharedBy?.name ?? 'Someone',
+    });
+
+    for (const participantId of [sharedById, auth.user.id]) {
+      this.websocketRepository.clientSend('PartnerRevokeV1', participantId, partnership);
+    }
+
+    await this.eventRepository.emit('PushNotify', {
+      type: PushEventType.AccessChanged,
+      userIds: [sharedById],
+      title: 'Access changed',
+      body: `${auth.user.name} stopped receiving your shared library`,
+      systemTemplate: { version: 1, key: 'partner-removed', args: { senderName: auth.user.name } },
+      data: { partnerId: auth.user.id, change: 'partner-removed' },
+    });
+  }
+
+  /** Former partners whose copies still live in the caller's library (or are being cleaned up). */
+  async getFormerPartnersWithCopies(auth: AuthDto): Promise<FormerPartnerCopiesResponseDto[]> {
+    const rows = await this.partnerOriginRepository.listFormerPartnersWithCopies(auth.user.id);
+    return rows.map((row) => ({
+      partnerId: row.partnerSharedById,
+      name: row.name,
+      email: row.email,
+      assetCount: row.assetCount,
+      albumCount: row.albumCount,
+      lockedCount: row.lockedCount,
+      editedCount: row.editedCount,
+      cleanup: row.cleanup ? { state: row.cleanup.state, total: row.cleanup.total, done: row.cleanup.done } : null,
+    }));
+  }
+
+  /** Count of copies in the caller's library received from `partnerSharedById` (active or former). */
+  async getCopySummary(auth: AuthDto, partnerSharedById: string): Promise<PartnerCopySummaryResponseDto> {
+    const summary = await this.partnerOriginRepository.getPartnerCopySummary(auth.user.id, partnerSharedById);
+    return {
+      assetCount: summary.assetCount,
+      albumCount: summary.albumCount,
+      lockedCount: summary.lockedCount,
+      editedCount: summary.editedCount,
+      cleanup: summary.cleanup
+        ? { state: summary.cleanup.state, total: summary.cleanup.total, done: summary.cleanup.done }
+        : null,
+    };
+  }
+
+  /**
+   * Stop receiving from `partnerSharedById` (if still active) and remove all copies owned by the caller
+   * that came from that partner, clearing origin tombstones so items can be reshared cleanly.
+   */
+  async removeCopies(auth: AuthDto, partnerSharedById: string): Promise<PartnerCopySummaryResponseDto> {
+    const summary = await this.partnerOriginRepository.getPartnerCopySummary(auth.user.id, partnerSharedById);
+    if (summary.lockedCount > 0 && !auth.session?.hasElevatedPermission) {
+      const credentials = await this.userRepository.getForPinCode(auth.user.id);
+      if (credentials.pinCode) {
+        throw new ForbiddenException('Unlock your session before removing Locked copies');
+      }
+    }
+
+    const active = await this.partnerRepository.get({ sharedById: partnerSharedById, sharedWithId: auth.user.id });
+    if (active) {
+      await this.stopReceiving(auth, partnerSharedById);
+    }
+
+    const existingCleanup = await this.partnerOriginRepository.getPartnerCopyCleanup(auth.user.id, partnerSharedById);
+    if (
+      existingCleanup &&
+      (existingCleanup.state === CopyCleanupState.Pending || existingCleanup.state === CopyCleanupState.Running)
+    ) {
+      await this.jobRepository.queue({
+        name: JobName.PartnerRemoveCopies,
+        data: { ownerId: auth.user.id, partnerSharedById },
+      });
+      return this.getCopySummary(auth, partnerSharedById);
+    }
+
+    const total = await this.partnerOriginRepository.countPartnerCopyAssetsTotal(auth.user.id, partnerSharedById);
+    await this.partnerOriginRepository.startPartnerCopyCleanup(auth.user.id, partnerSharedById, total);
+    await this.jobRepository.queue({
+      name: JobName.PartnerRemoveCopies,
+      data: { ownerId: auth.user.id, partnerSharedById },
+    });
+    return this.getCopySummary(auth, partnerSharedById);
   }
 
   async search(auth: AuthDto, { direction, withReceivedCount }: PartnerSearchDto): Promise<PartnerResponseDto[]> {
