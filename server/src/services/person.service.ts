@@ -1618,8 +1618,12 @@ export class PersonService extends BaseService {
   }
 
   async cleanupRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
-    await Promise.all(removed.map((row) => this.storageRepository.unlink(row.thumbnailPath)));
+    await this.forgetRemovedPeople(removed, ownerId);
     await this.personRepository.deleteEmptyGroups();
+  }
+
+  private async forgetRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
+    await Promise.all(removed.map((row) => this.storageRepository.unlink(row.thumbnailPath)));
     await this.reanchorMergeVerdicts(ownerId);
     this.logger.debug(`Deleted ${removed.length} people`);
   }
@@ -1628,6 +1632,8 @@ export class PersonService extends BaseService {
   async handlePersonCleanup(job: JobOf<JobName.PersonCleanup> = {}): Promise<JobStatus> {
     if (job.mergeCandidatesOwnerId) {
       const ownerId = job.mergeCandidatesOwnerId;
+      // merges leave the group of whoever was merged away to this
+      await this.personRepository.deleteEmptyGroups();
       await this.reanchorMergeVerdicts(ownerId);
       const { machineLearning } = await this.getConfig({ withCache: true });
       await this.duringForkWrites('work out merge suggestions', () =>
@@ -2797,13 +2803,14 @@ export class PersonService extends BaseService {
         const survivorLabel = survivorPerson.name || survivorPerson.personGroupId;
         this.logger.log(`Merging ${sourceLabel} into ${survivorLabel}`);
 
+        let impactedAssets: string[];
+        let merged: Awaited<ReturnType<PersonService['mergeOne']>>;
         try {
-          const impactedAssets = await this.workflowPersonAssets(survivorPerson.ownerId, [
+          impactedAssets = await this.workflowPersonAssets(survivorPerson.ownerId, [
             candidateGroupId,
             survivorPerson.personGroupId,
           ]);
-          const relationshipService = BaseService.create(PersonRelationshipService, this);
-          const { deletedRows, refreshedSurvivor, relationshipsUpdated } = await this.mergeOne({
+          merged = await this.mergeOne({
             survivor: survivorPerson,
             source: sourcePerson,
             actorId: auth.user.id,
@@ -2818,25 +2825,6 @@ export class PersonService extends BaseService {
                       ids: [survivorPerson.personGroupId, candidateGroupId],
                     }),
           });
-
-          if (refreshedSurvivor) {
-            survivorByOwner.set(sourcePerson.ownerId, refreshedSurvivor);
-          }
-
-          await this.emitAssetsChanged(impactedAssets);
-          await this.queueFaceSidecars(impactedAssets);
-          await this.cleanupRemovedPeople(deletedRows, survivorPerson.ownerId);
-
-          if (relationshipsUpdated) {
-            await relationshipService
-              .afterMerge(survivorPerson.ownerId, survivorPerson.personGroupId)
-              .catch((error: any) => {
-                this.logger.error(`Unable to update copied relationships after a merge: ${error}`, error?.stack);
-              });
-          }
-
-          this.logger.log(`Merged ${sourceLabel} into ${survivorLabel}`);
-          outcomes.push({ id: candidateGroupId, success: true });
         } catch (error: any) {
           if (error instanceof MergeNeedsConfirmation && outcomes.every(({ success }) => !success)) {
             throw error;
@@ -2849,26 +2837,39 @@ export class PersonService extends BaseService {
           continue;
         }
 
-        try {
-          const videoIds = await this.personRepository.getVideoIdsForPerson(
-            survivorPerson.ownerId,
-            survivorPerson.personGroupId,
-          );
-          await this.propagateFaces(videoIds, AssetOriginField.Visibility);
-        } catch (error: any) {
-          this.logger.error(`Unable to update video copies after merging ${candidateGroupId}: ${error}`, error?.stack);
+        // the merge is saved: nothing below may report it as failed, or keep the rest from running
+        const { deletedRows, refreshedSurvivor, relationshipsUpdated } = merged;
+        const { ownerId, personGroupId } = survivorPerson;
+        if (refreshedSurvivor) {
+          survivorByOwner.set(ownerId, refreshedSurvivor);
         }
+        this.logger.log(`Merged ${sourceLabel} into ${survivorLabel}`);
+        outcomes.push({ id: candidateGroupId, success: true });
 
-        try {
-          await this.refreshIdentities(survivorPerson.ownerId, {
-            personGroupIds: [survivorPerson.personGroupId],
-          });
-        } catch (error: any) {
-          this.logger.error(
-            `Unable to refresh generated text after merging ${candidateGroupId}: ${error}`,
-            error?.stack,
+        const followUp = async (what: string, action: () => Promise<unknown>) => {
+          try {
+            await action();
+          } catch (error: any) {
+            this.logger.error(`Unable to ${what} after merging ${candidateGroupId}: ${error}`, error?.stack);
+          }
+        };
+        await followUp('announce the changed photos', () => this.emitAssetsChanged(impactedAssets));
+        await this.queueFaceSidecars(impactedAssets);
+        // The empty group goes with the job `refreshIdentities` queues. Deleting it here waits for whoever is counting
+        // people, and the People page counts again after every merge.
+        await followUp('clean up', () => this.forgetRemovedPeople(deletedRows, ownerId));
+        if (relationshipsUpdated) {
+          await followUp('update copied relationships', () =>
+            BaseService.create(PersonRelationshipService, this).afterMerge(ownerId, personGroupId),
           );
         }
+        await followUp('update video copies', async () => {
+          const videoIds = await this.personRepository.getVideoIdsForPerson(ownerId, personGroupId);
+          await this.propagateFaces(videoIds, AssetOriginField.Visibility);
+        });
+        await followUp('refresh generated text', () =>
+          this.refreshIdentities(ownerId, { personGroupIds: [personGroupId] }),
+        );
       }
     }
 

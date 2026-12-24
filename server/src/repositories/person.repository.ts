@@ -12,6 +12,7 @@ import type { PersonRelationshipEdge, StoredRelationship } from 'src/utils/perso
 import { AssetFace } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, AssetType, AssetVisibility, LibraryScope, SourceType, UserMetadataKey } from 'src/enum.js';
+import { isLockContention, retryLockContention } from 'src/queue/catalogue.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
 import { uuidV7Floor } from 'src/repositories/album-summary.repository.js';
 import {
@@ -66,6 +67,8 @@ import { personViewerKey } from 'src/utils/person-summary.js';
 // ============================================================================
 // Exported Domain Types
 // ============================================================================
+
+const FOREIGN_KEY_VIOLATION = '23503';
 
 export type PeopleSort = 'name' | 'count' | 'recent';
 
@@ -368,18 +371,21 @@ export class PersonRepository {
 
   @GenerateSql()
   async deleteEmptyGroups(): Promise<number> {
-    const result = await this.db
-      .deleteFrom('person_group')
-      .where(({ not, exists, selectFrom }) =>
-        not(
-          exists(
-            selectFrom('person')
-              .whereRef('person.personGroupId', '=', 'person_group.id')
-              .select('person.personGroupId'),
+    // takes each person's counts and suggestions along, which a count or a comparison may be holding
+    const result = await retryLockContention(undefined, () =>
+      this.db
+        .deleteFrom('person_group')
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom('person')
+                .whereRef('person.personGroupId', '=', 'person_group.id')
+                .select('person.personGroupId'),
+            ),
           ),
-        ),
-      )
-      .executeTakeFirst();
+        )
+        .executeTakeFirst(),
+    );
     return Number(result.numDeletedRows);
   }
 
@@ -548,8 +554,14 @@ export class PersonRepository {
       }
     }
 
+    // a person removed during the count takes their rows away under it: a lost lock, or a row for nobody
     await this.summaryLock.acquire(`${userId}:${viewerKey}`, () =>
-      rebuildPersonSummaries(this.db, userId, viewerKey, options, startedAt),
+      retryLockContention(
+        undefined,
+        () => rebuildPersonSummaries(this.db, userId, viewerKey, options, startedAt),
+        undefined,
+        (error) => isLockContention(error) || (error as { code?: unknown }).code === FOREIGN_KEY_VIOLATION,
+      ),
     );
     return viewerKey;
   }

@@ -15,12 +15,13 @@ export async function retryLockContention<T>(
   signal: AbortSignal | undefined,
   action: () => Promise<T>,
   reset: () => void = () => {},
+  isRetryable: (error: unknown) => boolean = isLockContention,
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await action();
     } catch (error) {
-      if (attempt >= CONTENTION_ATTEMPTS || !isLockContention(error)) throw error;
+      if (attempt >= CONTENTION_ATTEMPTS || !isRetryable(error)) throw error;
       signal?.throwIfAborted();
       reset();
       await sleep(50 * 2 ** attempt * (0.5 + Math.random()), undefined, signal ? { signal } : undefined);

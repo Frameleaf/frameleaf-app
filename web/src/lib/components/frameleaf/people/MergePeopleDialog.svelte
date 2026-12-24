@@ -78,7 +78,12 @@
     }
     busy = true;
     try {
-      await mergePeople({ mergePersonDto: { ids: [target.id, person.id], ...(asks && { confirmed: true }) } });
+      const results = await mergePeople({
+        mergePersonDto: { ids: [target.id, person.id], ...(asks && { confirmed: true }) },
+      });
+      if (results.every(({ id, success }) => id !== person.id || !success)) {
+        throw new Error('The person was not merged');
+      }
       // FL-37: every face of `person` now belongs to `target`; open face chips, search chips and
       // person pages re-read them
       eventManager.emit('PersonFacesChange', { personIds: [target.id, person.id], removedPersonIds: [person.id] });

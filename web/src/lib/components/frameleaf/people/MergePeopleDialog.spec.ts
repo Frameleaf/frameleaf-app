@@ -46,7 +46,7 @@ describe('MergePeopleDialog (PD-4)', () => {
 
   it('merges the person into the chosen one, which survives', async () => {
     pickerRows(ada, grace);
-    sdkMock.mergePeople.mockResolvedValue([]);
+    sdkMock.mergePeople.mockResolvedValue([{ id: 'ada', success: true }]);
     const onMerged = vi.fn();
     render(MergePeopleDialog, { person: ada, open: true, onMerged });
     await fireEvent.click(await screen.findByRole('button', { name: /Grace/ }));
@@ -57,7 +57,7 @@ describe('MergePeopleDialog (PD-4)', () => {
 
   it('announces the moved faces so open chips and person pages re-read them (FL-37)', async () => {
     pickerRows(ada, grace);
-    sdkMock.mergePeople.mockResolvedValue([]);
+    sdkMock.mergePeople.mockResolvedValue([{ id: 'ada', success: true }]);
     const changes = vi.fn();
     const stop = eventManager.on({ PersonFacesChange: changes });
     render(MergePeopleDialog, { person: ada, open: true, onMerged: vi.fn() });
@@ -69,9 +69,12 @@ describe('MergePeopleDialog (PD-4)', () => {
     stop();
   });
 
-  it('announces nothing when the merge is refused', async () => {
+  it.each([
+    ['the merge is refused', () => sdkMock.mergePeople.mockRejectedValue(new Error('no'))],
+    ['nobody was merged', () => sdkMock.mergePeople.mockResolvedValue([{ id: 'ada', success: false }])],
+  ])('announces nothing when %s', async (_, answer) => {
     pickerRows(ada, grace);
-    sdkMock.mergePeople.mockRejectedValue(new Error('no'));
+    answer();
     const changes = vi.fn();
     const stop = eventManager.on({ PersonFacesChange: changes });
     const onMerged = vi.fn();
@@ -101,7 +104,7 @@ describe('MergePeopleDialog (PD-4)', () => {
     pickerRows(ada, grace);
     sdkMock.mergePeople
       .mockRejectedValueOnce(Object.assign(new Error('409'), { data: { reason: 'merge-needs-confirmation' } }))
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce([{ id: 'ada', success: true }]);
     const onMerged = vi.fn();
     render(MergePeopleDialog, { person: ada, open: true, onMerged });
     await fireEvent.click(await screen.findByRole('button', { name: /Grace/ }));

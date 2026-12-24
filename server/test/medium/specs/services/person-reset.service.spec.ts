@@ -103,6 +103,65 @@ const undoMerges = { mode: 'merges' as const, timeZone: 'UTC', keepTagged: true 
 const sortFaces = { mode: 'faces' as const, timeZone: 'UTC', keepTagged: true };
 const sorted = (ids: string[]) => ids.toSorted();
 
+/** Resolves once a query in this database waits for a lock somebody else holds. */
+const someoneWaits = () =>
+  vi.waitFor(
+    async () => {
+      const { rows } = await sql`SELECT 1 FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db);
+      expect(rows.length).toBeGreaterThan(0);
+    },
+    { timeout: 4000, interval: 20 },
+  );
+
+// The People page counts everyone again after each merge, so on a large library the next merge runs during a count.
+describe('merging while the People page counts', () => {
+  it('merges while a count holds the rows of the merged person', async () => {
+    const { people, ctx, auth, user, newPerson, facesOf, personOf } = await setup();
+    const kept = await newPerson('Jamie', 1);
+    const merged = await newPerson('Jamie', 1);
+    await ctx.get(PersonRepository).syncSummaries(user.id);
+
+    await db.transaction().execute(async (count) => {
+      await count.deleteFrom('person_summary').where('ownerId', '=', user.id).execute();
+      await expect(people.mergePeople(auth, { ids: [kept.id, merged.id] })).resolves.toEqual([
+        { id: merged.id, success: true },
+      ]);
+    });
+
+    expect(await personOf(merged.id)).toBeUndefined();
+    expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...merged.faces]));
+
+    // the job each merge queues takes the empty group away
+    await people.handlePersonCleanup({ mergeCandidatesOwnerId: user.id });
+    const groups = await db.selectFrom('person_group').select('id').where('id', 'in', [kept.id, merged.id]).execute();
+    expect(groups).toEqual([{ id: kept.id }]);
+  });
+
+  it('counts again when a person is removed during a count', async () => {
+    const { ctx, user, newPerson } = await setup();
+    const kept = await newPerson('Jamie', 1);
+    const gone = await newPerson('Jamie', 1);
+
+    let counting!: Promise<unknown>;
+    await db.transaction().execute(async (removal) => {
+      await removal.deleteFrom('person').where('personGroupId', '=', gone.id).execute();
+      await removal.deleteFrom('person_group').where('id', '=', gone.id).execute();
+      counting = ctx.get(PersonRepository).syncSummaries(user.id);
+      counting.catch(() => {}); // asserted below
+      await someoneWaits();
+    });
+
+    await expect(counting).resolves.toEqual(expect.any(String));
+    const counted = await db
+      .selectFrom('person_summary')
+      .select('personGroupId')
+      .where('ownerId', '=', user.id)
+      .execute();
+    expect(counted).toEqual([{ personGroupId: kept.id }]);
+  });
+});
+
 describe(PersonResetService.name, () => {
   it('puts merged people back with their faces, name, dates and family, and can be undone', async () => {
     const { sut, auth, user, newPerson, facesOf, personOf, run, people } = await setup();
