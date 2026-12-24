@@ -129,6 +129,13 @@ const WAKE_DELAY_MS = 50;
 const FOLLOW_UP_STEPS: Partial<Record<string, string[]>> = {
   [QueueName.MetadataExtraction]: [JobName.AssetMetadataPostprocess],
 };
+/**
+ * FL-2427: search follow-ups (tags, landmarks) run on this server, photos usually on a connected computer. In one line
+ * together, a follow-up backlog held every slot and the computer was given nothing. Matches the first column of
+ * `job_claim_search`, so it must stay this exact expression, with literals. A number, not a boolean: PostgreSQL turns
+ * `not (name = x)` into `name <> x`, which no longer matches the index.
+ */
+const SEARCH_SIDE = sql<number>`(case when name = ${sql.lit(JobName.SmartSearchPostprocess)} then 1 else 0 end)`;
 /** Pages of the coordinator's hold reconciliation, one statement each. */
 const HOLD_PAGE = 500;
 
@@ -567,7 +574,13 @@ export class SqlQueueStore {
         update job j set "availableAt" = j."resumeAt", "resumeAt" = null
         from due where j.id = due.id`.execute(tx);
       // Started by hand via Start now / Run on one item: claimed first, even while the task is paused, closed or full.
-      const byHand = await this.claimPending(tx, queue, workerId, Math.min(QUEUE_BATCH, maxClaims), 'startNow');
+      const { claims: byHand } = await this.claimPending(
+        tx,
+        queue,
+        workerId,
+        Math.min(QUEUE_BATCH, maxClaims),
+        'startNow',
+      );
       if (config.paused || byHand.length >= maxClaims) {
         return byHand;
       }
@@ -582,24 +595,55 @@ export class SqlQueueStore {
       }
       // Queued with `startedByHand` (e.g. saved video edits): skip quiet hours while honoring pause and concurrency.
       const mode = config.closed ? 'priorityByHand' : 'ready';
-      return [...byHand, ...(await this.claimPending(tx, queue, workerId, capacity, mode))];
+      if (mode === 'ready' && queue === QueueName.SmartSearch) {
+        return [...byHand, ...(await this.claimSearch(tx, workerId, capacity))];
+      }
+      const { claims } = await this.claimPending(tx, queue, workerId, capacity, mode);
+      return [...byHand, ...claims];
     });
   }
 
   /**
+   * FL-2427: photos first, with one slot kept for follow-ups so neither backlog stops the other. Follow-ups take
+   * every slot no photo is ready for (the computer that encodes them is away).
+   * ponytail: when only one job may run at all there is no slot to keep, so follow-ups wait until no photo is ready.
+   */
+  private async claimSearch(tx: Transaction<DB>, workerId: string, capacity: number) {
+    const queue = QueueName.SmartSearch;
+    const {
+      rows: [running],
+    } = await sql<{ photos: boolean; followUps: boolean }>`select
+      exists (select 1 from job where queue = ${queue} and state = 'active' and ${SEARCH_SIDE} = 0) photos,
+      exists (select 1 from job where queue = ${queue} and state = 'active' and ${SEARCH_SIDE} = 1) "followUps"`.execute(
+      tx,
+    );
+    // A lone free slot is kept only while photos hold others: it may be all the shared capacity ever leaves here.
+    const kept = !running.followUps && (running.photos || capacity > 1) ? 1 : 0;
+    const photos = await this.claimPending(tx, queue, workerId, capacity - kept, 'searchPhotos');
+    // Photos may be ready behind a page of set-aside ones: their slots wait for the next pass.
+    const forFollowUps = photos.unread ? kept : capacity - photos.claims.length;
+    const followUps = await this.claimPending(tx, queue, workerId, forFollowUps, 'searchFollowUps');
+    const left = capacity - photos.claims.length - followUps.claims.length;
+    // The kept slot goes to a photo when no follow-up is ready.
+    const more = left > 0 && kept > 0 ? await this.claimPending(tx, queue, workerId, left, 'searchPhotos') : undefined;
+    return [...photos.claims, ...followUps.claims, ...(more?.claims ?? [])];
+  }
+
+  /**
    * Claims up to `limit` jobs of one queue in claim order; `mode` selects explicit `startNow` overrides,
-   * quiet-hours-bypassing `priorityByHand` jobs, or all ready jobs. The page is made active and audited before any
-   * claim reaches an executor.
+   * quiet-hours-bypassing `priorityByHand` jobs, all ready jobs, or one side of the search queue. The page is made
+   * active and audited before any claim reaches an executor. `unread`: the page was full and held set-aside jobs, so
+   * fewer than `limit` claims does not mean that nothing else is ready.
    */
   private async claimPending(
     tx: Transaction<DB>,
     queue: string,
     workerId: string,
     limit: number,
-    mode: 'startNow' | 'priorityByHand' | 'ready',
-  ): Promise<QueueClaim[]> {
+    mode: 'startNow' | 'priorityByHand' | 'ready' | 'searchPhotos' | 'searchFollowUps',
+  ): Promise<{ claims: QueueClaim[]; unread: boolean }> {
     if (limit <= 0) {
-      return [];
+      return { claims: [], unread: false };
     }
     const availableFilter =
       mode === 'startNow'
@@ -607,11 +651,17 @@ export class SqlQueueStore {
         : mode === 'priorityByHand'
           ? sql`"availableAt" = ${PRIORITY_BY_HAND}`
           : sql`"availableAt" <= now()`;
+    // The literal queue and the literal side let `job_claim_search` answer in claim order, however long the other side.
+    const sideFilter =
+      mode === 'searchPhotos' || mode === 'searchFollowUps'
+        ? sql`and queue = ${sql.lit(QueueName.SmartSearch)}
+          and ${SEARCH_SIDE} = ${sql.lit(mode === 'searchPhotos' ? 0 : 1)}`
+        : sql``;
     const { rows: picked } = await sql<QueueClaim & { state: string }>`
       with candidates as materialized (
         select j.id, (${queuedProcessingIsSetAside}) as "setAside" from job j
         where queue = ${queue} and state in ('pending','waiting')
-          and ${availableFilter}
+          and ${availableFilter} ${sideFilter}
           and ("cancelRequestedAt" is null or "cancelReason" = 'deadline')
           and ("parentId" is null or exists (select 1 from job p where p.id = j."parentId" and p.state = 'completed'))
         order by "availableAt", "createdAt", id limit ${limit} for update skip locked
@@ -641,7 +691,7 @@ export class SqlQueueStore {
         tx,
       );
     }
-    return rows;
+    return { claims: rows, unread: picked.length === limit && rows.length < limit };
   }
 
   /**
