@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "ograniczone do 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Wynik {width} × {height}",
+  "frameleaf_restoration_output_smaller": "Wynik będzie mniejszy niż oryginał ({width} × {height}). Zostanie zapisany jako nowa wersja, a oryginał zostanie zachowany.",
   "frameleaf_restoration_partial_kept_until": "Ukończone części są przechowywane do {date}, aby Ponów mogło wznowić od miejsca zatrzymania.",
   "frameleaf_restoration_pick_destination": "Wybierz komputer. Nic nie jest przetwarzane, dopóki tego nie zrobisz.",
   "frameleaf_restoration_playing_this": "Używane do odtwarzania",

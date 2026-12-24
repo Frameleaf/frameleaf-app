@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "limité à 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Sortie {width} × {height}",
+  "frameleaf_restoration_output_smaller": "Le résultat sera plus petit que l’original ({width} × {height}). Il est enregistré comme nouvelle version, et l’original est conservé.",
   "frameleaf_restoration_partial_kept_until": "Les parties terminées sont conservées jusqu’au {date} pour que Réessayer reprenne là où cela s’est arrêté.",
   "frameleaf_restoration_pick_destination": "Choisissez un ordinateur. Rien n’est traité tant que vous ne le faites pas.",
   "frameleaf_restoration_playing_this": "Utilisé pour la lecture",

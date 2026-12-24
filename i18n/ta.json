@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "4K-இல் வரம்பிடப்பட்டது",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "வெளியீடு {width} × {height}",
+  "frameleaf_restoration_output_smaller": "முடிவு அசலை விட ({width} × {height}) சிறியதாக இருக்கும். இது புதிய பதிப்பாகச் சேமிக்கப்படும், அசல் அப்படியே இருக்கும்.",
   "frameleaf_restoration_partial_kept_until": "நின்ற இடத்திலிருந்து மீண்டும் முயற்சி தொடர, முடிந்த பகுதிகள் {date} வரை வைத்திருக்கப்படும்.",
   "frameleaf_restoration_pick_destination": "ஒரு கணினியைத் தேர்ந்தெடுக்கவும். நீங்கள் தேர்ந்தெடுக்கும் வரை எதுவும் செயலாக்கப்படாது.",
   "frameleaf_restoration_playing_this": "இயக்கத்திற்குப் பயன்படுத்தப்படுகிறது",

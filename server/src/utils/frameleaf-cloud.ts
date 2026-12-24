@@ -908,7 +908,8 @@ export const CLOUD_WORKLOAD_REQUESTS = {
   // FC-47 `RestorationRequest`, as the cloud defines it: `targetScale` (1, 1.5 or 2: never `scale`) and
   // `items`, the one clip as it was cut here. An estimate without `items` is refused (a video is not
   // priced blind), and the cloud's worker refuses a clip that is not exactly what `items` says. This
-  // server sends `mode`, `targetScale` and `items`; the other keys are the cloud's and are never sent.
+  // server sends `mode`, `targetScale`, `items` and, when the model makes less than was asked for,
+  // `outputMax` (FL-2419); the other keys are the cloud's and are never sent.
   restoration: z
     .strictObject({
       mode: z.enum(CLOUD_RESTORATION_MODES).optional(),
@@ -2590,6 +2591,11 @@ export type CloudProbeFacts = {
    * workload without one is not offered. Absent on facts stored before FL-455.
    */
   localModels?: Partial<Record<CloudIdentityWorkload, string>>;
+  /**
+   * FL-2419: the largest video each offered restoration model SKU makes, from its catalogue limits, so the
+   * sizes offered are ones it can make. Absent on facts stored before that.
+   */
+  restorationOutputs?: Record<string, { width: number; height: number }>;
   refusal: { refusal: MlAdmissionRefusal; detail: string } | null;
 };
 
@@ -2707,6 +2713,7 @@ export const cloudFactsFromCapabilities = (
   defaultModels: Record<string, string> = {},
   modelGroups: Record<string, string> = {},
   localModels: Partial<Record<CloudIdentityWorkload, string>> = {},
+  restorationOutputs: Record<string, { width: number; height: number }> = {},
 ): CloudProbeFacts => ({
   region: capabilities.region,
   consentRequiredVersion: capabilities.consent.requiredVersion,
@@ -2724,6 +2731,7 @@ export const cloudFactsFromCapabilities = (
   defaultModels,
   modelGroups,
   localModels,
+  restorationOutputs,
   refusal: null,
 });
 

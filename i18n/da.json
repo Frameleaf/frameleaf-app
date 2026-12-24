@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "begrænset til 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Output {width} × {height}",
+  "frameleaf_restoration_output_smaller": "Resultatet bliver mindre end originalen ({width} × {height}). Det gemmes som en ny version, og originalen beholdes.",
   "frameleaf_restoration_partial_kept_until": "Færdige dele gemmes indtil {date}, så Prøv igen kan fortsætte, hvor det stoppede.",
   "frameleaf_restoration_pick_destination": "Vælg en computer. Der behandles ikke noget, før du gør det.",
   "frameleaf_restoration_playing_this": "Bruges til afspilning",

@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "محدود به 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "خروجی {width} × {height}",
+  "frameleaf_restoration_output_smaller": "نتیجه از نسخه اصلی ({width} × {height}) کوچک‌تر خواهد بود. به‌صورت نسخه‌ای جدید ذخیره می‌شود و نسخه اصلی باقی می‌ماند.",
   "frameleaf_restoration_partial_kept_until": "بخش‌های تکمیل‌شده تا {date} نگهداری می‌شوند تا «تلاش مجدد» بتواند از همان‌جا ادامه دهد.",
   "frameleaf_restoration_pick_destination": "یک رایانه انتخاب کنید. تا زمانی که انتخاب نکنید، هیچ پردازشی انجام نمی‌شود.",
   "frameleaf_restoration_playing_this": "در حال استفاده برای پخش",

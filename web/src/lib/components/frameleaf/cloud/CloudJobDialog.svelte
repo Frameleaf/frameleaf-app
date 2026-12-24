@@ -30,6 +30,7 @@
     billingValues,
     upscaleFact,
     cloudCostFacts,
+    cloudJobLimitReason,
     cloudJobNeedsSetUp,
     cloudJobRefusal,
     cloudJobRequestReason,
@@ -132,7 +133,10 @@
   let needsSetUp = $state(false);
   /** FL-2357: why the server could not take the request (400), shown under the error. */
   let errorReason = $state<string | null>(null);
-  /** FC-62: Frameleaf Cloud paused new jobs in this region; its own message is shown in place of the error. */
+  /**
+   * FC-62: Frameleaf Cloud paused new jobs in this region, or (FL-2419) the job is over the model's limits; its own
+   * message is shown in place of the error, with nothing to try again.
+   */
   let pausedMessage = $state<string | null>(null);
   let submitting = $state(false);
   let notice = $state('');
@@ -189,7 +193,7 @@
       estimateError = true;
       needsSetUp = cloudJobNeedsSetUp(error);
       errorReason = cloudJobRequestReason(error);
-      pausedMessage = pausedRefusalMessage(error);
+      pausedMessage = pausedRefusalMessage(error) ?? cloudJobLimitReason(error);
       if (!pausedMessage) {
         handleError(error, $t('frameleaf_cloud_job_estimate_error'));
       }
@@ -494,6 +498,21 @@
               {$t(upscale.valueKey, { values: upscale.values })}
               {#if upscale.helpKey}
                 <small role="note">{$t(upscale.helpKey, { values: upscale.values })}</small>
+              {/if}
+            </dd>
+          {/if}
+          {#if estimate.versionSize}
+            <!-- FL-2419: the finished version's size, a preview's too; a smaller one is said before confirming -->
+            {@const size = estimate.versionSize}
+            <dt>{$t('frameleaf_restoration_estimate_output')}</dt>
+            <dd class:fcj-lowered={size.smaller} data-testid="cloud-job-version-size">
+              {$t('frameleaf_restoration_output_dimensions', { values: { width: size.width, height: size.height } })}
+              {#if size.smaller}
+                <small role="note"
+                  >{$t('frameleaf_restoration_output_smaller', {
+                    values: { width: size.sourceWidth, height: size.sourceHeight },
+                  })}</small
+                >
               {/if}
             </dd>
           {/if}

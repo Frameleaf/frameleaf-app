@@ -1066,3 +1066,134 @@ describe('RestorationPanel smoothMotionEnabled toggle', () => {
     expect(screen.queryByText('frameleaf_restoration_mode_smooth_motion')).not.toBeInTheDocument();
   });
 });
+
+describe('RestorationPanel sizes a Frameleaf Cloud model can make (FL-2419)', () => {
+  const place = (cloud: boolean, outputSizes?: Array<{ upscale: number; width: number; height: number }>) => ({
+    id: cloud ? 'cloud' : 'lan',
+    kind: cloud ? MlDestinationKind.FrameleafCloud : MlDestinationKind.Lan,
+    name: cloud ? 'Frameleaf Cloud' : 'Garage GPU',
+    health: 'healthy',
+    available: true,
+    leavesNetwork: cloud,
+    consentRequired: cloud,
+    consentGranted: true,
+    refusal: null,
+    refusalDetail: null,
+    estimate: { sampleCount: 0, windowDays: 30, previewSeconds: null, fullSeconds: null },
+    gpu: null,
+    models: [],
+    ...(outputSizes && { outputSizes }),
+  });
+  const options = (
+    sourceWidth: number,
+    sourceHeight: number,
+    outputSizes?: Array<{ upscale: number; width: number; height: number }>,
+  ) =>
+    sdkMock.getAssetRestorationOptions.mockResolvedValue({
+      assetId: asset.id,
+      sourceType: AssetRestorationSourceType.Video,
+      sourceWidth,
+      sourceHeight,
+      durationSeconds: 20,
+      mode: AssetRestorationMode.Creative,
+      workload: 'restoration-creative',
+      upscale: 2,
+      outputWidth: 3840,
+      outputHeight: 2160,
+      previewSeconds: 5,
+      adapterInstalled: true,
+      route: AssetRestorationRoute.Both,
+      destinations: [place(false), place(true, outputSizes)],
+    } as never);
+  const sizes = () =>
+    within(screen.getByRole('radiogroup', { name: 'frameleaf_restoration_upscale' }))
+      .getAllByRole('radio')
+      .map((radio) => [radio.textContent?.trim(), radio.getAttribute('aria-checked')]);
+  const chooseCloud = async () => fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'cloud' } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sdkMock.getAssetRestorations.mockResolvedValue({ assetId: asset.id, currentRestorationId: null, items: [] });
+  });
+
+  it('offers a 1080p video its own size only on Frameleaf Cloud, and estimates that', async () => {
+    options(1920, 1080, [{ upscale: 1, width: 1920, height: 1080 }]);
+    sdkMock.estimateCloudMlJob.mockReturnValue(new Promise(() => {}) as never);
+    render(RestorationPanel, { asset, onCompare: vi.fn() });
+
+    await screen.findByRole('combobox');
+    expect(sizes()).toHaveLength(3);
+    await chooseCloud();
+    expect(sizes()).toEqual([['frameleaf_restoration_upscale_same', 'true']]);
+    expect(screen.queryByText('frameleaf_restoration_cloud_needs_upscale')).toBeNull();
+    expect(screen.queryByTestId('restoration-output-smaller')).toBeNull();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_restoration_estimate_on_cloud' }));
+    await waitFor(() =>
+      expect(sdkMock.estimateCloudMlJob).toHaveBeenCalledWith({
+        cloudMlJobEstimateRequestDto: expect.objectContaining({ destinationId: 'cloud', upscale: 1 }),
+      }),
+    );
+  });
+
+  it('says a 4K video will come back smaller, and never calls that the same size', async () => {
+    options(3840, 2160, [{ upscale: 1, width: 1920, height: 1080 }]);
+    render(RestorationPanel, { asset, onCompare: vi.fn() });
+
+    await chooseCloud();
+    expect(sizes()).toEqual([['frameleaf_restoration_output_dimensions', 'true']]);
+    expect(screen.getByTestId('restoration-output-smaller')).toBeInTheDocument();
+  });
+
+  it('keeps the size chosen for this server or the network', async () => {
+    options(1920, 1080, [{ upscale: 1, width: 1920, height: 1080 }]);
+    sdkMock.requestAssetRestoration.mockResolvedValue(item());
+    render(RestorationPanel, { asset, onCompare: vi.fn() });
+
+    await chooseCloud();
+    await fireEvent.change(screen.getByRole('combobox'), { target: { value: 'lan' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_restoration_preview_seconds' }));
+    await waitFor(() =>
+      expect(sdkMock.requestAssetRestoration).toHaveBeenCalledWith({
+        id: asset.id,
+        assetRestorationRequestDto: expect.objectContaining({ destinationId: 'lan', upscale: 2 }),
+      }),
+    );
+  });
+
+  it('confirms the whole video again when it comes back smaller', async () => {
+    options(3840, 2160, [{ upscale: 1, width: 1920, height: 1080 }]);
+    sdkMock.getAssetRestorations.mockResolvedValue({
+      assetId: asset.id,
+      currentRestorationId: null,
+      items: [
+        item({
+          status: AssetRestorationStatus.PreviewReady,
+          hasResult: false,
+          destinationId: 'cloud',
+          destinationKind: MlDestinationKind.FrameleafCloud,
+        }),
+      ],
+    });
+    sdkMock.estimateCloudMlJob.mockResolvedValue({
+      estimateId: 'estimate-1',
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      p50Usd: 1,
+      p90Usd: 2,
+      holdUsd: 2,
+      consent: { version: 'v1' },
+      refusal: null,
+      permission: { canConfirm: true },
+      versionSize: { width: 1920, height: 1080, sourceWidth: 3840, sourceHeight: 2160, smaller: true },
+    } as never);
+    render(RestorationPanel, { asset, onCompare: vi.fn() });
+
+    await screen.findByTestId('restoration-full-price');
+    sdkMock.estimateCloudMlJob.mockReturnValue(new Promise(() => {}) as never);
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_restoration_restore_full_video' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'frameleaf_cloud_job_title_restoration_full' }),
+    ).toBeInTheDocument();
+    expect(sdkMock.createCloudMlJob).not.toHaveBeenCalled();
+  });
+});

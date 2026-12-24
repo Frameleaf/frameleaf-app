@@ -20777,6 +20777,7 @@
   "frameleaf_restoration_output_capped": "capped at 4K",
   "frameleaf_restoration_output_dimensions": "{width} × {height}",
   "frameleaf_restoration_output_size": "Output {width} × {height}",
+  "frameleaf_restoration_output_smaller": "The result will be smaller than the original ({width} × {height}). It is saved as a new version, and the original is kept.",
   "frameleaf_restoration_partial_kept_until": "Finished parts are kept until {date} so Retry can pick up where it stopped.",
   "frameleaf_restoration_pick_destination": "Choose a computer. Nothing is processed until you do.",
   "frameleaf_restoration_playing_this": "Used for playback",

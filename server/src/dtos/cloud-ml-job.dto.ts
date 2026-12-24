@@ -104,9 +104,15 @@ const CloudMlJobEstimateRequestSchema = z
       ),
     mode: AssetRestorationModeSchema.optional().describe('Restoration preview: faithful or creative'),
     upscale: z
-      .union([z.literal(2).meta({ format: 'double' }), z.literal(4).meta({ format: 'double' })])
+      .union([
+        z.literal(1).meta({ format: 'double' }),
+        z.literal(2).meta({ format: 'double' }),
+        z.literal(4).meta({ format: 'double' }),
+      ])
       .optional()
-      .describe('Restoration preview: 2× or 4×, capped at 4K'),
+      .describe(
+        'Restoration preview: 2× or 4×, capped at 4K; a video also takes 1×, its own size. A video is made smaller when the model’s output limit needs it',
+      ),
     keepGrain: z.boolean().optional().describe('Restoration preview: keep fine film grain'),
     factor: z
       .union([
@@ -214,6 +220,16 @@ const CloudMlJobUpscaleSchema = z
   })
   .meta({ id: 'CloudMlJobUpscaleDto' });
 
+const CloudMlJobVersionSizeSchema = z
+  .object({
+    width: z.int().describe('The width the finished version will have, in pixels'),
+    height: z.int().describe('The height the finished version will have, in pixels'),
+    sourceWidth: z.int(),
+    sourceHeight: z.int(),
+    smaller: z.boolean().describe('Whether the version is smaller than the original; shown before confirming'),
+  })
+  .meta({ id: 'CloudMlJobVersionSizeDto' });
+
 const CloudMlJobPerResultSchema = z
   .object({
     unitUsd: usd('The fixed price of one result, USD'),
@@ -253,6 +269,9 @@ const CloudMlJobEstimateResponseSchema = z
     permission: CloudMlJobPermissionSchema,
     upscale: CloudMlJobUpscaleSchema.nullable().describe(
       'Photo upscales only (FC-46): the factor each photo really gets under the 64 MP output cap; null otherwise',
+    ),
+    versionSize: CloudMlJobVersionSizeSchema.optional().describe(
+      'FL-2419, video restorations only: the size of the finished version, for a preview too',
     ),
     quoteOnly: z
       .boolean()
