@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "off",
+    "nursery": "off",
+    "pedantic": "off",
+    "perf": "off",
+    "restriction": "off",
+    "style": "off",
+    "suspicious": "off"
+  },
+  "ignorePatterns": [
+    "build/**",
+    ".svelte-kit/**",
+    "static/studio-engine/**",
+    "package/**",
+    "coverage/**",
+    "vite.config.ts",
+    "eslint.config.js",
+    "lint-env.js",
+    "svelte.config.js",
+    "tailwind.config.js",
+    "src/service-worker/**"
+  ],
+  "options": {
+    "typeAware": true
+  },
+  "overrides": [
+    {
+      "files": ["**/*.spec.ts"],
+      "rules": {
+        "typescript/require-await": "off"
+      }
+    }
+  ],
+  "plugins": ["typescript"],
+  "rules": {
+    "typescript/await-thenable": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/require-array-sort-compare": "error",
+    "typescript/require-await": "error",
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": true }]
+  }
+}

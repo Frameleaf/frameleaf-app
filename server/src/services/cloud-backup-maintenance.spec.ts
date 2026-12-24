@@ -39,7 +39,7 @@ const source = (body: Buffer): Source => {
   );
   const files: Record<string, Buffer> = { 'catalog/catalog.json': catalog, 'files/x': body };
   return {
-    // eslint-disable-next-line @typescript-eslint/require-await
+    // oxlint-disable-next-line typescript/require-await
     list: async (path) => {
       if (path.length === 0) {
         return ['catalog', 'files'].map((name) => ({
@@ -64,7 +64,7 @@ const source = (body: Buffer): Source => {
           size: value.length,
         }));
     },
-    // eslint-disable-next-line @typescript-eslint/require-await
+    // oxlint-disable-next-line typescript/require-await
     async *read(path) {
       yield files[path.join('/')];
     },

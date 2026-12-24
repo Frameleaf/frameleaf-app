@@ -7,6 +7,7 @@ import tslintPluginCompat from '@koddsson/eslint-plugin-tscompat';
 import prettier from 'eslint-config-prettier';
 import eslintPluginBetterTailwindcss from 'eslint-plugin-better-tailwindcss';
 import eslintPluginCompat from 'eslint-plugin-compat';
+import oxlint from 'eslint-plugin-oxlint';
 import eslintPluginSvelte from 'eslint-plugin-svelte';
 import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import globals from 'globals';
@@ -243,6 +244,24 @@ export default typescriptEslint.config(
     // The helper itself, and specs (which build the text they expect).
     files: ['src/lib/frameleaf/date-format.ts', '**/*.spec.ts'],
     rules: { 'no-restricted-syntax': ['error', NAVIGATION_PARAM_RULE] },
+  },
+  // Offload .ts type-aware rules to oxlint --type-aware (.oxlintrc.json), then keep type-aware
+  // guards active on .svelte files (which oxlint does not type-check yet) and service-worker
+  // files (which use tsconfig.service-worker.json). Drop oxlint's global ignore entry so ESLint
+  // keeps linting src/service-worker/** under its own ignore rules above.
+  ...oxlint
+    .buildFromOxlintConfigFile(new URL('.oxlintrc.json', import.meta.url).pathname)
+    .filter((config) => config.name !== 'oxlint/oxlint-config-ignore-patterns'),
+  {
+    files: ['**/*.svelte', '**/service-worker/**'],
+    rules: {
+      '@typescript-eslint/require-array-sort-compare': 'error',
+      '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/require-await': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
+    },
   },
   {
     files: ['**/*.spec.ts'],

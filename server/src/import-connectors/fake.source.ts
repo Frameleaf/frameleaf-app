@@ -67,7 +67,7 @@ export class FakeRemoteSource implements RemoteSource {
     return Promise.resolve(path ? { folders } : { folders, loose });
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // oxlint-disable-next-line typescript/require-await
   async *scan(roots: string[]) {
     this.check();
     const inRoots = (filePath: string) =>

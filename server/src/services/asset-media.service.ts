@@ -1750,7 +1750,6 @@ export class AssetMediaService extends BaseService {
     const canRedirectToOriginal =
       requestedType === AssetFileType.FullSize &&
       mimeTypes.isWebSupportedImage(originalPath) &&
-      // eslint-disable-next-line unicorn/no-unnecessary-boolean-comparison
       (!dto.edited || (dto.dynamicRange && dto.dynamicRange !== 'hdr' && isEdited === false && !dto.faceSource)) &&
       imageEncoding?.dynamicRange === 'sdr';
 

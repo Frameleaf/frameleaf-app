@@ -93,7 +93,7 @@ const readBody = async (request: IncomingMessage) => {
 
 const startFakeCloud = async (): Promise<FakeCloud> => {
   const fake = { requests: [] } as unknown as FakeCloud;
-  // eslint-disable-next-line @typescript-eslint/no-misused-promises
+  // oxlint-disable-next-line typescript/no-misused-promises
   const server: Server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
     const body = await readBody(request);
     const path = request.url ?? '/';
