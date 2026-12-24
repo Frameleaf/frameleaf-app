@@ -245,7 +245,7 @@
     border-radius: var(--fl-radius-card);
   }
   .is-warning {
-    background: var(--fl-warning-soft);
+    background: color-mix(in srgb, var(--fl-warning) 14%, transparent);
     border-color: color-mix(in srgb, var(--fl-warning), transparent 55%);
   }
   .is-done > :global(svg) {

@@ -485,6 +485,35 @@ describe(PersonResetService.name, () => {
     expect(row.correctedAt).not.toBeNull();
   });
 
+  it('stops warning about the merges once the faces are sorted, until that is undone', async () => {
+    const { sut, auth, newPerson, people, run } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const ids: string[] = [];
+    for (let index = 0; index < MERGE_LIMIT + 1; index++) {
+      ids.push((await newPerson('', 1)).id);
+    }
+    await people.mergePeople(auth, { ids: [kept.id, ...ids.slice(0, 19)] });
+    await people.mergePeople(auth, { ids: [kept.id, ...ids.slice(19)], confirmed: true });
+    const needsCheck = async () => (await sut.getOverview(auth)).merged[0].needsCheck;
+    const sort = async () => {
+      const [reset] = await sut.reset(auth, { ...sortFaces, ids: [kept.id] });
+      await run(reset.id);
+      expect(await needsCheck()).toBe(false);
+      await sut.undoReset(auth, reset.id);
+      await run(reset.id, true);
+    };
+
+    await sql`UPDATE person_profile SET "mergeCheckedCount" = NULL WHERE "personId" = ${kept.id}`.execute(db);
+    expect(await needsCheck()).toBe(true);
+    await sort();
+    expect(await needsCheck()).toBe(true);
+
+    // what the owner confirmed before the sort still holds after its undo
+    await sut.confirmMerged(auth, kept.id);
+    await sort();
+    expect(await needsCheck()).toBe(false);
+  });
+
   it('leaves faces the owner decided about after asking for the sort', async () => {
     const { sut, auth, newPerson, facesOf, run } = await setup();
     const kept = await newPerson('Taylor', 3);

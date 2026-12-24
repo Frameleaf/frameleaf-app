@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "acefa8968715ee5125d7e6b10b357f302e95e39c",
+  "sourceCommit": "7a75647d733a7224afc325146db403a9266a3c48",
   "sourceHashes": {
     "src/enum.ts": "9ad044e4505be00d5fdaf5ff18322954b017f88677e330a870f704f016d40115",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -151,7 +151,7 @@
     "src/schema/tables/person-merge-candidate.table.ts": "9437449b380d13540219f8128eaaf987cd603141f90efb42fdd1a426d9005538",
     "src/schema/tables/person-profile.table.ts": "5e5aafa12db3a1f7b8beb9719e0acb97456dc7f940a5bad92423ad0969f9af11",
     "src/schema/tables/person-relationship.table.ts": "8ccb7f5bd8c34f02980fef1f2ffda16e8e8f06d9ddfec503f50e279309e91c4e",
-    "src/schema/tables/person-reset.table.ts": "f4b85fe009ee47b176e81a18bdf642ca3bbb36ba6316069d18545771accbf432",
+    "src/schema/tables/person-reset.table.ts": "4f5e5f0815e65bc501792044829f70d6db1134466e12d7cfca7c32b794a1579b",
     "src/schema/tables/person-split-candidate.table.ts": "8b83192e0ec5b8b4e24cea748075ebc9ff61c5a0d1422d9678d6cd3445093a74",
     "src/schema/tables/person-summary-state.table.ts": "d46fabc09a3e788e3c3f806bfa98ae03963d77bf0d1874356430c72b5583ef1d",
     "src/schema/tables/person-summary.table.ts": "defb47cb2a5752e466296b429474ee4ba29f75785b42f1122a13c33eef55416c",
@@ -242,6 +242,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "61afe129405ace88033b56a50f19d3487413dceac2b493682f5f669876727a29",
+  "dumpSha256": "3eaabbf61fb8e32c8c3855c215ddc93fbfca3dfdbd1e2bce4dfb72e304401907",
   "rawMetadataSha256": "ccf7a5e184cafdff6a46d6ddd849c209f19c718c0551a016cbb012a55d1ec7da"
 }

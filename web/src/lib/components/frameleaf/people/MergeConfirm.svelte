@@ -40,7 +40,7 @@
     gap: var(--fl-space-3);
     margin-bottom: var(--fl-space-4);
     padding: var(--fl-space-4);
-    background: var(--fl-warning-soft);
+    background: color-mix(in srgb, var(--fl-warning) 14%, transparent);
     border-radius: var(--fl-radius-card);
   }
   .confirm > :global(svg) {
@@ -52,6 +52,7 @@
   }
   label {
     display: flex;
+    align-items: center;
     gap: var(--fl-space-3);
     cursor: pointer;
   }
