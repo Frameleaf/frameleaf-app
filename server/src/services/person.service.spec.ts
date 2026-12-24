@@ -4263,7 +4263,7 @@ function suiteBlock_1() {
       deps.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 1 } } });
       deps.search.searchFaces.mockResolvedValue([getForFaceSearch(queryFace, 0), getForFaceSearch(externalFace, 0.2)]);
       deps.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(queryFace, photo));
-      deps.person.lockFaceGroup.mockResolvedValue(sharedGroupId);
+      deps.person.getFaceGroup.mockResolvedValue(sharedGroupId);
       deps.person.create.mockResolvedValue(localPerson);
       await service.handleRecognizeFaces({ id: queryFace.id });
       expect(deps.person.createGroup).not.toHaveBeenCalled();
@@ -4290,7 +4290,7 @@ function suiteBlock_1() {
         getForFaceSearch(otherOwnerFace, 0.2),
       ]);
       mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(lockedFace, asset));
-      mocks.person.lockFaceGroup.mockResolvedValue(personGroupId);
+      mocks.person.getFaceGroup.mockResolvedValue(personGroupId);
       mocks.person.create.mockResolvedValue(PersonFactory.create({ ownerId: asset.ownerId, personGroupId }));
       mocks.person.getBestFace.mockResolvedValue({ id: nextFace.id, poor: false });
 
@@ -4339,7 +4339,7 @@ function suiteBlock_1() {
         mocks.user.getMetadata.mockResolvedValue([
           { key: UserMetadataKey.Preferences, value: { people: { includeArchived } } },
         ] as never);
-        mocks.person.lockFaceGroup.mockResolvedValue(personGroupId);
+        mocks.person.getFaceGroup.mockResolvedValue(personGroupId);
         mocks.person.create.mockResolvedValue(PersonFactory.create({ ownerId: asset.ownerId, personGroupId }));
         mocks.person.getBestFace.mockResolvedValue(undefined);
 

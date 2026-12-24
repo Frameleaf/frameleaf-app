@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { JobName, QueueName } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
@@ -15,6 +15,7 @@ import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -22,7 +23,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { DB } from 'src/schema/index.js';
 import { PersonService } from 'src/services/person.service.js';
 import { newMediumService } from 'test/medium.factory.js';
-import { newEmbedding } from 'test/small.factory.js';
+import { factory, newEmbedding } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 /**
@@ -50,6 +51,7 @@ describe('face recognition inside a queue claim', () => {
         DatabaseRepository,
         PartnerOriginRepository,
         PersonRepository,
+        PersonResetRepository,
         SearchRepository,
         SystemMetadataRepository,
       ],
@@ -83,6 +85,7 @@ describe('face recognition inside a queue claim', () => {
       JobName.PersonGenerateThumbnail,
       JobName.PartnerPropagate,
       JobName.PersonCleanup,
+      JobName.PersonIdentityRefresh,
     ]) {
       jobs['handlers'][name] = { queueName: name === JobName.FacialRecognition ? queue : followups } as never;
     }
@@ -129,7 +132,7 @@ describe('face recognition inside a queue claim', () => {
         .executeTakeFirstOrThrow();
       return face.personGroupId;
     };
-    return { claimFace, start, personOf, faces, user, ctx };
+    return { sut, claimFace, start, personOf, faces, user, ctx };
   };
 
   const recognise = async (embedded: boolean) => {
@@ -180,29 +183,91 @@ describe('face recognition inside a queue claim', () => {
     expect(people).toEqual([{ personGroupId: a }]);
   });
 
-  // A merge leaves the merged person's empty group for a later job, so a search from before the merge still names it.
-  it('gives a face the person its match was merged into while it was searched', async () => {
-    const { start, personOf, faces, user } = await setup(true);
-    const addPerson = async () => {
-      const { id } = await db
-        .insertInto('person_group')
-        .values({ clusterGroupId: user.clusterGroupId })
-        .returning('id')
-        .executeTakeFirstOrThrow();
-      await db.insertInto('person').values({ ownerId: user.id, personGroupId: id }).execute();
-      return id;
+  // A merge leaves the merged person's empty group for a later job, so a recognition under way may still name it.
+  describe('while the matched person is merged into another', () => {
+    const setupMerge = async () => {
+      const recognition = await setup(true);
+      const { sut, ctx, faces, user } = recognition;
+      const people: string[] = [];
+      for (let index = 0; index < 2; index++) {
+        people.push((await ctx.newPerson({ ownerId: user.id })).person.personGroupId);
+      }
+      const [kept, merged] = people;
+      const others = faces.slice(1);
+      const matchMerged = () =>
+        db.updateTable('asset_face').set({ personGroupId: merged }).where('id', 'in', others).execute();
+      const merge = async () =>
+        expect(await sut.mergePeople(factory.auth({ user }), { ids: [kept, merged] })).toEqual([
+          { id: merged, success: true },
+        ]);
+      const expectKept = async () => {
+        expect(await recognition.personOf(faces[0])).toBe(kept);
+        const left = await db.selectFrom('person').select('personGroupId').where('ownerId', '=', user.id).execute();
+        expect(left).toEqual([{ personGroupId: kept }]);
+      };
+      return { ...recognition, matchMerged, merge, expectKept };
     };
-    const [kept, merged] = [await addPerson(), await addPerson()];
-    const others = faces.slice(1);
-    await db.updateTable('asset_face').set({ personGroupId: merged }).where('id', 'in', others).execute();
 
-    const complete = await start(faces[0]);
-    await db.updateTable('asset_face').set({ personGroupId: kept }).where('id', 'in', others).execute();
-    await db.deleteFrom('person').where('personGroupId', '=', merged).execute();
-    expect(await complete()).toBe(true);
+    it('follows a merge made since the search', async () => {
+      const { start, faces, matchMerged, merge, expectKept } = await setupMerge();
+      await matchMerged();
+      const complete = await start(faces[0]);
+      await merge();
+      expect(await complete()).toBe(true);
+      await expectKept();
+    });
 
-    expect(await personOf(faces[0])).toBe(kept);
-    const people = await db.selectFrom('person').select('personGroupId').where('ownerId', '=', user.id).execute();
-    expect(people).toEqual([{ personGroupId: kept }]);
+    it('is waited for by a merge that starts once the person was found', async () => {
+      const { ctx, start, faces, matchMerged, merge, expectKept } = await setupMerge();
+      await matchMerged();
+      const complete = await start(faces[0]);
+
+      const repository = ctx.get(PersonRepository);
+      const reassignFaces = repository.reassignFaces.bind(repository);
+      const [found, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      vi.spyOn(repository, 'reassignFaces').mockImplementationOnce(async (options) => {
+        found.resolve();
+        await go.promise;
+        return reassignFaces(options);
+      });
+      const completing = complete();
+      await found.promise;
+      const merging = merge();
+      const waits = async () => {
+        const { rows } = await sql`SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db);
+        return rows.length > 0;
+      };
+      // without the lock the merge finishes here instead of waiting
+      await Promise.race([merging, vi.waitFor(async () => expect(await waits()).toBe(true), { timeout: 4000 })]);
+      go.resolve();
+      expect(await completing).toBe(true);
+      await merging;
+      await expectKept();
+    });
+
+    it('follows a merge made since the second search', async () => {
+      const { ctx, start, faces, matchMerged, merge, expectKept } = await setupMerge();
+      const search = ctx.get(SearchRepository);
+      const searchFaces = search.searchFaces.bind(search);
+      const [searched, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      vi.spyOn(search, 'searchFaces').mockImplementation(async (options) => {
+        const matches = await searchFaces(options);
+        if (options.hasPerson) {
+          searched.resolve();
+          await go.promise;
+        }
+        return matches;
+      });
+      // the first search finds nobody, the second one the person about to be merged
+      const complete = await start(faces[0]);
+      await matchMerged();
+      const completing = complete();
+      await searched.promise;
+      await merge();
+      go.resolve();
+      expect(await completing).toBe(true);
+      await expectKept();
+    });
   });
 });

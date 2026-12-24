@@ -916,13 +916,23 @@ export class PersonRepository {
       .execute();
   }
 
-  @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }] })
-  getByGroupId({ ownerId, personGroupId }: PersonId) {
+  /**
+   * `lock` holds until the transaction ends: 'keep' for giving the person a face (they cannot be merged away
+   * meanwhile), 'merge' for merging them away (waits for the faces being given to them).
+   */
+  @GenerateSql(
+    { params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }] },
+    { name: 'keep', params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }, 'keep'] },
+    { name: 'merge', params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }, 'merge'] },
+  )
+  getByGroupId({ ownerId, personGroupId }: PersonId, lock?: 'keep' | 'merge') {
     return this.db
       .selectFrom('person')
       .selectAll('person')
       .where('person.personGroupId', '=', personGroupId)
       .where('person.ownerId', '=', ownerId)
+      .$if(lock === 'keep', (qb) => qb.forKeyShare())
+      .$if(lock === 'merge', (qb) => qb.forUpdate())
       .executeTakeFirst();
   }
 
@@ -1123,14 +1133,12 @@ export class PersonRepository {
     );
   }
 
-  /** The person group a face is in now. A merge of that person waits until this transaction ends, or is waited for. */
   @GenerateSql({ params: [DummyValue.UUID] })
-  async lockFaceGroup(faceId: string): Promise<string | undefined> {
+  async getFaceGroup(faceId: string): Promise<string | undefined> {
     const face = await this.db
       .selectFrom('asset_face')
       .select('personGroupId')
       .where('id', '=', faceId)
-      .forShare()
       .executeTakeFirst();
     return face?.personGroupId ?? undefined;
   }

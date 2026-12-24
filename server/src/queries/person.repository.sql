@@ -1859,6 +1859,26 @@ where
   "person"."personGroupId" = $1
   and "person"."ownerId" = $2
 
+-- PersonRepository.getByGroupId (keep)
+select
+  "person".*
+from
+  "person"
+where
+  "person"."personGroupId" = $1
+  and "person"."ownerId" = $2
+for key share
+
+-- PersonRepository.getByGroupId (merge)
+select
+  "person".*
+from
+  "person"
+where
+  "person"."personGroupId" = $1
+  and "person"."ownerId" = $2
+for update
+
 -- PersonRepository.getProfile
 select
   "person_profile"."deathDate",
@@ -2654,14 +2674,13 @@ set
   "changeToken" = $8
 rollback
 
--- PersonRepository.lockFaceGroup
+-- PersonRepository.getFaceGroup
 select
   "personGroupId"
 from
   "asset_face"
 where
   "id" = $1
-for share
 
 -- PersonRepository.createGroup
 insert into

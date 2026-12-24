@@ -2594,16 +2594,29 @@ export class PersonService extends BaseService {
       const { ownerId, clusterGroupId } = face.asset;
       const match = matches.find(({ personGroupId }) => personGroupId);
       let personGroupId = match?.personGroupId;
-      let person = personGroupId ? await this.personRepository.getByGroupId({ ownerId, personGroupId }) : undefined;
+      let person = personGroupId
+        ? await this.personRepository.getByGroupId({ ownerId, personGroupId }, 'keep')
+        : undefined;
+      // The match may have been merged into someone else since its search, which leaves its old group empty for a
+      // while: creating a person there would bring the merged one back. A group that is still the match's own without
+      // this owner's person is another owner's.
+      const followMatch = async (faceId: string) => {
+        for (;;) {
+          const current = await this.personRepository.getFaceGroup(faceId);
+          const unchanged = current === personGroupId;
+          personGroupId = current;
+          if (!current) return;
+          person = await this.personRepository.getByGroupId({ ownerId, personGroupId: current }, 'keep');
+          if (person || unchanged) return;
+        }
+      };
       if (!person) {
         // Several faces are recognised at once. Joining an existing person needs no lock; anything that might create
         // a person or group waits its turn in this cluster group and looks again, so it finds the one a face just
         // before it created (committed once that face's transaction ends) instead of starting a second.
         // A face that can do neither (no group, not core) does not wait (FL-2202).
         if (isCore || personGroupId) await this.personRepository.lockPersonCreation(clusterGroupId);
-        // The match may have been merged into someone else since the search, which leaves its old group empty for a
-        // while: creating a person there would bring the merged one back.
-        if (match) personGroupId = await this.personRepository.lockFaceGroup(match.id);
+        if (match) await followMatch(match.id);
         if (!personGroupId) {
           const [matchWithPerson] = await this.searchRepository.searchFaces({
             clusterGroupId,
@@ -2614,15 +2627,13 @@ export class PersonService extends BaseService {
             minBirthDate: new Date(face.asset.fileCreatedAt),
           });
 
-          personGroupId = matchWithPerson?.personGroupId ?? undefined;
+          if (matchWithPerson) await followMatch(matchWithPerson.id);
         }
 
         if (!personGroupId && isCore) {
           const group = await this.personRepository.createGroup(ownerId);
           personGroupId = group.id;
           this.logger.log(`Created person group ${personGroupId} for face ${id}`);
-        } else if (personGroupId) {
-          person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
         }
       }
 
@@ -2927,7 +2938,8 @@ export class PersonService extends BaseService {
       }
 
       const liveSurvivor = await this.personRepository.getByGroupId(survivorId);
-      const liveSource = await this.personRepository.getByGroupId(sourceId);
+      // recognition may be giving this person a face: wait for it, so the face moves along below
+      const liveSource = await this.personRepository.getByGroupId(sourceId, 'merge');
       if (!liveSurvivor || !liveSource) {
         throw new ConflictException('Person changed during merge');
       }
