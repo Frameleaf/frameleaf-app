@@ -80,6 +80,7 @@ import { FrameleafLibrarySetupController } from 'src/controllers/frameleaf-libra
 import { FrameleafServerSetupController } from 'src/controllers/frameleaf-server-setup.controller.js';
 import { HardwareCheckController } from 'src/controllers/hardware-check.controller.js';
 import { HelpController } from 'src/controllers/help.controller.js';
+import { HolidayMessageController } from 'src/controllers/holiday-message.controller.js';
 import { HouseholdLinkController } from 'src/controllers/household-link.controller.js';
 import { HouseholdPeerController } from 'src/controllers/household-peer.controller.js';
 import { HouseholdReceiveController } from 'src/controllers/household-receive.controller.js';
@@ -126,7 +127,6 @@ import {
 } from 'src/controllers/oauth-app.controller.js';
 import { OAuthController } from 'src/controllers/oauth.controller.js';
 import { OvernightController } from 'src/controllers/overnight.controller.js';
-import { HolidayMessageController } from 'src/controllers/holiday-message.controller.js';
 import { PartnerController } from 'src/controllers/partner.controller.js';
 import { PasskeyController } from 'src/controllers/passkey.controller.js';
 import { PersonController } from 'src/controllers/person.controller.js';

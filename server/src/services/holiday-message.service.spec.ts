@@ -94,11 +94,9 @@ describe(HolidayMessageService.name, () => {
         } as never),
       );
       await prepare();
-      expect(mocks.media.decodeImage.mock.calls.map(([path]) => path).toSorted()).toEqual([
-        '/edited/middle.jpg',
-        '/edited/new.jpg',
-        '/edited/old.jpg',
-      ]);
+      expect(
+        mocks.media.decodeImage.mock.calls.map(([path]) => String(path)).toSorted((a, b) => a.localeCompare(b)),
+      ).toEqual(['/edited/middle.jpg', '/edited/new.jpg', '/edited/old.jpg']);
     });
 
     it('falls back to the preview, and leaves out a photo that cannot be read at all', async () => {

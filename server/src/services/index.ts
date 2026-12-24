@@ -100,6 +100,7 @@ import { FrameleafServerSetupService } from 'src/services/frameleaf-server-setup
 import { HardwareCheckService } from 'src/services/hardware-check.service.js';
 import { HelpService } from 'src/services/help.service.js';
 import { HlsService } from 'src/services/hls.service.js';
+import { HolidayMessageService } from 'src/services/holiday-message.service.js';
 import { HouseholdLinkService } from 'src/services/household-link.service.js';
 import { HouseholdPeerService } from 'src/services/household-peer.service.js';
 import { HouseholdReceiveService } from 'src/services/household-receive.service.js';
@@ -160,7 +161,6 @@ import { OcrService } from 'src/services/ocr.service.js';
 import { OvernightService } from 'src/services/overnight.service.js';
 import { PartnerCopyService } from 'src/services/partner-copy.service.js';
 import { PartnerLockService } from 'src/services/partner-lock.service.js';
-import { HolidayMessageService } from 'src/services/holiday-message.service.js';
 import { PartnerLockedNoticeService } from 'src/services/partner-locked-notice.service.js';
 import { PartnerPeopleService } from 'src/services/partner-people.service.js';
 import { PartnerService } from 'src/services/partner.service.js';

@@ -13,6 +13,40 @@
   font-display: swap;
 }
 dialog.xmas {
+  --xmas-snow: #fff; /* fl-tokens-allow: always night, in both themes */
+  --xmas-dusk: #14305cc7; /* fl-tokens-allow: always night, in both themes */
+  --xmas-midnight: #071229f0; /* fl-tokens-allow: always night, in both themes */
+  --xmas-stamp: #fbf3df; /* fl-tokens-allow: always night, in both themes */
+  --xmas-wrap-red: #b3202a; /* fl-tokens-allow: always night, in both themes */
+  --xmas-wrap-green: #14683c; /* fl-tokens-allow: always night, in both themes */
+  --xmas-leaf: #22c55e; /* fl-tokens-allow: always night, in both themes */
+  --xmas-on-leaf: #052e16; /* fl-tokens-allow: always night, in both themes */
+  --xmas-glass: #ffffff24; /* fl-tokens-allow: always night, in both themes */
+  --xmas-glass-bright: #ffffff3d; /* fl-tokens-allow: always night, in both themes */
+  --xmas-leaf-bright: #4ade80; /* fl-tokens-allow: always night, in both themes */
+  --xmas-mist: #e6eefb; /* fl-tokens-allow: always night, in both themes */
+  --xmas-star: #ffd978; /* fl-tokens-allow: always night, in both themes */
+  --xmas-veil: #0a1530b3; /* fl-tokens-allow: always night, in both themes */
+  --xmas-candle: #ffe9b8; /* fl-tokens-allow: always night, in both themes */
+  --xmas-moonlight: #cfdcf0; /* fl-tokens-allow: always night, in both themes */
+  --xmas-fold: #e9dcbc; /* fl-tokens-allow: always night, in both themes */
+  --xmas-envelope: #f6ecd2; /* fl-tokens-allow: always night, in both themes */
+  --xmas-shade: #0009; /* fl-tokens-allow: always night, in both themes */
+  --xmas-flap: #fff6de; /* fl-tokens-allow: always night, in both themes */
+  --xmas-flap-edge: #efe0ba; /* fl-tokens-allow: always night, in both themes */
+  --xmas-flap-shade: #7a5c2a47; /* fl-tokens-allow: always night, in both themes */
+  --xmas-wax-light: #dd3a45; /* fl-tokens-allow: always night, in both themes */
+  --xmas-wax-dark: #9c1622; /* fl-tokens-allow: always night, in both themes */
+  --xmas-shade-soft: #0006; /* fl-tokens-allow: always night, in both themes */
+  --xmas-wax: #b01d2a; /* fl-tokens-allow: always night, in both themes */
+  --xmas-wax-rim: #84101b; /* fl-tokens-allow: always night, in both themes */
+  --xmas-cinema: #071022; /* fl-tokens-allow: always night, in both themes */
+  --xmas-words: #fffaf0; /* fl-tokens-allow: always night, in both themes */
+  --xmas-gold: #ffcf73; /* fl-tokens-allow: always night, in both themes */
+  --xmas-shade-deep: #000c; /* fl-tokens-allow: always night, in both themes */
+  --xmas-shade-far: #000a; /* fl-tokens-allow: always night, in both themes */
+  --xmas-veil-thin: #0a1530a6; /* fl-tokens-allow: always night, in both themes */
+  --xmas-veil-bright: #1c3160d9; /* fl-tokens-allow: always night, in both themes */
   /* The card is as tall as the window allows once the buttons have their room. */
   --card: min(560px, calc(100vw - 40px), calc((100dvh - 172px) * 0.8));
   --tooth: calc(var(--card) / 36);
@@ -27,7 +61,7 @@ dialog.xmas {
   border: 0;
   overflow: hidden;
   background: none;
-  color: #fff;
+  color: var(--xmas-snow);
   user-select: none;
   animation: none;
 }
@@ -43,7 +77,7 @@ dialog.xmas::backdrop {
   pointer-events: none;
 }
 .xmas-dim {
-  background: radial-gradient(ellipse at 50% 45%, #14305cc7, #071229f0 78%);
+  background: radial-gradient(ellipse at 50% 45%, var(--xmas-dusk), var(--xmas-midnight) 78%);
   animation: xmas-fade 900ms ease-out both;
 }
 .xmas-stage {
@@ -53,8 +87,9 @@ dialog.xmas::backdrop {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  padding: max(16px, env(safe-area-inset-top)) 20px max(16px, env(safe-area-inset-bottom));
+  gap: var(--fl-space-5);
+  padding: max(var(--fl-space-4), env(safe-area-inset-top)) var(--fl-space-5)
+    max(var(--fl-space-4), env(safe-area-inset-bottom));
   perspective: 1500px;
 }
 .xmas-drop {
@@ -76,12 +111,12 @@ dialog.xmas::backdrop {
   position: absolute;
   inset: 0;
   padding: calc(var(--tooth) * 0.95);
-  background: #fbf3df;
+  background: var(--xmas-stamp);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  --hole: radial-gradient(circle at center, #0000 32%, #000 34%);
+  --hole: radial-gradient(circle at center, transparent 32%, black 34%);
   mask:
-    linear-gradient(#000 0 0) center / calc(100% - var(--tooth)) calc(100% - var(--tooth)) no-repeat,
+    linear-gradient(black 0 0) center / calc(100% - var(--tooth)) calc(100% - var(--tooth)) no-repeat,
     var(--hole) calc(var(--tooth) / -2) calc(var(--tooth) / -2) / var(--tooth) var(--tooth) round;
 }
 .xmas-card img,
@@ -94,13 +129,19 @@ dialog.xmas::backdrop {
 }
 .xmas-back {
   transform: rotateY(180deg);
-  background: repeating-linear-gradient(45deg, #b3202a 0 22px, #fbf3df 22px 32px, #14683c 32px 54px, #fbf3df 54px 64px);
+  background: repeating-linear-gradient(
+    45deg,
+    var(--xmas-wrap-red) 0 22px,
+    var(--xmas-stamp) 22px 32px,
+    var(--xmas-wrap-green) 32px 54px,
+    var(--xmas-stamp) 54px 64px
+  );
 }
 .xmas-actions {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-1);
   opacity: 0;
   transition: opacity 600ms ease-out;
 }
@@ -108,29 +149,29 @@ dialog.xmas::backdrop {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 10px;
+  gap: var(--fl-space-2);
 }
 .xmas .xmas-skip,
 .xmas .xmas-again,
 .xmas .xmas-close {
   min-height: 46px;
-  padding: 0 26px;
+  padding: 0 var(--fl-space-6);
   border: 0;
   border-radius: 999px;
-  background: #22c55e;
-  color: #052e16;
+  background: var(--xmas-leaf);
+  color: var(--xmas-on-leaf);
   font: 600 16px/1 inherit;
   font-family: inherit;
   cursor: pointer;
 }
 .xmas .xmas-skip,
 .xmas .xmas-again {
-  background: #ffffff24;
-  color: #fff;
+  background: var(--xmas-glass);
+  color: var(--xmas-snow);
 }
 .xmas .xmas-skip:hover,
 .xmas .xmas-again:hover:not(:disabled) {
-  background: #ffffff3d;
+  background: var(--xmas-glass-bright);
 }
 .xmas .xmas-skip {
   position: absolute;
@@ -144,16 +185,16 @@ dialog.xmas::backdrop {
   display: none;
 }
 .xmas .xmas-close:hover:not(:disabled) {
-  background: #4ade80;
+  background: var(--xmas-leaf-bright);
 }
 .xmas-actions label {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 9px;
+  gap: var(--fl-space-2);
   min-height: 44px;
-  padding: 0 10px;
-  color: #e6eefb;
+  padding: 0 var(--fl-space-2);
+  color: var(--xmas-mist);
   font-size: 14px;
   cursor: pointer;
 }
@@ -163,13 +204,13 @@ dialog.xmas::backdrop {
   height: 18px;
   min-height: 0;
   margin: 0;
-  accent-color: #22c55e;
+  accent-color: var(--xmas-leaf);
 }
 dialog.xmas:focus {
   outline: none;
 }
 .xmas :focus-visible {
-  outline: 3px solid #ffd978;
+  outline: 3px solid var(--xmas-star);
   outline-offset: 3px;
 }
 
@@ -187,10 +228,10 @@ dialog.xmas:focus {
 .story .story-replay,
 .story .story-save {
   border-radius: 999px;
-  background: #0a1530b3;
+  background: var(--xmas-veil);
 }
 .story .xmas-actions label {
-  padding: 0 18px;
+  padding: 0 var(--fl-space-5);
 }
 .story [hidden] {
   display: none !important;
@@ -204,23 +245,23 @@ dialog.xmas:focus {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 20px;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-5);
   text-align: center;
   transition:
     opacity 500ms 350ms,
     visibility 0s 850ms;
 }
 .story-envelope h2 {
-  margin: 22px 0 0;
-  color: #ffe9b8;
+  margin: var(--fl-space-5) 0 0;
+  color: var(--xmas-candle);
   font:
     700 clamp(34px, 6vw, 54px) / 1.15 'Story Title',
     cursive;
 }
 .story-envelope p {
-  margin: 0 0 16px;
-  color: #cfdcf0;
+  margin: 0 0 var(--fl-space-4);
+  color: var(--xmas-moonlight);
   font-size: 16px;
 }
 .story-paper {
@@ -229,10 +270,10 @@ dialog.xmas:focus {
   aspect-ratio: 3 / 2;
   border-radius: 8px;
   background:
-    linear-gradient(33.7deg, #e9dcbc 49.8%, #0000 50.2%) left / 50.2% 100% no-repeat,
-    linear-gradient(-33.7deg, #e9dcbc 49.8%, #0000 50.2%) right / 50.2% 100% no-repeat,
-    #f6ecd2;
-  box-shadow: 0 22px 50px #0009;
+    linear-gradient(33.7deg, var(--xmas-fold) 49.8%, transparent 50.2%) left / 50.2% 100% no-repeat,
+    linear-gradient(-33.7deg, var(--xmas-fold) 49.8%, transparent 50.2%) right / 50.2% 100% no-repeat,
+    var(--xmas-envelope);
+  box-shadow: 0 22px 50px var(--xmas-shade);
   animation: story-float 4s ease-in-out infinite alternate;
   perspective: 800px;
 }
@@ -241,7 +282,7 @@ dialog.xmas:focus {
   inset: 0;
   z-index: 1;
   border-radius: 8px;
-  background: linear-gradient(#fff6de, #efe0ba);
+  background: linear-gradient(var(--xmas-flap), var(--xmas-flap-edge));
   clip-path: polygon(0 0, 100% 0, 50% 62%);
   transform-origin: top;
   transition: transform 500ms ease-in;
@@ -250,7 +291,7 @@ dialog.xmas:focus {
 .story-paper b {
   position: absolute;
   inset: 3px 0 0;
-  background: #7a5c2a47;
+  background: var(--xmas-flap-shade);
   clip-path: polygon(0 0, 100% 0, 50% 64%);
 }
 .story-paper span {
@@ -262,13 +303,13 @@ dialog.xmas:focus {
   place-items: center;
   width: 68px;
   height: 68px;
-  margin: -34px 0 0 -34px;
+  margin: -34px 0 0 -34px; /* fl-tokens-allow: half the seal, to centre it */
   border-radius: 47% 53% 50% 50% / 52% 48% 53% 47%;
-  background: radial-gradient(circle at 38% 32%, #dd3a45, #9c1622 70%);
+  background: radial-gradient(circle at 38% 32%, var(--xmas-wax-light), var(--xmas-wax-dark) 70%);
   box-shadow:
-    0 3px 8px #0006,
-    inset 0 0 0 6px #b01d2a,
-    inset 0 0 0 8px #84101b;
+    0 3px 8px var(--xmas-shade-soft),
+    inset 0 0 0 6px var(--xmas-wax),
+    inset 0 0 0 8px var(--xmas-wax-rim);
   transition:
     transform 350ms,
     opacity 350ms;
@@ -293,9 +334,10 @@ dialog.xmas:focus {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
-  background: #071022;
+  gap: var(--fl-space-4);
+  padding: max(var(--fl-space-5), env(safe-area-inset-top)) var(--fl-space-5)
+    max(var(--fl-space-5), env(safe-area-inset-bottom));
+  background: var(--xmas-cinema);
 }
 .story-film canvas {
   max-width: min(860px, 100%);
@@ -304,14 +346,14 @@ dialog.xmas:focus {
 }
 .story-film p {
   margin: 0;
-  color: #fffaf0;
+  color: var(--xmas-words);
   font-size: 17px;
   text-align: center;
 }
 .story-film progress {
   width: min(360px, 100%);
   height: 8px;
-  accent-color: #ffcf73;
+  accent-color: var(--xmas-gold);
 }
 
 /* What Santa is saying. */
@@ -319,9 +361,9 @@ dialog.xmas:focus {
   position: absolute;
   inset: auto 0 calc(max(18px, env(safe-area-inset-bottom)) + 62px);
   margin: 0 auto;
-  padding: 0 22px;
+  padding: 0 var(--fl-space-5);
   max-width: 960px;
-  color: #fffaf0;
+  color: var(--xmas-words);
   font:
     italic 500 clamp(21px, 2.5vw, 32px) / 1.35 'Story Serif',
     Georgia,
@@ -329,9 +371,9 @@ dialog.xmas:focus {
   text-align: center;
   text-wrap: balance;
   text-shadow:
-    0 1px 3px #000c,
-    0 0 20px #000c,
-    0 0 46px #000a;
+    0 1px 3px var(--xmas-shade-deep),
+    0 0 20px var(--xmas-shade-deep),
+    0 0 46px var(--xmas-shade-far);
   pointer-events: none;
 }
 .story-words span {
@@ -346,16 +388,16 @@ dialog.xmas:focus {
   inset: auto 0 max(14px, env(safe-area-inset-bottom));
   display: flex;
   justify-content: center;
-  gap: 8px;
+  gap: var(--fl-space-2);
 }
 .story .story-tools .xmas-skip {
   position: static;
   transform: none;
-  padding: 0 18px;
-  background: #0a1530a6;
+  padding: 0 var(--fl-space-5);
+  background: var(--xmas-veil-thin);
 }
 .story .story-tools .xmas-skip:hover {
-  background: #1c3160d9;
+  background: var(--xmas-veil-bright);
 }
 .story.leaving {
   opacity: 0;
@@ -379,7 +421,7 @@ dialog.xmas:focus {
   --card: min(560px, calc(100vw - 40px), calc((100dvh - 268px) * 0.8));
 }
 .story.still .xmas-stage {
-  padding-top: 112px;
+  padding-top: 112px; /* fl-tokens-allow: clears the words above the card */
 }
 .story.still .story-words {
   inset: 22px 0 auto;
@@ -392,7 +434,7 @@ dialog.xmas:focus {
     width: 170px;
   }
   .story-envelope h2 {
-    margin-top: 6px;
+    margin-top: var(--fl-space-1);
   }
   .story-words {
     font-size: 18px;
