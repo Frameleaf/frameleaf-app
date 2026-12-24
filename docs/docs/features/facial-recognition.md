@@ -30,7 +30,7 @@ To change many people at once, open **People → Manage people**. Tick the peopl
 - **Undo merges** separates the people who were merged in, with the names they had. You can undo every merge or only the days you tick.
 - **Sort the faces again** takes the faces off the person and groups them by how alike they look. Use it when merging wasn't the cause.
 
-No photos are moved or deleted, and **Undo reset** stays available until you choose **Done**, for up to 30 days. People merged before Frameleaf kept a full merge history come back with their name and photos, but not their dates or notes, and faces found in videos stay where they are.
+No photos are moved or deleted, and **Undo reset** stays available until you choose **Done** or reset the same person again, for up to 30 days. People merged before Frameleaf kept a full merge history come back with their name and photos, but not their dates or notes, and faces found in videos stay where they are.
 
 ### Merge limits
 
