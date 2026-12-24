@@ -32,6 +32,8 @@ export type MergeDetails = {
   /** What the person who stayed gained of those */
   gainedRelationships: StoredRelationship[];
   partnerLinks: Array<{ sourcePersonGroupId: string; kind: string; correctionId: string | null }>;
+  /** Only on a merge made again by undoing a reset: when it was first made */
+  mergedAt?: string;
 };
 
 export type MergeEntry = {
@@ -40,6 +42,7 @@ export type MergeEntry = {
   fromPersonName: string;
   toPersonId: string;
   undoneAt: Date | null;
+  mergedAt: Date;
   details: MergeDetails | null;
 };
 
@@ -95,6 +98,9 @@ const splitAssets = (rows: Array<{ id: string; video: boolean }>) => ({
   photos: rows.filter(({ video }) => !video).map(({ id }) => id),
   videos: rows.filter(({ video }) => video).map(({ id }) => id),
 });
+
+/** The time a merge was first made. Undoing a reset records the merge anew, and keeps the first time in its details. */
+const MERGED_AT = sql.raw(`COALESCE((entry."mergeDetails"->>'mergedAt')::timestamptz, entry."createdAt")`);
 
 /** FL-2385: undoing merges, sorting a person's faces again, and the count behind the merge limit. */
 @Injectable()
@@ -188,7 +194,7 @@ export class PersonResetRepository {
   /** Merges into a person by the owner's calendar day, newest first. */
   async getMergeDays(ownerId: string, personId: string, timeZone: string): Promise<MergeDay[]> {
     const { rows } = await sql<MergeDay>`
-      SELECT to_char(entry."createdAt" AT TIME ZONE ${timeZone}::text, 'YYYY-MM-DD') AS day,
+      SELECT to_char(${MERGED_AT} AT TIME ZONE ${timeZone}::text, 'YYYY-MM-DD') AS day,
         sum(COALESCE(entry."mergedCount", 1))::int AS count
       FROM public.face_correction entry
       WHERE entry."ownerId" = ${ownerId}::uuid AND entry."toPersonId" = ${personId}::uuid
@@ -208,7 +214,7 @@ export class PersonResetRepository {
       SELECT entry.id FROM public.face_correction entry
       WHERE entry."ownerId" = ${ownerId}::uuid AND entry."toPersonId" = ${personId}::uuid
         AND entry.action = 'merge' AND entry."undoneAt" IS NULL
-        ${days ? sql`AND to_char(entry."createdAt" AT TIME ZONE ${timeZone}::text, 'YYYY-MM-DD') = ANY(${days}::text[])` : sql``}
+        ${days ? sql`AND to_char(${MERGED_AT} AT TIME ZONE ${timeZone}::text, 'YYYY-MM-DD') = ANY(${days}::text[])` : sql``}
         ${mergedIds ? sql`AND entry."fromPersonId" = ANY(${mergedIds}::uuid[])` : sql``}
       ORDER BY entry."createdAt" DESC, entry.id DESC
     `.execute(this.db);
@@ -218,8 +224,8 @@ export class PersonResetRepository {
   async getMerge(ownerId: string, id: string): Promise<MergeEntry | undefined> {
     const { rows } = await sql<MergeEntry>`
       SELECT id, "fromPersonId", COALESCE("fromPersonName", '') AS "fromPersonName", "toPersonId", "undoneAt",
-        "mergeDetails" AS details
-      FROM public.face_correction
+        ${MERGED_AT} AS "mergedAt", "mergeDetails" AS details
+      FROM public.face_correction entry
       WHERE "ownerId" = ${ownerId}::uuid AND id = ${id}::uuid AND action = 'merge'
     `.execute(this.db);
     return rows[0];

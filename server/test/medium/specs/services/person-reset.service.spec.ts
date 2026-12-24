@@ -336,6 +336,34 @@ describe(PersonResetService.name, () => {
     expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...late.faces]));
   });
 
+  it('keeps the day of a merge, however often its reset is undone', async () => {
+    const { sut, auth, newPerson, facesOf, run, people } = await setup();
+    const kept = await newPerson('Taylor', 1);
+    const early = await newPerson('Jamie', 1);
+    const late = await newPerson('Robin', 1);
+    await people.mergePeople(auth, { ids: [kept.id, early.id] });
+    await sql`UPDATE public.face_correction SET "createdAt" = '2026-01-02T03:00:00Z', "mergeDetails" = NULL
+      WHERE "fromPersonId" = ${early.id}`.execute(db);
+    await sql`UPDATE asset_face SET "correctedAt" = '2026-01-02T02:59:59.99Z' WHERE id = ${early.faces[0]}`.execute(db);
+    await people.mergePeople(auth, { ids: [kept.id, late.id] });
+    const { days } = await sut.getMergeDays(auth, kept.id, { timeZone: 'UTC' });
+    expect(days).toEqual([expect.objectContaining({ count: 1 }), { day: '2026-01-02', count: 1 }]);
+
+    for (let time = 0; time < 2; time++) {
+      const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id] });
+      await run(reset.id);
+      expect(await facesOf(early.id)).toEqual(early.faces);
+      await sut.undoReset(auth, reset.id);
+      await run(reset.id, true);
+      expect(await sut.getMergeDays(auth, kept.id, { timeZone: 'UTC' })).toEqual({ days });
+    }
+
+    const [reset] = await sut.reset(auth, { ...undoMerges, ids: [kept.id], days: ['2026-01-02'] });
+    await run(reset.id);
+    expect(await facesOf(early.id)).toEqual(early.faces);
+    expect(await facesOf(kept.id)).toEqual(sorted([...kept.faces, ...late.faces]));
+  });
+
   it('undoes just the merge that was made, for its Undo button', async () => {
     const { sut, auth, newPerson, facesOf, run, people } = await setup();
     const kept = await newPerson('Taylor', 1);
