@@ -171,8 +171,9 @@ jobs:
         if: ${{ always() && steps.lint.outcome == 'failure' }}
         continue-on-error: true
         run: |
-          # Limit fixes to the files reported by the preceding full lint. A second
-          # whole-tree pass can time out before ESLint writes any repairs.
+          # Run fast type-aware Oxlint autofix across server sources, then limit ESLint
+          # fixes to the files reported by the preceding full lint.
+          timeout 3m pnpm --dir server exec oxlint --type-aware --tsconfig tsconfig.eslint.json --fix src test > "$RUNNER_TEMP/frameleaf-development/reports/server-lint-fixes.log" 2>&1 || true
           mapfile -d '' files < <(python3 - <<'PY'
           import os
           from pathlib import Path
@@ -184,7 +185,7 @@ jobs:
           PY
           )
           if (( ${#files[@]} > 0 )); then
-            timeout 8m pnpm --dir server exec eslint "${files[@]}" --max-warnings 0 --fix > "$RUNNER_TEMP/frameleaf-development/reports/server-lint-fixes.log" 2>&1 || true
+            timeout 8m pnpm --dir server exec eslint "${files[@]}" --max-warnings 0 --fix >> "$RUNNER_TEMP/frameleaf-development/reports/server-lint-fixes.log" 2>&1 || true
           fi
           git diff --binary -- server > "$RUNNER_TEMP/frameleaf-development/server-lint-fixes.patch"
       - name: Collect generated files and outcomes

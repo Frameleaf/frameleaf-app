@@ -15,6 +15,7 @@ import parser from 'svelte-eslint-parser';
 import typescriptEslint from 'typescript-eslint';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ROUTE_CONTINUE = "CallExpression[callee.object.name='Route'][callee.property.name='continue']";
 const NAVIGATION_PARAM_READ = [
@@ -250,7 +251,7 @@ export default typescriptEslint.config(
   // files (which use tsconfig.service-worker.json). Drop oxlint's global ignore entry so ESLint
   // keeps linting src/service-worker/** under its own ignore rules above.
   ...oxlint
-    .buildFromOxlintConfigFile(new URL('.oxlintrc.json', import.meta.url).pathname)
+    .buildFromOxlintConfigFile(fileURLToPath(new URL('.oxlintrc.json', import.meta.url)))
     .filter((config) => config.name !== 'oxlint/oxlint-config-ignore-patterns'),
   {
     files: ['**/*.svelte', '**/service-worker/**'],

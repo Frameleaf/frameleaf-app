@@ -6,6 +6,7 @@ import oxlint from 'eslint-plugin-oxlint';
 import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import { defineConfig } from 'eslint/config';
 import globals from 'globals';
+import { fileURLToPath } from 'node:url';
 import typescriptEslint from 'typescript-eslint';
 
 export default defineConfig([
@@ -35,7 +36,11 @@ export default defineConfig([
       '@typescript-eslint/explicit-module-boundary-types': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
       // Type-aware rules run in oxlint --type-aware (.oxlintrc.json) via native tsgo.
-      // Disable unicorn rules that require TypeScript type services to distinguish non-Array/String receivers.
+      // Intentionally disable the 12 unicorn@78 rules whose shared helpers (isKnownNonString,
+      // isKnownNonArray, isKnownNonBoolean, isKnownNonPromise via rules/utils/types.js) rely on
+      // parserServices.program to skip non-builtin receivers (e.g. repositories.assetEdit.replaceAll,
+      // Kysely/Buffer methods, boolean === comparisons); without parserOptions.project they emit
+      // 117 false positives across server/src.
       'unicorn/no-array-callback-reference': 'off',
       'unicorn/no-array-method-this-argument': 'off',
       'unicorn/no-array-reverse': 'off',
@@ -160,7 +165,7 @@ export default defineConfig([
   },
   eslintConfigPrettier,
   ...oxlint
-    .buildFromOxlintConfigFile(new URL('.oxlintrc.json', import.meta.url).pathname)
+    .buildFromOxlintConfigFile(fileURLToPath(new URL('.oxlintrc.json', import.meta.url)))
     .filter((config) => config.name !== 'oxlint/oxlint-config-ignore-patterns'),
   {
     files: ['src/utils/media.ts'],

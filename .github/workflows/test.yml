@@ -339,7 +339,12 @@ jobs: # Frameleaf CI jobs
         if: ${{ !cancelled() }} # execute unless cancelled
       - name: Capture automatic lint fixes
         if: failure()
+        env:
+          HALF: ${{ matrix.half }}
         run: |
+          if [ "$HALF" = "rest" ]; then
+            timeout 5m pnpm exec oxlint --type-aware --fix src tests || true
+          fi
           . ../scripts/web-lint-half.sh
           timeout 15m pnpm exec eslint "$@" --max-warnings 0 --concurrency 2 --fix || true
           git diff --binary > "$RUNNER_TEMP/web-lint.patch"

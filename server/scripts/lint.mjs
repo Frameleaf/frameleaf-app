@@ -45,31 +45,28 @@ if (files.length === 0) {
   throw new Error('No server TypeScript files found for linting.');
 }
 
-// Step 1: Run oxlint --type-aware (native Rust + Go tsgo) for all type-aware and core JS/TS rules.
-if (shardIndex === 1) {
-  const oxlintConfig = existsSync('.oxlintrc.json') ? '.oxlintrc.json' : path.join(serverDir, '.oxlintrc.json');
-  const tsconfig = existsSync('tsconfig.eslint.json') ? 'tsconfig.eslint.json' : 'tsconfig.json';
-  const oxlintArgs = [
-    oxlint,
-    '--type-aware',
-    '--config',
-    oxlintConfig,
-    '--tsconfig',
-    tsconfig,
-    '--deny-warnings',
-    ...options,
-    'src',
-    'test',
-  ];
-  const oxlintResult = spawnSync(process.execPath, oxlintArgs, { stdio: 'inherit' });
-  if (oxlintResult.error) {
-    throw oxlintResult.error;
-  }
-  if (oxlintResult.status === null || oxlintResult.status > 1) {
-    process.exitCode = oxlintResult.status ?? 2;
-  } else {
-    process.exitCode ||= oxlintResult.status;
-  }
+// Step 1: Run oxlint --type-aware (native Rust + Go tsgo) over the exact same .ts files as ESLint.
+const oxlintConfig = existsSync('.oxlintrc.json') ? '.oxlintrc.json' : path.join(serverDir, '.oxlintrc.json');
+const tsconfig = existsSync('tsconfig.eslint.json') ? 'tsconfig.eslint.json' : 'tsconfig.json';
+const oxlintArgs = [
+  oxlint,
+  '--type-aware',
+  '--config',
+  oxlintConfig,
+  '--tsconfig',
+  tsconfig,
+  '--deny-warnings',
+  ...options,
+  ...files,
+];
+const oxlintResult = spawnSync(process.execPath, oxlintArgs, { stdio: 'inherit' });
+if (oxlintResult.error) {
+  throw oxlintResult.error;
+}
+if (oxlintResult.status === null || oxlintResult.status > 1) {
+  process.exitCode = oxlintResult.status ?? 2;
+} else {
+  process.exitCode ||= oxlintResult.status;
 }
 
 // Step 2: Run syntax-only ESLint (no TypeScript program in Node) for unicorn and import-x rules.
