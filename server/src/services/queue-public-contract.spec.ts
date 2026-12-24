@@ -70,6 +70,11 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.MediaImport,
       JobName.UserAccessEnd,
       JobName.PersonReset,
+      JobName.PartnerRemoveCopies,
+      JobName.SharedSpaceSyncBackfill,
+      JobName.SharedSpaceCopyAsset,
+      JobName.SharedSpaceCopyAlbum,
+      JobName.SharedSpaceRemoveCopies,
     ]);
     const legacyNames = Object.values(JobName).filter((name) => !internal.has(name));
     const schema = QueueJobResponseDto.schema.shape.name;
