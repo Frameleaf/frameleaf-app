@@ -547,6 +547,7 @@ describe(PartnerCopyService.name, () => {
         ownerId: bob.id,
         rootOwnerId: alice.id,
         partnerSharedById: alice.id,
+        sharedSpaceId: null,
         overriddenFields: [],
         following: true,
       });

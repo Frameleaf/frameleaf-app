@@ -202,6 +202,7 @@ describe(PartnerOriginRepository.name, () => {
       ownerId: bob.id,
       rootOwnerId: alice.id,
       partnerSharedById: alice.id,
+      sharedSpaceId: null,
       overriddenFields: [],
       following: true,
     });
@@ -276,6 +277,7 @@ describe(PartnerOriginRepository.name, () => {
 
     await expect(sut.getPersonMapping(bob.id, source.personGroupId)).resolves.toEqual({
       ...row,
+      sharedSpaceId: null,
       overriddenFields: [],
       following: true,
     });
