@@ -364,6 +364,26 @@ describe('Text, documents & receipts', () => {
   });
 });
 
+describe('Text reading quality (FL-2397)', () => {
+  it('picks a PP-OCRv6 size on the slider, and says back a model chosen under Advanced', async () => {
+    const store = useDraft();
+    render(TextInPhotos);
+
+    const group = screen.getByRole('group', { name: 'Reading quality' });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    expect(group.querySelector('.ms-slider-name')).toBeNull();
+    await fireEvent.click(radios[2]);
+    expect(store.draft.machineLearning.ocr.modelName).toBe('PP-OCRv6_medium');
+
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Languages to read' }), {
+      target: { value: 'korean' },
+    });
+    await waitFor(() => expect(group).toHaveTextContent('Using KOREAN__PP-OCRv5_mobile, chosen under Advanced.'));
+    expect(within(group).queryAllByRole('radio', { checked: true })).toHaveLength(0);
+  });
+});
+
 describe('Locked-content detection', () => {
   it('writes the number for how cautious to be, and links to Locked', async () => {
     const store = useDraft();

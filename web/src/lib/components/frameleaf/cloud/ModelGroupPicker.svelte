@@ -125,6 +125,8 @@
     return localStops.find((stop) => stop.model.value === value) ?? null;
   });
   const hasPlaceholder = $derived(cloudPlaceholder && !models);
+  /** Both sides are on the track, so each is named: a model offered on both is not a duplicate (FL-2397). */
+  const bothSides = $derived(localStops.length > 0 && (cloudModels.length > 0 || (cloudPlaceholder && !models)));
   const stopCount = $derived(localStops.length + cloudModels.length + (hasPlaceholder ? 1 : 0));
   /** The stop that stands for Frameleaf Cloud before it is set up is the only one: there is no choice yet. */
   const onlyPlaceholder = $derived(hasPlaceholder && stopCount === 1);
@@ -399,6 +401,9 @@
               aria-label={$t('admin.frameleaf_model_local_for', { values: { name } })}
               style:--ms-count={localStops.length}
             >
+              {#if bothSides}
+                <span class="ms-side-name" aria-hidden="true">{$t('frameleaf_model_route_at_home')}</span>
+              {/if}
               {#each localStops as stop, index (stop.model.value)}
                 {@const checked = !side.readOnly && stop.model.value === side.value}
                 {@const off = !side.readOnly && (side.disabled || stop.reason !== null)}
@@ -454,6 +459,9 @@
               aria-label={$t('admin.frameleaf_cloud_model_for', { values: { name } })}
               style:--ms-count={1}
             >
+              {#if bothSides}
+                <span class="ms-side-name" aria-hidden="true">{$t('frameleaf_model_route_cloud')}</span>
+              {/if}
               <label class="ms-stop is-cloud is-placeholder" title={$t('frameleaf_enhance_model_cloud_help')}>
                 <input
                   type="radio"
@@ -484,6 +492,9 @@
               aria-label={$t('admin.frameleaf_cloud_model_for', { values: { name } })}
               style:--ms-count={cloudModels.length}
             >
+              {#if bothSides}
+                <span class="ms-side-name" aria-hidden="true">{$t('frameleaf_model_route_cloud')}</span>
+              {/if}
               {#each cloudModels as model, index (model.id)}
                 {@const checked = model.id === selectedId}
                 <label
