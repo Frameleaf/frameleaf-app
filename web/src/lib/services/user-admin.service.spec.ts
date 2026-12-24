@@ -36,21 +36,29 @@ describe('getUserAdminActions', () => {
 });
 
 describe('admin password reset', () => {
-  it('uses fresh secure samples and sends the generated password only to the reset endpoint', async () => {
+  it('uses unbiased rejection sampling and sends the generated password only to the reset endpoint', async () => {
     const user = userAdminFactory.build();
-    const buffers: Uint32Array[] = [];
+    const charsetLength = 77;
+    const maxValidSample = Math.floor(2 ** 32 / charsetLength) * charsetLength - 1;
+    const sequence = [0xff_ff_ff_ff, 0, maxValidSample];
+    let calls = 0;
     vi.spyOn(crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(buffer: T): T => {
       const sample = buffer as Uint32Array;
-      sample[0] = buffers.length % 2 === 0 ? 0 : 0xff_ff_ff_ff;
-      buffers.push(sample);
+      if (calls === 0) {
+        sample[0] = sequence[0];
+      } else {
+        sample[0] = calls % 2 === 1 ? sequence[1] : sequence[2];
+      }
+      calls += 1;
       return buffer;
     });
     vi.mocked(updateUserAdmin).mockResolvedValue(user);
     const emit = vi.spyOn(eventManager, 'emit');
     const password = await handleResetPasswordUserAdmin(user);
     expect(password).toBe('0?'.repeat(8));
-    expect(buffers).toHaveLength(16);
-    expect(crypto.getRandomValues).toHaveBeenCalledTimes(16);
+    // 1 rejected out-of-range sample (0xffffffff) + 16 accepted samples
+    expect(calls).toBe(17);
+    expect(crypto.getRandomValues).toHaveBeenCalledTimes(17);
     expect(updateUserAdmin).toHaveBeenCalledExactlyOnceWith({
       id: user.id,
       userAdminUpdateDto: { password, shouldChangePassword: true },

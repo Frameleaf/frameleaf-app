@@ -98,6 +98,11 @@ describe('date formatting and timezone helpers', () => {
     it.each(offsetCases)('normalizes %s to %s while preserving sub-second precision', (raw, expected) => {
       expect(withDateTimeOffset(raw)).toBe(expected);
     });
+
+    it('handles pathological repeated t characters in linear time without backtracking', () => {
+      const pathological = `${'t'.repeat(50_000)}[UTC]`;
+      expect(withDateTimeOffset(pathological)).toBe(pathological);
+    });
   });
 
   describe('approximate dates (FL-936)', () => {

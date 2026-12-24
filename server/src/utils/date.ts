@@ -12,10 +12,30 @@ export type LifeDatePrecision = (typeof LIFE_DATE_PRECISIONS)[number];
 
 export const MIN_APPROXIMATE_YEAR = 1800;
 
-const EXPLICIT_OFFSET_WITH_BRACKET_ZONE = /t.+(?:Z|[+-]\d{2}(?::?\d{2})?)\[/iu;
-const FRACTIONAL_SECONDS_PATTERN = /t.*?[.,](\d+)/iu;
+const TRAILING_OFFSET_PATTERN = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/iu;
+const FRACTIONAL_SECONDS_PATTERN = /^[^.,[]*[.,](\d+)/u;
 const MONTH_START_PATTERN = /^\d{4}-\d{2}-01$/;
 const YEAR_START_PATTERN = /^\d{4}-01-01$/;
+
+const hasExplicitOffsetWithBracketZone = (value: string): boolean => {
+  const timeSeparator = value.search(/[tT]/u);
+  if (timeSeparator === -1) {
+    return false;
+  }
+  const bracketIndex = value.indexOf('[', timeSeparator + 1);
+  if (bracketIndex <= timeSeparator + 1) {
+    return false;
+  }
+  return TRAILING_OFFSET_PATTERN.test(value.slice(timeSeparator + 1, bracketIndex));
+};
+
+const extractFractionalSeconds = (value: string): string | undefined => {
+  const timeSeparator = value.search(/[tT]/u);
+  if (timeSeparator === -1) {
+    return undefined;
+  }
+  return FRACTIONAL_SECONDS_PATTERN.exec(value.slice(timeSeparator + 1))?.[1];
+};
 
 export const asDateTimeString = <T extends Date | string | undefined | null>(value: T): Exclude<T, Date> =>
   (value instanceof Date ? isoDatetimeToDate.encode(value) : value) as Exclude<T, Date>;
@@ -33,7 +53,7 @@ export const withDateTimeOffset = (value?: string): string | undefined => {
     return value;
   }
 
-  const hasBracketedOffset = EXPLICIT_OFFSET_WITH_BRACKET_ZONE.test(value);
+  const hasBracketedOffset = hasExplicitOffsetWithBracketZone(value);
   const resolved = hasBracketedOffset
     ? DateTime.fromISO(value.split('[', 1)[0], { setZone: true, zone: 'UTC' })
     : initial;
@@ -41,7 +61,7 @@ export const withDateTimeOffset = (value?: string): string | undefined => {
     return value;
   }
 
-  const fractionalDigits = FRACTIONAL_SECONDS_PATTERN.exec(value)?.[1];
+  const fractionalDigits = extractFractionalSeconds(value);
   const serialized = resolved.toISO({ suppressMilliseconds: !fractionalDigits })!;
   return fractionalDigits ? serialized.replace(/\.\d+(?=[Z+-])/u, () => `.${fractionalDigits}`) : serialized;
 };

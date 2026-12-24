@@ -56,7 +56,7 @@ cpu = [
     "onnxruntime>=1.31.0,<2",
     "torch==2.14.1",
     "torchvision==0.29.1",
-    "transformers==5.19.0",
+    "transformers==5.27.1",
 ]
 cuda = [
     # x86_64 uses the CUDA 12 feed (retaining Pascal support); aarch64 uses PyPI's CUDA 13 build with bundled wheels.
@@ -68,7 +68,7 @@ cuda = [
     "accelerate==1.16.0",
     "torch==2.14.1",
     "torchvision==0.29.1",
-    "transformers==5.19.0",
+    "transformers==5.27.1",
 ]
 openvino = [
     "onnxruntime-openvino>=1.24.1,<2",

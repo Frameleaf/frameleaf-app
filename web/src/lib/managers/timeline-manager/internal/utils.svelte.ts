@@ -1,5 +1,3 @@
-const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
 
@@ -30,7 +28,8 @@ export function updateObject(target: unknown, source: unknown): boolean {
   let modified = false;
 
   for (const [key, incoming] of Object.entries(src)) {
-    if (BLOCKED_KEYS.has(key)) {
+    // eslint-disable-next-line unicorn/prefer-includes-over-repeated-comparisons -- CodeQL requires explicit comparisons
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
       continue;
     }
 

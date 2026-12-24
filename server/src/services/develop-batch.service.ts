@@ -41,8 +41,14 @@ import {
   openLockedRead,
 } from 'src/utils/locked-read.js';
 
-export const batchStagingFolder = (ownerId: string, batchId: string) =>
-  path.join(developImportStagingFolder(ownerId), 'batches', batchId);
+export const batchStagingFolder = (ownerId: string, batchId: string) => {
+  const batchesRoot = path.resolve(developImportStagingFolder(ownerId), 'batches');
+  const target = path.resolve(batchesRoot, batchId);
+  if (!target.startsWith(`${batchesRoot}${path.sep}`)) {
+    throw new BadRequestException('Invalid develop batch identifier');
+  }
+  return target;
+};
 @Injectable()
 export class DevelopBatchService {
   constructor(

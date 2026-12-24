@@ -42,7 +42,7 @@
     "svelte-check": "4.7.6",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "vite": "8.3.4"
+    "vite": "8.4.5"
   },
   "overrides": {
     "multer": "2.5.0",
