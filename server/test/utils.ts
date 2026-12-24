@@ -463,6 +463,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.legacyContact.revokeReleases.mockResolvedValue();
   mocks.legacyContact.removePartnership.mockResolvedValue();
   mocks.legacyContact.revokeUnfinishedReleases.mockResolvedValue([]);
+  mocks.lockedEncryption.getOwnersSharingWith.mockResolvedValue([]);
 
   mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
   mocks.smartAlbum.getHiddenAlbumIds.mockResolvedValue(new Set());
@@ -504,6 +505,9 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue([]);
   mocks.partnerOrigin.getSpaceLinkedAlbumIds.mockResolvedValue([]);
   mocks.partnerOrigin.getSpaceLinkedAlbumIdsHolding.mockResolvedValue([]);
+  mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValue(false);
+  mocks.partnerOrigin.getSpaceLockedSyncUserIds.mockResolvedValue([]);
+  mocks.partnerOrigin.getSpaceUncopiedAssetIdsForOwner.mockResolvedValue([]);
   mocks.partnerOrigin.listFormerPartnersWithCopies.mockResolvedValue([]);
 
   mocks.asset.getSharedFavoriteIds.mockResolvedValue(new Set());

@@ -197808,6 +197808,10 @@
             "description": "Whether this shared space is currently syncing into your library",
             "type": "boolean"
           },
+          "shareLockedItems": {
+            "description": "Whether your Locked items in this space are allowed to sync to other syncing members",
+            "type": "boolean"
+          },
           "syncAlbums": {
             "description": "Whether linked albums in this space also sync into your library",
             "type": "boolean"
@@ -197817,6 +197821,7 @@
           "backfill",
           "copies",
           "enabled",
+          "shareLockedItems",
           "syncAlbums"
         ],
         "type": "object"
@@ -197827,14 +197832,15 @@
             "description": "Whether to sync this shared space into your own library",
             "type": "boolean"
           },
+          "shareLockedItems": {
+            "description": "Whether your Locked items in this space may sync to other syncing members (staying Locked behind their own PIN)",
+            "type": "boolean"
+          },
           "syncAlbums": {
             "description": "Whether to also copy and keep linked albums in this space up to date in your library",
             "type": "boolean"
           }
         },
-        "required": [
-          "enabled"
-        ],
         "type": "object"
       },
       "SidebarResponse": {

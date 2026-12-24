@@ -539,7 +539,13 @@ export class PartnerCopyService extends BaseService {
 
   /** Replay every post-insert step; recipient overrides and trash still win. */
   private async completeAssetCopy(
-    source: { id: string; ownerId: string; livePhotoVideoId: string | null },
+    source: {
+      id: string;
+      ownerId: string;
+      livePhotoVideoId: string | null;
+      is_nsfw?: boolean | null;
+      visibility?: AssetVisibility;
+    },
     copyId: string,
     targetOwnerId: string,
     partnerSharedById: string | null,
@@ -549,8 +555,17 @@ export class PartnerCopyService extends BaseService {
     const rootOwnerId =
       (await this.partnerOriginRepository.getOrigin('asset', source.id))?.rootOwnerId ?? source.ownerId;
     const locks = BaseService.create(PartnerLockService, this);
-    const lockReason = partnerSharedById
-      ? await locks.getCopyLockReason({ sourceAssetId: source.id, sourceOwnerId: source.ownerId })
+    const allowLocked =
+      Boolean(partnerSharedById) ||
+      (Boolean(sharedSpaceId) &&
+        (await this.partnerOriginRepository.isSpaceLockedSyncEnabled(sharedSpaceId!, source.ownerId)));
+    const lockReason = allowLocked
+      ? ((await locks.getCopyLockReason({ sourceAssetId: source.id, sourceOwnerId: source.ownerId })) ??
+        (source.is_nsfw
+          ? AssetLockReason.Detected
+          : source.visibility === AssetVisibility.Locked
+            ? AssetLockReason.Marked
+            : undefined))
       : undefined;
     if (source.livePhotoVideoId) {
       const motionId = await this.copyMotionPart(
@@ -597,8 +612,8 @@ export class PartnerCopyService extends BaseService {
           // a copy whose own owner did not leave the folder out finds its own faces
           detectOwnFaces = excluded.has(source.id) && !excluded.has(copyId);
         }
-        // Only partner copies mirror Locked state; shared spaces never share Locked items.
-        if (partnerSharedById && !origin.overriddenFields.includes(AssetOriginField.Visibility)) {
+        // Partner copies and opted-in shared-space copies mirror Locked state; non-opted-in spaces never do.
+        if (allowLocked && !origin.overriddenFields.includes(AssetOriginField.Visibility)) {
           await locks.mirrorLockedState({
             sourceAssetId: source.id,
             sourceOwnerId: source.ownerId,
@@ -946,16 +961,24 @@ export class PartnerCopyService extends BaseService {
     for (const selected of followers) {
       await this.partnerOriginRepository.withFollowingOrigin('asset', sourceId, selected.id, async (follower) => {
         const isPartnerCopy = Boolean(follower.partnerSharedById);
+        const allowLocked =
+          isPartnerCopy ||
+          (Boolean(follower.sharedSpaceId) &&
+            Boolean(sourceAsset) &&
+            (await this.partnerOriginRepository.isSpaceLockedSyncEnabled(
+              follower.sharedSpaceId!,
+              sourceAsset!.ownerId,
+            )));
         let apply = fields.filter((field) => !follower.overriddenFields.includes(field));
-        if (!isPartnerCopy) {
-          // Shared-space copies never mirror Sensitive or Locked state.
+        if (!allowLocked) {
+          // Non-opted-in shared-space copies never mirror Sensitive or Locked state.
           apply = apply.filter((field) => field !== AssetOriginField.Sensitive);
         }
         if (apply.length === 0) {
           return;
         }
         await this.partnerOriginRepository.applyAssetFields(sourceId, follower.id, apply, {
-          allowLockedVisibility: isPartnerCopy,
+          allowLockedVisibility: allowLocked,
         });
         if (apply.includes(AssetOriginField.Tags)) {
           await this.copyTags(sourceId, follower.id, follower.ownerId);
@@ -988,15 +1011,17 @@ export class PartnerCopyService extends BaseService {
         }
         // spec §4.9: a lock or unlock carries over while the copy's visibility is followed, including one a
         // tag or face edit causes by bringing the source under (or out of) the sharer's Locked rules.
-        // Only partner copies mirror Locked state; shared-space copies never do.
+        // Partner copies and opted-in shared-space copies mirror Locked state; non-opted-in spaces never do.
+        const lockSourceOwnerId = follower.partnerSharedById ?? sourceAsset?.ownerId;
         if (
-          follower.partnerSharedById &&
+          allowLocked &&
+          lockSourceOwnerId &&
           !follower.overriddenFields.includes(AssetOriginField.Visibility) &&
           LOCK_RELEVANT_FIELDS.some((field) => apply.includes(field))
         ) {
           await BaseService.create(PartnerLockService, this).mirrorLockedState({
             sourceAssetId: sourceId,
-            sourceOwnerId: follower.partnerSharedById,
+            sourceOwnerId: lockSourceOwnerId,
             targetAssetId: follower.id,
             targetOwnerId: follower.ownerId,
           });
@@ -1222,7 +1247,9 @@ export class PartnerCopyService extends BaseService {
 
   /**
    * Copy one eligible asset from `spaceId` into `targetOwnerId`'s library as a native asset row linked
-   * to the same stored file. Strictly excludes Locked, sensitive/NSFW, and rule-hidden items (FL-55).
+   * to the same stored file. Excludes Locked, sensitive/NSFW, and rule-hidden items unless the item's
+   * owner opted into sharing their Locked items for `spaceId` (in which case copies arrive already
+   * Locked behind `targetOwnerId`'s own PIN, never visible unlocked).
    */
   async copySpaceAsset(spaceId: string, sourceAssetId: string, targetOwnerId: string): Promise<string | undefined> {
     const sync = await this.partnerOriginRepository.getSpaceSync(spaceId, targetOwnerId);
@@ -1242,9 +1269,7 @@ export class PartnerCopyService extends BaseService {
       source.libraryId ||
       source.isExternal ||
       source.isOffline ||
-      source.visibility === AssetVisibility.Hidden ||
-      source.visibility === AssetVisibility.Locked ||
-      source.is_nsfw
+      source.visibility === AssetVisibility.Hidden
     ) {
       return;
     }
@@ -1255,11 +1280,31 @@ export class PartnerCopyService extends BaseService {
       return;
     }
 
-    // Shared spaces never expose Locked items or items hidden by their owner's Locked rules.
     const locks = BaseService.create(PartnerLockService, this);
-    if (await locks.getCopyLockReason({ sourceAssetId: source.id, sourceOwnerId: source.ownerId })) {
-      return;
+    const detectedReason = await locks.getCopyLockReason({
+      sourceAssetId: source.id,
+      sourceOwnerId: source.ownerId,
+    });
+    const isLockedOrSensitive =
+      source.visibility === AssetVisibility.Locked || source.is_nsfw || Boolean(detectedReason);
+
+    if (isLockedOrSensitive) {
+      const ownerAllowsLocked = await this.partnerOriginRepository.isSpaceLockedSyncEnabled(spaceId, source.ownerId);
+      if (!ownerAllowsLocked) {
+        return;
+      }
+      // FL-2023: a child's guardians never receive the child's Locked or sensitive items.
+      const fromChild =
+        (await this.userRepository.isGuardian(targetOwnerId, source.ownerId)) ||
+        (rootOwnerId !== source.ownerId && (await this.userRepository.isGuardian(targetOwnerId, rootOwnerId)));
+      if (fromChild) {
+        return;
+      }
     }
+
+    const lockReason = isLockedOrSensitive
+      ? (detectedReason ?? (source.is_nsfw ? AssetLockReason.Detected : AssetLockReason.Marked))
+      : undefined;
 
     if (await this.partnerOriginRepository.libraryHasChecksum(targetOwnerId, source.checksum)) {
       const copyId = await this.partnerOriginRepository.getCopyId('asset', source.id, targetOwnerId);
@@ -1299,9 +1344,13 @@ export class PartnerCopyService extends BaseService {
       partnerSharedById: null,
       sharedSpaceId: spaceId,
       original: { id: original.id, path: original.path },
+      lockReason,
     });
     if (!copyId) {
       return;
+    }
+    if (lockReason) {
+      await locks.noteLockedCopy(targetOwnerId);
     }
 
     await this.completeAssetCopy(source, copyId, targetOwnerId, null, [], spaceId);

@@ -333,6 +333,7 @@ import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-co
 import { SharedSpaceCopyCleanupTable } from 'src/schema/tables/shared-space-copy-cleanup.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
 import { SharedSpaceInviteTable } from 'src/schema/tables/shared-space-invite.table.js';
+import { SharedSpaceLockedSyncTable } from 'src/schema/tables/shared-space-locked-sync.table.js';
 import { SharedSpaceMentionTable } from 'src/schema/tables/shared-space-mention.table.js';
 import { SharedSpacePersonTable } from 'src/schema/tables/shared-space-person.table.js';
 import { SharedSpaceSyncTable } from 'src/schema/tables/shared-space-sync.table.js';
@@ -701,6 +702,7 @@ export class ImmichDatabase {
     SharedSpaceCommentThreadTable,
     SharedSpaceEventTable,
     SharedSpaceInviteTable,
+    SharedSpaceLockedSyncTable,
     SharedSpaceMentionTable,
     SharedSpacePersonTable,
     SharedSpaceCopyCleanupTable,

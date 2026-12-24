@@ -662,6 +662,14 @@ export class LockedEncryptionService {
    * removes the partner's entries from the owner's files. Never throws.
    */
   async onPartnershipEnded(ownerId: string, partnerId: string): Promise<void> {
+    // Another active channel (partner sharing or another shared space with Locked sync) may still link them.
+    try {
+      if (await this.isPartner(ownerId, partnerId)) {
+        return;
+      }
+    } catch (error) {
+      this.logger.error(`Could not check remaining Locked sharing channels for ${ownerId}: ${(error as Error).name}`);
+    }
     const ended = new Set([partnerId, boundGrant(partnerId)]);
     const dropGrant = () => {
       const grants = lockedKeys.grantsOf(ownerId);
@@ -926,7 +934,7 @@ export class LockedEncryptionService {
 
   /** Whether `ownerId` (with Locked encryption on) shares their library with `viewerId` now. */
   private async isPartner(ownerId: string, viewerId: string): Promise<boolean> {
-    const owners = await this.lockedEncryptionRepository.getOwnersSharingWith(viewerId);
+    const owners = (await this.lockedEncryptionRepository.getOwnersSharingWith(viewerId)) ?? [];
     return owners.some((id) => id.toLowerCase() === ownerId.toLowerCase());
   }
 

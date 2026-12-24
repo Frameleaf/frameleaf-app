@@ -101,6 +101,15 @@
 
   const currentUserId = $derived(authManager.user.id);
   const owner = $derived(canManageMembers(space, currentUserId));
+  const contributor = $derived(
+    owner ||
+      members.some(
+        (member) =>
+          member.user.id === currentUserId &&
+          !member.pending &&
+          (member.role === AlbumUserRole.Owner || member.role === AlbumUserRole.Editor),
+      ),
+  );
   const roster = $derived(sortMembers(members));
   // FL-805: household groups the space is shared with, and who came through which.
   const sharedGroups = $derived(space.groups ?? []);
@@ -182,6 +191,7 @@
       sync ?? {
         enabled: false,
         syncAlbums: true,
+        shareLockedItems: false,
         backfill: null,
         copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
       },
@@ -222,6 +232,26 @@
       status = $t(enabled ? 'frameleaf_spaces_sync_enabled_status' : 'frameleaf_spaces_sync_disabled_status', {
         values: { name: space.albumName },
       });
+    } catch (error) {
+      handleError(error, $t('frameleaf_spaces_sync_error'));
+    } finally {
+      busy = false;
+    }
+  };
+
+  const setShareLockedItems = async (shareLockedItems: boolean) => {
+    busy = true;
+    try {
+      localSync = await updateSharedSpaceSync({
+        id: space.id,
+        sharedSpaceSyncUpdateDto: { shareLockedItems },
+      });
+      status = $t(
+        shareLockedItems
+          ? 'frameleaf_spaces_sync_share_locked_enabled_status'
+          : 'frameleaf_spaces_sync_share_locked_disabled_status',
+        { values: { name: space.albumName } },
+      );
     } catch (error) {
       handleError(error, $t('frameleaf_spaces_sync_error'));
     } finally {
@@ -624,6 +654,28 @@
         disabled={busy || cleanupActive}
         describedBy="frameleaf-space-album-sync"
         onChange={(value) => void setLibrarySync(true, value)}
+      />
+    </div>
+  {/if}
+
+  {#if contributor}
+    <div class="editor-rights">
+      <span class="editor-rights-text">
+        <strong>{$t('frameleaf_spaces_sync_share_locked')}</strong>
+        <span id="frameleaf-space-share-locked-sync">
+          {effectiveSync.shareLockedItems
+            ? $t('frameleaf_spaces_sync_share_locked_on', { values: { name: space.albumName } })
+            : $t('frameleaf_spaces_sync_share_locked_off', { values: { name: space.albumName } })}
+        </span>
+      </span>
+      <Toggle
+        label={$t('frameleaf_spaces_sync_share_locked')}
+        checked={effectiveSync.shareLockedItems}
+        onLabel={$t('frameleaf_boards_on')}
+        offLabel={$t('frameleaf_boards_off')}
+        disabled={busy}
+        describedBy="frameleaf-space-share-locked-sync"
+        onChange={(value) => void setShareLockedItems(value)}
       />
     </div>
   {/if}

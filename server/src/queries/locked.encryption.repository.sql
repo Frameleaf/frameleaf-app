@@ -23,26 +23,46 @@ from
   "locked_encryption"
 
 -- LockedEncryptionRepository.getOwnersSharingWith
-select
-  "locked_encryption"."userId"
-from
-  "locked_encryption"
-  inner join "partner" on "partner"."sharedById" = "locked_encryption"."userId"
-  inner join "user" on "user"."id" = "locked_encryption"."userId"
-where
-  "partner"."sharedWithId" = $1::uuid
-  and "user"."deletedAt" is null
-  and not exists (
-    select
+SELECT DISTINCT
+  owner_id AS "userId"
+FROM
+  (
+    SELECT
+      le."userId" AS owner_id
+    FROM
+      public.locked_encryption le
+      JOIN public.partner p ON p."sharedById" = le."userId"
+      JOIN public."user" u ON u.id = le."userId"
+    WHERE
+      p."sharedWithId" = $1::uuid
+      AND u."deletedAt" IS NULL
+    UNION
+    SELECT
+      le."userId" AS owner_id
+    FROM
+      public.locked_encryption le
+      JOIN public.shared_space_locked_sync ssls ON ssls."userId" = le."userId"
+      JOIN public.shared_space_sync s ON s."spaceId" = ssls."spaceId"
+      AND s."userId" = $2::uuid
+      AND s.state <> 'stopped'
+      AND s."userId" <> le."userId"
+      JOIN public."user" u ON u.id = le."userId"
+    WHERE
+      u."deletedAt" IS NULL
+  ) owners
+  -- FL-2023: a guardian is never a partner for the child's Locked items
+WHERE
+  NOT EXISTS (
+    SELECT
       1
-    from
-      "user_guardian"
-    where
-      "user_guardian"."childId" = "partner"."sharedById"
-      and "user_guardian"."guardianId" = "partner"."sharedWithId"
+    FROM
+      public.user_guardian ug
+    WHERE
+      ug."childId" = owners.owner_id
+      AND ug."guardianId" = $3::uuid
   )
-order by
-  "locked_encryption"."userId"
+ORDER BY
+  owner_id
 
 -- LockedEncryptionRepository.delete
 delete from "locked_encryption"
