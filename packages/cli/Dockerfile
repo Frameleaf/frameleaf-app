@@ -1,4 +1,4 @@
-FROM node:22.23.4-trixie-slim@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf AS build
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
   CI=1
@@ -13,7 +13,7 @@ RUN npm install --global --ignore-scripts corepack@0.37.0 && \
   pnpm --filter @frameleaf/sdk --filter @frameleaf/cli build && \
   pnpm --filter @frameleaf/cli --prod --no-optional deploy /output/cli-pruned
 
-FROM node:22.23.4-trixie-slim@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf AS core
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS core
 
 RUN apt-get update --error-on=any && \
   apt-get install -y --no-install-recommends ca-certificates && \

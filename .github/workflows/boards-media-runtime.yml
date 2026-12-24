@@ -66,7 +66,7 @@ jobs:
           load: true
           tags: frameleaf-media-test:${{ github.sha }}
           build-args: |
-            NODE_IMAGE=mirror.gcr.io/library/node@sha256:8eb619e402eaede1748a3c8173bffab391592812e85136452f781741c7242ddf
+            NODE_IMAGE=mirror.gcr.io/library/node@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
             STUDIO_NODE_IMAGE=mirror.gcr.io/library/node@sha256:2bd396628eceb5c999a6e43731fab69d5fb98b94ba9d9d90b5f64575c5178765
           cache-from: type=registry,ref=ghcr.io/frameleaf/frameleaf-server-build-cache:ci-linux-${{ endsWith(matrix.runner, '-arm') && 'arm64' || 'amd64' }}
           secrets: mise_github_token=${{ github.token }}
