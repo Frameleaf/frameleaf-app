@@ -89,7 +89,9 @@ describe('PostgreSQL queue', () => {
       expect((afterSearch.followUp ?? 0) - (beforeSearch.followUp ?? 0)).toBe(1);
       expect((await store.counts(queue)).followUp).toBeUndefined();
     } finally {
-      await sql`delete from job where queue in (${metadata}, ${search}) and data->>'id' = any(${ids}::text[])`.execute(db);
+      await sql`delete from job where queue in (${metadata}, ${search}) and data->>'id' = any(${ids}::text[])`.execute(
+        db,
+      );
     }
   });
 

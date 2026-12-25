@@ -344,14 +344,18 @@ describe(StudioMediaService.name, () => {
         }
       });
 
-      it('skips locked videos', async () => {
+      it('fingerprints unsealed locked videos (FL-2433)', async () => {
         mocks.assetJob.getForVideoDuplicateFrameJob.mockResolvedValue({
           id: assetId,
           ownerId,
           visibility: AssetVisibility.Locked,
         } as never);
-        await expect(sut.handleVideoFingerprint({ id: assetId })).resolves.toBe(JobStatus.Skipped);
-        expect(mocks.duplicateRepository.upsertVideoFingerprint).not.toHaveBeenCalled();
+        mocks.media.filmstripFrameGrids.mockResolvedValue([
+          Array.from({ length: 72 }, (_, idx) => idx),
+          Array.from({ length: 72 }, (_, idx) => 72 - idx),
+        ]);
+        await expect(sut.handleVideoFingerprint({ id: assetId })).resolves.toBe(JobStatus.Success);
+        expect(mocks.duplicateRepository.upsertVideoFingerprint).toHaveBeenCalledOnce();
       });
     });
 
