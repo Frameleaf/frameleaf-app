@@ -1556,10 +1556,9 @@ export class StudioExportService {
     // A render the owner asked to keep with its project (FL-194) stays out of the library until they
     // save it there; one made with shared media always does.
     // FL-105: sound alone stays with its project too; the library does not hold audio-only files.
+    const staysInProject = retainInProject || isStudioAudioFormat((version.settings as { format?: unknown }).format);
     const expectedScope =
-      retainInProject ||
-      isStudioAudioFormat((version.settings as { format?: unknown }).format) ||
-      resolution.manifest.entries.some((entry) => entry.sourceAccess === 'shared')
+      staysInProject || resolution.manifest.entries.some((entry) => entry.sourceAccess === 'shared')
         ? StudioExportScope.Project
         : StudioExportScope.Library;
 
@@ -1722,7 +1721,7 @@ export class StudioExportService {
       finalPath,
       stagingFolder: staging,
       expectedScope,
-      retainInProject,
+      retainInProject: staysInProject,
       nsfwHiding,
       sources: recorded.filter((source) => isLibrarySource(source)),
       contentType,

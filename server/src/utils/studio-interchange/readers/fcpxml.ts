@@ -301,7 +301,8 @@ const assetClip = (
   let mediaStart = window.start;
   const retime = retimeOf(node, window.start);
   if (retime) {
-    mediaStart = retime.mediaStart;
+    // played backwards, the map starts at the end of the media used; a clip is placed by its first frame
+    mediaStart = retime.mediaStart + Math.min(0, retime.speed) * window.duration;
     if (retime.speed !== 1) {
       frameleaf.speed = retime.speed;
     }

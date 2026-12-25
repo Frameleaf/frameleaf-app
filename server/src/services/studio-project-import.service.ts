@@ -520,13 +520,16 @@ export class StudioProjectImportService {
         await this.projects.deleteImports(orphan.projectId, orphan.ownerId, async (item) => {
           if (!isManagedStudioImportPath(item))
             throw new Error('Studio import cleanup path is not a declared managed file');
-          await assertOwnerRestorePath([StorageCore.getBaseFolder(StorageFolder.Exports)], item.path);
-          const evidence = await captureOwnerRestoreFile(item.path, async (path) =>
-            (await this.crypto.hashFile(path, 'sha256')).toString('hex'),
+          // `true`: a duplicated project's files are hard links to the first project's
+          await assertOwnerRestorePath([StorageCore.getBaseFolder(StorageFolder.Exports)], item.path, true);
+          const evidence = await captureOwnerRestoreFile(
+            item.path,
+            async (path) => (await this.crypto.hashFile(path, 'sha256')).toString('hex'),
+            true,
           );
           if (evidence.identity && (evidence.sha256 !== item.checksum || evidence.size !== BigInt(item.sizeBytes)))
             throw new Error('Studio import cleanup file identity changed');
-          await assertOwnerRestoreFile(item.path, evidence.identity);
+          await assertOwnerRestoreFile(item.path, evidence.identity, false, true);
           await this.storage.unlink(item.path);
         });
       } catch (error) {

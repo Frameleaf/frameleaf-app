@@ -24,7 +24,7 @@ import {
   StudioProjectRepository,
 } from 'src/repositories/studio-project.repository.js';
 import { STUDIO_BUNDLE_DOCUMENT_RESERVATION } from 'src/repositories/studio-storage-admission.js';
-import { StudioBundleService } from 'src/services/studio-bundle.service.js';
+import { STUDIO_BUNDLE_LEASE_MS, StudioBundleService } from 'src/services/studio-bundle.service.js';
 import {
   StudioProjectImportService,
   studioImportIncomingFolder,
@@ -295,6 +295,7 @@ describe(StudioBundleService.name, () => {
       ),
       getByRequestKey: vi.fn().mockResolvedValue(undefined),
       getForOwner: vi.fn(),
+      heartbeat: vi.fn().mockResolvedValue(true),
       claimNext: vi.fn().mockResolvedValue(undefined),
       recoverExpiredClaims: vi.fn().mockResolvedValue({ requeued: 0, retried: 0, failed: 0, abandonedCancels: 0 }),
       setBulkResult: vi.fn().mockResolvedValue({ status: MediaOperationStatus.Rendering, cancelRequestedAt: null }),
@@ -683,6 +684,38 @@ describe(StudioBundleService.name, () => {
       studio.hiddenOwnedItems.mockResolvedValue(new Set());
       await expect(sut.getOperation(owner, job.id)).resolves.toMatchObject({ operationId: job.id });
     });
+  });
+
+  it('keeps its claim while one step outlasts the lease', async () => {
+    vi.useFakeTimers();
+    try {
+      let release!: () => void;
+      projects.getById.mockReturnValue(new Promise((resolve) => (release = () => resolve(undefined))));
+      const operation = operationOf({
+        kind: MediaOperationKind.StudioBundleExport,
+        snapshot: {
+          kind: 'studio-bundle-export',
+          projectId: newUuidV7(),
+          revision: 1,
+          digest: 'a'.repeat(64),
+          includeMedia: true,
+          embed: [],
+          sequenceIds: null,
+          requestKey: null,
+        },
+      });
+      const run = sut.run({ operation, claimToken: 'claim' });
+      await vi.advanceTimersByTimeAsync(STUDIO_BUNDLE_LEASE_MS * 2);
+      expect(operations.heartbeat).toHaveBeenCalledTimes(8);
+      expect(operations.heartbeat).toHaveBeenCalledWith(operation.id, 'claim', STUDIO_BUNDLE_LEASE_MS);
+
+      release();
+      await run;
+      await vi.advanceTimersByTimeAsync(STUDIO_BUNDLE_LEASE_MS);
+      expect(operations.heartbeat).toHaveBeenCalledTimes(8);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('a bundle round trip', () => {

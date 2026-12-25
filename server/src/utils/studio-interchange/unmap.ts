@@ -15,6 +15,7 @@ import type {
   Track,
   TrackChild,
 } from 'src/utils/studio-interchange/model.js';
+import { fittedTransform } from 'src/utils/studio-graph-build.js';
 
 type Item = Record<string, unknown> & {
   id: string;
@@ -72,6 +73,7 @@ const TRANSITION_NAMES: Record<string, string> = {
 
 type Context = {
   fps: number;
+  canvas: Timeline['canvas'];
   media: (id: string) => StudioMediaFile | undefined;
   compositions: Map<string, Composition>;
   depth: number;
@@ -107,6 +109,29 @@ const frameleafOf = (item: Item): ClipFrameleaf => {
   return frameleaf;
 };
 
+/** The picture move on top of the fitted picture, as map.ts reads one; nothing for a clip left as it fits. */
+const moveOf = (context: Context, item: Item): ClipFrameleaf['transform'] => {
+  const transform = item.transform as Record<string, unknown> | undefined;
+  if (!transform || item.type === 'audio') {
+    return undefined;
+  }
+  const { canvas } = context;
+  const fitted = fittedTransform(
+    canvas,
+    number(item.sourceWidth) || canvas.width,
+    number(item.sourceHeight) || canvas.height,
+  );
+  const scale = Math.round((number(transform.width, fitted.width) / fitted.width) * 1e4) / 1e4;
+  const move = {
+    scale,
+    x: number(transform.x),
+    y: number(transform.y),
+    rotation: number(transform.rotation),
+    opacity: number(transform.opacity, 1),
+  };
+  return scale === 1 && !move.x && !move.y && !move.rotation && move.opacity === 1 ? undefined : move;
+};
+
 const seconds = (frames: number, fps: number) => ({ value: frames, rate: fps });
 
 const childOf = (context: Context, item: Item): Clip | Stack | null => {
@@ -131,7 +156,12 @@ const childOf = (context: Context, item: Item): Clip | Stack | null => {
       },
     };
   }
-  if (item.type === 'composition') {
+  // A nest's picture and its sound are two clips: each goes out with its own half of the nest.
+  const nestSound = item.type === 'audio' && !!text(item.compositionId);
+  if (nestSound && item.muted === true) {
+    return null;
+  }
+  if (item.type === 'composition' || nestSound) {
     const composition = context.compositions.get(text(item.compositionId));
     if (!composition || context.depth > 16) {
       return null;
@@ -144,14 +174,15 @@ const childOf = (context: Context, item: Item): Clip | Stack | null => {
         composition.tracks ?? [],
         composition.items ?? [],
         composition.transitions ?? [],
-      ),
+      ).filter((track) => (track.kind === 'audio') === nestSound),
       sourceRange: { startTime: seconds(number(item.sourceStart), context.fps), duration },
     };
   }
   if (['video', 'audio', 'image'].includes(item.type)) {
     const file = context.media(text(item.mediaId));
     const sourceFps = number(item.sourceFps, context.fps) || context.fps;
-    const frameleaf = frameleafOf(item);
+    const move = moveOf(context, item);
+    const frameleaf = { ...frameleafOf(item), ...(move && { transform: move }) };
     const clip: Clip = {
       type: 'clip',
       name: label,
@@ -248,8 +279,10 @@ export const unmapStudioGraph = (
       : { num: number(metadata.fps, 30) || 30, den: 1 };
   const fps = rate.num / rate.den;
   const timeline = graph.timeline ?? {};
+  const canvas = { width: number(metadata.width, 1920) || 1920, height: number(metadata.height, 1080) || 1080 };
   const context: Context = {
     fps,
+    canvas,
     media,
     compositions: new Map((timeline.compositions ?? []).map((composition) => [composition.id, composition])),
     depth: 0,
@@ -262,7 +295,7 @@ export const unmapStudioGraph = (
   return {
     name: text(graph.name) || 'Studio project',
     rate,
-    canvas: { width: number(metadata.width, 1920) || 1920, height: number(metadata.height, 1080) || 1080 },
+    canvas,
     tracks: tracksOf(context, timeline.tracks ?? [], timeline.items ?? [], timeline.transitions ?? []),
     ...(markers.length > 0 && { markers }),
   };

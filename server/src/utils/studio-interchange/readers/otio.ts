@@ -216,12 +216,21 @@ const readChild = (context: Context, value: unknown, depth: number): TrackChild 
         context.skipped++;
         return null;
       }
-      const markers = markersOf(value.markers);
+      // OpenTimelineIO counts a clip from the file's own timecode, which its available range starts at
+      const fileStart =
+        mediaReference.kind === 'external' && mediaReference.availableRange
+          ? seconds(mediaReference.availableRange.startTime)
+          : 0;
+      const fromFileStart = (at: RationalTime) => ({ ...at, value: at.value - fileStart * at.rate });
+      const markers = markersOf(value.markers).map((marker) => ({
+        ...marker,
+        markedRange: { ...marker.markedRange, startTime: fromFileStart(marker.markedRange.startTime) },
+      }));
       const frameleaf = frameleafOf(value);
       const clip: Clip = {
         type: 'clip',
         name,
-        sourceRange: window,
+        sourceRange: { ...window, startTime: fromFileStart(window.startTime) },
         mediaReference,
         ...(markers.length > 0 && { markers }),
         ...(Object.keys(frameleaf).length > 0 && { frameleaf }),

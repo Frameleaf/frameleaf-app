@@ -23,6 +23,8 @@ export type MediaReference =
       name: string;
       /** The whole length of the media, when the editor wrote it. */
       availableRange?: TimeRange;
+      /** The clip's source times are the file's own timecode, not counted from its first frame (an edit decision list). */
+      sourceIsTimecode?: boolean;
       /** What the editor knew of the file, for matching and for a placeholder's size. */
       facts?: { kind?: 'video' | 'audio' | 'image'; width?: number; height?: number; hasAudio?: boolean };
     }

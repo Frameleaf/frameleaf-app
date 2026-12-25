@@ -46,6 +46,8 @@ export type InterchangeMedia = {
   /** Source frames when known; otherwise worked out from the length. */
   frameCount: number | null;
   durationSeconds: number;
+  /** The file's own start timecode, in seconds. */
+  startSeconds?: number;
 };
 
 export type InterchangeLossCode =
@@ -356,7 +358,12 @@ const mediaItem = (
       ? Math.floor(seconds(reference.availableRange.duration) * sourceFps)
       : 0;
   const span = Math.max(1, Math.round(timelineToSource(base.durationInFrames, context.fps, sourceFps) * speed));
-  let sourceStart = Math.max(0, Math.round(seconds(clip.sourceRange.startTime) * sourceFps));
+  let startSeconds = seconds(clip.sourceRange.startTime);
+  // a list written without the file's timecode (one Frameleaf sent out) counts from its first frame, below its start
+  if (reference.kind === 'external' && reference.sourceIsTimecode && startSeconds >= (media?.startSeconds ?? 0)) {
+    startSeconds -= media?.startSeconds ?? 0;
+  }
+  let sourceStart = Math.max(0, Math.round(startSeconds * sourceFps));
   // A placeholder is as long as it needs to be; a found file may be a little shorter than the original.
   const sourceDuration = media ? Math.max(1, known) : Math.max(known, sourceStart + span);
   if (sourceStart + span > sourceDuration) {
@@ -455,7 +462,13 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
 
       if (child.type === 'stack') {
         const nest = nestItem(context, child, trackId, from, offsetSeconds + position);
-        if (nest) {
+        if (nest?.sound && track.kind === 'audio') {
+          // the sound of a nest on a sound track: no picture, and nothing to link it to
+          const { linkedGroupId: _, ...sound } = nest.sound;
+          placed = { ...sound, trackId } as StudioGraphItem;
+          advance = nest.item.durationInFrames / context.fps;
+          items.push(placed);
+        } else if (nest) {
           placed = nest.item;
           advance = nest.item.durationInFrames / context.fps;
           items.push(nest.item);

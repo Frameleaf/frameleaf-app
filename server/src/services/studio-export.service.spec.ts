@@ -3070,6 +3070,31 @@ describe(StudioExportService.name, () => {
       expect(jobs.queue).not.toHaveBeenCalled();
     });
 
+    it('publishes sound made from the owner’s own media with its project', async () => {
+      repository.getById.mockResolvedValue(
+        versionRow({ outputPath: staged, settings: { format: 'audio-mp3' }, outputContentType: 'audio/mpeg' }),
+      );
+      const audio = { ...renderedOutput().audioStreams[0], codecName: 'mp3' };
+      media.probe.mockResolvedValue({ ...renderedOutput(), videoStreams: [], audioStreams: [audio] });
+      repository.publish.mockResolvedValue(published({ createdAssetId: null }));
+
+      const request = job();
+      request.operation.snapshot = {
+        ...(request.operation.snapshot as object),
+        contract: {
+          video: { minBitDepth: 8, transfer: null },
+          audio: { policy: 'preserve', channels: 2, channelLayout: 'stereo', sampleRate: 48_000 },
+        },
+      };
+
+      await sut.run(request);
+      expect(operations.fail.mock.calls).toEqual([]);
+
+      expect(repository.publish.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ expectedScope: StudioExportScope.Project, retainInProject: true }),
+      );
+    });
+
     it('keeps the accepted output when replay scheduling fails and uses only the operation retry', async () => {
       repository.publish.mockResolvedValue(published());
       repository.publicationFollowups.mockRejectedValue(new Error('database unavailable after commit'));
