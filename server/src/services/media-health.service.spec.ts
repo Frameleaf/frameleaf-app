@@ -3756,13 +3756,25 @@ describe(MediaHealthService.name, () => {
       const asset = AssetFactory.create({ id: 'asset-1', originalPath: '/data/a.jpg' });
       vi.mocked(mocks.storage.checkFileExists).mockResolvedValue(true);
       const validate = (sut as any).integrityService.validate as ReturnType<typeof vi.fn>;
-      validate.mockResolvedValueOnce({ status: 'transient', reason: 'validation_busy' });
+      validate.mockResolvedValueOnce({ status: 'transient', reason: 'io_failed' });
 
       const found = await (sut as any).scanAsset(asset, 'missing-run', 'corrupt-run');
 
       expect(found).toBe('busy');
       expect(mediaHealthRepository.markResolvedForAssets).not.toHaveBeenCalled();
       expect(mediaHealthRepository.upsertFinding).not.toHaveBeenCalled();
+    });
+
+    it('a scan waits its turn to read an original instead of passing it by', async () => {
+      const asset = AssetFactory.create({ id: 'asset-1', originalPath: '/data/a.jpg' });
+      vi.mocked(mocks.storage.checkFileExists).mockResolvedValue(true);
+      const validate = (sut as any).integrityService.validate as ReturnType<typeof vi.fn>;
+      validate.mockClear();
+      validate.mockResolvedValueOnce({ status: 'transient', reason: 'validation_busy' });
+      validate.mockResolvedValueOnce({ status: 'timeout', reason: 'decode_timeout' });
+
+      expect(await (sut as any).scanAsset(asset, 'missing-run', 'corrupt-run')).toBe('busy');
+      expect(validate).toHaveBeenCalledTimes(2);
     });
 
     describe('file checks hand what they find to the fix', () => {
@@ -5526,6 +5538,17 @@ describe(MediaHealthService.name, () => {
         await expect(sut.handlePutBackUpload({ id: 'asset-1', path: upload })).resolves.toBe(JobStatus.Success);
 
         expect(mediaHealthRepository.replaceRepairedOriginal).toHaveBeenCalled();
+      });
+
+      it('keeps the upload for the retry when it cannot be read just now', async () => {
+        await damagedOnDisk(Buffer.from('changed on the drive'));
+        vi.spyOn((sut as any).cryptoRepository, 'hashFileDigests').mockRejectedValueOnce(
+          Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }),
+        );
+
+        await expect(sut.handlePutBackUpload({ id: 'asset-1', path: upload })).rejects.toThrow('EIO');
+
+        expect(mocks.physicalFile.deleteUnreferencedPath).not.toHaveBeenCalled();
       });
 
       it('keeps the upload for the retry when an attempt fails', async () => {

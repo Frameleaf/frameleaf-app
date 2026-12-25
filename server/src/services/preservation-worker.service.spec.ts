@@ -1042,6 +1042,18 @@ describe(PreservationWorkerService.name, () => {
       expect(assetMedia.uploadAsset).not.toHaveBeenCalled();
     });
 
+    it('does not claim to have started adding an original it could not copy out of the package', async () => {
+      files.extractVerified.mockRejectedValue(new Error('drive went away'));
+      const item = restoreItemOf();
+
+      expect(await worker().restoreItem(contextOf(), item)).toBe('failed');
+
+      expect(repository.updateRestoreItem).not.toHaveBeenCalledWith(
+        item.id,
+        expect.objectContaining({ creatingAt: expect.any(Date) }),
+      );
+    });
+
     it('restores the date in the original’s named time zone, not as its offset', async () => {
       const created = newUuid();
       assetMedia.uploadAsset.mockResolvedValue({ id: created, status: AssetMediaStatus.CREATED });
@@ -1885,6 +1897,23 @@ describe(PreservationWorkerService.name, () => {
         expect(operations.fail).not.toHaveBeenCalled();
       });
 
+      it('calls a package that no longer opens unreadable, whatever an earlier check said', async () => {
+        const found = packageOf({ status: 'ready', format: 'zip' });
+        repository.getPackageById.mockResolvedValue(found);
+        files.openPackage = vi.fn().mockRejectedValue(new PreservationPackageError('package_zip_invalid', 'cut off'));
+
+        const operation = operationOf(MediaOperationKind.PreservationVerify, { packageId: found.id });
+        await sut.run({ operation, claimToken: newUuid() });
+
+        expect(repository.updatePackage).toHaveBeenCalledWith(
+          found.id,
+          expect.objectContaining({
+            verification: expect.objectContaining({ status: 'unreadable', reasonKey: 'package_zip_invalid' }),
+          }),
+        );
+        expect(operations.fail).not.toHaveBeenCalled();
+      });
+
       it('refuses an index that does not list what the manifest counts', async () => {
         const built = buildPackage(2);
         const manifest = { ...built.manifest, counts: { ...built.manifest.counts, selected: 3, exported: 3 } };
@@ -2120,6 +2149,28 @@ describe(PreservationWorkerService.name, () => {
             conflicts: expect.arrayContaining([expect.anything()]),
           }),
         );
+      });
+
+      it('calls a restoration of a package that does not open unreadable', async () => {
+        const found = packageOf({ origin: 'upload', format: 'zip', status: 'ready' });
+        const restore = restoreFor(found);
+        repository.getRestoreById.mockResolvedValue(restore);
+        repository.getPackageById.mockResolvedValue(found);
+        files.openPackage = vi.fn().mockRejectedValue(new PreservationPackageError('package_zip_invalid', 'cut off'));
+
+        await sut.run({
+          operation: operationOf(MediaOperationKind.PreservationReview, { packageId: found.id, restoreId: restore.id }),
+          claimToken: newUuid(),
+        });
+
+        expect(repository.updateRestore).toHaveBeenCalledWith(
+          restore.id,
+          expect.objectContaining({
+            status: 'unreadable',
+            summary: expect.objectContaining({ reasonKey: 'package_zip_invalid' }),
+          }),
+        );
+        expect(operations.fail).not.toHaveBeenCalled();
       });
 
       it('calls a restoration of a tampered manifest unreadable and writes nothing to the library', async () => {

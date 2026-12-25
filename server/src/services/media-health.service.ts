@@ -115,7 +115,7 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { CloudBackupService } from 'src/services/cloud-backup.service.js';
-import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
+import { MediaIntegrityService, validateInTurn } from 'src/services/media-integrity.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
 import { BulkMediaHealthEntry, BulkOperationItem, bulkErrorMessage } from 'src/utils/bulk-operation.js';
 import { getConfig } from 'src/utils/config.js';
@@ -2291,6 +2291,18 @@ export class MediaHealthService {
     return repaired ? this.putBackOverRepair(asset, repaired, upload, device) : JobStatus.Skipped;
   }
 
+  /** An upload's bytes; undefined when it is gone. Any other read error throws: it may be the only good copy. */
+  private async hashUpload(upload: string): Promise<FileDigests | undefined> {
+    try {
+      return await this.cryptoRepository.hashFileDigests(upload);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return;
+      }
+      throw error;
+    }
+  }
+
   /** The upload of a damaged photo's own bytes takes the damaged file's place, which is kept beside it. */
   private async putBackOverDamage(
     asset: MediaHealthAsset,
@@ -2298,7 +2310,7 @@ export class MediaHealthService {
     upload: string,
     device?: string,
   ): Promise<JobStatus> {
-    const digests = await this.validateManagedCandidate(asset, upload);
+    const digests = await this.validateManagedCandidate(asset, upload, await this.hashUpload(upload));
     if (!digests) {
       return JobStatus.Skipped;
     }
@@ -2346,10 +2358,8 @@ export class MediaHealthService {
     device?: string,
   ): Promise<JobStatus> {
     const { originalChecksum, originalSha256 } = finding.evidence as Record<string, unknown>;
-    let digests: FileDigests;
-    try {
-      digests = await this.cryptoRepository.hashFileDigests(upload);
-    } catch {
+    const digests = await this.hashUpload(upload);
+    if (!digests) {
       return JobStatus.Skipped;
     }
     const uploaded = new Set([digests.sha1.toString('hex'), digests.sha256.toString('hex')]);
@@ -5102,7 +5112,10 @@ export class MediaHealthService {
     }
     // "Verify original checksums" off: the scan still reads and decodes every original, but no longer
     // proves it is the recorded file. Repairs and the trash always verify, whatever this says.
-    const result = await this.validateReadableAssetIntegrity(asset, { verifyChecksum: checksumScan });
+    const result = await this.validateReadableAssetIntegrity(asset, {
+      verifyChecksum: checksumScan,
+      inTurn: true,
+    });
     if (result && 'busy' in result) {
       // Not a verdict: leave every finding for this asset exactly as it is until the next run
       return 'busy';
@@ -5554,15 +5567,20 @@ export class MediaHealthService {
 
   private async validateReadableAssetIntegrity(
     asset: MediaHealthAsset,
-    { verifyChecksum = true }: { verifyChecksum?: boolean } = {},
+    // `inTurn`: a scan waits for its turn to read. Skipping an original because imports were reading would leave it
+    // unchecked in a scan that says it finished.
+    { verifyChecksum = true, inTurn = false }: { verifyChecksum?: boolean; inTurn?: boolean } = {},
   ): Promise<CandidateValidation | BusyValidation | null> {
-    const result = await this.integrityService.validate({
+    const input = {
       path: asset.originalPath,
       originalFileName: asset.originalFileName,
       type: asset.type,
       expected: verifyChecksum ? expectedDigest(asset) : undefined,
       deep: true,
-    });
+    };
+    const result = await (inTurn
+      ? validateInTurn(this.integrityService, input)
+      : this.integrityService.validate(input));
     if (result.status === 'healthy') {
       await this.recordContentDigests(asset, result);
       if (verifyChecksum && expectedDigest(asset)) {
@@ -6066,14 +6084,14 @@ export class MediaHealthService {
     };
   }
 
-  private async validateManagedCandidate(asset: MediaHealthAsset, candidatePath: string) {
+  private async validateManagedCandidate(asset: MediaHealthAsset, candidatePath: string, known?: FileDigests) {
     if (await isLockedPath(candidatePath)) {
       // FL-721: a sealed file holds ciphertext; it is never proven against a plaintext checksum
       return;
     }
     let digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>;
     try {
-      digests = await this.cryptoRepository.hashFileDigests(candidatePath);
+      digests = known ?? (await this.cryptoRepository.hashFileDigests(candidatePath));
     } catch (error) {
       this.logger.debug(`Could not revalidate missing media candidate ${candidatePath}: ${error}`);
       return;
