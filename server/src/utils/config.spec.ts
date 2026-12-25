@@ -352,8 +352,24 @@ describe('canonical system configuration storage', () => {
 
     const saved = await withEffectiveConfigWrite(repos(), (bound) => updateConfig(bound, draft));
 
+    const pinnedModels = {
+      machineLearning: {
+        clip: { modelName: defaults.machineLearning.clip.modelName },
+        facialRecognition: { modelName: defaults.machineLearning.facialRecognition.modelName },
+        ocr: { modelName: defaults.machineLearning.ocr.modelName },
+        imageDescription: {
+          modelName: defaults.machineLearning.imageDescription.modelName,
+          ...(defaults.machineLearning.imageDescription.fallbackModelName
+            ? { fallbackModelName: defaults.machineLearning.imageDescription.fallbackModelName }
+            : {}),
+        },
+        nsfwDetection: { modelName: defaults.machineLearning.nsfwDetection.modelName },
+        speech: { modelName: defaults.machineLearning.speech.modelName },
+      },
+    };
     expect(saved).toEqual(draft);
     expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({
+      ...pinnedModels,
       smartAlbums: { enabled: true },
       frameleafCloud: { signIn: { buttonText: 'Sign in to the family library' } },
       oauth: { clientSecret: 'saved-oauth-secret' },
@@ -374,8 +390,37 @@ describe('canonical system configuration storage', () => {
 
     await withEffectiveConfigWrite(repos(), (bound) => updateConfig(bound, cloneDeep(defaults)));
 
-    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({});
+    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({
+      machineLearning: {
+        clip: { modelName: defaults.machineLearning.clip.modelName },
+        facialRecognition: { modelName: defaults.machineLearning.facialRecognition.modelName },
+        ocr: { modelName: defaults.machineLearning.ocr.modelName },
+        imageDescription: {
+          modelName: defaults.machineLearning.imageDescription.modelName,
+          ...(defaults.machineLearning.imageDescription.fallbackModelName
+            ? { fallbackModelName: defaults.machineLearning.imageDescription.fallbackModelName }
+            : {}),
+        },
+        nsfwDetection: { modelName: defaults.machineLearning.nsfwDetection.modelName },
+        speech: { modelName: defaults.machineLearning.speech.modelName },
+      },
+    });
     expect(await getConfig(repos(), { withCache: true })).toEqual(defaults);
+  });
+
+  it('pins ML model selections even when they match current defaults so later default updates do not override them', async () => {
+    const draft = cloneDeep(defaults);
+    await withEffectiveConfigWrite(repos(), (bound) => updateConfig(bound, draft));
+
+    const stored = metadata.get(SystemMetadataKey.SystemConfig) as Record<string, any>;
+    expect(stored.machineLearning.clip.modelName).toBe(defaults.machineLearning.clip.modelName);
+    expect(stored.machineLearning.facialRecognition.modelName).toBe(
+      defaults.machineLearning.facialRecognition.modelName,
+    );
+    expect(stored.machineLearning.ocr.modelName).toBe(defaults.machineLearning.ocr.modelName);
+    expect(stored.machineLearning.imageDescription.modelName).toBe(defaults.machineLearning.imageDescription.modelName);
+    expect(stored.machineLearning.nsfwDetection.modelName).toBe(defaults.machineLearning.nsfwDetection.modelName);
+    expect(stored.machineLearning.speech.modelName).toBe(defaults.machineLearning.speech.modelName);
   });
 
   it('reloads a cached read once another process saved the settings, with no ConfigUpdate here', async () => {
@@ -485,9 +530,12 @@ describe('switching between database settings and a config file (FL-1997)', () =
     const config = await getConfig(server, { withCache: false });
     expect(config.trash.days).toBe(10);
     expect(config.server.loginPageMessage).toBe('From the file');
-    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({
+    expect(metadata.get(SystemMetadataKey.SystemConfig)).toMatchObject({
       trash: { days: 10 },
       server: { loginPageMessage: 'From the file' },
+      machineLearning: {
+        clip: { modelName: defaults.machineLearning.clip.modelName },
+      },
     });
     expect(logged('log')).toMatch(/FRAMELEAF_CONFIG_FILE is no longer set: .* epoch 2 -> 3/);
 
@@ -514,7 +562,12 @@ describe('switching between database settings and a config file (FL-1997)', () =
     await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
     expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
     expect((await getConfig(server, { withCache: false })).trash.days).toBe(11);
-    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({ trash: { days: 11 } });
+    expect(metadata.get(SystemMetadataKey.SystemConfig)).toMatchObject({
+      trash: { days: 11 },
+      machineLearning: {
+        clip: { modelName: defaults.machineLearning.clip.modelName },
+      },
+    });
     expect(logged('log')).toMatch(/config file changed since it was last used.*epoch 1 -> 2/);
     expect(logged('error')).toBe('');
 

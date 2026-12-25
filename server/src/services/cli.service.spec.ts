@@ -104,7 +104,18 @@ function runCliServiceSpecs() {
         deps.systemMetadata.get.mockResolvedValueOnce(initial);
       }
       await run(service);
-      expect(deps.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.SystemConfig, expectedSet);
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(
+        SystemMetadataKey.SystemConfig,
+        expect.objectContaining(expectedSet),
+      );
+      const savedConfig = deps.systemMetadata.set.mock.calls.find(
+        ([key]) => key === SystemMetadataKey.SystemConfig,
+      )?.[1] as Record<string, unknown>;
+      expect(
+        Object.keys(savedConfig)
+          .filter((key) => key !== 'machineLearning')
+          .sort(),
+      ).toEqual(Object.keys(expectedSet).sort());
       expect(check(await service.getConfig({ withCache: false }))).toBe(expectedValue);
     };
     it('returns all accounts including soft-deleted users', async () => {

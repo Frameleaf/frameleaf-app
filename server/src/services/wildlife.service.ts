@@ -18,6 +18,7 @@ import {
 } from 'src/dtos/wildlife.dto.js';
 import { FrameleafWorker, Permission, SystemMetadataKey } from 'src/enum.js';
 import { publishJobResult, queueExecution } from 'src/queue/context.js';
+import { JobDependencyUnavailable, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { BaseService } from 'src/services/base.service.js';
 import { l2Normalize, parseEmbedding } from 'src/utils/embedding.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -54,7 +55,24 @@ type NameOptions = { minSimilarity: number; scope: 'all' | 'birds' };
 
 const VOCABULARY = new Map<string, Promise<WildlifeVocabulary>>();
 const QUEUE_VOCABULARY = new Map<string, WildlifeVocabulary>();
+// One encode in flight per queue key, with the signal of the job that started it (FL-2361 pattern):
+// without it every smart-search postprocess job after startup sends its own ~800 text requests at once.
+const QUEUE_ENCODING = new Map<string, { promise: Promise<WildlifeVocabulary>; owner?: AbortSignal }>();
 const BATCH = 500;
+
+/** Waits for a shared encode while still answering to this job's own cancellation. */
+const waitOwnSignal = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    promise
+      .then(resolve)
+      .catch(reject)
+      .finally(() => signal.removeEventListener('abort', abort));
+  });
+};
 // ponytail: a short rest between batches so a million-photo pass never hogs the database; each embedding is read once.
 const BATCH_PAUSE_MS = 200;
 // ponytail: a plain key, not a SystemMetadataKey member: src/enum.ts is pinned by the schema catalog provenance
@@ -72,7 +90,8 @@ export class WildlifeService extends BaseService {
 
   /**
    * Name one photo as its embedding is made (called after zero-shot tagging, with its job's read guard so the
-   * name is written only if that job's result is accepted). Never throws.
+   * name is written only if that job's result is accepted). Rethrows `JobDependencyUnavailable` inside queued
+   * jobs so dependency deferrals propagate cleanly; logs and swallows all other best-effort errors.
    */
   async nameAsset(assetId: string, embedding: string, read?: DesktopClipReadGuard): Promise<void> {
     try {
@@ -89,6 +108,9 @@ export class WildlifeService extends BaseService {
       const write = () => this.apply(assetId, vector, vocabulary, this.nameOptions(machineLearning), previous);
       await (read ? publishJobResult(() => read.publish(write)) : write());
     } catch (error) {
+      if (error instanceof JobDependencyUnavailable && queueExecution.getStore()) {
+        throw error;
+      }
       this.logger.warn(
         `Wildlife naming failed for asset ${assetId}: ${error instanceof Error ? error.message : error}`,
       );
@@ -446,19 +468,47 @@ export class WildlifeService extends BaseService {
     const { machineLearning } = await this.getConfig({ withCache: true });
     const { modelName } = machineLearning.clip;
     const producer = await this.machineLearningRepository.clipCacheKey(modelName);
-    if (queueExecution.getStore()) {
+    const execution = queueExecution.getStore();
+    if (execution) {
       const selection = await this.selectClipTextDestination();
       const key = `${selection.destinationId}/${modelName}/${producer}`;
-      const ready = QUEUE_VOCABULARY.get(key);
-      if (ready) {
-        return ready;
+      for (;;) {
+        const ready = QUEUE_VOCABULARY.get(key);
+        if (ready) {
+          return ready;
+        }
+        const inflight = QUEUE_ENCODING.get(key);
+        if (!inflight) {
+          break;
+        }
+        try {
+          return await waitOwnSignal(inflight.promise, execution.signal);
+        } catch (error) {
+          execution.signal.throwIfAborted();
+          if (!inflight.owner?.aborted) {
+            if (error instanceof JobDependencyUnavailable) {
+              deferJobUntilDependency(error.reason);
+            }
+            throw error;
+          }
+        }
       }
-      const encoded = await this.encodeVocabulary(modelName, selection);
-      if (QUEUE_VOCABULARY.size >= 16) {
-        QUEUE_VOCABULARY.clear();
+      const promise = this.encodeVocabulary(modelName, selection, execution.signal).then((encoded) => {
+        if (QUEUE_VOCABULARY.size >= 16) {
+          QUEUE_VOCABULARY.clear();
+        }
+        QUEUE_VOCABULARY.set(key, encoded);
+        return encoded;
+      });
+      const entry = { promise, owner: execution.signal };
+      QUEUE_ENCODING.set(key, entry);
+      try {
+        return await promise;
+      } finally {
+        if (QUEUE_ENCODING.get(key) === entry) {
+          QUEUE_ENCODING.delete(key);
+        }
       }
-      QUEUE_VOCABULARY.set(key, encoded);
-      return encoded;
     }
     const key = `${modelName}/${producer}`;
     const cached = VOCABULARY.get(key);
@@ -473,30 +523,42 @@ export class WildlifeService extends BaseService {
     return promise;
   }
 
-  private async encodeVocabulary(modelName: string, admitted?: MlSelection): Promise<WildlifeVocabulary> {
+  private async encodeVocabulary(
+    modelName: string,
+    admitted?: MlSelection,
+    signal?: AbortSignal,
+  ): Promise<WildlifeVocabulary> {
     this.logger.log(`Encoding ${SPECIES_LABELS.length} wildlife names for model ${modelName}`);
-    const encode = async (prompt: string) => {
-      const selection = admitted ?? (await this.selectClipTextDestination());
-      const parsed = parseEmbedding(await this.machineLearningRepository.encodeText(selection, prompt, { modelName }));
+    const selection = admitted ?? (await this.selectClipTextDestination());
+    const gateEntries: Array<{ group: SpeciesGroup; prompt: string }> = [];
+    for (const [group, labels] of Object.entries(WILDLIFE_GATES) as [SpeciesGroup, string[]][]) {
+      for (const label of labels) {
+        gateEntries.push({ group, prompt: gatePrompt(label) });
+      }
+    }
+    const petPrompts = PET_LABELS.map((label) => gatePrompt(label));
+    const speciesPrompts = SPECIES_LABELS.map(({ name, group }) => speciesPrompt(name, group));
+    const prompts = [...gateEntries.map((entry) => entry.prompt), ...petPrompts, ...speciesPrompts];
+    const encoded = await this.machineLearningRepository.encodeTextBatch(selection, prompts, { modelName }, signal);
+    const decodeAt = (index: number): Float32Array => {
+      const parsed = parseEmbedding(encoded[index]);
       if (!parsed) {
-        throw new Error(`Could not encode "${prompt}"`);
+        throw new Error(`Could not encode "${prompts[index]}"`);
       }
       return l2Normalize(parsed);
     };
-    const gates: WildlifeVocabulary['gates'] = [];
-    for (const [group, labels] of Object.entries(WILDLIFE_GATES) as [SpeciesGroup, string[]][]) {
-      for (const label of labels) {
-        gates.push({ group, embedding: await encode(gatePrompt(label)) });
-      }
-    }
-    const pets: Float32Array[] = [];
-    for (const label of PET_LABELS) {
-      pets.push(await encode(gatePrompt(label)));
-    }
-    const species: WildlifeVocabulary['species'] = [];
-    for (const { name, group } of SPECIES_LABELS) {
-      species.push({ name, group, embedding: await encode(speciesPrompt(name, group)) });
-    }
+
+    let offset = 0;
+    const gates: WildlifeVocabulary['gates'] = gateEntries.map(({ group }) => ({
+      group,
+      embedding: decodeAt(offset++),
+    }));
+    const pets: Float32Array[] = petPrompts.map(() => decodeAt(offset++));
+    const species: WildlifeVocabulary['species'] = SPECIES_LABELS.map(({ name, group }) => ({
+      name,
+      group,
+      embedding: decodeAt(offset++),
+    }));
     return { gates, pets, species };
   }
 }

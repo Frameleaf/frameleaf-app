@@ -166,6 +166,21 @@ const WORKLOAD_QUEUES: Record<string, string> = {
   'generative-edit': 'library',
   'semantic-mask': 'library',
 };
+/**
+ * Queue and per-asset job names corresponding to each desktop workload, used by v3 `pendingCounts`
+ * so multi-wave desktops can see waiting or deferred jobs for waves they have not loaded yet.
+ */
+const WORKLOAD_JOB_SPECS: Record<string, { queue: string; names: readonly string[] }> = {
+  clip: { queue: 'smartSearch', names: ['SmartSearch'] },
+  face: { queue: 'faceDetection', names: ['AssetDetectFaces'] },
+  'face-eye-score': { queue: 'faceDetection', names: ['FaceEyeScore'] },
+  ocr: { queue: 'ocr', names: ['Ocr'] },
+  description: { queue: 'imageDescription', names: ['ImageDescription'] },
+  'nsfw-detection': { queue: 'nsfwDetection', names: ['NsfwDetection'] },
+  'animal-detect': { queue: 'petRecognition', names: ['PetRecognition'] },
+  'animal-embed': { queue: 'petRecognition', names: ['PetRecognition'] },
+};
+const UUID_TEXT_PATTERN = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 const LEGACY_V1_V2_WORKLOADS = new Set(['clip', 'ocr', 'face', 'description']);
 const ALLOWED_V3_WORKLOADS = new Set<string>(DESKTOP_V3_WORKLOAD_KEYS);
 const V3_ONLY_WORKLOADS = new Set<string>(
@@ -658,7 +673,9 @@ export class DesktopMlRepository implements OnModuleDestroy {
    * For each of `modelKeys` this worker is ready for: how many tasks `claimMany` could lease under it right
    * now, at most `PENDING_COUNT_CAP`. Same eligibility as a claim (equivalent keys, qualification identity,
    * the v3 workload filter, the owner or household rule, and the queued state), without the per-workload
-   * lease limits. Read-only: it leases and writes nothing, and counts in one grouped query.
+   * lease limits. For protocol v3, also reports bounded waiting/deferred server queue jobs for non-held
+   * wave models so multi-wave desktops that register only their active wave can still see waiting work for
+   * other waves. Read-only: it leases and writes nothing.
    */
   async pendingCounts(
     grant: DesktopWorkerGrant,
@@ -667,66 +684,134 @@ export class DesktopMlRepository implements OnModuleDestroy {
   ): Promise<Record<string, number>> {
     if (modelKeys.length === 0 || modelKeys.length > 128) return {};
     const supportsV3 = protocolVersion >= 3;
+    const uniqueKeys = [...new Set(modelKeys)];
+    const holds = supportsV3
+      ? await this.readyHolds(grant.deviceId, uniqueKeys)
+      : { held: new Set<string>(), expired: new Set<string>() };
     return this.db.transaction().execute(async (db) => {
       const worker = await lockDesktopWorker(db, grant);
       if (!worker) return {};
-      const readyKeys = [...new Set(modelKeys)].filter((key) => {
+      const readyKeys = uniqueKeys.filter((key) => {
         if (!worker.modelKeys.includes(key)) return false;
         if (!key.includes(':')) return true;
         const workload = workloadOf(key);
         return supportsV3 ? ALLOWED_V3_WORKLOADS.has(workload) : !V3_ONLY_WORKLOADS.has(workload);
       });
-      if (readyKeys.length === 0) return {};
-      const liveQualifications = await db
-        .selectFrom('desktop_worker_qualification')
-        .select(['modelKey', 'configSha256', 'inputKind', 'expiresAt'])
-        .where('deviceId', '=', grant.deviceId)
-        .where('sessionId', '=', grant.sessionId)
-        .where('authorizationEpoch', '=', grant.authorizationEpoch)
-        .where('expiresAt', '>', sql<Date>`clock_timestamp()`)
-        .orderBy('expiresAt', 'desc')
-        .execute();
-      const qualificationFor = (key: string) =>
-        liveQualifications.find((row) => row.modelKey === key) ??
-        liveQualifications.find((row) => sameModel(key, row.modelKey));
-      const eligibleTaskModelKeys = [...new Set(readyKeys.flatMap((key) => [...equivalentDesktopModelKeys(key)]))];
-      const groups = await db
-        .selectFrom('desktop_ml_task')
-        .select(['modelKey', 'configSha256', 'inputKind'])
-        .select(db.fn.countAll<string>().as('count'))
-        .where('modelKey', 'in', eligibleTaskModelKeys)
-        .where(mayRun(worker))
-        .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
-        .where((eb) =>
-          eb.or([
-            eb('state', '=', 'pending'),
-            eb.and([
-              eb('state', '=', 'running'),
-              eb.exists(
-                eb
-                  .selectFrom('desktop_ml_attempt')
-                  .select('id')
-                  .whereRef('desktop_ml_attempt.id', '=', 'desktop_ml_task.attemptId')
-                  .where('expiresAt', '<=', sql<Date>`clock_timestamp()`),
-              ),
-            ]),
-          ]),
-        )
-        .$if(!supportsV3, (query) =>
-          query.where(sql<boolean>`NOT (desktop_ml_task.config ?| ARRAY['runtimeOptions', 'inputGrant', 'priority'])`),
-        )
-        .groupBy(['modelKey', 'configSha256', 'inputKind'])
-        .execute();
+      const v3Keys = supportsV3
+        ? uniqueKeys.filter((key) => {
+            if (holds.held.has(key)) return false;
+            if (!key.includes(':')) return true;
+            return ALLOWED_V3_WORKLOADS.has(workloadOf(key));
+          })
+        : [];
+      if (readyKeys.length === 0 && v3Keys.length === 0) return {};
+
       const pending: Record<string, number> = {};
-      for (const key of readyKeys) {
-        const qual = qualificationFor(key);
-        let count = 0;
-        for (const group of groups) {
-          if (!sameModel(group.modelKey, key)) continue;
-          if (qual && (qual.configSha256 !== group.configSha256 || qual.inputKind !== group.inputKind)) continue;
-          count += Number(group.count);
+      if (readyKeys.length > 0) {
+        const liveQualifications = await db
+          .selectFrom('desktop_worker_qualification')
+          .select(['modelKey', 'configSha256', 'inputKind', 'expiresAt'])
+          .where('deviceId', '=', grant.deviceId)
+          .where('sessionId', '=', grant.sessionId)
+          .where('authorizationEpoch', '=', grant.authorizationEpoch)
+          .where('expiresAt', '>', sql<Date>`clock_timestamp()`)
+          .orderBy('expiresAt', 'desc')
+          .execute();
+        const qualificationFor = (key: string) =>
+          liveQualifications.find((row) => row.modelKey === key) ??
+          liveQualifications.find((row) => sameModel(key, row.modelKey));
+        const eligibleTaskModelKeys = [...new Set(readyKeys.flatMap((key) => [...equivalentDesktopModelKeys(key)]))];
+        const groups = await db
+          .selectFrom('desktop_ml_task')
+          .select(['modelKey', 'configSha256', 'inputKind'])
+          .select(db.fn.countAll<string>().as('count'))
+          .where('modelKey', 'in', eligibleTaskModelKeys)
+          .where(mayRun(worker))
+          .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
+          .where((eb) =>
+            eb.or([
+              eb('state', '=', 'pending'),
+              eb.and([
+                eb('state', '=', 'running'),
+                eb.exists(
+                  eb
+                    .selectFrom('desktop_ml_attempt')
+                    .select('id')
+                    .whereRef('desktop_ml_attempt.id', '=', 'desktop_ml_task.attemptId')
+                    .where('expiresAt', '<=', sql<Date>`clock_timestamp()`),
+                ),
+              ]),
+            ]),
+          )
+          .$if(!supportsV3, (query) =>
+            query.where(
+              sql<boolean>`NOT (desktop_ml_task.config ?| ARRAY['runtimeOptions', 'inputGrant', 'priority'])`,
+            ),
+          )
+          .groupBy(['modelKey', 'configSha256', 'inputKind'])
+          .execute();
+        for (const key of readyKeys) {
+          const qual = qualificationFor(key);
+          let count = 0;
+          for (const group of groups) {
+            if (!sameModel(group.modelKey, key)) continue;
+            if (qual && (qual.configSha256 !== group.configSha256 || qual.inputKind !== group.inputKind)) continue;
+            count += Number(group.count);
+          }
+          pending[key] = Math.min(count, PENDING_COUNT_CAP);
         }
-        pending[key] = Math.min(count, PENDING_COUNT_CAP);
+      }
+
+      if (supportsV3 && v3Keys.length > 0) {
+        const workloadSpecs = [...new Set(v3Keys.map(workloadOf))]
+          .map((workload) => {
+            const spec = WORKLOAD_JOB_SPECS[workload];
+            return spec ? { workload, queue: spec.queue, names: [...spec.names] } : undefined;
+          })
+          .filter((item): item is { workload: string; queue: string; names: string[] } => Boolean(item));
+        const queuedByWorkload = new Map<string, number>();
+        if (workloadSpecs.length > 0) {
+          const values = sql.join(
+            workloadSpecs.map((item) => sql`(${item.workload}::text, ${item.queue}::text, ${item.names}::text[])`),
+          );
+          const ownerCondition = worker.household
+            ? sql`AND NOT (
+                j.data->>'id' ~ ${UUID_TEXT_PATTERN}
+                AND ${lockedAssetIdExists(sql`(j.data->>'id')::uuid`)}
+                AND NOT EXISTS (
+                  SELECT 1 FROM asset a
+                  WHERE a.id = (j.data->>'id')::uuid AND a."ownerId" = ${worker.ownerId}::uuid AND a."deletedAt" IS NULL
+                )
+              )`
+            : sql`AND j.data->>'id' ~ ${UUID_TEXT_PATTERN} AND EXISTS (
+                SELECT 1 FROM asset a
+                WHERE a.id = (j.data->>'id')::uuid AND a."ownerId" = ${worker.ownerId}::uuid AND a."deletedAt" IS NULL
+              )`;
+          const { rows } = await sql<{ workload: string; count: number }>`
+            SELECT req.workload, cnt.n AS count
+            FROM (VALUES ${values}) AS req(workload, queue, names)
+            JOIN job_queue q ON q.name = req.queue AND NOT q.paused
+            CROSS JOIN LATERAL (
+              SELECT count(*)::int AS n FROM (
+                SELECT 1 FROM job j
+                WHERE j.queue = req.queue
+                  AND j.name = ANY(req.names)
+                  AND j.state = 'pending'
+                  AND j."availableAt" <> 'infinity'::timestamptz
+                  AND j."cancelRequestedAt" IS NULL
+                  AND (j."dependencyReason" IS NULL OR j."dependencyReason" IN ('destination-unavailable', 'destination-capacity'))
+                  ${ownerCondition}
+                LIMIT ${PENDING_COUNT_CAP}
+              ) bounded
+            ) cnt`.execute(db);
+          for (const row of rows) {
+            queuedByWorkload.set(row.workload, Number(row.count));
+          }
+        }
+        for (const key of v3Keys) {
+          const queued = queuedByWorkload.get(workloadOf(key)) ?? 0;
+          pending[key] = Math.min((pending[key] ?? 0) + queued, PENDING_COUNT_CAP);
+        }
       }
       return pending;
     });
@@ -1395,6 +1480,36 @@ export class DesktopMlRepository implements OnModuleDestroy {
       LIMIT 16`.execute(this.db);
     for (const row of rows) {
       // the computer's own account must still be allowed to help
+      if (await desktopWorkerAccountAllowed(this.db, row.userId)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether an eligible ready desktop helper for `(ownerId, modelKey)` currently holds at least one
+   * active attempt (i.e., it is saturated with leased work rather than absent or stuck).
+   */
+  async hasActiveWorker(ownerId: string, modelKey: string, options: { household?: boolean } = {}): Promise<boolean> {
+    const household = householdMatch(options.household === false ? [] : await desktopHouseholdDevices(this.db));
+    const keys = [...equivalentDesktopModelKeys(modelKey)];
+    const { rows } = await sql<{ userId: string }>`
+      SELECT u.id AS "userId" FROM desktop_device d
+      JOIN "user" u ON u.id=d."userId" AND u."deletedAt" IS NULL
+      JOIN desktop_worker_session w ON w."deviceId"=d.id AND w."authorizationEpoch"=d."authorizationEpoch"
+      JOIN session p ON p.id=w."photoSessionId" AND p."userId"=u.id
+      WHERE (d."userId"=${ownerId} ${household}) AND d.state='preparing' AND d.mode='client-worker'
+        AND d."revokedAt" IS NULL AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
+        AND w."lastSeenAt">${seenSince}
+        AND w."modelKeys" ?| ${keys}::text[]
+        AND (p."expiresAt" IS NULL OR p."expiresAt">clock_timestamp())
+        AND EXISTS (
+          SELECT 1 FROM desktop_ml_attempt a
+          WHERE a."workerSessionId"=w.id AND a."deviceId"=d.id
+            AND a."authorizationEpoch"=d."authorizationEpoch"
+            AND a.outcome IS NULL AND a."expiresAt">clock_timestamp()
+        )
+      LIMIT 16`.execute(this.db);
+    for (const row of rows) {
       if (await desktopWorkerAccountAllowed(this.db, row.userId)) return true;
     }
     return false;

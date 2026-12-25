@@ -83,10 +83,11 @@ import {
   afterJobCommit,
   deferJobAdoption,
   jobFailed,
+  jobSignal,
   publishJobResult,
   queueExecution,
 } from 'src/queue/context.js';
-import { deferJobUntilDependency } from 'src/queue/dependency.js';
+import { JobDependencyUnavailable, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { assertPublicationSource, publicationTransaction } from 'src/queue/transaction.js';
 import {
@@ -1941,16 +1942,36 @@ export class PersonService extends BaseService {
           // Fall back cleanly to instance-local eye scoring when no desktop helper is ready.
         }
       }
-      scores = desktopSelection
-        ? await this.machineLearningRepository.faceEyeScores(
-            desktopSelection,
-            preview.path,
-            boxes.filter((_, index) => valid[index]),
-          )
-        : await this.machineLearningRepository.faceEyeScoresLocal(
-            preview.path,
-            boxes.filter((_, index) => valid[index]),
+      const validBoxes = boxes.filter((_, index) => valid[index]);
+      const signal = jobSignal();
+      if (desktopSelection) {
+        try {
+          scores = await this.machineLearningRepository.faceEyeScores(desktopSelection, preview.path, validBoxes);
+        } catch (desktopError) {
+          if (
+            desktopError instanceof JobDependencyUnavailable ||
+            desktopError instanceof EyeScoresUnavailableError ||
+            signal?.aborted ||
+            !this.machineLearningRepository.hasLocalEyeScoreWorker()
+          ) {
+            throw desktopError;
+          }
+          this.logger.warn(
+            `Desktop eye scoring failed for asset ${id}; falling back to local worker: ${desktopError instanceof Error ? desktopError.message : String(desktopError)}`,
           );
+          scores = await this.machineLearningRepository.faceEyeScoresLocal(
+            preview.path,
+            validBoxes,
+            ...(signal ? [signal] : []),
+          );
+        }
+      } else {
+        scores = await this.machineLearningRepository.faceEyeScoresLocal(
+          preview.path,
+          validBoxes,
+          ...(signal ? [signal] : []),
+        );
+      }
     } catch (error) {
       if (error instanceof EyeScoresUnavailableError) {
         this.logger.debug(`Eye scores skipped for asset ${id}: ${error.message}`);
@@ -1959,12 +1980,14 @@ export class PersonService extends BaseService {
       throw error;
     }
     const scored = faces.filter((_, index) => valid[index]);
-    await this.personRepository.updateEyeScores(
-      [
-        ...scored.map((face, index) => ({ id: face.id, ...scores[index] })),
-        ...invalidFaces.map((face) => ({ id: face.id, eyesOpen: null, eyeSharpness: null })),
-      ],
-      EYE_SCORE_VERSION,
+    await publishJobResult(() =>
+      this.personRepository.updateEyeScores(
+        [
+          ...scored.map((face, index) => ({ id: face.id, ...scores[index] })),
+          ...invalidFaces.map((face) => ({ id: face.id, eyesOpen: null, eyeSharpness: null })),
+        ],
+        EYE_SCORE_VERSION,
+      ),
     );
     return JobStatus.Success;
   }

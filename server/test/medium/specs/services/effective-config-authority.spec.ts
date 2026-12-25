@@ -360,7 +360,10 @@ describe('effective configuration transaction authority', () => {
       };
       await initializeEffectiveConfig(repos);
       expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
-      expect(await repos.metadataRepo.get(SystemMetadataKey.SystemConfig)).toEqual({ trash: { days: 12 } });
+      expect(await repos.metadataRepo.get(SystemMetadataKey.SystemConfig)).toMatchObject({
+        trash: { days: 12 },
+        machineLearning: { clip: { modelName: defaults.machineLearning.clip.modelName } },
+      });
       await initializeEffectiveConfig(repos);
       expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
     } finally {

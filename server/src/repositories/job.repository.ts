@@ -1140,8 +1140,10 @@ export class JobRepository {
     return this.store.wakeDeferred(ids, 'locked-key-unavailable');
   }
 
-  wakeDestinationDeferrals(queues?: readonly QueueName[]): Promise<number> {
-    return this.store.wakeDeferredByReason('destination-unavailable', queues);
+  async wakeDestinationDeferrals(queues?: readonly QueueName[]): Promise<number> {
+    const unavailable = await this.store.wakeDeferredByReason('destination-unavailable', queues);
+    const capacity = await this.store.wakeDeferredByReason('destination-capacity', queues);
+    return unavailable + capacity;
   }
 
   nightHasLiveWork(name: QueueName, startedAt: string): Promise<boolean> {

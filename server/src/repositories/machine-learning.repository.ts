@@ -318,6 +318,7 @@ export type DesktopTaskRunner = (params: {
   runtimeOptions?: Record<string, unknown>;
   priority?: number;
   timeoutMs?: number;
+  decodeResult?: (value: unknown) => unknown;
 }) => Promise<unknown>;
 
 export type MlSelection = {
@@ -1118,17 +1119,19 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     signal?: AbortSignal,
   ): Promise<Array<{ eyesOpen: number | null; eyeSharpness: number | null }>> {
     if (selection?.desktopTask) {
+      const scoreSchema = z.number().min(0).max(1).nullable();
+      const responseSchema = z.object({
+        faces: z.array(z.object({ eyesOpen: scoreSchema, eyeSharpness: scoreSchema })).length(boxes.length),
+      });
       const raw = await selection.desktopTask({
         workload: 'face-eye-score',
         modelName: 'buffalo_l-landmarks',
         input: { imagePath },
         config: { boxes },
         runtimeOptions: { computeEyeScore: true },
+        decodeResult: (value) => responseSchema.parse(value),
       });
-      const scoreSchema = z.number().min(0).max(1).nullable();
-      const { faces } = z
-        .object({ faces: z.array(z.object({ eyesOpen: scoreSchema, eyeSharpness: scoreSchema })).length(boxes.length) })
-        .parse(raw);
+      const { faces } = responseSchema.parse(raw);
       return faces;
     }
     return this.faceEyeScoresLocal(imagePath, boxes, signal);
@@ -3649,8 +3652,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
   }
 
+  async admittedClipModelName(): Promise<string | undefined> {
+    return this.clipIndex?.modelName();
+  }
+
   async clipIndexStale(modelName: string): Promise<boolean> {
-    const admitted = await this.clipIndex?.modelName();
+    const admitted = await this.admittedClipModelName();
     return admitted !== undefined && admitted !== modelName;
   }
 
