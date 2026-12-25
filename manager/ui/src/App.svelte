@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { requestKey } from './request-key';
+  import { forgetEnded, requestKey } from './request-key';
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import StoragePage from './StoragePage.svelte';
@@ -96,8 +96,11 @@
     ml = $state(false),
     containers = $state(emptyContainers()),
     containersOpen = $state(false),
-    containersSaved = $state<Record<string, unknown>>({}),
+    /** What the server has stored; null until it is loaded, so nothing can be saved over settings never read. */
+    containersSaved = $state<Record<string, unknown> | null>(null),
+    containersFailed = $state(false),
     containerTab = $state<ContainerId>('frameleaf-server'),
+    releasesFailed = $state(false),
     releasesCheckedAt = $state<number | null>(null);
   let lifecycle = $state(false),
     mappingsAccepted = $state(false),
@@ -228,10 +231,14 @@
     if (value === 'backup') sbGo(target);
     menu = false;
   }
+  let serverBackupKnown = false;
   async function loadServerBackup() {
     // A Manager with nowhere to back up to answers 'unavailable': the workspace switch then stays hidden.
+    // One unanswered request says nothing about that, and must not take the workspace (and its polling) away.
     const view = await api('server-backup').catch(() => null);
-    serverBackup = view && view.state !== 'unavailable' ? view : null;
+    if (!view) return;
+    serverBackupKnown = true;
+    serverBackup = view.state !== 'unavailable' ? view : null;
   }
   const phases: Record<string, string> = {
     'awaiting-account': 'Finish your photo account setup',
@@ -455,6 +462,7 @@
     const next = await api('dashboard', undefined, signal);
     dashboard = next;
     disconnected = false;
+    forgetEnded(requests, next.operations);
     if (!bootstrapped) {
       databaseRoot = next.databaseStorage.suggestedPath;
       if (next.folderSetup) { databaseRoot = next.folderSetup.database; mediaPath = next.folderSetup.media; backupPath = next.folderSetup.backups; }
@@ -600,7 +608,13 @@
     notify(folder ? 'Import cancelled. Your export folder is unchanged.' : `Import cancelled. ${app === 'your photo app' ? 'Your photo app' : app} is starting again.`);
   }
   async function loadReleases() {
-    releases = await api('releases');
+    releasesFailed = false;
+    try {
+      releases = await api('releases');
+    } catch (e) {
+      releasesFailed = true;
+      throw e;
+    }
     releasesLoaded = true;
     releasesCheckedAt = Date.now();
   }
@@ -841,11 +855,21 @@
     await start('control', { action });
   }
   async function loadContainerSettings() {
-    containersSaved = (await api('container-settings')).services ?? {};
-    containers = containerText(containersSaved);
+    containersFailed = false;
+    let stored: Record<string, unknown>;
+    try {
+      stored = (await api('container-settings')).services ?? {};
+    } catch (e) {
+      containersSaved = null;
+      containersFailed = true;
+      throw e;
+    }
+    containersSaved = stored;
+    containers = containerText(stored);
     containersOpen = false;
   }
   async function saveContainerSettings() {
+    if (!containersSaved) return;
     const overrides = containerOverrides(containers, containersMl);
     if (overrides.invalid) {
       containersOpen = true;
@@ -989,6 +1013,7 @@
         polling = true;
         void refresh(AbortSignal.timeout(30_000))
           .then(() => {
+            if (!serverBackupKnown) void loadServerBackup();
             if (!photoAppAwaitingInspect || screen !== 'progress') return;
             const captured = dashboard?.operations?.find((item: any) => item.id === photoAppAwaitingInspect);
             if (captured?.state === 'awaiting-review') void run(() => inspectPhotoApp(captured.id));
@@ -1045,7 +1070,7 @@
   {/if}
 {/snippet}
 {#snippet services()}
-  {#each dashboard?.services ?? [] as service}<div class="list-row"><Icon name={service.service === 'database' ? 'database' : service.service.includes('learning') ? 'cpu' : 'server'}/><div><strong>{service.service === 'frameleaf-server' ? 'Frameleaf server' : service.service === 'database' ? 'Database' : service.service.includes('learning') ? 'Machine learning' : service.service}</strong><p>{service.service === 'database' ? 'Albums, people, edits and settings' : service.service.includes('learning') ? 'Faces and smart search' : `Version ${version(installation.release)}`}</p>{#if screen === 'services' && containerSummaryText(fromApi(containersSaved[service.service] as never))}<p class="service-extra"><Icon name="settings"/>{containerSummaryText(fromApi(containersSaved[service.service] as never))}</p>{/if}</div><span class="badge" class:good={service.running && service.health === 'healthy'} class:warning={service.health === 'unhealthy' || !service.running}>{!service.running ? 'Stopped' : service.health === 'unhealthy' ? 'Not answering' : serviceState(service)}</span>{#if screen === 'services'}<button class="button quiet" disabled={busy} onclick={() => run(() => showLogs(service.id))}>Logs</button>{#if ['frameleaf-server', 'frameleaf-machine-learning', 'database'].includes(service.service)}<button class="button quiet" disabled={busy} aria-label={`Edit ${service.service === 'frameleaf-server' ? 'Frameleaf server' : service.service === 'database' ? 'database' : 'machine learning'} settings`} onclick={() => run(async () => { containerTab = service.service as ContainerId; await go('containers'); })}><Icon name="edit"/>Edit</button>{/if}{/if}</div>{/each}
+  {#each dashboard?.services ?? [] as service}<div class="list-row"><Icon name={service.service === 'database' ? 'database' : service.service.includes('learning') ? 'cpu' : 'server'}/><div><strong>{service.service === 'frameleaf-server' ? 'Frameleaf server' : service.service === 'database' ? 'Database' : service.service.includes('learning') ? 'Machine learning' : service.service}</strong><p>{service.service === 'database' ? 'Albums, people, edits and settings' : service.service.includes('learning') ? 'Faces and smart search' : `Version ${version(installation.release)}`}</p>{#if screen === 'services' && containerSummaryText(fromApi(containersSaved?.[service.service] as never))}<p class="service-extra"><Icon name="settings"/>{containerSummaryText(fromApi(containersSaved?.[service.service] as never))}</p>{/if}</div><span class="badge" class:good={service.running && service.health === 'healthy'} class:warning={service.health === 'unhealthy' || !service.running}>{!service.running ? 'Stopped' : service.health === 'unhealthy' ? 'Not answering' : serviceState(service)}</span>{#if screen === 'services'}<button class="button quiet" disabled={busy} onclick={() => run(() => showLogs(service.id))}>Logs</button>{#if ['frameleaf-server', 'frameleaf-machine-learning', 'database'].includes(service.service)}<button class="button quiet" disabled={busy} aria-label={`Edit ${service.service === 'frameleaf-server' ? 'Frameleaf server' : service.service === 'database' ? 'database' : 'machine learning'} settings`} onclick={() => run(async () => { containerTab = service.service as ContainerId; await go('containers'); })}><Icon name="edit"/>Edit</button>{/if}{/if}</div>{/each}
   {#if !installation?.ml}<div class="list-row"><Icon name="cpu"/><div><strong>Machine learning</strong><p>Faces and smart search are turned off for this library.</p></div><span class="badge">Off</span></div>{/if}
   {#if !dashboard?.services?.length}<div class="card-body"><p class="muted">Manager can’t see any part of Frameleaf on this server. Check that Docker is running, then start Frameleaf.</p></div>{/if}
 {/snippet}
@@ -1087,7 +1112,7 @@
     <aside class="sidebar">
       {#if signedIn && serverBackup}<div class="ws-switch" role="group" aria-label="Workspace">
         <button class="ws-item ws-photos" class:active={workspace === 'photos'} aria-pressed={workspace === 'photos'} onclick={() => openWorkspace('photos')}><span class="ws-icon"><Icon name="images"/></span><span><strong>Photos</strong><small>{installation ? (running ? 'Frameleaf is running' : 'Frameleaf is stopped') : 'Not set up yet'}</small></span></button>
-        <button class="ws-item ws-backup" class:active={workspace === 'backup'} aria-pressed={workspace === 'backup'} onclick={() => openWorkspace('backup')}><span class="ws-icon"><Icon name="shield"/></span><span><strong>Server Backup</strong><small>{serverBackup.state !== 'on' ? 'Off' : serverBackup.running ? (serverBackup.running.kind === 'restore' ? 'Restoring now' : serverBackup.running.kind === 'verify' ? 'Checking backups' : 'Backing up now') : serverBackup.last?.state === 'failed' || checkNeedsLook(serverBackup.check) ? 'Needs a look' : 'On'}</small></span></button>
+        <button class="ws-item ws-backup" class:active={workspace === 'backup'} aria-pressed={workspace === 'backup'} onclick={() => openWorkspace('backup')}><span class="ws-icon"><Icon name="shield"/></span><span><strong>Server Backup</strong><small>{serverBackup.state !== 'on' ? 'Off' : serverBackup.running ? (serverBackup.running.kind === 'restore' ? 'Restoring now' : serverBackup.running.kind === 'verify' ? 'Checking backups' : 'Backing up now') : serverBackup.last?.state === 'failed' || serverBackup.last?.problems || checkNeedsLook(serverBackup.check) ? 'Needs a look' : 'On'}</small></span></button>
       </div>{/if}
       {#if workspace === 'photos' || !serverBackup}<div class="install-switch"><button class="server-select" disabled={!signedIn} onclick={() => installMenu = !installMenu} aria-expanded={installMenu} aria-haspopup="menu" aria-label="Switch installation"><Icon name="server"/><div><strong>{installation?.name ?? dashboard?.host?.name ?? 'This server'}</strong><small>{installation ? `On ${dashboard?.host?.name ?? 'this server'}` : 'Nothing installed yet'}</small></div><Icon name="chevron"/></button>
       {#if installMenu}<div class="install-menu" role="menu" aria-label="Frameleaf installations"><p class="nav-caption">On {dashboard?.host?.name ?? 'this server'}</p>
@@ -1277,7 +1302,7 @@
           {:else}{@render heading('Review the restore', 'Check where the database goes and which folders Frameleaf will use.')}<section class="card"><div class="card-header"><h2>Where the database goes</h2><span class="badge good">Checked</span></div><div class="list-row"><Icon name="database"/><div><strong>A new, empty database folder inside</strong><p class="mapping-path">{restoreReview.databaseStorage.root}</p></div></div><div class="list-row"><Icon name="update"/><div><strong>Frameleaf version</strong><p>{version(restoreReview.release)}, the version that matches this recovery point</p></div></div></section><section class="card mt16"><div class="card-header"><h2>Folders Frameleaf will use</h2></div>{@render mappings(restoreReview.mounts)}</section>{#if restoreReview.thumbnailFallback}<div class="mt16">{@render notice('Thumbnails go back in the photos folder', `${restoreReview.thumbnailFallback.missing} is not there, so thumbnails will be kept in ${restoreReview.thumbnailFallback.folder}. Thumbnails that are missing can be made again; your photos are untouched.`, 'warning', 'warning')}</div>{/if}<div class="mt16">{@render notice('Photos and videos are not restored', 'They must already be in the folders above. Frameleaf is stopped first, and the database it has now is kept in its own folder, not deleted.', 'warning', 'warning')}</div><label class="check-row mt24"><input type="checkbox" bind:checked={restoreAccepted}/><span>I understand this restores the database only and stops Frameleaf while it runs. Photos and videos are not restored.</span></label><div class="wizard-footer"><button class="button quiet" onclick={() => { restoreAccepted = false; step = 2; }}><Icon name="back"/>Back</button><button class="button primary" disabled={busy || !restoreAccepted || !!activeOperation} onclick={() => run(() => start('restore', { id: restoreReview.id }))}>Restore database</button></div>{/if}
         {:else if screen === 'updates'}
           {@render heading('Updates', 'Frameleaf updates install only when you choose, or automatically if you turn that on.')}
-          <UpdatesPage current={installation.release} available={availableUpdates} checkedAt={releasesCheckedAt} autoUpdate={dashboard.autoUpdate} autoUpdateFailure={dashboard.autoUpdateFailure ? `The last automatic check, ${when(dashboard.autoUpdateFailure.at)}, didn’t start an update: ${readable(dashboard.autoUpdateFailure.code)}` : null} disabled={busy || !!activeOperation} check={() => run(loadReleases)} review={(release) => run(async () => { tag = release; updateReview = await api('review-update', { tag: release }); await showModal('update'); })} setAuto={(enabled) => run(async () => { await api('auto-update', { enabled }); dashboard.autoUpdate = enabled; })} rollback={dashboard.rollback} goBack={() => run(async () => { rollbackReview = await api('review-rollback', {}); })}/>
+          <UpdatesPage current={installation.release} available={availableUpdates} checkedAt={releasesCheckedAt} loaded={releasesLoaded} failed={releasesFailed} autoUpdate={dashboard.autoUpdate} autoUpdateFailure={dashboard.autoUpdateFailure ? `The last automatic check, ${when(dashboard.autoUpdateFailure.at)}, didn’t start an update: ${readable(dashboard.autoUpdateFailure.code)}` : null} disabled={busy || !!activeOperation} check={() => run(loadReleases)} review={(release) => run(async () => { tag = release; updateReview = await api('review-update', { tag: release }); await showModal('update'); })} setAuto={(enabled) => run(async () => { await api('auto-update', { enabled }); dashboard.autoUpdate = enabled; })} rollback={dashboard.rollback} goBack={() => run(async () => { rollbackReview = await api('review-rollback', {}); })}/>
           {#if rollbackReview}<RollbackSheet review={rollbackReview} {busy} cancel={() => { rollbackReview = null; }} confirm={() => run(async () => { const id = rollbackReview.id; await start('rollback', { id }); rollbackReview = null; })}/>{/if}
         {:else if screen === 'activity'}
           {@render heading('Activity', 'What Manager has done on this server: setup, updates, moves and restores.')}<section class="card"><div class="card-header"><h2>History</h2></div>{#each dashboard.operations as item}<div class="list-row"><Icon name={item.state === 'complete' && !item.error ? 'check' : item.state === 'running' ? 'clock' : 'warning'}/><div><strong>{operationNames[item.kind] ?? readable(item.kind)}</strong><p>{when(item.createdAt)} · {readable(item.step ?? item.state)}</p>{#if item.error}<p class="amber">{readable(item.error, item.detail)}</p>{/if}</div><span class="badge" class:good={item.state === 'complete' && !item.error}>{readable(item.state)}</span><button class="button quiet" onclick={() => { selectedOperation = item.id; void run(() => go('progress')); }}>Details</button></div>{:else}<div class="card-body"><p class="muted">Nothing here yet. Updates, moves and restores are listed once Manager has run one.</p></div>{/each}</section>
@@ -1447,7 +1472,9 @@
 {#snippet externalFolderSection()}
   <!-- FL-1407: an earlier install has `externalFolders` once its template maps the broad folders; until then it is told how. -->
   {@const places = dashboard?.folderSetup ?? dashboard?.externalFolders}
-  {#if places}<ExternalFolders bind:mounts={containers['frameleaf-server'].mounts} occupied={installation ? [places.media, places.database, ...(places.thumbs ? [places.thumbs] : []), places.backups, places.manager] : [mediaPath, databaseRoot, ...(thumbsFast && thumbsPath ? [thumbsPath] : []), backupPath, places.manager]} {api} later={storageLayout} saving={installation ? { dirty: containers['frameleaf-server'].mounts !== containerText(containersSaved)['frameleaf-server'].mounts, disabled: busy || !!activeOperation, save: () => run(saveContainerSettings), discard: () => run(loadContainerSettings) } : null}/>
+  {#if places && installation && !containersSaved}
+    {#if containersFailed}<section class="card mt16"><div class="card-header"><div><h2>External folders</h2><p class="meta">Manager couldn’t read the stored settings, so they can’t be changed yet.</p></div><button type="button" class="button" disabled={busy} onclick={() => run(loadContainerSettings)}>Try again</button></div></section>{/if}
+  {:else if places}<ExternalFolders bind:mounts={containers['frameleaf-server'].mounts} occupied={installation ? [places.media, places.database, ...(places.thumbs ? [places.thumbs] : []), places.backups, places.manager] : [mediaPath, databaseRoot, ...(thumbsFast && thumbsPath ? [thumbsPath] : []), backupPath, places.manager]} {api} later={storageLayout} saving={installation ? { dirty: containers['frameleaf-server'].mounts !== containerText(containersSaved ?? {})['frameleaf-server'].mounts, disabled: busy || !!activeOperation, save: () => run(saveContainerSettings), discard: () => run(loadContainerSettings) } : null}/>
   {:else if installation && dashboard?.checkHost === 'unraid'}
     <!-- ponytail: Unraid only, the one place a saved template outlives an update. Add other hosts when one needs it. -->
     <section class="card mt16">
