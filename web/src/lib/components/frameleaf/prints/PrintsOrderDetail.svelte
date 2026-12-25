@@ -9,7 +9,7 @@
   import { printsApi, type PrintCatalogue, type PrintOrder } from '$lib/frameleaf/prints/api';
   import { printBasket } from '$lib/frameleaf/prints/basket.svelte';
   import { loadPhotosById } from '$lib/frameleaf/prints/pool';
-  import { addressLines, formatDay, formatWindow, resolveSpeedName } from '$lib/frameleaf/prints/prints';
+  import { addressLines, formatDay, formatWindow, resolveSpeedName, stoppedNotice } from '$lib/frameleaf/prints/prints';
   import { receiptHtml } from '$lib/frameleaf/prints/receipt';
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
   import { formatMoney } from '$lib/frameleaf/number-format';
@@ -223,9 +223,13 @@
           </PrintsNotice>
         {/if}
         {#if order.fulfilment === 'failed'}
-          <PrintsNotice tone="danger" title={$t('frameleaf_prints_fulfilment_failed_title')}>
-            {$t('frameleaf_prints_fulfilment_failed_text')}
-          </PrintsNotice>
+          {@const stopped = stoppedNotice(order.failure)}
+          {@const reason = stopped.text ? $t(stopped.text) : stopped.detail}
+          {#if reason}
+            <PrintsNotice tone="danger" title={$t(stopped.title)}>{reason}</PrintsNotice>
+          {:else}
+            <PrintsNotice tone="danger" title={$t(stopped.title)} />
+          {/if}
         {/if}
       </section>
       <section class="pb-card" aria-labelledby="pb-items">

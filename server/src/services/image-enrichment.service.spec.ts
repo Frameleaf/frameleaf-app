@@ -2314,8 +2314,8 @@ describe(ImageEnrichmentService.name, () => {
       mocks.smartAlbum.getMatchingKinds.mockResolvedValue([]);
       mocks.smartAlbum.getSmartAlbumIdForOwnerAndKind.mockResolvedValue(null);
       mocks.smartAlbum.isExcluded.mockResolvedValue(false);
-      mocks.smartAlbum.addAssetToSmartAlbum.mockResolvedValue();
-      mocks.smartAlbum.removeAssetFromSmartAlbum.mockResolvedValue();
+      mocks.smartAlbum.addAssetToSmartAlbum.mockResolvedValue(undefined);
+      mocks.smartAlbum.removeAssetFromSmartAlbum.mockResolvedValue(undefined);
     });
 
     it('should invoke smart-album evaluation with the asset, owner, and tags after a successful description', async () => {

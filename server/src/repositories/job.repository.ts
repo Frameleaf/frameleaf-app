@@ -250,7 +250,6 @@ const SINGLE_ASSET_QUEUES: readonly QueueName[] = [
 ];
 
 const SIMPLE_DEDUP_JOBS = new Set<JobName>([
-  JobName.FacialRecognitionQueueAll,
   JobName.ImageDescriptionQueueAll,
   JobName.DescriptionFillerTagCleanup,
   JobName.VersionCheck,
@@ -324,6 +323,12 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
         return { deduplication: { id: `${JobName.AssetGenerateThumbnails}:onDemand:${item.data.id}` } };
       }
       return item.data.hdrCopies ? { jobId: `${item.data.id}/hdr`, delay: 1 } : null;
+    }
+    case JobName.FacialRecognitionQueueAll: {
+      // a group's "Regenerate people" is not the nightly pass, nor another group's
+      return {
+        deduplication: { id: `${item.name}:${item.data.clusterGroupId ?? 'all'}:${item.data.force ? 'force' : 'new'}` },
+      };
     }
     case JobName.PrintOrderRender: {
       return { deduplication: { id: `${JobName.PrintOrderRender}:${item.data.id}`, keepLastIfActive: true } };

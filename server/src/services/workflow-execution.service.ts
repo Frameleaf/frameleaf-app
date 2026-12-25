@@ -238,6 +238,8 @@ type BatchRunContext = {
 };
 
 const HOUR_MS = 60 * 60 * 1000;
+/** How often a long pass looks for waiting runs that can carry on. */
+const WAITING_RUNS_INTERVAL_MS = 60_000;
 /** FL-1976: the hour or day an At most block counts photos over. */
 const limitWindowMs = (config: Record<string, unknown> | null | undefined) =>
   config?.per === 'day' ? 24 * HOUR_MS : HOUR_MS;
@@ -339,6 +341,7 @@ export class WorkflowExecutionService extends BaseService {
       // FL-2119: a run asked for while others are worked through is taken in this pass too; one that At most
       // paces is tried once a pass. One asked for in the moment the pass ends waits for the next minute.
       const tried = new Set<string>();
+      let resumedAt = Date.now();
       const untried = async () => (await this.workflowRepository.pendingBatches()).find(({ id }) => !tried.has(id));
       for (let found = await untried(); found; found = await untried()) {
         let batch = found;
@@ -347,6 +350,11 @@ export class WorkflowExecutionService extends BaseService {
         let item: Awaited<ReturnType<WorkflowRepository['nextBatchItem']>>;
         while ((item = await this.workflowRepository.nextBatchItem(batch.id))) {
           await assertOwned();
+          // a run over a whole library takes hours; waits that end meanwhile do not wait for it
+          if (Date.now() - resumedAt >= WAITING_RUNS_INTERVAL_MS) {
+            resumedAt = Date.now();
+            await this.resumeWaitingRuns().catch((error) => this.logger.warn(`Waiting runs not resumed: ${error}`));
+          }
           batch = (await this.workflowRepository.getBatches(batch.workflowId, batch.id))[0]!;
           let status: 'completed' | 'skipped' | 'failed' = 'completed';
           try {

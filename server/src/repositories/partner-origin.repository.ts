@@ -242,6 +242,8 @@ export type PartnerBackfillRow = {
   cursor: string | null;
   total: number;
   done: number;
+  /** Changes with every write to the row, a restart that leaves the cursor empty included. */
+  version: string;
 };
 const TABLES: Record<
   OriginKind,
@@ -847,6 +849,32 @@ export class PartnerOriginRepository {
       ) AS present
     `.execute(this.db);
     return rows[0]?.present ?? false;
+  }
+  /**
+   * Of these source items, those whose content (or motion part) `ownerId`'s library holds only until a queued
+   * permanent deletion has run: until then the one-copy rule keeps a new copy out.
+   */
+  async getSourceIdsAwaitingDeletion(sourceAssetIds: string[], ownerId: string): Promise<string[]> {
+    if (sourceAssetIds.length === 0) {
+      return [];
+    }
+    const { rows } = await sql<{ id: string }>`
+      SELECT DISTINCT source.id
+      FROM asset source
+      LEFT JOIN asset motion ON motion.id = source."livePhotoVideoId"
+      JOIN asset removed ON removed."ownerId" = ${ownerId}::uuid
+        AND removed.checksum = ANY(ARRAY[source.checksum, motion.checksum])
+        AND removed.status = ${AssetStatus.Deleted}
+      WHERE source.id = ANY(${sourceAssetIds}::uuid[])
+        -- a copy they deleted themselves is never made again
+        AND NOT EXISTS (
+          SELECT 1 FROM public.asset_origin origin
+          LEFT JOIN asset copy ON copy.id = origin."assetId" AND copy.status <> ${AssetStatus.Deleted}
+          WHERE origin."sourceAssetId" = source.id AND origin."ownerId" = ${ownerId}::uuid AND copy.id IS NULL
+        )
+      ORDER BY source.id
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
   }
   /**
    * Whether `ownerId`'s library ever received a copy of `sourceAssetId`, even one its owner has since
@@ -1509,7 +1537,7 @@ export class PartnerOriginRepository {
   }
   async getBackfill(sharedById: string, sharedWithId: string): Promise<PartnerBackfillRow | undefined> {
     const { rows } = await sql<PartnerBackfillRow>`
-      SELECT "sharedById", "sharedWithId", state, cursor, total, done
+      SELECT "sharedById", "sharedWithId", state, cursor, total, done, "updatedAt"::text AS version
       FROM public.partner_backfill
       WHERE "sharedById" = ${sharedById}::uuid AND "sharedWithId" = ${sharedWithId}::uuid
     `.execute(this.db);
@@ -1548,17 +1576,18 @@ export class PartnerOriginRepository {
       SET state = excluded.state, cursor = NULL, total = excluded.total, done = 0, "updatedAt" = clock_timestamp()
     `.execute(this.db);
   }
-  /** Record a finished batch: the cursor only moves forward and `done` never shrinks. */
+  /** Records a finished batch; false when the row changed since `version` was read, and nothing is written. */
   async advanceBackfill(
     sharedById: string,
     sharedWithId: string,
     update: {
+      version: string;
       cursor: string | null;
       processed: number;
       state: PartnerBackfillState;
     },
-  ): Promise<void> {
-    await sql`
+  ): Promise<boolean> {
+    const { rows } = await sql`
       UPDATE public.partner_backfill
       SET cursor = coalesce(${update.cursor}::uuid, cursor),
         done = done + ${update.processed},
@@ -1567,8 +1596,10 @@ export class PartnerOriginRepository {
         "updatedAt" = clock_timestamp()
       WHERE "sharedById" = ${sharedById}::uuid AND "sharedWithId" = ${sharedWithId}::uuid
         AND state <> ${PartnerBackfillState.Stopped}
-        AND (cursor IS NULL OR ${update.cursor}::uuid IS NULL OR ${update.cursor}::uuid > cursor)
+        AND "updatedAt"::text = ${update.version}
+      RETURNING "sharedById"
     `.execute(this.db);
+    return rows.length > 0;
   }
   async stopBackfill(sharedById: string, sharedWithId: string): Promise<void> {
     await sql`
@@ -1744,6 +1775,7 @@ export class PartnerOriginRepository {
     `.execute(this.db);
   }
 
+  /** A removal that is done, or was settled because sharing started again, stays done. */
   async advancePartnerCopyCleanup(
     ownerId: string,
     partnerSharedById: string,
@@ -1757,6 +1789,7 @@ export class PartnerOriginRepository {
         state = ${update.state},
         "updatedAt" = clock_timestamp()
       WHERE "ownerId" = ${ownerId}::uuid AND "partnerSharedById" = ${partnerSharedById}::uuid
+        AND state <> ${CopyCleanupState.Done}
     `.execute(this.db);
   }
 
@@ -2014,7 +2047,10 @@ export class PartnerOriginRepository {
     }
   }
 
-  /** Copies of these items, or of any item, stop following once the space no longer holds the original. */
+  /**
+   * Copies of these items, or of any item, stop following once the space no longer holds the original. As for albums
+   * (`stopUnlinkedSpaceAlbumFollowing`), an item in a linked album that is Locked or trashed is still held.
+   */
   async stopSpaceAssetFollowing(spaceId: string, sourceAssetIds?: string[]): Promise<void> {
     if (sourceAssetIds?.length === 0) {
       return;
@@ -2027,7 +2063,22 @@ export class PartnerOriginRepository {
         AND NOT EXISTS (
           SELECT 1 FROM album_asset held
           WHERE held."assetId" = asset_origin."sourceAssetId"
-            AND held."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+            AND (
+              held."albumId" = ${spaceId}::uuid
+              OR EXISTS (
+                SELECT 1 FROM shared_space_album link
+                WHERE link."albumId" = ${spaceId}::uuid AND link."includeSubAlbums" IS NOT NULL
+                  AND (
+                    link."linkedAlbumId" = held."albumId"
+                    OR (
+                      link."includeSubAlbums" AND EXISTS (
+                        SELECT 1 FROM album_closure below
+                        WHERE below.id_ancestor = link."linkedAlbumId" AND below.id_descendant = held."albumId"
+                      )
+                    )
+                  )
+              )
+            )
         )
     `.execute(this.db);
   }
@@ -2039,6 +2090,32 @@ export class PartnerOriginRepository {
       WHERE "sharedSpaceId" = ${spaceId}::uuid AND following
         ${sourceAlbumId ? sql`AND "sourceAlbumId" = ${sourceAlbumId}::uuid` : sql``}
         ${ownerId ? sql`AND "ownerId" = ${ownerId}::uuid` : sql``}
+    `.execute(this.db);
+  }
+
+  /**
+   * Album copies stop following once their source is no longer linked into the space, itself or inside a linked album.
+   * A Locked or trashed album is still linked: that can be undone, while a copy that stopped never follows again.
+   * Until then `isAlbumLinkedInSpace` keeps its changes back.
+   */
+  async stopUnlinkedSpaceAlbumFollowing(spaceId: string): Promise<void> {
+    await sql`
+      UPDATE public.album_origin
+      SET following = false
+      WHERE "sharedSpaceId" = ${spaceId}::uuid AND following
+        AND NOT EXISTS (
+          SELECT 1 FROM shared_space_album link
+          WHERE link."albumId" = ${spaceId}::uuid
+            AND (
+              link."linkedAlbumId" = album_origin."sourceAlbumId"
+              OR (
+                link."includeSubAlbums" AND EXISTS (
+                  SELECT 1 FROM album_closure below
+                  WHERE below.id_ancestor = link."linkedAlbumId" AND below.id_descendant = album_origin."sourceAlbumId"
+                )
+              )
+            )
+        )
     `.execute(this.db);
   }
 
@@ -2208,13 +2285,16 @@ export class PartnerOriginRepository {
     return rows.map(({ id }) => id);
   }
 
+  /** Whether the space shows this album now: linked, itself or inside a linked album, and not Locked or trashed. */
   async isAlbumLinkedInSpace(spaceId: string, linkedAlbumId: string): Promise<boolean> {
     const { rows } = await sql<{ present: boolean }>`
       SELECT EXISTS (
         SELECT 1 FROM shared_space_album ssa
+        JOIN album root ON root.id = ssa."linkedAlbumId" AND root."deletedAt" IS NULL AND NOT root."isLocked"
         WHERE ssa."albumId" = ${spaceId}::uuid AND ssa."linkedAlbumId" = ${linkedAlbumId}::uuid
         UNION ALL
         SELECT 1 FROM shared_space_album ssa
+        JOIN album root ON root.id = ssa."linkedAlbumId" AND root."deletedAt" IS NULL AND NOT root."isLocked"
         CROSS JOIN LATERAL ${sharedAlbumIds(
           sql.ref('ssa.linkedAlbumId'),
           sql.ref('ssa.linkedById'),
@@ -2350,6 +2430,7 @@ export class PartnerOriginRepository {
     `.execute(this.db);
   }
 
+  /** As `advancePartnerCopyCleanup`: a removal that is done stays done. */
   async advanceSpaceCopyCleanup(
     ownerId: string,
     sharedSpaceId: string,
@@ -2363,6 +2444,7 @@ export class PartnerOriginRepository {
         state = ${update.state},
         "updatedAt" = clock_timestamp()
       WHERE "ownerId" = ${ownerId}::uuid AND "sharedSpaceId" = ${sharedSpaceId}::uuid
+        AND state <> ${CopyCleanupState.Done}
     `.execute(this.db);
   }
 

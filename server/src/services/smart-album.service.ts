@@ -11,9 +11,10 @@ import {
   SmartAlbumPreviewResponseDto,
 } from 'src/dtos/smart-album.dto.js';
 import { BootstrapEventPriority, FrameleafWorker, JobName, JobStatus, QueueName } from 'src/enum.js';
-import { deferJobAdoption, publishJobResult, queueExecution } from 'src/queue/context.js';
+import { afterJobCommit, deferJobAdoption, publishJobResult, queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { BaseService } from 'src/services/base.service.js';
+import { recordAlbumContents } from 'src/services/partner-copy.service.js';
 import { looksLikeDocument } from 'src/utils/documents.js';
 import { dot, l2Normalize, parseEmbedding } from 'src/utils/embedding.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -228,8 +229,9 @@ export class SmartAlbumService extends BaseService {
         await publishJobResult(() =>
           read.publish(async () => {
             const excluded = await this.smartAlbumRepository.getExcludedSmartAlbumIds(assetId, [smartAlbumId]);
-            if (!excluded.has(smartAlbumId))
-              await this.smartAlbumRepository.addAssetToSmartAlbum(smartAlbumId, assetId, matchReason);
+            if (excluded.has(smartAlbumId)) return;
+            const albumId = await this.smartAlbumRepository.addAssetToSmartAlbum(smartAlbumId, assetId, matchReason);
+            if (albumId) await afterJobCommit(() => this.sendContents({ albumId, placed: [assetId] }));
           }),
         );
       }
@@ -253,7 +255,10 @@ export class SmartAlbumService extends BaseService {
         const smartAlbumId = albumIdByKind.get(kind as BuiltInKind);
         if (smartAlbumId) {
           await publishJobResult(() =>
-            read.publish(() => this.smartAlbumRepository.removeAssetFromSmartAlbum(smartAlbumId, assetId)),
+            read.publish(async () => {
+              const albumId = await this.smartAlbumRepository.removeAssetFromSmartAlbum(smartAlbumId, assetId);
+              if (albumId) await afterJobCommit(() => this.sendContents({ albumId, placed: [], removed: true }));
+            }),
           );
         }
       }
@@ -270,7 +275,7 @@ export class SmartAlbumService extends BaseService {
     await this.refreshPersonAlbums(async () => {
       const ids = [...new Set(assetIds)];
       for (const smartAlbumId of await this.smartAlbumRepository.getPersonAlbumIdsForAssets(ids)) {
-        await this.smartAlbumRepository.syncPersonAlbum(smartAlbumId, ids);
+        await this.sendContents(await this.smartAlbumRepository.syncPersonAlbum(smartAlbumId, ids));
       }
     });
   }
@@ -278,9 +283,21 @@ export class SmartAlbumService extends BaseService {
   async refreshPersonAlbumsForOwner(ownerId?: string): Promise<void> {
     await this.refreshPersonAlbums(async () => {
       for (const smartAlbumId of await this.smartAlbumRepository.getPersonAlbumIds(ownerId)) {
-        await this.smartAlbumRepository.syncPersonAlbum(smartAlbumId);
+        await this.sendContents(await this.smartAlbumRepository.syncPersonAlbum(smartAlbumId));
       }
     });
+  }
+
+  /** What changed in a smart album goes on to the copies other people have of it. */
+  private async sendContents(change?: { albumId: string; placed: string[]; removed?: boolean }): Promise<void> {
+    if (change) {
+      await recordAlbumContents(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        change.albumId,
+        change.placed,
+        change.removed,
+      );
+    }
   }
 
   private async refreshPersonAlbums(action: () => Promise<void>): Promise<void> {

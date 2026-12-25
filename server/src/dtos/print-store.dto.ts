@@ -131,7 +131,11 @@ const StoreOrder = z
     shootName: z.string(),
     client: z.object({ name: z.string(), email: z.string() }),
     status: z.string().describe('`ordered`, `printing`, `shipped`, `delivered`, `problem` or `reprint`'),
-    fulfilment: z.string(),
+    fulfilment: z.string().describe('`preparing`, `submitted` or `failed` (see failure)'),
+    failure: z
+      .string()
+      .nullable()
+      .describe('Why it failed: `failed`, `refunded` or `cancelled` (translate these), or the reason as text'),
     currency: z.string(),
     items: z.array(StoreOrderLine),
     total: Cents.describe('The client pays, for the photos (delivery and tax are passed on at cost)'),

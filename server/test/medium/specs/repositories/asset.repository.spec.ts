@@ -719,6 +719,30 @@ describe(AssetRepository.name, () => {
     });
   });
 
+  describe('unlockProperties with an expected revision', () => {
+    it('keeps the locks of an edit made since that revision was read', async () => {
+      const { ctx, repo } = createAssetHarness();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newExif({ assetId: asset.id, rating: 3, lockedProperties: ['rating'] });
+      const read = () =>
+        ctx.database
+          .selectFrom('asset_exif')
+          .select(['lockedProperties', 'updateId'])
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow();
+
+      const { updateId } = await read();
+      await ctx.database.updateTable('asset_exif').set({ rating: 5 }).where('assetId', '=', asset.id).execute();
+      await expect(repo.unlockProperties(asset.id, ['rating'], undefined, updateId)).resolves.toBe(false);
+      await expect(read()).resolves.toMatchObject({ lockedProperties: ['rating'] });
+
+      const { updateId: current } = await read();
+      await expect(repo.unlockProperties(asset.id, ['rating'], undefined, current)).resolves.toBe(true);
+      await expect(read()).resolves.toMatchObject({ lockedProperties: null });
+    });
+  });
+
   describe('createAll', () => {
     it('returns an empty array for empty batch input', async () => {
       const { repo } = createAssetHarness();

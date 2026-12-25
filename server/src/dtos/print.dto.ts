@@ -366,7 +366,10 @@ export const PrintOrderResponseSchema = z
     fulfilment: z
       .string()
       .describe('`preparing` (making the print files), `submitted` (with the lab) or `failed` (see failure)'),
-    failure: z.string().nullable(),
+    failure: z
+      .string()
+      .nullable()
+      .describe('Why it failed: `failed`, `refunded` or `cancelled` (translate these), or the reason as text'),
     createdAt: DateTime,
     currency: z.string(),
     speedId: z.string(),

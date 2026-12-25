@@ -3,7 +3,7 @@
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
   import PrintsEmpty from '$lib/components/frameleaf/prints/PrintsEmpty.svelte';
   import { printStoreApi, type PrintStoreOrders } from '$lib/frameleaf/prints/api';
-  import { formatDay, knownStatus, type OrderStatus } from '$lib/frameleaf/prints/prints';
+  import { formatDay, knownStatus, stoppedNotice, type OrderStatus } from '$lib/frameleaf/prints/prints';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import { mdiPackageVariantClosed } from '@mdi/js';
@@ -105,6 +105,7 @@
   <ul class="pb-store-orders">
     {#each result.orders as order (order.id)}
       {@const status = knownStatus(order.status)}
+      {@const stopped = order.fulfilment === 'failed' ? stoppedNotice(order.failure) : null}
       <li class="pb-order">
         <div class="pb-order-head">
           <div>
@@ -115,7 +116,11 @@
             >
             <small>{[order.shootName, formatDay(order.createdAt, $locale)].filter(Boolean).join(' · ')}</small>
           </div>
-          <span class={statusClasses[status]}>{$t(statusKeys[status])}</span>
+          {#if stopped}
+            <span class={statusClasses.problem}>{$t(stopped.title)}</span>
+          {:else}
+            <span class={statusClasses[status]}>{$t(statusKeys[status])}</span>
+          {/if}
         </div>
         <div class="pb-order-body">
           <div class="pb-order-text">
@@ -126,6 +131,7 @@
                 )
                 .join(', ')}</span
             >
+            {#if stopped?.detail}<small>{stopped.detail}</small>{/if}
             {#if status === 'reprint'}<small>{$t('frameleaf_clients_print_reprint_note')}</small>{/if}
           </div>
           <dl class="pb-store-split">

@@ -705,6 +705,29 @@ describe(SharedSpaceService.name, () => {
       expect(mocks.album.update).not.toHaveBeenCalled();
     });
 
+    it('stops copies of the sub-albums when the album is shared again without them', async () => {
+      const { space, editor, album } = adding(AlbumUserRole.Owner, AlbumKind.Album);
+      mocks.album.getById.mockReset();
+      mocks.album.getById
+        .mockResolvedValueOnce(getForAlbum(space))
+        .mockResolvedValueOnce(getForAlbum(album))
+        .mockResolvedValueOnce(getForAlbum(space));
+      mocks.albumUser.getLinkedAlbum.mockResolvedValue({
+        albumId: space.id,
+        linkedAlbumId: album.id,
+        linkedAlbumName: album.albumName,
+        linkedAlbumIcon: null,
+        linkedById: editor.id,
+        includeSubAlbums: true,
+        createdAt: newDate(),
+      });
+
+      await sut.linkAlbum(AuthFactory.create(editor), space.id, album.id, { includeSubAlbums: false });
+
+      expect(mocks.partnerOrigin.stopUnlinkedSpaceAlbumFollowing).toHaveBeenCalledWith(space.id);
+      expect(mocks.partnerOrigin.stopSpaceAssetFollowing).toHaveBeenCalledWith(space.id);
+    });
+
     it('always brings the albums of a collection, which has no photos of its own', async () => {
       const { space, editor, album } = adding(AlbumUserRole.Owner, AlbumKind.Collection);
       mocks.albumUser.createLinkedAlbum.mockResolvedValue([]);
@@ -768,6 +791,7 @@ describe(SharedSpaceService.name, () => {
       await sut.unlinkAlbum(AuthFactory.create(owner), space.id, linkedAlbumId);
 
       expect(mocks.albumUser.deleteLinkedAlbum).toHaveBeenCalledWith(space.id, linkedAlbumId);
+      expect(mocks.partnerOrigin.stopUnlinkedSpaceAlbumFollowing).toHaveBeenCalledWith(space.id);
       expect(mocks.album.delete).not.toHaveBeenCalled();
       expect(mocks.albumUser.delete).not.toHaveBeenCalled();
     });

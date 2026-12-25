@@ -46,6 +46,12 @@ import { authStub } from 'test/fixtures/auth.stub.js';
 import { makeLicenseSigner } from 'test/fixtures/frameleaf-license.fixture.js';
 import { automock } from 'test/utils.js';
 
+// Only the wait between two commits is skipped.
+vi.mock('src/utils/execution-signal.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  executionDelay: () => Promise.resolve(),
+}));
+
 const now = new Date('2026-10-02T23:59:00.000Z');
 
 const makeSigner = (): FrameleafKeySigner => {
@@ -282,6 +288,9 @@ const createRunFixture = async (directory: string) => {
     onUpload: (): Promise<void> => Promise.resolve(),
     uploadStatus: 200,
     uploads: 0,
+    onCommit: (_envelope: BuddySignedSnapshot): Promise<Response | undefined> => Promise.resolve(undefined),
+    published: [] as BuddySignedSnapshot[],
+    listed: [] as Array<{ id: string; sequence: number; keyVersion: number; createdAt: string }>,
     interruptAt: 2,
   };
   const replies = automock(BuddyBackupPeerService, { strict: false });
@@ -291,8 +300,10 @@ const createRunFixture = async (directory: string) => {
     const path = new URL(String(input)).pathname.split(`/${ring.vaultId}/`)[1];
     let data: unknown =
       path === 'snapshots' && options?.method === 'GET'
-        ? [{ id: priorSnapshot, sequence: 7, keyVersion: 1, createdAt: state.lastCompleteAt }]
+        ? [...transport.listed, { id: priorSnapshot, sequence: 7, keyVersion: 1, createdAt: state.lastCompleteAt }]
         : { ok: true };
+    const published = transport.published.find(({ snapshot }) => path === `snapshots/${snapshot.id}`);
+    if (published) data = published;
     if (path === 'inventory') {
       const { ids } = JSON.parse(options!.body as string) as { ids: string[] };
       data = ids
@@ -312,6 +323,8 @@ const createRunFixture = async (directory: string) => {
     if (path === 'snapshots' && options?.method === 'POST') {
       const envelope = JSON.parse(options.body as string) as BuddySignedSnapshot;
       transport.commits.push(envelope);
+      const refusal = await transport.onCommit(envelope);
+      if (refusal) return refusal;
       data = buddyCommitReceipt(envelope);
     }
     const proof = (options!.headers as Record<string, string>).DPoP;
@@ -666,6 +679,117 @@ describe('Buddy production run controls and checkpoints', () => {
     });
     expect(await readFile(capturePath)).toEqual(captureBytes);
     expect(release).not.toHaveBeenCalled();
+  });
+
+  const scanContinues = () =>
+    Response.json({ code: 'buddy_scan_continues' }, { status: 429, headers: { 'retry-after': '1' } });
+
+  it('sends the commit again while the buddy verifies more of it, freshly signed, until it is published', async () => {
+    const { worker, operation, transport, operations, repository, grant } = fixture;
+    grant.claims.exp += 86_400;
+    grant.expiresAt = new Date(grant.claims.exp * 1000).toISOString();
+    transport.onCommit = () => {
+      if (transport.commits.length > 4) return Promise.resolve(undefined);
+      vi.setSystemTime(Date.now() + 301_000);
+      return Promise.resolve(scanContinues());
+    };
+    await worker.run(operation, 'first-claim');
+    expect(transport.commits).toHaveLength(5);
+    expect(new Set(transport.commits.map(({ snapshot }) => snapshot.id)).size).toBe(1);
+    expect(transport.commits.map(({ snapshot }) => Date.parse(snapshot.createdAt) - now.getTime())).toEqual(
+      [0, 1, 2, 3, 4].map((sent) => sent * 301_000),
+    );
+    expect(operations.requeue).not.toHaveBeenCalled();
+    expect(operations.complete).toHaveBeenCalledOnce();
+    expect(await repository.state()).toMatchObject({ lastCompleteAt: transport.commits[4].snapshot.createdAt });
+  });
+
+  it('keeps waiting through an outage once a scan made progress, but stops for a withdrawn authorization', async () => {
+    const { worker, operation, transport, operations, repository } = fixture;
+    const failed = () => Promise.resolve(new Response(null, { status: 502 }));
+    transport.onCommit = failed;
+    await worker.run(operation, 'first-claim');
+    expect(operations.fail).toHaveBeenCalledOnce();
+    expect(operations.requeue).not.toHaveBeenCalled();
+
+    transport.onCommit = () => (transport.commits.length === 2 ? Promise.resolve(scanContinues()) : failed());
+    await worker.run(operation, 'first-claim');
+    transport.onCommit = failed;
+    await worker.run(operation, 'first-claim');
+    expect(operations.fail).toHaveBeenCalledOnce();
+    expect(operations.requeue).toHaveBeenCalledTimes(2);
+    expect(await repository.state()).toMatchObject({ run: { state: 'waiting-peer' } });
+
+    const sent = transport.commits.length;
+    transport.onCommit = () => Promise.resolve(new Response(null, { status: 403 }));
+    await worker.run(operation, 'first-claim');
+    expect(transport.commits).toHaveLength(sent + 1);
+    expect(await repository.state()).toMatchObject({ run: { state: 'waiting-authorization' } });
+  });
+
+  it.each([false, true])('retries a commit hours later, when the buddy already has it: %s', async (published) => {
+    const { worker, operation, transport, repository, grant } = fixture;
+    grant.claims.exp += 86_400;
+    grant.expiresAt = new Date(grant.claims.exp * 1000).toISOString();
+    transport.onCommit = () => Promise.resolve(new Response(null, { status: 502 }));
+    await worker.run(operation, 'first-claim');
+    const [first] = transport.commits;
+    if (published) {
+      transport.listed.push(first.snapshot);
+      transport.published.push(first);
+    }
+    transport.onCommit = () => Promise.resolve(undefined);
+    vi.setSystemTime(now.getTime() + 2 * 3_600_000);
+    await worker.run(operation, 'first-claim');
+    const second = transport.commits[1];
+    if (published) expect(second).toEqual(first);
+    else {
+      const createdAt = new Date(now.getTime() + 2 * 3_600_000).toISOString();
+      const retainUntil = new Date(Date.parse(createdAt) + 31 * 86_400_000).toISOString();
+      expect(second.snapshot).toEqual({ ...first.snapshot, createdAt, retainUntil });
+      expect(second.signature).not.toBe(first.signature);
+    }
+    expect(await repository.state()).toMatchObject({ lastCompleteAt: second.snapshot.createdAt, lastSequence: 8 });
+  });
+
+  it('takes the envelope the buddy published when a newer one was signed meanwhile', async () => {
+    const { worker, operation, transport, repository } = fixture;
+    transport.onCommit = () => Promise.resolve(new Response(null, { status: 502 }));
+    await worker.run(operation, 'first-claim');
+    vi.setSystemTime(now.getTime() + 61_000);
+    await worker.run(operation, 'first-claim');
+    const [first, second] = transport.commits;
+    expect(second).not.toEqual(first);
+
+    // the first request was only waiting its turn
+    transport.listed.push(first.snapshot);
+    transport.published.push(first);
+    transport.onCommit = () => Promise.resolve(undefined);
+    await worker.run(operation, 'first-claim');
+    expect(transport.commits[2]).toEqual(first);
+    expect(await repository.state()).toMatchObject({ lastCompleteAt: first.snapshot.createdAt });
+  });
+
+  it('takes the published envelope when it appears only after the snapshots were listed', async () => {
+    const { worker, operation, operations, transport, repository } = fixture;
+    transport.onCommit = () => Promise.resolve(new Response(null, { status: 502 }));
+    await worker.run(operation, 'first-claim');
+    const [first] = transport.commits;
+    operations.fail.mockClear();
+    vi.setSystemTime(now.getTime() + 61_000);
+    transport.onCommit = (envelope) => {
+      if (envelope.signature === first.signature) return Promise.resolve(undefined);
+      transport.listed.push(first.snapshot);
+      transport.published.push(first);
+      return Promise.resolve(new Response(null, { status: 500 })); // the host keeps what it published
+    };
+    await worker.run(operation, 'first-claim');
+    expect(transport.commits).toHaveLength(3);
+    expect(transport.commits[1]).not.toEqual(first);
+    expect(transport.commits[2]).toEqual(first);
+    expect(operations.fail).not.toHaveBeenCalled();
+    expect(operations.complete).toHaveBeenCalledOnce();
+    expect(await repository.state()).toMatchObject({ lastCompleteAt: first.snapshot.createdAt });
   });
 
   it('gives an already-active restore priority before claiming a backup', async () => {

@@ -1068,6 +1068,7 @@ export class AlbumCleanupService extends BaseService {
     const winners = [...new Set(Object.values(context.targets))].filter((id) => context.candidates.has(id));
     if (winners.length > 0) {
       await this.albumRepository.updateThumbnails(winners);
+      await this.merges.queueAddedSpaceCopies(context.runId);
       await recordAlbumEdit({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, winners, [
         AlbumOriginField.Membership,
       ]);

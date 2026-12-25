@@ -83,6 +83,19 @@ function suiteBlock_1() {
       lockedKeys.clear();
     });
 
+    it('keeps the other devices signed in when asked to, and still ends their Locked access', async () => {
+      deps.session.lockAll.mockResolvedValue();
+
+      await service.onAuthChangePassword({
+        userId: 'user-1',
+        currentSessionId: 'session-1',
+        invalidateSessions: false,
+      });
+
+      expect(deps.session.lockAll).toHaveBeenCalledWith('user-1');
+      expect(deps.session.invalidateAll).not.toHaveBeenCalled();
+    });
+
     it('revokes elevation in the retained session and drops other sessions (FL-34)', async () => {
       deps.session.lockAll.mockResolvedValue();
       deps.session.invalidateAll.mockResolvedValue(['session-2']);

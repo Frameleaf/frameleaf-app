@@ -176,14 +176,14 @@ export class SmartAlbumRepository {
   /**
    * Add asset to smart_album_asset AND mirror into album_asset so it shows
    * up in normal album browsing. Both inserts run in a single transaction so
-   * we never end up with a half-applied membership.
+   * we never end up with a half-applied membership. Returns the album when it did not hold the asset before.
    */
   async addAssetToSmartAlbum(
     smartAlbumId: string,
     assetId: string,
     matchReason: 'tag' | 'clip' | 'both' | 'person',
-  ): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
+  ): Promise<string | undefined> {
+    return this.db.transaction().execute(async (trx) => {
       const smartAlbum = await this.getRule(smartAlbumId, trx, assetId);
       if (!smartAlbum) {
         return;
@@ -202,12 +202,14 @@ export class SmartAlbumRepository {
           .onConflict((oc) => oc.columns(['smartAlbumId', 'assetId']).doUpdateSet({ matchReason }))
           .execute();
       }
-      await trx
+      const placed = await trx
         .insertInto('album_asset')
         .values({ albumId: smartAlbum.albumId, assetId })
         .onConflict((oc) => oc.doNothing())
-        .execute();
+        .returning('albumId')
+        .executeTakeFirst();
       await assignMissingAlbumCovers(trx, [smartAlbum.albumId]);
+      return placed?.albumId;
     });
   }
   /**
@@ -218,10 +220,10 @@ export class SmartAlbumRepository {
    * remaining `smart_album_asset` row will let the next `evaluate` call
    * either re-add the mirror or remove the smart-album-asset row — i.e. the
    * orphan self-heals. Deleting in the opposite order would leave a stuck
-   * `album_asset` row that no future evaluate could clean up.
+   * `album_asset` row that no future evaluate could clean up. Returns the album.
    */
-  async removeAssetFromSmartAlbum(smartAlbumId: string, assetId: string): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
+  async removeAssetFromSmartAlbum(smartAlbumId: string, assetId: string): Promise<string | undefined> {
+    return this.db.transaction().execute(async (trx) => {
       const smartAlbum = await this.getRule(smartAlbumId, trx, assetId);
       if (smartAlbum) {
         await trx
@@ -238,6 +240,7 @@ export class SmartAlbumRepository {
           .where('assetId', '=', assetId)
           .execute();
       }
+      return smartAlbum?.albumId;
     });
   }
   /**
@@ -458,13 +461,16 @@ export class SmartAlbumRepository {
    * FL-856: bring a person-rule album up to date: it holds exactly the owner's photos and videos the person is
    * recognised in (a visible face of theirs), not trashed or hidden, never a Locked item or one matching the
    * owner's Locked rules (FL-446), and never one the owner took out of the album. With `assetIds`, only those
-   * items are looked at. Nothing happens for a built-in smart album.
+   * items are looked at. Nothing happens for a built-in smart album. Returns what changed.
    */
-  async syncPersonAlbum(smartAlbumId: string, assetIds?: string[]): Promise<void> {
+  async syncPersonAlbum(
+    smartAlbumId: string,
+    assetIds?: string[],
+  ): Promise<{ albumId: string; placed: string[]; removed: boolean } | undefined> {
     if (assetIds?.length === 0) {
       return;
     }
-    await this.db.transaction().execute(async (trx) => {
+    return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`person-album:${smartAlbumId}`}))`.execute(trx);
       const rule = await trx
         .selectFrom('smart_album')
@@ -514,6 +520,7 @@ export class SmartAlbumRepository {
       if (added.length > 0 || stale.length > 0) {
         await assignMissingAlbumCovers(trx, [rule.albumId]);
       }
+      return { albumId: rule.albumId, placed: added, removed: stale.length > 0 };
     });
   }
 

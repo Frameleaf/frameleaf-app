@@ -24,6 +24,19 @@ export type BuddySnapshotSummary = Pick<
   BuddySnapshot,
   'id' | 'sequence' | 'previous' | 'createdAt' | 'retainUntil' | 'keyVersion'
 >;
+/** The commit stopped before every object was verified. Nothing is published; the same snapshot carries on later. */
+export class BuddyScanIncomplete extends Error {
+  /** The host holds a damaged object no longer, so the sender must upload it again before the next commit. */
+  readonly damaged: boolean;
+  constructor(damaged: boolean) {
+    super('Buddy snapshot is incomplete');
+    this.damaged = damaged;
+  }
+}
+/** `code` of a 429 to a commit: the host verified more of the snapshot and wants the same commit again. */
+export const BUDDY_SCAN_CONTINUES = 'buddy_scan_continues';
+/** Longer than a day, so a sender limited to a nightly window keeps its scan until the next night. */
+const SCAN_KEPT_MS = 2 * 86_400_000;
 type BuddyPublicKey = { kty: 'OKP'; crv: 'Ed25519'; x: string };
 
 export const buddySnapshotBytes = (snapshot: BuddySnapshot) => Buffer.from(JSON.stringify(snapshot));
@@ -129,6 +142,7 @@ export class BuddyVault {
       throw new Error('Invalid Buddy object receipt');
   }
 
+  /** The caller holds the vault's lock, as for a write: an object of the wrong size is dropped here. */
   async inventory(ids: string[]): Promise<BuddyReceipt[]> {
     if (ids.length > 100) throw new Error('Buddy inventory is limited to 100 objects');
     const found: BuddyReceipt[] = [];
@@ -140,8 +154,12 @@ export class BuddyVault {
         ? JSON.parse(await readFile(receiptPath, 'utf8'))
         : BuddyVault.receipt(id, await this.read(id));
       this.checkReceipt(receipt);
-      if (!stored.isFile() || receipt.id !== id || receipt.bytes !== stored.size)
-        throw new Error('Buddy object integrity failure');
+      if (!stored.isFile() || receipt.id !== id) throw new Error('Buddy object integrity failure');
+      if (receipt.bytes !== stored.size) {
+        // Cut short on disk: reported as missing, so the sender uploads it again instead of every backup failing.
+        await this.discard(id);
+        continue;
+      }
       found.push(receipt);
     }
     return found;
@@ -305,6 +323,52 @@ export class BuddyVault {
     }
   }
 
+  /** At the vault root beside `catalog.json`, so like it this file is never counted in the usage. */
+  private get scanPath() {
+    return join(this.directory, 'scan.json');
+  }
+
+  /** How many leading objects an interrupted commit of this same snapshot already read back and verified. */
+  private async scanned(id: string, objects: string, count: number): Promise<number> {
+    try {
+      const saved = JSON.parse(await readFile(this.scanPath, 'utf8')) as {
+        id: string;
+        objects: string;
+        verified: number;
+      } | null;
+      if (
+        saved?.id === id &&
+        saved.objects === objects &&
+        Number.isSafeInteger(saved.verified) &&
+        saved.verified > 0 &&
+        saved.verified <= count
+      )
+        return saved.verified;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    return 0;
+  }
+
+  private async clearScan() {
+    if (!(await exists(this.scanPath))) return;
+    await rm(this.scanPath, { force: true });
+    await flushBuddyDirectory(this.directory);
+  }
+
+  /**
+   * Forget an object whose bytes are proven not to match its digest, so the sender's next inventory uploads it
+   * again. The sender's nonce journal makes that the same ciphertext, which mends older snapshots too. The object
+   * goes before its receipt: without the receipt, `inventory` would vouch for the damaged bytes.
+   */
+  private async discard(id: string) {
+    await this.dirty();
+    for (const path of [this.path(id), join(this.directory, 'receipts', id)]) {
+      await rm(path, { force: true });
+      if (await exists(dirname(path))) await flushBuddyDirectory(dirname(path));
+    }
+  }
+
   private summary(snapshot: BuddySnapshot): BuddySnapshotSummary {
     const { id, sequence, previous, createdAt, retainUntil, keyVersion } = snapshot;
     return { id, sequence, previous, createdAt, retainUntil, keyVersion };
@@ -443,7 +507,12 @@ export class BuddyVault {
       await flushBuddyDirectory(join(this.directory, 'snapshots'));
       await flushBuddyDirectory(join(this.directory, 'summaries'));
     }
-    for (const shard of await names(join(this.directory, 'objects'))) {
+    // An unfinished commit already verified objects that no snapshot refers to yet, and will not read them again.
+    // A scan left behind is dropped first, so a late commit of it starts over instead of trusting deleted objects.
+    const scan = await exists(this.scanPath);
+    const scanning = !!scan && scan.mtimeMs > now - SCAN_KEPT_MS;
+    if (!scanning) await this.clearScan();
+    for (const shard of scanning ? [] : await names(join(this.directory, 'objects'))) {
       if (!/^[a-f\d]{2}$/.test(shard)) continue;
       for (const id of await names(join(this.directory, 'objects', shard))) {
         if (!BUDDY_ID.test(id) || references.has(id)) continue;
@@ -465,12 +534,17 @@ export class BuddyVault {
     return this.usage();
   }
 
+  /**
+   * Publishes only after every object was read back and verified. A scan that stops early, at `until` or because
+   * `authorize` refused, keeps its place, and the next commit of the same snapshot carries on from there.
+   */
   async commit(
     envelope: BuddySignedSnapshot,
     publicKey: { kty: 'OKP'; crv: 'Ed25519'; x: string },
     now: number,
     capacity: BuddyCapacity,
     authorize?: () => Promise<void>,
+    until = Infinity,
   ) {
     this.validate(envelope, publicKey);
     const { snapshot } = envelope;
@@ -490,26 +564,36 @@ export class BuddyVault {
       throw new Error('Buddy snapshot time, retention or catalog limit rejected');
     if (snapshot.sequence !== (existing[0]?.sequence ?? 0) + 1 || snapshot.previous !== (existing[0]?.id ?? null))
       throw new Error('Buddy snapshot rollback or concurrent commit');
-    const ids = new Set<string>();
+    // `validate` already refused malformed or duplicate receipts and a manifest outside the object list.
+    // The key leaves out the envelope's dates: a sender signs a fresh envelope for every late retry.
+    const objects = buddyDigest(Buffer.from(JSON.stringify(snapshot.objects)));
+    const resumed = await this.scanned(snapshot.id, objects, snapshot.objects.length);
+    let verified = resumed;
     let scannedBytes = 0;
-    for (const [index, receipt] of snapshot.objects.entries()) {
-      // Bound stale-authority work without a database check for every small object.
-      if (index % 32 === 0 || scannedBytes >= 32 * 1024 * 1024) {
-        await authorize?.();
-        scannedBytes = 0;
+    try {
+      for (const receipt of snapshot.objects.slice(resumed)) {
+        if (verified > resumed && Date.now() >= until) throw new BuddyScanIncomplete(false);
+        // Bound stale-authority work without a database check for every small object.
+        if ((verified - resumed) % 32 === 0 || scannedBytes >= 32 * 1024 * 1024) {
+          await authorize?.();
+          scannedBytes = 0;
+        }
+        const [stored] = await this.inventory([receipt.id]);
+        if (!stored || stored.bytes !== receipt.bytes || stored.digest !== receipt.digest)
+          throw new Error('Buddy snapshot is incomplete');
+        const bytes = await this.read(receipt.id);
+        scannedBytes += bytes.length;
+        if (bytes.length !== receipt.bytes || buddyDigest(bytes) !== receipt.digest) {
+          await this.discard(receipt.id);
+          throw new BuddyScanIncomplete(true);
+        }
+        verified++;
       }
-      this.checkReceipt(receipt);
-      if (ids.has(receipt.id)) throw new Error('Duplicate Buddy object');
-      ids.add(receipt.id);
-      const [stored] = await this.inventory([receipt.id]);
-      if (!stored || stored.bytes !== receipt.bytes || stored.digest !== receipt.digest)
-        throw new Error('Buddy snapshot is incomplete');
-      const bytes = await this.read(receipt.id);
-      scannedBytes += bytes.length;
-      if (bytes.length !== receipt.bytes || buddyDigest(bytes) !== receipt.digest)
-        throw new Error('Buddy snapshot is incomplete');
+    } catch (error) {
+      if (verified > resumed)
+        await writeBuddyFile(this.scanPath, JSON.stringify({ id: snapshot.id, objects, verified }));
+      throw error;
     }
-    if (snapshot.manifest.some((id) => !ids.has(id))) throw new Error('Buddy snapshot manifest is missing');
     const encoded = JSON.stringify({ ...envelope, signer: publicKey });
     const summary = this.summary(snapshot);
     const metadataBytes = Buffer.byteLength(encoded) + Buffer.byteLength(this.summaryBytes(summary));
@@ -524,5 +608,6 @@ export class BuddyVault {
     await writeBuddyFile(snapshotTarget, encoded, true, authorize);
     await this.saveSummary(summary);
     await this.account({ ...usage, committedBytes: usage.committedBytes + metadataBytes });
+    await this.clearScan();
   }
 }

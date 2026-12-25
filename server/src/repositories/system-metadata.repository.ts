@@ -88,6 +88,11 @@ export class SystemMetadataRepository {
       WHERE key = ${key}`.execute(this.db);
   }
 
+  /** Deletes top-level `entries` without disturbing the others, so uploads writing beside it are kept. */
+  async deleteEntries(key: SystemMetadataKey, entries: string[]): Promise<void> {
+    await sql`UPDATE system_metadata SET value = value - ${entries}::text[] WHERE key = ${key}`.execute(this.db);
+  }
+
   /** Conditionally replaces a metadata value only while its `field` still equals `expected`. */
   async setWhere<T extends keyof SystemMetadata>(
     key: T,

@@ -621,6 +621,8 @@ export type IDuplicateResolutionLifecycleJob = {
   trashIds: string[];
   /** Retained photo reference recorded for trashed iCloud copies after merge commit. */
   successor?: { keptId: string; trashedAt: string };
+  /** Kept photos newly put in an album, for the copies other people have of it. */
+  placed?: { albumId: string; assetId: string }[];
 };
 
 /** Local analytics collector payload tracking automatic retry attempts. */

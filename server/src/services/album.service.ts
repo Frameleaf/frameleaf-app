@@ -79,6 +79,7 @@ import {
   queueSharedSpaceCopiesForAlbumAssets,
   recordAlbumEdit,
   recordAssetEdit,
+  stopRemovedSpaceContentFollowing,
   stopSharedSpaceSync,
 } from 'src/services/partner-copy.service.js';
 import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
@@ -1378,6 +1379,15 @@ export class AlbumService extends BaseService {
       changedFields,
     );
 
+    if (existing.isLocked && dto.isLocked === false) {
+      // copies in shared spaces were held back while it was Locked, and those of the albums inside it with it
+      await propagateAlbumFields(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        [existing.id],
+        Object.values(AlbumOriginField),
+      );
+    }
+
     if (dto.isCustomOrder) {
       await this.albumRepository.order.placeUnplaced(existing.id, dto.order ?? existing.order);
     }
@@ -1604,6 +1614,7 @@ export class AlbumService extends BaseService {
       await this.requireParentAlbum(auth, newParentId);
     }
 
+    const spaceIds = await this.partnerOriginRepository.getSyncedSpaceIdsForAlbum(album.id);
     // The descendant/cycle check runs inside reparent's transaction (atomic with
     // the parent update) to avoid a TOCTOU race between concurrent reparents.
     const subAlbums = await (expectedParentId === undefined
@@ -1614,7 +1625,15 @@ export class AlbumService extends BaseService {
       await this.albumRepository.updateThumbnails(affectedParents);
     }
     await this.announceSubAlbumAccess(auth, subAlbums);
+    await this.stopRemovedFollowing(spaceIds);
     await this.propagatePlaces([album.id]);
+  }
+
+  /** An album moved or deleted out of these spaces: copies of what they no longer hold stop following. */
+  private async stopRemovedFollowing(spaceIds: string[]): Promise<void> {
+    for (const spaceId of spaceIds) {
+      await stopRemovedSpaceContentFollowing({ partnerOrigin: this.partnerOriginRepository }, spaceId);
+    }
   }
 
   /** FL-2203: partners' copies of these albums move as they did. */
@@ -1654,8 +1673,10 @@ export class AlbumService extends BaseService {
       }
     }
 
+    const spaceIds = await this.partnerOriginRepository.getSyncedSpaceIdsForAlbum(id);
     const { access, childIds } = await this.albumRepository.deleteCollection(id);
     await this.announceSubAlbumAccess(auth, access);
+    await this.stopRemovedFollowing(spaceIds);
     await this.propagatePlaces(childIds);
   }
 

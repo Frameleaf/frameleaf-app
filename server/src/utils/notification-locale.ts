@@ -132,6 +132,7 @@ const argumentsOf = {
   'print-order-delivered': z.object({ number: name }).strict(),
   'print-order-reprint': z.object({ number: name }).strict(),
   'print-order-failed': z.object({ number: name }).strict(),
+  'print-order-stopped': z.object({ number: name }).strict(),
   // FL-876: someone asked for an account from the sign-in page
   'account-request-admin': z.object({ name }).strict(),
   // FL-2274: proactive iCloud Photos session notices
@@ -517,6 +518,10 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'print-order-failed': {
         title: "Your order couldn't be sent",
         body: "The print files for order {number} couldn't be made, so nothing was sent to the print lab. Open the order to see why.",
+      },
+      'print-order-stopped': {
+        title: 'Your order was stopped',
+        body: "Order {number} won't be completed. Open the order for details.",
       },
       'account-request-admin': {
         title: '{name} asked for an account',

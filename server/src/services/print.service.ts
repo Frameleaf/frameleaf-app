@@ -152,7 +152,8 @@ type PrintNoticeKey =
   | 'print-order-shipped'
   | 'print-order-delivered'
   | 'print-order-reprint'
-  | 'print-order-failed';
+  | 'print-order-failed'
+  | 'print-order-stopped';
 const STATUS_NOTICE: Record<string, PrintNoticeKey | undefined> = {
   printing: 'print-order-printing',
   shipped: 'print-order-shipped',
@@ -204,6 +205,22 @@ const mapCloudStatus = (status: string): string => {
       return 'ordered';
     }
   }
+};
+
+/** Cloud statuses that end an order. When Cloud gives no reason the status is stored, and the page translates it. */
+const CLOUD_STOPPED = new Set(['failed', 'refunded', 'cancelled']);
+
+/**
+ * Where an order is, from Cloud's answer; null when it was stopped. Cloud also says `refunded` for a refund given after
+ * the order was sent (in part, or for a problem), so an order already on its way or delivered keeps its place.
+ */
+const cloudProgress = (cloud: Pick<CloudPrintOrderStatus, 'status' | 'events' | 'reprint'>, current: string) => {
+  if (!CLOUD_STOPPED.has(cloud.status)) return mapCloudStatus(cloud.status);
+  if (cloud.reprint) return 'reprint';
+  if (['delivered', 'problem', 'reprint'].includes(current)) return current;
+  if (cloud.events.delivered) return 'delivered';
+  const sent = current === 'shipped' || cloud.events.shipped || cloud.events.ready_for_pickup;
+  return sent && cloud.status === 'refunded' ? 'shipped' : null;
 };
 
 /** Keeps internal `_`-prefixed order metadata keys when merging lab/cloud status timelines. */
@@ -1325,8 +1342,19 @@ export class PrintService extends BaseService {
       this.logger.warn(`Cloud sync failed for print order ${order.id}: ${error}`);
       return order;
     }
+    return (await this.applyCloudOrder(order, cloud)) ?? (await this.printRepository.getOrder(order.id)) ?? order;
+  }
+
+  /**
+   * Records where Cloud says an order is now, and tells the owner about any change. Undefined when another request
+   * changed the order meanwhile (and told the owner): this answer was not recorded.
+   */
+  private async applyCloudOrder(
+    order: PrintOrderRow,
+    cloud: CloudPrintOrderStatus,
+  ): Promise<PrintOrderRow | undefined> {
     if (order.payment !== 'paid' && cloud.paymentStatus === 'paid') {
-      return this.markPaid(order.id, order.cloudOrderId);
+      return this.markPaid(order.id, order.cloudOrderId!);
     }
     if (order.payment === 'pending') {
       if (cloud.paymentStatus === 'failed' || cloud.status === 'cancelled') {
@@ -1335,7 +1363,11 @@ export class PrintService extends BaseService {
       }
       return order;
     }
-    const nextStatus = mapCloudStatus(cloud.status);
+    const nextStatus = cloudProgress(cloud, order.status);
+    if (!nextStatus) return this.stopCloudOrder(order, cloud);
+    // The lab went on with an order recorded as failed, for example after a refund of only part of it (Cloud may still
+    // say `refunded` then).
+    const resumed = order.fulfilment === 'failed' && nextStatus !== 'ordered';
     const events: Record<string, string> = {
       ...preserveMetaEvents(order.events),
       ...(order.events._uploadSlots ? { _uploadSlots: order.events._uploadSlots } : {}),
@@ -1346,6 +1378,7 @@ export class PrintService extends BaseService {
     const tracking = cloud.tracking ? { number: cloud.tracking.number, note: cloud.tracking.note } : order.tracking;
     const reprint = cloud.reprint ?? order.reprint;
     const changed =
+      resumed ||
       nextStatus !== order.status ||
       JSON.stringify(events) !== JSON.stringify(order.events) ||
       JSON.stringify(tracking) !== JSON.stringify(order.tracking) ||
@@ -1353,14 +1386,34 @@ export class PrintService extends BaseService {
     if (!changed) return order;
     const updated = await this.printRepository.updateOrder(
       order.id,
-      { status: nextStatus, events, tracking, reprint },
+      {
+        status: nextStatus,
+        events,
+        tracking,
+        reprint,
+        ...(resumed ? { fulfilment: 'submitted', failure: null } : {}),
+      },
       order.status,
     );
-    if (!updated) return (await this.printRepository.getOrder(order.id)) ?? order;
+    if (!updated) return;
     if (FILES_DONE.has(nextStatus) && !FILES_DONE.has(order.status)) await this.removeOrderFiles(order);
     const notice = STATUS_NOTICE[nextStatus];
     if (nextStatus !== order.status && notice && !order.shootId) await this.notify(order, notice);
     return updated;
+  }
+
+  /** Cloud ended a paid order: recorded, and its owner told (as for any failed order), once. */
+  private async stopCloudOrder(
+    order: PrintOrderRow,
+    cloud: Pick<CloudPrintOrderStatus, 'status' | 'failureReason'>,
+  ): Promise<PrintOrderRow | undefined> {
+    if (order.fulfilment === 'failed') return order;
+    const failure = cloud.failureReason || cloud.status;
+    const stopped = await this.printRepository.stopOrder(order.id, failure, order.status);
+    if (!stopped) return;
+    await this.removeOrderFiles(order);
+    await this.notify(order, 'print-order-stopped');
+    return stopped;
   }
 
   private async notify(order: PrintOrderRow, key: PrintNoticeKey) {
@@ -1371,7 +1424,10 @@ export class PrintService extends BaseService {
       const item = await this.notificationRepository.create({
         userId: order.ownerId,
         type: NotificationType.SystemMessage,
-        level: key === 'print-order-failed' ? NotificationLevel.Error : NotificationLevel.Info,
+        level:
+          key === 'print-order-failed' || key === 'print-order-stopped'
+            ? NotificationLevel.Error
+            : NotificationLevel.Info,
         title,
         description: body,
         data: JSON.stringify({ kind: 'print-order', orderId: order.id }),
@@ -1491,20 +1547,31 @@ export class PrintService extends BaseService {
           throw new Error(`Incomplete print file uploads for order ${order.id}`);
         }
         const cloudStatus = await this.printCloud.submitFiles(order.ownerId, order.cloudOrderId, uploadedFileIds);
+        const nextStatus = cloudProgress(cloudStatus, order.status);
+        if (!nextStatus) {
+          await this.stopCloudOrder(order, cloudStatus);
+          return JobStatus.Failed;
+        }
         const nextEvents: Record<string, string> = {
           ...preserveMetaEvents(order.events),
           ...cloudStatus.events,
           ...(order.events.ordered ? { ordered: order.events.ordered } : {}),
           ...(cloudStatus.pickupCode ? { _pickupCode: cloudStatus.pickupCode } : {}),
         };
-        await this.printRepository.updateOrder(order.id, {
-          items,
-          fulfilment: 'submitted',
-          status: mapCloudStatus(cloudStatus.status),
-          events: nextEvents,
-          submittedAt: cloudStatus.submittedAt ? new Date(cloudStatus.submittedAt) : new Date(),
-        });
-        return JobStatus.Success;
+        const submitted = await this.printRepository.updateOrder(
+          order.id,
+          {
+            items,
+            fulfilment: 'submitted',
+            status: nextStatus,
+            events: nextEvents,
+            submittedAt: cloudStatus.submittedAt ? new Date(cloudStatus.submittedAt) : new Date(),
+          },
+          undefined,
+          true,
+        );
+        // Stopped by another request while the files were sent; that request told the owner.
+        return submitted ? JobStatus.Success : JobStatus.Failed;
       }
       if (this.isProduction()) {
         throw new PrintRefusedError('Sandbox print lab is not available in production.');
@@ -1722,6 +1789,10 @@ export class PrintService extends BaseService {
     return JobStatus.Success;
   }
 
+  /**
+   * Events may be old by the time they are read, so they only settle payments and name the orders to ask Cloud about.
+   * An event is kept for the next night when its order could not be brought up to date.
+   */
   private async pullCloudEvents(): Promise<void> {
     if (!this.printCloud || !(await this.printCloud.link())) return;
     let events;
@@ -1732,62 +1803,39 @@ export class PrintService extends BaseService {
       return;
     }
     const ackIds: string[] = [];
+    const affected = new Map<string, { order: PrintOrderRow; eventIds: string[] }>();
     for (const event of events) {
       let order = await this.printRepository.getOrder(event.serverOrderId);
-      if (!order) {
-        ackIds.push(event.id);
-        continue;
-      }
-      if (order.payment !== 'paid' && event.paymentStatus === 'paid') {
+      if (order && order.payment !== 'paid' && event.paymentStatus === 'paid') {
         // no answer came when the order was made there, so its Cloud id was never saved; its files are sent to it
         if (!order.cloudOrderId) {
           await this.printRepository.updateOrder(order.id, { cloudOrderId: event.cloudOrderId });
         }
         order = await this.markPaid(order.id, event.cloudOrderId);
-      } else if (order.payment === 'pending' && (event.paymentStatus === 'failed' || event.status === 'cancelled')) {
+      } else if (order?.payment === 'pending' && (event.paymentStatus === 'failed' || event.status === 'cancelled')) {
         await this.printRepository.setPayment(order.id, 'failed');
         ackIds.push(event.id);
         continue;
       }
-      const nextStatus = mapCloudStatus(event.status);
-      const nextEvents: Record<string, string> = {
-        ...preserveMetaEvents(order.events),
-        ...(order.events._uploadSlots ? { _uploadSlots: order.events._uploadSlots } : {}),
-        ...event.events,
-        ...(order.events.ordered ? { ordered: order.events.ordered } : {}),
-        ...(event.pickupCode ? { _pickupCode: event.pickupCode } : {}),
-      };
-      const tracking = event.tracking ? { number: event.tracking.number, note: event.tracking.note } : order.tracking;
-      const reprint = event.reprint ?? order.reprint;
-      const changed =
-        nextStatus !== order.status ||
-        JSON.stringify(nextEvents) !== JSON.stringify(order.events) ||
-        JSON.stringify(tracking) !== JSON.stringify(order.tracking) ||
-        JSON.stringify(reprint) !== JSON.stringify(order.reprint);
-      if (!changed) {
+      if (!order || order.payment !== 'paid' || !isCloudOrderId(order.cloudOrderId)) {
         ackIds.push(event.id);
         continue;
       }
-      const updated = await this.printRepository.updateOrder(
-        order.id,
-        {
-          status: nextStatus,
-          events: nextEvents,
-          tracking,
-          reprint,
-        },
-        order.status,
-      );
-      if (updated) {
-        if (FILES_DONE.has(nextStatus) && !FILES_DONE.has(order.status)) await this.removeOrderFiles(order);
-        const notice = STATUS_NOTICE[nextStatus];
-        if (nextStatus !== order.status && notice && !order.shootId) await this.notify(order, notice);
-        ackIds.push(event.id);
-      } else {
-        const current = await this.printRepository.getOrder(order.id);
-        if (!current || current.status === nextStatus) {
-          ackIds.push(event.id);
-        }
+      affected.set(order.id, { order, eventIds: [...(affected.get(order.id)?.eventIds ?? []), event.id] });
+    }
+    for (const { order, eventIds } of affected.values()) {
+      try {
+        // Not through `syncCloudOrder`: it leaves delivered orders alone, and a reprint can follow a delivery.
+        const applied = await this.applyCloudOrder(
+          order,
+          await this.printCloud.getOrder(order.ownerId, order.cloudOrderId!),
+        );
+        // changed by another request meanwhile: that one may know less than Cloud said here, so look again next time
+        if (applied) ackIds.push(...eventIds);
+      } catch (error) {
+        this.logger.warn(`Cloud sync failed for print order ${order.id}: ${error}`);
+        // Cloud no longer has the order: asking again every night would only fill up the events it hands over.
+        if (error instanceof FrameleafCloudError && error.status === 404) ackIds.push(...eventIds);
       }
     }
     if (ackIds.length > 0) {

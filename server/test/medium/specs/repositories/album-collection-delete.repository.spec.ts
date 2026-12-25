@@ -95,6 +95,16 @@ describe('deleting a collection (FL-146)', () => {
   });
 });
 
+it('returns one flat list of what was added, however many pairs it is given', async () => {
+  const { ctx, albums } = setup();
+  const { user } = await ctx.newUser();
+  const { album } = await ctx.newAlbum({ ownerId: user.id });
+  const { asset } = await ctx.newAsset({ ownerId: user.id });
+  const pair = { albumId: album.id, assetId: asset.id };
+  await expect(albums.addAssetIdsToAlbums(Array.from({ length: 30_001 }, () => pair))).resolves.toEqual([pair]);
+  await expect(albums.addAssetIdsToAlbums([pair])).resolves.toEqual([]);
+});
+
 describe('nested album mutation boundaries', () => {
   it.each(['delete', 'deleteCollection'] as const)('%s preserves child albums and file membership', async (method) => {
     const { ctx, albums } = setup();

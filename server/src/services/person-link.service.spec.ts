@@ -84,7 +84,7 @@ describe(PersonLinkService.name, () => {
       const addUsers = vi.spyOn(AlbumService.prototype, 'addUsers').mockResolvedValue({} as never);
       mocks.smartAlbum.getPersonAlbum.mockResolvedValueOnce(undefined).mockResolvedValue(album);
       mocks.smartAlbum.ensureForUser.mockResolvedValue();
-      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue(undefined);
       mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set([album.albumId]));
 
       const result = await sut.createShare(auth, person.personGroupId);
@@ -107,7 +107,7 @@ describe(PersonLinkService.name, () => {
       } as never);
       mocks.smartAlbum.getPersonAlbum.mockResolvedValueOnce(undefined).mockResolvedValue(album);
       mocks.smartAlbum.ensureForUser.mockResolvedValue();
-      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue(undefined);
       mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set([album.albumId]));
 
       await sut.createShare(auth, person.personGroupId);
@@ -121,7 +121,7 @@ describe(PersonLinkService.name, () => {
       const person = linked();
       vi.spyOn(AlbumService.prototype, 'addUsers').mockResolvedValue({} as never);
       mocks.smartAlbum.getPersonAlbum.mockResolvedValue(album);
-      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue(undefined);
 
       await sut.createShare(auth, person.personGroupId);
 

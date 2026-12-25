@@ -51,8 +51,8 @@ describe(SmartAlbumService.name, () => {
     mocks.smartAlbum.getMatchingKinds.mockResolvedValue([]);
     mocks.smartAlbum.isExcluded.mockResolvedValue(false);
     mocks.smartAlbum.getSmartAlbumIdForOwnerAndKind.mockResolvedValue(null);
-    mocks.smartAlbum.addAssetToSmartAlbum.mockResolvedValue();
-    mocks.smartAlbum.removeAssetFromSmartAlbum.mockResolvedValue();
+    mocks.smartAlbum.addAssetToSmartAlbum.mockResolvedValue(undefined);
+    mocks.smartAlbum.removeAssetFromSmartAlbum.mockResolvedValue(undefined);
   });
 
   describe('evaluate', () => {
@@ -73,6 +73,26 @@ describe(SmartAlbumService.name, () => {
 
       expect(mocks.smartAlbum.addAssetToSmartAlbum).toHaveBeenCalledWith(travelAlbumId, assetId, 'tag');
       expect(mocks.smartAlbum.addAssetToSmartAlbum).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends a newly added item to members syncing a space that holds the album', async () => {
+      mocks.smartAlbum.getAllSmartAlbumIdsForOwner.mockResolvedValue(albumMap({ travel: travelAlbumId }));
+      mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue(['space']);
+      mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue(['member']);
+
+      // already in the album: nothing to send
+      await sut.evaluate({ assetId, ownerId, tags: ['beach'] });
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+
+      mocks.smartAlbum.addAssetToSmartAlbum.mockResolvedValue('album');
+      await sut.evaluate({ assetId, ownerId, tags: ['beach'] });
+      expect(mocks.partnerOrigin.getSyncedSpaceIdsForAlbum).toHaveBeenCalledExactlyOnceWith('album');
+      expect(mocks.job.queueAll).toHaveBeenCalledExactlyOnceWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: 'space', sourceAssetId: assetId, targetOwnerId: 'member' },
+        },
+      ]);
     });
 
     it('should skip when master smartAlbums.enabled is false', async () => {
@@ -775,7 +795,7 @@ describe(SmartAlbumService.name, () => {
       const first = newUuid();
       const second = newUuid();
       mocks.smartAlbum.getPersonAlbumIdsForAssets.mockResolvedValue([first, second]);
-      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue(undefined);
 
       await sut.onPersonFacesChanged({ assetIds: [assetId, assetId] });
 
@@ -787,7 +807,7 @@ describe(SmartAlbumService.name, () => {
     it('takes a newly Locked item out at once', async () => {
       const album = newUuid();
       mocks.smartAlbum.getPersonAlbumIdsForAssets.mockResolvedValue([album]);
-      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue(undefined);
 
       await sut.onPersonAssetsLocked({ assetIds: [assetId] });
 
@@ -797,7 +817,7 @@ describe(SmartAlbumService.name, () => {
     it("looks at every item of the owner's person albums when their Locked rules change", async () => {
       const album = newUuid();
       mocks.smartAlbum.getPersonAlbumIds.mockResolvedValue([album]);
-      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue();
+      mocks.smartAlbum.syncPersonAlbum.mockResolvedValue(undefined);
 
       await sut.onPersonLockedRulesChanged({ userId: ownerId });
 

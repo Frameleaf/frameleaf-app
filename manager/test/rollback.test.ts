@@ -231,6 +231,49 @@ test('an interrupted rollback stays stopped until it is resumed, and resuming ne
   }
 });
 
+test('going back keeps the HTTPS port, also when the checkpoint is from before Manager published one', async () => {
+  const saved = ['MANAGER_BIND_ADDRESS', 'FRAMELEAF_HOST_HTTPS_PORT'].map((name) => [name, process.env[name]] as const);
+  process.env.MANAGER_BIND_ADDRESS = '0.0.0.0';
+  delete process.env.FRAMELEAF_HOST_HTTPS_PORT;
+  const web = { target: 2283, published: '2283', host_ip: '0.0.0.0' };
+  const https = { target: 2443, published: '2445', host_ip: '0.0.0.0' };
+  const published = { environment: { FRAMELEAF_HOST_HTTPS_PORT: '2445' }, ports: [web, https] };
+  try {
+    for (const { recorded, checkpoint, free } of [
+      { recorded: 2445, checkpoint: published, free: true },
+      { recorded: 2445, checkpoint: { environment: {}, ports: [web] }, free: true },
+      // The record lost the port, but the checkpoint still publishes it.
+      { recorded: null, checkpoint: published, free: true },
+      // Nothing is published while the port can't be used; the record keeps it for the next Start.
+      { recorded: 2445, checkpoint: { environment: {}, ports: [web] }, free: false },
+    ]) {
+      const f = await fixture();
+      try {
+        f.store.set('installation', { ...f.store.get<any>('installation'), httpsPort: recorded });
+        (f.operations as any).probes = { hostFreePorts: async (ports: number[]) => (free ? ports : []) };
+        const review = await f.operations.reviewRollback();
+        const file = join(f.store.get<any>(`rollback:${review.id}`).checkpoint, 'compose.json');
+        const compose = JSON.parse(await readFile(file, 'utf8'));
+        Object.assign(compose.services['frameleaf-server'], checkpoint);
+        await writeFile(file, JSON.stringify(compose));
+        const done = await settle(f.operations, f.operations.rollback(review.id, 'k').id);
+        assert.equal(done.state, 'complete', String(done.error));
+        assert.equal(f.store.get<any>('installation').httpsPort, 2445);
+        const server = JSON.parse(await readFile(join(f.directory, 'stack', 'compose.json'), 'utf8')).services['frameleaf-server'];
+        assert.deepEqual(server.ports, free ? [web, https] : [web]);
+        assert.equal(server.environment.FRAMELEAF_HOST_HTTPS_PORT, free ? '2445' : undefined);
+      } finally {
+        await f.cleanup();
+      }
+    }
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test('a rollback cancelled before anything stopped leaves the library as it was', async () => {
   const f = await fixture();
   try {

@@ -163,6 +163,8 @@ export function mergeICloudPresentation(
 }
 type PresentedAlbum = SourceAlbum &
   Presentation & { albumId: string; rank: number; cover: string | null; inputs: string | null };
+/** The albums whose items one step changed, each with the items it put there. */
+export type AlbumContents = Map<string, string[]>;
 /** Albums and memberships one step changes. */
 const RECONCILE_BUDGET = 100;
 /** Albums changed while the album hierarchy is locked once. */
@@ -175,7 +177,7 @@ export class ICloudAlbumRepository {
     private readonly db: Kysely<DB>,
   ) {}
   /** One bounded step: true once the albums, what is in them and how they look all match iCloud. */
-  async reconcile(connectionId: string, ownerId: string): Promise<boolean> {
+  async reconcile(connectionId: string, ownerId: string, contents: AlbumContents = new Map()): Promise<boolean> {
     // FL-2211: every album change on the server waits for the hierarchy lock, so a step takes it for a few albums
     // at a time, and not at all for what is in them: adding a photo needs only the lock of its own album.
     let budget = RECONCILE_BUDGET;
@@ -187,10 +189,15 @@ export class ICloudAlbumRepository {
         return false;
       }
     }
+    const changed: AlbumContents = new Map();
     const filled = await this.db.transaction().execute(async (db) => {
       const { config } = await this.connected(db, connectionId, ownerId);
-      return this.memberships(db, connectionId, ownerId, budget, config);
+      return this.memberships(db, connectionId, ownerId, budget, config, changed);
     });
+    // only once committed, and before anything below can fail
+    for (const [albumId, placed] of changed) {
+      contents.set(albumId, placed);
+    }
     if (!filled) {
       return false;
     }
@@ -485,6 +492,7 @@ export class ICloudAlbumRepository {
     ownerId: string,
     limit: number,
     config: ICloudConfig,
+    contents: AlbumContents,
   ): Promise<boolean> {
     const selection = sql<Membership>`SELECT m.*,s."albumId" AS "targetAlbumId",r."assetId" AS "targetAssetId"
       FROM public.icloud_membership m JOIN public.icloud_album s
@@ -528,6 +536,7 @@ export class ICloudAlbumRepository {
             AND (other."sourcePresent" OR NOT other."addedBySync")
             AND (other."connectionId",other."libraryKey",other."sourceAlbumId",other."sourceAssetId") IS DISTINCT FROM
               (${connectionId}::uuid,${row.libraryKey},${row.sourceAlbumId},${row.sourceAssetId}))`.execute(db);
+          contents.set(row.albumId, contents.get(row.albumId) ?? []);
         }
         let inserted = false;
         if (row.sourcePresent && row.targetAlbumId && row.targetAssetId) {
@@ -536,7 +545,9 @@ export class ICloudAlbumRepository {
           ON CONFLICT DO NOTHING RETURNING "assetId"`
               .execute(db)
               .then(({ rows }) => rows.length)) > 0;
-          if (!inserted) {
+          if (inserted) {
+            contents.set(row.targetAlbumId, [...(contents.get(row.targetAlbumId) ?? []), row.targetAssetId]);
+          } else {
             inserted =
               (await sql`SELECT 1 FROM public.icloud_membership WHERE "albumId"=${row.targetAlbumId}::uuid
             AND "assetId"=${row.targetAssetId}::uuid AND "addedBySync" AND "sourcePresent" LIMIT 1`

@@ -263,7 +263,7 @@ export class TidyUpService {
         continue;
       }
       const outcome = await this.repository.decide(rule, ids, target);
-      await this.classification.emitTagEvents(rule.ownerId, outcome);
+      await this.classification.announce(rule, outcome);
       for (const id of ids) {
         done.add(id);
       }

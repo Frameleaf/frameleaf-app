@@ -490,6 +490,10 @@
         "title": "Votre commande n’a pas pu être envoyée",
         "body": "Les fichiers d’impression de la commande {number} n’ont pas pu être créés : rien n’a été envoyé au laboratoire. Ouvrez la commande pour savoir pourquoi."
       },
+      "print-order-stopped": {
+        "title": "Votre commande a été arrêtée",
+        "body": "La commande {number} ne sera pas menée à terme. Ouvrez la commande pour en savoir plus."
+      },
       "account-request-admin": {
         "title": "{name} a demandé un compte",
         "body": "{name} a demandé un compte sur ce serveur. Approuvez ou refusez la demande dans Paramètres › Utilisateurs."
@@ -994,6 +998,10 @@
       "print-order-failed": {
         "title": "No se pudo enviar tu pedido",
         "body": "No se pudieron crear los archivos de impresión del pedido {number}, así que no se envió nada al laboratorio. Abre el pedido para ver el motivo."
+      },
+      "print-order-stopped": {
+        "title": "Tu pedido se ha detenido",
+        "body": "El pedido {number} no se completará. Abre el pedido para ver los detalles."
       },
       "account-request-admin": {
         "title": "{name} ha pedido una cuenta",
@@ -1500,6 +1508,10 @@
         "title": "Deine Bestellung konnte nicht gesendet werden",
         "body": "Die Druckdateien für Bestellung {number} konnten nicht erstellt werden, daher wurde nichts an das Fotolabor gesendet. Öffne die Bestellung, um den Grund zu sehen."
       },
+      "print-order-stopped": {
+        "title": "Deine Bestellung wurde gestoppt",
+        "body": "Bestellung {number} wird nicht abgeschlossen. Öffne die Bestellung, um Einzelheiten zu sehen."
+      },
       "account-request-admin": {
         "title": "{name} hat ein Konto angefragt",
         "body": "{name} hat ein Konto auf diesem Server angefragt. Genehmige oder lehne die Anfrage unter Einstellungen › Benutzer ab."
@@ -2004,6 +2016,10 @@
       "print-order-failed": {
         "title": "Non è stato possibile inviare il tuo ordine",
         "body": "Non è stato possibile creare i file di stampa dell’ordine {number}, quindi non è stato inviato nulla al laboratorio. Apri l’ordine per vedere il motivo."
+      },
+      "print-order-stopped": {
+        "title": "Il tuo ordine è stato interrotto",
+        "body": "L’ordine {number} non verrà completato. Apri l’ordine per vedere i dettagli."
       },
       "account-request-admin": {
         "title": "{name} ha chiesto un account",
@@ -2510,6 +2526,10 @@
         "title": "Não foi possível enviar a sua encomenda",
         "body": "Não foi possível criar os ficheiros de impressão da encomenda {number}, por isso nada foi enviado ao laboratório. Abra a encomenda para ver o motivo."
       },
+      "print-order-stopped": {
+        "title": "A sua encomenda foi interrompida",
+        "body": "A encomenda {number} não será concluída. Abra a encomenda para ver os detalhes."
+      },
       "account-request-admin": {
         "title": "{name} pediu uma conta",
         "body": "{name} pediu uma conta neste servidor. Aprove ou recuse o pedido em Definições › Utilizadores."
@@ -3014,6 +3034,10 @@
       "print-order-failed": {
         "title": "Je bestelling kon niet worden verzonden",
         "body": "De afdrukbestanden voor bestelling {number} konden niet worden gemaakt, dus er is niets naar het fotolab gestuurd. Open de bestelling om te zien waarom."
+      },
+      "print-order-stopped": {
+        "title": "Je bestelling is stopgezet",
+        "body": "Bestelling {number} wordt niet voltooid. Open de bestelling voor meer informatie."
       },
       "account-request-admin": {
         "title": "{name} heeft een account aangevraagd",
@@ -3520,6 +3544,10 @@
         "title": "Nie udało się wysłać zamówienia",
         "body": "Nie udało się przygotować plików do druku zamówienia {number}, więc nic nie zostało wysłane do laboratorium. Otwórz zamówienie, aby zobaczyć przyczynę."
       },
+      "print-order-stopped": {
+        "title": "Twoje zamówienie zostało zatrzymane",
+        "body": "Zamówienie {number} nie zostanie zrealizowane. Otwórz zamówienie, aby zobaczyć szczegóły."
+      },
       "account-request-admin": {
         "title": "{name} prosi o konto",
         "body": "{name} prosi o konto na tym serwerze. Zatwierdź lub odrzuć prośbę w Ustawienia › Użytkownicy."
@@ -4024,6 +4052,10 @@
       "print-order-failed": {
         "title": "Din beställning kunde inte skickas",
         "body": "Utskriftsfilerna för beställning {number} kunde inte skapas, så inget skickades till fotolabbet. Öppna beställningen för att se varför."
+      },
+      "print-order-stopped": {
+        "title": "Din beställning har stoppats",
+        "body": "Beställning {number} kommer inte att slutföras. Öppna beställningen för mer information."
       },
       "account-request-admin": {
         "title": "{name} har bett om ett konto",
@@ -4530,6 +4562,10 @@
         "title": "Din bestilling kunne ikke sendes",
         "body": "Printfilerne til bestilling {number} kunne ikke laves, så intet blev sendt til fotolaboratoriet. Åbn bestillingen for at se hvorfor."
       },
+      "print-order-stopped": {
+        "title": "Din bestilling er blevet stoppet",
+        "body": "Bestilling {number} bliver ikke gennemført. Åbn bestillingen for at se detaljer."
+      },
       "account-request-admin": {
         "title": "{name} har bedt om en konto",
         "body": "{name} har bedt om en konto på denne server. Godkend eller afvis anmodningen under Indstillinger › Brugere."
@@ -5034,6 +5070,10 @@
       "print-order-failed": {
         "title": "Bestillingen din kunne ikke sendes",
         "body": "Utskriftsfilene for bestilling {number} kunne ikke lages, så ingenting ble sendt til fotolaboratoriet. Åpne bestillingen for å se hvorfor."
+      },
+      "print-order-stopped": {
+        "title": "Bestillingen din er stoppet",
+        "body": "Bestilling {number} blir ikke fullført. Åpne bestillingen for å se detaljer."
       },
       "account-request-admin": {
         "title": "{name} har bedt om en konto",
@@ -5540,6 +5580,10 @@
         "title": "无法发送您的订单",
         "body": "无法生成订单 {number} 的冲印文件，因此未向冲印中心发送任何内容。请打开订单查看原因。"
       },
+      "print-order-stopped": {
+        "title": "您的订单已中止",
+        "body": "订单 {number} 将不会完成。请打开订单查看详情。"
+      },
       "account-request-admin": {
         "title": "{name} 申请创建账号",
         "body": "{name} 申请在此服务器上创建账号。请在“设置 › 用户”中批准或拒绝。"
@@ -6044,6 +6088,10 @@
       "print-order-failed": {
         "title": "आपका ऑर्डर भेजा नहीं जा सका",
         "body": "ऑर्डर {number} के लिए प्रिंट फ़ाइलें नहीं बनाई जा सकीं, इसलिए प्रिंट लैब को कुछ भी नहीं भेजा गया। कारण देखने के लिए ऑर्डर खोलें।"
+      },
+      "print-order-stopped": {
+        "title": "आपका ऑर्डर रोक दिया गया",
+        "body": "ऑर्डर {number} पूरा नहीं किया जाएगा। विवरण देखने के लिए ऑर्डर खोलें।"
       },
       "account-request-admin": {
         "title": "{name} ने एक खाते का अनुरोध किया",
@@ -6550,6 +6598,10 @@
         "title": "تعذّر إرسال طلبك",
         "body": "تعذّر إنشاء ملفات الطباعة للطلب {number}، لذا لم يُرسَل أي شيء إلى معمل الطباعة. افتح الطلب لمعرفة السبب."
       },
+      "print-order-stopped": {
+        "title": "تم إيقاف طلبك",
+        "body": "لن يكتمل الطلب {number}. افتح الطلب لمعرفة التفاصيل."
+      },
       "account-request-admin": {
         "title": "طلب {name} إنشاء حساب",
         "body": "طلب {name} إنشاء حساب على هذا الخادم. يمكنك الموافقة أو الرفض من الإعدادات › المستخدمون."
@@ -7054,6 +7106,10 @@
       "print-order-failed": {
         "title": "আপনার অর্ডারটি পাঠানো যায়নি",
         "body": "অর্ডার {number}-এর প্রিন্ট ফাইলগুলো তৈরি করা যায়নি, তাই প্রিন্ট ল্যাবে কিছুই পাঠানো হয়নি। কারণ জানতে অর্ডারটি খুলুন।"
+      },
+      "print-order-stopped": {
+        "title": "আপনার অর্ডারটি বন্ধ করা হয়েছে",
+        "body": "অর্ডার {number} সম্পন্ন করা হবে না। বিস্তারিত জানতে অর্ডারটি খুলুন।"
       },
       "account-request-admin": {
         "title": "{name} একটি অ্যাকাউন্টের অনুরোধ করেছেন",
@@ -7560,6 +7616,10 @@
         "title": "Не удалось отправить ваш заказ",
         "body": "Не удалось подготовить файлы для печати заказа {number}, поэтому в фотолабораторию ничего не отправлено. Откройте заказ, чтобы узнать причину."
       },
+      "print-order-stopped": {
+        "title": "Ваш заказ остановлен",
+        "body": "Заказ {number} не будет выполнен. Откройте заказ, чтобы узнать подробности."
+      },
       "account-request-admin": {
         "title": "Пользователь {name} запросил учётную запись",
         "body": "Пользователь {name} запросил учётную запись на этом сервере. Одобрите или отклоните запрос в разделе «Настройки» › «Пользователи»."
@@ -8064,6 +8124,10 @@
       "print-order-failed": {
         "title": "Pesanan Anda tidak dapat dikirim",
         "body": "File cetak untuk pesanan {number} tidak dapat dibuat, sehingga tidak ada yang dikirim ke lab cetak. Buka pesanan untuk melihat penyebabnya."
+      },
+      "print-order-stopped": {
+        "title": "Pesanan Anda dihentikan",
+        "body": "Pesanan {number} tidak akan diselesaikan. Buka pesanan untuk melihat detailnya."
       },
       "account-request-admin": {
         "title": "{name} meminta akun",
@@ -8570,6 +8634,10 @@
         "title": "آپ کا آرڈر بھیجا نہیں جا سکا",
         "body": "آرڈر {number} کے لیے پرنٹ فائلیں نہیں بن سکیں، اس لیے پرنٹ لیب کو کچھ نہیں بھیجا گیا۔ وجہ دیکھنے کے لیے آرڈر کھولیں۔"
       },
+      "print-order-stopped": {
+        "title": "آپ کا آرڈر روک دیا گیا",
+        "body": "آرڈر {number} مکمل نہیں کیا جائے گا۔ تفصیلات دیکھنے کے لیے آرڈر کھولیں۔"
+      },
       "account-request-admin": {
         "title": "{name} نے اکاؤنٹ کی درخواست کی ہے",
         "body": "{name} نے اس سرور پر اکاؤنٹ کی درخواست کی ہے۔ ترتیبات › صارفین میں اسے منظور یا مسترد کریں۔"
@@ -9074,6 +9142,10 @@
       "print-order-failed": {
         "title": "ご注文を送信できませんでした",
         "body": "注文 {number} のプリント用ファイルを作成できなかったため、プリントラボに送信されませんでした。理由を確認するには注文を開いてください。"
+      },
+      "print-order-stopped": {
+        "title": "ご注文は中止されました",
+        "body": "注文 {number} は完了しません。詳細を確認するには注文を開いてください。"
       },
       "account-request-admin": {
         "title": "{name} さんがアカウントをリクエストしました",
@@ -9580,6 +9652,10 @@
         "title": "तुमची ऑर्डर पाठवता आली नाही",
         "body": "ऑर्डर {number} साठी प्रिंट फायली तयार करता आल्या नाहीत, त्यामुळे प्रिंट लॅबकडे काहीही पाठवले गेले नाही. कारण पाहण्यासाठी ऑर्डर उघडा."
       },
+      "print-order-stopped": {
+        "title": "तुमची ऑर्डर थांबवली गेली",
+        "body": "ऑर्डर {number} पूर्ण केली जाणार नाही. तपशील पाहण्यासाठी ऑर्डर उघडा."
+      },
       "account-request-admin": {
         "title": "{name} यांनी खात्यासाठी विनंती केली आहे",
         "body": "{name} यांनी या सर्व्हरवर खात्यासाठी विनंती केली आहे. सेटिंग्ज › वापरकर्ते मध्ये ती मंजूर करा किंवा नाकारा."
@@ -10084,6 +10160,10 @@
       "print-order-failed": {
         "title": "Không thể gửi đơn hàng của bạn",
         "body": "Không thể tạo các tệp in cho đơn hàng {number}, nên chưa có gì được gửi tới xưởng in. Hãy mở đơn hàng để xem lý do."
+      },
+      "print-order-stopped": {
+        "title": "Đơn hàng của bạn đã bị dừng",
+        "body": "Đơn hàng {number} sẽ không được hoàn tất. Hãy mở đơn hàng để xem chi tiết."
       },
       "account-request-admin": {
         "title": "{name} đã yêu cầu tạo tài khoản",
@@ -10590,6 +10670,10 @@
         "title": "మీ ఆర్డర్ పంపడం సాధ్యం కాలేదు",
         "body": "ఆర్డర్ {number} కోసం ప్రింట్ ఫైల్‌లను తయారు చేయడం సాధ్యం కాలేదు, కాబట్టి ప్రింట్ ల్యాబ్‌కు ఏదీ పంపబడలేదు. కారణం తెలుసుకోవడానికి ఆర్డర్‌ను తెరవండి."
       },
+      "print-order-stopped": {
+        "title": "మీ ఆర్డర్ నిలిపివేయబడింది",
+        "body": "ఆర్డర్ {number} పూర్తి చేయబడదు. వివరాల కోసం ఆర్డర్‌ను తెరవండి."
+      },
       "account-request-admin": {
         "title": "{name} ఖాతా కోసం అడిగారు",
         "body": "{name} ఈ సర్వర్‌లో ఖాతా కోసం అడిగారు. సెట్టింగ్‌లు › వినియోగదారులు లో దీనిని ఆమోదించండి లేదా తిరస్కరించండి."
@@ -11094,6 +11178,10 @@
       "print-order-failed": {
         "title": "Siparişiniz gönderilemedi",
         "body": "{number} numaralı siparişin baskı dosyaları oluşturulamadığı için baskı laboratuvarına hiçbir şey gönderilmedi. Nedenini görmek için siparişi açın."
+      },
+      "print-order-stopped": {
+        "title": "Siparişiniz durduruldu",
+        "body": "{number} numaralı sipariş tamamlanmayacak. Ayrıntıları görmek için siparişi açın."
       },
       "account-request-admin": {
         "title": "{name} hesap istedi",
@@ -11600,6 +11688,10 @@
         "title": "Agizo lako halikuweza kutumwa",
         "body": "Faili za uchapishaji za agizo {number} hazikuweza kutengenezwa, kwa hivyo hakuna chochote kilichotumwa kwenye maabara ya uchapishaji. Fungua agizo ili kuona sababu."
       },
+      "print-order-stopped": {
+        "title": "Agizo lako limesimamishwa",
+        "body": "Agizo {number} halitakamilishwa. Fungua agizo ili kuona maelezo."
+      },
       "account-request-admin": {
         "title": "{name} ameomba akaunti",
         "body": "{name} ameomba akaunti kwenye seva hii. Idhinisha au kataa katika Mipangilio › Watumiaji."
@@ -12104,6 +12196,10 @@
       "print-order-failed": {
         "title": "Hindi maipadala ang iyong order",
         "body": "Hindi magawa ang mga print file para sa order {number}, kaya walang naipadala sa print lab. Buksan ang order upang makita kung bakit."
+      },
+      "print-order-stopped": {
+        "title": "Itinigil ang iyong order",
+        "body": "Hindi na makukumpleto ang order {number}. Buksan ang order para sa mga detalye."
       },
       "account-request-admin": {
         "title": "Humingi ng account si {name}",
@@ -12610,6 +12706,10 @@
         "title": "உங்கள் ஆர்டரை அனுப்ப முடியவில்லை",
         "body": "ஆர்டர் {number}-க்கான அச்சுக் கோப்புகளை உருவாக்க முடியவில்லை, எனவே அச்சு ஆய்வகத்திற்கு எதுவும் அனுப்பப்படவில்லை. ஏன் என்பதைப் பார்க்க ஆர்டரைத் திறக்கவும்."
       },
+      "print-order-stopped": {
+        "title": "உங்கள் ஆர்டர் நிறுத்தப்பட்டது",
+        "body": "ஆர்டர் {number} நிறைவு செய்யப்படாது. விவரங்களுக்கு ஆர்டரைத் திறக்கவும்."
+      },
       "account-request-admin": {
         "title": "{name} ஒரு கணக்கைக் கோரினார்",
         "body": "{name} இந்தச் சேவையகத்தில் ஒரு கணக்கைக் கோரினார். அமைப்புகள் › பயனர்கள் என்பதில் அதை அங்கீகரிக்கவும் அல்லது நிராகரிக்கவும்."
@@ -13114,6 +13214,10 @@
       "print-order-failed": {
         "title": "無法送出您的訂單",
         "body": "無法產生訂單 {number} 的印刷檔案，因此尚未送交印刷廠。請開啟訂單查看原因。"
+      },
+      "print-order-stopped": {
+        "title": "您的訂單已中止",
+        "body": "訂單 {number} 將不會完成。請開啟訂單查看詳細資訊。"
       },
       "account-request-admin": {
         "title": "{name} 申請建立帳戶",
@@ -13620,6 +13724,10 @@
         "title": "ارسال سفارش شما انجام نشد",
         "body": "فایل‌های چاپ برای سفارش {number} ساخته نشدند، بنابراین چیزی به لابراتوار چاپ ارسال نشد. برای مشاهده دلیل، سفارش را باز کنید."
       },
+      "print-order-stopped": {
+        "title": "سفارش شما متوقف شد",
+        "body": "سفارش {number} تکمیل نخواهد شد. برای مشاهده جزئیات، سفارش را باز کنید."
+      },
       "account-request-admin": {
         "title": "{name} درخواست حساب کاربری کرد",
         "body": "{name} درخواست حساب کاربری در این سرور را داده است. آن را در تنظیمات › کاربران تأیید یا رد کنید."
@@ -14124,6 +14232,10 @@
       "print-order-failed": {
         "title": "주문을 전송하지 못했습니다",
         "body": "주문 {number}의 인쇄 파일을 생성하지 못해 인쇄소로 아무것도 전송되지 않았습니다. 주문을 열어 원인을 확인하세요."
+      },
+      "print-order-stopped": {
+        "title": "주문이 중단되었습니다",
+        "body": "주문 {number}은(는) 완료되지 않습니다. 자세한 내용은 주문을 열어 확인하세요."
       },
       "account-request-admin": {
         "title": "{name}님이 계정을 요청했습니다",
@@ -14630,6 +14742,10 @@
         "title": "Pesanan anda tidak dapat dihantar",
         "body": "Fail cetakan untuk pesanan {number} tidak dapat dibuat, jadi tiada apa-apa dihantar ke makmal cetakan. Buka pesanan untuk melihat sebabnya."
       },
+      "print-order-stopped": {
+        "title": "Pesanan anda telah dihentikan",
+        "body": "Pesanan {number} tidak akan disiapkan. Buka pesanan untuk melihat butirannya."
+      },
       "account-request-admin": {
         "title": "{name} meminta akaun",
         "body": "{name} meminta akaun pada pelayan ini. Luluskan atau tolaknya dalam Tetapan › Pengguna."
@@ -15134,6 +15250,10 @@
       "print-order-failed": {
         "title": "ไม่สามารถส่งคำสั่งซื้อของคุณได้",
         "body": "ไม่สามารถสร้างไฟล์สำหรับพิมพ์ของคำสั่งซื้อ {number} ได้ จึงไม่มีการส่งข้อมูลไปยังห้องแล็บพิมพ์ภาพ เปิดดูคำสั่งซื้อเพื่อตรวจสอบสาเหตุ"
+      },
+      "print-order-stopped": {
+        "title": "คำสั่งซื้อของคุณถูกยุติ",
+        "body": "คำสั่งซื้อ {number} จะไม่ดำเนินการจนเสร็จสิ้น เปิดดูคำสั่งซื้อเพื่อดูรายละเอียด"
       },
       "account-request-admin": {
         "title": "{name} ขอบัญชีผู้ใช้",

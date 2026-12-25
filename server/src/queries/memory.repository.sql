@@ -5112,10 +5112,17 @@ where
   and "assetId" in ($2)
 
 -- MemoryRepository.addAssetIds
-insert into
-  "memory_asset" ("memoriesId", "assetId")
-values
-  ($1, $2)
+INSERT INTO
+  memory_asset ("memoriesId", "assetId")
+SELECT
+  $1::uuid,
+  unnest($2::uuid[])
+
+-- MemoryRepository.removeAssetIds
+delete from "memory_asset"
+where
+  "memoriesId" = $1
+  and "assetId" in ($2)
 
 -- MemoryRepository.getHiddenItemIds
 select

@@ -2165,7 +2165,7 @@ describe('MetadataService', () => {
         mocks.assetJob.getLockedPropertiesForMetadataExtraction.mockImplementation(() => Promise.resolve([...locks]));
         mocks.asset.unlockProperties.mockImplementation((_id, properties) => {
           for (const property of properties) locks.delete(property);
-          return Promise.resolve([]);
+          return Promise.resolve(true);
         });
         const sidecarSource = getForSidecarWrite(asset);
         if (timeZone) sidecarSource.exifInfo.dateTimeOriginal = '2020-06-10T18:30:00.123456+00:00';
@@ -3683,7 +3683,22 @@ describe('MetadataService', () => {
         GPSLongitude: coord,
       });
       // LIB-02: the sidecar holds only an offset, so a time zone set in Frameleaf stays locked
-      expect(asset.unlockProperties).toHaveBeenCalledWith(item.id, ['description', 'latitude', 'longitude'], undefined);
+      expect(asset.unlockProperties).toHaveBeenCalledWith(
+        item.id,
+        ['description', 'latitude', 'longitude'],
+        undefined,
+        expect.any(String),
+      );
+    });
+
+    it('writes the sidecar again when the item was edited while it was being written', async () => {
+      const item = AssetFactory.from().file({ type: AssetFileType.Sidecar }).exif({ rating: 3 }).build();
+      mocks.assetJob.getLockedPropertiesForMetadataExtraction.mockResolvedValue(['rating']);
+      mocks.assetJob.getForSidecarWriteJob.mockResolvedValue(getForSidecarWrite(item));
+      mocks.asset.unlockProperties.mockResolvedValue(false);
+
+      await expect(sut.handleSidecarWrite({ id: item.id })).resolves.toBe(JobStatus.Success);
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SidecarWrite, data: { id: item.id } });
     });
 
     it('lets the date go once the sidecar holds it, when Undo asks (FL-1299)', async () => {
@@ -3701,7 +3716,12 @@ describe('MetadataService', () => {
         asset.files[0].path,
         expect.objectContaining({ DateTimeOriginal: expect.any(String) }),
       );
-      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['dateTimeOriginal', 'timeZone'], undefined);
+      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(
+        asset.id,
+        ['dateTimeOriginal', 'timeZone'],
+        undefined,
+        expect.any(String),
+      );
     });
 
     it('lets go only of the named date locks (FL-930 undo, the zone set by hand before)', async () => {
@@ -3716,7 +3736,12 @@ describe('MetadataService', () => {
         JobStatus.Success,
       );
 
-      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['dateTimeOriginal'], undefined);
+      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(
+        asset.id,
+        ['dateTimeOriginal'],
+        undefined,
+        expect.any(String),
+      );
     });
 
     it('writes one sidecar per asset at a time, on the lock connection (FL-195)', async () => {
@@ -3744,7 +3769,12 @@ describe('MetadataService', () => {
       // a second pooled connection per holder could deadlock the pool (see withAssetSidecarLock)
       expect(mocks.assetJob.getForSidecarWriteJob).toHaveBeenCalledWith(asset.id, trx);
       expect(mocks.assetJob.getLockedPropertiesForMetadataExtraction).toHaveBeenCalledWith(asset.id, trx);
-      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['latitude', 'longitude'], trx);
+      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(
+        asset.id,
+        ['latitude', 'longitude'],
+        trx,
+        expect.any(String),
+      );
     });
 
     it('keeps the properties locked when the sidecar could not be written (FL-195)', async () => {
@@ -3774,7 +3804,7 @@ describe('MetadataService', () => {
         expect.objectContaining({ TagsList: ['Parent/Child', 'Trip'] }),
       );
       // a sidecar written behind later tag edits must not become the tags' source
-      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined);
+      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined, expect.any(String));
     });
 
     it('writes a removed location as no coordinates and keeps it locked (FL-51)', async () => {
@@ -3792,7 +3822,7 @@ describe('MetadataService', () => {
         asset.files[0].path,
         expect.objectContaining({ GPSLatitude: null, GPSLongitude: null }),
       );
-      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined);
+      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined, expect.any(String));
     });
 
     it('keeps a removed location and a typed place name locked together (FL-51, FL-36)', async () => {
@@ -3811,7 +3841,7 @@ describe('MetadataService', () => {
 
       await expect(sut.handleSidecarWrite({ id: asset.id })).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined);
+      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined, expect.any(String));
     });
 
     it('writes numeric rating and unlocks rating property', async () => {
@@ -3822,7 +3852,7 @@ describe('MetadataService', () => {
 
       await expect(sut.handleSidecarWrite({ id: item.id })).resolves.toBe(JobStatus.Success);
       expect(metadata.writeTags).toHaveBeenCalledWith(item.files[0].path, { Rating: 4 });
-      expect(asset.unlockProperties).toHaveBeenCalledWith(item.id, ['rating'], undefined);
+      expect(asset.unlockProperties).toHaveBeenCalledWith(item.id, ['rating'], undefined, expect.any(String));
     });
 
     it('keeps a typed place name locked after writing the sidecar (FL-36, V-24)', async () => {
@@ -3833,7 +3863,7 @@ describe('MetadataService', () => {
       mocks.assetJob.getForSidecarWriteJob.mockResolvedValue(getForSidecarWrite(asset));
       await expect(sut.handleSidecarWrite({ id: asset.id })).resolves.toBe(JobStatus.Success);
       expect(mocks.metadata.writeTags).toHaveBeenCalledWith(asset.files[0].path, { Rating: 2 });
-      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined);
+      expect(mocks.asset.unlockProperties).toHaveBeenCalledWith(asset.id, ['rating'], undefined, expect.any(String));
     });
 
     it('serializes null rating as 0 in the sidecar', async () => {
@@ -3844,7 +3874,7 @@ describe('MetadataService', () => {
 
       await expect(sut.handleSidecarWrite({ id: item.id })).resolves.toBe(JobStatus.Success);
       expect(metadata.writeTags).toHaveBeenCalledWith(item.files[0].path, { Rating: 0 });
-      expect(asset.unlockProperties).toHaveBeenCalledWith(item.id, ['rating'], undefined);
+      expect(asset.unlockProperties).toHaveBeenCalledWith(item.id, ['rating'], undefined, expect.any(String));
     });
 
     it('should write non-canonical physical asset sidecars to an owner-scoped path', async () => {

@@ -58,6 +58,7 @@ function suiteBlock_1() {
         cursor: null,
         total: 3200,
         done: 1240,
+        version: 'v1',
       });
 
       const [entry] = await service.search(caller, { direction: PartnerDirection.SharedBy });
@@ -77,6 +78,7 @@ function suiteBlock_1() {
         cursor: null,
         total: 80,
         done: 80,
+        version: 'v1',
       });
       deps.partnerOrigin.countSharedItems.mockResolvedValue(81);
 

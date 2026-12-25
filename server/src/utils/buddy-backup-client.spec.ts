@@ -268,6 +268,32 @@ describe('Buddy peer fetch authentication (FL-310, FC-100)', () => {
     }
   });
 
+  it('tells a host that is still verifying the snapshot from one that is only busy', async () => {
+    const { source, grant } = fixture;
+    const requested = vi.fn((_minimumMs?: number) => Promise.resolve(grant));
+    const client = new BuddyBackupClient(
+      requested,
+      () => source,
+      () => Promise.resolve(),
+    );
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    for (const [body, scanning] of [
+      [JSON.stringify({ code: 'buddy_scan_continues' }), true],
+      [JSON.stringify({ code: 'buddy_scan_continues', padding: 'x'.repeat(8192) }), false],
+      [JSON.stringify({ message: 'Buddy request rate limit reached' }), false],
+      ['not json', false],
+    ] as const) {
+      fetch.mockResolvedValueOnce(new Response(body, { status: 429, headers: { 'retry-after': '1' } }));
+      await expect(client.request('POST', 'snapshots', {})).rejects.toMatchObject({
+        status: 429,
+        retryAfterMs: 1000,
+        scanning,
+      });
+    }
+    // The scan needs a grant with more life left than any other request does.
+    expect(requested).toHaveBeenCalledWith(120_000);
+  });
+
   it('sends nothing if the source key cannot sign', async () => {
     const { client, source } = fixture;
     vi.spyOn(source, 'sign').mockImplementation(() => {

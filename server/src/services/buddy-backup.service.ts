@@ -78,6 +78,10 @@ import { OperationDeadlineError, settleOperationStop, withOperationExecution } f
 
 const KINDS = [MediaOperationKind.BuddyBackup, MediaOperationKind.BuddyRestore];
 const LEASE_MS = 300_000;
+/** The host refuses an envelope signed more than 5 minutes away from its own clock. */
+const ENVELOPE_FRESH_MS = 60_000;
+/** How long after the buddy last verified more of a snapshot its run outlasts an interruption. */
+const SCAN_PATIENCE_MS = 86_400_000;
 class BuddyStopped extends Error {
   /** How long the run waits before it is claimed again. */
   constructor(readonly retryAfterMs = 30_000) {
@@ -455,8 +459,8 @@ export class BuddyBackupService {
     let grant: z.infer<typeof BuddyGrantResponse> | null = null;
     return Promise.resolve(
       new BuddyBackupClient(
-        async () => {
-          if (!grant || Date.parse(grant.expiresAt) < Date.now() + 30_000) grant = await this.peer.grant(scope);
+        async (minimumMs = 30_000) => {
+          if (!grant || Date.parse(grant.expiresAt) < Date.now() + minimumMs) grant = await this.peer.grant(scope);
           return grant;
         },
         () => this.peer.signer(),
@@ -860,9 +864,10 @@ export class BuddyBackupService {
             });
           }
         }
-        await checkpoint();
-        const snapshot = {
-          version: 1 as const,
+        // Listed under the lock a commit holds, so an earlier attempt's commit is either in here or never happened.
+        const committed = snapshots.some((entry) => entry.id === captured.manifest.snapshotId);
+        const envelope = await this.commit(id, client, checkpoint, committed, () => ({
+          version: 1,
           vaultId: ring.vaultId,
           id: captured.manifest.snapshotId,
           sequence: captured.manifest.sequence,
@@ -872,25 +877,11 @@ export class BuddyBackupService {
           keyVersion: ring.current,
           manifest: captured.manifestBlocks,
           objects: captured.objects,
-        };
-        const envelopePath = join(this.capture.runDirectory(id), 'envelope.json');
-        let envelope: BuddySignedSnapshot;
-        try {
-          envelope = JSON.parse(await readFile(envelopePath, 'utf8'));
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-          envelope = {
-            snapshot,
-            signature: this.peer.signer().signBytes!(buddySnapshotBytes(snapshot)).toString('base64url'),
-          };
-          await writeBuddyFile(envelopePath, JSON.stringify(envelope), true);
-        }
-        const receipt = await client.request('POST', 'snapshots', envelope);
-        assertBuddyCommitReceipt(receipt, envelope);
+        }));
         await this.repository.update((current) => ({
           ...current,
-          lastCompleteAt: snapshot.createdAt,
-          lastSequence: snapshot.sequence,
+          lastCompleteAt: envelope.snapshot.createdAt,
+          lastSequence: envelope.snapshot.sequence,
         }));
       }
       await this.repository.update((current) => ({
@@ -929,15 +920,23 @@ export class BuddyBackupService {
           run: current.run && { ...current.run, state: 'paused' },
         }));
       } else {
-        const waiting =
-          error instanceof BuddyPeerUnavailable ||
-          (error instanceof FrameleafCloudError && [401, 403, 429, 507].includes(error.status ?? 0))
-            ? (error as BuddyPeerUnavailable | FrameleafCloudError)
-            : null;
         const retry =
           error instanceof BuddyExecutionError ||
           error instanceof OperationDeadlineError ||
           (error instanceof FrameleafCloudError && (error.status === null || error.status >= 500));
+        // The one automatic retry is not enough for a scan of many hours, and a failed run loses the whole scan.
+        const scanning =
+          retry &&
+          (await stat(this.scanMarker(id)).then(
+            (marker) => marker.mtimeMs > Date.now() - SCAN_PATIENCE_MS,
+            () => false,
+          ));
+        const waiting = scanning
+          ? new BuddyPeerUnavailable(503, 'Buddy transfer is waiting')
+          : error instanceof BuddyPeerUnavailable ||
+              (error instanceof FrameleafCloudError && [401, 403, 429, 507].includes(error.status ?? 0))
+            ? (error as BuddyPeerUnavailable | FrameleafCloudError)
+            : null;
         const message = waiting
           ? waiting.message
           : 'Backup is incomplete. Check required mounts, source integrity, recovery keys, and local staging space.';
@@ -985,6 +984,68 @@ export class BuddyBackupService {
           dedupeKey: 'buddy:incomplete',
           dedupeDays: 1,
         });
+      }
+    }
+  }
+
+  /** Rewritten each time the buddy verified more of this run's snapshot; its age says when that last happened. */
+  private scanMarker(runId: string) {
+    return join(this.capture.runDirectory(runId), 'scanning');
+  }
+
+  /** The host verifies a large snapshot over many requests; the commit is sent again until it is published. */
+  private async commit(
+    runId: string,
+    client: BuddyBackupClient,
+    checkpoint: () => Promise<void>,
+    committed: boolean,
+    snapshot: () => BuddySignedSnapshot['snapshot'],
+  ): Promise<BuddySignedSnapshot> {
+    const path = join(this.capture.runDirectory(runId), 'envelope.json');
+    let envelope: BuddySignedSnapshot | null = await readFile(path, 'utf8').then(
+      (saved) => JSON.parse(saved),
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      },
+    );
+    const { id } = snapshot();
+    // An earlier request can be published after this run signed a newer envelope: the host's is the one that counts.
+    const takePublished = async () => {
+      const published = await client.request<BuddySignedSnapshot>('GET', `snapshots/${id}`);
+      const signature = this.peer.signer().signBytes!(buddySnapshotBytes(published.snapshot)).toString('base64url');
+      if (published.signature !== signature) throw new Error('Buddy returned a snapshot this server did not sign');
+      await writeBuddyFile(path, JSON.stringify(published));
+      return published;
+    };
+    if (committed) envelope = await takePublished();
+    while (true) {
+      await checkpoint();
+      // A published envelope is resent byte for byte; one the host never took is signed again with today's dates.
+      if (!envelope || (!committed && Date.parse(envelope.snapshot.createdAt) < Date.now() - ENVELOPE_FRESH_MS)) {
+        const fresh = snapshot();
+        envelope = {
+          snapshot: fresh,
+          signature: this.peer.signer().signBytes!(buddySnapshotBytes(fresh)).toString('base64url'),
+        };
+        await writeBuddyFile(path, JSON.stringify(envelope));
+      }
+      try {
+        assertBuddyCommitReceipt(await client.request('POST', 'snapshots', envelope), envelope);
+        return envelope;
+      } catch (error) {
+        // The earlier request may have been published since the snapshots were listed; the host refuses any other.
+        if (error instanceof BuddyExecutionError && !committed) {
+          const listed = await client.request<Array<{ id: string }>>('GET', 'snapshots');
+          committed = listed.some((entry) => entry.id === id);
+          if (!committed) throw error;
+          envelope = await takePublished();
+          continue;
+        }
+        if (!(error instanceof BuddyPeerUnavailable) || !error.scanning) throw error;
+        await writeBuddyFile(this.scanMarker(runId), '');
+        advanceExecutionProgress(1);
+        await executionDelay(error.retryAfterMs ?? 1000);
       }
     }
   }

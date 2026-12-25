@@ -2421,9 +2421,12 @@ export class PersonService extends BaseService {
       force: Boolean(job.force),
     });
 
-    await publishJobResult(async () => {
-      await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun: runTimestamp });
-    });
+    // one group's run says nothing about the others: the nightly pass must still look at them
+    if (!job.clusterGroupId) {
+      await publishJobResult(async () => {
+        await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun: runTimestamp });
+      });
+    }
 
     return JobStatus.Success;
   }

@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import { AlbumKind, AlbumUserRole } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, JobName } from 'src/enum.js';
+import { AlbumChangeKind } from 'src/repositories/album-merge.repository.js';
 import { AlbumMergeService, chooseMergeWinner } from 'src/services/album-merge.service.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -69,6 +70,23 @@ describe(AlbumMergeService.name, () => {
     mocks.album.getOwnerAssetCounts.mockResolvedValue(new Map());
     mocks.album.getMergeCounts.mockResolvedValue({ total: 0, inBoth: 0 });
     mocks.album.getLinkedToSpaceIds.mockResolvedValue(new Set());
+  });
+
+  it('copies only the items a run added to members syncing a space that holds the album', async () => {
+    const [spaceId, userId, assetId] = [newUuid(), newUuid(), newUuid()];
+    mocks.albumChangeRun.getChanges.mockResolvedValue([
+      { seq: 2, kind: AlbumChangeKind.AssetAdded, albumId: firstId, assetId },
+      { seq: 1, kind: 'album.soft_deleted', albumId: secondId, assetId: null },
+    ] as never);
+    mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue([spaceId]);
+    mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([userId]);
+
+    await sut.queueAddedSpaceCopies(newUuid());
+
+    expect(mocks.partnerOrigin.getSyncedSpaceIdsForAlbum).toHaveBeenCalledExactlyOnceWith(firstId);
+    expect(mocks.job.queueAll).toHaveBeenCalledExactlyOnceWith([
+      { name: JobName.SharedSpaceCopyAsset, data: { spaceId, sourceAssetId: assetId, targetOwnerId: userId } },
+    ]);
   });
 
   it('refuses the same album without looking anything up', async () => {

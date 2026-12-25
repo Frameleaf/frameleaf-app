@@ -312,14 +312,17 @@ export class SharedLinkRepository {
   }
 
   async create(entity: Insertable<SharedLinkTable> & SharedLinkOptionPatch & { assetIds?: string[] }) {
-    const { id } = await this.db
-      .insertInto('shared_link')
-      .values(omit(entity, 'assetIds', 'webSizeOnly', 'includeSubAlbums'))
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    await this.upsertOptions(id, entity);
-    await this.insertLinkAssets(id, entity.assetIds);
+    // together: a link whose items could not be saved must not stay behind empty
+    const id = await this.db.transaction().execute(async (tx) => {
+      const { id } = await tx
+        .insertInto('shared_link')
+        .values(omit(entity, 'assetIds', 'webSizeOnly', 'includeSubAlbums'))
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      await this.upsertOptions(tx, id, entity);
+      await this.insertLinkAssets(tx, id, entity.assetIds);
+      return id;
+    });
 
     return this.getSharedLinks(id);
   }
@@ -331,15 +334,17 @@ export class SharedLinkRepository {
         assetIds?: string[];
       },
   ) {
-    const { id } = await this.db
-      .updateTable('shared_link')
-      .set(omit(entity, 'assets', 'album', 'owner', 'assetIds', 'webSizeOnly', 'includeSubAlbums', 'subAlbums'))
-      .where('shared_link.id', '=', entity.id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    await this.upsertOptions(id, entity);
-    await this.insertLinkAssets(id, entity.assetIds);
+    const id = await this.db.transaction().execute(async (tx) => {
+      const { id } = await tx
+        .updateTable('shared_link')
+        .set(omit(entity, 'assets', 'album', 'owner', 'assetIds', 'webSizeOnly', 'includeSubAlbums', 'subAlbums'))
+        .where('shared_link.id', '=', entity.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      await this.upsertOptions(tx, id, entity);
+      await this.insertLinkAssets(tx, id, entity.assetIds);
+      return id;
+    });
 
     return this.getSharedLinks(id);
   }
@@ -598,18 +603,24 @@ export class SharedLinkRepository {
       .where((eb) => eb.or([eb('shared_link.type', '=', SharedLinkType.Individual), eb('album.id', 'is not', null)]));
   }
 
-  private async insertLinkAssets(sharedLinkId: string, assetIds?: string[]) {
+  private async insertLinkAssets(db: Kysely<DB>, sharedLinkId: string, assetIds?: string[]) {
     if (!assetIds || assetIds.length === 0) {
       return;
     }
 
-    await this.db
-      .insertInto('shared_link_asset')
-      .values(assetIds.map((assetId) => ({ assetId, sharedLinkId })))
-      .execute();
+    // one array parameter, so a selection of any size fits in one statement
+    await sql`
+      INSERT INTO shared_link_asset ("sharedLinkId", "assetId")
+      SELECT ${sharedLinkId}::uuid, unnest(${assetIds}::uuid[])
+      ON CONFLICT DO NOTHING
+    `.execute(db);
   }
 
-  private async upsertOptions(sharedLinkId: string, { webSizeOnly, includeSubAlbums }: SharedLinkOptionPatch) {
+  private async upsertOptions(
+    db: Kysely<DB>,
+    sharedLinkId: string,
+    { webSizeOnly, includeSubAlbums }: SharedLinkOptionPatch,
+  ) {
     if (webSizeOnly === undefined && includeSubAlbums === undefined) {
       return;
     }
@@ -619,7 +630,7 @@ export class SharedLinkRepository {
       ...(includeSubAlbums !== undefined && { includeSubAlbums }),
     };
 
-    await this.db
+    await db
       .insertInto('shared_link_option')
       .values({ sharedLinkId, ...patch })
       .onConflict((conflict) => conflict.column('sharedLinkId').doUpdateSet(patch))

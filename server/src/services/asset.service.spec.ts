@@ -3846,7 +3846,7 @@ function runOuterServiceSuite() {
       mocks.asset.getForCopy.mockResolvedValueOnce(source as never).mockResolvedValueOnce(target as never);
       mocks.asset.unlockProperties.mockImplementation((_id, properties) => {
         for (const property of properties) locks.delete(property);
-        return Promise.resolve([]);
+        return Promise.resolve(true);
       });
       await sut.copy(authStub.user1, {
         sourceId: 'source',

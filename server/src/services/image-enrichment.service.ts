@@ -1235,21 +1235,13 @@ export class ImageEnrichmentService extends BaseService {
     if (cloud) {
       return this.leaveForCloudBatch(asset, config, machineLearning.imageDescription.modelName);
     }
-    const clearPendingDraft = async () => {
-      const storedDrafts = (await this.systemMetadataRepository?.get?.(
+    // one entry at a time: description jobs run side by side and must not write back each other's list
+    const clearPendingDraft = () =>
+      this.systemMetadataRepository?.deleteEntry?.(
         DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
-      )) as { pending?: Record<string, unknown> } | null;
-      if (storedDrafts?.pending && Object.hasOwn(storedDrafts.pending, id)) {
-        const nextPending = { ...storedDrafts.pending };
-        delete nextPending[id];
-        await this.systemMetadataRepository?.set?.(
-          DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
-          { pending: nextPending } as never,
-        );
-        return true;
-      }
-      return false;
-    };
+        'pending',
+        id,
+      );
     const isPendingDraft = await (async () => {
       const storedDrafts = (await this.systemMetadataRepository?.get?.(
         DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,

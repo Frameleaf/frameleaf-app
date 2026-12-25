@@ -1099,6 +1099,21 @@ describe(ICloudSyncService.name, () => {
       }
     });
 
+    it('renews the claim after each page of abandoned downloads', async () => {
+      const pages = [[{ id: 'a' }], [{ id: 'b' }], []];
+      const listAbandonedPartials = vi.fn(() => Promise.resolve(pages.shift() ?? []));
+      Object.assign(repository, { listAbandonedPartials, releaseAbandonedPartial: vi.fn() });
+      Object.assign(staging, { cleanupPartial: vi.fn() });
+      await sut.run(operation(), 'token');
+      expect(listAbandonedPartials.mock.calls).toEqual([
+        [connection.id, undefined],
+        [connection.id, 'a'],
+        [connection.id, 'b'],
+      ]);
+      expect(operations.heartbeat).toHaveBeenCalledTimes(2);
+      expect(operations.heartbeat).toHaveBeenCalledWith('run', 'token', expect.any(Number));
+    });
+
     it('avoids transfer only after verified reuse and preserves intentionally trashed mappings', async () => {
       recovery.verifyMapped.mockResolvedValue({ outcome: 'reused', assetId: 'same-asset' });
       await sut.run(operation(), 'token');
