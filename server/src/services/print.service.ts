@@ -1365,8 +1365,9 @@ export class PrintService extends BaseService {
     }
     const nextStatus = cloudProgress(cloud, order.status);
     if (!nextStatus) return this.stopCloudOrder(order, cloud);
-    // The lab went on with an order recorded as failed, for example after a refund of only part of it.
-    const resumed = order.fulfilment === 'failed' && !CLOUD_STOPPED.has(cloud.status) && nextStatus !== 'ordered';
+    // The lab went on with an order recorded as failed, for example after a refund of only part of it (Cloud may still
+    // say `refunded` then).
+    const resumed = order.fulfilment === 'failed' && nextStatus !== 'ordered';
     const events: Record<string, string> = {
       ...preserveMetaEvents(order.events),
       ...(order.events._uploadSlots ? { _uploadSlots: order.events._uploadSlots } : {}),

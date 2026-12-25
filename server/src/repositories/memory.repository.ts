@@ -449,8 +449,8 @@ export class MemoryRepository implements IBulkAsset {
     `.execute(this.db);
   }
 
-  @Chunked({ paramIndex: 1 })
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
+  @Chunked({ paramIndex: 1 })
   async removeAssetIds(id: string, assetIds: string[]) {
     if (assetIds.length === 0) {
       return;

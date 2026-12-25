@@ -1414,9 +1414,12 @@ describe(PrintService.name, () => {
         expect(prints.stopOrder).not.toHaveBeenCalled();
       });
 
-      it('takes a stopped order up again when the lab goes on with it', async () => {
+      it.each([
+        ['says it was sent', { status: 'shipped' }],
+        ['still says refunded', { status: 'refunded', events: { shipped: at } }],
+      ])('takes a stopped order up again when the lab goes on with it and Cloud %s', async (_name, cloud) => {
         stored = paidOrder({ fulfilment: 'failed', failure: 'refunded' });
-        printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'shipped', paymentStatus: 'refunded' }));
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ paymentStatus: 'refunded', ...cloud }));
         await expect(sut.syncOrder(stored)).resolves.toMatchObject({
           status: 'shipped',
           fulfilment: 'submitted',

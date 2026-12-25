@@ -5118,6 +5118,12 @@ SELECT
   $1::uuid,
   unnest($2::uuid[])
 
+-- MemoryRepository.removeAssetIds
+delete from "memory_asset"
+where
+  "memoriesId" = $1
+  and "assetId" in ($2)
+
 -- MemoryRepository.getHiddenItemIds
 select
   "asset"."id"
