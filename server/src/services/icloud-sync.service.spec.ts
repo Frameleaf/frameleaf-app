@@ -1151,6 +1151,28 @@ describe(ICloudSyncService.name, () => {
       },
     );
 
+    it.each([
+      ['hands the photo back once the lock is free', 1, 2],
+      ['goes on with the run when the photo stays locked', 10, 4],
+    ])('%s', async (_, lost, calls) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const contention = Object.assign(new Error('lock timeout'), { code: '55P03' });
+        repository.resource.mockResolvedValue({ ...resource, status: 'staging' });
+        recovery.verifyMapped.mockRejectedValueOnce(contention);
+        for (let i = 0; i < lost; i++) repository.waitForClaim.mockRejectedValueOnce(contention);
+        const run = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await run;
+        expect(repository.waitForClaim).toHaveBeenCalledTimes(calls);
+        expect(repository.finish).not.toHaveBeenCalled();
+        expect(operations.fail).not.toHaveBeenCalled();
+      } finally {
+        repository.waitForClaim.mockReset();
+        vi.useRealTimers();
+      }
+    });
+
     it('preserves a committed edited receipt and retries its local wake before finalization', async () => {
       const committed = {
         ...resource,

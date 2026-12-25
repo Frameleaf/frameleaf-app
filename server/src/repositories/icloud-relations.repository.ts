@@ -192,6 +192,15 @@ export class ICloudRelationsRepository {
       db,
     );
   }
+  /**
+   * Whoever writes, sends or acknowledges a connection's relation events does so one at a time, or an event written
+   * meanwhile is lost. Taken after the connection's share lock, which leaves downloads going on beside it.
+   */
+  private async lockEvents(db: Kysely<DB>, connectionId: string) {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`icloud-relations-events:${connectionId}`}, 0))`.execute(
+      db,
+    );
+  }
   async dispatchEvent(
     connectionId: string,
     ownerId: string,
@@ -205,10 +214,7 @@ export class ICloudRelationsRepository {
       if (connection.rows.length === 0) {
         throw new Error('icloud_connection_not_found');
       }
-      // Serialize event dispatch per connection without holding an exclusive lock on icloud_connection.
-      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`icloud-relations-events:${connectionId}`}, 0))`.execute(
-        db,
-      );
+      await this.lockEvents(db, connectionId);
       const pending = await this.nextEvent(connectionId, ownerId, db);
       if (!pending) {
         return false;
@@ -276,6 +282,7 @@ export class ICloudRelationsRepository {
             db,
           );
         if (connection.rows.length === 0) throw new Error('icloud_connection_not_found');
+        await this.lockEvents(db, connectionId);
         const origin = await this.pending(db, connectionId, ownerId);
         if (!origin) return true;
         if (origin.id !== hint.id || origin.assetId !== hint.assetId) return;
@@ -1188,11 +1195,8 @@ export class ICloudRelationsRepository {
       if (connection.rows.length === 0) {
         throw new Error('icloud_connection_not_found');
       }
-      // Serialize each burst group before reading prevBurst so concurrent reconcilers cannot act on stale
-      // stack provenance, while keeping icloud_connection share-locked so downloads remain concurrent.
-      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`icloud-burst:${connectionId}:${nextGroup.libraryKey}:${nextGroup.burstId}`}, 0))`.execute(
-        db,
-      );
+      // Before reading prevBurst too, so concurrent reconcilers cannot act on stale stack provenance.
+      await this.lockEvents(db, connectionId);
 
       const { rows } = await sql<{
         id: string;

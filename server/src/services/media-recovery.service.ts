@@ -5,6 +5,7 @@ import { copyFile, link, mkdir, open, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetStatus, AssetType, StorageFolder } from 'src/enum.js';
+import { isLockContention } from 'src/queue/catalogue.js';
 import { editAuthorityReviewReason } from 'src/repositories/icloud-edit-authority.repository.js';
 import {
   MediaRecoveryRepository,
@@ -153,7 +154,8 @@ export class MediaRecoveryService {
       }
       return committed;
     } catch (error) {
-      if (error instanceof LocalEffectsPendingError) throw error;
+      // A lost database lock says nothing about the file: the caller decides, and must not count it as a try.
+      if (error instanceof LocalEffectsPendingError || isLockContention(error)) throw error;
       const reason = editAuthorityReviewReason(error);
       return reason ? { outcome: 'needs-review', reason } : { outcome: 'retry', reason: 'reuse_not_committed' };
     }
@@ -446,7 +448,8 @@ export class MediaRecoveryService {
       }
       return committed;
     } catch (error) {
-      if (error instanceof LocalEffectsPendingError) throw error;
+      // A lost database lock says nothing about the file: the caller decides, and must not count it as a try.
+      if (error instanceof LocalEffectsPendingError || isLockContention(error)) throw error;
       if (
         input.audit &&
         input.audit.purpose !== 'scheduled-weekly' &&

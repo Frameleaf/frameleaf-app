@@ -194,6 +194,14 @@ describe(MediaRecoveryService.name, () => {
     },
   );
 
+  it.each(['55P03', '40P01'])('passes a lost database lock (%s) on instead of reporting a failed try', async (code) => {
+    const lost = Object.assign(new Error('lock lost'), { code });
+    repository.getResource.mockRejectedValueOnce(lost);
+    await expect(sut.verifyMapped(input)).rejects.toBe(lost);
+    repository.reserve.mockRejectedValueOnce(lost);
+    await expect(sut.reconcile(input)).rejects.toBe(lost);
+  });
+
   it('waits for a free validation slot instead of putting the item off (FL-1848)', async () => {
     const validate = vi
       .spyOn(MediaIntegrityService.prototype, 'validate')

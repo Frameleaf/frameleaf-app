@@ -853,6 +853,27 @@ describe('iCloud source-owned Stack and Live Photo reconciliation (PostgreSQL)',
       ),
     ).toEqual({ events: [] });
   });
+  it('does not write relation events while one is being sent (FL-2436)', async () => {
+    const ctx = await setup();
+    const repository = new ICloudRelationsRepository(db);
+    let reconciling: Promise<boolean> | undefined;
+    await db.transaction().execute(async (tx) => {
+      // what dispatchEvent holds from reading an event to acknowledging it
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`icloud-relations-events:${ctx.connectionId}`}, 0))`.execute(
+        tx,
+      );
+      reconciling = repository.reconcile(ctx.connectionId, ctx.ownerId);
+      reconciling.catch(() => {});
+      await vi.waitFor(async () => {
+        const { rows } = await sql<{ waiting: boolean }>`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+          WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`.execute(tx);
+        expect(rows[0].waiting).toBe(true);
+      });
+      expect(await rows(sql`SELECT id FROM stack WHERE "ownerId"=${ctx.ownerId}::uuid`)).toHaveLength(0);
+    });
+    await reconciling;
+    expect(await rows(sql`SELECT id FROM stack WHERE "ownerId"=${ctx.ownerId}::uuid`)).toHaveLength(1);
+  });
   it('rejects foreign targets and will not match a movie from another logical source', async () => {
     const ctx = await context(),
       still = await asset(ctx.ownerId),

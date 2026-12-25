@@ -37,7 +37,7 @@ import {
   Permission,
   QueueName,
 } from 'src/enum.js';
-import { isLockContention } from 'src/queue/catalogue.js';
+import { isLockContention, retryLockContention } from 'src/queue/catalogue.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { editAuthorityReviewReason } from 'src/repositories/icloud-edit-authority.repository.js';
@@ -2381,7 +2381,15 @@ export class ICloudSyncService {
       if (isLockContention(error) && current?.status !== 'committed') {
         // A busy database says nothing about the photo: it must not use up its tries, which end in "failed" and a
         // deleted staged file.
-        await this.repository.waitForClaim(resource, new Date(Date.now() + ICLOUD_LOCK_RETRY_MS), reason);
+        try {
+          await retryLockContention(undefined, () =>
+            this.repository.waitForClaim(resource, new Date(Date.now() + ICLOUD_LOCK_RETRY_MS), reason),
+          );
+        } catch (handBackError) {
+          if (!isLockContention(handBackError)) throw handBackError;
+          // Still locked: one photo must not end the run. It is claimed again once its lease runs out.
+          this.logger.warn(`iCloud item ${resource.id} not handed back: ${errorKind(handBackError)}`);
+        }
         return;
       }
       await this.finishResource(
